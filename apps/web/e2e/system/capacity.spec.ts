@@ -204,6 +204,40 @@ test.describe('Configurações > Sistema > Capacidade', () => {
     expect(system.capacityDismissals).toBe(1);
   });
 
+  test('mantém o aviso quando o descarte falha e permite dispensá-lo ao tentar novamente', async ({
+    page,
+  }) => {
+    system.capacity = {
+      ...defaultCapacity(),
+      alerts: [{ id: 'a1', metric: 'hours', percent: 81, detectedAt: '2026-10-31T09:00:00Z' }],
+    };
+    await page.route(
+      '**/api/v1/identity/capacity/alerts/seen',
+      (route) => route.fulfill({ status: 503 }),
+      { times: 1 },
+    );
+    await open(page);
+
+    const alert = card(page).locator('.alert');
+    const error = card(page).getByRole('alert');
+    const dismiss = alert.getByRole('button', { name: 'Dispensar' });
+    await expect(alert).toBeVisible();
+    await dismiss.click();
+
+    await expect(error).toHaveText(
+      'O serviço de avisos está temporariamente indisponível. Tente novamente em instantes.',
+    );
+    await expect(error).toBeVisible();
+    await expect(alert).toBeVisible();
+    expect(system.capacityDismissals).toBe(0);
+
+    await dismiss.click();
+
+    await expect(alert).toHaveCount(0);
+    await expect(error).toHaveCount(0);
+    expect(system.capacityDismissals).toBe(1);
+  });
+
   test('mostra o erro quando a leitura falha, sem esconder o resto da tela', async ({ page }) => {
     system.capacity = null;
     await open(page);
