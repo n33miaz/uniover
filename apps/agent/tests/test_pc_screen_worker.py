@@ -734,6 +734,60 @@ async def test_monitor_layout_is_reread_and_announced_when_it_changes(
     assert areas[-1] == (0, 0, 2560, 1440)
 
 
+async def test_monitor_layout_refresh_waits_after_each_failure_and_recovers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(pc_screen_worker, "monotonic", lambda: now)
+    monkeypatch.setattr(pc_screen_worker, "MONITOR_RECHECK_FRAMES", 2)
+    measure, channel = session("192.168.1.6")
+    measure.authorized = True
+    measure.ready.set()
+    updated = Monitor(0, 0, 0, 2560, 1440, True)
+    read_times: list[float] = []
+    areas: list[tuple[int, int, int, int] | None] = []
+    frame_sent = asyncio.Event()
+    send = channel.send
+
+    def read_monitors() -> list[Monitor]:
+        read_times.append(now)
+        if len(read_times) in (2, 3):
+            raise OSError("Falha ao enumerar os monitores.")
+        return [PRIMARY if len(read_times) == 1 else updated]
+
+    def capture(request: FrameRequest, _previous: int | None) -> Capture:
+        areas.append(request.area)
+        return Capture(1, 10, 10, b"jpeg")
+
+    def send_frame(payload: str | bytes) -> None:
+        send(payload)
+        if isinstance(payload, bytes):
+            frame_sent.set()
+
+    monkeypatch.setattr(channel, "send", send_frame)
+    task = asyncio.create_task(
+        measure.stream(capture, lambda: 0, nullcontext, Probes(monitors=read_monitors))
+    )
+    try:
+        for frame_time in (100.0, 100.25, 100.5, 101.25, 101.5, 102.25, 102.5):
+            now = frame_time
+            channel.message(k="s.get", monitor=0)
+            await asyncio.wait_for(frame_sent.wait(), timeout=FRAME_TIMEOUT)
+            frame_sent.clear()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    assert read_times == [100.0, 100.25, 101.25, 102.25]
+    assert areas == [PRIMARY.area] * 5 + [updated.area] * 2
+    announced = [json.loads(message) for message in channel.sent if isinstance(message, str)]
+    assert [message["k"] for message in announced] == ["s.mon", "s.mon"]
+    assert [message["layout"] for message in announced] == [
+        layout_print([PRIMARY]),
+        layout_print([updated]),
+    ]
+
+
 async def test_unknown_monitor_triggers_a_layout_reread_before_rejecting() -> None:
     measure, channel = session("192.168.1.6")
     measure.authorized = True
