@@ -922,13 +922,13 @@ async def test_screen_answer_that_cannot_be_sent_logs_only_the_refusal(
     assert_one_refusal(caplog, "rtc_failed", "answer_not_sent")
 
 
-async def test_screen_offer_cancelled_while_sending_the_answer_logs_one_line(
+async def test_screen_offer_cancelled_while_sending_the_answer_closes_the_screen(
     measurement: tuple[Lab, FakeScreen],
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    lab, _ = measurement
-    await lab.open_authenticated(device_id=_DEVICE, clock=False)
+    lab, screen = measurement
+    parent = await lab.open_authenticated(device_id=_DEVICE, clock=False)
     sending = asyncio.Event()
 
     async def pending_send(_message: object) -> None:
@@ -946,6 +946,8 @@ async def test_screen_offer_cancelled_while_sending_the_answer_logs_one_line(
         with pytest.raises(asyncio.CancelledError):
             await task
 
+    assert screen.stopped.is_set()
+    assert lab.peer is parent and lab.service.authenticated
     assert offer_lines(caplog) == [f"oferta de tela interrompida (sessão {_SCREEN[:8]}): cancelled"]
     assert_no_secrets(caplog)
 

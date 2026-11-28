@@ -1802,6 +1802,7 @@ def pc_rtc_handlers(
         except asyncio.CancelledError:
             if screen:
                 _log_screen_interrupted(session_id)
+                await service.close(session_id, REASON_FAILED)
             raise
         if screen:
             _log.info("oferta de tela aceita (sessão %s)", session_id[:8])
