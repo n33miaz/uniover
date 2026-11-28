@@ -1205,8 +1205,11 @@ Só o administrador, pela tela de Aparelhos do app, sem a pessoa do PC fazer nad
   `agent.logs.v1`. A higienização (`core/redaction.py`) vem **antes** do corte por tamanho e troca por `[removido]`:
   `Bearer ...`, o cabeçalho `Authorization` inteiro, JWT, `uo_dev_...`, campos `token`, `access_token`,
   `refresh_token`, `device_code`, `password`, `senha`, `secret`, `codigo`..., o código curto do pareamento
-  (`ABCD-EFGH`), o `deviceCode` (43 caracteres em base64url) e o token deste agente por igualdade. O quadro cabe nos
-  64 KB do canal: linhas antigas saem até caber (`truncated`). Lê no máximo os últimos 512 KB do arquivo.
+  (`ABCD-EFGH`), o `deviceCode` (43 caracteres em base64url) e o token deste agente por igualdade. Do mesmo trecho
+  saem os caminhos de perfil de usuário, inteiros (`<caminho>`, inclusive os arquivos do agente instalado no perfil),
+  os e-mails (`<email>`) e os endereços IPv4 e IPv6 (`<ip>`); outros caminhos, horários e endereços MAC ficam. O
+  registro local continua inteiro. O quadro cabe nos 64 KB do canal: linhas antigas saem até caber (`truncated`).
+  Lê no máximo os últimos 512 KB do arquivo.
 - **Atualizar agora** e **Reiniciar o agente** (`agent.maintenance.v1`). O agente cria `runtime\update-now` ou
   `runtime\restart-now`, os mesmos arquivos do menu da bandeja, e responde. Quem age é o supervisor (`run-agent.ps1`,
   a cada 15 s): atualizar só reinicia se houver versão nova; reiniciar mata e sobe o agente. O agente **não sai por
