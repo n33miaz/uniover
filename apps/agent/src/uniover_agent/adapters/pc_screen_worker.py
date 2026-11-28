@@ -49,6 +49,7 @@ MARKER_CELL = 8
 MAX_MARKER = (1 << MARKER_BITS) - 1
 MAX_MONITOR = 2**31 - 1
 MONITOR_RECHECK_FRAMES = 30
+MONITOR_RETRY_INTERVAL = 1.0
 CURSOR_INTERVAL = 1 / 30
 STATE_INTERVAL = 0.25
 STOP_INTERVAL = 0.2
@@ -255,6 +256,7 @@ class ScreenSession:
         self.monitors: list[Monitor] = []
         self.read_monitors: Callable[[], list[Monitor]] | None = None
         self.frames_since_refresh = 0
+        self.monitor_retry_at: float | None = None
 
     async def answer(self, sdp: str) -> str:
         prepared = prepare_offer(sdp)
@@ -459,10 +461,14 @@ class ScreenSession:
         """Relê o layout; se mudou, troca a lista e avisa o receptor."""
         if self.read_monitors is None:
             return
+        if self.monitor_retry_at is not None and monotonic() < self.monitor_retry_at:
+            return
         try:
             current = await asyncio.to_thread(self.read_monitors)
         except OSError:
+            self.monitor_retry_at = monotonic() + MONITOR_RETRY_INTERVAL
             return
+        self.monitor_retry_at = None
         self.frames_since_refresh = 0
         if current != self.monitors:
             self.monitors = current
