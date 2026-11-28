@@ -12,7 +12,7 @@ from typing import Any
 
 from uniover_agent.adapters import windows_scheduling
 from uniover_agent.adapters.local_config import update_config
-from uniover_agent.adapters.loop_lag import LoopLagMonitor
+from uniover_agent.adapters.loop_lag import LagRecorder, LoopLagMonitor
 from uniover_agent.adapters.pc_audio import WindowsPcAudio
 from uniover_agent.adapters.pc_clipboard import WindowsPcClipboard
 from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed, build_peer
@@ -110,6 +110,7 @@ from uniover_agent.ports import (
     Transport,
     TransportError,
 )
+from uniover_agent.ports.diagnostics import Severity
 from uniover_agent.ports.pc import PcUnsupported, PowerCountdownMarker
 from uniover_agent.ports.pc_media import PcClipboard, PcMediaSession
 
@@ -118,6 +119,19 @@ _log = logging.getLogger("uniover_agent")
 
 # Os avisos de aparelho enviados sem espera, vivos até terminarem (ver `_announce_device`).
 _DETACHED: set[asyncio.Future[None]] = set()
+
+
+@dataclass(frozen=True, slots=True)
+class _MainLoopLagRecorder:
+    """Leva o diagnóstico do atraso ao laço do agente, onde vive a escrita da fila dele."""
+
+    recorder: LagRecorder
+    call: Callable[..., None]
+
+    def record(
+        self, kind: str, severity: Severity, detail: str, *, component: str | None = None
+    ) -> None:
+        self.call(partial(self.recorder.record, kind, severity, detail, component=component))
 
 
 @dataclass(slots=True)
@@ -397,6 +411,7 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
     devices: DeviceApprovals | None = None,
     stall_logs: Path | None = None,
     power_marker: PowerCountdownMarker | None = None,
+    lag_recorder: LagRecorder | None = None,
 ) -> PcSetup | None:
     """O controle do PC só existe quando está ligado neste PC (`pc_control`, ligado por padrão) e o
     sistema é o Windows. Desligado, nenhum comando `pc.*` é aceito e a capacidade não é declarada: a
@@ -432,7 +447,14 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
             prioritize=prioritize or windows_scheduling.raise_thread_priority,
             exception_handler=exception_handler,
             background=[
-                LoopLagMonitor(name="entrada").run,
+                LoopLagMonitor(
+                    name="entrada",
+                    recorder=(
+                        _MainLoopLagRecorder(lag_recorder, main_call)
+                        if lag_recorder is not None
+                        else None
+                    ),
+                ).run,
                 # O cão das paradas só roda onde há pasta de registros (os testes não passam).
                 *([StallDumper(stall_logs).run] if stall_logs is not None else []),
             ],

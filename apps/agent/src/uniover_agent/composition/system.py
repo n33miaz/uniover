@@ -68,8 +68,17 @@ def describe_os() -> str | None:
 def silence_noisy_loggers() -> None:
     """Em DEBUG essas bibliotecas registram cabeçalhos (inclusive `Authorization`) e corpos:
     ficam em WARNING sempre, para que nenhum segredo chegue ao registro. A `androidtvremote2`
-    também registra o que envia à TV e o código de pareamento."""
-    for noisy in ("websockets", "httpx", "httpcore", "androidtvremote2", "samsungtvws"):
+    também registra o que envia à TV e o código de pareamento. As bibliotecas WebRTC ficam
+    em WARNING para reduzir o volume do registro durante a conexão."""
+    for noisy in (
+        "websockets",
+        "httpx",
+        "httpcore",
+        "androidtvremote2",
+        "samsungtvws",
+        "aioice",
+        "aiortc",
+    ):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
