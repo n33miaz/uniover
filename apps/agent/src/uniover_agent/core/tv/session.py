@@ -87,6 +87,10 @@ VOLUME_KEYS: Final = frozenset({"VOLUME_UP", "VOLUME_DOWN", "MUTE"})
 DEFAULT_POLL_SECONDS: Final = 5.0
 _WARMUP_HISTORY: Final = 100
 POWER_KEY: Final = "POWER"
+# Modo Dormir aberto sem prazo: a saída pelo controle físico para a tela inicial do mesmo pacote
+# (ou a TV desligada no botão) não chega ao agente com o controle hibernando. Sem prova de que a
+# tela continua aberta, a marca vale no máximo isto.
+SLEEP_SCREEN_UNBOUNDED_SECONDS: Final = 15 * 60.0
 # `POWER` é um interruptor: a primeira tecla desliga a TV e a segunda a liga de volta. Um segundo
 # pedido logo depois do primeiro (toque duplo, o dono repetindo depois de um erro de tempo esgotado
 # enquanto o agente ainda abria a sessão) quase sempre é repetição, e enviá-lo desfaria o
@@ -317,10 +321,10 @@ class TvSessionManager:
         elif self._state is SessionState.HIBERNATING:
             match self._probe:
                 case "off" | "standby" as reported:
-                    # O REST da própria TV respondeu depois da última tentativa de controle.
+                    # O REST da própria TV respondeu depois da última tentativa de controle. A
+                    # conexão fica como está: o publicador só a mostra hibernando quando o `mode`
+                    # também vai junto (sem ele, a API leria uma TV pronta).
                     mode = reported
-                    if connection != "not_paired":
-                        connection = "hibernating"
         return TvState(power, self._volume, self._app, connection, waking, mode)
 
     def note_probe(self, result: TvProbeResult | None) -> None:
@@ -345,11 +349,12 @@ class TvSessionManager:
     def sleep_screen_opened(self, package: str, minutes: int | None) -> None:
         """O Modo Dormir abriu pelo ADB, inclusive enquanto o controle está hibernando.
 
-        `minutes` é o prazo do pedido; sem ele (ou zero) vale até algo mostrar que a tela saiu.
+        `minutes` é o prazo do pedido; sem ele (ou zero) vale até algo mostrar que a tela saiu,
+        limitado a `SLEEP_SCREEN_UNBOUNDED_SECONDS`.
         """
         now = self._clock.monotonic()
         self._probe = None
-        until = now + minutes * 60 if minutes else None
+        until = now + (minutes * 60 if minutes else SLEEP_SCREEN_UNBOUNDED_SECONDS)
         self._sleep_screen = _SleepScreen(package, self._power_sent_at, until)
         self._emit()
 
