@@ -1246,14 +1246,12 @@ class PcDirectService:
         for rate, cost in charges:
             rate.charge(now, cost)
         self._accepted(session)
-        drag_turn = self._note_tap(session, data, body) if is_tap else 0
-        # A tela que aceitou o toque: o arrasto só abre se ela ainda for a atual na execução.
-        screen = self._screen
+        start_drag = self._track_tap(session, data, body) if is_tap else None
 
         def answered(result: CommandResult) -> None:
             ok = result.status.value == "ok"
-            if drag_turn and ok:
-                self._drag_pressed(session, drag_turn, screen)
+            if ok and start_drag is not None:
+                start_drag()
             payload: dict[str, Any] = {"k": "ack", "i": command_id, "ok": ok}
             if not ok:
                 payload["c"] = result.code or result.status.value
@@ -1262,10 +1260,10 @@ class PcDirectService:
         # O código do comando do app é a operação dele no registro (nunca o corpo).
         self._submit(replace(accepted.command, operation_id=command_id), answered)
 
-    @staticmethod
-    def _note_tap(session: _Session, data: dict[str, Any], body: dict[str, Any]) -> int:
-        """Registra o toque aceito. Devolve a vez dele se for um `DOWN` (o arrasto abre só quando
-        ele executar e nenhum outro toque tiver vindo depois), senão 0."""
+    def _track_tap(
+        self, session: _Session, data: dict[str, Any], body: dict[str, Any]
+    ) -> Callable[[], None] | None:
+        """Registra o toque aceito e, para `DOWN`, prepara a abertura do arrasto após o sucesso."""
         # As posições que o app mandou antes deste toque já não valem: o toque leva o ponto.
         covered = _as_int(data.get("a"))
         if covered is not None and 0 < covered <= MAX_ABS_SEQ:
@@ -1274,9 +1272,16 @@ class PcDirectService:
         session.drag_held = False
         session.taps += 1
         if body.get("action") != "DOWN":
-            return 0
+            return None
         session.drag_button = str(body["button"])
-        return session.taps
+        turn = session.taps
+        # A tela que aceitou o toque precisa continuar sendo a atual quando o `DOWN` executar.
+        screen = self._screen
+
+        def start_drag() -> None:
+            self._drag_pressed(session, turn, screen)
+
+        return start_drag
 
     def _drag_pressed(
         self, session: _Session, turn: int, screen: tuple[str, ScreenPeer] | None
@@ -1443,6 +1448,9 @@ class PcDirectService:
         if not session.pointer_rate.allow(now):
             session.dropped += 1  # a próxima posição corrige: absoluta não acumula erro
             return
+        self._apply_drag_position(session, data, seq)
+
+    def _apply_drag_position(self, session: _Session, data: dict[str, Any], seq: int) -> None:
         body: dict[str, Any] = {key: data.get(key) for key in ("m", "l", "u", "v", "w", "h")}
         body["seq"] = seq
         accepted = self._validate(ABS_POINTER_TYPE, body, 0.0)
