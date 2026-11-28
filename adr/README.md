@@ -38,4 +38,4 @@ que o código é como é, sem precisar adivinhar.
 | [0019](0019-production-flow.md) | Fluxo de produção pela `develop` | Aceito |
 | [0020](0020-armazenamento-local-da-caixa-de-videos.md) | Armazenamento local da caixa de vídeos | Proposto |
 | [0021](0021-controle-e-tela-do-pc-em-devices.md) | Controle e tela do PC como fatia de Devices | Proposto |
-| [0022](0022-assinatura-e-publicacao-do-release.md) | Assinatura do manifesto antes da publicação do Release | Proposto |
+| [0022](0022-assinatura-e-publicacao-do-release.md) | Assinatura do manifesto antes da publicação do Release | Aceito |

@@ -1,6 +1,6 @@
 # 0022. Assinatura do manifesto antes da publicação do Release
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 28/11/2026
 
 ## Contexto
