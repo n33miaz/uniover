@@ -536,12 +536,16 @@ jobs:
           DRAFT: ${{ steps.release.outputs.draft }}
         run: |
           set -euo pipefail
+          # Para um Release público, o último passo confere o manifesto com as chaves públicas embutidas.
+          if [ "$DRAFT" != "true" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Chave embutida no agente e segredo ausente: este passo FALHA (a versão não pode sair sem
           # manifesto, pois os agentes dela passam a exigi-lo). Sem chave embutida e sem segredo,
           # só avisa. A decisão fica em `sign_agent_manifest.py activation` (testada).
           action=$(uv run --project apps/agent --frozen python apps/agent/tools/sign_agent_manifest.py activation)
-          # Release já público não recebe assinatura nova: o último passo só confere o que está publicado.
-          if [ "$action" != "sign" ] || [ "$DRAFT" != "true" ]; then
+          if [ "$action" != "sign" ]; then
             echo "signed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
