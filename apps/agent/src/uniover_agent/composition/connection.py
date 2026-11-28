@@ -873,6 +873,7 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
             else None
         ),
         exception_handler=loop_exception_handler(kit.recorder),
+        lag_recorder=kit.recorder,
     )
     if pc is not None:
         pc.start()
@@ -1164,7 +1165,8 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
     # fica em 38-48 MB sem nada o tirar da memória e caiu a 3-20 MB nas paradas de 12/11. O maior
     # atraso entre dois batimentos vai neles, para a API que o aceita.
     main_loop_lag = LoopLagMonitor(
-        working_set_floor=settings.pc_working_set_min_mb * 1024 * 1024 // 2
+        working_set_floor=settings.pc_working_set_min_mb * 1024 * 1024 // 2,
+        recorder=kit.recorder,
     )
 
     def keepalive_lag_ms() -> int | None:
