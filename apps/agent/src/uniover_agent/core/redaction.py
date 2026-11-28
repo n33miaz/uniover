@@ -4,6 +4,7 @@ A higienização vem **antes** de qualquer corte por tamanho: um segredo partido
 não casaria mais com os padrões e escaparia.
 """
 
+import ipaddress
 import re
 from collections.abc import Iterable
 from typing import Final
@@ -111,3 +112,103 @@ def scrub_personal(text: str, names: Iterable[str] = ()) -> str:
         if len(name) >= _MIN_NAME_LENGTH:
             text = re.sub(rf"(?i)(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])", NAME_MARK, text)
     return text
+
+
+# --- Trecho do registro enviado à manutenção remota --------------------------------------------
+# Além dos segredos, saem os caminhos de perfil de usuário, os e-mails e os endereços IP. O resto
+# (horários, outros caminhos) fica, para o trecho continuar servindo ao diagnóstico.
+
+# Raiz de um perfil: com letra de unidade, em compartilhamento de rede, em caminho de dispositivo
+# (`\Device\...\Users`), no formato do Git Bash e do WSL, ou no estilo Unix. A barra pode vir
+# repetida: o `repr` de um erro de arquivo a dobra.
+_PROFILE_ROOT = (
+    r"(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]+(?i:users|documents and settings)"
+    r"|(?<!\\)\\{2,}(?:[^\\/\s\"'<>|]+[\\/]+){1,3}?(?i:users)"
+    r"|(?<!\\)\\+(?i:users)"
+    r"|(?<![A-Za-z0-9_.-])(?:/mnt)?/[A-Za-z]/(?i:users)"
+    r"|(?<![A-Za-z0-9_./-])/+(?:home|Users|root))[\\/]+"
+)
+# O nome do perfil e os arquivos podem ter espaço, apóstrofo, vírgula e parênteses. Entre aspas
+# simples o caminho vai até a aspa que o fecha (a seguida de letra ou barra é parte do nome). Nos
+# outros casos vai até aspas duplas, `:`, o próximo caminho com unidade ou o fim da linha:
+# esconder texto a mais é o lado seguro.
+_PROFILE_PATH = re.compile(
+    rf"(?<=')(?:{_PROFILE_ROOT})(?:[^'\r\n]|'(?=[\w\\/]))*"
+    rf"|(?:{_PROFILE_ROOT})(?:(?![A-Za-z]:[\\/])[^\"<>|*?:\r\n])*"
+)
+# Aceita nome acentuado, apóstrofo e `%40` (endereço dentro de uma URL). A aspa que abre fica.
+_EXCERPT_EMAIL = re.compile(
+    r"(?<![\w.%+'-])('*)[\w.%+-][\w.%+'-]*(?:@|%40)(?:[\w-]+\.)+[^\W\d_][\w-]*[^\W_]"
+)
+# Só o candidato: quem decide é o `ipaddress`, para horário e MAC não passarem por endereço.
+_IPV6_CANDIDATE = re.compile(r"[0-9A-Fa-f:.]+(?:%\w+)?")
+_MIN_IPV6_COLONS: Final = 2
+
+
+def _is_word(char: str) -> bool:
+    return char.isalnum() or char == "_"
+
+
+def _is_ipv6(text: str) -> bool:
+    try:
+        ipaddress.IPv6Address(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _find_ipv6(text: str) -> str | None:
+    """O endereço no começo de `text`: inteiro ou sem uma porta colada (sem colchetes)."""
+    if _is_ipv6(text):
+        return text
+    unported, _, port = text.rpartition(":")
+    return unported if port.isdigit() and _is_ipv6(unported) else None
+
+
+def _mask_ipv6(match: re.Match[str]) -> str:
+    found = match.group(0)
+    address = found.partition("%")[0]
+    if address.count(":") < _MIN_IPV6_COLONS:
+        return found
+    # A pontuação em volta (`erro:`, ponto final, `:` antes da mensagem) não é do endereço.
+    start = 1 if address.startswith(":") and not address.startswith("::") else 0
+    core = address[start:].rstrip(".")
+    if core.endswith(":") and not core.endswith("::"):
+        core = core[:-1]
+    line = match.string
+    before = line[match.start() - 1 : match.start()] if start == 0 else ""
+    after = line[match.end() : match.end() + 1]
+    # Um rótulo que termina em a-f ou algarismo (`remote:`, `ipv6:`) gruda a última letra no
+    # candidato, que pode até valer como endereço: o que vem depois do rótulo tem preferência.
+    label, _, unlabelled = core.partition(":")
+    target = _find_ipv6(unlabelled) if label and _is_word(before) else None
+    if target:
+        start, before = start + len(label) + 1, ""
+    else:
+        target = _find_ipv6(core)
+    # Pedaço de palavra (`std::abs`) não é endereço.
+    if (
+        target is None
+        or (_is_word(before) and not target.startswith(":"))
+        or (_is_word(after) and not target.endswith(":"))
+    ):
+        return found
+    return f"{address[:start]}{IP_MARK}{address[start + len(target) :]}"
+
+
+def _mask_excerpt_line(line: str) -> str:
+    # IPv6 sai primeiro: o caminho para em `:` e levaria só o começo de um endereço que viesse
+    # depois dele. E antes do IPv4, para `::ffff:192.0.2.1` sair inteiro.
+    line = _IPV6_CANDIDATE.sub(_mask_ipv6, line)
+    line = _PROFILE_PATH.sub(PATH_MARK, line)
+    line = _EXCERPT_EMAIL.sub(rf"\1{EMAIL_MARK}", line)
+    return _IPV4.sub(IP_MARK, line)
+
+
+def redact_excerpt(lines: Iterable[str], secrets: Iterable[str] = ()) -> list[str]:
+    """As linhas como podem ir para a API: sem segredos, perfis de usuário, e-mails e IPs.
+
+    Os segredos saem primeiro, sobre a linha original: um caminho mascarado antes poderia levar a
+    palavra que identifica o segredo. O registro local continua inteiro.
+    """
+    return [_mask_excerpt_line(line) for line in redact(lines, secrets)]
