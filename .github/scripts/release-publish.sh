@@ -71,7 +71,8 @@ publish() {
   done
   # A retomada de uma execução antiga não pode passar à frente de uma versão publicada depois: o "latest" voltaria
   # atrás e o manifesto dela, assinado agora, seria o mais novo.
-  published=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName') \
+  published=$(gh api 'repos/{owner}/{repo}/releases?per_page=100' --paginate \
+    | jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name') \
     || fail "não foi possível listar os Releases publicados."
   highest=$({ printf '%s\n' "$published" | tr -d '\r' | grep -E "$VERSION_TAG" || true; echo "$tag"; } | sort -V | tail -n1)
   if [ "$highest" != "$tag" ]; then

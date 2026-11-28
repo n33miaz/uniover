@@ -18,9 +18,12 @@ gh() {
       [ -n "$FAKE_RELEASE" ] || { echo 'release not found' >&2; return 1; }
       printf '%s\n' "$FAKE_RELEASE"
       ;;
-    'release list')
+    'api repos/{owner}/{repo}/releases?per_page=100')
       [ "$FAKE_LIST" != fail ] || return 1
       printf '%s\n' "$FAKE_LIST"
+      if [ "${3:-}" = --paginate ] && [ -n "$FAKE_NEXT_PAGE" ]; then
+        printf '%s\n' "$FAKE_NEXT_PAGE"
+      fi
       ;;
     'release download') return "$FAKE_DOWNLOAD_STATUS" ;;
     'release edit') return 0 ;;
@@ -57,13 +60,15 @@ run() {
   : > "$work/output"
   status=0
   (cd "$work" && FAKE_LOG="$work/log" FAKE_RELEASE="$FAKE_RELEASE" FAKE_LIST="$FAKE_LIST" \
+    FAKE_NEXT_PAGE="$FAKE_NEXT_PAGE" \
     FAKE_DOWNLOAD_STATUS="$FAKE_DOWNLOAD_STATUS" SIGNED="$SIGNED" GITHUB_OUTPUT="$work/output" \
     bash "$script" "$@") > "$work/stdout" 2>&1 || status=$?
 }
 
 reset() {
   FAKE_RELEASE=""
-  FAKE_LIST=$'v1.9.3\nv1.9.2'
+  FAKE_LIST='[{"tag_name":"v1.9.3","draft":false,"prerelease":false}]'
+  FAKE_NEXT_PAGE=""
   FAKE_DOWNLOAD_STATUS=0
   SIGNED=false
 }
@@ -85,6 +90,7 @@ expect() {
 published() { [ "$status" -eq 0 ] && grep -Fxq 'release edit v1.10.0 --draft=false' "$work/log"; }
 untouched() { [ "$status" -eq 0 ] && ! grep -Eq '^release (edit|upload|delete)' "$work/log"; }
 refused() { [ "$status" -ne 0 ] && ! grep -Eq '^release (edit|upload|delete)' "$work/log" && grep -q '::error::' "$work/stdout"; }
+refused_for_newer_version() { refused && grep -Fq "já existe a versão $1 publicada" "$work/stdout"; }
 downloaded() { grep -Fxq "release download v1.10.0 --pattern $manifest --dir manifest-dir" "$work/log"; }
 not_downloaded() { ! grep -q '^release download' "$work/log"; }
 reports() { [ "$status" -eq 0 ] && grep -Fxq "draft=$1" "$work/output"; }
@@ -104,12 +110,22 @@ reset; FAKE_RELEASE=$(release true $sum); run publish
 expect 'o checksum não vale como o APK' refused
 
 # publish: ordem das versões
-reset; FAKE_LIST=""; FAKE_RELEASE=$(release true $apk $sum); run publish
+reset; FAKE_LIST='[]'; FAKE_RELEASE=$(release true $apk $sum); run publish
 expect 'primeiro Release do repositório é publicado' published
-reset; FAKE_LIST=$'v1.9.0\nweb-assets-teste'; FAKE_RELEASE=$(release true $apk $sum); run publish
-expect 'a comparação é por versão (1.10 é maior que 1.9) e ignora outras tags' published
-reset; FAKE_LIST=$'v1.10.1\nv1.9.3'; FAKE_RELEASE=$(release true $apk $sum); run publish
+reset; FAKE_LIST='[
+  {"tag_name":"v1.9.0","draft":false,"prerelease":false},
+  {"tag_name":"web-assets-teste","draft":false,"prerelease":false},
+  {"tag_name":"v2.0.0","draft":true,"prerelease":false},
+  {"tag_name":"v3.0.0","draft":false,"prerelease":true}
+]'; FAKE_RELEASE=$(release true $apk $sum); run publish
+expect 'compara versões e ignora outras tags, rascunhos e pré-lançamentos' published
+reset; FAKE_LIST='[{"tag_name":"v1.10.1","draft":false,"prerelease":false}]'; FAKE_RELEASE=$(release true $apk $sum); run publish
 expect 'versão antiga não é publicada depois de uma maior' refused
+reset
+FAKE_LIST=$(printf 'v1.9.%s\n' {0..99} | jq -Rn '[inputs | {tag_name: ., draft: false, prerelease: false}]')
+FAKE_NEXT_PAGE='[{"tag_name":"v1.11.0","draft":false,"prerelease":false}]'
+FAKE_RELEASE=$(release true $apk $sum); run publish
+expect 'versão maior já publicada fora dos primeiros 100 impede a publicação' refused_for_newer_version v1.11.0
 reset; FAKE_LIST=fail; FAKE_RELEASE=$(release true $apk $sum); run publish
 expect 'sem a lista de publicados, fica em rascunho' refused
 

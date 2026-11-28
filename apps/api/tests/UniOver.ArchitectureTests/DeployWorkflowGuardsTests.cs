@@ -190,8 +190,13 @@ public partial class DeployWorkflowTests
         string[] steps =
         [
             "release-publish.sh inspect agent-manifest",
-            "sign_agent_manifest.py activation",
-            "\"$DRAFT\" != \"true\"",
+            """
+            if [ "$DRAFT" != "true" ]; then
+              echo "signed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            """.Replace("\n", "\n          ", StringComparison.Ordinal),
+            "sign_agent_manifest.py activation)",
             "gh release upload \"$tag\" agent-manifest/uniover-agent-manifest.json --clobber",
             "if: steps.release.outputs.draft == 'false'",
             "sign_agent_manifest.py verify",
