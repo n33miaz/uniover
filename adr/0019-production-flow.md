@@ -40,31 +40,9 @@ produção, enquanto entregas sem incremento de versão podem ser integradas par
   de produção. O Deploy processa uma execução por vez nesse grupo e mantém até 100 pendentes. O ensaio
   do alerta usa um grupo próprio.
 - O Deploy aplica migrações retrocompatíveis no Neon antes de acionar o Render para o commit da
-  execução. Após `/health/version` confirmar o SHA, as verificações do PWA e da API passarem e o build
-  do launcher terminar, o job `release` prepara o GitHub Release em rascunho para esse commit com a
-  entrada do changelog, o APK do launcher e seu SHA-256. Uma reexecução para o mesmo commit pode
-  retomar o rascunho, substituir o par do launcher e conferir os arquivos baixados do Release.
-- No rascunho, `sign-agent-manifest` usa `AGENT_SIGNING_KEY` do ambiente `production` para assinar
-  `uniover-agent-manifest.json`, anexá-lo e confirmar que o arquivo baixado é idêntico ao enviado.
-  A reexecução pode substituir o manifesto de uma tentativa anterior no rascunho. Um segredo
-  inválido bloqueia a publicação. Com chaves públicas embutidas no agente, a publicação também
-  exige que o segredo esteja cadastrado e corresponda a uma delas. Na fase de ativação com a lista
-  vazia, um segredo válido permite assinar e anexar o manifesto.
-  Se a lista estiver vazia e o segredo faltar, o job emite um aviso e a publicação pode seguir sem
-  manifesto. A ativação segue o [ADR 0018](0018-manifesto-assinado-do-agente.md).
-- Só o job `publish` torna o Release público, após o sucesso dos dois jobs anteriores. Ele exige o
-  APK e o SHA-256 com upload completo, além do manifesto quando a execução o assinou. O Release
-  permanece em rascunho se faltar um anexo exigido ou se já houver um Release estável de versão
-  superior. A tag `vX.Y.Z`, se ainda não existir, é criada no SHA confirmado ao publicar. Até a
-  publicação, o Release anterior continua em `latest`.
-- Se a reexecução encontrar o Release já público, `release` confere se a tag aponta para o SHA da
-  execução e verifica o SHA-256 do APK baixado com o checksum publicado. `sign-agent-manifest`
-  baixa o manifesto se o upload estiver completo e valida o arquivo sem usar o segredo de assinatura.
-  Com chaves embutidas, ele exige o manifesto para o commit da execução e aplica a mesma validação
-  do agente, incluindo a assinatura Ed25519. Com a lista vazia, a ausência do manifesto gera um
-  aviso e, se o arquivo existir, ele precisa ser um objeto JSON com o commit esperado. Uma falha
-  de download ou de validação faz a reexecução falhar. Os jobs preservam os anexos e o estado
-  público do Release.
+  execução. Após `/health/version` confirmar o SHA e as verificações do PWA e da API passarem, o job
+  `release` cria automaticamente a tag `vX.Y.Z` no commit publicado e o GitHub Release com a entrada do
+  changelog. Uma nova execução para o mesmo commit pode completar a publicação usando a tag existente.
 
 ## Consequências
 
