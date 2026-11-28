@@ -57,20 +57,43 @@ public class RequestLoggingTests
         var line = RequestLines(logs).Should().ContainSingle().Subject;
         line.Should().Contain("/api/v1/devices/agents/{agentId}/ws");
         line.Should().NotContain("pc-do-fulano");
+        var traceId = response.Headers.GetValues("X-Trace-Id").Single();
+        logs.Scopes.Should().Contain($"TraceId={traceId}");
+        logs.Scopes.Should().NotContain(scope => scope.Contains("RequestPath", StringComparison.Ordinal)
+            || scope.Contains("pc-do-fulano", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task AnUnknownPath_IsLoggedWithoutThePathItself()
+    [Theory]
+    [InlineData("/api/v1/nao-existe-segredo", "/api/{**path}")]
+    [InlineData("/nao-existe-segredo.txt", "(sem rota)")]
+    public async Task AnUnknownPath_IsLoggedWithoutThePathItself(string path, string route)
     {
         var (root, client, logs) = Start();
         await using var _r = root;
         using var _c = client;
 
-        using var response = await client.GetAsync("/api/v1/nao-existe-segredo", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         var line = RequestLines(logs).Should().ContainSingle().Subject;
+        line.Should().Contain($"HTTP GET {route} respondeu 404");
         line.Should().NotContain("nao-existe-segredo");
+        logs.Scopes.Should().NotContain(scope => scope.Contains("nao-existe-segredo", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnUnhandledExceptionLogsTheOriginalRouteTemplate()
+    {
+        var (root, client, logs) = Start();
+        await using var _r = root;
+        using var _c = client;
+
+        using var response = await client.GetAsync("/api/test/boom/valor-privado", TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        var line = logs.Lines.Should().ContainSingle(l => l.Contains("GlobalExceptionHandler:", StringComparison.Ordinal)).Subject;
+        line.Should().Contain("GET /api/test/boom/{value}").And.NotContain("valor-privado");
+        RequestLines(logs).Should().ContainSingle().Subject.Should().Contain("GET /api/test/boom/{value}");
     }
 
     [Fact]

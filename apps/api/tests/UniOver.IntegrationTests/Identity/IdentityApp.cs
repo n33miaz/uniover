@@ -408,19 +408,24 @@ internal sealed class IdentityApp : IAsyncDisposable
 }
 
 /// <summary>Guarda o texto de todo log escrito durante o teste, para provar que segredo nenhum aparece nele.</summary>
-internal sealed class CapturingLoggerProvider : ILoggerProvider
+internal sealed class CapturingLoggerProvider : ILoggerProvider, ISupportExternalScope
 {
     private readonly ConcurrentQueue<string> _lines = new();
+    private readonly ConcurrentQueue<string> _scopes = new();
+    private IExternalScopeProvider? _scopeProvider;
 
     public IReadOnlyList<string> Lines => [.. _lines];
+    public IReadOnlyList<string> Scopes => [.. _scopes];
 
-    public ILogger CreateLogger(string categoryName) => new CapturingLogger(categoryName, _lines);
+    public void SetScopeProvider(IExternalScopeProvider scopeProvider) => _scopeProvider = scopeProvider;
+
+    public ILogger CreateLogger(string categoryName) => new CapturingLogger(categoryName, this);
 
     public void Dispose()
     {
     }
 
-    private sealed class CapturingLogger(string category, ConcurrentQueue<string> lines) : ILogger
+    private sealed class CapturingLogger(string category, CapturingLoggerProvider provider) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
@@ -430,7 +435,18 @@ internal sealed class CapturingLoggerProvider : ILoggerProvider
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             ArgumentNullException.ThrowIfNull(formatter);
-            lines.Enqueue($"{logLevel} {category}: {formatter(state, exception)} {exception}");
+            provider._lines.Enqueue($"{logLevel} {category}: {formatter(state, exception)} {exception}");
+            provider._scopeProvider?.ForEachScope(static (scope, scopes) =>
+            {
+                scopes.Enqueue(scope?.ToString() ?? "");
+                if (scope is IEnumerable<KeyValuePair<string, object?>> properties)
+                {
+                    foreach (var (key, value) in properties)
+                    {
+                        scopes.Enqueue($"{key}={value}");
+                    }
+                }
+            }, provider._scopes);
         }
     }
 }

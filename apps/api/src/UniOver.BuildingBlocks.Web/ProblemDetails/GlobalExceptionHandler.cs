@@ -15,8 +15,8 @@ internal sealed partial class GlobalExceptionHandler(
     IHostEnvironment environment,
     ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
-    [LoggerMessage(Level = LogLevel.Error, Message = "Exceção não tratada em {Method} {Path}")]
-    private static partial void LogUnhandled(ILogger logger, Exception exception, string method, string path);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Exceção não tratada em {Method} {Route}")]
+    private static partial void LogUnhandled(ILogger logger, Exception exception, string method, string route);
 
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
@@ -44,7 +44,9 @@ internal sealed partial class GlobalExceptionHandler(
             });
         }
 
-        LogUnhandled(logger, exception, httpContext.Request.Method, httpContext.Request.Path);
+        // O middleware limpa o endpoint atual antes de chamar o tratador e guarda o original na feature.
+        var endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint;
+        LogUnhandled(logger, exception, httpContext.Request.Method, RequestLoggingExtensions.RouteTemplate(endpoint));
 
         httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
         var problem = new Microsoft.AspNetCore.Mvc.ProblemDetails

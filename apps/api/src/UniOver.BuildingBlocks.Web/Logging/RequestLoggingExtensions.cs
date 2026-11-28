@@ -32,11 +32,15 @@ public static class RequestLoggingExtensions
     /// <summary>Cabeçalho de resposta com o identificador da requisição, o mesmo que aparece no log e no <c>traceId</c> do erro.</summary>
     public const string TraceHeader = "X-Trace-Id";
 
+    internal static string RouteTemplate(Endpoint? endpoint) =>
+        (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "(sem rota)";
+
     public static IServiceCollection AddUniOverRequestLogging(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
+        services.AddSingleton<IExternalScopeProvider, RequestLoggingScopeProvider>();
         services.AddOptions<RequestLoggingOptions>()
             .Bind(configuration.GetSection(RequestLoggingOptions.SectionName))
             .Validate(RequestLoggingOptions.IsValid, "RequestLogging:SlowMilliseconds fora do permitido (100 a 600000).")
@@ -89,7 +93,7 @@ internal sealed partial class RequestLoggingMiddleware(
 
     private void Write(HttpContext context, RouteEndpoint? endpoint, TimeSpan elapsed)
     {
-        var route = endpoint?.RoutePattern.RawText ?? "(sem rota)";
+        var route = RequestLoggingExtensions.RouteTemplate(endpoint);
         var method = context.Request.Method;
         var status = context.Response.StatusCode;
         var milliseconds = (long)elapsed.TotalMilliseconds;
