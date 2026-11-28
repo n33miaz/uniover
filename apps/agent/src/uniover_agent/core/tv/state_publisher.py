@@ -80,6 +80,15 @@ class TvStatePublisher:
         connection: Connection = state.connection
         if connection == "not_paired" and not self._reports_not_paired():
             return "disconnected"
+        if (
+            connection == "disconnected"
+            and state.mode in {"off", "standby"}
+            and self._reports_mode()
+        ):
+            # A sondagem viu a TV desligada ou em standby depois de o controle não abrir: com o
+            # `mode` junto, a API mostra esse modo. Sem ele (API anterior, ou antes de responder os
+            # recursos) `hibernating` viraria uma TV pronta, então segue `disconnected`.
+            return "hibernating"
         return connection
 
     async def aclose(self) -> None:

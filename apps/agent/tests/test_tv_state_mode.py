@@ -27,18 +27,21 @@ from uniover_agent.core.api_features import TV_STATE_MODE_FEATURE, WAKING_FEATUR
 from uniover_agent.core.domain import TvMode
 from uniover_agent.core.tv.livre import PACKAGE, LivreError, LivreStateFile, PhotoStaging, TvLivre
 from uniover_agent.core.tv.presence import TvPresenceStatus
+from uniover_agent.core.tv.session import SLEEP_SCREEN_UNBOUNDED_SECONDS
 from uniover_agent.ports import TvNotPaired, TvUnreachable
 
 AGENT_ID = "pc-casa"
 
 
 class Rig:
-    def __init__(self, remote: FakeTvRemote | None = None) -> None:
+    def __init__(
+        self, remote: FakeTvRemote | None = None, *, hibernate_seconds: float = 100_000
+    ) -> None:
         self.clock = FakeClock()
         self.remote = remote or FakeTvRemote()
         self.network = True
         self.manager = TvSessionManager(
-            self.clock, self.remote, liveness=self._liveness, hibernate_seconds=100_000
+            self.clock, self.remote, liveness=self._liveness, hibernate_seconds=hibernate_seconds
         )
         self.states: list[TvState] = []
         self.manager.subscribe(self.states.append)
@@ -274,9 +277,12 @@ async def test_another_app_or_a_power_off_ends_sleep() -> None:
 
 
 async def test_hibernating_the_control_keeps_the_sleep_screen() -> None:
-    rig = await asleep()
-    rig.clock.advance(100_000)
+    rig = Rig(hibernate_seconds=60)
+    await rig.manager.wake()
+    rig.manager.sleep_screen_opened(PACKAGE, None)
+    rig.clock.advance(60)
     await rig.manager.hibernate_if_idle()
+    assert rig.states[-1].connection == "hibernating"
     assert rig.states[-1].mode == "sleep"
     await rig.manager.wake()
     assert rig.mode() == "sleep"
@@ -293,6 +299,19 @@ async def test_the_sleep_time_limit_is_published_by_the_watch_loop() -> None:
     await asyncio.gather(runner, return_exceptions=True)
     assert rig.states[-1].mode is None
     assert rig.status() == "ready"
+
+
+async def test_sleep_without_a_time_limit_does_not_outlive_its_proof() -> None:
+    # Com o controle hibernando, a saída pelo controle físico para a tela inicial do mesmo pacote
+    # não chega ao agente: a sondagem só diz que a TV atende.
+    rig = Rig()
+    rig.manager.sleep_screen_opened(PACKAGE, None)
+    rig.clock.advance(SLEEP_SCREEN_UNBOUNDED_SECONDS - 1)
+    rig.manager.note_probe("reachable")
+    assert rig.states[-1].mode == "sleep"
+    rig.clock.advance(1)
+    rig.manager.note_probe("reachable")
+    assert rig.states[-1].mode is None
 
 
 async def test_tv_livre_tells_the_session_about_the_sleep_screen(tmp_path: Path) -> None:
@@ -316,14 +335,15 @@ async def test_tv_livre_tells_the_session_about_the_sleep_screen(tmp_path: Path)
 @pytest.mark.parametrize(
     ("level", "configured", "expires_after"),
     [
-        (None, 0, None),  # launcher antigo, sono ilimitado: o pedido de 1 minuto é ignorado
+        # Launcher antigo, sono ilimitado: o pedido de 1 minuto é ignorado e vale o teto da marca.
+        (None, 0, int(SLEEP_SCREEN_UNBOUNDED_SECONDS)),
         (None, 5, 300),
         (2, 0, 60),
         (2, 5, 60),
     ],
 )
 async def test_the_reported_sleep_time_is_the_one_the_launcher_applies(
-    tmp_path: Path, level: int | None, configured: int, expires_after: int | None
+    tmp_path: Path, level: int | None, configured: int, expires_after: int
 ) -> None:
     rig = Rig()
     android = FakeAndroid()
@@ -340,14 +360,10 @@ async def test_the_reported_sleep_time_is_the_one_the_launcher_applies(
     config = f'{{"sleep":{{"maxMinutes":{configured}}}}}'
     await livre.run({"action": "apply", "revision": 1, "configJson": config})
     await livre.run({"action": "sleep", "minutes": 1})
-    if expires_after is None:
-        rig.clock.advance(100_000)
-        assert rig.mode() == "sleep"
-    else:
-        rig.clock.advance(expires_after - 1)
-        assert rig.mode() == "sleep"
-        rig.clock.advance(1)
-        assert rig.mode() is None
+    rig.clock.advance(expires_after - 1)
+    assert rig.mode() == "sleep"
+    rig.clock.advance(1)
+    assert rig.mode() is None
     await rig.manager.settle()
 
 
@@ -518,6 +534,42 @@ async def test_new_agent_with_old_api_omits_mode() -> None:
         "app": None,
         "connection": "hot",
     }
+
+
+@pytest.mark.parametrize(
+    ("advertised", "expected"),
+    [
+        (frozenset(), {"connection": "disconnected"}),
+        (frozenset({TV_STATE_MODE_FEATURE}), {"connection": "hibernating", "mode": "standby"}),
+    ],
+)
+async def test_a_failed_open_is_only_shown_hibernating_together_with_the_mode(
+    advertised: frozenset[str], expected: dict[str, str]
+) -> None:
+    rig = Rig()
+    rig.remote.connect_errors = [TvUnreachable("sem resposta") for _ in range(4)]
+    await failed_open(rig)
+    rig.manager.note_probe("standby")
+
+    async def fetch() -> frozenset[str]:
+        return advertised
+
+    clock = FakeClock()
+    features = ApiFeatures(fetch, clock)
+    transport = FakeTransport()
+    envelopes = EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), clock)
+    publisher = TvStatePublisher(
+        transport, envelopes, reports_mode=lambda: features.supports(TV_STATE_MODE_FEATURE)
+    )
+    # Antes de a API responder os recursos, e na API anterior, a TV não pode parecer pronta.
+    await publisher.announce(rig.manager.snapshot())
+    assert await features.refresh()
+    await publisher.announce(rig.manager.snapshot())
+    bodies = [message["body"] for message in transport.sent]
+    assert bodies[0]["connection"] == "disconnected"
+    assert "mode" not in bodies[0]
+    assert {key: bodies[1][key] for key in expected} == expected
+    assert ("mode" in bodies[1]) == ("mode" in expected)
 
 
 @pytest.mark.parametrize("mode", ["off", "standby", "sleep"])
