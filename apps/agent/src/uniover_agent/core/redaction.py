@@ -129,11 +129,11 @@ _PROFILE_ROOT = (
     r"|(?<![A-Za-z0-9_./-])/+(?:home|Users|root))[\\/]+"
 )
 # O nome do perfil e os arquivos podem ter espaço, apóstrofo, vírgula e parênteses. Entre aspas
-# simples o caminho vai até a aspa que o fecha (a seguida de letra ou barra é parte do nome). Nos
-# outros casos vai até aspas duplas, `:`, o próximo caminho com unidade ou o fim da linha:
-# esconder texto a mais é o lado seguro.
+# simples, usa a última aspa que pode fechar o caminho, pois até um apóstrofo seguido de espaço
+# pode fazer parte do nome. Sem fechamento reconhecível, mascara até o fim da linha. Fora de
+# aspas simples, para em aspas duplas, `:`, no próximo caminho com unidade ou no fim da linha.
 _PROFILE_PATH = re.compile(
-    rf"(?<=')(?:{_PROFILE_ROOT})(?:[^'\r\n]|'(?=[\w\\/]))*"
+    rf"(?<='){_PROFILE_ROOT}(?:[^\r\n]*(?='(?![\w\\/]))|[^\r\n]*)"
     rf"|(?:{_PROFILE_ROOT})(?:(?![A-Za-z]:[\\/])[^\"<>|*?:\r\n])*"
 )
 # Aceita nome acentuado, apóstrofo e `%40` (endereço dentro de uma URL). A aspa que abre fica.
@@ -157,12 +157,14 @@ def _is_ipv6(text: str) -> bool:
     return True
 
 
-def _find_ipv6(text: str) -> str | None:
-    """O endereço no começo de `text`: inteiro ou sem uma porta colada (sem colchetes)."""
-    if _is_ipv6(text):
+def _find_ipv6(text: str, after: str) -> str | None:
+    """O endereço no começo do candidato, sem a porta ou a mensagem que vier colada."""
+    # Pedaço de palavra (`std::abs`) não é endereço.
+    if (not _is_word(after) or text.endswith(":")) and _is_ipv6(text):
         return text
-    unported, _, port = text.rpartition(":")
-    return unported if port.isdigit() and _is_ipv6(unported) else None
+    # O último campo pode ser uma porta ou o começo de uma mensagem como `:Connection`.
+    address, _, suffix = text.rpartition(":")
+    return address if suffix.isalnum() and _is_ipv6(address) else None
 
 
 def _mask_ipv6(match: re.Match[str]) -> str:
@@ -181,17 +183,13 @@ def _mask_ipv6(match: re.Match[str]) -> str:
     # Um rótulo que termina em a-f ou algarismo (`remote:`, `ipv6:`) gruda a última letra no
     # candidato, que pode até valer como endereço: o que vem depois do rótulo tem preferência.
     label, _, unlabelled = core.partition(":")
-    target = _find_ipv6(unlabelled) if label and _is_word(before) else None
+    target = _find_ipv6(unlabelled, after) if label and _is_word(before) else None
     if target:
         start, before = start + len(label) + 1, ""
     else:
-        target = _find_ipv6(core)
+        target = _find_ipv6(core, after)
     # Pedaço de palavra (`std::abs`) não é endereço.
-    if (
-        target is None
-        or (_is_word(before) and not target.startswith(":"))
-        or (_is_word(after) and not target.endswith(":"))
-    ):
+    if target is None or (_is_word(before) and not target.startswith(":")):
         return found
     return f"{address[:start]}{IP_MARK}{address[start + len(target) :]}"
 
