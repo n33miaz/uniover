@@ -35,6 +35,7 @@ que o código é como é, sem precisar adivinhar.
 | [0016](0016-atualizacao-do-agente.md) | Atualização do agente: canal, pacote conferido, prova antes de confiar | Proposto |
 | [0017](0017-instalacao-por-usuario-no-windows.md) | Instalação por usuário e pastas do agente no Windows | Proposto |
 | [0018](0018-manifesto-assinado-do-agente.md) | Manifesto assinado para atualização do agente | Aceito |
-| [0019](0019-production-flow.md) | Fluxo de produção pela `develop` | Proposto |
+| [0019](0019-production-flow.md) | Fluxo de produção pela `develop` | Aceito |
 | [0020](0020-armazenamento-local-da-caixa-de-videos.md) | Armazenamento local da caixa de vídeos | Proposto |
 | [0021](0021-controle-e-tela-do-pc-em-devices.md) | Controle e tela do PC como fatia de Devices | Proposto |
+| [0022](0022-assinatura-e-publicacao-do-release.md) | Assinatura do manifesto antes da publicação do Release | Proposto |
