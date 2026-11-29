@@ -1487,6 +1487,106 @@ public sealed class PcRtcTests(PostgresFixture postgres)
         (await db.PairingAudit.CountAsync(a => a.Event == "pc_direct_opened", Ct)).Should().Be(0);
     }
 
+    // ---- o cancelamento da oferta: a limpeza não depende de a requisição sobreviver ----
+
+    [Fact]
+    public async Task AnOfferCancelledWhileTheAgentHasNotAnswered_LeavesTheRegistry_AndTheAgentIsToldToClose()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectDirectAsync(app);
+        var userId = await OwnerIdAsyncFromToken(app);
+        var registry = app.App.Services.GetRequiredService<PcRtcSessions>();
+        await using var scope = app.App.Services.CreateAsyncScope();
+        var handler = scope.ServiceProvider.GetRequiredService<PcRtcHandler>();
+        using var cancelled = new CancellationTokenSource();
+
+        // A página fechou enquanto o agente ainda decidia: a requisição cai com a sessão já registrada.
+        var offering = handler.OfferAsync(
+            userId, true, null, TimeSpan.FromMinutes(10), new PcRtcOfferRequest(FakeSdp),
+            new UniOver.Modules.Devices.Security.ClientInfo(null, null), cancelled.Token);
+        var offer = (await agent.ReceiveAsync())!.Value;
+        var sessionId = offer.GetProperty("body").GetProperty("sessionId").GetGuid();
+        registry.Get(sessionId, userId, negotiating: false).Should().NotBeNull("a sessão é registrada antes de a oferta sair");
+
+        cancelled.Cancel();
+
+        await FluentActions.Awaiting(() => offering).Should().ThrowAsync<OperationCanceledException>();
+        registry.Get(sessionId, userId, negotiating: false).Should().BeNull("o cancelamento limpa o registro");
+        await ExpectRevokedCloseAsync(agent, sessionId);
+    }
+
+    [Fact]
+    public async Task AnOfferCancelledAfterTheAgentAccepted_LeavesTheRegistry_AndTheAgentIsToldToClose()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectDirectAsync(app);
+        var userId = await OwnerIdAsyncFromToken(app);
+        var registry = app.App.Services.GetRequiredService<PcRtcSessions>();
+        // Um canal já aberto: o aviso `replaced` dele é a prova de que a API processou o aceite da oferta nova.
+        var (first, _) = await OpenAsync(app, agent);
+        var firstId = first.GetProperty("sessionId").GetGuid();
+        await using var scope = app.App.Services.CreateAsyncScope();
+        var handler = scope.ServiceProvider.GetRequiredService<PcRtcHandler>();
+        using var cancelled = new CancellationTokenSource();
+
+        var offering = handler.OfferAsync(
+            userId, true, null, TimeSpan.FromMinutes(10), new PcRtcOfferRequest(FakeSdp),
+            new UniOver.Modules.Devices.Security.ClientInfo(null, null), cancelled.Token);
+        var offer = (await agent.ReceiveAsync())!.Value;
+        var sessionId = offer.GetProperty("body").GetProperty("sessionId").GetGuid();
+
+        // O agente aceita (cria o par) e a resposta SDP não vem: a API espera a folga do aceite quando a requisição cai.
+        await agent.SendTextAsync(agent.Envelope(
+            "command.result.v1", new JsonObject { ["ok"] = true }, offer.GetProperty("id").GetGuid()));
+        var replaced = (await agent.ReceiveAsync())!.Value;
+        replaced.GetProperty("body").GetProperty("sessionId").GetGuid().Should().Be(firstId, "o aceite já foi processado");
+
+        cancelled.Cancel();
+
+        await FluentActions.Awaiting(() => offering).Should().ThrowAsync<OperationCanceledException>();
+        registry.Get(sessionId, userId, negotiating: false).Should().BeNull("o canal que o app nunca recebeu não fica no registro");
+        await ExpectRevokedCloseAsync(agent, sessionId);
+    }
+
+    [Fact]
+    public async Task AScreenOfferCancelledOnTheWay_LogsTheReason_WithoutSdpOrToken()
+    {
+        await using var app = await StartScreenAppAsync();
+        await using var agent = await ConnectScreenReconcilingAsync(app);
+        var (parent, parentOffer) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var userId = await OwnerIdAsyncFromToken(app);
+        var registry = app.App.Services.GetRequiredService<PcRtcSessions>();
+
+        // Fora de um pedido HTTP o leitor não vê o aparelho; o contexto fabricado é o do login que abriu o canal pai.
+        var family = SessionOf(app.Login);
+        var accessor = app.App.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+        accessor.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [new System.Security.Claims.Claim(UniOverAuth.SessionClaim, family.ToString())], authenticationType: "Test")),
+        };
+
+        await using var scope = app.App.Services.CreateAsyncScope();
+        var handler = scope.ServiceProvider.GetRequiredService<PcRtcHandler>();
+        using var cancelled = new CancellationTokenSource();
+
+        var offering = handler.OfferAsync(
+            userId, true, family, TimeSpan.FromMinutes(10),
+            new PcRtcOfferRequest(FakeSdp, ScreenScopes, ParentSessionId: parentId),
+            new UniOver.Modules.Devices.Security.ClientInfo(null, null), cancelled.Token);
+        var offer = (await agent.ReceiveAsync())!.Value;
+        var screenId = ScreenIdOf(offer);
+
+        cancelled.Cancel();
+
+        await FluentActions.Awaiting(() => offering).Should().ThrowAsync<OperationCanceledException>();
+        registry.Get(screenId, userId, negotiating: false).Should().BeNull();
+        await ExpectRevokedCloseAsync(agent, screenId);
+        ExpectScreenRefusalLogged(app, "cancelled", parentId, screenId, SecretsOf(parent, parentOffer, offer));
+        accessor.HttpContext = null;
+    }
+
     [Fact]
     public async Task TheOffer_IsRefusedWith401_WhenLessThanTheFloorRemainsOnTheAccessToken_AndGrantsWhatRemainsAboveIt()
     {
