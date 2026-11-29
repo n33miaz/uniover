@@ -1258,6 +1258,40 @@ describe('Tela do PC (página)', () => {
       return { request, exit, leaveBySystem };
     }
 
+    /** Fullscreen API que só atende o pedido quando o teste manda, como um navegador que demora a conceder. */
+    function installPendingFullscreen() {
+      let element: Element | null = null;
+      let waiting: (() => void) | null = null;
+      const hold = (target: Element, resolve: () => void) => {
+        waiting = () => {
+          waiting = null;
+          element = target;
+          document.dispatchEvent(new Event('fullscreenchange'));
+          resolve();
+        };
+      };
+      const request = vi.fn(function (this: Element) {
+        return new Promise<void>((resolve) => hold(this, resolve));
+      });
+      const exit = vi.fn(() => {
+        element = null;
+        document.dispatchEvent(new Event('fullscreenchange'));
+        return Promise.resolve();
+      });
+      Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
+        value: request,
+        configurable: true,
+      });
+      Object.defineProperty(document, 'exitFullscreen', { value: exit, configurable: true });
+      Object.defineProperty(document, 'fullscreenElement', {
+        get: () => element,
+        configurable: true,
+      });
+      /** O navegador concede o pedido que estava pendente. */
+      const grant = () => waiting?.();
+      return { request, exit, grant };
+    }
+
     afterEach(() => {
       delete (HTMLElement.prototype as { requestFullscreen?: unknown }).requestFullscreen;
       delete (document as { exitFullscreen?: unknown }).exitFullscreen;
@@ -1395,6 +1429,54 @@ describe('Tela do PC (página)', () => {
       await flush();
       fixture.detectChanges();
       expect(shell().classList).toContain('pseudo');
+    });
+
+    it('leaves the CSS-covered full screen with Escape when the browser accepts the request and never enters', async () => {
+      // Navegador que resolve o pedido sem entrar: o elemento nunca é o da tela cheia dele, e o Esc não vem do navegador.
+      Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
+        value: vi.fn(() => Promise.resolve()),
+        configurable: true,
+      });
+      const { fullscreenButton, shell, click, fixture } = await live();
+      click(fullscreenButton());
+      await flush();
+      fixture.detectChanges();
+      expect(shell().classList).toContain('full');
+      expect(shell().classList).not.toContain('pseudo');
+      shell().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      fixture.detectChanges();
+      expect(shell().classList).not.toContain('full');
+      expect(fullscreenButton().textContent).toContain('Tela cheia');
+      expect(fullscreenButton().getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('exits a full screen the browser grants after the page already left it', async () => {
+      const api = installPendingFullscreen();
+      const { fullscreenButton, shell, click } = await live();
+      click(fullscreenButton());
+      expect(shell().classList).toContain('full');
+      // Sai antes de o pedido ser atendido: ainda não há tela cheia nativa a desfazer.
+      click(fullscreenButton());
+      expect(shell().classList).not.toContain('full');
+      expect(api.exit).not.toHaveBeenCalled();
+      // O navegador concede tarde: a página, que marcou a saída, desfaz a tela cheia.
+      api.grant();
+      await flush();
+      expect(api.exit).toHaveBeenCalledOnce();
+      expect(document.fullscreenElement).toBeNull();
+    });
+
+    it('exits a full screen the browser grants after the page was left', async () => {
+      const api = installPendingFullscreen();
+      const { fullscreenButton, click, fixture } = await live();
+      click(fullscreenButton());
+      fixture.destroy();
+      expect(api.exit).not.toHaveBeenCalled();
+      // O pedido pendente se resolve depois de a página sair: a tela cheia concedida tarde é desfeita.
+      api.grant();
+      await flush();
+      expect(api.exit).toHaveBeenCalledOnce();
+      expect(document.fullscreenElement).toBeNull();
     });
 
     it('the zoom survives entering full screen', async () => {

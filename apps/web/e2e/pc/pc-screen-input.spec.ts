@@ -185,7 +185,9 @@ test.describe('tela do PC: digitar e tela cheia', () => {
     const canvas = (await page.locator('canvas[aria-label="Tela do PC"]').boundingBox())!;
     expect(canvas.width).toBeGreaterThan(100);
     expect(canvas.height).toBeGreaterThan(50);
-    await exitButton(page).click();
+    // O navegador não entrou em tela cheia, então não fica com o Esc: ele é da página, que fecha a cobertura.
+    await page.keyboard.press('Escape');
     await expect(enterButton(page)).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.shell')).not.toHaveClass(/full/);
   });
 });
