@@ -24,6 +24,8 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18")
         .WithCommand("-c", $"max_connections={MaxConnections}")
+        // Rótulo para uma limpeza externa achar containers órfãos quando o processo de teste morre sem o Dispose.
+        .WithLabel("uniover.tests", "1")
         // O /dev/shm padrão do container (64 MB) acaba quando consultas paralelas simultâneas pedem memória compartilhada
         // (53100 "could not resize shared memory segment"): os testes de concorrência derrubavam as classes seguintes.
         .WithCreateParameterModifier(parameters => parameters.HostConfig!.ShmSize = 512L * 1024 * 1024)
@@ -55,7 +57,65 @@ public sealed class PostgresFixture : IAsyncLifetime
         await ExecuteAsync(admin, $"CREATE ROLE {RuntimeRole} LOGIN PASSWORD '{_runtimePassword}'");
     }
 
-    public async ValueTask DisposeAsync() => await _container.DisposeAsync();
+    // Bancos criados e ainda não apagados, com o teste que os pediu (null quando criados fora de um teste, por exemplo
+    // por um fixture de classe: esses só saem no fim da coleção). A coleção roda em fila, então sem concorrência de
+    // testes; o lock só protege a lista.
+    private readonly List<(string Name, string? TestId)> _created = [];
+    private readonly object _createdLock = new();
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await DropDatabasesAsync(_ => true);
+        }
+        finally
+        {
+            await _container.DisposeAsync();
+        }
+    }
+
+    /// <summary>Diz se o banco ainda existe no servidor (consulta a <c>pg_database</c>).</summary>
+    public async Task<bool> DatabaseExistsAsync(string name)
+    {
+        await using var admin = new NpgsqlConnection(_container.GetConnectionString());
+        await admin.OpenAsync();
+        await using var command = new NpgsqlCommand("SELECT count(*) FROM pg_database WHERE datname = @name", admin);
+        command.Parameters.AddWithValue("name", name);
+        return Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture) > 0;
+    }
+
+    // Apaga os bancos escolhidos. Os pools do Npgsql são fechados antes e o DROP usa FORCE, então uma conexão ociosa
+    // que sobrou não impede a remoção. Falha ao apagar não pode derrubar o teste: o container é descartável.
+    private async Task DropDatabasesAsync(Func<string?, bool> shouldDrop)
+    {
+        List<string> names;
+        lock (_createdLock)
+        {
+            names = _created.Where(c => shouldDrop(c.TestId)).Select(c => c.Name).ToList();
+            _created.RemoveAll(c => names.Contains(c.Name));
+        }
+
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        NpgsqlConnection.ClearAllPools();
+        try
+        {
+            await using var admin = new NpgsqlConnection(_container.GetConnectionString());
+            await admin.OpenAsync();
+            foreach (var name in names)
+            {
+                await ExecuteAsync(admin, $"DROP DATABASE IF EXISTS {name} WITH (FORCE)");
+            }
+        }
+        catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
+        {
+            // Só perde espaço em disco até o container ser removido.
+        }
+    }
 
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
         Justification = "Nome do banco gerado a partir de um GUID e senhas geradas aqui; container descartável de teste.")]
@@ -64,6 +124,10 @@ public sealed class PostgresFixture : IAsyncLifetime
         // Os testes da coleção rodam em fila: ao pedir um banco novo, o do teste anterior já acabou e os pools dele (um
         // por string de conexão) só seguram conexões ociosas. Fechá-los aqui vale também para as classes que não fecham
         // os próprios (guardas, outbox, idempotência, persistência da borda), sem depender de cada uma lembrar.
+        // Os bancos dos testes anteriores já acabaram: apaga-os agora, para o disco do container não crescer com a
+        // quantidade de testes. Os do teste atual (ele pode pedir mais de um) ficam até o próximo teste.
+        var currentTest = TestContext.Current.Test?.UniqueID;
+        await DropDatabasesAsync(testId => testId is not null && testId != currentTest);
         NpgsqlConnection.ClearAllPools();
 
         var name = "t" + Guid.NewGuid().ToString("N");
@@ -73,6 +137,10 @@ public sealed class PostgresFixture : IAsyncLifetime
         await ExecuteAsync(admin, $"CREATE DATABASE {name} OWNER {OwnerRole}");
         await ExecuteAsync(admin, $"REVOKE ALL ON DATABASE {name} FROM PUBLIC");
         await ExecuteAsync(admin, $"GRANT CONNECT ON DATABASE {name} TO {RuntimeRole}");
+        lock (_createdLock)
+        {
+            _created.Add((name, currentTest));
+        }
 
         return new TestDatabase(
             name,
