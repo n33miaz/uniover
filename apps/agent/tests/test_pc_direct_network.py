@@ -1,5 +1,6 @@
 """Que endereços o canal direto aceita e oferece: só os da rede local, dos dois lados."""
 
+import ipaddress
 from dataclasses import dataclass
 
 import pytest
@@ -11,6 +12,7 @@ from uniover_agent.adapters.pc_direct_network import (
     lan_host_addresses,
 )
 from uniover_agent.core.pc import lan
+from uniover_agent.core.pc.lan import parse_extra_range
 
 
 @pytest.mark.parametrize(
@@ -230,3 +232,80 @@ def test_a_udp_candidate_on_the_local_network_is_accepted(line: str) -> None:
 )
 def test_other_candidates_are_refused(line: str) -> None:
     assert not candidate_is_lan(line)
+
+
+# ---- faixas extras (VPN) configuradas ----------------------------------------------------------
+
+CGNAT = (ipaddress.ip_network("100.64.0.0/10"),)
+
+
+@pytest.mark.parametrize(
+    "cidr",
+    [
+        "100.64.0.0/10",
+        "100.100.0.0/16",
+        "192.168.50.0/24",
+        "10.1.0.0/16",
+        "fd00::/8",
+        "fd12:3456::/48",
+    ],
+)
+def test_a_valid_extra_range_parses(cidr: str) -> None:
+    assert parse_extra_range(cidr) == ipaddress.ip_network(cidr)
+
+
+@pytest.mark.parametrize(
+    "cidr",
+    [
+        "não é um cidr",  # valor inválido
+        "100.64.0.0/33",  # prefixo impossível
+        "100.64.0.5/10",  # bits de host no CIDR (leitura estrita)
+        "8.8.8.0/24",  # faixa pública
+        "203.0.113.0/24",  # faixa pública
+        "10.0.0.0/8",  # mais ampla que o /10 do CGNAT
+        "100.64.0.0/9",  # mais ampla que o /10 do CGNAT
+        "0.0.0.0/0",  # a internet inteira
+        "2001:db8::/32",  # IPv6 fora de ULA
+        "::/0",  # a internet inteira (IPv6)
+        "",
+    ],
+)
+def test_an_invalid_extra_range_is_refused(cidr: str) -> None:
+    assert parse_extra_range(cidr) is None
+
+
+def test_a_cgnat_address_is_accepted_only_with_the_configured_range() -> None:
+    assert not is_lan_address("100.64.0.5")
+    assert is_lan_address("100.64.0.5", CGNAT)
+    # Fora da faixa configurada, segue recusado.
+    assert not is_lan_address("100.128.0.1", CGNAT)
+    # A faixa extra não dispensa as recusas de sempre.
+    assert not is_lan_address("8.8.8.8", CGNAT)
+    assert not is_lan_address("127.0.0.1", CGNAT)
+    assert not is_lan_address("exemplo.com", CGNAT)
+
+
+def test_a_cgnat_candidate_is_kept_only_with_the_configured_range() -> None:
+    line = "candidate:1 1 udp 1 100.64.1.1 5000 typ host"
+    assert not candidate_is_lan(line)
+    assert candidate_is_lan(line, CGNAT)
+    # TCP e relay seguem recusados mesmo dentro da faixa.
+    assert not candidate_is_lan("candidate:2 1 tcp 1 100.64.1.1 9 typ host tcptype active", CGNAT)
+    assert not candidate_is_lan("candidate:3 1 udp 1 100.64.1.1 3478 typ relay", CGNAT)
+
+
+def test_the_offer_keeps_the_cgnat_candidate_only_with_the_configured_range() -> None:
+    def addresses(lines: list[str]) -> list[str]:
+        return [line.split()[4] for line in lines if line.startswith("a=candidate")]
+
+    assert "100.64.1.1" not in addresses(filter_offer_candidates(OFFER_LINES))
+    assert "100.64.1.1" in addresses(filter_offer_candidates(OFFER_LINES, CGNAT))
+
+
+def test_the_extra_range_does_not_widen_what_the_agent_offers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A faixa extra vale só para a aceitação do canal direto; o que o agente oferece (e as demais
+    # rotinas de rede) segue sem a VPN: a interface Tailscale não entra.
+    monkeypatch.setattr("ifaddr.get_adapters", adapters)
+    assert "100.101.102.103" not in lan_host_addresses(True, True)

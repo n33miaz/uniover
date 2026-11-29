@@ -35,7 +35,7 @@ from uniover_agent.adapters.pc_windows import (
 from uniover_agent.adapters.stall_dump import StallDumper
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.composition.system import EXIT_OK
-from uniover_agent.config import Settings, config_path
+from uniover_agent.config import Settings, config_path, require_pc_direct_extra_ranges
 from uniover_agent.core import (
     PC_CLICK_V2_CAPABILITY,
     PC_CLIPBOARD_CAPABILITY,
@@ -697,8 +697,11 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
             return
         await sender.send(envelope)
 
+    # As faixas extras são validadas uma vez, aqui na montagem; a mesma lista vale para o canal de
+    # controle (serviço e par) e para a tela (o processo filho a recebe na mensagem de início).
+    extra_ranges = require_pc_direct_extra_ranges(settings)
     return PcDirectService(
-        factory=factory or build_peer,
+        factory=factory or partial(build_peer, extra_ranges=extra_ranges),
         agent_id=agent_id,
         gate=gate,
         api_clock=clock,
@@ -714,11 +717,12 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
         devices=devices,
         announce_reconcile=announce_reconcile,
         screen_factory=(
-            partial(ScreenProcess, record)
+            partial(ScreenProcess, record, extra_ranges)
             if sys.platform == "win32" and devices is not None
             else None
         ),
         absolute=absolute,
+        extra_ranges=extra_ranges,
     )
 
 
