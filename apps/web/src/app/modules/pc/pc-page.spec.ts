@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { vi } from 'vitest';
 import { PcArmed } from './data/pc-armed';
 import { PcStore } from './data/pc-store';
 import { PcPage } from './pc-page';
@@ -155,9 +156,33 @@ describe('PcPage', () => {
   });
 
   it('measures the height that is left, so the screen never sits behind the tab bar', () => {
-    open('ready');
-    const section = root.querySelector<HTMLElement>('.pc')!;
-    expect(section.style.getPropertyValue('--pc-h')).toMatch(/^[0-9]+px$/);
+    // Layout explícito: `npm test` roda sem isolamento e o window compartilhado pode chegar a este spec
+    // com tamanho estragado por outro arquivo. Fixadas as entradas da conta, a medição tem um resultado só.
+    const innerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 96,
+      left: 0,
+      right: 390,
+      bottom: 96,
+      width: 390,
+      height: 0,
+      x: 0,
+      y: 96,
+      toJSON: () => ({}),
+    } as unknown as DOMRect);
+    try {
+      open('ready');
+      const section = root.querySelector<HTMLElement>('.pc')!;
+      const measured = section.style.getPropertyValue('--pc-h');
+      expect(measured).toMatch(/^[0-9]+px$/);
+      // 800 da janela, menos os 96 de onde a tela começa; sem barra de abas nem folga de rodapé nesta página.
+      expect(measured).toBe('704px');
+    } finally {
+      rect.mockRestore();
+      if (innerHeight) Object.defineProperty(window, 'innerHeight', innerHeight);
+      else Reflect.deleteProperty(window, 'innerHeight');
+    }
   });
 
   it('the mouse screen takes the whole height; other tabs grow with their content', () => {

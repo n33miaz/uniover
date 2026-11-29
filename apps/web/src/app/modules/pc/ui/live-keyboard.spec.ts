@@ -361,22 +361,25 @@ describe('PcLiveKeyboard', () => {
     expect(store.sendKey).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])('reconciles autocorrect once (value changes before end: %s)', async (beforeEnd) => {
-    field.dispatchEvent(new CompositionEvent('compositionstart'));
-    compose('o');
-    await flush();
-    compose('ol');
-    await flush();
-    compose('ola');
-    await flush();
+  it.each([true, false])(
+    'reconciles autocorrect once (value changes before end: %s)',
+    async (beforeEnd) => {
+      field.dispatchEvent(new CompositionEvent('compositionstart'));
+      compose('o');
+      await flush();
+      compose('ol');
+      await flush();
+      compose('ola');
+      await flush();
 
-    if (beforeEnd) field.value = SENTINEL + 'olá';
-    field.dispatchEvent(new CompositionEvent('compositionend', { data: 'olá' }));
-    type(SENTINEL + 'olá');
-    await flush();
-    expect(store.sendText.mock.calls).toEqual([['o'], ['l'], ['a'], ['á']]);
-    expect(store.sendKey.mock.calls).toEqual([['BACKSPACE', []]]);
-  });
+      if (beforeEnd) field.value = SENTINEL + 'olá';
+      field.dispatchEvent(new CompositionEvent('compositionend', { data: 'olá' }));
+      type(SENTINEL + 'olá');
+      await flush();
+      expect(store.sendText.mock.calls).toEqual([['o'], ['l'], ['a'], ['á']]);
+      expect(store.sendKey.mock.calls).toEqual([['BACKSPACE', []]]);
+    },
+  );
 
   it('sends deletion while Android is still composing', async () => {
     field.dispatchEvent(new CompositionEvent('compositionstart'));
@@ -460,8 +463,12 @@ describe('PcLiveKeyboard', () => {
   it('sends iPhone insertText events as they arrive without composition', async () => {
     for (const [index, letter] of Array.from('ola').entries()) {
       field.value += letter;
-      field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: letter }));
-      expect(store.sendText.mock.calls.map(([text]) => text)).toEqual(Array.from('ola').slice(0, index + 1));
+      field.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertText', data: letter }),
+      );
+      expect(store.sendText.mock.calls.map(([text]) => text)).toEqual(
+        Array.from('ola').slice(0, index + 1),
+      );
       await flush();
     }
   });
@@ -1047,12 +1054,18 @@ describe('PcLiveKeyboard: rotation and composition', () => {
     Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
   };
+  // No jsdom, `innerWidth`/`innerHeight` são accessors próprios do window (não há herança de protótipo): apagá-los no
+  // fim, como era feito, deixava `window.innerHeight` undefined para todo spec seguinte no mesmo worker — e `npm test`
+  // roda sem isolamento. Guarda-se o descritor original e ele é devolvido, não apagado.
+  const windowKeys = ['innerWidth', 'innerHeight', 'visualViewport'] as const;
+  let savedWindow: [string, PropertyDescriptor | undefined][] = [];
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     localStorage.clear();
     listeners.length = 0;
     viewport.height = 800;
+    savedWindow = windowKeys.map((key) => [key, Object.getOwnPropertyDescriptor(window, key)]);
     setWindow(400, 800);
     Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
     store = createFakePcStore();
@@ -1064,9 +1077,10 @@ describe('PcLiveKeyboard: rotation and composition', () => {
   afterEach(() => {
     fixture.destroy();
     vi.useRealTimers();
-    Reflect.deleteProperty(window, 'visualViewport');
-    Reflect.deleteProperty(window, 'innerWidth');
-    Reflect.deleteProperty(window, 'innerHeight');
+    for (const [key, descriptor] of savedWindow) {
+      if (descriptor) Object.defineProperty(window, key, descriptor);
+      else Reflect.deleteProperty(window, key);
+    }
   });
 
   describe('the height without the keyboard follows the device when it turns', () => {
