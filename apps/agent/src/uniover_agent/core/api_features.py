@@ -101,6 +101,10 @@ class ApiFeatures:
         # A API já respondeu ao menos uma vez (mesmo com a lista vazia, que é uma API anterior): sem
         # isso "não listou" e "ainda não sei" seriam a mesma coisa.
         self._answered = bool(known)
+        # A consulta desta conexão já respondeu? A API do outro lado pode ser outra depois de uma
+        # queda (deploy ou volta de versão): o que ela listava antes não vale até a nova resposta.
+        self._confirmed = bool(known)
+        self._confirmed_listeners: list[Callable[[], None]] = []
         self._listeners: list[Callable[[], None]] = []
         # Chamado quando a API passa a listar algo que não listava: o `hello` já enviado não
         # declarou a capacidade nova, e esperar o próximo (5 min) a deixaria sem uso (a presença da
@@ -113,6 +117,22 @@ class ApiFeatures:
 
     def supports(self, feature: str) -> bool:
         return feature in self._known
+
+    def supports_confirmed(self, feature: str) -> bool:
+        """Como `supports`, mas só depois de a consulta da conexão atual responder.
+
+        Para o que a API anterior recusaria inteiro (os campos do `tv.state.v1`): logo depois de
+        reconectar, a lista é da conexão anterior e a API pode ter voltado de versão."""
+        return self._confirmed and feature in self._known
+
+    def connection_lost(self) -> None:
+        """A conexão caiu: os campos opcionais só voltam quando a nova conexão confirmar a lista."""
+        self._confirmed = False
+
+    def on_confirmed(self, listener: Callable[[], None]) -> None:
+        """Avisa quando a consulta de uma conexão nova confirma a MESMA lista (o que mudou já
+        passa por `on_change`): o que foi escondido por falta de confirmação pode ser dito."""
+        self._confirmed_listeners.append(listener)
 
     @property
     def answered(self) -> bool:
@@ -131,6 +151,13 @@ class ApiFeatures:
         if found is None:
             return False
         self._answered = True
+        was_confirmed, self._confirmed = self._confirmed, True
+        if found == self._known and not was_confirmed:
+            for listener in self._confirmed_listeners:
+                try:
+                    listener()
+                except Exception:
+                    _log.exception("falha ao avisar que a API confirmou o que aceita")
         if found != self._known:
             added = bool(found - self._known)
             self._known = found

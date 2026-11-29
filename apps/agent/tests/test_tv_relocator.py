@@ -165,7 +165,7 @@ async def test_a_search_that_blows_up_is_logged_and_swallowed(
     assert "falha ao procurar a TV" in caplog.text
 
 
-async def test_a_check_that_blows_up_counts_as_a_failure(
+async def test_a_check_that_blows_up_is_not_evidence_of_absence(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     scene = Scene()
@@ -177,7 +177,8 @@ async def test_a_check_that_blows_up_counts_as_a_failure(
         scene.clock, is_hot=lambda: False, reachable=broken, rescan=scene.rescan, failures=1
     )
     assert await relocator.step() is None
-    assert scene.rescans == 1
+    # Nem a TV sumiu (sem procura) nem está lá: a rodada não conta.
+    assert scene.rescans == 0
     assert "falha ao conferir a TV" in caplog.text
 
 

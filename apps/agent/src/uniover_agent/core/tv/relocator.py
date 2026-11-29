@@ -30,6 +30,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
+from typing import get_args
 
 from uniover_agent.core.tv.presence import TvProbeResult
 from uniover_agent.core.tv.session import TvSessionError
@@ -77,6 +78,8 @@ class AgentStart:
     reported: bool = False
 
 
+_PROBE_RESULTS: frozenset[str] = frozenset(get_args(TvProbeResult))
+
 _AGENT_START = AgentStart(time.monotonic())
 
 
@@ -115,6 +118,7 @@ class TvRelocator:
         start: AgentStart | None = None,
         comeback_report_seconds: float = DEFAULT_COMEBACK_REPORT_SECONDS,
         nudge_interval_seconds: float = DEFAULT_NUDGE_INTERVAL_SECONDS,
+        session_epoch: Callable[[], int] = lambda: 0,
     ) -> None:
         """`rescan` devolve o novo endereço da **mesma** TV, ou `None` (não achou ou não mudou).
 
@@ -134,6 +138,8 @@ class TvRelocator:
         `check_seconds`, até a TV aparecer ou a janela acabar. Só muda a cadência da conferência
         barata: a procura cara continua presa às falhas seguidas e aos espaçamentos do localizador.
         `start`: a partida do agente, para a linha "TV de volta" (sem ela, nem linha nem abertura).
+        `session_epoch`: muda a cada sessão nova com a TV; uma sondagem que começou antes da mudança
+        (ou durante uma pausa) é descartada em vez de sobrescrever o que a sessão já mostra.
         """
         self._clock = clock
         self._is_hot = is_hot
@@ -181,6 +187,7 @@ class TvRelocator:
         self._network_back = False
         self._last_network_back: float | None = None
         self._nudge_interval = nudge_interval_seconds
+        self._session_epoch = session_epoch
         self._nudged = False
         self._last_nudge: float | None = None
 
@@ -205,7 +212,9 @@ class TvRelocator:
             _log.info("a rede do PC voltou; confiro a TV já")
             self._start_fast_window()
         nudged, self._nudged = self._nudged, False
-        probe = None if self._is_hot() else await self._safe_reachable()
+        counts, probe = await self._check()
+        if not counts:
+            return None
         if self._on_probe is not None:
             self._on_probe(probe)
         if probe not in {"unreachable", "unresponsive"}:
@@ -215,14 +224,7 @@ class TvRelocator:
         self._search_now_if_nudged(nudged)
         if self._start is not None and not self._start.reported:
             self._start.tv_missing = True
-        if self._network_burst > 0:
-            # O PC mudou de rede: procura já, sem esperar as falhas seguidas. A primeira procura da
-            # rajada já acordou o localizador; as seguintes o acordam de novo (a TV pode ter
-            # demorado para entrar na rede nova).
-            self._failures = max(self._failures, self._failures_needed)
-            self._network_burst -= 1
-            if self._network_burst < self._network_attempts - 1:
-                self._wake_locator()
+        self._search_now_if_network_changed()
         if self._failures < self._failures_needed:
             return None
         self._announce_search()
@@ -237,6 +239,17 @@ class TvRelocator:
         elif self._searched():
             self._note_empty_search()
         return moved
+
+    def _search_now_if_network_changed(self) -> None:
+        if self._network_burst <= 0:
+            return
+        # O PC mudou de rede: procura já, sem esperar as falhas seguidas. A primeira procura da
+        # rajada já acordou o localizador; as seguintes o acordam de novo (a TV pode ter
+        # demorado para entrar na rede nova).
+        self._failures = max(self._failures, self._failures_needed)
+        self._network_burst -= 1
+        if self._network_burst < self._network_attempts - 1:
+            self._wake_locator()
 
     def _search_now_if_nudged(self, nudged: bool) -> None:
         """Pediram a TV pelo app e ela não atende no endereço: a procura sai nesta conferência."""
@@ -457,15 +470,35 @@ class TvRelocator:
         except Exception:
             _log.exception("falha ao reabrir a sessão da TV")
 
-    async def _safe_reachable(self) -> TvProbeResult:
+    async def _check(self) -> tuple[bool, TvProbeResult | None]:
+        """A conferência desta rodada: `(conta, resultado)`. Com a sessão aberta não se sonda
+        (resultado `None`, e conta). Não conta a que quebrou ou deu algo desconhecido (não prova
+        presença nem ausência) nem a que ficou antiga: terminou depois de uma sessão mais nova ou
+        com o vigia pausado."""
+        if self._is_hot():
+            return True, None
+        epoch = self._session_epoch()
+        probe = await self._safe_reachable()
+        if probe is None:
+            return False, None
+        if self._is_paused() or self._session_epoch() != epoch:
+            _log.debug("a sondagem da TV ficou antiga (sessão nova ou pausa); descartada")
+            return False, None
+        return True, probe
+
+    async def _safe_reachable(self) -> TvProbeResult | None:
+        """O resultado da conferência, ou `None` se ela falhou ou deu algo desconhecido."""
         try:
             result = await self._reachable()
-            if isinstance(result, bool):
-                return "reachable" if result else "unreachable"
-            return result
         except Exception:
             _log.exception("falha ao conferir a TV")
-            return "unresponsive"
+            return None
+        if isinstance(result, bool):
+            return "reachable" if result else "unreachable"
+        if result not in _PROBE_RESULTS:
+            _log.warning("a conferência da TV deu um resultado desconhecido; ignorado")
+            return None
+        return result
 
     def _announce_search(self) -> None:
         now = self._clock.monotonic()

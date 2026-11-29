@@ -15,6 +15,7 @@ Nada aqui envia tecla nem pede pareamento. Os endereços e os identificadores nu
 import asyncio
 import contextlib
 import ipaddress
+import json
 import logging
 import re
 import socket
@@ -40,6 +41,10 @@ ANDROID_REMOTE_PORT = 6466
 # Por endereço: o bastante numa rede doméstica e curto para a varredura caber em poucos segundos.
 CONNECT_TIMEOUT_SECONDS = 1.0
 HTTP_TIMEOUT_SECONDS = 2.0
+# O timeout do httpx vale por etapa: um aparelho que goteja bytes passaria dele. O prazo total e o
+# tamanho do corpo põem o teto da resposta de um endereço que pode ser de qualquer aparelho.
+HTTP_TOTAL_SECONDS = 4.0
+MAX_JSON_BYTES = 64 * 1024
 SCAN_DEADLINE_SECONDS = 8.0
 CONCURRENCY = 128
 MDNS_SERVICE_TYPE = "_androidtvremote2._tcp.local."
@@ -260,16 +265,41 @@ async def tcp_open(host: str, port: int, wait: float = CONNECT_TIMEOUT_SECONDS) 
     return await tcp_probe(host, port, wait) is PortState.OPEN
 
 
-async def http_json(url: str) -> dict[str, Any] | None:
+async def get_json_bounded(
+    url: str,
+    *,
+    step_seconds: float = HTTP_TIMEOUT_SECONDS,
+    total_seconds: float = HTTP_TOTAL_SECONDS,
+    max_bytes: int = MAX_JSON_BYTES,
+    require_ok: bool = False,
+) -> dict[str, Any] | None:
+    """GET que devolve um objeto JSON, com prazo total e corpo limitado; qualquer falha é `None`.
+
+    O corpo é lido aos poucos e a leitura para ao passar de `max_bytes`: um aparelho que não é a TV
+    não pode fazer o agente guardar uma resposta enorme nem ficar esperando por ela."""
     try:
-        async with httpx.AsyncClient(
-            timeout=HTTP_TIMEOUT_SECONDS, verify=await ssl_contexts.verified()
-        ) as client:
-            response = await client.get(url)
-        data = response.json()
-    except httpx.HTTPError, ValueError:
+        async with asyncio.timeout(total_seconds):
+            async with (
+                httpx.AsyncClient(
+                    timeout=step_seconds, verify=await ssl_contexts.verified()
+                ) as client,
+                client.stream("GET", url) as response,
+            ):
+                if require_ok:
+                    response.raise_for_status()
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body += chunk
+                    if len(body) > max_bytes:
+                        return None
+            data = json.loads(bytes(body))
+    except httpx.HTTPError, ValueError, TypeError, TimeoutError:
         return None
     return data if isinstance(data, dict) else None
+
+
+async def http_json(url: str) -> dict[str, Any] | None:
+    return await get_json_bounded(url)
 
 
 def _samsung_ids(device: dict[str, Any]) -> tuple[str, ...]:

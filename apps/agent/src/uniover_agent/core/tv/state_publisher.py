@@ -69,9 +69,12 @@ class TvStatePublisher:
         # O motivo só interessa ao app quando a permissão falta (é ele que decide se abre a folha).
         reason = self._adb_permission_reason() if permission == "missing" else None
         hints = self._wake_hints() if self._reports_wake_hints() else ()
+        # A conexão se decide com o `mode` que a sessão tem, antes de ele ser retirado para a API
+        # que não o conhece: do contrário uma TV em standby sairia como `hibernating` (pronta).
+        wire = self._wire(state)
         if state.mode is not None and not self._reports_mode():
             state = replace(state, mode=None)
-        return self._envelopes.tv_state(state, self._wire(state), permission, reason, hints)
+        return self._envelopes.tv_state(state, wire, permission, reason, hints)
 
     def _wire(self, state: TvState) -> WireConnection:
         if state.waking and self._reports_waking():
@@ -80,15 +83,11 @@ class TvStatePublisher:
         connection: Connection = state.connection
         if connection == "not_paired" and not self._reports_not_paired():
             return "disconnected"
-        if (
-            connection == "disconnected"
-            and state.mode in {"off", "standby"}
-            and self._reports_mode()
-        ):
-            # A sondagem viu a TV desligada ou em standby depois de o controle não abrir: com o
-            # `mode` junto, a API mostra esse modo. Sem ele (API anterior, ou antes de responder os
-            # recursos) `hibernating` viraria uma TV pronta, então segue `disconnected`.
-            return "hibernating"
+        if connection in {"disconnected", "hibernating"} and state.mode in {"off", "standby"}:
+            # A sondagem viu a TV desligada ou em standby (ou a sessão ociosa hibernou com ela
+            # assim): com o `mode` junto, a API mostra esse modo. Sem ele (API anterior, ou antes de
+            # responder os recursos) `hibernating` viraria uma TV pronta, então vai `disconnected`.
+            return "hibernating" if self._reports_mode() else "disconnected"
         return connection
 
     async def aclose(self) -> None:
