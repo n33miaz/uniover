@@ -42,53 +42,85 @@ internal sealed class CleanupSettingsPublisher(
     /// </summary>
     public const string MaintenanceCapability = "tv.maintenance.v1";
 
+    /// <summary>
+    /// Prefixo da chave do bloqueio de transação (<c>pg_advisory_xact_lock</c>) por computador. Vale entre instâncias
+    /// da API: duas entregas para o mesmo computador nunca intercalam leitura e envio.
+    /// </summary>
+    internal const string AgentLockPrefix = "tv-cleanup-config:";
+
     public async Task PublishAsync(string? agentSlug = null, CancellationToken cancellationToken = default)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<TvDbContext>();
-        var tvs = await db.Tvs.AsNoTracking()
-            .Where(tv => agentSlug == null || tv.AgentSlug == agentSlug)
-            .Select(tv => new { tv.AgentSlug, tv.AllowBackgroundAppClosing, tv.FocusModeEnabled, tv.ShortAnimationsEnabled, tv.RestrictedBackgroundPackages, tv.FocusClosesBackground, tv.FocusPackages, tv.AutoMaintenanceEnabled })
-            .ToListAsync(cancellationToken);
-        var targets = tvs
-            .Select(tv => (Tv: tv, Info: presence.Get(tv.AgentSlug)))
-            .Where(item => item.Info is { Connected: true } info
-                && (info.Capabilities.Contains(Capability, StringComparer.Ordinal)
-                    || info.Capabilities.Contains(MaintenanceCapability, StringComparer.Ordinal)))
-            .ToList();
-        if (targets.Count == 0)
-            return;
-
-        var light = await settings.TvLightCleanupEnabledAsync(cancellationToken);
-        var deep = await settings.TvDeepCleanupEnabledAsync(cancellationToken);
-        var threshold = await settings.TvDeepCleanupMemoryThresholdMbAsync(cancellationToken);
-        foreach (var (tv, info) in targets)
+        if (agentSlug is not null)
         {
-            var body = BuildBody(
-                info!.Capabilities, tv.AllowBackgroundAppClosing, tv.FocusModeEnabled, tv.ShortAnimationsEnabled,
-                tv.RestrictedBackgroundPackages, tv.FocusClosesBackground, light, deep, threshold,
-                tv.FocusPackages, tv.AutoMaintenanceEnabled);
-            await sender.PostAsync(tv.AgentSlug, new TvMessage("tv.cleanup.config.v1", body), cancellationToken);
+            await DeliverAsync(agentSlug, unboundWhenMissing: false, cancellationToken);
+            return;
         }
+
+        // Ajuste geral do Sistema: cada computador com TV recebe a sua, um de cada vez, pela mesma via serializada.
+        List<string> slugs;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<TvDbContext>();
+            slugs = await db.Tvs.AsNoTracking().Select(tv => tv.AgentSlug).ToListAsync(cancellationToken);
+        }
+
+        foreach (var slug in slugs.Where(CanReceive))
+            await DeliverAsync(slug, unboundWhenMissing: false, cancellationToken);
     }
+
+    public Task ReconcileAsync(string agentSlug, CancellationToken cancellationToken = default) =>
+        DeliverAsync(agentSlug, unboundWhenMissing: true, cancellationToken);
 
     /// <summary>
-    /// O computador não controla mais aquela TV: quem faz manutenção automática (a Samsung) recebe a configuração com a
-    /// manutenção desligada, para um agendamento já pendente não agir numa TV que deixou de ser dele. Os demais agentes
-    /// não têm nada a desligar por aqui.
+    /// Lê o vínculo confirmado e envia ao computador sob o bloqueio dele, que só é solto depois do envio. Assim uma
+    /// entrega que leu um vínculo antigo termina antes de a próxima ler, e a última a enviar sempre leva o vínculo mais
+    /// novo; reler sem o bloqueio só estreitaria a janela. A coluna <c>agent_slug</c> é única: o computador controla
+    /// no máximo uma TV. Sem ela, só quem faz manutenção automática recebe algo (com a manutenção desligada), e apenas
+    /// quando <paramref name="unboundWhenMissing"/> pede, isto é, depois de uma troca ou remoção.
     /// </summary>
-    public async Task PublishUnboundAsync(string agentSlug, CancellationToken cancellationToken = default)
+    private async Task DeliverAsync(string agentSlug, bool unboundWhenMissing, CancellationToken cancellationToken)
     {
-        if (presence.Get(agentSlug) is not { Connected: true } info
-            || !info.Capabilities.Contains(MaintenanceCapability, StringComparer.Ordinal))
+        // Desconectado ou sem a capacidade, nada pode sair: nem abre transação.
+        if (!CanReceive(agentSlug))
+            return;
+
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<TvDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({AgentLockPrefix + agentSlug}, 0))", cancellationToken);
+        // Lida depois do bloqueio: enxerga toda troca confirmada antes desta entrega começar.
+        var tv = await db.Tvs.AsNoTracking()
+            .Where(tv => tv.AgentSlug == agentSlug)
+            .Select(tv => new { tv.AllowBackgroundAppClosing, tv.FocusModeEnabled, tv.ShortAnimationsEnabled, tv.RestrictedBackgroundPackages, tv.FocusClosesBackground, tv.FocusPackages, tv.AutoMaintenanceEnabled })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (presence.Get(agentSlug) is not { Connected: true } info)
+            return;
+
+        var capabilities = info.Capabilities;
+        var knowsMaintenance = capabilities.Contains(MaintenanceCapability, StringComparer.Ordinal);
+        if (tv is null ? !unboundWhenMissing || !knowsMaintenance
+            : !knowsMaintenance && !capabilities.Contains(Capability, StringComparer.Ordinal))
             return;
 
         var light = await settings.TvLightCleanupEnabledAsync(cancellationToken);
         var deep = await settings.TvDeepCleanupEnabledAsync(cancellationToken);
         var threshold = await settings.TvDeepCleanupMemoryThresholdMbAsync(cancellationToken);
-        var body = BuildBody(info.Capabilities, false, false, false, "[]", false, light, deep, threshold, autoMaintenance: false);
+        var body = tv is null
+            // O computador não controla mais TV nenhuma: um agendamento pendente não pode agir na que deixou de ser dele.
+            ? BuildBody(capabilities, false, false, false, "[]", false, light, deep, threshold, autoMaintenance: false)
+            : BuildBody(
+                capabilities, tv.AllowBackgroundAppClosing, tv.FocusModeEnabled, tv.ShortAnimationsEnabled,
+                tv.RestrictedBackgroundPackages, tv.FocusClosesBackground, light, deep, threshold,
+                tv.FocusPackages, tv.AutoMaintenanceEnabled);
         await sender.PostAsync(agentSlug, new TvMessage("tv.cleanup.config.v1", body), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
+
+    private bool CanReceive(string agentSlug) =>
+        presence.Get(agentSlug) is { Connected: true } info
+        && (info.Capabilities.Contains(Capability, StringComparer.Ordinal)
+            || info.Capabilities.Contains(MaintenanceCapability, StringComparer.Ordinal));
 
     /// <summary>
     /// O corpo que o agente entende: sem <see cref="LightSettingsCapability"/> vai exatamente o corpo antigo, e o campo

@@ -175,31 +175,39 @@ internal sealed class BindAgentHandler(
 
         if (changed)
         {
-            await PublishCleanupAsync(previousSlug, tv.AgentSlug, cancellationToken);
+            await ReconcileCleanupAsync(previousSlug, tv.AgentSlug, cancellationToken);
         }
 
         return await view.ReadAsync(binding, cancellationToken);
     }
 
     /// <summary>
-    /// O computador antigo para a manutenção que tinha agendada nesta TV e o novo recebe as preferências dela. A troca já
-    /// está gravada: a entrega é melhor esforço e nunca vira erro para quem salvou.
+    /// O computador antigo para a manutenção que tinha agendada nesta TV e o novo recebe as preferências dela. Cada um é
+    /// alinhado ao vínculo confirmado na hora do envio, não ao que esta requisição gravou: se outra troca confirmou
+    /// depois, a reconciliação dela e a nossa leem o mesmo vínculo final. A troca já está gravada: a entrega é melhor
+    /// esforço e nunca vira erro para quem salvou.
     /// </summary>
-    private async Task PublishCleanupAsync(string? previousSlug, string currentSlug, CancellationToken cancellationToken)
+    private async Task ReconcileCleanupAsync(string? previousSlug, string currentSlug, CancellationToken cancellationToken)
     {
         if (cleanupPublisher is null)
         {
             return;
         }
 
+        if (previousSlug is not null && !string.Equals(previousSlug, currentSlug, StringComparison.Ordinal))
+        {
+            await ReconcileCleanupAsync(cleanupPublisher, previousSlug, cancellationToken);
+        }
+
+        await ReconcileCleanupAsync(cleanupPublisher, currentSlug, cancellationToken);
+    }
+
+    private static async Task ReconcileCleanupAsync(
+        ITvCleanupSettingsPublisher publisher, string agentSlug, CancellationToken cancellationToken)
+    {
         try
         {
-            if (previousSlug is not null && !string.Equals(previousSlug, currentSlug, StringComparison.Ordinal))
-            {
-                await cleanupPublisher.PublishUnboundAsync(previousSlug, cancellationToken);
-            }
-
-            await cleanupPublisher.PublishAsync(currentSlug, cancellationToken);
+            await publisher.ReconcileAsync(agentSlug, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
