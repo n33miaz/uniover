@@ -1,5 +1,7 @@
 """Montagem do canal direto: capacidade só com biblioteca e configuração, e só se a API listar."""
 
+import ipaddress
+
 import pytest
 
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
@@ -43,6 +45,16 @@ def test_the_direct_channel_is_on_by_default_and_has_prudent_deadlines() -> None
     assert settings.pc_direct_idle_seconds == 20.0
     assert settings.pc_direct_max_lifetime_seconds == 900.0
     assert settings.pc_direct_reconcile_seconds == 10.0
+
+
+def test_the_extra_ranges_reach_the_direct_channel_only_when_configured() -> None:
+    without = build(Settings())
+    with_ranges = build(Settings(pc_direct_extra_ranges=["100.64.0.0/10"]))
+
+    assert without is not None and without.direct is not None
+    assert with_ranges is not None and with_ranges.direct is not None
+    assert without.direct._extra_ranges == ()
+    assert with_ranges.direct._extra_ranges == (ipaddress.ip_network("100.64.0.0/10"),)
 
 
 def test_with_the_library_it_declares_the_capability_and_handles_the_signaling() -> None:

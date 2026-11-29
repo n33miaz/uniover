@@ -11,6 +11,7 @@ from collections.abc import Callable
 from uniover_agent.adapters.pc_screen_job import ScreenJob
 from uniover_agent.adapters.pc_screen_presence import TRAY_UNAVAILABLE
 from uniover_agent.adapters.process import exec_hidden
+from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports.pc_direct import DirectUnavailable
 
 _log = logging.getLogger(__name__)
@@ -77,8 +78,15 @@ class ScreenWorkerRefusedError(ScreenWorkerError):
 
 
 class ScreenProcess:
-    def __init__(self, record: Callable[[str, str, str], None] | None = None) -> None:
+    def __init__(
+        self,
+        record: Callable[[str, str, str], None] | None = None,
+        extra_ranges: ExtraRanges = (),
+    ) -> None:
         self._record = record
+        # As faixas extras já validadas na leitura da configuração; vão na mensagem de início do
+        # worker, que as aplica na própria checagem de endereço (a mesma regra do canal direto).
+        self._extra_ranges = extra_ranges
         self._process: asyncio.subprocess.Process | None = None
         self._stopped = False
         self._job: ScreenJob | None = None
@@ -113,6 +121,7 @@ class ScreenProcess:
                 "token": token,
                 "tokenTtlSeconds": ttl_seconds,
                 "maxLifetimeSeconds": lifetime_seconds,
+                "extraRanges": [str(net) for net in self._extra_ranges],
             }
             try:
                 process.stdin.write(json.dumps(offer).encode("ascii") + b"\n")

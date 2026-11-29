@@ -85,7 +85,7 @@ from uniover_agent.core.pc.devices import (
 )
 from uniover_agent.core.pc.freshness import MAX_COMMAND_AGE_SECONDS
 from uniover_agent.core.pc.handlers import MAX_POINTER_DELTA, MAX_SCROLL_DELTA, POINTER_TYPE
-from uniover_agent.core.pc.lan import candidate_is_lan
+from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan
 from uniover_agent.core.tv.handlers import KEY_MAX_AGE_SECONDS
 from uniover_agent.ports import Sender, TransportError
 from uniover_agent.ports.pc_direct import (
@@ -525,9 +525,11 @@ class PcDirectService:
         announce_reconcile: AnnounceReconcile | None = None,
         screen_factory: Callable[[], ScreenPeer] | None = None,
         absolute: bool = False,
+        extra_ranges: ExtraRanges = (),
     ) -> None:
         self._factory = factory
         self._screen_factory = screen_factory
+        self._extra_ranges = extra_ranges
         # O toque na tela (`pc.tap.v1`, `pc.pointer.abs.v1`): só com a tela ao vivo neste agente.
         self._absolute = absolute and screen_factory is not None
         self._screen: tuple[str, ScreenPeer] | None = None
@@ -853,9 +855,10 @@ class PcDirectService:
         session = self._current
         if session is None or session.closed or session.id != session_id or session.peer is None:
             return
-        # Só UDP de endereço da rede local: nome (inclusive `.local`, que não se resolve aqui),
-        # endereço público, TCP e `relay` ficam de fora. O candidato nunca vai ao registro.
-        if not candidate_is_lan(candidate):
+        # Só UDP de endereço da rede local (ou das faixas extras configuradas): nome (inclusive
+        # `.local`, que não se resolve aqui), endereço público, TCP e `relay` ficam de fora. O
+        # candidato nunca vai ao registro.
+        if not candidate_is_lan(candidate, self._extra_ranges):
             _log.debug("candidato tardio recusado: não é UDP de endereço da rede local")
             return
         with contextlib.suppress(Exception):

@@ -1,6 +1,7 @@
 """Canal direto (WebRTC) do controle do PC: token, esquema, faixa, soltura e prazos (sem rede)."""
 
 import asyncio
+import ipaddress
 import json
 import logging
 import re
@@ -40,6 +41,7 @@ from uniover_agent.core.pc.direct import (
     _press_cost,
     _Rate,
 )
+from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports import (
     INPUT_CHANNEL,
     POINTER_CHANNEL,
@@ -169,6 +171,7 @@ class Lab:
         pc: Any | None = None,
         screen_factory: Callable[[], ScreenPeer] | None = None,
         absolute: Any | None = None,
+        extra_ranges: ExtraRanges = (),
     ) -> None:
         self.clock = FakeClock()
         self.gate = EnvelopeGate(AGENT_ID)
@@ -223,6 +226,7 @@ class Lab:
             announce_reconcile=announce_reconcile,
             screen_factory=screen_factory,
             absolute=absolute is not None,
+            extra_ranges=extra_ranges,
         )
         handlers.update(pc_rtc_handlers(self.service, self.transport, self.envelopes))
         # A faixa e os `pc.rtc.*` usam os mesmos handlers do agente de verdade.
@@ -1087,6 +1091,34 @@ async def test_late_candidates_on_the_local_network_do_reach_the_peer(lab: Lab) 
         await lab.service.add_candidate(SESSION, line, "0", 0)
 
     assert [c[0] for c in lab.peer.candidates] == lines
+
+
+async def test_a_late_candidate_in_the_configured_vpn_range_reaches_the_peer() -> None:
+    lab = Lab(extra_ranges=(ipaddress.ip_network("100.64.0.0/10"),))
+    try:
+        await lab.open()
+        await lab.service.add_candidate(
+            SESSION, "candidate:1 1 udp 1 100.64.1.1 5000 typ host", "0", 0
+        )
+        assert lab.peer.candidates == [("candidate:1 1 udp 1 100.64.1.1 5000 typ host", "0", 0)]
+    finally:
+        await lab.aclose()
+
+
+async def test_a_late_candidate_outside_the_configured_range_still_does_not_reach() -> None:
+    lab = Lab(extra_ranges=(ipaddress.ip_network("100.64.0.0/10"),))
+    try:
+        await lab.open()
+        for candidate in (
+            "candidate:1 1 udp 1 100.128.0.1 5000 typ host",  # fora do /10 configurado
+            "candidate:2 1 udp 1 8.8.8.8 5000 typ host",  # público
+            "candidate:3 1 tcp 1 100.64.1.1 9 typ host tcptype active",  # TCP segue recusado
+            "candidate:4 1 udp 1 100.64.1.1 3478 typ relay",  # relay segue recusado
+        ):
+            await lab.service.add_candidate(SESSION, candidate, "0", 0)
+        assert lab.peer.candidates == []
+    finally:
+        await lab.aclose()
 
 
 async def test_the_channel_cycle_goes_to_the_log_without_secrets(

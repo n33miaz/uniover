@@ -21,6 +21,7 @@ from threading import Lock
 from typing import Any, Final
 
 from uniover_agent.adapters import pc_direct_network, pc_direct_stub_av
+from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports.pc_direct import (
     INPUT_CHANNEL,
     POINTER_CHANNEL,
@@ -84,9 +85,9 @@ async def warm_up_aiortc() -> None:
         _log.debug("WebRTC fica para a primeira oferta (%s)", type(exc).__name__)
 
 
-def prepare_offer(sdp: str) -> str:
+def prepare_offer(sdp: str, extra_ranges: ExtraRanges = ()) -> str:
     """A oferta como o agente a aplica: só um canal de dados com impressão digital, e só candidatos
-    da rede local (sem `.local`, sem endereço público, sem nome).
+    da rede local (sem `.local`, sem endereço público, sem nome) ou das faixas extras configuradas.
 
     `ValueError` se a oferta pede mídia ou não traz a impressão digital DTLS.
     """
@@ -96,15 +97,16 @@ def prepare_offer(sdp: str) -> str:
         raise ValueError("a oferta precisa ser só de canal de dados")
     if not any(line.startswith("a=fingerprint:") for line in lines):
         raise ValueError("a oferta não traz a impressão digital DTLS")
-    kept = pc_direct_network.filter_offer_candidates(lines)
+    kept = pc_direct_network.filter_offer_candidates(lines, extra_ranges)
     return "\r\n".join(kept) + "\r\n"
 
 
 class AiortcPeer:
     """Um par WebRTC que atende a oferta do app (o agente nunca oferece)."""
 
-    def __init__(self, callbacks: PeerCallbacks) -> None:
+    def __init__(self, callbacks: PeerCallbacks, extra_ranges: ExtraRanges = ()) -> None:
         self._callbacks = callbacks
+        self._extra_ranges = extra_ranges
         self._pc: Any = None
         self._channels: dict[str, Any] = {}
         self._opened: set[str] = set()
@@ -113,7 +115,7 @@ class AiortcPeer:
 
     async def accept_offer(self, sdp: str) -> str:
         aiortc = await _load()
-        offer = prepare_offer(sdp)
+        offer = prepare_offer(sdp, self._extra_ranges)
         pc = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
         self._pc = pc
 
@@ -142,7 +144,7 @@ class AiortcPeer:
         """
         try:
             pair = self._pc.sctp.transport.transport._connection._nominated[1]
-            return pc_direct_network.is_lan_address(str(pair.remote_addr[0]))
+            return pc_direct_network.is_lan_address(str(pair.remote_addr[0]), self._extra_ranges)
         except Exception:
             _log.warning("canal direto derrubado: não consegui conferir o endereço do par")
             return False
@@ -206,7 +208,7 @@ class AiortcPeer:
             return
         # Defesa em profundidade: o serviço já recusou o que não é da rede local, e a oferta foi
         # filtrada; aqui a regra vale de novo, porque é a última porta antes da biblioteca.
-        if not pc_direct_network.candidate_is_lan(candidate):
+        if not pc_direct_network.candidate_is_lan(candidate, self._extra_ranges):
             return
         from aiortc.sdp import candidate_from_sdp  # noqa: PLC0415 - só com a biblioteca carregada
 
@@ -230,6 +232,6 @@ class AiortcPeer:
                 await pc.close()
 
 
-def build_peer(callbacks: PeerCallbacks) -> DirectPeer:
+def build_peer(callbacks: PeerCallbacks, extra_ranges: ExtraRanges = ()) -> DirectPeer:
     """A fábrica que a montagem entrega ao serviço."""
-    return AiortcPeer(callbacks)
+    return AiortcPeer(callbacks, extra_ranges)

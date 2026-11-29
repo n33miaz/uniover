@@ -8,10 +8,12 @@ passar a exigir o pacote de verdade, o canal de dados deixa de abrir aqui.
 import asyncio
 import contextlib
 import importlib
+import ipaddress
 import json
 import sys
 import time
 from threading import Event
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -24,6 +26,7 @@ from uniover_agent.adapters.pc_direct_aiortc import (
     warm_up_aiortc,
 )
 from uniover_agent.core.pc import lan
+from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports.pc_direct import PeerCallbacks
 
 from .test_pc_direct import SESSION, TOKEN, Lab
@@ -355,6 +358,64 @@ async def test_the_peer_refuses_a_late_candidate_outside_the_local_network_befor
     await peer.add_candidate("candidate:3 1 udp 1 192.168.1.9 3478 typ relay", "0", 0)
 
     assert reached == []
+
+
+def test_the_offer_keeps_a_vpn_candidate_only_when_the_range_is_configured() -> None:
+    offer = OFFER.replace(
+        "a=sctp-port:5000",
+        "a=candidate:9 1 udp 1 100.64.1.1 5000 typ host\r\na=sctp-port:5000",
+    )
+    cgnat = (ipaddress.ip_network("100.64.0.0/10"),)
+    assert "100.64.1.1" not in prepare_offer(offer)
+    assert "100.64.1.1" in prepare_offer(offer, cgnat)
+
+
+def _peer_with_remote(address: str, extra_ranges: ExtraRanges = ()) -> pc_direct_aiortc.AiortcPeer:
+    peer = pc_direct_aiortc.AiortcPeer(
+        PeerCallbacks(on_message=lambda c, t: None, on_open=lambda: None, on_closed=lambda: None),
+        extra_ranges,
+    )
+    connection = SimpleNamespace(_nominated={1: SimpleNamespace(remote_addr=(address, 1234))})
+    peer._pc = SimpleNamespace(
+        sctp=SimpleNamespace(
+            transport=SimpleNamespace(transport=SimpleNamespace(_connection=connection))
+        )
+    )
+    return peer
+
+
+def test_the_peer_accepts_a_vpn_remote_only_when_the_range_is_configured() -> None:
+    cgnat = (ipaddress.ip_network("100.64.0.0/10"),)
+    assert _peer_with_remote("100.64.0.5")._remote_is_lan() is False
+    assert _peer_with_remote("100.64.0.5", cgnat)._remote_is_lan() is True
+    assert _peer_with_remote("100.128.0.1", cgnat)._remote_is_lan() is False
+
+
+async def test_the_peer_accepts_a_late_vpn_candidate_when_the_range_is_configured() -> None:
+    await pc_direct_aiortc._load()
+    reached: list[Any] = []
+
+    class FakeConnection:
+        async def addIceCandidate(self, candidate: Any) -> None:  # noqa: N802 - API da biblioteca
+            reached.append(candidate)
+
+    peer = pc_direct_aiortc.AiortcPeer(
+        PeerCallbacks(on_message=lambda c, t: None, on_open=lambda: None, on_closed=lambda: None),
+        (ipaddress.ip_network("100.64.0.0/10"),),
+    )
+    peer._pc = FakeConnection()
+    await peer.add_candidate("candidate:1 1 udp 1 100.64.1.1 5000 typ host", "0", 0)
+    assert len(reached) == 1
+
+
+def test_build_peer_passes_the_extra_ranges_to_the_peer() -> None:
+    cgnat = (ipaddress.ip_network("100.64.0.0/10"),)
+    peer = build_peer(
+        PeerCallbacks(on_message=lambda c, t: None, on_open=lambda: None, on_closed=lambda: None),
+        cgnat,
+    )
+    assert isinstance(peer, pc_direct_aiortc.AiortcPeer)
+    assert peer._extra_ranges == cgnat
 
 
 async def test_a_peer_that_drops_describes_the_event_and_the_connection_states() -> None:

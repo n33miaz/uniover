@@ -1,6 +1,8 @@
 """Ciclo de vida da medição junto ao canal existente, com dois pares falsos."""
 
 import asyncio
+import ipaddress
+import json
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -688,6 +690,70 @@ async def test_measurement_failure_notifies_signaling_and_allows_a_new_offer(
     assert answer == "ANSWER-SCREEN"
 
 
+async def test_screen_process_sends_the_extra_ranges_to_the_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_proc = FakeSubprocess(stdout_lines=[b'{"sdp": "resposta-sdp"}\n'])
+    patch_worker_process(monkeypatch, fake_proc)
+    process = ScreenProcess(extra_ranges=(ipaddress.ip_network("100.64.0.0/10"),))
+    await process.accept_offer("sdp", "token", 10, 60)
+    assert len(fake_proc.stdin.written) == 1
+    offer = json.loads(fake_proc.stdin.written[0])
+    assert offer["extraRanges"] == ["100.64.0.0/10"]
+
+
+async def test_screen_process_without_extra_ranges_sends_an_empty_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_proc = FakeSubprocess(stdout_lines=[b'{"sdp": "resposta-sdp"}\n'])
+    patch_worker_process(monkeypatch, fake_proc)
+    process = ScreenProcess()
+    await process.accept_offer("sdp", "token", 10, 60)
+    offer = json.loads(fake_proc.stdin.written[0])
+    assert offer["extraRanges"] == []
+
+
+def test_composition_passes_the_extra_ranges_to_the_screen_and_the_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.platform", "win32")
+    unused: Any = SimpleNamespace()
+    settings: Any = SimpleNamespace(
+        pc_direct_connect_timeout_seconds=10,
+        pc_direct_idle_seconds=60,
+        pc_direct_max_lifetime_seconds=900,
+        pc_direct_api_grace_seconds=30,
+        pc_direct_reconcile_seconds=30,
+        pc_direct_extra_ranges=["100.64.0.0/10"],
+    )
+    service = pc_composition._build_direct(
+        settings, unused, None, unused, unused, "agente", unused, None, None, unused
+    )
+    expected = (ipaddress.ip_network("100.64.0.0/10"),)
+    assert service._extra_ranges == expected
+    assert service._screen_factory is not None
+    screen = service._screen_factory()
+    assert isinstance(screen, ScreenProcess)
+    assert screen._extra_ranges == expected
+
+
+def test_composition_refuses_an_invalid_extra_range(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.platform", "win32")
+    unused: Any = SimpleNamespace()
+    settings: Any = SimpleNamespace(
+        pc_direct_connect_timeout_seconds=10,
+        pc_direct_idle_seconds=60,
+        pc_direct_max_lifetime_seconds=900,
+        pc_direct_api_grace_seconds=30,
+        pc_direct_reconcile_seconds=30,
+        pc_direct_extra_ranges=["8.8.8.0/24"],
+    )
+    service = pc_composition._build_direct(
+        settings, unused, None, unused, unused, "agente", unused, None, None, unused
+    )
+    assert service._extra_ranges == ()
+
+
 def test_composition_gives_the_screen_process_the_diagnostic_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -699,6 +765,7 @@ def test_composition_gives_the_screen_process_the_diagnostic_record(
         pc_direct_max_lifetime_seconds=900,
         pc_direct_api_grace_seconds=30,
         pc_direct_reconcile_seconds=30,
+        pc_direct_extra_ranges=[],
     )
 
     def record(_kind: str, _severity: str, _detail: str) -> None:

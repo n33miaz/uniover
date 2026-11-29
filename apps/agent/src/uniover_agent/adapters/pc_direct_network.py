@@ -14,7 +14,7 @@ from typing import Final
 
 import ifaddr
 
-from uniover_agent.core.pc.lan import candidate_is_lan, is_lan_address
+from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan, is_lan_address
 
 __all__ = ["candidate_is_lan", "filter_offer_candidates", "is_lan_address", "lan_host_addresses"]
 
@@ -33,17 +33,18 @@ _VIRTUAL: Final = re.compile(
 _ULA: Final = ipaddress.ip_network("fc00::/7")
 
 
-def filter_offer_candidates(lines: list[str]) -> list[str]:
+def filter_offer_candidates(lines: list[str], extra_ranges: ExtraRanges = ()) -> list[str]:
     """As linhas da oferta sem os candidatos que o agente não aceita (ver o texto do módulo).
 
-    Fica só candidato UDP de endereço da rede local. Qualquer outra linha passa como está.
+    Fica só candidato UDP de endereço da rede local (ou das faixas extras configuradas). Qualquer
+    outra linha passa como está.
     """
     kept: list[str] = []
     for line in lines:
         if not line.startswith("a=candidate"):
             kept.append(line)
             continue
-        if candidate_is_lan(line):
+        if candidate_is_lan(line, extra_ranges):
             kept.append(line)
     return kept
 

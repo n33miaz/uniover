@@ -62,9 +62,9 @@ class Channel:
         self.handlers["message"](json.dumps(payload))
 
 
-def session(address: str) -> tuple[ScreenSession, Channel]:
+def session(address: str, extra_ranges: tuple[str, ...] = ()) -> tuple[ScreenSession, Channel]:
     connection = SimpleNamespace(_nominated={1: SimpleNamespace(remote_addr=(address, 1234))})
-    measure = ScreenSession(Offer("oferta", "bilhete-de-teste", 10, 60))
+    measure = ScreenSession(Offer("oferta", "bilhete-de-teste", 10, 60, extra_ranges))
     measure.peer = SimpleNamespace(
         connectionState="connected",
         sctp=SimpleNamespace(
@@ -143,6 +143,65 @@ async def test_a_screen_peer_from_the_vpn_range_is_closed_before_any_frame(addre
     assert measure.closed.is_set()
     assert not measure.authorized
     assert channel.sent == []
+
+
+@pytest.mark.parametrize("address", ["100.64.0.5", "100.100.1.1", "100.127.255.254"])
+async def test_a_screen_peer_from_the_configured_vpn_range_is_accepted(address: str) -> None:
+    # Com a faixa extra configurada (e só assim), o par da VPN passa na checagem de endereço.
+    measure, channel = session(address, ("100.64.0.0/10",))
+    channel.message(k="auth", token="bilhete-de-teste")
+    assert measure.authorized
+    assert not measure.closed.is_set()
+
+
+async def test_a_screen_peer_outside_the_configured_range_is_still_closed() -> None:
+    measure, channel = session("100.128.0.1", ("100.64.0.0/10",))
+    channel.message(k="auth", token="bilhete-de-teste")
+    assert measure.closed.is_set()
+    assert not measure.authorized
+
+
+async def test_a_public_range_in_the_offer_does_not_widen_the_check() -> None:
+    # Defesa em profundidade: o worker revalida; uma faixa pública na mensagem não abre nada.
+    measure, channel = session("8.8.8.8", ("8.8.8.0/24",))
+    channel.message(k="auth", token="bilhete-de-teste")
+    assert measure.closed.is_set()
+    assert not measure.authorized
+
+
+def test_offer_parse_reads_the_extra_ranges() -> None:
+    line = json.dumps(
+        {
+            "sdp": "oferta",
+            "token": "bilhete",
+            "tokenTtlSeconds": 10,
+            "maxLifetimeSeconds": 60,
+            "extraRanges": ["100.64.0.0/10", "fd00::/8"],
+        }
+    ).encode("ascii")
+    assert Offer.parse(line).extra_ranges == ("100.64.0.0/10", "fd00::/8")
+
+
+def test_offer_parse_without_extra_ranges_defaults_to_empty() -> None:
+    line = json.dumps(
+        {"sdp": "oferta", "token": "bilhete", "tokenTtlSeconds": 10, "maxLifetimeSeconds": 60}
+    ).encode("ascii")
+    assert Offer.parse(line).extra_ranges == ()
+
+
+@pytest.mark.parametrize("ranges", ["100.64.0.0/10", [123], {"a": 1}])
+def test_offer_parse_refuses_a_malformed_extra_ranges_field(ranges: object) -> None:
+    line = json.dumps(
+        {
+            "sdp": "oferta",
+            "token": "bilhete",
+            "tokenTtlSeconds": 10,
+            "maxLifetimeSeconds": 60,
+            "extraRanges": ranges,
+        }
+    ).encode("ascii")
+    with pytest.raises(ValueError, match="Oferta inválida"):
+        Offer.parse(line)
 
 
 def test_jpeg_contains_all_marker_bits_at_requested_width() -> None:

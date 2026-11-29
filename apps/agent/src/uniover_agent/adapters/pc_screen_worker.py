@@ -33,6 +33,7 @@ from uniover_agent.adapters.pc_screen_presence import (
 from uniover_agent.adapters.pc_screen_probes import STATE_LOCKED, STATE_OK, read_cursor, read_state
 from uniover_agent.adapters.pc_windows import USER_DESKTOP
 from uniover_agent.core.pc.absolute import layout_print
+from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
 from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS
 
 _log = logging.getLogger(__name__)
@@ -72,6 +73,8 @@ class Offer:
     token: str
     token_ttl: int
     lifetime: int
+    # As faixas extras (CIDR) que o pai já validou; o worker as reaplica na checagem de endereço.
+    extra_ranges: tuple[str, ...] = ()
 
     @classmethod
     def parse(cls, line: bytes) -> Offer:
@@ -86,11 +89,15 @@ class Offer:
             or not token.isascii()
         ):
             raise ValueError("Oferta inválida.")
+        raw_ranges = data.get("extraRanges", [])
+        if not isinstance(raw_ranges, list) or not all(isinstance(r, str) for r in raw_ranges):
+            raise ValueError("Oferta inválida.")
         return cls(
             sdp,
             token,
             _integer(data.get("tokenTtlSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
             _integer(data.get("maxLifetimeSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
+            tuple(raw_ranges),
         )
 
 
@@ -210,10 +217,10 @@ def private_bytes() -> int:
     return int(counters.private_usage)
 
 
-def _remote_is_lan(peer: Any) -> bool:
+def _remote_is_lan(peer: Any, extra_ranges: ExtraRanges = ()) -> bool:
     try:
         pair = peer.sctp.transport.transport._connection._nominated[1]
-        return is_lan_address(str(pair.remote_addr[0]))
+        return is_lan_address(str(pair.remote_addr[0]), extra_ranges)
     except AttributeError, IndexError, KeyError, TypeError, ValueError:
         return False
 
@@ -242,6 +249,11 @@ class ScreenSession:
         self.token = offer.token
         self.auth_deadline = started + offer.token_ttl
         self.deadline = started + offer.lifetime
+        # Revalida cada faixa recebida do pai (defesa em profundidade): o que não passa na regra
+        # estrita não abre nada aqui, mesmo que a mensagem diga o contrário.
+        self.extra_ranges: ExtraRanges = tuple(
+            net for net in map(parse_extra_range, offer.extra_ranges) if net is not None
+        )
         self.authorized = False
         self.invalid = 0
         self.peer: Any = None
@@ -260,7 +272,7 @@ class ScreenSession:
         self.monitor_retry_at: float | None = None
 
     async def answer(self, sdp: str) -> str:
-        prepared = prepare_offer(sdp)
+        prepared = prepare_offer(sdp, self.extra_ranges)
         aiortc = await _load()
         peer = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
         self.peer = peer
@@ -272,7 +284,8 @@ class ScreenSession:
 
     def on_state(self) -> None:
         if self.peer.connectionState in {"closed", "failed", "disconnected"} or (
-            self.peer.connectionState == "connected" and not _remote_is_lan(self.peer)
+            self.peer.connectionState == "connected"
+            and not _remote_is_lan(self.peer, self.extra_ranges)
         ):
             self.closed.set()
 
@@ -313,7 +326,7 @@ class ScreenSession:
     def authenticate(self, token: Any) -> None:
         if (
             self.peer.connectionState != "connected"
-            or not _remote_is_lan(self.peer)
+            or not _remote_is_lan(self.peer, self.extra_ranges)
             or monotonic() >= self.auth_deadline
             or not isinstance(token, str)
             or not token.isascii()

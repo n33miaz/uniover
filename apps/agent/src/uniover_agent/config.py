@@ -24,6 +24,7 @@ from uniover_agent.adapters import current_pointer
 from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.tv_adb_parsing import is_valid_package
 from uniover_agent.adapters.update_basics import CHANNELS, DEFAULT_CHANNEL
+from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
 
 CONFIG_FILE_ENV = "UNIOVER_CONFIG_FILE"
 # A pasta do código que o supervisor pôs para rodar: vale mais que o ponteiro, que só muda depois
@@ -236,6 +237,13 @@ class Settings(BaseSettings):
     # (ela pode ter reiniciado e perdido o registro dele): sem a confirmação nesse prazo, o canal
     # fecha.
     pc_direct_reconcile_seconds: float = Field(default=10.0, ge=2, le=60)
+    # Faixas extras (CIDR) que o canal direto do PC aceita além da rede local, para uma VPN roteada
+    # (por exemplo o CGNAT 100.64.0.0/10). Vazio por padrão: sem isto, nada muda. Só vale para a
+    # conexão direta do PC (controle e tela); não alarga a descoberta da TV, a varredura nem o
+    # Wake-on-LAN. Cada faixa é validada na leitura (`require_pc_direct_extra_ranges`): valor
+    # inválido, público ou amplo demais é recusado, não abre nada e é registrado sem o endereço.
+    # Na variável de ambiente, separadas por vírgula; no arquivo, uma lista TOML ou o mesmo texto.
+    pc_direct_extra_ranges: Annotated[list[str], NoDecode] = Field(default_factory=list)
     # O canal direto também leva as teclas e o texto da TV (a oferta traz o escopo `tv`): o mesmo
     # caminho das teclas da nuvem, só sem passar por ela. Desligado, a capacidade `tv.rtc.v1` nem é
     # declarada e a TV segue só pela nuvem. Só vale com `pc_direct` ligado.
@@ -286,6 +294,13 @@ class Settings(BaseSettings):
     def _split_pc_apps(cls, value: Any) -> Any:
         if isinstance(value, str):
             return [part.strip() for part in value.split(";") if part.strip()]
+        return value
+
+    @field_validator("pc_direct_extra_ranges", mode="before")
+    @classmethod
+    def _split_pc_direct_extra_ranges(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
         return value
 
     @field_validator("update_channel")
@@ -361,6 +376,26 @@ def require_cleanup_keep(settings: Settings) -> frozenset[str]:
                 "separados por vírgula (por exemplo com.exemplo.app); um dos itens não é"
             )
     return frozenset(settings.tv_cleanup_keep)
+
+
+def require_pc_direct_extra_ranges(settings: Settings) -> ExtraRanges:
+    """As faixas extras do canal direto do PC, já validadas; as recusadas não abrem nada.
+
+    Cada faixa precisa ser um CIDR estrito, de casa ou CGNAT (IPv4) ou ULA (IPv6), nunca mais ampla
+    que o /10 do CGNAT. Valor recusado é ignorado e registrado sem expor o endereço completo; as
+    faixas válidas seguem valendo. Sem nenhuma faixa configurada, o resultado é vazio (nada muda).
+    """
+    ranges: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for text in settings.pc_direct_extra_ranges:
+        network = parse_extra_range(text)
+        if network is None:
+            _log.warning(
+                "faixa extra do canal direto do PC recusada (valor inválido, público ou amplo "
+                "demais); nenhuma faixa extra foi aberta por ela"
+            )
+            continue
+        ranges.append(network)
+    return tuple(ranges)
 
 
 def require_api_url(settings: Settings) -> str:
