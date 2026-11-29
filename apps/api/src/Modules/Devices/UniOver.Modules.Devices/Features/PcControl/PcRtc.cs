@@ -259,139 +259,155 @@ internal sealed partial class PcRtcHandler(
         }
 
         openedId = session.Id;
-        var token = NewToken();
-        using var pending = answers.Expect(target.Slug, session.Id);
-        var maxLifetime = (int)Math.Min(lifetime.TotalSeconds, (isScreen ? ScreenMaxLifetime : MaxLifetime).TotalSeconds);
-        // Sem o escopo da TV a oferta é a de sempre (sem o campo): é a única que um agente anterior entende.
-        var scopes = granted == PcRtcScopes.Pc ? null : PcRtcScopeNames.ToWire(granted);
-        // Quem sabe reconciliar (reconectar depois de a API reiniciar) leva um bilhete assinado pela API, que o agente só guarda e devolve; o
-        // esquema da oferta de um agente anterior é fechado, então o campo nem sai para ele. Sem a sessão de login não há bilhete (a API
-        // não teria como saber se ela ainda vale): o canal, se sobreviver a uma reinicialização, é reaberto pelo app.
-        var reconcilable = !isScreen && tickets is not null
-            && sessionFamily is not null
-            && target.Capabilities.Contains(PcMessages.RtcReconcileCapability, StringComparer.Ordinal);
-        var issuedAt = time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
-        var ticket = reconcilable
-            ? tickets!.Issue(new PcRtcTicketClaims(
+        try
+        {
+            var token = NewToken();
+            using var pending = answers.Expect(target.Slug, session.Id);
+            var maxLifetime = (int)Math.Min(lifetime.TotalSeconds, (isScreen ? ScreenMaxLifetime : MaxLifetime).TotalSeconds);
+            // Sem o escopo da TV a oferta é a de sempre (sem o campo): é a única que um agente anterior entende.
+            var scopes = granted == PcRtcScopes.Pc ? null : PcRtcScopeNames.ToWire(granted);
+            // Quem sabe reconciliar (reconectar depois de a API reiniciar) leva um bilhete assinado pela API, que o agente só guarda e devolve; o
+            // esquema da oferta de um agente anterior é fechado, então o campo nem sai para ele. Sem a sessão de login não há bilhete (a API
+            // não teria como saber se ela ainda vale): o canal, se sobreviver a uma reinicialização, é reaberto pelo app.
+            var reconcilable = !isScreen && tickets is not null
+                && sessionFamily is not null
+                && target.Capabilities.Contains(PcMessages.RtcReconcileCapability, StringComparer.Ordinal);
+            var issuedAt = time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+            var ticket = reconcilable
+                ? tickets!.Issue(new PcRtcTicketClaims(
+                    session.Id,
+                    userId,
+                    sessionFamily,
+                    withPc ? origin.DeviceId : null,
+                    granted,
+                    granted.HasFlag(PcRtcScopes.Tv) ? tvId : null,
+                    target.Slug,
+                    issuedAt,
+                    issuedAt + TimeSpan.FromSeconds(maxLifetime) + PcRtcSessions.TokenLifetime))
+                : null;
+            var message = PcMessages.RtcOffer(
                 session.Id,
-                userId,
-                sessionFamily,
-                withPc ? origin.DeviceId : null,
-                granted,
-                granted.HasFlag(PcRtcScopes.Tv) ? tvId : null,
-                target.Slug,
-                issuedAt,
-                issuedAt + TimeSpan.FromSeconds(maxLifetime) + PcRtcSessions.TokenLifetime))
-            : null;
-        var message = PcMessages.RtcOffer(
-            session.Id,
-            request.Sdp!,
-            token,
-            (int)PcRtcSessions.TokenLifetime.TotalSeconds,
-            maxLifetime,
-            scopes,
-            ticket,
-            session.ParentSessionId);
+                request.Sdp!,
+                token,
+                (int)PcRtcSessions.TokenLifetime.TotalSeconds,
+                maxLifetime,
+                scopes,
+                ticket,
+                session.ParentSessionId);
 
-        // A oferta leva o aparelho (a aprovação no PC); o canal herda a decisão. Sem a capacidade, ou sem o escopo do PC, o campo nem sai.
-        if (withPc)
-        {
-            message = PcMessages.WithOrigin(message, target.Capabilities, origin, withOperation: false);
-        }
-
-        var reply = await gateway.RequestAsync(target.Slug, message, OfferTimeout, cancellationToken);
-        if (reply.IsFailure)
-        {
-            sessions.TakeOwned(session.Id, userId);
-            return Refuse($"gateway:{reply.Error.Code}", PcProblems.FromGateway(reply.Error));
-        }
-
-        if (!reply.Value.Ok)
-        {
-            sessions.TakeOwned(session.Id, userId);
-            Note(AgentReason(reply.Value.Error?.Code));
-            // O agente já tinha o fechamento desta sessão (a revogação passou na frente da oferta): é a mesma resposta de quando a
-            // revogação é descoberta depois, e o app não insiste.
-            if (PcProblems.IsDeviceRefusal(reply.Value.Error?.Code))
+            // A oferta leva o aparelho (a aprovação no PC); o canal herda a decisão. Sem a capacidade, ou sem o escopo do PC, o campo nem sai.
+            if (withPc)
             {
-                // A decisão do aparelho só vale para PC. O agente pode ser o primeiro a saber que ele está pendente ou recusado (a API ainda
-                // não o sabia); refazemos a oferta apenas para a TV. O mesmo SDP serve: o agente recusa pelo aparelho ANTES de criar o par,
-                // então nada ficou negociado. Só quando a oferta tinha o PC E a TV: a oferta só da TV não passa pela aprovação do aparelho,
-                // e um código desses vindo dela é do agente, não de algo a refazer (e não pode entrar em laço).
-                if (granted.HasFlag(PcRtcScopes.Pc) && granted.HasFlag(PcRtcScopes.Tv))
+                message = PcMessages.WithOrigin(message, target.Capabilities, origin, withOperation: false);
+            }
+
+            var reply = await gateway.RequestAsync(target.Slug, message, OfferTimeout, cancellationToken);
+            if (reply.IsFailure)
+            {
+                sessions.TakeOwned(session.Id, userId);
+                return Refuse($"gateway:{reply.Error.Code}", PcProblems.FromGateway(reply.Error));
+            }
+
+            if (!reply.Value.Ok)
+            {
+                sessions.TakeOwned(session.Id, userId);
+                Note(AgentReason(reply.Value.Error?.Code));
+                // O agente já tinha o fechamento desta sessão (a revogação passou na frente da oferta): é a mesma resposta de quando a
+                // revogação é descoberta depois, e o app não insiste.
+                if (PcProblems.IsDeviceRefusal(reply.Value.Error?.Code))
                 {
-                    return await OfferAsync(
-                        userId, isOwner, sessionFamily, lifetime,
-                        request with { Scopes = [PcRtcScopeNames.Tv] }, client, cancellationToken);
+                    // A decisão do aparelho só vale para PC. O agente pode ser o primeiro a saber que ele está pendente ou recusado (a API ainda
+                    // não o sabia); refazemos a oferta apenas para a TV. O mesmo SDP serve: o agente recusa pelo aparelho ANTES de criar o par,
+                    // então nada ficou negociado. Só quando a oferta tinha o PC E a TV: a oferta só da TV não passa pela aprovação do aparelho,
+                    // e um código desses vindo dela é do agente, não de algo a refazer (e não pode entrar em laço).
+                    if (granted.HasFlag(PcRtcScopes.Pc) && granted.HasFlag(PcRtcScopes.Tv))
+                    {
+                        return await OfferAsync(
+                            userId, isOwner, sessionFamily, lifetime,
+                            request with { Scopes = [PcRtcScopeNames.Tv] }, client, cancellationToken);
+                    }
+                    return PcProblems.DeviceRefused(reply.Value.Error!.Code);
                 }
-                return PcProblems.DeviceRefused(reply.Value.Error!.Code);
+
+                // `rtc_closed` é a recusa de antes da troca do par (a sessão já tinha sido fechada): as anteriores seguem. Só `rtc_failed` e
+                // `rtc_unavailable` vêm depois de o agente ter lido a oferta e podido trocar o par: aí o registro acompanha (como sempre foi).
+                if (!isScreen && reply.Value.Error?.Code != RtcClosedCode)
+                {
+                    await ReplacePreviousAsync(previous, target.Slug, client, cancellationToken);
+                }
+
+                return reply.Value.Error?.Code == RtcClosedCode
+                    ? PcProblems.DirectRevoked()
+                    : RemoteCareProblems.CommandFailed(reply.Value.Error?.Code);
             }
 
-            // `rtc_closed` é a recusa de antes da troca do par (a sessão já tinha sido fechada): as anteriores seguem. Só `rtc_failed` e
-            // `rtc_unavailable` vêm depois de o agente ter lido a oferta e podido trocar o par: aí o registro acompanha (como sempre foi).
-            if (!isScreen && reply.Value.Error?.Code != RtcClosedCode)
+            // O agente aceitou a oferta: agora sim as anteriores do mesmo tipo saem do registro, com o aviso e a trilha.
+            await ReplacePreviousAsync(previous, target.Slug, client, cancellationToken);
+
+            // A permissão pode ter caído entre a primeira conferência e a aceitação do agente (o ouvinte de revogação não achava a sessão: ela
+            // ainda não estava aceita). Reconfere com a MESMA regra da oferta (e do reconcile); se algum escopo caiu, nada do canal chega ao app.
+            // As anteriores já saíram acima: o agente as trocou ao aceitar, e elas não podem ficar no registro segurando o PC.
+            if (await PcRtcRights.StillValidAsync(resolver, grants, tv, userId, isOwner, granted, tvId, target.Slug, cancellationToken) != granted)
             {
-                await ReplacePreviousAsync(previous, target.Slug, client, cancellationToken);
+                sessions.TakeOwned(session.Id, userId);
+                Note("rights_revoked");
+                await CloseWithoutRequestAsync(target.Slug, session.Id);
+                return PcProblems.DirectRevoked();
             }
 
-            return reply.Value.Error?.Code == RtcClosedCode
-                ? PcProblems.DirectRevoked()
-                : RemoteCareProblems.CommandFailed(reply.Value.Error?.Code);
-        }
-
-        // O agente aceitou a oferta: agora sim as anteriores do mesmo tipo saem do registro, com o aviso e a trilha.
-        await ReplacePreviousAsync(previous, target.Slug, client, cancellationToken);
-
-        // A permissão pode ter caído entre a primeira conferência e a aceitação do agente (o ouvinte de revogação não achava a sessão: ela
-        // ainda não estava aceita). Reconfere com a MESMA regra da oferta (e do reconcile); se algum escopo caiu, nada do canal chega ao app.
-        // As anteriores já saíram acima: o agente as trocou ao aceitar, e elas não podem ficar no registro segurando o PC.
-        if (await PcRtcRights.StillValidAsync(resolver, grants, tv, userId, isOwner, granted, tvId, target.Slug, cancellationToken) != granted)
-        {
-            sessions.TakeOwned(session.Id, userId);
-            Note("rights_revoked");
-            await CloseWithoutRequestAsync(target.Slug, session.Id);
-            return PcProblems.DirectRevoked();
-        }
-
-        var answer = await pending.WaitAsync(AnswerGrace, cancellationToken);
-        if (answer is null)
-        {
-            sessions.TakeOwned(session.Id, userId);
-            Note("answer_timeout");
-            if (isScreen)
+            var answer = await pending.WaitAsync(AnswerGrace, cancellationToken);
+            if (answer is null)
             {
+                sessions.TakeOwned(session.Id, userId);
+                Note("answer_timeout");
+                if (isScreen)
+                {
+                    await CloseWithoutRequestAsync(target.Slug, session.Id);
+                }
+
+                return RemoteCareProblems.Timeout();
+            }
+
+            // A negociação leva segundos, e a sessão pode ter sido revogada nesse meio (o ouvinte a tirou daqui e mandou o fechamento,
+            // que pode ter passado na frente da oferta no agente): nada do canal chega ao app, e o agente é avisado outra vez.
+            if (!sessions.FinishNegotiation(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime)))
+            {
+                if (isScreen)
+                {
+                    sessions.TakeOwned(session.Id, userId);
+                }
+
+                Note("closed_during_negotiation");
+                await CloseWithoutRequestAsync(target.Slug, session.Id);
+                return PcProblems.DirectRevoked();
+            }
+
+            // A trilha diz que o canal foi negociado e entregue (ele só abre depois, direto entre o app e o PC) e nunca leva SDP nem token.
+            audit.Add(isScreen ? PairingEvents.PcScreenOpened : PairingEvents.PcDirectOpened, client, agentId: target.AgentId, userId: userId);
+            await db.SaveChangesAsync(cancellationToken);
+            if (tvId is { } openedTv && tv is not null)
+            {
+                // A trilha da TV: o canal com o escopo da TV abriu (a soma do que ele levar vem ao fechar).
+                await PcRtcTvTrail.RecordAsync(
+                    tv, new TvDirectUse(userId, openedTv, target.Slug, 0, 0, TvDirectUseReasons.Opened, client.Ip, client.UserAgent), cancellationToken);
+            }
+
+            return TypedResults.Ok(new PcRtcOfferResponse(
+                session.Id, answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted)));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // A requisição caiu (a página fechou) com a sessão registrada e a negociação ainda não entregue: o app nunca recebeu o
+            // identificador e não tem como pedir o fechamento. A limpeza é idempotente (se a sessão já saiu, nada é refeito) e o aviso
+            // ao agente tem prazo próprio, porque não há mais quem espere esta requisição. O motivo não leva SDP nem token.
+            if (sessions.TakeOwned(session.Id, userId) is not null)
+            {
+                Note("cancelled");
                 await CloseWithoutRequestAsync(target.Slug, session.Id);
             }
 
-            return RemoteCareProblems.Timeout();
+            throw;
         }
-
-        // A negociação leva segundos, e a sessão pode ter sido revogada nesse meio (o ouvinte a tirou daqui e mandou o fechamento,
-        // que pode ter passado na frente da oferta no agente): nada do canal chega ao app, e o agente é avisado outra vez.
-        if (!sessions.FinishNegotiation(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime)))
-        {
-            if (isScreen)
-            {
-                sessions.TakeOwned(session.Id, userId);
-            }
-
-            Note("closed_during_negotiation");
-            await CloseWithoutRequestAsync(target.Slug, session.Id);
-            return PcProblems.DirectRevoked();
-        }
-
-        // A trilha diz que o canal foi negociado e entregue (ele só abre depois, direto entre o app e o PC) e nunca leva SDP nem token.
-        audit.Add(isScreen ? PairingEvents.PcScreenOpened : PairingEvents.PcDirectOpened, client, agentId: target.AgentId, userId: userId);
-        await db.SaveChangesAsync(cancellationToken);
-        if (tvId is { } openedTv && tv is not null)
-        {
-            // A trilha da TV: o canal com o escopo da TV abriu (a soma do que ele levar vem ao fechar).
-            await PcRtcTvTrail.RecordAsync(
-                tv, new TvDirectUse(userId, openedTv, target.Slug, 0, 0, TvDirectUseReasons.Opened, client.Ip, client.UserAgent), cancellationToken);
-        }
-
-        return TypedResults.Ok(new PcRtcOfferResponse(
-            session.Id, answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted)));
     }
 
     /// <summary>A oferta da tela que a validação do pedido recusou, antes de chegar a <see cref="OfferAsync"/>.</summary>
@@ -496,7 +512,7 @@ internal sealed partial class PcRtcHandler(
         return TypedResults.NoContent();
     }
 
-    /// <summary>O aviso de fechamento depois de a pessoa ter perdido o acesso: com prazo próprio, porque não há mais quem espere a requisição.</summary>
+    /// <summary>O aviso de fechamento sem ninguém para esperar a resposta (a pessoa perdeu o acesso ou a requisição caiu): com prazo próprio.</summary>
     private async Task CloseWithoutRequestAsync(string agentSlug, Guid sessionId)
     {
         using var timeout = new CancellationTokenSource(PcRtcAccessListener.Timeout);
