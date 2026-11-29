@@ -23,7 +23,11 @@ from samsungtvws.event import (
 )
 
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
-from uniover_agent.adapters.tv_discovery import samsung_identity, samsung_power_state
+from uniover_agent.adapters.tv_discovery import (
+    get_json_bounded,
+    samsung_identity,
+    samsung_power_state,
+)
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.core.domain import TvMode
 from uniover_agent.core.tv.locator import TvIdentity
@@ -263,17 +267,12 @@ def _default_factory(host: str, token: str | None, name: str) -> SamsungClient:
 
 async def fetch_samsung_info(host: str) -> dict[str, Any] | None:
     """O REST da própria TV (`/api/v2/`): energia, `duid` e MAC Wi-Fi numa só leitura."""
-    url = f"http://{host}:{SAMSUNG_REST_PORT}/api/v2/"
-    try:
-        async with httpx.AsyncClient(
-            timeout=SAMSUNG_TIMEOUT_SECONDS, verify=await ssl_contexts.verified()
-        ) as client:
-            response = await client.get(url)
-            response.raise_for_status()
-            data = response.json()
-    except httpx.HTTPError, ValueError, TypeError:
-        return None
-    return data if isinstance(data, dict) else None
+    return await get_json_bounded(
+        f"http://{host}:{SAMSUNG_REST_PORT}/api/v2/",
+        step_seconds=SAMSUNG_TIMEOUT_SECONDS,
+        total_seconds=SAMSUNG_TIMEOUT_SECONDS,
+        require_ok=True,
+    )
 
 
 def power_from_info(info: dict[str, Any] | None) -> bool | None:

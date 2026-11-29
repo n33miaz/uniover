@@ -129,11 +129,16 @@ async def identify_samsung(host: str, fetch_json: FetchJson | None = None) -> Tv
 
 
 async def probe_samsung(host: str, known: TvKnown) -> TvProbeResult:
-    """A mesma resposta identifica a TV e informa sua energia, mesmo com o controle hibernando."""
+    """A mesma resposta identifica a TV e informa sua energia, mesmo com o controle hibernando.
+
+    A energia só vale com a identidade conferida contra a guardada: sem identidade guardada o
+    aparelho que atende pode ser outro, e o que ele diz de energia não é da TV."""
     info = await _samsung_info(host)
     identity = samsung_identity(info)
     if identity is None or (known.can_identify and not known.matches(identity)):
         return "unreachable"
+    if not known.can_identify:
+        return "reachable"
     match samsung_power_state(info):
         case "off" | "standby" as power:
             return power

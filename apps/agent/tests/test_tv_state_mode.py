@@ -26,7 +26,8 @@ from uniover_agent.core import (
 from uniover_agent.core.api_features import TV_STATE_MODE_FEATURE, WAKING_FEATURE, ApiFeatures
 from uniover_agent.core.domain import TvMode
 from uniover_agent.core.tv.livre import PACKAGE, LivreError, LivreStateFile, PhotoStaging, TvLivre
-from uniover_agent.core.tv.presence import TvPresenceStatus
+from uniover_agent.core.tv.presence import TvPresenceStatus, TvProbeResult
+from uniover_agent.core.tv.relocator import TvRelocator
 from uniover_agent.core.tv.session import SLEEP_SCREEN_UNBOUNDED_SECONDS
 from uniover_agent.ports import TvNotPaired, TvUnreachable
 
@@ -98,14 +99,23 @@ async def test_a_tv_on_the_network_that_does_not_answer_is_unresponsive() -> Non
     assert rig.mode() is None
 
 
-async def test_each_failed_probe_cycle_reports_the_current_connection() -> None:
+async def test_a_failed_probe_cycle_that_changes_nothing_publishes_nothing() -> None:
     rig = Rig()
     rig.network = False
     await failed_open(rig)
     rig.states.clear()
+    first = rig.manager.presence
     rig.clock.advance(120)
     await failed_open(rig)
-    assert [state.connection for state in rig.states] == ["disconnected"]
+    assert rig.states == []
+    # A observação, porém, é anotada de novo: o instante dela avança.
+    assert rig.manager.presence is not None
+    assert first is not None
+    assert rig.manager.presence.at > first.at
+    assert rig.status() == "unreachable"
+    rig.network = True
+    rig.manager.note_probe("standby")
+    assert [(state.connection, state.mode) for state in rig.states] == [("disconnected", "standby")]
 
 
 async def test_a_tv_asking_to_pair_is_unresponsive() -> None:
@@ -152,17 +162,66 @@ async def test_the_driver_can_say_the_tv_is_in_standby() -> None:
     assert rig.status() == "standby"
 
 
-async def test_a_power_reading_from_an_earlier_connection_is_not_a_mode() -> None:
+async def test_a_power_reading_from_an_earlier_connection_is_not_power() -> None:
     rig = Rig()
     await rig.manager.wake()
     rig.remote.push_power(False)
     rig.clock.advance(100_000)
     await rig.manager.hibernate_if_idle()
-    assert rig.mode() is None
+    # Hibernar não prova que a TV ligou: o modo fica, mas a energia da sessão antiga não.
+    assert rig.mode() == "off"
+    assert rig.manager.snapshot().power == "unknown"
     await rig.manager.wake()
     assert rig.mode() is None
     assert rig.manager.snapshot().power == "unknown"
     assert rig.status() == "ready"
+
+
+@pytest.mark.parametrize("remote_class", [FakeTvRemote, StandbyRemote])
+@pytest.mark.parametrize("recovery", ["probe", "open"])
+async def test_hibernating_an_idle_session_keeps_off_and_standby_until_proven_otherwise(
+    remote_class: type[FakeTvRemote], recovery: str
+) -> None:
+    rig = Rig(remote_class(), hibernate_seconds=100)
+    await rig.manager.wake()
+    rig.remote.push_power(False)
+    expected = rig.mode()
+    assert expected in {"off", "standby"}
+    rig.clock.advance(100)
+    assert await rig.manager.hibernate_if_idle()
+    assert rig.states[-1].connection == "hibernating"
+    assert rig.states[-1].mode == expected
+    assert rig.status() == expected
+
+    if recovery == "probe":
+        rig.manager.note_probe("reachable")
+    else:
+        await rig.manager.wake()
+    assert rig.mode() is None
+    assert rig.status() == "ready"
+
+
+async def test_hibernating_a_session_that_was_on_does_not_invent_a_mode() -> None:
+    rig = Rig(hibernate_seconds=100)
+    await rig.manager.wake()
+    rig.remote.push_power(False)
+    rig.remote.push_power(True)
+    rig.clock.advance(100)
+    assert await rig.manager.hibernate_if_idle()
+    assert rig.mode() is None
+    assert rig.status() == "ready"
+
+
+async def test_a_probe_that_finds_the_tv_gone_replaces_the_kept_mode() -> None:
+    rig = Rig(hibernate_seconds=100)
+    await rig.manager.wake()
+    rig.remote.push_power(False)
+    rig.clock.advance(100)
+    await rig.manager.hibernate_if_idle()
+    rig.manager.note_probe("unreachable")
+    assert rig.mode() is None
+    assert rig.states[-1].connection == "disconnected"
+    assert rig.status() == "unreachable"
 
 
 async def test_network_loss_after_power_key_does_not_confirm_power_off() -> None:
@@ -448,17 +507,15 @@ async def test_periodic_probe_reports_each_cycle_without_opening_the_remote(
     for status in ("unreachable", "unresponsive", "ready"):
         await locator.step()
         assert rig.status() == status
-    assert [state.connection for state in rig.states] == [
-        "disconnected",
-        "disconnected",
-        "hibernating",
-    ]
+    # A segunda conferência não mudou o estado publicado (continua `disconnected`).
+    assert [state.connection for state in rig.states] == ["disconnected", "hibernating"]
     await rig.manager.wake()
     rig.remote.push_power(False)
     rig.states.clear()
     await locator.step()
     await locator.step()
-    assert [state.mode for state in rig.states] == ["off", "off"]
+    # A sessão está aberta: a conferência não abre nada e não há estado novo para publicar.
+    assert rig.states == []
     assert len(asked) == 3
 
 
@@ -598,3 +655,240 @@ async def test_mode_is_sent_when_accepted(mode: TvMode) -> None:
     assert await features.refresh()
     await publisher.announce(state)
     assert "mode" not in transport.sent[3]["body"]
+
+
+@pytest.mark.parametrize(
+    ("advertised", "expected"),
+    [
+        (frozenset(), {"connection": "disconnected"}),
+        (frozenset({TV_STATE_MODE_FEATURE}), {"connection": "hibernating", "mode": "standby"}),
+    ],
+)
+async def test_a_hibernated_standby_tv_is_never_published_as_ready(
+    advertised: frozenset[str], expected: dict[str, str]
+) -> None:
+    rig = Rig(StandbyRemote(), hibernate_seconds=100)
+    await rig.manager.wake()
+    rig.remote.push_power(False)
+    rig.clock.advance(100)
+    await rig.manager.hibernate_if_idle()
+
+    async def fetch() -> frozenset[str]:
+        return advertised
+
+    clock = FakeClock()
+    features = ApiFeatures(fetch, clock)
+    transport = FakeTransport()
+    envelopes = EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), clock)
+    publisher = TvStatePublisher(
+        transport, envelopes, reports_mode=lambda: features.supports(TV_STATE_MODE_FEATURE)
+    )
+    assert await features.refresh()
+    await publisher.announce(rig.manager.snapshot())
+    body = transport.sent[0]["body"]
+    assert {key: body[key] for key in expected} == expected
+    assert ("mode" in body) == ("mode" in expected)
+
+
+# --- reconexão: os recursos da conexão anterior não valem até a nova responder --------------------
+
+
+class Reconnecting:
+    """A ligação do agente com a API como em `connection.py`: o estado é anunciado logo depois do
+    `hello` e a consulta dos recursos responde depois, para a mesma API ou outra."""
+
+    def __init__(self, rig: Rig) -> None:
+        self.api: frozenset[str] = frozenset({TV_STATE_MODE_FEATURE})
+        self.clock = FakeClock()
+        self.features = ApiFeatures(self._fetch, self.clock)
+        self.transport = FakeTransport()
+        self.publisher = TvStatePublisher(
+            self.transport,
+            EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), self.clock),
+            reports_mode=lambda: self.features.supports_confirmed(TV_STATE_MODE_FEATURE),
+        )
+        self.rig = rig
+        self.features.on_change(lambda: self.publisher.publish(rig.manager.snapshot()))
+        self.features.on_confirmed(lambda: self.publisher.publish(rig.manager.snapshot()))
+
+    async def _fetch(self) -> frozenset[str]:
+        return self.api
+
+    async def reconnect_to(self, api: frozenset[str]) -> None:
+        self.features.connection_lost()
+        self.api = api
+        # A ordem real: o `hello` sai, o estado é anunciado e só depois a consulta responde.
+        await self.publisher.announce(self.rig.manager.snapshot())
+
+    async def drain(self) -> None:
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+
+async def hibernated_standby_rig() -> Rig:
+    rig = Rig(StandbyRemote(), hibernate_seconds=100)
+    await rig.manager.wake()
+    rig.remote.push_power(False)
+    rig.clock.advance(100)
+    await rig.manager.hibernate_if_idle()
+    return rig
+
+
+async def test_reconnecting_to_an_older_api_does_not_announce_the_mode_of_the_old_one() -> None:
+    link = Reconnecting(await hibernated_standby_rig())
+    assert await link.features.refresh()
+    await link.publisher.announce(link.rig.manager.snapshot())
+    assert link.transport.sent[-1]["body"]["mode"] == "standby"
+
+    await link.reconnect_to(frozenset())
+    body = link.transport.sent[-1]["body"]
+    assert "mode" not in body
+    assert body["connection"] == "disconnected"
+
+    assert await link.features.refresh()
+    await link.drain()
+    await link.publisher.announce(link.rig.manager.snapshot())
+    body = link.transport.sent[-1]["body"]
+    assert "mode" not in body
+    assert body["connection"] == "disconnected"
+    await link.publisher.aclose()
+
+
+async def test_reconnecting_to_the_same_api_brings_the_mode_back_once_it_is_confirmed() -> None:
+    link = Reconnecting(await hibernated_standby_rig())
+    assert await link.features.refresh()
+
+    await link.reconnect_to(frozenset({TV_STATE_MODE_FEATURE}))
+    assert "mode" not in link.transport.sent[-1]["body"]
+    assert link.transport.sent[-1]["body"]["connection"] == "disconnected"
+
+    assert await link.features.refresh()
+    await link.drain()
+    assert link.transport.sent[-1]["body"]["mode"] == "standby"
+    assert link.transport.sent[-1]["body"]["connection"] == "hibernating"
+    await link.publisher.aclose()
+
+
+# --- sondagem antiga ------------------------------------------------------------------------------
+
+
+class SlowProbe:
+    """Uma sondagem que só responde quando o teste manda, com o resultado que ele escolheu."""
+
+    def __init__(self, rig: Rig, answer: TvProbeResult) -> None:
+        self.release = asyncio.Event()
+        self.answer = answer
+        self.paused = False
+        self.applied: list[TvProbeResult | None] = []
+
+        async def reachable() -> TvProbeResult:
+            await self.release.wait()
+            return self.answer
+
+        async def rescan() -> str | None:
+            return None
+
+        def on_probe(result: TvProbeResult | None) -> None:
+            self.applied.append(result)
+            rig.manager.note_probe(result)
+
+        self.relocator = TvRelocator(
+            rig.clock,
+            is_hot=lambda: rig.manager.state == "hot",
+            reachable=reachable,
+            rescan=rescan,
+            on_probe=on_probe,
+            is_paused=lambda: self.paused,
+            session_epoch=lambda: rig.manager.epoch,
+        )
+
+    async def step_while(self, during: Any) -> None:
+        step = asyncio.create_task(self.relocator.step())
+        await asyncio.sleep(0)
+        await during()
+        self.release.set()
+        await step
+
+
+async def test_a_probe_that_started_before_a_newer_session_is_not_applied() -> None:
+    rig = Rig(hibernate_seconds=100)
+    probe = SlowProbe(rig, "unreachable")
+
+    async def open_and_hibernate() -> None:
+        await rig.manager.wake()
+        rig.clock.advance(100)
+        assert await rig.manager.hibernate_if_idle()
+
+    await probe.step_while(open_and_hibernate)
+    assert probe.applied == []
+    assert rig.status() == "ready"
+    assert rig.manager.snapshot().connection == "hibernating"
+
+
+async def test_a_probe_that_finishes_while_the_relocator_is_paused_is_not_applied() -> None:
+    rig = Rig(hibernate_seconds=100)
+    probe = SlowProbe(rig, "unreachable")
+
+    async def pause() -> None:
+        probe.paused = True
+
+    await probe.step_while(pause)
+    assert probe.applied == []
+    assert rig.manager.presence is None
+
+
+async def test_a_probe_with_nothing_newer_is_still_applied() -> None:
+    rig = Rig(hibernate_seconds=100)
+    probe = SlowProbe(rig, "unreachable")
+
+    async def nothing() -> None:
+        return None
+
+    await probe.step_while(nothing)
+    assert probe.applied == ["unreachable"]
+    assert rig.status() == "unreachable"
+
+
+class BrokenProbe(SlowProbe):
+    def __init__(self, rig: Rig, outcome: Exception | str) -> None:
+        super().__init__(rig, "unreachable")
+
+        async def reachable() -> TvProbeResult:
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome  # type: ignore[return-value]
+
+        self.relocator = TvRelocator(
+            rig.clock,
+            is_hot=lambda: rig.manager.state == "hot",
+            reachable=reachable,
+            rescan=self._rescan,
+            on_probe=self._on_probe,
+            on_alive=self._alive,
+        )
+        self.alive = 0
+        self._rig = rig
+
+    def _on_probe(self, result: TvProbeResult | None) -> None:
+        self.applied.append(result)
+        self._rig.manager.note_probe(result)
+
+    async def _rescan(self) -> str | None:
+        return None
+
+    async def _alive(self) -> None:
+        self.alive += 1
+
+
+@pytest.mark.parametrize("outcome", [RuntimeError("falha interna"), "maybe"])
+async def test_a_broken_or_unknown_probe_is_neither_absence_nor_presence(
+    outcome: Exception | str,
+) -> None:
+    rig = Rig()
+    probe = BrokenProbe(rig, outcome)
+    for _ in range(5):
+        assert await probe.relocator.step() is None
+    assert probe.applied == []
+    assert probe.alive == 0
+    assert rig.manager.presence is None
+    assert rig.states == []

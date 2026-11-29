@@ -266,6 +266,12 @@ class TvSessionManager:
         self._sleep_screen: _SleepScreen | None = None
         self._network_answered: bool | None = None
         self._probe: TvProbeResult | None = None
+        # O `off` ou `standby` que a sessão aberta mostrava quando hibernou por ociosidade: hibernar
+        # não prova que a TV ligou. Vale até uma sondagem ou uma abertura de sessão bem-sucedida.
+        self._kept_mode: TvMode | None = None
+        # Sobe a cada abertura de sessão e a cada mudança de conexão: uma sondagem começada antes
+        # de a época mudar é anterior à sessão mais nova e não pode sobrescrevê-la.
+        self._epoch = 0
         # A recuperação em segundo plano já reabriu a sessão e ninguém usou o controle desde então.
         self._reopened_unattended = False
         self._listeners: list[Callable[[TvState], None]] = []
@@ -287,6 +293,11 @@ class TvSessionManager:
     @property
     def state(self) -> SessionState:
         return self._state
+
+    @property
+    def epoch(self) -> int:
+        """A época da sessão (ver `_epoch`); quem sonda a compara antes e depois da conferência."""
+        return self._epoch
 
     @property
     def offline(self) -> bool:
@@ -325,12 +336,15 @@ class TvSessionManager:
                     # conexão fica como está: o publicador só a mostra hibernando quando o `mode`
                     # também vai junto (sem ele, a API leria uma TV pronta).
                     mode = reported
+                case None if connection == "hibernating" and self._kept_mode is not None:
+                    mode = self._kept_mode
         return TvState(power, self._volume, self._app, connection, waking, mode)
 
     def note_probe(self, result: TvProbeResult | None) -> None:
         """Publica cada conferência do endereço. Uma sessão aberta já confirma a presença."""
         if self._connection != "hot" and result is not None:
             self._probe = result
+            self._kept_mode = None
             if result != "reachable":
                 self._sleep_screen = None
             if result == "unreachable":
@@ -354,6 +368,8 @@ class TvSessionManager:
         """
         now = self._clock.monotonic()
         self._probe = None
+        self._kept_mode = None
+        self._epoch += 1
         until = now + (minutes * 60 if minutes else SLEEP_SCREEN_UNBOUNDED_SECONDS)
         self._sleep_screen = _SleepScreen(package, self._power_sent_at, until)
         self._emit()
@@ -856,8 +872,12 @@ class TvSessionManager:
             # Reconfere dentro do lock: um comando pode ter chegado enquanto se esperava.
             if self._state is not SessionState.HOT or not self._is_idle() or self._keep_hot:
                 return False
+            # A leitura de energia da sessão aberta é a última prova: sem ela, hibernar apagaria o
+            # `off` e o `standby` e a TV passaria por pronta.
+            kept = self.snapshot().mode
             await self._close_channels()
             self._state = SessionState.HIBERNATING
+            self._kept_mode = kept if kept in {"off", "standby"} else None
             self._set_connection("hibernating")
             _log.info("TV hibernada depois de %.0f s sem uso", self._hibernate_seconds)
             return True
@@ -1176,6 +1196,7 @@ class TvSessionManager:
 
     async def _open_channels(self) -> None:
         self._connection_generation += 1
+        self._epoch += 1
         self._remote_volume_seen = False
         for callback in self._session_opening:
             try:
@@ -1380,6 +1401,10 @@ class TvSessionManager:
 
     def _set_connection(self, connection: Connection, *, probed: bool = False) -> None:
         self._probe = None
+        self._epoch += 1
+        if connection != "hibernating":
+            # Sessão aberta ou falha de abertura são provas novas: o modo guardado não vale mais.
+            self._kept_mode = None
         if connection in {"disconnected", "not_paired"}:
             self._sleep_screen = None
         # `not_paired` só sai quando algo prova o pareamento: uma sessão aberta ("hot") ou um
@@ -1394,8 +1419,11 @@ class TvSessionManager:
         self._emit(probed=probed)
 
     def _emit(self, *, probed: bool = False) -> None:
+        """Publica o estado se mudou. `probed`: uma conferência da TV acabou de acontecer, então
+        a presença é anotada de novo (o instante da observação), mas sem estado novo nada sai."""
         snapshot = self.snapshot()
-        if not probed and snapshot == self._last_emitted:
+        changed = snapshot != self._last_emitted
+        if not probed and not changed:
             return
         self._last_emitted = snapshot
         if snapshot.connection == "hot" or snapshot.mode is not None:
@@ -1408,6 +1436,8 @@ class TvSessionManager:
                 seen is not None and seen.status not in {"unreachable", "unresponsive"}
             ):
                 self._presence.note("ready", "o controle da TV está hibernando")
+        if not changed:
+            return
         for listener in self._listeners:
             try:
                 listener(snapshot)

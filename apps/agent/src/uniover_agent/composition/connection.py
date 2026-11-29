@@ -368,6 +368,7 @@ def build_relocator(  # noqa: PLR0913, PLR0917
     recorder: DiagnosticsRecorder | None = None,
     failures: int = DEFAULT_FAILURES,
     start: AgentStart | None = None,
+    session_epoch: Callable[[], int] = lambda: 0,
 ) -> TvRelocator | None:
     """Vigia do endereço da TV: só existe com `tv_host`.
 
@@ -494,6 +495,7 @@ def build_relocator(  # noqa: PLR0913, PLR0917
         failures=failures,
         fast_window_seconds=DEFAULT_FAST_WINDOW_SECONDS,
         start=start,
+        session_epoch=session_epoch,
     )
 
 
@@ -969,14 +971,14 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
         publisher = TvStatePublisher(
             transport,
             envelopes,
-            reports_not_paired=lambda: features.supports(NOT_PAIRED_FEATURE),
-            reports_waking=lambda: features.supports(WAKING_FEATURE),
-            reports_adb_permission=lambda: features.supports(ADB_PERMISSION_FEATURE),
+            reports_not_paired=lambda: features.supports_confirmed(NOT_PAIRED_FEATURE),
+            reports_waking=lambda: features.supports_confirmed(WAKING_FEATURE),
+            reports_adb_permission=lambda: features.supports_confirmed(ADB_PERMISSION_FEATURE),
             adb_permission=lambda: tv.adb_permission.state if tv.adb_permission else None,
             adb_permission_reason=lambda: tv.adb_permission.reason if tv.adb_permission else None,
-            reports_wake_hints=lambda: features.supports(WAKE_HINTS_FEATURE),
+            reports_wake_hints=lambda: features.supports_confirmed(WAKE_HINTS_FEATURE),
             wake_hints=lambda: tv.wake_check.hints if tv.wake_check else (),
-            reports_mode=lambda: features.supports(TV_STATE_MODE_FEATURE),
+            reports_mode=lambda: features.supports_confirmed(TV_STATE_MODE_FEATURE),
         )
         # O estado nasce na sessão (no laço da TV) e é publicado neste laço.
         tv.manager.subscribe(tv_hop.to_main(publisher.publish))
@@ -1042,6 +1044,9 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
         # `not_paired` vai como `disconnected` e `waking` (TV ligando) como o estado de antes até a
         # API aceitá-los: depois, o estado sai de novo.
         features.on_change(lambda: publisher.publish(tv.manager.snapshot()))
+        # Logo depois de reconectar o estado sai sem os campos opcionais (a API pode ter voltado de
+        # versão); a confirmação da lista os traz de volta mesmo sem mudança nela.
+        features.on_confirmed(lambda: publisher.publish(tv.manager.snapshot()))
         if tv.adb_permission is not None:
             # Cada mudança da permissão do ADB (pedida, aceita, perdida) chega ao celular na hora.
             tv.adb_permission.on_change(
@@ -1079,6 +1084,7 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
     await delivery.prepare()
 
     def on_disconnected() -> None:
+        features.connection_lost()
         loop_lag_gate.connection_lost(refused=transport.last_close_code == POLICY_VIOLATION_CODE)
         process.connection_lost()
         if pc is not None and pc.direct is not None:
@@ -1443,6 +1449,7 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
             on_probe=tv_hop.to_tv(tv.manager.note_probe),
             recorder=kit.recorder,
             start=agent_start(),
+            session_epoch=lambda: tv.manager.epoch,
         )
         if tv is not None
         else None
