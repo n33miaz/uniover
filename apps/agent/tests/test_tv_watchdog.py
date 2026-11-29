@@ -17,6 +17,7 @@ from uniover_agent.core import (
     SessionState,
     TvSessionError,
     TvSessionManager,
+    TvState,
     TvWatchdog,
     WatchdogEvents,
 )
@@ -37,6 +38,26 @@ from .support import AGENT_ID
 def state_of(manager: TvSessionManager) -> SessionState:
     # Função à parte: o mypy estreita `manager.state` depois de um `assert` e acusaria o próximo.
     return manager.state
+
+
+async def wait_for_state(manager: TvSessionManager, wanted: SessionState) -> None:
+    """Espera a transição real para `wanted`, com limite, no lugar de uma espera fixa.
+
+    A publicação de estado acompanha a transição (ver `_set_connection`/`_emit`); o ouvinte abaixo
+    só destrava quando o gerenciador de fato chega a `wanted`. O teto de 5 s evita travar a suíte
+    se a transição nunca acontecer.
+    """
+    if state_of(manager) is wanted:
+        return
+    reached = asyncio.Event()
+
+    def on_state(_snapshot: TvState) -> None:
+        if state_of(manager) is wanted:
+            reached.set()
+
+    manager.subscribe(on_state)
+    async with asyncio.timeout(5.0):
+        await reached.wait()
 
 
 class Rig:
@@ -425,15 +446,19 @@ async def test_a_refused_port_while_opening_the_session_triggers_the_repair() ->
     rig.ports = [False, True]
     rig.remote.connect_errors = [TvPortClosed("recusou")] * 4
     task = asyncio.create_task(rig.watchdog.run())
-    with pytest.raises(TvSessionError) as caught:
-        await rig.manager.send_key("HOME")
-    assert "religando" in caught.value.message  # a sessão parou de insistir enquanto se repara
-    await asyncio.sleep(0.01)
-    assert rig.restarts == 1
-    # Reparado, a sessão é reaberta sozinha (sem tecla) e o próximo comando já a encontra pronta.
-    assert state_of(rig.manager) is SessionState.HOT
-    assert rig.remote.keys == []
-    task.cancel()
-    await asyncio.gather(task, return_exceptions=True)
+    try:
+        with pytest.raises(TvSessionError) as caught:
+            await rig.manager.send_key("HOME")
+        assert "religando" in caught.value.message  # a sessão parou de insistir enquanto se repara
+        # Espera a transição real para HOT (com limite) em vez de uma pausa fixa.
+        await wait_for_state(rig.manager, SessionState.HOT)
+        assert rig.restarts == 1
+        # Reparado, a sessão é reaberta sozinha (sem tecla) e o próximo comando já a
+        # encontra pronta.
+        assert state_of(rig.manager) is SessionState.HOT
+        assert rig.remote.keys == []
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     await rig.manager.send_key("HOME")
     assert state_of(rig.manager) is SessionState.HOT
