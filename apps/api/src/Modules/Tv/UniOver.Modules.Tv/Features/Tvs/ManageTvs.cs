@@ -210,12 +210,12 @@ internal sealed class ManageTvsHandler(
         if (agentChanged)
         {
             // O computador antigo para o que tinha agendado nesta TV; o novo recebe as preferências dela.
-            await PublishUnboundAsync(previousSlug, cancellationToken);
+            await ReconcileCleanupAsync(previousSlug, cancellationToken);
         }
 
         if (closingChanged || lightChanged || maintenanceChanged || agentChanged)
         {
-            await PublishCleanupSettingsAsync(tv.AgentSlug, cancellationToken);
+            await ReconcileCleanupAsync(tv.AgentSlug, cancellationToken);
         }
 
         return (ToSummary(tv), null);
@@ -262,7 +262,7 @@ internal sealed class ManageTvsHandler(
         // Explícito: a remoção, a trilha permanente e a limpeza dos dados da TV só valem juntas, no commit abaixo.
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        await PublishUnboundAsync(tv.AgentSlug, cancellationToken);
+        await ReconcileCleanupAsync(tv.AgentSlug, cancellationToken);
         return true;
     }
 
@@ -404,28 +404,20 @@ internal sealed class ManageTvsHandler(
         }
     }
 
-    /// <summary>A mudança já está gravada; se o agente não receber agora, recebe ao conectar de novo.</summary>
-    private async Task PublishCleanupSettingsAsync(string agentSlug, CancellationToken cancellationToken)
+    /// <summary>
+    /// A mudança já está gravada; se o agente não receber agora, recebe ao conectar de novo. O publicador alinha o
+    /// computador ao vínculo confirmado na hora do envio (com TV, as preferências dela; sem TV, a manutenção desligada),
+    /// então uma requisição que terminou depois de outra troca não reverte o que a troca mais nova entregou.
+    /// </summary>
+    private async Task ReconcileCleanupAsync(string agentSlug, CancellationToken cancellationToken)
     {
         try
         {
-            await cleanupPublisher.PublishAsync(agentSlug, cancellationToken);
+            await cleanupPublisher.ReconcileAsync(agentSlug, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Entrega é melhor esforço: o administrador não deve ver erro numa preferência que ficou salva.
-        }
-    }
-
-    /// <summary>Mesma regra de <see cref="PublishCleanupSettingsAsync"/>: a mudança já está gravada e a entrega é melhor esforço.</summary>
-    private async Task PublishUnboundAsync(string agentSlug, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await cleanupPublisher.PublishUnboundAsync(agentSlug, cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
         }
     }
 

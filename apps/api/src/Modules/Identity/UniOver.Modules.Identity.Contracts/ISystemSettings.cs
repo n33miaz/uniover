@@ -20,8 +20,10 @@ public interface ITvCleanupSettingsPublisher
     Task PublishAsync(string? agentSlug = null, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Avisa o computador que deixou de controlar uma TV (trocado por outro ou TV removida) para ele parar o que
-    /// ainda tinha agendado nela. Sem implementação, nada é enviado.
+    /// Depois de uma troca de vínculo ou remoção já confirmada, alinha o computador ao vínculo gravado: se ele controla
+    /// uma TV, recebe as preferências dela; se não controla nenhuma, quem faz manutenção automática a recebe desligada,
+    /// para não agir numa TV que deixou de ser dele. Leitura e envio para o mesmo computador são serializados, então a
+    /// última reconciliação sempre entrega o vínculo mais novo. Sem implementação, nada é enviado.
     /// </summary>
-    Task PublishUnboundAsync(string agentSlug, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    Task ReconcileAsync(string agentSlug, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
