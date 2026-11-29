@@ -4,6 +4,7 @@ import {
   availableHeight,
   belowVisibleArea,
   watchAvailableHeight,
+  type ViewportWatch,
 } from './viewport-fit';
 
 describe('availableHeight', () => {
@@ -93,17 +94,20 @@ describe('watchAvailableHeight', () => {
     const host = document.createElement('div');
     document.body.append(host);
     host.getBoundingClientRect = () => ({}) as DOMRect;
+    let watch: ViewportWatch | undefined;
     try {
       const heights: number[] = [];
       const tabs: number[] = [];
-      const watch = watchAvailableHeight(document, host, (height, tabsHeight) => {
+      watch = watchAvailableHeight(document, host, (height, tabsHeight) => {
         heights.push(height);
         tabs.push(tabsHeight);
       });
       expect(heights).toEqual([MIN_FIT_HEIGHT]);
       expect(tabs).toEqual([0]);
-      watch.stop();
     } finally {
+      // O watcher tem que parar antes de limpar o host: se a asserção falhar, os listeners
+      // de resize/orientationchange/visualViewport ficariam no window compartilhado.
+      watch?.stop();
       // O window é compartilhado entre os arquivos (sem isolamento): o descritor volta mesmo se a asserção falhar.
       host.remove();
       if (innerHeight) Object.defineProperty(window, 'innerHeight', innerHeight);
