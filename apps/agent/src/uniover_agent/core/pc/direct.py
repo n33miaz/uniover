@@ -32,6 +32,17 @@ módulo garante é o resto:
   modo que um aperto atrasado do canal nunca cai depois de um soltar da nuvem;
 - sem mensagem por `idle_seconds`, sem autenticar a tempo ou além da vida máxima, o canal é fechado.
 
+O toque na imagem da tela do PC (`pc.tap.v1` no canal de entrada, `pc.pointer.abs.v1` como `abs` no
+do ponteiro) só passa com a tela ao vivo aberta e ligada a ESTE canal: a tela só abre com a flag da
+API, para o dono com `pc:screen` e de um aparelho aprovado aqui, então o toque herda as mesmas
+regras. Sem ela o toque é recusado (`not_allowed`), exceto o `UP`, que solta o botão sempre. A
+posição absoluta que chega depois de uma mais nova (`s`) é descartada, e o toque aceito leva o maior
+`s` que o app já mandou (`a`): uma posição atrasada nunca move o ponteiro depois do toque. E a
+posição só move o ponteiro dentro de um arrasto cujo `DOWN` já executou: ela vai no canal sem ordem
+e pode passar na frente do `DOWN`, que vai no de entrada. Se a tela que aceitou o `DOWN` para (no
+meio do arrasto ou antes de ele executar), o agente solta só o botão dele e o arrasto não passa para
+a tela seguinte.
+
 O ponteiro viaja como TOTAL ACUMULADO com número de sequência, num canal sem retransmissão: a
 mensagem perdida não perde caminho (a seguinte traz a soma), a que chega fora de ordem é ignorada.
 Cada comando da entrada leva também o total do ponteiro no instante em que foi dado, e o agente o
@@ -63,6 +74,7 @@ from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.envelope_gate import Accepted, EnvelopeGate
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.handle_command import Handler
+from uniover_agent.core.pc.absolute import ABS_POINTER_TYPE, MAX_ABS_SEQ, TAP_TYPE
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import (
     DEVICE_DENIED,
@@ -73,7 +85,7 @@ from uniover_agent.core.pc.devices import (
 )
 from uniover_agent.core.pc.freshness import MAX_COMMAND_AGE_SECONDS
 from uniover_agent.core.pc.handlers import MAX_POINTER_DELTA, MAX_SCROLL_DELTA, POINTER_TYPE
-from uniover_agent.core.pc.lan import candidate_is_lan
+from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan
 from uniover_agent.core.tv.handlers import KEY_MAX_AGE_SECONDS
 from uniover_agent.ports import Sender, TransportError
 from uniover_agent.ports.pc_direct import (
@@ -140,6 +152,8 @@ TV_BLOCKED_KEY: Final = "POWER"
 CHANNEL_V2_TYPES: Final = frozenset(
     {"pc.click.v2", "pc.text.v2", "pc.text.v3", "pc.pointer.zoom.v1", "pc.volume.v1"}
 )
+# O toque na tela do PC: o `ready` os lista só no agente que os sabe (com a tela ao vivo).
+ABSOLUTE_TYPES: Final = frozenset({TAP_TYPE, ABS_POINTER_TYPE})
 # O que, chegando pela nuvem, fecha o canal em uso: os comandos de entrada (clique, tecla, texto,
 # mídia e segurar). O movimento do mouse NÃO está aqui: ele chega sem espera (a API responde antes
 # de o agente o ler), então um movimento atrasado da nuvem é normal logo depois da troca de caminho,
@@ -297,11 +311,15 @@ def _unbound_lost() -> None:
 
 
 class DirectRefused(Exception):  # noqa: N818 - o nome diz o que aconteceu
-    """A oferta não pôde ser atendida; `code` é o código estável devolvido à API."""
+    """A oferta não pôde ser atendida; `code` é o código estável devolvido à API.
 
-    def __init__(self, code: str) -> None:
+    `reason` é o código fixo da causa, que só vai ao registro daqui (várias causas respondem à API
+    com o mesmo `code`); sem um próprio, é o `code`."""
+
+    def __init__(self, code: str, reason: str | None = None) -> None:
         super().__init__(code)
         self.code = code
+        self.reason = reason or code
 
 
 class _Rate:
@@ -410,6 +428,16 @@ class _Session:
     last_rx: float = 0.0
     violations: int = 0
     pointer_seq: int = 0
+    # O maior `s` de posição absoluta já aplicado (ou coberto por um toque aceito).
+    abs_seq: int = 0
+    # O arrasto sobre a imagem: só depois de o `DOWN` do toque EXECUTAR (o canal do ponteiro não é
+    # ordenado e a posição pode passar na frente dele) as posições absolutas movem o ponteiro.
+    # `taps` conta os toques aceitos: a resposta de um `DOWN` que chega depois de outro toque (o
+    # `UP`) não reabre o arrasto. `drag_button` é o botão do último `DOWN` aceito, o único que o
+    # agente solta quando a tela para no meio do arrasto.
+    drag_held: bool = False
+    drag_button: str = ""
+    taps: int = 0
     totals: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
     lost_pointers: int = 0
     dropped: int = 0
@@ -447,7 +475,7 @@ def _as_millis(value: object) -> float | None:
 
 def _is_release(message_type: str, body: dict[str, Any]) -> bool:
     """Soltar um botão ou um modificador: nunca expira e nunca espera vaga no limite."""
-    return message_type in ("pc.click.v1", "pc.key.v2") and body.get("action") == "UP"
+    return message_type in ("pc.click.v1", "pc.key.v2", TAP_TYPE) and body.get("action") == "UP"
 
 
 def _press_cost(message_type: str, body: dict[str, Any]) -> int:
@@ -496,10 +524,18 @@ class PcDirectService:
         devices: DeviceApprovals | None = None,
         announce_reconcile: AnnounceReconcile | None = None,
         screen_factory: Callable[[], ScreenPeer] | None = None,
+        absolute: bool = False,
+        extra_ranges: ExtraRanges = (),
     ) -> None:
         self._factory = factory
         self._screen_factory = screen_factory
+        self._extra_ranges = extra_ranges
+        # O toque na tela (`pc.tap.v1`, `pc.pointer.abs.v1`): só com a tela ao vivo neste agente.
+        self._absolute = absolute and screen_factory is not None
         self._screen: tuple[str, ScreenPeer] | None = None
+        # O canal de controle ao qual a tela aberta está ligada; só depois de a tela responder à
+        # oferta (antes disso, ou fechada, nenhum toque passa).
+        self._screen_parent: str | None = None
         self._screen_lifecycle = asyncio.Lock()
         self._screen_exit: asyncio.Task[None] | None = None
         self._screen_disconnects = 0
@@ -602,7 +638,7 @@ class PcDirectService:
                 parent_session_id,
             )
         if not granted or not granted <= KNOWN_SCOPES:
-            raise DirectRefused(REFUSED_UNAVAILABLE)
+            raise DirectRefused(REFUSED_UNAVAILABLE, "unsupported_scopes")
         if SCOPE_TV in granted and self._tv is None:
             # A API só oferece o escopo a quem declarou `tv.rtc.v1`; chegar aqui é uma configuração
             # que mudou no meio: a TV segue pela nuvem.
@@ -688,45 +724,73 @@ class PcDirectService:
     ) -> str:
         factory = self._screen_factory
         if factory is None:
-            raise DirectRefused(REFUSED_UNAVAILABLE)
+            raise DirectRefused(REFUSED_UNAVAILABLE, "screen_unsupported")
         disconnects = self._screen_disconnects
         async with self._screen_lifecycle:
             if disconnects != self._screen_disconnects:
-                raise DirectRefused(REFUSED_CLOSED)
+                raise DirectRefused(REFUSED_CLOSED, "api_disconnected")
             self._check_screen_offer(session_id, device_id, parent_session_id)
             if self._screen is not None and self._screen[0] == session_id:
-                raise DirectRefused(REFUSED_UNAVAILABLE)
+                raise DirectRefused(REFUSED_UNAVAILABLE, "duplicate_session")
             self._stop_screen()
             if self._screen_exit is not None:
                 await asyncio.shield(self._screen_exit)
                 self._screen_exit = None
                 if disconnects != self._screen_disconnects:
-                    raise DirectRefused(REFUSED_CLOSED)
+                    raise DirectRefused(REFUSED_CLOSED, "api_disconnected")
                 self._check_screen_offer(session_id, device_id, parent_session_id)
+            parent_id = parent_session_id
             peer = factory()
             screen = (session_id, peer)
             self._screen = screen
             lifetime = min(
                 lifetime_seconds or SCREEN_MAX_LIFETIME_SECONDS, SCREEN_MAX_LIFETIME_SECONDS
             )
+            deadline = asyncio.timeout(self._settings.accept_timeout_seconds)
             try:
-                answer = await asyncio.wait_for(
-                    peer.accept_offer(sdp, token, ttl_seconds, lifetime),
-                    self._settings.accept_timeout_seconds,
-                )
+                async with deadline:
+                    answer = await peer.accept_offer(sdp, token, ttl_seconds, lifetime)
                 if self._screen is not screen:
-                    raise DirectRefused(REFUSED_CLOSED)
+                    raise DirectRefused(REFUSED_CLOSED, self._interrupted_reason(disconnects))
+                self._screen_parent = parent_id
             except (Exception, asyncio.CancelledError) as error:
+                timed_out = isinstance(error, TimeoutError) and deadline.expired()
+                # Conferido antes de parar a tela: se alguém a parou no meio da oferta, é a causa.
+                interrupted = self._screen is not screen
+                if timed_out:
+                    if interrupted:
+                        raise DirectRefused(
+                            REFUSED_CLOSED, self._interrupted_reason(disconnects)
+                        ) from None
+                    self._record_screen_timeout()
                 self._stop_screen(session_id)
                 if isinstance(error, (DirectRefused, asyncio.CancelledError)):
                     raise
-                raise DirectRefused(REFUSED_FAILED) from None
+                unavailable = isinstance(error, DirectUnavailable)
+                if interrupted:
+                    reason = self._interrupted_reason(disconnects)
+                else:
+                    reason = _peer_failure_reason(unavailable, timed_out)
+                raise DirectRefused(
+                    REFUSED_UNAVAILABLE if unavailable else REFUSED_FAILED, reason
+                ) from None
             self._spawn(self._watch_screen(screen))
             return answer
 
+    def _record_screen_timeout(self) -> None:
+        """Anota no diagnóstico que a tela não abriu no prazo."""
+        if self._record is not None:
+            self._record("pc.screen_error", "warn", "ScreenWorkerError: init_timeout")
+
+    def _interrupted_reason(self, disconnects: int) -> str:
+        """Por que a tela parou no meio da oferta: caiu a conexão com a API ou foi fechada."""
+        if disconnects != self._screen_disconnects:
+            return "api_disconnected"
+        return "closed_during_offer"
+
     def _check_device(self, device_id: str | None, device_name: str | None) -> None:
         if self._devices is None:
-            raise DirectRefused(REFUSED_UNAVAILABLE)
+            raise DirectRefused(REFUSED_UNAVAILABLE, "device_approvals_unavailable")
         decision = self._devices.check(device_id, device_name)
         if decision is not DeviceDecision.APPROVED:
             raise DirectRefused(
@@ -740,32 +804,47 @@ class PcDirectService:
         self, session_id: str, device_id: str | None, parent_session_id: str | None
     ) -> None:
         if self._was_closed(session_id):
-            raise DirectRefused(REFUSED_CLOSED)
+            raise DirectRefused(REFUSED_CLOSED, "session_closed")
         parent = self._current
-        if (
-            parent is None
-            or parent.closed
-            or not parent.authenticated
-            or SCOPE_PC not in parent.scopes
-            or parent.id != parent_session_id
-            or device_id is None
-            or parent.device_id != device_id
-        ):
-            raise DirectRefused(REFUSED_UNAVAILABLE)
+        if parent is None or parent.closed:
+            raise DirectRefused(REFUSED_UNAVAILABLE, "parent_missing")
+        if not parent.authenticated:
+            raise DirectRefused(REFUSED_UNAVAILABLE, "parent_unauthenticated")
+        if SCOPE_PC not in parent.scopes:
+            raise DirectRefused(REFUSED_UNAVAILABLE, "parent_without_pc")
+        if parent.id != parent_session_id:
+            raise DirectRefused(REFUSED_UNAVAILABLE, "parent_mismatch")
+        if device_id is None:
+            raise DirectRefused(REFUSED_UNAVAILABLE, "device_missing")
+        if parent.device_id != device_id:
+            raise DirectRefused(REFUSED_UNAVAILABLE, "device_mismatch")
         self._check_device(device_id, parent.device_name)
 
     async def _watch_screen(self, screen: tuple[str, ScreenPeer]) -> None:
         session_id, peer = screen
-        await peer.wait()
+        reason = REASON_REQUESTED
+        try:
+            await peer.wait()
+        except Exception as error:
+            # Quem viu a falha já a registrou; a tela ainda precisa ser encerrada e avisada.
+            _log.warning("tela do PC encerrada com falha (%s)", type(error).__name__)
+            reason = REASON_FAILED
         if self._screen is screen:
             self._stop_screen(session_id)
             with contextlib.suppress(Exception):
-                await self._notify_closed(session_id, REASON_REQUESTED, None)
+                await self._notify_closed(session_id, reason, None)
 
     def _stop_screen(self, session_id: str | None = None) -> None:
         screen = self._screen
         if screen is not None and (session_id is None or screen[0] == session_id):
             self._screen = None
+            self._screen_parent = None
+            session = self._current
+            if session is not None and session.drag_held:
+                session.drag_held = False
+                # Canal fechando (`_halt`) já solta tudo o que o PC segurava.
+                if not session.closed:
+                    self._release_drag(session)
             self._remember_closed(screen[0])
             screen[1].stop()
             self._screen_exit = asyncio.create_task(screen[1].wait())
@@ -776,9 +855,10 @@ class PcDirectService:
         session = self._current
         if session is None or session.closed or session.id != session_id or session.peer is None:
             return
-        # Só UDP de endereço da rede local: nome (inclusive `.local`, que não se resolve aqui),
-        # endereço público, TCP e `relay` ficam de fora. O candidato nunca vai ao registro.
-        if not candidate_is_lan(candidate):
+        # Só UDP de endereço da rede local (ou das faixas extras configuradas): nome (inclusive
+        # `.local`, que não se resolve aqui), endereço público, TCP e `relay` ficam de fora. O
+        # candidato nunca vai ao registro.
+        if not candidate_is_lan(candidate, self._extra_ranges):
             _log.debug("candidato tardio recusado: não é UDP de endereço da rede local")
             return
         with contextlib.suppress(Exception):
@@ -1009,6 +1089,8 @@ class PcDirectService:
                 # da TV). Um agente anterior não manda o campo: o app não manda v2 pelo canal.
                 # `sc`: os escopos que o canal tem, para o app saber de onde vem cada recusa.
                 caps = set(CHANNEL_V2_TYPES) if SCOPE_PC in session.scopes else set()
+                if self._absolute and SCOPE_PC in session.scopes:
+                    caps |= ABSOLUTE_TYPES
                 if SCOPE_TV in session.scopes:
                     caps |= TV_TYPES
                 self._send(
@@ -1098,7 +1180,7 @@ class PcDirectService:
             return False
         return hmac.compare_digest(token.encode("utf-8"), session.token.encode("utf-8"))
 
-    def _on_command(  # noqa: PLR0911 - uma recusa por regra, cada uma com o seu código
+    def _on_command(  # noqa: PLR0911 - uma recusa por regra, cada uma com código
         self, session: _Session, data: dict[str, Any], now: float
     ) -> None:
         command_id = data.get("i")
@@ -1122,9 +1204,10 @@ class PcDirectService:
         if isinstance(message_type, str) and message_type in TV_TYPES and isinstance(body, dict):
             self._on_tv_command(session, data, command_id, message_type, body, now, refuse)
             return
+        is_tap = message_type == TAP_TYPE and self._absolute
         if (
             not isinstance(message_type, str)
-            or message_type not in INPUT_TYPES
+            or (message_type not in INPUT_TYPES and not is_tap)
             or not isinstance(body, dict)
             # Um canal sem o escopo `pc` não leva comando do PC: a API não o concedeu.
             or SCOPE_PC not in session.scopes
@@ -1132,6 +1215,10 @@ class PcDirectService:
             refuse("not_allowed", violation=True)
             return
         release = _is_release(message_type, body)
+        if is_tap and not release and not self._screen_open_for(session):
+            # A tela fechou (ou nunca abriu) neste canal: o app pode não saber ainda, não é abuso.
+            refuse("not_allowed")
+            return
         # Os tetos são conferidos já (a enxurrada é barrada antes de qualquer trabalho), mas só
         # são COBRADOS depois de o pedido passar na idade, na prontidão e no esquema: uma recusa
         # por `invalid_message`, `not_ready` ou `expired` não gasta vaga nem balde de ninguém.
@@ -1162,9 +1249,12 @@ class PcDirectService:
         for rate, cost in charges:
             rate.charge(now, cost)
         self._accepted(session)
+        start_drag = self._track_tap(session, data, body) if is_tap else None
 
         def answered(result: CommandResult) -> None:
             ok = result.status.value == "ok"
+            if ok and start_drag is not None:
+                start_drag()
             payload: dict[str, Any] = {"k": "ack", "i": command_id, "ok": ok}
             if not ok:
                 payload["c"] = result.code or result.status.value
@@ -1172,6 +1262,49 @@ class PcDirectService:
 
         # O código do comando do app é a operação dele no registro (nunca o corpo).
         self._submit(replace(accepted.command, operation_id=command_id), answered)
+
+    def _track_tap(
+        self, session: _Session, data: dict[str, Any], body: dict[str, Any]
+    ) -> Callable[[], None] | None:
+        """Registra o toque aceito e, para `DOWN`, prepara a abertura do arrasto após o sucesso."""
+        # As posições que o app mandou antes deste toque já não valem: o toque leva o ponto.
+        covered = _as_int(data.get("a"))
+        if covered is not None and 0 < covered <= MAX_ABS_SEQ:
+            session.abs_seq = max(session.abs_seq, covered)
+        # Qualquer toque novo encerra o arrasto anterior; o `DOWN` só o abre quando executar.
+        session.drag_held = False
+        session.taps += 1
+        if body.get("action") != "DOWN":
+            return None
+        session.drag_button = str(body["button"])
+        turn = session.taps
+        # A tela que aceitou o toque precisa continuar sendo a atual quando o `DOWN` executar.
+        screen = self._screen
+
+        def start_drag() -> None:
+            self._drag_pressed(session, turn, screen)
+
+        return start_drag
+
+    def _drag_pressed(
+        self, session: _Session, turn: int, screen: tuple[str, ScreenPeer] | None
+    ) -> None:
+        """O `DOWN` do toque executou: o botão está apertado no PC."""
+        if session.taps != turn or session.closed:
+            return  # há outro toque depois dele na faixa, ou o canal fechou (e soltou tudo)
+        if self._screen is screen and self._screen_open_for(session):
+            session.drag_held = True
+        else:
+            self._release_drag(session)  # a tela que o aceitou parou enquanto ele esperava
+
+    def _release_drag(self, session: _Session) -> None:
+        """Solta só o botão que o `DOWN` do toque apertou: um `UP` na faixa, depois do que já
+        espera nela, sem mover o ponteiro (o ponto do `DOWN` desfaria o arrasto) e sem mexer no
+        que mais estiver segurado."""
+        body = {"button": session.drag_button, "action": "UP"}
+        accepted = self._validate("pc.click.v1", body, 0.0)
+        if accepted is not None:
+            self._submit(accepted.command, None)
 
     def _on_tv_command(  # noqa: PLR0913, PLR0917, PLR0911 - uma recusa por regra, cada uma com código
         self,
@@ -1281,6 +1414,9 @@ class PcDirectService:
         if kind == "ping":
             self._on_ping(session, data)
             return
+        if kind == "abs" and self._absolute and SCOPE_PC in session.scopes:
+            self._on_absolute(session, data, now)
+            return
         if kind != "ptr" or SCOPE_PC not in session.scopes:
             self._violation(session)
             return
@@ -1288,6 +1424,51 @@ class PcDirectService:
             session.dropped += 1
             return  # o total acumulado da próxima mensagem cobre o que ficou de fora
         self._apply_snapshot(session, data, heartbeat=data.get("hb") == 1)
+
+    def _screen_open_for(self, session: _Session) -> bool:
+        """A tela ao vivo está aberta e ligada a este canal de controle (o autenticado de agora)."""
+        return (
+            self._screen is not None
+            and self._screen_parent is not None
+            and self._screen_parent == session.id
+            and self._current is session
+            and session.authenticated
+            and not session.closed
+        )
+
+    def _on_absolute(self, session: _Session, data: dict[str, Any], now: float) -> None:
+        """Uma posição absoluta do dedo sobre a imagem da tela (`s` crescente, sem resposta)."""
+        if not self._screen_open_for(session):
+            session.dropped += 1  # a tela fechou: o app para de mandar assim que souber
+            return
+        seq = _as_int(data.get("s"))
+        if seq is None or not 0 < seq <= MAX_ABS_SEQ:
+            self._violation(session)
+            return
+        if seq <= session.abs_seq:
+            session.dropped += 1  # chegou depois de uma mais nova (ou de um toque): já não vale
+            return
+        if not session.pointer_rate.allow(now):
+            session.dropped += 1  # a próxima posição corrige: absoluta não acumula erro
+            return
+        self._apply_drag_position(session, data, seq)
+
+    def _apply_drag_position(self, session: _Session, data: dict[str, Any], seq: int) -> None:
+        body: dict[str, Any] = {key: data.get(key) for key in ("m", "l", "u", "v", "w", "h")}
+        body["seq"] = seq
+        accepted = self._validate(ABS_POINTER_TYPE, body, 0.0)
+        if accepted is None:
+            self._violation(session)
+            return
+        if not session.drag_held:
+            # Fora de um arrasto, ou antes de o `DOWN` que o abre ter executado: mover o ponteiro
+            # agora o tiraria do ponto onde o botão vai ser apertado. A próxima posição (ou o `UP`,
+            # que leva o ponto) corrige.
+            session.dropped += 1
+            return
+        session.abs_seq = seq
+        self._accepted(session)
+        self._submit(accepted.command, None)
 
     def _on_ping(self, session: _Session, data: dict[str, Any]) -> None:
         sent = _as_millis(data.get("t"))
@@ -1550,6 +1731,25 @@ def _scopes_of(value: object) -> list[str] | None:
     return [item for item in value if isinstance(item, str)]
 
 
+def _peer_failure_reason(unavailable: bool, timed_out: bool) -> str:
+    """Por que o par da tela não respondeu à oferta, quando ninguém a parou no meio."""
+    if timed_out:
+        return "accept_timeout"
+    return "peer_unavailable" if unavailable else "peer_failed"
+
+
+def _log_screen_refusal(session_id: str, code: str, reason: str) -> None:
+    """A linha da oferta de tela recusada: só o id curto da sessão e códigos fixos."""
+    _log.warning(
+        "oferta de tela recusada (sessão %s): código %s; motivo %s", session_id[:8], code, reason
+    )
+
+
+def _log_screen_interrupted(session_id: str) -> None:
+    """A linha da oferta de tela cancelada antes de terminar."""
+    _log.warning("oferta de tela interrompida (sessão %s): cancelled", session_id[:8])
+
+
 def pc_rtc_handlers(
     service: PcDirectService, transport: Sender, envelopes: EnvelopeFactory
 ) -> dict[str, Handler]:
@@ -1559,6 +1759,9 @@ def pc_rtc_handlers(
     async def offer(command: Command) -> CommandResult:
         body = command.body
         session_id = str(body["sessionId"])
+        scopes = _scopes_of(body.get("scopes"))
+        # Cada oferta de tela termina em uma linha no registro: aceita ou o motivo de não ter sido.
+        screen = scopes is not None and SCOPE_SCREEN in scopes
         try:
             answer = await service.open(
                 session_id,
@@ -1568,22 +1771,44 @@ def pc_rtc_handlers(
                 int(body["maxLifetimeSeconds"]),
                 device_id=command.device_id,
                 device_name=command.device_name,
-                scopes=_scopes_of(body.get("scopes")),
+                scopes=scopes,
                 ticket=_text_of(body.get("ticket")),
                 parent_session_id=_text_of(body.get("parentSessionId")),
             )
         except DirectRefused as refused:
+            if screen:
+                _log_screen_refusal(session_id, refused.code, refused.reason)
             return CommandResult(
                 command.id, ResultStatus.REJECTED, "canal direto indisponível", refused.code
             )
+        except asyncio.CancelledError:
+            if screen:
+                _log_screen_interrupted(session_id)
+            raise
+        except Exception:
+            if screen:
+                # Sem a mensagem da exceção, que pode trazer o que veio na oferta.
+                _log.warning(
+                    "oferta de tela com erro (sessão %s): motivo internal_error", session_id[:8]
+                )
+            raise
         try:
             # A resposta sai antes do resultado do comando: a API a espera depois dele, com folga.
             await transport.send(envelopes.pc_rtc_answer(session_id, answer, command.id))
         except TransportError:
+            if screen:
+                _log_screen_refusal(session_id, REFUSED_FAILED, "answer_not_sent")
             await service.close(session_id, REASON_FAILED)
             return CommandResult(
                 command.id, ResultStatus.FAILED, "resposta não enviada", REFUSED_FAILED
             )
+        except asyncio.CancelledError:
+            if screen:
+                _log_screen_interrupted(session_id)
+                await service.close(session_id, REASON_FAILED)
+            raise
+        if screen:
+            _log.info("oferta de tela aceita (sessão %s)", session_id[:8])
         return CommandResult(command.id, ResultStatus.OK)
 
     async def candidate(command: Command) -> CommandResult:

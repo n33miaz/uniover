@@ -1,12 +1,12 @@
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Features.Cleanup;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
-using UniOver.Modules.Identity.Contracts;
-using UniOver.Modules.Tv.Features.Cleanup;
 
 namespace UniOver.Modules.Tv.Adapters;
 
@@ -20,7 +20,8 @@ internal sealed partial class TvPresenceListener(
     ITvStateStore state,
     ITvStreamPublisher stream,
     ILogger<TvPresenceListener> logger,
-    IServiceScopeFactory? scopes = null)
+    IServiceScopeFactory? scopes = null,
+    TvLinkWatcher? watcher = null)
     : IAgentPresenceListener
 {
     private readonly object _gate = new();
@@ -116,9 +117,22 @@ internal sealed partial class TvPresenceListener(
         // tela nunca viu a queda, mas um comando que falhou na janela pode tê-la marcado fora do ar por conta própria, e é
         // este aviso que a corrige.
         var justConnected = info.Connected && info.AgentVersion is null;
-        if (state.NoteOnline(info.AgentId, info.Connected) || justConnected)
+        var changed = state.NoteOnline(info.AgentId, info.Connected) || justConnected;
+        var view = TvState.From(state.Last(info.AgentId), info.Connected, offlineSince: info.DisconnectedAt ?? info.LastMessageAt, reportFresh: info.Connected);
+        if (watcher is null)
         {
-            stream.PublishState(tvId, TvState.From(state.Last(info.AgentId), info.Connected, offlineSince: info.DisconnectedAt ?? info.LastMessageAt));
+            if (changed)
+            {
+                stream.PublishState(tvId, view);
+            }
+        }
+        else if (changed)
+        {
+            watcher.Publish(tvId, agentSlug, view);
+        }
+        else
+        {
+            watcher.Track(tvId, agentSlug, view);
         }
     }
 

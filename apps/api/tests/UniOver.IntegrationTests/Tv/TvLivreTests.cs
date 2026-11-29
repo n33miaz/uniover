@@ -44,10 +44,11 @@ public sealed class TvLivreTests(PostgresFixture postgres)
     }
 
     private const string SleepNoInstallCapability = "tv.livre.sleep-no-install.v1";
+    private const string NoticeCapability = "tv.livre.notice.v1";
 
     /// <summary>Um agente conectado que anuncia (ou não) o TV Livre, já com a presença conhecida pela API.</summary>
     private static async Task<FakeAgent> ConnectAsync(
-        TvApp app, bool withCapability = true, bool extended = false, bool sleepNoInstall = false)
+        TvApp app, bool withCapability = true, bool extended = false, bool sleepNoInstall = false, bool notice = false)
     {
         var agent = await app.ConnectAsync();
         List<string> capabilities = ["tv.remote"];
@@ -62,6 +63,10 @@ public sealed class TvLivreTests(PostgresFixture postgres)
         if (sleepNoInstall)
         {
             capabilities.Add(SleepNoInstallCapability);
+        }
+        if (notice)
+        {
+            capabilities.Add(NoticeCapability);
         }
         await agent.SendHelloAsync("2.0.0", [.. capabilities]);
         // Quem reconecta depois de outro hello não pode confiar em "tv.remote": a presença antiga ainda o tem. Por isso
@@ -431,6 +436,88 @@ public sealed class TvLivreTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Install_DeliversTheAgentNoticeOfAnOkResult_AndTheNextReadHasNone()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        await using var agent = await ConnectAsync(app, notice: true);
+
+        var request = app.PostAsync($"{Base}/install");
+        var command = await NextAsync(agent, "tv.livre.v1");
+        var result = TvApp.Ok();
+        result["notice"] = "Restaurei o pacote com.tcl.tv; não o remova de novo.";
+        await StateThenReplyAsync(agent, command, StateBody(command, installed: true, version: "1.0.0"), result);
+        using var response = await Within(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await TvApp.JsonAsync(response);
+        body.GetProperty("installed").GetBoolean().Should().BeTrue();
+        body.GetProperty("notice").GetString().Should().Be("Restaurei o pacote com.tcl.tv; não o remova de novo.");
+
+        using var read = await app.GetAsync(Base);
+        (await TvApp.JsonAsync(read)).GetProperty("notice").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Install_KeepsTheNoticeOfAnAcceptedResult_WhenTheAgentDisconnectsWhileWaitingForTheState()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var agent = await ConnectAsync(app, notice: true);
+
+        var request = app.PostAsync($"{Base}/install");
+        var command = await NextAsync(agent, "tv.livre.v1");
+        var result = TvApp.Ok();
+        result["notice"] = "Restaurei o pacote com.tcl.tv; não o remova de novo.";
+        // Só o resultado, sem o estado: a API aceita a resposta e fica esperando o estado dentro da folga (relógio falso).
+        await TvApp.ReplyAsync(agent, command, result);
+        await Task.Delay(300, Ct);
+        request.IsCompleted.Should().BeFalse("a espera do estado só termina quando o relógio anda");
+
+        // O agente cai durante a espera e a janela de reconexão passa: a presença vigente já não anuncia a capacidade.
+        await agent.DisposeAsync();
+        app.PassReconnectGrace();
+        await TvApp.WaitUntilAsync(
+            () => app.Presence.Get(TvApp.AgentSlug) is not { Connected: true },
+            "agente desconectado");
+
+        using var response = await app.AdvanceWhilePendingAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TvApp.JsonAsync(response)).GetProperty("notice").GetString()
+            .Should().Be("Restaurei o pacote com.tcl.tv; não o remova de novo.");
+    }
+
+    [Fact]
+    public async Task Install_IgnoresANoticeFromAnAgentWithoutItsCapability()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        await using var agent = await ConnectAsync(app, extended: true);
+
+        var request = app.PostAsync($"{Base}/install");
+        var command = await NextAsync(agent, "tv.livre.v1");
+        var result = TvApp.Ok();
+        result["notice"] = "Restaurei o pacote com.tcl.tv; não o remova de novo.";
+        await StateThenReplyAsync(agent, command, StateBody(command, installed: true, version: "1.0.0"), result);
+        using var response = await Within(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TvApp.JsonAsync(response)).GetProperty("notice").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Install_WithoutANotice_ReturnsANullNotice()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        await using var agent = await ConnectAsync(app);
+
+        var request = app.PostAsync($"{Base}/install");
+        var command = await NextAsync(agent, "tv.livre.v1");
+        await StateThenReplyAsync(agent, command, StateBody(command, installed: true, version: "1.0.0"));
+        using var response = await Within(request);
+
+        (await TvApp.JsonAsync(response)).GetProperty("notice").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
     public async Task Install_WithoutAReplyWithinItsTimeout_Returns504_AndIsAudited()
     {
         await using var app = await TvApp.StartAsync(postgres);
@@ -678,6 +765,7 @@ public sealed class TvLivreTests(PostgresFixture postgres)
         var state = StateBody(command, installed: true, version: "0.69.0");
         state["launcherLevel"] = 2;
         state["applyDeferred"] = true;
+        state["publishedVersion"] = "0.70.0";
         await StateThenReplyAsync(agent, command, state);
         using var response = await Within(request);
 
@@ -685,6 +773,7 @@ public sealed class TvLivreTests(PostgresFixture postgres)
         view.GetProperty("extended").GetBoolean().Should().BeTrue();
         view.GetProperty("launcherLevel").GetInt32().Should().Be(2);
         view.GetProperty("applyDeferred").GetBoolean().Should().BeTrue();
+        view.GetProperty("publishedVersion").GetString().Should().Be("0.70.0");
     }
 
     [Fact]
@@ -701,6 +790,7 @@ public sealed class TvLivreTests(PostgresFixture postgres)
         view.GetProperty("extended").GetBoolean().Should().BeFalse();
         view.GetProperty("launcherLevel").ValueKind.Should().Be(JsonValueKind.Null);
         view.GetProperty("applyDeferred").GetBoolean().Should().BeFalse();
+        view.GetProperty("publishedVersion").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]

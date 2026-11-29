@@ -24,6 +24,15 @@ export const MIN_FIT_HEIGHT = 240;
 export const MIN_TYPING_FIT_HEIGHT = 168;
 
 /**
+ * Uma leitura que não é número vale 0: nada vindo da janela pode entrar na conta como `NaN`.
+ * `Math.floor` e `Math.max` propagam o `NaN`, e a página receberia `--pc-h: NaNpx` (valor inválido,
+ * a tela sairia do lugar) em vez do piso da medida.
+ */
+function finite(value: number): number {
+  return Number.isFinite(value) ? value : 0;
+}
+
+/**
  * Quanto da janela fica abaixo da parte visível agora (o teclado do iPhone, que cobre sem encolher a janela, ou o que o
  * Safari deixou para baixo ao rolar até o campo), sem o piso de `coveredByKeyboard`: com o teclado aberto qualquer pixel
  * conta. No Android (a janela já encolhe) dá 0.
@@ -31,7 +40,11 @@ export const MIN_TYPING_FIT_HEIGHT = 168;
 export function belowVisibleArea(win: Window): number {
   const viewport = win.visualViewport;
   if (!viewport) return 0;
-  return Math.max(0, Math.round(win.innerHeight - viewport.offsetTop - viewport.height));
+  // `offsetTop` não existia nos viewports antigos: sem ele, a parte visível começa no topo da janela.
+  return Math.max(
+    0,
+    Math.round(finite(win.innerHeight) - finite(viewport.offsetTop) - finite(viewport.height)),
+  );
 }
 
 /**
@@ -73,21 +86,18 @@ export function watchAvailableHeight(
     const inset = Number.parseFloat(
       win.getComputedStyle(doc.documentElement).getPropertyValue('--kb-inset'),
     );
-    const px = (value: string) => {
-      const parsed = Number.parseFloat(value);
-      return Number.isFinite(parsed) ? parsed : 0;
-    };
+    const px = (value: string) => finite(Number.parseFloat(value));
     const main = host.closest('main');
     const bottomGap =
       (main ? px(win.getComputedStyle(main).paddingBottom) : 0) +
       px(win.getComputedStyle(host).marginBottom);
-    const tabsHeight = tabs?.offsetHeight ?? 0;
+    const tabsHeight = finite(tabs?.offsetHeight ?? 0);
     const typing = host.querySelector('[data-typing]') !== null;
     apply(
       availableHeight({
-        viewportHeight: win.innerHeight,
+        viewportHeight: finite(win.innerHeight),
         keyboardInset: typing ? belowVisibleArea(win) : Number.isFinite(inset) ? inset : 0,
-        top: host.getBoundingClientRect().top + win.scrollY,
+        top: finite(host.getBoundingClientRect().top) + finite(win.scrollY),
         tabsHeight,
         bottomGap,
         minHeight: typing ? MIN_TYPING_FIT_HEIGHT : MIN_FIT_HEIGHT,

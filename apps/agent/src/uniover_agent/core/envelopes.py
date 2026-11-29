@@ -126,11 +126,20 @@ class EnvelopeFactory:
         return self._build("agent.keepalive.v1", body, None)
 
     def result(
-        self, correlation_id: str, *, ok: bool, code: str = "", message: str = ""
+        self,
+        correlation_id: str,
+        *,
+        ok: bool,
+        code: str = "",
+        message: str = "",
+        notice: str = "",
     ) -> dict[str, Any]:
         body: dict[str, Any] = {"ok": ok}
         if not ok:
             body["error"] = {"code": code or "failed", "message": message or code or "falha"}
+        elif notice:
+            # O aviso só existe em `ok`; quem o monta só o preenche para a API que o aceita.
+            body["notice"] = notice
         return self._build("command.result.v1", body, correlation_id)
 
     def tv_state(
@@ -145,7 +154,7 @@ class EnvelopeFactory:
 
         `adb_permission` (`granted`, `missing` ou `pending`) só entra no corpo quando dito: o
         campo é opcional no contrato e uma API anterior o recusaria. `wake_hints` idem, e só sai
-        quando há algo a avisar.
+        quando há algo a avisar. Quem chama só informa `mode` quando a API anuncia o campo.
         """
         body: dict[str, Any] = {
             "power": state.power,
@@ -159,6 +168,8 @@ class EnvelopeFactory:
                 body["adbPermissionReason"] = adb_permission_reason
         if wake_hints:
             body["wakeHints"] = list(wake_hints)
+        if state.mode is not None:
+            body["mode"] = state.mode
         return self._build("tv.state.v1", body, None)
 
     def tv_apps(
@@ -232,10 +243,12 @@ class EnvelopeFactory:
         apps: Sequence[tuple[str, bool, bool]],
         launcher_level: int | None = None,
         apply_deferred: bool | None = None,
+        published_version: str | None = None,
     ) -> dict[str, Any]:
         """`tv.livre.state.v1`: o estado do TV Livre na TV (apps: pacote, de fábrica, desativado).
 
         `launcher_level` e `apply_deferred` são da capacidade `tv.livre.v2`: só vão à API que a tem.
+        `published_version` só vai à API que lista `tv.livre.state.published_version`.
         """
         body: dict[str, Any] = {
             "requestId": request_id,
@@ -260,6 +273,8 @@ class EnvelopeFactory:
             body["launcherLevel"] = launcher_level
         if apply_deferred is not None:
             body["applyDeferred"] = apply_deferred
+        if published_version is not None:
+            body["publishedVersion"] = published_version
         return self._build("tv.livre.state.v1", body, correlation_id)
 
     def tv_watchdog(

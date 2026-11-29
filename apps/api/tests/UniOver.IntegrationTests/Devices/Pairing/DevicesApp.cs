@@ -38,6 +38,12 @@ internal sealed record DevicesAppOptions
 
     public bool ForwardedHeaders { get; init; }
 
+    /// <summary>Liga a flag da tela do PC (<c>Modules:Devices:PcScreen:Enabled</c>); desligada por padrão, como em produção.</summary>
+    public bool PcScreen { get; init; }
+
+    /// <summary>Chaves de configuração a mais, aplicadas por último (para conferir que uma chave não tem efeito, por exemplo).</summary>
+    public IReadOnlyDictionary<string, string?>? ExtraSettings { get; init; }
+
     public int? TokenCacheSeconds { get; init; }
 
     public int? TokenFailureLimit { get; init; }
@@ -149,6 +155,11 @@ internal sealed class DevicesApp : IAsyncDisposable
             ["UNIOVER_OWNER_EMAIL"] = ownerEmail,
             ["UNIOVER_OWNER_PASSWORD"] = password,
         };
+        if (options.PcScreen)
+        {
+            settings["Modules:Devices:PcScreen:Enabled"] = "true";
+        }
+
         if (options.RequireStepUp is { } require)
         {
             settings["Modules:Devices:Pairing:RequireStepUp"] = require ? "true" : "false";
@@ -172,6 +183,11 @@ internal sealed class DevicesApp : IAsyncDisposable
         if (options.TokenCacheSeconds is { } cache)
         {
             settings["Modules:Devices:TokenCacheSeconds"] = cache.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        foreach (var (key, value) in options.ExtraSettings ?? new Dictionary<string, string?>())
+        {
+            settings[key] = value;
         }
 
         var root = new EdgeFactory(options.Environment, settings);

@@ -9,7 +9,7 @@ import {
   formatUptime,
   sparklinePoints,
 } from './capacity-format';
-import { CapacityBand, CapacityReport, SystemApi } from './system-api';
+import { CapacityAlertDismissalError, CapacityBand, CapacityReport, SystemApi } from './system-api';
 
 /** Uma barra do cartão: o que mede, quanto usa de quanto, a faixa e, quando é estimativa, o porquê em uma frase. */
 interface Meter {
@@ -38,9 +38,11 @@ const SPARK_HEIGHT = 40;
 export class SystemCapacitySection {
   private readonly system = inject(SystemApi);
   private readonly session = inject(SessionState);
+  private loadSequence = 0;
   protected readonly report = signal<CapacityReport | null>(null);
   protected readonly failed = signal(false);
   protected readonly dismissing = signal(false);
+  protected readonly dismissError = signal<string | null>(null);
 
   protected readonly meters = computed<readonly Meter[]>(() => {
     const report = this.report();
@@ -103,22 +105,29 @@ export class SystemCapacitySection {
   }
 
   protected async load(): Promise<void> {
+    const sequence = ++this.loadSequence;
     this.failed.set(false);
     try {
-      this.report.set(await this.system.capacity());
+      const report = await this.system.capacity();
+      if (sequence === this.loadSequence) this.report.set(report);
     } catch {
-      this.failed.set(true);
+      if (sequence === this.loadSequence) this.failed.set(true);
     }
   }
 
-  protected async dismiss(): Promise<void> {
-    if (this.dismissing()) return;
+  protected async dismiss(alerts: CapacityReport['alerts']): Promise<void> {
+    if (this.dismissing() || alerts.length === 0) return;
+    this.dismissError.set(null);
     this.dismissing.set(true);
     try {
-      await this.system.dismissCapacityAlerts();
-      this.report.update((report) => (report ? { ...report, alerts: [] } : report));
-    } catch {
-      // O aviso continua à vista; o dono tenta de novo.
+      await this.system.dismissCapacityAlerts(alerts.map((alert) => alert.id));
+      await this.load();
+    } catch (error) {
+      this.dismissError.set(
+        error instanceof CapacityAlertDismissalError
+          ? error.message
+          : $localize`:@@settings.system.capacity.dismiss-failed:Não foi possível dispensar os avisos. Tente novamente.`,
+      );
     } finally {
       this.dismissing.set(false);
     }

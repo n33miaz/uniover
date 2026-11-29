@@ -1,4 +1,4 @@
-"""Manutenção remota: o fim do registro (sem segredos) e os sinais de atualizar e reiniciar.
+"""Manutenção remota: o fim do registro (higienizado) e os sinais de atualizar e reiniciar.
 
 Só o administrador pede, pela API, e só chega aqui o que passou pelo portão de contrato. Nada vindo
 da rede escolhe um arquivo: o registro é o do próprio agente, fixo na configuração local.
@@ -14,7 +14,7 @@ from typing import Final
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.envelopes import EnvelopeFactory, serialized_size
 from uniover_agent.core.handle_command import Handler
-from uniover_agent.core.redaction import redact
+from uniover_agent.core.redaction import redact_excerpt
 from uniover_agent.ports import Transport, TransportError
 from uniover_agent.ports.remote_care import LogSource, LogUnavailable, MaintenanceSignals
 
@@ -95,8 +95,9 @@ def agent_logs_handler(
 ) -> Handler:
     """`agent.logs.request.v1`: lê o fim do registro, higieniza, ajusta ao quadro e envia.
 
-    O quadro sai antes do resultado do comando (a API junta os dois pelo `requestId`). Nunca
-    levanta e nunca escreve o conteúdo do registro no próprio registro.
+    Do trecho saem segredos, caminhos de perfil de usuário, e-mails e endereços IP. O quadro sai
+    antes do resultado do comando (a API junta os dois pelo `requestId`). Nunca levanta e nunca
+    escreve o conteúdo do registro no próprio registro.
     """
 
     async def handle(command: Command) -> CommandResult:
@@ -115,7 +116,7 @@ def agent_logs_handler(
             return _fail(command, "não consegui ler o registro", LOG_UNAVAILABLE)
 
         # Primeiro higieniza, depois corta: um segredo partido pelo corte não casaria mais.
-        clean = redact(raw[-wanted:], known_secrets())
+        clean = redact_excerpt(raw[-wanted:], known_secrets())
         empty = envelopes.agent_logs(request_id, command.id, "", 0, truncated=False)
         excerpt = fit_excerpt(clean, FRAME_LIMIT_BYTES - serialized_size(empty))
         try:

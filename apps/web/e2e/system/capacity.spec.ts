@@ -1,5 +1,5 @@
 import { Page, TestInfo } from '@playwright/test';
-import { IdentityMock, mockIdentityApi } from '../auth/identity-mock';
+import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
@@ -47,6 +47,29 @@ async function check(page: Page, info: TestInfo, name: string, scheme: Scheme) {
 }
 
 test.describe('Configurações > Sistema > Capacidade', () => {
+  test('não mostra a capacidade nem consulta a API para um convidado', async ({ page }) => {
+    identity.guests.push({
+      ...GUEST,
+      id: '00000000-0000-4000-8000-000000000050',
+      createdAt: '2026-10-31T09:00:00Z',
+      disabledAt: null,
+    });
+    identity.role = 'guest';
+
+    const capacityRequests: string[] = [];
+    page.on('request', (request) => {
+      if (/^\/api\/v1\/identity\/capacity(?:\/|$)/.test(new URL(request.url()).pathname)) {
+        capacityRequests.push(request.url());
+      }
+    });
+
+    await page.goto('/ajustes/sistema');
+    await expect(page).toHaveURL('/');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(GUEST.displayName);
+    await expect(page.getByRole('heading', { level: 2, name: 'Capacidade' })).not.toBeVisible();
+    expect(capacityRequests).toEqual([]);
+  });
+
   for (const scheme of SCHEMES) {
     test(`mostra banco, memória e horas do mês com a faixa e o rótulo Estimado, no tema ${scheme}`, async ({
       page,
@@ -104,6 +127,37 @@ test.describe('Configurações > Sistema > Capacidade', () => {
     await expect(card(page).locator('.when dd')).toHaveText(['Mais de 2 anos', 'Mais de 2 anos']);
   });
 
+  test('mostra a série sem crescimento e as previsões para os dois limites', async ({ page }) => {
+    const base = defaultCapacity();
+    const bytes = 700 * 1024 * 1024;
+    system.capacity = {
+      ...base,
+      database: {
+        ...base.database,
+        bytes,
+        percent: (bytes / base.database.limitBytes) * 100,
+        band: 'amber',
+      },
+      growth: {
+        points: [
+          { day: '2026-10-30', bytes },
+          { day: '2026-10-31', bytes },
+        ],
+        bytesPerDay: 0,
+        daysToAmber: 0,
+        daysToRed: null,
+        state: 'flat',
+      },
+    };
+    await open(page);
+
+    const chart = card(page).locator('svg.spark');
+    await expect(chart).toBeVisible();
+    await expect(chart.locator('polyline')).toHaveAttribute('points', '0.0,20.0 200.0,20.0');
+    await expect(card(page).locator('.rate')).toHaveText('Sem crescimento');
+    await expect(card(page).locator('.when dd')).toHaveText(['Já passou', 'Sem data']);
+  });
+
   test('com poucas amostras pede mais dias em vez de inventar uma tendência', async ({ page }) => {
     system.capacity = {
       ...defaultCapacity(),
@@ -122,7 +176,9 @@ test.describe('Configurações > Sistema > Capacidade', () => {
     await expect(card(page)).not.toContainText('Chega a 50%');
   });
 
-  test('avisa quando passou de 80% e o aviso some ao dispensar', async ({ page }, info) => {
+  test('dispensa os avisos exibidos e mostra um aviso que chegou depois', async ({
+    page,
+  }, info) => {
     system.capacity = {
       ...defaultCapacity(),
       alerts: [
@@ -137,8 +193,14 @@ test.describe('Configurações > Sistema > Capacidade', () => {
     await expect(alert).toContainText('Horas do Mês, Dados');
     await check(page, info, 'capacity-alert', 'light');
 
+    system.capacity.alerts.push({
+      id: 'a3',
+      metric: 'memory',
+      percent: 90,
+      detectedAt: '2026-10-31T09:10:00Z',
+    });
     await alert.getByRole('button', { name: 'Dispensar' }).click();
-    await expect(alert).toHaveCount(0);
+    await expect(alert.locator('.alert-text span')).toHaveText('Memória');
     expect(system.capacityDismissals).toBe(1);
   });
 
@@ -150,5 +212,23 @@ test.describe('Configurações > Sistema > Capacidade', () => {
       'Não foi possível carregar a capacidade.',
     );
     await expect(page.getByRole('heading', { level: 2, name: 'Saúde' })).toBeVisible();
+  });
+
+  test('mostra os dados ao atualizar após uma falha na leitura', async ({ page }) => {
+    system.capacity = null;
+    await open(page);
+
+    const error = card(page).getByRole('alert');
+    await expect(error).toHaveText('Não foi possível carregar a capacidade.');
+    await expect(meters(page)).toHaveCount(0);
+
+    system.capacity = defaultCapacity();
+    await card(page).getByRole('button', { name: 'Atualizar', exact: true }).click();
+
+    await expect(error).toHaveCount(0);
+    await expect(meters(page)).toHaveCount(3);
+    await expect(meters(page).nth(0)).toContainText('14,7 MB de 1 GB');
+    await expect(meters(page).nth(1)).toContainText('180 MB de 512 MB');
+    await expect(meters(page).nth(2)).toContainText('684 h de 750 h');
   });
 });

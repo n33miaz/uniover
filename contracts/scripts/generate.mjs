@@ -4,6 +4,8 @@
 //   (c) modelos pydantic e cópias dos esquemas (apps/agent/src/uniover_agent/contracts)
 //   (d) tipos TypeScript do HTTP               (apps/web/src/app/core/api/generated/schema.ts)
 //   (e) tipos TypeScript das mensagens         (apps/web/src/app/core/api/generated/agent)
+// Os objetos do canal de dados WebRTC `screen` (contracts/agent/screen) geram tipos em (b), (c) e (e), sem
+// envelope e fora do registro e das constantes dos `type`: não passam pelo transporte entre a API e o agente.
 // Uso: `npm --prefix contracts run generate`. O `check.mjs` reaproveita `generateAll` numa pasta temporária.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -48,17 +50,23 @@ const snake = (s) => s.replace(/[^A-Za-z0-9]+/g, "_").toLowerCase();
 // Entrada: esquemas do agente, já "achatados" (sem $ref para outros arquivos) para os geradores
 // ---------------------------------------------------------------------------------------------------------
 
-export function loadSchemas() {
-  const envelope = readJson(join(AGENT_SCHEMAS, "envelope.schema.json"));
-  const messages = readdirSync(join(AGENT_SCHEMAS, "messages"))
+function readSchemaDir(dir) {
+  return readdirSync(dir)
     .filter((f) => f.endsWith(".schema.json"))
     .sort()
     .map((f) => {
-      const schema = readJson(join(AGENT_SCHEMAS, "messages", f));
+      const schema = readJson(join(dir, f));
       const type = f.replace(/\.schema\.json$/, "");
       return { file: f, type, schema };
     });
-  return { envelope, messages };
+}
+
+export function loadSchemas() {
+  const envelope = readJson(join(AGENT_SCHEMAS, "envelope.schema.json"));
+  const messages = readSchemaDir(join(AGENT_SCHEMAS, "messages"));
+  // Canal `screen`: o esquema descreve o objeto inteiro que trafega, sem envelope.
+  const screen = readSchemaDir(join(AGENT_SCHEMAS, "screen", "messages"));
+  return { envelope, messages, screen };
 }
 
 /** Troca `$ref` para `envelope.schema.json#/$defs/x` (ou `#/$defs/x`) pelo conteúdo, recursivamente. */
@@ -128,7 +136,18 @@ function constToType(node) {
   }
 }
 
-export function flatten({ envelope, messages }) {
+function flattenScreen(screen) {
+  return screen.map(({ type, schema }) => {
+    const name = pascal(type);
+    const flat = structuredClone(schema);
+    flat.title = `${name}Message`;
+    nameNested(flat, name);
+    stripValidationOnly(flat);
+    return { type, name, schema: flat };
+  });
+}
+
+export function flatten({ envelope, messages, screen }) {
   const defs = envelope.$defs;
   const flatEnvelope = structuredClone(envelope);
   flatEnvelope.title = "Envelope";
@@ -146,7 +165,7 @@ export function flatten({ envelope, messages }) {
     stripValidationOnly(flat);
     return { type, name, schema: flat };
   });
-  return { flatEnvelope, flatMessages };
+  return { flatEnvelope, flatMessages, flatScreen: flattenScreen(screen) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -164,6 +183,15 @@ function run(cmd, args, options = {}) {
 
 const QUICKTYPE = join(CONTRACTS, "node_modules", "quicktype", "dist", "index.js");
 const DATAMODEL_CODEGEN = "datamodel-code-generator==0.86.0";
+
+// Só no canal `screen`: campo opcional pode faltar, mas não aceita `null` (como no esquema). O
+// `--strict-nullable` cobre os campos com default; o `--use-missing-sentinel`, os sem default (`pydantic.MISSING`).
+// `--strict-types` recusa coerções como texto para número e inteiro para booleano. O `StrictInt` ainda
+// recusaria o 42.0, que o `"type": "integer"` do esquema aceita: o `integralScreenInts` cuida disso.
+const SCREEN_PY_ARGS = [
+  "--strict-nullable", "--use-missing-sentinel", "--target-pydantic-version", "2.14",
+  "--strict-types", "int", "float", "bool",
+];
 
 // ---------------------------------------------------------------------------------------------------------
 // (a) OpenAPI
@@ -228,7 +256,10 @@ function generateCsharp(out, flat, messages) {
   const tmp = join(out, ".tmp-quicktype");
   mkdirSync(tmp, { recursive: true });
 
-  const types = [{ type: "envelope", name: "Envelope", schema: flat.flatEnvelope }, ...flat.flatMessages.map((m) => ({ type: m.type, name: `${m.name}Message`, schema: m.schema }))];
+  const types = [
+    { type: "envelope", name: "Envelope", schema: flat.flatEnvelope },
+    ...[...flat.flatMessages, ...flat.flatScreen].map((m) => ({ type: m.type, name: `${m.name}Message`, schema: m.schema })),
+  ];
   for (const t of types) {
     const schema = structuredClone(t.schema);
     constToType(schema);
@@ -308,6 +339,65 @@ function wrapPythonRootModelDefaults(code) {
   );
 }
 
+function pythonArgs(className) {
+  return [
+    "--from", DATAMODEL_CODEGEN,
+    "datamodel-codegen",
+    "--input-file-type", "jsonschema",
+    "--output-model-type", "pydantic_v2.BaseModel",
+    "--use-annotated",
+    "--disable-timestamp",
+    "--extra-fields", "forbid",
+    "--target-python-version", "3.13",
+    "--use-standard-collections",
+    "--use-union-operator",
+    "--enum-field-as-literal", "all",
+    "--use-title-as-name",
+    "--formatters", "builtin",
+    "--custom-file-header", PY_HEADER,
+    "--class-name", className,
+  ];
+}
+
+// No JSON Schema, `integer` é qualquer número sem parte fracionária (42.0 inclusive). O `StrictInt` só recusa
+// texto, booleano e fração depois que o número integral com ".0" vira int.
+const SCREEN_INTEGRAL_INT = `from pydantic import BeforeValidator
+
+
+def _screen_integral(value: object) -> object:
+    if type(value) is float and value.is_integer():
+        return int(value)
+    return value
+
+
+_ScreenInt = Annotated[StrictInt, BeforeValidator(_screen_integral)]
+
+
+`;
+
+/** Troca o `StrictInt` dos campos pelo `_ScreenInt` (o import do pydantic continua como veio). */
+function integralScreenInts(code) {
+  const firstClass = code.search(/^class /m);
+  if (firstClass < 0 || !/\bStrictInt\b/.test(code.slice(firstClass))) return code;
+  const body = code.slice(firstClass).replace(/\bStrictInt\b/g, "_ScreenInt");
+  return `${code.slice(0, firstClass).trimEnd()}\n${SCREEN_INTEGRAL_INT}${body}`;
+}
+
+export function* generateScreenPython(flatScreen = flattenScreen(readSchemaDir(join(AGENT_SCHEMAS, "screen", "messages")))) {
+  for (const { type, name, schema } of flatScreen) {
+    const input = structuredClone(schema);
+    dropPatternOnDates(input);
+    const code = run("uvx", [...pythonArgs(`${name}Message`), ...SCREEN_PY_ARGS], {
+      input: JSON.stringify(input),
+      env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+    });
+    yield [
+      `${GENERATED_PY_DIR}/${snake(type)}.py`,
+      withFinalNewline(integralScreenInts(lf(wrapPythonRootModelDefaults(code)))),
+    ];
+  }
+}
+
 function generatePython(out, flat, schemasMeta) {
   const dir = GENERATED_PY_DIR;
   const tmp = join(out, ".tmp-py");
@@ -323,28 +413,13 @@ function generatePython(out, flat, schemasMeta) {
     dropPatternOnDates(schema);
     writeFileSync(input, JSON.stringify(schema, null, 2), "utf8");
     const output = join(tmp, `${it.module}.py`);
-    run("uvx", [
-      "--from", DATAMODEL_CODEGEN,
-      "datamodel-codegen",
-      "--input", input,
-      "--input-file-type", "jsonschema",
-      "--output", output,
-      "--output-model-type", "pydantic_v2.BaseModel",
-      "--use-annotated",
-      "--disable-timestamp",
-      "--extra-fields", "forbid",
-      "--target-python-version", "3.13",
-      "--use-standard-collections",
-      "--use-union-operator",
-      "--enum-field-as-literal", "all",
-      "--use-title-as-name",
-      "--formatters", "builtin",
-      "--custom-file-header", PY_HEADER,
-      "--class-name", it.cls,
-    ]);
+    run("uvx", [...pythonArgs(it.cls), "--input", input, "--output", output]);
     write(out, `${dir}/${it.module}.py`, wrapPythonRootModelDefaults(readFileSync(output, "utf8")));
   }
   rmSync(tmp, { recursive: true, force: true });
+
+  // Os modelos do canal de tela ficam fora do `MESSAGE_MODELS`.
+  for (const [rel, code] of generateScreenPython(flat.flatScreen)) write(out, rel, code);
 
   const messageItems = items.filter((i) => i.type);
   const imports = messageItems.map((i) => `from .${i.module} import ${i.cls}`).join("\n");
@@ -398,7 +473,10 @@ async function generateTypeScriptMessages(out, flat) {
   const dir = "apps/web/src/app/core/api/generated/agent";
   const items = [
     { file: "envelope", name: "Envelope", schema: flat.flatEnvelope },
-    ...flat.flatMessages.map((m) => ({ file: snake(m.type), name: `${m.name}Message`, schema: m.schema })),
+    // Um índice só, em ordem alfabética: os dois grupos viram tipos TypeScript do mesmo jeito.
+    ...[...flat.flatMessages, ...flat.flatScreen]
+      .sort((a, b) => (a.type < b.type ? -1 : 1))
+      .map((m) => ({ file: snake(m.type), name: `${m.name}Message`, schema: m.schema })),
   ];
   for (const it of items) {
     const ts = await compile(structuredClone(it.schema), it.name, {

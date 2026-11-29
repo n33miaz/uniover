@@ -14,8 +14,8 @@
   </div>
   @if (report(); as data) {
     @if (data.alerts.length > 0) {
-      <div class="ui-notice bad alert" role="status">
-        <p class="alert-text">
+      <div class="ui-notice bad alert">
+        <p class="alert-text" role="status">
           <strong i18n="@@settings.system.capacity.alert-title">Capacidade em Risco</strong>
           <span>{{ alertMetrics() }}</span>
         </p>
@@ -23,11 +23,14 @@
           type="button"
           class="secondary ui-btn"
           [disabled]="dismissing()"
-          (click)="dismiss()"
+          (click)="dismiss(data.alerts)"
           i18n="@@settings.system.capacity.dismiss"
         >
           Dispensar
         </button>
+        @if (dismissError(); as message) {
+          <p class="error dismiss-error" role="alert">{{ message }}</p>
+        }
       </div>
     }
     <ul class="meters ui-plain">

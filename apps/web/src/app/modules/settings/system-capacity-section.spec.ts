@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../core/session/session-state';
-import { CapacityReport, SystemApi } from './system-api';
+import { CapacityAlertDismissalError, CapacityReport, SystemApi } from './system-api';
 import { SystemCapacitySection } from './system-capacity-section';
 
 const MIB = 1024 * 1024;
@@ -76,6 +76,28 @@ describe('SystemCapacitySection', () => {
   async function render(role: 'owner' | 'guest' = 'owner'): Promise<HTMLElement> {
     return (await renderFixture(role)).nativeElement as HTMLElement;
   }
+
+  it('replaces the accessible loading status with meters when the initial reading resolves', async () => {
+    let finish!: (value: CapacityReport) => void;
+    const reading = new Promise<CapacityReport>((resolve) => (finish = resolve));
+    system.capacity.mockReturnValueOnce(reading);
+
+    const fixture = await renderFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(system.capacity).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      'Carregando a capacidade…',
+    );
+    expect(root.querySelectorAll('[role="meter"]')).toHaveLength(0);
+
+    finish(report());
+    await reading;
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(root.querySelector('[role="status"]')).toBeNull();
+    expect(root.querySelectorAll('[role="meter"]')).toHaveLength(3);
+  });
 
   it('shows database, memory and month hours against their limits, with the band in words', async () => {
     const root = await render();
@@ -188,8 +210,8 @@ describe('SystemCapacitySection', () => {
     expect(when).toEqual(['Já passou', 'Sem data']);
   });
 
-  it('shows an open alert and removes it on dismiss', async () => {
-    system.capacity.mockResolvedValue(
+  it('dismisses the displayed IDs and shows an alert from the refreshed report', async () => {
+    system.capacity.mockResolvedValueOnce(
       report({
         alerts: [
           { id: 'a1', metric: 'hours', percent: 81, detectedAt: '2026-10-31T09:00:00Z' },
@@ -203,11 +225,60 @@ describe('SystemCapacitySection', () => {
     expect(alert?.textContent).toContain('Capacidade em Risco');
     expect(alert?.textContent).toContain('Horas do Mês, Dados');
 
+    system.capacity.mockResolvedValueOnce(
+      report({
+        alerts: [{ id: 'a3', metric: 'memory', percent: 88, detectedAt: '2026-10-31T09:10:00Z' }],
+      }),
+    );
     root.querySelector<HTMLButtonElement>('.alert button')?.click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(system.dismissCapacityAlerts).toHaveBeenCalledTimes(1);
-    expect(root.querySelector('.alert')).toBeNull();
+    expect(system.dismissCapacityAlerts).toHaveBeenCalledWith(['a1', 'a2']);
+    expect(system.capacity).toHaveBeenCalledTimes(2);
+    expect(root.querySelector('.alert .alert-text span')?.textContent?.trim()).toBe('Memória');
+  });
+
+  it('keeps the alerts and lets the owner retry when dismissal fails', async () => {
+    system.capacity.mockResolvedValue(
+      report({
+        alerts: [
+          { id: 'a1', metric: 'hours', percent: 81, detectedAt: '2026-10-31T09:00:00Z' },
+          { id: 'a2', metric: 'database', percent: 90, detectedAt: '2026-10-31T09:00:00Z' },
+        ],
+      }),
+    );
+    const message =
+      'O serviço de avisos está temporariamente indisponível. Tente novamente em instantes.';
+    system.dismissCapacityAlerts.mockRejectedValueOnce(new CapacityAlertDismissalError(message));
+    const fixture = await renderFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = root.querySelector<HTMLButtonElement>('.alert button')!;
+
+    button.click();
+    fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('.alert')?.textContent).toContain('Horas do Mês, Dados');
+    expect(root.querySelector('.alert [role="alert"]')?.textContent?.trim()).toBe(message);
+    expect(button.disabled).toBe(false);
+    expect(system.capacity).toHaveBeenCalledTimes(1);
+
+    system.capacity.mockResolvedValueOnce(report());
+    button.click();
+    fixture.detectChanges();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(root.querySelector('.alert')?.textContent).toContain('Horas do Mês, Dados');
+    expect(button.disabled).toBe(true);
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(root.querySelector('.alert')).toBeNull();
+    });
+    expect(system.dismissCapacityAlerts.mock.calls).toEqual([[['a1', 'a2']], [['a1', 'a2']]]);
+    expect(system.capacity).toHaveBeenCalledTimes(2);
   });
 
   it('shows an error when the reading fails, and no alert block', async () => {

@@ -478,12 +478,33 @@ export class PcLiveKeyboard {
     }
   }
 
+  /**
+   * O campo ganhou o foco: o teclado do celular está aberto. Se o foco chegar por outro caminho que não o botão do teclado
+   * (NÃO VERIFICADO: o iPhone pode devolvê-lo ao campo ao voltar para o app), o modo teclado liga do mesmo jeito: com o
+   * teclado aberto o que se digita vai ao PC e tem de aparecer no eco.
+   */
   protected onFocus(): void {
+    if (!this.wanted && !this.disabled()) {
+      this.wanted = true;
+      this.shrunk = false;
+      this.clearEcho();
+      this.typing.emit(true);
+    }
     this.reset();
   }
 
-  /** O foco saiu do campo: se não foi um toque nas teclas da tela, o teclado do celular foi fechado (ou o foco foi para outro lugar). */
+  /**
+   * O foco saiu do campo: se não foi um toque nas teclas da tela, o teclado do celular foi fechado (ou o foco foi para outro
+   * lugar). Uma composição não sobrevive à perda de foco, mesmo se o navegador não avisar o fim dela: sem isto o campo
+   * ficaria esperando um fim que não vem e descartaria tudo o que se digitasse depois.
+   */
   protected onBlur(): void {
+    if (this.composing) {
+      this.composing = false;
+      // Com um recomeço pendente (o envio falhou), o espelho ainda tem o texto da composição: um fim ou input tardio
+      // continua descartado até o recomeço rodar, que roda mesmo que o fim da composição nunca chegue.
+      if (this.resetPending) this.deferReset();
+    }
     if (this.wanted && !this.holding) this.endMode();
   }
 
@@ -521,8 +542,11 @@ export class PcLiveKeyboard {
     // O valor final pode trazer uma autocorreção, mesmo sem outro evento de input.
     this.onInput(undefined, true);
     this.composing = false;
-    if (!this.resetPending) return;
-    // Um último input pode chegar depois deste evento. Mantenha o recomeço pendente para descartar esse evento também.
+    if (this.resetPending) this.deferReset();
+  }
+
+  /** Um último input pode chegar depois do fim da composição: o recomeço fica pendente para descartar esse evento também. */
+  private deferReset(): void {
     setTimeout(() => {
       if (this.resetPending && !this.composing) this.reset();
     }, 0);

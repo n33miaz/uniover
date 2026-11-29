@@ -68,7 +68,7 @@ public partial class DeployWorkflowTests
         notify.Should().NotContain("uses:", "só o gh que já vem no runner: nenhuma ação de terceiros no job que escreve em issues");
         notify.Should().NotContain("secrets.", "o token do próprio workflow basta");
         notify.Should().NotContain("persist-credentials").And.NotContain("checkout");
-        foreach (var job in new[] { "version", "migrate", "deploy", "dast", "release", "launcher" })
+        foreach (var job in new[] { "version", "migrate", "deploy", "dast", "release", "sign_agent_manifest", "publish", "launcher", "web-assets" })
         {
             Regex.IsMatch(notify, @"needs: \[[^\]]*\b" + job + @"\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().BeTrue($"o aviso precisa esperar o job {job}");
         }
@@ -90,19 +90,149 @@ public partial class DeployWorkflowTests
     }
 
     [Fact]
-    public void OnlyTheNoticeJobWritesToIssues_AndOnlyReleaseAndLauncherWriteToContents()
+    public void ACommonPush_NeverEntersTheProductionQueue()
+    {
+        var text = Workflow();
+        var start = text.IndexOf("\nconcurrency:\n", StringComparison.Ordinal);
+        start.Should().BeGreaterThan(0);
+        var concurrency = text[start..text.IndexOf("\njobs:\n", StringComparison.Ordinal)];
+
+        concurrency.Should().Contain(
+            $"github.event_name == 'push' && !{QueueTriage} && format('deploy-skip-{{0}}', github.run_id)",
+            "cada push sem o prefixo de release recebe seu próprio grupo");
+        concurrency.Should().Contain("\n  cancel-in-progress: false\n").And.Contain("\n  queue: max\n",
+            "as publicações devem esperar a vez sem substituir execuções em andamento ou pendentes");
+        Job("gate").Should().Contain($"PRODUCTION_QUEUE: \"${{{{ {QueueTriage} }}}}\"",
+            "o gate recebe a mesma triagem do grupo para impedir a publicação fora da fila");
+    }
+
+    /// <summary>A triagem do grupo de concorrência, repetida no env do job gate.</summary>
+    private const string QueueTriage =
+        "startsWith(github.event.head_commit.message, 'chore: release ')";
+
+    /// <summary>
+    /// Espelho em C# do startsWith do GitHub, que ignora maiúsculas e minúsculas. O gate valida o assunto depois da triagem.
+    /// </summary>
+    [Theory]
+    [InlineData("chore: release 0.78.4", true)]
+    [InlineData("chore: release 10.20.300", true)]
+    [InlineData("chore: release 0.79.0\n\nCorpo qualquer.", true)]
+    [InlineData("chore: release 0.79.0\n\nreviewed-by: someone", true)]
+    [InlineData("chore: release 0.79.0\r\n\r\nCorpo com CRLF e versão 0.79.0+build.7.", true)]
+    [InlineData("Chore: Release 0.78.4", true)]
+    [InlineData("chore: release 0.78.4-rc.1", true)]
+    [InlineData("CHORE: RELEASE 0.78.4-RC.1", true)]
+    [InlineData("chore: release 0.78.4+build.7", true)]
+    [InlineData("fix(web): stabilize browser scenarios", false)]
+    [InlineData("fix(web): stabilize browser scenarios\n\nchore: release 0.79.0", false)]
+    [InlineData("chore: releases 0.78.4", false)]
+    public void OnlyMessagesWithTheReleaseSubjectPrefix_EnterTheProductionQueue(string message, bool production)
+    {
+        var triage = message.StartsWith("chore: release ", StringComparison.OrdinalIgnoreCase);
+
+        triage.Should().Be(production);
+    }
+
+    [Fact]
+    public void OnlyTheNoticeJobWritesToIssues_AndOnlyReleaseJobsWriteToContents()
     {
         var text = Workflow();
 
         Regex.Matches(text, "issues: write", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().ContainSingle();
-        foreach (var job in new[] { "channel", "version", "migrate", "deploy", "dast", "notify" })
+        foreach (var job in new[] { "channel", "version", "migrate", "deploy", "dast", "launcher", "notify" })
         {
             Job(job).Should().NotContain("contents: write", $"o job {job} não escreve no repositório");
         }
 
         Job("release").Should().Contain("contents: write");
-        Job("launcher").Should().Contain("contents: write");
+        Job("sign_agent_manifest").Should().Contain("contents: write");
+        Job("publish").Should().Contain("contents: write");
+        Job("web-assets").Should().Contain("contents: write");
         text[..text.IndexOf("\njobs:\n", StringComparison.Ordinal)].Should().Contain("contents: read").And.NotContain("write");
+    }
+
+    [Fact]
+    public void TheRelease_StaysDraftUntilBothLauncherAssetsAreUploadedAndVerified()
+    {
+        var release = Job("release");
+        var launcher = Job("launcher");
+
+        launcher.Should().Contain("needs: deploy").And.Contain("needs.deploy.outputs.deployed == 'true'");
+        launcher.Should().Contain("actions/upload-artifact@").And.Contain("name: launcher-assets");
+        release.Should().Contain("needs: [deploy, launcher]").And.Contain("actions/download-artifact@")
+            .And.Contain("name: launcher-assets");
+        string[] commands =
+        [
+            "sha256sum --check --strict uniover-launcher.apk.sha256",
+            "gh release create \"$tag\" \"${target[@]}\" --draft",
+            "gh release upload \"$tag\" launcher-assets/uniover-launcher.apk launcher-assets/uniover-launcher.apk.sha256 --clobber",
+            "gh release download \"$tag\"",
+            "sha256sum uniover-launcher.apk | cmp - uniover-launcher.apk.sha256",
+        ];
+        var previous = -1;
+        foreach (var command in commands)
+        {
+            var position = release.IndexOf(command, StringComparison.Ordinal);
+            position.Should().BeGreaterThan(previous, $"o comando {command} precisa ocorrer nesta ordem");
+            previous = position;
+        }
+
+        release.Should().NotContain("--draft=false", "quem publica é o job publish, depois do manifesto");
+    }
+
+    [Fact]
+    public void TheRelease_IsPublishedOnlyAfterTheManifestIsAttachedToTheDraft()
+    {
+        var sign = Job("sign_agent_manifest");
+        var publish = Job("publish");
+
+        sign.Should().Contain("needs: release").And.NotContain("--draft=false");
+        string[] steps =
+        [
+            "release-publish.sh inspect agent-manifest",
+            """
+            if [ "$DRAFT" != "true" ]; then
+              echo "signed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            """.Replace("\n", "\n          ", StringComparison.Ordinal),
+            "sign_agent_manifest.py activation)",
+            "gh release upload \"$tag\" agent-manifest/uniover-agent-manifest.json --clobber",
+            "if: steps.release.outputs.draft == 'false'",
+            "sign_agent_manifest.py verify",
+        ];
+        var previous = -1;
+        foreach (var step in steps)
+        {
+            var position = sign.IndexOf(step, StringComparison.Ordinal);
+            position.Should().BeGreaterThan(previous, $"o passo {step} precisa ocorrer nesta ordem");
+            previous = position;
+        }
+
+        publish.Should().Contain("needs: [release, sign_agent_manifest]")
+            .And.Contain("if: needs.release.result == 'success' && needs.sign_agent_manifest.result == 'success'")
+            .And.Contain("SIGNED: ${{ needs.sign_agent_manifest.outputs.signed }}")
+            .And.Contain("release-publish.sh publish")
+            .And.NotContain("secrets.")
+            .And.NotContain("always()")
+            .And.NotContain("continue-on-error");
+        Regex.Matches(Workflow(), @"release-publish\.sh publish", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().ContainSingle();
+        Job("web-assets").Should().Contain("needs: publish").And.Contain("needs.publish.result == 'success'");
+    }
+
+    [Fact]
+    public void TheFailureNotice_CountsEachPublishingJobAsItsOwnItem()
+    {
+        var notify = Job("notify");
+        var start = notify.IndexOf("for pair in ", StringComparison.Ordinal);
+        start.Should().BeGreaterThan(0);
+        var line = notify[start..notify.IndexOf("; do", start, StringComparison.Ordinal)]["for pair in ".Length..];
+
+        // Cada item é "job:$RESULTADO" entre aspas, separado por espaço: dois itens colados viram um só no shell.
+        string[] jobs = ["version", "migrate", "deploy", "dast", "release", "sign-agent-manifest", "publish", "launcher", "web-assets"];
+        var expected = jobs.Select(job => $"\"{job}:${job.Replace('-', '_').ToUpperInvariant()}_RESULT\"");
+        line.Split(' ').Should().Equal(expected);
+        notify.Should().Contain($"[ \"$succeeded\" -eq {jobs.Length} ]", "a issue só fecha com todos os jobs da lista em sucesso");
     }
 
     [Fact]

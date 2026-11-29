@@ -356,7 +356,15 @@ async def test_run_connects_with_vault_token_and_stops_on_revocation(
     assert "token revogado ou inválido" in caplog.text
 
 
-def test_configure_logging_caps_libraries_that_log_headers() -> None:
+def test_configure_logging_caps_noisy_libraries() -> None:
     configure_logging("DEBUG")
-    for name in ("websockets", "httpx", "httpcore", "androidtvremote2", "samsungtvws"):
+    for name in (
+        "websockets",
+        "httpx",
+        "httpcore",
+        "androidtvremote2",
+        "samsungtvws",
+        "aioice",
+        "aiortc",
+    ):
         assert logging.getLogger(name).getEffectiveLevel() == logging.WARNING

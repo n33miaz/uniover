@@ -37,16 +37,15 @@ public sealed class CommandAcrossADropTests
         // A ordem real do hub: a sessão sai do registro (Detach) e só depois vem o Hold. No meio, chega um comando.
         rig.Connections.Detach(first, rig.Time.GetUtcNow()).Should().BeTrue();
         var request = gateway.RequestAsync("pc-casa", Wake(), TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        await RestartRig.SettleAsync();
         rig.Correlator.Hold("pc-casa", first);
 
         rig.Time.Advance(TimeSpan.FromSeconds(6));
-        await RestartRig.SettleAsync();
         request.IsCompleted.Should().BeFalse("o comando ainda não saiu: segue a espera por sessão (25 s), não o prazo da queda (5 s)");
 
-        var second = new RecordingSession("pc-casa");
+        var second = new SignalingSession("pc-casa");
         rig.Connections.Attach(second, rig.Time.GetUtcNow());
-        await RestartRig.SettleAsync();
+        // Anexar a sessão só libera a retomada do gateway. O envio é observado pela própria sessão.
+        await second.FirstSend.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         var frame = second.Sent.Should().ContainSingle("o comando sai assim que há sessão, e só uma vez").Subject;
         var commandId = JsonDocument.Parse(frame).RootElement.GetProperty("id").GetGuid();
         rig.Correlator.TryComplete("pc-casa", commandId, new AgentReply(commandId, true, null)).Should().BeTrue();
@@ -126,6 +125,30 @@ public sealed class CommandAcrossADropTests
 
         rig.Correlator.TryComplete("pc-casa", commandId, new AgentReply(commandId, true, null)).Should().BeTrue();
         (await request.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).IsSuccess.Should().BeTrue();
+    }
+
+    private sealed class SignalingSession(string agentId) : IAgentSession
+    {
+        private readonly RecordingSession _session = new(agentId);
+        private readonly TaskCompletionSource _firstSend = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string AgentId => _session.AgentId;
+        public IReadOnlyList<byte[]> Sent => _session.Sent;
+        public Task FirstSend => _firstSend.Task;
+
+        public async ValueTask<bool> SendAsync(ReadOnlyMemory<byte> envelope, CancellationToken cancellationToken)
+        {
+            var sent = await _session.SendAsync(envelope, cancellationToken);
+            _firstSend.TrySetResult();
+            return sent;
+        }
+
+        public ValueTask<byte[]?> ReceiveAsync(CancellationToken cancellationToken) => _session.ReceiveAsync(cancellationToken);
+
+        public Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken) =>
+            _session.CloseAsync(reason, cancellationToken);
+
+        public ValueTask DisposeAsync() => _session.DisposeAsync();
     }
 }
 

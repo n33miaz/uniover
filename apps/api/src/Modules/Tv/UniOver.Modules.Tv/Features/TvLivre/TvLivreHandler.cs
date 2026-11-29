@@ -28,7 +28,7 @@ internal enum LivreStepKind
     SleepAgentUpdateRequired,
 }
 
-internal sealed record LivreStep(LivreStepKind Kind, TvSendOutcome? Outcome = null)
+internal sealed record LivreStep(LivreStepKind Kind, TvSendOutcome? Outcome = null, string? Notice = null)
 {
     public static LivreStep Done { get; } = new(LivreStepKind.Done);
 
@@ -39,6 +39,9 @@ internal sealed record LivreStep(LivreStepKind Kind, TvSendOutcome? Outcome = nu
     public static LivreStep OwnerRequired { get; } = new(LivreStepKind.OwnerRequired);
 
     public static LivreStep SleepAgentUpdateRequired { get; } = new(LivreStepKind.SleepAgentUpdateRequired);
+
+    /// <summary>Passo que deu certo; leva o aviso que o agente deixou para o dono (nulo: nenhum).</summary>
+    public static LivreStep Succeeded(string? notice) => string.IsNullOrEmpty(notice) ? Done : new(LivreStepKind.Done, null, notice);
 
     public static LivreStep Failed(TvSendOutcome outcome) => new(LivreStepKind.Failed, outcome);
 }
@@ -422,12 +425,16 @@ internal sealed class TvLivreHandler(
             return LivreStep.Failed(outcome);
         }
 
+        // O aviso só vale do agente que declara a capacidade dele: os demais nunca o mandam. Decidido na hora em que a
+        // resposta é aceita, antes da espera: se o agente cair durante ela, o aviso de uma resposta já aceita não some.
+        var notice = HasCapability(TvCapabilities.LivreNotice) ? outcome.Notice : null;
+
         if (waitForState)
         {
             await WaitForStateAsync(ticket.RequestId, cancellationToken);
         }
 
-        return LivreStep.Done;
+        return LivreStep.Succeeded(notice);
     }
 
     /// <summary>

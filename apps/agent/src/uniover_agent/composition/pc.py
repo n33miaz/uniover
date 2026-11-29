@@ -6,12 +6,13 @@ import logging
 import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from uniover_agent.adapters import windows_scheduling
 from uniover_agent.adapters.local_config import update_config
-from uniover_agent.adapters.loop_lag import LoopLagMonitor
+from uniover_agent.adapters.loop_lag import LagRecorder, LoopLagMonitor
 from uniover_agent.adapters.pc_audio import WindowsPcAudio
 from uniover_agent.adapters.pc_clipboard import WindowsPcClipboard
 from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed, build_peer
@@ -34,7 +35,7 @@ from uniover_agent.adapters.pc_windows import (
 from uniover_agent.adapters.stall_dump import StallDumper
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.composition.system import EXIT_OK
-from uniover_agent.config import Settings, config_path
+from uniover_agent.config import Settings, config_path, require_pc_direct_extra_ranges
 from uniover_agent.core import (
     PC_CLICK_V2_CAPABILITY,
     PC_CLIPBOARD_CAPABILITY,
@@ -72,6 +73,11 @@ from uniover_agent.core import (
     pc_rtc_handlers,
     volume_after_hello,
 )
+from uniover_agent.core.pc.absolute import (
+    ABS_POINTER_TYPE,
+    PC_ABS_CAPABILITY,
+    PcPointerAbsolute,
+)
 from uniover_agent.core.pc.devices import DeviceApprovals
 from uniover_agent.core.pc.direct import (
     PC_SCREEN_CAPABILITY,
@@ -104,6 +110,7 @@ from uniover_agent.ports import (
     Transport,
     TransportError,
 )
+from uniover_agent.ports.diagnostics import Severity
 from uniover_agent.ports.pc import PcUnsupported, PowerCountdownMarker
 from uniover_agent.ports.pc_media import PcClipboard, PcMediaSession
 
@@ -112,6 +119,19 @@ _log = logging.getLogger("uniover_agent")
 
 # Os avisos de aparelho enviados sem espera, vivos até terminarem (ver `_announce_device`).
 _DETACHED: set[asyncio.Future[None]] = set()
+
+
+@dataclass(frozen=True, slots=True)
+class _MainLoopLagRecorder:
+    """Leva o diagnóstico do atraso ao laço do agente, onde vive a escrita da fila dele."""
+
+    recorder: LagRecorder
+    call: Callable[..., None]
+
+    def record(
+        self, kind: str, severity: Severity, detail: str, *, component: str | None = None
+    ) -> None:
+        self.call(partial(self.recorder.record, kind, severity, detail, component=component))
 
 
 @dataclass(slots=True)
@@ -391,6 +411,7 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
     devices: DeviceApprovals | None = None,
     stall_logs: Path | None = None,
     power_marker: PowerCountdownMarker | None = None,
+    lag_recorder: LagRecorder | None = None,
 ) -> PcSetup | None:
     """O controle do PC só existe quando está ligado neste PC (`pc_control`, ligado por padrão) e o
     sistema é o Windows. Desligado, nenhum comando `pc.*` é aceito e a capacidade não é declarada: a
@@ -426,7 +447,14 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
             prioritize=prioritize or windows_scheduling.raise_thread_priority,
             exception_handler=exception_handler,
             background=[
-                LoopLagMonitor(name="entrada").run,
+                LoopLagMonitor(
+                    name="entrada",
+                    recorder=(
+                        _MainLoopLagRecorder(lag_recorder, main_call)
+                        if lag_recorder is not None
+                        else None
+                    ),
+                ).run,
                 # O cão das paradas só roda onde há pasta de registros (os testes não passam).
                 *([StallDumper(stall_logs).run] if stall_logs is not None else []),
             ],
@@ -460,6 +488,9 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
         (lambda: main_call(volume.soon)) if main_call is not None else volume.soon
     )
     outcomes = _power_outcomes(transport, envelopes, clock_now, power_marker)
+    # O toque na imagem da tela do PC: o adaptador do Windows sabe; os handlers só são alcançados
+    # pelo canal direto com a tela aberta (a faixa recusa os dois tipos pela nuvem).
+    absolute = pc_input if isinstance(pc_input, PcPointerAbsolute) else None
     handlers = pc_handlers(
         pc_input,
         # O mesmo adaptador responde, mais abaixo, se a hibernação está ligada.
@@ -482,12 +513,13 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
             use,
             clipboard_read=settings.pc_clipboard_read,
         ),
+        absolute=absolute,
     )
     capabilities = _capabilities()
     if devices is not None:
         capabilities.append(PC_DEVICE_CAPABILITY)
     direct: PcDirectService | None = None
-    silent_types = set(PC_SILENT_TYPES)
+    silent_types = set(PC_SILENT_TYPES) | {ABS_POINTER_TYPE}
     if settings.pc_direct and lane_gate is not None and direct_available():
         direct = _build_direct(
             settings,
@@ -500,12 +532,16 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
             direct_factory,
             on_main(record),
             devices,
+            absolute=absolute is not None,
         )
         handlers.update(pc_rtc_handlers(direct, sender, lane_envelopes))
         silent_types |= RTC_SILENT_TYPES
         capabilities.extend((PC_RTC_CAPABILITY, RECONCILE_CAPABILITY))
         if sys.platform == "win32" and devices is not None:
             capabilities.append(PC_SCREEN_CAPABILITY)
+            # O toque na imagem da tela: só com a tela, e só pelo canal direto com ela aberta.
+            if absolute is not None:
+                capabilities.append(PC_ABS_CAPABILITY)
     lane = PcLane(
         HandleCommand(handlers, clock_now),
         lane_envelopes,
@@ -636,6 +672,8 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
     factory: DirectPeerFactory | None,
     record: Callable[[str, str, str], None] | None,
     devices: DeviceApprovals | None = None,
+    *,
+    absolute: bool = False,
 ) -> PcDirectService:
     async def notify_closed(session_id: str, reason: str, tv: TvCounts | None) -> None:
         envelope = envelopes.pc_rtc_closed(
@@ -659,8 +697,11 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
             return
         await sender.send(envelope)
 
+    # As faixas extras são validadas uma vez, aqui na montagem; a mesma lista vale para o canal de
+    # controle (serviço e par) e para a tela (o processo filho a recebe na mensagem de início).
+    extra_ranges = require_pc_direct_extra_ranges(settings)
     return PcDirectService(
-        factory=factory or build_peer,
+        factory=factory or partial(build_peer, extra_ranges=extra_ranges),
         agent_id=agent_id,
         gate=gate,
         api_clock=clock,
@@ -675,7 +716,13 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
         ),
         devices=devices,
         announce_reconcile=announce_reconcile,
-        screen_factory=ScreenProcess if sys.platform == "win32" and devices is not None else None,
+        screen_factory=(
+            partial(ScreenProcess, record, extra_ranges)
+            if sys.platform == "win32" and devices is not None
+            else None
+        ),
+        absolute=absolute,
+        extra_ranges=extra_ranges,
     )
 
 

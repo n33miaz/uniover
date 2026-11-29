@@ -361,22 +361,25 @@ describe('PcLiveKeyboard', () => {
     expect(store.sendKey).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])('reconciles autocorrect once (value changes before end: %s)', async (beforeEnd) => {
-    field.dispatchEvent(new CompositionEvent('compositionstart'));
-    compose('o');
-    await flush();
-    compose('ol');
-    await flush();
-    compose('ola');
-    await flush();
+  it.each([true, false])(
+    'reconciles autocorrect once (value changes before end: %s)',
+    async (beforeEnd) => {
+      field.dispatchEvent(new CompositionEvent('compositionstart'));
+      compose('o');
+      await flush();
+      compose('ol');
+      await flush();
+      compose('ola');
+      await flush();
 
-    if (beforeEnd) field.value = SENTINEL + 'olá';
-    field.dispatchEvent(new CompositionEvent('compositionend', { data: 'olá' }));
-    type(SENTINEL + 'olá');
-    await flush();
-    expect(store.sendText.mock.calls).toEqual([['o'], ['l'], ['a'], ['á']]);
-    expect(store.sendKey.mock.calls).toEqual([['BACKSPACE', []]]);
-  });
+      if (beforeEnd) field.value = SENTINEL + 'olá';
+      field.dispatchEvent(new CompositionEvent('compositionend', { data: 'olá' }));
+      type(SENTINEL + 'olá');
+      await flush();
+      expect(store.sendText.mock.calls).toEqual([['o'], ['l'], ['a'], ['á']]);
+      expect(store.sendKey.mock.calls).toEqual([['BACKSPACE', []]]);
+    },
+  );
 
   it('sends deletion while Android is still composing', async () => {
     field.dispatchEvent(new CompositionEvent('compositionstart'));
@@ -423,6 +426,25 @@ describe('PcLiveKeyboard', () => {
     expect(store.sendKey).not.toHaveBeenCalled();
   });
 
+  it('keeps a late composition end discarded when a blur cuts a composition whose send failed', async () => {
+    fixture.componentInstance.open();
+    field.dispatchEvent(new CompositionEvent('compositionstart'));
+    compose('te');
+    await flush();
+    store.sendText.mockResolvedValueOnce({ kind: 'timeout', message: 'Tempo.' });
+    compose('tes');
+    await flush();
+    field.blur();
+    field.value = SENTINEL + 'tex';
+    field.dispatchEvent(new CompositionEvent('compositionend', { data: 'tex' }));
+    await flush();
+    expect(store.sendText.mock.calls).toEqual([['te'], ['s']]);
+    expect(store.sendKey).not.toHaveBeenCalled();
+    // O recomeço roda mesmo assim: o campo volta ao preenchimento.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(field.value).toBe(SENTINEL);
+  });
+
   it('pastes the final long dictation once through the PC clipboard', async () => {
     store.capabilities.set([PC_CLIPBOARD_CAPABILITY]);
     const dictated = 'Esta frase ditada pelo teclado tem mais de quarenta caracteres.';
@@ -441,8 +463,12 @@ describe('PcLiveKeyboard', () => {
   it('sends iPhone insertText events as they arrive without composition', async () => {
     for (const [index, letter] of Array.from('ola').entries()) {
       field.value += letter;
-      field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: letter }));
-      expect(store.sendText.mock.calls.map(([text]) => text)).toEqual(Array.from('ola').slice(0, index + 1));
+      field.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertText', data: letter }),
+      );
+      expect(store.sendText.mock.calls.map(([text]) => text)).toEqual(
+        Array.from('ola').slice(0, index + 1),
+      );
       await flush();
     }
   });
@@ -532,6 +558,59 @@ describe('PcLiveKeyboard', () => {
       TestBed.inject(PcArmed).toggle('CTRL');
       type(SENTINEL + 'v');
       expect(echoLine()).toBe('[Ctrl+V]');
+    });
+
+    it('the field getting the focus by another way than the keyboard button turns the mode on, and the echo shows the text', async () => {
+      field.focus();
+      expect(typingStates).toEqual([true]);
+      type(SENTINEL + 'oi');
+      await flush();
+      expect(store.sendText.mock.calls).toEqual([['oi']]);
+      expect(echoLine()).toBe('oi');
+    });
+
+    it('a composition cut by the keyboard closing (no compositionend) does not swallow what is typed next', async () => {
+      fixture.componentInstance.open();
+      field.dispatchEvent(new CompositionEvent('compositionstart'));
+      field.blur();
+      fixture.componentInstance.open();
+      expect(document.activeElement).toBe(field);
+      type(SENTINEL + 'olá');
+      await flush();
+      expect(store.sendText.mock.calls).toEqual([['olá']]);
+      expect(echoLine()).toBe('olá');
+    });
+
+    it('accents composed by the keyboard and an autocorrection show as they end up on the PC', async () => {
+      fixture.componentInstance.open();
+      field.dispatchEvent(new CompositionEvent('compositionstart'));
+      field.value = SENTINEL + 'e';
+      field.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: 'e' }),
+      );
+      await flush();
+      field.value = SENTINEL + 'é';
+      field.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: 'é' }),
+      );
+      field.dispatchEvent(new CompositionEvent('compositionend', { data: 'é' }));
+      await flush();
+      expect(echoLine()).toBe('é');
+      field.value = SENTINEL + 'é vc';
+      field.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'vc' }),
+      );
+      await flush();
+      field.value = SENTINEL + 'é você';
+      field.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          inputType: 'insertReplacementText',
+          data: 'você',
+        }),
+      );
+      await flush();
+      expect(echoLine()).toBe('é você');
     });
 
     it('records nothing outside the keyboard mode', () => {
@@ -975,12 +1054,18 @@ describe('PcLiveKeyboard: rotation and composition', () => {
     Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
   };
+  // No jsdom, `innerWidth`/`innerHeight` são accessors próprios do window (não há herança de protótipo): apagá-los no
+  // fim, como era feito, deixava `window.innerHeight` undefined para todo spec seguinte no mesmo worker — e `npm test`
+  // roda sem isolamento. Guarda-se o descritor original e ele é devolvido, não apagado.
+  const windowKeys = ['innerWidth', 'innerHeight', 'visualViewport'] as const;
+  let savedWindow: [string, PropertyDescriptor | undefined][] = [];
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     localStorage.clear();
     listeners.length = 0;
     viewport.height = 800;
+    savedWindow = windowKeys.map((key) => [key, Object.getOwnPropertyDescriptor(window, key)]);
     setWindow(400, 800);
     Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
     store = createFakePcStore();
@@ -992,9 +1077,10 @@ describe('PcLiveKeyboard: rotation and composition', () => {
   afterEach(() => {
     fixture.destroy();
     vi.useRealTimers();
-    Reflect.deleteProperty(window, 'visualViewport');
-    Reflect.deleteProperty(window, 'innerWidth');
-    Reflect.deleteProperty(window, 'innerHeight');
+    for (const [key, descriptor] of savedWindow) {
+      if (descriptor) Object.defineProperty(window, key, descriptor);
+      else Reflect.deleteProperty(window, key);
+    }
   });
 
   describe('the height without the keyboard follows the device when it turns', () => {

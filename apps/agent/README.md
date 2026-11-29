@@ -86,6 +86,7 @@ Variáveis de ambiente (vencem o arquivo):
 | `UNIOVER_PC_APPS` | favoritos que o app pode abrir, `Nome=destino` (programa, documento ou endereço), separados por `;`. No `agent.toml`, `pc_apps` como lista (`["Navegador=C:\...\chrome.exe", "Notas=notepad"]`). O app só recebe o nome e um identificador; o destino nunca sai do PC |
 | `UNIOVER_PC_SHUTDOWN_DELAY_SECONDS` | contagem do desligamento pedido pelo app, de 10 a 300 (padrão `30`); o Windows avisa na tela durante ela e o app pode cancelar antes do fim |
 | `UNIOVER_PC_DIRECT` | `0` desliga o canal direto (WebRTC) deste PC (padrão ligado; ver "Canal direto"). `UNIOVER_PC_DIRECT_CONNECT_TIMEOUT_SECONDS` (padrão `15`), `UNIOVER_PC_DIRECT_IDLE_SECONDS` (padrão `20`) e `UNIOVER_PC_DIRECT_MAX_LIFETIME_SECONDS` (padrão `900`) são o prazo para o app abrir e autenticar o canal, o silêncio que o fecha e a vida máxima dele |
+| `UNIOVER_PC_DIRECT_EXTRA_RANGES` | faixas extras (CIDR) que o canal direto do PC aceita além da rede local, para uma VPN roteada (por exemplo `100.64.0.0/10`, a do Tailscale). **Vazio por padrão: sem isto, nada muda.** Separadas por vírgula; no `agent.toml`, `pc_direct_extra_ranges` como lista ou como esse mesmo texto. Só vale para a conexão direta do PC (controle e tela); não alarga a descoberta da TV, a varredura nem o Wake-on-LAN. Cada faixa é validada na leitura: valor inválido, faixa pública, prefixo mais amplo que o `/10` do CGNAT, `0.0.0.0/0` e IPv6 fora de ULA são recusados, não abrem nada e são registrados sem o endereço completo (ver "Canal direto") |
 | `UNIOVER_TV_LIVRE` | `0` desliga o módulo TV Livre neste PC (padrão: ligado, sempre opt-in por comando do dono; ver "TV Livre") |
 | `UNIOVER_TV_LIVRE_APK_URL` | pasta HTTPS da publicação com `uniover-launcher.apk` e `uniover-launcher.apk.sha256` (padrão: a última publicação do repositório) |
 | `UNIOVER_TV_LIVRE_SIGNER_SHA256` | SHA-256 do certificado de assinatura do APK do TV Livre (hexadecimal, com ou sem `:`; vários separados por vírgula). O padrão é o certificado público da chave fixa do projeto; lista vazia = **nada é instalado**, porque o hash da publicação não prova quem assinou. Conferido com o `apksigner` do Android SDK (`UNIOVER_TV_LIVRE_APKSIGNER_PATH` para indicar outro caminho) |
@@ -367,7 +368,17 @@ qualquer falha ao abrir, queda ou parada do canal devolve tudo a ela, sem que o 
   dois lados só entram endereços da rede local: da oferta, candidatos privados, de enlace local ou ULA (público, nome e
   `.local` são descartados, e o endereço de onde o app de fato chega é conferido); o que o agente oferece são só os IPv4
   privados e IPv6 ULA de interfaces físicas, sem o IPv6 global (o endereço público do PC), VPN, WSL, Hyper-V, Docker nem
-  máquinas virtuais.
+  máquinas virtuais. Uma faixa extra configurada (`pc_direct_extra_ranges`, vazia por padrão) pode estender a ACEITAÇÃO a
+  uma VPN roteada, como o CGNAT; ela não muda o que o agente oferece nem as demais rotinas de rede (ver abaixo).
+- **Tela do PC (`pc.screen.v1`): só em endereços de rede privada.** A regra é por faixa de endereço, não por tipo de rede. A
+  tela abre sobre um controle direto já aberto e autenticado pelo mesmo aparelho, e o processo da tela confere o par ICE que
+  de fato conectou: aceita endereços privados (RFC1918: `10/8`, `172.16/12`, `192.168/16`), de enlace local e ULA, e derruba
+  o resto, inclusive endereços públicos e a faixa CGNAT `100.64.0.0/10` (a do Tailscale). Isso não distingue uma VPN roteada
+  que use faixa privada (por exemplo `10.8.0.2`): o par dela passa, como o de uma rede local. A API não decide por rede: atrás
+  da borda (Render/Cloudflare) ela só vê o IP público de quem chega, e cabeçalho encaminhado não é prova de rede. Quem confere
+  o endereço do par é o agente: o processo da tela recebe as faixas extras já validadas na mensagem de início e as aplica na
+  própria checagem. Por padrão o CGNAT segue de fora; a faixa extra opt-in (`pc_direct_extra_ranges`) o libera só para a
+  conexão direta do PC (controle e tela).
 - **Firewall (para o dono).** O instalador não muda nada no Firewall. O pacote UDP do celular chega de fora para dentro, então
   na PRIMEIRA vez o Windows pode perguntar se o `python.exe` pode receber conexões: marque "Redes privadas" (a de casa). Com a
   rede de casa marcada como Pública e sem essa regra, ou em Wi-Fi com isolamento de clientes, ou em 5G, o canal não abre e o app
@@ -392,6 +403,27 @@ qualquer falha ao abrir, queda ou parada do canal devolve tudo a ela, sem que o 
   uv 0.4; medido na 0.4.30), com `UV_NO_DEV=1` como reforço para uv novos. O sync é exato: num ambiente que já tinha esses
   pacotes, o primeiro `sync --no-dev` os remove (medido: de 141 MB para 56 MB). O padrão do projeto não muda: `uv sync`
   e `uv run` no repositório continuam trazendo o grupo `dev`.
+
+#### Faixas extras (VPN) no canal direto
+
+`pc_direct_extra_ranges` (variável `UNIOVER_PC_DIRECT_EXTRA_RANGES`) é uma lista de faixas em CIDR que o canal direto do PC
+passa a aceitar além da rede local, para o caso de uma VPN roteada entre o celular e o PC (por exemplo o CGNAT
+`100.64.0.0/10`, a do Tailscale). **Vazia por padrão: sem ela, nada muda** — o CGNAT e qualquer endereço fora da rede local
+continuam recusados, como antes.
+
+- **Onde vale.** Só na conexão direta do PC (controle e tela). A lista validada na montagem chega ao processo da tela na
+  mensagem de início, e ele a aplica na própria checagem do par que conectou; a mesma regra vale no canal de controle e nos
+  candidatos tardios. Ela **não** alarga a descoberta da TV, a varredura, o Wake-on-LAN nem o que o agente oferece de
+  endereço (as interfaces de VPN seguem de fora da oferta).
+- **Validação estrita na leitura.** Cada faixa precisa ser um CIDR estrito, de casa ou CGNAT em IPv4 (nunca mais ampla que o
+  `/10` do CGNAT) ou ULA em IPv6. São recusados: valor inválido, faixa pública, prefixo mais amplo que o `/10`,
+  `0.0.0.0/0` e o IPv6 fora de ULA (inclusive `::/0`). Faixa recusada **não abre nada** e gera um registro claro, sem expor o
+  endereço completo; as faixas válidas da lista seguem valendo.
+- **O que não muda.** Permissão do módulo, aprovação por aparelho no PC, indicador local de visualização e o botão de parar
+  continuam obrigatórios e iguais. Nenhum STUN/TURN é acrescentado; a nuvem segue como reserva.
+- **O que ainda falta para o acesso de fora de casa.** A configuração, sozinha, não viabiliza a ponta a ponta: é preciso uma
+  VPN roteável entre os dois aparelhos, candidatos ICE utilizáveis dos dois lados e UDP liberado no firewall. Dados móveis
+  sem VPN exigem travessia de NAT ou retransmissão, que estão fora deste recorte.
 
 ### Entrada do PC isolada do resto do agente
 
@@ -479,9 +511,9 @@ mídia, zoom, volume e o canal direto dividiam o laço com a TV, a rede, o diagn
   `device_pending` (403 `pc-device-pending`) até o dono responder. Permitiu: fica guardado por aparelho em
   `runtime\pc-devices.json` (só um resumo do identificador) e não pergunta de novo. Recusou: `device_denied` (403
   `pc-device-denied`) por uma hora, depois pergunta de novo. A oferta do canal direto também passa por isso. **Por que não pela
-  bandeja:** o ícone é outro processo (o PowerShell da bandeja só lê o estado e devolve ações de menu); uma pergunta de sim ou não
-  ali pediria um protocolo de ida e volta por arquivos e, se a bandeja não estivesse viva, o aparelho ficaria pendente para
-  sempre. O agente roda na sessão do usuário (é por isso que o `SendInput` funciona), então ele mesmo mostra a janela.
+  bandeja:** o agente roda na sessão do usuário (é por isso que o `SendInput` funciona) e mostra a janela de aprovação
+  mesmo com o ícone fechado. A bandeja principal recebe o estado do ícone e informa ao agente as ações do menu e
+  qual visualização está sinalizando.
   Convidados continuam sem `module:pc` por padrão (o modelo "só TV" do convite não o inclui).
   **Falha fechado:** com a aprovação ligada, comando sem `deviceId` só passa se a API RESPONDEU à consulta de `features` e NÃO
   lista `pc.device.v1` (uma API anterior: decisão registrada no log). Com isso desconhecido (partida, consulta que falhou, o
@@ -614,7 +646,8 @@ janela, faz `uv sync --no-dev` e `uv run --no-dev`; se o agente cair, volta com 
 `%LOCALAPPDATA%\UniOver\runtime\venv`. O registro fica em `%LOCALAPPDATA%\UniOver\logs\agent.log`.
 
 **Bandeja.** Perto do relógio aparece o ícone do UniOver: um disco redondo com a marca, cuja cor diz o estado
-(verde conectado, laranja reconectando, vermelho sem conexão, azul atualizando). Quando algo pede atenção (hoje, uma
+(verde conectado, laranja reconectando, vermelho sem conexão, azul atualizando, roxo enquanto um aparelho vê a tela do
+PC). Quando algo pede atenção (hoje, uma
 atualização que falhou) um selo vermelho-alaranjado aparece no canto inferior direito, recortando o disco, sem mudar a cor dele. A dica traz o
 estado e o nome da TV. O menu tem Abrir UniOver, Status, Ver Registro, Atualizar Agora, Reiniciar e Sair.
 O supervisor abre a bandeja em toda instalação Windows, com TV Samsung, Android ou sem TV configurada. O atalho
@@ -627,8 +660,31 @@ agente para manter o controle disponível. Para interromper o início do agente,
   do Windows atual começar) ou até a pessoa abrir o atalho **UniOver** do menu Iniciar (`tools\tray-open.vbs`,
   que apaga o sinal e chama o lançador; o ícone volta em poucos segundos). O supervisor cria esse atalho ao subir, se
   faltar, para ele chegar também a quem já tinha o UniOver instalado. Uma atualização não traz o ícone de volta.
-- **Balão do Windows só em falha de atualização**, uma vez por resultado (`runtime\tray-notified.json`). Atualizar,
-  conectar, reiniciar e o resto não abrem balão.
+- **Tela do PC sendo vista.** Enquanto um aparelho vê a tela, o ícone fica roxo (esse estado passa à frente dos
+  outros), a dica avisa e o menu ganha **Parar de mostrar a tela**. O processo da tela publica o identificador da
+  visualização num objeto nomeado do Windows e espera um evento com esse nome: o pedido de parar encerra a sessão da
+  tela, sem tocar no controle do PC, e um pedido atrasado não acha evento nenhum, então nunca derruba a seguinte. A tela
+  só abre de novo com um pedido novo do aparelho. Nenhuma janela abre.
+- **Sem ícone, sem tela.** A bandeja grava o relógio do Windows num objeto nomeado. Na bandeja principal, o carimbo
+  usa a hora em que o agente recebeu a confirmação do estado esperado. A interface confirma a cada 350 ms enquanto
+  responde e o Windows reconhece o ícone, inclusive na área de ícones ocultos. Na bandeja reserva, o carimbo é renovado
+  após uma atualização aceita pelo Windows, normalmente a cada 2 s. O carimbo vale por até 10 s. Se faltar na
+  checagem inicial, a oferta é recusada
+  com `rtc_unavailable` antes da resposta SDP e o agente registra o motivo. Depois do SDP e da autenticação, cada
+  visualização espera até 9 s pela confirmação do próprio indicador antes de transmitir quadros. Se a confirmação
+  faltar nessa etapa, o canal da tela fecha e o app exibe uma falha genérica. O controle do PC continua.
+  Durante a visualização, o **Sair**, a perda do carimbo ou seu vencimento encerram a tela na consulta seguinte
+  (a cada 0,2 s). O objeto some junto com o processo. Os nomes desses objetos (carimbo, visualização, pedido de parar,
+  confirmação e despertar) levam a pasta de instalação, como a trava de instância única da bandeja: uma cópia isolada
+  no mesmo Windows (`UNIOVER_HOME`, ensaio de atualização) não mantém viva a tela da instalação real depois do
+  **Sair**, nem recebe o despertar dela. Se o Windows perder o registro do ícone, a bandeja principal
+  tenta registrá-lo novamente e retoma a confirmação assim que ele volta. Se a bandeja principal cair, a tela volta a
+  abrir quando a bandeja reserva assume. Quem fechou o ícone, ou desabilitou a entrada de inicialização, precisa abrir
+  o atalho **UniOver** do menu Iniciar antes de ver a tela. Na bandeja reserva, o Windows pode aceitar a atualização do
+  ícone mesmo quando o menu **Parar de mostrar a tela** deixa de responder.
+- **Balão do Windows sozinho só em dois casos:** falha de atualização, uma vez por resultado
+  (`runtime\tray-notified.json`), e quando um aparelho começa a ver a tela (uma sessão que volta em até 30 s é a mesma
+  visualização). Atualizar, conectar, reiniciar e o resto não abrem balão.
 - **Todo erro vai para o diagnóstico.** Falha de atualização (`update.failed`, `update.rejected`, `update.sync_failed`,
   `update.rollback_failed`, em severidade `error`, escritas pelo agente e pelo supervisor) e falhas do próprio ícone
   (componente `tray`) entram na fila `runtime\diagnostics.jsonl`, vão para "Erros dos Agentes" em Sistema e geram o
@@ -646,7 +702,8 @@ agente para manter o controle disponível. Para interromper o início do agente,
   A chave não é documentada pela Microsoft e o Windows pode ignorar a mudança até o próximo registro do ícone; se a
   linha não aparecer em 2 minutos, tenta de novo na próxima abertura do ícone.
 
-O ensaio de atualização não mexe nesse registro. Se a bandeja não estiver disponível, o agente continua normalmente; um ícone que cai logo ao abrir é reaberto com espera
+O ensaio de atualização não mexe nesse registro. Se a bandeja não estiver disponível, o agente continua normalmente
+(só a tela do PC fica recusada); um ícone que cai logo ao abrir é reaberto com espera
 crescente (15 s até 30 min) e a queda vira diagnóstico. A pasta `%LOCALAPPDATA%\UniOver` fica organizada em `app`,
 `runtime`, `config`, `logs` e `web`, com um `LEIA-ME.txt`. Instalações antigas são migradas preservando
 `agent_id`, configuração e os tokens do Cofre do Windows.
@@ -1128,6 +1185,12 @@ gravados antes de cada passo; o mesmo arquivo guarda as últimas 50 ações (aud
 `pm disable-user` (reversível) com lista de proteção própria: o launcher de fábrica e o novo, o teclado e os serviços de
 acessibilidade em uso, o serviço do controle remoto, as Configurações e as peças do sistema.
 
+Para a tela oferecer a atualização, o estado leva também a versão publicada (`publishedVersion`), com o app instalado
+e só à API que lista `tv.livre.state.published_version`. O agente a lê sem baixar nada: um `HEAD` no endereço do APK, e
+o número sai do redirecionamento para `releases/download/v<versão>/`. A resposta vale 5 minutos (1 minuto quando a
+leitura falha; instalar a esquece), a consulta tem teto de 3 segundos e, sem um redirecionamento nesse formato (outro
+endereço em `UNIOVER_TV_LIVRE_APK_URL`, publicação fora do alcance), o campo não vai. Nada é instalado sem o dono pedir.
+
 `UNIOVER_TV_LIVRE=0` desliga o módulo neste PC. Limite honesto: o hash vem do mesmo endereço do APK, então a conferência
 protege de download corrompido; a autenticidade vem do certificado fixado (sem ele o agente não instala).
 
@@ -1167,8 +1230,11 @@ Só o administrador, pela tela de Aparelhos do app, sem a pessoa do PC fazer nad
   `agent.logs.v1`. A higienização (`core/redaction.py`) vem **antes** do corte por tamanho e troca por `[removido]`:
   `Bearer ...`, o cabeçalho `Authorization` inteiro, JWT, `uo_dev_...`, campos `token`, `access_token`,
   `refresh_token`, `device_code`, `password`, `senha`, `secret`, `codigo`..., o código curto do pareamento
-  (`ABCD-EFGH`), o `deviceCode` (43 caracteres em base64url) e o token deste agente por igualdade. O quadro cabe nos
-  64 KB do canal: linhas antigas saem até caber (`truncated`). Lê no máximo os últimos 512 KB do arquivo.
+  (`ABCD-EFGH`), o `deviceCode` (43 caracteres em base64url) e o token deste agente por igualdade. Do mesmo trecho
+  saem os caminhos de perfil de usuário, inteiros (`<caminho>`, inclusive os arquivos do agente instalado no perfil),
+  os e-mails (`<email>`) e os endereços IPv4 e IPv6 (`<ip>`); outros caminhos, horários e endereços MAC ficam. O
+  registro local continua inteiro. O quadro cabe nos 64 KB do canal: linhas antigas saem até caber (`truncated`).
+  Lê no máximo os últimos 512 KB do arquivo.
 - **Atualizar agora** e **Reiniciar o agente** (`agent.maintenance.v1`). O agente cria `runtime\update-now` ou
   `runtime\restart-now`, os mesmos arquivos do menu da bandeja, e responde. Quem age é o supervisor (`run-agent.ps1`,
   a cada 15 s): atualizar só reinicia se houver versão nova; reiniciar mata e sobe o agente. O agente **não sai por
@@ -1207,9 +1273,11 @@ poderia simplesmente omitir o manifesto.
 1. **Sem chave embutida (estado atual).** A lista está vazia: o agente não consulta o manifesto, segue com o zip e a
    árvore do commit conferida (falha da árvore recusa) e registra uma vez por execução que a assinatura ainda não está
    ativa. No `deploy.yml`, sem o segredo `AGENT_SIGNING_KEY` o job `sign-agent-manifest` apenas emite `::warning::` e a
-   publicação segue; com o segredo, ele assina e anexa `uniover-agent-manifest.json` ao Release. Se o commit publicado
-   já embute chave e o segredo falta, o job **falha**: versão com chave não sai sem manifesto. Para chegar ao passo 2:
-   o dono gera o par, cadastra a privada como segredo e a pública entra no código, numa versão publicada.
+   publicação segue; com o segredo, ele assina e anexa `uniover-agent-manifest.json` ao Release ainda em rascunho, que
+   o job `publish` só torna público depois disso. Se o commit publicado já embute chave e o segredo falta, o job
+   **falha** e o Release fica em rascunho: versão com chave não sai sem manifesto. Numa reexecução sobre um Release já
+   público nada é substituído: o manifesto publicado é só conferido. Para chegar ao passo 2: o dono gera o par,
+   cadastra a privada como segredo e a pública entra no código, numa versão publicada.
 2. **Com chave embutida (a partir dessa versão).** Manifesto válido para o commit é obrigatório: sem ele, com assinatura
    que nenhuma chave da lista confere, ou com hash do zip diferente, nada é baixado nem instalado e a instalação em uso
    fica como está. O `deploy.yml` passa a falhar se a chave do segredo não estiver na lista.

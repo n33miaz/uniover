@@ -1,5 +1,109 @@
 # Changelog
 
+## [0.79.1](https://github.com/n33miaz/uniover/compare/v0.79.0...v0.79.1) (2026-11-25)
+
+
+### Devices 0.69.3
+
+#### Bug Fixes
+
+* **pc:** keep typed text line in keyboard mode
+* **web:** keep reset after keyboard blur
+
+
+### TV 0.55.0
+
+#### Features
+
+* **tv:** report tv link state from api
+
+#### Bug Fixes
+
+* **tv:** release power keys and fix app icons
+* **tv:** handle blank adaptive icons
+* **web:** bound combined icon crop
+* **tv:** publish link state on expiry
+* **tv:** release link watch on rebind
+* **tv:** keep link baseline on tracked agent
+* **tv:** publish link read under watcher lock
+* **agent:** check tcl tv package before install
+
+
+### Web 0.74.1
+
+#### Bug Fixes
+
+* **pc:** keep typed text line in keyboard mode
+* **web:** keep reset after keyboard blur
+* **contracts:** regenerate openapi for tv link
+
+
+### Agent 0.63.8
+
+#### Bug Fixes
+
+* **agent:** check tcl tv package before install
+* **agent:** check tv package before disable
+
+## [0.79.0](https://github.com/n33miaz/uniover/compare/v0.78.4...v0.79.0) (2026-11-24)
+
+
+### Bug Fixes
+
+* **deploy:** classify releases by subject
+
+
+### Identity 0.46.7
+
+#### Bug Fixes
+
+* **web:** dismiss only displayed capacity alerts
+* **identity:** limit capacity alert ids to 50
+
+
+### Devices 0.69.2
+
+#### Bug Fixes
+
+* **web:** trim mouse page css
+
+
+### TV 0.54.5
+
+#### Bug Fixes
+
+* **web:** trim tv page css
+* **web:** trim tv bottom keys css
+
+
+### Training 0.46.5
+
+#### Bug Fixes
+
+* **web:** trim food diary css
+
+
+### Web 0.74.0
+
+#### Features
+
+* **web:** add video share target inbox
+
+#### Bug Fixes
+
+* **web:** dismiss only displayed capacity alerts
+* **web:** type capacity alert dismissal
+* **web:** clamp share target input parameters
+* **web:** guard videos module and harden share
+* **identity:** limit capacity alert ids to 50
+
+
+### Agent 0.63.7
+
+#### Maintenance
+
+* no user-facing changes
+
 ## [0.78.4](https://github.com/n33miaz/uniover/compare/v0.78.3...v0.78.4) (2026-11-22)
 
 

@@ -54,7 +54,7 @@ from uniover_agent.adapters.tv_discovery import (
     PortState,
     tcp_probe,
 )
-from uniover_agent.adapters.tv_locate import build_locator
+from uniover_agent.adapters.tv_locate import build_locator, probe_samsung
 from uniover_agent.adapters.tv_remote_v2 import AndroidTvRemoteV2
 from uniover_agent.adapters.tv_use_marker import MARKER_FILE as TV_USE_MARKER_FILE
 from uniover_agent.adapters.tv_use_marker import PC_MARKER_FILE as PC_USE_MARKER_FILE
@@ -136,6 +136,7 @@ from uniover_agent.core.api_features import (
     HANDOVER_FEATURE,
     KEEPALIVE_LOOP_LAG_FEATURE,
     NOT_PAIRED_FEATURE,
+    TV_STATE_MODE_FEATURE,
     WAKE_HINTS_FEATURE,
     WAKING_FEATURE,
     ApiFeatures,
@@ -153,6 +154,7 @@ from uniover_agent.core.diagnostics import (
 )
 from uniover_agent.core.disk_alarm import DiskAlarm
 from uniover_agent.core.loop_progress import LoopProgress
+from uniover_agent.core.pc.absolute import PC_ABS_CAPABILITY
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import DeviceApprovals
 from uniover_agent.core.pc.direct import PC_SCREEN_CAPABILITY
@@ -166,8 +168,10 @@ from uniover_agent.core.pc.power_outcomes import (
 from uniover_agent.core.self_care import SelfCare
 from uniover_agent.core.supervision import TaskHealth, keep_running, run_supervised
 from uniover_agent.core.tv.livre import EXTENDED_CAPABILITY as LIVRE_EXTENDED_CAPABILITY
+from uniover_agent.core.tv.livre import NOTICE_CAPABILITY as LIVRE_NOTICE_CAPABILITY
 from uniover_agent.core.tv.livre import SLEEP_NO_INSTALL_CAPABILITY
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY
+from uniover_agent.core.tv.presence import TvProbeResult
 from uniover_agent.core.tv.relocator import (
     DEFAULT_FAILURES,
     DEFAULT_FAST_WINDOW_SECONDS,
@@ -230,6 +234,7 @@ API_LISTED_CAPABILITIES = frozenset(
         ADB_REBIND_CAPABILITY,
         LIVRE_EXTENDED_CAPABILITY,
         SLEEP_NO_INSTALL_CAPABILITY,
+        LIVRE_NOTICE_CAPABILITY,
         PC_KEY_V2_CAPABILITY,
         PC_TEXT_V2_CAPABILITY,
         PC_TEXT_V3_CAPABILITY,
@@ -245,6 +250,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PC_VOLUME_CAPABILITY,
         PC_RTC_CAPABILITY,
         PC_SCREEN_CAPABILITY,
+        PC_ABS_CAPABILITY,
         TV_RTC_CAPABILITY,
         RECONCILE_CAPABILITY,
         PC_OP_CAPABILITY,
@@ -358,6 +364,7 @@ def build_relocator(  # noqa: PLR0913, PLR0917
     is_paused: Callable[[], bool] = lambda: False,
     on_recovered: Callable[[], Awaitable[None]] | None = None,
     *,
+    on_probe: Callable[[TvProbeResult | None], None] | None = None,
     recorder: DiagnosticsRecorder | None = None,
     failures: int = DEFAULT_FAILURES,
     start: AgentStart | None = None,
@@ -405,13 +412,15 @@ def build_relocator(  # noqa: PLR0913, PLR0917
         slow_search_seconds=settings.tv_locator_slow_search_seconds,
     )
 
-    async def reachable() -> bool:
+    async def reachable() -> TvProbeResult:
         if settings.tv_kind == "android":
             state = await tcp_probe(host, ANDROID_REMOTE_PORT, wait=REFUSAL_WAIT_SECONDS)
-            if state is PortState.REFUSED and on_refused is not None:
-                on_refused()
-            return state is PortState.OPEN
-        return await locator.is_at(host)
+            if state is PortState.REFUSED:
+                if on_refused is not None:
+                    on_refused()
+                return "unresponsive"
+            return "reachable" if state is PortState.OPEN else "unreachable"
+        return await probe_samsung(host, identity)
 
     async def rescan() -> str | None:
         located = await locator.find(host)
@@ -475,6 +484,7 @@ def build_relocator(  # noqa: PLR0913, PLR0917
         reachable=reachable,
         rescan=rescan,
         on_alive=learn_arp_mac,
+        on_probe=on_probe,
         on_recovered=on_recovered,
         is_paused=is_paused,
         network_signature=network_signature,
@@ -863,6 +873,7 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
             else None
         ),
         exception_handler=loop_exception_handler(kit.recorder),
+        lag_recorder=kit.recorder,
     )
     if pc is not None:
         pc.start()
@@ -965,6 +976,7 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
             adb_permission_reason=lambda: tv.adb_permission.reason if tv.adb_permission else None,
             reports_wake_hints=lambda: features.supports(WAKE_HINTS_FEATURE),
             wake_hints=lambda: tv.wake_check.hints if tv.wake_check else (),
+            reports_mode=lambda: features.supports(TV_STATE_MODE_FEATURE),
         )
         # O estado nasce na sessão (no laço da TV) e é publicado neste laço.
         tv.manager.subscribe(tv_hop.to_main(publisher.publish))
@@ -1153,7 +1165,8 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
     # fica em 38-48 MB sem nada o tirar da memória e caiu a 3-20 MB nas paradas de 12/11. O maior
     # atraso entre dois batimentos vai neles, para a API que o aceita.
     main_loop_lag = LoopLagMonitor(
-        working_set_floor=settings.pc_working_set_min_mb * 1024 * 1024 // 2
+        working_set_floor=settings.pc_working_set_min_mb * 1024 * 1024 // 2,
+        recorder=kit.recorder,
     )
 
     def keepalive_lag_ms() -> int | None:
@@ -1212,6 +1225,7 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
         network_watcher=network_change_watcher,
         # Com o canal aberto, a troca de rede confere se ele segue de pé (um ping curto).
         liveness=transport.check_alive,
+        recorder=kit.recorder,
     )
     # A API passou a listar uma capacidade nova (ex.: depois de um deploy dela): declara já, sem
     # esperar o `hello` de 5 minutos.
@@ -1426,6 +1440,7 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
             tv_hop.to_tv(tv.watchdog.request) if tv.watchdog is not None else None,
             lambda: tv.light_settings.focus_active if tv.light_settings is not None else False,
             tv_hop.awaited(tv.manager.reopen_unattended),
+            on_probe=tv_hop.to_tv(tv.manager.note_probe),
             recorder=kit.recorder,
             start=agent_start(),
         )

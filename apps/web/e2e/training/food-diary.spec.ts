@@ -1,7 +1,12 @@
 import { join } from 'node:path';
 import { expect, screenshot, test } from '../fixtures';
 import type { Page, TestInfo } from '@playwright/test';
-import { expectSynced, openTraining, startTraining } from './support/training-pages';
+import {
+  expectSynced,
+  openTraining,
+  startTraining,
+  trainingDbName,
+} from './support/training-pages';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
 
@@ -14,6 +19,79 @@ test('o diário usa a volta única do cabeçalho', async ({ page, context }) => 
   await expect(page.locator('app-food-diary-page .back')).toHaveCount(0);
   await back.click();
   await expect(page).toHaveURL(/\/treino\/corpo$/);
+});
+
+test('os botões do diário voltam e avançam um dia', async ({ page, context }) => {
+  await startTraining(context, page);
+  await openTraining(page, '/treino/alimentacao');
+
+  const day = page.locator('#diary-day');
+  const initialDay = await day.inputValue();
+  const previousDay = new Date(`${initialDay}T00:00:00Z`);
+  previousDay.setUTCDate(previousDay.getUTCDate() - 1);
+
+  await page.getByRole('button', { name: 'Dia anterior', exact: true }).click();
+  await expect(day).toHaveValue(previousDay.toISOString().slice(0, 10));
+
+  await page.getByRole('button', { name: 'Dia seguinte', exact: true }).click();
+  await expect(day).toHaveValue(initialDay);
+});
+
+test('o diário só mostra o estado vazio depois de ler os lançamentos do dia', async ({
+  page,
+  context,
+}) => {
+  await startTraining(context, page);
+
+  let markReadPending!: () => void;
+  const readPending = new Promise<void>((resolve) => (markReadPending = resolve));
+  let releaseRead!: () => void;
+  const readGate = new Promise<void>((resolve) => (releaseRead = resolve));
+  await page.exposeFunction('waitForDiaryDayRead', () => {
+    markReadPending();
+    return readGate;
+  });
+  await page.addInitScript((dbName) => {
+    const browser = window as Window & {
+      waitForDiaryDayRead: () => Promise<void>;
+    };
+    const original = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess')!;
+    Object.defineProperty(IDBRequest.prototype, 'onsuccess', {
+      ...original,
+      set(this: IDBRequest, handler: IDBRequest['onsuccess']) {
+        const source = this.source;
+        // Só a entrega do resultado da consulta por dia fica pendente. O banco abre e os outros pedidos seguem.
+        if (
+          handler &&
+          source instanceof IDBIndex &&
+          source.name === 'eatenOn' &&
+          source.objectStore.name === 'meals' &&
+          source.objectStore.transaction.db.name === dbName
+        ) {
+          original.set!.call(this, async (event: Event) => {
+            await browser.waitForDiaryDayRead();
+            handler.call(this, event);
+          });
+        } else {
+          original.set!.call(this, handler);
+        }
+      },
+    });
+  }, trainingDbName());
+
+  const diary = page.locator('app-food-diary-page');
+  const loading = diary.getByRole('status').filter({ hasText: /^Carregando lançamentos…$/ });
+  const empty = diary.getByRole('heading', { name: 'Nada Registrado Neste Dia' });
+  try {
+    await openTraining(page, '/treino/alimentacao');
+    await readPending;
+    await expect(loading).toBeVisible();
+    await expect(empty).toBeHidden();
+  } finally {
+    releaseRead();
+  }
+  await expect(empty).toBeVisible();
+  await expect(loading).toBeHidden();
 });
 
 // O envio pendente e a passada de atualização passam dos 5 s de uma verificação comum quando a máquina está ocupada.
@@ -56,18 +134,34 @@ async function setDay(page: Page, value: string): Promise<void> {
   await day.blur();
 }
 
-async function useOffFixture(page: Page): Promise<() => string[]> {
+async function useOffFixture(page: Page, foods = [sampleOffFood]): Promise<() => string[]> {
   const queries: string[] = [];
   await page.route('**/api/v1/training/foods/off/search**', (route) => {
     queries.push(new URL(route.request().url()).searchParams.get('q') ?? '');
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify([sampleOffFood]),
+      body: JSON.stringify(foods),
     });
   });
   return () => queries;
 }
+
+test('a busca sem resultados termina sem mostrar aviso de erro', async ({ page, context }) => {
+  await startTraining(context, page);
+  const offSearchQueries = await useOffFixture(page, []);
+  await openTraining(page, '/treino/alimentacao');
+
+  const query = 'alimento inexistente de demonstração';
+  const searchButton = page.getByRole('button', { name: 'Buscar', exact: true });
+  await page.getByRole('searchbox', { name: 'Buscar alimento' }).fill(query);
+  await searchButton.click();
+
+  await expect.poll(offSearchQueries).toContain(query);
+  await expect(searchButton).toBeEnabled();
+  await expect(page.getByRole('list', { name: 'Resultados de alimentos' })).toBeHidden();
+  await expect(page.locator('.search-field').getByRole('status')).toBeHidden();
+});
 
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`diário alimentar, tema ${scheme}`, () => {
@@ -198,3 +292,22 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   });
 }
+
+test('o diário mostra um aviso quando a busca remota falha', async ({ page, context }) => {
+  await startTraining(context, page);
+  const searchRoute = '**/api/v1/training/foods/off/search**';
+  await page.route(searchRoute, (route) => route.fulfill({ status: 500 }));
+  await openTraining(page, '/treino/alimentacao');
+
+  const searchButton = page.getByRole('button', { name: 'Buscar', exact: true });
+  await page.getByRole('searchbox', { name: 'Buscar alimento' }).fill('banana');
+  const [response] = await Promise.all([page.waitForResponse(searchRoute), searchButton.click()]);
+
+  expect(response.status()).toBe(500);
+  await expect(searchButton).toBeEnabled();
+  const notice = page.locator('.search-field').getByRole('status');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveText(
+    'Não foi possível consultar o catálogo externo. Os alimentos locais continuam disponíveis.',
+  );
+});

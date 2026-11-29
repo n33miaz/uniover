@@ -39,6 +39,7 @@ from uniover_agent.core.tv.livre_config import (
     build_launcher_config,
     is_valid_package_name,
 )
+from uniover_agent.core.tv.presence import SleepScreenObserver
 from uniover_agent.ports import AdbError, AdbNotReady, Clock, Transport, TransportError
 from uniover_agent.ports.tv_livre import LauncherApkError, LauncherApkSource, TvLivreAdb
 
@@ -49,6 +50,15 @@ CAPABILITY: Final = "tv.livre.v1"
 # launcher e apply sem interromper no estado). Só vai ao `hello` depois de a API listá-la.
 EXTENDED_CAPABILITY: Final = "tv.livre.v2"
 SLEEP_NO_INSTALL_CAPABILITY: Final = "tv.livre.sleep-no-install.v1"
+# O aviso ao dono (`notice`) num resultado `ok`. Separada de `tv.livre.v2`: a API que só conhece
+# aquela tem o resultado fechado e recusaria o campo. Só vai ao `hello` depois de a API listá-la.
+NOTICE_CAPABILITY: Final = "tv.livre.notice.v1"
+# A API aceita `publishedVersion` no estado (uma anterior recusaria o campo). É só uma entrada de
+# `features`: o agente não a declara no `hello`, porque a API nada faz de diferente por causa dela.
+PUBLISHED_VERSION_FEATURE: Final = "tv.livre.state.published_version"
+# Quanto vale a versão publicada já lida; a leitura que falhou é refeita mais cedo.
+PUBLISHED_VERSION_TTL_SECONDS: Final = 300.0
+PUBLISHED_VERSION_RETRY_SECONDS: Final = 60.0
 PACKAGE: Final = "br.uniover.launcher"
 HOME_COMPONENT: Final = f"{PACKAGE}/.HomeActivity"
 SLEEP_COMPONENT: Final = f"{PACKAGE}/.SleepActivity"
@@ -64,6 +74,19 @@ OLD_LAUNCHER_LEVEL: Final = 1
 AUDIT_LIMIT: Final = 50
 SEND_FAILED: Final = "send_failed"
 STARTUP_WAIT_SECONDS: Final = 1.5
+# Na TV TCL, o gerenciador de teclas envia o POWER a este app de TV ao vivo: sem ele (desinstalado
+# para o usuário 0 por um debloat antigo) a TV não desliga pela tecla física nem pelo controle.
+TCL_TV_PACKAGE: Final = "com.tcl.tv"
+TCL_PACKAGE_MISSING: Final = "tcl_tv_package_missing"
+_TCL_BRAND: Final = "tcl"
+_TCL_MISSING_NOTICE: Final = (
+    "O app de TV ao vivo da TCL estava removido e a TV não desligava pelo controle. "
+    "Restaurei o pacote com.tcl.tv; não o remova de novo."
+)
+_TCL_FAILED_NOTICE: Final = (
+    "O app de TV ao vivo da TCL (com.tcl.tv) está removido e não consegui restaurá-lo: "
+    "a TV pode não desligar pelo controle."
+)
 
 _COMPONENT: Final = re.compile(
     r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+/\.?[A-Za-z0-9_.$]+"
@@ -165,7 +188,12 @@ def is_protected_for_disable(package: str, live: frozenset[str]) -> bool:
     Regra própria (e não a do fechamento de apps): aquela protege tudo que não é "app de uso",
     o que recusaria justamente os apps de fábrica que o dono quer desativar.
     """
-    if package in live or package in PROTECTED_PACKAGES or package in EXTRA_PROTECTED:
+    if (
+        package in live
+        or package in PROTECTED_PACKAGES
+        or package in EXTRA_PROTECTED
+        or package == TCL_TV_PACKAGE
+    ):
         return True
     lowered = package.lower()
     return lowered.startswith(PROTECTED_DISABLE_PREFIXES) or any(
@@ -294,11 +322,21 @@ class TvLivre:
         clock: Clock,
         remote_guard: RemoteDropGuard | None = None,
         extended: Callable[[], bool] = lambda: False,
+        notice: Callable[[], bool] = lambda: False,
+        published: Callable[[], bool] = lambda: False,
     ) -> None:
         self._remote_guard = remote_guard
         # A API entende os acréscimos (`EXTENDED_CAPABILITY`): sem isso o agente age como antes.
         self._extended = extended
+        # A API aceita `notice` no resultado `ok` (`NOTICE_CAPABILITY`): sem isso o aviso não vai.
+        self._notice_supported = notice
+        # A API aceita a versão publicada no estado (`PUBLISHED_VERSION_FEATURE`).
+        self._published_supported = published
+        # A versão publicada lida por último e até quando vale; `None` pede uma nova leitura.
+        self._published: tuple[str | None, float] | None = None
         self._apply_deferred = False
+        self._notice: str | None = None
+        self._notice_is_failure = False
         self._adb = adb
         self._apk = apk
         self._state = state
@@ -310,10 +348,41 @@ class TvLivre:
     def extended(self) -> bool:
         return self._extended()
 
+    @property
+    def notice_supported(self) -> bool:
+        return self._notice_supported()
+
+    @property
+    def published_supported(self) -> bool:
+        return self._published_supported()
+
+    async def published_version(self) -> str | None:
+        """A versão do launcher publicado agora; `None` se não deu para saber.
+
+        Fica fora da trava do ADB: é só rede, e não pode segurar o próximo passo na TV."""
+        now = self._clock.monotonic()
+        if self._published is not None and now < self._published[1]:
+            return self._published[0]
+        version = await self._apk.published_version()
+        ttl = PUBLISHED_VERSION_RETRY_SECONDS if version is None else PUBLISHED_VERSION_TTL_SECONDS
+        self._published = (version, now + ttl)
+        return version
+
     def take_apply_deferred(self) -> bool:
         """Se o último `apply` só gravou a configuração (outro app estava na frente); lê uma vez."""
         deferred, self._apply_deferred = self._apply_deferred, False
         return deferred
+
+    def take_notice(self) -> str | None:
+        """Aviso para o dono deixado pela última ação (o pedido deu certo); lê uma vez."""
+        notice, self._notice = self._notice, None
+        self._notice_is_failure = False
+        return notice
+
+    @property
+    def notice_is_failure(self) -> bool:
+        """O aviso pendente é de algo que não deu certo (o resultado `ok` não leva texto)."""
+        return self._notice is not None and self._notice_is_failure
 
     # --- leitura ------------------------------------------------------------------------------
 
@@ -535,7 +604,11 @@ class TvLivre:
             return False
         await self._clock.sleep(STARTUP_WAIT_SECONDS)
         alive = await self._adb.shell(f"pidof {package}")
-        return any(_PID.fullmatch(token) for token in alive.text.split())
+        running = any(_PID.fullmatch(token) for token in alive.text.split())
+        if running and isinstance(self._remote_guard, SleepScreenObserver):
+            # A tela inicial já abriu, mesmo que uma etapa posterior da ação falhe.
+            self._remote_guard.sleep_screen_closed()
+        return running
 
     async def _require_launcher_runs(self) -> None:
         if not await self._runs(_OPEN_LAUNCHER, PACKAGE):
@@ -559,7 +632,11 @@ class TvLivre:
     async def _install(self) -> None:
         await self._capture_original()
         was_home = await self._resolved_home_package() == PACKAGE
+        # Antes de instalar: é melhor esforço e o aviso não pode se perder se a instalação falhar.
+        await self._ensure_tcl_tv_package()
         apk = await self._apk.fetch()
+        # O que se baixou é a publicação de agora: o estado que sai a seguir a lê de novo.
+        self._published = None
         result = await self._adb.install(apk.path)
         if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in result.text:
             raise LivreError(
@@ -575,6 +652,37 @@ class TvLivre:
             # soltou o papel na troca do app, refaz a escolha, e nunca deixa a TV de fábrica.
             if not await self._set_home_activity(HOME_COMPONENT):
                 _log.warning("TV Livre: a atualização perdeu a tela inicial e não a recuperei")
+
+    async def _is_tcl(self) -> bool:
+        """Fabricante ou marca TCL (qual dos dois diz TCL varia por modelo)."""
+        for prop in ("ro.product.manufacturer", "ro.product.brand"):
+            result = await self._adb.shell(f"getprop {prop}")
+            if result.ok and _TCL_BRAND in result.text.lower():
+                return True
+        return False
+
+    async def _ensure_tcl_tv_package(self) -> None:
+        """Na TV TCL, devolve o `com.tcl.tv` se ele foi removido; é melhor esforço e nunca falha.
+
+        A instalação do TV Livre já terminou: um problema aqui só vira aviso para o dono.
+        """
+        try:
+            if not await self._is_tcl():
+                return
+            listed = await self._adb.shell(f"pm list packages --user 0 {TCL_TV_PACKAGE}")
+            lines = {line.strip() for line in listed.text.splitlines()}
+            if listed.ok and f"package:{TCL_TV_PACKAGE}" in lines:
+                return
+            _log.warning("TV Livre: %s ausente na TV TCL; restaurando", TCL_TV_PACKAGE)
+            restored = await self._adb.shell(f"cmd package install-existing {TCL_TV_PACKAGE}")
+            if restored.ok and "installed for user" in restored.text:
+                self._notice = _TCL_MISSING_NOTICE
+                return
+            _log.warning("TV Livre: não consegui restaurar %s", TCL_TV_PACKAGE)
+        except AdbError, OSError:
+            _log.warning("TV Livre: falha ao conferir %s", TCL_TV_PACKAGE, exc_info=True)
+        self._notice = _TCL_FAILED_NOTICE
+        self._notice_is_failure = True
 
     async def _install_for_sleep(self) -> None:
         """`_install` com a mesma vigia do controle que a ação "Instalar" arma em `run`."""
@@ -624,6 +732,12 @@ class TvLivre:
                 if photo is not None:
                     await self._push_atomic(Path(scratch), "wallpaper.jpg", photo)
                 await self._push_atomic(Path(scratch), "config.json", text.encode("utf-8"))
+        # Sem prazo no pedido, o launcher usa a última configuração que chegou à TV.
+        stored = self._state.load()
+        minutes = config.get("sleep", {}).get("maxMinutes", 0)
+        if minutes != stored.get("sleepMinutes", 0):
+            stored["sleepMinutes"] = minutes
+            self._state.save(stored)
         if self._extended() and await self._other_app_in_front():
             # Alguém está vendo outra coisa: o arquivo chegou, e a tela inicial o lê sozinha quando
             # voltar à frente. Abrir a home agora tiraria o filme da tela.
@@ -824,7 +938,18 @@ class TvLivre:
                 raise LivreError(
                     "uninstall_failed", "A TV voltou ao original, mas não desinstalou o TV Livre."
                 )
-        if not remaining:
+        self._settle_restored_state(stored, uninstall, remaining)
+
+    def _settle_restored_state(
+        self, stored: dict[str, Any], uninstall: bool, remaining: list[str]
+    ) -> None:
+        """Guarda só o que a TV restaurada ainda precisa; sem nada pendente, apaga o estado."""
+        if uninstall and remaining:
+            stored.pop("sleepMinutes", None)
+            self._state.save(stored)
+        elif not uninstall and not remaining and stored.get("sleepMinutes"):
+            self._state.save({"sleepMinutes": stored["sleepMinutes"]})
+        elif not remaining:
             self._state.delete()
 
     async def _live_protected(self) -> frozenset[str]:
@@ -899,7 +1024,27 @@ class TvLivre:
         extra = f" --ei {SLEEP_MINUTES_EXTRA} {minutes}" if minutes is not None else ""
         result = await self._adb.shell(f"am start -n {SLEEP_COMPONENT}{extra}")
         if not result.ok or "Error" in result.text:
-            raise LivreError("sleep_failed", "A TV não abriu o Modo Dormir.")
+            message = "A TV não abriu o Modo Dormir."
+            if self._notice is not None:
+                message = f"{message} {self._notice}"
+            raise LivreError("sleep_failed", message)
+        if isinstance(self._remote_guard, SleepScreenObserver):
+            if minutes is None or await self._ignores_sleep_minutes():
+                minutes = self._state.load().get("sleepMinutes")
+            self._remote_guard.sleep_screen_opened(
+                PACKAGE,
+                minutes if isinstance(minutes, int) and 0 <= minutes <= MAX_SLEEP_MINUTES else None,
+            )
+
+    async def _ignores_sleep_minutes(self) -> bool:
+        """O launcher de nível 1 não lê o prazo do pedido: vale o da configuração dele.
+
+        Sem resposta do ADB não se conclui nada, e a tela já aberta não vira falha por isso."""
+        try:
+            level = await self._launcher_level()
+        except AdbError, OSError:
+            return False
+        return level is not None and level <= OLD_LAUNCHER_LEVEL
 
     # --- auditoria ----------------------------------------------------------------------------
 
@@ -932,9 +1077,25 @@ def tv_livre_handler(livre: TvLivre, transport: Transport, envelopes: EnvelopeFa
             return CommandResult(command.id, ResultStatus.REJECTED, "campo 'requestId' ausente")
         outcome = await _run(livre, command.body)
         deferred = livre.take_apply_deferred()
+        failure = livre.notice_is_failure
+        notice = livre.take_notice()
+        if notice is not None and outcome.status is ResultStatus.OK:
+            if failure:
+                # `ok` não leva texto no contrato: o dono só lê o aviso num resultado com erro (o
+                # estado da TV já foi enviado e o TV Livre foi instalado).
+                outcome = CommandResult("", ResultStatus.FAILED, notice, TCL_PACKAGE_MISSING)
+            elif livre.notice_supported:
+                # Só a API que lista `tv.livre.notice.v1` aceita `notice` no resultado `ok`.
+                outcome = CommandResult("", ResultStatus.OK, notice=notice)
         livre.audit(action, outcome.code or "ok", _detail(command.body))
+        # A consulta à publicação corre junto com a leitura da TV: o pedido tem prazo curto na API e
+        # não deve esperar uma depois da outra.
+        lookup = (
+            asyncio.create_task(livre.published_version()) if livre.published_supported else None
+        )
         try:
             state = await livre.read_state()
+            published = await lookup if lookup is not None and state.installed else None
             await transport.send(
                 envelopes.tv_livre_state(
                     request_id,
@@ -950,6 +1111,7 @@ def tv_livre_handler(livre: TvLivre, transport: Transport, envelopes: EnvelopeFa
                     # Campos novos só vão à API que os entende (o esquema do estado é fechado).
                     launcher_level=state.launcher_level if livre.extended else None,
                     apply_deferred=True if deferred and livre.extended else None,
+                    published_version=published,
                 )
             )
         except AdbError:
@@ -958,7 +1120,14 @@ def tv_livre_handler(livre: TvLivre, transport: Transport, envelopes: EnvelopeFa
             return CommandResult(
                 command.id, ResultStatus.FAILED, "não consegui enviar o estado à API", SEND_FAILED
             )
-        return CommandResult(command.id, outcome.status, outcome.detail, outcome.code)
+        finally:
+            if lookup is not None:
+                # Sem o app ou sem estado ninguém a esperou: não fica tarefa solta.
+                lookup.cancel()
+                await asyncio.wait([lookup])
+        return CommandResult(
+            command.id, outcome.status, outcome.detail, outcome.code, outcome.notice
+        )
 
     return handle
 

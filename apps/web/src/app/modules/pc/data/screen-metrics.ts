@@ -1,56 +1,53 @@
-/** Metadados da imagem enviados antes dos pedaços binários. */
-export interface ScreenFrameHeader {
-  readonly bytes: number;
-  readonly cpu: number;
-  readonly privateMB: number;
-}
+import type { ScreenFrameStats } from './screen-viewer';
 
-export interface ScreenFrame extends ScreenFrameHeader {
-  readonly chunks: ArrayBuffer[];
-}
+/** O agente que anuncia `ready` envia o tamanho no JSON e o JPEG básico em mensagens binárias. */
+export class LegacyScreenFrameAssembler {
+  private jpeg: Uint8Array<ArrayBuffer> | null = null;
+  private received = 0;
 
-const MAX_JPEG_BYTES = 8 * 1024 ** 2;
+  push(data: ArrayBuffer, requestedWidth: number, bytes: number) {
+    if (bytes > 8 * 1024 ** 2 || !data.byteLength || this.received + data.byteLength > bytes) {
+      throw new Error('pedaço de JPEG inválido');
+    }
+    this.jpeg ??= new Uint8Array(bytes);
+    this.jpeg.set(new Uint8Array(data), this.received);
+    this.received += data.byteLength;
+    if (this.received < bytes) return null;
 
-export class ScreenFrameBuffer {
-  private frame: (ScreenFrame & { received: number }) | null = null;
-
-  header(value: unknown): void {
-    const data = value as Partial<ScreenFrameHeader> | null;
+    const jpeg = this.jpeg;
+    this.jpeg = null;
+    this.received = 0;
+    const { width, height } = legacyJpegDimensions(new DataView(jpeg.buffer));
     if (
-      this.frame !== null ||
-      typeof data?.bytes !== 'number' ||
-      !Number.isInteger(data.bytes) ||
-      data.bytes < 1 ||
-      data.bytes > MAX_JPEG_BYTES ||
-      typeof data.cpu !== 'number' ||
-      !Number.isFinite(data.cpu) ||
-      data.cpu < 0 ||
-      typeof data.privateMB !== 'number' ||
-      !Number.isFinite(data.privateMB) ||
-      data.privateMB < 0
+      !width ||
+      !height ||
+      width > requestedWidth ||
+      height > 16_384 ||
+      width * height > 1920 * 4320
     ) {
-      throw new Error('cabeçalho de quadro inválido');
+      throw new Error('dimensões de JPEG inválidas');
     }
-    this.frame = {
-      bytes: data.bytes,
-      cpu: data.cpu,
-      privateMB: data.privateMB,
-      received: 0,
-      chunks: [],
-    };
+    return { width, height, wireBytes: bytes, chunks: [jpeg.buffer] };
   }
+}
 
-  chunk(data: ArrayBuffer): ScreenFrame | null {
-    const frame = this.frame;
-    if (!frame || data.byteLength === 0 || frame.received + data.byteLength > frame.bytes) {
-      throw new Error('pedaço de quadro inválido');
+// O JPEG básico do agente antigo traz as dimensões no SOF0. Limita a imagem antes da decodificação.
+function legacyJpegDimensions(jpeg: DataView) {
+  if (jpeg.getUint16(0) !== 0xffd8) throw new Error('JPEG inválido');
+  let offset = 2;
+  while (offset + 4 <= jpeg.byteLength) {
+    const marker = jpeg.getUint16(offset);
+    const length = jpeg.getUint16(offset + 2);
+    if (length < 2 || offset + 2 + length > jpeg.byteLength) break;
+    if (marker === 0xffc0) {
+      if (length < 11 || length !== 8 + 3 * jpeg.getUint8(offset + 9)) break;
+      return { width: jpeg.getUint16(offset + 7), height: jpeg.getUint16(offset + 5) };
     }
-    frame.chunks.push(data);
-    frame.received += data.byteLength;
-    if (frame.received < frame.bytes) return null;
-    this.frame = null;
-    return frame;
+    // A captura antiga do Pillow escreve APP0 (JFIF) e as tabelas de quantização antes do SOF0.
+    if (marker !== 0xffe0 && marker !== 0xffdb) break;
+    offset += 2 + length;
   }
+  throw new Error('JPEG sem dimensões');
 }
 
 /** Lê o marcador desenhado antes da codificação JPEG. Cada bit ocupa 8 × 8 pixels. */
@@ -75,7 +72,7 @@ export class ScreenMetrics {
   private maxPointerGap = 0;
   private latestTouch: { marker: number; at: number } | null = null;
   private requestedTouch: { marker: number; at: number } | null = null;
-  private marker = 0;
+  private marker = 1;
   private frames = 0;
   private bytes = 0;
   private width: number | null = null;
@@ -88,7 +85,8 @@ export class ScreenMetrics {
   ) {}
 
   touch(at: number): void {
-    this.marker = (this.marker + 1) & 0xffff;
+    // O agente só envia métricas com um marcador diferente de zero.
+    this.marker = (this.marker % 0xffff) + 1;
     this.latestTouch = { marker: this.marker, at };
   }
 
@@ -97,7 +95,7 @@ export class ScreenMetrics {
     return this.marker;
   }
 
-  frame(header: ScreenFrameHeader, width: number, marker: number, at: number): void {
+  frame(stats: ScreenFrameStats, width: number, marker: number, at: number): void {
     const touch = this.requestedTouch;
     this.requestedTouch = null;
     if (touch && touch.marker === marker && touch.at <= at) {
@@ -105,10 +103,10 @@ export class ScreenMetrics {
       if (this.latestTouch === touch) this.latestTouch = null;
     }
     this.frames++;
-    this.bytes += header.bytes;
+    this.bytes += stats.bytes;
     this.width = width;
-    this.cpu = header.cpu;
-    this.privateMB = Math.max(this.privateMB ?? 0, header.privateMB);
+    this.cpu = stats.cpu;
+    this.privateMB = Math.max(this.privateMB ?? 0, stats.privateMB);
   }
 
   pointerRtt(milliseconds: number, at: number): void {

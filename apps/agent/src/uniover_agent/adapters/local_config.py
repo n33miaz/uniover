@@ -8,7 +8,9 @@ import json
 import os
 import threading
 import tomllib
+from contextlib import suppress
 from pathlib import Path
+from time import monotonic, sleep
 from typing import Any
 
 # `None` apaga a chave; o resto é gravado como texto, número, booleano ou lista de textos.
@@ -18,6 +20,9 @@ ConfigValue = str | bool | int | float | list[str] | None
 # gravam o mesmo arquivo, pelo mesmo temporário. Sem a trava, as duas leriam a versão antiga, uma
 # apagaria a mudança da outra e a segunda troca falharia com o temporário já movido.
 _WRITE_LOCK = threading.Lock()
+_REPLACE_ATTEMPTS = 6
+_REPLACE_DELAY = 0.05
+_REPLACE_TIMEOUT = 0.3
 
 
 def _toml_value(value: Any) -> str | None:
@@ -57,8 +62,28 @@ def _update_locked(path: Path, values: dict[str, ConfigValue]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [f"{key} = {text}" for key, value in data.items() if (text := _toml_value(value))]
     temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        _replace_config(temporary, path)
+    except OSError:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise
+
+
+def _replace_config(temporary: Path, path: Path) -> None:
+    # No Windows, até um leitor pode impedir a troca por um instante.
+    deadline = monotonic() + _REPLACE_TIMEOUT
+    for attempt in range(1, _REPLACE_ATTEMPTS + 1):
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_ATTEMPTS or monotonic() + _REPLACE_DELAY >= deadline:
+                raise
+            sleep(_REPLACE_DELAY)
+            if monotonic() >= deadline:
+                raise
 
 
 def save_agent_config(path: Path, *, api_url: str, agent_id: str) -> None:

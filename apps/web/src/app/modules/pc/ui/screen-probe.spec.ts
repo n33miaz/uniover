@@ -40,6 +40,32 @@ class FakeScreenConnection extends EventTarget {
   }
 }
 
+const MONITORS = JSON.stringify({
+  k: 's.mon',
+  monitors: [{ id: 0, width: 1920, height: 1080, primary: true, x: 0, y: 0 }],
+  layout: 123,
+});
+const CHUNK_BYTES = 16 * 1024;
+
+function framePacket(sequence: number, jpegWidth = 1280): ArrayBuffer {
+  const packet = new Uint8Array(CHUNK_BYTES + 32);
+  const view = new DataView(packet.buffer);
+  view.setUint32(0, 0x554f5346);
+  view.setUint8(4, 1);
+  view.setUint16(6, 1280);
+  view.setUint16(8, 720);
+  view.setUint16(10, sequence);
+  view.setUint32(12, packet.length - 16);
+  // SOI e APP0 levam o SOF a cruzar o limite de um fragmento.
+  packet.set([0xff, 0xd8, 0xff, 0xe0], 16);
+  view.setUint16(20, CHUNK_BYTES - 26);
+  packet.set(
+    [0xff, 0xc0, 0, 11, 8, 2, 208, jpegWidth >> 8, jpegWidth & 0xff, 1, 1, 0x11, 0],
+    CHUNK_BYTES - 6,
+  );
+  return packet.buffer;
+}
+
 function setup(role = signal<'owner' | 'guest'>('owner')) {
   const session = signal<string | null>('sessao-ponteiro');
   const pongs = new Subject<{ sessionId: string; milliseconds: number }>();
@@ -112,31 +138,53 @@ describe('Medição da tela do PC', () => {
     expect(signaling.close).toHaveBeenCalledExactlyOnceWith('sessao-tela', true);
   });
 
-  it('decodifica um JPEG binário, conta só pongs da sessão e fecha após 60 s', async () => {
+  it.each([
+    ['monitor atual', MONITORS, false],
+    ['monitor único', '{"k":"s.mon","width":1920,"height":1080}', false],
+    ['JPEG sem cabeçalho binário', '{"k":"ready"}', true],
+  ] as const)('mede toque e pongs por 60 s com %s', async (_name, greeting, rawJpeg) => {
     const { fixture, root, peer, signaling, pongs, open } = setup();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-    const decode = vi.fn(async () => ({ width: 1280, height: 720, close: vi.fn() }));
+    const decode = vi.fn(async (blob: Blob) => {
+      expect(blob.size).toBe(CHUNK_BYTES + 16);
+      return { width: 1280, height: 720, close: vi.fn() };
+    });
     vi.stubGlobal('createImageBitmap', decode);
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
       setTimeout(() => callback(performance.now()), 1),
     );
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       drawImage: vi.fn(),
-      getImageData: () => ({ data: new Uint8ClampedArray(128 * 4) }),
+      getImageData: () => {
+        const { marker } = JSON.parse(peer.channel.send.mock.lastCall![0]) as { marker: number };
+        const data = new Uint8ClampedArray(128 * 4);
+        for (let bit = 0; bit < 16; bit++) {
+          if (marker & (1 << bit)) data[(4 + 8 * bit) * 4] = 255;
+        }
+        return { data };
+      },
     } as unknown as CanvasRenderingContext2D);
     const copy = vi.fn(async () => undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
 
     await open();
-    peer.channel.receive(JSON.stringify({ k: 'ready' }));
+    expect(peer.channel.send).toHaveBeenLastCalledWith(
+      JSON.stringify({ k: 'auth', token: 'autorizacao-tela' }),
+    );
+    peer.channel.receive(greeting);
     expect(peer.channel.binaryType).toBe('arraybuffer');
     expect(peer.channel.send).toHaveBeenLastCalledWith(
-      JSON.stringify({ k: 's.get', width: 1280, fps: 8, marker: 0, reset: true }),
+      JSON.stringify({ k: 's.get', width: 1280, fps: 8, marker: 1, reset: true }),
     );
     for (let elapsed = 0; elapsed < 60_000; elapsed += 5_000) {
-      peer.channel.receive(JSON.stringify({ bytes: 7, cpu: 19, privateMB: 63 }));
-      peer.channel.receive(new ArrayBuffer(3));
-      peer.channel.receive(new ArrayBuffer(4));
+      const frame = framePacket(elapsed / 5_000 + 1);
+      const packet = rawJpeg ? frame.slice(16) : frame;
+      const stats = { bytes: packet.byteLength, cpu: rawJpeg ? 19 : null, privateMB: 63 };
+      peer.channel.receive(JSON.stringify(rawJpeg ? stats : { k: 's.stat', ...stats }));
+      peer.channel.receive(packet.slice(0, CHUNK_BYTES));
+      if (!rawJpeg) peer.channel.receive('{"k":"s.cur","x":10,"y":20}');
+      peer.channel.receive(packet.slice(CHUNK_BYTES));
+      if (elapsed === 0) fixture.componentInstance.markTouch(performance.now());
       await vi.advanceTimersByTimeAsync(5);
       pongs.next({ sessionId: 'outro-ponteiro', milliseconds: 80 });
       pongs.next({ sessionId: 'sessao-ponteiro', milliseconds: 10 });
@@ -159,7 +207,7 @@ describe('Medição da tela do PC', () => {
     copyButton?.click();
     expect(copy).toHaveBeenCalledWith(expect.stringContaining('| Duração | 60 s | 60 s |'));
     expect(copy).toHaveBeenCalledWith(
-      expect.stringContaining('| Toque até o quadro marcado, p50 |'),
+      expect.stringMatching(/\| Toque até o quadro marcado, p50 \| [\d,.]+ ms \(n=1\) \|/),
     );
     expect(copy).toHaveBeenCalledWith(
       expect.stringContaining('| Toque até o quadro marcado, p95 |'),
@@ -170,5 +218,61 @@ describe('Medição da tela do PC', () => {
     expect(copy).toHaveBeenCalledWith(
       expect.stringContaining('| JPEG binário e ponteiro ativos por 60 s | Sim | Sim |'),
     );
+    expect(copy).toHaveBeenCalledWith(
+      expect.stringContaining(`| CPU média do processo de tela | ${rawJpeg ? '19' : '—'}%`),
+    );
+    expect(copy).toHaveBeenCalledWith(
+      expect.stringContaining('| Pico de memória privada do processo de tela | 63 MB'),
+    );
   });
+
+  it.each([
+    ['{"k":"ready"}', 1281, false],
+    [MONITORS, 1280, false],
+    ['{"k":"ready"}', 1280, true],
+  ] as const)(
+    'recusa JPEG fora dos limites ou formato trocado (%s, %i, %s)',
+    async (greeting, width, taggedStats) => {
+      const { fixture, root, peer, open } = setup();
+      const decode = vi.fn();
+      vi.stubGlobal('createImageBitmap', decode);
+      await open();
+      peer.channel.receive(greeting);
+      const jpeg = framePacket(1, width).slice(16);
+      peer.channel.receive(
+        JSON.stringify({
+          ...(taggedStats ? { k: 's.stat' } : {}),
+          bytes: jpeg.byteLength,
+          cpu: 19,
+          privateMB: 63,
+        }),
+      );
+      peer.channel.receive(jpeg);
+      fixture.detectChanges();
+      expect(decode).not.toHaveBeenCalled();
+      expect(root.textContent).toContain('Não foi possível medir a tela.');
+    },
+  );
+
+  it.each([
+    { jpegWidth: 1281, omitHeader: false },
+    { jpegWidth: 1280, omitHeader: true },
+  ])(
+    'recusa quadro antes de decodificar se o SOF ou a contagem de bytes divergir (%j)',
+    async ({ jpegWidth, omitHeader }) => {
+      const { fixture, root, peer, open } = setup();
+      const decode = vi.fn();
+      vi.stubGlobal('createImageBitmap', decode);
+      await open();
+      peer.channel.receive(MONITORS);
+      const packet = framePacket(1, jpegWidth);
+      const bytes = packet.byteLength - (omitHeader ? 16 : 0);
+      peer.channel.receive(JSON.stringify({ k: 's.stat', bytes, cpu: 19, privateMB: 63 }));
+      peer.channel.receive(packet.slice(0, CHUNK_BYTES));
+      peer.channel.receive(packet.slice(CHUNK_BYTES));
+      fixture.detectChanges();
+      expect(decode).not.toHaveBeenCalled();
+      expect(root.textContent).toContain('Não foi possível medir a tela.');
+    },
+  );
 });

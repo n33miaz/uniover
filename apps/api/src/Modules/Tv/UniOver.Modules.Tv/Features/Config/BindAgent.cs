@@ -3,16 +3,17 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using UniOver.BuildingBlocks.Web;
 using UniOver.BuildingBlocks.Messaging;
+using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
-using UniOver.Modules.Tv.Contracts;
-using UniOver.SharedKernel;
 using UniOver.Modules.Identity.Contracts;
+using UniOver.Modules.Tv.Adapters;
+using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
+using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Tv.Features.Config;
 
@@ -72,8 +73,10 @@ internal sealed class BindAgentHandler(
     ITvStreamPublisher stream,
     TvConfigView view,
     TimeProvider time,
+    TvLinkWatcher watcher,
     ITvCleanupSettingsPublisher? cleanupPublisher = null,
-    IEventBus? events = null)
+    IEventBus? events = null,
+    Microsoft.Extensions.Options.IOptions<TvModuleOptions>? options = null)
 {
     /// <summary>
     /// Passa o controle da TV para o computador escolhido. Devolve a configuração nova, ou nulo quando o computador não
@@ -158,10 +161,20 @@ internal sealed class BindAgentHandler(
         }
 
         var binding = new TvAgentBinding(tv.AgentSlug, tv.Name, TvAgentSource.Saved);
-        agents.Set(binding);
+        await watcher.SynchronizeBindingAsync(db, tv, agents, current =>
+        {
+            if (changed && string.Equals(current.AgentSlug, tv.AgentSlug, StringComparison.Ordinal))
+            {
+                AnnounceNewAgent(current.Id, current.AgentSlug);
+            }
+            else
+            {
+                watcher.Rebind(current.Id, current.AgentSlug);
+            }
+        });
+
         if (changed)
         {
-            AnnounceNewAgent(tv.Id, binding.AgentSlug!);
             await PublishCleanupAsync(previousSlug, tv.AgentSlug, cancellationToken);
         }
 
@@ -201,12 +214,18 @@ internal sealed class BindAgentHandler(
     /// As telas abertas passam a mostrar o computador novo na hora. Publica sempre, e não só quando a presença "mudou":
     /// o computador novo pode nunca ter sido visto pelo módulo, e sem isto a tela ficaria com o estado do antigo.
     /// </summary>
-    private void AnnounceNewAgent(Guid tvId, string agentSlug)
+    internal void AnnounceNewAgent(Guid tvId, string agentSlug)
     {
+        watcher.Rebind(tvId, agentSlug);
         stream.AdoptUnidentifiedStream(tvId);
         var online = presence.IsOnline(agentSlug);
         state.NoteOnline(agentSlug, online);
-        stream.PublishState(tvId, TvState.From(state.Last(agentSlug), online, offlineSince: online ? null : presence.OfflineSince(agentSlug)));
+        var linkStale = options?.Value.LinkStale ?? new TvModuleOptions().LinkStale;
+        var announced = TvState.From(
+            state.Last(agentSlug), online, offlineSince: online ? null : presence.OfflineSince(agentSlug),
+            reportFresh: presence.HasRecentReport(agentSlug, linkStale));
+        // Publica e passa a vigiar o computador novo no mesmo passo.
+        watcher.Publish(tvId, agentSlug, announced);
     }
 }
 

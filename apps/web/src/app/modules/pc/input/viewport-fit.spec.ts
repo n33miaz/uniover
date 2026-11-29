@@ -4,6 +4,7 @@ import {
   availableHeight,
   belowVisibleArea,
   watchAvailableHeight,
+  type ViewportWatch,
 } from './viewport-fit';
 
 describe('availableHeight', () => {
@@ -84,6 +85,35 @@ describe('watchAvailableHeight', () => {
     expect(frames).toHaveLength(1);
     host.remove();
   });
+
+  it('never hands the page a NaN when the window reports sizes that are not numbers', () => {
+    // É o estado deixado por um spec que redefina e apague `innerHeight` no window compartilhado (`npm test`
+    // roda sem isolamento). A conta não pode propagar isso: o resultado cai no piso da medida.
+    const innerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: undefined });
+    const host = document.createElement('div');
+    document.body.append(host);
+    host.getBoundingClientRect = () => ({}) as DOMRect;
+    let watch: ViewportWatch | undefined;
+    try {
+      const heights: number[] = [];
+      const tabs: number[] = [];
+      watch = watchAvailableHeight(document, host, (height, tabsHeight) => {
+        heights.push(height);
+        tabs.push(tabsHeight);
+      });
+      expect(heights).toEqual([MIN_FIT_HEIGHT]);
+      expect(tabs).toEqual([0]);
+    } finally {
+      // O watcher tem que parar antes de limpar o host: se a asserção falhar, os listeners
+      // de resize/orientationchange/visualViewport ficariam no window compartilhado.
+      watch?.stop();
+      // O window é compartilhado entre os arquivos (sem isolamento): o descritor volta mesmo se a asserção falhar.
+      host.remove();
+      if (innerHeight) Object.defineProperty(window, 'innerHeight', innerHeight);
+      else Reflect.deleteProperty(window, 'innerHeight');
+    }
+  });
 });
 
 describe('belowVisibleArea', () => {
@@ -103,5 +133,18 @@ describe('belowVisibleArea', () => {
   it('is zero when the window already shrinks (Android) or there is no visual viewport', () => {
     expect(belowVisibleArea(fakeWindow(460, { height: 460, offsetTop: 0 }))).toBe(0);
     expect(belowVisibleArea(fakeWindow(460, null))).toBe(0);
+  });
+
+  it('is zero when the numbers never arrive (a window left without a size)', () => {
+    const broken = {
+      innerHeight: undefined,
+      visualViewport: { height: undefined, offsetTop: undefined },
+    } as unknown as Window;
+    expect(belowVisibleArea(broken)).toBe(0);
+  });
+
+  it('starts the visible area at the top when an old viewport reports no offsetTop', () => {
+    const oldViewport = { innerHeight: 664, visualViewport: { height: 328 } } as unknown as Window;
+    expect(belowVisibleArea(oldViewport)).toBe(336);
   });
 });

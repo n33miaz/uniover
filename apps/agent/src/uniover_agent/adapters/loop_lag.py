@@ -1,22 +1,59 @@
-"""Mede atrasos curtos do laço sem produzir ruído no registro."""
+"""Mede atrasos do laço e avisa quando são longos."""
 
 import asyncio
 import gc
 import logging
+import sys
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Final, Protocol
 
 from uniover_agent.adapters.process_memory import MemoryCounters, read_memory_counters
+from uniover_agent.ports.diagnostics import Severity
 
 _log = logging.getLogger(__name__)
 
 _MEGABYTE = 1024 * 1024
 _GENERATIONS = 3
+LONG_DELAY_SECONDS: Final = 5.0
 # Enquanto o conjunto de trabalho segue abaixo do piso, o aviso se repete a cada meia hora.
 FLOOR_REPEAT_SECONDS = 1_800.0
 # O maior `loopLagMs` que o contrato do `agent.keepalive.v1` aceita (10 minutos).
 KEEPALIVE_LAG_MAX_MS = 600_000
+_UNBIASED_TICKS_PER_SECOND = 10_000_000
+
+
+def _build_awake_clock() -> Callable[[], float]:
+    """Relógio que só anda com o PC acordado, mantido pelo sistema e não por um laço.
+
+    Uma parada que segura o GIL congela os dois laços e qualquer thread em Python, e todos
+    acordam vendo o mesmo salto; já a suspensão para este relógio. No Windows é o tempo de
+    interrupção sem viés (`QueryUnbiasedInterruptTime`, sem sono nem hibernação); em outros
+    sistemas o `time.monotonic` já não conta a suspensão.
+    """
+    if sys.platform == "win32":
+        import ctypes  # noqa: PLC0415 - só no Windows
+
+        try:
+            query = ctypes.WinDLL("kernel32").QueryUnbiasedInterruptTime
+        except OSError, AttributeError:
+            return time.monotonic
+        query.argtypes = (ctypes.POINTER(ctypes.c_ulonglong),)
+        query.restype = ctypes.c_int
+        if not query(ctypes.byref(ctypes.c_ulonglong())):
+            return time.monotonic
+
+        def unbiased() -> float:
+            # Um destino por leitura: os dois laços leem ao mesmo tempo, de threads diferentes.
+            ticks = ctypes.c_ulonglong()
+            query(ctypes.byref(ticks))
+            return ticks.value / _UNBIASED_TICKS_PER_SECOND
+
+        return unbiased
+    return time.monotonic
+
+
+awake_clock: Final = _build_awake_clock()
 
 
 class GcPauseTracker:
@@ -74,6 +111,14 @@ def format_extras(
     return "; " + "; ".join(parts)
 
 
+class LagRecorder(Protocol):
+    """Quem grava o atraso longo no diagnóstico (o `DiagnosticsRecorder` ou a ponte até ele)."""
+
+    def record(
+        self, kind: str, severity: Severity, detail: str, *, component: str | None = None
+    ) -> None: ...
+
+
 class LoopLagMonitor:
     """Registra, uma vez por minuto, somente atrasos relevantes de UM laço.
 
@@ -94,10 +139,15 @@ class LoopLagMonitor:
         gc_pauses: GcPauseTracker | None = None,
         working_set_floor: int = 0,
         floor_repeat: float = FLOOR_REPEAT_SECONDS,
+        awake: Callable[[], float] = awake_clock,
+        recorder: LagRecorder | None = None,
     ) -> None:
         """`working_set_floor` (bytes; 0 desliga): abaixo disto o conjunto de trabalho só cai
         porque o Windows (ou um limpador de memória) tirou o agente da memória, e isso é avisado
-        na hora, com ou sem atraso no minuto. Um só medidor por processo deve ter o piso."""
+        na hora, com ou sem atraso no minuto. Um só medidor por processo deve ter o piso.
+
+        `awake` mede o atraso sem contar o tempo em que o PC dormiu: a retomada não vira atraso,
+        e uma parada real, de qualquer duração, continua contada."""
         self._floor = working_set_floor
         self._floor_repeat = floor_repeat
         self._below_since: float | None = None
@@ -107,9 +157,11 @@ class LoopLagMonitor:
         self._threshold = threshold
         self._report_every = report_every
         self._monotonic = monotonic
+        self._awake = awake
         self._sleep = sleep
         self._memory = memory
         self._gc = gc_pauses or GcPauseTracker()
+        self._recorder = recorder
         self._faults_before: int | None = None
         self._maximum = 0.0
         self._keepalive_maximum = 0.0
@@ -118,14 +170,14 @@ class LoopLagMonitor:
     def observe(self, delay: float) -> None:
         """Acumula uma amostra; exposto para testar sem esperar um minuto."""
         self._keepalive_maximum = max(self._keepalive_maximum, delay)
-        if delay > self._threshold:
+        if delay > self._threshold or delay >= LONG_DELAY_SECONDS:
             self._maximum = max(self._maximum, delay)
             self._count += 1
 
     def take_keepalive_lag_ms(self) -> int:
         """Maior atraso do laço desde a última leitura, em milissegundos (zera a janela).
 
-        Vai no batimento; o teto é o do contrato (uma suspensão longa não vira mensagem inválida).
+        Vai no batimento, limitado ao teto do contrato.
         """
         lag = self._keepalive_maximum
         self._keepalive_maximum = 0.0
@@ -181,13 +233,12 @@ class LoopLagMonitor:
         # há atraso, para não fazer ruído.
         extras = self._extras()
         if self._count:
-            _log.info(
-                "atraso do laço %s no último minuto: máximo %.0f ms em %d amostras%s",
-                self._name,
-                self._maximum * 1_000,
-                self._count,
-                extras,
-            )
+            long_delay = self._maximum >= LONG_DELAY_SECONDS
+            message = "atraso do laço %s no último minuto: máximo %.0f ms em %d amostras%s"
+            args = (self._name, self._maximum * 1_000, self._count, extras)
+            _log.log(logging.WARNING if long_delay else logging.INFO, message, *args)
+            if long_delay and self._recorder is not None:
+                self._recorder.record("loop.lag", "warn", message % args, component="loop_lag")
         self._maximum = 0.0
         self._count = 0
 
@@ -198,10 +249,10 @@ class LoopLagMonitor:
         try:
             next_report = self._monotonic() + self._report_every
             while True:
-                expected = self._monotonic() + self._interval
+                expected = self._awake() + self._interval
                 await self._sleep(self._interval)
+                self.observe(max(0.0, self._awake() - expected))
                 now = self._monotonic()
-                self.observe(max(0.0, now - expected))
                 if now >= next_report:
                     self.report()
                     next_report = now + self._report_every

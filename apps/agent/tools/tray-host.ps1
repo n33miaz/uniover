@@ -1,6 +1,7 @@
 param([Parameter(Mandatory = $true)][string]$StatePath, [switch]$Probe, [int]$ProbeHoldSeconds = 0, [int]$ParentPid = 0)
 
-# Processo visual da bandeja. Recebe estado por arquivo atomico e devolve somente nomes de acoes no stdout.
+# Processo visual da bandeja. Recebe estado por arquivo atomico e devolve no stdout somente nomes de acoes e a
+# confirmacao do estado aplicado no icone.
 # O processo Python continua dono do comportamento e volta ao pystray se este host nao abrir.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -21,6 +22,33 @@ public static class UniOverTrayNative {
     }
     [DllImport("shell32.dll", ExactSpelling=true)]
     public static extern int Shell_NotifyIconGetRect(ref Identifier id, out Rect rect);
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] private struct NotifyIconData {
+        public uint Size; public IntPtr Window; public uint Id, Flags, CallbackMessage; public IntPtr Icon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] public string Tip;
+        public uint State, StateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst=256)] public string Info;
+        public uint Timeout;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst=64)] public string InfoTitle;
+        public uint InfoFlags; public Guid Guid; public IntPtr BalloonIcon;
+    }
+    private const uint NimModify = 1;
+    private static readonly uint NotifyIconDataSize = (uint)Marshal.SizeOf(typeof(NotifyIconData));
+    [DllImport("shell32.dll", ExactSpelling=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Shell_NotifyIconW(uint message, ref NotifyIconData data);
+    public static bool IsIconRegistered(IntPtr window, uint id) {
+        // Sem flags, o Windows localiza o icone sem alterar sua aparencia nem depender da area de icones ocultos.
+        var data = new NotifyIconData { Size = NotifyIconDataSize, Window = window, Id = id };
+        return Shell_NotifyIconW(NimModify, ref data);
+    }
+    private const uint NifIcon = 0x2, NifTip = 0x4;
+    public static bool ApplyIconAndTip(IntPtr window, uint id, IntPtr icon, string tip) {
+        // As propriedades do NotifyIcon descartam o retorno do Windows: esta chamada diz se o icone e a dica valeram.
+        var data = new NotifyIconData {
+            Size = NotifyIconDataSize, Window = window, Id = id, Flags = NifIcon | NifTip, Icon = icon, Tip = tip
+        };
+        return Shell_NotifyIconW(NimModify, ref data);
+    }
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
 }
@@ -59,7 +87,12 @@ public static class UniOverMenuGlyph {
                 pen.StartCap = LineCap.Round;
                 pen.EndCap = LineCap.Round;
                 pen.LineJoin = LineJoin.Round;
-                if (action == "open") {
+                if (action == "stop_screen") {
+                    g.DrawRectangle(pen, 3 * unit, 4 * unit, 14 * unit, 10 * unit);
+                    g.DrawLine(pen, 7 * unit, 17 * unit, 13 * unit, 17 * unit);
+                    g.DrawLine(pen, 7 * unit, 6 * unit, 13 * unit, 12 * unit);
+                    g.DrawLine(pen, 13 * unit, 6 * unit, 7 * unit, 12 * unit);
+                } else if (action == "open") {
                     g.DrawRectangle(pen, 3 * unit, 5 * unit, 14 * unit, 11 * unit);
                     g.DrawLine(pen, 3 * unit, 8 * unit, 17 * unit, 8 * unit);
                 } else if (action == "status") {
@@ -162,9 +195,16 @@ foreach ($entry in $initial.menu) {
     $item.AccessibleName = [string]$entry.label
     $item.add_Click({
         param($sender, $eventArgs)
-        [Console]::Out.WriteLine('ACTION ' + $sender.Tag)
+        $command = 'ACTION ' + $sender.Tag
+        # O pedido de parar leva a visualizacao que o menu mostrava: nunca derruba uma posterior.
+        if ($sender.Tag -eq 'stop_screen') { $command += ' ' + $script:menuViewing }
+        [Console]::Out.WriteLine($command)
         [Console]::Out.Flush()
     })
+    if ($action -eq 'stop_screen') {
+        $item.Available = $false
+        $script:stopItem = $item
+    }
     [void]$menu.Items.Add($item)
     $actionItems += $item
 }
@@ -244,6 +284,8 @@ function Apply-Theme {
         $dot = if ($high) { [System.Drawing.SystemColors]::Highlight } else { [System.Drawing.ColorTranslator]::FromHtml('#b3261e') }
     } elseif ($script:stateCode -eq 'updating') {
         $dot = if ($high) { [System.Drawing.SystemColors]::Highlight } else { [System.Drawing.ColorTranslator]::FromHtml('#4776a6') }
+    } elseif ($script:stateCode -eq 'viewing') {
+        $dot = if ($high) { [System.Drawing.SystemColors]::Highlight } else { [System.Drawing.ColorTranslator]::FromHtml('#7b2fbe') }
     }
     $glyphSize = [int][Math]::Ceiling(18 * [Math]::Max(96, $script:lastDpi) / 96.0)
     $previousDot = $stateLabel.Image
@@ -297,6 +339,7 @@ function Place-Menu {
     $menu.Location = New-Object System.Drawing.Point($x, $y)
 }
 
+$menu.add_Opening({ $script:menuViewing = $script:viewing })
 $menu.add_Opened({ Place-Menu })
 $icon.add_MouseClick({ param($sender, $eventArgs)
     if ($eventArgs.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
@@ -307,6 +350,9 @@ $icon.add_MouseClick({ param($sender, $eventArgs)
 
 $lastState = ''
 $script:stateCode = ''
+$script:viewing = ''
+$script:menuViewing = ''
+$script:lastError = ''
 $lastTheme = ''
 $lastDpi = 0
 $timer = New-Object System.Windows.Forms.Timer
@@ -324,38 +370,67 @@ $timer.add_Tick({
         if ($theme -ne $lastTheme) { Apply-Theme; $script:lastTheme = $theme }
         Apply-Dpi
         $raw = Read-StateText $StatePath
-        if ($raw -eq $lastState) { return }
-        $script:lastState = $raw
-        $view = $raw | ConvertFrom-Json
-        if ($view.exit) { $context.ExitThread(); return }
-        $script:stateCode = [string]$view.code
-        $stateLabel.Text = [string]$view.status
-        $stateLabel.AccessibleName = 'Estado do agente: ' + [string]$view.status
-        $hintLines = @($view.hint | Where-Object { $_ })
-        $hintLabel.Text = $hintLines -join "`r`n"
-        $hintLabel.AccessibleName = $hintLines -join ' '
-        $hintLabel.Available = ($hintLines.Count -gt 0)
-        Apply-Theme
-        $title = [string]$view.title
-        $icon.Text = $title.Substring(0, [Math]::Min(63, $title.Length))
-        if ([string]$view.icon -ne [string]$script:currentIcon) {
-            $replacement = New-Object System.Drawing.Icon([string]$view.icon)
-            $oldIcon = $icon.Icon
-            $icon.Icon = $replacement
-            $oldIcon.Dispose()
-            $script:currentIcon = [string]$view.icon
+        if ($raw -ne $script:lastState) {
+            # So volta a valer depois de aplicado por inteiro: uma falha no meio nao e confirmada.
+            $script:lastState = ''
+            $view = $raw | ConvertFrom-Json
+            if ($view.exit) { $context.ExitThread(); return }
+            $script:stateCode = [string]$view.code
+            $stateLabel.Text = [string]$view.status
+            $stateLabel.AccessibleName = 'Estado do agente: ' + [string]$view.status
+            $hintLines = @($view.hint | Where-Object { $_ })
+            $hintLabel.Text = $hintLines -join "`r`n"
+            $hintLabel.AccessibleName = $hintLines -join ' '
+            $hintLabel.Available = ($hintLines.Count -gt 0)
+            $script:viewing = [string]$view.viewing
+            # Menu ja aberto quando a visualizacao comecou: o item que surge agora vale para ela.
+            if (-not $script:menuViewing) { $script:menuViewing = $script:viewing }
+            if ($null -ne $script:stopItem) { $script:stopItem.Available = [bool]$script:viewing }
+            Apply-Theme
+            $title = [string]$view.title
+            $icon.Text = $title.Substring(0, [Math]::Min(63, $title.Length))
+            if ([string]$view.icon -ne [string]$script:currentIcon) {
+                $replacement = New-Object System.Drawing.Icon([string]$view.icon)
+                $oldIcon = $icon.Icon
+                $icon.Icon = $replacement
+                $oldIcon.Dispose()
+                $script:currentIcon = [string]$view.icon
+            }
+            # Recusado pelo Windows, o estado fica pendente e o proximo tique aplica de novo.
+            if ([UniOverTrayNative]::ApplyIconAndTip($windowHandle, $iconId, $icon.Icon.Handle, $icon.Text)) {
+                if ($view.balloon -and $view.balloon.message) {
+                    $icon.BalloonTipTitle = [string]$view.balloon.title
+                    $icon.BalloonTipText = [string]$view.balloon.message
+                    $icon.ShowBalloonTip(5000)
+                }
+                $script:lastState = $raw
+            }
         }
-        if ($view.balloon -and $view.balloon.message) {
-            $icon.BalloonTipTitle = [string]$view.balloon.title
-            $icon.BalloonTipText = [string]$view.balloon.message
-            $icon.ShowBalloonTip(5000)
+        if (-not [UniOverTrayNative]::IsIconRegistered($windowHandle, $iconId)) {
+            # Forca um novo registro se a bandeja perdeu o icone. O proximo tique confere o resultado.
+            $icon.Visible = $false
+            $icon.Visible = $true
+            return
         }
-    } catch { [Console]::Error.WriteLine($_.Exception.Message) }
+        if ($raw -ne $script:lastState) { return }
+        # A thread da interface confirma somente enquanto o Windows reconhece o icone e o estado lido.
+        [Console]::Out.WriteLine('APPLIED ' + $script:viewing)
+        [Console]::Out.Flush()
+        $script:lastError = ''
+    } catch {
+        # A falha repetida e tentada de novo a cada volta: vai ao registro uma vez so.
+        if ($_.Exception.Message -ne $script:lastError) {
+            $script:lastError = $_.Exception.Message
+            [Console]::Error.WriteLine($script:lastError)
+        }
+    }
 })
 
 try {
     Apply-Dpi
-    if ($null -eq (Get-IconRect)) { throw 'o Windows nao registrou o icone da bandeja' }
+    if (-not [UniOverTrayNative]::IsIconRegistered($windowHandle, $iconId)) {
+        throw 'o Windows nao registrou o icone da bandeja'
+    }
     $timer.Start()
     [Console]::Out.WriteLine('READY')
     if ($Probe) {

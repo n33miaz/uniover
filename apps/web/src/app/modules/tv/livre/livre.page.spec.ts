@@ -23,6 +23,7 @@ function view(overrides: Partial<TvLivreView> = {}): TvLivreView {
     supported: true,
     installed: true,
     version: null,
+    publishedVersion: null,
     isHome: false,
     factoryLauncher: null,
     disabledPackages: [],
@@ -34,6 +35,7 @@ function view(overrides: Partial<TvLivreView> = {}): TvLivreView {
     extended: false,
     launcherLevel: null,
     applyDeferred: false,
+    notice: null,
     ...overrides,
   };
 }
@@ -206,6 +208,20 @@ describe('LivrePage', () => {
       expect(button('Instalar')).toBeDefined();
       expect(api.saveConfig).not.toHaveBeenCalled();
       expect(api.apply).not.toHaveBeenCalled();
+    });
+
+    it('shows the agent notice next to the install confirmation, and nothing extra without one', async () => {
+      api.get.mockResolvedValue(view({ installed: false }));
+      await render();
+      api.install.mockResolvedValue(
+        view({ installed: true, notice: 'Restaurei o pacote com.tcl.tv; não o remova de novo.' }),
+      );
+      button('Instalar')!.click();
+      await change();
+      await change();
+      expect(q('.ui-action-bar .ui-notice').textContent).toContain(
+        'TV Livre instalado. Restaurei o pacote com.tcl.tv; não o remova de novo.',
+      );
     });
 
     const chooseBeta = async () => {
@@ -726,7 +742,25 @@ describe('LivrePage', () => {
       expect(api.install).toHaveBeenCalledTimes(1);
     });
 
+    it('offers a newer publication even when the level is up to date, and installs only on request', async () => {
+      const old = { installed: true, extended: true, launcherLevel: 2, version: '1.0.0' };
+      api.get.mockResolvedValue(view({ ...old, publishedVersion: '1.0.1' }));
+      await render();
+      expect(el.textContent).toContain('Há versão nova do TV Livre.');
+      expect(api.install).not.toHaveBeenCalled();
+      api.install.mockResolvedValue(view({ ...old, version: '1.0.1', publishedVersion: '1.0.1' }));
+      button('Atualizar')!.click();
+      await change();
+      await change();
+      expect(api.install).toHaveBeenCalledTimes(1);
+      expect(el.textContent).not.toContain('Há versão nova do TV Livre.');
+      expect(q('.ui-action-bar .ui-notice').textContent).toContain('TV Livre atualizado.');
+    });
+
     it.each([
+      ['the published version installed', { version: '1.0.0', publishedVersion: '1.0.0' }],
+      ['a newer version installed', { version: '1.1.0', publishedVersion: '1.0.0' }],
+      ['an old agent that tells no publication', { version: '1.0.0' }],
       ['an up to date launcher', { launcherLevel: 2 }],
       ['an agent that cannot read the level', { launcherLevel: null }],
       ['a TV without the launcher', { installed: false, launcherLevel: 1 }],

@@ -40,8 +40,9 @@ from uniover_agent.adapters.tv_remote_v2 import (
 from uniover_agent.contracts.tv_key_v1 import TvKeyV1BodyKey
 from uniover_agent.contracts.tv_key_v2 import TvKeyV2BodyKey
 from uniover_agent.core import SessionState, TvSessionManager
-from uniover_agent.core.tv.session import TvSessionError
-from uniover_agent.core.tv.text_edit import TextReconciler
+from uniover_agent.core.tv.handlers import CHANNEL_CLOSED, ValidatedCommand, tv_text_handler
+from uniover_agent.core.tv.session import TV_UNREACHABLE, TvSessionError
+from uniover_agent.core.tv.text_edit import RESYNC_ABANDONED, TextReconciler
 from uniover_agent.ports import (
     TextFieldStatus,
     TvCertificateRefused,
@@ -705,6 +706,80 @@ def duplo_adapter(tmp_path: Path, library: FakeLibrary) -> AndroidTvRemoteV2:
     return AndroidTvRemoteV2("10.0.0.4", "UniOver", tmp_path, client_factory=lambda *_args: library)
 
 
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(("dono", "don", False), id="delete"),
+        pytest.param(("", "abc", True), id="typing-key"),
+        pytest.param(("", "é", False), id="ime"),
+    ],
+)
+@pytest.mark.parametrize("change", ["cancel_during_reconnect", "cancel_at_send", "focus_at_send"])
+async def test_invalid_text_edit_sends_nothing_after_reconnect(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    edit: tuple[str, str, bool],
+    change: str,
+) -> None:
+    initial, target, keys = edit
+    library = FakeLibrary()
+    adapter = duplo_adapter(tmp_path, library)
+    manager = TvSessionManager(SystemClock(), adapter)
+    editor = TextReconciler(manager, keys=keys)
+    handler = tv_text_handler(manager, reconciler=editor)
+    editor.observe_field(TextFieldStatus(initial, len(initial), len(initial), "", 1))
+    active = True
+    opening, release = asyncio.Event(), asyncio.Event()
+    connect = library.async_connect
+    require = adapter._require
+
+    async def reconnect() -> None:
+        opening.set()
+        await release.wait()
+        await connect()
+
+    async def finish_reconnect() -> None:
+        nonlocal active
+        await asyncio.wait_for(opening.wait(), 2)
+        if change == "cancel_during_reconnect":
+            active = False
+        release.set()
+
+    def require_client() -> RemoteClient:
+        nonlocal active
+        if not opening.is_set():
+            # O primeiro envio encontra o canal fechado antes de escrever.
+            raise TvUnreachable("canal fechado")
+        client = require()
+        # Na primeira tentativa no canal novo, o gerenciador já revalidou a sessão.
+        if change == "cancel_at_send":
+            active = False
+        elif change == "focus_at_send":
+            editor.observe_field(TextFieldStatus("outro", 5, 5, "", 2))
+        return client
+
+    try:
+        await manager.wake()
+        monkeypatch.setattr(library, "async_connect", reconnect)
+        monkeypatch.setattr(adapter, "_require", require_client)
+        command = ValidatedCommand("edit", "tv.text.v1", {"text": target}, is_valid=lambda: active)
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(finish_reconnect())
+            result = await handler(command)
+
+        assert adapter.connected
+        assert library.sent == []
+        assert library._remote_message_protocol.messages == []
+        if change == "focus_at_send":
+            assert result.code == RESYNC_ABANDONED
+            assert editor.last_text == "outro"
+        else:
+            assert result.code == CHANNEL_CLOSED
+            assert editor.last_text == initial
+    finally:
+        await manager.aclose()
+
+
 class _BufferedTransport(asyncio.Transport):
     """Aceita o comprimento e o lote sem entregá-los à TV antes de fechar."""
 
@@ -798,9 +873,12 @@ async def test_losing_buffered_ime_does_not_claim_or_repeat_unconfirmed_text(
         assert caught.value.may_have_sent
         assert library.protocol is not before
         assert library.protocol.sent_text() == []
-        library.protocol.report("éá")  # contador repetido do relato de antes da queda
+        # Relato de antes da queda entregue depois da reconexão, com contador menor que o último:
+        # quem o produziu foi a conexão antiga, então não confirma o texto.
+        before.report("éá", sequence=1)
         with pytest.raises(TvSessionError):
             await editor.set_text("éá")
+        assert library.protocol.sent_text() == []
         library.protocol.report("dono", sequence=3)
         with pytest.raises(TvSessionError):
             await editor.set_text("éá")
@@ -808,6 +886,46 @@ async def test_losing_buffered_ime_does_not_claim_or_repeat_unconfirmed_text(
         library.protocol.report("é" if first_echo else "", sequence=4)
         await editor.set_text("éá")
         assert library.protocol.sent_text() == (["á"] if first_echo else ["éá"])
+
+
+async def test_a_reset_ime_counter_after_a_reconnect_still_confirms_the_same_field(
+    tmp_path: Path,
+) -> None:
+    async with _buffered_ime(tmp_path) as (editor, manager, library):
+        before = library.protocol
+        await editor.set_text("éá")
+        before.report("é", sequence=30)  # sequência alta, da sessão que vai cair
+        before.buffer.abort()
+        await manager.wake()
+        assert library.protocol is not before
+        # Mesmo contador de campo, contador de IME reiniciado e menor que o salvo.
+        library.protocol.report("éá", sequence=2)
+        await editor.set_text("éá")
+        assert library.protocol.sent_text() == []
+
+
+async def test_a_new_connection_repeating_the_last_ime_counter_does_not_confirm(
+    tmp_path: Path,
+) -> None:
+    """Limitação aceita: um contador reiniciado que coincide com o último visto fica em dúvida.
+
+    Na conexão nova o valor igual ao último relato de antes da queda não se distingue da repetição
+    dele. Na dúvida não confirma: a TV fica inalcançável para este texto, sem apagar nem repetir.
+    """
+    async with _buffered_ime(tmp_path) as (editor, manager, library):
+        before = library.protocol
+        await editor.set_text("éá")
+        before.report("é", sequence=5)
+        before.buffer.abort()
+        await manager.wake()
+        library.protocol.report("éá", sequence=5)
+        with pytest.raises(TvSessionError) as caught:
+            await editor.set_text("éá")
+        assert caught.value.code == TV_UNREACHABLE
+        assert library.protocol.sent_text() == []
+        library.protocol.report("éá", sequence=6)
+        await editor.set_text("éá")
+        assert library.protocol.sent_text() == []
 
 
 async def test_full_field_echo_confirms_buffered_ime_before_a_drop(tmp_path: Path) -> None:

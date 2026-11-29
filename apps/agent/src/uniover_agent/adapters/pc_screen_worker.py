@@ -1,15 +1,20 @@
 """Processo de medição de fotos JPEG pela rede local."""
 
 import asyncio
+import contextlib
 import ctypes
 import hmac
 import json
+import logging
+import ntpath
 import os
+import struct
 import sys
+import zlib
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from io import BytesIO
 from threading import Thread
 from time import monotonic, process_time
@@ -19,9 +24,19 @@ from PIL import Image, ImageDraw, ImageGrab
 
 from uniover_agent.adapters.pc_direct_aiortc import _load, prepare_offer
 from uniover_agent.adapters.pc_direct_network import is_lan_address
-from uniover_agent.adapters.pc_screen_presence import screen_indicator
+from uniover_agent.adapters.pc_screen_monitors import Monitor, list_monitors
+from uniover_agent.adapters.pc_screen_presence import (
+    TRAY_UNAVAILABLE,
+    screen_indicator,
+    tray_alive,
+)
+from uniover_agent.adapters.pc_screen_probes import STATE_LOCKED, STATE_OK, read_cursor, read_state
 from uniover_agent.adapters.pc_windows import USER_DESKTOP
+from uniover_agent.core.pc.absolute import layout_print
+from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
 from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS
+
+_log = logging.getLogger(__name__)
 
 CHUNK_BYTES = 16 * 1024
 FRAME_TIMEOUT = 10
@@ -34,6 +49,16 @@ MAX_FPS = 10
 MARKER_BITS = 16
 MARKER_CELL = 8
 MAX_MARKER = (1 << MARKER_BITS) - 1
+MAX_MONITOR = 2**31 - 1
+MONITOR_RECHECK_FRAMES = 30
+MONITOR_RETRY_INTERVAL = 1.0
+CURSOR_INTERVAL = 1 / 30
+STATE_INTERVAL = 0.25
+STOP_INTERVAL = 0.2
+FRAME_MAGIC = b"UOSF"
+FRAME_VERSION = 1
+# Cabeçalho de 16 bytes: magic, versão, flags (reservado), largura, altura, sequência, tamanho.
+FRAME_HEADER = struct.Struct(">4sBBHHHI")
 
 
 def _integer(value: Any, minimum: int, maximum: int) -> int:
@@ -48,6 +73,8 @@ class Offer:
     token: str
     token_ttl: int
     lifetime: int
+    # As faixas extras (CIDR) que o pai já validou; o worker as reaplica na checagem de endereço.
+    extra_ranges: tuple[str, ...] = ()
 
     @classmethod
     def parse(cls, line: bytes) -> Offer:
@@ -62,11 +89,15 @@ class Offer:
             or not token.isascii()
         ):
             raise ValueError("Oferta inválida.")
+        raw_ranges = data.get("extraRanges", [])
+        if not isinstance(raw_ranges, list) or not all(isinstance(r, str) for r in raw_ranges):
+            raise ValueError("Oferta inválida.")
         return cls(
             sdp,
             token,
             _integer(data.get("tokenTtlSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
             _integer(data.get("maxLifetimeSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
+            tuple(raw_ranges),
         )
 
 
@@ -76,17 +107,23 @@ class FrameRequest:
     fps: int
     marker: int
     reset: bool
+    # Id anunciado em `s.mon`; `None` é o monitor principal.
+    monitor: int | None = None
+    # Retângulo virtual (esquerda, topo, direita, base) resolvido pela sessão; fora do protocolo.
+    area: tuple[int, int, int, int] | None = None
 
     @classmethod
     def parse(cls, message: dict[str, Any]) -> FrameRequest:
         reset = message.get("reset", False)
         if message.get("k") != "s.get" or not isinstance(reset, bool):
             raise ValueError("Pedido de quadro inválido.")
+        monitor = message.get("monitor")
         return cls(
             _integer(message.get("width", 1280), MIN_WIDTH, MAX_WIDTH),
             _integer(message.get("fps", 5), 1, MAX_FPS),
             _integer(message.get("marker", 0), 0, MAX_MARKER),
             reset,
+            None if monitor is None else _integer(monitor, 0, MAX_MONITOR),
         )
 
 
@@ -94,31 +131,69 @@ class DesktopLockedError(RuntimeError):
     """O desktop de entrada deixou de ser o do usuário."""
 
 
-def encode_frame(image: Image.Image, request: FrameRequest) -> bytes:
+@dataclass(frozen=True)
+class Capture:
+    """Um recorte já reduzido. `jpeg` é `None` quando o CRC32 é igual ao do quadro anterior."""
+
+    crc: int
+    width: int
+    height: int
+    jpeg: bytes | None
+
+
+def frame_header(capture: Capture, sequence: int) -> bytes:
+    if capture.jpeg is None:
+        raise ValueError("Quadro sem imagem.")
+    return FRAME_HEADER.pack(
+        FRAME_MAGIC,
+        FRAME_VERSION,
+        0,
+        capture.width,
+        capture.height,
+        sequence & 0xFFFF,
+        len(capture.jpeg),
+    )
+
+
+def encode_frame(
+    image: Image.Image, request: FrameRequest, previous_crc: int | None = None
+) -> Capture:
     image = image.convert("RGB")
     if image.width > request.width:
         height = max(1, round(image.height * request.width / image.width))
-        image = image.resize((request.width, height), Image.Resampling.LANCZOS)
-    marker = ImageDraw.Draw(image)
-    for bit in range(MARKER_BITS):
-        x = bit * MARKER_CELL
-        tone = 255 if request.marker & (1 << bit) else 0
-        marker.rectangle((x, 0, x + MARKER_CELL - 1, MARKER_CELL - 1), fill=(tone, tone, tone))
+        image = image.resize((request.width, height), Image.Resampling.BOX)
+    # O CRC cobre só o recorte, antes da marca de medição, que muda a cada pedido.
+    # As dimensões entram na semente: os mesmos bytes em 1920x1080 e 1080x1920 diferem.
+    crc = zlib.crc32(image.tobytes(), zlib.crc32(struct.pack(">HH", image.width, image.height)))
+    if request.marker == 0 and not request.reset and crc == previous_crc:
+        return Capture(crc, image.width, image.height, None)
+    if request.marker:
+        marker = ImageDraw.Draw(image)
+        for bit in range(MARKER_BITS):
+            x = bit * MARKER_CELL
+            tone = 255 if request.marker & (1 << bit) else 0
+            marker.rectangle((x, 0, x + MARKER_CELL - 1, MARKER_CELL - 1), fill=(tone, tone, tone))
     with BytesIO() as output:
         image.save(output, format="JPEG", quality=60)
-        return output.getvalue()
+        return Capture(crc, image.width, image.height, output.getvalue())
 
 
-def capture_frame(request: FrameRequest) -> bytes:
+def capture_frame(request: FrameRequest, previous_crc: int | None = None) -> Capture:
     from uniover_agent.adapters.pc_windows import _input_desktop_name  # noqa: PLC0415
 
     desktop = _input_desktop_name()
     if desktop is None or desktop.lower() != USER_DESKTOP:
         raise DesktopLockedError
-    # O monitor principal sempre começa em (0, 0). O modo DPI do processo fornece pixels físicos.
+    # O modo DPI do processo fornece pixels físicos.
+    if request.area is not None:
+        # Com `all_screens`, o recorte usa o retângulo virtual: monitores à esquerda ou acima do
+        # principal têm origem negativa.
+        with ImageGrab.grab(bbox=request.area, all_screens=True) as image:
+            return encode_frame(image, request, previous_crc)
+    # O monitor principal sempre começa em (0, 0).
     metrics = ctypes.windll.user32.GetSystemMetrics
     with ImageGrab.grab(bbox=(0, 0, metrics(0), metrics(1))) as image:
-        return encode_frame(image, request)
+        return encode_frame(image, request, previous_crc)
 
 
 class _MemoryCounters(ctypes.Structure):
@@ -142,12 +217,30 @@ def private_bytes() -> int:
     return int(counters.private_usage)
 
 
-def _remote_is_lan(peer: Any) -> bool:
+def _remote_is_lan(peer: Any, extra_ranges: ExtraRanges = ()) -> bool:
     try:
         pair = peer.sctp.transport.transport._connection._nominated[1]
-        return is_lan_address(str(pair.remote_addr[0]))
+        return is_lan_address(str(pair.remote_addr[0]), extra_ranges)
     except AttributeError, IndexError, KeyError, TypeError, ValueError:
         return False
+
+
+# A sinalização à bandeja: entrega a consulta "a visualização tem de parar?" (o dono mandou ou o
+# ícone sumiu; `None` se não há o que consultar).
+Viewing = Callable[[], AbstractContextManager[Callable[[], bool] | None]]
+
+
+class ScreenIndicatorError(RuntimeError):
+    """Falha ao ativar o indicador obrigatório de visualização."""
+
+
+@dataclass(frozen=True)
+class Probes:
+    """Leituras opcionais do desktop; sem elas a sessão só envia quadros."""
+
+    monitors: Callable[[], list[Monitor]] | None = None
+    cursor: Callable[[], tuple[int, int] | None] | None = None
+    state: Callable[[], str] | None = None
 
 
 class ScreenSession:
@@ -156,6 +249,11 @@ class ScreenSession:
         self.token = offer.token
         self.auth_deadline = started + offer.token_ttl
         self.deadline = started + offer.lifetime
+        # Revalida cada faixa recebida do pai (defesa em profundidade): o que não passa na regra
+        # estrita não abre nada aqui, mesmo que a mensagem diga o contrário.
+        self.extra_ranges: ExtraRanges = tuple(
+            net for net in map(parse_extra_range, offer.extra_ranges) if net is not None
+        )
         self.authorized = False
         self.invalid = 0
         self.peer: Any = None
@@ -164,9 +262,17 @@ class ScreenSession:
         self.ready = asyncio.Event()
         self.buffer_low = asyncio.Event()
         self.requests: asyncio.Queue[FrameRequest] = asyncio.Queue(maxsize=1)
+        self.crc: int | None = None
+        self.sequence = 0
+        self.state = STATE_OK
+        self.locked_notice = asyncio.Event()
+        self.monitors: list[Monitor] = []
+        self.read_monitors: Callable[[], list[Monitor]] | None = None
+        self.frames_since_refresh = 0
+        self.monitor_retry_at: float | None = None
 
     async def answer(self, sdp: str) -> str:
-        prepared = prepare_offer(sdp)
+        prepared = prepare_offer(sdp, self.extra_ranges)
         aiortc = await _load()
         peer = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
         self.peer = peer
@@ -178,7 +284,8 @@ class ScreenSession:
 
     def on_state(self) -> None:
         if self.peer.connectionState in {"closed", "failed", "disconnected"} or (
-            self.peer.connectionState == "connected" and not _remote_is_lan(self.peer)
+            self.peer.connectionState == "connected"
+            and not _remote_is_lan(self.peer, self.extra_ranges)
         ):
             self.closed.set()
 
@@ -214,14 +321,12 @@ class ScreenSession:
             request = FrameRequest.parse(data)
             self.requests.put_nowait(request)
         except ValueError, RecursionError, asyncio.QueueFull:
-            self.invalid += 1
-            if self.invalid >= MAX_INVALID:
-                self.closed.set()
+            self.reject_request()
 
     def authenticate(self, token: Any) -> None:
         if (
             self.peer.connectionState != "connected"
-            or not _remote_is_lan(self.peer)
+            or not _remote_is_lan(self.peer, self.extra_ranges)
             or monotonic() >= self.auth_deadline
             or not isinstance(token, str)
             or not token.isascii()
@@ -233,55 +338,224 @@ class ScreenSession:
         self.token = ""
         self.ready.set()
 
+    def send(self, data: str | bytes) -> None:
+        # O estado pode mudar antes de o evento de fechamento chegar.
+        if self.channel.readyState == "open":
+            self.channel.send(data)
+        else:
+            self.closed.set()
+
+    def send_json(self, data: dict[str, Any]) -> None:
+        self.send(json.dumps(data))
+
     async def stream(
         self,
-        capture: Callable[[FrameRequest], bytes],
+        capture: Callable[[FrameRequest, int | None], Capture],
         memory: Callable[[], int],
-        viewing: Callable[[], AbstractContextManager[None]],
+        viewing: Viewing,
+        probes: Probes | None = None,
     ) -> None:
         async with asyncio.timeout_at(min(self.auth_deadline, monotonic() + FRAME_TIMEOUT)):
             await self.ready.wait()
         if self.closed.is_set():
             return
-        with viewing():
-            await self.send_frames(capture, memory)
+        with contextlib.ExitStack() as stack:
+            try:
+                stop_requested = stack.enter_context(viewing())
+            except Exception as exc:
+                raise ScreenIndicatorError("Não foi possível ativar o indicador da tela.") from exc
+            stopper = (
+                None
+                if stop_requested is None
+                else asyncio.create_task(self.watch_stop(stop_requested))
+            )
+            try:
+                await self.send_frames(capture, memory, probes or Probes())
+            finally:
+                if stopper is not None:
+                    stopper.cancel()
+                    await asyncio.gather(stopper, return_exceptions=True)
+
+    async def watch_stop(self, requested: Callable[[], bool]) -> None:
+        """O dono mandou parar pela bandeja, ou ela sumiu: a sessão acaba, e só uma oferta nova abre
+        outra."""
+        while not self.closed.is_set():
+            if requested():
+                self.closed.set()
+                return
+            await asyncio.sleep(STOP_INTERVAL)
+
+    async def report_state(self, state: str) -> None:
+        """Avisa só quando o estado muda; o bloqueio encerra a sessão depois do aviso sair."""
+        if state == self.state:
+            if state == STATE_LOCKED:
+                # Outro chamador já enviou o aviso: espera a drenagem dele terminar.
+                await self.locked_notice.wait()
+            return
+        self.state = state
+        try:
+            self.send_json({"k": "s.state", "state": state})
+            if state == STATE_LOCKED:
+                # O fechamento do SCTP só pode ocorrer após o envio da notificação.
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(1):
+                        await self.wait_buffer(0)
+                self.closed.set()
+        finally:
+            if state == STATE_LOCKED:
+                self.locked_notice.set()
+
+    async def watch_state(self, read: Callable[[], str]) -> None:
+        while not self.closed.is_set():
+            await self.report_state(read())
+            await asyncio.sleep(STATE_INTERVAL)
+
+    async def watch_cursor(self, read: Callable[[], tuple[int, int] | None]) -> None:
+        last = None
+        while not self.closed.is_set():
+            position = read()
+            # Com o canal cheio de quadro, a posição é descartada: a próxima leitura é mais nova.
+            if (
+                position is not None
+                and position != last
+                and self.channel.bufferedAmount <= 4 * CHUNK_BYTES
+            ):
+                last = position
+                self.send_json({"k": "s.cur", "x": position[0], "y": position[1]})
+            await asyncio.sleep(CURSOR_INTERVAL)
 
     async def send_frames(
-        self, capture: Callable[[FrameRequest], bytes], memory: Callable[[], int]
+        self,
+        capture: Callable[[FrameRequest, int | None], Capture],
+        memory: Callable[[], int],
+        probes: Probes | None = None,
     ) -> None:
-        self.channel.send(json.dumps({"k": "ready"}))
+        probes = probes or Probes()
+        # A lista é lida antes do primeiro quadro e relida de tempos em tempos (frame_loop).
+        self.read_monitors = probes.monitors
+        self.monitors = probes.monitors() if probes.monitors else []
+        self.announce_monitors()
+        watchers = [
+            asyncio.create_task(watcher)
+            for watcher in (
+                self.watch_state(probes.state) if probes.state else None,
+                self.watch_cursor(probes.cursor) if probes.cursor else None,
+            )
+            if watcher is not None
+        ]
+        try:
+            await self.frame_loop(capture, memory)
+        finally:
+            for watcher in watchers:
+                watcher.cancel()
+            await asyncio.gather(*watchers, return_exceptions=True)
+
+    def announce_monitors(self) -> None:
+        self.send_json(
+            {
+                "k": "s.mon",
+                "monitors": [
+                    {
+                        "id": m.id,
+                        "width": m.width,
+                        "height": m.height,
+                        "primary": m.primary,
+                        "x": m.left,
+                        "y": m.top,
+                    }
+                    for m in self.monitors
+                ],
+                # A impressão do arranjo, que o toque na imagem devolve (`l`): o agente confere na
+                # hora do toque que os monitores ainda são estes.
+                "layout": layout_print(self.monitors),
+            }
+        )
+
+    async def refresh_monitors(self) -> None:
+        """Relê o layout; se mudou, troca a lista e avisa o receptor."""
+        if self.read_monitors is None:
+            return
+        if self.monitor_retry_at is not None and monotonic() < self.monitor_retry_at:
+            return
+        try:
+            current = await asyncio.to_thread(self.read_monitors)
+        except OSError:
+            self.monitor_retry_at = monotonic() + MONITOR_RETRY_INTERVAL
+            return
+        self.monitor_retry_at = None
+        self.frames_since_refresh = 0
+        if current != self.monitors:
+            self.monitors = current
+            self.announce_monitors()
+
+    def resolve_monitor(self, request: FrameRequest) -> FrameRequest | None:
+        """Preenche o retângulo do monitor pedido; `None` se o id não foi anunciado.
+
+        Sem monitor pedido a captura segue no caminho do monitor principal, sem área.
+        """
+        if request.monitor is None:
+            return request
+        chosen = next((m for m in self.monitors if m.id == request.monitor), None)
+        return None if chosen is None else replace(request, area=chosen.area)
+
+    def reject_request(self) -> None:
+        self.invalid += 1
+        if self.invalid >= MAX_INVALID:
+            self.closed.set()
+
+    async def frame_loop(
+        self, capture: Callable[[FrameRequest, int | None], Capture], memory: Callable[[], int]
+    ) -> None:
         start, cpu, peak = monotonic(), process_time(), 0
         last_capture = 0.0
         while not self.closed.is_set():
             async with asyncio.timeout(FRAME_TIMEOUT):
                 request = await self.requests.get()
+                self.frames_since_refresh += 1
+                resolved = self.resolve_monitor(request)
+                if resolved is None or self.frames_since_refresh >= MONITOR_RECHECK_FRAMES:
+                    # Id desconhecido ou layout possivelmente antigo: relê antes de decidir.
+                    await self.refresh_monitors()
+                    resolved = self.resolve_monitor(request)
+                if resolved is None:
+                    self.reject_request()
+                    continue
+                request = resolved
                 await asyncio.sleep(max(0, last_capture + 1 / request.fps - monotonic()))
                 last_capture = monotonic()
                 if request.reset:
                     start, cpu, peak = last_capture, process_time(), 0
                 try:
-                    jpeg = await asyncio.to_thread(capture, request)
+                    shot = await asyncio.to_thread(capture, request, self.crc)
                 except DesktopLockedError:
-                    self.channel.send(json.dumps({"k": "s.state", "state": "locked"}))
-                    # O fechamento do SCTP só pode ocorrer após o envio da notificação.
-                    await self.wait_buffer(0)
+                    await self.report_state(STATE_LOCKED)
                     return
+                # Com marca, o receptor exibe pixels diferentes do recorte: não serve de base.
+                self.crc = None if request.marker else shot.crc
                 peak = max(peak, memory())
                 if self.closed.is_set():
                     return
-                elapsed = monotonic() - start
-                self.channel.send(
-                    json.dumps(
+                if shot.jpeg is None:
+                    self.send_json({"k": "s.same", "crc": shot.crc})
+                    continue
+                self.sequence += 1
+                payload = frame_header(shot, self.sequence) + shot.jpeg
+                if request.marker:
+                    # Só a medição pede a marca; ela também recebe o custo do processo.
+                    elapsed = monotonic() - start
+                    self.send_json(
                         {
-                            "bytes": len(jpeg),
+                            "k": "s.stat",
+                            "bytes": len(payload),
                             "cpu": 100 * (process_time() - cpu) / elapsed if elapsed > 0 else None,
                             "privateMB": peak / 1_000_000,
                         }
                     )
-                )
-                for offset in range(0, len(jpeg), CHUNK_BYTES):
+                for offset in range(0, len(payload), CHUNK_BYTES):
                     await self.wait_buffer(4 * CHUNK_BYTES - 1)
-                    self.channel.send(jpeg[offset : offset + CHUNK_BYTES])
+                    if self.closed.is_set():
+                        return
+                    self.send(payload[offset : offset + CHUNK_BYTES])
                 await self.wait_buffer(0)
 
     async def wait_buffer(self, threshold: int) -> None:
@@ -295,16 +569,46 @@ class ScreenSession:
         offer: Offer,
         pipe_closed: asyncio.Event,
         reply: Callable[[dict[str, str]], None],
-        viewing: Callable[[], AbstractContextManager[None]],
+        viewing: Viewing,
+        probes: Probes | None = None,
     ) -> None:
         async def connect_and_stream() -> None:
-            async with asyncio.timeout_at(self.deadline):
-                try:
-                    reply({"sdp": await self.answer(offer.sdp)})
-                except Exception:
-                    reply({"error": "Não foi possível aceitar a oferta da tela."})
-                    return
-                await self.stream(capture_frame, private_bytes, viewing)
+            try:
+                async with asyncio.timeout_at(self.deadline):
+                    try:
+                        reply({"sdp": await self.answer(offer.sdp)})
+                    except Exception as exc:
+                        _log.error("falha ao processar oferta SDP: %s", type(exc).__name__)
+                        code = (
+                            "sdp_syntax"
+                            if isinstance(exc, (ValueError, TypeError))
+                            else "sdp_failed"
+                        )
+                        reply({"error": "Não foi possível aceitar a oferta da tela.", "code": code})
+                        return
+                    try:
+                        probes_instance = (
+                            Probes(list_monitors, read_cursor, read_state)
+                            if probes is None
+                            else probes
+                        )
+                        await self.stream(
+                            capture_frame,
+                            private_bytes,
+                            viewing,
+                            probes_instance,
+                        )
+                    except ScreenIndicatorError as exc:
+                        reply(_failure("tray_unavailable", exc))
+                    except TimeoutError:
+                        # Espera de autorização ou de pedido vencida: fim normal, sem erro.
+                        raise
+                    except Exception as exc:
+                        reply(_failure("capture_error", exc))
+                        self.closed.set()
+                        raise
+            except TimeoutError:
+                _log.info("tempo limite da transmissão de tela atingido")
 
         tasks = [
             asyncio.create_task(connect_and_stream()),
@@ -312,13 +616,32 @@ class ScreenSession:
             asyncio.create_task(self.closed.wait()),
         ]
         try:
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                # Só falha real chega aqui: os prazos já foram tratados em `connect_and_stream`.
+                task.result()
         finally:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             if self.peer is not None:
                 await self.peer.close()
+
+
+def _failure(code: str, exc: Exception) -> dict[str, str]:
+    data = {
+        "k": "error",
+        "code": code,
+        "error": "Falha no worker de tela.",
+        "exception_type": type(exc).__name__,
+    }
+    frame = exc.__traceback__
+    if frame is not None:
+        while frame.tb_next is not None:
+            frame = frame.tb_next
+        data["file"] = ntpath.basename(frame.tb_frame.f_code.co_filename)
+        data["line"] = str(frame.tb_lineno)
+    return data
 
 
 def _read_pipe(
@@ -348,14 +671,11 @@ def _read_pipe(
             loop.call_soon_threadsafe(closed.set)
 
 
-async def main() -> None:
+async def _run_worker(reply: Callable[[dict[str, str]], None]) -> None:
     loop = asyncio.get_running_loop()
     raw: asyncio.Future[bytes] = loop.create_future()
     closed = asyncio.Event()
     Thread(target=_read_pipe, args=(loop, raw, closed), daemon=True).start()
-
-    def reply(data: dict[str, str]) -> None:
-        print(json.dumps(data), flush=True)
 
     startup = asyncio.create_task(closed.wait())
     try:
@@ -367,16 +687,42 @@ async def main() -> None:
         try:
             offer = Offer.parse(raw.result())
         except ValueError, RecursionError:
-            reply({"error": "Oferta inválida."})
+            reply({"error": "Oferta inválida.", "code": "invalid_offer"})
+            return
+        # Antes de responder o SDP: a recusa chega ao app como erro, não como um canal que cai.
+        if not tray_alive():
+            reply({"error": "O ícone do UniOver não está aberto.", "code": TRAY_UNAVAILABLE})
             return
         user = ctypes.windll.user32
         user.SetProcessDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
         if not user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
-            reply({"error": "Não foi possível habilitar as coordenadas físicas da tela."})
+            reply(
+                {
+                    "error": "Não foi possível habilitar as coordenadas físicas da tela.",
+                    "code": "dpi_failed",
+                }
+            )
             return
         await ScreenSession(offer).run(offer, closed, reply, screen_indicator)
     finally:
         startup.cancel()
+
+
+async def main() -> None:
+    reported_error = False
+
+    def reply(data: dict[str, str]) -> None:
+        nonlocal reported_error
+        print(json.dumps(data), flush=True)
+        reported_error = reported_error or "error" in data
+
+    try:
+        await _run_worker(reply)
+    except Exception as exc:
+        if not reported_error:
+            with contextlib.suppress(OSError):
+                reply(_failure("unknown", exc))
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

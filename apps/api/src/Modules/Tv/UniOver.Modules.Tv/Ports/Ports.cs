@@ -25,11 +25,11 @@ public enum TvSendStatus
 }
 
 /// <summary>Resultado de entregar uma mensagem ao agente.</summary>
-public sealed record TvSendOutcome(TvSendStatus Status, string? ErrorCode, string? ErrorMessage, TimeSpan Latency)
+public sealed record TvSendOutcome(TvSendStatus Status, string? ErrorCode, string? ErrorMessage, TimeSpan Latency, string? Notice = null)
 {
     public bool IsDelivered => Status == TvSendStatus.Delivered;
 
-    public static TvSendOutcome Ok(TimeSpan latency) => new(TvSendStatus.Delivered, null, null, latency);
+    public static TvSendOutcome Ok(TimeSpan latency, string? notice = null) => new(TvSendStatus.Delivered, null, null, latency, notice);
 
     public static TvSendOutcome Failed(TvSendStatus status, string? code = null, string? message = null, TimeSpan latency = default) =>
         new(status, code, message, latency);
@@ -148,6 +148,12 @@ public interface ITvAgentPresence
     /// (o agente volta em um ou dois segundos) e o comando deve esperar a sessão voltar, não falhar.
     /// </summary>
     bool IsOfflineBeyondReconnectGrace(string agentId);
+
+    /// <summary>
+    /// O agente está conectado e falou (qualquer mensagem, inclusive os sinais periódicos) dentro de <paramref name="within"/>.
+    /// Um agente calado deixa de valer como relato da TV. Por padrão basta estar conectado.
+    /// </summary>
+    bool HasRecentReport(string agentId, TimeSpan within) => IsOnline(agentId);
 }
 
 /// <summary>

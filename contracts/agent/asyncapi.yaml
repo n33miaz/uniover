@@ -3,8 +3,10 @@ info:
   title: Contrato de mensagens do agente UniOver
   version: 1.0.0
   description: >-
-    Envelope único (envelope.schema.json) igual em qualquer transporte. Hoje o transporte é
-    WebSocket; o servidor MQTT está declarado para o futuro e ainda não é usado.
+    Envelope único (envelope.schema.json) igual em qualquer transporte entre a API e o agente.
+    Hoje o transporte é WebSocket; o servidor MQTT está declarado para o futuro e ainda não é usado.
+    A exceção é o canal de dados WebRTC `screen` (pcScreenData), direto entre o app e o PC, que leva
+    o objeto nu (screen/messages), sem envelope.
 servers:
   api-websocket:
     host: uniover.example.com
@@ -145,6 +147,16 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/pc.pointer.zoom.v1.schema.json'
+      pcPointerAbs:
+        name: pc.pointer.abs.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.pointer.abs.v1.schema.json'
+      pcTap:
+        name: pc.tap.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.tap.v1.schema.json'
       pcVolume:
         name: pc.volume.v1
         contentType: application/json
@@ -366,6 +378,44 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/pc.rtc.reconcile.v1.schema.json'
+  pcScreenData:
+    address: screen
+    description: >-
+      Canal de dados WebRTC de rótulo `screen` (ordenado e confiável), direto entre o app e o PC na rede local: não passa
+      pela API, pelo WebSocket do agente nem pelo MQTT. Cada mensagem descrita aqui é um texto com o objeto JSON nu,
+      identificado por `k`, sem envelope. A autenticação (`k: "auth"`) e os quadros binários (cabeçalho `UOSF`) estão no
+      README.
+    messages:
+      pcScreenGet:
+        name: pc.screen.get.v1
+        contentType: application/json
+        payload:
+          $ref: './screen/messages/pc.screen.get.v1.schema.json'
+      pcScreenMon:
+        name: pc.screen.mon.v1
+        contentType: application/json
+        payload:
+          $ref: './screen/messages/pc.screen.mon.v1.schema.json'
+      pcScreenSame:
+        name: pc.screen.same.v1
+        contentType: application/json
+        payload:
+          $ref: './screen/messages/pc.screen.same.v1.schema.json'
+      pcScreenCur:
+        name: pc.screen.cur.v1
+        contentType: application/json
+        payload:
+          $ref: './screen/messages/pc.screen.cur.v1.schema.json'
+      pcScreenState:
+        name: pc.screen.state.v1
+        contentType: application/json
+        payload:
+          $ref: './screen/messages/pc.screen.state.v1.schema.json'
+      pcScreenStat:
+        name: pc.screen.stat.v1
+        contentType: application/json
+        payload:
+          $ref: './screen/messages/pc.screen.stat.v1.schema.json'
 operations:
   sendApiKeepalive:
     action: send
@@ -631,6 +681,20 @@ operations:
     summary: A API envia o zoom da pinça (Ctrl apertado e a roda do mouse).
     messages:
       - $ref: '#/channels/agentCommands/messages/pcPointerZoom'
+  sendPcPointerAbs:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A posição absoluta do ponteiro sobre a imagem da tela do PC (só pelo canal direto, com a tela aberta).
+    messages:
+      - $ref: '#/channels/agentCommands/messages/pcPointerAbs'
+  sendPcTap:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: O toque na imagem da tela do PC, que leva o ponteiro ao ponto e clica ali (só pelo canal direto, com a tela aberta).
+    messages:
+      - $ref: '#/channels/agentCommands/messages/pcTap'
   sendPcVolume:
     action: send
     channel:
@@ -772,3 +836,45 @@ operations:
     summary: A API recebe o aviso de que o canal direto da sessão fechou, com o motivo.
     messages:
       - $ref: '#/channels/agentEvents/messages/pcRtcClosed'
+  sendPcScreenGet:
+    action: send
+    channel:
+      $ref: '#/channels/pcScreenData'
+    summary: O app pede um quadro da tela do PC.
+    messages:
+      - $ref: '#/channels/pcScreenData/messages/pcScreenGet'
+  receivePcScreenMon:
+    action: receive
+    channel:
+      $ref: '#/channels/pcScreenData'
+    summary: O app recebe do PC a lista de monitores e a impressão do arranjo.
+    messages:
+      - $ref: '#/channels/pcScreenData/messages/pcScreenMon'
+  receivePcScreenSame:
+    action: receive
+    channel:
+      $ref: '#/channels/pcScreenData'
+    summary: O app recebe do PC o aviso de que o quadro da tela não mudou.
+    messages:
+      - $ref: '#/channels/pcScreenData/messages/pcScreenSame'
+  receivePcScreenCur:
+    action: receive
+    channel:
+      $ref: '#/channels/pcScreenData'
+    summary: O app recebe do PC a posição física do cursor.
+    messages:
+      - $ref: '#/channels/pcScreenData/messages/pcScreenCur'
+  receivePcScreenState:
+    action: receive
+    channel:
+      $ref: '#/channels/pcScreenData'
+    summary: O app recebe do PC o estado do desktop.
+    messages:
+      - $ref: '#/channels/pcScreenData/messages/pcScreenState'
+  receivePcScreenStat:
+    action: receive
+    channel:
+      $ref: '#/channels/pcScreenData'
+    summary: O app recebe do PC as medições da captura.
+    messages:
+      - $ref: '#/channels/pcScreenData/messages/pcScreenStat'
