@@ -24,6 +24,8 @@ dotnet run --project src/UniOver.Host          # respeita a variável PORT quand
 Rode tudo a partir de `apps/api`: o `global.json` com o runner de testes mora aqui, e a partir da raiz do
 repositório o `dotnet test` cai no modo antigo e recusa.
 
+Se o canal do `dotnet test` for bloqueado, execute a DLL de teste diretamente com `dotnet <projeto>.Tests.dll`.
+
 ```
 dotnet build UniOver.slnx -warnaserror
 dotnet test --solution UniOver.slnx
