@@ -156,6 +156,37 @@ test.describe('tela do PC (/pc/tela)', () => {
     expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(false);
   });
 
+  const refusals = [
+    {
+      name: 'o servidor não libera a visualização',
+      failure: { status: 403, kind: 'pc-direct-forbidden' },
+      text: 'O servidor não liberou a visualização da tela do PC para esta conta.',
+    },
+    {
+      name: 'o dono recusa o aparelho no PC',
+      failure: { status: 403, kind: 'pc-device-denied' },
+      text: 'O PC não permitiu este aparelho a ver a tela.',
+    },
+    {
+      name: 'a recusa é de outro tipo',
+      failure: { status: 409, kind: 'pc-direct-revoked' },
+      text: 'Não foi possível mostrar a tela do PC.',
+    },
+  ];
+
+  for (const refusal of refusals) {
+    test(`mostra a mensagem certa quando ${refusal.name}`, async ({ page }) => {
+      pc.screenOfferFailure = refusal.failure;
+      await page.goto('/pc/tela');
+      const openButton = page.getByRole('button', { name: 'Ver a tela' });
+      await expect(openButton).toBeEnabled();
+      await openButton.click();
+      await expect(page.locator('.notice')).toContainText(refusal.text);
+      await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeHidden();
+      expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(true);
+    });
+  }
+
   test('abre a rota, injeta dois monitores e um quadro e exibe os controles', async ({ page }) => {
     await openPcScreen(page);
 

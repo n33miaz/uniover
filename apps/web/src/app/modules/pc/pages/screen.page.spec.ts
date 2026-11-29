@@ -885,6 +885,63 @@ describe('Tela do PC (página)', () => {
     expect(root.querySelector('.notice')?.textContent).toContain('Não foi possível');
   });
 
+  describe('offer refused by the API', () => {
+    function refusal(status: number, kind: string): HttpErrorResponse {
+      return new HttpErrorResponse({
+        status,
+        error: { type: `https://uniover.dev/problems/${kind}`, title: 'recusada', status },
+      });
+    }
+
+    async function openRefused(error: unknown) {
+      const harness = setup();
+      harness.signaling.offer.mockRejectedValueOnce(error);
+      harness.action().click();
+      await flush();
+      harness.fixture.detectChanges();
+      return harness;
+    }
+
+    const notice = (root: HTMLElement) => root.querySelector('.notice')?.textContent ?? '';
+
+    it('says the server did not release the screen on pc-direct-forbidden', async () => {
+      const { root, peer } = await openRefused(refusal(403, 'pc-direct-forbidden'));
+      expect(notice(root)).toContain('O servidor não liberou a visualização da tela');
+      expect(notice(root)).not.toContain('Não foi possível');
+      expect(peer.close).toHaveBeenCalled();
+    });
+
+    it.each(['pc-device-denied', 'pc-device-pending', 'pc-device-unknown'])(
+      'says the PC did not allow the device on %s',
+      async (kind) => {
+        const { root } = await openRefused(refusal(403, kind));
+        expect(notice(root)).toContain('O PC não permitiu este aparelho');
+      },
+    );
+
+    it.each([
+      ['an unknown 403', refusal(403, 'forbidden')],
+      ['a 409 revoked', refusal(409, 'pc-direct-revoked')],
+      ['a 503', refusal(503, 'agent-offline')],
+      ['a network error', new HttpErrorResponse({ status: 0 })],
+      ['a non-HTTP error', new Error('falhou')],
+    ])('keeps the generic message on %s', async (_name, error) => {
+      const { root } = await openRefused(error);
+      expect(notice(root)).toContain('Não foi possível mostrar a tela do PC.');
+    });
+
+    it('clears the refusal when the screen is opened again and fails for another reason', async () => {
+      const { fixture, root, signaling, action } = await openRefused(
+        refusal(403, 'pc-direct-forbidden'),
+      );
+      signaling.offer.mockRejectedValueOnce(refusal(503, 'agent-offline'));
+      action().click();
+      await flush();
+      fixture.detectChanges();
+      expect(notice(root)).toContain('Não foi possível mostrar a tela do PC.');
+    });
+  });
+
   describe('touch on the image', () => {
     /** Dá ao quadro o tamanho de 400 x 225 na tela (o jsdom não mede nada) e devolve o disparo de dedos. */
     function stageOf(root: HTMLElement) {
