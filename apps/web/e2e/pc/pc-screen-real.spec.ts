@@ -36,7 +36,7 @@ test.use({
 });
 
 // A bandeja de mentira: carimba que está viva, confirma toda visualização que aparece e, ao receber `stop`, faz o
-// mesmo pedido de parada que o menu da bandeja faz. Imprime `seen <id>` e `gone` para o teste acompanhar.
+// mesmo pedido de parada que o menu da bandeja faz. Imprime `tray-ready`, `seen <id>` e `gone` para o teste acompanhar.
 const TRAY_SCRIPT = `
 import sys, threading, time
 from uniover_agent.adapters.pc_screen_presence import (
@@ -53,6 +53,8 @@ def listen():
 
 threading.Thread(target=listen, daemon=True).start()
 beat = TrayBeat()
+beat.beat()
+print("tray-ready", flush=True)
 seen = None
 while True:
     beat.beat()
@@ -182,7 +184,7 @@ async function startRehearsal(context: BrowserContext, home: string): Promise<Re
   if ((await cover.line(/^(covered|hidden)$/)) === 'hidden') return null;
   tray = new Child(python(['-c', TRAY_SCRIPT]));
   // O ícone precisa estar carimbado antes de o worker responder: ele recusa a oferta sem bandeja viva.
-  await new Promise((r) => setTimeout(r, 500));
+  await tray.line(/^tray-ready$/);
 
   const rehearsal: Rehearsal = { tray, worker: { child: null } };
   await context.route('**/api/v1/pc/rtc/offer', async (route) => {
