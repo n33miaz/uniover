@@ -5,6 +5,7 @@
     <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)TestProcessErrorMode.cs" Link="TestProcessErrorMode.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
