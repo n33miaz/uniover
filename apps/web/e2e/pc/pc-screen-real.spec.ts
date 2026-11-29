@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { IdentityMock, mockIdentityApi } from '../auth/identity-mock';
-import { expect, test } from '../fixtures';
+import { expect, test as baseTest } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { PcMock, mockPcApi } from './pc-mock';
 import { installFakeRtc } from './rtc-fake';
@@ -29,11 +29,15 @@ const STEP_TIMEOUT_MS = 30_000;
 const DESKTOP_HIDDEN =
   'a captura não enxerga a janela de ensaio: desbloqueie o Windows e deixe a sessão interativa aberta';
 
-// Navegador local sem a ofuscação por nome mDNS dos candidatos: o agente só aceita endereços da rede local.
-test.use({
-  serviceWorkers: 'block',
-  launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] },
+const test = baseTest.extend({
+  launchOptions: async ({ browserName }, use) => {
+    await use({
+      args: browserName === 'chromium' ? ['--disable-features=WebRtcHideLocalIpsWithMdns'] : [],
+    });
+  },
 });
+
+test.use({ serviceWorkers: 'block' });
 
 // A bandeja de mentira: carimba que está viva, confirma toda visualização que aparece e, ao receber `stop`, faz o
 // mesmo pedido de parada que o menu da bandeja faz. Imprime `tray-ready`, `seen <id>` e `gone` para o teste acompanhar.
@@ -254,9 +258,9 @@ function nearMarker(pixel: { r: number; g: number; b: number } | null): boolean 
 }
 
 test.describe('tela do PC com navegador e worker reais (/pc/tela)', () => {
-  test.beforeEach(async ({ context, page, browserName }) => {
-    const reason = skipReason(browserName);
-    test.skip(reason !== null, reason ?? '');
+  test.skip(({ browserName }) => skipReason(browserName) !== null, 'ensaio real indisponível');
+
+  test.beforeEach(async ({ context, page }) => {
     identity = await mockIdentityApi(context);
     identity.loggedIn = true;
     pc = await mockPcApi(context, identity);
