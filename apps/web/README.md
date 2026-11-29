@@ -97,6 +97,31 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   no meio do teste, uma cópia com outro hash em todos os arquivos (`next-version.mjs`), com worker lento e API lenta.
   Roda no `npm run e2e` e sozinho com `npx playwright test -c playwright.update.config.ts` (`UPDATE_E2E_DIST` aponta para
   outro build; com `UPDATE_E2E_LEGACY=1` não exige o esqueleto, para ver a falha num build anterior ao conserto).
+- **Ensaio real da tela do PC.** `e2e/pc/pc-screen-real.spec.ts` usa o Chromium e o worker de tela do agente de verdade
+  (`uniover_agent.adapters.pc_screen_worker`, a captura real do monitor principal e o WebRTC negociado entre os dois). Os
+  demais testes do PC usam o dublê de `rtc-fake.ts`, que continua valendo para os cenários determinísticos. Aqui só o
+  restante é de mentira: a API (rotas do Playwright), o canal de controle do PC (o dublê, só para a aba abrir a tela) e a
+  bandeja, um processo pequeno que fala o protocolo real da bandeja (carimbo de vida, confirmação da visualização e pedido
+  de parada). A bandeja e o worker rodam com `UNIOVER_HOME` dentro de `test-results/`, então a bandeja de verdade do PC
+  nunca vê a visualização do ensaio. Cobre: o quadro real (uma janela inofensiva de cor lisa em tela cheia, que o teste
+  reconhece no `canvas`), a confirmação da bandeja, a parada pelo botão "Parar" e a parada pelo pedido da bandeja, com o
+  worker saindo com código 0, sem erro na saída e a visualização sumindo da bandeja.
+
+  Pré-requisitos e como rodar (Windows, com o ambiente do agente pronto: `uv sync` em `apps/agent`):
+
+  ```
+  $env:UNIOVER_E2E_REAL_SCREEN = "1"
+  npx playwright test e2e/pc/pc-screen-real.spec.ts --project=s23-fe
+  ```
+
+  Durante o ensaio uma janela verde em tela cheia fica no monitor principal por alguns segundos (Esc a fecha; ela também se
+  fecha sozinha em 120 s), por isso ele é opt-in. O Windows precisa estar **desbloqueado** e com a sessão interativa
+  aberta: bloqueado ou sem sessão, a captura não enxerga a janela e os testes são pulados, com o motivo. Também são pulados
+  (sem falhar a suíte comum) fora do Windows, sem `UNIOVER_E2E_REAL_SCREEN=1`, no projeto WebKit (`iphone-12`, sem WebRTC)
+  e sem o ambiente do agente; `UNIOVER_E2E_AGENT_PYTHON` aponta para outro Python do agente. O Chromium é aberto sem a
+  ofuscação por nome mDNS dos candidatos (o agente só aceita endereços da rede local), então o PC precisa ter um endereço
+  privado de rede local. Nenhum workflow de CI roda este ensaio.
+
 - **CSP.** `index.html` leva `ngCspNonce="__CSP_NONCE__"` e o marcador do manifest; o servidor troca os dois.
   O único estilo em linha é a base mínima do esqueleto de abertura, sempre com esse nonce, para pintar antes da folha
   externa; não há script em linha, e o critical CSS do Angular fica desligado (`inlineCritical: false`).
