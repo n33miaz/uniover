@@ -18,7 +18,13 @@ import {
   gatherDirectIce,
 } from '../../../core/direct/direct-channel';
 import { QuickTour } from '../../../shared/ui/quick-tour';
-import { pcFailureOf } from '../data/pc-failure';
+import { problemOf } from '../../../core/auth/api-problem';
+import {
+  DEVICE_DENIED_PROBLEM,
+  DEVICE_PENDING_PROBLEM,
+  DEVICE_UNKNOWN_PROBLEM,
+  pcFailureOf,
+} from '../data/pc-failure';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
 import {
@@ -66,6 +72,26 @@ interface WebkitFullscreenDocument {
 
 /** Como o dedo age na imagem: toca no ponto (posição absoluta) ou move o ponteiro como no touchpad. */
 type TouchMode = 'direct' | 'pad';
+
+/**
+ * Por que a oferta da tela foi recusada, quando o `type` estável da resposta da API permite dizer: `server` é o 403
+ * `pc-direct-forbidden` (o servidor não liberou a tela: visualização desligada nele ou sem a permissão) e `pc` é a recusa do
+ * aparelho pelo dono, na tela do próprio PC (403 `pc-device-*`). Qualquer outro erro mantém a mensagem genérica.
+ */
+type Refusal = 'server' | 'pc';
+
+const DIRECT_FORBIDDEN_PROBLEM = 'pc-direct-forbidden';
+
+function refusalOf(error: unknown): Refusal | null {
+  const problem = problemOf(error);
+  if (problem?.status !== 403) return null;
+  if (problem.kind === DIRECT_FORBIDDEN_PROBLEM) return 'server';
+  return problem.kind === DEVICE_DENIED_PROBLEM ||
+    problem.kind === DEVICE_PENDING_PROBLEM ||
+    problem.kind === DEVICE_UNKNOWN_PROBLEM
+    ? 'pc'
+    : null;
+}
 
 type Phase = 'idle' | 'connecting' | 'live' | 'paused' | 'locked' | 'failed';
 
@@ -541,12 +567,21 @@ export class ScreenPage {
       top: clamp((relY / monitor.height) * 100),
     };
   });
+  /** A recusa da última oferta (só vale na fase `failed`). */
+  private readonly offerRefusal = signal<Refusal | null>(null);
   protected readonly notice = computed(() => {
     switch (this.phase()) {
       case 'connecting':
         return $localize`:@@pc.screen.connecting:Abrindo a tela do PC…`;
       case 'failed':
-        return $localize`:@@pc.screen.failed:Não foi possível mostrar a tela do PC.`;
+        switch (this.offerRefusal()) {
+          case 'server':
+            return $localize`:@@pc.screen.refused.server:O servidor não liberou a visualização da tela do PC para esta conta.`;
+          case 'pc':
+            return $localize`:@@pc.screen.refused.pc:O PC não permitiu este aparelho a ver a tela. Confira a pergunta na tela do computador.`;
+          default:
+            return $localize`:@@pc.screen.failed:Não foi possível mostrar a tela do PC.`;
+        }
       case 'paused':
         return $localize`:@@pc.screen.paused:A tela parou porque a página ficou oculta.`;
       case 'locked':
@@ -726,6 +761,7 @@ export class ScreenPage {
     if (this.link || !this.factory || !this.canOpen() || !parentSessionId) return;
     this.phase.set('connecting');
     this.state.set('ok');
+    this.offerRefusal.set(null);
     let link: Link | null = null;
     let connection: RTCPeerConnection | null = null;
     try {
@@ -762,11 +798,17 @@ export class ScreenPage {
       if (this.link !== active) return;
       const sdp = connection.localDescription?.sdp;
       if (!sdp) throw new Error('oferta ausente');
-      const answer = await this.signaling.offer(sdp, {
-        scopes: ['screen'],
-        tvId: null,
-        parentSessionId,
-      });
+      const answer = await this.signaling
+        .offer(sdp, {
+          scopes: ['screen'],
+          tvId: null,
+          parentSessionId,
+        })
+        .catch((error: unknown) => {
+          // Só o tipo estável da resposta é lido: nada do corpo, da oferta ou do token vai para a tela ou para o registro.
+          if (this.link === active) this.offerRefusal.set(refusalOf(error));
+          throw error;
+        });
       if (this.link !== active) {
         void this.signaling.close(answer.sessionId, true).catch(() => undefined);
         return;

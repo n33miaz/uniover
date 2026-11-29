@@ -38,6 +38,8 @@ export interface PcMock {
   failOnly: ((request: PcRequest) => boolean) | null;
   /** A falha da oferta do canal direto (`/rtc/offer`); sem ela, a API simulada responde como a real (com resposta e token). */
   rtcOfferFailure: PcFailure | null;
+  /** A falha só da oferta da tela (a que leva `parentSessionId`): o canal direto do PC abre normalmente. */
+  screenOfferFailure: PcFailure | null;
   /** Espera, em milissegundos, antes de cada comando responder (a ida e volta real até o PC é de 200 a 460 ms). */
   commandDelayMs: number;
   /**
@@ -92,6 +94,7 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
     failOnly: null,
     commandDelayMs: 0,
     rtcOfferFailure: null,
+    screenOfferFailure: null,
     sent: (path) =>
       mock.requests
         .filter((r) => r.method === 'POST' && r.path === path)
@@ -138,6 +141,9 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
     // O canal direto: só a sinalização passa pela API (o SDP da resposta é de mentira; o par é o falso do teste).
     if (path === '/rtc/offer') {
       if (mock.rtcOfferFailure) return problem(route, mock.rtcOfferFailure);
+      if (mock.screenOfferFailure && body?.['parentSessionId']) {
+        return problem(route, mock.screenOfferFailure);
+      }
       return route.fulfill({
         status: 200,
         headers: { 'content-type': 'application/json' },
