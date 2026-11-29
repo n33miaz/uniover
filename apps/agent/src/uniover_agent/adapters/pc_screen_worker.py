@@ -12,7 +12,7 @@ import struct
 import sys
 import zlib
 from collections.abc import Callable
-from contextlib import AbstractContextManager
+from contextlib import AbstractAsyncContextManager
 from ctypes import wintypes
 from dataclasses import dataclass, replace
 from io import BytesIO
@@ -227,7 +227,7 @@ def _remote_is_lan(peer: Any, extra_ranges: ExtraRanges = ()) -> bool:
 
 # A sinalização à bandeja: entrega a consulta "a visualização tem de parar?" (o dono mandou ou o
 # ícone sumiu; `None` se não há o que consultar).
-Viewing = Callable[[], AbstractContextManager[Callable[[], bool] | None]]
+Viewing = Callable[[], AbstractAsyncContextManager[Callable[[], bool] | None]]
 
 
 class ScreenIndicatorError(RuntimeError):
@@ -259,6 +259,7 @@ class ScreenSession:
         self.peer: Any = None
         self.channel: Any = None
         self.closed = asyncio.Event()
+        self.tray_failure: dict[str, str] | None = None
         self.ready = asyncio.Event()
         self.buffer_low = asyncio.Event()
         self.requests: asyncio.Queue[FrameRequest] = asyncio.Queue(maxsize=1)
@@ -359,31 +360,32 @@ class ScreenSession:
             await self.ready.wait()
         if self.closed.is_set():
             return
-        with contextlib.ExitStack() as stack:
+        async with contextlib.AsyncExitStack() as stack:
             try:
-                stop_requested = stack.enter_context(viewing())
+                stop_requested = await stack.enter_async_context(viewing())
             except Exception as exc:
                 raise ScreenIndicatorError("Não foi possível ativar o indicador da tela.") from exc
-            stopper = (
-                None
-                if stop_requested is None
-                else asyncio.create_task(self.watch_stop(stop_requested))
-            )
-            try:
-                await self.send_frames(capture, memory, probes or Probes())
-            finally:
-                if stopper is not None:
-                    stopper.cancel()
-                    await asyncio.gather(stopper, return_exceptions=True)
-
-    async def watch_stop(self, requested: Callable[[], bool]) -> None:
-        """O dono mandou parar pela bandeja, ou ela sumiu: a sessão acaba, e só uma oferta nova abre
-        outra."""
-        while not self.closed.is_set():
-            if requested():
-                self.closed.set()
+            if stop_requested is None:
+                await self.send_frames(capture, memory, probes)
                 return
-            await asyncio.sleep(STOP_INTERVAL)
+            frames = asyncio.create_task(self.send_frames(capture, memory, probes))
+            try:
+                while not self.closed.is_set():
+                    try:
+                        stop = stop_requested()
+                    except Exception as exc:
+                        self.tray_failure = _failure(TRAY_UNAVAILABLE, exc)
+                        stop = True
+                    if stop:
+                        self.closed.set()
+                        return
+                    done, _ = await asyncio.wait((frames,), timeout=STOP_INTERVAL)
+                    if done:
+                        frames.result()
+                        return
+            finally:
+                frames.cancel()
+                await asyncio.gather(frames, return_exceptions=True)
 
     async def report_state(self, state: str) -> None:
         """Avisa só quando o estado muda; o bloqueio encerra a sessão depois do aviso sair."""
@@ -599,7 +601,7 @@ class ScreenSession:
                             probes_instance,
                         )
                     except ScreenIndicatorError as exc:
-                        reply(_failure("tray_unavailable", exc))
+                        reply(_failure(TRAY_UNAVAILABLE, exc))
                     except TimeoutError:
                         # Espera de autorização ou de pedido vencida: fim normal, sem erro.
                         raise
@@ -624,8 +626,12 @@ class ScreenSession:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            if self.peer is not None:
-                await self.peer.close()
+            try:
+                if self.tray_failure is not None:
+                    reply(self.tray_failure)
+            finally:
+                if self.peer is not None:
+                    await self.peer.close()
 
 
 def _failure(code: str, exc: Exception) -> dict[str, str]:

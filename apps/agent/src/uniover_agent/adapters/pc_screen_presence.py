@@ -11,6 +11,7 @@ nomeado ao confirmar o estado do ícone. A tela só é transmitida com um carimb
 some quando a bandeja morre, mesmo morta por fora.
 """
 
+import asyncio
 import ctypes
 import logging
 import mmap
@@ -18,8 +19,8 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from ctypes import wintypes
 from functools import cache
 from typing import Any, Final
@@ -34,7 +35,7 @@ _TICK_BYTES = 8
 TRAY_STALE_SECONDS = 10.0
 # Sem o despertar, há até 2 s entre duas gravações de 3,15 s, mais 350 ms do timer do host.
 TRAY_ACK_TIMEOUT_SECONDS = 9.0
-_ACK_CHECK_INTERVAL_MS = 50
+_ACK_CHECK_INTERVAL_SECONDS = 0.05
 # O que o processo da tela responde ao agente quando recusa a oferta por falta do ícone.
 TRAY_UNAVAILABLE: Final = "tray_unavailable"
 _ID_BYTES = 16
@@ -210,25 +211,24 @@ def close_tray_handle(handle: Any) -> None:
         _kernel().CloseHandle(handle)
 
 
-def _wait_for_ack(kernel: Any, ack: wintypes.HANDLE) -> bool:
+async def _await_ack(kernel: Any, ack: wintypes.HANDLE) -> bool:
     deadline = time.monotonic() + TRAY_ACK_TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if not _tray_alive(kernel):
-            return False
-        res = kernel.WaitForSingleObject(ack, _ACK_CHECK_INTERVAL_MS)
-        if res == _WAIT_OBJECT_0:
+    while time.monotonic() < deadline and _tray_alive(kernel):
+        if kernel.WaitForSingleObject(ack, 0) == _WAIT_OBJECT_0:
             return True
+        # Só a pausa é assíncrona. Ao cancelar, nenhuma outra tarefa usa o handle.
+        await asyncio.sleep(_ACK_CHECK_INTERVAL_SECONDS)
     return False
 
 
-@contextmanager
-def screen_indicator() -> Iterator[Callable[[], bool]]:
+@asynccontextmanager
+async def screen_indicator() -> AsyncIterator[Callable[[], bool]]:
     """Mostra a visualização à bandeja; entrega a consulta "esta visualização tem de parar?".
 
     A resposta é sim quando o dono pede ou quando a bandeja deixa de estar viva. A checagem inicial
-    precede a publicação do identificador. Depois de publicá-lo, aguarda a confirmação antes de
-    entregar a consulta. Se a bandeja estiver indisponível, levanta `TrayUnavailableError` e libera
-    os objetos da visualização que tiver criado.
+    precede a publicação do identificador. Depois de publicá-lo, aguarda a confirmação de forma
+    cooperativa (cancelável) antes de entregar a consulta. Se a bandeja estiver indisponível,
+    levanta `TrayUnavailableError` e libera os objetos da visualização que tiver criado.
     """
     kernel = _kernel()
     if not _tray_alive(kernel):
@@ -251,7 +251,7 @@ def screen_indicator() -> Iterator[Callable[[], bool]]:
         with mmap.mmap(-1, _ID_CHARS, tagname=f"{_namespace()}.Viewing") as shared:
             shared.write(viewing.encode("ascii"))
             wake_tray()
-            if not _wait_for_ack(kernel, ack):
+            if not await _await_ack(kernel, ack):
                 raise TrayUnavailableError("O ícone do UniOver não confirmou a exibição da tela.")
             yield must_stop
     finally:

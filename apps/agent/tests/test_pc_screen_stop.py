@@ -3,8 +3,8 @@ que ele nomeia."""
 
 import asyncio
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -31,7 +31,9 @@ _OFFER = Offer("oferta", "bilhete-de-teste", 10, 60)
 
 
 def run_session(
-    monkeypatch: pytest.MonkeyPatch, viewing: Viewing
+    monkeypatch: pytest.MonkeyPatch,
+    viewing: Viewing,
+    pipe_closed: asyncio.Event | None = None,
 ) -> tuple[ScreenSession, Channel, asyncio.Task[None]]:
     """O processo da tela inteiro (`run`), com o par e o canal falsos e já autenticado."""
     screen, channel = session("192.168.1.6")
@@ -45,7 +47,9 @@ def run_session(
     def reply(_data: dict[str, str]) -> None:
         channel.message(k="auth", token="bilhete-de-teste")
 
-    task = asyncio.create_task(screen.run(_OFFER, asyncio.Event(), reply, viewing, Probes()))
+    task = asyncio.create_task(
+        screen.run(_OFFER, pipe_closed or asyncio.Event(), reply, viewing, Probes())
+    )
     return screen, channel, task
 
 
@@ -61,8 +65,8 @@ async def test_a_stop_request_ends_the_session_and_removes_the_indicator(
     asked = asyncio.Event()
     shown: list[bool] = []
 
-    @contextmanager
-    def viewing() -> Iterator[Any]:
+    @asynccontextmanager
+    async def viewing() -> AsyncIterator[Any]:
         shown.append(True)
         try:
             yield asked.is_set
@@ -99,8 +103,8 @@ async def test_no_further_piece_of_a_frame_leaves_after_the_session_closes() -> 
     channel.message(k="s.get")
     frame = Capture(1, 128, 72, b"x" * (3 * CHUNK_BYTES))
 
-    @contextmanager
-    def viewing() -> Iterator[None]:
+    @asynccontextmanager
+    async def viewing() -> AsyncIterator[None]:
         yield None
 
     await asyncio.wait_for(screen.stream(lambda _r, _p: frame, lambda: 0, viewing), timeout=2)
@@ -110,9 +114,9 @@ async def test_no_further_piece_of_a_frame_leaves_after_the_session_closes() -> 
 
 @windows_only
 @pytest.mark.usefixtures("live_tray")
-def test_the_viewing_is_published_only_while_the_indicator_is_up() -> None:
+async def test_the_viewing_is_published_only_while_the_indicator_is_up() -> None:
     assert viewing_session() is None
-    with screen_indicator() as stop_requested:
+    async with screen_indicator() as stop_requested:
         current = viewing_session()
         assert current is not None and len(current) == 32
         assert not stop_requested()
@@ -124,13 +128,13 @@ def test_the_viewing_is_published_only_while_the_indicator_is_up() -> None:
 
 @windows_only
 @pytest.mark.usefixtures("live_tray")
-def test_an_old_request_does_not_touch_the_next_viewing() -> None:
-    with screen_indicator():
+async def test_an_old_request_does_not_touch_the_next_viewing() -> None:
+    async with screen_indicator():
         old = viewing_session()
         assert old is not None
         assert request_screen_stop(old)
 
-    with screen_indicator() as stop_requested:
+    async with screen_indicator() as stop_requested:
         # O pedido que já tinha chegado à anterior não sobra, e um repetido não acha ninguém.
         assert viewing_session() not in {None, old}
         assert not stop_requested()
@@ -141,8 +145,8 @@ def test_an_old_request_does_not_touch_the_next_viewing() -> None:
 @windows_only
 @pytest.mark.usefixtures("live_tray")
 @pytest.mark.parametrize("value", ["", "a" * 31, "A" * 32, "a" * 31 + "\\", "a" * 32 + " x"])
-def test_only_a_well_formed_identifier_is_ever_requested(value: str) -> None:
-    with screen_indicator() as stop_requested:
+async def test_only_a_well_formed_identifier_is_ever_requested(value: str) -> None:
+    async with screen_indicator() as stop_requested:
         assert not request_screen_stop(value)
         assert not stop_requested()
 

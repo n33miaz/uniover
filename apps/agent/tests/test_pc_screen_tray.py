@@ -49,10 +49,11 @@ sys.stdin.readline()
 
 @windows_only
 @pytest.mark.usefixtures("private_screen_names")
-def test_without_a_tray_nothing_is_published() -> None:
+async def test_without_a_tray_nothing_is_published() -> None:
     assert not tray_alive()
-    with pytest.raises(TrayUnavailableError), screen_indicator():
-        pytest.fail("a visualização não pode começar sem a bandeja")
+    with pytest.raises(TrayUnavailableError):
+        async with screen_indicator():
+            pytest.fail("a visualização não pode começar sem a bandeja")
     assert viewing_session() is None
 
 
@@ -140,7 +141,7 @@ async def test_a_tray_that_keeps_beating_keeps_the_view_open(
 
 @windows_only
 @pytest.mark.usefixtures("private_screen_names")
-def test_a_tray_that_does_not_acknowledge_refuses_the_viewing(
+async def test_a_tray_that_does_not_acknowledge_refuses_the_viewing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tray = pc_screen_presence.TrayBeat()
@@ -150,11 +151,49 @@ def test_a_tray_that_does_not_acknowledge_refuses_the_viewing(
     monkeypatch.setattr(pc_screen_presence, "TRAY_ACK_TIMEOUT_SECONDS", 0.1)
     try:
         with pytest.raises(TrayUnavailableError, match="não confirmou"):
-            with screen_indicator():
+            async with screen_indicator():
                 pytest.fail("a visualização não pode começar sem a confirmação da bandeja")
         assert viewing_session() is None
     finally:
         tray.withdraw()
+
+
+@windows_only
+@pytest.mark.usefixtures("private_screen_names")
+async def test_closing_the_pipe_while_the_ack_is_pending_ends_the_session_promptly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A bandeja está viva, mas não confirma a visualização.
+    tray = pc_screen_presence.TrayBeat()
+    tray.beat()
+    pipe_closed = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    published: list[str] = []
+
+    def wake() -> bool:
+        viewing = viewing_session()
+        assert viewing is not None
+        published.append(viewing)
+        loop.call_soon(pipe_closed.set)
+        return False
+
+    monkeypatch.setattr(pc_screen_presence, "wake_tray", wake)
+    screen, channel, task = run_session(monkeypatch, screen_indicator, pipe_closed)
+    try:
+        started = time.monotonic()
+        await asyncio.wait_for(task, timeout=1)
+        assert time.monotonic() - started < 1.0
+        assert pipe_closed.is_set()
+        assert channel.sent == []
+        screen.peer.close.assert_awaited_once()
+        assert viewing_session() is None
+        (viewing,) = published
+        assert not pc_screen_presence.acknowledge_viewing(viewing)
+        assert not pc_screen_presence.request_screen_stop(viewing)
+    finally:
+        tray.withdraw()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 @windows_only
@@ -183,7 +222,7 @@ def test_a_killed_tray_process_stops_counting_at_once() -> None:
 
 
 @windows_only
-def test_only_the_same_installation_can_see_and_signal_the_view(
+async def test_only_the_same_installation_can_see_and_signal_the_view(
     tmp_path: Path, live_tray: TrayBeat
 ) -> None:
     probe = """
@@ -193,11 +232,12 @@ viewing = sys.argv[1]
 print(json.dumps([p.tray_alive(), p.viewing_session(), p.wake_tray(),
                   p.acknowledge_viewing(viewing), p.request_screen_stop(viewing)]))
 """
-    with screen_indicator() as must_stop:
+    async with screen_indicator() as must_stop:
         viewing = viewing_session()
         assert viewing is not None
         for home, same in ((tmp_path / "copia", False), (tmp_path, True)):
-            result = subprocess.run(  # noqa: S603 - o próprio interpretador dos testes
+            result = await asyncio.to_thread(
+                subprocess.run,  # o próprio interpretador dos testes
                 [sys.executable, "-c", probe, viewing],
                 env={**os.environ, "UNIOVER_HOME": str(home)},
                 capture_output=True,
