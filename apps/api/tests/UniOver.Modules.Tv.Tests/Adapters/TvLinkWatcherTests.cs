@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using System.Reflection;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Ports;
@@ -91,6 +92,14 @@ public class TvLinkWatcherTests
         return (watcher, presence, stream);
     }
 
+    private static TvState ReadyView() =>
+        TvState.From(new TvStateSnapshot(TvStateText.PowerOn, 10, null, TvStateText.ConnectionHot, DateTimeOffset.UtcNow), agentOnline: true);
+
+    private static object TrackedEntry(TvLinkWatcher watcher) =>
+        ((System.Collections.IDictionary)typeof(TvLinkWatcher)
+            .GetField("_watched", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(watcher)!)[_agent]!;
+
     [Fact]
     public void ASilentAgent_PastTheStaleWindow_PublishesPcOfflineToThatTv_WithoutAnyRead()
     {
@@ -168,6 +177,63 @@ public class TvLinkWatcherTests
 
         stream.Published.Should().OnlyContain(p => p.State.Link!.State == TvLinkText.PcOffline);
         stream.Published.Should().ContainSingle("só o agente atual da TV é vigiado");
+    }
+
+    [Fact]
+    public void WhenAnotherAgentReportsForTheTv_TheOldAgentGoingStaleAlone_PublishesNothing()
+    {
+        var (watcher, presence, stream) = Rig();
+
+        watcher.Track(_tvId, "pc-novo", TvState.From(null, agentOnline: true));
+        presence.StaleAgent = _agent;
+
+        watcher.Check();
+
+        stream.Published.Should().BeEmpty("a troca de agente precisa tirar o antigo da vigia");
+    }
+
+    [Fact]
+    public void RebindingTheTvToItsCurrentAgent_KeepsItWatched()
+    {
+        var (watcher, presence, stream) = Rig();
+
+        watcher.Rebind(_tvId, _agent);
+        presence.Fresh = false;
+
+        watcher.Check();
+
+        var (tvId, state) = stream.Published.Should().ContainSingle().Subject;
+        tvId.Should().Be(_tvId);
+        state.Link!.State.Should().Be(TvLinkText.PcOffline);
+    }
+
+    [Fact]
+    public void WhenAnotherTvTakesOverTheSameAgent_TheFirstTvReclaimsItWithAnUnchangedReport()
+    {
+        var (watcher, presence, stream) = Rig();
+        var otherTv = Guid.NewGuid();
+
+        watcher.Rebind(otherTv, _agent);
+        watcher.Publish(otherTv, _agent, ReadyView());
+        watcher.Publish(_tvId, _agent, ReadyView());
+
+        presence.Fresh = false;
+        watcher.Check();
+
+        var (tvId, state) = stream.Published.Should().ContainSingle(p => p.State.Link!.State == TvLinkText.PcOffline).Subject;
+        tvId.Should().Be(_tvId, "o relato inalterado da TV anterior precisa reassumir a vigia do agente");
+        state.Link!.State.Should().Be(TvLinkText.PcOffline);
+    }
+
+    [Fact]
+    public void AnUnchangedReport_KeepsTheTrackedEntry()
+    {
+        var (watcher, _, _) = Rig();
+        var before = TrackedEntry(watcher);
+
+        watcher.Publish(_tvId, _agent, ReadyView());
+
+        TrackedEntry(watcher).Should().BeSameAs(before, "relatório com elo inalterado não pode refazer o item vigiado");
     }
 
     [Fact]

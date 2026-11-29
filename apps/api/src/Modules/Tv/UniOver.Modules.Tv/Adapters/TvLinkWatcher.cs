@@ -28,6 +28,7 @@ internal sealed partial class TvLinkWatcher(
 
     private readonly object _gate = new();
     private readonly Dictionary<string, Watched> _watched = new(StringComparer.Ordinal);
+    private readonly Dictionary<Guid, string> _watchedAgents = [];
     private readonly Dictionary<Guid, Binding> _bindings = [];
 
     private sealed record Watched(Guid TvId, string? LinkState);
@@ -188,19 +189,39 @@ internal sealed partial class TvLinkWatcher(
         || (current.AgentSlug is not null && string.Equals(current.AgentSlug, agentSlug, StringComparison.Ordinal));
 
     private bool IsWatching(Guid tvId, string agentSlug) =>
-        _watched.TryGetValue(agentSlug, out var current) && current.TvId == tvId;
+        _watchedAgents.TryGetValue(tvId, out var current) && string.Equals(current, agentSlug, StringComparison.Ordinal);
 
     private void Note(Guid tvId, string agentSlug, TvState view)
     {
+        // O atalho só vale quando o item vigiado ainda é desta TV: o agente pode ter sido assumido por outra.
+        if (_watchedAgents.TryGetValue(tvId, out var knownAgent)
+            && string.Equals(knownAgent, agentSlug, StringComparison.Ordinal)
+            && _watched.TryGetValue(agentSlug, out var known)
+            && known.TvId == tvId
+            && string.Equals(known.LinkState, view.Link?.State, StringComparison.Ordinal))
+        {
+            return;
+        }
+
         RemoveOtherAgents(tvId, agentSlug);
+        if (_watched.TryGetValue(agentSlug, out var previous) && previous.TvId != tvId
+            && _watchedAgents.TryGetValue(previous.TvId, out var previousAgent)
+            && string.Equals(previousAgent, agentSlug, StringComparison.Ordinal))
+        {
+            _watchedAgents.Remove(previous.TvId);
+        }
+
         _watched[agentSlug] = new Watched(tvId, view.Link?.State);
+        _watchedAgents[tvId] = agentSlug;
     }
 
     private void RemoveOtherAgents(Guid tvId, string? agentSlug)
     {
-        foreach (var other in _watched.Where(w => w.Value.TvId == tvId && w.Key != agentSlug).Select(w => w.Key).ToArray())
+        if (_watchedAgents.TryGetValue(tvId, out var watchedAgent)
+            && !string.Equals(watchedAgent, agentSlug, StringComparison.Ordinal))
         {
-            _watched.Remove(other);
+            _watched.Remove(watchedAgent);
+            _watchedAgents.Remove(tvId);
         }
     }
 
