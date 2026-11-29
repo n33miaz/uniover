@@ -1,5 +1,6 @@
 """Contrato do host visual sem abrir outra bandeja durante a suite automatica."""
 
+import asyncio
 import io
 import json
 import os
@@ -448,7 +449,7 @@ def test_a_slow_refresh_keeps_only_the_latest_confirmation_and_preserves_actions
     assert acknowledged == ([_VIEW_ID] if finished_at == 5.0 else [])
 
 
-def test_the_ack_deadline_covers_slow_state_writes_even_without_a_wake_event(
+async def test_the_ack_deadline_covers_slow_state_writes_even_without_a_wake_event(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     script = tray_host.host_script().read_text(encoding="ascii")
@@ -459,16 +460,20 @@ def test_the_ack_deadline_covers_slow_state_writes_even_without_a_wake_event(
     elapsed_ms = 0
 
     def wait(_event: object, timeout_ms: int) -> int:
-        nonlocal elapsed_ms
-        elapsed_ms += timeout_ms
+        assert timeout_ms == 0
         return 0 if elapsed_ms >= latest_ack_ms else 258
+
+    async def sleep(seconds: float) -> None:
+        nonlocal elapsed_ms
+        elapsed_ms += round(seconds * 1000)
 
     monkeypatch.setattr(
         pc_screen_presence, "time", SimpleNamespace(monotonic=lambda: elapsed_ms / 1000)
     )
+    monkeypatch.setattr(pc_screen_presence, "asyncio", SimpleNamespace(sleep=sleep))
     monkeypatch.setattr(pc_screen_presence, "_tray_alive", lambda _kernel: True)
 
-    assert pc_screen_presence._wait_for_ack(
+    assert await pc_screen_presence._await_ack(
         SimpleNamespace(WaitForSingleObject=wait), wintypes.HANDLE(1)
     )
     assert latest_ack_ms / 1000 < pc_screen_presence.TRAY_ACK_TIMEOUT_SECONDS
@@ -478,7 +483,7 @@ def test_the_ack_deadline_covers_slow_state_writes_even_without_a_wake_event(
 @windows_only
 @pytest.mark.usefixtures("private_screen_names")
 @pytest.mark.parametrize("visual", ["travado", "identificador-antigo", "confirma"])
-def test_a_viewing_starts_only_after_the_visual_host_applies_it(
+async def test_a_viewing_starts_only_after_the_visual_host_applies_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, visual: str
 ) -> None:
     """O caminho inteiro, sem processo nem ícone: a tela, o host Python e um visual falso que lê o
@@ -533,16 +538,17 @@ def test_a_viewing_starts_only_after_the_visual_host_applies_it(
     host.start()
     try:
         deadline = time.monotonic() + 5
-        while not tray_alive() and time.monotonic() < deadline:
-            time.sleep(0.01)
+        # O carimbo do Windows não avisa que surgiu: só dá para conferi-lo de tempos em tempos.
+        while not tray_alive() and time.monotonic() < deadline:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
         assert tray_alive()
 
         if visual == "confirma":
-            with screen_indicator() as must_stop:
+            async with screen_indicator() as must_stop:
                 assert not must_stop()
         else:
             with pytest.raises(TrayUnavailableError, match="não confirmou"):
-                with screen_indicator():
+                async with screen_indicator():
                     pytest.fail("a visualização não pode começar sem o ícone aplicado")
         # A visualização chegou ao arquivo que o visual lê: a recusa é pela falta da confirmação.
         assert any(received)

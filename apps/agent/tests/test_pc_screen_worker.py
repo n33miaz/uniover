@@ -4,8 +4,8 @@ import asyncio
 import ctypes
 import json
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, nullcontext
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Any
@@ -294,8 +294,8 @@ async def test_worker_closes_when_the_screen_deadline_expires(
     async def answer(_sdp: str) -> str:
         return "resposta"
 
-    @contextmanager
-    def viewing() -> Iterator[None]:
+    @asynccontextmanager
+    async def viewing() -> AsyncIterator[None]:
         viewing_started.set()
         yield
 
@@ -425,8 +425,8 @@ async def test_worker_reports_unavailable_tray_after_answer(
     async def answer(_sdp: str) -> str:
         return "resposta-sdp"
 
-    @contextmanager
-    def unavailable_indicator() -> Iterator[None]:
+    @asynccontextmanager
+    async def unavailable_indicator() -> AsyncIterator[None]:
         assert replies == [{"sdp": "resposta-sdp"}]
         raise RuntimeError("O ícone não confirmou a exibição da tela.")
         yield
@@ -448,6 +448,59 @@ async def test_worker_reports_unavailable_tray_after_answer(
     assert failure["line"].isdigit()
     assert "O ícone não confirmou a exibição da tela." not in json.dumps(failure)
     assert channel.sent == []
+
+
+async def test_a_monitor_exception_after_the_first_frame_sends_no_other_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pc_screen_worker, "STOP_INTERVAL", 0.01)
+    offer = Offer("oferta", "bilhete-de-teste", 10, 60)
+    measure, channel = session("192.168.1.6")
+    replies: list[dict[str, str]] = []
+    send = channel.send
+
+    def track(payload: str | bytes) -> None:
+        send(payload)
+        if isinstance(payload, bytes):
+            if measure.sequence == 1:
+                channel.message(k="s.get")
+            else:
+                channel.close()
+
+    async def answer(_sdp: str) -> str:
+        return "resposta-sdp"
+
+    def requested() -> bool:
+        if measure.sequence == 2:
+            # O segundo quadro já está pronto. A drenagem e a falha ocorrem na mesma consulta.
+            channel.bufferedAmount = 0
+            measure.buffer_low.set()
+            raise OSError("a consulta da bandeja falhou")
+        return False
+
+    def memory() -> int:
+        if measure.sequence == 1:
+            channel.bufferedAmount = 4 * CHUNK_BYTES
+        return 0
+
+    monkeypatch.setattr(measure, "answer", answer)
+    monkeypatch.setattr(measure.peer, "close", lambda: asyncio.sleep(0), raising=False)
+    monkeypatch.setattr(channel, "send", track)
+    monkeypatch.setattr(pc_screen_worker, "private_bytes", memory)
+    monkeypatch.setattr(pc_screen_worker, "capture_frame", lambda _r, _p: Capture(1, 10, 10, b"j"))
+    channel.message(k="auth", token=offer.token)
+    channel.message(k="s.get")
+    async with asyncio.timeout(2):
+        await measure.run(
+            offer, asyncio.Event(), replies.append, lambda: nullcontext(requested), Probes()
+        )
+
+    assert sum(isinstance(item, bytes) for item in channel.sent) == 1
+    answer_reply, failure = replies
+    assert answer_reply == {"sdp": "resposta-sdp"}
+    assert failure["code"] == "tray_unavailable"
+    assert failure["exception_type"] == "OSError"
+    assert measure.closed.is_set()
 
 
 async def test_worker_closes_normally_when_the_channel_starts_closing_during_a_frame(
