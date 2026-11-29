@@ -98,8 +98,9 @@ interface Link {
   selector: 'app-pc-screen-page',
   imports: [QuickTour, PcLiveKeyboard],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  // Esc no recuo em CSS sai da tela cheia, como o navegador faz na da API (o Safari não dá foco ao botão tocado).
-  host: { '(document:keydown.escape)': 'exitCssFullscreen()' },
+  // Esc fecha a cobertura em CSS (o recuo do iPhone) e a que ficou só em CSS porque o navegador não entrou na tela cheia
+  // dele, como ele mesmo faz quando entrou (o Safari não dá foco ao botão tocado).
+  host: { '(document:keydown.escape)': 'exitFullscreenOverlay()' },
   template: `
     @if (!access.allowed()) {
       @if (!access.accountCanView()) {
@@ -596,8 +597,13 @@ export class ScreenPage {
     };
     // Esc, o voltar do Android ou o próprio navegador encerram a tela cheia da API: o botão acompanha.
     const fullscreenChange = () => {
-      if (this.fullscreen() === 'api' && this.fullscreenElement() !== this.shell()?.nativeElement) {
-        this.fullscreen.set('off');
+      const element = this.fullscreenElement();
+      const own = element !== null && element === this.shell()?.nativeElement;
+      if (this.fullscreen() === 'api') {
+        if (!own) this.fullscreen.set('off');
+      } else if (own) {
+        // O pedido pendente foi atendido depois de a página já ter saído: desfaz a tela cheia concedida tarde.
+        this.exitNativeFullscreen();
       }
     };
     this.doc.addEventListener('visibilitychange', visibility);
@@ -658,16 +664,31 @@ export class ScreenPage {
       if (this.fullscreen() === 'api' && this.fullscreenElement() !== shell)
         this.fullscreen.set('css');
     };
+    // Concedida depois de a página já ter saído (saiu ou deixou a página enquanto o pedido esperava): desfaz a tela cheia.
+    // O ouvinte de `fullscreenchange` não alcança a saída da página (desliga junto com ela), mas esta promessa, sim.
+    const granted = () => {
+      if (this.fullscreen() !== 'api' && this.fullscreenElement() === shell)
+        this.exitNativeFullscreen();
+    };
     try {
       const result = request.call(shell);
-      if (result && typeof result.then === 'function') result.then(undefined, refused);
+      if (result && typeof result.then === 'function') result.then(granted, refused);
     } catch {
       refused();
     }
   }
 
-  protected exitCssFullscreen(): void {
-    if (this.fullscreen() === 'css') this.fullscreen.set('off');
+  /** Esc: fecha a cobertura em CSS, ou a que ficou só em CSS porque o navegador aceitou o pedido e não entrou. */
+  protected exitFullscreenOverlay(): void {
+    const mode = this.fullscreen();
+    if (mode === 'css') {
+      this.fullscreen.set('off');
+      return;
+    }
+    // No modo `api` de verdade o navegador fica com o Esc e não o entrega à página: o que chega aqui é só a cobertura pendente.
+    if (mode === 'api' && this.fullscreenElement() !== this.shell()?.nativeElement) {
+      this.fullscreen.set('off');
+    }
   }
 
   private leaveFullscreen(): void {
@@ -676,6 +697,10 @@ export class ScreenPage {
     if (mode !== 'api') return;
     const shell = this.shell()?.nativeElement;
     if (!shell || this.fullscreenElement() !== shell) return;
+    this.exitNativeFullscreen();
+  }
+
+  private exitNativeFullscreen(): void {
     const doc = this.doc as Document & WebkitFullscreenDocument;
     const exit = doc.exitFullscreen ?? doc.webkitExitFullscreen;
     if (typeof exit !== 'function') return;
