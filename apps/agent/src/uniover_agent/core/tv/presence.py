@@ -8,6 +8,7 @@ desligada de propósito, com o instante e o motivo, fica aqui e no registro do a
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Literal, Protocol, runtime_checkable
 
 from uniover_agent.core.domain import TvMode
@@ -36,12 +37,22 @@ SLEEP_PASS_THROUGH_KEYS = frozenset(
 )
 
 
+class TvPresenceSource(StrEnum):
+    """De onde veio a observação do modo da TV."""
+
+    PROBE = "probe"           # Sondagem REST
+    CONTROL_CHANNEL = "control_channel"  # Leitura do canal de controle
+    ADB = "adb"               # Abertura do Modo Dormir via ADB
+
+
 @dataclass(frozen=True, slots=True)
 class TvPresence:
     status: TvPresenceStatus
     reason: str
     # Quando foi observado pela última vez (UTC).
     at: datetime
+    # De onde veio a observação (para distinguir no log).
+    source: TvPresenceSource = TvPresenceSource.PROBE
 
 
 @runtime_checkable
@@ -63,15 +74,15 @@ class SleepScreenObserver(Protocol):
     def sleep_screen_closed(self) -> None: ...
 
 
-def open_session_presence(mode: TvMode | None) -> tuple[TvPresenceStatus, str]:
+def open_session_presence(mode: TvMode | None, source: TvPresenceSource = TvPresenceSource.PROBE) -> tuple[TvPresenceStatus, str, TvPresenceSource]:
     """O que uma sessão aberta mostra: o modo relatado ou a TV pronta."""
     if mode == "off":
-        return "off", "a TV informou que está desligada"
+        return "off", "a TV informou que está desligada", source
     if mode == "standby":
-        return "standby", "a TV informou que está em standby"
+        return "standby", "a TV informou que está em standby", source
     if mode == "sleep":
-        return "sleep", "o Modo Dormir foi aberto pelo agente"
-    return "ready", "a sessão com a TV está aberta"
+        return "sleep", "o Modo Dormir foi aberto pelo agente", source
+    return "ready", "a sessão com a TV está aberta", source
 
 
 class PresenceLog:
@@ -81,14 +92,15 @@ class PresenceLog:
         self._clock = clock
         self.current: TvPresence | None = None
 
-    def note(self, status: TvPresenceStatus, reason: str) -> None:
+    def note(self, status: TvPresenceStatus, reason: str, source: TvPresenceSource = TvPresenceSource.PROBE) -> None:
         previous = self.current
-        self.current = TvPresence(status, reason, self._clock.now())
+        self.current = TvPresence(status, reason, self._clock.now(), source)
         changed = previous is None or (previous.status, previous.reason) != (status, reason)
         _log.log(
             logging.INFO if changed else logging.DEBUG,
-            "presença da TV: %s (%s) em %s",
+            "presença da TV: %s (%s) [source=%s] em %s",
             status,
             reason,
+            source.value,
             self.current.at.isoformat(timespec="seconds"),
         )

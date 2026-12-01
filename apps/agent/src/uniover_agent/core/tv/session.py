@@ -38,6 +38,7 @@ from uniover_agent.core.tv.presence import (
     PresenceLog,
     ReportsPowerMode,
     TvPresence,
+    TvPresenceSource,
     TvProbeResult,
     open_session_presence,
 )
@@ -348,11 +349,11 @@ class TvSessionManager:
             if result != "reachable":
                 self._sleep_screen = None
             if result == "unreachable":
-                self._presence.note("unreachable", "a TV não atende no endereço configurado")
+                self._presence.note("unreachable", "a TV não atende no endereço configurado", TvPresenceSource.PROBE)
             elif result == "unresponsive":
-                self._presence.note("unresponsive", "o controle da TV não respondeu à sondagem")
+                self._presence.note("unresponsive", "o controle da TV não respondeu à sondagem", TvPresenceSource.PROBE)
             elif result == "reachable" and self._connection in {"disconnected", "not_paired"}:
-                self._presence.note("unresponsive", "a TV atende, mas o controle está indisponível")
+                self._presence.note("unresponsive", "a TV atende, mas o controle está indisponível", TvPresenceSource.PROBE)
         self._emit(probed=True)
 
     @property
@@ -465,7 +466,7 @@ class TvSessionManager:
             return
         self._state = SessionState.REPAIRING
         self._set_connection("disconnected")
-        self._presence.note("unresponsive", "religando o controle da TV")
+        self._presence.note("unresponsive", "religando o controle da TV", TvPresenceSource.CONTROL_CHANNEL)
 
     def clear_repairing(self) -> None:
         """O vigia terminou: volta a dormir; o próximo comando abre a sessão do zero."""
@@ -1231,7 +1232,7 @@ class TvSessionManager:
         else:
             _log.warning("sessão da TV não abriu (%s): %s", code, message)
             blocked = "pareamento" if code == TV_NOT_PAIRED else "permissão"
-            self._presence.note("unresponsive", f"a TV pede {blocked}")
+            self._presence.note("unresponsive", f"a TV pede {blocked}", TvPresenceSource.PROBE)
         hints = {
             TV_NOT_PAIRED: "a TV ainda não foi pareada; rode `uniover-agent tv-pair`",
             TV_PERMISSION_NEEDED: "a TV pediu a permissão do UniOver de novo; peça-a pelo app",
@@ -1273,7 +1274,7 @@ class TvSessionManager:
             return
         self._state = SessionState.HIBERNATING
         self._set_connection("disconnected")
-        self._presence.note("unresponsive", "o canal com a TV caiu")
+        self._presence.note("unresponsive", "o canal com a TV caiu", TvPresenceSource.CONTROL_CHANNEL)
         self._spawn(self._recover())
 
     async def _recover(self) -> None:
@@ -1318,6 +1319,19 @@ class TvSessionManager:
             return self._observed_power_mode or "off"
         return "sleep" if self._sleep_screen_active() else None
 
+    def _presence_source(self, mode: TvMode | None) -> TvPresenceSource:
+        """Determina a fonte da observação do modo."""
+        if mode == "sleep":
+            return TvPresenceSource.ADB
+        if mode in {"off", "standby"}:
+            # Se veio da sondagem REST, `_probe` tem o valor.
+            if self._probe in {"off", "standby"}:
+                return TvPresenceSource.PROBE
+            # Se veio do canal de controle, `_observed_power_mode` tem o valor.
+            if self._observed_power_mode in {"off", "standby"}:
+                return TvPresenceSource.CONTROL_CHANNEL
+        return TvPresenceSource.PROBE
+
     def _sleep_screen_active(self) -> bool:
         screen = self._sleep_screen
         if screen is None:
@@ -1334,9 +1348,9 @@ class TvSessionManager:
     def _report_no_answer(self) -> None:
         """Uma abertura falhou. Só uma leitura da TV confirma o modo de energia."""
         if self._network_answered is not False:
-            self._presence.note("unresponsive", "o controle da TV não respondeu")
+            self._presence.note("unresponsive", "o controle da TV não respondeu", TvPresenceSource.PROBE)
         else:
-            self._presence.note("unreachable", "a TV não atende na rede")
+            self._presence.note("unreachable", "a TV não atende na rede", TvPresenceSource.PROBE)
 
     # --- volume: lido ao abrir a sessão e depois de uma tecla de volume -----------------------
 
@@ -1427,7 +1441,8 @@ class TvSessionManager:
             return
         self._last_emitted = snapshot
         if snapshot.connection == "hot" or snapshot.mode is not None:
-            self._presence.note(*open_session_presence(snapshot.mode))
+            source = self._presence_source(snapshot.mode)
+            self._presence.note(*open_session_presence(snapshot.mode, source))
         elif snapshot.connection == "hibernating" and self._state is SessionState.HIBERNATING:
             # Hibernar não prova nada: sem observação, ou depois de uma falha, só uma sondagem ou
             # abertura que dê certo mostra a TV pronta.
@@ -1435,7 +1450,7 @@ class TvSessionManager:
             if self._probe == "reachable" or (
                 seen is not None and seen.status not in {"unreachable", "unresponsive"}
             ):
-                self._presence.note("ready", "o controle da TV está hibernando")
+                self._presence.note("ready", "o controle da TV está hibernando", TvPresenceSource.PROBE)
         if not changed:
             return
         for listener in self._listeners:
