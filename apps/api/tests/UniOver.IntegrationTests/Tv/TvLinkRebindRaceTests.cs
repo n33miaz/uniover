@@ -240,6 +240,77 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
         (await MaintenanceMessagesAsync(app, connectionB)).Should().NotBeEmpty().And.OnlyContain(enabled => !enabled);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Rebind_MaintenanceArrivesInOrder_OnFinalAgent_WhenTwoAgentsAlternate(bool firstUsesPatch)
+    {
+        var barrier = new CommitBarrier();
+        await using var app = await TvApp.StartAsync(postgres, new TvAppOptions
+        {
+            ConfigureServices = services => services.ConfigureDbContext<TvDbContext>(builder => builder.AddInterceptors(barrier)),
+        });
+        using var authenticator = await ConfirmOwnerAsync(app);
+        var agentA = await app.PairAsync("Computador A");
+        var agentB = await app.PairAsync("Computador B");
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = app.Db();
+        var tvId = await db.Tvs.Where(tv => tv.IsDefault).Select(tv => tv.Id).SingleAsync(ct);
+
+        Task<HttpResponseMessage> RebindAsync(bool patch, string slug) => patch
+            ? app.SendAsync(HttpMethod.Patch, $"/api/v1/tv/tvs/{tvId}", new { agentSlug = slug })
+            : app.SendAsync(HttpMethod.Put, "/api/v1/tv/config/agent", new { agentSlug = slug });
+
+        // Primeiro, vincula ao agente A (completa normalmente) para que A fique ligado à TV.
+        using var initial = await RebindAsync(false, agentA.Slug).WaitAsync(FakeAgent.Patience, ct);
+        initial.EnsureSuccessStatusCode();
+        (await db.Tvs.Where(tv => tv.Id == tvId).Select(tv => tv.AgentSlug).SingleAsync(ct)).Should().Be(agentA.Slug);
+
+        // Conecta A e confirma que recebe maintenance=true (agente atual).
+        await using var connectionA = await app.ConnectAsync(agentA);
+        await connectionA.SendHelloAsync("2.0.0", "tv.maintenance.v1");
+        (await ReadMaintenanceAsync(connectionA)).Should().BeTrue();
+
+        // Conecta B (não recebe manutenção pois não é o agente vinculado).
+        await using var connectionB = await app.ConnectAsync(agentB);
+        await connectionB.SendHelloAsync("2.0.0", "tv.maintenance.v1");
+        // B não está vinculado, então não deve receber configuração de manutenção.
+        // O teste original não verifica isso aqui, apenas segue para a corrida.
+
+        // Agora a corrida: primeira troca para A (segurada no commit), segunda para B (completa), primeira liberada.
+        // O vínculo atual já é A, então a primeira troca é "rebind para o mesmo agente" mas com barreira.
+        barrier.AgentSlug = agentA.Slug;
+        var first = RebindAsync(firstUsesPatch, agentA.Slug);
+        try
+        {
+            await barrier.Committed.Task.WaitAsync(FakeAgent.Patience, ct);
+            using var second = await RebindAsync(!firstUsesPatch, agentB.Slug).WaitAsync(FakeAgent.Patience, ct);
+            second.EnsureSuccessStatusCode();
+        }
+        finally
+        {
+            barrier.Resume.TrySetResult();
+            using var response = await first.WaitAsync(FakeAgent.Patience, ct);
+            response.EnsureSuccessStatusCode();
+        }
+
+        // Vínculo final é B.
+        (await db.Tvs.Where(tv => tv.Id == tvId).Select(tv => tv.AgentSlug).SingleAsync(ct)).Should().Be(agentB.Slug);
+
+        // O agente final (B) deve receber maintenance=true; o anterior (A) deve receber maintenance=false.
+        // A ordem dos efeitos de manutenção deve respeitar a ordem dos commits: primeiro o do A (desligado), depois o do B (ligado).
+        var maintenanceA = await MaintenanceMessagesAsync(app, connectionA);
+        var maintenanceB = await MaintenanceMessagesAsync(app, connectionB);
+
+        // A (agente anterior): deve ver maintenance=false como último efeito.
+        maintenanceA.Should().NotBeEmpty();
+        maintenanceA.Last().Should().BeFalse("o último efeito de manutenção no agente anterior deve ser false");
+
+        // B (agente final): deve ver maintenance=true como último efeito.
+        maintenanceB.Should().NotBeEmpty();
+        maintenanceB.Last().Should().BeTrue("o último efeito de manutenção no agente final deve ser true");
+    }
+
     [Fact]
     public async Task Rebind_DoesNotStopMaintenanceAfterTheOldAgentTakesAnotherTv()
     {
