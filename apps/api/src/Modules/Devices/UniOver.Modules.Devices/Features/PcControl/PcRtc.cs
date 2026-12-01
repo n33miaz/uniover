@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
+using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
@@ -10,6 +11,7 @@ using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
 using UniOver.Modules.Tv.Contracts;
+using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
@@ -75,6 +77,7 @@ internal sealed partial class PcRtcHandler(
     PcDeviceStates deviceStates,
     IAccessGrants grants,
     ILogger<PcRtcHandler> logger,
+    IEventBus events,
     ITvDirectChannels? tv = null,
     PcRtcTickets? tickets = null,
     TimeProvider? time = null,
@@ -384,13 +387,25 @@ internal sealed partial class PcRtcHandler(
 
             // A trilha diz que o canal foi negociado e entregue (ele só abre depois, direto entre o app e o PC) e nunca leva SDP nem token.
             audit.Add(isScreen ? PairingEvents.PcScreenOpened : PairingEvents.PcDirectOpened, client, agentId: target.AgentId, userId: userId);
-            await db.SaveChangesAsync(cancellationToken);
-            if (tvId is { } openedTv && tv is not null)
+            if (tvId is { } openedTv)
             {
                 // A trilha da TV: o canal com o escopo da TV abriu (a soma do que ele levar vem ao fechar).
-                await PcRtcTvTrail.RecordAsync(
-                    tv, new TvDirectUse(userId, openedTv, target.Slug, 0, 0, TvDirectUseReasons.Opened, client.Ip, client.UserAgent), cancellationToken);
+                // Publica na outbox na MESMA transação da auditoria: se o processo cair entre o commit e o consumo,
+                // a outbox garante a entrega ("pelo menos uma vez") e o consumidor TV trata duplicatas.
+                var now = time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+                await events.PublishAsync(new TvDirectUseRecorded(
+                    IdGenerator.NewId(),
+                    now,
+                    userId,
+                    openedTv,
+                    target.Slug,
+                    0,
+                    0,
+                    TvDirectUseReasons.Opened,
+                    client.Ip,
+                    client.UserAgent), cancellationToken);
             }
+            await db.SaveChangesAsync(cancellationToken);
 
             return TypedResults.Ok(new PcRtcOfferResponse(
                 session.Id, answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted)));

@@ -1,17 +1,19 @@
 using Microsoft.Extensions.Logging;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
+using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Contracts;
+using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
 /// <summary>Registra na trilha o fechamento do canal que o agente avisou (a sessão sai da memória uma vez só).</summary>
 internal sealed class PcRtcClosures(
-    PcRtcSessions sessions, PairingAuditWriter audit, DevicesDbContext db, IAgentGateway gateway, ITvDirectChannels? tv = null)
+    PcRtcSessions sessions, PairingAuditWriter audit, DevicesDbContext db, IAgentGateway gateway, IEventBus events)
 {
     /// <summary>
     /// O agente voltou: refaz o fechamento "revogado" das sessões cujo aviso não o alcançou na queda. Só sai do registro o que o aviso de
@@ -56,10 +58,22 @@ internal sealed class PcRtcClosures(
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        if (session.TvId is { } tvId && tv is not null && tvKeys is not null && tvTexts is not null)
+        if (session.TvId is { } tvId && tvKeys is not null && tvTexts is not null)
         {
-            await PcRtcTvTrail.RecordAsync(
-                tv, new TvDirectUse(session.UserId, tvId, session.AgentSlug, tvKeys.Value, tvTexts.Value, reason ?? "closed", null, null), cancellationToken);
+            // Publica na outbox na MESMA transação da auditoria (se houver): se o processo cair entre o commit e o consumo,
+            // a outbox garante a entrega ("pelo menos uma vez") e o consumidor TV trata duplicatas.
+            var now = DateTimeOffset.UtcNow;
+            await events.PublishAsync(new TvDirectUseRecorded(
+                IdGenerator.NewId(),
+                now,
+                session.UserId,
+                tvId,
+                session.AgentSlug,
+                tvKeys.Value,
+                tvTexts.Value,
+                reason ?? "closed",
+                null,
+                null), cancellationToken);
         }
     }
 }
