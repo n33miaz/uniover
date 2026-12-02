@@ -581,7 +581,12 @@ class ScreenSession:
                     reply({"sdp": await self.answer(offer.sdp)})
             except TimeoutError:
                 # Prazo da sessão vencido durante a negociação do SDP: avisa o pai.
-                reply({"error": "Tempo limite da negociação de tela excedido.", "code": "init_timeout"})
+                reply(
+                    {
+                        "error": "Tempo limite da negociação de tela excedido.",
+                        "code": "init_timeout",
+                    }
+                )
                 return
             except Exception as exc:
                 _log.error("falha ao processar oferta SDP: %s", type(exc).__name__)

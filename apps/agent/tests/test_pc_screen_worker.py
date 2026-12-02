@@ -341,7 +341,10 @@ async def test_worker_closes_when_the_screen_deadline_expires(
 async def test_worker_reports_init_timeout_during_sdp_negotiation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Quando o prazo da sessão vence durante a negociação do SDP, o worker deve reportar init_timeout."""
+    """
+    Quando o prazo da sessão vence durante a negociação do SDP,
+    o worker deve reportar init_timeout.
+    """
     loop = asyncio.get_running_loop()
     now = loop.time()
     monkeypatch.setattr(loop, "time", lambda: now)
