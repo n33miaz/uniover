@@ -763,6 +763,7 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
             .GetBoolean().Should().BeTrue();
         await using var newConnection = await app.ConnectAsync(newAgent);
         await newConnection.SendHelloAsync("2.0.0", "tv.remote", "tv.kind.samsung", "tv.maintenance.v1");
+        (await TvApp.NextCommandAsync(newConnection)).GetProperty("body").GetProperty("maintenanceEnabled").GetBoolean().Should().BeFalse();
 
         using (var moved = await app.SendAsync(HttpMethod.Patch, $"/api/v1/tv/tvs/{tvId}", new { agentSlug = newAgent.Slug }))
         {

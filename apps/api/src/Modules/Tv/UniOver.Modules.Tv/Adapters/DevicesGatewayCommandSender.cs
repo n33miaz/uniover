@@ -34,7 +34,8 @@ internal sealed class DevicesGatewayCommandSender(IAgentGateway gateway, TimePro
         ArgumentNullException.ThrowIfNull(message);
 
         var started = time.GetTimestamp();
-        var result = await gateway.SendAsync(agentId, new OutboundMessage(message.Type, message.Body), cancellationToken);
+        var outbound = new OutboundMessage(message.Type, message.Body) { RequiredSessionId = message.RequiredSessionId };
+        var result = await gateway.SendAsync(agentId, outbound, cancellationToken);
         var elapsed = Elapsed(started);
         return result.IsSuccess ? TvSendOutcome.Ok(elapsed) : Map(result.Error.Code, elapsed);
     }

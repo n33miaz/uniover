@@ -211,11 +211,14 @@ internal sealed partial class AgentGateway(
     {
         var delivery = message.Delivery;
         // Com a sessão de pé, o envelope acabou de ser montado: o `ts` dele já é o da saída.
-        if (connections.TryGet(agentId, out var connected)
-            && (pending is null || pending.TryBeginSend(connected))
-            && await connected.SendAsync(envelope.Json, droppable, cancellationToken))
+        if (connections.TryGet(agentId, out var connected))
         {
-            return true;
+            if (message.RequiredSessionId is { } expected && !connections.IsCurrent(connected, expected))
+                return false;
+
+            if ((pending is null || pending.TryBeginSend(connected))
+                && await connected.SendAsync(envelope.Json, droppable, cancellationToken))
+                return true;
         }
 
         // Quem age no PC ao vivo (mouse, teclado, energia) só espera uma volta MUITO curta e só se o agente acabou de cair
@@ -248,6 +251,7 @@ internal sealed partial class AgentGateway(
 
         // Depois da espera, o carimbo é refeito: a idade da tecla conta da saída para o agente, não do pedido.
         return session is not null
+            && (message.RequiredSessionId is not { } expectedSession || connections.IsCurrent(session, expectedSession))
             && (pending is null || pending.TryBeginSend(session))
             && await session.SendAsync(Restamp(agentId, message, envelope), droppable, cancellationToken);
     }

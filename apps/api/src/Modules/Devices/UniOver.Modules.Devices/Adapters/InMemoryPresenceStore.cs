@@ -18,7 +18,7 @@ internal sealed class InMemoryPresenceStore(TimeProvider time, IOptions<DevicesT
 
     public AgentPresenceInfo MarkConnected(string agentId, DateTimeOffset now)
     {
-        var info = new AgentPresenceInfo(agentId, true, now, null, [], null);
+        var info = new AgentPresenceInfo(agentId, true, now, null, [], null) { SessionId = Guid.NewGuid() };
         lock (_gate)
         {
             _agents[agentId] = info;

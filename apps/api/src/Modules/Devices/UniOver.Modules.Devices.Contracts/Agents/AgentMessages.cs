@@ -24,6 +24,9 @@ public sealed record OutboundMessage(
 {
     /// <summary>Identificador reservado quando o chamador precisa correlacionar dados antes do envio.</summary>
     public Guid? RequestId { get; init; }
+
+    /// <summary>Quando informada, somente essa sessão pode receber o corpo preparado pelo módulo.</summary>
+    public Guid? RequiredSessionId { get; init; }
 }
 
 /// <summary>Como o gateway trata a mensagem quando não há sessão viva com o agente.</summary>
