@@ -108,6 +108,17 @@ internal sealed partial class TvLinkWatcher(
         {
             _bindings[tvId] = new Binding(agentSlug);
             RemoveOtherAgents(tvId, agentSlug);
+            DetachOtherTv(tvId, agentSlug);
+        }
+    }
+
+    /// <summary>Descarta o vínculo e a vigia de uma TV removida.</summary>
+    public void Remove(Guid tvId)
+    {
+        lock (_gate)
+        {
+            _bindings[tvId] = new Binding(null);
+            RemoveOtherAgents(tvId, null);
         }
     }
 
@@ -157,11 +168,7 @@ internal sealed partial class TvLinkWatcher(
             {
                 if (current is null)
                 {
-                    lock (_gate)
-                    {
-                        _bindings[tvId] = new Binding(null);
-                        RemoveOtherAgents(tvId, null);
-                    }
+                    Remove(tvId);
                 }
                 else
                 {
@@ -197,20 +204,18 @@ internal sealed partial class TvLinkWatcher(
         if (_watchedAgents.TryGetValue(tvId, out var knownAgent)
             && string.Equals(knownAgent, agentSlug, StringComparison.Ordinal)
             && _watched.TryGetValue(agentSlug, out var known)
-            && known.TvId == tvId
-            && string.Equals(known.LinkState, view.Link?.State, StringComparison.Ordinal))
+            && known.TvId == tvId)
         {
+            if (!string.Equals(known.LinkState, view.Link?.State, StringComparison.Ordinal))
+            {
+                _watched[agentSlug] = known with { LinkState = view.Link?.State };
+            }
+
             return;
         }
 
         RemoveOtherAgents(tvId, agentSlug);
-        if (_watched.TryGetValue(agentSlug, out var previous) && previous.TvId != tvId
-            && _watchedAgents.TryGetValue(previous.TvId, out var previousAgent)
-            && string.Equals(previousAgent, agentSlug, StringComparison.Ordinal))
-        {
-            _watchedAgents.Remove(previous.TvId);
-        }
-
+        DetachOtherTv(tvId, agentSlug);
         _watched[agentSlug] = new Watched(tvId, view.Link?.State);
         _watchedAgents[tvId] = agentSlug;
     }
@@ -222,6 +227,19 @@ internal sealed partial class TvLinkWatcher(
         {
             _watched.Remove(watchedAgent);
             _watchedAgents.Remove(tvId);
+        }
+    }
+
+    private void DetachOtherTv(Guid tvId, string agentSlug)
+    {
+        if (_watched.TryGetValue(agentSlug, out var previous) && previous.TvId != tvId)
+        {
+            _watched.Remove(agentSlug);
+            if (_watchedAgents.TryGetValue(previous.TvId, out var previousAgent)
+                && string.Equals(previousAgent, agentSlug, StringComparison.Ordinal))
+            {
+                _watchedAgents.Remove(previous.TvId);
+            }
         }
     }
 
