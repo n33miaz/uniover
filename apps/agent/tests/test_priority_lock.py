@@ -1,8 +1,6 @@
 """Uma trava com duas filas: o que a pessoa faz agora passa à frente da manutenção."""
 
 import asyncio
-import time
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -223,6 +221,7 @@ class TestPriorityLock:
             t_urgent2 = asyncio.create_task(urgent_task("urgent2"))
             await asyncio.sleep(0)
 
+            await asyncio.gather(t_normal1, t_urgent1)
             await asyncio.gather(t_normal2, t_urgent2)
             return order
 
@@ -370,7 +369,8 @@ class TestPriorityLock:
             return order
 
         order = asyncio.run(run())
-        # Normal segura a trava até sair do async with; urgente entra na fila e pega quando normal libera
+        # Normal segura a trava até sair do async with;
+        # urgente entra na fila e pega quando normal libera
         assert order == ["normal", "urgent"]
 
     def test_locked_property(self) -> None:
