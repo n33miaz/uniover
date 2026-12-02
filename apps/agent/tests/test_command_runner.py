@@ -25,17 +25,17 @@ from uniover_agent.ports import Clock, Sender, TransportError
 
 class FakePowerIds(PowerIds):
     def __init__(self) -> None:
-        self._ids: set[str] = set()
+        self._seen: set[str] = set()
         self.persisted = 0
 
     def add(self, command_id: str) -> None:
-        self._ids.add(command_id)
+        self._seen.add(command_id)
 
     def has(self, command_id: str) -> bool:
-        return command_id in self._ids
+        return command_id in self._seen
 
     def clear(self) -> None:
-        self._ids.clear()
+        self._seen.clear()
 
     async def persist(self) -> None:
         self.persisted += 1
@@ -159,7 +159,7 @@ class TestCommandRunner:
             envelopes,
             sender,
             power,
-            lambda c, r: remembered.setdefault(c.id, r),
+            lambda c, r: remembered.__setitem__(c.id, r),
             silent_types={"pc.pointer.v1"},
         )
         cmd = Command(id=str(uuid.uuid4()), type="pc.pointer.v1", body={"x": 1, "y": 2})
@@ -201,9 +201,11 @@ class TestCommandRunner:
     async def test_respond_callback_used(self, runner: CommandRunner) -> None:
         cmd_id = str(uuid.uuid4())
         cmd = Command(id=cmd_id, type="tv.key.v1", body={"key": "VOLUME_UP"})
-        responded: list[tuple[Command, CommandResult, Callable | None]] = []
+        responded: list[tuple[Command, CommandResult, Callable[..., Any] | None]] = []
 
-        def respond(command: Command, result: CommandResult, reply: Callable | None) -> None:
+        def respond(
+            command: Command, result: CommandResult, reply: Callable[..., Any] | None
+        ) -> None:
             responded.append((command, result, reply))
 
         await runner.execute(cmd, respond=respond)
@@ -224,7 +226,7 @@ class TestCommandRunner:
 
         hc = HandleCommand({"tv.key.v1": failing_handler}, clock)
         runner = CommandRunner(
-            hc, envelopes, sender, power, lambda c, r: remembered.setdefault(c.id, r)
+            hc, envelopes, sender, power, lambda c, r: remembered.__setitem__(c.id, r)
         )
         cmd_id = str(uuid.uuid4())
         cmd = Command(id=cmd_id, type="tv.key.v1", body={"key": "VOLUME_UP"})
