@@ -234,7 +234,7 @@ class TestPriorityLock:
         clock = FakeClock()
         lock = PriorityLock(monotonic=clock)
 
-        async def run() -> None:
+        async def run() -> list[str]:
             order: list[str] = []
             holder_can_release = asyncio.Event()
 
@@ -276,7 +276,7 @@ class TestPriorityLock:
         clock = FakeClock()
         lock = PriorityLock(monotonic=clock)
 
-        async def run() -> None:
+        async def run() -> list[str]:
             order: list[str] = []
             holder_can_release = asyncio.Event()
 

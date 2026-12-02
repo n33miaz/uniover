@@ -1,6 +1,7 @@
 """Estado da auto-atualização para a tela do dono: limpeza dos dados e aviso de checagem."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -60,9 +61,16 @@ class FakeTransport(Transport):
             raise self.error
         self.sent.append(message)
 
-    async def incoming(self):
+    async def incoming(self) -> AsyncIterator[str | bytes]:
         if False:
             yield
+
+    @property
+    def connected(self) -> bool:
+        return self._connected
+
+    async def close(self) -> None:
+        self._connected = False
 
 
 class FakeUpdateSource(UpdateStatusSource):
