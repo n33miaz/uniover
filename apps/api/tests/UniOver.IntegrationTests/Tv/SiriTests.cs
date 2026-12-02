@@ -500,11 +500,25 @@ public sealed class SiriTests(PostgresFixture postgres)
     [Theory]
     [InlineData(null)]
     [InlineData("")]
+    public async Task AMissingKey_Returns400_WithoutAuditOrCommand(string? token)
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var setup = await SetUpAsync(app);
+        await using var agent = await app.ConnectAndWaitAsync();
+
+        using var response = await TriggerAsync(app, token, new { tv = setup.TvId, action = "volume_up" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await using var db = app.Db();
+        (await db.CommandAudit.CountAsync(Ct)).Should().Be(0, "sem conta reconhecida não há de quem registrar");
+    }
+
+    [Theory]
     [InlineData("lixo")]
     [InlineData("atalho_")]
     [InlineData("atalho_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
     [InlineData("uo_dev_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
-    public async Task AMissingOrUnknownKey_Returns401_WithoutAuditOrCommand(string? token)
+    public async Task AWrongKey_Returns401_WithoutAuditOrCommand(string token)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var setup = await SetUpAsync(app);

@@ -220,8 +220,17 @@ internal static class SiriCommandEndpoint
     private static async Task<IResult> HandleAsync(
         HttpContext http, SiriCommandHandler handler, CancellationToken cancellationToken, SiriCommandRequest? request = null)
     {
+        // 400 quando a chave está ausente (cabeçalho não enviado); 401 quando está presente mas é inválida.
+        if (!http.Request.Headers.TryGetValue(SiriHeaders.Token, out var tokenValues))
+        {
+            return ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["token"] = ["Cabeçalho X-Atalho-Token obrigatório."],
+            });
+        }
+
         var result = await handler.HandleAsync(
-            http.Request.Headers[SiriHeaders.Token].ToString(), request, TvHttp.ClientOf(http), cancellationToken);
+            tokenValues.ToString(), request, TvHttp.ClientOf(http), cancellationToken);
 
         return result.Status switch
         {
