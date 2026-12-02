@@ -1,8 +1,9 @@
 """O modo da TV (`off`, `standby`, `sleep`) e a presença que o agente observa."""
 
 import asyncio
+import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -162,6 +163,37 @@ async def test_the_driver_can_say_the_tv_is_in_standby() -> None:
     assert rig.status() == "standby"
 
 
+@pytest.mark.parametrize(
+    ("remote_class", "mode"), [(FakeTvRemote, "off"), (StandbyRemote, "standby")]
+)
+async def test_the_same_mode_logs_the_control_session_and_rest_probe_separately(
+    remote_class: type[FakeTvRemote],
+    mode: Literal["off", "standby"],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="uniover_agent.core.tv.presence")
+    rig = Rig(remote_class(), hibernate_seconds=100)
+    await rig.manager.wake()
+    rig.remote.push_power(False)
+    assert rig.states[-1].mode == mode
+
+    rig.clock.advance(100)
+    assert await rig.manager.hibernate_if_idle()
+    kept = rig.manager.snapshot()
+    assert kept == TvState("unknown", None, None, "hibernating", mode=mode)
+    rig.states.clear()
+
+    rig.manager.note_probe(mode)
+    rig.manager.note_probe(mode)
+    assert rig.manager.snapshot() == kept
+    assert rig.states == []
+
+    messages = [message for message in caplog.messages if f"presença da TV: {mode} (" in message]
+    assert len(messages) == 2
+    assert "Origem: leitura da sessão de controle" in messages[0]
+    assert "Origem: sondagem REST" in messages[1]
+
+
 async def test_a_power_reading_from_an_earlier_connection_is_not_power() -> None:
     rig = Rig()
     await rig.manager.wake()
@@ -282,14 +314,21 @@ async def test_the_sleep_screen_is_reported_as_sleep() -> None:
     await rig.manager.settle()
 
 
-async def test_the_sleep_screen_opened_by_adb_is_reported_while_the_remote_hibernates() -> None:
+async def test_the_sleep_screen_opened_by_adb_is_reported_while_the_remote_hibernates(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="uniover_agent.core.tv.presence")
     rig = Rig()
     rig.manager.sleep_screen_opened(PACKAGE, None)
     assert rig.states[-1].connection == "hibernating"
     assert rig.states[-1].mode == "sleep"
     assert rig.status() == "sleep"
+    rig.manager.note_probe("reachable")
     await rig.manager.wake()
     assert rig.mode() == "sleep"
+    messages = [message for message in caplog.messages if "presença da TV: sleep (" in message]
+    assert len(messages) == 1
+    assert "Origem: abertura via ADB" in messages[0]
 
 
 async def test_sleep_confirmed_by_adb_preserves_a_failed_remote_connection() -> None:
@@ -648,7 +687,13 @@ async def test_mode_is_sent_when_accepted(mode: TvMode) -> None:
     assert "mode" not in transport.sent[0]["body"]
     assert await features.refresh()
     await publisher.announce(state)
-    assert transport.sent[1]["body"]["mode"] == mode
+    assert transport.sent[1]["body"] == {
+        "power": "unknown",
+        "volume": None,
+        "app": None,
+        "connection": "hot",
+        "mode": mode,
+    }
     await publisher.announce(TvState("unknown", None, None, "hot"))
     assert "mode" not in transport.sent[2]["body"]
     advertised = frozenset()
