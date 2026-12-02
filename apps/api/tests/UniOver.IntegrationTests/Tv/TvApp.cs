@@ -67,6 +67,9 @@ internal sealed record TvAppOptions
 
     /// <summary>Troca ou acrescenta serviços do host de teste (por exemplo, uma auditoria que falha de propósito).</summary>
     public Action<IServiceCollection>? ConfigureServices { get; init; }
+
+    /// <summary>Prazo de graça da presença em memória (0 nos testes comuns para a queda valer na hora).</summary>
+    public int PresenceGraceSeconds { get; init; }
 }
 
 /// <summary>Os eventos de integração que um assinante de teste recebeu da outbox do módulo Tv.</summary>
@@ -148,6 +151,8 @@ internal sealed class TvApp : IAsyncDisposable
 
     public IServiceProvider Services => _factory.Services;
 
+    public WebApplicationFactory<Program> SecondInstance() => _factory.WithWebHostBuilder(_ => { });
+
     public string SigningKey { get; private init; } = string.Empty;
 
     /// <summary>Token de acesso de outro usuário (a conta é única, então ele é assinado com a chave do teste).</summary>
@@ -203,8 +208,8 @@ internal sealed class TvApp : IAsyncDisposable
             ["Modules:Identity:Passkeys:RpId"] = "localhost",
             ["Modules:Identity:Passkeys:Origins:0"] = "https://localhost",
             ["Modules:Devices:Pairing:RequireStepUp"] = "false",
-            // Sem graça de presença: estes testes conferem a queda na hora.
-            ["Modules:Devices:Transport:PresenceGraceSeconds"] = "0",
+            // Sem graça de presença por padrão: os testes comuns conferem a queda na hora.
+            ["Modules:Devices:Transport:PresenceGraceSeconds"] = options.PresenceGraceSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["RateLimiting:login:Permitted"] = "100000",
             ["RateLimiting:refresh:Permitted"] = "100000",
             ["RateLimiting:pairing:Permitted"] = "100000",
@@ -305,7 +310,7 @@ internal sealed class TvApp : IAsyncDisposable
 
     public async Task<HttpResponseMessage> SendAsync(
         HttpMethod method, string url, object? body = null, string? bearer = "", string? forwardedFor = ClientIp, string? userAgent = UserAgentText,
-        Guid? idempotencyKey = null)
+        Guid? idempotencyKey = null, HttpClient? client = null)
     {
         using var request = new HttpRequestMessage(method, url);
         if (body is not null)
@@ -335,7 +340,7 @@ internal sealed class TvApp : IAsyncDisposable
             request.Headers.Add("Idempotency-Key", (idempotencyKey ?? Guid.NewGuid()).ToString());
         }
 
-        return await Client.SendAsync(request, TestContext.Current.CancellationToken);
+        return await (client ?? Client).SendAsync(request, TestContext.Current.CancellationToken);
     }
 
     public Task<HttpResponseMessage> PostAsync(string url, object? body = null, string? bearer = "") =>

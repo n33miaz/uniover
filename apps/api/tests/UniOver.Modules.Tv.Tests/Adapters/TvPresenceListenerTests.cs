@@ -1,9 +1,13 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Features.Cleanup;
 using UniOver.Modules.Tv.Ports;
 using UniOver.Modules.Tv.Tests.Support;
 
@@ -162,6 +166,117 @@ public class TvPresenceListenerTests
         line.Exception.Should().BeNull("a exceção inteira carrega a mensagem do driver");
         line.Message.Should().Contain(nameof(InvalidOperationException));
         logger.Everything.Should().NotContain("ep-segredo").And.NotContain("senha-do-banco");
+    }
+
+    [Fact]
+    public async Task CleanupDelivery_CoalescesConcurrentAnnouncementsPerAgent_IntoAtMostOneInFlightAndOneRedelivery()
+    {
+        var publisher = new BlockingCleanupPublisher();
+        using var provider = new ServiceCollection()
+            .AddSingleton<ITvCleanupSettingsPublisher>(publisher)
+            .BuildServiceProvider();
+        var listener = new TvPresenceListener(
+            new Resolver(Saved("pc-novo")), new InMemoryTvStateStore(), new Stream(),
+            NullLogger<TvPresenceListener>.Instance, provider.GetRequiredService<IServiceScopeFactory>());
+
+        var info = new AgentPresenceInfo(
+            "pc-novo", true, DateTimeOffset.UtcNow, "2.0.0", [CleanupSettingsPublisher.Capability], null);
+
+        for (var i = 0; i < 10; i++)
+        {
+            listener.OnPresenceChanged(info with { AgentVersion = $"2.0.{i}" });
+        }
+
+        await WaitAsync(() => publisher.EnteredCount == 1);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        publisher.EnteredCount.Should().Be(1, "no máximo uma entrega fica em voo por agente");
+        publisher.MaxConcurrentFor("pc-novo").Should().Be(1);
+
+        publisher.ReleaseFirst();
+        await WaitAsync(() => publisher.CompletedCount == 2);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        publisher.EnteredCount.Should().Be(2, "todos os anúncios intermediários coalescem numa única reentrega");
+        publisher.MaxConcurrentFor("pc-novo").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CleanupDelivery_DifferentAgentsDeliverConcurrently_WithoutBlockingEachOther()
+    {
+        var publisher = new BlockingCleanupPublisher();
+        using var provider = new ServiceCollection()
+            .AddSingleton<ITvCleanupSettingsPublisher>(publisher)
+            .BuildServiceProvider();
+        var listener = new TvPresenceListener(
+            new Resolver(TvAgentBinding.NotConfigured), new InMemoryTvStateStore(), new Stream(),
+            NullLogger<TvPresenceListener>.Instance, provider.GetRequiredService<IServiceScopeFactory>());
+
+        listener.OnPresenceChanged(new AgentPresenceInfo(
+            "pc-um", true, DateTimeOffset.UtcNow, "2.0.0", [CleanupSettingsPublisher.Capability], null));
+        listener.OnPresenceChanged(new AgentPresenceInfo(
+            "pc-dois", true, DateTimeOffset.UtcNow, "2.0.0", [CleanupSettingsPublisher.Capability], null));
+
+        await WaitAsync(() => publisher.EnteredCount == 2);
+        publisher.CurrentAgents.Should().BeEquivalentTo(["pc-um", "pc-dois"]);
+
+        publisher.ReleaseAll();
+        await WaitAsync(() => publisher.CompletedCount == 2);
+    }
+
+    private sealed class BlockingCleanupPublisher : ITvCleanupSettingsPublisher
+    {
+        private readonly TaskCompletionSource _firstRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _allRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ConcurrentDictionary<string, int> _inFlight = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, int> _maxInFlight = new(StringComparer.Ordinal);
+        private int _entered;
+        private int _completed;
+
+        public int EnteredCount => Volatile.Read(ref _entered);
+        public int CompletedCount => Volatile.Read(ref _completed);
+        public IReadOnlyCollection<string> CurrentAgents => [.. _inFlight.Where(kv => kv.Value > 0).Select(kv => kv.Key)];
+
+        public int MaxConcurrentFor(string agentSlug) => _maxInFlight.GetValueOrDefault(agentSlug);
+
+        public void ReleaseFirst() => _firstRelease.TrySetResult();
+
+        public void ReleaseAll()
+        {
+            _firstRelease.TrySetResult();
+            _allRelease.TrySetResult();
+        }
+
+        public async Task PublishAsync(string? agentSlug = null, CancellationToken cancellationToken = default)
+        {
+            var slug = agentSlug ?? string.Empty;
+            var current = _inFlight.AddOrUpdate(slug, 1, (_, c) => c + 1);
+            _maxInFlight.AddOrUpdate(slug, current, (_, max) => Math.Max(max, current));
+            try
+            {
+                var order = Interlocked.Increment(ref _entered);
+                if (order == 1)
+                {
+                    await _firstRelease.Task.WaitAsync(cancellationToken);
+                }
+                else if (order == 2 && !_allRelease.Task.IsCompleted && _firstRelease.Task.IsCompleted)
+                {
+                    // Segunda entrega da coalescência só completa quando solta; no teste de agentes distintos ambas esperam.
+                }
+
+                if (_inFlight.Count > 1 && !_allRelease.Task.IsCompleted)
+                {
+                    await _allRelease.Task.WaitAsync(cancellationToken);
+                }
+            }
+            finally
+            {
+                _inFlight.AddOrUpdate(slug, 0, (_, c) => c - 1);
+                Interlocked.Increment(ref _completed);
+            }
+        }
+
+        public Task ReconcileAsync(string agentSlug, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private static async Task WaitAsync(Func<bool> condition)

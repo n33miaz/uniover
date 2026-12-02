@@ -26,6 +26,8 @@ internal sealed partial class TvPresenceListener(
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, Task> _pending = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _cleanupInFlight = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _cleanupRedeliver = new(StringComparer.Ordinal);
 
     public void OnPresenceChanged(AgentPresenceInfo info)
     {
@@ -35,7 +37,7 @@ internal sealed partial class TvPresenceListener(
             && (info.Capabilities.Contains(CleanupSettingsPublisher.Capability, StringComparer.Ordinal)
                 || info.Capabilities.Contains(CleanupSettingsPublisher.MaintenanceCapability, StringComparer.Ordinal)))
         {
-            _ = PublishCleanupSettingsAsync(info.AgentId);
+            ScheduleCleanupDelivery(info.AgentId);
         }
 
         if (scopes is null && agents.TryGetLast(out var binding))
@@ -58,6 +60,42 @@ internal sealed partial class TvPresenceListener(
     {
         await previous;
         await ApplyAfterReadAsync(info);
+    }
+
+    private void ScheduleCleanupDelivery(string agentSlug)
+    {
+        bool start;
+        lock (_gate)
+        {
+            start = _cleanupInFlight.Add(agentSlug);
+            if (!start)
+            {
+                // Anúncios repetidos (como vários hellos seguidos) viram no máximo uma reentrega após a atual.
+                _cleanupRedeliver.Add(agentSlug);
+            }
+        }
+
+        if (start)
+        {
+            _ = RunCleanupDeliveriesAsync(agentSlug);
+        }
+    }
+
+    private async Task RunCleanupDeliveriesAsync(string agentSlug)
+    {
+        while (true)
+        {
+            await PublishCleanupSettingsAsync(agentSlug);
+
+            lock (_gate)
+            {
+                if (!_cleanupRedeliver.Remove(agentSlug))
+                {
+                    _cleanupInFlight.Remove(agentSlug);
+                    return;
+                }
+            }
+        }
     }
 
     private async Task PublishCleanupSettingsAsync(string agentSlug)

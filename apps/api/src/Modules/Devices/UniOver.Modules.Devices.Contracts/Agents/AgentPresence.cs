@@ -63,7 +63,12 @@ public sealed record AgentPresenceInfo(
     [property: JsonIgnore] AgentHostInfo? Host = null,
     [property: JsonIgnore] AgentUpdateInfo? Update = null,
     [property: JsonIgnore] DateTimeOffset? HelloAt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Health = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Health = null)
+{
+    /// <summary>Identidade da conexão local que originou as capacidades. Uma reconexão recebe outra identidade.</summary>
+    [JsonIgnore]
+    public Guid? SessionId { get; init; }
+}
 
 /// <summary>Consulta a presença dos agentes (a escrita é do Devices).</summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716", Justification = "O nome Get da consulta é parte do contrato público pedido pela tarefa.")]

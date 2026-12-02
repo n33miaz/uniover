@@ -5,7 +5,10 @@ using UniOver.Modules.Tv.Domain;
 namespace UniOver.Modules.Tv.Ports;
 
 /// <summary>Uma mensagem para o agente: só o <c>type</c> do contrato e o corpo (o envelope é do Devices).</summary>
-public sealed record TvMessage(string Type, JsonElement Body);
+public sealed record TvMessage(string Type, JsonElement Body)
+{
+    public Guid? RequiredSessionId { get; init; }
+}
 
 public enum TvSendStatus
 {

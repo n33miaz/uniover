@@ -347,13 +347,14 @@ internal sealed class AgentConnections(
         }
     }
 
-    public bool IsCurrent(IAgentSession session)
+    public bool IsCurrent(IAgentSession session, Guid? requiredSessionId = null)
     {
         lock (_gate)
         {
             return !_revokedAgents.Contains(session.AgentId)
                 && _sessions.TryGetValue(session.AgentId, out var current)
-                && ReferenceEquals(current, session);
+                && ReferenceEquals(current, session)
+                && (requiredSessionId is null || presence.Get(session.AgentId)?.SessionId == requiredSessionId);
         }
     }
 
