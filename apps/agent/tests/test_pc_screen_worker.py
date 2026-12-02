@@ -338,6 +338,69 @@ async def test_worker_closes_when_the_screen_deadline_expires(
         await asyncio.gather(task, return_exceptions=True)
 
 
+async def test_worker_reports_init_timeout_during_sdp_negotiation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Quando o prazo da sessão vence durante a negociação do SDP, o worker deve reportar init_timeout."""
+    loop = asyncio.get_running_loop()
+    now = loop.time()
+    monkeypatch.setattr(loop, "time", lambda: now)
+    monkeypatch.setattr(pc_screen_worker, "monotonic", lambda: now)
+    # Prazo curto: 1 segundo
+    offer = Offer("oferta", "bilhete-de-teste", 10, 1)
+    # Cria a sessão diretamente com o offer correto (o helper session() usa lifetime=60)
+    connection = SimpleNamespace(_nominated={1: SimpleNamespace(remote_addr=("192.168.1.6", 1234))})
+    measure = ScreenSession(offer)
+    measure.peer = SimpleNamespace(
+        connectionState="connected",
+        sctp=SimpleNamespace(
+            transport=SimpleNamespace(transport=SimpleNamespace(_connection=connection))
+        ),
+    )
+    channel = Channel()
+    measure.adopt(channel)
+    peer_closed = asyncio.Event()
+    answer_started = asyncio.Event()
+
+    async def close_peer() -> None:
+        peer_closed.set()
+
+    # A resposta do SDP nunca retorna (bloqueia até o timeout do deadline).
+    async def slow_answer(_sdp: str) -> str:
+        answer_started.set()
+        await asyncio.Event().wait()  # Bloqueia indefinidamente
+        return "resposta"
+
+    @asynccontextmanager
+    async def viewing() -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(measure.peer, "close", close_peer, raising=False)
+    monkeypatch.setattr(measure, "answer", slow_answer)
+    channel.message(k="auth", token=offer.token)
+    replies: list[dict[str, str]] = []
+    task = asyncio.create_task(
+        measure.run(offer, asyncio.Event(), replies.append, viewing, Probes())
+    )
+    try:
+        await answer_started.wait()
+        # Avança o tempo virtual para além do deadline (1s)
+        now = measure.deadline + 0.1
+        # Cede controle para o loop processar o timeout
+        for _ in range(10):
+            await asyncio.sleep(0)
+        assert task.done()
+        await task
+        assert peer_closed.is_set()
+        # Deve reportar init_timeout, não ficar em silêncio (o que causaria init_failed no pai).
+        assert len(replies) == 1
+        assert replies[0]["code"] == "init_timeout"
+        assert "Tempo limite" in replies[0]["error"]
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 async def test_worker_reports_sdp_syntax_error_diagnostic(monkeypatch: pytest.MonkeyPatch) -> None:
     offer = Offer("oferta-invalida", "bilhete-de-teste", 10, 60)
     measure, _ = session("192.168.1.6")
