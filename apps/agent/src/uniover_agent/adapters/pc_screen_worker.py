@@ -575,42 +575,47 @@ class ScreenSession:
         probes: Probes | None = None,
     ) -> None:
         async def connect_and_stream() -> None:
+            # Prazo para a negociação do SDP (handshake).
             try:
                 async with asyncio.timeout_at(self.deadline):
-                    try:
-                        reply({"sdp": await self.answer(offer.sdp)})
-                    except Exception as exc:
-                        _log.error("falha ao processar oferta SDP: %s", type(exc).__name__)
-                        code = (
-                            "sdp_syntax"
-                            if isinstance(exc, (ValueError, TypeError))
-                            else "sdp_failed"
-                        )
-                        reply({"error": "Não foi possível aceitar a oferta da tela.", "code": code})
-                        return
-                    try:
-                        probes_instance = (
-                            Probes(list_monitors, read_cursor, read_state)
-                            if probes is None
-                            else probes
-                        )
-                        await self.stream(
-                            capture_frame,
-                            private_bytes,
-                            viewing,
-                            probes_instance,
-                        )
-                    except ScreenIndicatorError as exc:
-                        reply(_failure(TRAY_UNAVAILABLE, exc))
-                    except TimeoutError:
-                        # Espera de autorização ou de pedido vencida: fim normal, sem erro.
-                        raise
-                    except Exception as exc:
-                        reply(_failure("capture_error", exc))
-                        self.closed.set()
-                        raise
+                    reply({"sdp": await self.answer(offer.sdp)})
             except TimeoutError:
-                _log.info("tempo limite da transmissão de tela atingido")
+                # Prazo da sessão vencido durante a negociação do SDP: avisa o pai.
+                reply({"error": "Tempo limite da negociação de tela excedido.", "code": "init_timeout"})
+                return
+            except Exception as exc:
+                _log.error("falha ao processar oferta SDP: %s", type(exc).__name__)
+                code = (
+                    "sdp_syntax"
+                    if isinstance(exc, (ValueError, TypeError))
+                    else "sdp_failed"
+                )
+                reply({"error": "Não foi possível aceitar a oferta da tela.", "code": code})
+                return
+
+            # Prazo para a transmissão de quadros (streaming).
+            try:
+                async with asyncio.timeout_at(self.deadline):
+                    probes_instance = (
+                        Probes(list_monitors, read_cursor, read_state)
+                        if probes is None
+                        else probes
+                    )
+                    await self.stream(
+                        capture_frame,
+                        private_bytes,
+                        viewing,
+                        probes_instance,
+                    )
+            except TimeoutError:
+                # Prazo da sessão vencido durante o streaming: fim normal, sem erro.
+                return
+            except ScreenIndicatorError as exc:
+                reply(_failure(TRAY_UNAVAILABLE, exc))
+            except Exception as exc:
+                reply(_failure("capture_error", exc))
+                self.closed.set()
+                raise
 
         tasks = [
             asyncio.create_task(connect_and_stream()),

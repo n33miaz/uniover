@@ -21,6 +21,7 @@ _KNOWN_WORKER_CODES = {
     "capture_error",
     "dpi_failed",
     "init_failed",
+    "init_timeout",
     "invalid_offer",
     "offer_refused",
     "premature_exit",
@@ -226,7 +227,7 @@ class ScreenProcess:
             return ScreenWorkerSyntaxError
         if code in {"invalid_offer", "offer_refused"}:
             return ScreenWorkerRefusedError
-        if code in {"dpi_failed", "init_failed", "premature_exit", "unknown"}:
+        if code in {"dpi_failed", "init_failed", "init_timeout", "premature_exit", "unknown"}:
             return ScreenWorkerInitError
         return ScreenWorkerError
 
