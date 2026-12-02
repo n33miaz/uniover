@@ -1850,9 +1850,10 @@ test.describe('Estados', () => {
       disabledAt: null,
       permissions: ['module:training'],
     });
-    await page.goto('/pc');
+    await page.goto('/pc/tela');
     await expect(page).not.toHaveURL(/\/pc/);
-    expect(pc.denied).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Como usar a tela do PC' })).toHaveCount(0);
+    expect(pc.requests).toEqual([]);
   });
 
   test('convidada com a permissão do PC usa o módulo', async ({ page }) => {

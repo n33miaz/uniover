@@ -10,6 +10,7 @@ import {
   untracked,
 } from '@angular/core';
 import { Subject, firstValueFrom } from 'rxjs';
+import { problemOf } from '../auth/api-problem';
 import { APP_CONFIG } from '../config/app-config';
 import { PcAvailability } from '../modules/pc-availability';
 import { SessionState } from '../session/session-state';
@@ -291,11 +292,28 @@ function isDirectRevoked(error: unknown): boolean {
   return typeof type === 'string' && type.endsWith('/pc-direct-revoked');
 }
 
-/** O 403 `pc-direct-forbidden`: a pessoa não pode levar nada pelo canal (sem a permissão pedida ou sem a TV). */
-function isDirectForbidden(error: unknown): boolean {
-  if (!(error instanceof HttpErrorResponse) || error.status !== 403) return false;
-  const type = (error.error as { type?: unknown } | null)?.type;
-  return typeof type === 'string' && type.endsWith('/pc-direct-forbidden');
+/**
+ * Por que a API recusou a última oferta do canal do PC, quando o `type` estável diz: sem a permissão (`forbidden`) ou
+ * aparelho ainda não permitido pelo dono na tela do PC (`device-*`). Qualquer outra falha mantém `null`.
+ */
+export type DirectOfferRefusal =
+  'forbidden' | 'device-pending' | 'device-denied' | 'device-unknown';
+
+export function offerRefusalOf(error: unknown): DirectOfferRefusal | null {
+  const problem = problemOf(error);
+  if (problem?.status !== 403) return null;
+  switch (problem.kind) {
+    case 'pc-direct-forbidden':
+      return 'forbidden';
+    case 'pc-device-pending':
+      return 'device-pending';
+    case 'pc-device-denied':
+      return 'device-denied';
+    case 'pc-device-unknown':
+      return 'device-unknown';
+    default:
+      return null;
+  }
 }
 
 /** Um erro que a tela já sabe traduzir (`pcFailureOf`): o canal fala a língua das respostas da API. */
@@ -416,6 +434,9 @@ export class DirectChannel {
 
   /** O canal está aberto e o agente aceitou o token. */
   private readonly open = signal(false);
+  /** A recusa de permissão ou de aparelho da última tentativa de abrir o canal do PC (`null` quando aceito ou em outra falha). */
+  private readonly offerRefusal = signal<DirectOfferRefusal | null>(null);
+  readonly pcOfferRefusal = this.offerRefusal.asReadonly();
   /** Por onde os comandos saem agora, para o ponto de estado da tela. */
   readonly mode = computed<'direct' | 'cloud'>(() => (this.open() ? 'direct' : 'cloud'));
   /** O último tempo de ida e volta medido no canal (ms), ou `null`. */
@@ -446,6 +467,12 @@ export class DirectChannel {
         // Outra conta na aba: o canal era do PC da anterior.
         if (this.session.accountId() !== this.account) {
           this.account = this.session.accountId();
+          this.suspended = false;
+          this.revoked = false;
+          this.attempts = 0;
+          this.lastStalledRetryAt = Number.NEGATIVE_INFINITY;
+          this.clearBackoff();
+          this.offerRefusal.set(null);
           this.teardown('account', { quiet: true });
         }
         this.evaluate();
@@ -601,6 +628,7 @@ export class DirectChannel {
    */
   stop(owner: DirectOwner = 'pc'): void {
     this.owners.delete(owner);
+    if (!this.owners.has('pc')) this.offerRefusal.set(null);
     if (this.wanted) return;
     this.cleanup?.();
     this.cleanup = null;
@@ -608,6 +636,20 @@ export class DirectChannel {
     this.clearBackoff();
     this.attempts = 0;
     this.teardown('stopped', {});
+  }
+
+  /** Pede uma nova tentativa imediata (por exemplo, logo depois que este aparelho foi aprovado no PC). */
+  retryNow(): void {
+    if (!this.owners.has('pc')) return;
+    this.suspended = false;
+    this.revoked = false;
+    this.attempts = 0;
+    this.clearBackoff();
+    // Uma oferta conjunta pode ter aberto só a TV enquanto o aparelho ainda aguardava aprovação.
+    if (this.open() && this.desiredScopes().has('pc') && !this.grantedScopes().includes('pc')) {
+      this.teardown('rescope', {});
+    }
+    this.evaluate();
   }
 
   /** Movimento do dedo, já somado pela tela. O total acumulado cobre qualquer mensagem que se perca. */
@@ -766,6 +808,7 @@ export class DirectChannel {
     desired: ReadonlySet<DirectScope>,
   ): Promise<void> {
     this.connecting = true;
+    const account = this.account;
     let link: Link | null = null;
     try {
       const connection = factory();
@@ -787,18 +830,20 @@ export class DirectChannel {
       this.listen(link);
       await connection.setLocalDescription(await connection.createOffer());
       await gatherDirectIce(connection);
+      if (this.link !== link || this.session.accountId() !== account) return;
       const sdp = connection.localDescription?.sdp;
       if (!sdp) throw new Error('sem oferta');
       const answer = await this.signaling.offer(sdp, {
         scopes: [...desired],
         tvId: link.tvId,
       });
-      link.sessionId = answer.sessionId;
-      if (this.link !== link) {
+      if (this.link !== link || this.session.accountId() !== account) {
         // Fechou enquanto negociava: avisa a API (e o agente) que a sessão acabou.
         void this.signaling.close(answer.sessionId).catch(() => undefined);
         return;
       }
+      link.sessionId = answer.sessionId;
+      if (desired.has('pc') && this.owners.has('pc')) this.offerRefusal.set(null);
       await connection.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
       await this.opened(link);
       if (this.link !== link) return;
@@ -825,13 +870,18 @@ export class DirectChannel {
       // Uma tela abriu enquanto este canal negociava: se ela quer algo que ele não pediu, refaz agora.
       queueMicrotask(() => this.evaluate());
     } catch (error) {
-      if (isDirectRevoked(error) || isDirectForbidden(error)) this.markRevoked();
+      if ((link !== null && this.link !== link) || this.session.accountId() !== account) return;
+      const refusal = offerRefusalOf(error);
+      if (desired.has('pc') && this.owners.has('pc')) {
+        this.offerRefusal.set(refusal);
+      }
+      if (isDirectRevoked(error) || refusal === 'forbidden') this.markRevoked();
       if (link !== null && this.link === link) this.teardown('failed', {});
-      else if (link !== null) this.discard(link);
       this.scheduleRetry();
     } finally {
       this.connecting = false;
       this.readyWaiter = null;
+      if (link !== null && this.link !== link) this.evaluate();
     }
   }
 

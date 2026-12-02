@@ -116,6 +116,7 @@ function setup({ authorized = true, screenAvailable = true } = {}) {
   const parent = signal<string | null>('sessao-pc');
   const direct = {
     pcSessionId: parent,
+    pcOfferRefusal: signal<ReturnType<DirectChannel['pcOfferRefusal']>>(null),
     command: vi.fn<(type: string, body: Record<string, unknown>) => Promise<void>>(
       async () => undefined,
     ),
@@ -166,6 +167,7 @@ function setup({ authorized = true, screenAvailable = true } = {}) {
     createPeer,
     signaling,
     allowed,
+    accountId,
     parent,
     action,
     requests,
@@ -219,6 +221,50 @@ describe('Tela do PC (página)', () => {
     store.notice.set(null);
     fixture.detectChanges();
     expect(root.querySelector('.note')?.textContent).toContain('Aguardando o canal direto');
+  });
+
+  it.each([
+    ['device-pending', 'Para ver a tela, aprove este aparelho no PC.', true],
+    ['device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.', true],
+    ['device-denied', 'O PC não permitiu este aparelho a ver a tela.', false],
+    ['forbidden', 'O servidor não liberou a visualização da tela', false],
+  ] as const)('shows the guidance for a direct offer refused as %s', (kind, text, canRetry) => {
+    const { direct, parent, action, fixture, root } = setup();
+    parent.set(null);
+    direct.pcOfferRefusal.set(kind);
+    fixture.detectChanges();
+
+    expect(root.querySelector('.note[role="status"]')?.textContent).toContain(text);
+    expect(root.querySelector('button.retry') !== null).toBe(canRetry);
+    expect(action().disabled).toBe(true);
+  });
+
+  it('probes for approval once and enables viewing once the direct channel is ready', async () => {
+    const { direct, parent, store, action, fixture, root } = setup();
+    let approve!: () => void;
+    store.requestApproval.mockReturnValueOnce(
+      new Promise<null>((resolve) => {
+        approve = () => resolve(null);
+      }),
+    );
+    parent.set(null);
+    direct.pcOfferRefusal.set('device-pending');
+    fixture.detectChanges();
+
+    const retry = root.querySelector<HTMLButtonElement>('button.retry')!;
+    retry.click();
+    retry.click();
+    fixture.detectChanges();
+    expect(retry.disabled).toBe(true);
+    expect(store.requestApproval).toHaveBeenCalledTimes(1);
+
+    approve();
+    direct.pcOfferRefusal.set(null);
+    parent.set('sessao-aprovada');
+    await flush();
+    fixture.detectChanges();
+    expect(root.querySelector('button.retry')).toBeNull();
+    expect(action().disabled).toBe(false);
   });
 
   it('opens the screen tour on a first visit and reopens it from the temporary information button', () => {
@@ -579,7 +625,7 @@ describe('Tela do PC (página)', () => {
 
   it('keeps "PC bloqueado" as a stable notice, not a failure, when the PC closes the session after locking', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { fixture, peer, root, action, open } = setup();
+    const { accountId, fixture, peer, root, action, open } = setup();
     await open();
 
     peer.channel.receive('{"k":"s.state","state":"locked"}');
@@ -592,6 +638,10 @@ describe('Tela do PC (página)', () => {
     vi.advanceTimersByTime(30_000);
     fixture.detectChanges();
     expect(root.querySelector('.notice')?.textContent).toContain('PC bloqueado');
+
+    accountId.set('conta-2');
+    fixture.detectChanges();
+    expect(root.querySelector('.notice')).toBeNull();
   });
 
   it('still fails when the session closes without a locked state', async () => {
@@ -911,13 +961,25 @@ describe('Tela do PC (página)', () => {
       expect(peer.close).toHaveBeenCalled();
     });
 
-    it.each(['pc-device-denied', 'pc-device-pending', 'pc-device-unknown'])(
-      'says the PC did not allow the device on %s',
-      async (kind) => {
-        const { root } = await openRefused(refusal(403, kind));
-        expect(notice(root)).toContain('O PC não permitiu este aparelho');
-      },
-    );
+    it.each([
+      ['pc-device-denied', 'O PC não permitiu este aparelho'],
+      ['pc-device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
+      ['pc-device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.'],
+    ])('explains the device approval state on %s', async (kind, text) => {
+      const { root } = await openRefused(refusal(403, kind));
+      expect(notice(root)).toContain(text);
+    });
+
+    it('clears a screen offer refusal when switching accounts', async () => {
+      const { accountId, fixture, parent, root } = await openRefused(
+        refusal(403, 'pc-direct-forbidden'),
+      );
+      accountId.set('conta-2');
+      parent.set(null);
+      fixture.detectChanges();
+      expect(notice(root)).toBe('');
+      expect(root.textContent).toContain('Aguardando o canal direto do PC');
+    });
 
     it.each([
       ['an unknown 403', refusal(403, 'forbidden')],

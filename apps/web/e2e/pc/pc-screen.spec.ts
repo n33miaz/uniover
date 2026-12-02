@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page } from '@playwright/test';
-import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
+import { GUEST, IdentityMock, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
@@ -126,6 +126,37 @@ test.describe('tela do PC (/pc/tela)', () => {
       );
     }
     expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(false);
+    await expect(page.getByRole('button', { name: 'Como usar a tela do PC' })).toHaveCount(0);
+  });
+
+  test('mostra o tour na primeira visita, permite reabrir e oculta o botão ao expirar', async ({
+    page,
+  }) => {
+    await page.goto('/pc/tela');
+    const info = page.getByRole('button', { name: 'Como usar a tela do PC' });
+    const tour = page.getByRole('complementary', { name: 'Como usar a tela do PC' });
+    await expect(tour).toContainText('Conectar o PC');
+    await tour.getByRole('button', { name: 'Próximo' }).click();
+    await expect(tour).toContainText('Toque direto');
+    await tour.getByRole('button', { name: 'Próximo' }).click();
+    await expect(tour).toContainText('Cada conta e cada aparelho têm autorização própria');
+    await tour.getByRole('button', { name: 'Entendi' }).click();
+    await expect(info).toHaveAttribute('aria-expanded', 'false');
+
+    await page.reload();
+    await expect(info).toHaveAttribute('aria-expanded', 'false');
+    await expect(tour).toHaveCount(0);
+    await info.click();
+    await expect(tour).toContainText('Conectar o PC');
+
+    await page.evaluate((account) => {
+      const firstVisit = Date.now() - 31 * 24 * 60 * 60 * 1000;
+      localStorage.setItem(`uniover.quick-tour.${account}.pc-screen`, String(firstVisit));
+    }, OWNER_ID);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeEnabled();
+    await expect(info).toHaveCount(0);
+    await expect(tour).toHaveCount(0);
   });
 
   test('mantém o Mouse como entrada quando o PC não oferece visualização', async ({ page }) => {
@@ -145,16 +176,66 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(page.getByRole('group', { name: 'Toque na tela' })).toHaveCount(0);
   });
 
-  test('a aba Tela continua aguardando o canal direto quando o dispositivo não foi aprovado', async ({
+  test('a aba Tela explica a aprovação pendente e volta a oferecer a tela após a aprovação', async ({
     page,
   }) => {
-    pc.rtcOfferFailure = { status: 403, kind: 'device-pending' };
+    pc.rtcOfferFailure = { status: 403, kind: 'pc-device-pending' };
+    pc.commandFailure = { status: 403, kind: 'pc-device-pending' };
+    pc.failOnly = (request) => request.path === '/pointer';
     await page.goto('/pc');
     await expect(page).toHaveURL(/\/pc\/tela$/);
-    await expect.poll(() => pc.sent('/rtc/offer').length).toBeGreaterThan(0);
-    await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeDisabled();
+    const openButton = page.getByRole('button', { name: 'Ver a tela' });
+    const retry = page.getByRole('button', { name: 'Tentar de Novo' });
+    const hint = page.getByText('Para ver a tela, aprove este aparelho no PC.');
+    await expect(hint).toBeVisible();
+    await expect(openButton).toBeDisabled();
+    await retry.click();
+    await expect.poll(() => pc.sent('/pointer').length).toBe(1);
+    await expect(hint).toBeVisible();
+    await expect(retry).toHaveCount(1);
     expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(false);
+
+    pc.commandFailure = null;
+    pc.rtcOfferFailure = null;
+    await retry.click();
+    await expect(openButton).toBeEnabled();
+    await expect(hint).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
+    await openButton.click();
+    await expect
+      .poll(() => pc.sent('/rtc/offer').some((body) => body['parentSessionId']))
+      .toBe(true);
   });
+
+  for (const { name, kind, text, retry } of [
+    {
+      name: 'o aparelho ainda é desconhecido',
+      kind: 'pc-device-unknown',
+      text: 'O PC ainda não reconheceu este aparelho. Tente novamente.',
+      retry: true,
+    },
+    {
+      name: 'o aparelho foi recusado no PC',
+      kind: 'pc-device-denied',
+      text: 'O PC não permitiu este aparelho a ver a tela. Aguarde uma hora e tente novamente.',
+      retry: false,
+    },
+    {
+      name: 'o servidor recusou o acesso',
+      kind: 'pc-direct-forbidden',
+      text: 'O servidor não liberou a visualização da tela do PC para esta conta.',
+      retry: false,
+    },
+  ]) {
+    test(`explica a recusa do canal direto quando ${name}`, async ({ page }) => {
+      pc.rtcOfferFailure = { status: 403, kind };
+      await page.goto('/pc/tela');
+
+      await expect(page.getByText(text, { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Tentar de Novo' })).toHaveCount(retry ? 1 : 0);
+    });
+  }
 
   const refusals = [
     {
@@ -166,6 +247,11 @@ test.describe('tela do PC (/pc/tela)', () => {
       name: 'o dono recusa o aparelho no PC',
       failure: { status: 403, kind: 'pc-device-denied' },
       text: 'O PC não permitiu este aparelho a ver a tela.',
+    },
+    {
+      name: 'o aparelho ainda aguarda aprovação',
+      failure: { status: 403, kind: 'pc-device-pending' },
+      text: 'Para ver a tela, aprove este aparelho no PC.',
     },
     {
       name: 'a recusa é de outro tipo',

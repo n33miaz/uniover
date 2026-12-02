@@ -384,12 +384,23 @@ export class PcStore {
    * estado que o computador acabou de contar. Só quando esse também passa o aviso sai da tela.
    */
   async requestApproval(): Promise<PcFailure | null> {
-    const probe = () => this.command(() => this.api.pointer(0, 0));
+    const account = this.session.accountId();
+    const probe = () =>
+      this.command(async () => {
+        await this.api.pointer(0, 0).catch((error: unknown) => {
+          if (this.session.accountId() === account) throw error;
+        });
+        if (this.session.accountId() !== account) throw new AccountChanged();
+      });
     const first = await probe();
     if (first !== null) return first;
     await new Promise<void>((resolve) => setTimeout(resolve, APPROVAL_ECHO_MS));
+    if (this.session.accountId() !== account) return CANCELLED;
     const second = await probe();
-    if (second === null && this.stickyNotice === null) this.notice.set(null);
+    if (second === null && this.session.accountId() === account) {
+      if (this.stickyNotice === null) this.notice.set(null);
+      this.direct.retryNow();
+    }
     return second;
   }
 

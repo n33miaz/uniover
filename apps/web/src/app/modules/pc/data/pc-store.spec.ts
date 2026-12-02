@@ -7,6 +7,7 @@ import { SessionState } from '../../../core/session/session-state';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { status } from '../pc-test-kit';
 import { PcApi } from './pc-api';
+import { PcDirect } from './pc-direct';
 import { CANCELLED } from './pc-failure';
 import { PcPrefs, pcPrefsStorageKey } from './pc-prefs';
 import {
@@ -630,6 +631,7 @@ describe('PcStore asking the computer again to approve this phone', () => {
   it('an accepted request is not taken as approval: the state the computer reports right after decides', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { store, api } = setup();
+    const retry = vi.spyOn(TestBed.inject(PcDirect), 'retryNow');
     api.pointer.mockRejectedValueOnce(pending());
     await store.requestApproval();
     // O pedido chega ao computador (que não responde ao movimento) e a leitura seguinte traz "aguardando".
@@ -639,6 +641,8 @@ describe('PcStore asking the computer again to approve this phone', () => {
     expect(api.pointer).toHaveBeenCalledTimes(2);
     expect(store.notice()?.kind).toBe('device-pending');
     await vi.advanceTimersByTimeAsync(1);
+    expect(retry).not.toHaveBeenCalled();
+    retry.mockRestore();
     expect((await asked)?.kind).toBe('device-pending');
     expect(store.notice()?.kind).toBe('device-pending');
   });
@@ -646,12 +650,31 @@ describe('PcStore asking the computer again to approve this phone', () => {
   it('clears the notice once the computer has approved the phone', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { store, api } = setup();
+    const retry = vi.spyOn(TestBed.inject(PcDirect), 'retryNow');
     api.pointer.mockRejectedValueOnce(pending());
     await store.requestApproval();
     const asked = store.requestApproval();
     await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
     expect(await asked).toBeNull();
     expect(store.notice()).toBeNull();
+    expect(retry).toHaveBeenCalledOnce();
+    retry.mockRestore();
+  });
+
+  it('cancels the approval probe if the account changes before the second check', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { store, api } = setup();
+    const retry = vi.spyOn(TestBed.inject(PcDirect), 'retryNow');
+    signIn('primeira-conta');
+    const approval = store.requestApproval();
+    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS - 1);
+    signIn('outra-conta');
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await approval).toBe(CANCELLED);
+    expect(api.pointer).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    retry.mockRestore();
   });
 });
 
