@@ -27,4 +27,5 @@ export {
 export type {
   DirectAnswer as PcDirectAnswer,
   DirectCommandType,
+  DirectOfferRefusal as PcDirectOfferRefusal,
 } from '../../../core/direct/direct-channel';

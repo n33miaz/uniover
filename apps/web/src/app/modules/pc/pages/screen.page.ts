@@ -8,23 +8,21 @@ import {
   effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import {
   DirectChannel,
   DirectNotSent,
+  DirectOfferRefusal,
   DirectSignaling,
   PC_RTC_FACTORY,
   gatherDirectIce,
+  offerRefusalOf,
 } from '../../../core/direct/direct-channel';
+import { AccountScope } from '../../../core/session/account-scope';
 import { QuickTour } from '../../../shared/ui/quick-tour';
-import { problemOf } from '../../../core/auth/api-problem';
-import {
-  DEVICE_DENIED_PROBLEM,
-  DEVICE_PENDING_PROBLEM,
-  DEVICE_UNKNOWN_PROBLEM,
-  pcFailureOf,
-} from '../data/pc-failure';
+import { pcFailureOf } from '../data/pc-failure';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
 import {
@@ -72,26 +70,6 @@ interface WebkitFullscreenDocument {
 
 /** Como o dedo age na imagem: toca no ponto (posição absoluta) ou move o ponteiro como no touchpad. */
 type TouchMode = 'direct' | 'pad';
-
-/**
- * Por que a oferta da tela foi recusada, quando o `type` estável da resposta da API permite dizer: `server` é o 403
- * `pc-direct-forbidden` (o servidor não liberou a tela: visualização desligada nele ou sem a permissão) e `pc` é a recusa do
- * aparelho pelo dono, na tela do próprio PC (403 `pc-device-*`). Qualquer outro erro mantém a mensagem genérica.
- */
-type Refusal = 'server' | 'pc';
-
-const DIRECT_FORBIDDEN_PROBLEM = 'pc-direct-forbidden';
-
-function refusalOf(error: unknown): Refusal | null {
-  const problem = problemOf(error);
-  if (problem?.status !== 403) return null;
-  if (problem.kind === DIRECT_FORBIDDEN_PROBLEM) return 'server';
-  return problem.kind === DEVICE_DENIED_PROBLEM ||
-    problem.kind === DEVICE_PENDING_PROBLEM ||
-    problem.kind === DEVICE_UNKNOWN_PROBLEM
-    ? 'pc'
-    : null;
-}
 
 type Phase = 'idle' | 'connecting' | 'live' | 'paused' | 'locked' | 'failed';
 
@@ -277,15 +255,23 @@ interface Link {
         @if (fullscreen() !== 'off' && store.notice(); as failure) {
           <p class="note notice fullscreen-notice" role="alert">{{ failure.message }}</p>
         }
-        @if (!canOpen() && phase() === 'idle') {
-          @if (deviceApprovalPending()) {
-            <p class="note" role="status" i18n="@@pc.screen.approval-pending">
-              Para ver a tela, aprove este aparelho no PC.
-            </p>
-          } @else {
-            <p class="note" i18n="@@pc.screen.waitDirect">
-              Aguardando o canal direto do PC na rede local.
-            </p>
+        @if (idleNotice(); as text) {
+          <p
+            class="note"
+            [class.notice]="directBlock() === 'device-denied' || directBlock() === 'forbidden'"
+            role="status"
+          >
+            {{ text }}
+          </p>
+          @if (showApprovalRetry()) {
+            <button
+              type="button"
+              class="secondary ui-btn retry"
+              [disabled]="retryingApproval()"
+              (click)="retryApproval()"
+            >
+              <span i18n="@@pc.screen.approval-retry">Tentar de Novo</span>
+            </button>
           }
         }
         @if (phase() === 'live' || phase() === 'connecting') {
@@ -454,11 +440,15 @@ interface Link {
       margin: 0;
       color: var(--a-ink2);
     }
+    .retry {
+      align-self: flex-start;
+    }
   `,
 })
 export class ScreenPage {
   protected readonly access = inject(PcScreenAccess);
   private readonly direct = inject(DirectChannel);
+  private readonly accountId = inject(AccountScope).id;
   private readonly signaling = inject(DirectSignaling);
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly doc = inject(DOCUMENT);
@@ -492,12 +482,30 @@ export class ScreenPage {
   protected readonly tourHeading = $localize`:@@pc.screen.tour.heading:Como usar a tela do PC`;
   protected readonly tourSteps = [
     $localize`:@@pc.screen.tour.open:Para conectar seu primeiro computador, use Conectar o PC. Com os dois aparelhos na mesma rede, abra a aba Tela e toque em Ver a tela.`,
-    $localize`:@@pc.screen.tour.touch:Quando os controles aparecerem, toque na imagem para interagir. Para mover o ponteiro como em um touchpad, toque em Toque direto.`,
-    $localize`:@@pc.screen.tour.permission:Se o PC pedir autorização para este aparelho, confirme o pedido no próprio computador. Se a tela estiver bloqueada, desbloqueie o PC.`,
+    $localize`:@@pc.screen.tour.touch:Quando os controles aparecerem, toque na imagem para interagir, usar o Teclado ou entrar em Tela cheia. Para mover o ponteiro como em um touchpad, toque em Toque direto.`,
+    $localize`:@@pc.screen.tour.permission:Cada conta e cada aparelho têm autorização própria: se o PC perguntar na tela dele, confirme lá. Se não abrir, o aviso abaixo indica se falta liberar a conta no servidor, aprovar este aparelho no PC ou desbloquear o Windows.`,
   ];
-  protected readonly deviceApprovalPending = computed(
-    () => this.store.notice()?.kind === 'device-pending',
-  );
+  protected readonly retryingApproval = signal(false);
+  protected readonly directBlock = computed<DirectOfferRefusal | null>(() => {
+    const storeKind = this.store.notice()?.kind;
+    const offerKind = this.direct.pcOfferRefusal();
+    if (offerKind === 'forbidden') return offerKind;
+    if (
+      storeKind === 'device-denied' ||
+      storeKind === 'device-pending' ||
+      storeKind === 'device-unknown'
+    ) {
+      return storeKind;
+    }
+    return offerKind;
+  });
+  /** A casca (`PcPage`) já mostra o botão "Tentar de Novo" quando `store.notice()` está pendente; aqui evita duplicar. */
+  protected readonly showApprovalRetry = computed(() => {
+    const block = this.directBlock();
+    if (block !== 'device-pending' && block !== 'device-unknown') return false;
+    const kind = this.store.notice()?.kind;
+    return kind !== 'device-pending' && kind !== 'device-unknown';
+  });
   protected readonly zoomed = computed(() => this.zoom().scale > 1);
   protected readonly viewTransform = computed(() => {
     const { scale, panX, panY } = this.zoom();
@@ -568,20 +576,23 @@ export class ScreenPage {
     };
   });
   /** A recusa da última oferta (só vale na fase `failed`). */
-  private readonly offerRefusal = signal<Refusal | null>(null);
+  private readonly offerRefusal = signal<DirectOfferRefusal | null>(null);
+  protected readonly idleNotice = computed(() => {
+    if (this.canOpen() || this.phase() !== 'idle') return null;
+    return (
+      this.refusalText(this.directBlock()) ??
+      $localize`:@@pc.screen.waitDirect:Aguardando o canal direto do PC na rede local.`
+    );
+  });
   protected readonly notice = computed(() => {
     switch (this.phase()) {
       case 'connecting':
         return $localize`:@@pc.screen.connecting:Abrindo a tela do PC…`;
       case 'failed':
-        switch (this.offerRefusal()) {
-          case 'server':
-            return $localize`:@@pc.screen.refused.server:O servidor não liberou a visualização da tela do PC para esta conta.`;
-          case 'pc':
-            return $localize`:@@pc.screen.refused.pc:O PC não permitiu este aparelho a ver a tela. Confira a pergunta na tela do computador.`;
-          default:
-            return $localize`:@@pc.screen.failed:Não foi possível mostrar a tela do PC.`;
-        }
+        return (
+          this.refusalText(this.offerRefusal()) ??
+          $localize`:@@pc.screen.failed:Não foi possível mostrar a tela do PC.`
+        );
       case 'paused':
         return $localize`:@@pc.screen.paused:A tela parou porque a página ficou oculta.`;
       case 'locked':
@@ -595,11 +606,41 @@ export class ScreenPage {
     return null;
   });
 
+  private refusalText(refusal: DirectOfferRefusal | null): string | null {
+    switch (refusal) {
+      case 'forbidden':
+        return $localize`:@@pc.screen.refused.server:O servidor não liberou a visualização da tela do PC para esta conta.`;
+      case 'device-denied':
+        return $localize`:@@pc.screen.refused.pc:O PC não permitiu este aparelho a ver a tela. Aguarde uma hora e tente novamente.`;
+      case 'device-pending':
+        return $localize`:@@pc.screen.approval-pending:Para ver a tela, aprove este aparelho no PC.`;
+      case 'device-unknown':
+        return $localize`:@@pc.screen.approval-unknown:O PC ainda não reconheceu este aparelho. Tente novamente.`;
+      default:
+        return null;
+    }
+  }
+
   private lockedText(): string {
     return $localize`:@@pc.screen.locked:PC bloqueado ou permissão pendente do Windows na tela: desbloqueie ou confirme no PC.`;
   }
 
   constructor() {
+    let account = this.accountId();
+    effect(() => {
+      const current = this.accountId();
+      if (current === account) return;
+      account = current;
+      untracked(() => {
+        this.finish('idle');
+        this.leaveFullscreen();
+        this.phase.set('idle');
+        this.state.set('ok');
+        this.offerRefusal.set(null);
+        this.touchNotice.set(null);
+        this.retryingApproval.set(false);
+      });
+    });
     // O palco muda de tamanho (girar o aparelho, a barra do navegador): o zoom e o deslocamento são ajustados e aplicados já,
     // para o toque seguinte usar a mesma transformação da imagem na tela.
     effect((onCleanup) => {
@@ -756,6 +797,17 @@ export class ScreenPage {
     this.finish('idle');
   }
 
+  protected async retryApproval(): Promise<void> {
+    if (this.retryingApproval()) return;
+    const account = this.accountId();
+    this.retryingApproval.set(true);
+    try {
+      await this.store.requestApproval();
+    } finally {
+      if (this.accountId() === account) this.retryingApproval.set(false);
+    }
+  }
+
   protected async open(preferredMonitorId: number | null = null): Promise<void> {
     const parentSessionId = this.direct.pcSessionId();
     if (this.link || !this.factory || !this.canOpen() || !parentSessionId) return;
@@ -806,7 +858,7 @@ export class ScreenPage {
         })
         .catch((error: unknown) => {
           // Só o tipo estável da resposta é lido: nada do corpo, da oferta ou do token vai para a tela ou para o registro.
-          if (this.link === active) this.offerRefusal.set(refusalOf(error));
+          if (this.link === active) this.offerRefusal.set(offerRefusalOf(error));
           throw error;
         });
       if (this.link !== active) {

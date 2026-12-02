@@ -1,0 +1,115 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { AccountScope } from '../../core/session/account-scope';
+import { QuickTour } from './quick-tour';
+
+function setup(
+  opts: {
+    accountId?: string | null;
+    steps?: readonly string[];
+    days?: number;
+  } = {},
+) {
+  const accountId = signal<string | null>(
+    opts.accountId === undefined ? 'conta-a' : opts.accountId,
+  );
+  TestBed.configureTestingModule({
+    providers: [{ provide: AccountScope, useValue: { id: accountId } }],
+  });
+  const fixture = TestBed.createComponent(QuickTour);
+  fixture.componentRef.setInput('tourId', 'pc-screen');
+  fixture.componentRef.setInput('heading', 'Como usar a tela do PC');
+  fixture.componentRef.setInput(
+    'steps',
+    opts.steps ?? ['Primeiro passo', 'Segundo passo', 'Terceiro passo'],
+  );
+  if (opts.days !== undefined) fixture.componentRef.setInput('days', opts.days);
+  fixture.detectChanges();
+  const root: HTMLElement = fixture.nativeElement;
+  return { fixture, root, accountId };
+}
+
+describe('QuickTour', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('abre sozinho na primeira visita da conta neste aparelho, avança os passos e reabre pelo botão', () => {
+    const { fixture, root } = setup();
+    const tour = () => root.querySelector<HTMLElement>('.tour');
+    const info = () => root.querySelector<HTMLButtonElement>('.info')!;
+
+    expect(localStorage.getItem('uniover.quick-tour.conta-a.pc-screen')).not.toBeNull();
+    expect(tour()?.textContent).toContain('Primeiro passo');
+
+    root.querySelector<HTMLButtonElement>('.actions .primary')!.click();
+    fixture.detectChanges();
+    expect(tour()?.textContent).toContain('Segundo passo');
+
+    root.querySelector<HTMLButtonElement>('.actions .primary')!.click();
+    fixture.detectChanges();
+    expect(tour()?.textContent).toContain('Terceiro passo');
+    expect(root.querySelector('.actions .primary')?.textContent).toContain('Entendi');
+
+    root.querySelector<HTMLButtonElement>('.actions .primary')!.click();
+    fixture.detectChanges();
+    expect(tour()).toBeNull();
+    expect(document.activeElement).toBe(info());
+
+    info().click();
+    fixture.detectChanges();
+    expect(tour()?.textContent).toContain('Primeiro passo');
+    fixture.destroy();
+
+    const returning = TestBed.createComponent(QuickTour);
+    returning.componentRef.setInput('tourId', 'pc-screen');
+    returning.componentRef.setInput('heading', 'Como usar a tela do PC');
+    returning.componentRef.setInput('steps', ['Primeiro passo']);
+    returning.detectChanges();
+    const returningRoot: HTMLElement = returning.nativeElement;
+    expect(returningRoot.querySelector('.tour')).toBeNull();
+    expect(returningRoot.querySelector('.info')?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('mantém a marca separada por conta no mesmo aparelho', () => {
+    const { fixture, root, accountId } = setup({ accountId: 'conta-a' });
+    root.querySelector<HTMLButtonElement>('.actions .secondary')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.tour')).toBeNull();
+
+    accountId.set('conta-b');
+    fixture.detectChanges();
+    expect(root.querySelector('.tour')?.textContent).toContain('Primeiro passo');
+    expect(localStorage.getItem('uniover.quick-tour.conta-b.pc-screen')).not.toBeNull();
+
+    accountId.set('conta-a');
+    fixture.detectChanges();
+    expect(root.querySelector('.tour')).toBeNull();
+    expect(root.querySelector('.info')).not.toBeNull();
+  });
+
+  it('oculta o botão temporário após a janela configurada', () => {
+    const expired = Date.now() - 31 * 24 * 60 * 60 * 1000;
+    localStorage.setItem('uniover.quick-tour.conta-a.pc-screen', String(expired));
+    const { root } = setup({ days: 30 });
+    expect(root.querySelector('.info')).toBeNull();
+    expect(root.querySelector('.tour')).toBeNull();
+  });
+
+  it('segue disponível em memória quando o armazenamento local falha', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('bloqueado');
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('bloqueado');
+    });
+    const { fixture, root } = setup();
+    expect(root.querySelector('.tour')?.textContent).toContain('Primeiro passo');
+    root.querySelector<HTMLButtonElement>('.actions .secondary')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.tour')).toBeNull();
+    expect(root.querySelector('.info')).not.toBeNull();
+  });
+});

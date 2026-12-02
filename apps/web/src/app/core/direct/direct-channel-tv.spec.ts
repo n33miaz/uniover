@@ -143,7 +143,7 @@ async function finishOpening(
   index: number,
   ready: Record<string, unknown> = { k: 'ready', life: 600, caps: TV_MESSAGES, sc: ['tv'] },
 ) {
-  await vi.waitFor(() => expect(connections[index]?.remoteDescription).not.toBeNull());
+  await vi.waitFor(() => expect(connections[index]?.remoteDescription).toBeTruthy());
   const connection = connections[index]!;
   connection.channel('pointer').open();
   connection.channel('input').open();
@@ -235,6 +235,37 @@ describe('DirectChannel scopes', () => {
 
     expect(signaling.offer.mock.calls[0]![1]).toEqual({ scopes: ['pc', 'tv'], tvId: 'tv-1' });
     expect(connections).toHaveLength(1);
+  });
+
+  it('requests PC access again after approval when only TV access was granted', async () => {
+    const { channel, signaling, connections, pc } = setup();
+    signaling.offer.mockResolvedValueOnce({
+      sessionId: 's1',
+      sdp: 'ANSWER',
+      token: 'tok-1',
+      scopes: ['tv'],
+    });
+    channel.start('pc');
+    channel.start('tv');
+    pc.set(pcStatus());
+    channel.setTvTarget(tvTarget());
+    try {
+      await finishOpening(channel, connections, 0);
+      expect(channel.pcSessionId()).toBeNull();
+      expect(signaling.offer).toHaveBeenCalledTimes(1);
+      expect(signaling.offer.mock.calls[0]![1].scopes).toEqual(['pc', 'tv']);
+
+      channel.retryNow();
+      await finishOpening(channel, connections, 1, {
+        k: 'ready',
+        life: 600,
+        sc: ['pc', 'tv'],
+      });
+      expect(channel.pcSessionId()).toBe('s2');
+    } finally {
+      channel.stop('pc');
+      channel.stop('tv');
+    }
   });
 
   it('does not open for the TV when the TV is not usable, and opens when it becomes usable', async () => {
