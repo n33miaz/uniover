@@ -1,13 +1,10 @@
 """Relógio do laço de eventos: quanto tempo o laço andou, sem contar as paradas dele."""
 
-import time
-from unittest.mock import MagicMock
-
 import pytest
 
 from uniover_agent.core.loop_progress import (
-    INTERVAL_SECONDS,
     HISTORY,
+    INTERVAL_SECONDS,
     SLACK_SECONDS,
     LeastElapsed,
     LoopProgress,

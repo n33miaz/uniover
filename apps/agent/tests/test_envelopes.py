@@ -3,17 +3,16 @@
 import json
 import uuid
 from datetime import UTC, datetime
-from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 
 from uniover_agent.adapters.fakes import FakeClock
-from uniover_agent.core.domain import TvState, WireConnection
+from uniover_agent.core.domain import TvState
 from uniover_agent.core.envelope_gate import EnvelopeGate
 from uniover_agent.core.envelopes import EnvelopeFactory, serialized_size
 from uniover_agent.ports import AppIcon, Clock
-
+from uniover_agent.ports.diagnostics import DiagnosticEvent
+from uniover_agent.ports.pc_media import NowPlaying
 
 # UUIDs fixos para testes (válidos segundo RFC 4122)
 CORR_ID = "018f0a1e-7b3c-4d2e-9f1a-2b3c4d5e6f7a"
@@ -23,7 +22,8 @@ COUNTDOWN_ID = "018f0a1e-7b3c-4d2e-9f1a-2b3c4d5e6f7d"
 INSTANCE_ID = "018f0a1e-7b3c-4d2e-9f1a-2b3c4d5e6f7e"
 # SHA de 40 caracteres hexadecimais
 SHA40 = "0" * 40
-# Ticket: duas partes base64url separadas por UM ponto (padrão: ^[A-Za-z0-9_-]{16,900}\.[A-Za-z0-9_-]{43}$)
+# Ticket: duas partes base64url separadas por UM ponto
+# (padrão: ^[A-Za-z0-9_-]{16,900}\.[A-Za-z0-9_-]{43}$)
 # Formato igual ao teste que funciona: primeira parte 25 chars, segunda parte 43 chars
 TICKET = "eyJ2IjoxLCJzaWQiOiJ4In0.q3Vx9Zk2mP7sT1wY4bN8cR5dF6gH0jLaZ9xKpQwErT1"
 # failedSteps padrão: ^[a-z][a-z-]*(:[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+)?$
@@ -52,7 +52,9 @@ class TestSerializedSize:
         envelope = {"v": 1, "type": "test", "body": {}}
         size = serialized_size(envelope)
         # JSON compacto sem espaços
-        expected = len(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        expected = len(
+            json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
         assert size == expected
 
     def test_unicode_content(self) -> None:
@@ -101,11 +103,17 @@ class TestEnvelopeFactory:
         assert msg["body"]["latestSha"] == SHA40
 
     def test_agent_diagnostics(self, envelopes: EnvelopeFactory) -> None:
-        from uniover_agent.ports.diagnostics import DiagnosticEvent
-
         events = [
             DiagnosticEvent(CORR_ID, "2026-01-01T12:00:00Z", "startup", "info", "agente iniciado"),
-            DiagnosticEvent(REQ_ID, "2026-01-01T12:01:00Z", "connection", "warn", "reconectando", component="ws", count=3),
+            DiagnosticEvent(
+                REQ_ID,
+                "2026-01-01T12:01:00Z",
+                "connection",
+                "warn",
+                "reconectando",
+                component="ws",
+                count=3,
+            ),
         ]
         msg = envelopes.agent_diagnostics(events)
         assert msg["type"] == "agent.diagnostics.v1"
@@ -167,7 +175,9 @@ class TestEnvelopeFactory:
 
     def test_tv_state_with_adb_permission(self, envelopes: EnvelopeFactory) -> None:
         state = TvState(power="on", volume=50, app=None, connection="hot")
-        msg = envelopes.tv_state(state, adb_permission="granted", adb_permission_reason="user_approved")
+        msg = envelopes.tv_state(
+            state, adb_permission="granted", adb_permission_reason="user_approved"
+        )
         assert msg["body"]["adbPermission"] == "granted"
         assert msg["body"]["adbPermissionReason"] == "user_approved"
 
@@ -182,7 +192,9 @@ class TestEnvelopeFactory:
         assert msg["body"]["mode"] == "sleep"
 
     def test_tv_apps_v1(self, envelopes: EnvelopeFactory) -> None:
-        msg = envelopes.tv_apps([("com.netflix", "Netflix"), ("com.youtube", "YouTube")], correlation_id=CORR_ID)
+        msg = envelopes.tv_apps(
+            [("com.netflix", "Netflix"), ("com.youtube", "YouTube")], correlation_id=CORR_ID
+        )
         assert msg["type"] == "tv.apps.v1"
         assert msg["correlationId"] == CORR_ID
         assert len(msg["body"]["apps"]) == 2
@@ -191,7 +203,9 @@ class TestEnvelopeFactory:
 
     def test_tv_apps_v2_with_icons(self, envelopes: EnvelopeFactory) -> None:
         icon = AppIcon(mime="image/png", data=b"fake-png-data")
-        msg = envelopes.tv_apps_v2([("com.netflix", "Netflix", icon), ("com.youtube", "YouTube", None)])
+        msg = envelopes.tv_apps_v2(
+            [("com.netflix", "Netflix", icon), ("com.youtube", "YouTube", None)]
+        )
         assert msg["type"] == "tv.apps.v2"
         assert len(msg["body"]["apps"]) == 2
         assert "icon" in msg["body"]["apps"][0]
@@ -267,7 +281,9 @@ class TestEnvelopeFactory:
         assert body["publishedVersion"] == "1.2.4"
 
     def test_tv_watchdog(self, envelopes: EnvelopeFactory) -> None:
-        msg = envelopes.tv_watchdog("repair_started", "warn", "serviço reiniciado", 3, at="2026-01-01T12:00:00Z")
+        msg = envelopes.tv_watchdog(
+            "repair_started", "warn", "serviço reiniciado", 3, at="2026-01-01T12:00:00Z"
+        )
         assert msg["type"] == "tv.watchdog.v1"
         assert msg["body"]["kind"] == "repair_started"
         assert msg["body"]["severity"] == "warn"
@@ -282,10 +298,14 @@ class TestEnvelopeFactory:
         assert "at" in msg["body"]
 
     def test_tv_discovery(self, envelopes: EnvelopeFactory) -> None:
-        msg = envelopes.tv_discovery(REQ_ID, CORR_ID, [
-            {"id": TV_ID_1, "kind": "android", "name": "Sala", "controlled": True},
-            {"id": TV_ID_2, "kind": "samsung", "name": "Quarto", "controlled": False},
-        ])
+        msg = envelopes.tv_discovery(
+            REQ_ID,
+            CORR_ID,
+            [
+                {"id": TV_ID_1, "kind": "android", "name": "Sala", "controlled": True},
+                {"id": TV_ID_2, "kind": "samsung", "name": "Quarto", "controlled": False},
+            ],
+        )
         assert msg["type"] == "tv.discovery.v1"
         assert msg["body"]["requestId"] == REQ_ID
         assert len(msg["body"]["tvs"]) == 2
@@ -307,8 +327,6 @@ class TestEnvelopeFactory:
         assert msg["body"]["muted"] is False
 
     def test_pc_media_state(self, envelopes: EnvelopeFactory) -> None:
-        from uniover_agent.ports.pc_media import NowPlaying
-
         playing = NowPlaying(status="playing", title="Música", artist="Artista", app="Spotify")
         msg = envelopes.pc_media_state(playing, CORR_ID)
         assert msg["type"] == "pc.media.state.v1"
@@ -331,7 +349,9 @@ class TestEnvelopeFactory:
         assert msg["body"]["state"] == "approved"
 
     def test_pc_power_outcome(self, envelopes: EnvelopeFactory) -> None:
-        msg = envelopes.pc_power_outcome(COUNTDOWN_ID, "SHUTDOWN", "refused", 123, "2026-01-01T12:00:00Z")
+        msg = envelopes.pc_power_outcome(
+            COUNTDOWN_ID, "SHUTDOWN", "refused", 123, "2026-01-01T12:00:00Z"
+        )
         assert msg["type"] == "pc.power.outcome.v1"
         assert msg["body"]["countdownId"] == COUNTDOWN_ID
         assert msg["body"]["action"] == "SHUTDOWN"

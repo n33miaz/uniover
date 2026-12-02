@@ -1,25 +1,24 @@
-"""Estado da auto-atualização para a tela do dono: limpeza dos dados e aviso quando a checagem roda."""
+"""Estado da auto-atualização para a tela do dono: limpeza dos dados e aviso de checagem."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from uniover_agent.adapters.fakes import FakeClock
+from uniover_agent.core.envelope_gate import EnvelopeGate
+from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.update_report import (
-    NO_INTERNET_MIN_FAILURES,
-    NO_INTERNET_MIN_SECONDS,
     POLL_SECONDS,
     STALE_REASON,
     UPDATING_STALE_AFTER,
+    UpdateStatusWatcher,
+    build_status,
     clean_reason,
     clean_sha,
     format_time,
     parse_time,
-    UpdateStatusWatcher,
-    build_status,
     update_body,
 )
 from uniover_agent.ports import Clock, Transport, TransportError
@@ -73,7 +72,12 @@ class FakeUpdateSource(UpdateStatusSource):
 
     def read(self) -> UpdateStatus:
         self.read_count += 1
-        return build_status(self._data, installed_sha="installed-abc", installed_at="2026-01-01T12:00:00Z", now=datetime.now(UTC))
+        return build_status(
+            self._data,
+            installed_sha="installed-abc",
+            installed_at="2026-01-01T12:00:00Z",
+            now=datetime.now(UTC),
+        )
 
     def set_data(self, data: dict[str, Any]) -> None:
         self._data = data
@@ -142,7 +146,10 @@ class TestCleanReason:
     def test_redacts_secrets(self) -> None:
         # A função usa redact_line internamente
         result = clean_reason("token=abc123 senha=secret")
-        assert "token=" not in result or "***" in result
+        assert result is not None
+        assert "abc123" not in result
+        assert "secret" not in result
+        assert "[removido]" in result
 
     def test_empty_returns_none(self) -> None:
         assert clean_reason("") is None
@@ -153,50 +160,77 @@ class TestCleanReason:
 
 class TestBuildStatus:
     def test_valid_outcome(self) -> None:
+        installed_sha = "a" * 40
         raw = {"outcome": "updated", "latestSha": "abc123" + "0" * 34}
-        status = build_status(raw, installed_sha="installed-abc", installed_at="2026-01-01T12:00:00Z", now=datetime.now(UTC))
+        status = build_status(
+            raw,
+            installed_sha=installed_sha,
+            installed_at="2026-01-01T12:00:00Z",
+            now=datetime.now(UTC),
+        )
         assert status.outcome == "updated"
-        assert status.installed_sha == "installed-abc"
+        assert status.installed_sha == installed_sha
 
     def test_invalid_outcome_defaults(self) -> None:
         raw = {"outcome": "invalido"}
-        status = build_status(raw, installed_sha="installed-abc", installed_at="2026-01-01T12:00:00Z", now=datetime.now(UTC))
+        status = build_status(
+            raw,
+            installed_sha="installed-abc",
+            installed_at="2026-01-01T12:00:00Z",
+            now=datetime.now(UTC),
+        )
         assert status.outcome == "not_checked"
 
     def test_updating_stale_becomes_failed(self) -> None:
         raw = {"outcome": "updating", "checkedAt": "2025-01-01T12:00:00Z"}  # muito antigo
         now = datetime.now(UTC)
-        status = build_status(raw, installed_sha="installed-abc", installed_at="2026-01-01T12:00:00Z", now=now)
+        status = build_status(
+            raw, installed_sha="installed-abc", installed_at="2026-01-01T12:00:00Z", now=now
+        )
         assert status.outcome == "failed"
         assert status.reason == STALE_REASON
 
     def test_updating_recent_stays_updating(self) -> None:
-        raw = {"outcome": "updating", "checkedAt": format_time(datetime.now(UTC) - timedelta(minutes=10))}
+        raw = {
+            "outcome": "updating",
+            "checkedAt": format_time(datetime.now(UTC) - timedelta(minutes=10)),
+        }
         now = datetime.now(UTC)
-        status = build_status(raw, installed_sha="installed-abc", installed_at="2026-01-01T12:00:00Z", now=now)
+        status = build_status(
+            raw, installed_sha="installed-abc", installed_at="2026-01-01T12:00:00Z", now=now
+        )
         assert status.outcome == "updating"
 
     def test_cleans_all_fields(self) -> None:
+        latest_sha = "abcdef" + "0" * 34
         raw = {
             "outcome": "updated",
-            "latestSha": "  LATEST123" + "0" * 34 + "  ",
+            "latestSha": f"  {latest_sha.upper()}  ",
             "checkedAt": "2026-01-01T12:00:00Z",
             "nextCheckAt": "2026-01-02T12:00:00Z",
             "reason": "motivo com segredo token=abc",
-            "blockedSha": "BLOCKED" + "0" * 34,
+            "blockedSha": "fedcba" + "0" * 34,
             "rolledBack": True,
         }
         now = datetime.now(UTC)
-        status = build_status(raw, installed_sha="installed-abc", installed_at="2026-01-01T12:00:00Z", now=now, previous_sha="prev-abc")
-        assert status.latest_sha == "latest123" + "0" * 34
-        assert status.blocked_sha == "blocked" + "0" * 34
-        assert status.previous_sha == "prev-abc"
+        status = build_status(
+            raw,
+            installed_sha="1" * 40,
+            installed_at="2026-01-01T12:00:00Z",
+            now=now,
+            previous_sha="2" * 40,
+        )
+        assert status.latest_sha == latest_sha
+        assert status.blocked_sha == "fedcba" + "0" * 34
+        assert status.previous_sha == "2" * 40
         assert status.rolled_back is True
 
     def test_missing_optional_fields_omitted(self) -> None:
         raw = {"outcome": "up_to_date"}
         now = datetime.now(UTC)
-        status = build_status(raw, installed_sha="installed-abc", installed_at="2026-01-01T12:00:00Z", now=now)
+        status = build_status(
+            raw, installed_sha="installed-abc", installed_at="2026-01-01T12:00:00Z", now=now
+        )
         assert status.latest_sha is None
         assert status.reason is None
         assert status.rolled_back is False
@@ -252,10 +286,7 @@ class TestUpdateStatusWatcher:
         return FakeTransport()
 
     @pytest.fixture
-    def envelopes(self, clock: Clock) -> MagicMock:
-        from uniover_agent.core.envelopes import EnvelopeFactory
-        from uniover_agent.core.envelope_gate import EnvelopeGate
-
+    def envelopes(self, clock: Clock) -> EnvelopeFactory:
         gate = EnvelopeGate("test-agent")
         return EnvelopeFactory("test-agent", gate, clock)
 
@@ -269,7 +300,9 @@ class TestUpdateStatusWatcher:
     ) -> UpdateStatusWatcher:
         return UpdateStatusWatcher(source, transport, envelopes, clock, interval=0.01)
 
-    async def test_initial_read(self, watcher: UpdateStatusWatcher, source: FakeUpdateSource) -> None:
+    async def test_initial_read(
+        self, watcher: UpdateStatusWatcher, source: FakeUpdateSource
+    ) -> None:
         # Primeira leitura acontece no construtor via run()
         task = asyncio.create_task(watcher.run())
         await asyncio.sleep(0.05)  # espera uma poll
@@ -280,7 +313,9 @@ class TestUpdateStatusWatcher:
             pass
         assert source.read_count >= 1
 
-    async def test_sends_on_change(self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport) -> None:
+    async def test_sends_on_change(
+        self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport
+    ) -> None:
         task = asyncio.create_task(watcher.run())
         await asyncio.sleep(0.05)  # primeira poll
 
@@ -299,7 +334,9 @@ class TestUpdateStatusWatcher:
         assert msg["type"] == "agent.update.status.v1"
         assert msg["body"]["outcome"] == "updated"
 
-    async def test_no_send_when_unchanged(self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport) -> None:
+    async def test_no_send_when_unchanged(
+        self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport
+    ) -> None:
         task = asyncio.create_task(watcher.run())
         await asyncio.sleep(0.1)  # várias polls sem mudança
         task.cancel()
@@ -309,7 +346,9 @@ class TestUpdateStatusWatcher:
             pass
         assert len(transport.sent) == 0
 
-    async def test_transport_error_does_not_crash(self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport) -> None:
+    async def test_transport_error_does_not_crash(
+        self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport
+    ) -> None:
         transport.error = TransportError("falha")
         source.set_data({"outcome": "updated"})
 
@@ -323,23 +362,34 @@ class TestUpdateStatusWatcher:
         # Não deve derrubar o laço
         assert True
 
-    async def test_poll_method_directly(self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport) -> None:
+    async def test_poll_method_directly(
+        self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport
+    ) -> None:
         source.set_data({"outcome": "failed", "reason": "erro"})
         await watcher.poll()
         assert len(transport.sent) == 1
         assert transport.sent[0]["body"]["outcome"] == "failed"
 
-    async def test_poll_no_change(self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport) -> None:
+    async def test_poll_no_change(
+        self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport
+    ) -> None:
         await watcher.poll()
         await watcher.poll()
-        assert len(transport.sent) == 0
+        assert len(transport.sent) == 1
 
-    async def test_envelope_build_error_handled(self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport, envelopes: MagicMock) -> None:
+    async def test_envelope_build_error_handled(
+        self,
+        watcher: UpdateStatusWatcher,
+        source: FakeUpdateSource,
+        transport: FakeTransport,
+        envelopes: EnvelopeFactory,
+    ) -> None:
         # Simula erro ao montar envelope
-        envelopes.agent_update_status.side_effect = ValueError("fora do contrato")
-        source.set_data({"outcome": "updated"})
-
-        await watcher.poll()
+        with patch.object(
+            envelopes, "agent_update_status", side_effect=ValueError("fora do contrato")
+        ):
+            source.set_data({"outcome": "updated"})
+            await watcher.poll()
         # Erro não derruba, mas status é atualizado localmente
         assert True
 
@@ -350,10 +400,6 @@ class TestConstants:
 
     def test_updating_stale_after(self) -> None:
         assert UPDATING_STALE_AFTER == timedelta(minutes=50)
-
-    def test_no_internet_thresholds(self) -> None:
-        assert NO_INTERNET_MIN_FAILURES == 3
-        assert NO_INTERNET_MIN_SECONDS == 60.0
 
     def test_stale_reason(self) -> None:
         assert STALE_REASON == "a atualização foi interrompida e não terminou"

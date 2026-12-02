@@ -6,11 +6,10 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from uniover_agent.adapters.fakes import FakeClock, FakeTransport
+from uniover_agent.adapters.fakes import FakeClock
 from uniover_agent.core import (
     Command,
     CommandResult,
@@ -125,7 +124,9 @@ def runner(
 class TestCommandRunner:
     """Execução normal de comandos."""
 
-    async def test_execute_and_remember(self, runner: CommandRunner, remembered: dict[str, CommandResult]) -> None:
+    async def test_execute_and_remember(
+        self, runner: CommandRunner, remembered: dict[str, CommandResult]
+    ) -> None:
         cmd_id = str(uuid.uuid4())
         cmd = Command(id=cmd_id, type="tv.key.v1", body={"key": "VOLUME_UP"})
         await runner.execute(cmd)
@@ -141,17 +142,33 @@ class TestCommandRunner:
         assert sender.sent[0]["body"]["ok"] is True
         assert sender.sent[0]["correlationId"] == cmd_id
 
-    async def test_silent_type_no_reply(self, envelopes: EnvelopeFactory, sender: FakeSender, clock: FakeClock, power: FakePowerIds, remembered: dict[str, CommandResult]) -> None:
+    async def test_silent_type_no_reply(
+        self,
+        envelopes: EnvelopeFactory,
+        sender: FakeSender,
+        clock: FakeClock,
+        power: FakePowerIds,
+        remembered: dict[str, CommandResult],
+    ) -> None:
         async def handler(cmd: Command) -> CommandResult:
             return CommandResult(cmd.id, ResultStatus.OK)
 
         hc = HandleCommand({"pc.pointer.v1": handler}, clock)
-        runner = CommandRunner(hc, envelopes, sender, power, lambda c, r: remembered.setdefault(c.id, r), silent_types={"pc.pointer.v1"})
+        runner = CommandRunner(
+            hc,
+            envelopes,
+            sender,
+            power,
+            lambda c, r: remembered.setdefault(c.id, r),
+            silent_types={"pc.pointer.v1"},
+        )
         cmd = Command(id=str(uuid.uuid4()), type="pc.pointer.v1", body={"x": 1, "y": 2})
         await runner.execute(cmd)
         assert len(sender.sent) == 0
 
-    async def test_power_command_persists_id(self, runner: CommandRunner, power: FakePowerIds) -> None:
+    async def test_power_command_persists_id(
+        self, runner: CommandRunner, power: FakePowerIds
+    ) -> None:
         cmd_id = str(uuid.uuid4())
         # No fluxo real, o leitor chama admit() antes; aqui simulamos isso
         power.add(cmd_id)
@@ -159,7 +176,9 @@ class TestCommandRunner:
         await runner.execute(cmd)
         assert power.persisted == 1
 
-    async def test_non_power_command_does_not_persist(self, runner: CommandRunner, power: FakePowerIds) -> None:
+    async def test_non_power_command_does_not_persist(
+        self, runner: CommandRunner, power: FakePowerIds
+    ) -> None:
         cmd_id = str(uuid.uuid4())
         cmd = Command(id=cmd_id, type="tv.key.v1", body={"key": "VOLUME_UP"})
         await runner.execute(cmd)
@@ -192,19 +211,30 @@ class TestCommandRunner:
         assert responded[0][0].id == cmd_id
         assert responded[0][1].status == ResultStatus.OK
 
-    async def test_handler_exception_becomes_failed_result(self, envelopes: EnvelopeFactory, sender: FakeSender, clock: FakeClock, power: FakePowerIds, remembered: dict[str, CommandResult]) -> None:
+    async def test_handler_exception_becomes_failed_result(
+        self,
+        envelopes: EnvelopeFactory,
+        sender: FakeSender,
+        clock: FakeClock,
+        power: FakePowerIds,
+        remembered: dict[str, CommandResult],
+    ) -> None:
         async def failing_handler(cmd: Command) -> CommandResult:
             raise RuntimeError("tv indisponível")
 
         hc = HandleCommand({"tv.key.v1": failing_handler}, clock)
-        runner = CommandRunner(hc, envelopes, sender, power, lambda c, r: remembered.setdefault(c.id, r))
+        runner = CommandRunner(
+            hc, envelopes, sender, power, lambda c, r: remembered.setdefault(c.id, r)
+        )
         cmd_id = str(uuid.uuid4())
         cmd = Command(id=cmd_id, type="tv.key.v1", body={"key": "VOLUME_UP"})
         await runner.execute(cmd)
         assert remembered[cmd_id].status == ResultStatus.FAILED
         assert "tv indisponível" in remembered[cmd_id].detail
 
-    async def test_unknown_type_rejected(self, runner: CommandRunner, remembered: dict[str, CommandResult]) -> None:
+    async def test_unknown_type_rejected(
+        self, runner: CommandRunner, remembered: dict[str, CommandResult]
+    ) -> None:
         cmd_id = str(uuid.uuid4())
         cmd = Command(id=cmd_id, type="tipo.inexistente.v1", body={})
         await runner.execute(cmd)
@@ -215,14 +245,22 @@ class TestCommandRunner:
 class TestCommandRunnerDetached:
     """Execução destacada: ninguém espera, erro de envio só registra."""
 
-    async def test_detached_executes_and_responds(self, runner: CommandRunner, remembered: dict[str, CommandResult]) -> None:
+    async def test_detached_executes_and_responds(
+        self, runner: CommandRunner, remembered: dict[str, CommandResult]
+    ) -> None:
         cmd_id = str(uuid.uuid4())
         cmd = Command(id=cmd_id, type="tv.key.v1", body={"key": "VOLUME_UP"})
         await runner.execute_detached(cmd)
         await asyncio.sleep(0)  # deixa a tarefa rodar
         assert remembered[cmd_id].status == ResultStatus.OK
 
-    async def test_detached_transport_error_logged_not_raised(self, runner: CommandRunner, sender: FakeSender, remembered: dict[str, CommandResult], caplog: pytest.LogCaptureFixture) -> None:
+    async def test_detached_transport_error_logged_not_raised(
+        self,
+        runner: CommandRunner,
+        sender: FakeSender,
+        remembered: dict[str, CommandResult],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
         caplog.set_level(logging.DEBUG, logger="uniover_agent.core.command_runner")
         sender.error = TransportError("conexão fechada")
         cmd_id = str(uuid.uuid4())
@@ -259,7 +297,9 @@ class TestCommandRunnerTimeout:
             uncapped_types=(),
         )
 
-    async def test_tv_key_respects_timeout_in_detached(self, runner_with_timeout: CommandRunner, remembered: dict[str, CommandResult]) -> None:
+    async def test_tv_key_respects_timeout_in_detached(
+        self, runner_with_timeout: CommandRunner, remembered: dict[str, CommandResult]
+    ) -> None:
         async def slow_handler(cmd: Command) -> CommandResult:
             await asyncio.sleep(0.1)
             return CommandResult(cmd.id, ResultStatus.OK)
@@ -275,7 +315,9 @@ class TestCommandRunnerTimeout:
         assert "demorou demais" in remembered[cmd_id].detail
         assert remembered[cmd_id].code == "tv_unreachable"
 
-    async def test_pc_types_uncapped_in_detached(self, runner_with_timeout: CommandRunner, remembered: dict[str, CommandResult]) -> None:
+    async def test_pc_types_uncapped_in_detached(
+        self, runner_with_timeout: CommandRunner, remembered: dict[str, CommandResult]
+    ) -> None:
         async def slow_handler(cmd: Command) -> CommandResult:
             await asyncio.sleep(0.1)
             return CommandResult(cmd.id, ResultStatus.OK)
@@ -290,7 +332,9 @@ class TestCommandRunnerTimeout:
         await asyncio.sleep(0.2)
         assert remembered[cmd_id].status == ResultStatus.OK
 
-    async def test_uncapped_types_configured_in_detached(self, runner_with_timeout: CommandRunner, remembered: dict[str, CommandResult]) -> None:
+    async def test_uncapped_types_configured_in_detached(
+        self, runner_with_timeout: CommandRunner, remembered: dict[str, CommandResult]
+    ) -> None:
         async def slow_handler(cmd: Command) -> CommandResult:
             await asyncio.sleep(0.1)
             return CommandResult(cmd.id, ResultStatus.OK)
@@ -309,7 +353,9 @@ class TestCommandRunnerTimeout:
 class TestCommandRunnerStopping:
     """Resposta de encerramento a comandos sem resposta."""
 
-    async def test_answer_stopping_sends_failed_results(self, runner: CommandRunner, sender: FakeSender) -> None:
+    async def test_answer_stopping_sends_failed_results(
+        self, runner: CommandRunner, sender: FakeSender
+    ) -> None:
         cmd1 = Command(id=str(uuid.uuid4()), type="tv.key.v1", body={"key": "VOLUME_UP"})
         cmd2 = Command(id=str(uuid.uuid4()), type="tv.key.v1", body={"key": "VOLUME_DOWN"})
 
@@ -333,7 +379,9 @@ class TestCommandRunnerStopping:
         assert results[0].status == ResultStatus.FAILED
         assert results[0].code == "agent_stopping"
 
-    async def test_answer_stopping_transport_error_logged(self, runner: CommandRunner, sender: FakeSender, caplog: pytest.LogCaptureFixture) -> None:
+    async def test_answer_stopping_transport_error_logged(
+        self, runner: CommandRunner, sender: FakeSender, caplog: pytest.LogCaptureFixture
+    ) -> None:
         caplog.set_level(logging.DEBUG, logger="uniover_agent.core.command_runner")
         sender.error = TransportError("falha")
         cmd = Command(id=str(uuid.uuid4()), type="tv.key.v1", body={"key": "VOLUME_UP"})
