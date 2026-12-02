@@ -35,11 +35,12 @@ from typing import Any, Final, NoReturn, TypeVar
 from uniover_agent.core.domain import Connection, Power, TvMode, TvState
 from uniover_agent.core.tv.presence import (
     SLEEP_PASS_THROUGH_KEYS,
+    ModeSource,
     PresenceLog,
     ReportsPowerMode,
     TvPresence,
     TvProbeResult,
-    open_session_presence,
+    mode_presence,
 )
 from uniover_agent.ports import (
     Clock,
@@ -311,6 +312,10 @@ class TvSessionManager:
 
     def snapshot(self) -> TvState:
         """O que se publica agora. `power` exige uma leitura da sessão quente atual."""
+        state, _ = self._snapshot_with_mode_source()
+        return state
+
+    def _snapshot_with_mode_source(self) -> tuple[TvState, ModeSource | None]:
         power: Power = "unknown"
         if (
             self._connection == "hot"
@@ -326,7 +331,7 @@ class TvSessionManager:
             and self._connection != "not_paired"
         )
         connection = self._connection
-        mode = self._mode(power)
+        mode, source = self._mode_with_source(power)
         if connection == "hibernating" and self._probe in {"unreachable", "unresponsive"}:
             connection = "disconnected"
         elif self._state is SessionState.HIBERNATING:
@@ -336,9 +341,11 @@ class TvSessionManager:
                     # conexão fica como está: o publicador só a mostra hibernando quando o `mode`
                     # também vai junto (sem ele, a API leria uma TV pronta).
                     mode = reported
+                    source = ModeSource.REST_PROBE
                 case None if connection == "hibernating" and self._kept_mode is not None:
                     mode = self._kept_mode
-        return TvState(power, self._volume, self._app, connection, waking, mode)
+                    source = ModeSource.CONTROL_SESSION
+        return TvState(power, self._volume, self._app, connection, waking, mode), source
 
     def note_probe(self, result: TvProbeResult | None) -> None:
         """Publica cada conferência do endereço. Uma sessão aberta já confirma a presença."""
@@ -1312,11 +1319,13 @@ class TvSessionManager:
 
     # --- presença e modo da TV ----------------------------------------------------------------
 
-    def _mode(self, power: Power) -> TvMode | None:
+    def _mode_with_source(self, power: Power) -> tuple[TvMode | None, ModeSource | None]:
         """Energia da sessão atual ou a tela que o ADB abriu."""
         if power == "off":
-            return self._observed_power_mode or "off"
-        return "sleep" if self._sleep_screen_active() else None
+            return self._observed_power_mode or "off", ModeSource.CONTROL_SESSION
+        if self._sleep_screen_active():
+            return "sleep", ModeSource.ADB_OPEN
+        return None, None
 
     def _sleep_screen_active(self) -> bool:
         screen = self._sleep_screen
@@ -1421,13 +1430,15 @@ class TvSessionManager:
     def _emit(self, *, probed: bool = False) -> None:
         """Publica o estado se mudou. `probed`: uma conferência da TV acabou de acontecer, então
         a presença é anotada de novo (o instante da observação), mas sem estado novo nada sai."""
-        snapshot = self.snapshot()
+        snapshot, source = self._snapshot_with_mode_source()
         changed = snapshot != self._last_emitted
         if not probed and not changed:
             return
         self._last_emitted = snapshot
-        if snapshot.connection == "hot" or snapshot.mode is not None:
-            self._presence.note(*open_session_presence(snapshot.mode))
+        if snapshot.mode is not None and source is not None:
+            self._presence.note(*mode_presence(snapshot.mode, source))
+        elif snapshot.connection == "hot":
+            self._presence.note("ready", "a sessão com a TV está aberta")
         elif snapshot.connection == "hibernating" and self._state is SessionState.HIBERNATING:
             # Hibernar não prova nada: sem observação, ou depois de uma falha, só uma sondagem ou
             # abertura que dê certo mostra a TV pronta.

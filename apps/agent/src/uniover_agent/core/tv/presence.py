@@ -8,6 +8,7 @@ desligada de propósito, com o instante e o motivo, fica aqui e no registro do a
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Literal, Protocol, runtime_checkable
 
 from uniover_agent.core.domain import TvMode
@@ -17,6 +18,19 @@ _log = logging.getLogger(__name__)
 
 TvPresenceStatus = Literal["unreachable", "unresponsive", "off", "standby", "sleep", "ready"]
 TvProbeResult = Literal["reachable", "unreachable", "unresponsive", "off", "standby"]
+
+
+class ModeSource(StrEnum):
+    REST_PROBE = "sondagem REST"
+    CONTROL_SESSION = "leitura da sessão de controle"
+    ADB_OPEN = "abertura via ADB"
+
+
+_MODE_REASONS: dict[TvMode, str] = {
+    "off": "a TV informou que está desligada",
+    "standby": "a TV informou que está em standby",
+    "sleep": "o Modo Dormir foi aberto pelo agente",
+}
 
 # As teclas que o Modo Dormir deixa passar sem acordar a tela (volume e mídia).
 SLEEP_PASS_THROUGH_KEYS = frozenset(
@@ -63,15 +77,9 @@ class SleepScreenObserver(Protocol):
     def sleep_screen_closed(self) -> None: ...
 
 
-def open_session_presence(mode: TvMode | None) -> tuple[TvPresenceStatus, str]:
-    """O que uma sessão aberta mostra: o modo relatado ou a TV pronta."""
-    if mode == "off":
-        return "off", "a TV informou que está desligada"
-    if mode == "standby":
-        return "standby", "a TV informou que está em standby"
-    if mode == "sleep":
-        return "sleep", "o Modo Dormir foi aberto pelo agente"
-    return "ready", "a sessão com a TV está aberta"
+def mode_presence(mode: TvMode, source: ModeSource) -> tuple[TvPresenceStatus, str]:
+    """O modo observado e a origem da informação para o registro."""
+    return mode, f"{_MODE_REASONS[mode]}. Origem: {source}"
 
 
 class PresenceLog:
