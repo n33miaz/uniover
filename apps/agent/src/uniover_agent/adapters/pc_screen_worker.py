@@ -590,11 +590,7 @@ class ScreenSession:
                 return
             except Exception as exc:
                 _log.error("falha ao processar oferta SDP: %s", type(exc).__name__)
-                code = (
-                    "sdp_syntax"
-                    if isinstance(exc, (ValueError, TypeError))
-                    else "sdp_failed"
-                )
+                code = "sdp_syntax" if isinstance(exc, (ValueError, TypeError)) else "sdp_failed"
                 reply({"error": "Não foi possível aceitar a oferta da tela.", "code": code})
                 return
 
@@ -602,9 +598,7 @@ class ScreenSession:
             try:
                 async with asyncio.timeout_at(self.deadline):
                     probes_instance = (
-                        Probes(list_monitors, read_cursor, read_state)
-                        if probes is None
-                        else probes
+                        Probes(list_monitors, read_cursor, read_state) if probes is None else probes
                     )
                     await self.stream(
                         capture_frame,
