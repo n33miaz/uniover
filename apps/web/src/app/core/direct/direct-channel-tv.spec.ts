@@ -268,6 +268,62 @@ describe('DirectChannel scopes', () => {
     }
   });
 
+  it.each([
+    { scopes: ['tv'] as DirectScope[], expectedSession: 's2' },
+    { scopes: ['pc', 'tv'] as DirectScope[], expectedSession: 's1' },
+  ])(
+    'handles approval during negotiation when the offer grants $scopes',
+    async ({ scopes, expectedSession }) => {
+      const { channel, signaling, connections, pc } = setup();
+      signaling.offer.mockResolvedValueOnce({
+        sessionId: 's1',
+        sdp: 'ANSWER',
+        token: 'tok-1',
+        scopes,
+      });
+      channel.start('pc');
+      channel.start('tv');
+      pc.set(pcStatus());
+      channel.setTvTarget(tvTarget());
+      try {
+        await vi.waitFor(() => expect(connections[0]?.remoteDescription).toBeTruthy());
+        expect(channel.mode()).toBe('cloud');
+        expect(signaling.offer).toHaveBeenNthCalledWith(1, expect.any(String), {
+          scopes: ['pc', 'tv'],
+          tvId: 'tv-1',
+        });
+
+        channel.retryNow();
+        expect(connections).toHaveLength(1);
+
+        const first = connections[0]!;
+        first.channel('pointer').open();
+        first.channel('input').open();
+        await vi.waitFor(() => expect(first.channel('input').last('auth')).toBeDefined());
+        first.channel('input').receive({ k: 'ready', life: 600, caps: TV_MESSAGES });
+
+        if (expectedSession === 's2') {
+          await vi.waitFor(() => expect(signaling.offer).toHaveBeenCalledTimes(2));
+          await finishOpening(channel, connections, 1);
+          expect(signaling.close).toHaveBeenCalledWith('s1', false);
+          expect(signaling.offer).toHaveBeenNthCalledWith(2, expect.any(String), {
+            scopes: ['pc', 'tv'],
+            tvId: 'tv-1',
+          });
+        } else {
+          await vi.waitFor(() => expect(channel.mode()).toBe('direct'));
+          expect(signaling.close).not.toHaveBeenCalled();
+          expect(signaling.offer).toHaveBeenCalledTimes(1);
+        }
+        expect(channel.pcSessionId()).toBe(expectedSession);
+        expect(channel.scopes()).toEqual(['pc', 'tv']);
+      } finally {
+        channel.stop('pc');
+        channel.stop('tv');
+      }
+    },
+  );
+
   it('does not open for the TV when the TV is not usable, and opens when it becomes usable', async () => {
     const { channel, signaling, connections } = setup();
     channel.setTvTarget(tvTarget({ usable: false }));

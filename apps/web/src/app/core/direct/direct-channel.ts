@@ -394,6 +394,7 @@ export class DirectChannel {
   private clockWaiter: (() => void) | null = null;
   private busyProbe: (() => boolean) | null = null;
   private connecting = false;
+  private retryPending = false;
   private link: Link | null = null;
   private attempts = 0;
   private backoffTimer: ReturnType<typeof setTimeout> | null = null;
@@ -469,6 +470,7 @@ export class DirectChannel {
           this.account = this.session.accountId();
           this.suspended = false;
           this.revoked = false;
+          this.retryPending = false;
           this.attempts = 0;
           this.lastStalledRetryAt = Number.NEGATIVE_INFINITY;
           this.clearBackoff();
@@ -628,7 +630,10 @@ export class DirectChannel {
    */
   stop(owner: DirectOwner = 'pc'): void {
     this.owners.delete(owner);
-    if (!this.owners.has('pc')) this.offerRefusal.set(null);
+    if (!this.owners.has('pc')) {
+      this.retryPending = false;
+      this.offerRefusal.set(null);
+    }
     if (this.wanted) return;
     this.cleanup?.();
     this.cleanup = null;
@@ -641,6 +646,11 @@ export class DirectChannel {
   /** Pede uma nova tentativa imediata (por exemplo, logo depois que este aparelho foi aprovado no PC). */
   retryNow(): void {
     if (!this.owners.has('pc')) return;
+    // Se a oferta ainda está abrindo, espera saber se ela concedeu o escopo do PC.
+    if (this.connecting) {
+      this.retryPending = true;
+      return;
+    }
     this.suspended = false;
     this.revoked = false;
     this.attempts = 0;
@@ -867,8 +877,6 @@ export class DirectChannel {
       // Uma resposta sem a lista (uma API de antes do escopo) é só do PC, como sempre foi.
       this.grantedScopes.set(answer.scopes ?? ['pc']);
       this.onOpen(this.lifeSeconds);
-      // Uma tela abriu enquanto este canal negociava: se ela quer algo que ele não pediu, refaz agora.
-      queueMicrotask(() => this.evaluate());
     } catch (error) {
       if ((link !== null && this.link !== link) || this.session.accountId() !== account) return;
       const refusal = offerRefusalOf(error);
@@ -881,7 +889,15 @@ export class DirectChannel {
     } finally {
       this.connecting = false;
       this.readyWaiter = null;
-      if (link !== null && this.link !== link) this.evaluate();
+      if (this.retryPending) {
+        this.retryPending = false;
+        this.retryNow();
+      } else if (this.open()) {
+        // Uma tela abriu enquanto este canal negociava: se ela quer algo que ele não pediu, refaz agora.
+        queueMicrotask(() => this.evaluate());
+      } else if (link !== null && this.link !== link) {
+        this.evaluate();
+      }
     }
   }
 
