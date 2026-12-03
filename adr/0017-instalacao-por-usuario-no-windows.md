@@ -1,6 +1,6 @@
 # 0017. Instalação por usuário e pastas do agente no Windows
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 02/11/2026
 
 ## Contexto
@@ -9,7 +9,7 @@ O UniOver tem um PWA servido pela API e um agente local no Windows. Hoje o insta
 
 O PC do dono ainda contém arquivos de layouts antigos na raiz. Não temos leitura do sistema de arquivos do PC do Raphael; a API só conhece o estado comunicado pelo agente. Atalhos e tarefa agendada ficam fora da pasta de instalação, e nomes antigos podem continuar visíveis se a migração não limpar todos os rastros próprios.
 
-## Decisão proposta
+## Decisão
 
 1. **Instalação por conta, sem UAC para atualização.** Manter `%LOCALAPPDATA%\UniOver` como âncora imutável, com `launcher.vbs`, `launcher.ps1` e `location.txt` quando necessário. A tarefa agendada e o atalho de inicialização apontam só para essa âncora. Não usar `Program Files` para o agente que se atualiza por conta própria.
 2. **Pasta de dados única por instalação.** Por padrão a própria âncora; em escolha avançada, `<disco local escolhido>\UniOver`. Guardar nela `app` (versão ativa), `app.previous` (reversão), `config`, `runtime`, `logs`, `tv`, `icons` e `web` (página local da instalação). A pasta escolhida pertence à conta do usuário, não é compartilhada entre contas do Windows.
@@ -22,7 +22,7 @@ O PC do dono ainda contém arquivos de layouts antigos na raiz. Não temos leitu
 - O mesmo contrato de pastas vale para o dono, Raphael e qualquer novo Windows, mas a pasta personalizada de outro PC só é conhecida localmente por `location.txt`.
 - A âncora não pode ser movida. Alterar a pasta de dados depois da instalação requer um fluxo próprio de migração, com parada, cópia verificada, troca atômica do ponteiro e reversão; não é uma edição manual do arquivo.
 - O nome `UniOver` não comunica sozinho se a linha do Gerenciador de Tarefas inicia o agente ou só o ícone. A interface de diagnóstico deve explicar a diferença.
-- O instalador atual já oferece seleção de pasta e progresso local, mas ainda usa um `.cmd` de entrada e diálogos separados; a tela guiada proposta precisa ser implementada e exercitada no Windows.
+- O instalador atual já oferece seleção de pasta e progresso local, mas ainda usa um `.cmd` de entrada e diálogos separados; a tela guiada do item 4 (consentimento e resumo) ainda não existe: hoje o instalador usa a pasta padrão sem perguntar, e `-InstallDir` é a opção avançada. Aceito o contrato de pastas, a âncora, o nome único e o reparo; a tela guiada segue pendente.
 
 ## Alternativas consideradas
 
