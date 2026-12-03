@@ -2,8 +2,8 @@
 
 ## Versões suportadas
 
-O UniOver é um projeto pessoal em desenvolvimento ativo. Só a versão em `main` recebe correções de
-segurança; não há versões antigas mantidas.
+O UniOver é um projeto pessoal em desenvolvimento ativo. Só a versão publicada mais recente, a que sai
+do canal de produção (branch `develop`), recebe correções de segurança; não há versões antigas mantidas.
 
 ## Como reportar
 
