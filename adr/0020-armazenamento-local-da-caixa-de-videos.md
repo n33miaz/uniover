@@ -1,6 +1,6 @@
 # 0020. Armazenamento local da caixa de vídeos
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 24/11/2026
 
 ## Contexto

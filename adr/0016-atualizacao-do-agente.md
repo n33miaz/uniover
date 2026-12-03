@@ -1,6 +1,6 @@
 # 0016. Atualização do agente: canal configurável, pacote conferido, prova antes de confiar
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 31/10/2026
 
 ## Contexto
@@ -42,6 +42,8 @@ nada além de ser um zip, e a versão nova só deixava de estar "em prova" quand
   publica um check na própria `develop` que o agente possa consultar.
 - Não há trava contra voltar a um commit mais antigo: ao trocar de `develop` para `main`, a `main` pode estar
   atrás, e a troca de canal precisa ser possível.
+- O manifesto assinado do [ADR 0018](0018-manifesto-assinado-do-agente.md) acrescenta uma raiz de confiança
+  independente da rede à conferência de árvore descrita aqui.
 - A conferência de árvore faz quatro consultas à API do GitHub por atualização (limite anônimo de 60/h por IP).
 
 ## Alternativas consideradas

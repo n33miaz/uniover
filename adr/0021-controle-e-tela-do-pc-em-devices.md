@@ -1,6 +1,6 @@
 # 0021. Controle e tela do PC como fatia de Devices
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 26/11/2026
 
 ## Contexto
