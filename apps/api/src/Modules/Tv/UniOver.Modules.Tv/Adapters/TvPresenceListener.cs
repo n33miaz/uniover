@@ -29,6 +29,14 @@ internal sealed partial class TvPresenceListener(
     private readonly HashSet<string> _cleanupInFlight = new(StringComparer.Ordinal);
     private readonly HashSet<string> _cleanupRedeliver = new(StringComparer.Ordinal);
 
+    internal bool IsCleanupInFlight(string agentSlug)
+    {
+        lock (_gate)
+        {
+            return _cleanupInFlight.Contains(agentSlug);
+        }
+    }
+
     public void OnPresenceChanged(AgentPresenceInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
