@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Casos da seleção de partes de integração da API (plan-api-parts.sh).
+# Uso: bash .github/scripts/plan-api-parts.test.sh
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script="$here/plan-api-parts.sh"
+failures=0
+total=0
+
+all_parts="training,identity,tv,pc-control,devices,shopping,rest"
+
+work="$here/.tmp-plan-api-parts-test-$$"
+mkdir "$work"
+# Só os arquivos que este teste cria; a pasta sai vazia, sem exclusão recursiva.
+trap 'rm -f "$work/output" "$work/partitions.json"; rmdir "$work"' EXIT
+
+matrix_of() {
+  local csv="$1"
+  if [ -z "$csv" ]; then
+    printf '{"include":[]}'
+  else
+    jq -cn --arg csv "$csv" '{include: ($csv | split(",") | map({name: .}))}' | tr -d '\r'
+  fi
+}
+
+# check <partes esperadas separadas por vírgula> <descrição> [arquivos...]
+check() {
+  local expected_parts="$1" label="$2"
+  shift 2
+  local expected_has="true" expected_matrix output actual_has actual_parts actual_matrix
+  if [ -z "$expected_parts" ]; then
+    expected_has="false"
+  fi
+  expected_matrix="$(matrix_of "$expected_parts")"
+  total=$((total + 1))
+
+  if [ "$#" -eq 0 ]; then
+    output="$(env -u GITHUB_OUTPUT -u PARTITIONS_FILE bash "$script" </dev/null)"
+  else
+    output="$(printf '%s\n' "$@" | env -u GITHUB_OUTPUT -u PARTITIONS_FILE bash "$script")"
+  fi
+
+  actual_has="$(printf '%s\n' "$output" | sed -n 's/^has_parts=//p' | tail -n1)"
+  actual_parts="$(printf '%s\n' "$output" | sed -n 's/^parts=//p' | tail -n1)"
+  actual_matrix="$(printf '%s\n' "$output" | sed -n 's/^api_matrix=//p' | tail -n1)"
+
+  if [ "$actual_has" = "$expected_has" ] && [ "$actual_parts" = "$expected_parts" ] && [ "$actual_matrix" = "$expected_matrix" ]; then
+    echo "ok   - $label"
+  else
+    echo "FAIL - $label"
+    echo "       esperado: has_parts=$expected_has parts=$expected_parts api_matrix=$expected_matrix"
+    echo "       obtido:   has_parts=$actual_has parts=$actual_parts api_matrix=$actual_matrix"
+    failures=$((failures + 1))
+  fi
+}
+
+# Nenhum arquivo
+check "" "nenhum arquivo (stdin vazio)"
+check "" "apenas linhas vazias e CRLF" "" $'\r'
+
+# Mudança fora da API
+check "" "mudança apenas no web" "apps/web/src/app/app.ts" "apps/web/package.json"
+check "" "mudança apenas no agent" "apps/agent/src/uniover_agent/main.py"
+check "" "mudança em documentação, versão e scripts de release" \
+  "README.md" "VERSION" "modules.json" "adr/0024-modulo-shopping.md" ".github/scripts/release-gate.sh"
+
+# Módulo único
+check "tv" "módulo único: código de produção de TV" \
+  "apps/api/src/Modules/Tv/UniOver.Modules.Tv/Adapters/TvPresenceListener.cs"
+check "tv" "módulo único: teste de integração de TV" \
+  "apps/api/tests/UniOver.IntegrationTests/Tv/TvLinkRebindRaceTests.cs"
+check "tv" "módulo único: teste unitário de TV" \
+  "apps/api/tests/UniOver.Modules.Tv.Tests/Adapters/TvPresenceListenerTests.cs"
+check "training" "módulo único: Training" \
+  "apps/api/src/Modules/Training/UniOver.Modules.Training/Features/Sessions/StartSession.cs"
+check "identity" "módulo único: Identity" \
+  "apps/api/src/Modules/Identity/UniOver.Modules.Identity/Domain/User.cs"
+check "shopping" "módulo único: Shopping" \
+  "apps/api/src/Modules/Shopping/UniOver.Modules.Shopping/Domain/ShoppingCategories.cs"
+check "shopping" "módulo único: contrato embutido de Shopping" \
+  "contracts/shopping/categories.json"
+check "pc-control" "módulo único: PcControl em Devices não puxa o restante de devices" \
+  "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcRtc.cs" \
+  "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/PcRtcTests.cs"
+check "devices" "módulo único: teste de integração de Beacons em Devices não puxa pc-control" \
+  "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/BeaconTests.cs"
+check "rest" "parte rest isolada: testes de Guards e Edge" \
+  "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs" \
+  "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
+
+# Vários módulos
+check "training,tv" "vários módulos: TV e Training em ordem canônica e sem repetição" \
+  "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs" \
+  "apps/web/src/app/app.ts" \
+  "apps/api/src/Modules/Training/UniOver.Modules.Training/TrainingModule.cs" \
+  "apps/api/tests/UniOver.IntegrationTests/Tv/TvApp.cs"
+check "identity,pc-control,shopping" "vários módulos: Identity, PcControl e Shopping" \
+  "apps/api/tests/UniOver.IntegrationTests/Shopping/ShoppingEndpointsTests.cs" \
+  "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcMessages.cs" \
+  "apps/api/src/Modules/Identity/UniOver.Modules.Identity/IdentityModule.cs"
+check "pc-control,devices" "código comum interno de Devices seleciona pc-control e devices" \
+  "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Domain/Agent.cs"
+
+# Código compartilhado / infra da API -> todas as partes
+check "$all_parts" "compartilhado: Directory.Packages.props" "apps/api/Directory.Packages.props"
+check "$all_parts" "compartilhado: SharedKernel" "apps/api/src/UniOver.SharedKernel/DomainError.cs"
+check "$all_parts" "compartilhado: BuildingBlocks" "apps/api/src/UniOver.BuildingBlocks.Web/Security/CspMiddleware.cs"
+check "$all_parts" "compartilhado: Host" "apps/api/src/UniOver.Host/Program.cs"
+check "$all_parts" "compartilhado: migration dentro de módulo" \
+  "apps/api/src/Modules/Tv/UniOver.Modules.Tv/Persistence/Migrations/20261204000000_Init.cs"
+check "$all_parts" "compartilhado: projeto Contracts entre módulos" \
+  "apps/api/src/Modules/Devices/UniOver.Modules.Devices.Contracts/Agents/IAgentGateway.cs"
+check "$all_parts" "compartilhado: infraestrutura de IntegrationTests" \
+  "apps/api/tests/UniOver.IntegrationTests/Infrastructure/PostgresFixture.cs"
+check "$all_parts" "compartilhado: api-partitions.json" ".github/scripts/api-partitions.json"
+check "$all_parts" "compartilhado: run-api-tests.sh" ".github/scripts/run-api-tests.sh"
+check "$all_parts" "compartilhado: check-api-parts.sh" ".github/scripts/check-api-parts.sh"
+check "$all_parts" "compartilhado: plan-api-parts.sh" ".github/scripts/plan-api-parts.sh"
+check "$all_parts" "compartilhado: ci.yml" ".github/workflows/ci.yml"
+check "$all_parts" "compartilhado misturado com módulo único roda todas" \
+  "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs" \
+  "apps/api/Directory.Packages.props"
+check "$all_parts" "padrão seguro: módulo novo em apps/api ainda sem mapeamento roda todas" \
+  "apps/api/src/Modules/NovoModulo/Endpoint.cs"
+
+# Argumentos posicionais, barra invertida e GITHUB_OUTPUT
+total=$((total + 1))
+: > "$work/output"
+GITHUB_OUTPUT="$work/output" bash "$script" $'./apps\\api\\src\\Modules\\Tv\\UniOver.Modules.Tv\\TvModule.cs\r' > /dev/null
+if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv' "$work/output"; then
+  echo "ok   - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT"
+else
+  echo "FAIL - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT: '$(cat "$work/output")'"
+  failures=$((failures + 1))
+fi
+
+# Padrões quando campos opcionais não estão no JSON
+total=$((total + 1))
+printf '{"parts":[{"name":"alpha","namespaces":["UniOver.IntegrationTests.Alpha*"]}]}' > "$work/partitions.json"
+min_api="$(PARTITIONS_FILE="$work/partitions.json" bash "$script" "apps/api/qualquer.cs")"
+min_out="$(PARTITIONS_FILE="$work/partitions.json" bash "$script" "apps/web/qualquer.ts")"
+if printf '%s\n' "$min_api" | grep -Fxq 'parts=alpha,rest' && printf '%s\n' "$min_out" | grep -Fxq 'has_parts=false'; then
+  echo "ok   - campos opcionais ausentes no JSON usam os padrões"
+else
+  echo "FAIL - campos opcionais ausentes no JSON usam os padrões"
+  failures=$((failures + 1))
+fi
+
+# Validação de erro em configuração inválida
+fails_cfg() {
+  local json="$1" label="$2"
+  total=$((total + 1))
+  printf '%s' "$json" > "$work/partitions.json"
+  if PARTITIONS_FILE="$work/partitions.json" bash "$script" </dev/null > /dev/null 2>&1; then
+    echo "FAIL - $label: terminou com sucesso"
+    failures=$((failures + 1))
+  else
+    echo "ok   - $label"
+  fi
+}
+
+fails_cfg '{"parts":[{"name":"rest","namespaces":["X*"]}]}' 'rejeita o nome reservado rest'
+fails_cfg '{"parts":[{"name":"tv","namespaces":["X*"]},{"name":"tv","namespaces":["Y*"]}]}' 'rejeita nomes de parte repetidos'
+
+echo "$((total - failures))/$total casos passaram."
+[ "$failures" -eq 0 ]
