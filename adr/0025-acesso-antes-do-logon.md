@@ -26,13 +26,31 @@ enxerga nem digita nesse desktop. Quem está longe de casa fica sem a máquina a
    - **Sem permissão:** se o dono recusar o UAC, nada muda em relação a hoje.
 2. **Desbloqueio de longe (fatia 2, desligado por padrão).**
    - **Componente:** um *credential provider* nativo, carregado pelo LogonUI, que só aceita pedidos do
-     serviço por um pipe local com ACL de SYSTEM.
+     serviço de presença por um pipe local.
+   - **Pipe de desbloqueio:**
+     - quem cria: o credential provider, que é o servidor do pipe;
+     - quem conecta: só o serviço de presença, que roda como `LocalService` e por isso não é SYSTEM;
+     - ACL explícita: acesso de leitura e escrita só ao SID do serviço de presença (SID de serviço,
+       `NT SERVICE\<nome do serviço>`) e ao SYSTEM; qualquer outra identidade, inclusive usuários e
+       administradores interativos, é negada;
+     - o servidor recusa clientes remotos e confere o SID do cliente a cada conexão, antes de ler o pedido.
    - **A senha:**
      - é digitada no aparelho já aprovado, com reautenticação recente (passkey) e confirmação na tela;
-     - é cifrada de ponta a ponta para a chave pública da máquina, cuja chave privada é gerada na própria
-       máquina e guardada com DPAPI de máquina, então a API só repassa bytes que não consegue ler;
+     - é cifrada na PWA para a chave pública da máquina, cuja chave privada é gerada na própria máquina e
+       guardada com DPAPI de máquina; o texto cifrado passa pela API, que só repassa bytes;
      - é usada uma vez (desbloqueio da sessão ou logon interativo) e descartada.
      - Nunca é gravada nem aparece em log.
+   - **Confiança na chave da máquina:** a API não é o caminho de confiança da chave.
+     - No pareamento presencial, ao ligar `unlock_remote`, a máquina mostra na tela a impressão digital da
+       chave pública (código curto). O dono a confere no aparelho aprovado, que guarda a chave fixada
+       localmente.
+     - Depois disso o aparelho só cifra para a chave fixada. Se a API entregar outra chave, o aparelho
+       recusa e exige novo pareamento presencial.
+     - O código de digitação da senha também só aparece depois dessa conferência.
+     - **Limite:** a PWA é servida pela própria API (ADR 0006) e a política de conteúdo do ADR 0014 é gerada
+       por ela. Uma API comprometida pode servir um script que leia a senha antes de cifrar. A chave fixada
+       protege contra troca de chave, não contra código malicioso servido pela API. Esse risco fica
+       registrado na tabela de ameaças.
    - **Controles:**
      - cada pedido tem um nonce que vale 60 s;
      - no máximo 5 pedidos por hora;
@@ -45,8 +63,9 @@ enxerga nem digita nesse desktop. Quem está longe de casa fica sem a máquina a
 | Ameaça | Mitigação |
 |---|---|
 | Conta do app tomada | Sem a senha do Windows não há desbloqueio. Passkey recente e confirmação no aparelho. A auditoria avisa o dono. |
-| API ou banco comprometidos | Cifra de ponta a ponta para a chave da máquina. A API nunca vê a senha. O token de presença não abre o agente. |
-| Programa local sem privilégio | O pipe aceita só SYSTEM. O token de presença fica sob ACL e DPAPI de máquina. |
+| Banco comprometido (API íntegra) | O banco guarda só texto cifrado em trânsito, nunca a senha. O token de presença não abre o agente. |
+| API comprometida | Risco residual. A chave da máquina fica fixada no aparelho no pareamento presencial, então a API não troca a chave sem ser notada. Mas a API serve a PWA e pode entregar um script que capture a senha antes de cifrar; não há hoje caminho de confiança fora do controle da API. Mitigações parciais: recurso desligado por padrão, passkey recente, confirmação, limite por hora, auditoria e chave de desligamento. Quem não aceita esse risco mantém `unlock_remote` desligado. |
+| Programa local sem privilégio | O pipe tem ACL só para o SID do serviço de presença e o SYSTEM, e o servidor confere o cliente. O token de presença fica sob ACL e DPAPI de máquina. |
 | Repetição de pedido | Nonce de uso único com validade curta. |
 | Força bruta e negação de serviço | Limite por hora e bloqueio do Windows por tentativas. |
 | Vazamento em log | O formato do log tem campos permitidos fixos. Há teste que procura a senha nos logs. |
