@@ -368,6 +368,9 @@ internal sealed partial class PcRtcHandler(
                 return RemoteCareProblems.Timeout();
             }
 
+            // A requisição pode ter caído enquanto a resposta chegava: sem ninguém para receber o canal, o catch abaixo o limpa e o registra.
+            cancellationToken.ThrowIfCancellationRequested();
+
             // A negociação leva segundos, e a sessão pode ter sido revogada nesse meio (o ouvinte a tirou daqui e mandou o fechamento,
             // que pode ter passado na frente da oferta no agente): nada do canal chega ao app, e o agente é avisado outra vez.
             if (!sessions.FinishNegotiation(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime)))
@@ -400,10 +403,11 @@ internal sealed partial class PcRtcHandler(
             // A requisição caiu (a página fechou) com a sessão registrada e a negociação ainda não entregue: o app nunca recebeu o
             // identificador e não tem como pedir o fechamento. A limpeza é idempotente (se a sessão já saiu, nada é refeito) e o aviso
             // ao agente tem prazo próprio, porque não há mais quem espere esta requisição. O motivo não leva SDP nem token.
-            if (sessions.TakeOwned(session.Id, userId) is not null)
+            if (sessions.TakeOwned(session.Id, userId) is { } removed)
             {
                 Note("cancelled");
                 await CloseWithoutRequestAsync(target.Slug, session.Id);
+                await AuditCancelledCloseAsync(removed, client);
             }
 
             throw;
@@ -523,6 +527,21 @@ internal sealed partial class PcRtcHandler(
         catch (OperationCanceledException)
         {
             // Sem resposta no prazo: a vida máxima do canal no agente é a garantia.
+        }
+    }
+
+    /// <summary>A trilha do fechamento de um canal que a requisição cancelada deixou para trás; grava com prazo próprio, pois o token da requisição já caiu.</summary>
+    private async Task AuditCancelledCloseAsync(PcRtcSession removed, ClientInfo client)
+    {
+        using var timeout = new CancellationTokenSource(PcRtcAccessListener.Timeout);
+        try
+        {
+            audit.Add(PcRtcAudit.ClosedEvent(removed), client, agentId: removed.AgentId, userId: removed.UserId);
+            await db.SaveChangesAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Sem gravar no prazo: o fechamento já foi feito, e a oferta cancelada segue com a sua exceção.
         }
     }
 

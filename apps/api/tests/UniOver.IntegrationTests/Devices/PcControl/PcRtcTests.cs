@@ -1549,6 +1549,35 @@ public sealed class PcRtcTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AnOfferCancelledAsTheAnswerArrives_NeverReturnsTheChannel_AndRecordsItsClose()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectDirectAsync(app);
+        var userId = await OwnerIdAsyncFromToken(app);
+        var registry = app.App.Services.GetRequiredService<PcRtcSessions>();
+        await using var scope = app.App.Services.CreateAsyncScope();
+        var handler = scope.ServiceProvider.GetRequiredService<PcRtcHandler>();
+        using var cancelled = new CancellationTokenSource();
+
+        var offering = handler.OfferAsync(
+            userId, true, null, TimeSpan.FromMinutes(10), new PcRtcOfferRequest(FakeSdp),
+            new UniOver.Modules.Devices.Security.ClientInfo(null, null), cancelled.Token);
+        var offer = (await agent.ReceiveAsync())!.Value;
+        var sessionId = offer.GetProperty("body").GetProperty("sessionId").GetGuid();
+
+        // A requisição cai no mesmo instante em que a resposta chega: o canal não pode ser devolvido a quem já não espera.
+        cancelled.Cancel();
+        await ReplyToOfferAsync(agent, offer);
+
+        await FluentActions.Awaiting(() => offering).Should().ThrowAsync<OperationCanceledException>();
+        registry.Get(sessionId, userId, negotiating: false).Should().BeNull();
+        await ExpectRevokedCloseAsync(agent, sessionId);
+        await using var db = app.App.Db();
+        (await db.PairingAudit.CountAsync(a => a.Event == "pc_direct_opened", Ct)).Should().Be(0);
+        (await db.PairingAudit.CountAsync(a => a.Event == "pc_direct_closed", Ct)).Should().Be(1, "o canal removido pelo cancelamento deixa o fechamento na trilha");
+    }
+
+    [Fact]
     public async Task AScreenOfferCancelledOnTheWay_LogsTheReason_WithoutSdpOrToken()
     {
         await using var app = await StartScreenAppAsync();
@@ -1581,8 +1610,9 @@ public sealed class PcRtcTests(PostgresFixture postgres)
         cancelled.Cancel();
 
         await FluentActions.Awaiting(() => offering).Should().ThrowAsync<OperationCanceledException>();
-        registry.Get(screenId, userId, negotiating: false).Should().BeNull();
+        registry.Get(screenId, userId, negotiating: false, sessionFamily: family).Should().BeNull();
         await ExpectRevokedCloseAsync(agent, screenId);
+        (await ScreenTrailAsync(app)).Should().Be((0, 1, 0), "a tela cancelada deixa o fechamento na trilha, sem abertura");
         ExpectScreenRefusalLogged(app, "cancelled", parentId, screenId, SecretsOf(parent, parentOffer, offer));
         accessor.HttpContext = null;
     }
