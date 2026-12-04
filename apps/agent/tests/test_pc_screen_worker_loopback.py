@@ -325,7 +325,7 @@ async def test_screen_worker_loopback_same_frame_response(
 
 async def test_screen_worker_loopback_pipe_closed_termination(loopback_only: None) -> None:
     """O fim do pipe do processo pai encerra a sessão autorizada e derruba o canal do cliente."""
-    async with running_session(Probes(monitors=lambda: [])) as loopback:
+    async with running_session(Probes(monitors=lambda: [PRIMARY])) as loopback:
         client, session = loopback.client, loopback.session
         client.send_json({"k": "auth", "token": TEST_TOKEN})
         assert (await client.next_json())["k"] == "s.mon"
