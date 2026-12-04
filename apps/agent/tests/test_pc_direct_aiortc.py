@@ -339,6 +339,26 @@ async def test_a_peer_whose_address_cannot_be_read_is_dropped_not_trusted() -> N
     assert peer._remote_is_lan() is False
 
 
+@pytest.mark.parametrize(
+    "transport",
+    [
+        SimpleNamespace(),  # sem `_connection`
+        SimpleNamespace(_connection=SimpleNamespace()),  # sem `_nominated`
+        SimpleNamespace(_connection=SimpleNamespace(_nominated={})),  # nenhum par nominado
+        SimpleNamespace(
+            _connection=SimpleNamespace(_nominated={1: SimpleNamespace(remote_addr=())})
+        ),
+    ],
+)
+def test_a_peer_with_a_changed_private_layout_is_dropped_not_trusted(transport: Any) -> None:
+    # Os campos privados do `aioice` podem mudar numa atualização: qualquer falha na leitura do
+    # par nominado derruba o canal em vez de levantar exceção ou aceitar o endereço.
+    peer = _peer_with_remote("192.168.0.5")
+    peer._pc = SimpleNamespace(sctp=SimpleNamespace(transport=SimpleNamespace(transport=transport)))
+
+    assert peer._remote_is_lan() is False
+
+
 async def test_the_peer_refuses_a_late_candidate_outside_the_local_network_before_the_library() -> (
     None
 ):

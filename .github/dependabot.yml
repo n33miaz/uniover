@@ -44,12 +44,14 @@ updates:
     target-branch: develop
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope
     groups:
-      uv-minor-patch:
-        update-types: [minor, patch]
+      uv-patch:
+        update-types: [patch]
 
   - package-ecosystem: github-actions
     directory: /
