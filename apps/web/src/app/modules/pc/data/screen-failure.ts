@@ -1,4 +1,8 @@
-import { DirectOfferRefusal, offerRefusalOf } from '../../../core/direct/direct-channel';
+import {
+  DirectOfferRefusal,
+  DirectOpenCause,
+  offerRefusalOf,
+} from '../../../core/direct/direct-channel';
 import { PcFailureKind, pcFailureOf } from './pc-failure';
 
 /**
@@ -7,6 +11,7 @@ import { PcFailureKind, pcFailureOf } from './pc-failure';
  */
 export type ScreenFailureCause =
   | DirectOfferRefusal
+  | DirectOpenCause
   | `offer-${PcFailureKind}`
   | 'setup'
   | 'local-offer'
@@ -46,6 +51,10 @@ export function screenFailureDetail(cause: ScreenFailureCause): string {
     case 'auth-send':
     case 'request-send':
       return $localize`:@@pc.screen.cause.send:O pedido não pôde ser enviado ao PC.`;
+    case 'open-timeout':
+      return $localize`:@@pc.screen.cause.open-timeout:O canal direto com o PC não abriu a tempo.`;
+    case 'clock-timeout':
+      return $localize`:@@pc.screen.cause.clock-timeout:O PC não respondeu ao teste do canal direto.`;
     case 'start-timeout':
       return $localize`:@@pc.screen.cause.start-timeout:O PC não começou a enviar a imagem a tempo.`;
     case 'frame-timeout':
