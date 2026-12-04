@@ -237,7 +237,7 @@ class Settings(BaseSettings):
     # (ela pode ter reiniciado e perdido o registro dele): sem a confirmação nesse prazo, o canal
     # fecha.
     pc_direct_reconcile_seconds: float = Field(default=10.0, ge=2, le=60)
-    # Faixas extras (CIDR) que o canal direto do PC aceita além da rede local, para uma VPN roteada
+    # Faixas extras (CIDR) para aceitar pares e oferecer endereços locais em uma VPN roteada
     # (por exemplo o CGNAT 100.64.0.0/10). Vazio por padrão: sem isto, nada muda. Só vale para a
     # conexão direta do PC (controle e tela); não alarga a descoberta da TV, a varredura nem o
     # Wake-on-LAN. Cada faixa é validada na leitura (`require_pc_direct_extra_ranges`): valor

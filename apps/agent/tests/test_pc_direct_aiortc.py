@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import pc_direct_aiortc, pc_direct_network, pc_direct_stub_av
+from uniover_agent.adapters import pc_direct_aiortc, pc_direct_stub_av, pc_screen_worker
 from uniover_agent.adapters.pc_direct_aiortc import (
     aiortc_installed,
     build_peer,
@@ -30,6 +30,7 @@ from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports.pc_direct import PeerCallbacks
 
 from .test_pc_direct import SESSION, TOKEN, Lab
+from .test_pc_direct_network import adapters
 
 pytestmark = pytest.mark.skipif(not aiortc_installed(), reason="aiortc não está instalado")
 
@@ -281,7 +282,51 @@ def test_the_library_is_loaded_with_the_local_network_address_policy() -> None:
     pc_direct_aiortc._loaded.pop("aiortc", None)
     pc_direct_aiortc._loaded["aiortc"] = pc_direct_aiortc._import_aiortc()
 
-    assert aioice.ice.get_host_addresses is pc_direct_network.lan_host_addresses
+    assert aioice.ice.get_host_addresses is pc_direct_aiortc._host_addresses
+
+
+async def test_control_and_screen_answers_offer_their_own_extra_ranges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from aioice.candidate import Candidate
+    from aioice.ice import Connection
+
+    async def gather(self: Connection, component: int, addresses: list[str]) -> list[Candidate]:
+        # Produz os candidatos da coleta sem abrir sockets nos endereços simulados.
+        return [
+            Candidate(str(i), component, "udp", 1, ip, 5000, "host")
+            for i, ip in enumerate(addresses)
+        ]
+
+    aiortc = await pc_direct_aiortc._load()
+    monkeypatch.setattr(Connection, "get_component_candidates", gather)
+    monkeypatch.setattr("ifaddr.get_adapters", adapters)
+    phone = Phone(aiortc)
+    control = build_peer(
+        PeerCallbacks(on_message=lambda c, t: None, on_open=lambda: None, on_closed=lambda: None),
+        (ipaddress.ip_network("100.101.102.0/24"),),
+    )
+    screen = pc_screen_worker.ScreenSession(
+        pc_screen_worker.Offer("", TOKEN, 30, 30, ("10.99.0.0/24", "0.0.0.0/0"))
+    )
+
+    def hosts(sdp: str) -> set[str]:
+        return {line.split()[4] for line in sdp.splitlines() if line.startswith("a=candidate:")}
+
+    try:
+        offer = await phone.connection.createOffer()
+        control_sdp, screen_sdp = await asyncio.gather(
+            control.accept_offer(offer.sdp), screen.answer(offer.sdp)
+        )
+
+        local_addresses = {"192.168.1.2", "fd00::2", "10.1.1.5"}
+        assert hosts(control_sdp) == local_addresses | {"100.101.102.103"}
+        assert hosts(screen_sdp) == local_addresses | {"10.99.0.2"}
+    finally:
+        await control.close()
+        if screen.peer is not None:
+            await screen.peer.close()
+        await close_quietly(phone)
 
 
 def test_the_offer_of_a_real_peer_loses_its_public_and_odd_candidates() -> None:

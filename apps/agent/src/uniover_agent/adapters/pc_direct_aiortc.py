@@ -1,10 +1,9 @@
 """Canal direto (WebRTC) com o `aiortc`: dois canais de dados, sem mídia e sem terceiros.
 
 Carregado em segundo plano na partida ou, se preciso, na primeira oferta.
-`iceServers=[]`: nenhum STUN do Google. Só endereços da rede local, dos dois lados (ver
-`pc_direct_network`): da oferta só entram candidatos privados, de enlace local ou ULA, e o que o
-agente oferece na resposta são só os IPv4 privados e IPv6 ULA de interfaces físicas, sem o IPv6
-global (o endereço público do PC), VPN, WSL nem Hyper-V. Os candidatos `.local` da oferta são
+`iceServers=[]`: nenhum STUN do Google. O canal usa endereços da rede local e das faixas extras
+configuradas (ver `pc_direct_network`). Na resposta, o agente oferece IPv4 privados, IPv6 ULA e
+endereços locais nas faixas extras, inclusive de VPN. Os candidatos `.local` da oferta são
 tirados antes de aplicá-la: o `aioice` não os resolve no Windows (espera 1 s e desiste), e a
 conexão fecha mesmo assim, pelo endereço de onde o app manda os testes de conectividade, que é
 conferido quando ela fecha: se não for da rede local, o canal é derrubado.
@@ -17,6 +16,7 @@ import asyncio
 import contextlib
 import importlib.util
 import logging
+from contextvars import ContextVar
 from threading import Lock
 from typing import Any, Final
 
@@ -37,6 +37,7 @@ _CHANNELS: Final = (POINTER_CHANNEL, INPUT_CHANNEL)
 _MAX_STATE_CHARS: Final = 24
 _loaded: dict[str, Any] = {}
 _load_lock = Lock()
+_host_extra_ranges: ContextVar[ExtraRanges] = ContextVar("host_extra_ranges", default=())
 
 
 def _state_of(owner: Any, attribute: str) -> str:
@@ -52,14 +53,18 @@ def aiortc_installed() -> bool:
     return importlib.util.find_spec("aiortc") is not None
 
 
+def _host_addresses(use_ipv4: bool, use_ipv6: bool) -> list[str]:
+    return pc_direct_network.lan_host_addresses(use_ipv4, use_ipv6, _host_extra_ranges.get())
+
+
 def _import_aiortc() -> Any:
     if importlib.util.find_spec("av") is None:
         pc_direct_stub_av.install()
     import aioice.ice  # noqa: PLC0415 - carregado sob demanda, junto com o aiortc
     import aiortc  # noqa: PLC0415 - carregado sob demanda (cerca de 1 s)
 
-    # Os candidatos que o agente junta: só os da rede local (o padrão do `aioice` oferece tudo).
-    aioice.ice.get_host_addresses = pc_direct_network.lan_host_addresses
+    # Aplica o filtro do agente à coleta de candidatos do aioice.
+    aioice.ice.get_host_addresses = _host_addresses
     return aiortc
 
 
@@ -101,6 +106,13 @@ def prepare_offer(sdp: str, extra_ranges: ExtraRanges = ()) -> str:
     return "\r\n".join(kept) + "\r\n"
 
 
+async def create_local_answer(peer: Any, extra_ranges: ExtraRanges) -> str:
+    # A coleta ICE roda em tarefas filhas e herda as faixas desta resposta.
+    with _host_extra_ranges.set(extra_ranges):
+        await peer.setLocalDescription(await peer.createAnswer())
+    return str(peer.localDescription.sdp)
+
+
 class AiortcPeer:
     """Um par WebRTC que atende a oferta do app (o agente nunca oferece)."""
 
@@ -130,8 +142,7 @@ class AiortcPeer:
         pc.on("connectionstatechange", on_state)
 
         await pc.setRemoteDescription(aiortc.RTCSessionDescription(sdp=offer, type="offer"))
-        await pc.setLocalDescription(await pc.createAnswer())
-        return str(pc.localDescription.sdp)
+        return await create_local_answer(pc, self._extra_ranges)
 
     def _remote_is_lan(self) -> bool:
         """O endereço de onde o app de fato chegou (o par escolhido) é da rede local?
