@@ -412,7 +412,7 @@ class ScreenSession:
                         if frames is not None:
                             frames.cancel()
                             await asyncio.gather(frames, return_exceptions=True)
-                        # Com o canal já fechando, nada sai e a parada não conta como entregue.
+                        # Com o canal já fechando, nada sai: o pedido continua para a renovação.
                         self.stop_delivered = await self.report_state(STATE_STOPPED)
                         return
                     if stop:

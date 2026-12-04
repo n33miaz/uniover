@@ -400,6 +400,74 @@ async def test_the_worker_tells_the_agent_only_when_the_owner_stop_reached_the_a
         assert replies[-1] == {"k": STOP_DELIVERED}
 
 
+async def test_an_owner_stop_on_an_open_channel_is_reported_as_delivered() -> None:
+    screen, channel = session("192.168.1.6")
+
+    assert await screen.report_state("stopped") is True
+    assert channel.sent == [json.dumps({"k": "s.state", "state": "stopped"})]
+    assert screen.closed.is_set()
+
+
+async def test_an_owner_stop_on_a_closing_channel_stays_pending_for_the_renewal() -> None:
+    """Com o canal já fechando, o aviso não sai: o worker não diz ao agente que entregou, e a
+    renovação seguinte, que ainda vê o pedido do dono, avisa o app."""
+    screen, channel = session("192.168.1.6")
+    screen.authorized = True
+    screen.ready.set()
+    channel.readyState = "closing"
+
+    def capture(_request: Any, _previous: int | None) -> Capture:
+        pytest.fail("nenhum quadro sai de uma visualização parada")
+
+    await asyncio.wait_for(
+        screen.stream(capture, lambda: 0, stopping_viewing([STOP_OWNER])), timeout=2
+    )
+
+    assert channel.sent == []
+    assert screen.closed.is_set()
+    assert screen.stop_delivered is False
+    # Outro chamador do mesmo estado também não toma o aviso como entregue.
+    assert await screen.report_state("stopped") is False
+
+    renewal, renewal_channel = session("192.168.1.6")
+    renewal.authorized = True
+    renewal.ready.set()
+    await asyncio.wait_for(
+        renewal.stream(capture, lambda: 0, stopping_viewing([STOP_OWNER])), timeout=2
+    )
+
+    assert renewal_channel.sent == [json.dumps({"k": "s.state", "state": "stopped"})]
+    assert renewal.stop_delivered is True
+
+
+async def test_the_worker_keeps_the_stop_pending_when_the_channel_was_already_closing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    screen, channel = session("192.168.1.6")
+    screen.peer.close = AsyncMock()
+    channel.readyState = "closing"
+
+    async def answer(_sdp: str) -> str:
+        return "resposta"
+
+    monkeypatch.setattr(screen, "answer", answer)
+    replies: list[dict[str, str]] = []
+
+    def reply(data: dict[str, str]) -> None:
+        replies.append(data)
+        channel.message(k="auth", token="bilhete-de-teste")
+
+    offer = Offer.parse(worker_offer(token="bilhete-de-teste"))
+    await asyncio.wait_for(
+        screen.run(offer, asyncio.Event(), reply, stopping_viewing([STOP_OWNER]), Probes()),
+        timeout=2,
+    )
+
+    assert replies[0] == {"sdp": "resposta"}
+    assert {"k": STOP_DELIVERED} not in replies
+    assert channel.sent == []
+
+
 @pytest.mark.parametrize(
     ("lines", "reported"),
     [

@@ -176,6 +176,9 @@ async def test_cancelling_ack_wait_keeps_its_handle_open_until_the_worker_finish
         return created
 
     def wait_for_single_object(handle: int, _timeout_ms: int) -> int:
+        if handle == 1:
+            # O evento de parada da visualização: o dono não pediu para parar.
+            return 1
         if handle == 2:
             wait_started.set()
             release_wait.wait()
