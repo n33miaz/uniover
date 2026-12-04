@@ -1,11 +1,8 @@
-"""Que endereços o canal direto aceita e oferece: só os da rede local.
+"""Que endereços o canal direto aceita e oferece: rede local e faixas extras configuradas.
 
-O canal direto existe para o celular e o PC na MESMA rede. Nada de endereço público de nenhum lado:
-- das ofertas, só entram candidatos de endereço privado, de enlace local ou ULA (um candidato
-  público ou um nome qualquer faria o agente mandar pacotes a onde o app mandar);
-- dos candidatos que o agente mesmo junta (e vão na resposta), só os de interfaces físicas com
-  IPv4 privado ou IPv6 ULA: nada de IPv6 global (endereço público), VPN, WSL, Hyper-V, Docker,
-  máquinas virtuais, túneis. Sem isto o agente da resposta mostraria o endereço público do PC.
+Por padrão, as ofertas aceitam candidatos de endereço privado, de enlace local ou ULA, e as
+respostas incluem IPv4 privado e IPv6 ULA de interfaces físicas, com as virtuais como alternativa.
+As faixas extras validadas estendem a aceitação e a coleta, inclusive a endereços locais de VPN.
 """
 
 import ipaddress
@@ -18,7 +15,7 @@ from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan, is_lan_addr
 
 __all__ = ["candidate_is_lan", "filter_offer_candidates", "is_lan_address", "lan_host_addresses"]
 
-# Interfaces que nunca servem a um celular na rede de casa: VPN, túnel, loopback, Bluetooth.
+# Interfaces excluídas da seleção padrão: VPN, túnel, loopback, Bluetooth.
 _NEVER: Final = re.compile(
     r"vpn|tailscale|zerotier|wireguard|nordlynx|openvpn|hamachi|\btap\b|tap-|\btun\b|tunnel|teredo|"
     r"isatap|6to4|loopback|pseudo|bluetooth",
@@ -49,8 +46,8 @@ def filter_offer_candidates(lines: list[str], extra_ranges: ExtraRanges = ()) ->
     return kept
 
 
-def lan_host_addresses(use_ipv4: bool, use_ipv6: bool) -> list[str]:
-    """Os endereços locais que o agente oferece: IPv4 privado e IPv6 ULA de interfaces físicas.
+def lan_host_addresses(use_ipv4: bool, use_ipv6: bool, extra_ranges: ExtraRanges = ()) -> list[str]:
+    """Oferece IPv4 privado, IPv6 ULA e endereços locais nas faixas extras configuradas.
 
     No lugar do `get_host_addresses` do `aioice`, que oferece todos (inclusive o IPv6 global, que é
     o endereço público do PC, e as interfaces de VPN, WSL e Hyper-V). As interfaces virtuais de
@@ -58,18 +55,41 @@ def lan_host_addresses(use_ipv4: bool, use_ipv6: bool) -> list[str]:
     """
     physical: list[str] = []
     virtual: list[str] = []
+    extra: list[str] = []
     for adapter in ifaddr.get_adapters():
         name = f"{adapter.nice_name} {adapter.name}"
-        if _NEVER.search(name):
+        excluded = _NEVER.search(name) is not None
+        if excluded and not extra_ranges:
             continue
         target = virtual if _VIRTUAL.search(name) else physical
         for entry in adapter.ips:
             if isinstance(entry.ip, str):
-                if use_ipv4 and _private_ipv4(entry.ip):
-                    target.append(entry.ip)
-            elif use_ipv6 and _ula_ipv6(entry.ip[0]):
-                target.append(entry.ip[0])
-    return physical or virtual
+                if not use_ipv4:
+                    continue
+                address = entry.ip
+                standard = not excluded and _private_ipv4(address)
+            else:
+                if not use_ipv6:
+                    continue
+                address = entry.ip[0]
+                standard = not excluded and _ula_ipv6(address)
+            if standard:
+                target.append(address)
+            if extra_ranges and _in_extra_ranges(address, extra_ranges):
+                extra.append(address)
+    hosts = physical or virtual
+    for address in extra:
+        if address not in hosts:
+            hosts.append(address)
+    return hosts
+
+
+def _in_extra_ranges(text: str, extra_ranges: ExtraRanges) -> bool:
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return any(address in network for network in extra_ranges)
 
 
 def _private_ipv4(text: str) -> bool:

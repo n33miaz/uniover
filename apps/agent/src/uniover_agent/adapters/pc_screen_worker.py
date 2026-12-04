@@ -23,7 +23,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageGrab
 from pydantic import ValidationError
 
-from uniover_agent.adapters.pc_direct_aiortc import _load, prepare_offer
+from uniover_agent.adapters.pc_direct_aiortc import _load, create_local_answer, prepare_offer
 from uniover_agent.adapters.pc_direct_network import is_lan_address
 from uniover_agent.adapters.pc_screen_monitors import Monitor, list_monitors
 from uniover_agent.adapters.pc_screen_presence import (
@@ -70,7 +70,7 @@ class Offer:
     token: str
     token_ttl: int
     lifetime: int
-    # As faixas extras (CIDR) que o pai já validou; o worker as reaplica na checagem de endereço.
+    # As faixas extras (CIDR) que o pai já validou, usadas na coleta e na checagem de endereços.
     extra_ranges: tuple[str, ...] = ()
 
     @classmethod
@@ -279,8 +279,7 @@ class ScreenSession:
         peer.on("connectionstatechange", self.on_state)
         peer.on("datachannel", self.adopt)
         await peer.setRemoteDescription(aiortc.RTCSessionDescription(sdp=prepared, type="offer"))
-        await peer.setLocalDescription(await peer.createAnswer())
-        return str(peer.localDescription.sdp)
+        return await create_local_answer(peer, self.extra_ranges)
 
     def on_state(self) -> None:
         if self.peer.connectionState in {"closed", "failed", "disconnected"} or (

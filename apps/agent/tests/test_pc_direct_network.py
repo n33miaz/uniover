@@ -11,6 +11,7 @@ from uniover_agent.adapters.pc_direct_network import (
     is_lan_address,
     lan_host_addresses,
 )
+from uniover_agent.config import Settings, require_pc_direct_extra_ranges
 from uniover_agent.core.pc import lan
 from uniover_agent.core.pc.lan import parse_extra_range
 
@@ -302,10 +303,47 @@ def test_the_offer_keeps_the_cgnat_candidate_only_with_the_configured_range() ->
     assert "100.64.1.1" in addresses(filter_offer_candidates(OFFER_LINES, CGNAT))
 
 
-def test_the_extra_range_does_not_widen_what_the_agent_offers(
+@pytest.mark.parametrize(
+    ("configured", "extra"),
+    [
+        ([], []),
+        (["100.101.102.0/24"], ["100.101.102.103"]),
+        (
+            ["100.101.102.0/24", "100.101.0.0/16", "fd12:3456::/48", "8.8.8.0/24", "inválido"],
+            ["100.101.102.103", "fd12:3456::2"],
+        ),
+        (["0.0.0.0/0", "::/0", "100.101.102.103/24"], []),
+    ],
+)
+def test_only_local_addresses_inside_valid_extra_ranges_are_added(
+    monkeypatch: pytest.MonkeyPatch,
+    configured: list[str],
+    extra: list[str],
+) -> None:
+    listed = [
+        *adapters(),
+        FakeAdapter(
+            "WireGuard",
+            "{I}",
+            [FakeIp(("fd12:3456::2", 0, 0)), FakeIp("100.102.1.2"), FakeIp("8.8.8.8")],
+        ),
+    ]
+    monkeypatch.setattr("ifaddr.get_adapters", lambda: listed)
+    ranges = require_pc_direct_extra_ranges(Settings(pc_direct_extra_ranges=configured))
+
+    assert lan_host_addresses(True, True, ranges) == ["192.168.1.2", "fd00::2", "10.1.1.5", *extra]
+
+
+def test_extra_addresses_respect_ip_family_and_keep_the_virtual_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A faixa extra vale só para a aceitação do canal direto; o que o agente oferece (e as demais
-    # rotinas de rede) segue sem a VPN: a interface Tailscale não entra.
-    monkeypatch.setattr("ifaddr.get_adapters", adapters)
-    assert "100.101.102.103" not in lan_host_addresses(True, True)
+    listed = [
+        FakeAdapter("vEthernet (External)", "{A}", [FakeIp("192.168.1.50")]),
+        FakeAdapter("Tailscale", "{B}", [FakeIp("100.101.102.103"), FakeIp(("fd12::2", 0, 0))]),
+    ]
+    monkeypatch.setattr("ifaddr.get_adapters", lambda: listed)
+    ranges = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd12::/16"))
+
+    assert lan_host_addresses(True, True, ranges) == ["192.168.1.50", "100.101.102.103", "fd12::2"]
+    assert lan_host_addresses(True, False, ranges) == ["192.168.1.50", "100.101.102.103"]
+    assert lan_host_addresses(False, True, ranges) == ["fd12::2"]
