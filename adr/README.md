@@ -41,3 +41,4 @@ que o código é como é, sem precisar adivinhar.
 | [0022](0022-assinatura-e-publicacao-do-release.md) | Assinatura do manifesto antes da publicação do Release | Aceito |
 | [0023](0023-faixa-vpn-no-canal-direto-do-pc.md) | Faixa de VPN (CGNAT) opcional no canal direto do PC | Aceito |
 | [0024](0024-modulo-shopping.md) | Módulo Shopping: grupo da casa, lista local-first e leitura opcional do Economize | Aceito |
+| [0025](0025-acesso-antes-do-logon.md) | Acesso ao PC antes do logon e desbloqueio de longe | Proposto |
