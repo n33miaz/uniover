@@ -6,7 +6,9 @@ import {
   DirectSignaling,
   PC_RTC_FACTORY,
 } from '../../../core/direct/direct-channel';
+import { PcAvailability } from '../../../core/modules/pc-availability';
 import { AccountScope } from '../../../core/session/account-scope';
+import { SessionState } from '../../../core/session/session-state';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { safeCode } from '../../../core/telemetry/telemetry-sanitize';
 import { PcStore } from '../data/pc-store';
@@ -111,7 +113,16 @@ async function flush(times = 12): Promise<void> {
   for (let n = 0; n < times; n++) await Promise.resolve();
 }
 
-function setup({ authorized = true, screenAvailable = true } = {}) {
+/** A conta de um convidado, para exercitar a regra real de acesso em vez do dublê. */
+interface GuestAccess {
+  readonly permissions: readonly string[];
+}
+
+function setup({
+  authorized = true,
+  screenAvailable = true,
+  guest,
+}: { authorized?: boolean; screenAvailable?: boolean; guest?: GuestAccess } = {}) {
   const allowed = signal(authorized && screenAvailable);
   const accountCanView = signal(authorized);
   const accountId = signal<string | null>('conta-1');
@@ -148,8 +159,23 @@ function setup({ authorized = true, screenAvailable = true } = {}) {
       { provide: DirectSignaling, useValue: signaling },
       { provide: PC_RTC_FACTORY, useValue: createPeer },
       { provide: AccountScope, useValue: { id: accountId } },
-      { provide: PcScreenAccess, useValue: { allowed, accountCanView, touch: touchOn } },
-    ],
+      guest
+        ? [
+            {
+              provide: PcAvailability,
+              useValue: { capabilities: () => ['pc.screen.v1', 'pc.abs.v1'] },
+            },
+            {
+              provide: SessionState,
+              useValue: {
+                isAuthenticated: () => true,
+                role: () => 'guest',
+                user: signal({ role: 'guest', permissions: [...guest.permissions] }),
+              },
+            },
+          ]
+        : { provide: PcScreenAccess, useValue: { allowed, accountCanView, touch: touchOn } },
+    ].flat(),
   });
   const fixture = TestBed.createComponent(ScreenPage);
   fixture.detectChanges();
@@ -205,6 +231,22 @@ describe('Tela do PC (página)', () => {
 
   it('explains that an account without the permission cannot view the screen', () => {
     const { root } = setup({ authorized: false });
+    expect(root.querySelector('button')).toBeNull();
+    expect(root.textContent).toContain('não foi liberada para esta conta');
+    expect(localStorage.getItem('uniover.quick-tour.conta-1.pc-screen')).toBeNull();
+  });
+
+  it('keeps the guide hidden for a guest who has the screen permission but is not the owner', () => {
+    const { root } = setup({ guest: { permissions: ['pc:screen'] } });
+    expect(root.querySelector('app-quick-tour')).toBeNull();
+    expect(root.querySelector('button')).toBeNull();
+    expect(root.textContent).toContain('não foi liberada para esta conta');
+    expect(localStorage.getItem('uniover.quick-tour.conta-1.pc-screen')).toBeNull();
+  });
+
+  it('keeps the guide hidden for a guest without the screen permission', () => {
+    const { root } = setup({ guest: { permissions: ['pc:mouse'] } });
+    expect(root.querySelector('app-quick-tour')).toBeNull();
     expect(root.querySelector('button')).toBeNull();
     expect(root.textContent).toContain('não foi liberada para esta conta');
     expect(localStorage.getItem('uniover.quick-tour.conta-1.pc-screen')).toBeNull();
