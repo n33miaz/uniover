@@ -7,6 +7,7 @@ import mmap
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -156,6 +157,79 @@ async def test_a_tray_that_does_not_acknowledge_refuses_the_viewing(
         assert viewing_session() is None
     finally:
         tray.withdraw()
+
+
+async def test_cancelling_ack_wait_keeps_its_handle_open_until_the_worker_finishes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wait_started = threading.Event()
+    release_wait = threading.Event()
+    wait_finished = threading.Event()
+
+    created = 0
+    closed: list[tuple[int, bool]] = []
+
+    def create_event_w(*_args: object) -> int:
+        nonlocal created
+        created += 1
+        return created
+
+    def wait_for_single_object(handle: int, _timeout_ms: int) -> int:
+        if handle == 2:
+            wait_started.set()
+            release_wait.wait()
+            wait_finished.set()
+            return 1
+        return pc_screen_presence._WAIT_OBJECT_0
+
+    def close_handle(handle: int) -> None:
+        closed.append((handle, wait_finished.is_set()))
+
+    class FakeMapping:
+        def __enter__(self) -> FakeMapping:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            pass
+
+        def write(self, _data: bytes) -> None:
+            pass
+
+    kernel = SimpleNamespace(
+        CreateEventW=create_event_w,
+        WaitForSingleObject=wait_for_single_object,
+        CloseHandle=close_handle,
+    )
+    monkeypatch.setattr(pc_screen_presence, "_kernel", lambda: kernel)
+    monkeypatch.setattr(pc_screen_presence, "_tray_alive", lambda _kernel: True)
+    monkeypatch.setattr(pc_screen_presence, "_namespace", lambda: "test")
+    monkeypatch.setattr(pc_screen_presence, "wake_tray", lambda: False)
+    monkeypatch.setattr(mmap, "mmap", lambda *_args, **_kwargs: FakeMapping())
+    monkeypatch.setattr(pc_screen_presence, "TRAY_ACK_TIMEOUT_SECONDS", 5.0)
+
+    async def open_indicator() -> None:
+        async with screen_indicator():
+            pytest.fail("a cancelled acknowledgement must not open the indicator")
+
+    task = asyncio.create_task(open_indicator())
+    try:
+        assert await asyncio.to_thread(wait_started.wait, 1)
+        task.cancel()
+        await asyncio.sleep(0)
+
+        assert not task.done()
+        assert closed == []
+
+        release_wait.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert closed == [(2, True), (1, True)]
+    finally:
+        release_wait.set()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 @windows_only
