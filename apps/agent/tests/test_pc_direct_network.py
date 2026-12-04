@@ -315,7 +315,7 @@ def test_the_offer_keeps_the_cgnat_candidate_only_with_the_configured_range() ->
         (["0.0.0.0/0", "::/0", "100.101.102.103/24"], []),
     ],
 )
-def test_only_local_addresses_inside_valid_extra_ranges_are_added(
+def test_only_local_addresses_inside_valid_extra_ranges_are_offered(
     monkeypatch: pytest.MonkeyPatch,
     configured: list[str],
     extra: list[str],
@@ -331,10 +331,32 @@ def test_only_local_addresses_inside_valid_extra_ranges_are_added(
     monkeypatch.setattr("ifaddr.get_adapters", lambda: listed)
     ranges = require_pc_direct_extra_ranges(Settings(pc_direct_extra_ranges=configured))
 
-    assert lan_host_addresses(True, True, ranges) == ["192.168.1.2", "fd00::2", "10.1.1.5", *extra]
+    baseline = ["192.168.1.2", "fd00::2", "10.1.1.5"]
+    assert lan_host_addresses(True, True, ranges) == (extra if ranges else baseline)
 
 
-def test_extra_addresses_respect_ip_family_and_keep_the_virtual_fallback(
+def test_a_non_empty_range_drops_the_addresses_outside_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("ifaddr.get_adapters", adapters)
+    ranges = require_pc_direct_extra_ranges(Settings(pc_direct_extra_ranges=["100.101.102.0/24"]))
+
+    offered = lan_host_addresses(True, True, ranges)
+
+    assert offered == ["100.101.102.103"]
+    assert "192.168.1.2" not in offered
+
+
+def test_a_non_empty_range_with_no_matching_address_offers_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("ifaddr.get_adapters", adapters)
+    ranges = (ipaddress.ip_network("100.200.0.0/16"),)
+
+    assert lan_host_addresses(True, True, ranges) == []
+
+
+def test_extra_addresses_respect_ip_family_and_drop_the_ones_outside_the_range(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     listed = [
@@ -344,6 +366,6 @@ def test_extra_addresses_respect_ip_family_and_keep_the_virtual_fallback(
     monkeypatch.setattr("ifaddr.get_adapters", lambda: listed)
     ranges = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd12::/16"))
 
-    assert lan_host_addresses(True, True, ranges) == ["192.168.1.50", "100.101.102.103", "fd12::2"]
-    assert lan_host_addresses(True, False, ranges) == ["192.168.1.50", "100.101.102.103"]
+    assert lan_host_addresses(True, True, ranges) == ["100.101.102.103", "fd12::2"]
+    assert lan_host_addresses(True, False, ranges) == ["100.101.102.103"]
     assert lan_host_addresses(False, True, ranges) == ["fd12::2"]
