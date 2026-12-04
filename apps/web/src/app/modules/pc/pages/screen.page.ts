@@ -18,13 +18,19 @@ import {
   DirectSignaling,
   PC_RTC_FACTORY,
   gatherDirectIce,
-  offerRefusalOf,
 } from '../../../core/direct/direct-channel';
 import { AccountScope } from '../../../core/session/account-scope';
+import { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/client-telemetry';
 import { QuickTour } from '../../../shared/ui/quick-tour';
 import { pcFailureOf } from '../data/pc-failure';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
+import {
+  ScreenFailureCause,
+  offerFailureCause,
+  screenFailureCode,
+  screenFailureDetail,
+} from '../data/screen-failure';
 import {
   DEFAULT_SCREEN_TOUCH,
   ImageView,
@@ -453,6 +459,7 @@ export class ScreenPage {
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly doc = inject(DOCUMENT);
   protected readonly store = inject(PcStore);
+  private readonly telemetry = inject(ClientTelemetry);
   private readonly surface = viewChild<ElementRef<HTMLCanvasElement>>('surface');
   private readonly stage = viewChild<ElementRef<HTMLElement>>('stage');
   private readonly view = new ImageView(1, 1);
@@ -575,8 +582,8 @@ export class ScreenPage {
       top: clamp((relY / monitor.height) * 100),
     };
   });
-  /** A recusa da última oferta (só vale na fase `failed`). */
-  private readonly offerRefusal = signal<DirectOfferRefusal | null>(null);
+  /** A causa da última falha (só vale na fase `failed`). */
+  private readonly failure = signal<ScreenFailureCause | null>(null);
   protected readonly idleNotice = computed(() => {
     if (this.canOpen() || this.phase() !== 'idle') return null;
     return (
@@ -589,10 +596,7 @@ export class ScreenPage {
       case 'connecting':
         return $localize`:@@pc.screen.connecting:Abrindo a tela do PC…`;
       case 'failed':
-        return (
-          this.refusalText(this.offerRefusal()) ??
-          $localize`:@@pc.screen.failed:Não foi possível mostrar a tela do PC.`
-        );
+        return this.failureText(this.failure());
       case 'paused':
         return $localize`:@@pc.screen.paused:A tela parou porque a página ficou oculta.`;
       case 'locked':
@@ -606,8 +610,15 @@ export class ScreenPage {
     return null;
   });
 
-  private refusalText(refusal: DirectOfferRefusal | null): string | null {
-    switch (refusal) {
+  private failureText(cause: ScreenFailureCause | null): string {
+    const refused = this.refusalText(cause);
+    if (refused !== null) return refused;
+    const generic = $localize`:@@pc.screen.failed:Não foi possível mostrar a tela do PC.`;
+    return cause === null ? generic : `${generic} ${screenFailureDetail(cause)}`;
+  }
+
+  private refusalText(cause: ScreenFailureCause | null): string | null {
+    switch (cause) {
       case 'forbidden':
         return $localize`:@@pc.screen.refused.server:O servidor não liberou a visualização da tela do PC para esta conta.`;
       case 'device-denied':
@@ -636,7 +647,7 @@ export class ScreenPage {
         this.leaveFullscreen();
         this.phase.set('idle');
         this.state.set('ok');
-        this.offerRefusal.set(null);
+        this.failure.set(null);
         this.touchNotice.set(null);
         this.retryingApproval.set(false);
       });
@@ -655,7 +666,10 @@ export class ScreenPage {
       // Os sinais são lidos antes de `link` (que não é sinal) para o efeito sempre registrar a dependência.
       const open = this.canOpen();
       const parent = this.direct.pcSessionId();
-      if (this.link && (!open || parent !== this.link.parentSessionId)) this.finish('failed');
+      const link = this.link;
+      if (link && (!open || parent !== link.parentSessionId)) {
+        untracked(() => this.fail(link, this.unavailableCause()));
+      }
     });
     let resume = false;
     const visibility = () => {
@@ -813,7 +827,9 @@ export class ScreenPage {
     if (this.link || !this.factory || !this.canOpen() || !parentSessionId) return;
     this.phase.set('connecting');
     this.state.set('ok');
-    this.offerRefusal.set(null);
+    this.failure.set(null);
+    let step: ScreenFailureCause = 'setup';
+    let offering = false;
     let link: Link | null = null;
     let connection: RTCPeerConnection | null = null;
     try {
@@ -825,7 +841,14 @@ export class ScreenPage {
         channel,
         assembler: new ScreenViewerFrameAssembler(),
         loop: new ScreenFrameLoop({
-          send: (text) => channel.send(text),
+          send: (text) => {
+            try {
+              channel.send(text);
+            } catch (error) {
+              this.lost(active, 'request-send');
+              throw error;
+            }
+          },
           view: () => {
             const monitor = this.current();
             if (!monitor) return null;
@@ -833,9 +856,7 @@ export class ScreenPage {
             active.requested = { view: { monitor, layout: this.layout() }, width };
             return { monitor: monitor.id, width };
           },
-          onTimeout: () => {
-            if (this.link === active) this.finish(this.state() === 'locked' ? 'locked' : 'failed');
-          },
+          onTimeout: () => this.lost(active, 'frame-timeout'),
         }),
         parentSessionId,
         sessionId: null,
@@ -845,27 +866,26 @@ export class ScreenPage {
       this.link = active;
       this.monitorId.set(preferredMonitorId);
       this.listen(active);
+      step = 'local-offer';
       await connection.setLocalDescription(await connection.createOffer());
       await gatherDirectIce(connection);
       if (this.link !== active) return;
       const sdp = connection.localDescription?.sdp;
       if (!sdp) throw new Error('oferta ausente');
-      const answer = await this.signaling
-        .offer(sdp, {
-          scopes: ['screen'],
-          tvId: null,
-          parentSessionId,
-        })
-        .catch((error: unknown) => {
-          // Só o tipo estável da resposta é lido: nada do corpo, da oferta ou do token vai para a tela ou para o registro.
-          if (this.link === active) this.offerRefusal.set(offerRefusalOf(error));
-          throw error;
-        });
+      // Da falha do pedido só o tipo estável é lido: nada do corpo, da oferta ou do token vai para a tela ou o registro.
+      offering = true;
+      const answer = await this.signaling.offer(sdp, {
+        scopes: ['screen'],
+        tvId: null,
+        parentSessionId,
+      });
+      offering = false;
       if (this.link !== active) {
         void this.signaling.close(answer.sessionId, true).catch(() => undefined);
         return;
       }
       active.sessionId = answer.sessionId;
+      step = 'scope-missing';
       if (!answer.scopes.includes('screen')) throw new Error('escopo de tela ausente');
       // O PC conta os 90 s da sessão a partir da oferta aceita, não do primeiro `s.mon`: a margem vale desde já.
       active.renew = setTimeout(() => this.renew(active), RENEW_MS);
@@ -876,19 +896,50 @@ export class ScreenPage {
           try {
             channel.send(JSON.stringify({ k: 'auth', token: answer.token }));
           } catch {
-            this.finish('failed');
+            this.fail(active, 'auth-send');
           }
         },
         { once: true },
       );
+      step = 'remote-answer';
       await connection.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
-    } catch {
-      if (link && this.link === link) this.finish('failed');
-      else if (!link) {
-        connection?.close();
-        this.phase.set('failed');
-      }
+    } catch (error) {
+      if (!link) connection?.close();
+      if (offering) this.fail(link, offerFailureCause(error), 'cloud');
+      else this.fail(link, step);
     }
+  }
+
+  /** A sessão caiu. Bloqueada, o PC avisa e fecha: é um aviso estável, não uma falha. */
+  private lost(link: Link, cause: ScreenFailureCause): void {
+    if (this.link !== link) return;
+    if (this.state() === 'locked') this.finish('locked');
+    else this.fail(link, cause);
+  }
+
+  /**
+   * Encerra por falha e registra a causa. Uma sessão que já não é a ativa não registra nada, e `finish` a tira de cena: cada
+   * sessão conta uma falha só. `link` é `null` quando não há sessão aberta (ela não chegou a existir ou acabou de ser fechada).
+   */
+  private fail(
+    link: Link | null,
+    cause: ScreenFailureCause,
+    transport: TelemetryTransport = 'direct',
+  ): void {
+    if (link && this.link !== link) return;
+    this.failure.set(cause);
+    this.telemetry.record({
+      kind: 'command-failure',
+      module: 'pc',
+      code: screenFailureCode(cause),
+      transport,
+    });
+    if (link) this.finish('failed');
+    else this.phase.set('failed');
+  }
+
+  private unavailableCause(): ScreenFailureCause {
+    return this.access.allowed() ? 'direct-lost' : 'access-lost';
   }
 
   protected toggleMode(): void {
@@ -1053,24 +1104,21 @@ export class ScreenPage {
   }
 
   private listen(link: Link): void {
-    const lost = () => {
-      // Bloqueada, o PC avisa e fecha a sessão: é um aviso estável, não uma falha.
-      if (this.link === link) this.finish(this.state() === 'locked' ? 'locked' : 'failed');
-    };
-    link.channel.addEventListener('close', lost);
-    link.channel.addEventListener('error', lost);
+    link.channel.addEventListener('close', () => this.lost(link, 'channel-closed'));
+    link.channel.addEventListener('error', () => this.lost(link, 'channel-error'));
     link.connection.addEventListener('connectionstatechange', () => {
-      if (link.connection.connectionState === 'failed') lost();
+      // `disconnected` é passageiro (o próprio WebRTC se recupera): só `failed` encerra.
+      if (link.connection.connectionState === 'failed') this.lost(link, 'connection-failed');
     });
     link.channel.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
       if (this.link !== link) return;
       try {
         this.receive(link, data);
       } catch {
-        lost();
+        this.lost(link, 'invalid-message');
       }
     });
-    link.watchdog = setTimeout(lost, START_TIMEOUT_MS);
+    link.watchdog = setTimeout(() => this.lost(link, 'start-timeout'), START_TIMEOUT_MS);
   }
 
   private receive(link: Link, data: unknown): void {
@@ -1090,9 +1138,7 @@ export class ScreenPage {
       if (frame) {
         link.painting = true;
         // O toque aguarda o quadro de um pedido feito com o novo arranjo.
-        void this.paint(link, frame, requested.view).catch(() => {
-          if (this.link === link) this.finish('failed');
-        });
+        void this.paint(link, frame, requested.view).catch(() => this.fail(link, 'frame-paint'));
       }
       return;
     }
@@ -1159,7 +1205,7 @@ export class ScreenPage {
     const preferredMonitorId = this.monitorId();
     this.finish('connecting');
     if (this.canOpen()) void this.open(preferredMonitorId);
-    else this.phase.set('failed');
+    else this.fail(null, this.unavailableCause());
   }
 
   private async paint(link: Link, frame: ScreenViewerFrame, view: FrameView): Promise<void> {
