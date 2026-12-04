@@ -55,6 +55,10 @@ jobs:
               - 'apps/api/**'
               - 'modules.json'
               - 'contracts/shopping/**'
+              - 'contracts/agent/**/*.schema.json'
+              - 'contracts/agent/examples/**'
+              - 'contracts/http/openapi.json'
+              - 'contracts/boot-variants.json'
               - '.github/workflows/ci.yml'
               - '.github/scripts/**'
             web:
