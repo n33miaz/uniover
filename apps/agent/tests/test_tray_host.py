@@ -460,17 +460,16 @@ async def test_the_ack_deadline_covers_slow_state_writes_even_without_a_wake_eve
     elapsed_ms = 0
 
     def wait(_event: object, timeout_ms: int) -> int:
-        assert timeout_ms == 0
-        return 0 if elapsed_ms >= latest_ack_ms else 258
-
-    async def sleep(seconds: float) -> None:
         nonlocal elapsed_ms
-        elapsed_ms += round(seconds * 1000)
+        assert 0 < timeout_ms <= round(pc_screen_presence._ACK_CHECK_INTERVAL_SECONDS * 1000)
+        if elapsed_ms >= latest_ack_ms:
+            return 0
+        elapsed_ms += timeout_ms
+        return 258
 
     monkeypatch.setattr(
         pc_screen_presence, "time", SimpleNamespace(monotonic=lambda: elapsed_ms / 1000)
     )
-    monkeypatch.setattr(pc_screen_presence, "asyncio", SimpleNamespace(sleep=sleep))
     monkeypatch.setattr(pc_screen_presence, "_tray_alive", lambda _kernel: True)
 
     assert await pc_screen_presence._await_ack(
