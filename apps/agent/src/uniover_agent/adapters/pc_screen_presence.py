@@ -220,7 +220,17 @@ async def _await_ack(kernel: Any, ack: wintypes.HANDLE) -> bool:
         wait_ms = min(round(_ACK_CHECK_INTERVAL_SECONDS * 1000), remaining_ms)
         if wait_ms <= 0:
             return False
-        outcome = await asyncio.to_thread(kernel.WaitForSingleObject, ack, wait_ms)
+        wait = asyncio.create_task(asyncio.to_thread(kernel.WaitForSingleObject, ack, wait_ms))
+        try:
+            outcome = await asyncio.shield(wait)
+        except asyncio.CancelledError:
+            while not wait.done():
+                try:
+                    await asyncio.shield(wait)
+                except asyncio.CancelledError:
+                    continue
+            wait.result()
+            raise
         if outcome == _WAIT_OBJECT_0:
             return True
     return False
