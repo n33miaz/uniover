@@ -69,7 +69,20 @@ def installed_pc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return base
 
 
+def replace_in_place(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> None:
+    """Troca de arquivo sem renomear por cima do destino.
+
+    No Windows, renomear sobre um arquivo que antivírus ou indexador abriu por um instante falha
+    com `PermissionError` conforme a carga da máquina; o código de produção então desiste cedo e o
+    `powercfg` nem chega a rodar. O teste não prova a atomicidade da troca, só o que vem depois
+    dela: gravar o conteúdo no lugar elimina a corrida sem espera nem repetição.
+    """
+    Path(destination).write_bytes(Path(source).read_bytes())
+    Path(source).unlink()
+
+
 def forbid_real_system(monkeypatch: pytest.MonkeyPatch, system: FakeSystem) -> None:
+    monkeypatch.setattr(os, "replace", replace_in_place)
     monkeypatch.setattr(installation, "run_hidden", system)
     monkeypatch.setattr(
         installation,
