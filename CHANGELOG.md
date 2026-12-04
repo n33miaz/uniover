@@ -1,5 +1,160 @@
 # Changelog
 
+## [0.80.0](https://github.com/n33miaz/uniover/compare/v0.79.1...v0.80.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **contracts:** check screen models in ci
+* **deploy:** validate published releases
+* **api:** log route templates
+
+
+### Identity 0.46.8
+
+#### Bug Fixes
+
+* **tv:** serialize cleanup config per agent
+
+
+### Devices 0.70.0
+
+#### Features
+
+* **tv:** show tv livre notice in contract
+* **pc:** add click-through to screen viewing
+* **tv:** prompt launcher update on new publish
+* **contracts:** move pc screen data protocol
+* **api:** register pc screen message directions
+* **web:** make pc screen the default tab
+* **web:** guide users through the pc screen
+* **tv:** report tv mode and presence
+* **web:** type and go fullscreen on pc screen
+* **web:** guide pc screen setup
+
+#### Bug Fixes
+
+* **pc:** bind screen touch to monitor layout
+* **pc:** show cursor on secondary monitors
+* **contracts:** send screen objects bare
+* **web:** validate pc screen frames
+* **web:** read legacy screen probe frames
+* **web:** bound initial pc status wait
+* **web:** keep monitor and bound screen frames
+* **pc:** log why a screen offer is refused
+* **web:** exit fullscreen overlay and late grant
+* **web:** keep page height a finite number
+* **api:** close rtc session on cancelled offer
+* **web:** explain why screen view is refused
+* **tv:** serialize cleanup publishing per session
+
+
+### TV 0.56.0
+
+#### Features
+
+* **tv:** show tv livre notice in contract
+* **web:** show tv link state on tv page
+* **tv:** prompt launcher update on new publish
+* **tv:** report tv mode and presence
+
+#### Bug Fixes
+
+* **tv:** keep notice when agent drops mid-wait
+* **web:** drop stale tv link after a drop
+* **web:** number tv command after presence
+* **tv:** log unexpected errors in link watcher
+* **tv:** keep ring size below link status
+* **tv:** keep presence on the current agent
+* **tv:** apply link updates in commit order
+* **tv:** resync binding after failed read
+* **tv:** serialize cleanup config per agent
+* **tv:** return 400 when siri token is missing
+* **tv:** serialize cleanup publishing per session
+* **tv:** index watched entries by tv id
+* **tv:** log cleanup config delivery failures
+
+#### Performance Improvements
+
+* **tv:** index watched agents by tv
+
+
+### Web 0.75.0
+
+#### Features
+
+* **tv:** show tv livre notice in contract
+* **web:** show tv link state on tv page
+* **pc:** add click-through to screen viewing
+* **tv:** prompt launcher update on new publish
+* **contracts:** move pc screen data protocol
+* **web:** make pc screen the default tab
+* **tv:** report tv mode and presence
+* **web:** type and go fullscreen on pc screen
+* **web:** guide pc screen setup
+
+#### Bug Fixes
+
+* **pc:** bind screen touch to monitor layout
+* **contracts:** send screen objects bare
+* **videos:** scope pending shares to intent
+* **videos:** prioritize incoming shares
+* **web:** expire stale pending video shares
+* **web:** exit fullscreen overlay and late grant
+* **web:** scope mdns flag to chromium in e2e
+* **web:** explain why screen view is refused
+* **web:** retry pc after negotiation
+
+
+### Agent 0.64.0
+
+#### Features
+
+* **tv:** show tv livre notice in contract
+* **agent:** show screen viewing in tray
+* **pc:** add click-through to screen viewing
+* **tv:** prompt launcher update on new publish
+* **contracts:** move pc screen data protocol
+* **tv:** report tv mode and presence
+* **agent:** accept configured vpn ranges
+
+#### Bug Fixes
+
+* **agent:** revalidate tv edits before send
+* **agent:** dedupe viewing notice by session
+* **agent:** reset tv field sequence on end
+* **agent:** bind tv ime sequence to its link
+* **agent:** advance tv erase threshold
+* **pc:** bind screen touch to monitor layout
+* **pc:** release drag button on screen stop
+* **pc:** show cursor on secondary monitors
+* **agent:** report pc screen worker failures
+* **agent:** record pc screen open failures
+* **agent:** report screen startup failures
+* **contracts:** send screen objects bare
+* **contracts:** require strict screen integers
+* **contracts:** accept integral screen floats
+* **agent:** preserve child process output
+* **agent:** show pc screen indicator in tray
+* **agent:** scope tray names per install
+* **agent:** summarize reconnect failures
+* **pc:** log why a screen offer is refused
+* **pc:** log offer cancelled while answering
+* **agent:** keep tv sleep and presence true
+* **tv:** bound sleep and gate presence
+* **deploy:** publish release after sign manifest
+* **agent:** report long loop stalls
+* **agent:** mask personal data in remote log
+* **agent:** refine log redaction
+* **agent:** retry locked config writes
+* **agent:** space out monitor reread retries
+* **agent:** close screen on cancelled answer
+* **agent:** record screen worker failures
+* **agent:** stop capture when tray monitor fails
+* **agent:** keep tv standby mode on hibernate
+* **agent:** log tv mode observation sources
+* **agent:** report init_timeout on sdp timeout
+
 ## [0.79.1](https://github.com/n33miaz/uniover/compare/v0.79.0...v0.79.1) (2026-11-25)
 
 
