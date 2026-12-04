@@ -90,6 +90,15 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("update")]
         public AgentHelloV1BodyUpdate? Update { get; set; }
+
+        /// <summary>
+        /// Segundos inteiros desde que o sistema do PC ligou (no Windows, `GetTickCount64`). A API
+        /// calcula "ligado desde" com o próprio relógio e guarda só em memória. Só vai à API que
+        /// lista `agent.hello.uptime` em `features`.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("uptimeSeconds")]
+        public long? UptimeSeconds { get; set; }
     }
 
     /// <summary>

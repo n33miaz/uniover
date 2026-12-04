@@ -466,6 +466,65 @@ public sealed class RemoteCareTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task List_ShowsSinceWhenTheComputerIsOn_OnlyWhileConnected_AndNeverStoresIt()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        var agent = await app.ConnectAsync();
+        JsonObject Hello(long uptimeSeconds) => new()
+        {
+            ["agentVersion"] = "0.1.0+3f2a9c1d4e5b",
+            ["capabilities"] = new JsonArray(JsonValue.Create("transport.keepalive.v1")),
+            ["os"] = "Windows 11 (10.0.26200)",
+            ["uptimeSeconds"] = uptimeSeconds,
+        };
+
+        async Task<DateTimeOffset?> SnapshotLastSeenAsync()
+        {
+            await using var db = app.App.Db();
+            return await db.AgentPresenceSnapshots.Where(x => x.AgentId == app.Agent.Id).Select(x => x.LastSeenAt).SingleOrDefaultAsync(Ct);
+        }
+
+        // Os quadros andam em ordem: o batimento visto depois do hello quer dizer que o resumo dele já foi tratado.
+        async Task SendHelloAndSettleAsync(long uptimeSeconds)
+        {
+            var at = app.App.Time.GetUtcNow();
+            var expected = at.AddTicks(-(at.Ticks % TimeSpan.TicksPerSecond)).AddSeconds(-uptimeSeconds);
+            await agent.SendTextAsync(agent.Envelope("agent.hello.v1", Hello(uptimeSeconds)));
+            // Espera o valor exato antes de mexer no relógio: o hello tratado depois do avanço daria outro "ligado desde".
+            await TransportApp.WaitUntilAsync(() => app.Presence.Get(app.Agent.Slug)?.Host?.BootedAt == expected, "hello processado");
+            app.App.Time.Advance(TimeSpan.FromSeconds(1));
+            await agent.SendTextAsync(agent.Envelope("agent.keepalive.v1", new JsonObject()));
+            await TransportApp.WaitUntilAsync(() => app.Presence.Get(app.Agent.Slug)?.LastMessageAt > at, "batimento depois do hello");
+        }
+
+        var firstAt = app.App.Time.GetUtcNow();
+        await SendHelloAndSettleAsync(5400);
+        await TransportApp.WaitUntilAsync(async () => await SnapshotLastSeenAsync() is not null, "resumo do primeiro hello gravado");
+        var storedAfterFirst = await SnapshotLastSeenAsync();
+        var firstBoot = app.Presence.Get(app.Agent.Slug)!.Host!.BootedAt!.Value;
+
+        using (var connected = await app.App.SendAsync(HttpMethod.Get, "/api/v1/devices/agents", bearer: app.Login.AccessToken))
+        {
+            var item = (await DevicesApp.JsonAsync(connected)).EnumerateArray().Single();
+            var expected = firstAt.AddTicks(-(firstAt.Ticks % TimeSpan.TicksPerSecond)).AddSeconds(-5400);
+            item.GetProperty("bootedAt").GetDateTimeOffset().Should().Be(expected, "o relógio da API menos o tempo ligado");
+        }
+
+        // O hello de 5 em 5 minutos com o tempo ligado um segundo adiante do relógio: só esse número mudou, nada é gravado.
+        app.App.Time.Advance(TimeSpan.FromMinutes(5));
+        await SendHelloAndSettleAsync(5400 + 1 + 1 + 300);
+        app.Presence.Get(app.Agent.Slug)!.Host!.BootedAt.Should().Be(firstBoot.AddSeconds(-1), "a memória guarda o valor do último hello");
+        (await SnapshotLastSeenAsync()).Should().Be(storedAfterFirst, "só o tempo ligado mudou: o resumo persistido não é reescrito");
+
+        await agent.DisposeAsync();
+        await TransportApp.WaitUntilAsync(() => app.Presence.Get(app.Agent.Slug)?.Connected == false, "agente desconectado");
+        using var disconnected = await app.App.SendAsync(HttpMethod.Get, "/api/v1/devices/agents", bearer: app.Login.AccessToken);
+        var offline = (await DevicesApp.JsonAsync(disconnected)).EnumerateArray().Single();
+        offline.GetProperty("bootedAt").ValueKind.Should().Be(JsonValueKind.Null, "desconectado, o tempo ligado não diz nada");
+        offline.GetProperty("os").GetString().Should().Be("Windows 11 (10.0.26200)");
+    }
+
+    [Fact]
     public async Task List_WhenDisconnected_UsesTheLastKnownDetailsAfterPresenceRestarts()
     {
         await using var app = await TransportApp.StartAsync(postgres);

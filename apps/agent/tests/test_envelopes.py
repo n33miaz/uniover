@@ -74,6 +74,7 @@ class TestEnvelopeFactory:
         assert msg["target"] == "api"
         assert msg["body"]["agentVersion"] == "1.0.0"
         assert msg["body"]["capabilities"] == ["tv.remote", "pc.control.v1"]
+        assert "uptimeSeconds" not in msg["body"]
         assert "ts" in msg
         assert msg["correlationId"] is None
 
@@ -87,6 +88,7 @@ class TestEnvelopeFactory:
             instance_id=INSTANCE_ID,
             handover=True,
             pc_mouse={"acceleration": True, "speed": 10},
+            uptime_seconds=5400,
         )
         body = msg["body"]
         assert body["os"] == "Windows 11"
@@ -95,6 +97,7 @@ class TestEnvelopeFactory:
         assert body["instanceId"] == INSTANCE_ID
         assert body["handover"] is True
         assert body["pcMouse"] == {"acceleration": True, "speed": 10}
+        assert body["uptimeSeconds"] == 5400
 
     def test_agent_update_status(self, envelopes: EnvelopeFactory) -> None:
         msg = envelopes.agent_update_status({"outcome": "updated", "latestSha": SHA40})

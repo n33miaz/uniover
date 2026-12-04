@@ -82,6 +82,14 @@ class AgentHelloV1Body(BaseModel):
     ] = None
     capabilities: list[AgentHelloV1BodyCapabilitiesItem]
     os: Annotated[str | None, Field(max_length=80, min_length=1)] = None
+    uptimeSeconds: Annotated[
+        int | None,
+        Field(
+            description='Segundos inteiros desde que o sistema do PC ligou (no Windows, `GetTickCount64`). A API calcula "ligado desde" com o próprio relógio e guarda só em memória. Só vai à API que lista `agent.hello.uptime` em `features`.',
+            ge=0,
+            le=315360000,
+        ),
+    ] = None
     pcMouse: Annotated[
         AgentHelloV1BodyPcMouse | None,
         Field(

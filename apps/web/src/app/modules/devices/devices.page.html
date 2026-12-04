@@ -153,6 +153,9 @@
                   }
                   <span class="meta">{{ pairedAt(agent) }}</span>
                   <span class="meta last-seen">{{ lastSeen(agent) }}</span>
+                  @if (uptime(agent); as text) {
+                    <span class="meta uptime">{{ text }}</span>
+                  }
                   @if (!agent.revoked && updateState(agent); as state) {
                     <div class="update">
                       <span

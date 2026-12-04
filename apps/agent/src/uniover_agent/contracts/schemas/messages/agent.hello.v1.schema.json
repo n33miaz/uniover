@@ -33,6 +33,10 @@
 
         },
         "os": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "uptimeSeconds": {
+          "description": "Segundos inteiros desde que o sistema do PC ligou (no Windows, `GetTickCount64`). A API calcula \"ligado desde\" com o próprio relógio e guarda só em memória. Só vai à API que lista `agent.hello.uptime` em `features`.",
+          "type": "integer", "minimum": 0, "maximum": 315360000
+        },
         "pcMouse": {
           "description": "Os ajustes do mouse do Windows deste PC, só lidos (nunca alterados): `acceleration` é o \"aprimorar a precisão do ponteiro\" e `speed` a velocidade do ponteiro (1 a 20; 10 é o padrão do Windows). O Windows já os aplica ao movimento que o agente manda; o app os mostra e segue a aceleração quando a pessoa não escolheu. Só vai com a capacidade `pc.mouse.v1` (que o agente só declara depois de a API listá-la em `features`).",
           "type": "object", "additionalProperties": false,

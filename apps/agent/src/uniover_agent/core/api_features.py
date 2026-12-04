@@ -36,6 +36,9 @@ HANDOVER_FEATURE: Final = "agent.handover.v1"
 # A API aceita `loopLagMs` no corpo do `agent.keepalive.v1`. Uma anterior recusaria cada batimento
 # com o campo e, recusas seguidas, fecharia a conexão: sem ela o batimento sai vazio, como sempre.
 KEEPALIVE_LOOP_LAG_FEATURE: Final = "agent.keepalive.loop_lag"
+# A API aceita `uptimeSeconds` (o tempo desde que o PC ligou) no corpo do `agent.hello.v1`. Uma
+# anterior recusaria o `hello` inteiro: sem ela o campo não vai.
+HELLO_UPTIME_FEATURE: Final = "agent.hello.uptime"
 
 
 class LoopLagGate:

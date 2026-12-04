@@ -14,7 +14,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from uniover_agent.adapters.absence_diary import AbsenceDiary
+from uniover_agent.adapters.absence_diary import AbsenceDiary, windows_uptime_seconds
 from uniover_agent.adapters.agent_log_file import FileLogSource
 from uniover_agent.adapters.connection_marker import ConnectionMarker
 from uniover_agent.adapters.crash_trace import install_crash_trace, loop_exception_handler
@@ -134,6 +134,7 @@ from uniover_agent.core.api_features import (
     ADB_PERMISSION_FEATURE,
     FEATURES_TIMEOUT_SECONDS,
     HANDOVER_FEATURE,
+    HELLO_UPTIME_FEATURE,
     KEEPALIVE_LOOP_LAG_FEATURE,
     NOT_PAIRED_FEATURE,
     TV_STATE_MODE_FEATURE,
@@ -1181,6 +1182,13 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
         loop_lag_gate.sent()
         return main_loop_lag.take_keepalive_lag_ms()
 
+    def hello_uptime_seconds() -> int | None:
+        # Só para a API que aceita o campo; fora do Windows não há leitura e o campo não vai.
+        if not features.supports(HELLO_UPTIME_FEATURE):
+            return None
+        seconds = windows_uptime_seconds()
+        return None if seconds is None else int(seconds)
+
     supervisor = ConnectionSupervisor(
         transport,
         process_when_owner if handover else process,
@@ -1217,6 +1225,7 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
         on_disconnected=on_disconnected,
         os_description=describe_os(),
         pc_mouse=pc.mouse_settings if pc is not None else None,
+        uptime_seconds=hello_uptime_seconds,
         tv=(settings.tv_kind, settings.tv_host) if tv is not None and settings.tv_host else None,
         update_status=lambda: update_body(update_source.read()),
         on_startup_failure=delivery.connection_failed,

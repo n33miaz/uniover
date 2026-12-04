@@ -14769,6 +14769,8 @@ export interface components {
     AgentSummary: {
       agentBuild?: null | string;
       agentVersion?: null | string;
+      /** Format: date-time */
+      bootedAt?: null | string;
       /** @default false */
       canMaintain: boolean;
       /** @default false */

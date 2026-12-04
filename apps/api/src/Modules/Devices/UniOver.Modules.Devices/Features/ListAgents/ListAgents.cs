@@ -16,7 +16,8 @@ namespace UniOver.Modules.Devices.Features.ListAgents;
 /// <c>AgentBuild</c> (o commit instalado, curto), <c>Os</c>, <c>TvKind</c> e <c>TvHost</c>. <c>CanReadLogs</c> e
 /// <c>CanMaintain</c> dizem o que o agente sabe fazer (falso = a tela pede para atualizar o agente).
 /// <c>Update</c> é o estado da auto-atualização (vazio = agente antigo, que não conta isso: "versão desconhecida") e
-/// <c>CanRollback</c> diz que há uma versão anterior guardada para voltar atrás.
+/// <c>CanRollback</c> diz que há uma versão anterior guardada para voltar atrás. <c>BootedAt</c> é desde quando o PC está ligado,
+/// só com o agente conectado (vem do <c>hello</c> desta conexão e não é gravado).
 /// </summary>
 internal sealed record AgentSummary(
     Guid Id,
@@ -35,7 +36,8 @@ internal sealed record AgentSummary(
     bool CanReadLogs = false,
     bool CanMaintain = false,
     AgentUpdateSummary? Update = null,
-    bool CanRollback = false);
+    bool CanRollback = false,
+    DateTimeOffset? BootedAt = null);
 
 internal sealed class ListAgentsHandler(DevicesDbContext db, IAgentPresenceReader presence, PublishedBuild publishedBuild)
 {
@@ -101,7 +103,8 @@ internal sealed class ListAgentsHandler(DevicesDbContext db, IAgentPresenceReade
             AgentUpdateSummary.From(update, publishedBuild),
             !revoked
                 && capabilities.Contains(RemoteCareDefaults.MaintenanceCapability, StringComparer.Ordinal)
-                && live?.Update?.PreviousSha is not null);
+                && live?.Update?.PreviousSha is not null,
+            live?.Host?.BootedAt);
     }
 
     private static (string? Version, string? Build) SplitVersion(string? raw)

@@ -96,6 +96,10 @@ export interface AgentHelloV1Body {
   handover?: boolean;
   capabilities: AgentHelloV1BodyCapabilitiesItem[];
   os?: string;
+  /**
+   * Segundos inteiros desde que o sistema do PC ligou (no Windows, `GetTickCount64`). A API calcula "ligado desde" com o próprio relógio e guarda só em memória. Só vai à API que lista `agent.hello.uptime` em `features`.
+   */
+  uptimeSeconds?: number;
   pcMouse?: AgentHelloV1BodyPcMouse;
   tv?: AgentHelloV1BodyTv;
   update?: AgentHelloV1BodyUpdate;

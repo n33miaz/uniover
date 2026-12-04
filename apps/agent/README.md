@@ -1220,7 +1220,8 @@ APK pelo ADB (sem a trava dos comandos curtos), lê só a imagem de dentro dele 
 ## Manutenção remota
 
 Só o administrador, pela tela de Aparelhos do app, sem a pessoa do PC fazer nada. O agente anuncia as capacidades
-`agent.logs.v1` e `agent.maintenance.v1` no `hello` (que também traz o commit instalado, o sistema e a TV controlada).
+`agent.logs.v1` e `agent.maintenance.v1` no `hello` (que também traz o commit instalado, o sistema, a TV controlada e
+há quanto tempo o PC está ligado; ver "Volta depois de uma queda de energia").
 
 - **Ver registro** (`agent.logs.request.v1`). O agente lê o fim do **próprio** arquivo de registro (o da
   configuração local, `logs\agent.log`; nunca um caminho vindo da rede), tira o que parece segredo e responde
@@ -1247,6 +1248,93 @@ Só o administrador, pela tela de Aparelhos do app, sem a pessoa do PC fazer nad
   (`update`), relê o arquivo a cada 30 s e avisa a API com `agent.update.status.v1` quando muda, além de repetir o
   `hello` a cada 5 minutos. Tudo isso é informativo: arquivo ausente, corrompido ou recusado pelo contrato nunca
   impede o agente de subir, conectar nem de se atualizar.
+
+## Volta depois de uma queda de energia
+
+Depois de uma queda de energia, o PC só volta ao app se quatro coisas acontecerem, nesta ordem:
+
+1. **O PC liga sozinho.**
+   - Isso depende do BIOS ter "ligar quando a energia volta". Nomes comuns: *Restore on AC Power Loss*,
+     *AC Recovery*, *After Power Failure: Power On*.
+   - Sem essa opção, alguém precisa apertar o botão ou mandar o Wake-on-LAN (abaixo).
+   - Muitos notebooks de consumo não têm a opção. Em compensação, a bateria segura o notebook numa queda curta.
+2. **O Windows sobe.**
+   - BitLocker com PIN na partida para aqui até alguém digitar o PIN.
+3. **O agente sobe, mas só depois do logon.**
+   - A tarefa `UniOver` é interativa, e o token fica no Cofre de Credenciais da conta (ADR 0017).
+   - Sem logon, nada do agente roda.
+   - A peça que conecta antes do logon é o serviço de presença do ADR 0025, que ainda não existe.
+   - Logon automático não é suportado, porque guardaria a senha na máquina.
+4. **O app mostra que o PC voltou.**
+   - Ao conectar, o agente manda no `hello` há quanto tempo o PC está ligado (`uptimeSeconds`, lido com
+     `GetTickCount64`). Só manda à API que lista `agent.hello.uptime` em `features`.
+   - A API converte em "ligado desde" pelo próprio relógio e guarda só em memória (ADR 0027).
+   - A tela de Aparelhos mostra "Ligado há 12 min (desde 04/12, 06:15)" enquanto o agente está conectado.
+   - Como ler: tempo ligado curto quer dizer que o PC acabou de voltar; tempo longo quer dizer que só a conexão
+     caiu.
+   - Com a Inicialização rápida do Windows ativa (ela exige a hibernação ligada), "Desligar" não zera a contagem.
+     Reiniciar zera, e a queda de energia com o PC ligado também.
+   - O valor é recalculado a cada `hello`, então o "desde" pode variar um minuto entre um `hello` e outro.
+
+### Wake-on-LAN: o que precisa estar ligado
+
+O pacote mágico (seis bytes `FF` e o MAC dezesseis vezes, em UDP para a difusão da rede) acorda um PC desligado
+só se todos os itens abaixo estiverem certos.
+
+| Onde | O que conferir |
+|---|---|
+| BIOS/UEFI | *Wake on LAN*, *Power On by PCI-E* ou *Resume by LAN* ligado. *ErP*, *EuP* e *Deep Sleep* desligados, porque cortam a energia da placa com o PC desligado. Muitos notebooks só acordam da suspensão, não do desligado. |
+| Placa de rede com cabo (Gerenciador de Dispositivos, aba Avançado e aba Gerenciamento de Energia) | *Wake on Magic Packet* ligado. "Permitir que este dispositivo ative o computador" e "Permitir apenas um pacote mágico" marcados. *Shutdown Wake-On-Lan* ligado, quando a placa tem a opção. |
+| Windows | Se o PC não acordar depois de "Desligar", desligue a Inicialização rápida (Opções de Energia, "Escolher a função dos botões de energia"). Com ela ligada, alguns drivers não deixam a placa pronta. |
+| Cabo ou Wi-Fi | Só pelo cabo. **Pelo Wi-Fi o PC desligado não acorda.** O *Wake on Wireless LAN*, onde existe, vale só para a suspensão, e só com placa e driver que o suportem. |
+| Rede | O pacote vai por difusão: precisa sair de um aparelho na mesma rede local, sem passar por roteador. De fora de casa, quem manda é um aparelho que está dentro dela. |
+| Depois da queda | Algumas placas só ficam prontas para o Wake-on-LAN depois de o PC ligar uma vez. Teste com o PC apagado por falta de energia, não só por "Desligar". |
+
+Quem pode mandar o pacote:
+
+- **Outro agente do UniOver na mesma rede:** fica para uma próxima versão. O app vai pedir a um agente ligado que
+  acorde o outro.
+- **Um ESP32 na tomada:**
+  - liga sozinho quando a energia volta;
+  - espera o roteador subir (alguns minutos);
+  - manda o pacote mágico para o MAC do PC algumas vezes e para.
+  - Não guarda credencial do UniOver e não depende do projeto.
+
+### Roteiro de teste no hardware
+
+Estes testes não têm automação: confira cada passo à mão, numa máquina real.
+
+1. **Prepare.**
+   - Anote o MAC da placa com cabo: `Get-NetAdapter | Select-Object Name, MacAddress`.
+   - Confira os ajustes da tabela acima.
+2. **Queda de energia.**
+   - Com o agente conectado, tire o PC da tomada por 30 s e ligue de novo. Num notebook a bateria segura o PC,
+     então este teste só vale com a bateria esgotada.
+   - Esperado: o PC liga sozinho, se o BIOS tiver a opção. O app mostra o PC sem contato até alguém entrar no
+     Windows.
+3. **Logon.**
+   - Entre no Windows.
+   - Esperado: o agente conecta em até um minuto. A tela de Aparelhos mostra "Ligado há N min", com o "desde"
+     perto da hora em que a energia voltou.
+4. **Só a conexão caiu.**
+   - Com o PC ligado há horas, tire o cabo de rede por um minuto e ponha de volta.
+   - Esperado: o "desde" continua o mesmo de antes, com até um minuto de diferença.
+5. **Wake-on-LAN.**
+   - Desligue o PC pelo menu Iniciar.
+   - De outro aparelho da mesma rede, mande o pacote mágico para o MAC. Serve, por exemplo, um app de
+     Wake-on-LAN no celular ligado ao Wi-Fi da casa.
+   - Esperado: o PC liga.
+   - Repita depois de uma queda de energia (passo 2, sem a opção do BIOS).
+   - Repita com o PC só no Wi-Fi: esperado é não acordar.
+6. **Inicialização rápida.**
+   - Confira com `powercfg /a` se a hibernação está disponível. Sem ela, a Inicialização rápida não faz nada.
+   - Com ela ativa, desligue pelo menu Iniciar, ligue de novo e entre no Windows.
+   - Esperado: o "desde" não muda, porque o núcleo hibernou. Depois, use "Reiniciar": o "desde" muda.
+7. **Registre, por máquina:**
+   - liga sozinho quando a energia volta (sim ou não);
+   - acorda do desligado pelo Wake-on-LAN (sim ou não);
+   - acorda pelo Wake-on-LAN depois de uma queda (sim ou não);
+   - o "desde" muda depois de "Desligar" (sim, não, ou sem Inicialização rápida).
 
 ## Atualização
 
