@@ -13,7 +13,6 @@ import {
 } from '@angular/core';
 import {
   DirectChannel,
-  DirectNotSent,
   DirectOfferRefusal,
   DirectSignaling,
   PC_RTC_FACTORY,
@@ -22,7 +21,16 @@ import {
 import { AccountScope } from '../../../core/session/account-scope';
 import { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/client-telemetry';
 import { QuickTour } from '../../../shared/ui/quick-tour';
-import { pcFailureOf } from '../data/pc-failure';
+import {
+  MAX_WIDTH,
+  MIN_WIDTH,
+  RENEW_MS,
+  START_TIMEOUT_MS,
+  ScreenConnectionState,
+  type ScreenFrameView,
+  type ScreenLink,
+  type ScreenPhase,
+} from '../data/screen-connection-state';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
 import {
@@ -32,38 +40,19 @@ import {
   screenFailureDetail,
 } from '../data/screen-failure';
 import {
-  DEFAULT_SCREEN_TOUCH,
-  ImageView,
-  ScreenTouch,
-  tapTarget,
-  type TouchPoint,
-} from '../data/screen-touch';
-import {
   ScreenFrameLoop,
   ScreenViewerFrameAssembler,
   parseViewerMessage,
-  type ScreenCursor,
-  type ScreenMonitor,
-  type ScreenViewState,
   type ScreenViewerFrame,
 } from '../data/screen-viewer';
-import { PadGesture } from '../input/pad-gesture';
+import { ScreenInput } from '../input/screen-input';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
-
-const START_TIMEOUT_MS = 20_000;
-/** A API encerra a sessão de tela em 90 s; a página reabre sozinha um pouco antes, sem o usuário perceber mais que um piscar. */
-const RENEW_MS = 75_000;
-/** A imagem não precisa passar da largura que o aparelho consegue mostrar (e 1280 basta para ler texto). */
-const MAX_WIDTH = 1280;
-/** O menor que o PC aceita. */
-const MIN_WIDTH = 128;
+import { PcScreenControls, type FullscreenMode } from '../ui/screen-controls';
 
 /**
  * A tela cheia: pela Fullscreen API (`api`) ou, onde ela não existe ou recusa (o iPhone), pelo recuo em CSS (`css`), que fixa
  * a tela sobre a página inteira.
  */
-type FullscreenMode = 'off' | 'api' | 'css';
-
 /** Os nomes antigos do WebKit, que o Safari ainda usa em alguns aparelhos. */
 interface WebkitFullscreenElement {
   webkitRequestFullscreen?: () => Promise<void> | void;
@@ -74,31 +63,6 @@ interface WebkitFullscreenDocument {
   webkitExitFullscreen?: () => Promise<void> | void;
 }
 
-/** Como o dedo age na imagem: toca no ponto (posição absoluta) ou move o ponteiro como no touchpad. */
-type TouchMode = 'direct' | 'pad';
-
-type Phase = 'idle' | 'connecting' | 'live' | 'paused' | 'locked' | 'failed';
-
-/** O monitor e o arranjo (`s.mon`) de um pedido de quadro: o que o quadro que responde a ele mostra. */
-interface FrameView {
-  readonly monitor: ScreenMonitor;
-  readonly layout: number | null;
-}
-
-interface Link {
-  readonly connection: RTCPeerConnection;
-  readonly channel: RTCDataChannel;
-  readonly assembler: ScreenViewerFrameAssembler;
-  readonly loop: ScreenFrameLoop;
-  readonly parentSessionId: string;
-  sessionId: string | null;
-  painting: boolean;
-  /** O monitor, o arranjo e a largura do último `s.get` enviado (um pedido por vez). */
-  requested?: { readonly view: FrameView; readonly width: number };
-  watchdog?: ReturnType<typeof setTimeout>;
-  renew?: ReturnType<typeof setTimeout>;
-}
-
 /**
  * A tela do PC ao vivo, em "foto ao vivo": pede um JPEG de cada vez ao PC (`s.get`), desenha e só então pede o próximo.
  * Só aparece para o dono, com o PC declarando a capacidade (atrás do `pc_screen`). Para de pedir quando a página fica
@@ -106,7 +70,7 @@ interface Link {
  */
 @Component({
   selector: 'app-pc-screen-page',
-  imports: [QuickTour, PcLiveKeyboard],
+  imports: [QuickTour, PcLiveKeyboard, PcScreenControls],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Esc fecha a cobertura em CSS (o recuo do iPhone) e a que ficou só em CSS porque o navegador não entrou na tela cheia
   // dele, como ele mesmo faz quando entrou (o Safari não dá foco ao botão tocado).
@@ -185,38 +149,16 @@ interface Link {
           </div>
         }
         @if (hasFrame() || fullscreen() !== 'off') {
-          <div
-            class="controls"
-            role="group"
-            aria-label="Teclado e tela cheia"
-            i18n-aria-label="@@pc.screen.controls"
-            (pointerdown)="holdKeyboard()"
-          >
-            @if (hasFrame()) {
-              <!-- O foco do campo tem de nascer neste toque (no iPhone, fora dele o teclado não abre). -->
-              <button
-                type="button"
-                class="keyboard"
-                [attr.aria-pressed]="typing()"
-                [disabled]="!store.canSend()"
-                (click)="toggleKeyboard(); keepKeyboard()"
-              >
-                <span i18n="@@pc.screen.keyboard">Teclado</span>
-              </button>
-            }
-            <button
-              type="button"
-              class="fullscreen"
-              [attr.aria-pressed]="fullscreen() !== 'off'"
-              (click)="toggleFullscreen(); keepKeyboard()"
-            >
-              @if (fullscreen() === 'off') {
-                <span i18n="@@pc.screen.fullscreen.enter">Tela cheia</span>
-              } @else {
-                <span i18n="@@pc.screen.fullscreen.exit">Sair da tela cheia</span>
-              }
-            </button>
-          </div>
+          <app-pc-screen-controls
+            [hasFrame]="hasFrame()"
+            [canSend]="store.canSend()"
+            [typing]="typing()"
+            [fullscreen]="fullscreen()"
+            (holdKeyboard)="holdKeyboard()"
+            (keepKeyboard)="keepKeyboard()"
+            (toggleKeyboard)="toggleKeyboard()"
+            (toggleFullscreen)="toggleFullscreen()"
+          />
         }
         <div class="frame" [style.--ratio]="ratio()">
           <div
@@ -375,14 +317,12 @@ interface Link {
       position: relative;
       transform-origin: 0 0;
     }
-    .tools,
-    .controls {
+    .tools {
       display: flex;
       flex-wrap: wrap;
       gap: var(--space-2);
     }
-    .tools button,
-    .controls button {
+    .tools button {
       min-height: 44px;
       padding: 0 var(--space-4);
       border: 1px solid var(--a-line);
@@ -394,8 +334,7 @@ interface Link {
       cursor: pointer;
       touch-action: manipulation;
     }
-    .tools button[aria-pressed='true'],
-    .controls button[aria-pressed='true'] {
+    .tools button[aria-pressed='true'] {
       background: var(--a-accent-soft);
       border-color: var(--a-accent);
     }
@@ -459,26 +398,26 @@ export class ScreenPage {
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly doc = inject(DOCUMENT);
   protected readonly store = inject(PcStore);
-  private readonly telemetry = inject(ClientTelemetry);
+  private readonly connectionState = new ScreenConnectionState();
   private readonly surface = viewChild<ElementRef<HTMLCanvasElement>>('surface');
   private readonly stage = viewChild<ElementRef<HTMLElement>>('stage');
-  private readonly view = new ImageView(1, 1);
-  private readonly zoom = signal({ scale: 1, panX: 0, panY: 0 });
-  private link: Link | null = null;
+  private get link(): ScreenLink | null {
+    return this.connectionState.link;
+  }
+  private set link(link: ScreenLink | null) {
+    this.connectionState.link = link;
+  }
 
-  protected readonly phase = signal<Phase>('idle');
-  protected readonly monitors = signal<readonly ScreenMonitor[]>([]);
-  protected readonly monitorId = signal<number | null>(null);
-  /** A impressão do arranjo do último `s.mon` (`null` num PC anterior ao toque na tela). */
-  private readonly layout = signal<number | null>(null);
-  /** O que o quadro NA TELA mostra (não o monitor selecionado, cujo quadro pode ainda estar a caminho). */
-  private readonly painted = signal<FrameView | null>(null);
-  protected readonly cursor = signal<ScreenCursor | null>(null);
-  protected readonly state = signal<ScreenViewState>('ok');
-  protected readonly hasFrame = signal(false);
-  protected readonly mode = signal<TouchMode>('direct');
-  protected readonly scrolling = signal(false);
-  protected readonly touchNotice = signal<string | null>(null);
+  protected readonly phase = this.connectionState.phase;
+  protected readonly monitors = this.connectionState.monitors;
+  protected readonly monitorId = this.connectionState.monitorId;
+  private readonly layout = this.connectionState.layout;
+  private readonly painted = this.connectionState.painted;
+  private readonly failure = this.connectionState.failure;
+  private readonly telemetry = inject(ClientTelemetry);
+  protected readonly cursor = this.connectionState.cursor;
+  protected readonly state = this.connectionState.viewState;
+  protected readonly hasFrame = this.connectionState.hasFrame;
   /** O teclado do aparelho está aberto (o campo escondido tem o foco). */
   protected readonly typing = signal(false);
   protected readonly fullscreen = signal<FullscreenMode>('off');
@@ -486,6 +425,20 @@ export class ScreenPage {
   protected readonly ratio = signal(16 / 9);
   private readonly keyboard = viewChild(PcLiveKeyboard);
   private readonly shell = viewChild<ElementRef<HTMLElement>>('shell');
+  private readonly screenInput = new ScreenInput({
+    access: this.access,
+    store: this.store,
+    direct: this.direct,
+    stage: () => this.stage()?.nativeElement,
+    hasFrame: () => this.hasFrame(),
+    touchReady: () => this.touchReady(),
+    painted: () => this.painted(),
+  });
+  protected readonly mode = this.screenInput.mode;
+  protected readonly scrolling = this.screenInput.scrolling;
+  protected readonly touchNotice = this.screenInput.notice;
+  protected readonly zoomed = this.screenInput.zoomed;
+  protected readonly viewTransform = this.screenInput.viewTransform;
   protected readonly tourHeading = $localize`:@@pc.screen.tour.heading:Como usar a tela do PC`;
   protected readonly tourSteps = [
     $localize`:@@pc.screen.tour.open:Para conectar seu primeiro computador, use Conectar o PC. Com os dois aparelhos na mesma rede, abra a aba Tela e toque em Ver a tela.`,
@@ -513,32 +466,6 @@ export class ScreenPage {
     const kind = this.store.notice()?.kind;
     return kind !== 'device-pending' && kind !== 'device-unknown';
   });
-  protected readonly zoomed = computed(() => this.zoom().scale > 1);
-  protected readonly viewTransform = computed(() => {
-    const { scale, panX, panY } = this.zoom();
-    return scale === 1 ? null : `translate(${panX}px, ${panY}px) scale(${scale})`;
-  });
-
-  /** Os dedos no modo "toque direto": clique, clique direito, duplo e arrasto pela posição absoluta. */
-  private readonly touch = new ScreenTouch(
-    {
-      tap: (button, action, at) => this.tapAt(button, action, at),
-      drag: (at) => this.dragTo(at),
-      pinch: (factor, center, dx, dy) => this.pinchView(factor, center, dx, dy),
-      scroll: (dx, dy) => this.store.scrollPointer(dx, dy),
-    },
-    DEFAULT_SCREEN_TOUCH,
-  );
-
-  /** Os dedos no modo touchpad sobre a imagem: o movimento relativo de sempre. */
-  private readonly pad = new PadGesture({
-    move: (dx, dy, elapsedMs) => this.store.movePointer(dx, dy, elapsedMs),
-    scroll: (dx, dy, elapsedMs) => this.store.scrollPointer(dx, dy, elapsedMs),
-    tap: (button) => void this.store.click(button),
-    dragStart: () => void this.store.startDrag(),
-    dragEnd: () => void this.store.release(),
-  });
-
   protected readonly canOpen = computed(
     () => this.access.allowed() && this.factory !== null && this.direct.pcSessionId() !== null,
   );
@@ -583,7 +510,6 @@ export class ScreenPage {
     };
   });
   /** A causa da última falha (só vale na fase `failed`). */
-  private readonly failure = signal<ScreenFailureCause | null>(null);
   protected readonly idleNotice = computed(() => {
     if (this.canOpen() || this.phase() !== 'idle') return null;
     return (
@@ -657,7 +583,7 @@ export class ScreenPage {
     effect((onCleanup) => {
       const stage = this.stage()?.nativeElement;
       if (!stage || typeof ResizeObserver !== 'function') return;
-      const observer = new ResizeObserver(() => this.syncStage());
+      const observer = new ResizeObserver(() => this.screenInput.syncStage());
       observer.observe(stage);
       onCleanup(() => observer.disconnect());
     });
@@ -830,13 +756,13 @@ export class ScreenPage {
     this.failure.set(null);
     let step: ScreenFailureCause = 'setup';
     let offering = false;
-    let link: Link | null = null;
+    let link: ScreenLink | null = null;
     let connection: RTCPeerConnection | null = null;
     try {
       connection = this.factory();
       const channel = connection.createDataChannel('screen', { ordered: true });
       channel.binaryType = 'arraybuffer';
-      const active: Link = {
+      const active: ScreenLink = {
         connection,
         channel,
         assembler: new ScreenViewerFrameAssembler(),
@@ -911,7 +837,7 @@ export class ScreenPage {
   }
 
   /** A sessão caiu. Bloqueada, o PC avisa e fecha: é um aviso estável, não uma falha. */
-  private lost(link: Link, cause: ScreenFailureCause): void {
+  private lost(link: ScreenLink, cause: ScreenFailureCause): void {
     if (this.link !== link) return;
     if (this.state() === 'locked') this.finish('locked');
     else this.fail(link, cause);
@@ -922,7 +848,7 @@ export class ScreenPage {
    * sessão conta uma falha só. `link` é `null` quando não há sessão aberta (ela não chegou a existir ou acabou de ser fechada).
    */
   private fail(
-    link: Link | null,
+    link: ScreenLink | null,
     cause: ScreenFailureCause,
     transport: TelemetryTransport = 'direct',
   ): void {
@@ -943,155 +869,35 @@ export class ScreenPage {
   }
 
   protected toggleMode(): void {
-    this.settleTouch();
-    this.mode.update((mode) => (mode === 'direct' ? 'pad' : 'direct'));
+    this.screenInput.toggleMode();
   }
 
   protected toggleScroll(): void {
-    this.settleTouch();
-    this.scrolling.update((on) => !on);
-    this.touch.scrolling = this.scrolling();
+    this.screenInput.toggleScroll();
   }
 
   protected resetZoom(): void {
-    this.view.reset();
-    this.syncZoom();
+    this.screenInput.resetZoom();
   }
 
   protected onDown(event: PointerEvent): void {
-    if (!this.access.touch() || !this.hasFrame()) return;
-    event.preventDefault();
-    (event.currentTarget as Element | null)?.setPointerCapture?.(event.pointerId);
-    const at = this.pointOf(event);
-    if (!at) return;
-    const id = event.pointerId ?? 0;
-    if (this.mode() === 'pad') {
-      if (!this.pad.active) this.store.beginGesture();
-      this.pad.down(id, at.x, at.y, event.timeStamp);
-    } else {
-      // O quadro na tela ainda não é o do monitor selecionado, ou o palco mudou e a transformação nova ainda não foi aplicada:
-      // este toque não sai (o próximo, já sobre a imagem certa, sai).
-      if (this.syncStage() || !this.touchReady()) return;
-      this.touch.down(id, at.x, at.y, event.timeStamp);
-    }
+    this.screenInput.onDown(event);
   }
 
   protected onMove(event: PointerEvent): void {
-    const at = this.pointOf(event);
-    if (!at) return;
-    const id = event.pointerId ?? 0;
-    if (this.mode() === 'pad') this.pad.move(id, at.x, at.y, event.timeStamp);
-    else this.touch.move(id, at.x, at.y);
+    this.screenInput.onMove(event);
   }
 
   protected onUp(event: PointerEvent): void {
-    const id = event.pointerId ?? 0;
-    if (this.mode() === 'pad') {
-      this.pad.up(id, event.timeStamp);
-      if (!this.pad.active) this.store.endGesture();
-    } else {
-      this.touch.up(id, event.timeStamp);
-    }
+    this.screenInput.onUp(event);
   }
 
   protected onCancel(): void {
-    this.settleTouch();
+    this.screenInput.onCancel();
   }
 
-  /** O que estiver apertado é solto e o que esperava um segundo toque é descartado: o botão nunca fica preso. */
   private settleTouch(): void {
-    const padDragging = this.pad.dragging;
-    this.touch.cancel();
-    this.pad.cancel();
-    if (padDragging) void this.store.release();
-  }
-
-  /**
-   * Leva o tamanho do palco ao modelo do zoom e aplica a transformação. Devolve se a transformação mudou: aí o que o dedo tocava
-   * foi mapeado com a anterior, e o gesto em curso é encerrado (o botão é solto, o toque que esperava o segundo é esquecido).
-   */
-  private syncStage(): boolean {
-    const stage = this.stage()?.nativeElement;
-    if (!stage || stage.clientWidth <= 0 || stage.clientHeight <= 0) return false;
-    const size = this.view.size;
-    if (size.width === stage.clientWidth && size.height === stage.clientHeight) return false;
-    const moved = this.view.resize(stage.clientWidth, stage.clientHeight);
-    this.syncZoom();
-    if (moved) this.settleTouch();
-    return moved;
-  }
-
-  /** O ponto do dedo em pixels do quadro da imagem (sem a borda do quadro). */
-  private pointOf(event: PointerEvent): TouchPoint | null {
-    const stage = this.stage()?.nativeElement;
-    if (!stage) return null;
-    const rect = stage.getBoundingClientRect();
-    return {
-      x: event.clientX - rect.left - stage.clientLeft,
-      y: event.clientY - rect.top - stage.clientTop,
-    };
-  }
-
-  /**
-   * O alvo no quadro PINTADO, com a transformação aplicada a ele. Só com o quadro certo na tela (`touchReady`), exceto a soltura
-   * (`release`): o `UP` sempre sai, para o botão nunca ficar preso (o PC solta sem mover se o arranjo mudou).
-   */
-  private targetAt(at: TouchPoint, release = false) {
-    const painted = this.painted();
-    if (!painted || (!release && !this.touchReady())) return null;
-    return tapTarget(painted.monitor, painted.layout ?? 0, this.view.toImage(at), this.view.size);
-  }
-
-  private tapAt(
-    button: 'LEFT' | 'RIGHT',
-    action: 'CLICK' | 'DOUBLE' | 'DOWN' | 'UP',
-    at: TouchPoint,
-  ): void {
-    const target = this.targetAt(at, action === 'UP');
-    if (!target) return;
-    if (!this.direct.accepts('pc.tap.v1')) {
-      this.touchNotice.set(this.noChannelText());
-      return;
-    }
-    this.direct.command('pc.tap.v1', { ...target, button, action }).then(
-      () => this.touchNotice.set(null),
-      (error: unknown) => this.touchNotice.set(this.refusal(error)),
-    );
-  }
-
-  private dragTo(at: TouchPoint): void {
-    const target = this.targetAt(at);
-    if (!target) return;
-    try {
-      this.direct.sendAbsolute(target);
-    } catch (error) {
-      this.touchNotice.set(this.refusal(error));
-    }
-  }
-
-  private pinchView(factor: number, center: TouchPoint, dx: number, dy: number): void {
-    this.view.pinch(factor, center, dx, dy);
-    this.syncZoom();
-  }
-
-  private syncZoom(): void {
-    this.zoom.set({ scale: this.view.scale, panX: this.view.panX, panY: this.view.panY });
-  }
-
-  private refusal(error: unknown): string {
-    if (error instanceof DirectNotSent) return this.noChannelText();
-    const code = (error as { error?: { agentError?: unknown } } | null)?.error?.agentError;
-    if (code === 'stale_layout') {
-      return $localize`:@@pc.screen.stale:Os monitores do PC mudaram. Espere a imagem atualizar e toque de novo.`;
-    }
-    const failure = pcFailureOf(error);
-    return failure.kind === 'elevated'
-      ? $localize`:@@pc.screen.tap.elevated:Há uma janela de administrador nesse ponto: o Windows não deixa clicar nela daqui.`
-      : $localize`:@@pc.screen.tap.failed:O toque não chegou ao PC.`;
-  }
-
-  private noChannelText(): string {
-    return $localize`:@@pc.screen.tap.channel:O toque na tela precisa do canal direto com o PC, que não está ativo agora.`;
+    this.screenInput.settleTouch();
   }
 
   protected selectMonitor(id: number): void {
@@ -1103,7 +909,7 @@ export class ScreenPage {
     link.loop.restart();
   }
 
-  private listen(link: Link): void {
+  private listen(link: ScreenLink): void {
     link.channel.addEventListener('close', () => this.lost(link, 'channel-closed'));
     link.channel.addEventListener('error', () => this.lost(link, 'channel-error'));
     link.connection.addEventListener('connectionstatechange', () => {
@@ -1121,7 +927,7 @@ export class ScreenPage {
     link.watchdog = setTimeout(() => this.lost(link, 'start-timeout'), START_TIMEOUT_MS);
   }
 
-  private receive(link: Link, data: unknown): void {
+  private receive(link: ScreenLink, data: unknown): void {
     if (typeof data !== 'string') {
       const requested = link.requested;
       if (!(data instanceof ArrayBuffer) || link.painting || !requested) {
@@ -1200,7 +1006,7 @@ export class ScreenPage {
   }
 
   /** Fim normal da sessão de tela (90 s): fecha esta e abre outra, em vez de esperar o PC encerrar. */
-  private renew(link: Link): void {
+  private renew(link: ScreenLink): void {
     if (this.link !== link) return;
     const preferredMonitorId = this.monitorId();
     this.finish('connecting');
@@ -1208,7 +1014,11 @@ export class ScreenPage {
     else this.fail(null, this.unavailableCause());
   }
 
-  private async paint(link: Link, frame: ScreenViewerFrame, view: FrameView): Promise<void> {
+  private async paint(
+    link: ScreenLink,
+    frame: ScreenViewerFrame,
+    view: ScreenFrameView,
+  ): Promise<void> {
     const bitmap = await createImageBitmap(new Blob(frame.chunks, { type: 'image/jpeg' }));
     try {
       const canvas = this.surface()?.nativeElement;
@@ -1234,7 +1044,7 @@ export class ScreenPage {
     link.loop.answered();
   }
 
-  private finish(next: Phase): void {
+  private finish(next: ScreenPhase): void {
     const link = this.link;
     if (!link) {
       if (next === 'idle' && this.phase() !== 'failed') this.phase.set('idle');
