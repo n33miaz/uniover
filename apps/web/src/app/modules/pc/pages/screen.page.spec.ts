@@ -7,6 +7,8 @@ import {
   PC_RTC_FACTORY,
 } from '../../../core/direct/direct-channel';
 import { AccountScope } from '../../../core/session/account-scope';
+import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
+import { safeCode } from '../../../core/telemetry/telemetry-sanitize';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
 import { createFakePcStore } from '../pc-test-kit';
@@ -25,6 +27,7 @@ class FakeChannel extends EventTarget {
 
 class FakeConnection extends EventTarget {
   readonly iceGatheringState = 'complete';
+  connectionState: RTCPeerConnectionState = 'new';
   readonly close = vi.fn();
   readonly channel = new FakeChannel();
   readonly createDataChannel = vi.fn(() => this.channel);
@@ -136,8 +139,10 @@ function setup({ authorized = true, screenAvailable = true } = {}) {
     })),
     close: vi.fn(async () => undefined),
   };
+  const telemetry = { record: vi.fn<ClientTelemetry['record']>() };
   TestBed.configureTestingModule({
     providers: [
+      { provide: ClientTelemetry, useValue: telemetry },
       { provide: DirectChannel, useValue: direct },
       { provide: PcStore, useValue: store },
       { provide: DirectSignaling, useValue: signaling },
@@ -175,6 +180,7 @@ function setup({ authorized = true, screenAvailable = true } = {}) {
     direct,
     store,
     touchOn,
+    telemetry,
   };
 }
 
@@ -933,6 +939,283 @@ describe('Tela do PC (página)', () => {
     vi.advanceTimersByTime(10_500);
     fixture.detectChanges();
     expect(root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+  });
+
+  describe('failure causes', () => {
+    type Harness = ReturnType<typeof setup>;
+
+    const codes = ({ telemetry }: Harness) => telemetry.record.mock.calls.map(([e]) => e.code);
+    const notice = ({ fixture, root }: Harness) => {
+      fixture.detectChanges();
+      return root.querySelector('.notice')?.textContent ?? '';
+    };
+    function connection({ peer }: Harness, state: RTCPeerConnectionState): void {
+      peer.connectionState = state;
+      peer.dispatchEvent(new Event('connectionstatechange'));
+    }
+    async function click(harness: Harness): Promise<void> {
+      harness.action().click();
+      await flush();
+    }
+
+    function expectFailure(
+      harness: Harness,
+      code: string,
+      detail: string,
+      transport: 'cloud' | 'direct' = 'direct',
+    ): void {
+      expect(harness.telemetry.record.mock.calls).toEqual([
+        [{ kind: 'command-failure', module: 'pc', code, transport }],
+      ]);
+      expect(safeCode(code)).toBe(code);
+      expect(notice(harness)).toContain(`Não foi possível mostrar a tela do PC. ${detail}`);
+    }
+
+    it.each<[string, string, (h: Harness) => void]>([
+      ['screen.channel-closed', 'A conexão com o PC caiu.', (h) => emit(h, 'close')],
+      ['screen.channel-error', 'A conexão com o PC caiu.', (h) => emit(h, 'error')],
+      ['screen.connection-failed', 'A conexão com o PC caiu.', (h) => connection(h, 'failed')],
+      [
+        'screen.invalid-message',
+        'O PC enviou dados que o app não entendeu.',
+        (h) => h.peer.channel.receive('SEGREDO'),
+      ],
+      [
+        'screen.direct-lost',
+        'O canal direto com o PC caiu.',
+        (h) => {
+          h.parent.set(null);
+          h.fixture.detectChanges();
+        },
+      ],
+    ])('reports %s once for the active session', async (code, detail, breakIt) => {
+      const harness = setup();
+      await harness.open();
+      breakIt(harness);
+      emit(harness, 'error');
+      emit(harness, 'close');
+      connection(harness, 'failed');
+
+      expectFailure(harness, code, detail);
+    });
+
+    function emit({ peer }: Harness, type: 'close' | 'error'): void {
+      peer.channel.dispatchEvent(new Event(type));
+    }
+
+    it('reports the permission lost while the screen is open', async () => {
+      const harness = setup();
+      await harness.open();
+      harness.allowed.set(false);
+      harness.fixture.detectChanges();
+      expect(codes(harness)).toEqual(['screen.access-lost']);
+    });
+
+    it.each<[string, string, number]>([
+      ['screen.start-timeout', 'O PC não começou a enviar a imagem a tempo.', 20_000],
+      ['screen.frame-timeout', 'O PC parou de responder.', 10_000],
+    ])('reports %s', async (code, detail, wait) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = setup();
+      if (code === 'screen.frame-timeout') await harness.open();
+      else await click(harness);
+      vi.advanceTimersByTime(wait + 500);
+      expectFailure(harness, code, detail);
+    });
+
+    it('reports a frame that cannot be drawn without the decoder message', async () => {
+      vi.mocked(createImageBitmap).mockRejectedValueOnce(new Error('SEGREDO'));
+      const harness = setup();
+      await harness.open();
+      harness.peer.channel.receive(jpegFrame(1));
+      await flush();
+      expectFailure(harness, 'screen.frame-paint', 'A imagem recebida não pôde ser desenhada.');
+    });
+
+    it.each<[string, string, string, (h: Harness) => void]>([
+      [
+        'screen.setup',
+        'O navegador não conseguiu preparar a conexão.',
+        'factory',
+        (h) =>
+          h.createPeer.mockImplementationOnce(() => {
+            throw new Error('SEGREDO');
+          }),
+      ],
+      [
+        'screen.local-offer',
+        'O navegador não conseguiu preparar a conexão.',
+        'offer creation',
+        (h) => vi.spyOn(h.peer, 'createOffer').mockRejectedValueOnce(new Error('SEGREDO')),
+      ],
+      [
+        'screen.scope-missing',
+        'O servidor não incluiu a tela nesta sessão.',
+        'granted scopes',
+        (h) =>
+          h.signaling.offer.mockResolvedValueOnce({
+            sessionId: 'sessao-tela',
+            sdp: 'RESPOSTA',
+            token: 'autorizacao-tela',
+            scopes: ['pc'],
+          }),
+      ],
+      [
+        'screen.remote-answer',
+        'O navegador não aceitou a resposta do PC.',
+        'remote answer',
+        (h) => vi.spyOn(h.peer, 'setRemoteDescription').mockRejectedValueOnce(new Error('SEGREDO')),
+      ],
+      [
+        'screen.auth-send',
+        'O pedido não pôde ser enviado ao PC.',
+        'authorization',
+        (h) =>
+          h.peer.channel.send.mockImplementationOnce(() => {
+            throw new Error('SEGREDO');
+          }),
+      ],
+    ])('reports %s when the %s step fails', async (code, detail, _step, arrange) => {
+      const harness = setup();
+      arrange(harness);
+      await click(harness);
+      expectFailure(harness, code, detail);
+    });
+
+    it('reports a frame request that cannot be sent', async () => {
+      const harness = setup();
+      await click(harness);
+      harness.peer.channel.send.mockImplementationOnce(() => {
+        throw new Error('SEGREDO');
+      });
+      harness.peer.channel.receive(JSON.stringify(MONITOR));
+      expectFailure(harness, 'screen.request-send', 'O pedido não pôde ser enviado ao PC.');
+    });
+
+    it.each<[string, number, string]>([
+      ['screen.offer-offline', 503, 'O pedido para abrir a tela não foi concluído.'],
+      ['screen.offer-network', 0, 'Sem conexão com o servidor.'],
+    ])('reports %s when the offer request fails', async (code, status, detail) => {
+      const harness = setup();
+      harness.signaling.offer.mockRejectedValueOnce(
+        new HttpErrorResponse({ status, error: { detail: 'SEGREDO' } }),
+      );
+      await click(harness);
+      expectFailure(harness, code, detail, 'cloud');
+    });
+
+    it.each<[string, string]>([
+      ['pc-direct-forbidden', 'screen.forbidden'],
+      ['pc-device-pending', 'screen.device-pending'],
+      ['pc-device-denied', 'screen.device-denied'],
+      ['pc-device-unknown', 'screen.device-unknown'],
+    ])('reports the known refusal %s', async (kind, code) => {
+      const harness = setup();
+      harness.signaling.offer.mockRejectedValueOnce(
+        new HttpErrorResponse({
+          status: 403,
+          error: { type: `https://uniover.dev/problems/${kind}`, title: 'recusada', status: 403 },
+        }),
+      );
+      await click(harness);
+      expect(harness.telemetry.record.mock.calls).toEqual([
+        [{ kind: 'command-failure', module: 'pc', code, transport: 'cloud' }],
+      ]);
+      expect(safeCode(code)).toBe(code);
+    });
+
+    it('counts each new session that fails', async () => {
+      const harness = setup();
+      harness.signaling.offer.mockRejectedValue(new HttpErrorResponse({ status: 0 }));
+      await click(harness);
+      await click(harness);
+      expect(codes(harness)).toEqual(['screen.offer-network', 'screen.offer-network']);
+    });
+
+    it('ignores an offer that fails after the user stopped', async () => {
+      const harness = setup();
+      let reject!: (error: unknown) => void;
+      harness.signaling.offer.mockReturnValueOnce(
+        new Promise((_resolve, fail) => {
+          reject = fail;
+        }),
+      );
+      await click(harness);
+      harness.fixture.detectChanges();
+      harness.action().click();
+      reject(new HttpErrorResponse({ status: 503 }));
+      await flush();
+      expect(harness.telemetry.record).not.toHaveBeenCalled();
+      expect(notice(harness)).toBe('');
+    });
+
+    it.each<[string, (h: Harness) => void]>([
+      [
+        'the user stops',
+        (h) => {
+          h.fixture.detectChanges();
+          h.action().click();
+        },
+      ],
+      ['the page is destroyed', (h) => h.fixture.destroy()],
+      ['the page is left', () => window.dispatchEvent(new Event('pagehide'))],
+      [
+        'the page is hidden',
+        () => {
+          vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+          document.dispatchEvent(new Event('visibilitychange'));
+        },
+      ],
+      [
+        'the account changes',
+        (h) => {
+          h.accountId.set('conta-2');
+          h.parent.set(null);
+          h.fixture.detectChanges();
+        },
+      ],
+      [
+        'the PC closes a locked session',
+        (h) => h.peer.channel.receive('{"k":"s.state","state":"locked"}'),
+      ],
+    ])('reports nothing when %s', async (_name, end) => {
+      const harness = setup();
+      await harness.open();
+      end(harness);
+      emit(harness, 'error');
+      emit(harness, 'close');
+      connection(harness, 'failed');
+      expect(harness.telemetry.record).not.toHaveBeenCalled();
+    });
+
+    it('reports nothing on the scheduled renewal', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = setup();
+      await harness.open();
+      for (let elapsed = 0; elapsed < 75_000; elapsed += 5_000) {
+        harness.peer.channel.receive(jpegFrame(1));
+        await flush();
+        vi.advanceTimersByTime(5_000);
+      }
+      await flush();
+      expect(harness.createPeer).toHaveBeenCalledTimes(2);
+      expect(harness.telemetry.record).not.toHaveBeenCalled();
+    });
+
+    it('stays live through a transient disconnected state and keeps drawing', async () => {
+      const harness = setup();
+      await harness.open();
+      connection(harness, 'disconnected');
+      expect(harness.peer.close).not.toHaveBeenCalled();
+      connection(harness, 'connected');
+      harness.peer.channel.receive(jpegFrame(1));
+      await flush();
+
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      expect(notice(harness)).toBe('');
+      expect(harness.action().textContent).toContain('Parar');
+      expect(harness.telemetry.record).not.toHaveBeenCalled();
+    });
   });
 
   describe('offer refused by the API', () => {
