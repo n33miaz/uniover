@@ -63,7 +63,7 @@ check "" "apenas linhas vazias e CRLF" "" $'\r'
 check "" "mudança apenas no web" "apps/web/src/app/app.ts" "apps/web/package.json"
 check "" "mudança apenas no agent" "apps/agent/src/uniover_agent/main.py"
 check "" "mudança em documentação, versão e scripts de release" \
-  "README.md" "VERSION" "modules.json" "adr/0024-modulo-shopping.md" ".github/scripts/release-gate.sh"
+  "README.md" "VERSION" "adr/0024-modulo-shopping.md" ".github/scripts/release-gate.sh"
 
 # Módulo único
 check "tv" "módulo único: código de produção de TV" \
@@ -74,7 +74,9 @@ check "tv" "módulo único: teste unitário de TV" \
   "apps/api/tests/UniOver.Modules.Tv.Tests/Adapters/TvPresenceListenerTests.cs"
 check "training" "módulo único: Training" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/Features/Sessions/StartSession.cs"
-check "identity" "módulo único: Identity" \
+check "identity" "módulo único: teste de Identity" \
+  "apps/api/tests/UniOver.Modules.Identity.Tests/UserTests.cs"
+check "$all_parts" "Identity de produção é compartilhado: roda todas as partes" \
   "apps/api/src/Modules/Identity/UniOver.Modules.Identity/Domain/User.cs"
 check "shopping" "módulo único: Shopping" \
   "apps/api/src/Modules/Shopping/UniOver.Modules.Shopping/Domain/ShoppingCategories.cs"
@@ -95,15 +97,17 @@ check "training,tv" "vários módulos: TV e Training em ordem canônica e sem re
   "apps/web/src/app/app.ts" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/TrainingModule.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvApp.cs"
-check "identity,pc-control,shopping" "vários módulos: Identity, PcControl e Shopping" \
+check "identity,pc-control,shopping" "vários módulos: teste de Identity, PcControl e Shopping" \
   "apps/api/tests/UniOver.IntegrationTests/Shopping/ShoppingEndpointsTests.cs" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcMessages.cs" \
-  "apps/api/src/Modules/Identity/UniOver.Modules.Identity/IdentityModule.cs"
+  "apps/api/tests/UniOver.Modules.Identity.Tests/IdentityModuleTests.cs"
 check "pc-control,devices" "código comum interno de Devices seleciona pc-control e devices" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Domain/Agent.cs"
 
-check "pc-control,devices" "fixture compartilhada de Devices (TransportApp) seleciona pc-control e devices"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/TransportApp.cs"
-check "pc-control,devices" "fixture compartilhada de Devices (DevicesApp) seleciona pc-control e devices"   "apps/api/tests/UniOver.IntegrationTests/Devices/Pairing/DevicesApp.cs"
+check "$all_parts" "fixture compartilhada de Devices (TransportApp) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/TransportApp.cs"
+check "$all_parts" "fixture compartilhada de Devices (DevicesApp) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Pairing/DevicesApp.cs"
+check "$all_parts" "fixture compartilhada de Devices (FakeAgent) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/FakeAgent.cs"
+check "$all_parts" "fixture compartilhada de Devices (SseReader) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/SseReader.cs"
 check "$all_parts" "padrão seguro: teste novo em pasta de Devices sem partição roda todas"   "apps/api/tests/UniOver.IntegrationTests/Devices/Novo/NovoTests.cs"
 check "devices" "teste na raiz de Devices continua só em devices"   "apps/api/tests/UniOver.IntegrationTests/Devices/AgentOutageTests.cs"
 
@@ -118,6 +122,13 @@ check "$all_parts" "compartilhado: projeto Contracts entre módulos" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices.Contracts/Agents/IAgentGateway.cs"
 check "$all_parts" "compartilhado: infraestrutura de IntegrationTests" \
   "apps/api/tests/UniOver.IntegrationTests/Infrastructure/PostgresFixture.cs"
+check "$all_parts" "compartilhado: schema do agente embutido (envelope)" "contracts/agent/envelope.schema.json"
+check "$all_parts" "compartilhado: schema do agente embutido (mensagem)" "contracts/agent/messages/tv.state.v1.schema.json"
+check "$all_parts" "compartilhado: modules.json embutido no Host" "modules.json"
+check "rest" "paridade: openapi.json só roda rest" "contracts/http/openapi.json"
+check "rest" "paridade: boot-variants.json só roda rest" "contracts/boot-variants.json"
+check "rest" "paridade: exemplos do agente só rodam rest" "contracts/agent/examples/valid/x.json"
+check "" "fora do escopo: asyncapi.yaml do agente" "contracts/agent/asyncapi.yaml"
 check "$all_parts" "compartilhado: api-partitions.json" ".github/scripts/api-partitions.json"
 check "$all_parts" "compartilhado: run-api-tests.sh" ".github/scripts/run-api-tests.sh"
 check "$all_parts" "compartilhado: check-api-parts.sh" ".github/scripts/check-api-parts.sh"
