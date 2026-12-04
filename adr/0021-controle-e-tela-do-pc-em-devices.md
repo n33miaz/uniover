@@ -17,9 +17,7 @@ do mesmo usuário, agente e família de login.
 
 ## Decisão
 
-Manter o controle e a tela do PC como uma fatia de `Devices`, mantendo a rota legada `/api/v1/pc/rtc` como
-exceção explícita à convenção de prefixo por módulo do [ADR 0002](0002-monolito-modular.md) para preservar a
-compatibilidade com os clientes existentes. O escopo `screen` usa uma sessão WebRTC
+Manter o controle e a tela do PC como uma fatia de `Devices`. O escopo `screen` usa uma sessão WebRTC
 própria vinculada à sessão de controle. Para conceder o escopo `tv`, a fatia consulta
 `ITvDirectChannels.ResolveAsync`, de `Tv.Contracts`. O módulo `Tv` verifica as permissões e a
 visibilidade da TV para o usuário. A concessão depende de um destino autorizado para o agente da sessão.
