@@ -471,7 +471,9 @@ async def test_the_agent_tells_a_missing_tray_from_any_other_refusal(
 
 async def test_a_missing_tray_reaches_the_app_as_unavailable_and_keeps_the_control() -> None:
     class NoTray(FakeScreen):
-        async def accept_offer(self, sdp: str, token: str, ttl: int, lifetime: int) -> str:
+        async def accept_offer(
+            self, sdp: str, token: str, ttl: int, lifetime: int, *, viewing: object = None
+        ) -> str:
             raise DirectUnavailable("ícone da bandeja fechado")
 
     screen = NoTray()

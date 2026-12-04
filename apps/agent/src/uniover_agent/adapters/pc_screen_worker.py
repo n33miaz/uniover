@@ -15,6 +15,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from ctypes import wintypes
 from dataclasses import dataclass, replace
+from functools import partial
 from io import BytesIO
 from threading import Thread
 from time import monotonic, process_time
@@ -30,6 +31,8 @@ from uniover_agent.adapters.pc_screen_presence import (
     STOP_OWNER,
     STOP_TRAY,
     TRAY_UNAVAILABLE,
+    clean_viewer_name,
+    is_viewing_id,
     screen_indicator,
     tray_alive,
 )
@@ -82,6 +85,9 @@ class Offer:
     lifetime: int
     # As faixas extras (CIDR) que o pai já validou, usadas na coleta e na checagem de endereços.
     extra_ranges: tuple[str, ...] = ()
+    # A visualização que as renovações repetem (32 hexadecimais) e o nome do aparelho que vê.
+    viewing: str | None = None
+    viewer: str | None = None
 
     @classmethod
     def parse(cls, line: bytes) -> Offer:
@@ -99,12 +105,18 @@ class Offer:
         raw_ranges = data.get("extraRanges", [])
         if not isinstance(raw_ranges, list) or not all(isinstance(r, str) for r in raw_ranges):
             raise ValueError("Oferta inválida.")
+        viewing = data.get("viewing")
+        # Vai ao nome de um objeto do Windows: só o formato exato passa.
+        if viewing is not None and not is_viewing_id(viewing):
+            raise ValueError("Oferta inválida.")
         return cls(
             sdp,
             token,
             _integer(data.get("tokenTtlSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
             _integer(data.get("maxLifetimeSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
             tuple(raw_ranges),
+            viewing,
+            clean_viewer_name(data.get("viewer")),
         )
 
 
@@ -765,7 +777,8 @@ async def _run_worker(reply: Callable[[dict[str, str]], None]) -> None:
                 }
             )
             return
-        await ScreenSession(offer).run(offer, closed, reply, screen_indicator)
+        indicator = partial(screen_indicator, offer.viewing, offer.viewer)
+        await ScreenSession(offer).run(offer, closed, reply, indicator)
     finally:
         startup.cancel()
 

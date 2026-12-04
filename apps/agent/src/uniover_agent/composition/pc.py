@@ -24,6 +24,7 @@ from uniover_agent.adapters.pc_input_thread import (
 )
 from uniover_agent.adapters.pc_media_session import WindowsPcMediaSession
 from uniover_agent.adapters.pc_power_notice import WindowsPowerNotice
+from uniover_agent.adapters.pc_screen_presence import keep_screen_stop
 from uniover_agent.adapters.pc_screen_process import ScreenProcess
 from uniover_agent.adapters.pc_windows import (
     WindowsPcForeground,
@@ -723,6 +724,7 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
         ),
         absolute=absolute,
         extra_ranges=extra_ranges,
+        screen_stop_keeper=keep_screen_stop if sys.platform == "win32" else None,
     )
 
 

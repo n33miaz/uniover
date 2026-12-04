@@ -2540,7 +2540,13 @@ class FakeScreenPeer:
         self.reaped = asyncio.Event()
 
     async def accept_offer(
-        self, sdp: str, token: str, ttl_seconds: int, lifetime_seconds: int
+        self,
+        sdp: str,
+        token: str,
+        ttl_seconds: int,
+        lifetime_seconds: int,
+        *,
+        viewing: object = None,
     ) -> str:
         assert (sdp, token, ttl_seconds) == (SDP, TOKEN, 30)
         assert lifetime_seconds == SCREEN_MAX_LIFETIME_SECONDS

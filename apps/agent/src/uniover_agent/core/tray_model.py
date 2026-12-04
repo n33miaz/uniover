@@ -33,6 +33,8 @@ BALLOON_FRESH_FOR: Final = timedelta(hours=24)
 # visualização, sem balão novo.
 VIEWING_RESUMES_WITHIN: Final = timedelta(seconds=30)
 TOOLTIP_LIMIT: Final = 120
+# O host visual (`tray-host.ps1`) corta a legenda em 63 caracteres: a que nomeia o aparelho cabe.
+VIEWER_TOOLTIP_LIMIT: Final = 63
 
 _STATE_TEXT: Final[dict[TrayState, str]] = {
     "connected": "conectado",
@@ -42,6 +44,7 @@ _STATE_TEXT: Final[dict[TrayState, str]] = {
     "viewing": "tela sendo vista",
 }
 _VIEWING_TITLE: Final = "UniOver: um aparelho está vendo a tela"
+_VIEWER_TITLE: Final = "UniOver: tela vista por "
 # Uma queda mais curta que isto não ganha motivo: um tropeço de DNS não vira "sem internet".
 NET_PROBLEM_AFTER: Final = timedelta(seconds=60)
 # Motivo da queda, curto (cabe na legenda do ícone, cortada em 63 caracteres, e na linha de estado
@@ -85,6 +88,8 @@ class TrayInputs:
     net_problem: NetProblem | None = None
     # Identificador da visualização da tela em curso; nulo quando ninguém está vendo.
     screen_session: str | None = None
+    # O nome do aparelho aprovado que vê a tela (nulo quando não veio).
+    screen_viewer: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,7 +170,10 @@ def tooltip(
     """Texto do balãozinho ao parar o mouse; o Windows corta em 127 caracteres, então fica curto."""
     text = f"UniOver: {_PROBLEM_TEXT[problem] if problem else _STATE_TEXT[state]}"
     if state == "viewing":
-        text = _VIEWING_TITLE
+        viewer = " ".join((inputs.screen_viewer or "").split())
+        text = (
+            (_VIEWER_TITLE + viewer)[:VIEWER_TOOLTIP_LIMIT].rstrip() if viewer else _VIEWING_TITLE
+        )
     if state == "connected":
         text += f" - {_tv_text(inputs)}"
     if attention and state != "viewing":  # não cabe na legenda do ícone; o selo já avisa

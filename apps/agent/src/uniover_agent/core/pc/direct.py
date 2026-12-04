@@ -61,6 +61,7 @@ import hmac
 import json
 import logging
 import re
+import secrets
 import statistics
 import time
 import uuid
@@ -98,6 +99,9 @@ from uniover_agent.ports.pc_direct import (
     DirectUnavailable,
     PeerCallbacks,
     ScreenPeer,
+    ScreenStopHold,
+    ScreenStopKeeper,
+    ScreenViewing,
 )
 
 _log = logging.getLogger(__name__)
@@ -306,6 +310,37 @@ class DirectSettings:
     # Depois de reconectar, quanto a API tem para reconhecer o canal que o agente declarou
     # (`pc.rtc.reconcile.v1`); sem a confirmação o canal fecha.
     reconcile_seconds: float = 10.0
+    # Quanto depois do fim de uma sessão de tela a seguinte, do mesmo canal e aparelho, ainda é a
+    # renovação da mesma visualização (e herda o pedido de parar feito no ícone da bandeja). Cobre
+    # a troca que o app faz sozinho (a coleta de candidatos e a ida e volta pela API).
+    screen_renewal_seconds: float = 15.0
+
+
+class _NoStopHold:
+    def asked(self) -> bool:
+        return False
+
+    def release(self) -> None:
+        return None
+
+
+def _keep_nothing(_viewing: str) -> ScreenStopHold:
+    return _NoStopHold()
+
+
+@dataclass(slots=True)
+class _ScreenViewing:
+    """A visualização da tela que atravessa as renovações: mesmo canal de controle e aparelho."""
+
+    id: str
+    parent: str | None
+    device: str | None
+    hold: ScreenStopHold
+    # Quando a última sessão dela acabou (nulo enquanto uma está aberta).
+    ended: float | None = None
+    expiry: asyncio.TimerHandle | None = None
+    # A sessão em curso nasceu já parada pelo dono: ela só avisa o app, que não renova.
+    held: bool = False
 
 
 def _unbound_submit(command: Command, on_result: Callable[[CommandResult], None] | None) -> None:
@@ -412,9 +447,13 @@ class PcDirectService:
         screen_factory: Callable[[], ScreenPeer] | None = None,
         absolute: bool = False,
         extra_ranges: ExtraRanges = (),
+        screen_stop_keeper: ScreenStopKeeper | None = None,
     ) -> None:
         self._factory = factory
         self._screen_factory = screen_factory
+        self._keep_screen_stop = screen_stop_keeper or _keep_nothing
+        # A visualização em curso (ou que acabou há pouco e ainda pode ser renovada).
+        self._viewing: _ScreenViewing | None = None
         self._extra_ranges = extra_ranges
         # O toque na tela (`pc.tap.v1`, `pc.pointer.abs.v1`): só com a tela ao vivo neste agente.
         self._absolute = absolute and screen_factory is not None
@@ -664,6 +703,7 @@ class PcDirectService:
                 if disconnects != self._screen_disconnects:
                     raise DirectRefused(REFUSED_CLOSED, "api_disconnected")
                 self._check_screen_offer(session_id, device_id, parent_session_id)
+            viewing = self._screen_viewing(parent_session_id, device_id)
             peer = factory()
             screen = (session_id, peer)
             self._screen = screen
@@ -671,7 +711,7 @@ class PcDirectService:
                 lifetime_seconds or SCREEN_MAX_LIFETIME_SECONDS, SCREEN_MAX_LIFETIME_SECONDS
             )
             answer = await self._negotiate_screen(
-                screen, sdp, token, ttl_seconds, lifetime, disconnects
+                screen, sdp, token, ttl_seconds, lifetime, disconnects, viewing
             )
             self._screen_parent = parent_session_id
             self._spawn(self._watch_screen(screen))
@@ -685,13 +725,16 @@ class PcDirectService:
         ttl_seconds: int,
         lifetime: int,
         disconnects: int,
+        viewing: ScreenViewing,
     ) -> str:
         """Faz o aperto de mão com o processo da tela; se falhar, para a tela."""
         peer = screen[1]
         deadline = asyncio.timeout(self._settings.accept_timeout_seconds)
         try:
             async with deadline:
-                answer = await peer.accept_offer(sdp, token, ttl_seconds, lifetime)
+                answer = await peer.accept_offer(
+                    sdp, token, ttl_seconds, lifetime, viewing=viewing
+                )
             if self._screen is not screen:
                 raise DirectRefused(REFUSED_CLOSED, self._interrupted_reason(disconnects))
         except (Exception, asyncio.CancelledError) as error:
@@ -723,6 +766,74 @@ class PcDirectService:
         else:
             reason = _peer_failure_reason(unavailable, timed_out)
         return DirectRefused(REFUSED_UNAVAILABLE if unavailable else REFUSED_FAILED, reason)
+
+    def _screen_viewing(self, parent: str | None, device: str | None) -> ScreenViewing:
+        """A visualização desta oferta: a mesma da sessão anterior quando é a renovação dela (mesmo
+        canal e aparelho, logo depois do fim), senão uma nova."""
+        current = self._viewing
+        if (
+            current is not None
+            and current.parent == parent
+            and current.device == device
+            and current.ended is not None
+            and self._monotonic() - current.ended <= self._settings.screen_renewal_seconds
+        ):
+            if current.expiry is not None:
+                current.expiry.cancel()
+                current.expiry = None
+            current.ended = None
+        else:
+            self._release_viewing()
+            viewing_id = secrets.token_hex(16)
+            try:
+                hold = self._keep_screen_stop(viewing_id)
+            except Exception:
+                # Sem o pedido guardado, a parada ainda vale para o processo da tela em curso.
+                _log.warning("não foi possível guardar o pedido de parar a tela", exc_info=True)
+                hold = _keep_nothing(viewing_id)
+            current = _ScreenViewing(viewing_id, parent, device, hold)
+            self._viewing = current
+        try:
+            current.held = current.hold.asked()
+        except Exception:
+            current.held = False
+        owner = self._current
+        name = owner.device_name if owner is not None and owner.device_id == device else None
+        return ScreenViewing(current.id, name)
+
+    def _end_viewing(self) -> None:
+        """A sessão de tela acabou: a visualização espera a renovação por um instante e se solta."""
+        current = self._viewing
+        if current is None or current.ended is not None:
+            return
+        if current.held:
+            # Esta sessão só levou o aviso da parada: o app não renova, e o próximo pedido é do
+            # usuário, que começa outra visualização (sem herdar a parada já entregue).
+            self._release_viewing()
+            return
+        current.ended = self._monotonic()
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        current.expiry = loop.call_later(
+            self._settings.screen_renewal_seconds, self._expire_viewing, current
+        )
+
+    def _expire_viewing(self, viewing: _ScreenViewing) -> None:
+        if self._viewing is viewing and viewing.ended is not None:
+            self._release_viewing()
+
+    def _release_viewing(self) -> None:
+        current, self._viewing = self._viewing, None
+        if current is None:
+            return
+        if current.expiry is not None:
+            current.expiry.cancel()
+        try:
+            current.hold.release()
+        except Exception:
+            _log.warning("não foi possível soltar o pedido de parar a tela", exc_info=True)
 
     def _record_screen_timeout(self) -> None:
         """Anota no diagnóstico que a tela não abriu no prazo."""
@@ -793,6 +904,7 @@ class PcDirectService:
                 if not session.closed:
                     self._release_drag(session)
             self._remember_closed(screen[0])
+            self._end_viewing()
             screen[1].stop()
             self._screen_exit = asyncio.create_task(screen[1].wait())
 
@@ -836,6 +948,7 @@ class PcDirectService:
         """
         self._screen_disconnects += 1
         self._stop_screen()
+        self._release_viewing()
         # Uma reconciliação em curso perdeu a conexão que a confirmaria: a próxima conexão a refaz.
         self._cancel_reconcile()
         session = self._current
@@ -965,6 +1078,7 @@ class PcDirectService:
             await self._finish(session, REASON_SHUTDOWN, notify=False)
         if self._screen_exit is not None:
             await asyncio.shield(self._screen_exit)
+        self._release_viewing()
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)

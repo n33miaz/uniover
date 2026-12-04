@@ -23,7 +23,7 @@ from uniover_agent.core import Command, CommandResult, pc_rtc_handlers
 from uniover_agent.core.pc.devices import DeviceDecision
 from uniover_agent.core.pc.direct import DirectRefused, DirectSettings
 from uniover_agent.ports import TransportError
-from uniover_agent.ports.pc_direct import DirectUnavailable
+from uniover_agent.ports.pc_direct import DirectUnavailable, ScreenViewing
 
 from .test_pc_direct import SESSION, TOKEN, Lab, _Approvals, settle
 
@@ -34,10 +34,14 @@ _SCREEN = "0192f9aa-7b3a-7c2e-9d11-5a4b6c7d8e55"
 class FakeScreen:
     def __init__(self) -> None:
         self.offers: list[tuple[str, str, int, int]] = []
+        self.viewings: list[ScreenViewing | None] = []
         self.stopped = asyncio.Event()
 
-    async def accept_offer(self, sdp: str, token: str, ttl: int, lifetime: int) -> str:
+    async def accept_offer(
+        self, sdp: str, token: str, ttl: int, lifetime: int, *, viewing: ScreenViewing | None = None
+    ) -> str:
         self.offers.append((sdp, token, ttl, lifetime))
+        self.viewings.append(viewing)
         return "ANSWER-SCREEN"
 
     def stop(self) -> None:
@@ -417,7 +421,9 @@ async def test_lifecycle_handles_screen_worker_typed_error_and_preserves_parent(
     lab, screen = measurement
     parent = await lab.open_authenticated(device_id=_DEVICE, clock=False)
 
-    async def failing_accept(_sdp: str, _token: str, _ttl: int, _lifetime: int) -> str:
+    async def failing_accept(
+        _sdp: str, _token: str, _ttl: int, _lifetime: int, *, viewing: object = None
+    ) -> str:
         raise ScreenWorkerSyntaxError("Falha de sintaxe na oferta.", code="sdp_syntax")
 
     monkeypatch.setattr(screen, "accept_offer", failing_accept)
@@ -587,7 +593,9 @@ async def test_measurement_only_records_timeout_when_the_open_deadline_expires(
     lab.service._devices = _Approvals(DeviceDecision.APPROVED)  # type: ignore[assignment]
     started = asyncio.Event()
 
-    async def pending_accept(_sdp: str, _token: str, _ttl: int, _lifetime: int) -> str:
+    async def pending_accept(
+        _sdp: str, _token: str, _ttl: int, _lifetime: int, *, viewing: object = None
+    ) -> str:
         started.set()
         if trigger == "inner_timeout":
             raise TimeoutError
@@ -925,7 +933,9 @@ async def test_each_screen_offer_refused_while_negotiating_logs_its_reason(
     )
     lab.service._devices = _Approvals(DeviceDecision.APPROVED)  # type: ignore[assignment]
 
-    async def accept(_sdp: str, _token: str, _ttl: int, _lifetime: int) -> str:
+    async def accept(
+        _sdp: str, _token: str, _ttl: int, _lifetime: int, *, viewing: object = None
+    ) -> str:
         if path == "tray_closed":
             raise DirectUnavailable(_SECRET_ERROR)
         if path == "worker_failed":
@@ -1070,7 +1080,9 @@ async def test_screen_offer_that_ends_without_an_answer_still_logs_one_line(
     def broken_factory() -> FakeScreen:
         raise RuntimeError(_SECRET_ERROR)
 
-    async def pending(_sdp: str, _token: str, _ttl: int, _lifetime: int) -> str:
+    async def pending(
+        _sdp: str, _token: str, _ttl: int, _lifetime: int, *, viewing: object = None
+    ) -> str:
         started.set()
         await asyncio.Event().wait()
         return "ANSWER-SCREEN"

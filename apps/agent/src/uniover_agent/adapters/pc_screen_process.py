@@ -12,7 +12,7 @@ from uniover_agent.adapters.pc_screen_job import ScreenJob
 from uniover_agent.adapters.pc_screen_presence import TRAY_UNAVAILABLE
 from uniover_agent.adapters.process import exec_hidden
 from uniover_agent.core.pc.lan import ExtraRanges
-from uniover_agent.ports.pc_direct import DirectUnavailable
+from uniover_agent.ports.pc_direct import DirectUnavailable, ScreenViewing
 
 _log = logging.getLogger(__name__)
 
@@ -95,7 +95,13 @@ class ScreenProcess:
         self._last_error: ScreenWorkerError | None = None
 
     async def accept_offer(
-        self, sdp: str, token: str, ttl_seconds: int, lifetime_seconds: int
+        self,
+        sdp: str,
+        token: str,
+        ttl_seconds: int,
+        lifetime_seconds: int,
+        *,
+        viewing: ScreenViewing | None = None,
     ) -> str:
         process = await exec_hidden(
             sys.executable,
@@ -117,13 +123,18 @@ class ScreenProcess:
                     self._record_error(err)
                 raise err
             await self._attach_job(process)
-            offer = {
+            offer: dict[str, object] = {
                 "sdp": sdp,
                 "token": token,
                 "tokenTtlSeconds": ttl_seconds,
                 "maxLifetimeSeconds": lifetime_seconds,
                 "extraRanges": [str(net) for net in self._extra_ranges],
             }
+            if viewing is not None:
+                # O worker repete o identificador nas renovações e mostra o nome na bandeja.
+                offer["viewing"] = viewing.id
+                if viewing.viewer:
+                    offer["viewer"] = viewing.viewer
             try:
                 process.stdin.write(json.dumps(offer).encode("ascii") + b"\n")
                 await process.stdin.drain()

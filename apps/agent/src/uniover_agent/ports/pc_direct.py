@@ -53,9 +53,26 @@ class DirectPeer(Protocol):
     async def close(self) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class ScreenViewing:
+    """A visualização a que uma sessão de tela pertence: as renovações dela repetem o `id`.
+
+    `id` são 32 hexadecimais sorteados pelo agente (o nome do pedido de parar que a bandeja
+    sinaliza); `viewer` é o nome do aparelho aprovado que vê, só para a legenda do ícone."""
+
+    id: str
+    viewer: str | None = None
+
+
 class ScreenPeer(Protocol):
     async def accept_offer(
-        self, sdp: str, token: str, ttl_seconds: int, lifetime_seconds: int
+        self,
+        sdp: str,
+        token: str,
+        ttl_seconds: int,
+        lifetime_seconds: int,
+        *,
+        viewing: ScreenViewing | None = None,
     ) -> str: ...
 
     def stop(self) -> None: ...
@@ -66,3 +83,19 @@ class ScreenPeer(Protocol):
 
 
 DirectPeerFactory = Callable[[PeerCallbacks], DirectPeer]
+
+
+class ScreenStopHold(Protocol):
+    """O pedido de parar de uma visualização, seguro pelo agente entre um processo da tela e o
+    seguinte."""
+
+    def asked(self) -> bool:
+        """O dono já mandou parar esta visualização?"""
+        ...
+
+    def release(self) -> None:
+        """Solta o pedido (chamar de novo não faz nada)."""
+        ...
+
+
+ScreenStopKeeper = Callable[[str], ScreenStopHold]
