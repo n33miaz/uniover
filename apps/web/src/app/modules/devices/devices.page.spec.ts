@@ -122,6 +122,50 @@ describe('DevicesPage', () => {
     expect(el.querySelector('.update-state')?.textContent).toContain('Atualizado');
   });
 
+  describe('uptime line', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('says since when a connected computer is on, from the time the API worked out', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-04T09:30:00Z'));
+      api.list.mockResolvedValue([{ ...PC, bootedAt: '2026-12-04T06:15:00Z' }]);
+      const { el } = await render();
+      const since = new Intl.DateTimeFormat('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date('2026-12-04T06:15:00Z'));
+      expect(el.querySelector('.uptime')?.textContent).toBe(`Ligado há 3 h (desde ${since})`);
+    });
+
+    it('counts minutes right after a power outage and days for a long run', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-04T09:30:00Z'));
+      api.list.mockResolvedValue([
+        { ...PC, id: 'a1', bootedAt: '2026-12-04T09:18:00Z' },
+        { ...PC, id: 'a2', slug: 'agent:outro', bootedAt: '2026-12-01T09:00:00Z' },
+        { ...PC, id: 'a3', slug: 'agent:novo', bootedAt: '2026-12-04T09:29:40Z' },
+      ]);
+      const { el } = await render();
+      const lines = Array.from(el.querySelectorAll('.uptime')).map(
+        (line) => line.textContent ?? '',
+      );
+      expect(lines[0]).toContain('Ligado há 12 min');
+      expect(lines[1]).toContain('Ligado há 3 dias');
+      expect(lines[2]).toContain('Ligado agora mesmo');
+    });
+
+    it('stays out for a disconnected computer and for an agent that does not report it', async () => {
+      api.list.mockResolvedValue([
+        { ...PC, connected: false, bootedAt: '2026-12-04T06:15:00Z' },
+        { ...PC, id: 'a2', slug: 'agent:antigo', bootedAt: null },
+      ]);
+      const { el } = await render();
+      expect(el.querySelector('.uptime')).toBeNull();
+    });
+  });
+
   it('says so when the device has no recorded use yet', async () => {
     api.list.mockResolvedValue([{ ...PC, lastSeenAt: null }]);
     const { el } = await render();

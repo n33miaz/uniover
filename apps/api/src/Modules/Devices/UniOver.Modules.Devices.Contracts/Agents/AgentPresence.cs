@@ -10,7 +10,11 @@ namespace UniOver.Modules.Devices.Contracts.Agents;
 /// <param name="TvKind"><c>android</c> ou <c>samsung</c>.</param>
 /// <param name="TvHost">Endereço da TV na rede do PC.</param>
 /// <param name="PcMouse">Os ajustes do mouse do Windows (<c>pcMouse</c>, só lidos pelo agente): só em memória, para o controle do PC.</param>
-public sealed record AgentHostInfo(string? Os, string? TvKind, string? TvHost, PcMouseInfo? PcMouse = null);
+/// <param name="BootedAt">
+/// Desde quando o PC está ligado: o instante em que a API recebeu o <c>hello</c> menos o <c>uptimeSeconds</c> dele, pelo relógio da
+/// API (o do PC pode estar errado logo depois de uma queda de energia). Só em memória: nunca vai para o banco.
+/// </param>
+public sealed record AgentHostInfo(string? Os, string? TvKind, string? TvHost, PcMouseInfo? PcMouse = null, DateTimeOffset? BootedAt = null);
 
 /// <summary>Os ajustes do mouse do Windows que o agente leu (nunca alterou).</summary>
 /// <param name="Acceleration">"Aprimorar a precisão do ponteiro" ligado.</param>

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Adapters;
+using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.Presence;
 using UniOver.Modules.Devices.Features.RemoteCare;
@@ -84,6 +85,14 @@ public sealed class PresenceWritesTests
     {
         ["agentVersion"] = "2.0.0",
         ["capabilities"] = new JsonArray(JsonValue.Create("transport.keepalive.v1")),
+    });
+
+    private static string HelloWithUptime(long uptimeSeconds) => Envelope("agent.hello.v1", new JsonObject
+    {
+        ["agentVersion"] = "2.0.0",
+        ["capabilities"] = new JsonArray(JsonValue.Create("transport.keepalive.v1")),
+        ["os"] = "Windows 11 (10.0.26200)",
+        ["uptimeSeconds"] = uptimeSeconds,
     });
 
     private static string KeepAlive(int? loopLagMs = null)
@@ -196,6 +205,73 @@ public sealed class PresenceWritesTests
         session.EndOfStream();
         await run;
         connections.LastKeepalive(Slug).Should().BeNull("a sessão acabou: o que ela contou não vale para a próxima");
+    }
+
+    [Fact]
+    public async Task EachHello_RefreshesTheBootTimeInMemory_FromTheApiClock()
+    {
+        var time = new FakeTimeProvider(Start);
+        var options = Options.Create(new DevicesTransportOptions());
+        var presence = new InMemoryPresenceStore(time, options);
+        var connections = new AgentConnections(presence, new SseBroadcaster<PresenceUpdate>(new SseStreamOptions()), null, time, options);
+        var scopes = new CountingScopes(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+        var validator = new AgentEnvelopeValidator();
+        var hub = new AgentHub(
+            validator,
+            new OutboundEnvelopeFactory(validator, new FixedClock(Start)),
+            connections,
+            new AgentPresencePersistence(scopes, NullLogger<AgentPresencePersistence>.Instance),
+            new ReplyCorrelator(),
+            new InMemoryAgentLogReports(time),
+            scopes,
+            options,
+            time,
+            NullLogger<AgentHub>.Instance);
+        var session = new ScriptedSession();
+        var run = hub.RunSessionAsync(session, CancellationToken.None);
+
+        session.Push(HelloWithUptime(90));
+        await WaitUntil(() => presence.Get(Slug)?.Host?.BootedAt is not null, "primeiro hello com o tempo ligado");
+        presence.Get(Slug)!.Host!.BootedAt.Should().Be(Start.AddSeconds(-90), "ligado desde = recebido pela API menos o tempo ligado");
+
+        // O hello de 5 em 5 minutos: o tempo ligado andou um segundo a mais que o relógio da API (arredondamento).
+        time.Advance(TimeSpan.FromMinutes(5));
+        var at = time.GetUtcNow();
+        session.Push(HelloWithUptime(90 + 1 + 300));
+        await WaitUntil(() => presence.Get(Slug)?.LastMessageAt == at, "hello periódico");
+
+        presence.Get(Slug)!.Host!.BootedAt.Should().Be(Start.AddSeconds(-91), "a memória guarda o valor do último hello");
+        presence.Get(Slug)!.Host!.Os.Should().Be("Windows 11 (10.0.26200)");
+
+        session.EndOfStream();
+        await run;
+    }
+
+    [Fact]
+    public void TheBootTime_UsesTheApiClockWithoutMilliseconds_AndIsOptional()
+    {
+        var receivedAt = new DateTimeOffset(2026, 12, 4, 6, 30, 15, 750, TimeSpan.Zero);
+        using var withUptime = System.Text.Json.JsonDocument.Parse("""{"os":"Windows 11","uptimeSeconds":3600}""");
+        using var onlyUptime = System.Text.Json.JsonDocument.Parse("""{"uptimeSeconds":0}""");
+        using var withoutUptime = System.Text.Json.JsonDocument.Parse("""{"os":"Windows 11"}""");
+
+        AgentHub.ReadHost(withUptime.RootElement, receivedAt)!.BootedAt
+            .Should().Be(new DateTimeOffset(2026, 12, 4, 5, 30, 15, TimeSpan.Zero));
+        AgentHub.ReadHost(onlyUptime.RootElement, receivedAt)!.BootedAt
+            .Should().Be(new DateTimeOffset(2026, 12, 4, 6, 30, 15, TimeSpan.Zero), "acabou de ligar ainda é um dado");
+        AgentHub.ReadHost(withoutUptime.RootElement, receivedAt)!.BootedAt.Should().BeNull("o agente anterior não manda o campo");
+    }
+
+    [Fact]
+    public void ThePersistedSummary_NeverCarriesTheBootTime()
+    {
+        var bootedAt = new DateTimeOffset(2026, 12, 4, 5, 30, 15, TimeSpan.Zero);
+
+        AgentPresencePersistence.Persistable(new AgentHostInfo("Windows 11", null, null, BootedAt: bootedAt))
+            .Should().Be(new AgentHostInfo("Windows 11", null, null));
+        AgentPresencePersistence.Persistable(new AgentHostInfo(null, null, null, BootedAt: bootedAt))
+            .Should().BeNull("sem mais nada, é o mesmo que um hello sem computador");
+        AgentPresencePersistence.Persistable(null).Should().BeNull();
     }
 
     [Theory]

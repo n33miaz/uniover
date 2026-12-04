@@ -145,6 +145,33 @@ export class DevicesPage {
       : $localize`:@@devices.last-seen.days:Visto há ${days}:count: dias`;
   }
 
+  /**
+   * "Ligado há 3 h (desde 04/12, 03:12)": desde quando o PC está ligado, como o agente contou ao conectar. Só com o agente
+   * conectado: é o que separa "o PC acabou de voltar" (queda de energia, reinício) de "o agente só reconectou".
+   */
+  protected uptime(agent: DeviceAgent): string | null {
+    if (!agent.connected || !agent.bootedAt) return null;
+    const bootedAt = new Date(agent.bootedAt);
+    const since = this.sinceFormat.format(bootedAt);
+    const minutes = Math.floor(Math.max(0, Date.now() - bootedAt.getTime()) / 60_000);
+    if (minutes < 1) {
+      return $localize`:@@devices.uptime.now:Ligado agora mesmo (desde ${since}:time:)`;
+    }
+    if (minutes < 60) {
+      return $localize`:@@devices.uptime.minutes:Ligado há ${minutes}:count: min (desde ${since}:time:)`;
+    }
+
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) {
+      return $localize`:@@devices.uptime.hours:Ligado há ${hours}:count: h (desde ${since}:time:)`;
+    }
+
+    const days = Math.floor(hours / 24);
+    return days === 1
+      ? $localize`:@@devices.uptime.day:Ligado há 1 dia (desde ${since}:time:)`
+      : $localize`:@@devices.uptime.days:Ligado há ${days}:count: dias (desde ${since}:time:)`;
+  }
+
   protected platform(agent: DeviceAgent): string {
     const system = agent.os ?? agent.platform;
     return $localize`:@@devices.platform:Sistema: ${system}:platform:`;

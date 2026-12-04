@@ -61,9 +61,11 @@ class EnvelopeFactory:
         instance_id: str | None = None,
         handover: bool = False,
         pc_mouse: dict[str, Any] | None = None,
+        uptime_seconds: int | None = None,
     ) -> dict[str, Any]:
         """`agent.hello.v1`. `os_description`, `tv` (tipo, endereço), `update` (estado da
-        auto-atualização) e `pc_mouse` (ajustes do mouse do Windows) são só informativos."""
+        auto-atualização), `pc_mouse` (ajustes do mouse do Windows) e `uptime_seconds` (segundos
+        desde que o PC ligou) são só informativos."""
         body: dict[str, Any] = {"agentVersion": agent_version, "capabilities": list(capabilities)}
         if instance_id is not None:
             body["instanceId"] = instance_id
@@ -77,6 +79,8 @@ class EnvelopeFactory:
             body["update"] = update
         if pc_mouse is not None:
             body["pcMouse"] = pc_mouse
+        if uptime_seconds is not None:
+            body["uptimeSeconds"] = uptime_seconds
         return self._build("agent.hello.v1", body, None)
 
     def agent_update_status(self, body: dict[str, Any]) -> dict[str, Any]:

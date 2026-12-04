@@ -96,6 +96,24 @@ public class AgentEnvelopeValidatorTests
         Validator.Validate(json).Error.Code.Should().Be(AgentEnvelopeValidator.SchemaViolation);
     }
 
+    [Theory]
+    [InlineData(-1L)]
+    [InlineData(315360001L)]
+    public void Rejects_HelloUptimeOutsideTheContract(long uptimeSeconds)
+    {
+        var json = Mutate("agent.hello.v1", n => n["body"]!["uptimeSeconds"] = uptimeSeconds);
+
+        Validator.Validate(json).Error.Code.Should().Be(AgentEnvelopeValidator.SchemaViolation);
+    }
+
+    [Fact]
+    public void Accepts_HelloWithoutUptime_FromAnAgentThatDoesNotSendIt()
+    {
+        var json = Mutate("agent.hello.v1", n => n["body"]!.AsObject().Remove("uptimeSeconds"));
+
+        Validator.Validate(json).IsSuccess.Should().BeTrue();
+    }
+
     [Fact]
     public void Rejects_UnknownType_WithItsOwnCode()
     {

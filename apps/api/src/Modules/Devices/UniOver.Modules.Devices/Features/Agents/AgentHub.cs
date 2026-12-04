@@ -337,7 +337,7 @@ internal sealed partial class AgentHub(
                 var capabilities = envelope.Body.GetProperty("capabilities").EnumerateArray()
                     .Select(c => c.GetString()!)
                     .ToArray();
-                var host = ReadHost(envelope.Body);
+                var host = ReadHost(envelope.Body, now);
                 var update = envelope.Body.TryGetProperty("update", out var updateElement)
                     ? ReadUpdate(updateElement)
                     : null;
@@ -412,8 +412,11 @@ internal sealed partial class AgentHub(
             ? ms
             : null;
 
-    /// <summary>Os campos opcionais do <c>hello</c> que a tela do administrador mostra; já passaram pelo contrato (tamanho e forma).</summary>
-    private static AgentHostInfo? ReadHost(JsonElement body)
+    /// <summary>
+    /// Os campos opcionais do <c>hello</c> que a tela do administrador mostra; já passaram pelo contrato (tamanho e forma).
+    /// <c>uptimeSeconds</c> vira "ligado desde" pelo relógio da API (<paramref name="receivedAt"/>, sem os milissegundos).
+    /// </summary>
+    internal static AgentHostInfo? ReadHost(JsonElement body, DateTimeOffset receivedAt)
     {
         var os = body.TryGetProperty("os", out var osElement) ? osElement.GetString() : null;
         string? kind = null;
@@ -430,7 +433,14 @@ internal sealed partial class AgentHub(
             mouse = new PcMouseInfo(pcMouse.GetProperty("acceleration").GetBoolean(), pcMouse.GetProperty("speed").GetInt32());
         }
 
-        return os is null && kind is null && mouse is null ? null : new AgentHostInfo(os, kind, host, mouse);
+        DateTimeOffset? bootedAt = null;
+        if (body.TryGetProperty("uptimeSeconds", out var uptime) && uptime.ValueKind == JsonValueKind.Number && uptime.TryGetInt64(out var seconds))
+        {
+            var whole = receivedAt.AddTicks(-(receivedAt.Ticks % TimeSpan.TicksPerSecond));
+            bootedAt = whole.AddSeconds(-seconds);
+        }
+
+        return os is null && kind is null && mouse is null && bootedAt is null ? null : new AgentHostInfo(os, kind, host, mouse, bootedAt);
     }
 
     /// <summary>O estado da auto-atualização (<c>update</c> do <c>hello</c> ou corpo de <c>agent.update.status.v1</c>); já passou pelo contrato.</summary>

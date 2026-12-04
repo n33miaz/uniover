@@ -43,7 +43,22 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
         AgentUpdateInfo? update,
         DateTimeOffset now,
         CancellationToken cancellationToken) =>
-        SaveAsync(agentId, now, forceLastSeen: false, agentVersion, host, update, cancellationToken);
+        SaveAsync(agentId, now, forceLastSeen: false, agentVersion, Persistable(host), update, cancellationToken);
+
+    /// <summary>
+    /// O "ligado desde" fica fora do resumo e da comparação de "algo novo": ele muda um pouco a cada <c>hello</c> (o de 5 em 5
+    /// minutos), e cada mudança seria uma escrita que acorda o banco.
+    /// </summary>
+    internal static AgentHostInfo? Persistable(AgentHostInfo? host)
+    {
+        if (host is null)
+        {
+            return null;
+        }
+
+        var stable = host with { BootedAt = null };
+        return stable is { Os: null, TvKind: null, TvHost: null, PcMouse: null } ? null : stable;
+    }
 
     public Task RecordUpdateAsync(
         string agentId,

@@ -70,6 +70,8 @@ teclas e de ações são fechadas: nada fora delas chega ao Windows, e o corpo n
 
 Com a capacidade `pc.mouse.v1` (declarada só depois de a API listá-la em `features`), o `agent.hello.v1` leva `pcMouse`: os ajustes do mouse do Windows, só lidos (`acceleration`, o "aprimorar a precisão do ponteiro", e `speed`, de 1 a 20). O Windows já os aplica ao movimento relativo que o agente manda; o app os mostra nos ajustes do touchpad e usa a aceleração do Windows como padrão da aceleração do app enquanto a pessoa não escolheu.
 
+Com `agent.hello.uptime` em `features`, o `agent.hello.v1` leva `uptimeSeconds`: segundos inteiros desde que o sistema do PC ligou (até 10 anos). A API calcula "ligado desde" subtraindo esse valor do instante em que recebeu o `hello`, com o próprio relógio (o do PC pode estar errado logo depois de uma queda de energia), e guarda o resultado só em memória: ele não vai para o banco e um `hello` que só muda esse número não conta como novidade. A lista de aparelhos o mostra enquanto o agente está conectado.
+
 | `type` | Direção | Corpo |
 |---|---|---|
 | `pc.pointer.v1` | API para agente | `dx`, `dy` (pixels relativos, -2000 a 2000) e `scrollX`/`scrollY` opcionais (unidades de roda: 120 é um clique da roda, -1200 a 1200; sinal do Windows, positivo é direita e cima). O app soma os toques do dedo antes de mandar e o agente limita cada valor. |

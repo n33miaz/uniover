@@ -575,6 +575,13 @@
               "string"
             ]
           },
+          "bootedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "canMaintain": {
             "default": false,
             "type": "boolean"

@@ -768,6 +768,19 @@ async def test_the_hello_carries_the_windows_mouse_settings_only_when_the_api_li
     assert body["pcMouse"] == {"acceleration": True, "speed": 10}
 
 
+async def test_the_hello_carries_the_uptime_only_when_the_api_lists_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A leitura do Windows fica fixa: 1 h 30 min e uns milissegundos desde que o PC ligou.
+    monkeypatch.setattr(connection_module, "windows_uptime_seconds", lambda: 5400.75)
+    older_api = frozenset({"agent.diagnostics.v1", "tv.pair.v1"})
+    # Uma API que não lista `agent.hello.uptime` recusaria o `hello` inteiro com o campo.
+    assert "uptimeSeconds" not in await hello_body(monkeypatch, older_api)
+
+    body = await hello_body(monkeypatch, older_api | {"agent.hello.uptime"})
+    assert body["uptimeSeconds"] == 5400
+
+
 async def test_the_hello_declares_the_restart_capability_only_when_the_api_lists_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

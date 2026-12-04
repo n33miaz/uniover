@@ -43,3 +43,4 @@ que o código é como é, sem precisar adivinhar.
 | [0024](0024-modulo-shopping.md) | Módulo Shopping: grupo da casa, lista local-first e leitura opcional do Economize | Aceito |
 | [0025](0025-acesso-antes-do-logon.md) | Acesso ao PC antes do logon e desbloqueio de longe | Proposto |
 | [0026](0026-esclarecimentos-dos-adrs-0016-e-0021.md) | Esclarecimentos dos ADRs 0016 e 0021: rollback, árvore do GitHub e rota legada do PC | Aceito |
+| [0027](0027-volta-depois-de-queda-de-energia.md) | Volta do PC depois de uma queda de energia: tempo ligado no app e requisitos do Wake-on-LAN | Proposto |

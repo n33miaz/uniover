@@ -26,6 +26,8 @@ from uniover_agent.ports import (
 
 # A capacidade que leva os ajustes do mouse no `hello` (ver `pc.mouse.v1` no contrato).
 _PC_MOUSE_CAPABILITY: Final = "pc.mouse.v1"
+# O maior `uptimeSeconds` que o contrato do `hello` aceita (10 anos): fora disso o campo não vai.
+UPTIME_SECONDS_MAX: Final = 315_360_000
 _log = logging.getLogger(__name__)
 
 REVOKED_MESSAGE: Final = "token revogado ou inválido; rode `uniover-agent pair`"
@@ -164,6 +166,7 @@ class ConnectionSupervisor:
         os_description: str | None = None,
         tv: tuple[str, str] | None = None,
         pc_mouse: Callable[[], dict[str, Any] | None] | None = None,
+        uptime_seconds: Callable[[], int | None] | None = None,
         update_status: Callable[[], dict[str, Any] | None] | None = None,
         on_startup_failure: Callable[[BaseException, bool, int], Awaitable[None]] | None = None,
         handover: bool = False,
@@ -219,6 +222,9 @@ class ConnectionSupervisor:
         self._tv = tv
         # Os ajustes do mouse do Windows (lidos a cada `hello`, só com a capacidade declarada).
         self._pc_mouse = pc_mouse
+        # Há quanto tempo o PC está ligado, lido a cada `hello` (`None`: o campo não vai, como numa
+        # API que não o aceita). A API transforma em "ligado desde" com o relógio dela.
+        self._uptime_seconds = uptime_seconds
         # Lido a cada `hello`: o estado da auto-atualização muda com o tempo.
         self._update_status = update_status
         # Falhas de conexão antes do primeiro `hello` deste processo: a API ainda não ouviu o agente
@@ -395,9 +401,27 @@ class ConnectionSupervisor:
             _log.exception("não consegui ler os ajustes do mouse")
             return None
 
+    def _uptime_for_hello(self) -> int | None:
+        """O tempo ligado, se lido e dentro do contrato; uma leitura que falha ou foge da faixa só
+        deixa o `hello` sem ele (o agente nunca deixa de conectar por isso)."""
+        if self._uptime_seconds is None:
+            return None
+        try:
+            seconds = self._uptime_seconds()
+        except Exception:
+            _log.exception("não consegui ler há quanto tempo o PC está ligado")
+            return None
+        if seconds is None or isinstance(seconds, bool) or not isinstance(seconds, int):
+            return None
+        if not 0 <= seconds <= UPTIME_SECONDS_MAX:
+            _log.warning("tempo ligado fora do contrato (%s s); o hello segue sem ele", seconds)
+            return None
+        return seconds
+
     def _hello(self) -> dict[str, Any]:
         declared = self._declared()
         pc_mouse = self._mouse_for(declared)
+        uptime_seconds = self._uptime_for_hello()
         update: dict[str, Any] | None = None
         if self._update_status is not None:
             try:
@@ -414,6 +438,7 @@ class ConnectionSupervisor:
                 instance_id=self._hello_instance_id(),
                 handover=self._handover_pending,
                 pc_mouse=pc_mouse,
+                uptime_seconds=uptime_seconds,
             )
         except ValueError:
             if update is None:
@@ -428,6 +453,7 @@ class ConnectionSupervisor:
                 instance_id=self._hello_instance_id(),
                 handover=self._handover_pending,
                 pc_mouse=pc_mouse,
+                uptime_seconds=uptime_seconds,
             )
 
     def _hello_instance_id(self) -> str | None:
