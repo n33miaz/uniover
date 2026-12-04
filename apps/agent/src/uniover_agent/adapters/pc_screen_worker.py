@@ -21,6 +21,7 @@ from time import monotonic, process_time
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageGrab
+from pydantic import ValidationError
 
 from uniover_agent.adapters.pc_direct_aiortc import _load, prepare_offer
 from uniover_agent.adapters.pc_direct_network import is_lan_address
@@ -32,6 +33,7 @@ from uniover_agent.adapters.pc_screen_presence import (
 )
 from uniover_agent.adapters.pc_screen_probes import STATE_LOCKED, STATE_OK, read_cursor, read_state
 from uniover_agent.adapters.pc_windows import USER_DESKTOP
+from uniover_agent.contracts.pc_screen_get_v1 import PcScreenGetV1Message
 from uniover_agent.core.pc.absolute import layout_print
 from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
 from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS
@@ -43,13 +45,8 @@ FRAME_TIMEOUT = 10
 MAX_OFFER_BYTES = 128 * 1024
 MAX_MESSAGE_CHARS = 4096
 MAX_INVALID = 30
-MIN_WIDTH = 128
-MAX_WIDTH = 1920
-MAX_FPS = 10
 MARKER_BITS = 16
 MARKER_CELL = 8
-MAX_MARKER = (1 << MARKER_BITS) - 1
-MAX_MONITOR = 2**31 - 1
 MONITOR_RECHECK_FRAMES = 30
 MONITOR_RETRY_INTERVAL = 1.0
 CURSOR_INTERVAL = 1 / 30
@@ -114,16 +111,18 @@ class FrameRequest:
 
     @classmethod
     def parse(cls, message: dict[str, Any]) -> FrameRequest:
-        reset = message.get("reset", False)
-        if message.get("k") != "s.get" or not isinstance(reset, bool):
-            raise ValueError("Pedido de quadro inválido.")
-        monitor = message.get("monitor")
+        """Valida o `s.get` contra o modelo gerado do contrato; o erro não carrega o conteúdo."""
+        try:
+            validated = PcScreenGetV1Message.model_validate(message)
+        except ValidationError:
+            raise ValueError("Pedido de quadro inválido.") from None
+        monitor = validated.monitor
         return cls(
-            _integer(message.get("width", 1280), MIN_WIDTH, MAX_WIDTH),
-            _integer(message.get("fps", 5), 1, MAX_FPS),
-            _integer(message.get("marker", 0), 0, MAX_MARKER),
-            reset,
-            None if monitor is None else _integer(monitor, 0, MAX_MONITOR),
+            validated.width,
+            validated.fps,
+            validated.marker,
+            validated.reset,
+            monitor if isinstance(monitor, int) else None,
         )
 
 
@@ -453,6 +452,9 @@ class ScreenSession:
             await asyncio.gather(*watchers, return_exceptions=True)
 
     def announce_monitors(self) -> None:
+        # O contrato exige de 1 a 16 monitores: sem nenhum, não há o que anunciar.
+        if not self.monitors:
+            return
         self.send_json(
             {
                 "k": "s.mon",
@@ -482,6 +484,10 @@ class ScreenSession:
         try:
             current = await asyncio.to_thread(self.read_monitors)
         except OSError:
+            self.monitor_retry_at = monotonic() + MONITOR_RETRY_INTERVAL
+            return
+        if not current:
+            # Leitura vazia (monitores desligando, sessão trocando): mantém a lista anunciada.
             self.monitor_retry_at = monotonic() + MONITOR_RETRY_INTERVAL
             return
         self.monitor_retry_at = None

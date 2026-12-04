@@ -47,11 +47,20 @@ function whole(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 }
 
+const MONITOR_LIST_KEYS = new Set(['k', 'monitors', 'layout']);
+const MONITOR_KEYS = new Set(['id', 'primary', 'width', 'height', 'x', 'y', 'left', 'top']);
+
+/** O contrato não admite chaves além das declaradas. */
+function onlyKnownKeys(value: Record<string, unknown>, known: ReadonlySet<string>): boolean {
+  return Object.keys(value).every((key) => known.has(key));
+}
+
 /** Lê uma mensagem de texto do canal `screen`. Lança se ela não segue o protocolo. */
 export function parseViewerMessage(text: string): ScreenViewerMessage {
   const data = JSON.parse(text) as Record<string, unknown> | null;
   switch (data?.['k']) {
     case 's.mon': {
+      if (!onlyKnownKeys(data, MONITOR_LIST_KEYS)) throw new Error('mensagem inválida');
       const list = data['monitors'];
       if (!Array.isArray(list) || list.length < 1 || list.length > MAX_MONITORS) {
         throw new Error('monitores inválidos');
@@ -68,6 +77,7 @@ export function parseViewerMessage(text: string): ScreenViewerMessage {
           !whole(width, 1, MAX_COORD) ||
           !whole(height, 1, MAX_COORD) ||
           typeof primary !== 'boolean' ||
+          !onlyKnownKeys(entry, MONITOR_KEYS) ||
           monitors.some((known) => known.id === id)
         ) {
           throw new Error('monitor inválido');
@@ -108,8 +118,11 @@ export function parseViewerMessage(text: string): ScreenViewerMessage {
           ...(y !== undefined ? { y } : {}),
         });
       }
+      // `layout` omitido (PC anterior ao toque) e `null` valem o mesmo: sem impressão do arranjo.
       const layout = data['layout'];
-      if (layout != null && !whole(layout, 0, 0xffff_ffff)) throw new Error('arranjo inválido');
+      if (layout !== undefined && layout !== null && !whole(layout, 0, 0xffff_ffff)) {
+        throw new Error('arranjo inválido');
+      }
       return { k: 's.mon', monitors, layout: layout ?? null };
     }
     case 's.same':

@@ -28,6 +28,7 @@ from uniover_agent.adapters.pc_screen_worker import (
     capture_frame,
     encode_frame,
 )
+from uniover_agent.contracts.pc_screen_mon_v1 import PcScreenMonV1Message
 from uniover_agent.core.pc.absolute import layout_print
 from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS
 
@@ -84,7 +85,8 @@ async def test_auth_then_frame_with_marker_and_metrics() -> None:
         captured.append(request)
         return Capture(7, 1280, 720, b"x" * (CHUNK_BYTES + 1))
 
-    task = asyncio.create_task(measure.stream(capture, lambda: 40_000_000, nullcontext))
+    probes = Probes(monitors=lambda: [PRIMARY])
+    task = asyncio.create_task(measure.stream(capture, lambda: 40_000_000, nullcontext, probes))
     try:
         channel.message(k="s.get", marker=1)
         await asyncio.sleep(0)
@@ -95,7 +97,8 @@ async def test_auth_then_frame_with_marker_and_metrics() -> None:
         channel.message(k="s.get", width=1280, fps=8, marker=42, reset=True)
         await asyncio.wait_for(channel.complete.wait(), timeout=1)
         monitor, stats, first, second = channel.sent
-        assert json.loads(monitor) == {"k": "s.mon", "monitors": [], "layout": layout_print([])}
+        assert PcScreenMonV1Message.model_validate_json(monitor).layout is not None
+        assert json.loads(monitor)["layout"] == layout_print([PRIMARY])
         assert json.loads(stats)["bytes"] == FRAME_HEADER.size + CHUNK_BYTES + 1
         assert json.loads(stats)["privateMB"] == 40
         assert isinstance(first, bytes) and isinstance(second, bytes)
@@ -866,10 +869,125 @@ def test_announce_monitors_includes_virtual_desktop_origin_coordinates() -> None
 def test_frame_request_monitor_is_optional_and_validated() -> None:
     assert FrameRequest.parse({"k": "s.get"}).monitor is None
     assert FrameRequest.parse({"k": "s.get", "monitor": 3}).monitor == 3
-    assert FrameRequest.parse({"k": "s.get", "monitor": None}).monitor is None
-    for bad in (True, -1, 1.5, "1", 2**31):
+    assert FrameRequest.parse({"k": "s.get", "monitor": 0}).monitor == 0
+    assert FrameRequest.parse({"k": "s.get", "monitor": 2**31 - 1}).monitor == 2**31 - 1
+    bad_values: list[Any] = [None, True, -1, 1.5, "1", 2**31, [], {}]
+    for bad in bad_values:
         with pytest.raises(ValueError):
             FrameRequest.parse({"k": "s.get", "monitor": bad})
+
+
+def test_frame_request_defaults_and_whole_floats_follow_the_schema() -> None:
+    request = FrameRequest.parse({"k": "s.get"})
+    assert (request.width, request.fps, request.marker, request.reset) == (1280, 5, 0, False)
+    request = FrameRequest.parse({"k": "s.get", "width": 640.0, "fps": 10, "monitor": 1.0})
+    assert (request.width, request.fps, request.monitor) == (640, 10, 1)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"k": "s.get", "extra": 1},
+        {"k": "s.get", "monitor": 0, "unknown": None},
+        {"k": "s.mon"},
+        {"width": 1280},
+        {},
+        {"k": "s.get", "width": 127},
+        {"k": "s.get", "width": 1921},
+        {"k": "s.get", "fps": 0},
+        {"k": "s.get", "fps": 11},
+        {"k": "s.get", "marker": 65536},
+        {"k": "s.get", "marker": -1},
+        {"k": "s.get", "reset": 1},
+        {"k": "s.get", "reset": None},
+        {"k": "s.get", "width": True},
+    ],
+)
+def test_frame_request_refuses_what_the_schema_refuses(message: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        FrameRequest.parse(message)
+
+
+def test_frame_request_error_does_not_echo_the_payload() -> None:
+    with pytest.raises(ValueError) as caught:
+        FrameRequest.parse({"k": "s.get", "monitor": None, "segredo": "valor-sigiloso"})
+    text = f"{caught.value!s} {caught.value!r}"
+    assert "valor-sigiloso" not in text and "segredo" not in text
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+
+
+def test_unknown_key_or_null_monitor_from_the_channel_is_rejected_and_counted() -> None:
+    measure, channel = session("192.168.1.6")
+    measure.authorized = True
+    channel.message(k="s.get", monitor=None)
+    channel.message(k="s.get", extra=True)
+    assert measure.requests.empty()
+    assert measure.invalid == 2
+    channel.message(k="s.get", monitor=1)
+    assert measure.requests.get_nowait().monitor == 1
+
+
+def test_announce_monitors_never_sends_an_empty_list() -> None:
+    measure, channel = session("192.168.1.6")
+    measure.announce_monitors()
+    assert channel.sent == []
+
+
+def test_announced_monitors_match_the_contract_model() -> None:
+    measure, channel = session("192.168.1.6")
+    measure.monitors = [LEFT, PRIMARY, RIGHT]
+    measure.announce_monitors()
+    message = PcScreenMonV1Message.model_validate_json(channel.sent[0])
+    assert [item.id for item in message.monitors] == [1, 0, 2]
+    assert message.layout is not None
+
+
+async def test_session_without_monitors_announces_nothing_and_still_serves_frames() -> None:
+    measure, channel = session("192.168.1.6")
+    measure.authorized = True
+    measure.ready.set()
+
+    def capture(_request: FrameRequest, _previous: int | None) -> Capture:
+        return Capture(1, 10, 10, b"jpeg")
+
+    task = asyncio.create_task(
+        measure.stream(capture, lambda: 0, nullcontext, Probes(monitors=lambda: []))
+    )
+    try:
+        channel.message(k="s.get")
+        await asyncio.sleep(0.1)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert [m for m in channel.sent if isinstance(m, str)] == []
+    assert any(isinstance(m, bytes) for m in channel.sent)
+
+
+async def test_empty_layout_reading_keeps_the_announced_monitors() -> None:
+    measure, channel = session("192.168.1.6")
+    measure.authorized = True
+    measure.ready.set()
+    layout = [PRIMARY]
+
+    def capture(request: FrameRequest, _previous: int | None) -> Capture:
+        return Capture(1, 10, 10, b"jpeg")
+
+    task = asyncio.create_task(
+        measure.stream(capture, lambda: 0, nullcontext, Probes(monitors=lambda: list(layout)))
+    )
+    try:
+        await asyncio.sleep(0.05)
+        layout.clear()
+        channel.message(k="s.get", monitor=7)
+        await asyncio.sleep(0.2)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    announced = [json.loads(m) for m in channel.sent if isinstance(m, str)]
+    assert [m["k"] for m in announced] == ["s.mon"]
+    for item in announced:
+        PcScreenMonV1Message.model_validate(item)
+    assert measure.monitors == [PRIMARY]
 
 
 async def test_s_mon_lists_every_monitor_and_requests_pick_one_by_id() -> None:
