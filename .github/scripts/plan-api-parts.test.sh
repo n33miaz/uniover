@@ -102,6 +102,11 @@ check "identity,pc-control,shopping" "vários módulos: Identity, PcControl e Sh
 check "pc-control,devices" "código comum interno de Devices seleciona pc-control e devices" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Domain/Agent.cs"
 
+check "pc-control,devices" "fixture compartilhada de Devices (TransportApp) seleciona pc-control e devices"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/TransportApp.cs"
+check "pc-control,devices" "fixture compartilhada de Devices (DevicesApp) seleciona pc-control e devices"   "apps/api/tests/UniOver.IntegrationTests/Devices/Pairing/DevicesApp.cs"
+check "$all_parts" "padrão seguro: teste novo em pasta de Devices sem partição roda todas"   "apps/api/tests/UniOver.IntegrationTests/Devices/Novo/NovoTests.cs"
+check "devices" "teste na raiz de Devices continua só em devices"   "apps/api/tests/UniOver.IntegrationTests/Devices/AgentOutageTests.cs"
+
 # Código compartilhado / infra da API -> todas as partes
 check "$all_parts" "compartilhado: Directory.Packages.props" "apps/api/Directory.Packages.props"
 check "$all_parts" "compartilhado: SharedKernel" "apps/api/src/UniOver.SharedKernel/DomainError.cs"
@@ -123,6 +128,9 @@ check "$all_parts" "compartilhado misturado com módulo único roda todas" \
   "apps/api/Directory.Packages.props"
 check "$all_parts" "padrão seguro: módulo novo em apps/api ainda sem mapeamento roda todas" \
   "apps/api/src/Modules/NovoModulo/Endpoint.cs"
+
+# Renomear: os dois caminhos chegam ao planejador (origem e destino)
+check "tv,devices" "renomeação entre módulos considera origem e destino"   "apps/api/tests/UniOver.IntegrationTests/Tv/Old.cs"   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/New.cs"
 
 # Argumentos posicionais, barra invertida e GITHUB_OUTPUT
 total=$((total + 1))
