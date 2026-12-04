@@ -5,7 +5,6 @@
 
 ### Bug Fixes
 
-* **contracts:** check screen models in ci
 * **deploy:** validate published releases
 * **api:** log route templates
 
@@ -101,7 +100,6 @@
 * **videos:** prioritize incoming shares
 * **web:** expire stale pending video shares
 * **web:** exit fullscreen overlay and late grant
-* **web:** scope mdns flag to chromium in e2e
 * **web:** explain why screen view is refused
 * **web:** retry pc after negotiation
 
