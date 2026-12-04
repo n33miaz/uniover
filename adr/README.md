@@ -32,13 +32,14 @@ que o código é como é, sem precisar adivinhar.
 | [0013](0013-fluxo-de-git.md) | Fluxo de git: `develop` e `main` protegidas, Conventional Commits | Substituído por 0019 |
 | [0014](0014-csp-com-nonce.md) | CSP estrita com nonce por requisição | Aceito |
 | [0015](0015-recuperacao-do-refresh.md) | Recuperação do refresh cuja resposta se perdeu, com prova da chave do aparelho | Aceito |
-| [0016](0016-atualizacao-do-agente.md) | Atualização do agente: canal, pacote conferido, prova antes de confiar | Aceito |
+| [0016](0016-atualizacao-do-agente.md) | Atualização do agente: canal, pacote conferido, prova antes de confiar | Aceito (pontos esclarecidos em 0026) |
 | [0017](0017-instalacao-por-usuario-no-windows.md) | Instalação por usuário e pastas do agente no Windows | Aceito |
 | [0018](0018-manifesto-assinado-do-agente.md) | Manifesto assinado para atualização do agente | Aceito |
 | [0019](0019-production-flow.md) | Fluxo de produção pela `develop` | Aceito |
 | [0020](0020-armazenamento-local-da-caixa-de-videos.md) | Armazenamento local da caixa de vídeos | Aceito |
-| [0021](0021-controle-e-tela-do-pc-em-devices.md) | Controle e tela do PC como fatia de Devices | Aceito |
+| [0021](0021-controle-e-tela-do-pc-em-devices.md) | Controle e tela do PC como fatia de Devices | Aceito (ponto esclarecido em 0026) |
 | [0022](0022-assinatura-e-publicacao-do-release.md) | Assinatura do manifesto antes da publicação do Release | Aceito |
 | [0023](0023-faixa-vpn-no-canal-direto-do-pc.md) | Faixa de VPN (CGNAT) opcional no canal direto do PC | Aceito |
 | [0024](0024-modulo-shopping.md) | Módulo Shopping: grupo da casa, lista local-first e leitura opcional do Economize | Aceito |
 | [0025](0025-acesso-antes-do-logon.md) | Acesso ao PC antes do logon e desbloqueio de longe | Proposto |
+| [0026](0026-esclarecimentos-dos-adrs-0016-e-0021.md) | Esclarecimentos dos ADRs 0016 e 0021: rollback, árvore do GitHub e rota legada do PC | Aceito |
