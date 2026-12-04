@@ -45,7 +45,7 @@ internal sealed partial class TvPresenceListener(
             && (info.Capabilities.Contains(CleanupSettingsPublisher.Capability, StringComparer.Ordinal)
                 || info.Capabilities.Contains(CleanupSettingsPublisher.MaintenanceCapability, StringComparer.Ordinal)))
         {
-            ScheduleCleanupDelivery(info.AgentId);
+            ScheduleCleanupDelivery(info.AgentId, info.SessionId);
         }
 
         if (scopes is null && agents.TryGetLast(out var binding))
@@ -70,7 +70,7 @@ internal sealed partial class TvPresenceListener(
         await ApplyAfterReadAsync(info);
     }
 
-    private void ScheduleCleanupDelivery(string agentSlug)
+    private void ScheduleCleanupDelivery(string agentSlug, Guid? sessionId)
     {
         bool start;
         lock (_gate)
@@ -85,15 +85,15 @@ internal sealed partial class TvPresenceListener(
 
         if (start)
         {
-            _ = RunCleanupDeliveriesAsync(agentSlug);
+            _ = RunCleanupDeliveriesAsync(agentSlug, sessionId);
         }
     }
 
-    private async Task RunCleanupDeliveriesAsync(string agentSlug)
+    private async Task RunCleanupDeliveriesAsync(string agentSlug, Guid? sessionId)
     {
         while (true)
         {
-            await PublishCleanupSettingsAsync(agentSlug);
+            await PublishCleanupSettingsAsync(agentSlug, sessionId);
 
             lock (_gate)
             {
@@ -106,7 +106,7 @@ internal sealed partial class TvPresenceListener(
         }
     }
 
-    private async Task PublishCleanupSettingsAsync(string agentSlug)
+    private async Task PublishCleanupSettingsAsync(string agentSlug, Guid? sessionId)
     {
         try
         {
@@ -116,9 +116,11 @@ internal sealed partial class TvPresenceListener(
             if (scope.ServiceProvider.GetService<ITvCleanupSettingsPublisher>() is { } publisher)
                 await publisher.PublishAsync(agentSlug);
         }
-        catch (Exception)
+#pragma warning disable CA1031 // Presença não pode cair por configuração: a falha é registrada e a próxima repetição do hello tenta de novo.
+        catch (Exception ex)
+#pragma warning restore CA1031
         {
-            // A próxima repetição do hello tenta de novo; presença não pode cair por configuração.
+            LogCleanupDeliveryFailed(sessionId, ex.GetType().Name);
         }
     }
 
@@ -181,6 +183,9 @@ internal sealed partial class TvPresenceListener(
             watcher.Track(tvId, agentSlug, view);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Falha ao entregar a configuração de limpeza da TV (sessão {SessionId}, {ErrorType}).")]
+    private partial void LogCleanupDeliveryFailed(Guid? sessionId, string errorType);
 
     // Só o tipo do erro: a mensagem do driver do banco pode citar o servidor e a conexão.
     [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível conferir se a presença de um agente é a da TV ({ErrorType}).")]

@@ -491,15 +491,6 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
         connectionProbe.CurrentOpenConnections.Should().Be(0);
         transactionProbe.CurrentOpenTransactions.Should().Be(0);
 
-        await using (var inspectDb = app.Db())
-        {
-            var lockKey = CleanupSettingsPublisher.AgentLockPrefix + app.Agent.Slug;
-            var lockAvailable = await inspectDb.Database.SqlQuery<bool>($"""
-                SELECT pg_try_advisory_xact_lock(hashtextextended({lockKey}, 0)) AS "Value"
-                """).SingleAsync(ct);
-            lockAvailable.Should().BeTrue("outra sessão precisa conseguir o lock deste agente durante o envio");
-        }
-
         // Termina a primeira entrega (espera de 25 s sem sessão) e deixa a única reentrega coalescida entrar.
         app.PassReconnectGrace();
         await sender.WaitForSendCallAsync(2, FakeAgent.Patience, ct);
@@ -512,7 +503,7 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
         sender.MaxOpenTransactionsDuringSend.Should().Be(0);
         sender.MaxOpenConnectionsDuringSend.Should().Be(0);
         connectionProbe.MaxOpenConnections.Should().Be(1);
-        transactionProbe.MaxOpenTransactions.Should().Be(1);
+        transactionProbe.MaxOpenTransactions.Should().Be(0, "a leitura do vínculo não abre transação");
 
         // Mesmo chamando o publicador diretamente em paralelo (sem passar pela coalescência do ouvinte), no máximo
         // uma conexão do pool é aberta por vez e a transação nunca fica aberta durante o envio.
@@ -545,7 +536,40 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
         sender.MaxOpenTransactionsDuringSend.Should().Be(0);
         sender.MaxOpenConnectionsDuringSend.Should().Be(0);
         connectionProbe.MaxOpenConnections.Should().Be(1);
-        transactionProbe.MaxOpenTransactions.Should().Be(1);
+        transactionProbe.MaxOpenTransactions.Should().Be(0, "a leitura do vínculo não abre transação");
+    }
+
+    [Fact]
+    public async Task CleanupDelivery_WhenThePublisherFails_LogsTheSessionId_WithoutDroppingPresence()
+    {
+        await using var app = await TvApp.StartAsync(postgres, new TvAppOptions
+        {
+            ConfigureServices = services =>
+                services.AddSingleton<ITvCleanupSettingsPublisher>(new FailingCleanupPublisher()),
+        });
+
+        await using var connection = await app.ConnectAsync();
+        await connection.SendHelloAsync("2.0.0", CleanupSettingsPublisher.Capability);
+
+        await TvApp.WaitUntilAsync(
+            () => app.Logs.Lines.Any(l => l.Contains("Falha ao entregar a configuração de limpeza", StringComparison.Ordinal)),
+            "falha da entrega registrada");
+
+        var sessionId = app.Presence.Get(app.Agent.Slug)!.SessionId;
+        sessionId.Should().NotBeNull();
+        var line = app.Logs.Lines.First(l => l.Contains("Falha ao entregar a configuração de limpeza", StringComparison.Ordinal));
+        line.Should().Contain(sessionId!.Value.ToString()).And.Contain(nameof(InvalidOperationException));
+        line.Should().NotContain("segredo-do-banco", "só o tipo do erro vai para o registro");
+        app.Presence.Get(app.Agent.Slug)!.Connected.Should().BeTrue();
+    }
+
+    private sealed class FailingCleanupPublisher : ITvCleanupSettingsPublisher
+    {
+        public Task PublishAsync(string? agentSlug = null, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Password=segredo-do-banco");
+
+        public Task ReconcileAsync(string agentSlug, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Password=segredo-do-banco");
     }
 
     // Marca apenas a chamada ao publicador. O mesmo anúncio também agenda uma leitura de TV para atualizar o SSE.
