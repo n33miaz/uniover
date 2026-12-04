@@ -886,7 +886,9 @@ export class DirectChannel {
       if (desired.has('pc') && this.owners.has('pc')) {
         this.offerRefusal.set(refusal);
       }
-      if (isDirectRevoked(error) || refusal === 'forbidden') this.markRevoked();
+      if (isDirectRevoked(error) || (refusal === 'forbidden' && !desired.has('pc'))) {
+        this.markRevoked();
+      }
       if (link !== null && this.link === link) this.teardown('failed', {});
       this.scheduleRetry();
     } finally {
