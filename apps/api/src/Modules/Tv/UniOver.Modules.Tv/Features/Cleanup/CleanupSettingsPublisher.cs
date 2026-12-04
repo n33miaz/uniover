@@ -42,13 +42,6 @@ internal sealed class CleanupSettingsPublisher(
     /// </summary>
     public const string MaintenanceCapability = "tv.maintenance.v1";
 
-    /// <summary>
-    /// Prefixo da chave do bloqueio de transação (<c>pg_advisory_xact_lock</c>) usado na leitura do vínculo por
-    /// computador. A transação fecha antes do envio para não segurar conexão do pool durante a espera do transporte; a
-    /// serialização entre leitura e envio nesta instância fica com o portão em memória por computador.
-    /// </summary>
-    internal const string AgentLockPrefix = "tv-cleanup-config:";
-
     private readonly object _gatesLock = new();
     private readonly Dictionary<string, AgentGate> _gates = new(StringComparer.Ordinal);
 
@@ -166,19 +159,15 @@ internal sealed class CleanupSettingsPublisher(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<TvDbContext>();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({AgentLockPrefix + agentSlug}, 0))", cancellationToken);
-        // Lida depois do bloqueio e solta antes do envio: enxerga toda troca confirmada e devolve a conexão ao pool.
-        var tv = await db.Tvs.AsNoTracking()
+        // Leitura única, sem transação nem bloqueio: ela enxerga toda troca já confirmada. A ordem dos envios desta
+        // instância fica com o portão em memória por computador, e a conexão volta ao pool antes do envio.
+        return await db.Tvs.AsNoTracking()
             .Where(tv => tv.AgentSlug == agentSlug)
             .Select(tv => new TvCleanupSnapshot(
                 tv.AllowBackgroundAppClosing, tv.FocusModeEnabled, tv.ShortAnimationsEnabled,
                 tv.RestrictedBackgroundPackages, tv.FocusClosesBackground, tv.FocusPackages,
                 tv.AutoMaintenanceEnabled))
             .SingleOrDefaultAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return tv;
     }
 
     private AgentGate AcquireGate(string agentSlug)
