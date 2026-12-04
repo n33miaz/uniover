@@ -79,6 +79,12 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
             // Nulo até a entrega do token; o Postgres aceita vários nulos num índice único.
             e.Property(x => x.TokenHash).HasColumnType("bytea");
             e.HasIndex(x => x.TokenHash).IsUnique();
+
+            // Token de presença (ADR 0025): o em uso e o recém-emitido, os dois procurados pelo hash na rota de presença.
+            e.Property(x => x.PresenceTokenHash).HasColumnType("bytea");
+            e.HasIndex(x => x.PresenceTokenHash).IsUnique();
+            e.Property(x => x.PresencePendingHash).HasColumnType("bytea");
+            e.HasIndex(x => x.PresencePendingHash).IsUnique();
             e.Property(x => x.RevokeReason).HasMaxLength(Agent.ReasonMax);
             // Revogação e entrega do primeiro token não podem vencer com base na mesma leitura antiga.
             e.Property(x => x.RevokedAt).IsConcurrencyToken();

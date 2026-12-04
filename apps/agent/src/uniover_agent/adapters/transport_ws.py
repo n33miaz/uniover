@@ -86,6 +86,14 @@ def build_ws_url(api_url: str, agent_id: str) -> str:
     return urlunsplit((scheme, parts.netloc, path, "", ""))
 
 
+def build_presence_url(api_url: str, agent_id: str) -> str:
+    """A rota do serviço de presença (ADR 0025): o mesmo transporte, fora do canal do agente."""
+    parts = urlsplit(api_url)
+    scheme = "wss" if parts.scheme == "https" else "ws"
+    path = f"{parts.path.rstrip('/')}/api/v1/devices/agents/{agent_id}/presence"
+    return urlunsplit((scheme, parts.netloc, path, "", ""))
+
+
 def candidate_url(url: str) -> str:
     """O endereço da rota da candidata da passagem, a partir do canal comum."""
     parts = urlsplit(url)

@@ -16,6 +16,12 @@ public static class WebSocketTransportModule
     /// <summary>A rota da versão nova do agente na passagem sem queda (conexão candidata): uma API sem a passagem responde 404.</summary>
     public const string HandoverRoutePattern = RoutePattern + "/handover";
 
+    /// <summary>
+    /// A rota do serviço de presença do PC (ADR 0025): o mesmo transporte, com o token de presença, fora do canal do agente.
+    /// Uma API anterior responde 404 e o serviço tenta de novo mais tarde.
+    /// </summary>
+    public const string PresenceRoutePattern = "/api/v1/devices/agents/{agentId}/presence";
+
     public static IServiceCollection AddDevicesWebSocketTransport(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -27,9 +33,11 @@ public static class WebSocketTransportModule
     }
 
     /// <summary>
-    /// Mapeia <c>GET /api/v1/devices/agents/{agentId}/ws</c> (e <c>/ws/handover</c>, a da candidata da passagem). O suporte a WebSocket é ligado só nesta rota (um
-    /// pipeline próprio), então não depende de o Host chamar <c>UseWebSockets</c>. A rota exige o token de
-    /// dispositivo (política do módulo) e usa o limite de requisições do pareamento.
+    /// Mapeia <c>GET /api/v1/devices/agents/{agentId}/ws</c> (e <c>/ws/handover</c>, a da candidata da passagem, e
+    /// <c>/presence</c>, a do serviço de presença). O suporte a WebSocket é ligado só nesta rota (um
+    /// pipeline próprio), então não depende de o Host chamar <c>UseWebSockets</c>. As rotas do agente exigem o
+    /// token de dispositivo (política do módulo), a de presença o token de presença, e todas usam o limite de requisições
+    /// do pareamento.
     /// </summary>
     public static IEndpointConventionBuilder MapDevicesWebSocketTransport(this IEndpointRouteBuilder endpoints)
     {
@@ -37,7 +45,20 @@ public static class WebSocketTransportModule
 
         return new EndpointConventionGroup(
             MapChannel(endpoints, RoutePattern, handoverCandidate: false),
-            MapChannel(endpoints, HandoverRoutePattern, handoverCandidate: true));
+            MapChannel(endpoints, HandoverRoutePattern, handoverCandidate: true),
+            MapPresence(endpoints));
+    }
+
+    /// <summary>A rota de presença exige o token de presença (política própria): o token de dispositivo e o JWT dão 401.</summary>
+    private static IEndpointConventionBuilder MapPresence(IEndpointRouteBuilder endpoints)
+    {
+        var pipeline = endpoints.CreateApplicationBuilder();
+        pipeline.UseWebSockets();
+        pipeline.Run(context => context.RequestServices.GetRequiredService<WebSocketAgentTransport>().HandlePresenceAsync(context));
+
+        return endpoints.MapMethods(PresenceRoutePattern, ["GET"], pipeline.Build())
+            .RequireAuthorization(DeviceAuth.PresencePolicy)
+            .RequireRateLimiting(RateLimitPolicies.Pairing);
     }
 
     private static IEndpointConventionBuilder MapChannel(IEndpointRouteBuilder endpoints, string pattern, bool handoverCandidate)

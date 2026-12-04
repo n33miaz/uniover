@@ -136,6 +136,9 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>pc.volume.v1</c>.</summary>
     public const string PcVolumeV1 = "pc.volume.v1";
 
+    /// <summary>Tipo de mensagem <c>presence.state.v1</c>.</summary>
+    public const string PresenceStateV1 = "presence.state.v1";
+
     /// <summary>Tipo de mensagem <c>tv.adb.rebind.v1</c>.</summary>
     public const string TvAdbRebindV1 = "tv.adb.rebind.v1";
 
@@ -260,6 +263,7 @@ public static class AgentMessageTypes
         PcTextV3,
         PcVolumeStateV1,
         PcVolumeV1,
+        PresenceStateV1,
         TvAdbRebindV1,
         TvAppLaunchV1,
         TvAppsRefreshV1,

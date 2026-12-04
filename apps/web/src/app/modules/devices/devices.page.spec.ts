@@ -166,6 +166,81 @@ describe('DevicesPage', () => {
     });
   });
 
+  describe('presence service', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const presence = (session: string, agent: string): NonNullable<DeviceAgent['presence']> => ({
+      session,
+      agent,
+      serviceVersion: '0.80.0',
+      reportedAt: '2026-12-04T09:29:50Z',
+    });
+
+    it('says the computer is on without a session while the program is off', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-04T09:30:00Z'));
+      api.list.mockResolvedValue([
+        {
+          ...PC,
+          connected: false,
+          bootedAt: '2026-12-04T07:30:00Z',
+          presence: presence('none', 'stopped'),
+        },
+      ]);
+      const { el } = await render();
+      const connection = el.querySelector('.connection');
+      expect(connection?.textContent?.trim()).toBe('Ligado, sem sessão');
+      expect(connection?.classList.contains('warn')).toBe(true);
+      expect(connection?.classList.contains('bad')).toBe(false);
+      expect(el.querySelector('.uptime')?.textContent).toContain('Ligado há 2 h');
+    });
+
+    it('tells a locked screen from an open session with the program closed or offline', async () => {
+      api.list.mockResolvedValue([
+        { ...PC, id: 'a1', connected: false, presence: presence('locked', 'running') },
+        {
+          ...PC,
+          id: 'a2',
+          slug: 'agent:outro',
+          connected: false,
+          presence: presence('open', 'stopped'),
+        },
+        {
+          ...PC,
+          id: 'a3',
+          slug: 'agent:terceiro',
+          connected: false,
+          presence: presence('open', 'running'),
+        },
+      ]);
+      const { el } = await render();
+      const lines = Array.from(el.querySelectorAll('.connection')).map((line) =>
+        line.textContent?.trim(),
+      );
+      expect(lines).toEqual([
+        'Ligado, tela bloqueada',
+        'Ligado, programa fechado',
+        'Ligado, programa sem conexão',
+      ]);
+    });
+
+    it('keeps "connected" when the program itself is online', async () => {
+      api.list.mockResolvedValue([{ ...PC, presence: presence('open', 'running') }]);
+      const { el } = await render();
+      const connection = el.querySelector('.connection');
+      expect(connection?.textContent?.trim()).toBe('Conectado agora');
+      expect(connection?.classList.contains('ok')).toBe(true);
+    });
+
+    it('falls back to the last contact without the presence service', async () => {
+      api.list.mockResolvedValue([{ ...PC, connected: false, presence: null, bootedAt: null }]);
+      const { el } = await render();
+      const connection = el.querySelector('.connection');
+      expect(connection?.textContent).toContain('Sem contato desde');
+      expect(connection?.classList.contains('bad')).toBe(true);
+    });
+  });
+
   it('says so when the device has no recorded use yet', async () => {
     api.list.mockResolvedValue([{ ...PC, lastSeenAt: null }]);
     const { el } = await render();

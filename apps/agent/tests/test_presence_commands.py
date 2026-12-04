@@ -1,0 +1,240 @@
+"""Comandos `presence install | uninstall | status` e a entrada do serviço."""
+
+import importlib.metadata
+import shutil
+from pathlib import Path
+
+import pytest
+
+from uniover_agent import main as main_module
+from uniover_agent.adapters.fakes import FakeSecretStore
+from uniover_agent.composition import presence as presence_module
+from uniover_agent.composition.system import EXIT_FAILURE, EXIT_NOT_PAIRED, EXIT_OK
+from uniover_agent.config import Settings
+from uniover_agent.main import main
+from uniover_agent.ports.presence import ElevationResult
+
+AGENT_ID = "sala-pc"
+DEVICE = "device-token-de-teste"
+TOKEN = "uo_prs_" + "c" * 43
+
+
+class FakeApi:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def issue(self, device_token: str) -> str:
+        self.calls.append("issue")
+        return TOKEN
+
+    async def revoke(self, device_token: str) -> None:
+        self.calls.append("revoke")
+
+
+class FakeElevator:
+    def __init__(self, outcome: str) -> None:
+        self.outcome = outcome
+        self.arguments: list[str] = []
+
+    def run(self, script: Path, arguments: list[str]) -> ElevationResult:
+        self.arguments = arguments
+        return ElevationResult(self.outcome, 0 if self.outcome == "ok" else None)  # type: ignore[arg-type]
+
+
+class FakeSealer:
+    def seal(self, token: str) -> bytes:
+        return b"sealed"
+
+
+class FakeHandoff:
+    def __init__(self) -> None:
+        self.discarded = 0
+
+    def write(self, blob: bytes) -> Path:
+        return Path("handoff.bin")
+
+    def discard(self, path: Path) -> None:
+        self.discarded += 1
+
+
+@pytest.fixture
+def on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(presence_module, "is_windows", lambda: True)
+    monkeypatch.setattr(presence_module, "find_uv", lambda: r"C:\uv\uv.exe")
+
+
+def paired() -> tuple[Settings, FakeSecretStore]:
+    store = FakeSecretStore()
+    store.set(AGENT_ID, DEVICE)
+    return Settings(api_url="https://api.exemplo.com", agent_id=AGENT_ID), store
+
+
+@pytest.mark.usefixtures("on_windows")
+async def test_install_passes_paths_and_ids_but_never_a_token(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    settings, store = paired()
+    elevator, api, handoff = FakeElevator("ok"), FakeApi(), FakeHandoff()
+    code = await presence_module.install(
+        settings, store, api=api, elevator=elevator, sealer=FakeSealer(), handoff=handoff
+    )
+    assert code == EXIT_OK
+    arguments = elevator.arguments
+    assert arguments[:2] == ["-Action", "install"]
+    assert arguments[arguments.index("-AgentId") + 1] == AGENT_ID
+    assert arguments[arguments.index("-ApiUrl") + 1] == "https://api.exemplo.com"
+    assert arguments[arguments.index("-Uv") + 1] == r"C:\uv\uv.exe"
+    assert "-AllowInsecure" not in arguments
+    assert arguments[-2:] == ["-Handoff", "handoff.bin"]
+    assert not any(DEVICE in a or TOKEN in a for a in arguments)
+    assert handoff.discarded == 1
+    out = capsys.readouterr()
+    assert TOKEN not in out.out + out.err
+    assert DEVICE not in out.out + out.err
+
+
+@pytest.mark.usefixtures("on_windows")
+async def test_install_refused_uac_says_nothing_changed(capsys: pytest.CaptureFixture[str]) -> None:
+    settings, store = paired()
+    code = await presence_module.install(
+        settings,
+        store,
+        api=FakeApi(),
+        elevator=FakeElevator("cancelled"),
+        sealer=FakeSealer(),
+        handoff=FakeHandoff(),
+    )
+    assert code == presence_module.EXIT_DECLINED
+    assert "Nada mudou" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("on_windows")
+async def test_install_needs_pairing() -> None:
+    elevator = FakeElevator("ok")
+    code = await presence_module.install(
+        Settings(api_url="https://api.exemplo.com", agent_id=AGENT_ID),
+        FakeSecretStore(),
+        api=FakeApi(),
+        elevator=elevator,
+    )
+    assert code == EXIT_NOT_PAIRED
+    assert elevator.arguments == []
+
+
+@pytest.mark.usefixtures("on_windows")
+async def test_install_without_uv_does_not_ask_for_elevation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(presence_module, "find_uv", lambda: None)
+    settings, store = paired()
+    api, elevator = FakeApi(), FakeElevator("ok")
+    assert (
+        await presence_module.install(settings, store, api=api, elevator=elevator) == EXIT_FAILURE
+    )
+    assert api.calls == []
+    assert elevator.arguments == []
+
+
+async def test_install_outside_windows_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(presence_module, "is_windows", lambda: False)
+    settings, store = paired()
+    api = FakeApi()
+    assert await presence_module.install(settings, store, api=api) == EXIT_FAILURE
+    assert await presence_module.uninstall(settings, store, api=api) == EXIT_FAILURE
+    assert api.calls == []
+
+
+@pytest.mark.usefixtures("on_windows")
+async def test_uninstall_removes_then_revokes() -> None:
+    settings, store = paired()
+    api, elevator = FakeApi(), FakeElevator("ok")
+    assert await presence_module.uninstall(settings, store, api=api, elevator=elevator) == EXIT_OK
+    assert elevator.arguments[:2] == ["-Action", "uninstall"]
+    assert api.calls == ["revoke"]
+
+
+@pytest.mark.usefixtures("on_windows")
+async def test_uninstall_works_even_when_the_pc_is_no_longer_paired() -> None:
+    elevator = FakeElevator("ok")
+    code = await presence_module.uninstall(Settings(), FakeSecretStore(), elevator=elevator)
+    assert code == EXIT_OK
+    assert elevator.arguments[:2] == ["-Action", "uninstall"]
+
+
+@pytest.mark.usefixtures("on_windows")
+async def test_uninstall_refused_uac_keeps_everything() -> None:
+    settings, store = paired()
+    api = FakeApi()
+    code = await presence_module.uninstall(
+        settings, store, api=api, elevator=FakeElevator("cancelled")
+    )
+    assert code == presence_module.EXIT_DECLINED
+    assert api.calls == []
+
+
+def test_find_uv_uses_the_path_noted_by_the_installer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from uniover_agent.adapters import installation  # noqa: PLC0415
+
+    monkeypatch.delenv("UV", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    monkeypatch.setattr(installation, "installation_base", lambda: tmp_path)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    uv = tmp_path / "ferramentas" / "uv.exe"
+    uv.parent.mkdir()
+    uv.write_bytes(b"")
+    (tmp_path / "runtime").mkdir()
+    (tmp_path / "runtime" / "uv-path.txt").write_text(f"{uv}\n", encoding="utf-8")
+    assert presence_module.find_uv() == str(uv)
+
+
+def test_service_version_reads_the_copied_pyproject(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def not_installed(name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", not_installed)
+    package = tmp_path / "app" / "uniover_agent"
+    package.mkdir(parents=True)
+    assert presence_module.service_version(package) == "0.0.0"
+    pyproject = tmp_path / "app" / "pyproject.toml"
+    pyproject.write_text('[project]\nversion = "1.2.3"\n', encoding="utf-8")
+    assert presence_module.service_version(package) == "1.2.3"
+    pyproject.write_text('[project]\nversion = "1 2; drop"\n', encoding="utf-8")
+    assert presence_module.service_version(package) == "0.0.0"
+
+
+def test_status_prints_the_service_state(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from uniover_agent.adapters import windows_service  # noqa: PLC0415
+
+    monkeypatch.setattr(windows_service, "query_state", lambda name: "not_installed")
+    assert main(["presence", "status"], secrets=FakeSecretStore()) == EXIT_OK
+    assert "não instalado" in capsys.readouterr().out
+
+
+def test_the_service_entry_skips_the_user_folder_and_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[tuple[bool, Path | None]] = []
+
+    def fake_run_service(*, console: bool = False, data_dir: Path | None = None) -> int:
+        calls.append((console, data_dir))
+        return 0
+
+    def forbidden(*args: object, **kwargs: object) -> object:
+        raise AssertionError("o serviço não mexe na pasta do usuário")
+
+    monkeypatch.setattr(presence_module, "run_service", fake_run_service)
+    monkeypatch.setattr(main_module, "migrate_layout", forbidden)
+    monkeypatch.setattr(main_module, "_load_settings", forbidden)
+    code = main(["presence-service", "--console", "--data-dir", str(tmp_path)])
+    assert code == 0
+    assert calls == [(True, tmp_path)]
+
+
+def test_the_presence_composition_is_loaded_by_the_selfcheck() -> None:
+    assert "uniover_agent.composition.presence" in main_module.LAZY_MODULES

@@ -1,0 +1,318 @@
+r"""Montagem do serviço de presença (ADR 0025) e dos comandos que o instalam e desinstalam.
+
+- `presence-service`: o próprio serviço, iniciado pelo Windows como LocalService. Lê só o que está
+  em `%ProgramData%\UniOver\presence` (nunca a pasta do usuário, que o LocalService não enxerga).
+- `presence install | uninstall | status`: rodam como o usuário. Instalar e desinstalar pedem
+  elevação (UAC) uma vez; recusado o UAC, nada muda.
+"""
+
+import asyncio
+import importlib.metadata
+import logging
+import os
+import re
+import shutil
+import sys
+import threading
+import tomllib
+from pathlib import Path
+from typing import Final
+
+from uniover_agent.adapters.api_reach import ApiReach
+from uniover_agent.adapters.presence_files import (
+    LOG_DIR,
+    LOG_FILE,
+    SERVICE_NAME,
+    DpapiSealer,
+    PresenceConfig,
+    PresenceConfigError,
+    TempHandoffStore,
+    default_data_dir,
+    load_config,
+    read_token,
+)
+from uniover_agent.adapters.system_clock import SystemClock
+from uniover_agent.adapters.transport_ws import WebSocketTransport, build_presence_url
+from uniover_agent.composition.system import EXIT_FAILURE, EXIT_NOT_PAIRED, EXIT_OK
+from uniover_agent.config import Settings, agent_source_dir, require_api_url
+from uniover_agent.core.envelope_gate import EnvelopeGate
+from uniover_agent.core.envelopes import EnvelopeFactory
+from uniover_agent.core.presence_service import (
+    ElevatedStep,
+    PresenceReporter,
+    install_presence,
+    uninstall_presence,
+)
+from uniover_agent.ports import SecretStore
+from uniover_agent.ports.presence import Elevator, HandoffSealer, HandoffStore, PresenceTokenApi
+
+_log = logging.getLogger(__name__)
+
+# Recusar o UAC não é erro: o PC segue como estava. Código próprio para o instalador saber.
+EXIT_DECLINED: Final = 9
+SCRIPT_NAME: Final = "install-presence.ps1"
+_WINDOWS_ONLY: Final = "O serviço de presença só existe no Windows."
+_DECLINED: Final = "Permissão recusada. Nada mudou neste PC."
+_NOT_PAIRED: Final = "Este PC ainda não está pareado. Rode `uniover-agent pair` antes."
+
+
+_VERSION: Final = re.compile(r"^[0-9A-Za-z.+-]{1,64}$")
+
+
+def service_version(package_dir: Path | None = None) -> str:
+    """A versão do agente de onde o serviço saiu. Instalado como pacote, pelos metadados; copiado
+    para `%ProgramFiles%` (o serviço), pelo `pyproject.toml` que o passo elevado põe ao lado."""
+    try:
+        return importlib.metadata.version("uniover-agent")
+    except importlib.metadata.PackageNotFoundError:
+        pass
+    folder = package_dir or Path(__file__).resolve().parents[1]
+    try:
+        with (folder.parent / "pyproject.toml").open("rb") as handle:
+            version = tomllib.load(handle).get("project", {}).get("version")
+    except OSError, tomllib.TOMLDecodeError:
+        version = None
+    return version if isinstance(version, str) and _VERSION.match(version) else "0.0.0"
+
+
+# ---------------------------------------------------------------------------------------------
+# O serviço
+# ---------------------------------------------------------------------------------------------
+
+
+def run_service(*, console: bool = False, data_dir: Path | None = None) -> int:
+    """Entrada do serviço. `console`: roda em primeiro plano (diagnóstico com o PowerShell como
+    administrador), sem o Gerenciador de Serviços; Ctrl+C para."""
+    from uniover_agent.composition import system  # noqa: PLC0415
+
+    data = data_dir or default_data_dir()
+    system.configure_logging("INFO", str(data / LOG_DIR / LOG_FILE))
+
+    def body(stop: threading.Event) -> int:
+        try:
+            config = load_config(data)
+        except PresenceConfigError as exc:
+            _log.error("serviço de presença sem configuração válida: %s", exc)
+            return EXIT_FAILURE
+        _log.info("serviço de presença %s iniciado (agente %s)", service_version(), config.agent_id)
+        asyncio.run(_serve(config, data, stop))
+        _log.info("serviço de presença parado")
+        return EXIT_OK
+
+    if console:
+        stop = threading.Event()
+        try:
+            return body(stop)
+        except KeyboardInterrupt:
+            return EXIT_OK
+    from uniover_agent.adapters.windows_service import run_as_service  # noqa: PLC0415
+
+    return run_as_service(SERVICE_NAME, body)
+
+
+async def _serve(config: PresenceConfig, data: Path, stop_signal: threading.Event) -> None:
+    from uniover_agent.adapters.presence_windows import WindowsPcProbe  # noqa: PLC0415
+
+    loop = asyncio.get_running_loop()
+    stop = asyncio.Event()
+    # A parada chega numa thread do Gerenciador de Serviços; o laço a vê pelo `Event` dele.
+    threading.Thread(
+        target=lambda: (stop_signal.wait(), loop.call_soon_threadsafe(stop.set)),
+        name="presence-stop",
+        daemon=True,
+    ).start()
+    transport = WebSocketTransport(
+        build_presence_url(config.api_url, config.agent_id),
+        lambda: read_token(data),
+        user_agent="uniover-presence",
+        reach=ApiReach(),
+    )
+    reporter = PresenceReporter(
+        transport=transport,
+        envelopes=EnvelopeFactory(config.agent_id, EnvelopeGate(config.agent_id), SystemClock()),
+        probe=WindowsPcProbe(config.agent_id),
+        service_version=service_version(),
+        timings=config.timings,
+    )
+    await reporter.run(stop)
+
+
+# ---------------------------------------------------------------------------------------------
+# Os comandos do usuário
+# ---------------------------------------------------------------------------------------------
+
+
+def is_windows() -> bool:
+    return sys.platform == "win32"
+
+
+def find_uv() -> str | None:
+    """O `uv` como o supervisor acha (`tools/run-agent.ps1`): o `PATH`, o caminho que o instalador
+    anotou e os lugares de cada forma de instalar. O winget só põe o `uv` no `PATH` das sessões
+    novas."""
+    from uniover_agent.adapters.installation import installation_base  # noqa: PLC0415
+
+    found = os.environ.get("UV") or shutil.which("uv")
+    if found:
+        return found
+    candidates: list[Path] = []
+    try:
+        noted = (installation_base() / "runtime" / "uv-path.txt").read_text(encoding="utf-8")
+        if Path(noted.strip()).is_absolute():
+            candidates.append(Path(noted.strip()))
+    except OSError:
+        pass
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        for relative in ("Microsoft/WinGet/Links/uv.exe", "Microsoft/WindowsApps/uv.exe"):
+            candidates.append(Path(local) / relative)
+    candidates.append(Path.home() / ".local" / "bin" / "uv.exe")
+    candidates.append(Path.home() / ".cargo" / "bin" / "uv.exe")
+    return next((str(path) for path in candidates if path.is_file()), None)
+
+
+def _script() -> Path:
+    return agent_source_dir() / "tools" / SCRIPT_NAME
+
+
+def _install_log() -> Path:
+    from uniover_agent.adapters.installation import installation_base  # noqa: PLC0415
+
+    return installation_base() / "logs" / "presence-install.log"
+
+
+def _default_api(api_url: str, agent_id: str) -> PresenceTokenApi:
+    from uniover_agent.adapters.presence_http import HttpPresenceTokenApi  # noqa: PLC0415
+
+    return HttpPresenceTokenApi(api_url, agent_id)
+
+
+def _default_elevator() -> Elevator:
+    from uniover_agent.adapters.presence_elevation import ShellElevator  # noqa: PLC0415
+
+    return ShellElevator()
+
+
+async def install(  # noqa: PLR0913 - as portas, todas por nome e com padrão
+    settings: Settings,
+    store: SecretStore,
+    *,
+    api: PresenceTokenApi | None = None,
+    elevator: Elevator | None = None,
+    sealer: HandoffSealer | None = None,
+    handoff: HandoffStore | None = None,
+) -> int:
+    """Instala (ou reinstala) o serviço de presença. Um pedido de UAC; recusado, nada muda."""
+    if not is_windows():
+        print(_WINDOWS_ONLY, file=sys.stderr)
+        return EXIT_FAILURE
+    agent_id = settings.agent_id
+    device_token = store.get(agent_id) if agent_id else None
+    if not agent_id or not device_token:
+        print(_NOT_PAIRED, file=sys.stderr)
+        return EXIT_NOT_PAIRED
+    api_url = require_api_url(settings)
+    uv = find_uv()
+    if uv is None:
+        print("Não achei o `uv` deste PC (o instalador do agente o instala).", file=sys.stderr)
+        return EXIT_FAILURE
+    arguments = [
+        "-Action", "install",
+        "-Source", str(agent_source_dir()),
+        "-ApiUrl", api_url,
+        "-AgentId", agent_id,
+        "-Uv", uv,
+        "-LogFile", str(_install_log()),
+    ]  # fmt: skip
+    if api_url.startswith("http:"):
+        arguments.append("-AllowInsecure")
+    print("O Windows vai pedir permissão de administrador para instalar o serviço de presença.")
+    outcome = await install_presence(
+        device_token=device_token,
+        step=ElevatedStep(_script(), tuple(arguments)),
+        api=api or _default_api(api_url, agent_id),
+        sealer=sealer or DpapiSealer(),
+        handoff=handoff or TempHandoffStore(),
+        elevator=elevator or _default_elevator(),
+    )
+    return _report_install(outcome)
+
+
+def _report_install(outcome: str) -> int:
+    if outcome == "installed":
+        print("Serviço de presença instalado: o app passa a ver este PC ligado mesmo sem sessão.")
+        return EXIT_OK
+    if outcome == "cancelled":
+        print(_DECLINED)
+        return EXIT_DECLINED
+    if outcome == "api_failed":
+        print("A API não entregou o token de presença. Tente de novo mais tarde.", file=sys.stderr)
+        return EXIT_FAILURE
+    print(f"A instalação não terminou. Veja {_install_log()}.", file=sys.stderr)
+    return EXIT_FAILURE
+
+
+async def uninstall(
+    settings: Settings,
+    store: SecretStore,
+    *,
+    api: PresenceTokenApi | None = None,
+    elevator: Elevator | None = None,
+) -> int:
+    """Tira o serviço de presença e o token dele. Um pedido de UAC; recusado, nada muda."""
+    if not is_windows():
+        print(_WINDOWS_ONLY, file=sys.stderr)
+        return EXIT_FAILURE
+    agent_id = settings.agent_id
+    device_token = store.get(agent_id) if agent_id else None
+    arguments = ["-Action", "uninstall", "-LogFile", str(_install_log())]
+    resolved_api = api
+    if resolved_api is None and agent_id and settings.api_url:
+        resolved_api = _default_api(require_api_url(settings), agent_id)
+    print("O Windows vai pedir permissão de administrador para tirar o serviço de presença.")
+    outcome = await uninstall_presence(
+        device_token=device_token if resolved_api is not None else None,
+        step=ElevatedStep(_script(), tuple(arguments)),
+        api=resolved_api or _NoApi(),
+        elevator=elevator or _default_elevator(),
+    )
+    if outcome == "removed":
+        print("Serviço de presença removido.")
+        return EXIT_OK
+    if outcome == "removed_api_pending":
+        print(
+            "Serviço de presença removido deste PC. A API não confirmou a retirada do token; "
+            "ele deixa de valer de vez se o PC for desconectado no app."
+        )
+        return EXIT_OK
+    if outcome == "cancelled":
+        print(_DECLINED)
+        return EXIT_DECLINED
+    print(f"A remoção não terminou. Veja {_install_log()}.", file=sys.stderr)
+    return EXIT_FAILURE
+
+
+def status() -> int:
+    from uniover_agent.adapters.windows_service import query_state  # noqa: PLC0415
+
+    state = query_state(SERVICE_NAME)
+    texts = {
+        "running": "no ar",
+        "stopped": "parado",
+        "starting": "iniciando",
+        "stopping": "parando",
+        "not_installed": "não instalado",
+        "unknown": "estado desconhecido",
+    }
+    print(f"Serviço de presença: {texts[state]}.")
+    return EXIT_OK
+
+
+class _NoApi:
+    """Sem `agent_id` ou endereço da API: a remoção do PC segue, e o token fica para depois."""
+
+    async def issue(self, device_token: str) -> str:
+        raise NotImplementedError
+
+    async def revoke(self, device_token: str) -> None:
+        return None

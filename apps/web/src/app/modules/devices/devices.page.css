@@ -65,6 +65,10 @@
   color: var(--a-ok-ink);
 }
 
+.status-summary .warn {
+  color: var(--a-warn-ink);
+}
+
 .status-summary .bad {
   color: var(--a-bad-ink);
 }

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
 
@@ -17,7 +18,9 @@ namespace UniOver.Modules.Devices.Features.ListAgents;
 /// <c>CanMaintain</c> dizem o que o agente sabe fazer (falso = a tela pede para atualizar o agente).
 /// <c>Update</c> é o estado da auto-atualização (vazio = agente antigo, que não conta isso: "versão desconhecida") e
 /// <c>CanRollback</c> diz que há uma versão anterior guardada para voltar atrás. <c>BootedAt</c> é desde quando o PC está ligado,
-/// só com o agente conectado (vem do <c>hello</c> desta conexão e não é gravado).
+/// com o agente conectado (vem do <c>hello</c> desta conexão) ou, sem ele, com o serviço de presença no ar; nunca é gravado.
+/// <c>Presence</c> é o que o serviço de presença do PC (ADR 0025) contou por último, só com a conexão dele no ar: nulo sem
+/// serviço instalado ou com ele fora do ar. É o que separa "desligado" de "ligado, sem sessão".
 /// </summary>
 internal sealed record AgentSummary(
     Guid Id,
@@ -37,9 +40,21 @@ internal sealed record AgentSummary(
     bool CanMaintain = false,
     AgentUpdateSummary? Update = null,
     bool CanRollback = false,
-    DateTimeOffset? BootedAt = null);
+    DateTimeOffset? BootedAt = null,
+    PresenceServiceSummary? Presence = null);
 
-internal sealed class ListAgentsHandler(DevicesDbContext db, IAgentPresenceReader presence, PublishedBuild publishedBuild)
+/// <summary>
+/// O relato do serviço de presença, como a lista o mostra. <c>Session</c>: <c>none</c> (ninguém entrou no Windows),
+/// <c>open</c> ou <c>locked</c>. <c>Agent</c>: <c>running</c>, <c>stopped</c> ou <c>unknown</c>. <c>ReportedAt</c> é quando
+/// chegou o último relato, pelo relógio da API.
+/// </summary>
+internal sealed record PresenceServiceSummary(string Session, string Agent, string ServiceVersion, DateTimeOffset ReportedAt);
+
+internal sealed class ListAgentsHandler(
+    DevicesDbContext db,
+    IAgentPresenceReader presence,
+    PublishedBuild publishedBuild,
+    PresenceServiceStates? presenceService = null)
 {
     public async Task<IReadOnlyList<AgentSummary>> HandleAsync(CancellationToken cancellationToken = default)
     {
@@ -60,7 +75,8 @@ internal sealed class ListAgentsHandler(DevicesDbContext db, IAgentPresenceReade
             a.Revoked,
             presence.Get(a.Slug),
             snapshots.GetValueOrDefault(a.Id),
-            publishedBuild))];
+            publishedBuild,
+            a.Revoked ? null : presenceService?.Get(a.Slug)))];
     }
 
     private static AgentSummary Summarize(
@@ -72,7 +88,8 @@ internal sealed class ListAgentsHandler(DevicesDbContext db, IAgentPresenceReade
         bool revoked,
         AgentPresenceInfo? info,
         AgentPresenceSnapshot? snapshot,
-        PublishedBuild publishedBuild)
+        PublishedBuild publishedBuild,
+        PresenceServiceReport? report)
     {
         // Só a conexão viva vence o retrato persistido. Uma desconexão antiga da instância não pode esconder o que
         // sobreviveu a um deploy.
@@ -104,7 +121,8 @@ internal sealed class ListAgentsHandler(DevicesDbContext db, IAgentPresenceReade
             !revoked
                 && capabilities.Contains(RemoteCareDefaults.MaintenanceCapability, StringComparer.Ordinal)
                 && live?.Update?.PreviousSha is not null,
-            live?.Host?.BootedAt);
+            live?.Host?.BootedAt ?? report?.BootedAt,
+            report is null ? null : new PresenceServiceSummary(report.Session, report.Agent, report.ServiceVersion, report.ReportedAt));
     }
 
     private static (string? Version, string? Build) SplitVersion(string? raw)

@@ -22,6 +22,15 @@ public static class DeviceAuth
     /// <summary>Política da conexão do agente: só o token de dispositivo vale (um JWT de usuário nunca abre o canal) e o <c>agentId</c> da rota precisa ser o do token.</summary>
     public const string AgentPolicy = "devices:agent";
 
+    /// <summary>Esquema do token de presença (serviço de presença do PC, ADR 0025).</summary>
+    public const string PresenceScheme = "UniOver.Presence";
+
+    /// <summary>
+    /// Política da rota de presença: só o token de presença vale (nem o token de dispositivo nem um JWT de usuário) e o
+    /// <c>agentId</c> da rota precisa ser o do token.
+    /// </summary>
+    public const string PresencePolicy = "devices:presence";
+
     /// <summary>Slug do agente (o <c>agentId</c> do envelope), vindo do token validado.</summary>
     public const string SlugClaim = "agent_slug";
 

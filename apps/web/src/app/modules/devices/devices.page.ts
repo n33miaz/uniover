@@ -146,11 +146,12 @@ export class DevicesPage {
   }
 
   /**
-   * "Ligado há 3 h (desde 04/12, 03:12)": desde quando o PC está ligado, como o agente contou ao conectar. Só com o agente
-   * conectado: é o que separa "o PC acabou de voltar" (queda de energia, reinício) de "o agente só reconectou".
+   * "Ligado há 3 h (desde 04/12, 03:12)": desde quando o PC está ligado, como o agente contou ao conectar (ou o serviço de
+   * presença, com o agente fora). Só com um dos dois no ar: é o que separa "o PC acabou de voltar" (queda de energia,
+   * reinício) de "o agente só reconectou".
    */
   protected uptime(agent: DeviceAgent): string | null {
-    if (!agent.connected || !agent.bootedAt) return null;
+    if ((!agent.connected && !agent.presence) || !agent.bootedAt) return null;
     const bootedAt = new Date(agent.bootedAt);
     const since = this.sinceFormat.format(bootedAt);
     const minutes = Math.floor(Math.max(0, Date.now() - bootedAt.getTime()) / 60_000);
@@ -324,9 +325,24 @@ export class DevicesPage {
     return value ? this.contactFormat.format(new Date(value)) : null;
   }
 
-  /** "Conectado agora", "Sem contato desde 18/10, 15:30" (último contato) ou "Desconectado" quando nunca houve contato. */
+  /**
+   * "Conectado agora", "Sem contato desde 18/10, 15:30" (último contato) ou "Desconectado" quando nunca houve contato. Com o
+   * agente fora e o serviço de presença no ar, o que ele contou: "Ligado, sem sessão", tela bloqueada ou sessão aberta.
+   */
   protected connection(agent: DeviceAgent): string {
     if (agent.connected) return $localize`:@@devices.connected:Conectado agora`;
+    const presence = agent.presence;
+    if (presence) {
+      if (presence.session === 'none') {
+        return $localize`:@@devices.presence.no-session:Ligado, sem sessão`;
+      }
+      if (presence.session === 'locked') {
+        return $localize`:@@devices.presence.locked:Ligado, tela bloqueada`;
+      }
+      return presence.agent === 'running'
+        ? $localize`:@@devices.presence.agent-offline:Ligado, programa sem conexão`
+        : $localize`:@@devices.presence.agent-stopped:Ligado, programa fechado`;
+    }
     if (!agent.lastSeenAt) return $localize`:@@devices.disconnected:Desconectado`;
     const since = this.sinceFormat.format(new Date(agent.lastSeenAt));
     return $localize`:@@devices.no-contact-since:Sem contato desde ${since}:time:`;

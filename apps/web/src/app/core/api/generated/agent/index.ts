@@ -50,6 +50,7 @@ export * from './pc_text_v2';
 export * from './pc_text_v3';
 export * from './pc_volume_state_v1';
 export * from './pc_volume_v1';
+export * from './presence_state_v1';
 export * from './tv_adb_rebind_v1';
 export * from './tv_app_launch_v1';
 export * from './tv_apps_refresh_v1';

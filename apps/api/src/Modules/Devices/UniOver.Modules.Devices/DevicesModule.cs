@@ -22,6 +22,7 @@ using UniOver.Modules.Devices.Features.ListAgents;
 using UniOver.Modules.Devices.Features.Outages;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.PollPairing;
+using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Features.RevokeAgent;
 using UniOver.Modules.Devices.Features.StartPairing;
@@ -73,6 +74,8 @@ public static class DevicesModule
         services.AddSingleton<IDeviceTokenCache, InMemoryDeviceTokenCache>();
         services.AddSingleton<IDeviceTokenAttemptGuard, InMemoryDeviceTokenAttemptGuard>();
         services.AddScoped<IDeviceTokenValidator, DeviceTokenValidator>();
+        services.AddScoped<IPresenceTokenValidator, PresenceTokenValidator>();
+        services.AddScoped<PresenceTokenHandler>();
         services.AddScoped<PairingAuditWriter>();
 
         // Auditoria: o pareamento é uma fonte da trilha do administrador. A retenção roda no banco; a aplicação só chama a função.
@@ -174,6 +177,7 @@ public static class DevicesModule
         group.MapDenyPairing();
         group.MapListAgents();
         group.MapRevokeAgent();
+        group.MapPresenceToken();
         group.MapAgentAlerts();
         group.MapAgentDiagnostics();
         group.MapAgentParity();

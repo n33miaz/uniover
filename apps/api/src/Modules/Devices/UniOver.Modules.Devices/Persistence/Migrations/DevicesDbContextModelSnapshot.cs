@@ -214,6 +214,18 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("platform");
 
+                    b.Property<DateTimeOffset?>("PresenceIssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("presence_issued_at");
+
+                    b.Property<byte[]>("PresencePendingHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("presence_pending_hash");
+
+                    b.Property<byte[]>("PresenceTokenHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("presence_token_hash");
+
                     b.Property<string>("RevokeReason")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -240,6 +252,14 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_agents");
+
+                    b.HasIndex("PresencePendingHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_agents_presence_pending_hash");
+
+                    b.HasIndex("PresenceTokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_agents_presence_token_hash");
 
                     b.HasIndex("Slug")
                         .IsUnique()

@@ -185,6 +185,21 @@ com `ok: false`.
 O formato do `type` aceita dois ou mais segmentos antes da versão (`tv.app.launch.v1`). Os esquemas só fixam o
 formato; quem decide o que pode ser aberto (por exemplo, quais esquemas de link) é o agente.
 
+## Serviço de presença
+
+O serviço de presença (ADR 0025) é um serviço do Windows separado do agente, que conecta antes do logon. Ele usa
+uma rota própria, `/api/v1/devices/agents/<agentId>/presence`, e não o canal do agente:
+
+- **Credencial:** só o token de presença (`uo_prs_...`) abre a rota; o token de dispositivo não. O token de presença
+  não abre o canal do agente (`/ws`).
+- **Uma direção só:** a API nunca manda nada por esse canal. Qualquer outro `type` fecha a conexão por política.
+- **Um dono:** uma conexão de presença por agente; a nova substitui a anterior, sem tocar na conexão do agente.
+- **Envelope:** `source` é `agent:<agentId>`, o mesmo agente pareado do token.
+
+| `type` | Direção | Corpo |
+|---|---|---|
+| `presence.state.v1` | serviço de presença para API | `uptimeSeconds` (segundos desde que o Windows ligou, de 0 a 10 anos; a API calcula "ligado desde" com o próprio relógio), `session` (`none`: ninguém entrou; `open`: sessão ativa e desbloqueada; `locked`: sessão bloqueada ou desconectada), `agent` (`running`, `stopped` ou `unknown`: o agente pareado está no ar numa sessão) e `serviceVersion`. Sai ao conectar, quando o estado muda e a cada intervalo, como batimento. Fica só em memória na API, só na lista de aparelhos do dono. |
+
 ## Como validar
 
 ```

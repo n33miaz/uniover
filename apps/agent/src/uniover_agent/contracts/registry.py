@@ -51,6 +51,7 @@ from .pc_text_v2 import PcTextV2Message
 from .pc_text_v3 import PcTextV3Message
 from .pc_volume_state_v1 import PcVolumeStateV1Message
 from .pc_volume_v1 import PcVolumeV1Message
+from .presence_state_v1 import PresenceStateV1Message
 from .tv_adb_rebind_v1 import TvAdbRebindV1Message
 from .tv_app_launch_v1 import TvAppLaunchV1Message
 from .tv_apps_refresh_v1 import TvAppsRefreshV1Message
@@ -124,6 +125,7 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "pc.text.v3": PcTextV3Message,
     "pc.volume.state.v1": PcVolumeStateV1Message,
     "pc.volume.v1": PcVolumeV1Message,
+    "presence.state.v1": PresenceStateV1Message,
     "tv.adb.rebind.v1": TvAdbRebindV1Message,
     "tv.app.launch.v1": TvAppLaunchV1Message,
     "tv.apps.refresh.v1": TvAppsRefreshV1Message,

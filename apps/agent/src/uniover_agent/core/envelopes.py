@@ -124,6 +124,18 @@ class EnvelopeFactory:
         }
         return self._build("agent.logs.v1", body, correlation_id)
 
+    def presence_state(
+        self, *, uptime_seconds: int, session: str, agent: str, service_version: str
+    ) -> dict[str, Any]:
+        """`presence.state.v1`: o estado do PC, do serviço de presença (só pela rota dele)."""
+        body = {
+            "uptimeSeconds": uptime_seconds,
+            "session": session,
+            "agent": agent,
+            "serviceVersion": service_version,
+        }
+        return self._build("presence.state.v1", body, None)
+
     def keepalive(self, loop_lag_ms: int | None = None) -> dict[str, Any]:
         """`agent.keepalive.v1`: mantém o canal ativo sem efeito de negócio."""
         body = {} if loop_lag_ms is None else {"loopLagMs": loop_lag_ms}

@@ -14,6 +14,7 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Features.Events;
 using UniOver.Modules.Devices.Features.Presence;
+using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Ports;
 using UniOver.SharedKernel;
@@ -72,15 +73,27 @@ public static class DevicesTransportModule
         // Revogar fecha a conexão viva (o evento já existe desde o pareamento; este é outro assinante).
         services.AddScoped<IIntegrationEventHandler<AgentRevoked>, AgentRevokedSessionCloser>();
 
+        // Serviço de presença (ADR 0025): conexões próprias, fora do hub, só em memória; revogar o agente fecha a dele também.
+        services.AddSingleton<PresenceServiceStates>();
+        services.AddSingleton<IPresenceSessionHandler, PresenceServiceChannel>();
+        services.AddScoped<IIntegrationEventHandler<AgentRevoked>, PresenceRevokedCloser>();
+
         // Autenticação do agente: esquema do token de dispositivo e a política que a rota de conexão declara.
         services.AddHttpContextAccessor();
         services.AddAuthentication()
-            .AddScheme<AuthenticationSchemeOptions, DeviceTokenAuthentication>(DeviceAuth.Scheme, _ => { });
+            .AddScheme<AuthenticationSchemeOptions, DeviceTokenAuthentication>(DeviceAuth.Scheme, _ => { })
+            .AddScheme<AuthenticationSchemeOptions, PresenceTokenAuthentication>(DeviceAuth.PresenceScheme, _ => { });
         services.AddSingleton<IAuthorizationHandler, AgentRouteAuthorizer>();
-        services.AddAuthorizationBuilder().AddPolicy(DeviceAuth.AgentPolicy, policy => policy
-            .AddAuthenticationSchemes(DeviceAuth.Scheme)
-            .RequireAuthenticatedUser()
-            .AddRequirements(new AgentRouteRequirement()));
+        services.AddAuthorizationBuilder()
+            .AddPolicy(DeviceAuth.AgentPolicy, policy => policy
+                .AddAuthenticationSchemes(DeviceAuth.Scheme)
+                .RequireAuthenticatedUser()
+                .AddRequirements(new AgentRouteRequirement()))
+            // Cada política conhece um esquema só: o token de presença nunca abre o canal do agente, e o contrário também.
+            .AddPolicy(DeviceAuth.PresencePolicy, policy => policy
+                .AddAuthenticationSchemes(DeviceAuth.PresenceScheme)
+                .RequireAuthenticatedUser()
+                .AddRequirements(new AgentRouteRequirement()));
         return services;
     }
 

@@ -22,6 +22,10 @@ public static class PairingEvents
     public const string TokenIssued = "token_issued";
     public const string AgentRevoked = "agent_revoked";
 
+    // Serviço de presença (ADR 0025): o agente pede o token de presença ao instalar o serviço e o tira ao desinstalar.
+    public const string PresenceTokenIssued = "presence_token_issued";
+    public const string PresenceTokenRevoked = "presence_token_revoked";
+
     // Manutenção remota (só o administrador): ver o registro do agente e pedir que atualize ou reinicie.
     public const string AgentLogsViewed = "agent_logs_viewed";
     public const string AgentUpdateRequested = "agent_update_requested";

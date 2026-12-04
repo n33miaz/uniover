@@ -1,0 +1,272 @@
+using System.Text;
+using System.Threading.Channels;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using UniOver.BuildingBlocks.AgentProtocol;
+using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PresenceService;
+using UniOver.Modules.Devices.Ports;
+
+namespace UniOver.Modules.Devices.Tests.PresenceService;
+
+/// <summary>Uma conexão roteirizada: o teste entrega os quadros e vê como ela foi fechada.</summary>
+internal sealed class ScriptedSession(string agentId) : IAgentSession
+{
+    private readonly Channel<byte[]?> _inbound = Channel.CreateUnbounded<byte[]?>();
+
+    public string AgentId { get; } = agentId;
+
+    public List<AgentCloseReason> Closes { get; } = [];
+
+    public int Sent { get; private set; }
+
+    public void Receive(string json) => _inbound.Writer.TryWrite(Encoding.UTF8.GetBytes(json));
+
+    public void Hangup() => _inbound.Writer.TryWrite(null);
+
+    public async ValueTask<byte[]?> ReceiveAsync(CancellationToken cancellationToken) =>
+        await _inbound.Reader.ReadAsync(cancellationToken);
+
+    public ValueTask<bool> SendAsync(ReadOnlyMemory<byte> envelope, CancellationToken cancellationToken)
+    {
+        Sent++;
+        return ValueTask.FromResult(true);
+    }
+
+    public Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken)
+    {
+        Closes.Add(reason);
+        _inbound.Writer.TryWrite(null);
+        return Task.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+public class PresenceServiceTests
+{
+    private static readonly DateTimeOffset Start = new(2026, 12, 4, 9, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
+    private static string State(
+        string source = "agent:pc-casa",
+        string type = "presence.state.v1",
+        string session = "none",
+        string agent = "stopped",
+        long uptime = 600,
+        string target = "api") =>
+        $$"""
+        { "v": 1, "id": "{{Guid.CreateVersion7()}}", "type": "{{type}}", "source": "{{source}}", "target": "{{target}}",
+          "ts": "2026-12-04T09:00:00Z", "correlationId": null,
+          "body": { "uptimeSeconds": {{uptime}}, "session": "{{session}}", "agent": "{{agent}}", "serviceVersion": "0.79.1+3f2a9c1d" } }
+        """;
+
+    private static (PresenceServiceChannel Channel, PresenceServiceStates States, FakeTimeProvider Time) Rig()
+    {
+        var time = new FakeTimeProvider(Start);
+        var states = new PresenceServiceStates();
+        var channel = new PresenceServiceChannel(new AgentEnvelopeValidator(), states, time, NullLogger<PresenceServiceChannel>.Instance);
+        return (channel, states, time);
+    }
+
+    private static async Task Eventually(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + Patience;
+        while (!condition())
+        {
+            DateTime.UtcNow.Should().BeBefore(deadline, "a condição deveria ter sido atingida");
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task AValidState_IsKept_WithBootTimeFromTheApiClock_AndGoesAwayWhenTheConnectionEnds()
+    {
+        var (channel, states, _) = Rig();
+        var session = new ScriptedSession("pc-casa");
+        var run = channel.RunAsync(session, TestContext.Current.CancellationToken);
+
+        session.Receive(State(session: "locked", agent: "running", uptime: 3600));
+        await Eventually(() => states.Get("pc-casa") is not null);
+
+        var report = states.Get("pc-casa")!;
+        report.BootedAt.Should().Be(Start.AddHours(-1), "o relógio é o da API, nunca o do PC");
+        report.Session.Should().Be("locked");
+        report.Agent.Should().Be("running");
+        report.ServiceVersion.Should().Be("0.79.1+3f2a9c1d");
+        report.ReportedAt.Should().Be(Start);
+
+        session.Hangup();
+        await run.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        states.Get("pc-casa").Should().BeNull("sem a conexão do serviço, a lista volta a mostrar só o agente");
+        session.Sent.Should().Be(0, "a API nunca escreve no canal de presença");
+    }
+
+    [Theory]
+    [InlineData("agent.keepalive.v1", "agent:pc-casa")]
+    [InlineData("presence.state.v1", "agent:outro-pc")]
+    public async Task AnythingButTheOwnPresenceState_ClosesTheConnectionByPolicy(string type, string source)
+    {
+        var (channel, states, _) = Rig();
+        var session = new ScriptedSession("pc-casa");
+        var run = channel.RunAsync(session, TestContext.Current.CancellationToken);
+
+        var frame = type == "agent.keepalive.v1"
+            ? """{ "v": 1, "id": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f", "type": "agent.keepalive.v1", "source": "agent:pc-casa", "target": "api", "ts": "2026-12-04T09:00:00Z", "correlationId": null, "body": {} }"""
+            : State(source: source);
+        session.Receive(frame);
+        await run.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        session.Closes.Should().Equal(AgentCloseReason.PolicyViolation);
+        states.Get("pc-casa").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AFrameOutsideTheContract_ClosesTheConnectionByPolicy()
+    {
+        var (channel, _, _) = Rig();
+        var session = new ScriptedSession("pc-casa");
+        var run = channel.RunAsync(session, TestContext.Current.CancellationToken);
+
+        session.Receive(State(session: "away"));
+        await run.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        session.Closes.Should().Equal(AgentCloseReason.PolicyViolation);
+    }
+
+    [Fact]
+    public async Task ANewConnection_ReplacesTheOldOne_AndOnlyTheCurrentOneWritesOrClears()
+    {
+        var (channel, states, _) = Rig();
+        var first = new ScriptedSession("pc-casa");
+        var firstRun = channel.RunAsync(first, TestContext.Current.CancellationToken);
+        first.Receive(State(session: "open"));
+        await Eventually(() => states.Get("pc-casa")?.Session == "open");
+
+        var second = new ScriptedSession("pc-casa");
+        var secondRun = channel.RunAsync(second, TestContext.Current.CancellationToken);
+        await firstRun.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        first.Closes.Should().Equal(AgentCloseReason.Replaced);
+        states.Get("pc-casa").Should().BeNull("a conexão nova ainda não relatou nada, e a antiga não apaga a nova");
+
+        second.Receive(State(session: "none"));
+        await Eventually(() => states.Get("pc-casa")?.Session == "none");
+
+        second.Hangup();
+        await secondRun.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        states.Get("pc-casa").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CloseAsync_ClosesTheLiveConnection_WithTheGivenReason()
+    {
+        var (channel, states, _) = Rig();
+        var session = new ScriptedSession("pc-casa");
+        var run = channel.RunAsync(session, TestContext.Current.CancellationToken);
+        await Eventually(() => states.TryGetSession("pc-casa", out _));
+
+        await states.CloseAsync("pc-casa", AgentCloseReason.Revoked, TestContext.Current.CancellationToken);
+        await run.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        session.Closes.Should().Equal(AgentCloseReason.Revoked);
+        states.TryGetSession("pc-casa", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ApiShutdown_EndsTheConnectionQuietly()
+    {
+        var (channel, states, _) = Rig();
+        var session = new ScriptedSession("pc-casa");
+        using var stopping = new CancellationTokenSource();
+        var run = channel.RunAsync(session, stopping.Token);
+        await Eventually(() => states.TryGetSession("pc-casa", out _));
+
+        await stopping.CancelAsync();
+        await run.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        states.TryGetSession("pc-casa", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Record_FromAReplacedConnection_IsDiscarded()
+    {
+        var states = new PresenceServiceStates();
+        var old = new ScriptedSession("pc-casa");
+        var current = new ScriptedSession("pc-casa");
+        states.Attach(old).Should().BeNull();
+        states.Attach(current).Should().BeSameAs(old);
+
+        states.Record(old, new PresenceServiceReport(Start, "open", "running", "1", Start)).Should().BeFalse();
+        states.Detach(old);
+
+        states.TryGetSession("pc-casa", out var live).Should().BeTrue();
+        live.Should().BeSameAs(current, "a conexão substituída, ao cair, não tira a atual");
+    }
+}
+
+public class PresenceTokenDomainTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 4, 9, 0, 0, TimeSpan.Zero);
+
+    private static Agent Paired()
+    {
+        var agent = Agent.Create(Guid.CreateVersion7(), "pc-casa", "PC", "windows", Guid.CreateVersion7(), Now);
+        agent.IssueToken(DeviceSecrets.NewDeviceToken().Hash);
+        return agent;
+    }
+
+    [Fact]
+    public void IssuePresenceToken_LeavesItPending_AndKeepsTheOneInUse()
+    {
+        var agent = Paired();
+        var first = DeviceSecrets.NewPresenceToken().Hash;
+        var second = DeviceSecrets.NewPresenceToken().Hash;
+
+        agent.IssuePresenceToken(first, Now);
+        agent.PresencePendingHash.Should().Equal(first);
+        agent.PresenceTokenHash.Should().BeNull();
+        agent.PresenceIssuedAt.Should().Be(Now);
+
+        agent.IssuePresenceToken(second, Now.AddMinutes(1));
+        agent.PresencePendingHash.Should().Equal(second, "um pendente nunca usado é trocado pelo novo");
+    }
+
+    [Fact]
+    public void IssuePresenceToken_IsRefused_BeforeTheDeviceToken_AndForARevokedAgent()
+    {
+        var unpaired = Agent.Create(Guid.CreateVersion7(), "pc-novo", "PC", "windows", Guid.CreateVersion7(), Now);
+        var issueUnpaired = () => unpaired.IssuePresenceToken(DeviceSecrets.NewPresenceToken().Hash, Now);
+        issueUnpaired.Should().Throw<InvalidOperationException>();
+
+        var revoked = Paired();
+        revoked.Revoke(Now, Guid.CreateVersion7(), "teste");
+        var issueRevoked = () => revoked.IssuePresenceToken(DeviceSecrets.NewPresenceToken().Hash, Now);
+        issueRevoked.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void RevokePresenceToken_ClearsBoth_AndSaysWhetherThereWasOne()
+    {
+        var agent = Paired();
+        agent.RevokePresenceToken().Should().BeFalse();
+
+        agent.IssuePresenceToken(DeviceSecrets.NewPresenceToken().Hash, Now);
+        agent.RevokePresenceToken().Should().BeTrue();
+        agent.PresencePendingHash.Should().BeNull();
+        agent.PresenceTokenHash.Should().BeNull();
+    }
+
+    [Fact]
+    public void PresenceTokens_HaveTheirOwnPrefix_AndNeitherKindPassesForTheOther()
+    {
+        var (presence, hash) = DeviceSecrets.NewPresenceToken();
+        var device = DeviceSecrets.NewDeviceToken().Token;
+
+        presence.Should().StartWith("uo_prs_");
+        DeviceSecrets.HashPresentedPresenceToken(presence).Should().Equal(hash);
+        DeviceSecrets.HashPresentedToken(presence).Should().BeNull("o token de presença não tem a forma do token de dispositivo");
+        DeviceSecrets.HashPresentedPresenceToken(device).Should().BeNull("o token de dispositivo não tem a forma do token de presença");
+        DeviceSecrets.HashPresentedPresenceToken("uo_prs_curto").Should().BeNull();
+    }
+}
