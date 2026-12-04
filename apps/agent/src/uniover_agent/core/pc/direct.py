@@ -893,8 +893,11 @@ class PcDirectService:
                 try:
                     if current.hold.asked():
                         current.held = True
-                except Exception:
-                    pass
+                except Exception as error:
+                    _log.debug(
+                        "não foi possível consultar o pedido de parar a tela (%s)",
+                        type(error).__name__,
+                    )
         if self._screen is screen:
             self._stop_screen(session_id)
             with contextlib.suppress(Exception):

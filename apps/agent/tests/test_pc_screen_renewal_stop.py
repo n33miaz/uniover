@@ -5,6 +5,7 @@ o app recebe um aviso próprio (`stopped`) em vez de uma falha. A legenda do íc
 
 import asyncio
 import json
+import logging
 import mmap
 import sys
 from collections.abc import AsyncIterator, Callable
@@ -54,6 +55,7 @@ class Keeper:
         self.kept: list[str] = []
         self.released: list[str] = []
         self.asked: set[str] = set()
+        self.failed: set[str] = set()
 
     def __call__(self, viewing: str) -> Any:
         self.kept.append(viewing)
@@ -61,6 +63,8 @@ class Keeper:
 
         class Hold:
             def asked(self) -> bool:
+                if viewing in keeper.failed:
+                    raise RuntimeError("motivo reservado")
                 return viewing in keeper.asked
 
             def release(self) -> None:
@@ -163,6 +167,25 @@ async def test_a_reported_stop_releases_the_hold_before_the_next_offer(
     fresh = viewing_of(screens[1])
     assert fresh.id != stopped.id
     assert keeper.kept == [stopped.id, fresh.id]
+
+
+async def test_a_failed_stop_check_is_logged_without_the_exception_message(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    stopped = viewing_of(screens[0])
+    keeper.failed.add(stopped.id)
+    caplog.set_level(logging.DEBUG)
+
+    screens[0].stopped.set()
+    await settle()
+
+    assert "não foi possível consultar o pedido de parar a tela (RuntimeError)" in [
+        record.getMessage() for record in caplog.records
+    ]
+    assert "motivo reservado" not in caplog.text
 
 
 async def test_asking_again_right_after_the_stop_starts_a_fresh_viewing(
