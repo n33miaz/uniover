@@ -198,7 +198,7 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Rebind_KeepsMaintenanceOnTheFinalAgent_WhenTheFirstCommitResumesLast(bool firstUsesPatch)
+    public async Task Rebind_KeepsMaintenanceOnTheFinalAgent_WhenTheTwoAgentsAlternate(bool firstUsesPatch)
     {
         var barrier = new CommitBarrier();
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions
@@ -224,11 +224,19 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
         try
         {
             await barrier.Committed.Task.WaitAsync(FakeAgent.Patience, ct);
-            // O hello de B lê o vínculo já confirmado, enquanto o primeiro pedido ainda está parado.
             await connectionB.SendHelloAsync("2.0.0", "tv.maintenance.v1");
             (await ReadMaintenanceAsync(connectionB)).Should().BeTrue();
             using var second = await RebindAsync(!firstUsesPatch, app.Agent.Slug).WaitAsync(FakeAgent.Patience, ct);
             second.EnsureSuccessStatusCode();
+            using var third = await RebindAsync(firstUsesPatch, agentB.Slug).WaitAsync(FakeAgent.Patience, ct);
+            third.EnsureSuccessStatusCode();
+            using var fourth = await RebindAsync(!firstUsesPatch, app.Agent.Slug).WaitAsync(FakeAgent.Patience, ct);
+            fourth.EnsureSuccessStatusCode();
+
+            // Cada troca concluída alinha os dois computadores ao vínculo confirmado no envio, inclusive quando A perde a
+            // TV na terceira. O primeiro pedido segue parado e ainda não entregou nada.
+            (await MaintenanceMessagesAsync(app, connectionA)).Should().Equal(true, false, true);
+            (await MaintenanceMessagesAsync(app, connectionB)).Should().Equal(false, true, false);
         }
         finally
         {
@@ -240,8 +248,8 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
         var finalTv = await db.Tvs.Where(tv => tv.Id == tvId).SingleAsync(ct);
         finalTv.AgentSlug.Should().Be(app.Agent.Slug);
         finalTv.AutoMaintenanceEnabled.Should().BeTrue("o estado de manutenção da TV deve acompanhar o agente vencedor");
-        // Cada troca reconcilia os dois computadores a partir do vínculo confirmado: repetir o mesmo valor é inofensivo,
-        // mas nenhum valor contrário ao vínculo final pode chegar depois.
+        // O primeiro pedido gravou B, mas volta depois da última troca: ele reconcilia pelo vínculo final, não pelo que
+        // gravou. Repetir o valor final é inofensivo; nenhum valor contrário pode chegar depois dele.
         (await MaintenanceMessagesAsync(app, connectionA)).Should().NotBeEmpty().And.OnlyContain(enabled => enabled);
         (await MaintenanceMessagesAsync(app, connectionB)).Should().NotBeEmpty().And.OnlyContain(enabled => !enabled);
     }
