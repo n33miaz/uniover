@@ -147,6 +147,24 @@ async def test_a_renewal_inherits_a_stop_asked_while_the_previous_session_was_li
     assert keeper.released == []
 
 
+async def test_a_reported_stop_releases_the_hold_before_the_next_offer(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    stopped = viewing_of(screens[0])
+    keeper.asked.add(stopped.id)
+
+    screens[0].stopped.set()  # o worker reportou `stopped` e encerrou a sessão ativa
+    await settle()
+    assert keeper.released == [stopped.id]
+
+    await screen_offer(lab, "tela-2")
+    fresh = viewing_of(screens[1])
+    assert fresh.id != stopped.id
+    assert keeper.kept == [stopped.id, fresh.id]
+
+
 async def test_asking_again_right_after_the_stop_starts_a_fresh_viewing(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
 ) -> None:
