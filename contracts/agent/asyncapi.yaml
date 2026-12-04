@@ -16,6 +16,16 @@ servers:
     variables:
       agentId:
         description: Identificador do agente (ex. pc-casa).
+  api-websocket-presence:
+    host: uniover.example.com
+    protocol: wss
+    pathname: /api/v1/devices/agents/{agentId}/presence
+    description: >-
+      Canal do serviço de presença (ADR 0025), separado do canal do agente: aceita só o token de presença e só a
+      mensagem presence.state.v1. Nunca leva comando para o PC.
+    variables:
+      agentId:
+        description: Identificador do agente pareado a que o serviço pertence (ex. pc-casa).
   mqtt-futuro:
     host: broker.example.com
     protocol: mqtts
@@ -24,6 +34,9 @@ channels:
   agentCommands:
     address: uniover/{agentId}/cmd
     description: API para agente. No WebSocket é o mesmo socket; no MQTT, o tópico de comandos.
+    servers:
+      - $ref: '#/servers/api-websocket'
+      - $ref: '#/servers/mqtt-futuro'
     parameters:
       agentId: {}
     messages:
@@ -260,6 +273,9 @@ channels:
   agentEvents:
     address: uniover/{agentId}/evt
     description: Agente para API. No WebSocket é o mesmo socket; no MQTT, o tópico de eventos.
+    servers:
+      - $ref: '#/servers/api-websocket'
+      - $ref: '#/servers/mqtt-futuro'
     parameters:
       agentId: {}
     messages:
@@ -378,6 +394,20 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/pc.rtc.reconcile.v1.schema.json'
+  presenceEvents:
+    address: uniover/{agentId}/presence
+    description: >-
+      Serviço de presença para API. Só no WebSocket, na rota própria; a API não manda nada por este canal.
+    servers:
+      - $ref: '#/servers/api-websocket-presence'
+    parameters:
+      agentId: {}
+    messages:
+      presenceState:
+        name: presence.state.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/presence.state.v1.schema.json'
   pcScreenData:
     address: screen
     description: >-
@@ -431,6 +461,13 @@ operations:
     summary: A API confirma ao agente que a conexão candidata da passagem de versão foi promovida.
     messages:
       - $ref: '#/channels/agentCommands/messages/agentHandoverAccepted'
+  receivePresenceState:
+    action: receive
+    channel:
+      $ref: '#/channels/presenceEvents'
+    summary: A API recebe do serviço de presença o estado do PC (ligado desde, sessão do usuário e agente no ar).
+    messages:
+      - $ref: '#/channels/presenceEvents/messages/presenceState'
   receiveAgentKeepalive:
     action: receive
     channel:

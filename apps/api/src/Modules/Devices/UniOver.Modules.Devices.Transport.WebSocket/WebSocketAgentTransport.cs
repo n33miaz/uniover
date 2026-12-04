@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using System.Security.Claims;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using UniOver.Modules.Devices.Features.Agents;
@@ -79,6 +80,39 @@ internal sealed class WebSocketAgentTransport(
             await done.CancelAsync();
             await fallback;
         }
+    }
+
+    /// <summary>
+    /// Atende o upgrade da rota de presença (serviço de presença do PC, ADR 0025), já autenticada pelo token de presença. A
+    /// sessão nunca entra no fluxo do hub: vai direto ao tratador de presença, que a conduz até ela acabar.
+    /// </summary>
+    public async Task HandlePresenceAsync(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var slug = context.User.FindFirstValue(DeviceAuth.SlugClaim);
+        if (slug is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        var settings = options.Value;
+        using var socket = await context.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext
+        {
+            KeepAliveInterval = settings.KeepAlive,
+            DangerousEnableCompression = false,
+        });
+
+        var presence = context.RequestServices.GetRequiredService<IPresenceSessionHandler>();
+        await using var session = new WebSocketAgentSession(slug, socket, settings);
+        await presence.RunAsync(session, lifetime.ApplicationStopping);
     }
 
     /// <summary>

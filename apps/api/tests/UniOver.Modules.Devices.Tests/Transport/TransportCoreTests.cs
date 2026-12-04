@@ -338,7 +338,8 @@ public sealed class ProtocolDirectionTests
         foreach (var type in AgentMessageTypes.All)
         {
             var directions = (AgentMessageDirections.FromAgent.Contains(type) ? 1 : 0)
-                + (AgentMessageDirections.ToAgent.Contains(type) ? 1 : 0);
+                + (AgentMessageDirections.ToAgent.Contains(type) ? 1 : 0)
+                + (AgentMessageDirections.FromPresenceService.Contains(type) ? 1 : 0);
             directions.Should().Be(1, $"o tipo {type} precisa estar numa lista de direção, e só numa");
         }
     }

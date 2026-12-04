@@ -50,6 +50,21 @@ internal sealed class FakeAgent : IAsyncDisposable
         return new FakeAgent(slug, socket);
     }
 
+    /// <summary>Abre a rota do serviço de presença com o token de presença no cabeçalho.</summary>
+    public static async Task<FakeAgent> ConnectPresenceAsync(TestServer server, string slug, string token)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+
+        var client = server.CreateWebSocketClient();
+        client.ConfigureRequest = request =>
+        {
+            request.Headers.Authorization = $"Bearer {token}";
+        };
+        using var timeout = new CancellationTokenSource(Patience);
+        var socket = await client.ConnectAsync(new Uri($"wss://localhost/api/v1/devices/agents/{slug}/presence"), timeout.Token);
+        return new FakeAgent(slug, socket);
+    }
+
     /// <summary>Monta um envelope do contrato como o agente o escreveria.</summary>
     public static string Envelope(
         string type, string source, JsonNode body, Guid? correlationId = null, string target = "api", Guid? id = null, int version = 1) =>

@@ -36,6 +36,21 @@ public sealed class Agent
 
     public bool IsRevoked => RevokedAt is not null;
 
+    /// <summary>
+    /// SHA-256 do token de presença em uso pelo serviço de presença do PC (ADR 0025). Nulo sem serviço instalado. Esse
+    /// token só abre a rota de presença: nunca o canal do agente.
+    /// </summary>
+    public byte[]? PresenceTokenHash { get; private set; }
+
+    /// <summary>
+    /// SHA-256 do token de presença emitido e ainda não usado. O token em uso segue valendo até o novo aparecer na
+    /// rota de presença: se a instalação com elevação não termina (o dono recusa o UAC), o serviço já instalado não cai.
+    /// </summary>
+    public byte[]? PresencePendingHash { get; private set; }
+
+    /// <summary>Quando o último token de presença foi emitido.</summary>
+    public DateTimeOffset? PresenceIssuedAt { get; private set; }
+
     /// <summary>O id é decidido por quem cria porque a aprovação o grava também no pareamento.</summary>
     public static Agent Create(Guid id, string slug, string name, string platform, Guid pairedBy, DateTimeOffset now)
     {
@@ -65,6 +80,36 @@ public sealed class Agent
         }
 
         TokenHash = tokenHash;
+    }
+
+    /// <summary>
+    /// Emite um token de presença: ele fica pendente até o primeiro uso na rota de presença, que o promove a token em uso
+    /// numa gravação condicionada (ver <c>PresenceTokenValidator</c>). Um pendente anterior, nunca usado, é trocado. Só
+    /// para um agente que já recebeu o token de dispositivo e não foi revogado.
+    /// </summary>
+    public void IssuePresenceToken(byte[] tokenHash, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(tokenHash);
+        if (IsRevoked || TokenHash is null)
+        {
+            throw new InvalidOperationException("Este agente não pode receber token de presença.");
+        }
+
+        PresencePendingHash = tokenHash;
+        PresenceIssuedAt = now;
+    }
+
+    /// <summary>Tira o token de presença (o em uso e o pendente). Devolve <c>false</c> quando não havia nenhum.</summary>
+    public bool RevokePresenceToken()
+    {
+        if (PresenceTokenHash is null && PresencePendingHash is null)
+        {
+            return false;
+        }
+
+        PresenceTokenHash = null;
+        PresencePendingHash = null;
+        return true;
     }
 
     /// <summary>Revoga e devolve <c>true</c>; já revogado não muda nada (a revogação é idempotente).</summary>

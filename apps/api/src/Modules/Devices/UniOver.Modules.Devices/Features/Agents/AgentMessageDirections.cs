@@ -7,7 +7,7 @@ namespace UniOver.Modules.Devices.Features.Agents;
 /// Quem manda cada tipo de mensagem, como o <c>asyncapi.yaml</c> declara (canal de comandos: API para agente;
 /// canal de eventos: agente para API). O agente que manda um tipo que só a API manda (por exemplo uma tecla de
 /// TV) está fora do contrato, mesmo com o formato certo. Tipo novo no contrato precisa entrar numa das duas
-/// listas: um teste falha enquanto houver tipo sem direção.
+/// listas (ou na do serviço de presença, que tem canal próprio): um teste falha enquanto houver tipo sem direção.
 /// </summary>
 internal static class AgentMessageDirections
 {
@@ -40,6 +40,15 @@ internal static class AgentMessageDirections
         AgentMessageTypes.TvLivreStateV1,
         AgentMessageTypes.TvStateV1,
         AgentMessageTypes.TvWatchdogV1,
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Tipos que só o serviço de presença envia, e só pela rota de presença (ADR 0025). Não entram em
+    /// <see cref="FromAgent"/>: o canal do agente os recusa como fora de direção.
+    /// </summary>
+    public static FrozenSet<string> FromPresenceService { get; } = new[]
+    {
+        AgentMessageTypes.PresenceStateV1,
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Tipos que a API envia ao agente.</summary>

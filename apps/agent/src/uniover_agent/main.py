@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from pydantic import ValidationError
@@ -45,6 +46,7 @@ LAZY_MODULES: Final = (
     "uniover_agent.composition.maintenance",
     "uniover_agent.composition.pairing",
     "uniover_agent.composition.pc",
+    "uniover_agent.composition.presence",
     "uniover_agent.composition.tv",
 )
 _KEYRING_STORE: Final = "uniover_agent.adapters.secret_store_keyring"
@@ -124,7 +126,19 @@ def _parser() -> argparse.ArgumentParser:
     pc_parser.add_argument(
         "state", choices=("on", "off", "status"), help="`on` liga, `off` desliga, `status` mostra"
     )
+    presence_parser = sub.add_parser(
+        "presence",
+        help="instala ou tira o serviço que mostra no app o PC ligado mesmo sem sessão (pede UAC)",
+    )
+    presence_parser.add_argument(
+        "action",
+        choices=("install", "uninstall", "status"),
+        help="`install` instala, `uninstall` tira, `status` mostra",
+    )
     sub.add_parser("tray", help=argparse.SUPPRESS)
+    service_parser = sub.add_parser("presence-service", help=argparse.SUPPRESS)
+    service_parser.add_argument("--console", action="store_true", help=argparse.SUPPRESS)
+    service_parser.add_argument("--data-dir", type=Path, default=None, help=argparse.SUPPRESS)
     return parser
 
 
@@ -194,6 +208,12 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
 ) -> int:
     args = _parser().parse_args(argv)
     command = args.command or "run"
+    if command == "presence-service":
+        # O serviço roda como LocalService: nada da pasta do usuário (migração, configuração,
+        # cofre).
+        from uniover_agent.composition import presence  # noqa: PLC0415
+
+        return presence.run_service(console=args.console, data_dir=args.data_dir)
     try:
         # Antes de qualquer acesso a arquivo do agente (a fila de diagnóstico é de um dono só): dois
         # agentes com a mesma identidade se derrubam no servidor.
@@ -281,6 +301,13 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
             from uniover_agent.composition import pc  # noqa: PLC0415
 
             return pc.pc_control(settings, args.state)
+        if command == "presence":
+            from uniover_agent.composition import presence  # noqa: PLC0415
+
+            if args.action == "status":
+                return presence.status()
+            run_action = presence.install if args.action == "install" else presence.uninstall
+            return asyncio.run(run_action(settings, open_store()))
         if command == "tray":
             # pystray e Pillow sao opcionais para o processo principal: sem bandeja, a TV segue
             # funcionando e o supervisor tentara o icone de novo depois.
@@ -323,3 +350,7 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         if command == "run" and not session_started():
             record_startup_failure("excecao", describe_exception(exc))
         raise
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -118,7 +118,8 @@
                         <dd
                           class="connection"
                           [class.ok]="agent.connected"
-                          [class.bad]="!agent.connected"
+                          [class.warn]="!agent.connected && !!agent.presence"
+                          [class.bad]="!agent.connected && !agent.presence"
                         >
                           {{ connection(agent) }}
                         </dd>

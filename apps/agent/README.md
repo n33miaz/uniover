@@ -16,6 +16,9 @@ uv run uniover-agent tv-pair --kind samsung --host <ip-da-tv>   # pareia uma Sam
 uv run uniover-agent tv-find   # acha a TV na rede e grava tipo, endereço e identificador no agent.toml
 uv run uniover-agent self-update   # troca o agente instalado pela versão atual do canal (develop; se mudou)
 uv run uniover-agent diagnose      # confere a saúde deste PC (pasta, início automático, API, TV); --repair aplica os reparos seguros
+uv run uniover-agent presence install     # instala o serviço de presença (pede UAC uma vez; recusado, nada muda)
+uv run uniover-agent presence uninstall   # tira o serviço de presença e o token dele (pede UAC)
+uv run uniover-agent presence status      # mostra se o serviço de presença está no ar
 ```
 
 Verificação do projeto:
@@ -1263,7 +1266,8 @@ Depois de uma queda de energia, o PC só volta ao app se quatro coisas acontecer
 3. **O agente sobe, mas só depois do logon.**
    - A tarefa `UniOver` é interativa, e o token fica no Cofre de Credenciais da conta (ADR 0017).
    - Sem logon, nada do agente roda.
-   - A peça que conecta antes do logon é o serviço de presença do ADR 0025, que ainda não existe.
+   - A peça que conecta antes do logon é o serviço de presença (ADR 0025), opcional: veja
+     [Serviço de presença](#serviço-de-presença-antes-do-logon).
    - Logon automático não é suportado, porque guardaria a senha na máquina.
 4. **O app mostra que o PC voltou.**
    - Ao conectar, o agente manda no `hello` há quanto tempo o PC está ligado (`uptimeSeconds`, lido com
@@ -1335,6 +1339,61 @@ Estes testes não têm automação: confira cada passo à mão, numa máquina re
    - acorda do desligado pelo Wake-on-LAN (sim ou não);
    - acorda pelo Wake-on-LAN depois de uma queda (sim ou não);
    - o "desde" muda depois de "Desligar" (sim, não, ou sem Inicialização rápida).
+
+## Serviço de presença (antes do logon)
+
+Um serviço do Windows à parte do agente, `UniOverPresence`, que só conta à API três coisas: desde quando o PC está
+ligado, se há sessão do usuário (nenhuma, aberta ou bloqueada) e se o agente da sessão está no ar. Com ele, a tela
+de Aparelhos mostra "Ligado, sem sessão" depois de uma queda de energia, antes de alguém entrar no Windows. Ele
+não recebe entrada, não captura tela e não executa comando: a API nunca manda nada pelo canal dele.
+
+- **Instalação opcional:** `uniover-agent presence install`. Pede o UAC uma vez. Recusado, nada muda: o agente
+  segue como estava, e o serviço já instalado (se houver) segue com o token dele.
+- **Como roda:**
+  - LocalService, início automático atrasado, SID próprio do serviço e só o privilégio de atravessar pastas;
+  - reinício automático depois de falha (1 min, 1 min, 5 min);
+  - Python e código próprios em `%ProgramFiles%\UniOver\presence` (dependências do `uv.lock` conferidas por
+    hash); nada roda de uma pasta que o usuário possa alterar.
+- **Credencial:** um token de presença (`uo_prs_...`) de escopo próprio, emitido pela API ao agente já pareado
+  (`POST /api/v1/devices/agents/<slug>/presence-token`, com o token de dispositivo).
+  - Abre só a rota `/api/v1/devices/agents/<slug>/presence`; não abre o canal do agente nem pede outro token.
+  - Nasce pendente e só vale de vez no primeiro uso. Assim, uma reinstalação com o UAC recusado não derruba o
+    serviço que já funciona.
+  - Fica em `%ProgramData%\UniOver\presence\token.bin`, cifrado com DPAPI de máquina. Quem o protege é a ACL da
+    pasta: administradores e SYSTEM, e o serviço só lê. Do processo do usuário ao passo elevado ele vai já
+    cifrado, num arquivo apagado logo depois; nunca vai em argumento, variável de ambiente ou log.
+- **Mensagem:** `presence.state.v1` (`contracts/agent`), a cada mudança e a cada 25 s. A API guarda o último
+  relato só em memória e o mostra na lista de aparelhos; ele some quando a conexão do serviço cai.
+- **Desinstalação:** `uniover-agent presence uninstall`. Para e apaga o serviço, os arquivos conhecidos de
+  `%ProgramData%\UniOver\presence` e a pasta do programa (sem seguir links), e depois tira o token na API.
+  Revogar o PC no app também invalida o token de presença e fecha a conexão dele.
+- **Diagnóstico:** o registro do serviço fica em `%ProgramData%\UniOver\presence\logs\presence.log`; o da
+  instalação, em `logs\presence-install.log` da pasta do agente.
+- **Ritmos** (opcionais, no `presence.json`): `report_seconds` (25), `poll_seconds` (5), `rejected_seconds`
+  (900) e `max_backoff_seconds` (60).
+
+### Roteiro de teste do serviço de presença
+
+Estes passos precisam de uma máquina real com Windows e de um PC já pareado.
+
+1. **UAC recusado.** Rode `uniover-agent presence install` e recuse o UAC. Esperado: "Permissão recusada. Nada
+   mudou neste PC.", `presence status` diz "não instalado" e o app segue igual.
+2. **Instalação.** Rode de novo e aceite. Esperado: `presence status` diz "no ar";
+   `sc.exe qc UniOverPresence` mostra `NT AUTHORITY\LocalService` e início `AUTO_START (DELAYED)`;
+   `icacls "%ProgramData%\UniOver\presence"` mostra só administradores, SYSTEM e `NT SERVICE\UniOverPresence`.
+3. **Sessão aberta e bloqueada.** Com o agente fechado (menu da bandeja), o app mostra "Ligado, programa
+   fechado". Bloqueie a tela (Win+L): "Ligado, tela bloqueada" em até 10 s.
+4. **Sem sessão.** Reinicie o PC e não entre no Windows. Esperado: em até 3 min o app mostra "Ligado, sem
+   sessão" e "Ligado há N min".
+5. **Agente de volta.** Entre no Windows. Esperado: o app volta a "Conectado agora" e a lista não mostra o
+   relato de presença por cima do agente.
+6. **Agente em outra sessão.** Com troca rápida de usuário, deixe a sessão do agente desconectada e entre com
+   outra conta. Esperado: "Ligado, tela bloqueada". Se o registro do serviço disser `agente unknown`, o
+   LocalService não enxerga a pasta da outra sessão nesta versão do Windows: anote a versão.
+7. **Revogação.** Revogue o PC no app. Esperado: o relato some, e o registro do serviço diz que a API recusou o
+   token.
+8. **Desinstalação.** Rode `uniover-agent presence uninstall` e aceite. Esperado: `presence status` diz "não
+   instalado", e não sobram `%ProgramFiles%\UniOver\presence` nem `%ProgramData%\UniOver\presence`.
 
 ## Atualização
 
@@ -1414,7 +1473,8 @@ nunca trazem token, `deviceCode`, cabeçalhos nem corpo completo (as bibliotecas
 - `adapters/`: `transport_ws`, `secret_store_keyring`, `pairing_http`, `system_clock`, `local_config`,
   `tv_remote_v2`, `tv_pairing` e dublês de teste.
 - `contracts/`: modelos e esquemas gerados, não editar.
-- `composition/`: a montagem dos adaptadores em `system`, `tv`, `pc`, `pairing`, `connection` e `maintenance`.
+- `composition/`: a montagem dos adaptadores em `system`, `tv`, `pc`, `pairing`, `connection`, `maintenance` e
+  `presence` (o serviço de presença e os comandos que o instalam).
 - `main.py`: ponto de entrada e linha de comando.
 
 Trocar de transporte (MQTT, depois) é trocar o adaptador: o núcleo não sabe que existe WebSocket.

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/presence.state.v1.schema.json",
+  "title": "presence.state.v1",
+  "description": "Serviço de presença para API, só pela rota de presença e com o token de presença: o estado do PC antes e depois do logon. Sai ao conectar, quando o estado muda e a cada intervalo, como batimento. É a única mensagem do canal de presença; a API nunca manda nada por ele. correlationId é nulo.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "presence.state.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "type": "null" },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["uptimeSeconds", "session", "agent", "serviceVersion"],
+      "properties": {
+        "uptimeSeconds": {
+          "description": "Segundos inteiros desde que o Windows ligou (`GetTickCount64`), como o `uptimeSeconds` do `agent.hello.v1`. A API calcula \"ligado desde\" com o próprio relógio e guarda só em memória.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 315360000
+        },
+        "session": {
+          "description": "A sessão do usuário no PC. `none`: ninguém entrou no Windows. `open`: há uma sessão ativa e desbloqueada. `locked`: há sessão, mas bloqueada ou desconectada (troca de usuário, RDP desconectado).",
+          "enum": ["none", "open", "locked"]
+        },
+        "agent": {
+          "description": "O agente da sessão. `running`: o agente pareado está no ar numa sessão. `stopped`: não está. `unknown`: o serviço não conseguiu saber.",
+          "enum": ["running", "stopped", "unknown"]
+        },
+        "serviceVersion": {
+          "description": "Versão do serviço de presença (o pacote e, depois do mais, o commit), para a manutenção: a atualização automática do agente não troca o serviço.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[0-9A-Za-z.+-]+$"
+        }
+      }
+    }
+  }
+}

@@ -13,6 +13,9 @@ public static class DeviceSecrets
 {
     public const string TokenPrefix = "uo_dev_";
 
+    /// <summary>Prefixo do token de presença (serviço de presença do PC): escopo só de presença, nunca abre o canal do agente.</summary>
+    public const string PresenceTokenPrefix = "uo_prs_";
+
     private const int SecretBytes = 32;
 
     /// <summary>Segredo do pareamento e o hash dele (SHA-256 dos 32 bytes).</summary>
@@ -55,16 +58,28 @@ public static class DeviceSecrets
     }
 
     /// <summary>Hash do token apresentado; nulo se não tem o formato de um token nosso (poupa a consulta ao banco).</summary>
-    public static byte[]? HashPresentedToken(string? token)
+    public static byte[]? HashPresentedToken(string? token) => HashPresented(token, TokenPrefix);
+
+    /// <summary>Token de presença novo e o hash dele (SHA-256 do texto inteiro, prefixo incluído).</summary>
+    public static (string Token, byte[] Hash) NewPresenceToken()
     {
-        if (string.IsNullOrWhiteSpace(token) || token.Length > 80 || !token.StartsWith(TokenPrefix, StringComparison.Ordinal))
+        var token = PresenceTokenPrefix + Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(SecretBytes));
+        return (token, HashToken(token));
+    }
+
+    /// <summary>Hash do token de presença apresentado; nulo se não tem o formato dele (um token de dispositivo também dá nulo).</summary>
+    public static byte[]? HashPresentedPresenceToken(string? token) => HashPresented(token, PresenceTokenPrefix);
+
+    private static byte[]? HashPresented(string? token, string prefix)
+    {
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 80 || !token.StartsWith(prefix, StringComparison.Ordinal))
         {
             return null;
         }
 
         try
         {
-            return Base64Url.DecodeFromChars(token.AsSpan(TokenPrefix.Length)).Length == SecretBytes ? HashToken(token) : null;
+            return Base64Url.DecodeFromChars(token.AsSpan(prefix.Length)).Length == SecretBytes ? HashToken(token) : null;
         }
         catch (FormatException)
         {
