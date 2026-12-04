@@ -47,7 +47,10 @@ def filter_offer_candidates(lines: list[str], extra_ranges: ExtraRanges = ()) ->
 
 
 def lan_host_addresses(use_ipv4: bool, use_ipv6: bool, extra_ranges: ExtraRanges = ()) -> list[str]:
-    """Oferece IPv4 privado, IPv6 ULA e endereços locais nas faixas extras configuradas.
+    """Oferece IPv4 privado e IPv6 ULA, ou só os endereços locais dentro das faixas extras.
+
+    Com faixas extras configuradas, a oferta tem somente os endereços locais dentro delas (de
+    qualquer interface, inclusive VPN); sem faixas, a seleção padrão abaixo.
 
     No lugar do `get_host_addresses` do `aioice`, que oferece todos (inclusive o IPv6 global, que é
     o endereço público do PC, e as interfaces de VPN, WSL e Hyper-V). As interfaces virtuais de
@@ -77,11 +80,9 @@ def lan_host_addresses(use_ipv4: bool, use_ipv6: bool, extra_ranges: ExtraRanges
                 target.append(address)
             if extra_ranges and _in_extra_ranges(address, extra_ranges):
                 extra.append(address)
-    hosts = physical or virtual
-    for address in extra:
-        if address not in hosts:
-            hosts.append(address)
-    return hosts
+    if extra_ranges:
+        return list(dict.fromkeys(extra))
+    return physical or virtual
 
 
 def _in_extra_ranges(text: str, extra_ranges: ExtraRanges) -> bool:
