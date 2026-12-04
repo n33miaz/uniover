@@ -1,18 +1,65 @@
 {
   "project": "tests/UniOver.IntegrationTests/UniOver.IntegrationTests.csproj",
+  "scope": [
+    "apps/api/**",
+    "contracts/shopping/**",
+    ".github/workflows/ci.yml",
+    ".github/scripts/api-partitions.json",
+    ".github/scripts/plan-api-parts.sh",
+    ".github/scripts/run-api-tests.sh",
+    ".github/scripts/check-api-parts.sh"
+  ],
+  "sharedPaths": [
+    "apps/api/**/Migrations/**",
+    "apps/api/src/Modules/*/*.Contracts/**"
+  ],
+  "restPaths": [
+    "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/**",
+    "apps/api/tests/UniOver.IntegrationTests/Audit/**",
+    "apps/api/tests/UniOver.IntegrationTests/Edge/**",
+    "apps/api/tests/UniOver.IntegrationTests/Guards/**",
+    "apps/api/tests/UniOver.IntegrationTests/Idempotency/**",
+    "apps/api/tests/UniOver.IntegrationTests/Messaging/**",
+    "apps/api/tests/UniOver.IntegrationTests/TestModule/**",
+    "apps/api/tests/UniOver.IntegrationTests/HostEndpointsTests.cs",
+    "apps/api/tests/UniOver.ArchitectureTests/**"
+  ],
   "parts": [
     {
       "name": "training",
-      "namespaces": ["UniOver.IntegrationTests.Training*"]
+      "namespaces": ["UniOver.IntegrationTests.Training*"],
+      "paths": [
+        "apps/api/src/Modules/Training/**",
+        "apps/api/tests/UniOver.Modules.Training.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Training/**"
+      ]
     },
     {
       "name": "identity",
-      "namespaces": ["UniOver.IntegrationTests.Identity*"]
+      "namespaces": ["UniOver.IntegrationTests.Identity*"],
+      "paths": [
+        "apps/api/src/Modules/Identity/**",
+        "apps/api/tests/UniOver.Modules.Identity.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Identity/**"
+      ]
     },
-    { "name": "tv", "namespaces": ["UniOver.IntegrationTests.Tv*"] },
+    {
+      "name": "tv",
+      "namespaces": ["UniOver.IntegrationTests.Tv*"],
+      "paths": [
+        "apps/api/src/Modules/Tv/**",
+        "apps/api/tests/UniOver.Modules.Tv.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Tv/**"
+      ]
+    },
     {
       "name": "pc-control",
-      "namespaces": ["UniOver.IntegrationTests.Devices.PcControl*"]
+      "namespaces": ["UniOver.IntegrationTests.Devices.PcControl*"],
+      "paths": [
+        "apps/api/src/Modules/Devices/**",
+        "apps/api/tests/UniOver.Modules.Devices.Tests/PcControl/**",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/**"
+      ]
     },
     {
       "name": "devices",
@@ -24,6 +71,26 @@
         "UniOver.IntegrationTests.Devices.Pairing*",
         "UniOver.IntegrationTests.Devices.RemoteCare*",
         "UniOver.IntegrationTests.Devices.Transport*"
+      ],
+      "paths": [
+        "apps/api/src/Modules/Devices/**",
+        "apps/api/tests/UniOver.Modules.Devices.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/**"
+      ],
+      "exclude": [
+        "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/**",
+        "apps/api/tests/UniOver.Modules.Devices.Tests/PcControl/**",
+        "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/**"
+      ]
+    },
+    {
+      "name": "shopping",
+      "namespaces": ["UniOver.IntegrationTests.Shopping*"],
+      "paths": [
+        "apps/api/src/Modules/Shopping/**",
+        "apps/api/tests/UniOver.Modules.Shopping.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Shopping/**",
+        "contracts/shopping/**"
       ]
     }
   ]
