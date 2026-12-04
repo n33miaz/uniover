@@ -77,6 +77,10 @@ class ScreenPeer(Protocol):
 
     def stop(self) -> None: ...
 
+    def stop_reported(self) -> bool:
+        """A sessão entregou ao app o aviso de que o dono parou a tela (`stopped`)?"""
+        ...
+
     async def wait(self) -> None:
         """Espera a medição acabar; levanta se ela falhou sem ter sido parada."""
         ...

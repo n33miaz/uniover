@@ -2557,6 +2557,9 @@ class FakeScreenPeer:
     def stop(self) -> None:
         self.stopped.set()
 
+    def stop_reported(self) -> bool:
+        return False
+
     async def wait(self) -> None:
         await self.exited.wait()
         self.reaped.set()

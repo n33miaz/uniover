@@ -36,6 +36,8 @@ class FakeScreen:
         self.offers: list[tuple[str, str, int, int]] = []
         self.viewings: list[ScreenViewing | None] = []
         self.stopped = asyncio.Event()
+        # O processo avisou que entregou ao app a parada pedida pelo dono.
+        self.reported = False
 
     async def accept_offer(
         self, sdp: str, token: str, ttl: int, lifetime: int, *, viewing: ScreenViewing | None = None
@@ -46,6 +48,9 @@ class FakeScreen:
 
     def stop(self) -> None:
         self.stopped.set()
+
+    def stop_reported(self) -> bool:
+        return self.reported
 
     async def wait(self) -> None:
         await self.stopped.wait()

@@ -889,7 +889,9 @@ class PcDirectService:
             reason = REASON_FAILED
         else:
             current = self._viewing
-            if current is not None:
+            # Só a sessão que entregou o `stopped` gasta a parada; a que saiu pelo prazo de vida
+            # (com o pedido chegando depois da última consulta) a deixa para a renovação.
+            if current is not None and peer.stop_reported():
                 try:
                     if current.hold.asked():
                         current.held = True

@@ -44,6 +44,9 @@ TRAY_ACK_TIMEOUT_SECONDS = 9.0
 _ACK_CHECK_INTERVAL_SECONDS = 0.05
 # O que o processo da tela responde ao agente quando recusa a oferta por falta do ícone.
 TRAY_UNAVAILABLE: Final = "tray_unavailable"
+# O que o processo da tela avisa ao agente (`{"k": ...}`) depois de entregar ao app a parada
+# pedida pelo dono: sem esse aviso, o pedido segue seguro para a renovação seguinte.
+STOP_DELIVERED: Final = "stopped"
 _ID_BYTES = 16
 _ID_CHARS = 2 * _ID_BYTES
 # O nome do aparelho vai logo depois do identificador, em UTF-8, completado com zeros.

@@ -9,7 +9,7 @@ import sys
 from collections.abc import Callable
 
 from uniover_agent.adapters.pc_screen_job import ScreenJob
-from uniover_agent.adapters.pc_screen_presence import TRAY_UNAVAILABLE
+from uniover_agent.adapters.pc_screen_presence import STOP_DELIVERED, TRAY_UNAVAILABLE
 from uniover_agent.adapters.process import exec_hidden
 from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports.pc_direct import DirectUnavailable, ScreenViewing
@@ -93,6 +93,7 @@ class ScreenProcess:
         self._job: ScreenJob | None = None
         self._stdout_task: asyncio.Task[None] | None = None
         self._last_error: ScreenWorkerError | None = None
+        self._stop_reported = False
 
     async def accept_offer(
         self,
@@ -279,6 +280,8 @@ class ScreenProcess:
                     data = json.loads(line)
                     if isinstance(data, dict) and data.get("k") == "error":
                         self._report_worker_error(data, startup=False)
+                    elif isinstance(data, dict) and data.get("k") == STOP_DELIVERED:
+                        self._stop_reported = True
 
     def stop(self) -> None:
         self._stopped = True
@@ -293,6 +296,9 @@ class ScreenProcess:
                 process.terminate()
         if self._stdout_task is not None:
             self._stdout_task.cancel()
+
+    def stop_reported(self) -> bool:
+        return self._stop_reported
 
     async def wait(self) -> None:
         if self._process is not None:

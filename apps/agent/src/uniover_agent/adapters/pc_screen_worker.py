@@ -28,6 +28,7 @@ from uniover_agent.adapters.pc_direct_aiortc import _load, create_local_answer, 
 from uniover_agent.adapters.pc_direct_network import is_lan_address
 from uniover_agent.adapters.pc_screen_monitors import Monitor, list_monitors
 from uniover_agent.adapters.pc_screen_presence import (
+    STOP_DELIVERED,
     STOP_OWNER,
     STOP_TRAY,
     TRAY_UNAVAILABLE,
@@ -282,7 +283,7 @@ class ScreenSession:
         self.channel: Any = None
         self.closed = asyncio.Event()
         self.tray_failure: dict[str, str] | None = None
-        # O aviso `stopped` do dono saiu para o app.
+        # O aviso `stopped` do dono saiu para o app (o agente então solta o pedido de parar).
         self.stop_delivered = False
         self.ready = asyncio.Event()
         self.buffer_low = asyncio.Event()
@@ -697,6 +698,8 @@ class ScreenSession:
             try:
                 if self.tray_failure is not None:
                     reply(self.tray_failure)
+                if self.stop_delivered:
+                    reply({"k": STOP_DELIVERED})
             finally:
                 if self.peer is not None:
                     await self.peer.close()

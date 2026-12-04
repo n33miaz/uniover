@@ -13,11 +13,13 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
 from uniover_agent.adapters import pc_screen_presence
 from uniover_agent.adapters.pc_screen_presence import (
+    STOP_DELIVERED,
     STOP_OWNER,
     STOP_TRAY,
     VIEWER_MAX_CHARS,
@@ -29,7 +31,7 @@ from uniover_agent.adapters.pc_screen_presence import (
     viewing_session,
 )
 from uniover_agent.adapters.pc_screen_process import ScreenProcess
-from uniover_agent.adapters.pc_screen_worker import Capture, Offer, ScreenSession
+from uniover_agent.adapters.pc_screen_worker import Capture, Offer, Probes, ScreenSession
 from uniover_agent.core.pc.devices import DeviceDecision
 from uniover_agent.core.pc.direct import DirectSettings
 from uniover_agent.core.tray_model import VIEWER_TOOLTIP_LIMIT, TrayInputs, view_of
@@ -159,7 +161,8 @@ async def test_a_reported_stop_releases_the_hold_before_the_next_offer(
     stopped = viewing_of(screens[0])
     keeper.asked.add(stopped.id)
 
-    screens[0].stopped.set()  # o worker reportou `stopped` e encerrou a sessão ativa
+    screens[0].reported = True  # o worker reportou `stopped` e encerrou a sessão ativa
+    screens[0].stopped.set()
     await settle()
     assert keeper.released == [stopped.id]
 
@@ -167,6 +170,47 @@ async def test_a_reported_stop_releases_the_hold_before_the_next_offer(
     fresh = viewing_of(screens[1])
     assert fresh.id != stopped.id
     assert keeper.kept == [stopped.id, fresh.id]
+
+
+async def test_a_stop_after_the_last_poll_of_a_session_that_ran_out_reaches_the_renewal(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    """O processo da tela chega ao prazo de vida e sai normalmente, sem avisar `stopped`; o dono
+    clica entre a última consulta dele e o fim: a renovação ainda para antes de um quadro."""
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    first = viewing_of(screens[0])
+
+    keeper.asked.add(first.id)  # o clique cai depois da última consulta do processo
+    screens[0].stopped.set()  # fim pelo prazo de vida: saída normal, sem `stopped`
+    await settle()
+    assert keeper.released == []  # a parada não foi entregue: segue segura
+
+    await screen_offer(lab, "tela-2")  # a renovação do app
+    renewal = viewing_of(screens[1])
+    assert renewal.id == first.id
+    assert keeper.kept == [first.id]
+
+    # O processo da renovação consulta o mesmo pedido antes do primeiro quadro.
+    screen, channel = session("192.168.1.6")
+    screen.authorized = True
+    screen.ready.set()
+    channel.message(k="s.get")
+
+    def capture(_request: Any, _previous: int | None) -> Capture:
+        pytest.fail("nenhum quadro sai depois da parada do dono")
+
+    reason: list[str | None] = [STOP_OWNER if renewal.id in keeper.asked else None]
+    await asyncio.wait_for(screen.stream(capture, lambda: 0, stopping_viewing(reason)), timeout=2)
+    assert channel.sent == [json.dumps({"k": "s.state", "state": "stopped"})]
+
+    # Entregue a parada, a visualização se solta e o pedido seguinte começa outra.
+    screens[1].reported = True
+    screens[1].stopped.set()
+    await settle()
+    assert keeper.released == [first.id]
+    await screen_offer(lab, "tela-3")
+    assert viewing_of(screens[2]).id != first.id
 
 
 async def test_a_failed_stop_check_is_logged_without_the_exception_message(
@@ -179,6 +223,7 @@ async def test_a_failed_stop_check_is_logged_without_the_exception_message(
     keeper.failed.add(stopped.id)
     caplog.set_level(logging.DEBUG)
 
+    screens[0].reported = True
     screens[0].stopped.set()
     await settle()
 
@@ -325,6 +370,52 @@ async def test_the_owner_stop_tells_the_app_and_closes_without_another_frame() -
     assert screen.closed.is_set()
     assert channel.sent[-1] == json.dumps({"k": "s.state", "state": "stopped"})
     assert texts(channel.sent).count({"k": "s.state", "state": "stopped"}) == 1
+
+
+@pytest.mark.parametrize(("stop", "delivered"), [(STOP_OWNER, True), (STOP_TRAY, False)])
+async def test_the_worker_tells_the_agent_only_when_the_owner_stop_reached_the_app(
+    monkeypatch: pytest.MonkeyPatch, stop: str, delivered: bool
+) -> None:
+    screen, channel = session("192.168.1.6")
+    screen.peer.close = AsyncMock()
+
+    async def answer(_sdp: str) -> str:
+        return "resposta"
+
+    monkeypatch.setattr(screen, "answer", answer)
+    replies: list[dict[str, str]] = []
+
+    def reply(data: dict[str, str]) -> None:
+        replies.append(data)
+        channel.message(k="auth", token="bilhete-de-teste")
+
+    offer = Offer.parse(worker_offer(token="bilhete-de-teste"))
+    await asyncio.wait_for(
+        screen.run(offer, asyncio.Event(), reply, stopping_viewing([stop]), Probes()), timeout=2
+    )
+
+    assert replies[0] == {"sdp": "resposta"}
+    assert ({"k": STOP_DELIVERED} in replies) is delivered
+    if delivered:
+        assert replies[-1] == {"k": STOP_DELIVERED}
+
+
+@pytest.mark.parametrize(
+    ("lines", "reported"),
+    [
+        ([b'{"sdp": "resposta-sdp"}\n', b'{"k": "stopped"}\n'], True),
+        ([b'{"sdp": "resposta-sdp"}\n'], False),
+    ],
+    ids=["parada-entregue", "fim-pelo-prazo"],
+)
+async def test_the_screen_process_knows_whether_the_stop_was_delivered(
+    monkeypatch: pytest.MonkeyPatch, lines: list[bytes], reported: bool
+) -> None:
+    patch_worker_process(monkeypatch, FakeSubprocess(stdout_lines=lines))
+    process = ScreenProcess()
+    await process.accept_offer("sdp", "token", 10, 60)
+    await process.wait()
+    assert process.stop_reported() is reported
 
 
 async def test_a_vanished_tray_closes_without_claiming_the_owner_stopped() -> None:
