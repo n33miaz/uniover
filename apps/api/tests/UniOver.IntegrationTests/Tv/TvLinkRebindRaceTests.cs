@@ -237,7 +237,9 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
             response.EnsureSuccessStatusCode();
         }
 
-        (await db.Tvs.Where(tv => tv.Id == tvId).Select(tv => tv.AgentSlug).SingleAsync(ct)).Should().Be(app.Agent.Slug);
+        var finalTv = await db.Tvs.Where(tv => tv.Id == tvId).SingleAsync(ct);
+        finalTv.AgentSlug.Should().Be(app.Agent.Slug);
+        finalTv.AutoMaintenanceEnabled.Should().BeTrue("o estado de manutenção da TV deve acompanhar o agente vencedor");
         // Cada troca reconcilia os dois computadores a partir do vínculo confirmado: repetir o mesmo valor é inofensivo,
         // mas nenhum valor contrário ao vínculo final pode chegar depois.
         (await MaintenanceMessagesAsync(app, connectionA)).Should().NotBeEmpty().And.OnlyContain(enabled => enabled);
