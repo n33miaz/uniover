@@ -14,6 +14,7 @@ import { problemOf } from '../auth/api-problem';
 import { APP_CONFIG } from '../config/app-config';
 import { PcAvailability } from '../modules/pc-availability';
 import { SessionState } from '../session/session-state';
+import { ClientTelemetry } from '../telemetry/client-telemetry';
 import { DirectUsage } from './direct-usage';
 
 /** A capacidade que o agente do PC declara quando oferece o canal direto (WebRTC). */
@@ -316,6 +317,63 @@ export function offerRefusalOf(error: unknown): DirectOfferRefusal | null {
   }
 }
 
+/** Em que passo da abertura do canal a falha aconteceu. */
+export type DirectOpenStage =
+  | 'setup'
+  | 'local-offer'
+  | 'offer'
+  | 'remote-answer'
+  | 'channels'
+  | 'auth-send'
+  | 'ready'
+  | 'clock';
+
+/**
+ * Por que o canal direto não abriu. Lista fechada (vai para a telemetria: nunca leva mensagem de erro, oferta, resposta nem
+ * token). Os nomes que já existem na tela do PC (`ScreenFailureCause`) são os mesmos.
+ */
+export type DirectOpenCause =
+  | DirectOfferRefusal
+  | 'offer-network'
+  | 'offer-session'
+  | 'offer-unavailable'
+  | 'offer-failed'
+  | 'access-lost'
+  | 'setup'
+  | 'local-offer'
+  | 'remote-answer'
+  | 'auth-send'
+  | 'open-timeout'
+  | 'start-timeout'
+  | 'clock-timeout';
+
+/** A causa de uma falha de abertura, pelo erro e pelo passo em que ele aconteceu. */
+export function directOpenCauseOf(error: unknown, stage: DirectOpenStage): DirectOpenCause {
+  switch (stage) {
+    case 'setup':
+    case 'local-offer':
+    case 'remote-answer':
+    case 'auth-send':
+      return stage;
+    case 'channels':
+      return 'open-timeout';
+    case 'ready':
+      return 'start-timeout';
+    case 'clock':
+      return 'clock-timeout';
+    case 'offer': {
+      if (isDirectRevoked(error)) return 'access-lost';
+      const refusal = offerRefusalOf(error);
+      if (refusal) return refusal;
+      const problem = problemOf(error);
+      if (problem === null) return 'offer-failed';
+      if (problem.isNetwork) return 'offer-network';
+      if (problem.status === 401) return 'offer-session';
+      return problem.status >= 500 ? 'offer-unavailable' : 'offer-failed';
+    }
+  }
+}
+
 /** Um erro que a tela já sabe traduzir (`pcFailureOf`): o canal fala a língua das respostas da API. */
 function failureFor(code: string | undefined): HttpErrorResponse {
   switch (code) {
@@ -363,6 +421,7 @@ export class DirectChannel {
   private readonly signaling = inject(DirectSignaling);
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly usage = inject(DirectUsage);
+  private readonly telemetry = inject(ClientTelemetry);
 
   /** Quem quer o canal aberto agora (a tela do PC, a da TV): ele só fecha de vez quando não sobra ninguém. */
   private readonly owners = new Set<DirectOwner>();
@@ -438,6 +497,9 @@ export class DirectChannel {
   /** A recusa de permissão ou de aparelho da última tentativa de abrir o canal do PC (`null` quando aceito ou em outra falha). */
   private readonly offerRefusal = signal<DirectOfferRefusal | null>(null);
   readonly pcOfferRefusal = this.offerRefusal.asReadonly();
+  /** A causa da última falha de abertura do canal do PC (`null` quando abriu ou ainda não falhou). */
+  private readonly openFailure = signal<DirectOpenCause | null>(null);
+  readonly pcOpenFailure = this.openFailure.asReadonly();
   /** Por onde os comandos saem agora, para o ponto de estado da tela. */
   readonly mode = computed<'direct' | 'cloud'>(() => (this.open() ? 'direct' : 'cloud'));
   /** O último tempo de ida e volta medido no canal (ms), ou `null`. */
@@ -823,6 +885,7 @@ export class DirectChannel {
     this.connecting = true;
     const account = this.account;
     let link: Link | null = null;
+    let stage: DirectOpenStage = 'setup';
     try {
       const connection = factory();
       const pointer = connection.createDataChannel('pointer', {
@@ -845,7 +908,11 @@ export class DirectChannel {
       await gatherDirectIce(connection);
       if (this.link !== link || this.session.accountId() !== account) return;
       const sdp = connection.localDescription?.sdp;
-      if (!sdp) throw new Error('sem oferta');
+      if (!sdp) {
+        stage = 'local-offer';
+        throw new Error('sem oferta');
+      }
+      stage = 'offer';
       const answer = await this.signaling.offer(sdp, {
         scopes: [...desired],
         tvId: link.tvId,
@@ -856,8 +923,13 @@ export class DirectChannel {
         return;
       }
       link.sessionId = answer.sessionId;
-      if (desired.has('pc') && this.owners.has('pc')) this.offerRefusal.set(null);
+      if (desired.has('pc') && this.owners.has('pc')) {
+        this.offerRefusal.set(null);
+        this.openFailure.set(null);
+      }
+      stage = 'remote-answer';
       await connection.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+      stage = 'channels';
       await this.opened(link);
       if (this.link !== link) return;
       const ready = new Promise<void>((resolve) => {
@@ -866,25 +938,37 @@ export class DirectChannel {
       this.lifeSeconds = 0;
       this.channelTypes = new Set();
       link.authSent = true;
+      stage = 'auth-send';
       link.input.send(
         JSON.stringify({ k: 'auth', tok: answer.token, cs: this.cloudSeq, ce: this.cloudEpoch }),
       );
+      stage = 'ready';
       await Promise.race([
         ready,
         pause(OPEN_TIMEOUT_MS).then(() => Promise.reject(new Error('sem ready'))),
       ]);
       if (this.link !== link) return;
       // O agente só aceita entrada depois de firmar a escala de relógio com dois sinais de vida; o canal só vale daqui.
+      stage = 'clock';
       await this.syncClock(link);
       if (this.link !== link) return;
       // Uma resposta sem a lista (uma API de antes do escopo) é só do PC, como sempre foi.
       this.grantedScopes.set(answer.scopes ?? ['pc']);
+      this.openFailure.set(null);
       this.onOpen(this.lifeSeconds);
     } catch (error) {
       if ((link !== null && this.link !== link) || this.session.accountId() !== account) return;
       const refusal = offerRefusalOf(error);
       if (desired.has('pc') && this.owners.has('pc')) {
         this.offerRefusal.set(refusal);
+        const cause = directOpenCauseOf(error, stage);
+        this.openFailure.set(cause);
+        this.telemetry.record({
+          kind: 'command-failure',
+          module: 'pc',
+          code: `direct.${cause}`,
+          transport: 'direct',
+        });
       }
       if (isDirectRevoked(error) || (refusal === 'forbidden' && !desired.has('pc'))) {
         this.markRevoked();
