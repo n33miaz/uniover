@@ -585,6 +585,64 @@ describe('DirectChannel closing for access reasons', () => {
     expect(signaling.offer).toHaveBeenCalledTimes(2);
   });
 
+  it('cancels a deferred retry when the peer is replaced during negotiation', async () => {
+    const { channel, signaling, connections, pc } = setup();
+    channel.setTvTarget(tvTarget());
+    channel.start('pc');
+    channel.start('tv');
+    pc.set(pcStatus());
+    try {
+      await vi.waitFor(() => expect(connections[0]?.remoteDescription).toBeTruthy());
+      const first = connections[0]!;
+      first.channel('pointer').open();
+      first.channel('input').open();
+      await vi.waitFor(() => expect(first.channel('input').last('auth')).toBeDefined());
+
+      channel.retryNow();
+      first.channel('input').receive({ k: 'bye', r: 'replaced' });
+      await vi.waitFor(() => expect(signaling.close).toHaveBeenCalled());
+
+      await vi.waitFor(() => expect(connections).toHaveLength(1));
+      expect(signaling.offer).toHaveBeenCalledTimes(1);
+    } finally {
+      channel.stop('pc');
+      channel.stop('tv');
+    }
+  });
+
+  it('cancels a deferred retry after revocation and reconnects only after reopening', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { channel, signaling, connections, pc } = setup();
+    channel.setTvTarget(tvTarget());
+    channel.start('pc');
+    channel.start('tv');
+    pc.set(pcStatus());
+    try {
+      await vi.waitFor(() => expect(connections[0]?.remoteDescription).toBeTruthy());
+      const first = connections[0]!;
+      first.channel('pointer').open();
+      first.channel('input').open();
+      await vi.waitFor(() => expect(first.channel('input').last('auth')).toBeDefined());
+
+      channel.retryNow();
+      first.channel('input').receive({ k: 'bye', r: 'revoked' });
+      await vi.advanceTimersByTimeAsync(120_000);
+
+      expect(connections).toHaveLength(1);
+      expect(signaling.offer).toHaveBeenCalledTimes(1);
+
+      channel.stop('pc');
+      channel.stop('tv');
+      channel.start('pc');
+      await vi.advanceTimersByTimeAsync(10);
+
+      await vi.waitFor(() => expect(connections).toHaveLength(2));
+      expect(signaling.offer).toHaveBeenCalledTimes(2);
+    } finally {
+      channel.stop('pc');
+    }
+  });
+
   it('does not try again by itself after revoked', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const { channel, connections } = setup();

@@ -542,6 +542,9 @@ export class DirectChannel {
 
   /** A tela da TV diz qual TV quer controlar pelo canal e se ela pode agora; o canal abre (ou refaz) com o escopo da TV. */
   setTvTarget(target: DirectTvTarget | null): void {
+    if (this.link !== null && this.link.tvId !== (target?.tvId ?? null)) {
+      this.retryPending = false;
+    }
     this.tvTarget.set(target);
   }
 
@@ -645,7 +648,7 @@ export class DirectChannel {
 
   /** Pede uma nova tentativa imediata (por exemplo, logo depois que este aparelho foi aprovado no PC). */
   retryNow(): void {
-    if (!this.owners.has('pc')) return;
+    if (!this.owners.has('pc') || this.suspended || this.revoked) return;
     // Se a oferta ainda está abrindo, espera saber se ela concedeu o escopo do PC.
     if (this.connecting) {
       this.retryPending = true;
@@ -889,10 +892,21 @@ export class DirectChannel {
     } finally {
       this.connecting = false;
       this.readyWaiter = null;
-      if (this.retryPending) {
+      if (
+        this.retryPending &&
+        this.session.accountId() === account &&
+        !this.revoked &&
+        !this.suspended &&
+        this.owners.has('pc') &&
+        (link === null || this.link === link) &&
+        (link === null || link.tvId === (this.tvTarget()?.tvId ?? null))
+      ) {
         this.retryPending = false;
         this.retryNow();
-      } else if (this.open()) {
+      } else {
+        this.retryPending = false;
+      }
+      if (this.open()) {
         // Uma tela abriu enquanto este canal negociava: se ela quer algo que ele não pediu, refaz agora.
         queueMicrotask(() => this.evaluate());
       } else if (link !== null && this.link !== link) {
@@ -1112,6 +1126,7 @@ export class DirectChannel {
       readonly peer?: boolean;
     },
   ): void {
+    this.retryPending = false;
     const link = this.link;
     if (link === null) return;
     this.link = null;
@@ -1196,6 +1211,7 @@ export class DirectChannel {
   }
 
   private markRevoked(): void {
+    this.retryPending = false;
     this.revoked = true;
     this.revokedAtExpiry = this.session.expiresAt();
   }
