@@ -637,18 +637,8 @@ class PcDirectService:
                 device_id,
                 parent_session_id,
             )
-        if not granted or not granted <= KNOWN_SCOPES:
-            raise DirectRefused(REFUSED_UNAVAILABLE, "unsupported_scopes")
-        if SCOPE_TV in granted and self._tv is None:
-            # A API só oferece o escopo a quem declarou `tv.rtc.v1`; chegar aqui é uma configuração
-            # que mudou no meio: a TV segue pela nuvem.
-            raise DirectRefused(REFUSED_UNAVAILABLE)
-        if SCOPE_PC in granted and self._devices is not None:
-            self._check_device(device_id, device_name)
-        settings = self._settings
-        lifetime = settings.max_lifetime_seconds
-        if max_lifetime_seconds is not None:
-            lifetime = min(lifetime, float(max_lifetime_seconds))
+        self._check_offer_scopes(granted, device_id, device_name)
+        lifetime = self._offer_lifetime(max_lifetime_seconds)
         async with self._lifecycle:
             if self._was_closed(session_id):
                 raise DirectRefused(REFUSED_CLOSED)
@@ -658,28 +648,15 @@ class PcDirectService:
                     REASON_REPLACED,
                     notify=self._has_tv_sum(self._current),
                 )
-            now = self._monotonic()
-            session = _Session(
-                id=session_id,
-                token=token,
-                created=now,
-                token_deadline=now + ttl_seconds,
-                lifetime=lifetime,
-                clock=ClockOffset(monotonic=self._monotonic),
-                input_rate=_Rate(settings.max_input_per_second),
-                press_rate=_Bucket(
-                    settings.max_presses_per_second,
-                    max(settings.max_press_burst, MAX_PRESSES_PER_REQUEST),
-                ),
-                text_rate=_Rate(settings.max_text_chars_per_second),
-                release_rate=_Rate(settings.max_release_per_second),
-                pointer_rate=_Rate(settings.max_pointer_per_second),
-                tv_rate=_Rate(settings.max_tv_per_second),
-                scopes=granted,
+            session = self._new_session(
+                session_id,
+                token,
+                ttl_seconds,
+                lifetime,
+                granted,
                 ticket=ticket,
                 device_id=device_id,
                 device_name=device_name,
-                last_rx=now,
             )
             self._current = session
             session.peer = self._factory(
@@ -691,26 +668,88 @@ class PcDirectService:
                     ),
                 )
             )
-            try:
-                # Com prazo: negociação que não termina nunca prende o `lifecycle`.
-                answer = await asyncio.wait_for(
-                    session.peer.accept_offer(sdp), settings.accept_timeout_seconds
-                )
-            except DirectUnavailable:
-                await self._finish(session, REASON_FAILED, notify=False)
-                raise DirectRefused(REFUSED_UNAVAILABLE) from None
-            except Exception:
-                # Nunca o SDP nem o motivo da biblioteca: só que falhou (ou passou do prazo).
-                _log.warning(
-                    "oferta do canal direto recusada (a negociação falhou ou passou do prazo)"
-                )
-                await self._finish(session, REASON_FAILED, notify=False)
-                raise DirectRefused(REFUSED_FAILED) from None
+            answer = await self._accept_offer(session, sdp)
             if session.closed:
                 # Mandaram fechar enquanto a oferta era atendida: a resposta não serve a ninguém.
                 raise DirectRefused(REFUSED_CLOSED)
             session.watchdog = asyncio.create_task(self._watch(session))
             return answer
+
+    def _check_offer_scopes(
+        self, granted: frozenset[str], device_id: str | None, device_name: str | None
+    ) -> None:
+        """Recusa a oferta cujos escopos o agente não atende, ou o aparelho não aprovado."""
+        if not granted or not granted <= KNOWN_SCOPES:
+            raise DirectRefused(REFUSED_UNAVAILABLE, "unsupported_scopes")
+        if SCOPE_TV in granted and self._tv is None:
+            # A API só oferece o escopo a quem declarou `tv.rtc.v1`; chegar aqui é uma configuração
+            # que mudou no meio: a TV segue pela nuvem.
+            raise DirectRefused(REFUSED_UNAVAILABLE)
+        if SCOPE_PC in granted and self._devices is not None:
+            self._check_device(device_id, device_name)
+
+    def _offer_lifetime(self, max_lifetime_seconds: int | None) -> float:
+        """A vida do canal: o teto do agente, ou o prazo menor que a API pediu."""
+        lifetime = self._settings.max_lifetime_seconds
+        if max_lifetime_seconds is not None:
+            lifetime = min(lifetime, float(max_lifetime_seconds))
+        return lifetime
+
+    def _new_session(  # noqa: PLR0913 - a sessão leva o token, os prazos e o aparelho
+        self,
+        session_id: str,
+        token: str,
+        ttl_seconds: int,
+        lifetime: float,
+        granted: frozenset[str],
+        *,
+        ticket: str | None,
+        device_id: str | None,
+        device_name: str | None,
+    ) -> _Session:
+        """Monta a sessão do canal com os tetos de taxa das configurações."""
+        settings = self._settings
+        now = self._monotonic()
+        return _Session(
+            id=session_id,
+            token=token,
+            created=now,
+            token_deadline=now + ttl_seconds,
+            lifetime=lifetime,
+            clock=ClockOffset(monotonic=self._monotonic),
+            input_rate=_Rate(settings.max_input_per_second),
+            press_rate=_Bucket(
+                settings.max_presses_per_second,
+                max(settings.max_press_burst, MAX_PRESSES_PER_REQUEST),
+            ),
+            text_rate=_Rate(settings.max_text_chars_per_second),
+            release_rate=_Rate(settings.max_release_per_second),
+            pointer_rate=_Rate(settings.max_pointer_per_second),
+            tv_rate=_Rate(settings.max_tv_per_second),
+            scopes=granted,
+            ticket=ticket,
+            device_id=device_id,
+            device_name=device_name,
+            last_rx=now,
+        )
+
+    async def _accept_offer(self, session: _Session, sdp: str) -> str:
+        """Aplica a oferta ao par e devolve a resposta SDP; se falhar, encerra a sessão."""
+        peer = session.peer
+        assert peer is not None  # noqa: S101 - o par é criado logo antes
+        try:
+            # Com prazo: negociação que não termina nunca prende o `lifecycle`.
+            return await asyncio.wait_for(
+                peer.accept_offer(sdp), self._settings.accept_timeout_seconds
+            )
+        except DirectUnavailable:
+            await self._finish(session, REASON_FAILED, notify=False)
+            raise DirectRefused(REFUSED_UNAVAILABLE) from None
+        except Exception:
+            # Nunca o SDP nem o motivo da biblioteca: só que falhou (ou passou do prazo).
+            _log.warning("oferta do canal direto recusada (a negociação falhou ou passou do prazo)")
+            await self._finish(session, REASON_FAILED, notify=False)
+            raise DirectRefused(REFUSED_FAILED) from None
 
     async def _open_screen(  # noqa: PLR0913, PLR0917 - os campos da oferta de tela
         self,
@@ -739,43 +778,65 @@ class PcDirectService:
                 if disconnects != self._screen_disconnects:
                     raise DirectRefused(REFUSED_CLOSED, "api_disconnected")
                 self._check_screen_offer(session_id, device_id, parent_session_id)
-            parent_id = parent_session_id
             peer = factory()
             screen = (session_id, peer)
             self._screen = screen
             lifetime = min(
                 lifetime_seconds or SCREEN_MAX_LIFETIME_SECONDS, SCREEN_MAX_LIFETIME_SECONDS
             )
-            deadline = asyncio.timeout(self._settings.accept_timeout_seconds)
-            try:
-                async with deadline:
-                    answer = await peer.accept_offer(sdp, token, ttl_seconds, lifetime)
-                if self._screen is not screen:
-                    raise DirectRefused(REFUSED_CLOSED, self._interrupted_reason(disconnects))
-                self._screen_parent = parent_id
-            except (Exception, asyncio.CancelledError) as error:
-                timed_out = isinstance(error, TimeoutError) and deadline.expired()
-                # Conferido antes de parar a tela: se alguém a parou no meio da oferta, é a causa.
-                interrupted = self._screen is not screen
-                if timed_out:
-                    if interrupted:
-                        raise DirectRefused(
-                            REFUSED_CLOSED, self._interrupted_reason(disconnects)
-                        ) from None
-                    self._record_screen_timeout()
-                self._stop_screen(session_id)
-                if isinstance(error, (DirectRefused, asyncio.CancelledError)):
-                    raise
-                unavailable = isinstance(error, DirectUnavailable)
-                if interrupted:
-                    reason = self._interrupted_reason(disconnects)
-                else:
-                    reason = _peer_failure_reason(unavailable, timed_out)
-                raise DirectRefused(
-                    REFUSED_UNAVAILABLE if unavailable else REFUSED_FAILED, reason
-                ) from None
+            answer = await self._negotiate_screen(
+                screen, sdp, token, ttl_seconds, lifetime, disconnects
+            )
+            self._screen_parent = parent_session_id
             self._spawn(self._watch_screen(screen))
             return answer
+
+    async def _negotiate_screen(  # noqa: PLR0913, PLR0917 - a oferta e o contexto da tela
+        self,
+        screen: tuple[str, ScreenPeer],
+        sdp: str,
+        token: str,
+        ttl_seconds: int,
+        lifetime: int,
+        disconnects: int,
+    ) -> str:
+        """Faz o aperto de mão com o processo da tela; se falhar, para a tela."""
+        peer = screen[1]
+        deadline = asyncio.timeout(self._settings.accept_timeout_seconds)
+        try:
+            async with deadline:
+                answer = await peer.accept_offer(sdp, token, ttl_seconds, lifetime)
+            if self._screen is not screen:
+                raise DirectRefused(REFUSED_CLOSED, self._interrupted_reason(disconnects))
+        except (Exception, asyncio.CancelledError) as error:
+            raise self._screen_offer_failure(screen, error, deadline, disconnects) from None
+        return answer
+
+    def _screen_offer_failure(
+        self,
+        screen: tuple[str, ScreenPeer],
+        error: BaseException,
+        deadline: asyncio.Timeout,
+        disconnects: int,
+    ) -> BaseException:
+        """Traduz a falha da oferta de tela na recusa certa e para a tela. Devolve o que lançar."""
+        session_id = screen[0]
+        timed_out = isinstance(error, TimeoutError) and deadline.expired()
+        # Conferido antes de parar a tela: se alguém a parou no meio da oferta, é a causa.
+        interrupted = self._screen is not screen
+        if timed_out:
+            if interrupted:
+                return DirectRefused(REFUSED_CLOSED, self._interrupted_reason(disconnects))
+            self._record_screen_timeout()
+        self._stop_screen(session_id)
+        if isinstance(error, (DirectRefused, asyncio.CancelledError)):
+            return error
+        unavailable = isinstance(error, DirectUnavailable)
+        if interrupted:
+            reason = self._interrupted_reason(disconnects)
+        else:
+            reason = _peer_failure_reason(unavailable, timed_out)
+        return DirectRefused(REFUSED_UNAVAILABLE if unavailable else REFUSED_FAILED, reason)
 
     def _record_screen_timeout(self) -> None:
         """Anota no diagnóstico que a tela não abriu no prazo."""
