@@ -213,11 +213,16 @@ def close_tray_handle(handle: Any) -> None:
 
 async def _await_ack(kernel: Any, ack: wintypes.HANDLE) -> bool:
     deadline = time.monotonic() + TRAY_ACK_TIMEOUT_SECONDS
-    while time.monotonic() < deadline and _tray_alive(kernel):
-        if kernel.WaitForSingleObject(ack, 0) == _WAIT_OBJECT_0:
+    while time.monotonic() < deadline:
+        if not _tray_alive(kernel):
+            return False
+        remaining_ms = max(0, round((deadline - time.monotonic()) * 1000))
+        wait_ms = min(round(_ACK_CHECK_INTERVAL_SECONDS * 1000), remaining_ms)
+        if wait_ms <= 0:
+            return False
+        outcome = await asyncio.to_thread(kernel.WaitForSingleObject, ack, wait_ms)
+        if outcome == _WAIT_OBJECT_0:
             return True
-        # Só a pausa é assíncrona. Ao cancelar, nenhuma outra tarefa usa o handle.
-        await asyncio.sleep(_ACK_CHECK_INTERVAL_SECONDS)
     return False
 
 
