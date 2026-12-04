@@ -47,9 +47,40 @@ class FakeClock(Clock):
         await asyncio.sleep(0)
 
 
+GUARD_SECONDS = 5.0  # só evita travar a suíte se o laço quebrar; não é espera de comportamento
+
+
+class StepClock(FakeClock):
+    """Relógio que prende cada espera até o teste liberar, marcando a chegada da próxima.
+
+    Cada `sleep` avisa que o laço terminou a leitura e o envio anteriores; só segue quando o
+    teste libera. Assim o teste conduz uma rodada por vez, sem esperar tempo fixo.
+    """
+
+    def __init__(self, fixed: datetime | None = None) -> None:
+        super().__init__(fixed)
+        self._arrived: asyncio.Queue[None] = asyncio.Queue()
+        self._released: asyncio.Queue[None] = asyncio.Queue()
+
+    async def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self._arrived.put_nowait(None)
+        await self._released.get()
+
+    async def wait_idle(self) -> None:
+        """Espera o laço voltar a dormir (leitura inicial ou rodada concluída)."""
+        await asyncio.wait_for(self._arrived.get(), timeout=GUARD_SECONDS)
+
+    async def step(self) -> None:
+        """Libera uma rodada e espera ela terminar."""
+        self._released.put_nowait(None)
+        await self.wait_idle()
+
+
 class FakeTransport(Transport):
     def __init__(self) -> None:
         self.sent: list[dict[str, Any]] = []
+        self.attempts = 0
         self.error: Exception | None = None
         self._connected = False
 
@@ -57,6 +88,7 @@ class FakeTransport(Transport):
         self._connected = True
 
     async def send(self, message: dict[str, Any]) -> None:
+        self.attempts += 1
         if self.error is not None:
             raise self.error
         self.sent.append(message)
@@ -286,8 +318,8 @@ class TestUpdateBody:
 
 class TestUpdateStatusWatcher:
     @pytest.fixture
-    def clock(self) -> FakeClock:
-        return FakeClock(fixed=datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC))
+    def clock(self) -> StepClock:
+        return StepClock(fixed=datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC))
 
     @pytest.fixture
     def transport(self) -> FakeTransport:
@@ -308,34 +340,35 @@ class TestUpdateStatusWatcher:
     ) -> UpdateStatusWatcher:
         return UpdateStatusWatcher(source, transport, envelopes, clock, interval=0.01)
 
-    async def test_initial_read(
-        self, watcher: UpdateStatusWatcher, source: FakeUpdateSource
-    ) -> None:
-        # Primeira leitura acontece no construtor via run()
+    @pytest.fixture
+    async def running(self, watcher: UpdateStatusWatcher, clock: StepClock) -> AsyncIterator[None]:
+        """Inicia o laço e só entrega o controle depois da leitura inicial."""
         task = asyncio.create_task(watcher.run())
-        await asyncio.sleep(0.05)  # espera uma poll
-        task.cancel()
         try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        assert source.read_count >= 1
+            await clock.wait_idle()
+            yield
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    async def test_initial_read(
+        self, running: None, source: FakeUpdateSource, transport: FakeTransport, clock: StepClock
+    ) -> None:
+        # O laço só chega à primeira espera depois de ler o estado inicial.
+        assert source.read_count == 1
+        assert transport.attempts == 0
+        assert clock.sleeps == [0.01]
 
     async def test_sends_on_change(
-        self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport
+        self,
+        running: None,
+        source: FakeUpdateSource,
+        transport: FakeTransport,
+        clock: StepClock,
     ) -> None:
-        task = asyncio.create_task(watcher.run())
-        await asyncio.sleep(0.05)  # primeira poll
-
-        # Muda o estado
         source.set_data({"outcome": "updated", "latestSha": "abc123" + "0" * 34})
-        await asyncio.sleep(0.05)  # segunda poll
-
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        await clock.step()
 
         assert len(transport.sent) == 1
         msg = transport.sent[0]
@@ -343,32 +376,42 @@ class TestUpdateStatusWatcher:
         assert msg["body"]["outcome"] == "updated"
 
     async def test_no_send_when_unchanged(
-        self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport
+        self,
+        running: None,
+        source: FakeUpdateSource,
+        transport: FakeTransport,
+        clock: StepClock,
     ) -> None:
-        task = asyncio.create_task(watcher.run())
-        await asyncio.sleep(0.1)  # várias polls sem mudança
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        assert len(transport.sent) == 0
+        for _ in range(3):
+            await clock.step()
+        assert source.read_count == 4  # leitura inicial + 3 rodadas, todas sem mudança
+        assert transport.attempts == 0
 
     async def test_transport_error_does_not_crash(
-        self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport
+        self,
+        running: None,
+        source: FakeUpdateSource,
+        transport: FakeTransport,
+        clock: StepClock,
     ) -> None:
         transport.error = TransportError("falha")
         source.set_data({"outcome": "updated"})
 
-        task = asyncio.create_task(watcher.run())
-        await asyncio.sleep(0.05)
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        # Não deve derrubar o laço
-        assert True
+        await clock.step()
+        # O erro de transporte foi de fato exercitado e nada chegou ao destino.
+        assert transport.attempts == 1
+        assert transport.sent == []
+
+        # O laço seguiu vivo: a mudança continua pendente e é reenviada quando o envio volta.
+        transport.error = None
+        await clock.step()
+        assert transport.attempts == 2
+        assert [m["body"]["outcome"] for m in transport.sent] == ["updated"]
+
+        # Entregue uma vez, não se repete nas rodadas seguintes.
+        await clock.step()
+        assert transport.attempts == 2
+        assert len(transport.sent) == 1
 
     async def test_poll_method_directly(
         self, watcher: UpdateStatusWatcher, source: FakeUpdateSource, transport: FakeTransport
@@ -392,14 +435,17 @@ class TestUpdateStatusWatcher:
         transport: FakeTransport,
         envelopes: EnvelopeFactory,
     ) -> None:
-        # Simula erro ao montar envelope
+        source.set_data({"outcome": "updated"})
         with patch.object(
             envelopes, "agent_update_status", side_effect=ValueError("fora do contrato")
-        ):
-            source.set_data({"outcome": "updated"})
+        ) as build:
             await watcher.poll()
-        # Erro não derruba, mas status é atualizado localmente
-        assert True
+        # O erro foi exercitado, não derrubou o chamador e nada foi enviado.
+        assert build.call_count == 1
+        assert transport.attempts == 0
+        # O estado foi dado como visto: a mesma leitura não tenta de novo.
+        await watcher.poll()
+        assert transport.attempts == 0
 
 
 class TestConstants:
