@@ -61,12 +61,15 @@ def test_remove_task_retries_when_a_query_reports_an_error(
 def test_is_stale_accepts_a_custom_basetemp_folder() -> None:
     name = f"{PREFIX}999999999-custom"
 
-    assert _is_stale(
-        name,
-        r'"C:\custom-basetemp\run\idle.vbs"',
-        set(),
-        max_age=3600,
-    ) is True
+    assert (
+        _is_stale(
+            name,
+            r'"C:\custom-basetemp\run\idle.vbs"',
+            set(),
+            max_age=3600,
+        )
+        is True
+    )
 
 
 @pytest.mark.parametrize(
