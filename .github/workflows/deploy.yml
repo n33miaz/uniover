@@ -15,13 +15,14 @@ name: Deploy
 #   migrate): o banco nunca avança sem que o código novo possa ser publicado.
 # - O Release nasce em rascunho (job release), recebe o manifesto assinado (job sign-agent-manifest) e só então é
 #   publicado (job publish). Uma falha antes disso deixa o Release fora do "latest", que continua no anterior.
-# - Quando gate, version, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher ou web-assets falham
-#   na branch de produção, o job notify abre (ou comenta) a
-#   issue "Publicação falhou" mencionando o dono (a menção gera notificação e e-mail do GitHub mesmo sem acompanhar o
-#   repositório); a primeira publicação completa que der certo a comenta e a fecha. Só esse job escreve em issues.
-# - Ensaio do alerta: `gh workflow run deploy.yml -f alert_drill=true` não publica nada (gate e channel rodam, version e
-#   tudo depois dele ficam pulados), falha o job alert-drill e o notify abre e fecha uma issue "Ensaio do alerta de
-#   publicação" com a menção.
+# - When gate, version, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher or web-assets fail on the
+#   production branch, the notify job opens (or comments on) the "Deploy failed" issue mentioning the owner (the mention
+#   triggers a GitHub notification and e-mail even without watching the repository); the first complete publication that
+#   succeeds comments on it and closes it. No other job posts to issues.
+# - Alert drill: `gh workflow run deploy.yml -f alert_drill=true` publishes nothing (gate and channel run, version and
+#   everything after it are skipped), fails the alert-drill job, and notify opens and closes a "Deploy alert drill" issue
+#   with the mention.
+# - The open-issue lookup also accepts the previous title (legacy_title), so an issue opened under it is not duplicated.
 #
 # Smoke autenticado (ainda não existe: precisa de uma conta de teste). Depois do deploy e antes do dast, um job com o ambiente
 # production entraria com uma conta criada só para isso (sem permissão de TV nem de PC, senha em segredo do ambiente) e faria
@@ -39,7 +40,7 @@ on:
   workflow_dispatch:
     inputs:
       alert_drill:
-        description: "Ensaio do alerta: não publica, só simula uma falha e abre a issue de ensaio"
+        description: "Alert drill: publishes nothing, only simulates a failure and opens the drill issue"
         type: boolean
         default: false
 
@@ -700,16 +701,19 @@ jobs:
           echo "::error::ensaio do alerta: falha simulada, nada foi publicado."
           exit 1
 
-  # Aviso de falha da publicação, sem serviço externo: uma issue "Publicação falhou" aberta enquanto a produção estiver quebrada.
-  # Falha de gate, version, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher ou web-assets abre a issue (ou comenta na que já está aberta, sem duplicar); a
-  # primeira publicação em que todos eles terminam com sucesso comenta e a fecha. Execuções canceladas ou puladas por outro motivo
-  # não mexem na issue. Roda só na branch de produção (a do channel) e, por depender do channel, só quando o gate deixou
-  # seguir; um merge comum não chega aqui. É o único job com permissão de escrever em issues: sem
-  # checkout, sem segredos, sem ação de terceiros; o texto da issue só leva nomes de job, o commit e o link da execução.
-  # Cada abertura e cada comentário de falha mencionam o dono (variável ALERT_MENTION do repositório ou, sem ela, o dono do
-  # repositório): é a menção que faz o GitHub mandar notificação e e-mail. Falha do próprio gate ou do channel também avisa.
-  # No ensaio a issue tem outro título ("Ensaio do alerta de publicação"), é aberta e fechada na hora e nunca toca a real.
-  # Se as issues estiverem desligadas no repositório o passo falha em silêncio (continue-on-error) e a execução mantém o resultado real.
+  # Publication failure notice, with no external service: a "Deploy failed" issue stays open while production is broken.
+  # A failure of gate, version, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher or web-assets opens
+  # the issue (or comments on the one already open, without duplicating it); the first publication in which all of them
+  # succeed comments on it and closes it. Runs cancelled or skipped for another reason leave the issue alone. It runs only
+  # on the production branch (the channel one) and, as it depends on channel, only when the gate let the run proceed; a
+  # common merge never gets here. It is the only job with permission on issues: no checkout, no secrets and no
+  # third-party action; the issue text carries only job names, the commit and the run link.
+  # Every opening and every failure comment mentions the owner (repository variable ALERT_MENTION or, without it, the
+  # repository owner): the mention is what makes GitHub send a notification and an e-mail. A failure of gate or channel
+  # itself also notifies.
+  # In the drill the issue has another title ("Deploy alert drill"), is opened and closed at once and never touches the
+  # real one. If issues are disabled in the repository the step fails silently (continue-on-error) and the run keeps its
+  # real result.
   notify:
     name: notify
     needs: [gate, channel, version, migrate, deploy, dast, release, sign_agent_manifest, publish, launcher, web-assets, alert-drill]
@@ -740,8 +744,12 @@ jobs:
           MENTION: ${{ vars.ALERT_MENTION || github.repository_owner }}
         run: |
           set -euo pipefail
-          title="Publicação falhou"
-          [ "$DRILL" = "true" ] && title="Ensaio do alerta de publicação"
+          title="Deploy failed"
+          legacy_title="Publicação falhou"
+          if [ "$DRILL" = "true" ]; then
+            title="Deploy alert drill"
+            legacy_title="Ensaio do alerta de publicação"
+          fi
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           failed=""
           succeeded=0
@@ -755,11 +763,11 @@ jobs:
             [ "$result" = "success" ] && succeeded=$((succeeded + 1))
           done
           number=$(gh issue list --state open --limit 100 --json number,title \
-            | jq -r --arg title "$title" 'map(select(.title == $title)) | first | .number // empty')
+            | jq -r --arg title "$title" --arg legacy "$legacy_title" 'map(select(.title == $title or .title == $legacy)) | first | .number // empty')
           if [ -n "$failed" ]; then
-            body="@$MENTION a publicação do commit ${GITHUB_SHA:0:12} na branch $GITHUB_REF_NAME falhou no(s) job(s):$failed. Execução: $run_url"
+            body="@$MENTION the deploy of commit ${GITHUB_SHA:0:12} on branch $GITHUB_REF_NAME failed in job(s):$failed. Run: $run_url"
             if [ "$DRILL" = "true" ]; then
-              url=$(gh issue create --title "$title" --body "$body (ensaio: nada foi publicado)")
+              url=$(gh issue create --title "$title" --body "$body (drill: nothing was published)")
               gh issue close "$url" --reason "not planned"
               echo "Issue de ensaio aberta e fechada: $url"
             elif [ -n "$number" ]; then
@@ -770,7 +778,7 @@ jobs:
               echo "Issue aberta."
             fi
           elif [ "$succeeded" -eq 9 ] && [ -n "$number" ]; then
-            gh issue comment "$number" --body "Publicação do commit ${GITHUB_SHA:0:12} concluída com sucesso. Execução: $run_url"
+            gh issue comment "$number" --body "Deploy of commit ${GITHUB_SHA:0:12} succeeded. Run: $run_url"
             gh issue close "$number" --reason completed
             echo "Issue #$number fechada."
           else
