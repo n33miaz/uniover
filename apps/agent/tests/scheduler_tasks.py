@@ -1,0 +1,149 @@
+"""Real Task Scheduler entries for tests: always removed, never visible, never fired by a logon.
+
+Names carry the pytest process id, so a later run can tell the leftovers of a killed run from the
+tasks of a run that is still alive.
+"""
+
+import contextlib
+import ctypes
+import json
+import os
+import re
+import subprocess
+import time
+import uuid
+from collections.abc import Collection, Iterator
+from ctypes import wintypes
+from pathlib import Path
+
+PREFIX = "UniOver-teste-"
+MAX_AGE_SECONDS = 3600
+POWERSHELL = (
+    Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    / "System32"
+    / "WindowsPowerShell"
+    / "v1.0"
+    / "powershell.exe"
+)
+
+
+def powershell(command: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - system PowerShell running the tests' own commands
+        [str(POWERSHELL), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        creationflags=0x08000000,
+    )
+
+
+@contextlib.contextmanager
+def exclusive_scheduler() -> Iterator[None]:
+    """One test process at a time: while another one removes a task, a query by name can fail
+    with 0x80070002. Windows frees the mutex of a killed process."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel32.ReleaseMutex.argtypes = (wintypes.HANDLE,)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.CreateMutexW(None, False, r"Local\UniOverTestScheduler")
+    try:
+        waited = kernel32.WaitForSingleObject(handle, 600_000)
+        assert waited in (0, 0x80), "another test run kept the Task Scheduler for too long"
+        try:
+            yield
+        finally:
+            kernel32.ReleaseMutex(handle)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def remove_task(name: str) -> bool:
+    """Unregisters one task by its exact name; True only when the scheduler confirms it is gone."""
+    command = (
+        f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false "
+        "-ErrorAction SilentlyContinue;"
+        f"if (Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue) "
+        "{ 'present' } else { 'absent' }"
+    )
+    for _ in range(2):
+        try:
+            if powershell(command).stdout.strip() == "absent":
+                return True
+        except OSError, subprocess.TimeoutExpired:
+            continue
+    return False
+
+
+class SchedulerTasks:
+    """The tasks of one test. A name is recorded before anything can register it."""
+
+    def __init__(self) -> None:
+        self.names: list[str] = []
+
+    def name(self, kind: str = "task") -> str:
+        name = f"{PREFIX}{os.getpid()}-{kind}-{uuid.uuid4().hex[:12]}"
+        self.names.append(name)
+        return name
+
+    def register(self, name: str, script: Path) -> subprocess.CompletedProcess[str]:
+        """Writes an idle script and registers a task that runs it hidden, only in 2099."""
+        assert name in self.names
+        script.write_text("' idle\n", encoding="ascii")
+        quoted = str(script).replace("'", "''")
+        return powershell(
+            "$a=New-ScheduledTaskAction -Execute 'wscript.exe' "
+            f"-Argument '//B //Nologo \"{quoted}\"';"
+            "$t=New-ScheduledTaskTrigger -Once -At '2099-01-01';"
+            f"Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -Force | Out-Null"
+        )
+
+    def disable(self, name: str) -> None:
+        """The product script installs live triggers: switch them off once it has run."""
+        powershell(f"Disable-ScheduledTask -TaskName '{name}' | Out-Null")
+
+    def remove_all(self) -> list[str]:
+        """Tries every name, whatever happens to the others; returns the ones still registered."""
+        return [name for name in self.names if not remove_task(name)]
+
+
+def _is_stale(name: str, arguments: str, pids: set[int], max_age: float) -> bool:
+    quoted = re.search(r'"([^"]*\\pytest-of-[^"]*)"', arguments)
+    if quoted is None:
+        return False
+    folder = Path(quoted[1]).parent
+    if not folder.is_dir():
+        return True
+    owner = re.match(rf"{PREFIX}(\d+)-", name)
+    if owner and int(owner[1]) not in pids:
+        return True
+    return time.time() - folder.stat().st_mtime > max_age
+
+
+def sweep_stale_tasks(
+    only: Collection[str] | None = None, max_age: float = MAX_AGE_SECONDS
+) -> list[str]:
+    """Removes test tasks that an earlier, interrupted run left behind."""
+    with exclusive_scheduler():
+        listing = powershell(
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+            f"$t=@(Get-ScheduledTask -TaskName '{PREFIX}*' -ErrorAction SilentlyContinue | "
+            "ForEach-Object { @{name=$_.TaskName; arguments=[string]@($_.Actions)[0].Arguments} });"
+            "@{pids=@((Get-Process).Id); tasks=$t} | ConvertTo-Json -Compress -Depth 3"
+        )
+        found = json.loads(listing.stdout)
+        pids = set(found.get("pids") or [])
+        tasks = found.get("tasks") or []
+        if isinstance(tasks, dict):
+            tasks = [tasks]
+        return [
+            task["name"]
+            for task in tasks
+            if (only is None or task["name"] in only)
+            and _is_stale(task["name"], task["arguments"], pids, max_age)
+            and remove_task(task["name"])
+        ]

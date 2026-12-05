@@ -7,7 +7,6 @@ sem controle para sempre. Aqui se prova cada etapa que a atualização executa l
 import os
 import subprocess
 import time
-import uuid
 from pathlib import Path
 
 import pytest
@@ -16,6 +15,7 @@ from uniover_agent.adapters import installation
 from uniover_agent.adapters.installation import launcher_task_script, migrate_layout
 
 from .launcher_isolation import isolated_launcher
+from .scheduler_tasks import SchedulerTasks, powershell
 
 TOOLS = Path(__file__).parents[1] / "tools"
 POWERSHELL = os.path.join(
@@ -327,26 +327,17 @@ def test_a_powercfg_that_never_works_stops_being_retried_after_a_few_starts(
 
 
 def test_the_real_launcher_swap_works_in_task_scheduler_and_rolls_back_on_failure(
+    scheduler_tasks: SchedulerTasks,
     tmp_path: Path,
 ) -> None:
     """Contra o Agendador de verdade, com uma tarefa de teste de nome único (a real fica)."""
-    name = f"UniOver-teste-{uuid.uuid4().hex[:12]}"
+    name = scheduler_tasks.name()
     # Uma tarefa de teste nunca deve mirar a tarefa real como nome anterior.
     assert f"$oldName='{name}'" in launcher_task_script(tmp_path, name)
-    old_script = tmp_path / "launcher.ps1"
-    old_script.write_text("# antigo\n", encoding="ascii")
+    old_script = tmp_path / "old.vbs"
     new_root = tmp_path / "UniOver"
     new_root.mkdir()
-
-    def powershell(command: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(  # noqa: S603 - executável do sistema; comandos do próprio teste
-            [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            creationflags=0x08000000,
-        )
+    (new_root / "launcher.vbs").write_text("' idle\n", encoding="ascii")
 
     def actions() -> list[str]:
         shown = powershell(
@@ -355,72 +346,55 @@ def test_the_real_launcher_swap_works_in_task_scheduler_and_rolls_back_on_failur
         )
         return [line for line in shown.stdout.splitlines() if line.strip()]
 
-    create = powershell(
-        f"$a=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-File \"{old_script}\"';"
-        "$t=New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME;"
-        f"Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -Force | Out-Null"
-    )
-    if create.returncode != 0:
+    if scheduler_tasks.register(name, old_script).returncode != 0:
         pytest.skip("o Agendador não aceitou registrar a tarefa de teste")
-    old_action = f'powershell.exe|-File "{old_script}"'
-    try:
-        assert actions() == [old_action]
+    old_action = f'wscript.exe|//B //Nologo "{old_script}"'
+    assert actions() == [old_action]
 
-        # Falha: um caractere que o XML da tarefa não admite; a tarefa volta ao que era.
-        broken = new_root / "x\x01y"
-        failed = powershell(launcher_task_script(broken, name))
-        assert failed.returncode in (3, 4), failed.stderr
-        assert actions() == [old_action]
+    # Falha: um caractere que o XML da tarefa não admite; a tarefa volta ao que era.
+    broken = new_root / "x\x01y"
+    failed = powershell(launcher_task_script(broken, name))
+    assert failed.returncode in (3, 4), failed.stderr
+    assert actions() == [old_action]
 
-        # Sucesso: a ação, os gatilhos (logon + repetição) e o reinício por falha são trocados.
-        done = powershell(launcher_task_script(new_root, name))
-        assert done.returncode == 0, done.stderr or done.stdout
-        (action,) = actions()
-        executable, _, arguments = action.partition("|")
-        assert Path(executable).name.lower() == "wscript.exe"
-        assert arguments == f'//B //Nologo "{new_root / "launcher.vbs"}"'
-        triggers = powershell(f"(Get-ScheduledTask -TaskName '{name}').Triggers.Count")
-        assert triggers.stdout.strip() == "2"
-        restart = powershell(
-            f"$s=(Get-ScheduledTask -TaskName '{name}').Settings;"
-            "'' + $s.RestartCount + '|' + $s.RestartInterval + '|' + $s.MultipleInstances"
-        )
-        assert restart.stdout.strip() == "999|PT1M|IgnoreNew", restart.stderr
-        repetition = powershell(
-            f"(Get-ScheduledTask -TaskName '{name}').Triggers | "
-            "ForEach-Object { $_.Repetition.Interval }"
-        )
-        assert "PT10M" in repetition.stdout
+    # Sucesso: a ação, os gatilhos (logon + repetição) e o reinício por falha são trocados.
+    done = powershell(launcher_task_script(new_root, name))
+    assert done.returncode == 0, done.stderr or done.stdout
+    scheduler_tasks.disable(name)
+    (action,) = actions()
+    executable, _, arguments = action.partition("|")
+    assert Path(executable).name.lower() == "wscript.exe"
+    assert arguments == f'//B //Nologo "{new_root / "launcher.vbs"}"'
+    triggers = powershell(f"(Get-ScheduledTask -TaskName '{name}').Triggers.Count")
+    assert triggers.stdout.strip() == "2", triggers.stderr
+    restart = powershell(
+        f"$s=(Get-ScheduledTask -TaskName '{name}').Settings;"
+        "'' + $s.RestartCount + '|' + $s.RestartInterval + '|' + $s.MultipleInstances"
+    )
+    assert restart.stdout.strip() == "999|PT1M|IgnoreNew", restart.stderr
+    repetition = powershell(
+        f"(Get-ScheduledTask -TaskName '{name}').Triggers | "
+        "ForEach-Object { $_.Repetition.Interval }"
+    )
+    assert "PT10M" in repetition.stdout
 
-        # Sem a tarefa (apagada), o mesmo script registra uma completa.
-        powershell(f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false")
-        again = powershell(launcher_task_script(new_root, name))
-        assert again.returncode == 0, again.stderr or again.stdout
-        assert len(actions()) == 1
-    finally:
-        powershell(
-            f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false "
-            "-ErrorAction SilentlyContinue"
-        )
+    # Sem a tarefa (apagada), o mesmo script registra uma completa.
+    powershell(f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false")
+    again = powershell(launcher_task_script(new_root, name))
+    assert again.returncode == 0, again.stderr or again.stdout
+    scheduler_tasks.disable(name)
+    assert len(actions()) == 1
 
 
-def test_task_rename_keeps_the_old_task_until_the_new_one_is_verified(tmp_path: Path) -> None:
+def test_task_rename_keeps_the_old_task_until_the_new_one_is_verified(
+    scheduler_tasks: SchedulerTasks, tmp_path: Path
+) -> None:
     """A mudança de rótulo usa a conta atual; falha não deixa o PC sem tarefa."""
-    suffix = uuid.uuid4().hex[:12]
-    old_name = f"UniOver-old-{suffix}"
-    new_name = f"UniOver-new-{suffix}"
+    old_name = scheduler_tasks.name("old")
+    new_name = scheduler_tasks.name("new")
     root = tmp_path / "UniOver"
     root.mkdir()
-
-    def powershell(command: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(  # noqa: S603 - tarefas temporárias do próprio teste
-            [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            creationflags=0x08000000,
-        )
+    (root / "launcher.vbs").write_text("' idle\n", encoding="ascii")
 
     def present(name: str) -> bool:
         return (
@@ -431,31 +405,20 @@ def test_task_rename_keeps_the_old_task_until_the_new_one_is_verified(tmp_path: 
             == "yes"
         )
 
-    created = powershell(
-        "$a=New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c exit 0';"
-        "$t=New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME;"
-        f"Register-ScheduledTask -TaskName '{old_name}' -Action $a -Trigger $t -Force | Out-Null"
-    )
-    if created.returncode != 0:
+    if scheduler_tasks.register(old_name, tmp_path / "old.vbs").returncode != 0:
         pytest.skip("o Agendador não aceitou registrar a tarefa temporária")
-    try:
-        assert present(old_name)
-        broken = root / "x\x01y"
-        failed = powershell(launcher_task_script(broken, new_name, old_name))
-        assert failed.returncode != 0
-        assert present(old_name)
-        assert not present(new_name)
+    assert present(old_name)
+    broken = root / "x\x01y"
+    failed = powershell(launcher_task_script(broken, new_name, old_name))
+    assert failed.returncode != 0
+    assert present(old_name)
+    assert not present(new_name)
 
-        migrated = powershell(launcher_task_script(root, new_name, old_name))
-        assert migrated.returncode == 0, migrated.stderr or migrated.stdout
-        assert present(new_name)
-        assert not present(old_name)
-    finally:
-        for name in (old_name, new_name):
-            powershell(
-                f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false "
-                "-ErrorAction SilentlyContinue"
-            )
+    migrated = powershell(launcher_task_script(root, new_name, old_name))
+    assert migrated.returncode == 0, migrated.stderr or migrated.stdout
+    scheduler_tasks.disable(new_name)
+    assert present(new_name)
+    assert not present(old_name)
 
 
 def test_the_updated_supervisor_starts_the_agent_and_the_tray_with_a_fake_uv(
