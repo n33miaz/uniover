@@ -10,8 +10,8 @@ Duas marcas em `runtime\`:
   apaga ao subir; sem ela, uma execução `running` que sumiu é uma queda de verdade.
 
 Mais de uma execução pode gravar ao mesmo tempo (passagem sem queda, repetição ainda pendente):
-`run-state.owner` guarda a última que começou, só ela grava, e conferir e trocar o arquivo
-acontece sob uma trava entre processos.
+`run-state.owner` guarda a última que começou (e quando), só ela grava, e conferir e trocar o
+arquivo acontece sob uma trava entre processos.
 
 Nada aqui levanta erro: é rastro, e rastro não pode impedir o agente de subir.
 """
@@ -108,6 +108,8 @@ class RunState:
         # endereço, com o mesmo PID e às vezes no mesmo segundo.
         self._run = uuid.uuid4().hex
         self._now = now
+        # Ordem de partida entre execuções; o `begin()` a atualiza.
+        self._started = now().timestamp()
         self._uptime = uptime
         self._ended = False
         self._replace = replace
@@ -173,6 +175,16 @@ class RunState:
                 pass
             raise
 
+    def _newer_owner(self) -> bool:
+        """A dona registrada começou depois desta? Chamar só sob a trava."""
+        try:
+            text = self._owner.read_text(encoding="ascii", errors="replace")
+            started = float(text.split()[1])
+        except FileNotFoundError, IndexError, ValueError:
+            return False
+        # Partida no futuro: o relógio voltou, e a marca não diz quem é mais nova.
+        return self._started < started <= self._now().timestamp()
+
     def _store_if_latest(self, data: dict[str, Any]) -> bool:
         """Confere e grava sob a trava. `False`: a trava está com outra gravação."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -180,9 +192,10 @@ class RunState:
             if not held:
                 return False
             if not self._claimed:
-                self._owner.write_text(self._run, encoding="ascii")
+                if not self._newer_owner():
+                    self._owner.write_text(f"{self._run} {self._started}", encoding="ascii")
                 self._claimed = True
-            latest = self._owner.read_text(encoding="ascii") == self._run
+            latest = self._owner.read_text(encoding="ascii").partition(" ")[0] == self._run
             if latest and self._may_replace(self._on_disk()):
                 self._store(data)
             else:
@@ -270,6 +283,7 @@ class RunState:
             self._displaced = _identity(previous) if previous else None
         reason = self._read_stop_reason()
         started = self._now()
+        self._started = started.timestamp()
         self._write(
             {
                 "state": "running",
