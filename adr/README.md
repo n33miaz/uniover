@@ -35,9 +35,9 @@ que o código é como é, sem precisar adivinhar.
 | [0016](0016-atualizacao-do-agente.md) | Atualização do agente: canal, pacote conferido, prova antes de confiar | Aceito (pontos esclarecidos em 0026) |
 | [0017](0017-instalacao-por-usuario-no-windows.md) | Instalação por usuário e pastas do agente no Windows | Aceito |
 | [0018](0018-manifesto-assinado-do-agente.md) | Manifesto assinado para atualização do agente | Aceito |
-| [0019](0019-production-flow.md) | Fluxo de produção pela `develop` | Aceito |
+| [0019](0019-production-flow.md) | Fluxo de produção pela `develop` | Aceito (Nightly esclarecida em 0029) |
 | [0020](0020-armazenamento-local-da-caixa-de-videos.md) | Armazenamento local da caixa de vídeos | Aceito |
-| [0021](0021-controle-e-tela-do-pc-em-devices.md) | Controle e tela do PC como fatia de Devices | Aceito (ponto esclarecido em 0026) |
+| [0021](0021-controle-e-tela-do-pc-em-devices.md) | Controle e tela do PC como fatia de Devices | Aceito (ponto esclarecido em 0026; registro de uso da TV atualizado em 0029) |
 | [0022](0022-assinatura-e-publicacao-do-release.md) | Assinatura do manifesto antes da publicação do Release | Aceito |
 | [0023](0023-faixa-vpn-no-canal-direto-do-pc.md) | Faixa de VPN (CGNAT) opcional no canal direto do PC | Aceito (seleção dos candidatos locais atualizada em 0028) |
 | [0024](0024-modulo-shopping.md) | Módulo Shopping: grupo da casa, lista local-first e leitura opcional do Economize | Aceito |
@@ -45,3 +45,4 @@ que o código é como é, sem precisar adivinhar.
 | [0026](0026-esclarecimentos-dos-adrs-0016-e-0021.md) | Esclarecimentos dos ADRs 0016 e 0021: rollback, árvore do GitHub e rota legada do PC | Aceito |
 | [0027](0027-volta-depois-de-queda-de-energia.md) | Volta do PC depois de uma queda de energia: tempo ligado no app e requisitos do Wake-on-LAN | Proposto |
 | [0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md) | Candidatos de LAN e VPN na resposta SDP do PC | Aceito |
+| [0029](0029-uso-do-canal-da-tv-por-evento-e-nightly-antes-da-versao.md) | Uso do canal da TV por evento e Nightly antes da versão | Aceito |
