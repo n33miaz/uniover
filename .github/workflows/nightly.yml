@@ -4,15 +4,16 @@ name: Nightly
 # suíte inteira do agente com o piso de cobertura, auditoria de PWA, APK do lançador e varredura da imagem). O ci.yml
 # roda só o conjunto enxuto em cada PR e push; aqui roda tudo, uma vez por noite, fora do notebook do dono.
 #
-# Onde roda: o `schedule` só dispara a partir do arquivo que está na branch PADRÃO do repositório. Enquanto a padrão for a
-# `main`, que não recebe a produção, este arquivo precisa existir lá para o horário valer; por isso o `schedule` faz o
-# checkout explícito da `develop` (a produção). Em `workflow_dispatch` e no PR vale o commit da própria execução.
+# Onde roda: o `schedule` só dispara a partir do arquivo que está na branch PADRÃO do repositório, que é a `develop` (a
+# produção). O horário, portanto, usa este arquivo como está na ponta da `develop`, e o head_sha da execução agendada é o
+# da `develop`. O checkout explícito da `develop` no `schedule` só deixa isso escrito (e não muda o commit testado). Em
+# `workflow_dispatch` e no PR vale o commit da própria execução.
 # O PR só dispara esta rodada quando muda este arquivo ou as listas de partes que ela usa (e confere que a rodada funciona).
 #
 # Commit testado: o job `tested commit <sha>` leva o sha fixado pelo plan no nome; o gate do Deploy (release-gate.sh) só
-# aceita uma execução cujo commit testado é o candidato à publicação. O horário usa ESTE arquivo como está na `main`:
-# enquanto a `main` não tiver o job, as execuções agendadas não dizem o que testaram e o gate as trata como não
-# verificadas (falha fechado). Nesse caso, ou depois de mudar o job, rode a Nightly por `workflow_dispatch` na `develop`.
+# aceita uma execução cujo commit testado é o candidato à publicação. Execução sem o job (de antes de ele existir, ou
+# cujo plan falhou) é não verificada e o gate falha fechado; nesse caso rode a Nightly por `workflow_dispatch` na
+# `develop`. O gate não compara o head_sha: lê o commit testado pelo nome do job.
 #
 # Falha: o job notify abre (ou comenta) a issue "Rodada noturna falhou" mencionando o dono, o mesmo canal do deploy.yml
 # (a menção gera notificação e e-mail), e a primeira rodada inteira verde a comenta e a fecha. O PR não abre issue.
@@ -39,7 +40,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # No horário (schedule) o commit da execução é o da main; a produção é a develop. Vazio = o commit da própria execução.
+  # No horário (schedule) o checkout é explícito na develop, a branch padrão e a produção. Vazio = o commit da própria execução.
   CHECKOUT_REF: ${{ github.event_name == 'schedule' && 'develop' || '' }}
 
 jobs:
@@ -74,7 +75,7 @@ jobs:
   # TV e Devices já foram uma parte só (~920 testes, ~24 min somados no GitHub) e batiam no teto de 20 min em toda rodada;
   # hoje são três de tamanho parecido (~7 a 10 min de teste cada): tv, pc-control e o resto de devices.
   # Publica o commit testado no NOME de um job, que o gate do Deploy lê pela API de jobs da execução. O head_sha da
-  # execução não serve: no horário ele é o da main, e o checkout é o da develop. Roda mesmo se os outros jobs falharem
+  # execução não é a fonte: o gate lê o commit que o plan fixou e todos os jobs testaram. Roda mesmo se os outros jobs falharem
   # (a execução vermelha também precisa dizer que commit era), mas não sem o plan, que fixa o sha.
   tested-commit:
     name: tested commit ${{ needs.plan.outputs.sha }}
