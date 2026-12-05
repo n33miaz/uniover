@@ -17,6 +17,7 @@ import {
   modulesForFile,
   prepare,
   readModules,
+  releaseFiles,
   releaseNotes,
   run,
   verify,
@@ -260,6 +261,16 @@ test('prepare patch sobe todos os arquivos e escreve a entrada só com feat, fix
     git(root, 'add', '-A');
     git(root, 'commit', '-q', '-m', 'chore: release 0.4.1');
     assert.match(verify(root), /0\.4\.1/);
+  }));
+
+test('releaseFiles lista exatamente os arquivos que prepare escreve (o gate do Deploy confia nessa lista)', () =>
+  withFixture('0.4.0', (root) => {
+    git(root, 'tag', 'v0.4.0');
+    commitFiles(root, 'feat(web): mostrar a versão', 'apps/web/src/main.ts');
+    prepare(root, 'patch', '2026-10-28');
+    const changed = git(root, 'diff', '--name-only').split('\n').sort();
+    assert.deepEqual([...releaseFiles()].sort(), changed);
+    assert.equal(run(['--files'], root), releaseFiles().join('\n'));
   }));
 
 test('prepare mantém o fim de linha CRLF do CHANGELOG', () =>
