@@ -220,6 +220,33 @@ async def test_a_reading_that_arrives_while_hibernating_replaces_the_captured_mo
     assert rig.mode() is None
 
 
+class PowerWithoutDetailDuringClose(PowerDuringClose):
+    """Ao fechar, o detalhe que o driver dá sobre a TV desligada muda (ou some)."""
+
+    closing_mode: TvMode | None = None
+
+    async def disconnect(self) -> None:
+        self.power_mode = self.closing_mode
+        await super().disconnect()
+
+
+@pytest.mark.parametrize(("detail", "kept"), [(None, "standby"), ("off", "off")])
+async def test_an_off_reading_without_detail_while_hibernating_keeps_standby(
+    detail: TvMode | None, kept: TvMode
+) -> None:
+    remote = PowerWithoutDetailDuringClose()
+    remote.closing_mode = detail
+    rig = Rig(remote, hibernate_seconds=100)
+    await rig.manager.wake()
+    rig.remote.push_power(False)
+    assert rig.mode() == "standby"
+    remote.reading = False
+    rig.clock.advance(100)
+    assert await rig.manager.hibernate_if_idle()
+    assert rig.manager.snapshot().connection == "hibernating"
+    assert rig.mode() == kept
+
+
 async def test_the_captured_mode_is_kept_when_no_reading_arrives_while_hibernating() -> None:
     rig = Rig(PowerDuringClose(), hibernate_seconds=100)
     await rig.manager.wake()
