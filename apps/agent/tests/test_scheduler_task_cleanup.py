@@ -7,6 +7,7 @@ import sys
 import tempfile
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -50,7 +51,7 @@ def test_remove_task_retries_when_a_query_reports_an_error(
     answers = iter([subprocess.CompletedProcess([], 1, "absent", "Get-ScheduledTask failed")] * 2)
     calls = 0
 
-    def answer(_command: str) -> subprocess.CompletedProcess[str]:
+    def answer(_command: str, task: str = "") -> subprocess.CompletedProcess[str]:
         nonlocal calls
         calls += 1
         return next(answers)
@@ -59,6 +60,50 @@ def test_remove_task_retries_when_a_query_reports_an_error(
 
     assert remove_task("UniOver-teste-error") is False
     assert calls == 2
+
+
+def test_a_task_name_reaches_powershell_as_data_and_never_as_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Functions take precedence over cmdlets, so the real Task Scheduler is never touched.
+    stubs = (
+        "function New-ScheduledTaskAction {};function New-ScheduledTaskTrigger {};"
+        "function Register-ScheduledTask { param($TaskName,$Action,$Trigger,[switch]$Force)"
+        ' [IO.File]::AppendAllText($env:UNIOVER_SEEN, "register=$TaskName`n") };'
+        "function Disable-ScheduledTask { param($TaskName)"
+        ' [IO.File]::AppendAllText($env:UNIOVER_SEEN, "disable=$TaskName`n") };'
+        "function Unregister-ScheduledTask { [CmdletBinding()] param($TaskName,[switch]$Confirm)"
+        ' [IO.File]::AppendAllText($env:UNIOVER_SEEN, "unregister=$TaskName`n") };'
+        "function Get-ScheduledTask { [CmdletBinding()] param() };"
+    )
+    real_run = subprocess.run
+
+    def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return real_run([*args[:-1], stubs + args[-1]], **kwargs)
+
+    seen = tmp_path / "seen.txt"
+    marker = tmp_path / "injected.txt"
+    monkeypatch.setenv("UNIOVER_SEEN", str(seen))
+    monkeypatch.setenv("UNIOVER_MARKER", str(marker))
+    monkeypatch.setattr(subprocess, "run", run)
+    name = (
+        f"{PREFIX}synthetic'; [IO.File]::AppendAllText($env:UNIOVER_MARKER, 'x'); "
+        f'{chr(0x2019)}$(1+1)"; '
+    )
+    tasks = SchedulerTasks()
+    tasks.names.append(name)
+
+    tasks.register(name, tmp_path / "idle.vbs")
+    tasks.disable(name)
+    removed = remove_task(name)
+
+    assert not marker.exists(), "part of the task name ran as PowerShell code"
+    assert removed is True
+    assert seen.read_text(encoding="utf-8").splitlines() == [
+        f"register={name}",
+        f"disable={name}",
+        f"unregister={name}",
+    ]
 
 
 def test_is_stale_never_takes_a_task_whose_script_is_outside_the_test_temp_folders() -> None:
@@ -74,8 +119,10 @@ def test_is_stale_takes_an_orphan_whose_script_is_in_a_test_temp_folder(
     orphan = f"{PREFIX}999999999-temp"
     folder = Path(tempfile.gettempdir()) if base == "system" else tmp_path
     script = folder / f"gone-{uuid.uuid4().hex}" / "idle.vbs"
+    # `--basetemp` may put `tmp_path` outside every default root.
+    roots = [folder]
 
-    assert _is_stale(orphan, f'//B "{script}"', set(), max_age=3600) is True
+    assert _is_stale(orphan, f'//B "{script}"', set(), max_age=3600, roots=roots) is True
 
 
 def test_is_stale_accepts_a_custom_basetemp_folder() -> None:
@@ -152,9 +199,38 @@ def test_the_next_run_removes_only_the_tasks_of_a_run_that_is_gone(
     (gone / "idle.vbs").unlink()
     gone.rmdir()
 
-    removed = sweep_stale_tasks(only=[alive, orphan, homeless])
+    removed = sweep_stale_tasks(only=[alive, orphan, homeless], roots=[tmp_path])
     assert sorted(removed) == sorted([orphan, homeless])
-    assert sweep_stale_tasks(only=[aged]) == []
-    assert sweep_stale_tasks(only=[aged], max_age=0) == [aged]
+    assert sweep_stale_tasks(only=[aged], roots=[tmp_path]) == []
+    assert sweep_stale_tasks(only=[aged], max_age=0, roots=[tmp_path]) == [aged]
     left = powershell(f"(Get-ScheduledTask -TaskName '{alive}').TaskName")
     assert left.stdout.strip() == alive
+
+
+def test_the_sweep_test_works_with_a_base_temp_outside_the_system_temp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    registered: dict[str, str] = {}
+
+    def fake(command: str, task: str = "") -> subprocess.CompletedProcess[str]:
+        out = ""
+        if "Register-ScheduledTask -TaskName" in command:
+            registered[task] = command.split("-Argument '")[1].split("';", maxsplit=1)[0]
+        elif "Unregister-ScheduledTask" in command:
+            registered.pop(task, None)
+            out = "absent"
+        elif "ConvertTo-Json" in command:
+            found = [{"name": name, "arguments": value} for name, value in registered.items()]
+            out = json.dumps({"pids": [os.getpid()], "tasks": found})
+        else:
+            out = command.split("'")[1]
+        return subprocess.CompletedProcess([], 0, out, "")
+
+    monkeypatch.setattr(scheduler_tasks, "powershell", fake)
+    monkeypatch.setattr(sys.modules[__name__], "powershell", fake)
+    monkeypatch.delenv("PYTEST_DEBUG_TEMPROOT", raising=False)
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path / "system-temp"))
+    base = tmp_path / "custom-base"
+    base.mkdir()
+
+    test_the_next_run_removes_only_the_tasks_of_a_run_that_is_gone(SchedulerTasks(), base)
