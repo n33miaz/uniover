@@ -10,7 +10,10 @@ name: Deploy
 #   o commit testado.
 #   Execução sem esse job é não verificada (ADR 0031).
 #   Ausente, vermelha, cancelada ou em andamento, o gate falha e o notify avisa. Vale para push e workflow_dispatch;
-#   o ensaio do alerta não consulta a Nightly. Lê a API só com o GITHUB_TOKEN (actions: read).
+#   o ensaio do alerta não consulta a Nightly. Usa só o GITHUB_TOKEN.
+# - Antes de declarar a Nightly vermelha, o gate roda de novo os jobs com falha dela (NIGHTLY_RETRIES, padrão 1) e espera
+#   (actions: write só no job gate); verde na nova tentativa publica e fica registrada como flaky no resumo do job. Se
+#   desde o release anterior só mudaram docs, testes ou CI (NIGHTLY_SOFT_PATHS), a Nightly não verde vira aviso.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
 #   renomear coluna só em duas etapas, depois que nenhum código a usa.
@@ -76,10 +79,11 @@ jobs:
   gate:
     name: gate
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Acima da espera pela nova tentativa da Nightly (NIGHTLY_RERUN_WAIT, padrão 90 min).
+    timeout-minutes: 100
     permissions:
       contents: read
-      actions: read
+      actions: write
     outputs:
       publish: ${{ steps.gate.outputs.publish }}
     steps:
@@ -102,6 +106,10 @@ jobs:
           ALERT_DRILL: ${{ inputs.alert_drill }}
           RELEASE_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
+          # Variáveis do repositório; vazias, valem os padrões do release-gate.sh.
+          NIGHTLY_RETRIES: ${{ vars.NIGHTLY_RETRIES }}
+          NIGHTLY_RERUN_WAIT: ${{ vars.NIGHTLY_RERUN_WAIT }}
+          NIGHTLY_SOFT_PATHS: ${{ vars.NIGHTLY_SOFT_PATHS }}
         run: |
           RELEASE_FILES="$(node scripts/release-version.mjs --files)"
           export RELEASE_FILES
