@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace UniOver.Modules.Devices.Features.PcControl;
 
 /// <summary>Uma sessão do canal direto, como a API a conhece: de quem é, de qual PC, e quando a negociação começou.</summary>
@@ -73,6 +75,11 @@ internal sealed class PcRtcSessions(TimeProvider time)
     private readonly Dictionary<Guid, (PcRtcSession Session, DateTimeOffset Until)> _closedTv = [];
     private readonly Dictionary<Guid, (Guid UserId, string AgentSlug, DateTimeOffset OpenedAt, DateTimeOffset Until)> _closedUsage = [];
 
+    // Fechamentos com a trilha sendo gravada: o resto do registro já não vê a sessão (nem a soma da TV), mas os dados dela só saem depois
+    // de a gravação dar certo.
+    private readonly HashSet<Guid> _closing = [];
+    private readonly HashSet<Guid> _closingTv = [];
+
     // O total de uso já aceito de cada sessão: o app manda o TOTAL acumulado, então repetir não soma de novo, e o aceito nunca passa do
     // tempo que de fato correu desde a abertura do canal (mais a folga).
     private readonly Dictionary<Guid, int> _usage = [];
@@ -123,7 +130,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
                 return null;
             }
 
-            previous = _sessions.Values.Where(s => s.Scopes != PcRtcScopes.Screen
+            previous = Visible.Where(s => s.Scopes != PcRtcScopes.Screen
                 && string.Equals(s.AgentSlug, agentSlug, StringComparison.Ordinal)).ToList();
             return OpenLocked(userId, agentId, agentSlug, sessionFamily, scopes, tvId, now);
         }
@@ -141,14 +148,14 @@ internal sealed class PcRtcSessions(TimeProvider time)
                 return null;
             }
 
-            previous = _sessions.Values.Where(s => s.Scopes == PcRtcScopes.Screen && s.AgentId == agentId).ToList();
+            previous = Visible.Where(s => s.Scopes == PcRtcScopes.Screen && s.AgentId == agentId).ToList();
             return OpenLocked(userId, agentId, agentSlug, family, PcRtcScopes.Screen, null, now, parentId);
         }
     }
 
     private bool HasScreenParentLocked(Guid parentId, Guid userId, Guid agentId, Guid? family, DateTimeOffset now) =>
         family is not null
-        && _sessions.TryGetValue(parentId, out var parent)
+        && TryGetVisible(parentId, out var parent)
         && parent.UserId == userId && parent.AgentId == agentId && parent.SessionFamily == family
         && parent.Scopes.HasFlag(PcRtcScopes.Pc) && !parent.RevokePending && parent.NegotiatedUntil > now;
 
@@ -156,7 +163,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            if (!_sessions.TryGetValue(sessionId, out var session) || session.UserId != userId || session.RevokePending
+            if (!TryGetVisible(sessionId, out var session) || session.UserId != userId || session.RevokePending
                 || session.ParentSessionId is { } parentId
                     && !HasScreenParentLocked(parentId, userId, session.AgentId, session.SessionFamily, time.GetUtcNow()))
             {
@@ -188,25 +195,40 @@ internal sealed class PcRtcSessions(TimeProvider time)
     }
 
     private bool HasLiveOfAnotherLocked(string agentSlug, Guid userId, DateTimeOffset now) =>
-        _sessions.Values.Any(s =>
+        Visible.Any(s =>
             s.UserId != userId
             && s.Scopes != PcRtcScopes.Screen
             && string.Equals(s.AgentSlug, agentSlug, StringComparison.Ordinal)
             && now - s.OpenedAt <= PcRtcHandler.MaxLifetime + TokenLifetime);
 
+    /// <summary>Quem chama segura o trinco: as sessões que não estão sendo fechadas.</summary>
+    private IEnumerable<PcRtcSession> Visible => _sessions.Values.Where(s => !_closing.Contains(s.Id));
+
+    private bool TryGetVisible(Guid sessionId, [NotNullWhen(true)] out PcRtcSession? session) =>
+        _sessions.TryGetValue(sessionId, out session) && !_closing.Contains(sessionId);
+
     /// <summary>Tira a sessão do registro e, se levava a TV, a lembra por pouco tempo (a soma do agente ainda vai chegar).</summary>
     private void Forget(PcRtcSession session)
+    {
+        Drop(session);
+        RememberTv(session);
+    }
+
+    private void RememberTv(PcRtcSession session)
+    {
+        if (session.TvId is not null)
+        {
+            _closedTv[session.Id] = (session, time.GetUtcNow() + ClosedTvMemory);
+        }
+    }
+
+    private void Drop(PcRtcSession session)
     {
         _sessions.Remove(session.Id);
         Remember(session.Id);
         if (session.Scopes != PcRtcScopes.Screen)
         {
             RememberUsage(session);
-        }
-
-        if (session.TvId is not null)
-        {
-            _closedTv[session.Id] = (session, time.GetUtcNow() + ClosedTvMemory);
         }
     }
 
@@ -329,14 +351,15 @@ internal sealed class PcRtcSessions(TimeProvider time)
 
             if (_sessions.TryGetValue(claimed.Id, out var known))
             {
-                return known.UserId == claimed.UserId
+                return !_closing.Contains(claimed.Id)
+                    && known.UserId == claimed.UserId
                     && string.Equals(known.AgentSlug, claimed.AgentSlug, StringComparison.Ordinal)
                     && !known.RevokePending
                         ? new PcRtcRestore(PcRtcRestoreOutcome.Known, known)
                         : new PcRtcRestore(PcRtcRestoreOutcome.Closed, null);
             }
 
-            if (_sessions.Values.Any(s => s.Scopes != PcRtcScopes.Screen
+            if (Visible.Any(s => s.Scopes != PcRtcScopes.Screen
                 && string.Equals(s.AgentSlug, claimed.AgentSlug, StringComparison.Ordinal)))
             {
                 return new PcRtcRestore(PcRtcRestoreOutcome.Replaced, null);
@@ -355,23 +378,99 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            return _sessions.TryGetValue(sessionId, out var session) && session.UserId == userId && !session.RevokePending;
+            return TryGetVisible(sessionId, out var session) && session.UserId == userId && !session.RevokePending;
         }
     }
 
-    /// <summary>A sessão que já saiu do registro mas levava a TV, se o aviso do agente é dela (mesmo agente) e ainda está na memória.</summary>
-    public PcRtcSession? TakeClosedTv(string agentSlug, Guid sessionId)
+    /// <summary>
+    /// Reserva a soma da TV de uma sessão fechada (ou em fechamento), se o aviso é do mesmo agente e ela ainda está na memória: só um
+    /// chamador a leva, até <see cref="CompleteClosedTv"/> (gravada) ou <see cref="ReleaseClosedTv"/> (a gravação falhou).
+    /// </summary>
+    public PcRtcSession? ClaimClosedTv(string agentSlug, Guid sessionId)
     {
         lock (_gate)
         {
             if (!_closedTv.TryGetValue(sessionId, out var entry) || entry.Until <= time.GetUtcNow()
-                || !string.Equals(entry.Session.AgentSlug, agentSlug, StringComparison.Ordinal))
+                || !string.Equals(entry.Session.AgentSlug, agentSlug, StringComparison.Ordinal)
+                || !_closingTv.Add(sessionId))
             {
                 return null;
             }
 
-            _closedTv.Remove(sessionId);
             return entry.Session;
+        }
+    }
+
+    public void CompleteClosedTv(Guid sessionId)
+    {
+        lock (_gate)
+        {
+            _closedTv.Remove(sessionId);
+            _closingTv.Remove(sessionId);
+        }
+    }
+
+    public void ReleaseClosedTv(Guid sessionId)
+    {
+        lock (_gate)
+        {
+            _closingTv.Remove(sessionId);
+        }
+    }
+
+    /// <summary>
+    /// Reserva o fechamento de uma sessão desta pessoa para gravar a trilha: só um chamador a leva, e ela deixa de valer já. Termina em
+    /// <see cref="CompleteClose"/> (gravada) ou <see cref="ReleaseClose"/> (a gravação falhou).
+    /// </summary>
+    public PcRtcSession? ClaimOwned(Guid sessionId, Guid userId)
+    {
+        lock (_gate)
+        {
+            return TryGetVisible(sessionId, out var session) && session.UserId == userId ? ClaimLocked(session) : null;
+        }
+    }
+
+    /// <summary>Como <see cref="ClaimOwned"/>, para a sessão que o agente diz ter fechado.</summary>
+    public PcRtcSession? ClaimForAgent(string agentSlug, Guid sessionId)
+    {
+        lock (_gate)
+        {
+            return TryGetVisible(sessionId, out var session) && string.Equals(session.AgentSlug, agentSlug, StringComparison.Ordinal)
+                ? ClaimLocked(session)
+                : null;
+        }
+    }
+
+    private PcRtcSession ClaimLocked(PcRtcSession session)
+    {
+        _closing.Add(session.Id);
+
+        // A soma da TV pode chegar enquanto a trilha é gravada.
+        RememberTv(session);
+        return session;
+    }
+
+    /// <summary>A trilha do fechamento foi gravada: agora a sessão sai do registro.</summary>
+    public void CompleteClose(PcRtcSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        lock (_gate)
+        {
+            _closing.Remove(session.Id);
+            Drop(session);
+        }
+    }
+
+    /// <summary>A gravação falhou: a sessão fica, marcada para a revogação ser refeita (e a trilha gravada) quando o agente voltar.</summary>
+    public void ReleaseClose(Guid sessionId)
+    {
+        lock (_gate)
+        {
+            _closing.Remove(sessionId);
+            if (_sessions.TryGetValue(sessionId, out var session))
+            {
+                _sessions[sessionId] = session with { RevokePending = true };
+            }
         }
     }
 
@@ -380,7 +479,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            if (!_sessions.TryGetValue(sessionId, out var session) || session.UserId != userId)
+            if (!TryGetVisible(sessionId, out var session) || session.UserId != userId)
             {
                 return null;
             }
@@ -402,7 +501,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            if (!_sessions.TryGetValue(sessionId, out var session) || session.UserId != userId
+            if (!TryGetVisible(sessionId, out var session) || session.UserId != userId
                 || sessionFamily is not null && session.Scopes == PcRtcScopes.Screen && session.SessionFamily != sessionFamily)
             {
                 return null;
@@ -418,7 +517,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            if (!_sessions.TryGetValue(sessionId, out var session)
+            if (!TryGetVisible(sessionId, out var session)
                 || !string.Equals(session.AgentSlug, agentSlug, StringComparison.Ordinal))
             {
                 return null;
@@ -434,7 +533,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            return _sessions.Values.Where(s => s.UserId == userId && match(s)).ToList();
+            return Visible.Where(s => s.UserId == userId && match(s)).ToList();
         }
     }
 
@@ -457,7 +556,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            return _sessions.Values
+            return Visible
                 .Where(s => s.RevokePending && string.Equals(s.AgentSlug, agentSlug, StringComparison.Ordinal))
                 .ToList();
         }
@@ -468,7 +567,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            return _sessions.Values.Where(s => string.Equals(s.AgentSlug, agentSlug, StringComparison.Ordinal)).ToList();
+            return Visible.Where(s => string.Equals(s.AgentSlug, agentSlug, StringComparison.Ordinal)).ToList();
         }
     }
 
@@ -490,7 +589,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            var found = _sessions.Values.Where(s => string.Equals(s.AgentSlug, agentSlug, StringComparison.Ordinal)).ToList();
+            var found = Visible.Where(s => string.Equals(s.AgentSlug, agentSlug, StringComparison.Ordinal)).ToList();
             foreach (var session in found)
             {
                 Forget(session);

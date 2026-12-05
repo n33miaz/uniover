@@ -218,10 +218,11 @@ public sealed class PcRtcScopesTests
         sessions.TakeOwned(pcOnly.Id, UserId).Should().NotBeNull();
 
         // A soma do agente chega depois de a API ter fechado: só a sessão da TV é lembrada, e só para o mesmo agente.
-        sessions.TakeClosedTv("outro-pc", opened.Id).Should().BeNull();
-        sessions.TakeClosedTv("pc-casa", pcOnly.Id).Should().BeNull();
-        sessions.TakeClosedTv("pc-casa", opened.Id)!.TvId.Should().Be(TvId);
-        sessions.TakeClosedTv("pc-casa", opened.Id).Should().BeNull("a soma vale uma vez só");
+        sessions.ClaimClosedTv("outro-pc", opened.Id).Should().BeNull();
+        sessions.ClaimClosedTv("pc-casa", pcOnly.Id).Should().BeNull();
+        sessions.ClaimClosedTv("pc-casa", opened.Id)!.TvId.Should().Be(TvId);
+        sessions.CompleteClosedTv(opened.Id);
+        sessions.ClaimClosedTv("pc-casa", opened.Id).Should().BeNull("a soma vale uma vez só");
     }
 
     [Fact]
@@ -234,7 +235,7 @@ public sealed class PcRtcScopesTests
 
         time.Advance(PcRtcSessions.ClosedTvMemory + TimeSpan.FromSeconds(1));
 
-        sessions.TakeClosedTv("pc-casa", opened.Id).Should().BeNull();
+        sessions.ClaimClosedTv("pc-casa", opened.Id).Should().BeNull();
     }
 
     [Fact]
