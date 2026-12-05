@@ -307,6 +307,35 @@ def test_the_tray_counts_as_alive_only_after_the_host_confirms_the_state(  # noq
     assert acknowledged == acks
 
 
+def test_the_tray_does_not_renew_from_an_expired_applied_tick(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pc_screen_presence, "tray_tick", lambda _kernel=None: 20_001)
+    monkeypatch.setattr(pc_screen_presence, "TRAY_STALE_SECONDS", 10.0)
+    indicator = _Beats()
+    acknowledged: list[str] = []
+    monkeypatch.setattr(tray_host, "acknowledge_viewing", acknowledged.append)
+
+    tray_host._confirm_applied((_VIEW_ID, 10_000), _VIEW_ID, cast(TrayBeat, indicator))
+
+    assert indicator.calls == []
+    assert acknowledged == []
+
+
+def test_the_tray_does_not_renew_for_an_invalid_applied_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pc_screen_presence, "tray_tick", lambda _kernel=None: 1)
+    indicator = _Beats()
+    acknowledged: list[str] = []
+    monkeypatch.setattr(tray_host, "acknowledge_viewing", acknowledged.append)
+
+    tray_host._confirm_applied(("not-hex", 1), _VIEW_ID, cast(TrayBeat, indicator))
+
+    assert indicator.calls == []
+    assert acknowledged == []
+
+
 def test_a_stream_of_confirmations_does_not_hold_back_the_refresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
