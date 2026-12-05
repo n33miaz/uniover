@@ -10,6 +10,7 @@ import pytest
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
 from uniover_agent.care_setup import build_diagnostics
 from uniover_agent.composition import connection as connection_module
+from uniover_agent.composition.connection import run
 from uniover_agent.config import Settings
 from uniover_agent.core import (
     Backoff,
@@ -1070,3 +1071,48 @@ async def test_a_drop_of_an_open_connection_is_not_counted_as_an_attempt(
         await _run_until(supervisor, lambda: len(transport.sent) >= 2)
 
     assert "(tentativas sem sucesso: 0; último status: caiu)" in caplog.text
+
+
+async def test_a_reconnect_to_an_older_api_drops_the_uptime_the_last_one_listed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A API que atendeu a primeira conexão lista `agent.hello.uptime`; depois da queda a nova
+    # conexão cai numa anterior (volta de versão), que recusaria o hello inteiro com o campo.
+    monkeypatch.setattr(connection_module, "windows_uptime_seconds", lambda: 5400.0)
+    older_after_drop = asyncio.Event()
+
+    async def api_features(base_url: str, wait_seconds: float = 10.0) -> frozenset[str] | None:
+        if older_after_drop.is_set():
+            # A resposta da conexão nova demora: o hello sai antes dela.
+            await asyncio.sleep(0.5)
+            return frozenset()
+        return frozenset({"agent.hello.uptime"})
+
+    monkeypatch.setattr(connection_module, "fetch_api_features", api_features)
+    seen: list[dict[str, Any]] = []
+
+    async def script(connection: Any) -> None:
+        async with asyncio.timeout(0.25):
+            try:
+                async for raw in connection:
+                    message = json.loads(raw)
+                    if message["type"] == "agent.hello.v1":
+                        seen.append(message["body"])
+                        break
+            except TimeoutError:
+                pass
+        if len(seen) == 1:
+            older_after_drop.set()
+            await connection.close(1011, "restart")
+        else:
+            await connection.close(4403, "revoked")
+
+    store = FakeSecretStore()
+    store.set(AGENT_ID, TOKEN)
+    async with FakeApi(script) as api:
+        settings = Settings(api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True)
+        await asyncio.wait_for(run(settings, lambda: store), timeout=30)
+
+    assert len(seen) == 2
+    assert seen[0]["uptimeSeconds"] == 5400
+    assert "uptimeSeconds" not in seen[1]
