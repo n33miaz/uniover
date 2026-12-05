@@ -160,6 +160,50 @@ async def test_a_tray_that_does_not_acknowledge_refuses_the_viewing(
         tray.withdraw()
 
 
+async def test_repeated_ack_refusals_do_not_open_the_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 1.0
+    monkeypatch.setattr(pc_screen_presence.time, "monotonic", lambda: now)
+    monkeypatch.setattr(pc_screen_presence, "_tray_alive", lambda _kernel: False)
+    kernel = SimpleNamespace()
+
+    assert not await pc_screen_presence._await_ack(kernel, 1)
+    assert not await pc_screen_presence._await_ack(kernel, 1)
+
+
+async def test_the_tray_can_close_while_waiting_for_ack(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [0.0]
+    alive_checks = [0]
+
+    def monotonic() -> float:
+        return now[0]
+
+    def tray_alive_during_wait(_kernel: object) -> bool:
+        alive_checks[0] += 1
+        return alive_checks[0] == 1
+
+    def wait_for_ack(_handle: int, _timeout_ms: int) -> int:
+        now[0] = 0.051
+        return 258
+
+    monkeypatch.setattr(pc_screen_presence.time, "monotonic", monotonic)
+    monkeypatch.setattr(pc_screen_presence, "_tray_alive", tray_alive_during_wait)
+    monkeypatch.setattr(pc_screen_presence, "TRAY_ACK_TIMEOUT_SECONDS", 0.05)
+    kernel = SimpleNamespace(WaitForSingleObject=wait_for_ack)
+
+    assert not await pc_screen_presence._await_ack(kernel, 1)
+
+
+@pytest.mark.usefixtures("private_screen_names")
+def test_viewing_session_rejects_an_invalid_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        pc_screen_presence,
+        "_read_mapping",
+        lambda _kernel, _name, _size: b"not-a-valid-viewing-state",
+    )
+
+    assert viewing_session() is None
+
+
 async def test_cancelling_ack_wait_keeps_its_handle_open_until_the_worker_finishes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

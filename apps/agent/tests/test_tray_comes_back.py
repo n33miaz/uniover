@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from uniover_agent.adapters import tray_host
+from uniover_agent.adapters import pc_screen_presence, tray_host
 from uniover_agent.main import main
 
 from .test_supervisor_guardrails import Pc, heartbeat, wait_for
@@ -67,6 +67,35 @@ def test_a_real_error_is_not_retried(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     with pytest.raises(FileNotFoundError):
         tray_host._replace_with_retry(tmp_path / "a.new", tmp_path / "a.json")
     assert calls == 1
+
+
+def test_a_repeated_state_refusal_is_bounded(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls = 0
+
+    def always_locked(_source: str, _target: str) -> None:
+        nonlocal calls
+        calls += 1
+        raise PermissionError("Acesso negado")
+
+    monkeypatch.setattr("os.replace", always_locked)
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
+
+    temporary = tmp_path / "estado.json.new"
+    temporary.write_text("{}", encoding="utf-8")
+    with pytest.raises(PermissionError):
+        tray_host._replace_with_retry(temporary, tmp_path / "estado.json")
+
+    assert calls == len(tray_host._REPLACE_DELAYS) + 1
+    assert temporary.exists()
+
+
+@pytest.mark.parametrize("tick", [0, -1, 100001])
+def test_invalid_or_expired_renewal_ticks_do_not_keep_the_tray_alive(
+    monkeypatch: pytest.MonkeyPatch, tick: int
+) -> None:
+    monkeypatch.setattr(pc_screen_presence, "tray_tick", lambda _kernel=None: 100000)
+
+    assert not pc_screen_presence.fresh_tray_tick(tick)
 
 
 def test_each_process_writes_its_own_temporary_file() -> None:
