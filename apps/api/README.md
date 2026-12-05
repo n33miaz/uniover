@@ -144,6 +144,9 @@ Em `UniOver.BuildingBlocks.Messaging`.
   seu próprio schema, **na mesma transação** da mudança de dados. Registro com `AddModuleOutbox<TContext>` e
   tipos de evento com `AddIntegrationEvent<TEvent>("<nome versionado>")`; no mapeamento do contexto,
   `AddOutbox()`, `AddDeadLetters()` e `AddInbox()`.
+- **Retenção do inbox da TV**: a limpeza diária (`AuditPurge`) apaga de `tv.inbox_messages` o que foi aplicado há mais
+  de `Modules:Tv:InboxRetentionDays` dias (padrão 37; aceita de 31 a 3650). O prazo precisa passar de qualquer janela de
+  reentrega: um evento reenfileirado à mão depois dele seria aplicado de novo.
 - **Despachante sem consulta periódica curta**: ele acorda por sinal (a gravação de uma mensagem avisa), por
   retry já agendado e por um único relógio de reserva de `Messaging:IdlePollSeconds` (padrão 21600 s, ou
   seja, 6 h; o mínimo aceito é 60 s). Isso é deliberado: o banco do plano grátis só dorme se ficar sem
