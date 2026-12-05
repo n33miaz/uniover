@@ -314,6 +314,11 @@ class DirectSettings:
     # renovação da mesma visualização (e herda o pedido de parar feito no ícone da bandeja). Cobre
     # a troca que o app faz sozinho (a coleta de candidatos e a ida e volta pela API).
     screen_renewal_seconds: float = 15.0
+    # Quanto o pedido de parar, que o processo da tela deu por avisado, ainda espera a renovação
+    # do app: o app descarta o que vem da sessão que ele já trocou, e o aviso pode ter se perdido.
+    # Cobre só a coleta de candidatos e a ida e volta pela API; passado o prazo, quem pede de novo
+    # começa uma visualização nova.
+    screen_stop_grace_seconds: float = 4.0
 
 
 class _NoStopHold:
@@ -339,6 +344,8 @@ class _ScreenViewing:
     # Quando a última sessão dela acabou (nulo enquanto uma está aberta).
     ended: float | None = None
     expiry: asyncio.TimerHandle | None = None
+    # O aviso de parada já saiu uma vez sem a renovação confirmar: a próxima sessão o repete.
+    stop_deferred: bool = False
 
 
 def _unbound_submit(command: Command, on_result: Callable[[CommandResult], None] | None) -> None:
@@ -772,7 +779,7 @@ class PcDirectService:
             and current.parent == parent
             and current.device == device
             and current.ended is not None
-            and self._monotonic() - current.ended <= self._settings.screen_renewal_seconds
+            and self._monotonic() - current.ended <= self._renewal_window(current)
         ):
             if current.expiry is not None:
                 current.expiry.cancel()
@@ -793,6 +800,11 @@ class PcDirectService:
         name = owner.device_name if owner is not None and owner.device_id == device else None
         return ScreenViewing(current.id, name)
 
+    def _renewal_window(self, viewing: _ScreenViewing) -> float:
+        if viewing.stop_deferred:
+            return self._settings.screen_stop_grace_seconds
+        return self._settings.screen_renewal_seconds
+
     def _end_viewing(self, *, stop_reported: bool) -> None:
         """A sessão de tela acabou: a visualização espera a renovação por um instante e se solta."""
         current = self._viewing
@@ -801,8 +813,13 @@ class PcDirectService:
         if stop_reported:
             try:
                 if current.hold.asked():
-                    self._release_viewing()
-                    return
+                    if current.stop_deferred:
+                        # A renovação repetiu o aviso: o app o recebeu, o pedido cumpriu o papel.
+                        self._release_viewing()
+                        return
+                    # O app pode ter trocado de sessão antes de ouvir o aviso: na dúvida, o pedido
+                    # fica e a renovação, se vier, avisa de novo.
+                    current.stop_deferred = True
             except Exception as error:
                 _log.debug(
                     "não foi possível consultar o pedido de parar a tela (%s)", type(error).__name__
@@ -813,7 +830,7 @@ class PcDirectService:
         except RuntimeError:
             return
         current.expiry = loop.call_later(
-            self._settings.screen_renewal_seconds, self._expire_viewing, current
+            self._renewal_window(current), self._expire_viewing, current
         )
 
     def _expire_viewing(self, viewing: _ScreenViewing) -> None:

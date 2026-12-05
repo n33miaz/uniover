@@ -48,6 +48,7 @@ _DEVICE = "iphone-da-casa"
 _NAME = "Celular da sala"
 _VIEWING = "0123456789abcdef" * 2
 _RENEWAL = 0.3
+_STOP_GRACE = 0.1
 
 
 class Keeper:
@@ -85,7 +86,11 @@ async def viewing_lab() -> AsyncIterator[tuple[Lab, list[FakeScreen], Keeper]]:
         return screens[-1]
 
     lab = Lab(
-        DirectSettings(tick_seconds=0.005, screen_renewal_seconds=_RENEWAL),
+        DirectSettings(
+            tick_seconds=0.005,
+            screen_renewal_seconds=_RENEWAL,
+            screen_stop_grace_seconds=_STOP_GRACE,
+        ),
         screen_factory=factory,
     )
     lab.service._devices = _Approvals(DeviceDecision.APPROVED)  # type: ignore[assignment]
@@ -196,13 +201,57 @@ async def test_a_reported_stop_releases_the_hold_before_the_next_offer(
 
     screens[0].reported = True  # o worker reportou `stopped` e encerrou a sessão ativa
     screens[0].stopped.set()
-    await settle()
+    await asyncio.sleep(_STOP_GRACE + 0.2)
     assert keeper.released == [stopped.id]
 
     await screen_offer(lab, "tela-2")
     fresh = viewing_of(screens[1])
     assert fresh.id != stopped.id
     assert keeper.kept == [stopped.id, fresh.id]
+
+
+async def test_a_stop_reported_to_a_link_the_app_already_replaced_still_reaches_the_renewal(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    """O app troca de sessão sozinho e descarta o que vem do canal antigo: o `stopped` que o worker
+    deu por entregue ali se perdeu. O pedido segue guardado, e a renovação avisa de novo."""
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    first = viewing_of(screens[0])
+    keeper.asked.add(first.id)
+
+    screens[0].reported = True  # o canal antigo ainda aceitava o aviso, que o app já não ouvia
+    screens[0].stopped.set()
+    await settle()
+    assert keeper.released == []
+
+    await screen_offer(lab, "tela-2")  # a renovação do app
+    assert viewing_of(screens[1]).id == first.id
+    assert keeper.released == []
+
+    # O app ouviu o aviso da renovação: agora sim a visualização se solta.
+    screens[1].reported = True
+    screens[1].stopped.set()
+    await settle()
+    assert keeper.released == [first.id]
+
+
+async def test_a_reported_stop_with_no_renewal_is_released_after_the_grace(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    first = viewing_of(screens[0])
+    keeper.asked.add(first.id)
+    screens[0].reported = True
+    screens[0].stopped.set()
+    await settle()
+    assert keeper.released == []
+
+    await asyncio.sleep(_STOP_GRACE + 0.2)
+    assert keeper.released == [first.id]
+    await screen_offer(lab, "tela-2")
+    assert viewing_of(screens[1]).id != first.id
 
 
 async def test_a_stop_after_the_last_poll_of_a_session_that_ran_out_reaches_the_renewal(
@@ -240,7 +289,7 @@ async def test_a_stop_after_the_last_poll_of_a_session_that_ran_out_reaches_the_
     # Entregue a parada, a visualização se solta e o pedido seguinte começa outra.
     screens[1].reported = True
     screens[1].stopped.set()
-    await settle()
+    await asyncio.sleep(_STOP_GRACE + 0.2)
     assert keeper.released == [first.id]
     await screen_offer(lab, "tela-3")
     assert viewing_of(screens[2]).id != first.id
@@ -269,7 +318,7 @@ async def test_a_failed_stop_check_is_logged_without_the_exception_message(
 async def test_asking_again_right_after_the_stop_starts_a_fresh_viewing(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
 ) -> None:
-    """A renovação que só levou o aviso não prende o pedido seguinte do usuário."""
+    """A renovação que só levou o aviso não prende o pedido do usuário depois do prazo."""
     lab, screens, keeper = viewing_lab
     await screen_offer(lab, "tela-1")
     stopped = viewing_of(screens[0])
@@ -278,9 +327,10 @@ async def test_asking_again_right_after_the_stop_starts_a_fresh_viewing(
     await screen_offer(lab, "tela-2")  # a renovação parada: só avisa o app
     screens[1].reported = True
     await lab.service.close("tela-2")
+    await asyncio.sleep(_STOP_GRACE + 0.2)
     assert keeper.released == [stopped.id]
 
-    await screen_offer(lab, "tela-3")  # "Ver a tela" logo em seguida
+    await screen_offer(lab, "tela-3")  # "Ver a tela" depois do prazo
     fresh = viewing_of(screens[2])
     assert fresh.id != stopped.id
     assert keeper.kept == [stopped.id, fresh.id]
