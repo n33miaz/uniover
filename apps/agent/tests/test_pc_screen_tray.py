@@ -183,7 +183,7 @@ async def test_the_tray_can_close_while_waiting_for_ack(monkeypatch: pytest.Monk
         return alive_checks[0] == 1
 
     def wait_for_ack(_handle: int, _timeout_ms: int) -> int:
-        now[0] = 0.051
+        now[0] = 0.049
         return 258
 
     monkeypatch.setattr(time, "monotonic", monotonic)
@@ -192,6 +192,7 @@ async def test_the_tray_can_close_while_waiting_for_ack(monkeypatch: pytest.Monk
     kernel = SimpleNamespace(WaitForSingleObject=wait_for_ack)
 
     assert not await pc_screen_presence._await_ack(kernel, ctypes.c_void_p(1))
+    assert alive_checks == [2]
 
 
 @pytest.mark.usefixtures("private_screen_names")
