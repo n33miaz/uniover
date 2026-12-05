@@ -1,7 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { REAL_SCREEN_ENV, realScreenSkipReason } from './real-screen-gate';
+import {
+  REAL_RTC_ENV,
+  REAL_SCREEN_ENV,
+  realRtcSkipReason,
+  realScreenSkipReason,
+} from './real-screen-gate';
 
 // Garante que o ensaio que abre janela em tela cheia no desktop do anfitrião só roda com opt-in explícito.
 // Não abre navegador nem processo: só confere a decisão de pular.
@@ -51,6 +56,41 @@ test.describe('gate do ensaio real da tela do PC', () => {
     if (existsSync(workflows)) {
       for (const file of readdirSync(workflows)) {
         expect(readFileSync(resolve(workflows, file), 'utf8')).not.toContain(REAL_SCREEN_ENV);
+      }
+    }
+  });
+});
+
+test.describe('gate do ensaio real do canal direto', () => {
+  const ready = { browserName: 'chromium', agentPythonExists: true };
+
+  test('só roda com a própria variável igual a 1', () => {
+    expect(realRtcSkipReason({ ...ready, env: {} })).toContain(REAL_RTC_ENV);
+    for (const value of ['', '0', 'true', ' 1']) {
+      expect(realRtcSkipReason({ ...ready, env: { [REAL_RTC_ENV]: value } })).not.toBeNull();
+    }
+    // A variável do ensaio da tela não liga este, e vice-versa.
+    expect(realRtcSkipReason({ ...ready, env: { [REAL_SCREEN_ENV]: '1' } })).not.toBeNull();
+    expect(realScreenSkipReason({ ...base, env: { [REAL_RTC_ENV]: '1' } })).not.toBeNull();
+    expect(realRtcSkipReason({ ...ready, env: { [REAL_RTC_ENV]: '1' } })).toBeNull();
+  });
+
+  test('no WebKit ou sem o Python do agente continua pulado', () => {
+    const env = { [REAL_RTC_ENV]: '1' };
+    expect(realRtcSkipReason({ ...ready, env, browserName: 'webkit' })).not.toBeNull();
+    expect(realRtcSkipReason({ ...ready, env, agentPythonExists: false })).not.toBeNull();
+  });
+
+  test('o spec real usa o gate e nenhum script ou workflow liga a variável', () => {
+    const spec = readFileSync(resolve(__dirname, 'pc-direct-real.spec.ts'), 'utf8');
+    expect(spec).toContain('realRtcSkipReason(');
+    expect(readFileSync(resolve(__dirname, '../../package.json'), 'utf8')).not.toContain(
+      REAL_RTC_ENV,
+    );
+    const workflows = resolve(__dirname, '../../../../.github/workflows');
+    if (existsSync(workflows)) {
+      for (const file of readdirSync(workflows)) {
+        expect(readFileSync(resolve(workflows, file), 'utf8')).not.toContain(REAL_RTC_ENV);
       }
     }
   });

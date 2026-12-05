@@ -31,3 +31,27 @@ export function realScreenSkipReason(input: RealScreenGateInput): string | null 
   }
   return null;
 }
+
+/**
+ * O ensaio real do canal direto (`pc-direct-real.spec.ts`) não abre janela nem captura nada: o Chromium negocia com o
+ * `aiortc` do agente sem o tráfego sair da máquina e o PC do outro lado é de mentira (só anota o que receberia). Mesmo
+ * assim lança processos do agente, então também é opt-in, com a própria variável, e nenhum script a define.
+ */
+export const REAL_RTC_ENV = 'UNIOVER_E2E_REAL_RTC';
+
+export type RealRtcGateInput = Omit<RealScreenGateInput, 'platform'>;
+
+/** O motivo de pular o ensaio do canal direto, ou `null` quando ele pode rodar. */
+export function realRtcSkipReason(input: RealRtcGateInput): string | null {
+  const { env, browserName, agentPythonExists } = input;
+  if (env[REAL_RTC_ENV] !== '1') {
+    return `ensaio real do canal direto desligado: defina ${REAL_RTC_ENV}=1`;
+  }
+  if (browserName !== 'chromium') {
+    return 'o ensaio real usa o Chromium (o projeto WebKit não tem WebRTC)';
+  }
+  if (!agentPythonExists) {
+    return `sem o ambiente do agente em ${input.agentPython ?? 'apps/agent/.venv'}: rode "uv sync" em apps/agent ou defina UNIOVER_E2E_AGENT_PYTHON`;
+  }
+  return null;
+}
