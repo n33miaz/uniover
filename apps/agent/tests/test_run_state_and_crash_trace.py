@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import sys
 import threading
 from datetime import UTC, datetime, timedelta
@@ -193,3 +194,32 @@ async def test_a_task_nobody_waited_for_is_recorded_by_the_loop_handler(
     assert [e.kind for e in store.events] == ["loop.error", "loop.error"]
     assert "KeyError" in store.events[0].detail
     assert "KeyError" not in store.events[1].detail
+
+
+def test_a_swap_refused_for_longer_than_any_short_retry_still_lands_the_stop(
+    tmp_path: Path,
+) -> None:
+    refusals = 40
+    real_replace = os.replace
+
+    def refused_while_the_tray_reads(source: Path, target: Path) -> None:
+        nonlocal refusals
+        if refusals > 0:
+            refusals -= 1
+            raise PermissionError(13, "Access is denied", None, 5)
+        real_replace(source, target)
+
+    run = RunState(
+        tmp_path,
+        pid=100,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=refused_while_the_tray_reads,
+        sleep=lambda _seconds: None,
+    )
+    run.begin("0.1.0")
+    run.end("pedido_do_dono")
+    run.flush(timeout=5)
+    written = json.loads((tmp_path / STATE_FILE).read_text(encoding="utf-8"))
+    assert (written["state"], written["reason"]) == ("stopped", "pedido_do_dono")
+    assert not list(tmp_path.glob("*.tmp"))
