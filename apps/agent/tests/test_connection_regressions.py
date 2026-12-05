@@ -257,23 +257,33 @@ async def test_the_agent_waits_for_queued_diagnostics_before_it_exits(
     monkeypatch.setenv("UNIOVER_HOME", str(tmp_path))
     kit = care_setup.build_diagnostics(SystemClock())
     calls: list[str] = []
+    shutting_down = False
     post_hello_flush = asyncio.Event()
 
+    def begin_shutdown() -> None:
+        nonlocal shutting_down
+        shutting_down = True
+
     async def flush_appends() -> None:
-        calls.append("appends")
+        if shutting_down:
+            calls.append("appends")
         post_hello_flush.set()
 
     async def wait_for_post_hello_flush() -> None:
         await asyncio.wait_for(post_hello_flush.wait(), timeout=5)
 
-    monkeypatch.setattr(kit.recorder, "flush_pending", lambda: calls.append("pending"))
+    def flush_pending() -> None:
+        if shutting_down:
+            calls.append("pending")
+
+    monkeypatch.setattr(kit.recorder, "flush_pending", flush_pending)
     monkeypatch.setattr(kit.store, "flush_appends", flush_appends)
 
     await run_until_revoked(
         monkeypatch,
         tmp_path,
         kit,
-        on_revoke=calls.clear,
+        on_revoke=begin_shutdown,
         before_revoke=wait_for_post_hello_flush,
     )
 
