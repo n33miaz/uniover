@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -192,6 +193,40 @@ async def test_the_same_mode_logs_the_control_session_and_rest_probe_separately(
     assert len(messages) == 2
     assert "Origem: leitura da sessão de controle" in messages[0]
     assert "Origem: sondagem REST" in messages[1]
+
+
+class PowerDuringClose(StandbyRemote):
+    """Entrega uma leitura de energia enquanto o canal fecha (a hibernação está esperando)."""
+
+    reading: bool | None = None
+
+    async def disconnect(self) -> None:
+        await super().disconnect()
+        if self.reading is not None:
+            self.push_power(self.reading)
+
+
+async def test_a_reading_that_arrives_while_hibernating_replaces_the_captured_mode() -> None:
+    remote = PowerDuringClose()
+    rig = Rig(remote, hibernate_seconds=100)
+    await rig.manager.wake()
+    rig.remote.push_power(False)
+    assert rig.mode() == "standby"
+    # A TV ligou enquanto os canais fechavam: o `standby` capturado antes já não vale.
+    remote.reading = True
+    rig.clock.advance(100)
+    assert await rig.manager.hibernate_if_idle()
+    assert rig.manager.snapshot().connection == "hibernating"
+    assert rig.mode() is None
+
+
+async def test_the_captured_mode_is_kept_when_no_reading_arrives_while_hibernating() -> None:
+    rig = Rig(PowerDuringClose(), hibernate_seconds=100)
+    await rig.manager.wake()
+    rig.remote.push_power(False)
+    rig.clock.advance(100)
+    assert await rig.manager.hibernate_if_idle()
+    assert rig.mode() == "standby"
 
 
 async def test_a_power_reading_from_an_earlier_connection_is_not_power() -> None:
@@ -833,9 +868,9 @@ class SlowProbe:
         async def rescan() -> str | None:
             return None
 
-        def on_probe(result: TvProbeResult | None) -> None:
+        def on_probe(result: TvProbeResult | None, epoch: int) -> None:
             self.applied.append(result)
-            rig.manager.note_probe(result)
+            rig.manager.note_probe(result, epoch)
 
         self.relocator = TvRelocator(
             rig.clock,
@@ -868,6 +903,34 @@ async def test_a_probe_that_started_before_a_newer_session_is_not_applied() -> N
     assert probe.applied == []
     assert rig.status() == "ready"
     assert rig.manager.snapshot().connection == "hibernating"
+
+
+async def test_a_probe_queued_before_a_newer_session_is_dropped_on_the_tv_thread() -> None:
+    rig = Rig(hibernate_seconds=100)
+    queued: list[Any] = []
+
+    async def reachable() -> TvProbeResult:
+        return "unreachable"
+
+    async def rescan() -> str | None:
+        return None
+
+    # Como `tv_hop.to_tv`: a aplicação fica na fila e roda depois, na thread da TV.
+    relocator = TvRelocator(
+        rig.clock,
+        is_hot=lambda: rig.manager.state == "hot",
+        reachable=reachable,
+        rescan=rescan,
+        on_probe=lambda *args: queued.append(partial(rig.manager.note_probe, *args)),
+        session_epoch=lambda: rig.manager.epoch,
+    )
+    await relocator.step()
+    assert len(queued) == 1
+    # Entre a fila e a aplicação o Modo Dormir abriu: a observação nova não pode ser apagada.
+    rig.manager.sleep_screen_opened("com.example.sleep", 10)
+    before = rig.manager.snapshot()
+    queued[0]()
+    assert rig.manager.snapshot() == before
 
 
 async def test_a_probe_that_finishes_while_the_relocator_is_paused_is_not_applied() -> None:
@@ -914,9 +977,9 @@ class BrokenProbe(SlowProbe):
         self.alive = 0
         self._rig = rig
 
-    def _on_probe(self, result: TvProbeResult | None) -> None:
+    def _on_probe(self, result: TvProbeResult | None, epoch: int) -> None:
         self.applied.append(result)
-        self._rig.manager.note_probe(result)
+        self._rig.manager.note_probe(result, epoch)
 
     async def _rescan(self) -> str | None:
         return None

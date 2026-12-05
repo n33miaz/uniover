@@ -432,3 +432,22 @@ async def test_a_failing_listener_never_breaks_the_refresh(
     await features.refresh()
     assert features.supports("x")
     assert "falha ao avisar" in caplog.text
+
+
+async def test_a_response_started_before_the_connection_dropped_does_not_confirm_the_new_one() -> (
+    None
+):
+    gate: asyncio.Future[frozenset[str] | None] = asyncio.get_running_loop().create_future()
+
+    async def fetch() -> frozenset[str] | None:
+        return await gate
+
+    features = ApiFeatures(fetch, FakeClock(), known=frozenset({"x"}))
+    pending = asyncio.create_task(features.refresh())
+    await asyncio.sleep(0)
+    features.connection_lost()
+    gate.set_result(frozenset({"x", "y"}))
+    # A resposta é de uma consulta feita para a conexão anterior: não vale para a nova.
+    assert await pending is False
+    assert not features.supports_confirmed("x")
+    assert features.supports("y") is False

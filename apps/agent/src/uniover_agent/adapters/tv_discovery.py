@@ -283,10 +283,17 @@ async def get_json_bounded(
                 httpx.AsyncClient(
                     timeout=step_seconds, verify=await ssl_contexts.verified()
                 ) as client,
-                client.stream("GET", url) as response,
+                # Sem compressão: `aiter_bytes` descomprime cada pedaço inteiro antes de entregá-lo,
+                # então o limite de `max_bytes` só valeria depois de a memória ser gasta.
+                client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as response,
             ):
                 if require_ok:
                     response.raise_for_status()
+                if response.headers.get("Content-Encoding", "identity").strip().lower() not in {
+                    "",
+                    "identity",
+                }:
+                    return None
                 body = bytearray()
                 async for chunk in response.aiter_bytes():
                     body += chunk

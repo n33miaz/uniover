@@ -365,7 +365,7 @@ def build_relocator(  # noqa: PLR0913, PLR0917
     is_paused: Callable[[], bool] = lambda: False,
     on_recovered: Callable[[], Awaitable[None]] | None = None,
     *,
-    on_probe: Callable[[TvProbeResult | None], None] | None = None,
+    on_probe: Callable[[TvProbeResult | None, int], None] | None = None,
     recorder: DiagnosticsRecorder | None = None,
     failures: int = DEFAULT_FAILURES,
     start: AgentStart | None = None,

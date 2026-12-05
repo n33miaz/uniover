@@ -107,6 +107,9 @@ class ApiFeatures:
         # A consulta desta conexão já respondeu? A API do outro lado pode ser outra depois de uma
         # queda (deploy ou volta de versão): o que ela listava antes não vale até a nova resposta.
         self._confirmed = bool(known)
+        # Conta as quedas de conexão: a resposta de uma consulta feita antes de uma queda é da
+        # conexão anterior e não confirma (nem muda) o que a nova conexão sabe.
+        self._connection_epoch = 0
         self._confirmed_listeners: list[Callable[[], None]] = []
         self._listeners: list[Callable[[], None]] = []
         # Chamado quando a API passa a listar algo que não listava: o `hello` já enviado não
@@ -131,6 +134,7 @@ class ApiFeatures:
     def connection_lost(self) -> None:
         """A conexão caiu: os campos opcionais só voltam quando a nova conexão confirmar a lista."""
         self._confirmed = False
+        self._connection_epoch += 1
 
     def on_confirmed(self, listener: Callable[[], None]) -> None:
         """Avisa quando a consulta de uma conexão nova confirma a MESMA lista (o que mudou já
@@ -146,12 +150,16 @@ class ApiFeatures:
         """Pergunta à API; resposta ausente (API dormindo, rede) não apaga o que já se sabia.
 
         Diz se a API respondeu desta vez."""
+        epoch = self._connection_epoch
         try:
             found = await self._fetch()
         except Exception:
             _log.warning("não consegui consultar o que a API aceita", exc_info=True)
             return False
         if found is None:
+            return False
+        if epoch != self._connection_epoch:
+            _log.debug("a resposta de features era da conexão anterior; descartada")
             return False
         self._answered = True
         was_confirmed, self._confirmed = self._confirmed, True
