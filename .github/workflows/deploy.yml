@@ -11,9 +11,9 @@ name: Deploy
 #   Execução sem esse job é não verificada (ADR 0031).
 #   Ausente, vermelha, cancelada ou em andamento, o gate falha e o notify avisa. Vale para push e workflow_dispatch;
 #   o ensaio do alerta não consulta a Nightly. Usa só o GITHUB_TOKEN.
-# - Antes de declarar a Nightly vermelha, o gate roda de novo os jobs com falha dela (NIGHTLY_RETRIES, padrão 1) e espera
-#   (actions: write só no job gate); verde na nova tentativa publica e fica registrada como flaky no resumo do job. Se
-#   desde o release anterior só mudaram docs, testes ou CI (NIGHTLY_SOFT_PATHS), a Nightly não verde vira aviso.
+# - Antes de declarar a Nightly vermelha, o gate roda de novo os jobs com falha dela (NIGHTLY_RETRIES, padrão 1) e espera;
+#   só o job gate pode rodar execuções de novo. Verde na nova tentativa publica e fica registrada como flaky no resumo do
+#   job. Se desde o release anterior só mudaram docs, testes ou CI (NIGHTLY_SOFT_PATHS), a Nightly não verde vira aviso.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
 #   renomear coluna só em duas etapas, depois que nenhum código a usa.
