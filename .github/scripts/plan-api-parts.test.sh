@@ -13,7 +13,7 @@ all_parts="training,identity,tv,pc-control,devices,shopping,rest"
 work="$here/.tmp-plan-api-parts-test-$$"
 mkdir "$work"
 # Só os arquivos que este teste cria; a pasta sai vazia, sem exclusão recursiva.
-trap 'rm -f "$work/output" "$work/partitions.json"; rmdir "$work"' EXIT
+trap 'rm -f "$work/output" "$work/partitions.json" "$work/Sample.cs"; rmdir "$work"' EXIT
 
 matrix_of() {
   local csv="$1"
@@ -181,6 +181,32 @@ fails_cfg() {
 
 fails_cfg '{"parts":[{"name":"rest","namespaces":["X*"]}]}' 'rejeita o nome reservado rest'
 fails_cfg '{"parts":[{"name":"tv","namespaces":["X*"]},{"name":"tv","namespaces":["Y*"]}]}' 'rejeita nomes de parte repetidos'
+
+# Namespaces de teste contra a configuração real (check-api-namespaces.sh), com fontes de mentira.
+# check_ns <ok|fail> <descrição> <conteúdo do .cs> [trecho esperado na saída]
+check_ns() {
+  local expected="$1" label="$2" source="$3" excerpt="${4:-}" output actual="ok"
+  total=$((total + 1))
+  printf '%s\n' "$source" > "$work/Sample.cs"
+  output="$(env -u PARTITIONS_FILE bash "$here/check-api-namespaces.sh" "$work" 2>&1)" || actual="fail"
+  rm -f "$work/Sample.cs"
+  if [ "$actual" = "$expected" ] && [[ "$output" == *"$excerpt"* ]]; then
+    echo "ok   - $label"
+  else
+    echo "FAIL - $label"
+    echo "       esperado: $expected $excerpt"
+    echo "       obtido:   $actual $output"
+    failures=$((failures + 1))
+  fi
+}
+
+check_ns ok "namespace novo de Devices pertence a uma parte" 'namespace UniOver.IntegrationTests.Devices.Novo;'
+check_ns ok "subnamespace de PcControl fica só em pc-control" 'namespace UniOver.IntegrationTests.Devices.PcControl.Novo;'
+check_ns ok "namespace declarado para o rest é aceito" 'namespace UniOver.IntegrationTests.Guards;'
+check_ns fail "acusa namespace sem partição" 'namespace UniOver.IntegrationTests.Novo;' \
+  'UniOver.IntegrationTests.Novo: sem partição'
+check_ns fail "acusa namespace em bloco, com BOM" $'\xef\xbb\xbfnamespace UniOver.IntegrationTests.Novo\n{\n}' \
+  'UniOver.IntegrationTests.Novo: sem partição'
 
 echo "$((total - failures))/$total casos passaram."
 [ "$failures" -eq 0 ]

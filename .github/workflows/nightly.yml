@@ -65,7 +65,7 @@ jobs:
   # Testes da API em partes que rodam ao mesmo tempo. Quase todo o tempo (8 min dos ~9) é o projeto de integração:
   # um container de Postgres e todas as classes na mesma coleção do xUnit, ou seja, em fila. Cada parte roda um recorte
   # dele por namespace (.github/scripts/api-partitions.json); a parte "rest" é o complemento (os demais projetos de teste e
-  # qualquer namespace novo) e é ela quem compila a solução inteira com avisos como erro e confere, antes de testar, que
+  # os namespaces não reivindicados) e é ela quem compila a solução inteira com avisos como erro e confere, antes de testar, que
   # as partes somam a suíte inteira. As outras compilam só o que o projeto de integração puxa: um artefato de build
   # compartilhado custaria mais (subir e baixar ~100 MB por parte) do que os ~50 s que cada parte gasta compilando.
   # TV e Devices já foram uma parte só (~920 testes, ~24 min somados no GitHub) e batiam no teto de 20 min em toda rodada;
