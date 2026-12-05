@@ -829,6 +829,29 @@ function Write-StartMenuShortcut {
     catch { }
 }
 
+function Cleanup-OldStartupShortcuts {
+    # Remove atalhos antigos da pasta Inicializar e do menu Iniciar que usavam o nome antigo
+    # ("UniOver Agente" ou "UniOver agente"). O atalho atual (com $startupAppName) e mantido.
+    try {
+        if (-not $env:APPDATA) { return }
+        $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+        $startup = Join-Path $programs 'Startup'
+        $oldStartupLabel = Join-Path $base 'runtime\startup-label.txt'
+        $oldNames = @('UniOver Agente', 'UniOver agente')
+        try {
+            $saved = [System.IO.File]::ReadAllText($oldStartupLabel, [System.Text.Encoding]::UTF8).Trim()
+            if ($saved -and $saved -ne '.' -and $saved -ne '..' -and $saved -notmatch '[\\/:*?"<>|\[\]\x00-\x1F]') {
+                $oldNames += $saved
+            }
+        } catch { }
+        foreach ($old in $oldNames | Select-Object -Unique) {
+            if (-not $old -or $old -ieq $startupAppName) { continue }
+            Remove-Item -LiteralPath (Join-Path $programs ($old + '.lnk')) -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-Path $startup ($old + '.lnk')) -Force -ErrorAction SilentlyContinue
+        }
+    } catch { }
+}
+
 function Write-AgentLauncher {
     $updatedWrapper = Join-Path $source 'tools\run-agent.ps1'
     $updatedLauncher = Join-Path $source 'tools\launcher.ps1'
@@ -1052,7 +1075,6 @@ function Invoke-AutomaticInstall {
     Stop-Agent
     Move-LegacyLayout
     Write-Readme
-    Write-StartMenuShortcut
     $env:UNIOVER_CONFIG_FILE = $config
     $env:UNIOVER_HOME = $base
     # O ambiente Python fica FORA da pasta do agente e o uv roda com --project: assim a
@@ -1064,6 +1086,8 @@ function Invoke-AutomaticInstall {
     Backup-Environment
     Get-AgentSource $source { param($Candidate) Test-Candidate $uv $Candidate }
     Set-StartupNames
+    Write-StartMenuShortcut
+    Cleanup-OldStartupShortcuts
     Remove-Item -LiteralPath (Join-Path $base 'update-trial.txt') -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path $base 'runtime\update-trial.txt') -Force -ErrorAction SilentlyContinue
     # Uma instalacao nova volta ao layout de sempre (`app`): o ponteiro de uma versao preparada de antes nao vale mais.
@@ -1179,7 +1203,6 @@ New-Item -ItemType Directory -Path $base -Force | Out-Null
 Stop-Agent
 Move-LegacyLayout
 Write-Readme
-Write-StartMenuShortcut
 $env:UNIOVER_CONFIG_FILE = $config
 $env:UNIOVER_HOME = $base
 $env:UV_PROJECT_ENVIRONMENT = Join-Path $base 'runtime\venv'
@@ -1187,6 +1210,8 @@ $env:UV_PROJECT_ENVIRONMENT = Join-Path $base 'runtime\venv'
 Backup-Environment
 Get-AgentSource $source { param($Candidate) Test-Candidate $uv $Candidate }
 Set-StartupNames
+Write-StartMenuShortcut
+Cleanup-OldStartupShortcuts
 Remove-Item -LiteralPath (Join-Path $base 'update-trial.txt') -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $base 'runtime\update-trial.txt') -Force -ErrorAction SilentlyContinue
 # Uma instalacao nova volta ao layout de sempre (`app`): o ponteiro de uma versao preparada de antes nao vale mais.
