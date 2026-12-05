@@ -208,5 +208,67 @@ check_ns fail "acusa namespace sem partição" 'namespace UniOver.IntegrationTes
 check_ns fail "acusa namespace em bloco, com BOM" $'\xef\xbb\xbfnamespace UniOver.IntegrationTests.Novo\n{\n}' \
   'UniOver.IntegrationTests.Novo: sem partição'
 
+# Declarações que a leitura por linha não enxerga: comentário não conta, e o que não der para ler reprova.
+ok_ns='namespace UniOver.IntegrationTests.Guards;'
+unread='declaração de namespace ilegível'
+check_ns ok "ignora namespace em comentário de bloco" \
+  $'/*\nnamespace UniOver.IntegrationTests.Novo;\n*/\n'"$ok_ns"
+check_ns ok "ignora namespace em comentário de bloco com asteriscos" \
+  $'/**\n * texto\nnamespace UniOver.IntegrationTests.Novo\n **/\n'"$ok_ns"
+check_ns ok "ignora namespace em comentário de linha e de documentação" \
+  $'// namespace\n/// <summary>namespace</summary>\n'"$ok_ns"
+check_ns ok "ignora namespace em texto comum, literal e bruto" \
+  "$ok_ns"$'\nvar a = "namespace x";\nvar b = @"\nnamespace Y ""z""\n";\nvar c = """\nnamespace "W"\n""";\nvar d = $"{x} namespace";'
+check_ns ok "ignora o identificador @namespace e nomes que contêm a palavra" \
+  "$ok_ns"$'\nvar @namespace = 1;\nvar my_namespace = namespaces;'
+check_ns ok "ignora namespace em diretiva e não abre comentário por ela" \
+  $'#region namespace /*\n#endregion\n'"$ok_ns"
+check_ns ok "aceita comentário entre a palavra, o nome e o fim" \
+  'namespace /* a */ UniOver.IntegrationTests.Guards /* b */ ; // c'
+check_ns ok "aceita final de linha CRLF" $'namespace UniOver.IntegrationTests.Guards\r\n{\r\n}\r'
+check_ns ok "aceita linha em branco e comentário antes da chave" \
+  $'namespace UniOver.IntegrationTests.Guards // a\n\n/* b\n*/\n{\n}'
+# Marcas de comentário dentro de texto não podem esconder a declaração que vem depois.
+hidden=$'\nnamespace UniOver.IntegrationTests.Novo\n{\n}\n// */'
+seen='UniOver.IntegrationTests.Novo: sem partição'
+check_ns fail "/* em texto comum não abre comentário" 'var a = "\" /*";'"$hidden" "$seen"
+check_ns fail "/* em texto literal não abre comentário" 'var a = @"c:\"" /*";'"$hidden" "$seen"
+check_ns fail "/* em texto bruto não abre comentário" $'var a = """\n  "" /*\n  """;'"$hidden" "$seen"
+check_ns fail "/* em caractere e comentário de linha não abre comentário" \
+  $'var a = \'"\'; var b = "/*"; // /*'"$hidden" "$seen"
+check_ns fail "texto dentro de interpolação não abre comentário" \
+  'var a = $"{{ {(b ? "}" : "/*")} {c:\"} /*";'"$hidden" "$seen"
+check_ns fail "interpolação em texto literal e bruto não abre comentário" \
+  $'var a = $@"{b["\\""]} /*";\nvar c = $$"""\n  { {{d["}}"]}} " /*\n  """;'"$hidden" "$seen"
+check_ns fail "retorno de carro sozinho encerra o comentário de linha" \
+  $'// a\rnamespace UniOver.IntegrationTests.Novo;' "$seen"
+
+check_ns fail "acusa comentário que atravessa o fim de um #if" \
+  "$ok_ns"$'\n#if NUNCA\n/*\n#endif\nnamespace UniOver.IntegrationTests.Novo { }\n// */' "Sample.cs:4: "
+check_ns ok "aceita diretivas dentro de comentário fora de #if" $'/*\n#if X\n#endif\n*/\n'"$ok_ns"
+check_ns fail "acusa texto que atravessa o fim de um #if" \
+  "$ok_ns"$'\n#if NUNCA\nvar a = @"\n#endif\nnamespace UniOver.IntegrationTests.Novo { }\n// "' "Sample.cs:4: "
+check_ns fail "acusa comentário que atravessa o #else" \
+  "$ok_ns"$'\n#if NUNCA\n/*\n#else\nnamespace UniOver.IntegrationTests.Novo { }\n// */\n#endif' "Sample.cs:4: "
+check_ns fail "acusa comentário que esconde um #if dentro de outro" \
+  "$ok_ns"$'\n#if A\n/*\n#if B\n*/\n#endif\n#endif' "Sample.cs:4: "
+check_ns ok "aceita comentário depois de #if já fechado" $'#if X\n#endif\n/*\n#else\n*/\n'"$ok_ns"
+check_ns fail "acusa nome na linha seguinte" $'namespace\n    UniOver.IntegrationTests.Novo;' "Sample.cs:1: $unread"
+check_ns fail "acusa nome quebrado antes do ponto" \
+  $'namespace UniOver.IntegrationTests.Guards\n    .Novo;' "Sample.cs:1: $unread"
+check_ns fail "acusa nome quebrado depois do ponto" \
+  $'namespace UniOver.IntegrationTests.Guards.\n    Novo;' "$unread"
+check_ns fail "acusa espaço no meio do nome" 'namespace UniOver.IntegrationTests.Guards . Novo;' "$unread"
+check_ns fail "acusa comentário no meio do nome" 'namespace UniOver.IntegrationTests.Guards/* a */.Novo;' "$unread"
+check_ns fail "acusa nome com acento" 'namespace UniOver.IntegrationTests.Guardsção;' "$unread"
+check_ns fail "acusa nome com @" 'namespace UniOver.IntegrationTests.@Novo;' "$unread"
+check_ns fail "acusa declaração depois de outro código na linha" \
+  "$ok_ns"$'\nusing System; namespace UniOver.IntegrationTests.Novo { }' "Sample.cs:2: $unread"
+check_ns fail "acusa declaração depois de comentário de bloco na linha" \
+  $'/*\n*/ using System; namespace UniOver.IntegrationTests.Novo;\n'"$ok_ns" "Sample.cs:2: $unread"
+check_ns fail "acusa comentário de bloco sem fim" "$ok_ns"$'\n/* a' "Sample.cs:2: "
+check_ns fail "acusa texto sem fim" "$ok_ns"$'\nvar a = "b;' "Sample.cs:2: "
+check_ns fail "acusa arquivo em UTF-16" $'\xff\xfen' "UTF-16"
+
 echo "$((total - failures))/$total casos passaram."
 [ "$failures" -eq 0 ]

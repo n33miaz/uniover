@@ -11,9 +11,16 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cfg="${PARTITIONS_FILE:-$here/api-partitions.json}"
 tests="${1:-$here/../../apps/api/tests/UniOver.IntegrationTests}"
 
-# Vale para as duas formas: "namespace X;" e "namespace X" seguido de bloco. O BOM pode vir antes na primeira linha.
-declared=$(find "$tests" \( -name bin -o -name obj \) -prune -o -type f -name '*.cs' -exec \
-  env LC_ALL=C sed -nE 's/^(\xEF\xBB\xBF)?[[:space:]]*namespace[[:space:]]+([A-Za-z0-9_.]+).*/\2/p' {} + | sort -u)
+# read-api-namespaces.awk separa as declarações reais de comentário e texto e recusa as que não consegue ler.
+read_out=$(find "$tests" \( -name bin -o -name obj \) -prune -o -type f -name '*.cs' -exec \
+  env LC_ALL=C awk -f "$here/read-api-namespaces.awk" {} + | tr -d '\r')
+unreadable=$(sed -n 's/^E //p' <<<"$read_out")
+if [ -n "$unreadable" ]; then
+  printf '%s\n' "$unreadable"
+  echo "::error::há fontes de teste em $tests cujo namespace não dá para conferir."
+  exit 1
+fi
+declared=$(sed -n 's/^N //p' <<<"$read_out" | sort -u)
 if [ -z "$declared" ]; then
   echo "::error::nenhum namespace encontrado em $tests."
   exit 1
