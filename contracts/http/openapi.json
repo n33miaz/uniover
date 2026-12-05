@@ -828,6 +828,13 @@
           "platform": {
             "type": "string"
           },
+          "replacedAgentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "slug": {
             "type": "string"
           }
@@ -7575,6 +7582,12 @@
             ]
           },
           "agentVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "machineHash": {
             "type": [
               "null",
               "string"

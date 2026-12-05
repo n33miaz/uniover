@@ -16,6 +16,13 @@ editados à mão.
 - `http/`: `openapi.json` gerado pela API; não editar à mão.
 - `scripts/validate.mjs`: compila os esquemas e confere os exemplos.
 
+## Pareamento (HTTP)
+
+`POST /api/v1/devices/pairing/start` aceita `machineHash` opcional: a identidade do PC, 64 caracteres hexadecimais minúsculos
+(SHA-256 com sal do UniOver; o identificador cru da máquina nunca sai do PC). O agente só o manda à API que lista
+`pairing.machine_hash` em `features`. Na aprovação, o agente antigo desligado do mesmo PC e da mesma conta é revogado e a TV
+dele passa ao novo; a resposta da aprovação traz `replacedAgentId` (nulo sem troca). Regras e ameaças no ADR 0030.
+
 ## Versionamento de `type`
 
 Formato `<area>.<acao>.v<n>`. Mudança incompatível cria um novo `type` (`.v2`); nunca altere o significado de

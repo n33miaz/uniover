@@ -62,6 +62,7 @@ public static class DevicesModule
         services.AddModuleOutbox<DevicesDbContext>(Name);
         services.AddIntegrationEvent<AgentPaired>(AgentPaired.EventType);
         services.AddIntegrationEvent<AgentRevoked>(AgentRevoked.EventType);
+        services.AddIntegrationEvent<AgentReplaced>(AgentReplaced.EventType);
         services.AddScoped<IIntegrationEventHandler<AgentRevoked>, AgentRevokedCacheInvalidator>();
 
         // O uso do canal direto com o escopo da TV: quem assina é o módulo TV (a trilha dele). A cópia na outbox sai pela retenção diária.

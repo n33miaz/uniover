@@ -9,7 +9,8 @@ using UniOver.Modules.Devices.Security;
 
 namespace UniOver.Modules.Devices.Features.StartPairing;
 
-internal sealed record StartPairingRequest(string? AgentName, string? Platform, string? AgentVersion);
+/// <param name="MachineHash">Identidade do PC (ADR 0030), opcional: o agente anterior não a manda e o pareamento segue igual.</param>
+internal sealed record StartPairingRequest(string? AgentName, string? Platform, string? AgentVersion, string? MachineHash = null);
 
 internal sealed record StartPairingResponse(Guid PairingId, string DeviceCode, string UserCode, [property: JsonNumberHandling(JsonNumberHandling.Strict)] int ExpiresIn, [property: JsonNumberHandling(JsonNumberHandling.Strict)] int Interval);
 
@@ -37,6 +38,10 @@ internal static partial class StartPairingValidator
         Check(errors, "agentName", request?.AgentName?.Trim(), PairingText.NameMax, NamePattern(), "Informe o nome do agente (letras, números, espaço e . _ ( ) -).");
         Check(errors, "platform", request?.Platform?.Trim(), PairingText.PlatformMax, PlatformPattern(), "Informe a plataforma (letras, números e . _ -).");
         Check(errors, "agentVersion", request?.AgentVersion?.Trim(), PairingText.VersionMax, VersionPattern(), "Informe a versão do agente (letras, números e . + _ -).");
+        if (request?.MachineHash is { } machineHash && !AgentTakeover.IsValidMachineHash(machineHash))
+        {
+            errors["machineHash"] = ["Informe a identidade do computador com 64 caracteres hexadecimais minúsculos."];
+        }
         return errors;
     }
 
@@ -74,7 +79,8 @@ internal static class StartPairingEndpoint
 
         var result = await handler.HandleAsync(
             new StartPairingCommand(
-                request!.AgentName!.Trim(), request.Platform!.Trim(), request.AgentVersion!.Trim(), ClientInfo.From(http)),
+                request!.AgentName!.Trim(), request.Platform!.Trim(), request.AgentVersion!.Trim(), ClientInfo.From(http),
+                request.MachineHash),
             cancellationToken);
 
         return result.TooManyActive

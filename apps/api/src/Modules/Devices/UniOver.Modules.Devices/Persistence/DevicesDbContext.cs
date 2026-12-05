@@ -53,6 +53,7 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
             e.Property(x => x.RequestedSlug).HasMaxLength(AgentSlug.MaxLength).IsRequired();
             e.Property(x => x.Platform).HasMaxLength(PairingText.PlatformMax).IsRequired();
             e.Property(x => x.AgentVersion).HasMaxLength(PairingText.VersionMax).IsRequired();
+            e.Property(x => x.MachineHash).HasMaxLength(AgentTakeover.MachineHashLength);
             e.Property(x => x.ApprovedName).HasMaxLength(PairingText.NameMax);
             e.HasIndex(x => x.ExpiresAt);
 
@@ -75,6 +76,9 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
             e.HasIndex(x => x.Slug).IsUnique();
             e.Property(x => x.Name).HasMaxLength(PairingText.NameMax).IsRequired();
             e.Property(x => x.Platform).HasMaxLength(PairingText.PlatformMax).IsRequired();
+
+            // Sem índice: a busca da substituição já filtra pela conta, que tem poucos agentes (ADR 0030).
+            e.Property(x => x.MachineHash).HasMaxLength(AgentTakeover.MachineHashLength);
 
             // Nulo até a entrega do token; o Postgres aceita vários nulos num índice único.
             e.Property(x => x.TokenHash).HasColumnType("bytea");

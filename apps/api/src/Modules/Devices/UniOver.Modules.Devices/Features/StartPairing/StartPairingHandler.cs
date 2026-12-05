@@ -7,7 +7,8 @@ using UniOver.Modules.Devices.Security;
 
 namespace UniOver.Modules.Devices.Features.StartPairing;
 
-internal sealed record StartPairingCommand(string AgentName, string Platform, string AgentVersion, ClientInfo Client);
+internal sealed record StartPairingCommand(
+    string AgentName, string Platform, string AgentVersion, ClientInfo Client, string? MachineHash = null);
 
 internal sealed record StartPairingResult(
     bool TooManyActive,
@@ -60,7 +61,8 @@ internal sealed class StartPairingHandler(
             var (deviceCode, deviceCodeHash) = DeviceSecrets.NewDeviceCode();
             var userCode = UserCode.Generate();
             var pairing = PairingRequest.Create(
-                deviceCodeHash, userCode, command.AgentName, slug, command.Platform, command.AgentVersion, now, settings.Validity);
+                deviceCodeHash, userCode, command.AgentName, slug, command.Platform, command.AgentVersion, now, settings.Validity,
+                command.MachineHash);
             db.Pairings.Add(pairing);
             audit.Add(PairingEvents.Started, command.Client, pairingId: pairing.Id);
 

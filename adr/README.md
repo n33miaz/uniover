@@ -46,3 +46,4 @@ que o código é como é, sem precisar adivinhar.
 | [0027](0027-volta-depois-de-queda-de-energia.md) | Volta do PC depois de uma queda de energia: tempo ligado no app e requisitos do Wake-on-LAN | Proposto |
 | [0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md) | Candidatos de LAN e VPN na resposta SDP do PC | Aceito |
 | [0029](0029-uso-do-canal-da-tv-por-evento-e-nightly-antes-da-versao.md) | Uso do canal da TV por evento e Nightly antes da versão | Aceito |
+| [0030](0030-reinstalacao-do-agente-no-mesmo-pc.md) | Reinstalação do agente no mesmo PC assume as TVs do antigo | Proposto |
