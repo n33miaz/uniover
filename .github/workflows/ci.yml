@@ -121,13 +121,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts
       - name: Testar o gate do Deploy
         run: bash .github/scripts/release-gate.test.sh
       - name: Testar a publicação do Release
         run: bash .github/scripts/release-publish.test.sh
       - name: Testar a seleção de partes da API
         run: bash .github/scripts/plan-api-parts.test.sh
+      - name: Testar a checagem dos ADRs
+        run: node --test .github/scripts/check-adrs.test.mjs
+      - name: Conferir os índices dos ADRs
+        run: node .github/scripts/check-adrs.mjs adr
 
   # Rápido e sem Docker: compila a solução inteira com avisos como erro, confere a cobertura das partes e roda todos os
   # projetos de teste menos o de integração (que roda em api-integration só para as partes tocadas).
