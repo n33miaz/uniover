@@ -347,8 +347,13 @@ class TvSessionManager:
                     source = ModeSource.CONTROL_SESSION
         return TvState(power, self._volume, self._app, connection, waking, mode), source
 
-    def note_probe(self, result: TvProbeResult | None) -> None:
-        """Publica cada conferência do endereço. Uma sessão aberta já confirma a presença."""
+    def note_probe(self, result: TvProbeResult | None, epoch: int | None = None) -> None:
+        """Publica cada conferência do endereço. Uma sessão aberta já confirma a presença.
+
+        `epoch`: a época da sessão quando a sondagem começou; se a sessão mudou até aqui (a
+        aplicação roda depois, na thread da TV), a sondagem é antiga e não se aplica."""
+        if epoch is not None and epoch != self._epoch:
+            return
         if self._connection != "hot" and result is not None:
             self._probe = result
             self._kept_mode = None
@@ -882,7 +887,11 @@ class TvSessionManager:
             # A leitura de energia da sessão aberta é a última prova: sem ela, hibernar apagaria o
             # `off` e o `standby` e a TV passaria por pronta.
             kept = self.snapshot().mode
+            before = self._power_sequence
             await self._close_channels()
+            if self._power_sequence != before:
+                # Uma leitura chegou enquanto os canais fechavam: ela vale mais que a capturada.
+                kept = self.snapshot().mode
             self._state = SessionState.HIBERNATING
             self._kept_mode = kept if kept in {"off", "standby"} else None
             self._set_connection("hibernating")

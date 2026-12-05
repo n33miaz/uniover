@@ -1,5 +1,6 @@
 """A leitura JSON do REST da TV: corpo limitado, prazo total e identidade antes da energia."""
 
+import gzip
 import json
 import threading
 import time
@@ -32,6 +33,15 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b'{"device": ')
             self.wfile.flush()
             time.sleep(SLOW_PAUSE_SECONDS)
+        elif self.path == "/bomb":
+            # Pequeno comprimido, enorme depois de expandido: o servidor ignora o Accept-Encoding.
+            body = gzip.compress(json.dumps({"pad": "x" * (MAX_JSON_BYTES * 400)}).encode())
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif self.path == "/error":
             self._send(500, b'{"device": {}}')
         else:
@@ -71,6 +81,11 @@ async def test_a_body_over_the_limit_is_refused(base_url: str) -> None:
     assert await get_json_bounded(base_url + "/big", max_bytes=MAX_JSON_BYTES * 4) is not None
 
 
+async def test_a_compressed_body_is_refused_before_it_expands(base_url: str) -> None:
+    assert len(gzip.compress(b"x" * (MAX_JSON_BYTES * 400))) < MAX_JSON_BYTES
+    assert await get_json_bounded(base_url + "/bomb", max_bytes=MAX_JSON_BYTES * 1000) is None
+
+
 async def test_a_body_that_never_finishes_ends_at_the_total_time(base_url: str) -> None:
     started = time.monotonic()
     assert await get_json_bounded(base_url + "/slow", step_seconds=5.0, total_seconds=0.3) is None
@@ -90,7 +105,10 @@ async def probe_once(
     lan.rest[OLD_HOST] = {"device": {**TV_INFO["device"], "PowerState": power}}
     seen: list[TvProbeResult | None] = []
     relocator = build_relocator(
-        settings_for_old_host(**known), FakeClock(), lambda: False, on_probe=seen.append
+        settings_for_old_host(**known),
+        FakeClock(),
+        lambda: False,
+        on_probe=lambda result, _epoch: seen.append(result),
     )
     assert relocator is not None
     await relocator.step()
@@ -107,7 +125,9 @@ async def test_the_power_state_of_a_samsung_without_a_stored_identity_is_not_tru
     lan.rest[OLD_HOST] = {"device": {**TV_INFO["device"], "PowerState": power}}
     seen: list[TvProbeResult | None] = []
     settings = settings_for_old_host().model_copy(update={"tv_id_hint": None, "tv_mac": None})
-    relocator = build_relocator(settings, FakeClock(), lambda: False, on_probe=seen.append)
+    relocator = build_relocator(
+        settings, FakeClock(), lambda: False, on_probe=lambda result, _epoch: seen.append(result)
+    )
     assert relocator is not None
     await relocator.step()
     assert seen == ["reachable"]

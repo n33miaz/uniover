@@ -100,7 +100,7 @@ class TvRelocator:
         check_seconds: float = DEFAULT_CHECK_SECONDS,
         summary_seconds: float = DEFAULT_SUMMARY_SECONDS,
         on_alive: Callable[[], Awaitable[None]] | None = None,
-        on_probe: Callable[[TvProbeResult | None], None] | None = None,
+        on_probe: Callable[[TvProbeResult | None, int], None] | None = None,
         on_recovered: Callable[[], Awaitable[None]] | None = None,
         is_paused: Callable[[], bool] = lambda: False,
         network_signature: Callable[[], Awaitable[Collection[str]]] | None = None,
@@ -212,11 +212,12 @@ class TvRelocator:
             _log.info("a rede do PC voltou; confiro a TV já")
             self._start_fast_window()
         nudged, self._nudged = self._nudged, False
+        epoch = self._session_epoch()
         counts, probe = await self._check()
         if not counts:
             return None
         if self._on_probe is not None:
-            self._on_probe(probe)
+            self._on_probe(probe, epoch)
         if probe not in {"unreachable", "unresponsive"}:
             await self._tv_is_here()
             return None
