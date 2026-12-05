@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.81.2](https://github.com/n33miaz/uniover/compare/v0.81.1...v0.81.2) (2026-12-05)
+
+
+### Devices 0.71.1
+
+#### Bug Fixes
+
+* **web:** show why direct channel failed
+* **web:** report channel drop while opening
+
+
+### TV 0.56.1
+
+#### Maintenance
+
+* no user-facing changes
+
+
+### Web 0.76.2
+
+#### Bug Fixes
+
+* **web:** gate real screen e2e behind opt-in
+* **web:** reset stale direct channel state
+* **web:** close direct channel on destroy
+* **web:** report channel drop while opening
+
+
+### Agent 0.65.2
+
+#### Bug Fixes
+
+* **agent:** retry locked launcher replacement
+
 ## [0.81.1](https://github.com/n33miaz/uniover/compare/v0.81.0...v0.81.1) (2026-12-05)
 
 
