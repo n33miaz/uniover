@@ -12,6 +12,8 @@
 #   Numa reinstalacao, o que ja existia (app, python, presence.json, token.bin) e renomeado para *.previous antes de
 #   mexer; se qualquer passo falhar, volta tudo ao lugar e o servico anterior e religado com o caminho de antes.
 # Remover: para e apaga o servico, os arquivos conhecidos dos dados e a pasta do programa (sem seguir links).
+# O log deste script fica em %ProgramData%\UniOver\presence-install.log (administradores e SYSTEM; usuarios so leem) e
+# continua la depois da remocao.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][ValidateSet('install', 'uninstall')][string]$Action,
@@ -20,7 +22,6 @@ param(
     [string]$ApiUrl = '',
     [string]$AgentId = '',
     [string]$Uv = '',
-    [string]$LogFile = '',
     [string]$PythonVersion = '3.14',
     [int]$ServiceWaitSeconds = 30,
     [switch]$AllowInsecure
@@ -48,6 +49,16 @@ try {
 } catch {
     $TrustedOwners = @($AdminsSid.Value, $SystemSid.Value)
 }
+$UsersSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')
+# Grupos que incluem outros usuarios comuns deste PC: Todos, Usuarios autenticados, Usuarios, INTERATIVO, Convidados e
+# logon anonimo.
+$BroadSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4', 'S-1-5-32-546', 'S-1-5-7')
+# Direitos que mudam um arquivo ou pasta: gravar, criar dentro, apagar, trocar a ACL ou o dono (e os genericos).
+$WriteRights = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
+# Numa pasta acima, so os que deixam trocar o que ja esta dentro dela (criar uma pasta nova ao lado nao troca nada).
+$SwapRights = 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
+# Vazio ate Initialize-InstallLog preparar a pasta protegida: antes disso nenhuma linha e gravada.
+$LogFile = ''
 
 $ProgramFilesRoot = [Environment]::GetFolderPath('ProgramFiles')
 $ProgramDataRoot = [Environment]::GetFolderPath('CommonApplicationData')
@@ -80,13 +91,10 @@ function Test-LinkInPath([string]$Path) {
 }
 
 function Write-Log([string]$Message) {
-    # O log fica na pasta do usuario, que ele pode trocar por um link: com algum link no caminho, a linha nao e gravada
-    # (o log e so diagnostico; o processo elevado nunca escreve atraves de um link).
+    # So depois de Initialize-InstallLog. Com algum link no caminho a linha nao e gravada (o log e so diagnostico; o
+    # processo elevado nunca escreve atraves de um link).
     if (-not $LogFile -or -not [IO.Path]::IsPathRooted($LogFile)) { return }
     try {
-        if (Test-LinkInPath $LogFile) { return }
-        $folder = Split-Path -Parent $LogFile
-        if ($folder -and -not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
         if (Test-LinkInPath $LogFile) { return }
         $line = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $Message + [Environment]::NewLine
         [IO.File]::AppendAllText($LogFile, $line, (New-Object System.Text.UTF8Encoding($false)))
@@ -248,6 +256,68 @@ function Start-PreviousService {
     Start-Service -Name $ServiceName
 }
 
+function Test-LoopbackHost([string]$HostName) {
+    # `localhost` ou um endereco de loopback (127.0.0.0/8, ::1): a API neste mesmo PC.
+    if ($HostName -eq 'localhost') { return $true }
+    $address = $null
+    if ([System.Net.IPAddress]::TryParse($HostName.Trim('[', ']'), [ref]$address)) { return [System.Net.IPAddress]::IsLoopback($address) }
+    return $false
+}
+
+function Test-BroadAccess([string]$Path, [int]$Rights) {
+    # Alguma regra que vale no proprio caminho (as so de heranca nao contam) da a um grupo amplo algum dos direitos?
+    $rules = (Get-Acl -LiteralPath $Path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+    foreach ($rule in $rules) {
+        if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
+        if ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+        if ($BroadSids -notcontains $rule.IdentityReference.Value) { continue }
+        if (([int]$rule.FileSystemRights) -band $Rights) { return $true }
+    }
+    return $false
+}
+
+function Test-OpenToOthers([string]$Path, [int]$Rights, [string[]]$Owners) {
+    # Dono fora da lista (o dono pode trocar a ACL) ou algum direito dado a um grupo amplo.
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    return (($Owners -notcontains $owner) -or (Test-BroadAccess $Path $Rights))
+}
+
+function Get-InputAncestors([string]$Path) {
+    # Cada pasta acima de um caminho, ate a raiz do disco.
+    $parent = Split-Path -Parent $Path
+    while ($parent) {
+        $parent
+        $next = Split-Path -Parent $parent
+        if ($next -eq $parent) { break }
+        $parent = $next
+    }
+}
+
+function Assert-InputsProtected {
+    # O passo elevado executa o uv e copia o codigo do agente: nenhum outro usuario comum deste PC pode alterar esses
+    # arquivos nem trocar uma pasta acima deles. Entre a conferencia e o uso so o proprio usuario (que pediu a
+    # instalacao) ou um administrador consegue mexer. Links nao sao seguidos: o processo do usuario ja passa o caminho
+    # final.
+    $requester = (Get-Acl -LiteralPath $Handoff).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    $owners = @($TrustedOwners) + @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, $requester)
+    $code = Join-Path $Source 'src\uniover_agent'
+    $tops = @($code, (Join-Path $Source 'pyproject.toml'), (Join-Path $Source 'uv.lock'), $Uv, $Handoff)
+    $items = @($tops) + @(Get-ChildItem -LiteralPath $code -Recurse -Force | ForEach-Object { $_.FullName })
+    foreach ($item in $items) {
+        if (Test-ReparsePoint $item) { throw "'$item' e um link" }
+        if (Test-OpenToOthers $item $WriteRights $owners) { throw "'$item' pode ser alterada por outros usuarios deste PC" }
+    }
+    $seen = @{}
+    foreach ($top in $tops) {
+        foreach ($folder in @(Get-InputAncestors $top)) {
+            if ($seen.ContainsKey($folder)) { continue }
+            $seen[$folder] = $true
+            if (Test-ReparsePoint $folder) { throw "'$folder' e um link" }
+            if (Test-OpenToOthers $folder $SwapRights $owners) { throw "'$folder' pode ser trocada por outros usuarios deste PC" }
+        }
+    }
+}
+
 function Assert-InstallArguments {
     if ($AgentId -notmatch '^[a-z0-9][a-z0-9-]{0,63}$') { throw 'AgentId fora do formato' }
     $uri = $null
@@ -255,12 +325,15 @@ function Assert-InstallArguments {
     $schemes = @('https')
     if ($AllowInsecure) { $schemes += 'http' }
     if ($schemes -notcontains $uri.Scheme -or -not $uri.Host) { throw 'ApiUrl precisa ser https' }
+    # O token de presenca nunca sai em texto claro pela rede: http so com a API neste PC.
+    if ($uri.Scheme -eq 'http' -and -not (Test-LoopbackHost $uri.Host)) { throw 'ApiUrl com http so vale para a API local' }
     foreach ($file in @('pyproject.toml', 'uv.lock', 'src\uniover_agent\main.py')) {
         if (-not (Test-Path -LiteralPath (Join-Path $Source $file))) { throw "codigo do agente incompleto: falta $file" }
     }
-    if (-not (Test-Path -LiteralPath $Uv)) { throw 'uv nao encontrado' }
+    if (-not (Test-Path -LiteralPath $Uv -PathType Leaf)) { throw 'uv nao encontrado' }
     $blob = Get-Item -LiteralPath $Handoff
     if ($blob.Length -le 0 -or $blob.Length -gt $MaxTokenBytes) { throw 'arquivo de passagem fora do tamanho esperado' }
+    Assert-InputsProtected
 }
 
 function Move-Entry([string]$From, [string]$To) {
@@ -392,6 +465,9 @@ function Register-PresenceService([string]$Python) {
     Invoke-Checked 'descricao' $sc @('description', $ServiceName, $Description) | Out-Null
     Invoke-Checked 'SID do servico' $sc @('sidtype', $ServiceName, 'unrestricted') | Out-Null
     Invoke-Checked 'reinicio depois de falha' $sc @('failure', $ServiceName, 'reset=', '86400', 'actions=', 'restart/60000/restart/60000/restart/300000') | Out-Null
+    # Um erro pego pelo servico termina em SERVICE_STOPPED com codigo de saida diferente de zero; sem esta marca, o
+    # Windows so aplica o reinicio quando o processo cai.
+    Invoke-Checked 'reinicio depois de erro' $sc @('failureflag', $ServiceName, '1') | Out-Null
     Invoke-Checked 'privilegios' $sc @('privs', $ServiceName, 'SeChangeNotifyPrivilege') | Out-Null
 }
 
@@ -402,6 +478,34 @@ function Write-NewFile([string]$Path, [byte[]]$Bytes) {
     try { $stream.Write($Bytes, 0, $Bytes.Length) } finally { $stream.Dispose() }
 }
 
+function Get-DataParentRules {
+    # %ProgramData%\UniOver: administradores e SYSTEM; usuarios so leem (o log desta instalacao). A pasta dos dados do
+    # servico, dentro dela, tem ACL protegida propria e nao herda essa leitura.
+    return @((New-Rule $AdminsSid 'FullControl'), (New-Rule $SystemSid 'FullControl'), (New-Rule $UsersSid 'ReadAndExecute'))
+}
+
+function Initialize-InstallLog {
+    # O log do passo elevado nunca fica numa pasta que o usuario controla (conferir links e depois gravar deixaria uma
+    # janela para troca-la por uma juncao): fica em %ProgramData%\UniOver, com a ACL protegida aplicada antes da primeira
+    # linha. Pasta que e link ou de outra conta: sem log. Na remocao a pasta nao e criada so para o log.
+    try {
+        if (-not (Test-TrustedFolder $DataParent)) { return }
+        if (-not (Test-Path -LiteralPath $DataParent)) {
+            if ($Action -ne 'install') { return }
+            New-Item -ItemType Directory -Path $DataParent | Out-Null
+        }
+        if (-not (Test-TrustedFolder $DataParent)) { return }
+        Set-ProtectedAcl $DataParent (Get-DataParentRules)
+        # Uma entrada deixada antes da ACL (arquivo, link ou hardlink) nunca e reaproveitada: o log comeca do zero.
+        $path = Join-Path $DataParent 'presence-install.log'
+        Remove-DataFile $path
+        Write-NewFile $path ([byte[]]@())
+        $script:LogFile = $path
+    } catch {
+        $script:LogFile = ''
+    }
+}
+
 function Install-Data {
     $service = New-Object System.Security.Principal.NTAccount("NT SERVICE\$ServiceName")
     $admins = New-Rule $AdminsSid 'FullControl'
@@ -410,7 +514,7 @@ function Install-Data {
         Assert-TrustedFolder $folder
         if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
         if ($folder -eq $DataParent) {
-            Set-ProtectedAcl $folder @($admins, $system)
+            Set-ProtectedAcl $folder (Get-DataParentRules)
         } elseif ($folder -eq $DataRoot) {
             Set-ProtectedAcl $folder @($admins, $system, (New-Rule $service 'ReadAndExecute'))
         } else {
@@ -496,6 +600,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 
 try {
     Assert-ProgramPaths
+    Initialize-InstallLog
     Write-Log "inicio: $Action"
     if ($Action -eq 'install') { Install-Presence } else { Uninstall-Presence }
     Write-Log "fim: $Action"

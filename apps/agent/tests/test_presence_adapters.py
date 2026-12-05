@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -85,6 +86,19 @@ def test_http_only_with_explicit_insecure_flag() -> None:
     assert config.allow_insecure is True
 
 
+@pytest.mark.parametrize(
+    "api_url", ["http://api.exemplo.com", "http://192.168.0.10:5000", "http://localhost.evil.test"]
+)
+def test_insecure_http_is_refused_for_a_host_outside_this_pc(api_url: str) -> None:
+    with pytest.raises(PresenceConfigError, match="local"):
+        parse_config({"api_url": api_url, "agent_id": AGENT_ID, "allow_insecure": True})
+
+
+@pytest.mark.parametrize("api_url", ["http://localhost:5000", "http://[::1]:5000"])
+def test_insecure_http_reaches_loopback_hosts(api_url: str) -> None:
+    assert parse_config({"api_url": api_url, "agent_id": AGENT_ID, "allow_insecure": True})
+
+
 def test_load_config_reads_the_file_and_reports_absence(tmp_path: Path) -> None:
     with pytest.raises(PresenceConfigError, match="não está configurado"):
         load_config(tmp_path)
@@ -159,6 +173,22 @@ def test_handoff_store_creates_a_fresh_folder_and_removes_only_its_file(tmp_path
     assert second.parent.exists()  # algo que não foi criado aqui: a pasta fica
     (second.parent / "estranho.txt").unlink()
     second.parent.rmdir()
+
+
+def test_a_failed_handoff_write_leaves_no_folder_or_partial_blob(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    def partial(self: Path, data: bytes) -> int:
+        with self.open("wb") as handle:
+            handle.write(data[:3])
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(Path, "write_bytes", partial)
+    with pytest.raises(OSError, match="disco cheio"):
+        TempHandoffStore().write(b"sealed-blob")
+    assert list(tmp_path.iterdir()) == []
 
 
 # ---------------------------------------------------------------------------------------------
@@ -357,11 +387,19 @@ def test_script_checks_the_dependencies_by_hash() -> None:
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
-def test_script_parses_in_windows_powershell() -> None:
+def test_script_parses_in_windows_powershell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # O caminho vai como dado (variável de ambiente), nunca dentro de um literal do PowerShell:
+    # um checkout em `O'Neil` não quebra o comando.
+    copy = tmp_path / "O'Neil" / SCRIPT.name
+    copy.parent.mkdir()
+    copy.write_bytes(SCRIPT.read_bytes())
+    monkeypatch.setenv("UNIOVER_TEST_SCRIPT", str(copy))
     command = (
         "$e=$null; $t=$null; "
         "[void][System.Management.Automation.Language.Parser]::ParseFile("
-        f"'{SCRIPT}', [ref]$t, [ref]$e); $e.Count"
+        "$env:UNIOVER_TEST_SCRIPT, [ref]$t, [ref]$e); $e.Count"
     )
     result = subprocess.run(  # noqa: S603 - o PowerShell do sistema, sem entrada externa
         [str(powershell_path()), "-NoProfile", "-NonInteractive", "-Command", command],

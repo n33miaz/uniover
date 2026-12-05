@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlsplit
 
+from uniover_agent.config import is_loopback_host
 from uniover_agent.core.presence_service import PresenceTimings
 
 SERVICE_NAME: Final = "UniOverPresence"
@@ -66,7 +67,8 @@ class PresenceConfig:
 
 
 def parse_config(raw: dict[str, Any]) -> PresenceConfig:
-    """Valida o `presence.json`. `https://` sempre; `http://` só com `allow_insecure` (testes)."""
+    """Valida o `presence.json`. `https://` sempre; `http://` só com `allow_insecure` (testes) e
+    com a API neste PC: o token de presença nunca sai em texto claro pela rede."""
     api_url = raw.get("api_url")
     agent_id = raw.get("agent_id")
     allow_insecure = raw.get("allow_insecure", False)
@@ -78,6 +80,8 @@ def parse_config(raw: dict[str, Any]) -> PresenceConfig:
     allowed = {"https", "http"} if allow_insecure else {"https"}
     if parts.scheme not in allowed or not parts.hostname:
         raise PresenceConfigError("api_url precisa ser um endereço https completo")
+    if parts.scheme == "http" and not is_loopback_host(parts.hostname):
+        raise PresenceConfigError("api_url com http só vale para a API local")
     if not isinstance(agent_id, str) or len(agent_id) > _SLUG_MAX or not _SLUG.match(agent_id):
         raise PresenceConfigError("agent_id fora do formato")
     values: dict[str, float] = {}
@@ -204,7 +208,12 @@ class TempHandoffStore:
     def write(self, blob: bytes) -> Path:
         folder = Path(tempfile.mkdtemp(prefix="uniover-presence-"))
         path = folder / "handoff.bin"
-        path.write_bytes(blob)
+        try:
+            path.write_bytes(blob)
+        except BaseException:
+            # Sem caminho devolvido ninguém mais apagaria: a pasta e o blob pela metade saem aqui.
+            self.discard(path)
+            raise
         return path
 
     def discard(self, path: Path) -> None:
