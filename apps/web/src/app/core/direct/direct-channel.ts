@@ -344,6 +344,7 @@ export type DirectOpenCause =
   | 'local-offer'
   | 'remote-answer'
   | 'auth-send'
+  | 'connection-failed'
   | 'open-timeout'
   | 'start-timeout'
   | 'clock-timeout';
@@ -1282,15 +1283,18 @@ export class DirectChannel {
       waiting.reject(new HttpErrorResponse({ status: 504 }));
     }
     this.pending.clear();
-    // A abertura encerrada pelo `bye` `revoked` do agente não passa pelo `catch` do `connect` (o link já saiu): a causa da
-    // falha de abertura sai aqui, na hora em que o canal fechou.
-    if (reason === 'revoked' && !wasOpen && this.connecting) {
+    // A abertura encerrada pelo `bye` `revoked` do agente ou pela conexão que caiu deste lado não passa pelo `catch` do
+    // `connect` (o link já saiu): a causa da falha de abertura sai aqui, na hora em que o canal fechou.
+    let dropped: DirectOpenCause | null = null;
+    if (reason === 'revoked') dropped = 'access-lost';
+    else if (options.unexpected === true && options.peer !== true) dropped = 'connection-failed';
+    if (dropped !== null && !wasOpen && this.connecting) {
       if (link.requested.has('pc') && this.owners.has('pc')) {
-        this.openFailure.set('access-lost');
+        this.openFailure.set(dropped);
         this.telemetry.record({
           kind: 'command-failure',
           module: 'pc',
-          code: 'direct.access-lost',
+          code: `direct.${dropped}`,
           transport: 'direct',
         });
       }

@@ -214,6 +214,47 @@ describe('direct channel open failure cause', () => {
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ code: 'direct.access-lost' }));
   });
 
+  it('names the dropped connection when it fails before the channels open', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { channel, record, connections } = setup();
+    channel.start('pc');
+    await vi.advanceTimersByTimeAsync(0);
+    const connection = connections[0]!;
+    expect(connection.remoteDescription).toBeTruthy();
+
+    connection.connectionState = 'failed';
+    connection.dispatchEvent(new Event('connectionstatechange'));
+
+    expect(channel.pcOpenFailure()).toBe('connection-failed');
+    // O prazo da abertura que caiu vence depois: a mesma falha não conta duas vezes.
+    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS + 100);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith({
+      kind: 'command-failure',
+      module: 'pc',
+      code: 'direct.connection-failed',
+      transport: 'direct',
+    });
+  });
+
+  it('names the dropped connection when a channel closes before the agent is ready', async () => {
+    const { channel, record, connections } = setup();
+    channel.start('pc');
+    await vi.waitFor(() => expect(connections[0]?.remoteDescription).toBeTruthy());
+    const connection = connections[0]!;
+    connection.channel('pointer').open();
+    connection.channel('input').open();
+    await vi.waitFor(() => expect(connection.channel('input').sent).toHaveLength(1));
+
+    connection.channel('input').dispatchEvent(new Event('close'));
+
+    expect(channel.pcOpenFailure()).toBe('connection-failed');
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'direct.connection-failed' }),
+    );
+  });
+
   it('forgets the failure of the previous account when the account changes', async () => {
     const accountId = signal<string | null>('account-a');
     const { channel, signaling } = setup({ accountId });
