@@ -1,7 +1,7 @@
 # 0031. Nightly verde no commit testado antes de publicar
 
 - **Status:** Aceito
-- **Data:** 04/12/2026
+- **Data:** 04/12/2026 (nova tentativa e escopo sem produto em 05/12/2026)
 - **Atualiza:** [ADR 0019](0019-production-flow.md) e o ponto "Nightly antes da versão" do [ADR 0029](0029-uso-do-canal-da-tv-por-evento-e-nightly-antes-da-versao.md)
 
 ## Contexto
@@ -23,9 +23,9 @@ testou outro commit; o commit realmente testado é o que o `plan` fixou.
 
 1. **O gate do Deploy exige a Nightly verde que testou o commit publicado.** Antes de liberar uma publicação, por
    push ou manual (o ensaio do alerta não publica e fica de fora), o job `gate` consulta a API do GitHub com o
-   `GITHUB_TOKEN` (`actions: read`; nenhum segredo novo). A execução mais recente da Nightly que testou o candidato
-   precisa ter terminado com sucesso. Ausente, vermelha, cancelada ou em andamento, o gate falha com o SHA e o link
-   da execução, e o notify abre a issue de publicação.
+   `GITHUB_TOKEN` (`actions: write` por causa do item 7; nenhum segredo novo). A execução mais recente da Nightly
+   que testou o candidato precisa ter terminado com sucesso. Ausente, vermelha, cancelada ou em andamento (com as
+   exceções dos itens 7 e 8), o gate falha com o SHA e o link da execução, e o notify abre a issue de publicação.
 2. **Quem diz o que foi testado é um job, não o `head_sha`.** O `nightly.yml` tem o job `tested commit <sha>`, com o
    SHA fixado pelo job `plan` (o mesmo que todos os jobs de teste usam no checkout). O gate lê os jobs pela API da
    mesma tentativa (`run_attempt`) que a lista de execuções informou, a do status e da conclusão: uma nova tentativa
@@ -52,6 +52,22 @@ testou outro commit; o commit realmente testado é o que o `plan` fixou.
    dizem o que testaram e o gate as trata como não verificadas. Nesse intervalo, a evidência para publicar vem de
    uma execução por `workflow_dispatch` na `develop`, disparada depois que o `nightly.yml` com o job `tested commit`
    chegou à `develop` (o arquivo é o da própria execução; uma manual anterior não tem o job e não vale).
+7. **Uma nova tentativa antes do vermelho (05/12/2026).** Se a execução que decide terminou com `failure`,
+   `cancelled` ou `timed_out`, o gate roda de novo os jobs com falha dela (`gh run rerun --failed`) e espera a nova
+   tentativa terminar (`NIGHTLY_RERUN_WAIT`, padrão 90 min; o job `gate` tem 100 min, e subir a espera exige subir esse limite). O orçamento conta pelo número da
+   tentativa, não por execução do gate: a execução só ganha nova tentativa enquanto `run_attempt` ≤ `NIGHTLY_RETRIES`
+   (padrão 1; 0 desliga). Assim, rodar o Deploy de novo, ou uma nova tentativa manual já feita, não lava um vermelho
+   repetido. A nova tentativa reaproveita a saída do `plan`, então testa o mesmo commit; o gate confere o
+   `tested commit` dela e recusa outro. Verde, publica com `::notice::` e uma linha "Nightly flaky" no resumo do job;
+   vermelha, cancelada, fora do prazo ou com outro commit, o gate falha como antes. Execução em andamento não ganha
+   nova tentativa. O job `gate` passa a ter `actions: write`, a única permissão a mais, e só nele.
+8. **Escopo sem produto (05/12/2026).** Quando o commit só muda a versão (o caso do item 3) e tudo o que mudou da tag
+   do release anterior (`v` + a VERSION do pai) até o pai casa com `NIGHTLY_SOFT_PATHS` (padrão `docs/** **/*.md
+   **/tests/** **/*.test.* .github/** adr/**`), Nightly ausente, vermelha ou em andamento vira `::warning::` e não
+   bloqueia, sem esperar nova tentativa. `**/` casa zero ou mais pastas (`**/*.md` pega o `README.md` da raiz) e
+   arquivo renomeado conta pelos dois nomes. Qualquer outro arquivo (`apps/**`, `packages/**`, migrations) mantém a
+   regra dura, e também na dúvida: a VERSION do pai ou a comparação ilegível, status diferente de `ahead`, nenhum
+   arquivo ou 300 ou mais (o teto da API de comparação).
 
 ## Consequências
 
@@ -62,6 +78,16 @@ testou outro commit; o commit realmente testado é o que o `plan` fixou.
   na `develop`, disparada só depois que o job `tested commit` está na `develop`.
 - Mudar o que `--prepare` escreve exige mudar `--version-only` no mesmo PR; o teste de `release-version.test.mjs`
   passa o resultado real de `--prepare` pela conferência.
+- Linha de base (05/12/2026, 14 dias): 14 releases, mediana de 21,5 h do merge à produção, Nightly verde em 57% das
+  execuções; das 16 vermelhas, ao menos 9 eram testes instáveis, e o gate sem nova tentativa teria segurado 2 dos 14
+  releases. A nova tentativa mira esses casos: um vermelho instável custa a espera da nova tentativa, não a próxima noite.
+- O escopo sem produto não teria valido para nenhum dos 14 releases até a v0.81.2: todos mudaram `apps/agent`,
+  `apps/web` ou `apps/api`. Os testes do web (`apps/web/e2e/**`, `*.spec.ts`) e os projetos de teste fora de
+  `tests/` não estão na lista padrão; ampliá-la é ajustar `NIGHTLY_SOFT_PATHS`. Remedir em 05/01/2027 com o
+  `soft_scope` sobre `git diff --name-status -M v<n-1> v<n>^` dos últimos 14 releases.
+- A nova tentativa entra no grupo de concorrência da Nightly (`nightly-<ref>`): pode esperar uma rodada em andamento
+  e, pendente, pode ser substituída por outra pendente; cancelada, continua vermelha e bloqueia. O job `gate` segura a
+  fila da produção enquanto espera.
 
 ## Alternativas consideradas
 
@@ -69,5 +95,9 @@ testou outro commit; o commit realmente testado é o que o `plan` fixou.
   commit que o `plan` fixou e os testes usaram.
 - **Artefato com o SHA.** Equivalente, mas exige baixar e abrir um arquivo por execução; o nome do job sai na
   mesma chamada de jobs, sem permissão a mais.
+- **Nova tentativa da execução inteira.** Rejeitada: refaz o `plan`, que fixa o commit de novo e pode testar outro, e
+  gasta a rodada toda para repetir um job.
+- **Contar as novas tentativas por execução do gate.** Rejeitada: cada nova execução do Deploy ganharia outra chance
+  até um vermelho real passar.
 - **Manter só a etapa operacional dos ADRs 0019 e 0029.** Rejeitada: foi o que deixou passar o caso em que a Nightly ficou
   vermelha com o `ci-ok` verde.
