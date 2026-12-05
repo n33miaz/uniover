@@ -37,6 +37,7 @@ export function spawnAgentPython(
 /** Um processo filho com a saída acumulada por linhas e a espera por uma linha. */
 export class Child {
   readonly lines: string[] = [];
+  /** O código de saída, só depois de a saída ter sido lida até o fim. */
   readonly exited: Promise<number | null>;
   private buffer = '';
 
@@ -48,7 +49,7 @@ export class Child {
       this.buffer = parts.pop() ?? '';
       this.lines.push(...parts.filter((line) => line.length > 0));
     });
-    this.exited = new Promise((done) => process.once('exit', (code) => done(code)));
+    this.exited = new Promise((done) => process.once('close', (code) => done(code)));
   }
 
   /** A primeira linha que casa com `match`, a partir da linha `from` (as anteriores já foram vistas). */
