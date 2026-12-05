@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.81.3](https://github.com/n33miaz/uniover/compare/v0.81.2...v0.81.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **api:** stabilize diagnostics retention test
+
+
+### Devices 0.71.2
+
+#### Bug Fixes
+
+* **api:** persist tv direct usage via outbox
+* **agent:** show tray stop as its own notice
+* **api:** drop pending trail on cancelled offer
+* **api:** keep closing trail on cancelled offer
+* **web:** validate screen monitor left and top
+
+
+### TV 0.56.2
+
+#### Bug Fixes
+
+* **api:** persist tv direct usage via outbox
+
+
+### Web 0.76.3
+
+#### Bug Fixes
+
+* **agent:** show tray stop as its own notice
+
+
+### Agent 0.65.3
+
+#### Bug Fixes
+
+* **agent:** deduplicate direct host addresses
+* **agent:** show tray stop as its own notice
+* **agent:** clean scheduler tasks left by tests
+* **agent:** harden test task cleanup
+* **agent:** retry refused tray state swap
+* **agent:** retry refused run-state swap
+* **agent:** own run-state writes per run
+* **agent:** drop stale uptime on reconnect
+
 ## [0.81.2](https://github.com/n33miaz/uniover/compare/v0.81.1...v0.81.2) (2026-12-05)
 
 
