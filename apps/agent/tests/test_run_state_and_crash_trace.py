@@ -4,7 +4,9 @@ import asyncio
 import json
 import logging
 import os
+import subprocess
 import sys
+import textwrap
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -528,3 +530,69 @@ def test_each_run_writes_through_its_own_temporary_file(tmp_path: Path) -> None:
         RunState(tmp_path, pid=pid, uptime=lambda: None, replace=replace).begin("0.1.0")
     assert len(set(sources)) == 2
     assert all(name.endswith(".tmp") for name in sources)
+
+
+def test_a_swap_refused_past_the_retry_window_is_not_dropped(tmp_path: Path) -> None:
+    # A leitura dura mais que a janela de repetição: o registro segue retido até entrar.
+    run = RunState(
+        tmp_path,
+        pid=100,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=refusing(set(range(1, 20))),
+        sleep=lambda _seconds: None,
+        retry_seconds=1.0,
+    )
+    run.begin("0.1.0")
+    run.flush(timeout=5)
+    assert (tmp_path / STATE_FILE).exists()
+    assert written(tmp_path)["state"] == "running"
+
+
+def test_a_stop_after_the_retry_window_still_gets_the_exit_budget(tmp_path: Path) -> None:
+    past_window = threading.Event()
+    ended = threading.Event()
+    pauses = 0
+
+    def pause(_seconds: float) -> None:
+        nonlocal pauses
+        pauses += 1
+        if pauses > 4:
+            past_window.set()
+            ended.wait(5)
+
+    # Recusadas: a primeira troca, as 4 da janela, a 1ª depois dela e mais três já no `end()`.
+    run = RunState(
+        tmp_path,
+        pid=100,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=refusing(set(range(1, 10))),
+        sleep=pause,
+        retry_seconds=1.0,
+    )
+    run.begin("0.1.0")
+    assert past_window.wait(5)
+    run.end("pedido_do_dono")
+    ended.set()
+    run.flush(timeout=5)
+    assert (tmp_path / STATE_FILE).exists()
+    assert (written(tmp_path)["state"], written(tmp_path)["pid"]) == ("stopped", 100)
+    assert written(tmp_path)["version"] == "0.1.0"
+
+
+def test_a_process_leaving_without_end_is_not_held_by_the_retry(tmp_path: Path) -> None:
+    script = textwrap.dedent(
+        """
+        import sys
+        from pathlib import Path
+
+        from uniover_agent.adapters.run_state import RunState
+
+        def refuse(source, target):
+            raise PermissionError(13, "Access is denied")
+
+        RunState(Path(sys.argv[1]), uptime=lambda: None, replace=refuse).begin("0.1.0")
+        """
+    )
+    subprocess.run([sys.executable, "-c", script, str(tmp_path)], check=True, timeout=30)  # noqa: S603
