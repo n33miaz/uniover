@@ -604,3 +604,91 @@ def test_every_uv_sync_and_run_of_the_installed_agent_leaves_out_the_dev_group()
     assert [line for line in installer + find + runner if "--no-dev" not in line] == []
     for script in (INSTALLER, RUNNER):
         assert "$env:UV_NO_DEV = '1'" in script.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not Path(POWERSHELL).is_file(), reason="precisa do Windows")
+def test_cleanup_old_startup_shortcuts_removes_legacy_links_safely(tmp_path: Path) -> None:
+    """Limpa atalhos antigos em pasta isolada sem tocar no atalho atual nem em outros apps."""
+    appdata = tmp_path / "appdata"
+    programs = appdata / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    startup = programs / "Startup"
+    base = tmp_path / "UniOver"
+    runtime = base / "runtime"
+    startup.mkdir(parents=True)
+    runtime.mkdir(parents=True)
+
+    # Atalhos antigos conhecidos + rotulo anterior salvo em startup-label.txt.
+    (runtime / "startup-label.txt").write_text("UniOver Antigo\n", encoding="utf-8")
+    removed = [
+        programs / "UniOver Agente.lnk",
+        startup / "UniOver Agente.lnk",
+        programs / "UniOver agente.lnk",
+        startup / "UniOver agente.lnk",
+        programs / "UniOver Antigo.lnk",
+        startup / "UniOver Antigo.lnk",
+    ]
+    preserved = [
+        programs / "UniOver.lnk",
+        startup / "UniOver.lnk",
+        programs / "Outro App.lnk",
+        startup / "Outro App.lnk",
+        tmp_path / "fora.lnk",
+    ]
+    for path in removed + preserved:
+        path.write_bytes(b"lnk")
+
+    script = tmp_path / "test_cleanup.ps1"
+    script.write_text(
+        "\n".join(
+            [
+                "$ErrorActionPreference = 'Stop'",
+                "$tokens = $null; $errors = $null",
+                "$ast = [System.Management.Automation.Language.Parser]::ParseFile("
+                "$env:UNIOVER_TEST_INSTALLER, [ref]$tokens, [ref]$errors)",
+                "$found = $ast.Find({ param($node) "
+                "($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) "
+                "-and ($node.Name -eq 'Cleanup-OldStartupShortcuts') }, $true)",
+                "if ($null -eq $found) { throw 'Cleanup-OldStartupShortcuts ausente' }",
+                "if ($found.Extent.Text -match '-Recurse') { throw 'nao pode usar -Recurse' }",
+                "Invoke-Expression $found.Extent.Text",
+                "$base = $env:UNIOVER_TEST_BASE",
+                "$startupAppName = 'UniOver'",
+                "Cleanup-OldStartupShortcuts",
+                # Caminho invalido em startup-label.txt nao pode escapar nem gerar erro.
+                "$labelPath = Join-Path $base 'runtime\\startup-label.txt'",
+                "[System.IO.File]::WriteAllText(",
+                "    $labelPath, '..\\..\\fora', [System.Text.Encoding]::UTF8)",
+                "Cleanup-OldStartupShortcuts",
+            ]
+        ),
+        encoding="ascii",
+    )
+
+    result = subprocess.run(  # noqa: S603 - PowerShell do sistema em pasta temporaria isolada
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+        env=os.environ
+        | {
+            "APPDATA": str(appdata),
+            "UNIOVER_TEST_INSTALLER": str(INSTALLER),
+            "UNIOVER_TEST_BASE": str(base),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+        creationflags=0x08000000,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
+    for path in removed:
+        assert not path.exists(), f"atalho antigo deveria ter sido removido: {path}"
+    for path in preserved:
+        assert path.exists(), f"atalho atual ou de outro app nao pode ser removido: {path}"
+
+    installer = INSTALLER.read_text(encoding="utf-8")
+    automatic = installer[
+        installer.index("function Invoke-AutomaticInstall") : installer.index("# --- Modo manual")
+    ]
+    manual = installer[installer.index("# --- Modo manual") :]
+    assert automatic.index("Set-StartupNames") < automatic.index("Cleanup-OldStartupShortcuts")
+    assert manual.index("Set-StartupNames") < manual.index("Cleanup-OldStartupShortcuts")
+
