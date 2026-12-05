@@ -606,42 +606,43 @@ def test_every_uv_sync_and_run_of_the_installed_agent_leaves_out_the_dev_group()
         assert "$env:UV_NO_DEV = '1'" in script.read_text(encoding="utf-8")
 
 
-@pytest.mark.skipif(not Path(POWERSHELL).is_file(), reason="precisa do Windows")
-def test_cleanup_old_startup_shortcuts_removes_legacy_links_safely(tmp_path: Path) -> None:
-    """Limpa atalhos antigos em pasta isolada sem tocar no atalho atual nem em outros apps."""
-    appdata = tmp_path / "appdata"
-    programs = appdata / "Microsoft" / "Windows" / "Start Menu" / "Programs"
-    startup = programs / "Startup"
-    base = tmp_path / "UniOver"
-    runtime = base / "runtime"
-    startup.mkdir(parents=True)
-    runtime.mkdir(parents=True)
+WSCRIPT = os.path.join(os.environ["SystemRoot"], "System32", "wscript.exe")
+STAGED_SHA = "a" * 40
 
-    # Atalhos antigos conhecidos + rotulo anterior salvo em startup-label.txt.
-    (runtime / "startup-label.txt").write_text("UniOver Antigo\n", encoding="utf-8")
-    removed = [
-        programs / "UniOver Agente.lnk",
-        startup / "UniOver Agente.lnk",
-        programs / "UniOver agente.lnk",
-        startup / "UniOver agente.lnk",
-        programs / "UniOver Antigo.lnk",
-        startup / "UniOver Antigo.lnk",
-    ]
-    preserved = [
-        programs / "UniOver.lnk",
-        startup / "UniOver.lnk",
-        programs / "Outro App.lnk",
-        startup / "Outro App.lnk",
-        tmp_path / "fora.lnk",
-    ]
-    for path in removed + preserved:
-        path.write_bytes(b"lnk")
 
+def _run_cleanup(tmp_path: Path, links: dict[str, tuple[str, str]], label: str = "") -> Path:
+    """Cria .lnk de verdade numa pasta isolada e roda so a funcao de limpeza do instalador.
+
+    `links`: caminho relativo a `Programs` -> (alvo, argumentos). Devolve a pasta `Programs`.
+    """
+    programs = tmp_path / "appdata" / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    runtime = tmp_path / "UniOver" / "runtime"
+    (programs / "Startup").mkdir(parents=True, exist_ok=True)
+    runtime.mkdir(parents=True, exist_ok=True)
+    (runtime / "startup-label.txt").write_text(label, encoding="utf-8")
+    spec = tmp_path / "links.json"
+    spec.write_text(
+        json.dumps(
+            [
+                {"path": str(programs / name), "target": target, "arguments": arguments}
+                for name, (target, arguments) in links.items()
+            ]
+        ),
+        encoding="utf-8",
+    )
     script = tmp_path / "test_cleanup.ps1"
     script.write_text(
         "\n".join(
             [
                 "$ErrorActionPreference = 'Stop'",
+                "$shell = New-Object -ComObject WScript.Shell",
+                "$spec = [System.IO.File]::ReadAllText($env:UNIOVER_TEST_LINKS) | ConvertFrom-Json",
+                "foreach ($item in $spec) {",
+                "    $link = $shell.CreateShortcut($item.path)",
+                "    $link.TargetPath = $item.target",
+                "    $link.Arguments = $item.arguments",
+                "    $link.Save()",
+                "}",
                 "$tokens = $null; $errors = $null",
                 "$ast = [System.Management.Automation.Language.Parser]::ParseFile("
                 "$env:UNIOVER_TEST_INSTALLER, [ref]$tokens, [ref]$errors)",
@@ -654,11 +655,6 @@ def test_cleanup_old_startup_shortcuts_removes_legacy_links_safely(tmp_path: Pat
                 "$base = $env:UNIOVER_TEST_BASE",
                 "$startupAppName = 'UniOver'",
                 "Cleanup-OldStartupShortcuts",
-                # Caminho invalido em startup-label.txt nao pode escapar nem gerar erro.
-                "$labelPath = Join-Path $base 'runtime\\startup-label.txt'",
-                "[System.IO.File]::WriteAllText(",
-                "    $labelPath, '..\\..\\fora', [System.Text.Encoding]::UTF8)",
-                "Cleanup-OldStartupShortcuts",
             ]
         ),
         encoding="ascii",
@@ -668,27 +664,107 @@ def test_cleanup_old_startup_shortcuts_removes_legacy_links_safely(tmp_path: Pat
         [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
         env=os.environ
         | {
-            "APPDATA": str(appdata),
+            "APPDATA": str(tmp_path / "appdata"),
             "UNIOVER_TEST_INSTALLER": str(INSTALLER),
-            "UNIOVER_TEST_BASE": str(base),
+            "UNIOVER_TEST_BASE": str(tmp_path / "UniOver"),
+            "UNIOVER_TEST_LINKS": str(spec),
         },
         capture_output=True,
         text=True,
         check=False,
         timeout=30,
-        creationflags=0x08000000,
+        creationflags=NO_WINDOW,
     )
     assert result.returncode == 0, result.stderr or result.stdout
-    for path in removed:
-        assert not path.exists(), f"atalho antigo deveria ter sido removido: {path}"
-    for path in preserved:
-        assert path.exists(), f"atalho atual ou de outro app nao pode ser removido: {path}"
+    return programs
 
+
+def _tray_argument(*parts: str | Path) -> str:
+    return f'"{Path(*parts)}"'
+
+
+@pytest.mark.skipif(not Path(POWERSHELL).is_file(), reason="precisa do Windows")
+def test_cleanup_old_startup_shortcuts_removes_only_the_old_tray_links(tmp_path: Path) -> None:
+    base = tmp_path / "UniOver"
+    app = (WSCRIPT, _tray_argument(base, "app", "tools", "tray-open.vbs"))
+    staged = (
+        WSCRIPT,
+        _tray_argument(base, "app.staging", STAGED_SHA, "tools", "tray-open.vbs"),
+    )
+    removed = ["UniOver Agente.lnk", "Startup/UniOver Agente.lnk", "UniOver Antigo.lnk"]
+    preserved = ["UniOver.lnk", "Startup/UniOver.lnk", "Outro App.lnk"]
+    links = {
+        "UniOver Agente.lnk": app,
+        "Startup/UniOver Agente.lnk": staged,
+        "UniOver Antigo.lnk": app,
+    } | dict.fromkeys(preserved, app)
+
+    programs = _run_cleanup(tmp_path, links, label="UniOver Antigo\n")
+
+    assert [name for name in removed if (programs / name).exists()] == []
+    assert [name for name in preserved if not (programs / name).exists()] == []
+
+
+@pytest.mark.skipif(not Path(POWERSHELL).is_file(), reason="precisa do Windows")
+@pytest.mark.parametrize(
+    ("target", "script"),
+    [
+        pytest.param("notepad.exe", "UniOver/app/tools/tray-open.vbs", id="foreign-target"),
+        pytest.param("notwscript.exe", "UniOver/app/tools/tray-open.vbs", id="lookalike-target"),
+        pytest.param("wscript.exe", "Outro/app/tools/tray-open.vbs", id="outside-base"),
+        pytest.param("wscript.exe", "UniOver-2/app/tools/tray-open.vbs", id="sibling-of-base"),
+        pytest.param("wscript.exe", "UniOver/../Outro/tray-open.vbs", id="escapes-base"),
+        pytest.param("wscript.exe", "UniOver/app/tools/other.vbs", id="other-script"),
+    ],
+)
+def test_cleanup_old_startup_shortcuts_keeps_a_legacy_named_link_it_does_not_own(
+    tmp_path: Path, target: str, script: str
+) -> None:
+    # Sem `Path`: o `..` do caso `escapes-base` tem de chegar ao atalho como esta escrito.
+    argument = '"' + str(tmp_path) + "\\" + script.replace("/", "\\") + '"'
+    link = (os.path.join(os.environ["SystemRoot"], "System32", target), argument)
+    names = ["UniOver Agente.lnk", "Startup/UniOver Agente.lnk"]
+
+    programs = _run_cleanup(tmp_path, dict.fromkeys(names, link))
+
+    assert [name for name in names if not (programs / name).exists()] == []
+
+
+@pytest.mark.skipif(not Path(POWERSHELL).is_file(), reason="precisa do Windows")
+def test_cleanup_old_startup_shortcuts_keeps_a_folder_with_a_legacy_name(tmp_path: Path) -> None:
+    programs = tmp_path / "appdata" / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    folder = programs / "UniOver Agente.lnk"
+    folder.mkdir(parents=True)
+
+    _run_cleanup(tmp_path, {})
+
+    assert folder.is_dir()
+
+
+@pytest.mark.skipif(not Path(POWERSHELL).is_file(), reason="precisa do Windows")
+def test_cleanup_old_startup_shortcuts_ignores_a_label_that_is_a_path(tmp_path: Path) -> None:
+    # `Programs\..\..\fora.lnk`: um atalho nosso que so um rotulo com caminho alcancaria.
+    ours = (WSCRIPT, _tray_argument(tmp_path / "UniOver", "app", "tools", "tray-open.vbs"))
+
+    programs = _run_cleanup(tmp_path, {"../../fora.lnk": ours}, label="..\\..\\fora")
+
+    assert (programs.parents[1] / "fora.lnk").exists()
+
+
+def test_old_startup_shortcuts_are_removed_only_after_the_task_is_registered() -> None:
     installer = INSTALLER.read_text(encoding="utf-8")
     automatic = installer[
         installer.index("function Invoke-AutomaticInstall") : installer.index("# --- Modo manual")
     ]
     manual = installer[installer.index("# --- Modo manual") :]
-    assert automatic.index("Set-StartupNames") < automatic.index("Cleanup-OldStartupShortcuts")
-    assert manual.index("Set-StartupNames") < manual.index("Cleanup-OldStartupShortcuts")
-
+    accepted = manual[manual.index("if ($answer -match") : manual.index("\nelse {\n    Remove-")]
+    for branch in (automatic, accepted):
+        assert branch.count("Cleanup-OldStartupShortcuts") == 1
+        order = [
+            "Register-AgentTask",
+            "Cleanup-OldStartupShortcuts",
+            "Start-ScheduledTask -TaskName $taskName",
+        ]
+        positions = [branch.index(item) for item in order]
+        assert positions == sorted(positions)
+    assert manual.count("Cleanup-OldStartupShortcuts") == 1

@@ -832,6 +832,8 @@ function Write-StartMenuShortcut {
 function Cleanup-OldStartupShortcuts {
     # Remove atalhos antigos da pasta Inicializar e do menu Iniciar que usavam o nome antigo
     # ("UniOver Agente" ou "UniOver agente"). O atalho atual (com $startupAppName) e mantido.
+    # O nome nao basta: so sai um arquivo que abre, pelo wscript.exe, um tray-open.vbs de dentro da pasta de instalacao
+    # (por exemplo `app\tools` ou `app.staging\<sha>\tools`), a mesma ideia de Ensure-TrayShortcut em run-agent.ps1.
     try {
         if (-not $env:APPDATA) { return }
         $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
@@ -844,10 +846,25 @@ function Cleanup-OldStartupShortcuts {
                 $oldNames += $saved
             }
         } catch { }
+        $inside = [System.IO.Path]::GetFullPath($base).TrimEnd('\') + '\'
+        $shell = New-Object -ComObject WScript.Shell
         foreach ($old in $oldNames | Select-Object -Unique) {
             if (-not $old -or $old -ieq $startupAppName) { continue }
-            Remove-Item -LiteralPath (Join-Path $programs ($old + '.lnk')) -Force -ErrorAction SilentlyContinue
-            Remove-Item -LiteralPath (Join-Path $startup ($old + '.lnk')) -Force -ErrorAction SilentlyContinue
+            foreach ($folder in @($programs, $startup)) {
+                try {
+                    $path = Join-Path $folder ($old + '.lnk')
+                    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+                    $link = $shell.CreateShortcut($path)
+                    if ([System.IO.Path]::GetFileName($link.TargetPath) -ine 'wscript.exe') { continue }
+                    if ($link.Arguments -notmatch '^"([^"]+)"$') { continue }
+                    # GetFullPath resolve os `..` antes de comparar com a pasta de instalacao.
+                    $script = [System.IO.Path]::GetFullPath($Matches[1])
+                    if (-not $script.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                    if ([System.IO.Path]::GetFileName($script) -ine 'tray-open.vbs') { continue }
+                    Remove-Item -LiteralPath $path -Force
+                }
+                catch { }
+            }
         }
     } catch { }
 }
@@ -1087,7 +1104,6 @@ function Invoke-AutomaticInstall {
     Get-AgentSource $source { param($Candidate) Test-Candidate $uv $Candidate }
     Set-StartupNames
     Write-StartMenuShortcut
-    Cleanup-OldStartupShortcuts
     Remove-Item -LiteralPath (Join-Path $base 'update-trial.txt') -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path $base 'runtime\update-trial.txt') -Force -ErrorAction SilentlyContinue
     # Uma instalacao nova volta ao layout de sempre (`app`): o ponteiro de uma versao preparada de antes nao vale mais.
@@ -1138,6 +1154,7 @@ function Invoke-AutomaticInstall {
     Show-Step 'ready' 'Deixando tudo pronto para iniciar sozinho com o Windows.'
     Write-AgentLauncher
     Register-AgentTask
+    Cleanup-OldStartupShortcuts
     Start-ScheduledTask -TaskName $taskName
 
     # Chegou aqui: versao nova instalada, ambiente preparado, pareamento feito. O ambiente guardado pode sair.
@@ -1211,7 +1228,6 @@ Backup-Environment
 Get-AgentSource $source { param($Candidate) Test-Candidate $uv $Candidate }
 Set-StartupNames
 Write-StartMenuShortcut
-Cleanup-OldStartupShortcuts
 Remove-Item -LiteralPath (Join-Path $base 'update-trial.txt') -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $base 'runtime\update-trial.txt') -Force -ErrorAction SilentlyContinue
 # Uma instalacao nova volta ao layout de sempre (`app`): o ponteiro de uma versao preparada de antes nao vale mais.
@@ -1247,6 +1263,7 @@ $answer = Read-Host 'Fazer o UniOver iniciar sozinho quando voce entrar no Windo
 if ($answer -match '^[sS]') {
     Write-AgentLauncher
     Register-AgentTask
+    Cleanup-OldStartupShortcuts
     Start-ScheduledTask -TaskName $taskName
     Remove-EnvironmentBackup
     Write-InstallDiagnosis $uv
