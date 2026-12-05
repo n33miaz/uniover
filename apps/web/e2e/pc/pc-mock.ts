@@ -101,7 +101,9 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
         .map((r) => {
           const body = r.body ?? {};
           if (path === '/pointer' || !('seq' in body)) return body;
-          const { seq: _seq, epoch: _epoch, ...rest } = body;
+          const rest = { ...body };
+          delete rest.seq;
+          delete rest.epoch;
           return rest;
         }),
     seqs: (path) =>
