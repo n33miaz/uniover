@@ -1,5 +1,6 @@
 """Layout persistente do agente instalado e migração sem perder o pareamento."""
 
+import contextlib
 import json
 import os
 import shutil
@@ -9,6 +10,7 @@ import time
 from pathlib import Path
 
 from uniover_agent.adapters import current_pointer
+from uniover_agent.adapters.file_swap import replace_file
 from uniover_agent.adapters.process import popen_hidden, run_hidden
 
 # Versão do lançador sem console que a tarefa usa; subir o número reaponta as tarefas já instaladas.
@@ -219,18 +221,26 @@ def migrate_layout(base: Path | None = None) -> Path:
     return root
 
 
-def _copy_launcher(source: Path, destination: Path) -> bool:
+def _copy_launcher(source: Path, destination: Path, log_root: Path) -> bool:
     """Copia um script por troca, sem deixar um arquivo parcial depois de queda de energia."""
     if not source.is_file():
         return False
     temporary = destination.with_suffix(destination.suffix + ".new")
     try:
         shutil.copyfile(source, temporary)
-        os.replace(temporary, destination)
-    except OSError:
-        temporary.unlink(missing_ok=True)
+        replace_file(temporary, destination)
+    except OSError as exc:
+        _discard_failed_swap(log_root, temporary, destination, exc)
         return False
     return True
+
+
+def _discard_failed_swap(log_root: Path, temporary: Path, destination: Path, exc: OSError) -> None:
+    """Records why a script was not updated and drops the temporary file if Windows lets it."""
+    _note(log_root, f"could not update {destination.name} ({type(exc).__name__})")
+    # Whatever blocked the swap may still hold the temporary file; the next write overwrites it.
+    with contextlib.suppress(OSError):
+        temporary.unlink(missing_ok=True)
 
 
 def _wscript() -> str:
@@ -238,15 +248,15 @@ def _wscript() -> str:
     return os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "wscript.exe")
 
 
-def _write_launcher_vbs(root: Path) -> bool:
+def _write_launcher_vbs(root: Path, log_root: Path) -> bool:
     """Grava `launcher.vbs` por troca; o texto é sempre o mesmo, então repetir é inofensivo."""
     destination = root / "launcher.vbs"
     temporary = destination.with_suffix(".vbs.new")
     try:
         temporary.write_bytes(LAUNCHER_VBS.encode("ascii"))
-        os.replace(temporary, destination)
-    except OSError:
-        temporary.unlink(missing_ok=True)
+        replace_file(temporary, destination)
+    except OSError as exc:
+        _discard_failed_swap(log_root, temporary, destination, exc)
         return False
     return True
 
@@ -402,7 +412,7 @@ def _register_launcher_task(
     da troca e a devolve ao que era se a conferência falhar. `False` deixa tudo como estava.
     """
     root = root if root is not None else anchor
-    if not os.path.exists(_wscript()) or not _write_launcher_vbs(anchor):
+    if not os.path.exists(_wscript()) or not _write_launcher_vbs(anchor, root):
         return False
     if not _windows_script_host_works(root):
         _note(root, "tarefa mantida: o Windows Script Host não executou o script de prova")
@@ -524,7 +534,7 @@ def _power_failures(path: Path) -> int:
 def _prepare_legacy_takeover(root: Path, legacy_source: Path, *, register_task: bool) -> bool:
     """Deixa o lançador resiliente antes de tirar a pasta legada do lugar."""
     launcher = legacy_source / "tools" / "launcher.ps1"
-    if not _copy_launcher(launcher, root / "launcher.ps1"):
+    if not _copy_launcher(launcher, root / "launcher.ps1", root):
         # Um chamador de teste pode migrar só os dados em uma pasta temporária; na instalação
         # real, sem o lançador novo não é seguro tirar `agent-src` do caminho da tarefa antiga.
         return not register_task
@@ -549,10 +559,10 @@ def _install_launcher(
     if not launcher.is_file() or not runner.is_file():
         return
     try:
-        if not _copy_launcher(launcher, anchor / "launcher.ps1"):
+        if not _copy_launcher(launcher, anchor / "launcher.ps1", root):
             return
         fallback = root / "run-agent.fallback.ps1"
-        if not fallback.exists() and not _copy_launcher(runner, fallback):
+        if not fallback.exists() and not _copy_launcher(runner, fallback, root):
             return
         if os.name == "nt" and real and _is_real_installation(anchor):
             _ensure_hidden_launcher_task(root, anchor)
@@ -563,7 +573,7 @@ def _install_launcher(
             # `app\tools\run-agent.ps1` e não depende de novo logon. O WScript é um programa de
             # janela (sem console): ele cria o PowerShell oculto, então nada pisca na tela. Se o
             # Script Host não funcionar neste PC, o PowerShell oculto sobe o mesmo lançador.
-            if _write_launcher_vbs(anchor) and _windows_script_host_works(root):
+            if _write_launcher_vbs(anchor, root) and _windows_script_host_works(root):
                 command = [_wscript(), "//B", "//Nologo", str(anchor / "launcher.vbs")]
             else:
                 command = [

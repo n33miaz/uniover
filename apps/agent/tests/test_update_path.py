@@ -69,20 +69,7 @@ def installed_pc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return base
 
 
-def replace_in_place(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> None:
-    """Troca de arquivo sem renomear por cima do destino.
-
-    No Windows, renomear sobre um arquivo que antivírus ou indexador abriu por um instante falha
-    com `PermissionError` conforme a carga da máquina; o código de produção então desiste cedo e o
-    `powercfg` nem chega a rodar. O teste não prova a atomicidade da troca, só o que vem depois
-    dela: gravar o conteúdo no lugar elimina a corrida sem espera nem repetição.
-    """
-    Path(destination).write_bytes(Path(source).read_bytes())
-    Path(source).unlink()
-
-
 def forbid_real_system(monkeypatch: pytest.MonkeyPatch, system: FakeSystem) -> None:
-    monkeypatch.setattr(os, "replace", replace_in_place)
     monkeypatch.setattr(installation, "run_hidden", system)
     monkeypatch.setattr(
         installation,
@@ -148,6 +135,79 @@ def test_an_isolated_folder_never_touches_the_machine_wide_task_or_power_plan(
     assert not (base / "launcher.vbs").exists()
     assert not (base / "runtime" / "launcher-task").exists()
     assert not (base / "runtime" / "power-settings").exists()
+
+
+def lock_swaps_of(monkeypatch: pytest.MonkeyPatch, name: str, failures: int) -> list[str]:
+    """Another process holds `name`: its first `failures` swaps are refused, as under antivirus."""
+    real = os.replace
+    refused: list[str] = []
+
+    def locked(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> None:
+        if Path(destination).name == name and len(refused) < failures:
+            refused.append(name)
+            raise PermissionError("file in use")
+        real(source, destination)
+
+    monkeypatch.setattr(os, "replace", locked)
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    return refused
+
+
+@pytest.mark.parametrize("name", ["launcher.ps1", "launcher.vbs"])
+def test_a_briefly_locked_launcher_file_does_not_stop_the_update(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    base = installed_pc(tmp_path, monkeypatch)
+    system = FakeSystem()
+    forbid_real_system(monkeypatch, system)
+    refused = lock_swaps_of(monkeypatch, name, failures=2)
+
+    migrate_layout()
+
+    assert len(refused) == 2
+    assert (base / "launcher.ps1").read_bytes() == (TOOLS / "launcher.ps1").read_bytes()
+    assert (base / "launcher.vbs").read_bytes() == installation.LAUNCHER_VBS.encode("ascii")
+    assert (base / "runtime" / "launcher-task").exists()
+    assert "could not update" not in (base / "logs" / "agent.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["launcher.ps1", "launcher.vbs"])
+def test_a_launcher_file_that_stays_locked_is_logged_and_leaves_the_task_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    base = installed_pc(tmp_path, monkeypatch)
+    system = FakeSystem()
+    forbid_real_system(monkeypatch, system)
+    lock_swaps_of(monkeypatch, name, failures=1000)
+
+    migrate_layout()
+
+    assert "powershell.exe" not in system.names()
+    assert not (base / "runtime" / "launcher-task").exists()
+    assert list(base.glob("*.new")) == []
+    log = (base / "logs" / "agent.log").read_text(encoding="utf-8")
+    assert f"could not update {name} (PermissionError)" in log
+
+
+def test_a_temporary_file_that_cannot_be_removed_does_not_break_the_update(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    base = installed_pc(tmp_path, monkeypatch)
+    forbid_real_system(monkeypatch, FakeSystem())
+    lock_swaps_of(monkeypatch, "launcher.ps1", failures=1000)
+    unlink = Path.unlink
+
+    def held(path: Path, missing_ok: bool = False) -> None:
+        if path.name == "launcher.ps1.new":
+            raise PermissionError("file in use")
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", held)
+
+    assert migrate_layout() == base
+
+    log = (base / "logs" / "agent.log").read_text(encoding="utf-8")
+    assert "could not update launcher.ps1 (PermissionError)" in log
 
 
 @pytest.mark.skipif(os.name != "nt", reason="a pasta do usuário vem do registro do Windows")
