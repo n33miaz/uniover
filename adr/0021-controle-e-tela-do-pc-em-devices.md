@@ -28,14 +28,13 @@ A sinalização, a reconexão e a revogação continuam junto ao ciclo de vida d
 sessões e a auditoria do PC continuam sob responsabilidade de `Devices`. A fatia acompanha o ciclo de
 publicação de `Devices`.
 
-A abertura do canal com escopo `tv` e, quando disponíveis, as contagens de uso no fechamento chegam à
-trilha da TV pelo evento de integração [`devices.tv-direct-used.v1`][tv-trail], conforme o
-[ADR 0002](0002-monolito-modular.md) e o [ADR 0010](0010-eventos-com-outbox.md). `Devices` grava o evento
-na própria outbox, no mesmo `SaveChanges` da auditoria do canal. `Tv` assina o evento e grava a trilha
-direto no banco, sem fila em memória. O inbox do schema `tv` usa o id do evento como chave, então uma
-reentrega não duplica a linha. O teto diário da trilha por usuário continua valendo. A abertura leva IP e
-User-Agent, e a limpeza diária apaga da outbox de `Devices` as cópias entregues com mais de 30 dias, o
-mesmo prazo da trilha de comandos da TV.
+Na implementação atual, `Devices` chama [`ITvDirectChannels.RecordUseAsync`][tv-trail] diretamente
+para registrar a abertura do canal com escopo `tv` e, quando disponíveis, as contagens de uso no fechamento.
+`Tv` enfileira as entradas em memória para gravação em segundo plano. É um registro de melhor esforço.
+Se a fila estiver cheia ou a gravação falhar, a entrada pode se perder e o canal segue. Na chamada
+direta, `Devices` absorve falhas do registro e propaga o cancelamento da operação. A regra do
+[ADR 0002](0002-monolito-modular.md) para efeitos entre módulos continua aplicável e exige evento de
+integração com outbox transacional.
 
 ## Alternativas consideradas
 
