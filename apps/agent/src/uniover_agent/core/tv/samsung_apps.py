@@ -106,7 +106,7 @@ def app_alias(app_id: str) -> str:
 
 
 def _icon(encoded: object) -> AppIcon | None:
-    """Decodifica somente um PNG/WebP quadrado que caiba no contrato público."""
+    """Decodifica somente um PNG/WebP que caiba no contrato público."""
     if not isinstance(encoded, str):
         return None
     try:

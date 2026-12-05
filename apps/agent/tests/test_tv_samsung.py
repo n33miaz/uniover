@@ -1,6 +1,7 @@
 """Samsung Tizen: tradução do protocolo, composição e os limites declarados ao app."""
 
 import asyncio
+import base64
 import logging
 import time
 from collections.abc import Callable
@@ -44,6 +45,7 @@ from uniover_agent.core.tv.session import POWER_REPEAT_SECONDS
 from uniover_agent.ports import TvUnreachable
 
 from .support import AGENT_ID
+from .support_icons import png_bytes
 
 
 class FakeSamsungClient:
@@ -748,6 +750,24 @@ async def test_samsung_ws_list_publishes_its_square_icon_in_the_v2_contract() ->
     assert message["type"] == "tv.apps.v2"
     icon = message["body"]["apps"][0]["icon"]
     assert icon == {"mime": "image/png", "data": png}
+
+
+async def test_samsung_publishes_the_non_square_icon_the_tv_provides() -> None:
+    client = FakeSamsungClient()
+    client.apps = [{"appId": "111299001912", "name": "YouTube", "icon": "/icons/youtube.png"}]
+    wide = base64.b64encode(png_bytes(32, 18)).decode()
+    client.icons["/icons/youtube.png"] = wide
+    driver = SamsungTvDriver(
+        "192.168.0.11", "token-anterior", "UniOver", factory=factory(client), fetch_power=power_on
+    )
+    envelopes = EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), FakeClock())
+    transport = FakeTransport()
+    apps = SamsungTvApps(TvSessionManager(FakeClock(), driver), driver, transport, envelopes)
+
+    await apps.publish(await apps.refresh())
+
+    (message,) = transport.sent
+    assert message["body"]["apps"][0]["icon"] == {"mime": "image/png", "data": wide}
 
 
 async def test_samsung_catalog_probes_only_installed_apps_and_extra_ids() -> None:

@@ -149,7 +149,7 @@ _NONE_SUFFIX: Final = ".none"
 # Versão da regra que escolhe o ícone, gravada no nome do arquivo. Quem muda a regra sobe este
 # número: o que foi guardado pela regra antiga (um banner, ou um "sem ícone" que a regra nova
 # talvez resolva) deixa de ser lido e é apagado quando o app for resolvido de novo.
-_SELECTION_RULE: Final = 3
+_SELECTION_RULE: Final = 4
 
 
 class FileIconCache:

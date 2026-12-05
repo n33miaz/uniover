@@ -7,8 +7,8 @@ Tudo aqui é puro (sem processo, sem disco). Fatos medidos na TV que moldam este
 * ícones adaptativos modernos são XML e não servem a uma tela web: só PNG e WebP entram. Há apps
   (o CineVS e o Spotify, por exemplo) em que **todo** `application-icon-*` é XML; a imagem quadrada
   de reserva desses apps só aparece na tabela de recursos (`icon_resources`), nunca no `badging`;
-* o `banner` (16:9) é a arte do lançador da TV, não o ícone do app: ele nunca é candidato. A tela só
-  mostra ícone quadrado, então o que se publica precisa ter largura igual à altura;
+* o `banner` (16:9) é a arte do lançador da TV, não o ícone do app: ele nunca é candidato. A tela
+  mostra azulejos quadrados, então a imagem quadrada tem preferência sobre as demais;
 * a densidade `65534` (e `65535`) é "qualquer densidade" e vai por último entre os ícones;
 * o tipo e as dimensões da imagem não se deduzem do nome: quem decide é o cabeçalho do conteúdo
   (`image_info`).
@@ -182,7 +182,7 @@ def image_info(data: bytes) -> ImageInfo | None:
     """Tipo e dimensões de um PNG ou WebP pelo cabeçalho; `None` para qualquer outra coisa.
 
     Cabeçalho truncado, dimensão zero ou acima de `MAX_IMAGE_SIDE` também devolvem `None`: não dá
-    para conferir que a imagem é quadrada, então ela não é publicada.
+    para conferir as medidas da imagem, então ela não é publicada.
     """
     if data.startswith(_PNG_SIGNATURE):
         mime, size = "image/png", _png_size(data)
