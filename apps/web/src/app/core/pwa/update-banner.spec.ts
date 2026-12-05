@@ -30,6 +30,63 @@ describe('UpdateBanner', () => {
     expect(apply).toHaveBeenCalled();
   });
 
+  it('keeps the button while a mandatory reload is deferred by unsaved work', async () => {
+    const { service, fixture, el } = mount();
+    const apply = vi.spyOn(service, 'applyUpdate').mockResolvedValue(undefined);
+    service.updateReady.set(true);
+    service.mandatoryReload.set(true);
+    await fixture.whenStable();
+
+    expect(el.textContent).toContain('Atualização necessária: vamos atualizar quando for seguro');
+    expect(el.textContent).not.toContain('atualizando automaticamente');
+
+    service.navigationHeld.set(true);
+    await fixture.whenStable();
+    expect(el.textContent).toContain('Atualização necessária: termine o que está fazendo');
+
+    service.navigationHeld.set(false);
+    service.navigationBlocked.set(true);
+    await fixture.whenStable();
+    expect(el.textContent).toContain('Atualização necessária: salve ou descarte para continuar');
+
+    const button = el.querySelector<HTMLButtonElement>('.banner button')!;
+    expect(button.disabled).toBe(false);
+    button.click();
+    expect(apply).toHaveBeenCalledTimes(1);
+
+    service.updateDeciding.set(true);
+    await fixture.whenStable();
+    expect(button.disabled).toBe(true);
+  });
+
+  it('asks to close the other tabs, with a button, when they hold a mandatory reload', async () => {
+    const { service, fixture, el } = mount();
+    const apply = vi.spyOn(service, 'applyUpdate').mockResolvedValue(undefined);
+    service.updateReady.set(true);
+    service.mandatoryReload.set(true);
+    service.reloadHeldByTabs.set(true);
+    await fixture.whenStable();
+
+    expect(el.textContent).toContain('Atualização necessária: feche as outras abas do UniOver');
+    expect(el.textContent).not.toContain('atualizando automaticamente');
+    el.querySelector<HTMLButtonElement>('.banner button')!.click();
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not hide a failed update behind the mandatory notice', async () => {
+    const { service, fixture, el } = mount();
+    service.updateReady.set(true);
+    service.mandatoryReload.set(true);
+    service.updateError.set(true);
+    await fixture.whenStable();
+
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      'Não deu para atualizar agora.',
+    );
+    expect(el.textContent).not.toContain('Atualização necessária');
+    expect(el.querySelector('button')?.textContent?.trim()).toBe('Tentar de Novo');
+  });
+
   it('says why a navigation did nothing, with a button that runs the update confirmation', async () => {
     const { service, fixture, el } = mount();
     const apply = vi.spyOn(service, 'applyUpdate').mockResolvedValue(undefined);

@@ -1316,6 +1316,15 @@ describe('PwaUpdateService', () => {
         expect(reload).not.toHaveBeenCalled();
         expect(service.showSkeleton()).toBe(false);
         expect(service.updateReady()).toBe(true);
+        expect(service.mandatoryReload()).toBe(true);
+        expect(service.reloadHeldByTabs()).toBe(true);
+
+        // O toque sai do adiamento: o aviso deixa de ser o de recarga pendente.
+        const tapped = service.applyUpdate();
+        await vi.advanceTimersByTimeAsync(UPDATE_CACHE_CLEAR_TIMEOUT_MS);
+        await tapped;
+        expect(service.mandatoryReload()).toBe(false);
+        expect(service.reloadHeldByTabs()).toBe(false);
       });
 
       it('counts a browser without Web Locks as "another tab may be open"', async () => {
@@ -1972,7 +1981,27 @@ describe('PwaUpdateService', () => {
         await flush();
 
         expect(reload).toHaveBeenCalledTimes(1);
+        expect(service.mandatoryReload()).toBe(false);
         expect(service.navigationBlocked()).toBe(false);
+      });
+
+      it('marks a deferred stale-shell reload as mandatory and clears it as soon as it is safe to reload', async () => {
+        const { service } = setupWaiting(true);
+        await flush();
+        const reload = stubReload();
+
+        expect(service.recoverFromStaleShell('/treino/rotinas')).toBe(true);
+        await flush();
+        expect(service.updateReady()).toBe(true);
+        expect(service.mandatoryReload()).toBe(true);
+        expect(service.reloadHeldByTabs()).toBe(false);
+        expect(reload).not.toHaveBeenCalled();
+
+        busy = false;
+        navigated();
+        await flush();
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(service.mandatoryReload()).toBe(false);
       });
     });
 
