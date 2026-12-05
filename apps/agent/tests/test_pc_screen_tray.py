@@ -176,6 +176,9 @@ async def test_cancelling_ack_wait_keeps_its_handle_open_until_the_worker_finish
         return created
 
     def wait_for_single_object(handle: int, _timeout_ms: int) -> int:
+        if handle == 1:
+            # O evento de parada da visualização: o dono não pediu para parar.
+            return 1
         if handle == 2:
             wait_started.set()
             release_wait.wait()
@@ -471,7 +474,9 @@ async def test_the_agent_tells_a_missing_tray_from_any_other_refusal(
 
 async def test_a_missing_tray_reaches_the_app_as_unavailable_and_keeps_the_control() -> None:
     class NoTray(FakeScreen):
-        async def accept_offer(self, sdp: str, token: str, ttl: int, lifetime: int) -> str:
+        async def accept_offer(
+            self, sdp: str, token: str, ttl: int, lifetime: int, *, viewing: object = None
+        ) -> str:
             raise DirectUnavailable("ícone da bandeja fechado")
 
     screen = NoTray()

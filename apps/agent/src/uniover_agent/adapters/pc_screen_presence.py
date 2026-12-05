@@ -2,9 +2,14 @@
 parar.
 
 Enquanto alguém vê a tela, o processo dela publica o identificador da visualização num mapeamento
-nomeado e cria um evento cujo nome leva esse identificador. A bandeja lê o identificador e, para
-encerrar, sinaliza o evento daquele nome. Os dois objetos somem junto com o processo (nada vai ao
-disco), e um pedido atrasado não acha evento nenhum: nunca alcança a visualização seguinte.
+nomeado (com o nome do aparelho que vê, para a legenda do ícone) e cria um evento cujo nome leva
+esse identificador. A bandeja lê o identificador e, para encerrar, sinaliza o evento daquele nome.
+Nada vai ao disco, e um pedido atrasado não alcança outra visualização.
+
+A renovação periódica da sessão troca o processo da tela, mas não a visualização: o agente sorteia o
+identificador, o repete nas renovações e segura o evento de parar entre um processo e o seguinte
+(`keep_screen_stop`). Um pedido feito com o menu aberto durante a troca vale para a renovação, que
+avisa o app (`stopped`) sem mostrar nada.
 
 No outro sentido vai a prova de vida da bandeja: ela grava o relógio do Windows num mapeamento
 nomeado ao confirmar o estado do ícone. A tela só é transmitida com um carimbo recente ali. O objeto
@@ -19,6 +24,7 @@ import secrets
 import sys
 import threading
 import time
+import unicodedata
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from ctypes import wintypes
@@ -38,8 +44,14 @@ TRAY_ACK_TIMEOUT_SECONDS = 9.0
 _ACK_CHECK_INTERVAL_SECONDS = 0.05
 # O que o processo da tela responde ao agente quando recusa a oferta por falta do ícone.
 TRAY_UNAVAILABLE: Final = "tray_unavailable"
+# O que o processo da tela avisa ao agente (`{"k": ...}`) depois de entregar ao app a parada
+# pedida pelo dono: sem esse aviso, o pedido segue seguro para a renovação seguinte.
+STOP_DELIVERED: Final = "stopped"
 _ID_BYTES = 16
 _ID_CHARS = 2 * _ID_BYTES
+# O nome do aparelho vai logo depois do identificador, em UTF-8, completado com zeros.
+_VIEWER_BYTES = 128
+VIEWER_MAX_CHARS: Final = 40
 # Por que a visualização tem de parar: o dono pediu, ou o ícone da bandeja sumiu.
 STOP_OWNER: Final = "owner"
 STOP_TRAY: Final = "tray"
@@ -59,6 +71,24 @@ def _is_viewing_id(value: str) -> bool:
     return len(value) == _ID_CHARS and _HEX.issuperset(value)
 
 
+def is_viewing_id(value: object) -> bool:
+    """Um identificador de visualização bem formado (só ele entra no nome de um objeto do
+    Windows)."""
+    return isinstance(value, str) and _is_viewing_id(value)
+
+
+def clean_viewer_name(value: object) -> str | None:
+    """O nome do aparelho só como texto de uma linha: sem caracteres de controle, espaços juntados e
+    no máximo `VIEWER_MAX_CHARS`; `None` quando não sobra nada."""
+    if not isinstance(value, str):
+        return None
+    visible = "".join(
+        " " if unicodedata.category(char)[0] in {"C", "Z"} else char for char in value
+    )
+    text = " ".join(visible.split())[:VIEWER_MAX_CHARS].strip()
+    return text or None
+
+
 _kernel_instance: Any = None
 
 
@@ -72,6 +102,7 @@ def _kernel() -> Any:
     kernel.OpenEventW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
     kernel.OpenEventW.restype = wintypes.HANDLE
     kernel.SetEvent.argtypes = (wintypes.HANDLE,)
+    kernel.SetEvent.restype = wintypes.BOOL
     kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
     kernel.WaitForSingleObject.restype = wintypes.DWORD
     kernel.OpenFileMappingW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
@@ -239,55 +270,141 @@ async def _await_ack(kernel: Any, ack: wintypes.HANDLE) -> bool:
     return False
 
 
+def _viewer_bytes(viewer: str | None) -> bytes:
+    text = clean_viewer_name(viewer) or ""
+    raw = text.encode("utf-8")[:_VIEWER_BYTES]
+    # Um corte no meio de um caractere fica de fora.
+    return raw.decode("utf-8", errors="ignore").encode("utf-8")
+
+
 @asynccontextmanager
-async def screen_indicator() -> AsyncIterator[Callable[[], str | None]]:
+async def screen_indicator(
+    viewing: str | None = None, viewer: str | None = None
+) -> AsyncIterator[Callable[[], str | None]]:
     """Mostra a visualização à bandeja; entrega a consulta "por que ela tem de parar?".
 
     A resposta é `STOP_OWNER` quando o dono pede, `STOP_TRAY` quando a bandeja deixa de estar
-    viva e `None` enquanto segue. A checagem inicial
-    precede a publicação do identificador. Depois de publicá-lo, aguarda a confirmação de forma
-    cooperativa (cancelável) antes de entregar a consulta. Se a bandeja estiver indisponível,
-    levanta `TrayUnavailableError` e libera os objetos da visualização que tiver criado.
+    viva e `None` enquanto segue. `viewing` é o identificador que o agente repete nas renovações
+    (sem ele, um novo é sorteado); se o dono já mandou parar essa visualização, nada é publicado e
+    a consulta já responde `STOP_OWNER`. Depois de publicar o identificador, aguarda a confirmação
+    de forma cooperativa (cancelável) antes de entregar a consulta. Se a bandeja estiver
+    indisponível, levanta `TrayUnavailableError` e libera os objetos que tiver criado.
     """
+    if viewing is not None and not _is_viewing_id(viewing):
+        raise ValueError("Identificador de visualização inválido.")
     kernel = _kernel()
     if not _tray_alive(kernel):
         raise TrayUnavailableError("O ícone do UniOver não está aberto neste PC.")
-    viewing = secrets.token_hex(_ID_BYTES)
-    # O evento nasce antes de o identificador aparecer: quem o lê já tem a quem pedir.
+    viewing = viewing or secrets.token_hex(_ID_BYTES)
+    # O evento nasce antes de o identificador aparecer: quem o lê já tem a quem pedir. Numa
+    # renovação ele já existe (o agente o segura) e pode ter chegado sinalizado.
     stop = kernel.CreateEventW(None, True, False, f"{_namespace()}.Stop.{viewing}")
     if not stop:
         raise OSError("Não foi possível sinalizar a tela na bandeja.")
-    ack = kernel.CreateEventW(None, True, False, f"{_namespace()}.Ack.{viewing}")
-    if not ack:
-        kernel.CloseHandle(stop)
-        raise OSError("Não foi possível criar o evento de confirmação da tela.")
+
+    def asked() -> bool:
+        return bool(kernel.WaitForSingleObject(stop, 0) == _WAIT_OBJECT_0)
 
     def must_stop() -> str | None:
-        if kernel.WaitForSingleObject(stop, 0) == _WAIT_OBJECT_0:
+        if asked():
             return STOP_OWNER
         return None if _tray_alive(kernel) else STOP_TRAY
 
     try:
-        with mmap.mmap(-1, _ID_CHARS, tagname=f"{_namespace()}.Viewing") as shared:
-            shared.write(viewing.encode("ascii"))
-            wake_tray()
-            if not await _await_ack(kernel, ack):
-                raise TrayUnavailableError("O ícone do UniOver não confirmou a exibição da tela.")
+        if asked():
+            # A renovação de uma visualização que o dono parou: some sem reaparecer na bandeja.
             yield must_stop
+            return
+        ack = kernel.CreateEventW(None, True, False, f"{_namespace()}.Ack.{viewing}")
+        if not ack:
+            raise OSError("Não foi possível criar o evento de confirmação da tela.")
+        try:
+            with mmap.mmap(
+                -1, _ID_CHARS + _VIEWER_BYTES, tagname=f"{_namespace()}.Viewing"
+            ) as shared:
+                shared.write(viewing.encode("ascii") + _viewer_bytes(viewer))
+                wake_tray()
+                if not await _await_ack(kernel, ack):
+                    raise TrayUnavailableError(
+                        "O ícone do UniOver não confirmou a exibição da tela."
+                    )
+                yield must_stop
+        finally:
+            kernel.CloseHandle(ack)
     finally:
-        kernel.CloseHandle(ack)
         kernel.CloseHandle(stop)
+
+
+class HeldScreenStop:
+    """O evento de parar de uma visualização, seguro pelo processo do agente (o dono único do
+    handle) entre um processo da tela e o seguinte."""
+
+    def __init__(self, kernel: Any, handle: Any) -> None:
+        self._kernel = kernel
+        self._handle = handle
+        self._lock = threading.Lock()
+
+    def asked(self) -> bool:
+        with self._lock:
+            if not self._handle:
+                return False
+            return bool(self._kernel.WaitForSingleObject(self._handle, 0) == _WAIT_OBJECT_0)
+
+    def release(self) -> None:
+        with self._lock:
+            handle, self._handle = self._handle, None
+        if handle:
+            self._kernel.CloseHandle(handle)
+
+
+class _NoHeldStop:
+    def asked(self) -> bool:
+        return False
+
+    def release(self) -> None:
+        return None
+
+
+def keep_screen_stop(viewing: str) -> HeldScreenStop | _NoHeldStop:
+    """Segura o evento de parar da visualização no processo do agente: um pedido da bandeja feito
+    na troca de processo chega à renovação."""
+    if not _is_viewing_id(viewing):
+        raise ValueError("Identificador de visualização inválido.")
+    if sys.platform != "win32":
+        return _NoHeldStop()
+    kernel = _kernel()
+    handle = kernel.CreateEventW(None, True, False, f"{_namespace()}.Stop.{viewing}")
+    if not handle:
+        raise OSError("Não foi possível guardar o pedido de parar a tela.")
+    return HeldScreenStop(kernel, handle)
 
 
 def viewing_session() -> str | None:
     """O identificador da visualização em curso; `None` se ninguém está vendo."""
+    current = read_viewing()
+    return current[0] if current is not None else None
+
+
+def read_viewing() -> tuple[str, str | None] | None:
+    """A visualização em curso e o nome do aparelho que vê (`None` se não veio); `None` se ninguém
+    está vendo.
+
+    O identificador é lido sozinho primeiro: um processo da tela anterior publica só ele."""
     if sys.platform != "win32":
         return None
-    raw = _read_mapping(_kernel(), f"{_namespace()}.Viewing", _ID_CHARS)
+    kernel = _kernel()
+    name = f"{_namespace()}.Viewing"
+    raw = _read_mapping(kernel, name, _ID_CHARS)
     if raw is None:
         return None
     value = raw.decode("ascii", errors="replace")
-    return value if _is_viewing_id(value) else None
+    if not _is_viewing_id(value):
+        return None
+    full = _read_mapping(kernel, name, _ID_CHARS + _VIEWER_BYTES)
+    if full is None or full[:_ID_CHARS] != raw:
+        return value, None
+    viewer = full[_ID_CHARS:].split(b"\0", 1)[0].decode("utf-8", errors="ignore")
+    return value, clean_viewer_name(viewer)
 
 
 def request_screen_stop(viewing: str) -> bool:

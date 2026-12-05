@@ -15,6 +15,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from ctypes import wintypes
 from dataclasses import dataclass, replace
+from functools import partial
 from io import BytesIO
 from threading import Thread
 from time import monotonic, process_time
@@ -27,9 +28,12 @@ from uniover_agent.adapters.pc_direct_aiortc import _load, create_local_answer, 
 from uniover_agent.adapters.pc_direct_network import is_lan_address
 from uniover_agent.adapters.pc_screen_monitors import Monitor, list_monitors
 from uniover_agent.adapters.pc_screen_presence import (
+    STOP_DELIVERED,
     STOP_OWNER,
     STOP_TRAY,
     TRAY_UNAVAILABLE,
+    clean_viewer_name,
+    is_viewing_id,
     screen_indicator,
     tray_alive,
 )
@@ -82,6 +86,9 @@ class Offer:
     lifetime: int
     # As faixas extras (CIDR) que o pai já validou, usadas na coleta e na checagem de endereços.
     extra_ranges: tuple[str, ...] = ()
+    # A visualização que as renovações repetem (32 hexadecimais) e o nome do aparelho que vê.
+    viewing: str | None = None
+    viewer: str | None = None
 
     @classmethod
     def parse(cls, line: bytes) -> Offer:
@@ -99,12 +106,18 @@ class Offer:
         raw_ranges = data.get("extraRanges", [])
         if not isinstance(raw_ranges, list) or not all(isinstance(r, str) for r in raw_ranges):
             raise ValueError("Oferta inválida.")
+        viewing = data.get("viewing")
+        # Vai ao nome de um objeto do Windows: só o formato exato passa.
+        if viewing is not None and not is_viewing_id(viewing):
+            raise ValueError("Oferta inválida.")
         return cls(
             sdp,
             token,
             _integer(data.get("tokenTtlSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
             _integer(data.get("maxLifetimeSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
             tuple(raw_ranges),
+            viewing,
+            clean_viewer_name(data.get("viewer")),
         )
 
 
@@ -270,7 +283,7 @@ class ScreenSession:
         self.channel: Any = None
         self.closed = asyncio.Event()
         self.tray_failure: dict[str, str] | None = None
-        # O aviso `stopped` do dono saiu para o app.
+        # O aviso `stopped` do dono saiu para o app (o agente então solta o pedido de parar).
         self.stop_delivered = False
         self.ready = asyncio.Event()
         self.buffer_low = asyncio.Event()
@@ -399,7 +412,7 @@ class ScreenSession:
                         if frames is not None:
                             frames.cancel()
                             await asyncio.gather(frames, return_exceptions=True)
-                        # Com o canal já fechando, nada sai e a parada não conta como entregue.
+                        # Com o canal já fechando, nada sai: o pedido continua para a renovação.
                         self.stop_delivered = await self.report_state(STATE_STOPPED)
                         return
                     if stop:
@@ -685,6 +698,8 @@ class ScreenSession:
             try:
                 if self.tray_failure is not None:
                     reply(self.tray_failure)
+                if self.stop_delivered:
+                    reply({"k": STOP_DELIVERED})
             finally:
                 if self.peer is not None:
                     await self.peer.close()
@@ -765,7 +780,8 @@ async def _run_worker(reply: Callable[[dict[str, str]], None]) -> None:
                 }
             )
             return
-        await ScreenSession(offer).run(offer, closed, reply, screen_indicator)
+        indicator = partial(screen_indicator, offer.viewing, offer.viewer)
+        await ScreenSession(offer).run(offer, closed, reply, indicator)
     finally:
         startup.cancel()
 
