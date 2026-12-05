@@ -339,9 +339,13 @@ export class DevicesPage {
       if (presence.session === 'locked') {
         return $localize`:@@devices.presence.locked:Ligado, tela bloqueada`;
       }
-      return presence.agent === 'running'
-        ? $localize`:@@devices.presence.agent-offline:Ligado, programa sem conexão`
-        : $localize`:@@devices.presence.agent-stopped:Ligado, programa fechado`;
+      if (presence.agent === 'running') {
+        return $localize`:@@devices.presence.agent-offline:Ligado, programa sem conexão`;
+      }
+      if (presence.agent === 'unknown') {
+        return $localize`:@@devices.presence.agent-unknown:Ligado, estado do programa desconhecido`;
+      }
+      return $localize`:@@devices.presence.agent-stopped:Ligado, programa fechado`;
     }
     if (!agent.lastSeenAt) return $localize`:@@devices.disconnected:Desconectado`;
     const since = this.sinceFormat.format(new Date(agent.lastSeenAt));

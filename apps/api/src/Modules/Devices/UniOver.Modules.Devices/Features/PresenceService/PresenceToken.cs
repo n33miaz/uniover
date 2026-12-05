@@ -72,6 +72,10 @@ internal sealed class PresenceTokenHandler(
 
         if (agent.RevokePresenceToken())
         {
+            // As duas colunas vão na gravação mesmo que uma já fosse nula na leitura: uma promoção do pendente entre a
+            // leitura e a gravação (o primeiro uso do token novo) não deixa o token promovido valendo.
+            db.Entry(agent).Property(a => a.PresenceTokenHash).IsModified = true;
+            db.Entry(agent).Property(a => a.PresencePendingHash).IsModified = true;
             audit.Add(PairingEvents.PresenceTokenRevoked, client, agentId: agent.Id);
             try
             {
@@ -84,7 +88,8 @@ internal sealed class PresenceTokenHandler(
             }
         }
 
-        // Sem esperar o cache vencer, e a conexão viva do serviço não continua falando com um token que já não vale.
+        // O token de presença não fica em cache (é conferido no banco a cada abertura); o do agente, sim, e sai junto. A
+        // conexão viva do serviço não continua falando com um token que já não vale.
         cache.Invalidate(agent.Id);
         await states.CloseAsync(agent.Slug, AgentCloseReason.Revoked, cancellationToken);
         return true;

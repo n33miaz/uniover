@@ -140,7 +140,7 @@ async def test_install_outside_windows_is_refused(monkeypatch: pytest.MonkeyPatc
     settings, store = paired()
     api = FakeApi()
     assert await presence_module.install(settings, store, api=api) == EXIT_FAILURE
-    assert await presence_module.uninstall(settings, store, api=api) == EXIT_FAILURE
+    assert await presence_module.uninstall(settings, lambda: store, api=api) == EXIT_FAILURE
     assert api.calls == []
 
 
@@ -148,7 +148,10 @@ async def test_install_outside_windows_is_refused(monkeypatch: pytest.MonkeyPatc
 async def test_uninstall_removes_then_revokes() -> None:
     settings, store = paired()
     api, elevator = FakeApi(), FakeElevator("ok")
-    assert await presence_module.uninstall(settings, store, api=api, elevator=elevator) == EXIT_OK
+    assert (
+        await presence_module.uninstall(settings, lambda: store, api=api, elevator=elevator)
+        == EXIT_OK
+    )
     assert elevator.arguments[:2] == ["-Action", "uninstall"]
     assert api.calls == ["revoke"]
 
@@ -156,7 +159,7 @@ async def test_uninstall_removes_then_revokes() -> None:
 @pytest.mark.usefixtures("on_windows")
 async def test_uninstall_works_even_when_the_pc_is_no_longer_paired() -> None:
     elevator = FakeElevator("ok")
-    code = await presence_module.uninstall(Settings(), FakeSecretStore(), elevator=elevator)
+    code = await presence_module.uninstall(Settings(), FakeSecretStore, elevator=elevator)
     assert code == EXIT_OK
     assert elevator.arguments[:2] == ["-Action", "uninstall"]
 
@@ -166,7 +169,7 @@ async def test_uninstall_refused_uac_keeps_everything() -> None:
     settings, store = paired()
     api = FakeApi()
     code = await presence_module.uninstall(
-        settings, store, api=api, elevator=FakeElevator("cancelled")
+        settings, lambda: store, api=api, elevator=FakeElevator("cancelled")
     )
     assert code == presence_module.EXIT_DECLINED
     assert api.calls == []
@@ -206,14 +209,61 @@ def test_service_version_reads_the_copied_pyproject(
     assert presence_module.service_version(package) == "0.0.0"
 
 
-def test_status_prints_the_service_state(
+def forbidden(*args: object, **kwargs: object) -> object:
+    raise AssertionError("este comando não mexe na pasta do usuário nem lê a configuração")
+
+
+def test_status_prints_the_service_state_without_the_user_folder_or_settings(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from uniover_agent.adapters import windows_service  # noqa: PLC0415
 
     monkeypatch.setattr(windows_service, "query_state", lambda name: "not_installed")
+    monkeypatch.setattr(main_module, "migrate_layout", forbidden)
+    monkeypatch.setattr(main_module, "_load_settings", forbidden)
     assert main(["presence", "status"], secrets=FakeSecretStore()) == EXIT_OK
     assert "não instalado" in capsys.readouterr().out
+
+
+def test_status_works_with_a_refused_agent_configuration(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from uniover_agent.adapters import windows_service  # noqa: PLC0415
+
+    monkeypatch.setenv("UNIOVER_TV_KIND", "outro")
+    monkeypatch.setattr(windows_service, "query_state", lambda name: "running")
+    assert main(["presence", "status"], secrets=FakeSecretStore()) == EXIT_OK
+    assert "no ar" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("on_windows")
+def test_uninstall_with_a_refused_configuration_still_removes_the_service(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("UNIOVER_TV_KIND", "outro")
+    elevator = FakeElevator("ok")
+    monkeypatch.setattr(presence_module, "_default_elevator", lambda: elevator)
+    monkeypatch.setattr(presence_module, "_default_api", forbidden)
+    store = FakeSecretStore()
+    store.set(AGENT_ID, DEVICE)
+    assert main(["presence", "uninstall"], secrets=store) == EXIT_OK
+    assert elevator.arguments[:2] == ["-Action", "uninstall"]
+    out = capsys.readouterr()
+    assert "removido deste PC" in out.out
+    assert "outro" not in out.err  # o valor recusado nunca é ecoado
+
+
+@pytest.mark.usefixtures("on_windows")
+async def test_uninstall_with_a_broken_secret_store_removes_and_leaves_the_token() -> None:
+    def broken_store() -> FakeSecretStore:
+        raise OSError("cofre fora do ar")
+
+    settings, _ = paired()
+    api, elevator = FakeApi(), FakeElevator("ok")
+    code = await presence_module.uninstall(settings, broken_store, api=api, elevator=elevator)
+    assert code == EXIT_OK
+    assert elevator.arguments[:2] == ["-Action", "uninstall"]
+    assert api.calls == []
 
 
 def test_the_service_entry_skips_the_user_folder_and_settings(

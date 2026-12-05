@@ -214,6 +214,12 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         from uniover_agent.composition import presence  # noqa: PLC0415
 
         return presence.run_service(console=args.console, data_dir=args.data_dir)
+    if command == "presence" and args.action == "status":
+        # Só pergunta ao Gerenciador de Serviços: não depende da pasta do usuário nem da
+        # configuração do agente (uma configuração recusada não esconde o estado do serviço).
+        from uniover_agent.composition import presence  # noqa: PLC0415
+
+        return presence.status()
     try:
         # Antes de qualquer acesso a arquivo do agente (a fila de diagnóstico é de um dono só): dois
         # agentes com a mesma identidade se derrubam no servidor.
@@ -230,7 +236,17 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         migrate_layout()
         if legacy and not os.environ.get("UNIOVER_LEGACY_TAKEOVER") and _other_instance_owns():
             return EXIT_ALREADY_RUNNING
-        settings = _load_settings()
+        try:
+            settings = _load_settings()
+        except ConfigError as exc:
+            if not (command == "presence" and args.action == "uninstall"):
+                raise
+            # Tirar o serviço de presença é um passo local: a configuração recusada só impede
+            # tirar o token na API, que fica para depois.
+            print(f"Aviso: {exc}", file=sys.stderr)
+            from uniover_agent.composition import presence  # noqa: PLC0415
+
+            return asyncio.run(presence.uninstall(None, None))
         system.configure_logging(settings.log_level, settings.log_file)
         kit: DiagnosticsKit | None = None
         if command in {"run", "self-update"} and settings.self_care:
@@ -304,10 +320,9 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         if command == "presence":
             from uniover_agent.composition import presence  # noqa: PLC0415
 
-            if args.action == "status":
-                return presence.status()
-            run_action = presence.install if args.action == "install" else presence.uninstall
-            return asyncio.run(run_action(settings, open_store()))
+            if args.action == "install":
+                return asyncio.run(presence.install(settings, open_store()))
+            return asyncio.run(presence.uninstall(settings, open_store))
         if command == "tray":
             # pystray e Pillow sao opcionais para o processo principal: sem bandeja, a TV segue
             # funcionando e o supervisor tentara o icone de novo depois.

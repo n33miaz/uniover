@@ -15,6 +15,7 @@ import shutil
 import sys
 import threading
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -34,7 +35,7 @@ from uniover_agent.adapters.presence_files import (
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.adapters.transport_ws import WebSocketTransport, build_presence_url
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_NOT_PAIRED, EXIT_OK
-from uniover_agent.config import Settings, agent_source_dir, require_api_url
+from uniover_agent.config import ConfigError, Settings, agent_source_dir, require_api_url
 from uniover_agent.core.envelope_gate import EnvelopeGate
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.presence_service import (
@@ -252,23 +253,41 @@ def _report_install(outcome: str) -> int:
     return EXIT_FAILURE
 
 
+def _device_token(agent_id: str | None, open_store: Callable[[], SecretStore] | None) -> str | None:
+    if not agent_id or open_store is None:
+        return None
+    try:
+        return open_store().get(agent_id)
+    except Exception as exc:
+        _log.warning(
+            "cofre indisponível (%s); o token de presença fica para depois", type(exc).__name__
+        )
+        return None
+
+
 async def uninstall(
-    settings: Settings,
-    store: SecretStore,
+    settings: Settings | None,
+    open_store: Callable[[], SecretStore] | None,
     *,
     api: PresenceTokenApi | None = None,
     elevator: Elevator | None = None,
 ) -> int:
-    """Tira o serviço de presença e o token dele. Um pedido de UAC; recusado, nada muda."""
+    """Tira o serviço de presença e o token dele. Um pedido de UAC; recusado, nada muda.
+
+    Tirar o serviço do PC não depende da configuração do agente, do cofre nem da API: sem algum
+    deles, o serviço sai do mesmo jeito e só a retirada do token na API fica para depois."""
     if not is_windows():
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
-    agent_id = settings.agent_id
-    device_token = store.get(agent_id) if agent_id else None
+    agent_id = settings.agent_id if settings is not None else None
+    device_token = _device_token(agent_id, open_store)
     arguments = ["-Action", "uninstall", "-LogFile", str(_install_log())]
     resolved_api = api
-    if resolved_api is None and agent_id and settings.api_url:
-        resolved_api = _default_api(require_api_url(settings), agent_id)
+    if resolved_api is None and agent_id and settings is not None and settings.api_url:
+        try:
+            resolved_api = _default_api(require_api_url(settings), agent_id)
+        except ConfigError as exc:
+            _log.warning("endereço da API recusado (%s); o token de presença fica para depois", exc)
     print("O Windows vai pedir permissão de administrador para tirar o serviço de presença.")
     outcome = await uninstall_presence(
         device_token=device_token if resolved_api is not None else None,

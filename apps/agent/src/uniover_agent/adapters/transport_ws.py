@@ -31,6 +31,7 @@ from uniover_agent.ports import (
     CredentialRejected,
     HandoverRequested,
     HandoverUnsupported,
+    PolicyViolation,
     ServerRestarting,
     ServerRestartNow,
     TransportError,
@@ -135,6 +136,11 @@ def _close_outcome(close: Close | None) -> Exception | None:  # noqa: PLR0911 - 
         if close.reason:
             detail += f", motivo {close.reason!r}"
         return ServerRestarting(detail)
+    if close.code == POLICY_VIOLATION_CODE:
+        detail = f"código {close.code}"
+        if close.reason:
+            detail += f", motivo {close.reason!r}"
+        return PolicyViolation(detail)
     return None
 
 
