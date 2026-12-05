@@ -1610,6 +1610,42 @@ public sealed class PcRtcTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AnOfferCancelledWhileThePreviousCloseIsSaved_StillRecordsTheCloseOfBothChannels()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions
+        {
+            ConfigureServices = services => services.ConfigureDbContext<UniOver.Modules.Devices.Persistence.DevicesDbContext>(
+                builder => builder.AddInterceptors(new CancelOnClosedTrailInterceptor(cancelled))),
+        });
+        await using var agent = await ConnectDirectAsync(app);
+        var userId = await OwnerIdAsyncFromToken(app);
+        var registry = app.App.Services.GetRequiredService<PcRtcSessions>();
+        var (first, _) = await OpenAsync(app, agent);
+        var firstId = first.GetProperty("sessionId").GetGuid();
+        await using var scope = app.App.Services.CreateAsyncScope();
+        var handler = scope.ServiceProvider.GetRequiredService<PcRtcHandler>();
+
+        var offering = handler.OfferAsync(
+            userId, true, null, TimeSpan.FromMinutes(10), new PcRtcOfferRequest(FakeSdp),
+            new UniOver.Modules.Devices.Security.ClientInfo(null, null), cancelled.Token);
+        var offer = (await agent.ReceiveAsync())!.Value;
+        var sessionId = offer.GetProperty("body").GetProperty("sessionId").GetGuid();
+
+        // O agente aceita: a API tira o canal anterior do registro e a requisição cai ao gravar o fechamento dele.
+        await agent.SendTextAsync(agent.Envelope(
+            "command.result.v1", new JsonObject { ["ok"] = true }, offer.GetProperty("id").GetGuid()));
+
+        await FluentActions.Awaiting(() => offering).Should().ThrowAsync<OperationCanceledException>();
+        registry.Get(firstId, userId, negotiating: false).Should().BeNull("o canal anterior já saiu do registro");
+        registry.Get(sessionId, userId, negotiating: false).Should().BeNull();
+        await using var db = app.App.Db();
+        (await db.PairingAudit.CountAsync(a => a.Event == "pc_direct_opened", Ct)).Should().Be(1, "só a abertura do primeiro canal");
+        (await db.PairingAudit.CountAsync(a => a.Event == "pc_direct_closed", Ct))
+            .Should().Be(2, "o fechamento do canal anterior não se recupera depois, e o da oferta cancelada fecha a trilha dela");
+    }
+
+    [Fact]
     public async Task AScreenOfferCancelledOnTheWay_LogsTheReason_WithoutSdpOrToken()
     {
         await using var app = await StartScreenAppAsync();

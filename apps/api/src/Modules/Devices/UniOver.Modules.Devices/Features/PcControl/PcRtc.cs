@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.Logging;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Messaging;
@@ -548,8 +549,9 @@ internal sealed partial class PcRtcHandler(
         try
         {
             // O que a gravação interrompida deixou pendente (a trilha de abertura e o aviso da TV na outbox) descreve um canal que o app nunca
-            // recebeu: sai do contexto para não ser gravado junto com o fechamento.
-            foreach (var pending in db.ChangeTracker.Entries().Where(e => e.State == EntityState.Added).ToList())
+            // recebeu: sai do contexto para não ser gravado junto com o fechamento. As trilhas de fechamento pendentes ficam: a troca do canal
+            // anterior pode ter sido interrompida ao gravar o fechamento dele, que não se recupera depois (só sessões vivas são auditadas).
+            foreach (var pending in db.ChangeTracker.Entries().Where(e => e.State == EntityState.Added && !IsClosingTrail(e)).ToList())
             {
                 pending.State = EntityState.Detached;
             }
@@ -562,6 +564,9 @@ internal sealed partial class PcRtcHandler(
             // Sem gravar no prazo: o fechamento já foi feito, e a oferta cancelada segue com a sua exceção.
         }
     }
+
+    private static bool IsClosingTrail(EntityEntry entry) =>
+        entry.Entity is PairingAuditEntry { Event: PairingEvents.PcDirectClosed or PairingEvents.PcScreenClosed };
 
     /// <summary>O PC declarou o canal direto no <c>hello</c> desta sessão (um agente "esperado de volta" não conta: guarda as de antes).</summary>
     private static bool OffersDirect(PcTarget target) =>
