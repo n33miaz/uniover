@@ -67,6 +67,7 @@ describe('PeoplePermissionPicker', () => {
       'Usar o Treino',
       'Usar as Compras',
       'Controlar o PC',
+      'Ver a tela do PC',
     ]);
   });
 
@@ -74,7 +75,7 @@ describe('PeoplePermissionPicker', () => {
     const { el } = await render();
     expect(el.querySelectorAll('fieldset')).toHaveLength(5);
     const switches = el.querySelectorAll<HTMLInputElement>('input[role="switch"]');
-    expect(switches).toHaveLength(8);
+    expect(switches).toHaveLength(9);
     for (const input of Array.from(switches)) {
       expect(input.type).toBe('checkbox');
       expect(input.closest('label')?.textContent?.trim().length).toBeGreaterThan(0);
@@ -98,6 +99,17 @@ describe('PeoplePermissionPicker', () => {
     expect(option('Controlar o PC').checked).toBe(true);
     expect(list()).toEqual(['module:training', 'module:pc']);
     await flip('Controlar o PC');
+    expect(list()).toEqual(['module:training']);
+  });
+
+  it('seeing the PC screen turns on the PC control, and turning the control off turns the screen off', async () => {
+    const { flip, option, list } = await render(['module:training']);
+    expect(option('Ver a tela do PC').checked).toBe(false);
+    await flip('Ver a tela do PC');
+    expect(option('Controlar o PC').checked).toBe(true);
+    expect(list()).toEqual(['module:training', 'module:pc', 'pc:screen']);
+    await flip('Controlar o PC');
+    expect(option('Ver a tela do PC').checked).toBe(false);
     expect(list()).toEqual(['module:training']);
   });
 

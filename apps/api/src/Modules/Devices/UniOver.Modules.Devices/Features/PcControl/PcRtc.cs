@@ -141,9 +141,10 @@ internal sealed partial class PcRtcHandler(
             return Refuse("token_expiring", RemoteCareProblems.Unauthenticated());
         }
 
-        // A tela só abre com a flag ligada, para o dono e com a permissão própria (pc:screen, além de module:pc, conferida mais abaixo).
+        // A tela só abre com a flag ligada e com a permissão própria (pc:screen, além de module:pc, conferida mais abaixo), do dono ou
+        // do convidado que a recebeu; o computador continua sendo só o que a própria conta pareou.
         if (asksScreen
-            && await ScreenBlockAsync(userId, isOwner, sessionFamily, requested, request.ParentSessionId, cancellationToken) is { } blocked)
+            && await ScreenBlockAsync(userId, sessionFamily, requested, request.ParentSessionId, cancellationToken) is { } blocked)
         {
             return Refuse(blocked, PcProblems.DirectForbidden());
         }
@@ -432,16 +433,11 @@ internal sealed partial class PcRtcHandler(
 
     /// <summary>O que impede a tela antes de olhar o PC, na ordem da conferência; <c>null</c> se nada impede.</summary>
     private async Task<string?> ScreenBlockAsync(
-        Guid userId, bool isOwner, Guid? sessionFamily, PcRtcScopes requested, Guid? parentId, CancellationToken cancellationToken)
+        Guid userId, Guid? sessionFamily, PcRtcScopes requested, Guid? parentId, CancellationToken cancellationToken)
     {
         if (requested != PcRtcScopes.Screen)
         {
             return "mixed_scopes";
-        }
-
-        if (!isOwner)
-        {
-            return "not_owner";
         }
 
         if (sessionFamily is null)

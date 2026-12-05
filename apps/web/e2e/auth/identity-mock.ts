@@ -60,6 +60,7 @@ export const ALL_PERMISSIONS = [
   'module:training',
   'module:shopping',
   'module:pc',
+  'pc:screen',
 ] as const;
 
 /** O modelo "só controle da TV" da API: o que a convidada tem (a TV inteira, desligar inclusive, sem editar atalhos). */
@@ -231,6 +232,9 @@ function permissionErrors(requested: unknown): string[] | null {
   }
   if (list.some((p) => TV_ACTIONS.includes(p)) && !list.includes('module:tv')) {
     errors.push('Uma permissão da TV precisa do módulo da TV na lista.');
+  }
+  if (list.includes('pc:screen') && !list.includes('module:pc')) {
+    errors.push('A tela do PC precisa do controle do PC na lista.');
   }
   return errors.length > 0 ? errors : null;
 }

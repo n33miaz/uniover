@@ -11,8 +11,7 @@ public class AccessPermissionsTests
     {
         AccessPermissions.All.Should().Equal(
             "module:tv", "tv:control", "tv:power", "tv:launch", "tv:edit-shortcuts", "tv:history", "module:training", "module:shopping", "module:pc", "pc:screen");
-        AccessPermissions.OwnerOnly.Should().Equal("pc:screen");
-        AccessPermissions.Grantable.Should().Equal(AccessPermissions.All.Where(p => p != "pc:screen"));
+        AccessPermissions.Grantable.Should().Equal(AccessPermissions.All);
         AccessPermissions.RequiredModule("pc:screen").Should().Be("module:pc");
         AccessPermissions.IsModule("pc:screen").Should().BeFalse();
         AccessPermissions.Modules.Should().Equal("module:tv", "module:training", "module:shopping", "module:pc");
@@ -155,19 +154,21 @@ public class PermissionRulesTests
     }
 
     [Fact]
-    public void Validate_RejectsAnOwnerOnlyPermission_EvenWithItsModule_WithoutNamingIt()
+    public void Validate_AcceptsTheScreenPermissionForAGuest_OnlyWithThePcModule()
     {
-        var result = PermissionRules.Validate(["module:pc", "pc:screen"]);
+        var withModule = PermissionRules.Validate(["pc:screen", "module:pc"]);
+        withModule.IsValid.Should().BeTrue();
+        withModule.Permissions.Should().Equal("module:pc", "pc:screen");
 
-        result.IsValid.Should().BeFalse();
-        result.Errors.Should().Contain(PermissionRules.ErrorUnknown);
-        string.Join('|', result.Errors).Should().NotContain("pc:screen");
-        PermissionRules.Validate(["module:pc"]).IsValid.Should().BeTrue();
+        var withoutModule = PermissionRules.Validate(["module:tv", "pc:screen"]);
+        withoutModule.IsValid.Should().BeFalse();
+        withoutModule.Errors.Should().Equal(PermissionRules.ErrorMissingModule);
     }
 
     [Fact]
-    public void Effective_DropsAnOwnerOnlyPermission_FoundInAStoredRow()
+    public void Effective_KeepsTheScreenPermission_OnlyWhileThePcModuleIsStored()
     {
-        PermissionRules.Effective(["module:pc", "pc:screen"]).Should().Equal("module:pc");
+        PermissionRules.Effective(["module:pc", "pc:screen"]).Should().Equal("module:pc", "pc:screen");
+        PermissionRules.Effective(["module:tv", "pc:screen"]).Should().Equal("module:tv");
     }
 }

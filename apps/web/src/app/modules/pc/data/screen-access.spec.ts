@@ -31,12 +31,36 @@ describe('PcScreenAccess', () => {
     expect(setup({ capabilities: ['pc.screen.v1'] }).allowed()).toBe(true);
   });
 
-  it('is hidden for a guest, even with the capability and the permission', () => {
+  it('is allowed for a guest with the pc:screen permission when the PC declares the capability', () => {
     expect(
       setup({
         capabilities: ['pc.screen.v1'],
         role: 'guest',
-        permissions: ['pc:screen'],
+        permissions: ['module:pc', 'pc:screen'],
+      }).allowed(),
+    ).toBe(true);
+  });
+
+  it('is hidden for a guest without the pc:screen permission, even with the PC control', () => {
+    const access = setup({
+      capabilities: ['pc.screen.v1'],
+      role: 'guest',
+      permissions: ['module:pc'],
+    });
+    expect(access.accountCanView()).toBe(false);
+    expect(access.allowed()).toBe(false);
+  });
+
+  it('is hidden for a guest whose permission list has not loaded yet', () => {
+    expect(setup({ capabilities: ['pc.screen.v1'], role: 'guest' }).allowed()).toBe(false);
+  });
+
+  it('is hidden for a guest with the permission while the PC does not declare the capability', () => {
+    expect(
+      setup({
+        capabilities: ['pc.key.v2'],
+        role: 'guest',
+        permissions: ['module:pc', 'pc:screen'],
       }).allowed(),
     ).toBe(false);
   });

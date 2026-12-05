@@ -99,7 +99,7 @@ internal static class PcRtcRights
         ArgumentNullException.ThrowIfNull(grants);
 
         var valid = PcRtcScopes.None;
-        if ((scopes.HasFlag(PcRtcScopes.Pc) || scopes == PcRtcScopes.Screen && isOwner)
+        if ((scopes.HasFlag(PcRtcScopes.Pc) || scopes == PcRtcScopes.Screen)
             && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken)
             && (scopes != PcRtcScopes.Screen || await grants.HasAsync(userId, AccessPermissions.PcScreen, cancellationToken))
             && await resolver.ResolveAsync(userId, cancellationToken) is { } pc

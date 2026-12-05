@@ -2,6 +2,7 @@ import { Component, computed, input, model, signal } from '@angular/core';
 import {
   PermissionModel,
   PC_MODULE,
+  PC_SCREEN,
   SHOPPING_MODULE,
   TRAINING_MODULE,
   TV_PICKER_ACTIONS,
@@ -45,6 +46,7 @@ export class PeoplePermissionPicker {
   protected readonly trainingModule = TRAINING_MODULE;
   protected readonly shoppingModule = SHOPPING_MODULE;
   protected readonly pcModule = PC_MODULE;
+  protected readonly pcScreen = PC_SCREEN;
   protected readonly tvOptions: readonly string[] = [TV_MODULE, ...TV_PICKER_ACTIONS];
 
   /**

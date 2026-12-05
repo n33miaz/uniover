@@ -170,6 +170,7 @@ function setup({
               provide: SessionState,
               useValue: {
                 isAuthenticated: () => true,
+                accountId: () => 'conta-1',
                 role: () => 'guest',
                 user: signal({ role: 'guest', permissions: [...guest.permissions] }),
               },
@@ -237,8 +238,29 @@ describe('Tela do PC (página)', () => {
     expect(localStorage.getItem('uniover.quick-tour.conta-1.pc-screen')).toBeNull();
   });
 
-  it('keeps the guide hidden for a guest who has the screen permission but is not the owner', () => {
-    const { root } = setup({ guest: { permissions: ['pc:screen'] } });
+  it('walks a guest with the screen permission through connecting, opening the screen and pending approvals', () => {
+    const { fixture, root, action } = setup({ guest: { permissions: ['module:pc', 'pc:screen'] } });
+    const tour = () => root.querySelector('app-quick-tour .tour')?.textContent ?? '';
+    const next = () => {
+      root.querySelectorAll<HTMLButtonElement>('app-quick-tour .tour button')[1].click();
+      fixture.detectChanges();
+    };
+
+    expect(tour()).toContain('Conectar o PC');
+    expect(tour()).toContain('Ver a tela');
+    next();
+    expect(tour()).toContain('Toque direto');
+    next();
+    expect(tour()).toContain('aprovar este aparelho no PC');
+    next();
+    expect(root.querySelector('app-quick-tour .tour')).toBeNull();
+    expect(root.querySelector('app-quick-tour .info')).toBeTruthy();
+    expect(localStorage.getItem('uniover.quick-tour.conta-1.pc-screen')).not.toBeNull();
+    expect(action().disabled).toBe(false);
+  });
+
+  it('keeps the guide hidden for a guest with the PC control but not the screen permission', () => {
+    const { root } = setup({ guest: { permissions: ['module:pc'] } });
     expect(root.querySelector('app-quick-tour')).toBeNull();
     expect(root.querySelector('button')).toBeNull();
     expect(root.textContent).toContain('não foi liberada para esta conta');
@@ -331,6 +353,25 @@ describe('Tela do PC (página)', () => {
     expect(root.querySelector('button.retry') !== null).toBe(canRetry);
     expect(action().disabled).toBe(true);
   });
+
+  it.each([
+    ['device-pending', 'Para ver a tela, aprove este aparelho no PC.', true],
+    ['device-denied', 'O PC não permitiu este aparelho a ver a tela.', false],
+  ] as const)(
+    'gives a guest with the screen permission the same guidance when this device is %s on the PC',
+    (kind, text, canRetry) => {
+      const { direct, parent, action, fixture, root } = setup({
+        guest: { permissions: ['module:pc', 'pc:screen'] },
+      });
+      parent.set(null);
+      direct.pcOfferRefusal.set(kind);
+      fixture.detectChanges();
+
+      expect(root.querySelector('.note[role="status"]')?.textContent).toContain(text);
+      expect(root.querySelector('button.retry') !== null).toBe(canRetry);
+      expect(action().disabled).toBe(true);
+    },
+  );
 
   it('probes for approval once and enables viewing once the direct channel is ready', async () => {
     const { direct, parent, store, action, fixture, root } = setup();

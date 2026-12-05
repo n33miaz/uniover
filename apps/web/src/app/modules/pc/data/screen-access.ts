@@ -1,6 +1,5 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { PcAvailability } from '../../../core/modules/pc-availability';
-import { userCan } from '../../../core/session/access';
 import { SessionState } from '../../../core/session/session-state';
 import { PC_ABS_CAPABILITY } from './screen-touch';
 
@@ -9,8 +8,9 @@ export const PC_SCREEN_CAPABILITY = 'pc.screen.v1';
 export const PC_SCREEN_PERMISSION = 'pc:screen';
 
 /**
- * Se a conta pode ver a tela do PC: só o dono, com a permissão `pc:screen` e com o PC declarando a capacidade (ou seja,
- * com `pc_screen` ligado nele). Sem isso a entrada e a página ficam escondidas.
+ * Se a conta pode ver a tela do PC: o dono ou o convidado com a permissão `pc:screen` (só a que a API mandou: sem a lista
+ * carregada, o convidado não a tem), e com o PC declarando a capacidade (ou seja, com `pc_screen` ligado nele). O PC é
+ * sempre o que a própria conta pareou. Sem isso a entrada e a página ficam escondidas.
  */
 @Injectable({ providedIn: 'root' })
 export class PcScreenAccess {
@@ -20,8 +20,9 @@ export class PcScreenAccess {
   readonly accountCanView = computed(
     () =>
       this.session.isAuthenticated() &&
-      this.session.role() === 'owner' &&
-      userCan(this.session.user(), PC_SCREEN_PERMISSION),
+      (this.session.role() === 'owner' ||
+        (this.session.role() === 'guest' &&
+          (this.session.user()?.permissions?.includes(PC_SCREEN_PERMISSION) ?? false))),
   );
 
   readonly allowed = computed(
