@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.81.1](https://github.com/n33miaz/uniover/compare/v0.81.0...v0.81.1) (2026-12-05)
+
+
+### Web 0.76.1
+
+#### Bug Fixes
+
+* **web:** persist theme bar color for pwa manifest
+* **web:** keep pending direct channel retry
+
+
+### Agent 0.65.1
+
+#### Bug Fixes
+
+* **agent:** offer lan and vpn candidates
+
 ## [0.81.0](https://github.com/n33miaz/uniover/compare/v0.80.0...v0.81.0) (2026-12-05)
 
 
