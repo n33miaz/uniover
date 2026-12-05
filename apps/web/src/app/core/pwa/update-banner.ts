@@ -33,6 +33,24 @@ import { PwaUpdateService } from './pwa-update.service';
                     <span i18n="@@pwa.update-failed">Não deu para atualizar agora.</span>
                   }
                 </span>
+              } @else if (pwa.mandatoryReload()) {
+                @if (pwa.navigationBlocked()) {
+                  <span i18n="@@pwa.reload-required-blocked"
+                    >Atualização necessária: salve ou descarte para continuar</span
+                  >
+                } @else if (pwa.navigationHeld()) {
+                  <span i18n="@@pwa.reload-required-held"
+                    >Atualização necessária: termine o que está fazendo</span
+                  >
+                } @else if (pwa.reloadHeldByTabs()) {
+                  <span i18n="@@pwa.reload-required-tabs"
+                    >Atualização necessária: feche as outras abas do UniOver</span
+                  >
+                } @else {
+                  <span i18n="@@pwa.reload-required"
+                    >Atualização necessária: vamos atualizar quando for seguro</span
+                  >
+                }
               } @else if (pwa.navigationBlocked()) {
                 <span i18n="@@pwa.update-blocked"
                   >Há uma versão nova: salve ou descarte para continuar</span

@@ -180,6 +180,10 @@ export class PwaUpdateService {
   private readonly bootRefreshing = signal(false);
 
   readonly updateReady = signal(false);
+  /** A casca atual precisa ser trocada, mas a recarga está adiada até um momento seguro (o toque no aviso segue valendo). */
+  readonly mandatoryReload = signal(false);
+  /** A recarga adiada não tem nada a salvar aqui: o que a segura é outra aba do app que pode estar aberta. */
+  readonly reloadHeldByTabs = signal(false);
   readonly applyingUpdate = signal(false);
   /**
    * A atualização pedida não terminou: o worker novo não assumiu a página e recarregar só devolveria a versão antiga (e o
@@ -593,6 +597,7 @@ export class PwaUpdateService {
       this.deferred = undefined;
       this.navigationBlocked.set(false);
       this.navigationHeld.set(false);
+      this.clearPendingReload();
       if (this.noticeFromDeferral) this.updateReady.set(false);
       this.noticeFromDeferral = false;
     }
@@ -653,16 +658,18 @@ export class PwaUpdateService {
     }
     if (!escalate) {
       writeStamp(win, key);
+      this.clearPendingReload();
       this.reload();
       return true;
     }
     this.checking = true;
     const others = await this.otherTabsMayBeOpen().finally(() => (this.checking = false));
     if (others || this.unsaved.hasUnsaved()) {
-      this.deferReload(win, key, escalate);
+      this.deferReload(win, key, escalate, !this.unsaved.hasUnsaved());
       return false;
     }
     writeStamp(win, key);
+    this.clearPendingReload();
     // Agora é de verdade: o esqueleto só entra daqui em diante.
     this.applying = true;
     this.applyingUpdate.set(true);
@@ -677,10 +684,12 @@ export class PwaUpdateService {
    * A recarga adiada não tem relógio: confere nos momentos seguros (navegação concluída, nova tentativa de navegar, volta à
    * aba), nunca no meio de uma digitação. Nada disso liga o esqueleto.
    */
-  private deferReload(win: Window, key: string, escalate: boolean): void {
+  private deferReload(win: Window, key: string, escalate: boolean, heldByTabs = false): void {
     // Se o aviso só aparece por causa deste adiamento, ele sai junto com o adiamento.
     if (!this.updateReady()) this.noticeFromDeferral = true;
     this.updateReady.set(true);
+    this.mandatoryReload.set(true);
+    this.reloadHeldByTabs.set(heldByTabs);
     if (this.deferred !== undefined) {
       this.deferred = { key, escalate: this.deferred.escalate || escalate };
       return;
@@ -731,6 +740,12 @@ export class PwaUpdateService {
 
   private cancelDeferral(): void {
     this.deferred = undefined;
+    this.clearPendingReload();
+  }
+
+  private clearPendingReload(): void {
+    this.mandatoryReload.set(false);
+    this.reloadHeldByTabs.set(false);
   }
 
   /**
