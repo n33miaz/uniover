@@ -48,21 +48,8 @@ import {
 } from '../data/screen-viewer';
 import { ScreenInput } from '../input/screen-input';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
-import { PcScreenControls, type FullscreenMode } from '../ui/screen-controls';
-
-/**
- * A tela cheia: pela Fullscreen API (`api`) ou, onde ela não existe ou recusa (o iPhone), pelo recuo em CSS (`css`), que fixa
- * a tela sobre a página inteira.
- */
-/** Os nomes antigos do WebKit, que o Safari ainda usa em alguns aparelhos. */
-interface WebkitFullscreenElement {
-  webkitRequestFullscreen?: () => Promise<void> | void;
-}
-interface WebkitFullscreenDocument {
-  webkitFullscreenEnabled?: boolean;
-  webkitFullscreenElement?: Element | null;
-  webkitExitFullscreen?: () => Promise<void> | void;
-}
+import { PcScreenControls } from '../ui/screen-controls';
+import { ScreenPageChrome } from './screen-page-chrome';
 
 /**
  * A tela do PC ao vivo, em "foto ao vivo": pede um JPEG de cada vez ao PC (`s.get`), desenha e só então pede o próximo.
@@ -421,11 +408,16 @@ export class ScreenPage {
   protected readonly hasFrame = this.connectionState.hasFrame;
   /** O teclado do aparelho está aberto (o campo escondido tem o foco). */
   protected readonly typing = signal(false);
-  protected readonly fullscreen = signal<FullscreenMode>('off');
   /** A proporção do quadro pintado: em tela cheia, o palco a segue para a imagem não distorcer. */
   protected readonly ratio = signal(16 / 9);
   private readonly keyboard = viewChild(PcLiveKeyboard);
   private readonly shell = viewChild<ElementRef<HTMLElement>>('shell');
+  private readonly chrome = new ScreenPageChrome(
+    this.doc,
+    () => this.shell()?.nativeElement,
+    () => this.keyboard(),
+  );
+  protected readonly fullscreen = this.chrome.fullscreen;
   private readonly screenInput = new ScreenInput({
     access: this.access,
     store: this.store,
@@ -651,16 +643,7 @@ export class ScreenPage {
       this.finish('idle');
     };
     // Esc, o voltar do Android ou o próprio navegador encerram a tela cheia da API: o botão acompanha.
-    const fullscreenChange = () => {
-      const element = this.fullscreenElement();
-      const own = element !== null && element === this.shell()?.nativeElement;
-      if (this.fullscreen() === 'api') {
-        if (!own) this.fullscreen.set('off');
-      } else if (own) {
-        // O pedido pendente foi atendido depois de a página já ter saído: desfaz a tela cheia concedida tarde.
-        this.exitNativeFullscreen();
-      }
-    };
+    const fullscreenChange = () => this.chrome.syncFullscreenChange();
     this.doc.addEventListener('visibilitychange', visibility);
     this.doc.addEventListener('fullscreenchange', fullscreenChange);
     this.doc.addEventListener('webkitfullscreenchange', fullscreenChange);
@@ -678,20 +661,17 @@ export class ScreenPage {
 
   /** O botão do teclado abre e fecha o teclado do aparelho; o foco tem de nascer neste toque (regra do iOS). */
   protected toggleKeyboard(): void {
-    const keyboard = this.keyboard();
-    if (!keyboard) return;
-    if (keyboard.active) keyboard.close();
-    else keyboard.open();
+    this.chrome.toggleKeyboard();
   }
 
   /** Começo de um toque nos controles: a perda de foco que vem junto não é o sistema fechando o teclado. */
   protected holdKeyboard(): void {
-    this.keyboard()?.holdFocus();
+    this.chrome.holdKeyboard();
   }
 
   /** Tocar num controle tira o foco do campo: no modo teclado ele volta (o teclado do aparelho não fecha). */
   protected keepKeyboard(): void {
-    this.keyboard()?.restore();
+    this.chrome.keepKeyboard();
   }
 
   /**
@@ -699,77 +679,16 @@ export class ScreenPage {
    * palco muda de tamanho e o observador de tamanho ajusta o deslocamento, como ao girar o aparelho).
    */
   protected toggleFullscreen(): void {
-    if (this.fullscreen() !== 'off') {
-      this.leaveFullscreen();
-      return;
-    }
-    const shell = this.shell()?.nativeElement as
-      (HTMLElement & WebkitFullscreenElement) | undefined;
-    if (!shell) return;
-    const request = shell.requestFullscreen ?? shell.webkitRequestFullscreen;
-    const doc = this.doc as Document & WebkitFullscreenDocument;
-    const enabled = doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled;
-    if (typeof request !== 'function' || enabled === false) {
-      this.fullscreen.set('css');
-      return;
-    }
-    this.fullscreen.set('api');
-    // Recusada (fora do toque, política do navegador): o recuo em CSS assume.
-    const refused = () => {
-      if (this.fullscreen() === 'api' && this.fullscreenElement() !== shell)
-        this.fullscreen.set('css');
-    };
-    // Concedida depois de a página já ter saído (saiu ou deixou a página enquanto o pedido esperava): desfaz a tela cheia.
-    // O ouvinte de `fullscreenchange` não alcança a saída da página (desliga junto com ela), mas esta promessa, sim.
-    const granted = () => {
-      if (this.fullscreen() !== 'api' && this.fullscreenElement() === shell)
-        this.exitNativeFullscreen();
-    };
-    try {
-      const result = request.call(shell);
-      if (result && typeof result.then === 'function') result.then(granted, refused);
-    } catch {
-      refused();
-    }
+    this.chrome.toggleFullscreen();
   }
 
   /** Esc: fecha a cobertura em CSS, ou a que ficou só em CSS porque o navegador aceitou o pedido e não entrou. */
   protected exitFullscreenOverlay(): void {
-    const mode = this.fullscreen();
-    if (mode === 'css') {
-      this.fullscreen.set('off');
-      return;
-    }
-    // No modo `api` de verdade o navegador fica com o Esc e não o entrega à página: o que chega aqui é só a cobertura pendente.
-    if (mode === 'api' && this.fullscreenElement() !== this.shell()?.nativeElement) {
-      this.fullscreen.set('off');
-    }
+    this.chrome.exitFullscreenOverlay();
   }
 
   private leaveFullscreen(): void {
-    const mode = this.fullscreen();
-    this.fullscreen.set('off');
-    if (mode !== 'api') return;
-    const shell = this.shell()?.nativeElement;
-    if (!shell || this.fullscreenElement() !== shell) return;
-    this.exitNativeFullscreen();
-  }
-
-  private exitNativeFullscreen(): void {
-    const doc = this.doc as Document & WebkitFullscreenDocument;
-    const exit = doc.exitFullscreen ?? doc.webkitExitFullscreen;
-    if (typeof exit !== 'function') return;
-    try {
-      const result = exit.call(doc);
-      if (result && typeof result.then === 'function') result.then(undefined, () => undefined);
-    } catch {
-      // O navegador já saiu por conta própria.
-    }
-  }
-
-  private fullscreenElement(): Element | null {
-    const doc = this.doc as Document & WebkitFullscreenDocument;
-    return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+    this.chrome.leaveFullscreen();
   }
 
   protected stop(): void {
