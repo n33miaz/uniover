@@ -1,10 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
-import { Page } from '@playwright/test';
-import { GUEST, IdentityMock, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
+import type { Page } from '@playwright/test';
+import type { IdentityMock } from '../auth/identity-mock';
+import { GUEST, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
-import { PcMock, mockPcApi } from './pc-mock';
+import type { PcMock } from './pc-mock';
+import { mockPcApi } from './pc-mock';
 import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc } from './rtc-fake';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
