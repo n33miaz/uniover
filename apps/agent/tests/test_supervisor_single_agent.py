@@ -16,7 +16,8 @@ import shutil
 import subprocess
 import sys
 import uuid
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,7 +25,6 @@ import pytest
 
 from uniover_agent.adapters.installation import HOME_ENV
 from uniover_agent.adapters.single_instance import ALREADY_RUNNING_MESSAGE, EXIT_ALREADY_RUNNING
-from uniover_agent.adapters.startup_trace import process_alive
 
 from . import test_supervisor_guardrails as guardrails
 from .support import kill_tree
@@ -32,6 +32,43 @@ from .test_single_instance_and_connection_trace import start_holder, stop
 from .test_supervisor_guardrails import POWERSHELL, RUNNER, SYSTEM32, Pc, heartbeat, wait_for
 
 windows_only = pytest.mark.skipif(not POWERSHELL.is_file(), reason="precisa do Windows")
+
+SYNCHRONIZE = 0x00100000
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+WAIT_OBJECT_0 = 0x0
+WAIT_TIMEOUT = 0x102
+
+
+@contextmanager
+def held_process(pid: int) -> Iterator[Callable[[], bool]]:
+    """Diz se o processo `pid` de agora segue vivo, pelo handle aberto enquanto ele vive.
+
+    Depois da saída o Windows pode dar o mesmo PID a outro processo; o handle aberto segura o
+    número e continua apontando para o processo original. Abra só enquanto o processo vive."""
+    import ctypes  # noqa: PLC0415 - só existe no Windows
+    from ctypes import wintypes  # noqa: PLC0415
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    def alive() -> bool:
+        result = kernel32.WaitForSingleObject(handle, 0)
+        if result not in (WAIT_OBJECT_0, WAIT_TIMEOUT):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return bool(result == WAIT_TIMEOUT)
+
+    try:
+        assert alive(), f"o processo {pid} já tinha saído quando o teste o abriu"
+        yield alive
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 @pytest.fixture
@@ -250,23 +287,28 @@ def test_a_cim_outage_stops_only_the_tracked_process_and_delays_relaunch(
 ) -> None:
     # No reinício pedido, o agente sai por conta própria durante a primeira consulta falha.
     # No travamento, só o handle do supervisor pode pará-lo. O filho fica até o CIM voltar.
+    # Os dois são conferidos pelo handle aberto enquanto vivem: o PID de quem saiu pode ser de
+    # outro processo na hora da conferência.
     child_pid = cim_signals.child_pid
     try:
-        with pc.running(
-            TEST_RUNNER=str(RUNNER),
-            CIM_DOWN=str(cim_signals.unavailable),
-            CIM_BACK=str(cim_signals.restored),
-            KILL_ATTEMPT=str(cim_signals.attempted_kill),
-            EXIT_DURING_QUERY=str(cim_signals.release) if reason == "restart" else "",
-            UNIOVER_SUPERVISOR_HANG_GRACE_SECONDS="600" if reason == "restart" else "1",
-            UNIOVER_SUPERVISOR_STOP_WAIT_SECONDS="1",
+        with (
+            pc.running(
+                TEST_RUNNER=str(RUNNER),
+                CIM_DOWN=str(cim_signals.unavailable),
+                CIM_BACK=str(cim_signals.restored),
+                KILL_ATTEMPT=str(cim_signals.attempted_kill),
+                EXIT_DURING_QUERY=str(cim_signals.release) if reason == "restart" else "",
+                UNIOVER_SUPERVISOR_HANG_GRACE_SECONDS="600" if reason == "restart" else "1",
+                UNIOVER_SUPERVISOR_STOP_WAIT_SECONDS="1",
+            ),
+            ExitStack() as held,
         ):
             with heartbeat(pc.alive):
                 assert wait_for(lambda: child_pid.exists() and child_pid.stat().st_size > 0, 60)
                 match = re.search(r"agente iniciado \(pid (\d+)\)", pc.supervisor_log())
                 assert match, pc.supervisor_log()
-                tracked = int(match[1])
-                child_id = int(child_pid.read_text("ascii"))
+                tracked_alive = held.enter_context(held_process(int(match[1])))
+                child_alive = held.enter_context(held_process(int(child_pid.read_text("ascii"))))
                 cim_signals.unavailable.touch()
                 if reason == "restart":
                     (pc.runtime / "restart-now").touch()
@@ -274,15 +316,15 @@ def test_a_cim_outage_stops_only_the_tracked_process_and_delays_relaunch(
                 pc.supervisor_log()
             )
             assert (pc.runtime / "stop-reason.txt").read_text("ascii") == reason
-            assert not process_alive(tracked)
-            assert process_alive(child_id) == (reason == "unresponsive")
+            assert not tracked_alive()
+            assert child_alive() == (reason == "unresponsive")
             assert not cim_signals.attempted_kill.exists()
             if reason == "restart":
                 assert cim_signals.release.read_text("ascii") == "saiu"
             assert pc.starts() == 1
             cim_signals.restored.touch()
             assert wait_for(lambda: pc.starts() == 2, 60), pc.supervisor_log()
-            assert not process_alive(child_id)
+            assert not child_alive()
     finally:
         cim_signals.release.touch()
 
