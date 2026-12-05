@@ -9,9 +9,14 @@ Duas marcas em `runtime\`:
   propósito (reinício pedido, atualização, volta à versão anterior, agente travado). O agente a lê e
   apaga ao subir; sem ela, uma execução `running` que sumiu é uma queda de verdade.
 
+Mais de uma execução pode gravar ao mesmo tempo (passagem sem queda, repetição ainda pendente):
+`run-state.owner` guarda a última que começou, só ela grava, e conferir e trocar o arquivo
+acontece sob uma trava entre processos.
+
 Nada aqui levanta erro: é rastro, e rastro não pode impedir o agente de subir.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -25,10 +30,13 @@ from pathlib import Path
 from typing import Any, Final
 
 from uniover_agent.adapters.absence_diary import windows_uptime_seconds
+from uniover_agent.adapters.update_lock import named_lock
 
 _log = logging.getLogger(__name__)
 
 STATE_FILE: Final = "run-state.json"
+OWNER_FILE: Final = "run-state.owner"
+LOCK_FILE: Final = "run-state.lock"
 STOP_REASON_FILE: Final = "stop-reason.txt"
 # O que o supervisor escreve (`stop-reason.txt`) e o que isto sabe explicar em português.
 SUPERVISOR_REASONS: Final = {
@@ -89,6 +97,12 @@ class RunState:
     ) -> None:
         self._path = runtime / STATE_FILE
         self._stop_reason = runtime / STOP_REASON_FILE
+        self._owner = runtime / OWNER_FILE
+        self._lock_file = runtime / LOCK_FILE
+        key = hashlib.sha256(str(runtime).lower().encode("utf-8")).hexdigest()[:16]
+        self._lock_name = f"Local\\UniOver-RunState-{key}"
+        # A posse é tomada uma vez só: uma repetição antiga não a recupera depois.
+        self._claimed = False
         self._pid = pid if pid is not None else os.getpid()
         # Identifica o registro deste escopo: o mesmo processo abre outro quando a TV muda de
         # endereço, com o mesmo PID e às vezes no mesmo segundo.
@@ -133,8 +147,12 @@ class RunState:
             return {}
 
     def _may_replace(self, current: dict[str, Any]) -> bool:
-        """Só substitui o próprio registro ou o da execução que este escopo encontrou ao subir."""
-        if not current or current.get("run") == self._run:
+        """O que a dona pode substituir: o próprio registro, o encontrado ao subir ou um `claimed`.
+
+        Registro `claimed` é de quem toma a posse: se esta é a dona, ele é de uma execução mais
+        antiga. Um sem a marca, que não estava ali ao subir, é de um agente que não a conhece.
+        """
+        if not current or current.get("run") == self._run or current.get("claimed"):
             return True
         if not self._displaced_known:
             self._displaced = _identity(current)
@@ -142,8 +160,7 @@ class RunState:
         return _identity(current) == self._displaced
 
     def _store(self, data: dict[str, Any]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self._path.with_name(self._path.name + ".tmp")
+        temporary = self._path.with_name(f"{self._path.name}.{self._run}.tmp")
         try:
             temporary.write_text(
                 json.dumps(data, ensure_ascii=True, sort_keys=True), encoding="utf-8"
@@ -155,6 +172,22 @@ class RunState:
             except OSError:
                 pass
             raise
+
+    def _store_if_latest(self, data: dict[str, Any]) -> bool:
+        """Confere e grava sob a trava. `False`: a trava está com outra gravação."""
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        with named_lock(self._lock_name, self._lock_file) as held:
+            if not held:
+                return False
+            if not self._claimed:
+                self._owner.write_text(self._run, encoding="ascii")
+                self._claimed = True
+            latest = self._owner.read_text(encoding="ascii") == self._run
+            if latest and self._may_replace(self._on_disk()):
+                self._store(data)
+            else:
+                _log.info("outra execução já assumiu o rastro; o desta não é gravado")
+        return True
 
     def _write(self, data: dict[str, Any]) -> None:
         with self._lock:
@@ -175,7 +208,8 @@ class RunState:
     def _save_pending(self) -> bool:
         """Grava o estado retido até não sobrar nenhum.
 
-        `False`: troca recusada por quem lê o arquivo; o estado segue retido e este segue o dono.
+        `False`: troca recusada por quem lê o arquivo, ou trava ocupada; o estado segue retido e
+        este segue o dono.
         """
         while True:
             with self._lock:
@@ -184,10 +218,8 @@ class RunState:
                     self._writing = False
                     return True
             try:
-                if self._may_replace(self._on_disk()):
-                    self._store(data)
-                else:
-                    _log.info("outra execução já assumiu o rastro; o desta não é gravado")
+                if not self._store_if_latest(data):
+                    return False
             except OSError as exc:
                 if _is_transient(exc):
                     return False
@@ -242,6 +274,7 @@ class RunState:
             {
                 "state": "running",
                 "run": self._run,
+                "claimed": True,
                 "pid": self._pid,
                 "version": version,
                 "startedAt": started.isoformat(timespec="seconds").replace("+00:00", "Z"),

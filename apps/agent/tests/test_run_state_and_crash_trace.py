@@ -405,3 +405,84 @@ def test_a_refused_first_read_does_not_make_this_run_drop_its_own_record(tmp_pat
     run.begin("0.1.0")
     run.flush(timeout=5)
     assert (written(tmp_path)["state"], written(tmp_path)["pid"]) == ("running", 100)
+
+
+def test_an_older_write_in_progress_never_lands_over_a_newer_run(tmp_path: Path) -> None:
+    storing = threading.Event()
+    resume = threading.Event()
+
+    class PausedRetry(RunState):
+        def _store(self, data: dict[str, Any]) -> None:
+            if threading.current_thread() is not threading.main_thread() and not storing.is_set():
+                # A repetição antiga já conferiu o arquivo e ainda não gravou.
+                storing.set()
+                resume.wait(5)
+            super()._store(data)
+
+    old = PausedRetry(
+        tmp_path,
+        pid=100,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=refusing({1}),
+        sleep=lambda _seconds: None,
+    )
+    old.begin("0.1.0")
+    assert storing.wait(5)
+    old.end("handover")
+    new = state(tmp_path, now=START + timedelta(minutes=1), pid=200)
+    new.begin("0.2.0")
+    resume.set()
+    old.flush(timeout=5)
+    new.flush(timeout=5)
+    assert (written(tmp_path)["state"], written(tmp_path)["pid"]) == ("running", 200)
+
+
+def test_an_older_record_landing_late_does_not_block_the_newer_run(tmp_path: Path) -> None:
+    # As duas trocas são recusadas de início e a antiga consegue entrar primeiro.
+    release_old = threading.Event()
+    release_new = threading.Event()
+
+    def held_until(release: threading.Event) -> Callable[[float], None]:
+        def pause(_seconds: float) -> None:
+            release.wait(5)
+
+        return pause
+
+    old = RunState(
+        tmp_path,
+        pid=100,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=refusing({1}),
+        sleep=held_until(release_old),
+    )
+    old.begin("0.1.0")
+    old.end("handover")
+    new = RunState(
+        tmp_path,
+        pid=200,
+        now=lambda: START + timedelta(minutes=1),
+        uptime=lambda: None,
+        replace=refusing({1}),
+        sleep=held_until(release_new),
+    )
+    new.begin("0.2.0")
+    release_old.set()
+    old.flush(timeout=5)
+    release_new.set()
+    new.flush(timeout=5)
+    assert (written(tmp_path)["state"], written(tmp_path)["pid"]) == ("running", 200)
+
+
+def test_each_run_writes_through_its_own_temporary_file(tmp_path: Path) -> None:
+    sources: list[str] = []
+
+    def replace(source: Path, target: Path) -> None:
+        sources.append(source.name)
+        os.replace(source, target)
+
+    for pid in (100, 200):
+        RunState(tmp_path, pid=pid, uptime=lambda: None, replace=replace).begin("0.1.0")
+    assert len(set(sources)) == 2
+    assert all(name.endswith(".tmp") for name in sources)
