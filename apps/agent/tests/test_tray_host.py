@@ -743,3 +743,97 @@ $timer.add_Tick({
         f"APPLIED {_VIEW_ID}",
         "TICK 4",
     ], result
+
+
+class _SwapRecorder:
+    """Troca de estado falsa: recusa as primeiras gravações que carregam o item vigiado."""
+
+    def __init__(self, field: str, refuse: int) -> None:
+        self.field = field
+        self.refuse = refuse
+        self.attempts: list[tuple[dict[str, str] | None, bool, bool]] = []
+
+    def __call__(  # noqa: PLR0913 - mesma assinatura de `_write_state`
+        self,
+        path: Path,
+        view: TrayView,
+        assets: Path,
+        *,
+        balloon: dict[str, str] | None = None,
+        exit_host: bool = False,
+        record: object = None,
+    ) -> bool:
+        carries = balloon is not None if self.field == "balloon" else exit_host
+        ok = not (carries and self.refuse > 0)
+        if carries and not ok:
+            self.refuse -= 1
+        self.attempts.append((balloon, exit_host, ok))
+        return ok
+
+
+def _drive_host(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    swap: _SwapRecorder,
+    script: Callable[[Callable[[str, str], bool], Callable[[], None]], Iterator[str]],
+) -> None:
+    monkeypatch.setenv(DRILL_ENV, "1")
+    monkeypatch.setattr(tray_host, "_write_state", swap)
+    monkeypatch.setattr(tray_host, "create_tray_wake_event", lambda: None)
+    hooks: dict[str, Any] = {}
+
+    def lines() -> Iterator[str]:
+        yield "READY\n"
+        # O host só entrega os ganchos depois de consumir o READY.
+        deadline = time.monotonic() + 5
+        while "notify" not in hooks and time.monotonic() < deadline:
+            time.sleep(0.005)
+        yield from script(hooks["notify"], hooks["stop"])
+
+    monkeypatch.setattr(tray_host, "popen_hidden", lambda *_, **__: _TalkingHost(lines()))
+    view = TrayView("connected", False, "UniOver")
+
+    class Controller:
+        def refresh(self) -> TrayView:
+            return view
+
+        def handle(self, action: str, screen_session: str | None = None) -> None:
+            pass
+
+    tray_host.run_host(
+        tmp_path,
+        tmp_path,
+        view,
+        cast(TrayController, Controller()),
+        lambda stop: hooks.__setitem__("stop", stop),
+        lambda notify: hooks.__setitem__("notify", notify) if notify else None,
+        lambda *_: None,
+    )
+
+
+def test_a_balloon_survives_a_refused_state_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    swap = _SwapRecorder("balloon", refuse=1)
+
+    def script(notify: Callable[[str, str], bool], stop: Callable[[], None]) -> Iterator[str]:
+        notify("mensagem", "titulo")
+        yield "TICK\n"
+        yield "TICK\n"
+
+    _drive_host(tmp_path, monkeypatch, swap, script)
+    delivered = [balloon for balloon, _, ok in swap.attempts if balloon and ok]
+    assert delivered == [{"message": "mensagem", "title": "titulo"}]
+
+
+def test_exit_host_survives_a_refused_state_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    swap = _SwapRecorder("exit", refuse=1)
+
+    def script(notify: Callable[[str, str], bool], stop: Callable[[], None]) -> Iterator[str]:
+        stop()
+        yield "TICK\n"
+
+    _drive_host(tmp_path, monkeypatch, swap, script)
+    assert [ok for _, exit_host, ok in swap.attempts if exit_host] == [False, True]

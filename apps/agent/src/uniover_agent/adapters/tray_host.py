@@ -45,6 +45,8 @@ _REFRESH_SECONDS = 2.0
 _REPLACE_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
 # ERROR_SHARING_VIOLATION e ERROR_LOCK_VIOLATION: o arquivo está aberto por outro processo.
 _SHARING_ERRORS = frozenset({32, 33})
+# Tentativas de entregar o `exit_host`: cada uma já repete a troca por vários segundos.
+_EXIT_ATTEMPTS = 3
 _WARN_EVERY_SECONDS = 60.0
 _last_warning = float("-inf")
 Record = Callable[[str, Severity, str], None]
@@ -314,6 +316,8 @@ def run_host(  # noqa: PLR0912, PLR0913, PLR0917, PLR0915 - integra processo e c
 
         threading.Thread(target=watch_wake, name="tray-host-wake", daemon=True).start()
         view = first
+        # Balão já retirado da fila cuja gravação falhou: volta na próxima atualização.
+        held_balloon: dict[str, str] | None = None
         # `READY` não conta como prova de vida: ela espera a primeira confirmação do estado.
         awaited = (first.screen_session or "") if written else None
         next_refresh = time.monotonic() + _REFRESH_SECONDS
@@ -348,14 +352,21 @@ def run_host(  # noqa: PLR0912, PLR0913, PLR0917, PLR0915 - integra processo e c
                 try:
                     awaited = None
                     view = controller.refresh()
-                    balloon = None if pending.empty() else pending.get_nowait()
+                    balloon = held_balloon
+                    if balloon is None and not pending.empty():
+                        balloon = pending.get_nowait()
+                    # Guardado antes de gravar: se a gravação lançar, o balão também não se perde.
+                    held_balloon = balloon
                     if _write_state(state, view, assets, balloon=balloon, record=record):
+                        held_balloon = None
                         awaited = view.screen_session or ""
                 except Exception as exc:
                     _log.warning("nao consegui atualizar o painel da bandeja", exc_info=True)
                     record("tray.refresh_failed", "error", type(exc).__name__)
                 next_refresh = time.monotonic() + _REFRESH_SECONDS
-            _write_state(state, view, assets, exit_host=True, record=record)
+            for _ in range(_EXIT_ATTEMPTS):
+                if _write_state(state, view, assets, exit_host=True, record=record):
+                    break
             try:
                 process.wait(timeout=3)
             except subprocess.TimeoutExpired:
