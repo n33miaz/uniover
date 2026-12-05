@@ -16,11 +16,18 @@ total=0
 # (jobs-<id>.json), como a API. O filtro por head_sha e o endpoint sem tentativa existem só para rodar a versão anterior
 # do gate (GATE=...) contra os mesmos casos.
 work="$(mktemp -d)"
-trap 'rm -f "$work"/bin/gh "$work"/fixtures/*.json "$work"/fixtures/*.tmp "$work"/fixtures/*.content; rmdir "$work"/bin "$work"/fixtures "$work"' EXIT
+trap 'rm -f "$work"/bin/gh "$work"/fixtures/*.json "$work"/fixtures/*.tmp "$work"/fixtures/*.content "$work"/fixtures/*.log; rmdir "$work"/bin "$work"/fixtures "$work"' EXIT
 mkdir -p "$work/bin" "$work/fixtures"
 fixtures="$work/fixtures"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+# gh run rerun <id> --failed: só com rerun-<id>.json, que passa a ser o estado da execução (run-<id>.json).
+if [ "$1 $2" = "run rerun" ]; then
+  [ -f "$FIXTURES/rerun-$3.json" ] || exit 1
+  echo "rerun:$3" >> "$FIXTURES/reruns.log"
+  cp "$FIXTURES/rerun-$3.json" "$FIXTURES/run-$3.json"
+  exit 0
+fi
 [ "$1" = api ] || exit 2
 runs="$FIXTURES/runs.json"
 [ -f "$runs" ] || echo '{"workflow_runs":[]}' > "$runs"
@@ -48,6 +55,9 @@ case "$2" in
     id="${2#*/runs/}"
     cat "$FIXTURES/jobs-${id%%/*}.json" 2> /dev/null || echo '{"jobs":[{"name":"plan"}]}'
     ;;
+  repos/*/actions/runs/*/*) exit 2 ;;
+  repos/*/actions/runs/*) cat "$FIXTURES/run-${2##*/}.json" 2> /dev/null || exit 1 ;;
+  repos/*/compare/*) cat "$FIXTURES/compare-${2##*/compare/}.json" 2> /dev/null || exit 1 ;;
   *) exit 2 ;;
 esac
 STUB
@@ -127,9 +137,28 @@ runs_fixture() {
   done
 }
 
+# rerun_fixture <status> <conclusão> [commit testado]: a próxima tentativa da última execução criada, listada na tentativa
+# $RUN_ATTEMPT. Sem o commit, a nova tentativa diz que testou o mesmo da anterior.
+rerun_fixture() {
+  local next=$((RUN_ATTEMPT + 1)) tested="${3:-}"
+  [ -n "$tested" ] || tested="$(jq -r --argjson id "$run_seq" '.workflow_runs[] | select(.id == $id) | .tested' "$fixtures/runs.json")"
+  jq -n --argjson a "$next" --arg s "$1" --arg k "$2" --argjson id "$run_seq" \
+    '{id: $id, run_attempt: $a, status: $s, conclusion: (if $k == "" then null else $k end)}' > "$fixtures/rerun-$run_seq.json"
+  jq -n --arg t "$tested" '{jobs: [{name: "plan"}, {name: ("tested commit " + $t)}, {name: "agent-full"}]}' \
+    > "$fixtures/jobs-$run_seq-$next.json"
+}
+
+# compare_fixture <arquivos...>: o que mudou de v0.79.0 (a VERSION do pai) até o pai; `novo<-antigo` é um arquivo
+# renomeado. COMPARE_STATUS troca o status da comparação (padrão ahead).
+compare_fixture() {
+  jq -n --arg s "${COMPARE_STATUS:-ahead}" '{status: $s, files: ($ARGS.positional | map(split("<-") |
+    {filename: .[0]} + (if .[1] then {previous_filename: .[1]} else {} end)))}' --args "$@" \
+    > "$fixtures/compare-v0.79.0...$PARENT.json"
+}
+
 # reset_fixtures: o caso comum, um release que só muda a versão e com a Nightly verde no pai.
 reset_fixtures() {
-  rm -f "$fixtures"/*.json "$fixtures"/*.tmp "$fixtures"/*.content
+  rm -f "$fixtures"/*.json "$fixtures"/*.tmp "$fixtures"/*.content "$fixtures"/*.log
   # shellcheck disable=SC2086
   commit_fixture "$PARENT" $VERSION_FILES
   version_contents "$PARENT" 0.79.0 "$OLD_ENTRY"
@@ -141,9 +170,9 @@ reset_fixtures() {
 run_gate() {
   local event="$1" message="$2"
   shift 2
-  env -u GITHUB_OUTPUT PATH="$work/bin:$PATH" FIXTURES="$fixtures" EVENT_NAME="$event" HEAD_MESSAGE="$message" \
-    PRODUCTION_QUEUE="$(queue_of "$message")" RELEASE_SHA="$REL" RELEASE_FILES="$VERSION_FILES" \
-    GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com "$@" bash "$gate"
+  env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY PATH="$work/bin:$PATH" FIXTURES="$fixtures" EVENT_NAME="$event" \
+    HEAD_MESSAGE="$message" PRODUCTION_QUEUE="$(queue_of "$message")" RELEASE_SHA="$REL" RELEASE_FILES="$VERSION_FILES" \
+    GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com NIGHTLY_RERUN_POLL=0 "$@" bash "$gate"
 }
 
 # Espelho do startsWith do deploy.yml: confere o prefixo `chore: release ` sem distinguir maiúsculas de minúsculas.
@@ -225,13 +254,19 @@ fi
 
 # nightly <esperado true|false> <descrição> [evento] [VAR=valor...]: um release depois de ajustar as fixtures.
 # Publicar exige saída 0 e publish=true no GITHUB_OUTPUT. Não publicar exige saída com erro, um ::error:: com o SHA e um
-# link, e nenhum publish=true no GITHUB_OUTPUT.
+# link, e nenhum publish=true no GITHUB_OUTPUT. A saída, o resumo do job e os pedidos de nova tentativa ficam em
+# $last_output para `said`.
+last_output=""
 nightly() {
-  local expected="$1" label="$2" event="${3:-push}" out_file output code=0 ok=false
+  local expected="$1" label="$2" event="${3:-push}" out_file summary_file output code=0 ok=false
   shift $(($# < 3 ? $# : 3))
   total=$((total + 1))
   out_file="$(mktemp)"
-  output="$(run_gate "$event" 'chore: release 0.80.0' GITHUB_OUTPUT="$out_file" "$@" 2>&1)" || code=$?
+  summary_file="$(mktemp)"
+  output="$(run_gate "$event" 'chore: release 0.80.0' GITHUB_OUTPUT="$out_file" GITHUB_STEP_SUMMARY="$summary_file" "$@" 2>&1)" ||
+    code=$?
+  last_output="$output"$'\n'"$(cat "$summary_file" "$fixtures/reruns.log" 2> /dev/null || true)"
+  rm -f "$summary_file"
   if [ "$expected" = true ]; then
     [ "$code" -eq 0 ] && grep -qx 'publish=true' "$out_file" && ok=true
   elif [ "$code" -ne 0 ] && ! grep -q 'publish=true' "$out_file" &&
@@ -247,8 +282,20 @@ nightly() {
   fi
 }
 
+# said <sim|não> <ERE> <descrição>: a última chamada de nightly escreveu (ou não) o padrão.
+said() {
+  total=$((total + 1))
+  if { [ "$1" = sim ] && grep -Eq -- "$2" <<< "$last_output"; } || { [ "$1" = não ] && ! grep -Eq -- "$2" <<< "$last_output"; }; then
+    echo "ok   - $3"
+  else
+    echo "FAIL - $3: esperado $1 '$2' em: $last_output"
+    failures=$((failures + 1))
+  fi
+}
+
 reset_fixtures
 nightly true 'Nightly verde no pai publica'
+said não 'rerun:' 'Nightly verde não ganha nova tentativa'
 reset_fixtures
 runs_fixture "$PARENT" '2026-12-04T03:07:35Z|workflow_dispatch|completed|failure'
 nightly false 'Nightly vermelha no pai não publica'
@@ -359,6 +406,108 @@ nightly true 'Nightly mais nova em outra branch é ignorada e a verde do pai na 
 reset_fixtures
 rm -f "$fixtures/commit-$REL.json"
 nightly false 'falha da API ao ler o commit não publica'
+
+# Antes de declarar a Nightly vermelha, o gate roda de novo os jobs com falha (NIGHTLY_RETRIES, padrão 1).
+red_parent() {
+  reset_fixtures
+  RUN_ATTEMPT="${1:-1}" runs_fixture "$PARENT" "2026-12-04T03:07:35Z|schedule|completed|${2:-failure}"
+}
+red_parent
+rerun_fixture completed success
+nightly true 'Nightly vermelha que passa na nova tentativa publica'
+said sim '^rerun:' 'o gate pede a nova tentativa dos jobs com falha'
+said sim "flaky.*$PARENT.*tentativa 1.*na 2" 'a execução flaky fica registrada no resumo do job'
+red_parent 1 cancelled
+rerun_fixture completed success
+nightly true 'Nightly cancelada que passa na nova tentativa publica'
+red_parent 1 timed_out
+rerun_fixture completed success
+nightly true 'Nightly que estourou o tempo e passa na nova tentativa publica'
+red_parent
+rerun_fixture completed failure
+nightly false 'Nightly que falha de novo na nova tentativa não publica'
+said sim '^rerun:' 'a Nightly que falhou de novo teve a nova tentativa'
+red_parent
+rerun_fixture completed success
+nightly false 'NIGHTLY_RETRIES=0 não roda de novo' push NIGHTLY_RETRIES=0
+said não 'rerun:' 'NIGHTLY_RETRIES=0 não pede nova tentativa'
+nightly false 'NIGHTLY_RETRIES inválido não publica' push NIGHTLY_RETRIES=um
+red_parent 2
+RUN_ATTEMPT=2 rerun_fixture completed success
+nightly false 'execução já na tentativa 2 não ganha outra com o padrão'
+said não 'rerun:' 'a tentativa 2 vermelha não pede outra'
+nightly true 'NIGHTLY_RETRIES=2 permite a terceira tentativa' push NIGHTLY_RETRIES=2
+red_parent
+rerun_fixture completed success "$OTHER"
+nightly false 'nova tentativa que testou outro commit não publica'
+red_parent
+rerun_fixture in_progress ''
+nightly false 'nova tentativa que não termina no prazo não publica' push NIGHTLY_RERUN_WAIT=0
+reset_fixtures
+runs_fixture "$PARENT" '2026-12-04T03:07:35Z|workflow_dispatch|in_progress|'
+rerun_fixture completed success
+nightly false 'Nightly em andamento não ganha nova tentativa'
+said não 'rerun:' 'em andamento não pede nova tentativa'
+
+# Só docs, testes ou CI desde o release anterior: Nightly ausente ou vermelha avisa e não bloqueia.
+SOFT_CHANGES=(docs/guia.md README.md adr/0031-x.md .github/workflows/ci.yml apps/agent/tests/test_x.py
+  apps/api/tests/UniOver.IntegrationTests/X.cs apps/web/src/app/a.test.ts tests/smoke.sh)
+red_parent
+rerun_fixture completed success
+compare_fixture "${SOFT_CHANGES[@]}"
+nightly true 'só docs, testes e CI desde o release anterior: Nightly vermelha publica'
+said sim '^::warning::.*só mudaram docs, testes ou CI' 'o escopo de docs, testes e CI vira aviso'
+said não 'rerun:' 'o escopo de docs, testes e CI não espera nova tentativa'
+reset_fixtures
+rm -f "$fixtures/runs.json"
+compare_fixture "${SOFT_CHANGES[@]}"
+nightly true 'só docs, testes e CI desde o release anterior: sem Nightly publica'
+reset_fixtures
+runs_fixture "$PARENT" '2026-12-04T03:07:35Z|workflow_dispatch|in_progress|'
+compare_fixture "${SOFT_CHANGES[@]}"
+nightly true 'só docs, testes e CI desde o release anterior: Nightly em andamento publica'
+red_parent
+compare_fixture docs/guia.md apps/api/src/Program.cs
+nightly false 'código de produto desde o release anterior mantém a regra dura'
+red_parent
+compare_fixture docs/guia.md apps/api/src/Modules/Tv/UniOver.Modules.Tv/Persistence/Migrations/20261201_X.cs
+nightly false 'migration desde o release anterior mantém a regra dura'
+red_parent
+compare_fixture packages/shared/index.ts
+nightly false 'packages desde o release anterior mantém a regra dura'
+red_parent
+compare_fixture apps/docs/x.ts apps/web/src/README.mdx apps/web/src/contest.ts
+nightly false 'globs ancorados: apps/docs, .mdx e contest não são docs nem teste'
+red_parent
+compare_fixture 'docs/movido.ts<-apps/web/src/movido.ts'
+nightly false 'arquivo movido para fora do produto conta pelo nome antigo'
+red_parent
+compare_fixture docs/guia.md
+nightly false 'a lista de caminhos é parâmetro: fora dela vale a regra dura' push 'NIGHTLY_SOFT_PATHS=adr/**'
+red_parent
+compare_fixture apps/web/src/a.ts
+nightly true 'a lista de caminhos é parâmetro: dentro dela avisa' push 'NIGHTLY_SOFT_PATHS=apps/web/** docs/**'
+red_parent
+nightly false 'falha da API ao comparar com o release anterior mantém a regra dura'
+red_parent
+COMPARE_STATUS=diverged compare_fixture docs/guia.md
+nightly false 'comparação que não é ahead mantém a regra dura'
+red_parent
+compare_fixture
+nightly false 'comparação sem arquivos mantém a regra dura'
+red_parent
+mapfile -t many < <(seq -f 'docs/p%g.md' 300)
+compare_fixture "${many[@]}"
+nightly false 'comparação com 300 arquivos (o teto da API) mantém a regra dura'
+red_parent
+rm -f "$fixtures/content-$PARENT-VERSION.content"
+compare_fixture docs/guia.md
+nightly false 'sem a VERSION do pai mantém a regra dura'
+red_parent
+# shellcheck disable=SC2086
+commit_fixture "$PARENT" $VERSION_FILES docs/guia.md
+compare_fixture docs/guia.md
+nightly false 'release que muda mais que a versão mantém a regra dura'
 reset_fixtures
 runs_fixture "$PARENT" '2026-12-04T03:07:35Z|workflow_dispatch|completed|failure'
 nightly false 'execução manual também exige a Nightly verde' workflow_dispatch

@@ -9,12 +9,19 @@
 #   ALERT_DRILL   `true` no ensaio do alerta: nada é publicado, então a Nightly não é consultada.
 #   RELEASE_SHA   o commit que seria publicado (github.sha).
 #   RELEASE_FILES os arquivos que `scripts/release-version.mjs --prepare` escreve, um por linha (saída de --files).
-#   GITHUB_REPOSITORY, GITHUB_SERVER_URL, GH_TOKEN  o repositório, o endereço do GitHub e o token (actions: read).
+#   GITHUB_REPOSITORY, GITHUB_SERVER_URL, GH_TOKEN  o repositório, o endereço do GitHub e o token (actions: read; write para a nova tentativa).
 #   NIGHTLY_WORKFLOW  arquivo do workflow da Nightly (padrão nightly.yml).
 #   NIGHTLY_EVENTS    eventos da Nightly que valem, separados por espaço (padrão: schedule workflow_dispatch).
 #   NIGHTLY_RUNS      quantas execuções recentes de cada evento examinar (padrão 50, máximo 100).
 #   NIGHTLY_BRANCH    a branch cujas execuções da Nightly valem (padrão develop, a branch padrão e a da produção).
 #   RELEASE_VERSION_SCRIPT  o scripts/release-version.mjs que confere o conteúdo (padrão: o do repositório deste script).
+#   NIGHTLY_RETRIES   quantas novas tentativas dos jobs com falha a execução da Nightly pode ter (padrão 1; 0 desliga).
+#                     Conta pelo número da tentativa: a execução já na tentativa 1 + NIGHTLY_RETRIES não é rodada de novo.
+#   NIGHTLY_RERUN_WAIT  minutos de espera pela nova tentativa (padrão 90); NIGHTLY_RERUN_POLL, segundos entre consultas
+#                     (padrão 30). O token precisa de actions: write para a nova tentativa.
+#   NIGHTLY_SOFT_PATHS  globs separados por espaço do que não é produto (padrão: docs/** **/*.md **/tests/**
+#                     **/*.test.* .github/** adr/**). `**/` casa zero ou mais pastas; `*` não atravessa `/`.
+#   GITHUB_STEP_SUMMARY  se existir, recebe o registro da execução flaky e do aviso de escopo.
 #
 # Saída: imprime `publish=true` ou `publish=false` e, se GITHUB_OUTPUT existir, grava a mesma linha nele.
 #
@@ -37,6 +44,12 @@
 #     é não verificada e o gate falha fechado. As execuções de pull_request não valem: testam o merge do PR.
 #   - o gate olha as NIGHTLY_RUNS (padrão 50) execuções mais recentes de cada evento; um commit testado só além dessa
 #     janela conta como ausente.
+#   - Nightly que testou o candidato e terminou com failure, cancelled ou timed_out ganha, antes do veredito, uma nova
+#     tentativa dos jobs com falha (`gh run rerun --failed`), até NIGHTLY_RETRIES. Verde e com o mesmo commit testado,
+#     publica e fica registrada como flaky no resumo do job.
+#   - escopo: se o commit só muda a versão e tudo o que mudou da tag do release anterior (v<VERSION do pai>) até o pai casa
+#     com NIGHTLY_SOFT_PATHS, Nightly ausente, vermelha ou em andamento vira ::warning:: e não bloqueia (sem nova
+#     tentativa). Qualquer outro arquivo (apps/**, packages/**, migrations) ou dúvida da API mantém a regra dura.
 # A checagem do commit é só pelo assunto; a validação de VERSION, tags e metadados continua no job version do Deploy.
 set -euo pipefail
 
@@ -106,16 +119,96 @@ version_only() {
   fi
 }
 
+summary() {
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
+}
+
+# soft_scope <pai>: sucesso se tudo o que mudou da tag do release anterior (v<VERSION do pai>) até o pai casa com
+# NIGHTLY_SOFT_PATHS. Arquivo renomeado conta pelos dois nomes. Falha da API, comparação que não é `ahead`, nenhum ou
+# 300 arquivos ou mais (o teto da API) respondem falha: vale a regra dura.
+soft_scope() {
+  local parent="$1" prev compare hard
+  local soft="${NIGHTLY_SOFT_PATHS:-docs/** **/*.md **/tests/** **/*.test.* .github/** adr/**}"
+  prev="$(gh api "repos/$repo/contents/VERSION?ref=$parent" -H 'Accept: application/vnd.github.raw+json' 2> /dev/null)" || prev=""
+  prev="${prev//[$'\r\n']/}"
+  if ! grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' <<< "$prev" ||
+    ! compare="$(gh api "repos/$repo/compare/v$prev...$parent" 2> /dev/null)" ||
+    ! jq -e '.status == "ahead" and (.files | length) > 0 and (.files | length) < 300' <<< "$compare" > /dev/null; then
+    echo "::notice::não consegui listar o que mudou desde o release anterior (v${prev}): vale a regra dura."
+    return 1
+  fi
+  # Os arquivos (e o nome antigo dos renomeados) fora de todos os globs. Mesma conversão de glob do plan-api-parts.sh.
+  hard="$(jq -r --arg soft "$soft" '
+    def escape_re: gsub("(?<c>[.+^$()|\\[\\]{}\\\\])"; "\\\(.c)");
+    def glob_to_re:
+      "^" + (
+        [scan("^\\*\\*/|/\\*\\*/|/\\*\\*$|\\*\\*|\\*|\\?|/|[^*?/]+") |
+          if . == "/**/" then "(?:/.+)?/"
+          elif . == "**/" then "(?:.+/)?"
+          elif . == "/**" then "/.+"
+          elif . == "**" then ".*"
+          elif . == "*" then "[^/]*"
+          elif . == "?" then "[^/]"
+          else escape_re
+          end
+        ] | join("")
+      ) + "$";
+    [$soft | splits("[ \t\n]+") | select(length > 0) | glob_to_re] as $globs |
+    .files[] | .filename, (.previous_filename // empty) |
+    select(. as $f | any($globs[]; . as $g | $f | test($g)) | not)' <<< "$compare")"
+  if [ -n "$hard" ]; then
+    echo "::notice::desde v$prev mudou código de produto (vale a regra dura): $(head -n 5 <<< "$hard" | paste -sd ' ' -)"
+    return 1
+  fi
+}
+
+# rerun_nightly: roda de novo os jobs com falha da execução $run_id e espera a nova tentativa terminar. Atualiza attempt,
+# status e conclusion; a nova tentativa precisa dizer que testou o mesmo $matched. Termina o script com erro se não.
+rerun_nightly() {
+  local wait="${NIGHTLY_RERUN_WAIT:-90}" poll="${NIGHTLY_RERUN_POLL:-30}" deadline run
+  if ! gh run rerun "$run_id" --failed -R "$repo" > /dev/null; then
+    echo "::error::não consegui rodar de novo os jobs com falha da Nightly que testou $matched: a publicação de $sha para aqui. $url"
+    exit 1
+  fi
+  echo "::notice::Nightly $status/$conclusion na tentativa $attempt: rodando de novo os jobs com falha. $url"
+  deadline=$((SECONDS + wait * 60))
+  while :; do
+    # Falha passageira da API não encerra a espera: o prazo decide.
+    run="$(gh api "repos/$repo/actions/runs/$run_id" 2> /dev/null)" || run='{}'
+    if [ "$(jq -r '.run_attempt // 0' <<< "$run")" -gt "$attempt" ] && [ "$(jq -r '.status' <<< "$run")" = completed ]; then
+      break
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "::error::a nova tentativa da Nightly que testou $matched não terminou em $wait min: a publicação de $sha para aqui. $url"
+      exit 1
+    fi
+    sleep "$poll"
+  done
+  attempt="$(jq -r '.run_attempt' <<< "$run")"
+  status=completed
+  conclusion="$(jq -r '.conclusion // "none"' <<< "$run")"
+  # "Re-run failed jobs" lista na nova tentativa também os jobs aproveitados, inclusive o `tested commit`.
+  if ! jobs="$(gh api "repos/$repo/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")" ||
+    [ "$(jq -r '[.jobs[].name | select(test("^tested commit [0-9a-f]{40}$")) | split(" ")[2]] | first // empty' <<< "$jobs")" != "$matched" ]; then
+    echo "::error::a tentativa $attempt da Nightly não diz que testou $matched: a publicação de $sha para aqui. $url"
+    exit 1
+  fi
+}
+
 # Exige a Nightly verde que testou o commit publicado (ou o pai, se o commit só muda a versão). Termina o script com erro se não.
 require_green_nightly() {
   local sha="${RELEASE_SHA:-}" repo="${GITHUB_REPOSITORY:-}" server="${GITHUB_SERVER_URL:-https://github.com}"
   local workflow="${NIGHTLY_WORKFLOW:-nightly.yml}" events="${NIGHTLY_EVENTS:-schedule workflow_dispatch}"
-  local branch="${NIGHTLY_BRANCH:-develop}"
+  local branch="${NIGHTLY_BRANCH:-develop}" retries="${NIGHTLY_RETRIES:-1}"
   local runs_url="$server/$repo/actions/workflows/$workflow"
-  local commit parents files candidates status conclusion url run_sha
+  local commit parents files candidates status conclusion url problem first_attempt
 
   if ! grep -Eqx '[0-9a-f]{40}' <<< "$sha" || [ -z "$repo" ] || [ -z "${RELEASE_FILES:-}" ]; then
     echo "::error::RELEASE_SHA, GITHUB_REPOSITORY e RELEASE_FILES são obrigatórios para conferir a Nightly (RELEASE_SHA='${sha}')."
+    exit 1
+  fi
+  if ! grep -Eqx '[0-9]+' <<< "$retries"; then
+    echo "::error::NIGHTLY_RETRIES deve ser um inteiro sem sinal, veio '${retries}': a publicação de $sha para aqui. $runs_url"
     exit 1
   fi
 
@@ -165,16 +258,41 @@ require_green_nightly() {
     esac
   done < <(grep . <<< "$runs" | sort -r)
 
+  if [ -n "$matched" ] && [ "$status" = "completed" ] && [ "$conclusion" = "success" ]; then
+    echo "::notice::Nightly verde, testou $matched: $url"
+    return
+  fi
+
   if [ -z "$matched" ]; then
-    echo "::error::nenhuma execução da Nightly testou ${candidates// / ou }: a publicação de $sha para aqui. Rode a Nightly (workflow_dispatch na $branch) nesse commit. $runs_url"
-    exit 1
+    problem="nenhuma execução da Nightly testou ${candidates// / ou }"
+    url="$runs_url"
+  else
+    problem="a Nightly mais recente que testou $matched está $status/$conclusion"
   fi
-  if [ "$status" != "completed" ] || [ "$conclusion" != "success" ]; then
+  # Só docs, testes ou CI desde o release anterior: avisa e segue, sem esperar nova tentativa.
+  if [ "$candidates" != "$sha" ] && soft_scope "$parents"; then
+    echo "::warning::$problem, mas desde o release anterior só mudaram docs, testes ou CI: a publicação de $sha segue. $url"
+    summary "Nightly não verde ($problem), aceita porque só mudaram docs, testes ou CI desde o release anterior: $url"
+    return
+  fi
+
+  first_attempt="$attempt"
+  while [ -n "$matched" ] && [ "$status" = "completed" ] && [ "$attempt" -le "$retries" ] &&
+    case "$conclusion" in failure | cancelled | timed_out) true ;; *) false ;; esac; do
+    rerun_nightly
+  done
+  if [ -n "$matched" ] && [ "$conclusion" = "success" ] && [ "$attempt" != "$first_attempt" ]; then
+    echo "::notice::Nightly flaky: vermelha na tentativa $first_attempt, verde na $attempt, testou $matched: $url"
+    summary "Nightly flaky: a execução que testou $matched falhou na tentativa $first_attempt e passou na $attempt: $url"
+    return
+  fi
+
+  if [ -z "$matched" ]; then
+    echo "::error::$problem: a publicação de $sha para aqui. Rode a Nightly (workflow_dispatch na $branch) nesse commit. $url"
+  else
     echo "::error::a Nightly mais recente que testou $matched está $status/$conclusion: a publicação de $sha para aqui. $url"
-    exit 1
   fi
-  run_sha="$matched"
-  echo "::notice::Nightly verde, testou $run_sha: $url"
+  exit 1
 }
 
 if [ "$publish" = "true" ]; then
