@@ -10,8 +10,11 @@ using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.IntegrationTests.Tv;
 using UniOver.BuildingBlocks.Messaging;
+using UniOver.Modules.Devices.Contracts.PcControl;
+using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Identity.Contracts;
+using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Tvs;
@@ -38,6 +41,8 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
     private static readonly string[] PcAndTv = ["pc", "tv"];
 
     private static readonly string[] TvOnly = ["tv"];
+
+    private static readonly JsonSerializerOptions EventJson = new(JsonSerializerDefaults.Web);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -457,6 +462,138 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
             await using var tvs = TvApp.CreateContext(app.App.Database.OwnerConnection);
             return await tvs.CommandAudit.AnyAsync(a => a.TvId == tvId && a.Detail == "via=direct count=7 reason=requested", Ct);
         }, "a soma da sessão fechada pela API");
+    }
+
+    // ---- a trilha da TV pela outbox do Devices: durável e uma vez só ----
+
+    private static async Task<Guid> OpenTvChannelAsync(TransportApp app, FakeAgent agent, Guid tvId)
+    {
+        var (opened, _) = await OfferAsync(app, agent, new { sdp = FakeSdp, scopes = TvOnly, tvId });
+        using (opened)
+        {
+            opened.StatusCode.Should().Be(HttpStatusCode.OK);
+            return (await DevicesApp.JsonAsync(opened)).GetProperty("sessionId").GetGuid();
+        }
+    }
+
+    private static async Task<List<OutboxMessage>> DirectUsesAsync(TransportApp app)
+    {
+        await using var devices = DevicesApp.CreateContext(app.App.Database.OwnerConnection);
+        return await devices.Set<OutboxMessage>().AsNoTracking()
+            .Where(m => m.Type == TvDirectUsed.EventType).OrderBy(m => m.CreatedAt).ToListAsync(Ct);
+    }
+
+    private static async Task<int> ChannelTrailAsync(TransportApp app, string pairingEvent)
+    {
+        await using var devices = DevicesApp.CreateContext(app.App.Database.OwnerConnection);
+        return await devices.PairingAudit.CountAsync(a => a.Event == pairingEvent && a.UserId == OwnerIdOf(app), Ct);
+    }
+
+    private static async Task<List<(string Command, string? Detail)>> TvTrailAsync(TransportApp app, Guid tvId)
+    {
+        await using var tvs = TvApp.CreateContext(app.App.Database.OwnerConnection);
+        return (await tvs.CommandAudit.AsNoTracking().Where(a => a.TvId == tvId).ToListAsync(Ct)).Select(a => (a.Command, a.Detail)).ToList();
+    }
+
+    [Fact]
+    public async Task OpeningATvChannel_LeavesTheTvUseInTheDevicesOutbox_BeforeAnswering()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectWithTvAsync(app);
+        var tvId = await SeedTvAsync(app);
+
+        await OpenTvChannelAsync(app, agent, tvId);
+
+        // O tipo vai como texto: é o nome gravado nas linhas da outbox e lido pelo assinante da TV, e trocá-lo deixaria as linhas
+        // pendentes sem dono. Logo após a resposta, sem esperar nenhuma fila: a abertura já está no banco, junto com a trilha do canal.
+        await using var devices = DevicesApp.CreateContext(app.App.Database.OwnerConnection);
+        var uses = await devices.Set<OutboxMessage>().AsNoTracking()
+            .Where(m => m.Type == "devices.tv-direct-used.v1").ToListAsync(Ct);
+        uses.Should().ContainSingle("a abertura do canal com o escopo da TV sai pela outbox do Devices, durável")
+            .Which.Payload.Should().Contain(tvId.ToString());
+        (await ChannelTrailAsync(app, PairingEvents.PcDirectOpened)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TheOpening_GoesToTheDevicesOutbox_WithTheChannelTrail_AndTheConsumerWritesItToTheTvTrail()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectWithTvAsync(app);
+        var tvId = await SeedTvAsync(app);
+
+        await OpenTvChannelAsync(app, agent, tvId);
+
+        // As duas linhas do Devices saem do mesmo SaveChanges: a trilha do canal e o aviso para a TV.
+        (await ChannelTrailAsync(app, PairingEvents.PcDirectOpened)).Should().Be(1);
+        var outbox = (await DirectUsesAsync(app)).Should().ContainSingle().Subject;
+        var published = JsonSerializer.Deserialize<TvDirectUsed>(outbox.Payload, EventJson)!;
+        published.Id.Should().Be(outbox.Id, "o id da linha da outbox é o id do evento, a chave do inbox da TV");
+        published.TvId.Should().Be(tvId);
+        published.Reason.Should().Be(TvDirectUsed.OpenedReason);
+
+        await TransportApp.WaitUntilAsync(async () =>
+        {
+            await using var tvs = TvApp.CreateContext(app.App.Database.OwnerConnection);
+            return await tvs.Set<InboxMessage>().AnyAsync(m => m.EventId == outbox.Id && m.Consumer == TvDirectUsedHandler.Consumer, Ct);
+        }, "o evento aplicado pelo assinante da TV");
+
+        (await TvTrailAsync(app, tvId)).Should().ContainSingle().Which.Should().Be(("tv.key", "via=direct opened"));
+        await using var tvDb = TvApp.CreateContext(app.App.Database.OwnerConnection);
+        (await tvDb.CommandAudit.SingleAsync(a => a.TvId == tvId, Ct)).OccurredAt.Should().Be(published.OccurredAt);
+    }
+
+    [Fact]
+    public async Task TheClosingSum_AndTheChannelTrail_AreOneTransaction_ARollbackLeavesNeither()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectWithTvAsync(app);
+        var tvId = await SeedTvAsync(app);
+        var sessionId = await OpenTvChannelAsync(app, agent, tvId);
+
+        await using (var scope = app.App.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<UniOver.Modules.Devices.Persistence.DevicesDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+            await scope.ServiceProvider.GetRequiredService<PcRtcClosures>()
+                .AgentClosedAsync(app.Agent.Slug, sessionId, "idle", 5, 1, Ct);
+            await transaction.RollbackAsync(Ct);
+        }
+
+        (await ChannelTrailAsync(app, PairingEvents.PcDirectClosed)).Should().Be(0);
+        (await DirectUsesAsync(app)).Should().ContainSingle("só o aviso da abertura: o da soma voltou atrás junto com a trilha do canal")
+            .Which.Payload.Should().Contain(TvDirectUsed.OpenedReason);
+    }
+
+    [Fact]
+    public async Task TheOutboxDeliveringTheSumAgain_DoesNotDuplicateTheTvTrail()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectWithTvAsync(app);
+        var tvId = await SeedTvAsync(app);
+        var sessionId = await OpenTvChannelAsync(app, agent, tvId);
+
+        await agent.SendTextAsync(agent.Envelope(
+            "pc.rtc.closed.v1",
+            new JsonObject { ["sessionId"] = sessionId, ["reason"] = "idle", ["tvKeys"] = 11, ["tvTexts"] = 3 }));
+        await TransportApp.WaitUntilAsync(async () =>
+            (await DirectUsesAsync(app)).Count == 2 && (await DirectUsesAsync(app)).All(m => m.ProcessedAt is not null),
+            "a abertura e a soma entregues pela outbox");
+        var before = await TvTrailAsync(app, tvId);
+        before.Should().HaveCount(3);
+
+        // A entrega volta para a fila (como se o processo tivesse caído depois de aplicar e antes de marcar) e o despachante a refaz.
+        await using (var devices = DevicesApp.CreateContext(app.App.Database.OwnerConnection))
+        {
+            await devices.Set<OutboxMessage>().Where(m => m.Type == TvDirectUsed.EventType)
+                .ExecuteUpdateAsync(m => m.SetProperty(x => x.ProcessedAt, (DateTimeOffset?)null).SetProperty(x => x.NextAttemptAt, app.App.Time.GetUtcNow().AddMinutes(-1)), Ct);
+        }
+
+        app.App.Services.GetRequiredService<OutboxSignal>().Notify(new ModuleKey("devices"));
+        await TransportApp.WaitUntilAsync(async () =>
+            (await DirectUsesAsync(app)).All(m => m.ProcessedAt is not null), "a reentrega processada");
+
+        (await TvTrailAsync(app, tvId)).Should().BeEquivalentTo(before, "a reentrega do mesmo evento não grava de novo");
+        (await DirectUsesAsync(app)).Should().OnlyContain(m => m.Attempts == 0 && m.LastError == null);
     }
 
     [Fact]

@@ -10,6 +10,7 @@ using UniOver.Modules.Devices.Adapters;
 using UniOver.Modules.Devices.Audit;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Contracts.Pairing;
+using UniOver.Modules.Devices.Contracts.PcControl;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.ApprovePairing;
 using UniOver.Modules.Devices.Features.Beacons;
@@ -61,6 +62,10 @@ public static class DevicesModule
         services.AddIntegrationEvent<AgentPaired>(AgentPaired.EventType);
         services.AddIntegrationEvent<AgentRevoked>(AgentRevoked.EventType);
         services.AddScoped<IIntegrationEventHandler<AgentRevoked>, AgentRevokedCacheInvalidator>();
+
+        // O uso do canal direto com o escopo da TV: quem assina é o módulo TV (a trilha dele). A cópia na outbox sai pela retenção diária.
+        services.AddIntegrationEvent<TvDirectUsed>(TvDirectUsed.EventType);
+        services.AddTvDirectUsedRetention();
 
         // Leitura dos agentes pareados para quem precisa escolher ou conferir um (hoje, a TV), pelo Contracts.
         services.AddScoped<IAgentDirectory, EfAgentDirectory>();

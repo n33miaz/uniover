@@ -4,15 +4,9 @@ namespace UniOver.Modules.Tv.Contracts;
 public sealed record TvDirectTarget(Guid TvId, string AgentSlug);
 
 /// <summary>
-/// O que um canal direto com o escopo da TV levou, para a trilha da TV: as teclas e os textos só como soma (nenhuma tecla
-/// vai uma a uma para a trilha, e o texto digitado nunca chega aqui, nem o tamanho).
-/// </summary>
-public sealed record TvDirectUse(
-    Guid UserId, Guid TvId, string AgentSlug, int Keys, int Texts, string Reason, string? Ip, string? UserAgent);
-
-/// <summary>
 /// A porta do módulo TV para o canal direto, que mora no Devices (ele conhece o agente, não as TVs nem as permissões delas).
-/// Quem decide se uma pessoa pode mandar tecla àquela TV é o módulo TV, na hora da oferta; o canal só carrega o resultado.
+/// Quem decide se uma pessoa pode mandar tecla àquela TV é o módulo TV, na hora da oferta; o canal só carrega o resultado. O uso do
+/// canal chega à trilha da TV pelo evento <c>devices.tv-direct-used.v1</c>, não por esta porta.
 /// </summary>
 public interface ITvDirectChannels
 {
@@ -21,16 +15,6 @@ public interface ITvDirectChannels
     /// <c>tv:control</c> e a TV está entre as dela (o administrador vê todas). Nulo quando não pode: o canal não leva TV.
     /// </summary>
     Task<TvDirectTarget?> ResolveAsync(Guid userId, bool isOwner, Guid? tvId, CancellationToken cancellationToken = default);
-
-    /// <summary>Deixa na trilha da TV a soma do que um canal direto levou (uma linha para as teclas e outra para os textos).</summary>
-    Task RecordUseAsync(TvDirectUse use, CancellationToken cancellationToken = default);
-}
-
-/// <summary>Os motivos de <see cref="TvDirectUse.Reason"/> que não são o do fechamento do canal.</summary>
-public static class TvDirectUseReasons
-{
-    /// <summary>O canal com o escopo da TV abriu (ainda sem nada levado).</summary>
-    public const string Opened = "opened";
 }
 
 /// <summary>

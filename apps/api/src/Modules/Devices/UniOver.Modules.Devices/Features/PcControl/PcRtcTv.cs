@@ -4,28 +4,6 @@ using UniOver.Modules.Tv.Contracts;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
-/// <summary>A trilha da TV de um canal direto: nunca impede o canal nem a resposta (a trilha da TV só falha para o registro).</summary>
-internal static class PcRtcTvTrail
-{
-    public static async Task RecordAsync(ITvDirectChannels tv, TvDirectUse use, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await tv.RecordUseAsync(use, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-#pragma warning disable CA1031 // A trilha da TV é um efeito colateral: a falha dela não pode derrubar o canal.
-        catch (Exception)
-#pragma warning restore CA1031
-        {
-            // O Tv já registra a falha da própria trilha.
-        }
-    }
-}
-
 /// <summary>
 /// O módulo TV avisa, pela outbox, que pessoas deixaram de poder controlar a TV de um computador (filiação retirada, TV apagada ou
 /// computador trocado). Os canais delas com o escopo da TV fecham ou reabrem com o que sobrou, como na perda da permissão. A entrega é

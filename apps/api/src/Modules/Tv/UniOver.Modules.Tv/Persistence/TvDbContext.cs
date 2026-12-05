@@ -226,7 +226,9 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.Property(x => x.StateJson).HasColumnType("jsonb");
         });
 
-        modelBuilder.AddOutbox().AddDeadLetters();
+        // O inbox guarda os eventos de outros módulos já aplicados aqui (hoje, o uso do canal direto vindo do Devices): a reentrega
+        // da outbox não duplica a trilha.
+        modelBuilder.AddOutbox().AddDeadLetters().AddInbox();
     }
 }
 
