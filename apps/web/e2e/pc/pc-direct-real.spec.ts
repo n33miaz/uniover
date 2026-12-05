@@ -160,7 +160,7 @@ async function openPc(page: Page): Promise<void> {
   await settle(page);
 }
 
-async function tapPad(page: Page): Promise<void> {
+async function dragPad(page: Page): Promise<void> {
   const box = (await page.locator('.pad').boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
@@ -168,9 +168,10 @@ async function tapPad(page: Page): Promise<void> {
   await page.mouse.down();
   for (let step = 1; step <= 6; step++) await page.mouse.move(x + step * 12, y + step * 4);
   await page.mouse.up();
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.up();
+}
+
+async function tapPad(page: Page): Promise<void> {
+  await page.locator('.pad').click();
 }
 
 test.describe('canal direto do PC com navegador e agente reais (/pc)', () => {
@@ -199,12 +200,23 @@ test.describe('canal direto do PC com navegador e agente reais (/pc)', () => {
     await openPc(page);
     await expect(status(page)).toHaveText('Conectado, direto', { timeout: STEP_TIMEOUT_MS });
 
+    // Sem clique ainda: nenhum comando leva o total do ponteiro, então o movimento só chega pelo canal `pointer`.
+    await dragPad(page);
+    await expect
+      .poll(
+        () =>
+          calls(rehearsal)
+            .filter((call) => call[0] === 'move')
+            .reduce((total, call) => total + Number(call[1]), 0),
+        { timeout: STEP_TIMEOUT_MS },
+      )
+      .toBeGreaterThan(0);
+    expect(calls(rehearsal).filter((call) => call[0] !== 'move')).toEqual([]);
+
     await tapPad(page);
-    // O arrasto vira movimentos e o toque, um clique: os dois pelo SCTP de verdade, já com o token aceito.
     await expect
       .poll(() => calls(rehearsal), { timeout: STEP_TIMEOUT_MS })
       .toContainEqual(['click', 'LEFT', 'CLICK']);
-    expect(calls(rehearsal)[0]?.[0]).toBe('move');
 
     await page.getByRole('button', { name: 'Teclado', exact: true }).click();
     const field = page.getByLabel('Digitar no PC');
@@ -260,6 +272,7 @@ test.describe('canal direto do PC com navegador e agente reais (/pc)', () => {
     await rehearsal.agent.line(/^closed /);
     await expect(status(page)).toHaveText('Conectado', { timeout: STEP_TIMEOUT_MS });
 
+    await dragPad(page);
     await tapPad(page);
     await expect.poll(() => pc.sent('/click').length).toBeGreaterThan(0);
     expect(calls(rehearsal).filter((call) => call[0] !== 'release_all')).toEqual([]);
