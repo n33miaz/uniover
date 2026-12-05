@@ -174,7 +174,7 @@ export async function dropRtc(page: Page): Promise<void> {
 /** Injeta a lista de monitores no canal WebRTC de tela. */
 export async function injectRtcScreenMonitors(
   page: Page,
-  monitors: Array<{ id: number; primary: boolean; width: number; height: number }>,
+  monitors: { id: number; primary: boolean; width: number; height: number }[],
   layout = 1,
 ): Promise<void> {
   await page.waitForFunction(() => {

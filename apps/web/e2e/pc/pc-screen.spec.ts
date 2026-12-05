@@ -5,7 +5,7 @@ import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { PcMock, mockPcApi } from './pc-mock';
-import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc, rtcLog } from './rtc-fake';
+import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc } from './rtc-fake';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -34,7 +34,7 @@ test.beforeEach(async ({ context, page }) => {
 });
 
 function criticalViolations(
-  violations: Array<{ id: string; impact?: string | null; nodes: Array<{ target: unknown[] }> }>,
+  violations: { id: string; impact?: string | null; nodes: { target: unknown[] }[] }[],
 ) {
   return violations
     .filter((v) => v.impact === 'critical' || v.impact === 'serious')
