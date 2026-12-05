@@ -27,7 +27,7 @@ internal sealed partial class TvPresenceListener(
     private readonly object _gate = new();
     private readonly Dictionary<string, Task> _pending = new(StringComparer.Ordinal);
     private readonly HashSet<string> _cleanupInFlight = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _cleanupRedeliver = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Guid?> _cleanupRedeliver = new(StringComparer.Ordinal);
 
     internal bool IsCleanupInFlight(string agentSlug)
     {
@@ -79,7 +79,8 @@ internal sealed partial class TvPresenceListener(
             if (!start)
             {
                 // Anúncios repetidos (como vários hellos seguidos) viram no máximo uma reentrega após a atual.
-                _cleanupRedeliver.Add(agentSlug);
+                // Vale a sessão do anúncio mais recente: é a ela que uma falha da reentrega pertence.
+                _cleanupRedeliver[agentSlug] = sessionId;
             }
         }
 
@@ -97,7 +98,7 @@ internal sealed partial class TvPresenceListener(
 
             lock (_gate)
             {
-                if (!_cleanupRedeliver.Remove(agentSlug))
+                if (!_cleanupRedeliver.Remove(agentSlug, out sessionId))
                 {
                     _cleanupInFlight.Remove(agentSlug);
                     return;

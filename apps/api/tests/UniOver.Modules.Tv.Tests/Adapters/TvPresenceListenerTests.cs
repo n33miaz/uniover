@@ -249,6 +249,50 @@ public class TvPresenceListenerTests
         logger.Everything.Should().NotContain("ep-segredo").And.NotContain("senha-do-banco");
     }
 
+    [Fact]
+    public async Task CleanupDelivery_CoalescedRedelivery_LogsItsFailureAgainstTheLatestSession()
+    {
+        var publisher = new FailingAfterReleaseCleanupPublisher();
+        using var provider = new ServiceCollection()
+            .AddSingleton<ITvCleanupSettingsPublisher>(publisher)
+            .BuildServiceProvider();
+        var logger = new CapturingLogger<TvPresenceListener>();
+        var listener = new TvPresenceListener(
+            new Resolver(Saved("pc-novo")), new InMemoryTvStateStore(), new Stream(),
+            logger, provider.GetRequiredService<IServiceScopeFactory>());
+        var info = new AgentPresenceInfo(
+            "pc-novo", true, DateTimeOffset.UtcNow, "2.0.0", [CleanupSettingsPublisher.Capability], null);
+        var first = Guid.NewGuid();
+        var superseded = Guid.NewGuid();
+        var latest = Guid.NewGuid();
+
+        listener.OnPresenceChanged(info with { SessionId = first });
+        listener.OnPresenceChanged(info with { SessionId = superseded });
+        listener.OnPresenceChanged(info with { SessionId = latest });
+        publisher.Release();
+        await WaitAsync(() => !listener.IsCleanupInFlight("pc-novo"));
+
+        var lines = logger.Lines.ToArray().Where(l => l.Message.Contains("limpeza", StringComparison.Ordinal)).ToArray();
+        lines.Should().HaveCount(2);
+        lines[0].Message.Should().Contain(first.ToString());
+        lines[1].Message.Should().Contain(latest.ToString());
+    }
+
+    private sealed class FailingAfterReleaseCleanupPublisher : ITvCleanupSettingsPublisher
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => _release.TrySetResult();
+
+        public async Task PublishAsync(string? agentSlug = null, CancellationToken cancellationToken = default)
+        {
+            await _release.Task.WaitAsync(cancellationToken);
+            throw new InvalidOperationException();
+        }
+
+        public Task ReconcileAsync(string agentSlug, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
     private sealed class FailingCleanupPublisher(Exception failure) : ITvCleanupSettingsPublisher
     {
         public Task PublishAsync(string? agentSlug = null, CancellationToken cancellationToken = default) =>
