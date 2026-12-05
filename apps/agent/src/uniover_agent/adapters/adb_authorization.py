@@ -21,7 +21,6 @@ Então aqui a chave não é trocada, e sim **guardada e vigiada**:
 Nada aqui registra o conteúdo da chave: só um resumo curto dela (SHA-256) entra no arquivo e no log.
 """
 
-import asyncio
 import hashlib
 import json
 import logging
@@ -36,6 +35,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from uniover_agent.adapters.arp import arp_mac
+from uniover_agent.adapters.file_swap import replace_file
 from uniover_agent.adapters.tv_discovery import tcp_open
 from uniover_agent.adapters.tv_pairing import TvPairingError, prepare_private_dir
 
@@ -50,8 +50,6 @@ STATE_FILE: Final = "adb-authorization.json"
 # janela de presença): não existe contato periódico.
 MAX_TIMEOUT_ATTEMPTS: Final = 3
 FINGERPRINT_LENGTH: Final = 16
-# Tentativas da troca atômica do arquivo de estado (ver `_replace_file`).
-_REPLACE_ATTEMPTS: Final = 5
 GRANTED: Final = "granted"
 VERIFIED: Final = "verified"
 NEEDS_USER: Final = "needs_user"
@@ -677,7 +675,7 @@ class AdbAuthorization:
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             temporary.write_text(json.dumps(asdict(record)), encoding="utf-8")
-            _replace_file(temporary, self._path)
+            replace_file(temporary, self._path)
             self._stamp = _stamp(self._path)
             self._pending = None
         except OSError as exc:
@@ -687,33 +685,6 @@ class AdbAuthorization:
             _log.warning(
                 "não consegui gravar o estado da permissão do ADB (%s)", type(exc).__name__
             )
-
-
-def _in_event_loop() -> bool:
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return False
-    return True
-
-
-def _replace_file(source: Path, target: Path) -> None:
-    """`os.replace` com poucas tentativas: no Windows, um antivírus ou o indexador segurando o
-    arquivo por um instante faz a troca falhar com `PermissionError` e logo passar.
-
-    Dentro do laço de eventos **nunca dorme** (travaria o agente todo): as tentativas seguem sem
-    pausa. Fora dele (linha de comando) há uma pausa curta entre elas."""
-    pause = not _in_event_loop()
-    for attempt in range(_REPLACE_ATTEMPTS):
-        try:
-            os.replace(source, target)
-        except PermissionError:
-            if attempt == _REPLACE_ATTEMPTS - 1:
-                raise
-            if pause:
-                time.sleep(0.02 * (attempt + 1))
-        else:
-            return
 
 
 def _finite(value: Any) -> float:
