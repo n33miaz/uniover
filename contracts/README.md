@@ -187,7 +187,7 @@ formato; quem decide o que pode ser aberto (por exemplo, quais esquemas de link)
 
 ## Serviço de presença
 
-O serviço de presença (ADR 0025) é um serviço do Windows separado do agente, que conecta antes do logon. Ele usa
+O serviço de presença é um serviço do Windows separado do agente, que conecta antes do logon. Ele usa
 uma rota própria, `/api/v1/devices/agents/<agentId>/presence`, e não o canal do agente:
 
 - **Credencial:** só o token de presença (`uo_prs_...`) abre a rota; o token de dispositivo não. O token de presença

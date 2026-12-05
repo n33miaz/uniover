@@ -35,7 +35,7 @@ public sealed class PresenceServiceTests(PostgresFixture postgres)
     {
         using var response = await app.App.SendAsync(HttpMethod.Post, TokenRoute(app.Agent.Slug), bearer: bearer ?? app.Agent.Token);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        response.Headers.CacheControl?.NoStore.Should().BeTrue("o segredo da resposta não pode ficar em cache");
+        (response.Headers.CacheControl?.NoStore).Should().BeTrue("o segredo da resposta não pode ficar em cache");
         return (await JsonSerializer.DeserializeAsync<JsonElement>(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct))
             .GetProperty("token").GetString()!;
     }
@@ -296,11 +296,11 @@ public sealed class PresenceServiceTests(PostgresFixture postgres)
 
         var cache = app.App.Services.GetRequiredService<IDeviceTokenCache>();
         cache.Invalidate(app.Agent.Id);
-        racer.OnRead = () =>
+        racer.OnRead = async () =>
         {
             // O que a retirada faz, na mesma ordem: grava e só então tira o agente do cache.
-            using var other = app.App.Db();
-            other.Agents.Where(a => a.Id == app.Agent.Id).ExecuteUpdate(
+            await using var other = app.App.Db();
+            await other.Agents.Where(a => a.Id == app.Agent.Id).ExecuteUpdateAsync(
                 u => u.SetProperty(a => a.PresenceTokenHash, (byte[]?)null).SetProperty(a => a.PresencePendingHash, (byte[]?)null));
             cache.Invalidate(app.Agent.Id);
         };
@@ -309,6 +309,37 @@ public sealed class PresenceServiceTests(PostgresFixture postgres)
 
         racer.Fired.Should().BeTrue("a retirada aconteceu entre a leitura do token e a resposta");
         (await HandshakeAsync(app, "presence", presence)).Should().Be(HttpStatusCode.Unauthorized, "o token retirado não vale mais");
+    }
+
+    /// <summary>
+    /// A retirada termina entre a validação do token e o registro da conexão: na hora de fechar não havia conexão
+    /// registrada, e a que entra depois não pode ficar no ar com o token retirado.
+    /// </summary>
+    [Fact]
+    public async Task ARemovalBetweenTheValidationAndTheAttach_ClosesTheAdmittedConnection()
+    {
+        var racer = new RemovedAfterTheRead();
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions { CommandInterceptor = racer });
+        var presence = await IssueAsync(app);
+        await using (var first = await FakeAgent.ConnectPresenceAsync(app.Server, app.Agent.Slug, presence))
+        {
+            await first.SendTextAsync(State(first));
+        }
+
+        var states = app.App.Services.GetRequiredService<PresenceServiceStates>();
+        await TransportApp.WaitUntilAsync(() => !states.TryGetSession(app.Agent.Slug, out _), "a primeira conexão saiu");
+        racer.OnRead = async () =>
+        {
+            // A retirada de verdade, pela rota, com o token de dispositivo: ainda não há conexão de presença registrada.
+            using var removed = await app.App.SendAsync(HttpMethod.Delete, TokenRoute(app.Agent.Slug), bearer: app.Agent.Token);
+            removed.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        };
+
+        await using var service = await FakeAgent.ConnectPresenceAsync(app.Server, app.Agent.Slug, presence);
+
+        racer.Fired.Should().BeTrue("a retirada aconteceu depois da leitura do token e antes do registro da conexão");
+        (await service.WaitForCloseAsync()).Status.Should().Be((WebSocketCloseStatus)4403);
+        (await AgentRowAsync(app)).GetProperty("presence").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     /// <summary>Na primeira gravação, promove por outra conexão o pendente a token em uso (o primeiro uso do token novo).</summary>
@@ -337,11 +368,11 @@ public sealed class PresenceServiceTests(PostgresFixture postgres)
     /// <summary>Quando armado, logo depois da leitura do agente pelo token de presença roda a retirada por outra conexão.</summary>
     private sealed class RemovedAfterTheRead : DbCommandInterceptor
     {
-        public Action? OnRead { get; set; }
+        public Func<Task>? OnRead { get; set; }
 
         public bool Fired { get; private set; }
 
-        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
             if (OnRead is { } inject
@@ -351,10 +382,10 @@ public sealed class PresenceServiceTests(PostgresFixture postgres)
             {
                 OnRead = null;
                 Fired = true;
-                inject();
+                await inject();
             }
 
-            return base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
+            return await base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
         }
     }
 }

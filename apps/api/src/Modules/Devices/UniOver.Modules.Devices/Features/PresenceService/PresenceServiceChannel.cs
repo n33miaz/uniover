@@ -17,11 +17,18 @@ internal sealed partial class PresenceServiceChannel(
     TimeProvider time,
     ILogger<PresenceServiceChannel> logger) : IPresenceSessionHandler
 {
-    public async Task RunAsync(IAgentSession session, CancellationToken stopping)
+    public async Task RunAsync(IAgentSession session, long admissionMark, CancellationToken stopping)
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        var replaced = states.Attach(session);
+        if (!states.TryAttach(session, admissionMark, out var replaced))
+        {
+            // O token foi retirado (ou o agente revogado) entre a validação e este registro.
+            LogRevokedBeforeAttach(session.AgentId);
+            await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None);
+            return;
+        }
+
         if (replaced is not null)
         {
             await replaced.CloseAsync(AgentCloseReason.Replaced, CancellationToken.None);
@@ -104,6 +111,9 @@ internal sealed partial class PresenceServiceChannel(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Serviço de presença do agente {AgentId} desconectado.")]
     private partial void LogDisconnected(string agentId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Serviço de presença do agente {AgentId} recusado: a revogação veio depois da validação do token.")]
+    private partial void LogRevokedBeforeAttach(string agentId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Serviço de presença do agente {AgentId} mandou um quadro recusado ({Reason}); a conexão foi fechada.")]
     private partial void LogRefused(string agentId, string reason);
