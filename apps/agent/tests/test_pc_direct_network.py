@@ -7,9 +7,9 @@ import pytest
 
 from uniover_agent.adapters.pc_direct_network import (
     candidate_is_lan,
+    direct_host_addresses,
     filter_offer_candidates,
     is_lan_address,
-    lan_host_addresses,
 )
 from uniover_agent.config import Settings, require_pc_direct_extra_ranges
 from uniover_agent.core.pc import lan
@@ -128,7 +128,7 @@ def test_only_the_physical_private_ipv4_and_ula_ipv6_interfaces_are_offered(
     monkeypatch.setattr("ifaddr.get_adapters", adapters)
 
     # Sem o IPv6 global (endereço público do PC), o enlace local, a VPN, o WSL, o Hyper-V, o Docker e as virtuais.
-    assert lan_host_addresses(True, True) == ["192.168.1.2", "fd00::2", "10.1.1.5"]
+    assert direct_host_addresses(True, True) == ["192.168.1.2", "fd00::2", "10.1.1.5"]
 
 
 def test_a_pc_whose_only_lan_address_is_on_a_hyper_v_external_switch_still_offers_it(
@@ -143,7 +143,7 @@ def test_a_pc_whose_only_lan_address_is_on_a_hyper_v_external_switch_still_offer
     monkeypatch.setattr("ifaddr.get_adapters", lambda: only_virtual)
 
     # Sem interface física, as virtuais servem; VPN e túnel nunca.
-    assert lan_host_addresses(True, True) == ["192.168.1.50", "172.21.208.1"]
+    assert direct_host_addresses(True, True) == ["192.168.1.50", "172.21.208.1"]
 
 
 def test_a_physical_interface_always_wins_over_the_virtual_ones(
@@ -151,14 +151,14 @@ def test_a_physical_interface_always_wins_over_the_virtual_ones(
 ) -> None:
     monkeypatch.setattr("ifaddr.get_adapters", adapters)
 
-    assert "172.21.208.1" not in lan_host_addresses(True, True)
+    assert "172.21.208.1" not in direct_host_addresses(True, True)
 
 
 def test_the_ip_family_flags_are_honored(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("ifaddr.get_adapters", adapters)
 
-    assert lan_host_addresses(True, False) == ["192.168.1.2", "10.1.1.5"]
-    assert lan_host_addresses(False, True) == ["fd00::2"]
+    assert direct_host_addresses(True, False) == ["192.168.1.2", "10.1.1.5"]
+    assert direct_host_addresses(False, True) == ["fd00::2"]
 
 
 def test_the_home_cable_and_the_phone_hotspot_are_both_offered(
@@ -173,7 +173,7 @@ def test_the_home_cable_and_the_phone_hotspot_are_both_offered(
     ]
     monkeypatch.setattr("ifaddr.get_adapters", lambda: windows_names)
 
-    assert lan_host_addresses(True, False) == ["192.168.1.2", "10.27.62.170", "10.42.0.5"]
+    assert direct_host_addresses(True, False) == ["192.168.1.2", "10.27.62.170", "10.42.0.5"]
 
 
 @pytest.mark.parametrize(
@@ -308,6 +308,7 @@ def test_the_offer_keeps_the_cgnat_candidate_only_with_the_configured_range() ->
     [
         ([], []),
         (["100.101.102.0/24"], ["100.101.102.103"]),
+        (["192.168.1.0/24", "100.101.102.0/24"], ["100.101.102.103"]),
         (
             ["100.101.102.0/24", "100.101.0.0/16", "fd12:3456::/48", "8.8.8.0/24", "inválido"],
             ["100.101.102.103", "fd12:3456::2"],
@@ -315,7 +316,7 @@ def test_the_offer_keeps_the_cgnat_candidate_only_with_the_configured_range() ->
         (["0.0.0.0/0", "::/0", "100.101.102.103/24"], []),
     ],
 )
-def test_only_local_addresses_inside_valid_extra_ranges_are_offered(
+def test_valid_extra_ranges_add_local_addresses_without_duplicates(
     monkeypatch: pytest.MonkeyPatch,
     configured: list[str],
     extra: list[str],
@@ -332,28 +333,27 @@ def test_only_local_addresses_inside_valid_extra_ranges_are_offered(
     ranges = require_pc_direct_extra_ranges(Settings(pc_direct_extra_ranges=configured))
 
     baseline = ["192.168.1.2", "fd00::2", "10.1.1.5"]
-    assert lan_host_addresses(True, True, ranges) == (extra if ranges else baseline)
+    assert direct_host_addresses(True, True, ranges) == [*baseline, *extra]
 
 
-def test_a_non_empty_range_drops_the_addresses_outside_it(
+def test_a_non_empty_range_keeps_the_default_addresses_outside_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("ifaddr.get_adapters", adapters)
     ranges = require_pc_direct_extra_ranges(Settings(pc_direct_extra_ranges=["100.101.102.0/24"]))
 
-    offered = lan_host_addresses(True, True, ranges)
+    offered = direct_host_addresses(True, True, ranges)
 
-    assert offered == ["100.101.102.103"]
-    assert "192.168.1.2" not in offered
+    assert offered == ["192.168.1.2", "fd00::2", "10.1.1.5", "100.101.102.103"]
 
 
-def test_a_non_empty_range_with_no_matching_address_offers_nothing(
+def test_a_non_empty_range_with_no_matching_address_offers_the_default_addresses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("ifaddr.get_adapters", adapters)
     ranges = (ipaddress.ip_network("100.200.0.0/16"),)
 
-    assert lan_host_addresses(True, True, ranges) == []
+    assert direct_host_addresses(True, True, ranges) == ["192.168.1.2", "fd00::2", "10.1.1.5"]
 
 
 def test_extra_addresses_respect_ip_family_and_drop_the_ones_outside_the_range(
@@ -366,6 +366,10 @@ def test_extra_addresses_respect_ip_family_and_drop_the_ones_outside_the_range(
     monkeypatch.setattr("ifaddr.get_adapters", lambda: listed)
     ranges = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd12::/16"))
 
-    assert lan_host_addresses(True, True, ranges) == ["100.101.102.103", "fd12::2"]
-    assert lan_host_addresses(True, False, ranges) == ["100.101.102.103"]
-    assert lan_host_addresses(False, True, ranges) == ["fd12::2"]
+    assert direct_host_addresses(True, True, ranges) == [
+        "192.168.1.50",
+        "100.101.102.103",
+        "fd12::2",
+    ]
+    assert direct_host_addresses(True, False, ranges) == ["192.168.1.50", "100.101.102.103"]
+    assert direct_host_addresses(False, True, ranges) == ["fd12::2"]

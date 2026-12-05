@@ -237,12 +237,13 @@ class Settings(BaseSettings):
     # (ela pode ter reiniciado e perdido o registro dele): sem a confirmação nesse prazo, o canal
     # fecha.
     pc_direct_reconcile_seconds: float = Field(default=10.0, ge=2, le=60)
-    # Faixas extras (CIDR) para aceitar pares e oferecer endereços locais em uma VPN roteada
-    # (por exemplo o CGNAT 100.64.0.0/10). Vazio por padrão: sem isto, nada muda. Só vale para a
-    # conexão direta do PC (controle e tela); não alarga a descoberta da TV, a varredura nem o
-    # Wake-on-LAN. Cada faixa é validada na leitura (`require_pc_direct_extra_ranges`): valor
-    # inválido, público ou amplo demais é recusado, não abre nada e é registrado sem o endereço.
-    # Na variável de ambiente, separadas por vírgula; no arquivo, uma lista TOML ou o mesmo texto.
+    # Faixas extras (CIDR) para aceitar pares e acrescentar os endereços locais delas aos da rede
+    # local na resposta SDP, para uma VPN roteada (por exemplo o CGNAT 100.64.0.0/10). Vazio por
+    # padrão: sem isto, nada muda. Só vale para a conexão direta do PC (controle e tela); não alarga
+    # a descoberta da TV, a varredura nem o Wake-on-LAN. Cada faixa é validada na leitura
+    # (`require_pc_direct_extra_ranges`): valor inválido, público ou amplo demais é recusado, não
+    # abre nada e é registrado sem o endereço. Na variável de ambiente, separadas por vírgula; no
+    # arquivo, uma lista TOML ou o mesmo texto.
     pc_direct_extra_ranges: Annotated[list[str], NoDecode] = Field(default_factory=list)
     # O canal direto também leva as teclas e o texto da TV (a oferta traz o escopo `tv`): o mesmo
     # caminho das teclas da nuvem, só sem passar por ela. Desligado, a capacidade `tv.rtc.v1` nem é
