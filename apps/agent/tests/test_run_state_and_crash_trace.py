@@ -6,7 +6,8 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from typing import Any
 import pytest
 
 from tests.test_diagnostics import MemoryStore
-from uniover_agent.adapters import crash_trace
+from uniover_agent.adapters import crash_trace, update_lock
 from uniover_agent.adapters.fakes import FakeClock
 from uniover_agent.adapters.run_state import (
     STATE_FILE,
@@ -473,6 +474,47 @@ def test_an_older_record_landing_late_does_not_block_the_newer_run(tmp_path: Pat
     release_new.set()
     new.flush(timeout=5)
     assert (written(tmp_path)["state"], written(tmp_path)["pid"]) == ("running", 200)
+
+
+def test_a_first_claim_delayed_by_a_busy_lock_never_replaces_a_newer_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_lock = update_lock.named_lock
+    busy = [True]
+
+    @contextmanager
+    def busy_once(name: str, path: Path) -> Iterator[bool]:
+        if busy:
+            busy.pop()
+            yield False
+            return
+        with real_lock(name, path) as held:
+            yield held
+
+    monkeypatch.setattr("uniover_agent.adapters.run_state.named_lock", busy_once)
+    release = threading.Event()
+    clock = [START]
+
+    def paused(_seconds: float) -> None:
+        release.wait(5)
+
+    old = RunState(tmp_path, pid=100, now=lambda: clock[0], uptime=lambda: None, sleep=paused)
+    old.begin("0.1.0")
+    clock[0] = START + timedelta(minutes=1)
+    new = state(tmp_path, now=clock[0], pid=200)
+    new.begin("0.2.0")
+    release.set()
+    old.flush(timeout=5)
+    assert (written(tmp_path)["state"], written(tmp_path)["pid"]) == ("running", 200)
+    # A nova segue dona: o encerramento dela ainda entra no arquivo.
+    new.end("pedido_do_dono")
+    assert (written(tmp_path)["state"], written(tmp_path)["pid"]) == ("stopped", 200)
+
+
+def test_a_clock_set_back_does_not_keep_a_new_run_from_owning_the_trace(tmp_path: Path) -> None:
+    state(tmp_path, now=START + timedelta(hours=1)).begin("0.1.0")
+    state(tmp_path, now=START, pid=200).begin("0.2.0")
+    assert written(tmp_path)["pid"] == 200
 
 
 def test_each_run_writes_through_its_own_temporary_file(tmp_path: Path) -> None:
