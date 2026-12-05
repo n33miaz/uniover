@@ -1290,10 +1290,17 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
         loop_lag_gate.sent()
         return main_loop_lag.take_keepalive_lag_ms()
 
+    uptime_held_back = False
+
     def hello_uptime_seconds() -> int | None:
-        # Só para a API que aceita o campo; fora do Windows não há leitura e o campo não vai.
-        if not features.supports(HELLO_UPTIME_FEATURE):
+        nonlocal uptime_held_back
+        # Só para a API que aceita o campo, e só depois de a consulta desta conexão responder: a
+        # lista da conexão anterior não vale para uma API que pode ter voltado de versão.
+        if not features.supports_confirmed(HELLO_UPTIME_FEATURE):
+            uptime_held_back = features.supports(HELLO_UPTIME_FEATURE)
             return None
+        uptime_held_back = False
+        # Fora do Windows não há leitura e o campo não vai.
         seconds = windows_uptime_seconds()
         return None if seconds is None else int(seconds)
 
@@ -1353,6 +1360,23 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
     # A API passou a listar uma capacidade nova (ex.: depois de um deploy dela): declara já, sem
     # esperar o `hello` de 5 minutos.
     features.on_added = supervisor.hello_now
+    hello_tasks: set[asyncio.Task[None]] = set()
+
+    async def hello_with_uptime() -> None:
+        try:
+            await supervisor.hello_now()
+        except Exception as exc:
+            _log.info("hello com o tempo ligado fica para o periódico (%s)", type(exc).__name__)
+
+    def on_api_confirmed() -> None:
+        # A mesma API respondeu: o hello que saiu sem o tempo ligado (esperando a confirmação)
+        # pode levá-lo agora.
+        if uptime_held_back:
+            task = asyncio.get_running_loop().create_task(hello_with_uptime())
+            hello_tasks.add(task)
+            task.add_done_callback(hello_tasks.discard)
+
+    features.on_confirmed(on_api_confirmed)
     if tv is not None:
         # O `adb` apareceu depois da partida (baixado em segundo plano): o `hello` leva já o que ele
         # declarou, sem esperar o periódico.
