@@ -5,15 +5,17 @@ import { fileURLToPath } from 'node:url';
 const ADR_NUMBER = /^(\d{4})-.+\.md$/;
 
 function stripCodeFences(text) {
-  let inFence = false;
+  let fence = null;
   return text
     .split(/\r?\n/)
     .filter((line) => {
-      if (/^\s*(```|~~~)/.test(line)) {
-        inFence = !inFence;
-        return false;
+      const [, marker, rest] = /^\s*(`{3,}|~{3,})(.*)$/.exec(line) || [];
+      if (!fence) {
+        fence = marker || null;
+        return !marker;
       }
-      return !inFence;
+      if (marker?.startsWith(fence) && !rest.trim()) fence = null;
+      return false;
     })
     .join('\n')
     .replace(/`[^`\n]*`/g, '');
@@ -22,9 +24,13 @@ function stripCodeFences(text) {
 function markdownTargets(text) {
   const targets = [];
   const markdownLink = /!?\[[^\]]*\]\(\s*(?:<([^>]+)>|([^)\s]+))(?:\s+["'][^"']*["'])?\s*\)/g;
+  const referenceDefinition = /^ {0,3}\[(?!\^)[^\]]*\]:[ \t]*(?:<([^>\n]+)>|(\S+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm;
   const htmlLink = /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>/gi;
 
   for (const match of text.matchAll(markdownLink)) {
+    targets.push(match[1] || match[2]);
+  }
+  for (const match of text.matchAll(referenceDefinition)) {
     targets.push(match[1] || match[2]);
   }
   for (const match of text.matchAll(htmlLink)) {
@@ -39,6 +45,17 @@ function isRelativeTarget(target) {
     && !target.startsWith('/')
     && !/^[a-z][a-z\d+.-]*:/i.test(target)
     && !target.startsWith('//');
+}
+
+function resolveTarget(directory, rawTarget) {
+  const target = rawTarget.split('#', 1)[0].split('?', 1)[0];
+  if (!target) return null;
+
+  try {
+    return path.resolve(directory, decodeURIComponent(target));
+  } catch {
+    return path.resolve(directory, target);
+  }
 }
 
 export function checkAdrs(root) {
@@ -59,18 +76,10 @@ export function checkAdrs(root) {
     for (const rawTarget of markdownTargets(text)) {
       if (!isRelativeTarget(rawTarget)) continue;
 
-      const target = rawTarget.split('#', 1)[0].split('?', 1)[0];
-      if (!target) continue;
+      const resolved = resolveTarget(path.dirname(file), rawTarget);
+      if (!resolved) continue;
 
-      let decoded;
-      try {
-        decoded = decodeURIComponent(target);
-      } catch {
-        decoded = target;
-      }
-
-      const resolved = path.resolve(path.dirname(file), decoded);
-      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+      if (!fs.existsSync(resolved)) {
         issues.push(`${path.relative(root, file)}: broken relative link ${rawTarget}`);
       }
     }
@@ -97,19 +106,11 @@ export function checkAdrs(root) {
   const indexed = new Set(
     markdownTargets(readmeText)
       .filter(isRelativeTarget)
-      .map((target) => target.split('#', 1)[0].split('?', 1)[0])
-      .map((target) => {
-        try {
-          return path.basename(decodeURIComponent(target));
-        } catch {
-          return path.basename(target);
-        }
-      })
-      .filter((name) => ADR_NUMBER.test(name)),
+      .map((target) => resolveTarget(adrDirectory, target)),
   );
 
   for (const name of adrFiles) {
-    if (!indexed.has(name)) {
+    if (!indexed.has(path.join(adrDirectory, name))) {
       issues.push(`ADR ${name} is missing from adr/README.md`);
     }
   }
