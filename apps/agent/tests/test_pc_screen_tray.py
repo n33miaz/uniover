@@ -17,6 +17,7 @@ import pytest
 
 from uniover_agent.adapters import pc_screen_presence, pc_screen_process, pc_screen_worker
 from uniover_agent.adapters.pc_screen_presence import (
+    STOP_OWNER,
     TRAY_UNAVAILABLE,
     TrayBeat,
     TrayUnavailableError,
@@ -320,7 +321,7 @@ print(json.dumps([p.tray_alive(), p.viewing_session(), p.wake_tray(),
                 timeout=30,
             )
             assert json.loads(result.stdout) == [same, viewing if same else None, same, same, same]
-            assert must_stop() is same
+            assert (must_stop() == STOP_OWNER) is same
 
 
 @windows_only

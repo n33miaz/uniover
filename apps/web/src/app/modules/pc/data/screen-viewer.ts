@@ -10,7 +10,8 @@ export interface ScreenMonitor {
   readonly y?: number;
 }
 
-export type ScreenViewState = 'ok' | 'locked' | 'elevated';
+/** `stopped`: o dono encerrou o compartilhamento no ícone do PC; o PC fecha a sessão logo depois do aviso. */
+export type ScreenViewState = 'ok' | 'locked' | 'elevated' | 'stopped';
 
 export interface ScreenFrameStats {
   readonly bytes: number;
@@ -136,7 +137,12 @@ export function parseViewerMessage(text: string): ScreenViewerMessage {
       return { k: 's.cur', cursor: { x, y } };
     }
     case 's.state':
-      if (data['state'] !== 'ok' && data['state'] !== 'locked' && data['state'] !== 'elevated') {
+      if (
+        data['state'] !== 'ok' &&
+        data['state'] !== 'locked' &&
+        data['state'] !== 'elevated' &&
+        data['state'] !== 'stopped'
+      ) {
         throw new Error('estado de tela inválido');
       }
       return { k: 's.state', state: data['state'] };

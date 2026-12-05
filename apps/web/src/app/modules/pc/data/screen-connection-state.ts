@@ -13,7 +13,9 @@ export const RENEW_MS = 75_000;
 export const MAX_WIDTH = 1280;
 export const MIN_WIDTH = 128;
 
-export type ScreenPhase = 'idle' | 'connecting' | 'live' | 'paused' | 'locked' | 'failed';
+/** `stopped`: o dono parou o compartilhamento no PC; pedir de novo começa outra visualização. */
+export type ScreenPhase =
+  'idle' | 'connecting' | 'live' | 'paused' | 'locked' | 'stopped' | 'failed';
 
 export interface ScreenFrameView {
   readonly monitor: ScreenMonitor;

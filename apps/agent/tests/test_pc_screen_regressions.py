@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from uniover_agent.adapters import pc_screen_worker
+from uniover_agent.adapters.pc_screen_presence import STOP_OWNER
 from uniover_agent.adapters.pc_screen_worker import Offer, Probes, ScreenSession
 
 
@@ -52,8 +53,8 @@ async def test_issue_684_no_frame_task_outlives_the_viewing(
 
     monkeypatch.setattr(session, "send_frames", waiting_for_a_request)
 
-    def stop_requested() -> bool:
-        return ending == "tray-stop" and started.is_set()
+    def stop_requested() -> str | None:
+        return STOP_OWNER if ending == "tray-stop" and started.is_set() else None
 
     viewing = asyncio.create_task(
         session.stream(
