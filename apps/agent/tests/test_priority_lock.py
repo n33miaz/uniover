@@ -59,7 +59,13 @@ class TestPriorityLock:
                 order.append(name)
                 lock.release()
 
-            await asyncio.gather(task("A"), task("B"), task("C"))
+            # Com a trava presa, os três entram de fato na fila antes de qualquer um rodar.
+            await lock.acquire()
+            tasks = [asyncio.create_task(task(name)) for name in ("A", "B", "C")]
+            await asyncio.sleep(0)
+            assert order == []
+            lock.release()
+            await asyncio.gather(*tasks)
             return order
 
         order = asyncio.run(run())
@@ -134,59 +140,52 @@ class TestPriorityLock:
             t_normal = asyncio.create_task(normal_task("normal"))
             t_urgent1 = asyncio.create_task(urgent_task("urgent1"))
             t_urgent2 = asyncio.create_task(urgent_task("urgent2"))
+            t_urgent3 = asyncio.create_task(urgent_task("urgent3"))
             await asyncio.sleep(0)  # todos entram nas filas
 
             # Holder libera a trava
             holder_done.set()
             await asyncio.sleep(0)
 
-            # Normal espera sua vez (após 2 urgentes)
             normal_done.set()
-            await asyncio.gather(t_holder, t_normal, t_urgent1, t_urgent2)
+            await asyncio.gather(t_holder, t_normal, t_urgent1, t_urgent2, t_urgent3)
             return order
 
         order = asyncio.run(run())
-        # Holder libera: urgent1 (streak=1), urgent2 (streak=2), normal (streak reset)
-        assert order == ["urgent1", "urgent2", "normal"]
+        # Dois urgentes seguidos esgotam a sequência: a normal passa à frente do terceiro urgente,
+        # que continua na fila e só roda depois dela.
+        assert order == ["urgent1", "urgent2", "normal", "urgent3"]
 
-    def test_normal_wait_aging(self) -> None:
+    @pytest.mark.parametrize(
+        ("waited", "expected"),
+        [(0.2, ["normal", "urgent"]), (0.0, ["urgent", "normal"])],
+        ids=["aged-normal-goes-first", "young-normal-waits"],
+    )
+    def test_normal_wait_aging(self, waited: float, expected: list[str]) -> None:
         clock = FakeClock()
         lock = PriorityLock(monotonic=clock, max_urgent_streak=100, max_normal_wait=0.1)
 
         async def run() -> list[str]:
             order: list[str] = []
-            normal_started = asyncio.Event()
-            normal_done = asyncio.Event()
 
-            async def normal_task(name: str) -> None:
-                await lock.acquire()
-                normal_started.set()
-                await normal_done.wait()
+            async def waiter(name: str, *, urgent: bool) -> None:
+                await lock.acquire(urgent=urgent)
                 order.append(name)
                 lock.release()
 
-            async def urgent_task(name: str) -> None:
-                await normal_started.wait()
-                await lock.acquire(urgent=True)
-                order.append(name)
-                lock.release()
-
-            t_normal = asyncio.create_task(normal_task("normal"))
-            await asyncio.sleep(0)  # normal pega a trava
-
-            # Urgente chega
-            t_urgent = asyncio.create_task(urgent_task("urgent"))
+            # Quem segura a trava é um terceiro: a normal e a urgente esperam nas filas.
+            await lock.acquire()
+            t_normal = asyncio.create_task(waiter("normal", urgent=False))
             await asyncio.sleep(0)
-
-            # Espera o envelhecimento da normal (0.1s)
-            clock.advance(0.2)
-            normal_done.set()
+            clock.advance(waited)  # só a normal já esperava quando o tempo passou
+            t_urgent = asyncio.create_task(waiter("urgent", urgent=True))
+            await asyncio.sleep(0)
+            lock.release()
             await asyncio.gather(t_normal, t_urgent)
             return order
 
-        order = asyncio.run(run())
-        # Normal envelheceu, passa antes da urgente
-        assert order == ["normal", "urgent"]
+        # Sem o envelhecimento a urgente sempre passaria; com 0 s de espera a normal não é devida.
+        assert asyncio.run(run()) == expected
 
     def test_streak_resets_when_normal_gets_turn(self) -> None:
         clock = FakeClock()
@@ -194,41 +193,24 @@ class TestPriorityLock:
 
         async def run() -> list[str]:
             order: list[str] = []
-            normal_done = asyncio.Event()
 
-            async def normal_task(name: str) -> None:
-                await lock.acquire()
-                order.append(name)
-                lock.release()
-                if name == "normal1":
-                    normal_done.set()
-
-            async def urgent_task(name: str) -> None:
-                await lock.acquire(urgent=True)
+            async def waiter(name: str, *, urgent: bool) -> None:
+                await lock.acquire(urgent=urgent)
                 order.append(name)
                 lock.release()
 
-            # Primeira rodada: normal pega, libera, urgente pega
-            t_normal1 = asyncio.create_task(normal_task("normal1"))
+            await lock.acquire()
+            names = [("n1", False), ("n2", False), ("u1", True), ("u2", True)]
+            names += [("u3", True), ("u4", True)]
+            tasks = [asyncio.create_task(waiter(n, urgent=u)) for n, u in names]
             await asyncio.sleep(0)
-            t_urgent1 = asyncio.create_task(urgent_task("urgent1"))
-            await asyncio.sleep(0)
-            await normal_done.wait()
-
-            # Segunda rodada: normal pega de novo, libera, urgente pega
-            t_normal2 = asyncio.create_task(normal_task("normal2"))
-            await asyncio.sleep(0)
-            t_urgent2 = asyncio.create_task(urgent_task("urgent2"))
-            await asyncio.sleep(0)
-
-            await asyncio.gather(t_normal1, t_urgent1)
-            await asyncio.gather(t_normal2, t_urgent2)
+            lock.release()
+            await asyncio.gather(*tasks)
             return order
 
-        order = asyncio.run(run())
-        # normal1, urgent1, normal2, urgent2
-        # O streak reseta quando a normal pega a vez
-        assert order == ["normal1", "urgent1", "normal2", "urgent2"]
+        # u1 e u2 formam a sequência (streak = 2) e n1 entra por ela. Se o streak não zerasse, n2
+        # seria devida logo depois e passaria à frente de u3 e u4.
+        assert asyncio.run(run()) == ["u1", "u2", "n1", "u3", "u4", "n2"]
 
     def test_cancelled_waiter_removed_from_queue(self) -> None:
         clock = FakeClock()

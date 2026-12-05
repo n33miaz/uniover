@@ -131,6 +131,7 @@ function setup({
   const direct = {
     pcSessionId: parent,
     pcOfferRefusal: signal<ReturnType<DirectChannel['pcOfferRefusal']>>(null),
+    pcOpenFailure: signal<ReturnType<DirectChannel['pcOpenFailure']>>(null),
     command: vi.fn<(type: string, body: Record<string, unknown>) => Promise<void>>(
       async () => undefined,
     ),
@@ -267,6 +268,49 @@ describe('Tela do PC (página)', () => {
     expect(root.querySelector('.note')?.textContent).toContain('aprove este aparelho no PC');
     expect(action().disabled).toBe(true);
     store.notice.set(null);
+    fixture.detectChanges();
+    expect(root.querySelector('.note')?.textContent).toContain('Aguardando o canal direto');
+  });
+
+  it.each<[NonNullable<ReturnType<DirectChannel['pcOpenFailure']>>, string]>([
+    ['setup', 'O navegador não conseguiu preparar a conexão.'],
+    ['local-offer', 'O navegador não conseguiu preparar a conexão.'],
+    ['offer-network', 'Sem conexão com o servidor.'],
+    ['offer-session', 'O servidor não reconheceu a sessão deste aparelho.'],
+    ['offer-unavailable', 'O servidor está indisponível no momento.'],
+    ['offer-failed', 'O pedido para abrir o canal direto não foi concluído.'],
+    ['access-lost', 'O acesso ao canal direto deste PC deixou de valer.'],
+    ['remote-answer', 'O navegador não aceitou a resposta do PC.'],
+    ['auth-send', 'O pedido não pôde ser enviado ao PC.'],
+    ['open-timeout', 'O canal direto com o PC não abriu a tempo.'],
+    ['start-timeout', 'O PC não confirmou o canal direto a tempo.'],
+    ['clock-timeout', 'O PC não respondeu ao teste do canal direto.'],
+  ])('shows why the direct channel did not open (%s)', (cause, detail) => {
+    const { direct, parent, fixture, root, telemetry } = setup();
+    parent.set(null);
+    direct.pcOpenFailure.set(cause);
+    fixture.detectChanges();
+    expect(root.querySelector('.note')?.textContent).toContain(
+      `Não foi possível abrir o canal direto com o PC. ${detail}`,
+    );
+    // O canal direto já registra a causa: a página não conta a mesma falha outra vez.
+    expect(telemetry.record).not.toHaveBeenCalled();
+  });
+
+  it('keeps the refusal guidance ahead of the direct channel failure', () => {
+    const { direct, parent, fixture, root } = setup();
+    parent.set(null);
+    direct.pcOfferRefusal.set('device-pending');
+    direct.pcOpenFailure.set('open-timeout');
+    fixture.detectChanges();
+    expect(root.querySelector('.note')?.textContent).toContain('aprove este aparelho no PC');
+    expect(root.textContent).not.toContain('Não foi possível abrir o canal direto');
+  });
+
+  it('keeps waiting when only a cleared refusal remains as the failure', () => {
+    const { direct, parent, fixture, root } = setup();
+    parent.set(null);
+    direct.pcOpenFailure.set('forbidden');
     fixture.detectChanges();
     expect(root.querySelector('.note')?.textContent).toContain('Aguardando o canal direto');
   });
@@ -1039,6 +1083,19 @@ describe('Tela do PC (página)', () => {
       connection(harness, 'failed');
 
       expectFailure(harness, code, detail);
+    });
+
+    it('shows why the direct channel does not come back after it dropped', async () => {
+      const harness = setup();
+      await harness.open();
+      harness.parent.set(null);
+      harness.fixture.detectChanges();
+      harness.direct.pcOpenFailure.set('offer-network');
+
+      expect(notice(harness)).toContain(
+        'Não foi possível abrir o canal direto com o PC. Sem conexão com o servidor.',
+      );
+      expect(codes(harness)).toEqual(['screen.direct-lost']);
     });
 
     function emit({ peer }: Harness, type: 'close' | 'error'): void {

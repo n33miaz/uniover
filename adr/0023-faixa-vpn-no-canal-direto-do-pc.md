@@ -1,6 +1,6 @@
 # 0023. Faixa de VPN (CGNAT) opcional no canal direto do PC
 
-- **Status:** Aceito
+- **Status:** Aceito (seleção dos candidatos locais atualizada pelo [ADR 0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md))
 - **Data:** 03/12/2026
 
 ## Contexto

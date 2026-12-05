@@ -13,7 +13,12 @@ import ifaddr
 
 from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan, is_lan_address
 
-__all__ = ["candidate_is_lan", "filter_offer_candidates", "is_lan_address", "lan_host_addresses"]
+__all__ = [
+    "candidate_is_lan",
+    "direct_host_addresses",
+    "filter_offer_candidates",
+    "is_lan_address",
+]
 
 # Interfaces excluídas da seleção padrão: VPN, túnel, loopback, Bluetooth.
 _NEVER: Final = re.compile(
@@ -46,11 +51,26 @@ def filter_offer_candidates(lines: list[str], extra_ranges: ExtraRanges = ()) ->
     return kept
 
 
-def lan_host_addresses(use_ipv4: bool, use_ipv6: bool, extra_ranges: ExtraRanges = ()) -> list[str]:
-    """Oferece IPv4 privado e IPv6 ULA, ou só os endereços locais dentro das faixas extras.
+def direct_host_addresses(
+    use_ipv4: bool, use_ipv6: bool, extra_ranges: ExtraRanges = ()
+) -> list[str]:
+    """Os endereços locais que a resposta SDP anuncia, sem repetir.
 
-    Com faixas extras configuradas, a oferta tem somente os endereços locais dentro delas (de
-    qualquer interface, inclusive VPN); sem faixas, a seleção padrão abaixo.
+    Primeiro a seleção padrão da rede local; depois, se há faixas extras configuradas, os endereços
+    locais dentro delas.
+    """
+    adapters = list(ifaddr.get_adapters())
+    default = _default_host_addresses(adapters, use_ipv4, use_ipv6)
+    if not extra_ranges:
+        return default
+    extra = _extra_range_host_addresses(adapters, use_ipv4, use_ipv6, extra_ranges)
+    return list(dict.fromkeys([*default, *extra]))
+
+
+def _default_host_addresses(
+    adapters: list[ifaddr.Adapter], use_ipv4: bool, use_ipv6: bool
+) -> list[str]:
+    """IPv4 privado e IPv6 ULA.
 
     No lugar do `get_host_addresses` do `aioice`, que oferece todos (inclusive o IPv6 global, que é
     o endereço público do PC, e as interfaces de VPN, WSL e Hyper-V). As interfaces virtuais de
@@ -58,31 +78,38 @@ def lan_host_addresses(use_ipv4: bool, use_ipv6: bool, extra_ranges: ExtraRanges
     """
     physical: list[str] = []
     virtual: list[str] = []
-    extra: list[str] = []
-    for adapter in ifaddr.get_adapters():
+    for adapter in adapters:
         name = f"{adapter.nice_name} {adapter.name}"
-        excluded = _NEVER.search(name) is not None
-        if excluded and not extra_ranges:
+        if _NEVER.search(name):
             continue
         target = virtual if _VIRTUAL.search(name) else physical
+        for entry in adapter.ips:
+            if isinstance(entry.ip, str):
+                if use_ipv4 and _private_ipv4(entry.ip):
+                    target.append(entry.ip)
+            elif use_ipv6 and _ula_ipv6(entry.ip[0]):
+                target.append(entry.ip[0])
+    return physical or virtual
+
+
+def _extra_range_host_addresses(
+    adapters: list[ifaddr.Adapter], use_ipv4: bool, use_ipv6: bool, extra_ranges: ExtraRanges
+) -> list[str]:
+    """Os endereços locais dentro das faixas extras, de qualquer interface, inclusive VPN."""
+    found: list[str] = []
+    for adapter in adapters:
         for entry in adapter.ips:
             if isinstance(entry.ip, str):
                 if not use_ipv4:
                     continue
                 address = entry.ip
-                standard = not excluded and _private_ipv4(address)
             else:
                 if not use_ipv6:
                     continue
                 address = entry.ip[0]
-                standard = not excluded and _ula_ipv6(address)
-            if standard:
-                target.append(address)
-            if extra_ranges and _in_extra_ranges(address, extra_ranges):
-                extra.append(address)
-    if extra_ranges:
-        return list(dict.fromkeys(extra))
-    return physical or virtual
+            if _in_extra_ranges(address, extra_ranges):
+                found.append(address)
+    return found
 
 
 def _in_extra_ranges(text: str, extra_ranges: ExtraRanges) -> bool:

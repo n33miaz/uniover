@@ -107,6 +107,11 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   reconhece no `canvas`), a confirmação da bandeja, a parada pelo botão "Parar" e a parada pelo pedido da bandeja, com o
   worker saindo com código 0, sem erro na saída e a visualização sumindo da bandeja.
 
+  **Atenção: nunca rode este ensaio numa máquina que alguém esteja usando** (nem por executor automático): ele abre uma
+  janela em tela cheia, sempre no topo, que cobre o monitor principal. Só roda com `UNIOVER_E2E_REAL_SCREEN=1`, que nenhum
+  script (`npm run e2e`, `npm test`) nem workflow define; com `CI` definida ele é pulado mesmo com a variável. A decisão
+  fica em `e2e/pc/real-screen-gate.ts` e `e2e/pc/real-screen-gate.spec.ts` prova que, sem a variável, o ensaio é pulado.
+
   Pré-requisitos e como rodar (Windows, com o ambiente do agente pronto: `uv sync` em `apps/agent`):
 
   ```

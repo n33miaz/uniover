@@ -86,7 +86,7 @@ Variáveis de ambiente (vencem o arquivo):
 | `UNIOVER_PC_APPS` | favoritos que o app pode abrir, `Nome=destino` (programa, documento ou endereço), separados por `;`. No `agent.toml`, `pc_apps` como lista (`["Navegador=C:\...\chrome.exe", "Notas=notepad"]`). O app só recebe o nome e um identificador; o destino nunca sai do PC |
 | `UNIOVER_PC_SHUTDOWN_DELAY_SECONDS` | contagem do desligamento pedido pelo app, de 10 a 300 (padrão `30`); o Windows avisa na tela durante ela e o app pode cancelar antes do fim |
 | `UNIOVER_PC_DIRECT` | `0` desliga o canal direto (WebRTC) deste PC (padrão ligado; ver "Canal direto"). `UNIOVER_PC_DIRECT_CONNECT_TIMEOUT_SECONDS` (padrão `15`), `UNIOVER_PC_DIRECT_IDLE_SECONDS` (padrão `20`) e `UNIOVER_PC_DIRECT_MAX_LIFETIME_SECONDS` (padrão `900`) são o prazo para o app abrir e autenticar o canal, o silêncio que o fecha e a vida máxima dele |
-| `UNIOVER_PC_DIRECT_EXTRA_RANGES` | faixas extras (CIDR) para aceitar pares e oferecer endereços locais no canal direto do PC, por exemplo `100.64.0.0/10` para Tailscale. **Vazio por padrão: sem isto, nada muda.** Separadas por vírgula; no `agent.toml`, `pc_direct_extra_ranges` como lista ou como esse mesmo texto. Só vale para a conexão direta do PC (controle e tela); não alarga a descoberta da TV, a varredura nem o Wake-on-LAN. Cada faixa é validada na leitura: valor inválido, faixa pública, prefixo mais amplo que o `/10` do CGNAT, `0.0.0.0/0` e IPv6 fora de ULA são recusados, não abrem nada e são registrados sem o endereço completo (ver "Canal direto") |
+| `UNIOVER_PC_DIRECT_EXTRA_RANGES` | faixas extras (CIDR) para aceitar pares e acrescentar endereços locais à seleção padrão do canal direto do PC, por exemplo `100.64.0.0/10` para Tailscale. **Vazio por padrão: sem isto, nada muda.** Separadas por vírgula; no `agent.toml`, `pc_direct_extra_ranges` como lista ou como esse mesmo texto. Só vale para a conexão direta do PC (controle e tela); não alarga a descoberta da TV, a varredura nem o Wake-on-LAN. Cada faixa é validada na leitura: valor inválido, faixa pública, prefixo mais amplo que o `/10` do CGNAT, `0.0.0.0/0` e IPv6 fora de ULA são recusados, não abrem nada e são registrados sem o endereço completo (ver "Canal direto") |
 | `UNIOVER_TV_LIVRE` | `0` desliga o módulo TV Livre neste PC (padrão: ligado, sempre opt-in por comando do dono; ver "TV Livre") |
 | `UNIOVER_TV_LIVRE_APK_URL` | pasta HTTPS da publicação com `uniover-launcher.apk` e `uniover-launcher.apk.sha256` (padrão: a última publicação do repositório) |
 | `UNIOVER_TV_LIVRE_SIGNER_SHA256` | SHA-256 do certificado de assinatura do APK do TV Livre (hexadecimal, com ou sem `:`; vários separados por vírgula). O padrão é o certificado público da chave fixa do projeto; lista vazia = **nada é instalado**, porque o hash da publicação não prova quem assinou. Conferido com o `apksigner` do Android SDK (`UNIOVER_TV_LIVRE_APKSIGNER_PATH` para indicar outro caminho) |
@@ -367,7 +367,8 @@ qualquer falha ao abrir, queda ou parada do canal devolve tudo a ela, sem que o 
 - **Sem porta fixa, sem terceiros.** O porto UDP é efêmero e fecha com a sessão, sem STUN ou TURN. Por padrão, a oferta do
   app é filtrada para manter candidatos privados, de enlace local ou ULA, e o endereço de onde o app chega é conferido.
   O agente oferece IPv4 privados e IPv6 ULA da rede local. Uma faixa extra configurada (`pc_direct_extra_ranges`, vazia por
-  padrão) permite aceitar candidatos remotos e oferecer endereços locais dessa faixa, inclusive de adaptadores VPN.
+  padrão) permite aceitar candidatos remotos e acrescenta endereços locais dessa faixa à seleção padrão, inclusive de
+  adaptadores VPN.
 - **Tela do PC (`pc.screen.v1`): só em endereços de rede privada.** A regra é por faixa de endereço, não por tipo de rede. A
   tela abre sobre um controle direto já aberto e autenticado pelo mesmo aparelho, e o processo da tela confere o par ICE que
   de fato conectou: aceita endereços privados (RFC1918: `10/8`, `172.16/12`, `192.168/16`), de enlace local e ULA, e derruba
@@ -409,9 +410,12 @@ passa a aceitar além da rede local, para o caso de uma VPN roteada entre o celu
 `100.64.0.0/10`, a do Tailscale). **Vazia por padrão: sem ela, nada muda** — o CGNAT e qualquer endereço fora da rede local
 continuam recusados, como antes.
 
-- **Onde vale.** Só na conexão direta do PC (controle e tela). Os dois canais usam a lista validada para selecionar os
-  endereços locais oferecidos, filtrar os candidatos remotos e conferir o par que conectou. A lista da tela chega na mensagem
-  de início do processo. A descoberta da TV, a varredura e o Wake-on-LAN usam os próprios filtros de rede.
+- **Onde vale.** Só na conexão direta do PC (controle e tela). Os dois canais usam a lista validada para filtrar os
+  candidatos remotos e conferir o par que conectou. A resposta SDP anuncia primeiro a seleção padrão da rede local e
+  depois os endereços locais das faixas extras, inclusive de adaptadores VPN, sem duplicatas. A API de sinalização e o app
+  recebem esses IPs e as portas UDP efêmeras dos candidatos. A lista da tela chega na mensagem de início do processo.
+  A descoberta da TV, a varredura e o Wake-on-LAN usam os próprios filtros de rede.
+  Veja o [ADR 0028](../../adr/0028-candidatos-lan-e-vpn-na-resposta-do-pc.md).
 - **Validação estrita na leitura.** Cada faixa precisa ser um CIDR estrito, de casa ou CGNAT em IPv4 (nunca mais ampla que o
   `/10` do CGNAT) ou ULA em IPv6. São recusados: valor inválido, faixa pública, prefixo mais amplo que o `/10`,
   `0.0.0.0/0` e o IPv6 fora de ULA (inclusive `::/0`). Faixa recusada **não abre nada** e gera um registro claro, sem expor o

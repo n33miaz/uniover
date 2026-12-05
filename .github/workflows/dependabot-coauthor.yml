@@ -2,7 +2,8 @@ name: Dependabot coauthor
 
 # Põe o dono do repositório como coautor dos commits de cada PR do Dependabot.
 # Roda depois do CI verde na branch do Dependabot: só a mensagem muda (a árvore é a mesma que o CI aprovou), então o
-# resultado do CI continua valendo para o commit reescrito. O push com o GITHUB_TOKEN não dispara outro CI.
+# resultado do CI continua valendo para o commit reescrito. As execuções do commit novo (ator github-actions[bot]) ficam
+# paradas em `action_required`, então este job publica o status `ci-ok` nele, só depois de conferir que a árvore é idêntica.
 # Nenhum código do PR é executado aqui: só operações do git sobre a branch.
 # Este arquivo precisa existir na branch padrão do repositório, porque é de lá que o GitHub lê o `workflow_run`.
 on:
@@ -12,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  statuses: write
 
 concurrency:
   group: dependabot-coauthor-${{ github.event.workflow_run.head_branch }}
@@ -30,6 +32,8 @@ jobs:
     env:
       BRANCH: ${{ github.event.workflow_run.head_branch }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      GH_TOKEN: ${{ github.token }}
       TRAILER: "Co-authored-by: n33miaz <130704790+n33miaz@users.noreply.github.com>"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,3 +65,7 @@ jobs:
             --exec 'git show -s --format=%B HEAD | grep -qxF "$TRAILER" || git commit --amend --no-edit --trailer "$TRAILER"'
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$HEAD_SHA^{tree}")"
           git push --force-with-lease="$BRANCH:$HEAD_SHA" origin "HEAD:$BRANCH"
+          new_sha=$(git rev-parse HEAD)
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${new_sha}" \
+            -f state=success -f context=ci-ok -f target_url="$RUN_URL" \
+            -f description="CI green on $HEAD_SHA; same tree, only the commit messages changed"

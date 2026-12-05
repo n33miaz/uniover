@@ -3,6 +3,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PcAvailability, type PcStatus } from '../modules/pc-availability';
+import { SessionState } from '../session/session-state';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
 import {
   DirectChannel,
@@ -19,11 +20,20 @@ class FakeChannel extends EventTarget {
   constructor(readonly label: string) {
     super();
   }
-  send(): void {
-    // nada responde: o teste de abertura nunca chega ao `ready`
+  readonly sent: Record<string, unknown>[] = [];
+  send(text: string): void {
+    // guarda o que sai, mas nada responde: o teste de abertura nunca chega ao `ready` sozinho
+    this.sent.push(JSON.parse(text) as Record<string, unknown>);
   }
   close(): void {
     this.readyState = 'closed';
+  }
+  open(): void {
+    this.readyState = 'open';
+    this.dispatchEvent(new Event('open'));
+  }
+  receive(message: unknown): void {
+    this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }));
   }
 }
 
@@ -31,6 +41,7 @@ class FakeConnection extends EventTarget {
   iceGatheringState = 'complete';
   connectionState = 'new';
   localDescription: { type: string; sdp: string } | null = null;
+  remoteDescription: { type: string; sdp: string } | null = null;
   readonly channels: FakeChannel[] = [];
   createDataChannel(label: string) {
     const channel = new FakeChannel(label);
@@ -44,11 +55,22 @@ class FakeConnection extends EventTarget {
     this.localDescription = description;
     return Promise.resolve();
   }
-  setRemoteDescription() {
+  setRemoteDescription(description: { type: string; sdp: string }) {
+    this.remoteDescription = description;
     return Promise.resolve();
   }
   close(): void {
     this.connectionState = 'closed';
+  }
+  channel(label: string): FakeChannel {
+    return this.channels.find((c) => c.label === label)!;
+  }
+}
+
+/** Uma conexão que não consegue criar a oferta local (o navegador recusa, por exemplo sem mídia). */
+class NoOfferConnection extends FakeConnection {
+  override createOffer(): Promise<{ type: string; sdp: string }> {
+    return Promise.reject(new Error('sem mídia'));
   }
 }
 
@@ -60,8 +82,14 @@ const status: PcStatus = {
   volume: null,
 };
 
-function setup() {
+function setup(
+  options: {
+    factory?: () => FakeConnection;
+    accountId?: ReturnType<typeof signal<string | null>>;
+  } = {},
+) {
   const record = vi.fn();
+  const connections: FakeConnection[] = [];
   const signaling = {
     offer: vi.fn(() =>
       Promise.resolve({ sessionId: 's1', sdp: 'ANSWER', token: 'secret-token', scopes: ['pc'] }),
@@ -76,13 +104,25 @@ function setup() {
       },
       { provide: DirectSignaling, useValue: signaling },
       { provide: ClientTelemetry, useValue: { record } },
+      ...(options.accountId
+        ? [
+            {
+              provide: SessionState,
+              useValue: { accountId: options.accountId.asReadonly(), expiresAt: signal(null) },
+            },
+          ]
+        : []),
       {
         provide: PC_RTC_FACTORY,
-        useValue: () => new FakeConnection() as unknown as RTCPeerConnection,
+        useValue: () => {
+          const connection = options.factory?.() ?? new FakeConnection();
+          connections.push(connection);
+          return connection as unknown as RTCPeerConnection;
+        },
       },
     ],
   });
-  return { channel: TestBed.inject(DirectChannel), signaling, record };
+  return { channel: TestBed.inject(DirectChannel), signaling, record, connections };
 }
 
 const problem = (status: number, type?: string) =>
@@ -147,5 +187,86 @@ describe('direct channel open failure cause', () => {
 
     expect(channel.pcOpenFailure()).toBe('open-timeout');
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ code: 'direct.open-timeout' }));
+  });
+
+  it('names the local offer step when the browser cannot create the offer', async () => {
+    const { channel, signaling, record } = setup({ factory: () => new NoOfferConnection() });
+    channel.start('pc');
+
+    await vi.waitFor(() => expect(channel.pcOpenFailure()).toBe('local-offer'));
+    expect(signaling.offer).not.toHaveBeenCalled();
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ code: 'direct.local-offer' }));
+  });
+
+  it('reports access-lost when the agent revokes access while the channel is opening', async () => {
+    const { channel, record, connections } = setup();
+    channel.start('pc');
+    await vi.waitFor(() => expect(connections[0]?.remoteDescription).toBeTruthy());
+    const connection = connections[0]!;
+    connection.channel('pointer').open();
+    connection.channel('input').open();
+    await vi.waitFor(() => expect(connection.channel('input').sent).toHaveLength(1));
+
+    connection.channel('input').receive({ k: 'bye', r: 'revoked' });
+
+    expect(channel.pcOpenFailure()).toBe('access-lost');
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ code: 'direct.access-lost' }));
+  });
+
+  it('forgets the failure of the previous account when the account changes', async () => {
+    const accountId = signal<string | null>('account-a');
+    const { channel, signaling } = setup({ accountId });
+    signaling.offer.mockRejectedValueOnce(problem(0));
+    channel.start('pc');
+    await vi.waitFor(() => expect(channel.pcOpenFailure()).toBe('offer-network'));
+
+    signaling.offer.mockImplementationOnce(() => new Promise(() => undefined));
+    accountId.set('account-b');
+    await vi.waitFor(() => expect(signaling.offer).toHaveBeenCalledTimes(2));
+
+    expect(channel.pcOpenFailure()).toBeNull();
+  });
+});
+
+describe('direct channel retry after a refused offer', () => {
+  const fakeTimers = () =>
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+
+  it('retries at once when the device is approved while the offer is negotiating', async () => {
+    fakeTimers();
+    const { channel, signaling } = setup();
+    let refuse: (error: unknown) => void = () => undefined;
+    signaling.offer.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    channel.start('pc');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(signaling.offer).toHaveBeenCalledTimes(1);
+
+    channel.retryNow();
+    refuse(problem(403, 'pc-device-pending'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(signaling.offer).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops repeating on its own after a forbidden refusal and retries only on retryNow', async () => {
+    fakeTimers();
+    const { channel, signaling } = setup();
+    signaling.offer.mockRejectedValue(problem(403, 'pc-direct-forbidden'));
+    channel.start('pc');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(signaling.offer).toHaveBeenCalledTimes(1);
+    expect(channel.pcOfferRefusal()).toBe('forbidden');
+
+    channel.retryNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(signaling.offer).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(signaling.offer).toHaveBeenCalledTimes(2);
   });
 });

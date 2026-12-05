@@ -192,12 +192,20 @@ async def test_pc_commands_keep_their_order_even_when_the_first_is_slow() -> Non
 
 async def test_pc_commands_are_answered_without_the_tv_timeout() -> None:
     lab = Lab()
-    process, transport = build(lab, timeout=0.0001)
+    process, transport = build(lab, timeout=0.01)
+    await start_blocked_down(lab, process)
+    # O handler fica preso bem além do limite da TV: nada pode cancelá-lo nem responder por ele.
+    await asyncio.sleep(0.15)
+    assert transport.sent == []
+    assert lab.log == []
     lab.pc_gate.set()
-    await process(click("DOWN"))
-    await asyncio.sleep(0.05)
+    for _ in range(200):
+        if transport.sent:
+            break
+        await asyncio.sleep(0)
     (reply,) = transport.sent
     assert reply["body"] == {"ok": True}
+    assert lab.log == ["click:DOWN"]
     await process.aclose()
 
 

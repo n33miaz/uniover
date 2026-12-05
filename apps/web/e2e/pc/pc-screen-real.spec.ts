@@ -7,6 +7,7 @@ import { IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, test as baseTest } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { PcMock, mockPcApi } from './pc-mock';
+import { realScreenSkipReason } from './real-screen-gate';
 import { installFakeRtc } from './rtc-fake';
 
 /**
@@ -17,6 +18,10 @@ import { installFakeRtc } from './rtc-fake';
  *
  * Fica de fora da rodada comum: só roda no Windows, com `UNIOVER_E2E_REAL_SCREEN=1` e o ambiente do agente pronto
  * (`uv sync` em `apps/agent`). Cobre uma janela inofensiva em tela cheia durante alguns segundos (ver o README do e2e).
+ *
+ * ATENÇÃO: este ensaio abre uma janela verde em tela cheia, sempre no topo, no monitor principal de quem o executa, e
+ * cobre a tela por alguns segundos. É opt-in (`UNIOVER_E2E_REAL_SCREEN=1`, decidido em `real-screen-gate.ts`), nunca roda
+ * na CI e nenhum script padrão liga a variável. NUNCA o execute numa máquina que alguém esteja usando.
  */
 
 const AGENT_DIR = resolve(__dirname, '../../../agent');
@@ -148,16 +153,13 @@ class Child {
 }
 
 function skipReason(browserName: string): string | null {
-  if (process.platform !== 'win32') return 'o ensaio real da tela só roda no Windows';
-  if (process.env['UNIOVER_E2E_REAL_SCREEN'] !== '1') {
-    return 'ensaio real desligado: defina UNIOVER_E2E_REAL_SCREEN=1 (captura o monitor principal)';
-  }
-  if (browserName !== 'chromium')
-    return 'o ensaio real usa o Chromium (o projeto WebKit não tem WebRTC)';
-  if (!existsSync(PYTHON)) {
-    return `sem o ambiente do agente em ${PYTHON}: rode "uv sync" em apps/agent ou defina UNIOVER_E2E_AGENT_PYTHON`;
-  }
-  return null;
+  return realScreenSkipReason({
+    env: process.env,
+    platform: process.platform,
+    browserName,
+    agentPythonExists: existsSync(PYTHON),
+    agentPython: PYTHON,
+  });
 }
 
 interface Rehearsal {

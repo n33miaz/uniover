@@ -3,6 +3,11 @@
   "scope": [
     "apps/api/**",
     "contracts/shopping/**",
+    "contracts/agent/**/*.schema.json",
+    "contracts/agent/examples/**",
+    "contracts/http/openapi.json",
+    "contracts/boot-variants.json",
+    "modules.json",
     ".github/workflows/ci.yml",
     ".github/scripts/api-partitions.json",
     ".github/scripts/plan-api-parts.sh",
@@ -11,7 +16,14 @@
   ],
   "sharedPaths": [
     "apps/api/**/Migrations/**",
-    "apps/api/src/Modules/*/*.Contracts/**"
+    "apps/api/src/Modules/*/*.Contracts/**",
+    "apps/api/src/Modules/Identity/**",
+    "contracts/agent/**/*.schema.json",
+    "modules.json",
+    "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/FakeAgent.cs",
+    "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/TransportApp.cs",
+    "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/SseReader.cs",
+    "apps/api/tests/UniOver.IntegrationTests/Devices/Pairing/DevicesApp.cs"
   ],
   "restPaths": [
     "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/**",
@@ -22,7 +34,10 @@
     "apps/api/tests/UniOver.IntegrationTests/Messaging/**",
     "apps/api/tests/UniOver.IntegrationTests/TestModule/**",
     "apps/api/tests/UniOver.IntegrationTests/HostEndpointsTests.cs",
-    "apps/api/tests/UniOver.ArchitectureTests/**"
+    "apps/api/tests/UniOver.ArchitectureTests/**",
+    "contracts/agent/examples/**",
+    "contracts/http/openapi.json",
+    "contracts/boot-variants.json"
   ],
   "parts": [
     {
@@ -58,11 +73,7 @@
       "paths": [
         "apps/api/src/Modules/Devices/**",
         "apps/api/tests/UniOver.Modules.Devices.Tests/PcControl/**",
-        "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/**",
-        "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/TransportApp.cs",
-        "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/FakeAgent.cs",
-        "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/SseReader.cs",
-        "apps/api/tests/UniOver.IntegrationTests/Devices/Pairing/DevicesApp.cs"
+        "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/**"
       ]
     },
     {

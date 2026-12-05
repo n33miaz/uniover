@@ -25,8 +25,8 @@
 #     commit publicado precisa ter terminado com sucesso. Se o commit tem um pai só e mexe apenas em RELEASE_FILES, uma
 #     execução que testou o pai também vale (o commit de release só muda a versão); a mais recente entre as duas decide.
 #     Ausente, com falha, cancelada ou em andamento: o gate falha com ::error::, e o notify avisa.
-#   - o commit testado NÃO é o head_sha da execução: no horário (schedule) o head_sha é o da main, mas o checkout é o da
-#     develop. Quem diz o que foi testado é o job `tested commit <sha>` do nightly.yml (o sha fixado pelo job plan),
+#   - no horário (schedule), o head_sha da execução é da develop, a branch padrão. Quem diz o que foi testado é o job
+#     `tested commit <sha>` do nightly.yml (o sha do checkout fixado pelo job plan),
 #     lido pela API de jobs da execução. Execução sem esse job (de antes da mudança, ou cujo plan falhou) não conta:
 #     é não verificada e o gate falha fechado. As execuções de pull_request não valem: testam o merge do PR.
 #   - o gate olha as NIGHTLY_RUNS (padrão 50) execuções mais recentes de cada evento; um commit testado só além dessa

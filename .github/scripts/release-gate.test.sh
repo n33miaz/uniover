@@ -43,8 +43,8 @@ chmod +x "$work/bin/gh"
 REL=1111111111111111111111111111111111111111
 PARENT=2222222222222222222222222222222222222222
 OTHER=4444444444444444444444444444444444444444
-MAIN=9999999999999999999999999999999999999999
-RUN_HEAD="$MAIN"
+SCHEDULE_HEAD=9999999999999999999999999999999999999999
+RUN_HEAD="$SCHEDULE_HEAD"
 run_seq=0
 VERSION_FILES=$'VERSION\nmodules.json\nCHANGELOG.md\napps/web/package.json\napps/web/package-lock.json\napps/agent/pyproject.toml\napps/agent/uv.lock\napps/api/Directory.Build.props'
 
@@ -57,8 +57,8 @@ commit_fixture() {
 }
 
 # runs_fixture <commit testado ou -> <criação|evento|status|conclusão>...: execuções da Nightly que testaram <commit>.
-# O head_sha da execução é $RUN_HEAD (no horário é o da main, não o testado). Com `-` a execução não tem o job do commit
-# testado, como as de antes da mudança no nightly.yml.
+# O head_sha da execução é $RUN_HEAD, que por padrão representa o head da develop no agendamento.
+# Com `-` a execução não tem o job do commit testado, como as de antes da mudança no nightly.yml.
 runs_fixture() {
   local tested="$1" row created event status conclusion
   shift
@@ -235,11 +235,11 @@ reset_fixtures
 # shellcheck disable=SC2086
 commit_fixture "$PARENT 3333333333333333333333333333333333333333" $VERSION_FILES
 nightly false 'commit com dois pais não usa a Nightly do pai'
-# O head_sha da execução não diz o que foi testado: no horário é o da main e o checkout é o da develop.
+# O head_sha da execução agendada e o commit fixado no checkout da develop podem divergir.
 reset_fixtures
 rm -f "$fixtures/runs.json"
 runs_fixture "$PARENT" '2026-12-04T06:10:00Z|schedule|completed|success'
-nightly true 'agendada com head_sha da main que testou o pai publica'
+nightly true 'agendada com head_sha da develop que testou o pai publica'
 reset_fixtures
 rm -f "$fixtures/runs.json"
 RUN_HEAD="$REL" runs_fixture "$OTHER" '2026-12-04T06:10:00Z|schedule|completed|success'

@@ -38,6 +38,27 @@ export function offerFailureCause(error: unknown): ScreenFailureCause {
   return offerRefusalOf(error) ?? `offer-${pcFailureOf(error).kind}`;
 }
 
+/**
+ * O complemento do aviso de que o canal direto não abriu (sem ele a tela nem chega a ser pedida). Onde a causa tem o mesmo
+ * sentido nos dois, o texto é o da falha da tela; as recusas da API têm texto próprio.
+ */
+export function directOpenDetail(cause: Exclude<DirectOpenCause, DirectOfferRefusal>): string {
+  switch (cause) {
+    case 'start-timeout':
+      return $localize`:@@pc.screen.cause.direct-start:O PC não confirmou o canal direto a tempo.`;
+    case 'offer-session':
+      return $localize`:@@pc.screen.cause.direct-session:O servidor não reconheceu a sessão deste aparelho.`;
+    case 'offer-unavailable':
+      return $localize`:@@pc.screen.cause.direct-unavailable:O servidor está indisponível no momento.`;
+    case 'offer-failed':
+      return $localize`:@@pc.screen.cause.direct-offer:O pedido para abrir o canal direto não foi concluído.`;
+    case 'access-lost':
+      return $localize`:@@pc.screen.cause.direct-access:O acesso ao canal direto deste PC deixou de valer.`;
+    default:
+      return screenFailureDetail(cause);
+  }
+}
+
 /** O complemento do aviso de falha, para as causas que não são uma recusa da API (essas têm texto próprio). */
 export function screenFailureDetail(cause: ScreenFailureCause): string {
   switch (cause) {

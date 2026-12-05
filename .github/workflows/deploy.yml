@@ -6,7 +6,8 @@ name: Deploy
 #   param no gate, com a execução verde, sem migrar nem notificar. O workflow_dispatch passa sempre pelo gate.
 # - O gate também exige a Nightly verde no código publicado: a execução mais recente da Nightly que TESTOU o commit (ou o
 #   pai, se o commit só mexe nos arquivos que `scripts/release-version.mjs --prepare` escreve) precisa ter terminado com
-#   sucesso. O commit testado vem do job `tested commit <sha>` da execução, não do head_sha (no horário é o da main).
+#   sucesso. Em execuções agendadas, o head_sha é da develop, a branch padrão. O job `tested commit <sha>` identifica
+#   o commit testado.
 #   Execução sem esse job é não verificada (ADR 0029).
 #   Ausente, vermelha, cancelada ou em andamento, o gate falha e o notify avisa. Vale para push e workflow_dispatch;
 #   o ensaio do alerta não consulta a Nightly. Lê a API só com o GITHUB_TOKEN (actions: read).

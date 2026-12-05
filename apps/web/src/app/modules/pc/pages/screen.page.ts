@@ -35,6 +35,7 @@ import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
 import {
   ScreenFailureCause,
+  directOpenDetail,
   offerFailureCause,
   screenFailureCode,
   screenFailureDetail,
@@ -509,11 +510,12 @@ export class ScreenPage {
       top: clamp((relY / monitor.height) * 100),
     };
   });
-  /** A causa da última falha (só vale na fase `failed`). */
+  /** Sem o canal direto a tela não abre: o aviso diz o que falta ou por que ele não abriu. */
   protected readonly idleNotice = computed(() => {
     if (this.canOpen() || this.phase() !== 'idle') return null;
     return (
       this.refusalText(this.directBlock()) ??
+      this.directOpenText() ??
       $localize`:@@pc.screen.waitDirect:Aguardando o canal direto do PC na rede local.`
     );
   });
@@ -536,9 +538,28 @@ export class ScreenPage {
     return null;
   });
 
+  private directOpenText(): string | null {
+    const cause = this.direct.pcOpenFailure();
+    // A recusa que ainda vale chega por `directBlock`; uma que só restou aqui já foi retirada (a tela fechou desde então).
+    if (
+      cause === null ||
+      cause === 'forbidden' ||
+      cause === 'device-pending' ||
+      cause === 'device-denied' ||
+      cause === 'device-unknown'
+    ) {
+      return null;
+    }
+    const headline = $localize`:@@pc.screen.direct-failed:Não foi possível abrir o canal direto com o PC.`;
+    return `${headline} ${directOpenDetail(cause)}`;
+  }
+
   private failureText(cause: ScreenFailureCause | null): string {
     const refused = this.refusalText(cause);
     if (refused !== null) return refused;
+    // O canal caiu com a tela aberta e não volta: a causa da última tentativa diz mais que a queda.
+    const reopening = cause === 'direct-lost' ? this.directOpenText() : null;
+    if (reopening !== null) return reopening;
     const generic = $localize`:@@pc.screen.failed:Não foi possível mostrar a tela do PC.`;
     return cause === null ? generic : `${generic} ${screenFailureDetail(cause)}`;
   }

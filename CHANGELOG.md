@@ -1,5 +1,71 @@
 # Changelog
 
+## [0.81.1](https://github.com/n33miaz/uniover/compare/v0.81.0...v0.81.1) (2026-12-05)
+
+
+### Web 0.76.1
+
+#### Bug Fixes
+
+* **web:** persist theme bar color for pwa manifest
+* **web:** keep pending direct channel retry
+
+
+### Agent 0.65.1
+
+#### Bug Fixes
+
+* **agent:** offer lan and vpn candidates
+
+## [0.81.0](https://github.com/n33miaz/uniover/compare/v0.80.0...v0.81.0) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** select api parts for fixtures and renames
+
+
+### Devices 0.71.0
+
+#### Features
+
+* **agent:** recover after power outage
+
+#### Bug Fixes
+
+* **agent:** align screen channel with schemas
+* **web:** report pc screen failure codes
+* **web:** report direct channel open failures
+* **api:** record close on cancelled rtc offer
+
+
+### Web 0.76.0
+
+#### Features
+
+* **agent:** recover after power outage
+
+#### Bug Fixes
+
+* **web:** cancel stale direct retry on close
+* **web:** allow retry after pc forbidden offer
+* **web:** report direct channel open failures
+
+
+### Agent 0.65.0
+
+#### Features
+
+* **agent:** offer vpn range to direct peers
+* **agent:** recover after power outage
+
+#### Bug Fixes
+
+* **agent:** align screen channel with schemas
+* **agent:** offer vpn only in extra ranges
+* **agent:** wait for tray confirmation in slices
+* **agent:** finish tray wait before closing handle
+
 ## [0.80.0](https://github.com/n33miaz/uniover/compare/v0.79.1...v0.80.0) (2026-12-04)
 
 
