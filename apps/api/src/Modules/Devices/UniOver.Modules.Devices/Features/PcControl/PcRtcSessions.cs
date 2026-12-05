@@ -73,6 +73,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     private readonly Dictionary<Guid, PcRtcSession> _sessions = [];
     private readonly Dictionary<Guid, DateTimeOffset> _tombstones = [];
     private readonly Dictionary<Guid, (PcRtcSession Session, DateTimeOffset Until)> _closedTv = [];
+    private readonly Dictionary<Guid, DateTimeOffset> _consumedClosedTv = [];
     private readonly Dictionary<Guid, (Guid UserId, string AgentSlug, DateTimeOffset OpenedAt, DateTimeOffset Until)> _closedUsage = [];
 
     // Fechamentos com a trilha sendo gravada: o resto do registro já não vê a sessão (nem a soma da TV), mas os dados dela só saem depois
@@ -218,7 +219,28 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         if (session.TvId is not null)
         {
-            _closedTv[session.Id] = (session, time.GetUtcNow() + ClosedTvMemory);
+            var now = time.GetUtcNow();
+            if (_consumedClosedTv.TryGetValue(session.Id, out var consumedUntil))
+            {
+                if (consumedUntil > now)
+                {
+                    return;
+                }
+
+                _consumedClosedTv.Remove(session.Id);
+            }
+
+            if (_closedTv.TryGetValue(session.Id, out var existing))
+            {
+                if (existing.Until > now)
+                {
+                    return;
+                }
+
+                _closedTv.Remove(session.Id);
+            }
+
+            _closedTv[session.Id] = (session, now + ClosedTvMemory);
         }
     }
 
@@ -390,6 +412,17 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
+            var now = time.GetUtcNow();
+            if (_consumedClosedTv.TryGetValue(sessionId, out var consumedUntil))
+            {
+                if (consumedUntil > now)
+                {
+                    return null;
+                }
+
+                _consumedClosedTv.Remove(sessionId);
+            }
+
             if (!_closedTv.TryGetValue(sessionId, out var entry) || entry.Until <= time.GetUtcNow()
                 || !string.Equals(entry.Session.AgentSlug, agentSlug, StringComparison.Ordinal)
                 || !_closingTv.Add(sessionId))
@@ -405,6 +438,17 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
+            var now = time.GetUtcNow();
+            foreach (var expired in _consumedClosedTv.Where(p => p.Value <= now).Select(p => p.Key).ToList())
+            {
+                _consumedClosedTv.Remove(expired);
+            }
+
+            if (_closedTv.TryGetValue(sessionId, out var entry))
+            {
+                _consumedClosedTv[sessionId] = entry.Until;
+            }
+
             _closedTv.Remove(sessionId);
             _closingTv.Remove(sessionId);
         }
