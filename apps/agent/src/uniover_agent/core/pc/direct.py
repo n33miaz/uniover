@@ -339,8 +339,6 @@ class _ScreenViewing:
     # Quando a última sessão dela acabou (nulo enquanto uma está aberta).
     ended: float | None = None
     expiry: asyncio.TimerHandle | None = None
-    # A sessão em curso nasceu já parada pelo dono: ela só avisa o app, que não renova.
-    held: bool = False
 
 
 def _unbound_submit(command: Command, on_result: Callable[[CommandResult], None] | None) -> None:
@@ -732,9 +730,7 @@ class PcDirectService:
         deadline = asyncio.timeout(self._settings.accept_timeout_seconds)
         try:
             async with deadline:
-                answer = await peer.accept_offer(
-                    sdp, token, ttl_seconds, lifetime, viewing=viewing
-                )
+                answer = await peer.accept_offer(sdp, token, ttl_seconds, lifetime, viewing=viewing)
             if self._screen is not screen:
                 raise DirectRefused(REFUSED_CLOSED, self._interrupted_reason(disconnects))
         except (Exception, asyncio.CancelledError) as error:
@@ -793,24 +789,24 @@ class PcDirectService:
                 hold = _keep_nothing(viewing_id)
             current = _ScreenViewing(viewing_id, parent, device, hold)
             self._viewing = current
-        try:
-            current.held = current.hold.asked()
-        except Exception:
-            current.held = False
         owner = self._current
         name = owner.device_name if owner is not None and owner.device_id == device else None
         return ScreenViewing(current.id, name)
 
-    def _end_viewing(self) -> None:
+    def _end_viewing(self, *, stop_reported: bool) -> None:
         """A sessão de tela acabou: a visualização espera a renovação por um instante e se solta."""
         current = self._viewing
         if current is None or current.ended is not None:
             return
-        if current.held:
-            # Esta sessão só levou o aviso da parada: o app não renova, e o próximo pedido é do
-            # usuário, que começa outra visualização (sem herdar a parada já entregue).
-            self._release_viewing()
-            return
+        if stop_reported:
+            try:
+                if current.hold.asked():
+                    self._release_viewing()
+                    return
+            except Exception as error:
+                _log.debug(
+                    "não foi possível consultar o pedido de parar a tela (%s)", type(error).__name__
+                )
         current.ended = self._monotonic()
         try:
             loop = asyncio.get_running_loop()
@@ -887,19 +883,6 @@ class PcDirectService:
             # Quem viu a falha já a registrou; a tela ainda precisa ser encerrada e avisada.
             _log.warning("tela do PC encerrada com falha (%s)", type(error).__name__)
             reason = REASON_FAILED
-        else:
-            current = self._viewing
-            # Só a sessão que entregou o `stopped` gasta a parada; a que saiu pelo prazo de vida
-            # (com o pedido chegando depois da última consulta) a deixa para a renovação.
-            if current is not None and peer.stop_reported():
-                try:
-                    if current.hold.asked():
-                        current.held = True
-                except Exception as error:
-                    _log.debug(
-                        "não foi possível consultar o pedido de parar a tela (%s)",
-                        type(error).__name__,
-                    )
         if self._screen is screen:
             self._stop_screen(session_id)
             with contextlib.suppress(Exception):
@@ -917,7 +900,7 @@ class PcDirectService:
                 if not session.closed:
                     self._release_drag(session)
             self._remember_closed(screen[0])
-            self._end_viewing()
+            self._end_viewing(stop_reported=screen[1].stop_reported())
             screen[1].stop()
             self._screen_exit = asyncio.create_task(screen[1].wait())
 

@@ -10,6 +10,7 @@ import mmap
 import sys
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
@@ -33,7 +34,7 @@ from uniover_agent.adapters.pc_screen_presence import (
 from uniover_agent.adapters.pc_screen_process import ScreenProcess
 from uniover_agent.adapters.pc_screen_worker import Capture, Offer, Probes, ScreenSession
 from uniover_agent.core.pc.devices import DeviceDecision
-from uniover_agent.core.pc.direct import DirectSettings
+from uniover_agent.core.pc.direct import DirectRefused, DirectSettings
 from uniover_agent.core.tray_model import VIEWER_TOOLTIP_LIMIT, TrayInputs, view_of
 from uniover_agent.ports.pc_direct import ScreenViewing
 
@@ -153,6 +154,38 @@ async def test_a_renewal_inherits_a_stop_asked_while_the_previous_session_was_li
     assert keeper.released == []
 
 
+@pytest.mark.parametrize("reason", ["peer_failed", "accept_timeout"])
+async def test_a_failed_renewal_keeps_the_stop_for_the_next_offer(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper], monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    stopped = viewing_of(screens[0])
+    keeper.asked.add(stopped.id)
+    await lab.service.close("tela-1")
+
+    offers: list[ScreenViewing] = []
+
+    async def fail_offer(*args: object, viewing: ScreenViewing) -> str:
+        offers.append(viewing)
+        if reason == "accept_timeout":
+            await asyncio.Event().wait()
+        raise RuntimeError
+
+    lab.service._settings = replace(lab.service._settings, accept_timeout_seconds=0.02)
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeScreen, "accept_offer", fail_offer)
+        with pytest.raises(DirectRefused) as refusal:
+            await screen_offer(lab, "tela-2")
+    assert offers == [stopped]
+    assert refusal.value.reason == reason
+    assert keeper.released == []
+
+    await screen_offer(lab, "tela-3")
+    assert viewing_of(screens[2]) == stopped
+    assert keeper.kept == [stopped.id]
+
+
 async def test_a_reported_stop_releases_the_hold_before_the_next_offer(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
 ) -> None:
@@ -243,6 +276,7 @@ async def test_asking_again_right_after_the_stop_starts_a_fresh_viewing(
     keeper.asked.add(stopped.id)
     await lab.service.close("tela-1")
     await screen_offer(lab, "tela-2")  # a renovação parada: só avisa o app
+    screens[1].reported = True
     await lab.service.close("tela-2")
     assert keeper.released == [stopped.id]
 
@@ -372,12 +406,17 @@ async def test_the_owner_stop_tells_the_app_and_closes_without_another_frame() -
     assert texts(channel.sent).count({"k": "s.state", "state": "stopped"}) == 1
 
 
-@pytest.mark.parametrize(("stop", "delivered"), [(STOP_OWNER, True), (STOP_TRAY, False)])
+@pytest.mark.parametrize(
+    ("stop", "buffered", "delivered"),
+    [(STOP_OWNER, 0, True), (STOP_OWNER, 1, False), (STOP_TRAY, 0, False)],
+    ids=["drained", "drain-timeout", "tray-closed"],
+)
 async def test_the_worker_tells_the_agent_only_when_the_owner_stop_reached_the_app(
-    monkeypatch: pytest.MonkeyPatch, stop: str, delivered: bool
+    monkeypatch: pytest.MonkeyPatch, stop: str, buffered: int, delivered: bool
 ) -> None:
     screen, channel = session("192.168.1.6")
     screen.peer.close = AsyncMock()
+    channel.bufferedAmount = buffered
 
     async def answer(_sdp: str) -> str:
         return "resposta"
@@ -396,6 +435,9 @@ async def test_the_worker_tells_the_agent_only_when_the_owner_stop_reached_the_a
 
     assert replies[0] == {"sdp": "resposta"}
     assert ({"k": STOP_DELIVERED} in replies) is delivered
+    if stop == STOP_OWNER:
+        assert texts(channel.sent) == [{"k": "s.state", "state": "stopped"}]
+        assert await screen.report_state("stopped") is delivered
     if delivered:
         assert replies[-1] == {"k": STOP_DELIVERED}
 
@@ -403,7 +445,15 @@ async def test_the_worker_tells_the_agent_only_when_the_owner_stop_reached_the_a
 async def test_an_owner_stop_on_an_open_channel_is_reported_as_delivered() -> None:
     screen, channel = session("192.168.1.6")
 
-    assert await screen.report_state("stopped") is True
+    channel.bufferedAmount = 1
+    notice = asyncio.create_task(screen.report_state("stopped"))
+    await until(lambda: bool(channel.sent))
+    assert not notice.done()
+    assert not screen.closed.is_set()
+
+    channel.bufferedAmount = 0
+    channel.handlers["bufferedamountlow"]()
+    assert await asyncio.wait_for(notice, timeout=2) is True
     assert channel.sent == [json.dumps({"k": "s.state", "state": "stopped"})]
     assert screen.closed.is_set()
 
