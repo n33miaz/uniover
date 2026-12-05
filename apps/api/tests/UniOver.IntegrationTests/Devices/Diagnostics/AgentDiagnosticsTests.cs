@@ -5,9 +5,13 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using UniOver.BuildingBlocks.Persistence;
+using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.Diagnostics;
 using UniOver.SharedKernel;
 
 namespace UniOver.IntegrationTests.Devices.Diagnostics;
@@ -151,15 +155,62 @@ public sealed class AgentDiagnosticsTests(PostgresFixture postgres)
     [Fact]
     public async Task RetentionByTimeAlsoAppliesToAnAgentThatStoppedReporting()
     {
-        await using var app = await TransportApp.StartAsync(postgres);
+        var gate = new PurgeGate();
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions
+        {
+            ExtraSettings = new Dictionary<string, string?> { ["AuditPurge:FirstRunDelayMinutes"] = "10" },
+            ConfigureServices = services => services.AddSingleton(gate.Job),
+        });
         await using var agent = await app.ConnectAsync();
         await agent.SendTextAsync(agent.Envelope("agent.diagnostics.v1", Batch(Event(Guid.NewGuid(), app.App.Time.GetUtcNow(), detail: "abandonado"))));
         await WaitForCountAsync(app, 1);
 
-        // Nenhum lote novo: só o tempo passa, e a limpeza periódica do servidor apaga o vencido.
-        app.App.Time.Advance(TimeSpan.FromDays(8));
+        // Pior ordem possível, fixada de propósito: o relógio falso anda de temporizador em temporizador, então a rodada
+        // periódica acorda nos 10 minutos e lê a hora enquanto o resto dos 8 dias ainda não passou. A trava (última limpeza
+        // da fila) segura essa rodada até o avanço terminar; a espera seguinte dela fica para depois dos 8 dias.
+        await TransportApp.WaitUntilAsync(() =>
+        {
+            if (!gate.Entered)
+            {
+                app.App.Time.Advance(TimeSpan.FromMinutes(1));
+            }
 
-        await TransportApp.WaitUntilAsync(async () => await CountAsync(app) == 0, "a limpeza periódica apagar o vencido sem novo envio");
+            return gate.Entered;
+        }, "a rodada periódica começar");
+        app.App.Time.Advance(TimeSpan.FromDays(8));
+        gate.Release();
+
+        // Por isso a rodada é chamada aqui, com o relógio parado nos 8 dias, no mesmo serviço e com a mesma lista de
+        // limpezas da aplicação. O agendamento (primeira espera e intervalo) é provado em RetentionTests.
+        var results = await app.App.Services.GetRequiredService<AuditPurgeService>().RunOnceAsync(Ct);
+
+        results.Single(r => r.Name == DiagnosticsRetentionRegistration.JobName).Succeeded.Should().BeTrue();
+        (await CountAsync(app)).Should().Be(0, "a limpeza periódica apaga o vencido sem novo envio");
+    }
+
+    /// <summary>Limpeza extra, a última da fila: só a primeira chamada fica presa até <see cref="Release"/>.</summary>
+    private sealed class PurgeGate
+    {
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+
+        public PurgeGate() => Job = new AuditPurgeJob("test_gate", async (_, cancellationToken) =>
+        {
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                _entered.TrySetResult();
+                await _released.Task.WaitAsync(FakeAgent.Patience, cancellationToken);
+            }
+
+            return 0L;
+        });
+
+        public AuditPurgeJob Job { get; }
+
+        public bool Entered => _entered.Task.IsCompleted;
+
+        public void Release() => _released.TrySetResult();
     }
 
     [Fact]
