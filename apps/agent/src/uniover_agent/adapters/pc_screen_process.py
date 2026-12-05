@@ -83,8 +83,11 @@ class ScreenProcess:
         self,
         record: Callable[[str, str, str], None] | None = None,
         extra_ranges: ExtraRanges = (),
+        stdout_drain_seconds: float = 1.0,
     ) -> None:
         self._record = record
+        # Quanto a leitura da saída ainda espera depois que o processo sai.
+        self._stdout_drain_seconds = stdout_drain_seconds
         # As faixas extras já validadas na leitura da configuração; vão na mensagem de início do
         # worker, que as aplica na própria checagem de endereço (a mesma regra do canal direto).
         self._extra_ranges = extra_ranges
@@ -265,7 +268,10 @@ class ScreenProcess:
 
     async def _finish_stdout(self) -> None:
         if self._stdout_task is not None:
-            # `asyncio.wait` não repassa o cancelamento de uma leitura ainda não iniciada.
+            # O processo já saiu: a leitura só termina o que ficou na saída, e nada a segura além
+            # do prazo. `asyncio.wait` não repassa o cancelamento de uma leitura ainda não iniciada.
+            await asyncio.wait([self._stdout_task], timeout=self._stdout_drain_seconds)
+            self._stdout_task.cancel()
             await asyncio.wait([self._stdout_task])
 
     async def _drain_stdout(self) -> None:
@@ -279,7 +285,9 @@ class ScreenProcess:
                 with contextlib.suppress(ValueError, TypeError):
                     data = json.loads(line)
                     if isinstance(data, dict) and data.get("k") == "error":
-                        self._report_worker_error(data, startup=False)
+                        # Depois da parada, a saída só é lida pelo aviso de entrega.
+                        if not self._stopped:
+                            self._report_worker_error(data, startup=False)
                     elif isinstance(data, dict) and data.get("k") == STOP_DELIVERED:
                         self._stop_reported = True
 
@@ -294,8 +302,8 @@ class ScreenProcess:
                 process.stdin.close()
             with contextlib.suppress(ProcessLookupError):
                 process.terminate()
-        if self._stdout_task is not None:
-            self._stdout_task.cancel()
+        # A leitura da saída continua: a API pode fechar antes de o agente ler o aviso `stopped`
+        # que o processo já deixou ali; `wait` a encerra.
 
     def stop_reported(self) -> bool:
         return self._stop_reported

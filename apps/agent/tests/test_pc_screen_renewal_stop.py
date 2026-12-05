@@ -254,6 +254,82 @@ async def test_a_reported_stop_with_no_renewal_is_released_after_the_grace(
     assert viewing_of(screens[1]).id != first.id
 
 
+def report_on_exit(screen: FakeScreen) -> None:
+    """A linha `stopped` ainda estava na saída do processo quando a API fechou a sessão: o agente
+    só a lê depois da parada."""
+    stop = screen.stop
+
+    def stop_then_read() -> None:
+        stop()
+        screen.reported = True
+
+    screen.stop = stop_then_read  # type: ignore[method-assign]
+
+
+async def test_an_api_close_ahead_of_the_stopped_line_still_counts_the_stop(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    """O app ouviu o aviso e fechou pela API antes de o agente ler a linha `stopped`: o pedido
+    espera só a janela curta da renovação, e não o prazo inteiro."""
+    lab, screens, keeper = viewing_lab
+    lab.service._settings = replace(lab.service._settings, screen_renewal_seconds=5.0)
+    await screen_offer(lab, "tela-1")
+    first = viewing_of(screens[0])
+    keeper.asked.add(first.id)
+    report_on_exit(screens[0])
+
+    await lab.service.close("tela-1")
+    await settle()
+    assert keeper.released == []
+
+    await asyncio.sleep(_STOP_GRACE + 0.2)
+    assert keeper.released == [first.id]
+    await screen_offer(lab, "tela-2")
+    assert viewing_of(screens[1]).id != first.id
+
+
+async def test_a_renewal_whose_stopped_line_trails_the_api_close_releases_the_hold(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    first = viewing_of(screens[0])
+    keeper.asked.add(first.id)
+    screens[0].reported = True
+    screens[0].stopped.set()
+    await settle()
+    await screen_offer(lab, "tela-2")  # a renovação repete o aviso, e o app o ouve
+    report_on_exit(screens[1])
+
+    await lab.service.close("tela-2")
+    await settle()
+    assert keeper.released == [first.id]
+
+
+async def test_a_renewal_whose_screen_process_cannot_start_keeps_the_stop(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    first = viewing_of(screens[0])
+    keeper.asked.add(first.id)
+    await lab.service.close("tela-1")
+
+    factory = lab.service._screen_factory
+
+    def broken() -> FakeScreen:
+        raise OSError
+
+    lab.service._screen_factory = broken
+    with pytest.raises(OSError):
+        await screen_offer(lab, "tela-2")
+    lab.service._screen_factory = factory
+
+    await screen_offer(lab, "tela-3")
+    assert viewing_of(screens[1]).id == first.id
+    assert keeper.released == []
+
+
 async def test_a_stop_after_the_last_poll_of_a_session_that_ran_out_reaches_the_renewal(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
 ) -> None:
@@ -584,6 +660,30 @@ async def test_the_screen_process_knows_whether_the_stop_was_delivered(
     await process.accept_offer("sdp", "token", 10, 60)
     await process.wait()
     assert process.stop_reported() is reported
+
+
+async def test_the_screen_process_still_reads_the_stop_line_when_closed_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A API fechou antes da leitura: o processo é encerrado na hora, mas a linha `stopped` que ele
+    já deixou na saída ainda é lida, e o erro que vier depois da parada não vai ao registro."""
+    records: list[tuple[str, str, str]] = []
+    fake = FakeSubprocess(
+        stdout_lines=[
+            b'{"sdp": "resposta-sdp"}\n',
+            b'{"k": "error", "code": "capture_error"}\n',
+            b'{"k": "stopped"}\n',
+        ]
+    )
+    patch_worker_process(monkeypatch, fake)
+    process = ScreenProcess(record=lambda *entry: records.append(entry))
+    await process.accept_offer("sdp", "token", 10, 60)
+
+    process.stop()
+    assert fake.terminated
+    await process.wait()
+    assert process.stop_reported() is True
+    assert records == []
 
 
 async def test_a_vanished_tray_closes_without_claiming_the_owner_stopped() -> None:
