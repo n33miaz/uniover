@@ -14918,6 +14918,8 @@ export interface components {
       id: string;
       name: string;
       platform: string;
+      /** Format: uuid */
+      replacedAgentId?: null | string;
       slug: string;
     };
     ApproveQrLoginRequest: {
@@ -16536,6 +16538,7 @@ export interface components {
     StartPairingRequest: {
       agentName: null | string;
       agentVersion: null | string;
+      machineHash?: null | string;
       platform: null | string;
     };
     StartPairingResponse: {

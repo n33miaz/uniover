@@ -118,6 +118,9 @@ public static class TvModule
         // O uso do canal direto chega pela outbox do Devices (o tipo é registrado lá) e vai direto à trilha, uma vez por evento.
         services.AddScoped<IIntegrationEventHandler<TvDirectUsed>, TvDirectUsedHandler>();
 
+        // A reinstalação no mesmo PC (ADR 0030) chega pela outbox do Devices: a TV do agente antigo passa ao novo.
+        services.AddScoped<IIntegrationEventHandler<UniOver.Modules.Devices.Contracts.Pairing.AgentReplaced>, AgentReplacedHandler>();
+
         // Auditoria: os comandos da TV são uma fonte da trilha do administrador. A retenção (30 dias) roda no banco; a aplicação só chama a função.
         services.AddScoped<IAuditSource, TvAuditSource>();
         services.AddScoped<IPersonUsageSource, TvUsageSource>();

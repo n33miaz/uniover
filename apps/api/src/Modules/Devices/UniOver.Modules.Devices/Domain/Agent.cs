@@ -28,6 +28,12 @@ public sealed class Agent
 
     public Guid PairedBy { get; private set; }
 
+    /// <summary>
+    /// Identidade do PC dita pelo agente no pareamento (ADR 0030); nula nos agentes anteriores. Não é credencial: só ajuda
+    /// a achar o agente antigo do mesmo PC quando o dono aprova a reinstalação.
+    /// </summary>
+    public string? MachineHash { get; private set; }
+
     public DateTimeOffset? RevokedAt { get; private set; }
 
     public Guid? RevokedBy { get; private set; }
@@ -52,7 +58,8 @@ public sealed class Agent
     public DateTimeOffset? PresenceIssuedAt { get; private set; }
 
     /// <summary>O id é decidido por quem cria porque a aprovação o grava também no pareamento.</summary>
-    public static Agent Create(Guid id, string slug, string name, string platform, Guid pairedBy, DateTimeOffset now)
+    public static Agent Create(
+        Guid id, string slug, string name, string platform, Guid pairedBy, DateTimeOffset now, string? machineHash = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (!AgentSlug.IsValid(slug))
@@ -68,6 +75,7 @@ public sealed class Agent
             Platform = platform,
             CreatedAt = now,
             PairedBy = pairedBy,
+            MachineHash = machineHash,
         };
     }
 

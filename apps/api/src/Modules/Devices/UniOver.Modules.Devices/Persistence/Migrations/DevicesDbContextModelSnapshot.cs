@@ -198,6 +198,11 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("MachineHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("machine_hash");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -714,6 +719,11 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                     b.Property<DateTimeOffset?>("LastPolledAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_polled_at");
+
+                    b.Property<string>("MachineHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("machine_hash");
 
                     b.Property<string>("Platform")
                         .IsRequired()

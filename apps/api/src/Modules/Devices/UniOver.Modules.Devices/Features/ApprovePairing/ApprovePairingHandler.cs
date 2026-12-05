@@ -2,8 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using UniOver.BuildingBlocks.Messaging;
+using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.Tokens;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
 using UniOver.Modules.Identity.Contracts;
@@ -33,7 +35,8 @@ internal sealed record ApprovePairingCommand(
     bool OwnTvOnly = false,
     bool CreateTv = true);
 
-internal sealed record ApprovedAgent(Guid Id, string Slug, string Name, string Platform);
+/// <param name="ReplacedAgentId">O agente antigo do mesmo PC que esta aprovação revogou (ADR 0030); nulo sem substituição.</param>
+internal sealed record ApprovedAgent(Guid Id, string Slug, string Name, string Platform, Guid? ReplacedAgentId = null);
 
 internal enum ApprovalFailure
 {
@@ -61,8 +64,13 @@ internal sealed class ApprovePairingHandler(
     IPairedTvRegistrar tvs,
     PairingAuditWriter audit,
     TimeProvider time,
-    ISystemSettings settings)
+    ISystemSettings settings,
+    IAgentPresenceReader? presence = null,
+    IDeviceTokenCache? tokens = null)
 {
+    /// <summary>Motivo gravado no agente antigo quando o novo, do mesmo PC, o substitui.</summary>
+    public const string ReplacedReason = "replaced";
+
     private const string UniqueViolation = "23505";
     private const int SlugAttempts = 5;
 
@@ -84,7 +92,7 @@ internal sealed class ApprovePairingHandler(
             var baseSlug = name == pairing.RequestedName ? pairing.RequestedSlug : AgentSlug.Derive(name);
             var slug = await FreeSlugAsync(baseSlug, cancellationToken);
 
-            var agent = Agent.Create(IdGenerator.NewId(), slug, name, pairing.Platform, command.UserId, now);
+            var agent = Agent.Create(IdGenerator.NewId(), slug, name, pairing.Platform, command.UserId, now, pairing.MachineHash);
             pairing.Approve(now, command.UserId, name, agent.Id);
             db.Agents.Add(agent);
             audit.Add(PairingEvents.Approved, command.Client, agentId: agent.Id, pairingId: pairing.Id, userId: command.UserId);
@@ -92,10 +100,22 @@ internal sealed class ApprovePairingHandler(
             // Mesma transação do SaveChanges: o agente e o evento saem juntos ou nenhum dos dois sai.
             await events.PublishAsync(new AgentPaired(IdGenerator.NewId(), now, agent.Id, agent.Slug), cancellationToken);
 
+            // Reinstalação no mesmo PC (ADR 0030): o antigo é revogado junto, e a trilha liga a revogação a este pareamento.
+            var replaced = await ReplacedAgentAsync(command.UserId, pairing, name, now, cancellationToken);
+            if (replaced is not null)
+            {
+                replaced.Revoke(now, command.UserId, ReplacedReason);
+                audit.Add(PairingEvents.AgentRevoked, command.Client, agentId: replaced.Id, pairingId: pairing.Id, userId: command.UserId);
+                await events.PublishAsync(new AgentRevoked(IdGenerator.NewId(), now, replaced.Id, replaced.Slug), cancellationToken);
+                await events.PublishAsync(
+                    new AgentReplaced(IdGenerator.NewId(), now, replaced.Id, replaced.Slug, agent.Id, agent.Slug, command.UserId),
+                    cancellationToken);
+            }
+
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             try
             {
-                if (command.OwnTvOnly && await GuestLimitReachedAsync(command.UserId, cancellationToken))
+                if (command.OwnTvOnly && await GuestLimitReachedAsync(command.UserId, replaced is not null, cancellationToken))
                 {
                     // Nada foi gravado ainda: limpar o contexto e sair desfaz a transação inteira.
                     db.ChangeTracker.Clear();
@@ -106,7 +126,8 @@ internal sealed class ApprovePairingHandler(
                 // estado algum e a tentativa seguinte continua limpa; o commit só acontece depois dos dois schemas.
                 await db.SaveChangesAsync(cancellationToken);
                 Action? afterCommit = null;
-                if (command.CreateTv)
+                // Na substituição a TV não nasce de novo: a do agente antigo passa ao novo pelo AgentReplaced.
+                if (command.CreateTv && replaced is null)
                 {
                     afterCommit = await tvs.RegisterAsync(
                         command.OwnTvOnly
@@ -120,7 +141,13 @@ internal sealed class ApprovePairingHandler(
                 await transaction.CommitAsync(cancellationToken);
                 // Só agora o que o módulo TV gravou na outbox dele está visível: é a hora de acordar a entrega.
                 afterCommit?.Invoke();
-                return ApprovalResult.Approved(new ApprovedAgent(agent.Id, agent.Slug, agent.Name, agent.Platform));
+                if (replaced is not null)
+                {
+                    // Também direto, como na revogação manual: o token antigo não sobrevive aos segundos da entrega do evento.
+                    tokens?.Invalidate(replaced.Id);
+                }
+
+                return ApprovalResult.Approved(new ApprovedAgent(agent.Id, agent.Slug, agent.Name, agent.Platform, replaced?.Id));
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -140,12 +167,37 @@ internal sealed class ApprovePairingHandler(
     /// O convidado já tem o teto de computadores ativos? Dentro da transação e sob um bloqueio por conta: duas aprovações
     /// simultâneas do mesmo convidado se enfileiram em vez de passarem juntas pelo limite.
     /// </summary>
-    private async Task<bool> GuestLimitReachedAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task<bool> GuestLimitReachedAsync(Guid userId, bool replacing, CancellationToken cancellationToken)
     {
         var lockKey = $"uniover:pair-own:{userId:N}";
         await db.Database.ExecuteSqlInterpolatedAsync($"select pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
         var active = await db.Agents.CountAsync(a => a.PairedBy == userId && a.RevokedAt == null, cancellationToken);
-        return active >= await settings.MaxComputersPerGuestAsync(cancellationToken);
+        // Quem substitui o próprio PC não ganha computador a mais: o antigo sai na mesma transação.
+        return active - (replacing ? 1 : 0) >= await settings.MaxComputersPerGuestAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// O agente antigo do mesmo PC que este pareamento substitui (ADR 0030), já rastreado para a revogação, ou nulo. Só entre os
+    /// agentes ativos da conta de quem aprova; sem a presença não há como saber se ele está desligado, e então nada é trocado.
+    /// Desligado é sem sessão há pelo menos a graça de reconexão: logo depois de a API subir (ou de a instância trocar), quem ainda
+    /// não voltou conta como ligado.
+    /// </summary>
+    private async Task<Agent?> ReplacedAgentAsync(
+        Guid userId, PairingRequest pairing, string name, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (presence is null || !AgentTakeover.IsValidMachineHash(pairing.MachineHash))
+        {
+            return null;
+        }
+
+        var own = await db.Agents.Where(a => a.PairedBy == userId && a.RevokedAt == null).ToListAsync(cancellationToken);
+        var chosen = AgentTakeover.Choose(
+            pairing.MachineHash,
+            name,
+            pairing.Platform,
+            own.Select(a => new TakeoverCandidate(
+                a.Id, a.Name, a.Platform, a.MachineHash, presence.OfflineSince(a.Slug) is not { } since || now - since < presence.ReconnectGrace)));
+        return own.SingleOrDefault(a => a.Id == chosen);
     }
 
     /// <summary>O slug pedido se estiver livre; senão o primeiro sufixo livre (<c>-2</c>, <c>-3</c>...).</summary>

@@ -58,6 +58,9 @@ public sealed class PairingRequest
 
     public string AgentVersion { get; private set; } = string.Empty;
 
+    /// <summary>Identidade do PC que o agente mandou (ADR 0030); nula no agente anterior.</summary>
+    public string? MachineHash { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset ExpiresAt { get; private set; }
@@ -86,7 +89,8 @@ public sealed class PairingRequest
         string platform,
         string agentVersion,
         DateTimeOffset now,
-        TimeSpan validFor)
+        TimeSpan validFor,
+        string? machineHash = null)
     {
         ArgumentNullException.ThrowIfNull(deviceCodeHash);
         ArgumentException.ThrowIfNullOrWhiteSpace(userCode);
@@ -104,6 +108,7 @@ public sealed class PairingRequest
             RequestedSlug = requestedSlug,
             Platform = platform,
             AgentVersion = agentVersion,
+            MachineHash = machineHash,
             CreatedAt = now,
             ExpiresAt = now + validFor,
         };

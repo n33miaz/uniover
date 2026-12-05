@@ -19,7 +19,8 @@ internal sealed record ApprovePairingRequest(string? UserCode, string? Name, str
 /// <summary>O convidado só diz qual código aprova e como chamar o computador e a TV dele: nunca quem mais a vê.</summary>
 internal sealed record ApproveOwnPairingRequest(string? UserCode, string? Name, string? TvName);
 
-internal sealed record ApprovePairingResponse(Guid Id, string Slug, string Name, string Platform);
+/// <param name="ReplacedAgentId">O agente antigo do mesmo PC que a aprovação revogou e cuja TV passa a este (ADR 0030); nulo sem troca.</param>
+internal sealed record ApprovePairingResponse(Guid Id, string Slug, string Name, string Platform, Guid? ReplacedAgentId = null);
 
 internal static class ApprovePairingEndpoint
 {
@@ -167,7 +168,8 @@ internal static class ApprovePairingEndpoint
 
     private static IResult Respond(ApprovalResult result) => result switch
     {
-        { Agent: { } agent } => TypedResults.Ok(new ApprovePairingResponse(agent.Id, agent.Slug, agent.Name, agent.Platform)),
+        { Agent: { } agent } => TypedResults.Ok(
+            new ApprovePairingResponse(agent.Id, agent.Slug, agent.Name, agent.Platform, agent.ReplacedAgentId)),
         { Failure: ApprovalFailure.GuestLimitReached } => PairingProblems.GuestLimit(),
         _ => PairingProblems.NotFound(),
     };
