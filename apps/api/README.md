@@ -81,6 +81,29 @@ O módulo precisa ter uma fábrica de design-time (`ModuleDesignTimeFactory<T>`)
 `generated_code = true`: sem ele a análise recusa o namespace de bloco que o `dotnet ef` gera e o build com
 `-warnaserror` falha.
 
+**Recriar uma restrição** (`CHECK` ou chave estrangeira) sem bloquear a leitura. O `dotnet ef` gera
+`DropCheckConstraint` + `AddCheckConstraint`, que confere todas as linhas com a tabela sob bloqueio exclusivo.
+Troque o par, no `Up`, por duas migrations: a primeira recria com `NOT VALID` (só as gravações novas são
+conferidas) e a segunda valida as linhas antigas, o que deixa ler e gravar. O EF faz um commit por migration,
+então o bloqueio da primeira já acabou quando a segunda roda.
+
+```csharp
+// primeira migration
+migrationBuilder.Sql("""
+    ALTER TABLE esquema.tabela DROP CONSTRAINT ck_nome;
+    ALTER TABLE esquema.tabela ADD CONSTRAINT ck_nome CHECK (...) NOT VALID;
+    """);
+
+// segunda migration
+migrationBuilder.Sql("ALTER TABLE esquema.tabela VALIDATE CONSTRAINT ck_nome;");
+```
+
+Numa migration só também vale, com o `VALIDATE` em um `Sql(..., suppressTransaction: true)` próprio e todo
+`DROP` com `IF EXISTS`: o que veio antes fica gravado mesmo se a validação falhar, e o `Up` roda de novo na
+tentativa seguinte. Por isso, nesse formato, nada antes do `VALIDATE` pode falhar ao repetir (a checagem só
+confere os `DROP`). `MigrationLockRulesTests` cobra a regra de toda migration nova; as anteriores já foram
+aplicadas e ficam como estão.
+
 Scripts em `scripts/` (rode a partir de `apps/api`):
 
 - `build-bundles.sh` (ou `build-bundles.ps1`): gera **um migration bundle por módulo** que tenha
