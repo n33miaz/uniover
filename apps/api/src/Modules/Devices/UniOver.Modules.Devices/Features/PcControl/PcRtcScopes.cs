@@ -51,6 +51,31 @@ internal static class PcRtcScopeNames
     }
 }
 
+/// <summary>As decisões puras sobre o conjunto de escopos de uma oferta, já com os fatos conferidos pelo chamador.</summary>
+internal static class PcRtcOfferScopes
+{
+    /// <summary>O escopo da TV só vai a quem declara <c>tv.rtc.v1</c>; sem ele a TV sai do conjunto (e do id) e segue pela nuvem.</summary>
+    public static (PcRtcScopes Granted, Guid? TvId) WithoutUnsupportedTv(PcRtcScopes granted, Guid? tvId, bool targetHasTvCapability) =>
+        granted.HasFlag(PcRtcScopes.Tv) && !targetHasTvCapability
+            ? (granted & ~PcRtcScopes.Tv, null)
+            : (granted, tvId);
+
+    /// <summary>
+    /// A aprovação do aparelho é só do controle do PC: quando a oferta também leva a TV, o PC sai do conjunto e a TV segue;
+    /// sem a TV, a oferta é recusada (<c>Refused</c>) e o conjunto não muda.
+    /// </summary>
+    public static (PcRtcScopes Granted, bool WithPc, bool Refused) AfterDeviceRefusal(PcRtcScopes granted, bool withPc) =>
+        granted.HasFlag(PcRtcScopes.Tv)
+            ? (granted & ~PcRtcScopes.Pc, false, false)
+            : (granted, withPc, true);
+
+    /// <summary>O PC entra no conjunto se for o único alvo ou o mesmo agente já escolhido pela TV; a tela entra no lugar do PC.</summary>
+    public static bool PcJoinsTarget(string? targetSlug, string pcSlug) =>
+        targetSlug is null || string.Equals(pcSlug, targetSlug, StringComparison.Ordinal);
+
+    public static PcRtcScopes PcGrant(bool isScreen) => isScreen ? PcRtcScopes.Screen : PcRtcScopes.Pc;
+}
+
 /// <summary>
 /// A regra única de "a pessoa ainda pode levar isto pelo canal deste PC": a oferta a usa depois de o agente aceitar, e o reconcile a usa
 /// para cada sessão que o agente diz ter aberto. Escopo a escopo: o PC é o módulo <c>module:pc</c> E o computador da própria pessoa; a TV

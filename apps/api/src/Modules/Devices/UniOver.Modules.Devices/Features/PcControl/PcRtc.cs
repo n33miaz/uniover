@@ -167,10 +167,10 @@ internal sealed partial class PcRtcHandler(
         {
             allowed = true;
             var pc = await resolver.ResolveAsync(userId, cancellationToken);
-            if (pc is not null && (target is null || string.Equals(pc.Slug, target.Slug, StringComparison.Ordinal)))
+            if (pc is not null && PcRtcOfferScopes.PcJoinsTarget(target?.Slug, pc.Slug))
             {
                 target = pc;
-                granted |= isScreen ? PcRtcScopes.Screen : PcRtcScopes.Pc;
+                granted |= PcRtcOfferScopes.PcGrant(isScreen);
             }
             else if (pc is null && target is null)
             {
@@ -205,10 +205,10 @@ internal sealed partial class PcRtcHandler(
         }
 
         // O escopo da TV só vai a quem declara `tv.rtc.v1` (o esquema da oferta de um agente anterior é fechado); sem ele a TV segue pela nuvem.
-        if (granted.HasFlag(PcRtcScopes.Tv) && !target.Capabilities.Contains(PcMessages.TvRtcCapability, StringComparer.Ordinal))
+        if (granted.HasFlag(PcRtcScopes.Tv))
         {
-            granted &= ~PcRtcScopes.Tv;
-            tvId = null;
+            (granted, tvId) = PcRtcOfferScopes.WithoutUnsupportedTv(
+                granted, tvId, target.Capabilities.Contains(PcMessages.TvRtcCapability, StringComparer.Ordinal));
             if (granted == PcRtcScopes.None)
             {
                 return PcProblems.DirectUnavailable();
@@ -232,15 +232,13 @@ internal sealed partial class PcRtcHandler(
             // A aprovação é só do controle do PC. Quando a mesma oferta também pode levar a TV,
             // conservamos esse escopo: o app recebe a lista concedida e não entra em recuo por um
             // aparelho que o dono ainda não aprovou para o PC.
-            if (granted.HasFlag(PcRtcScopes.Tv))
-            {
-                granted &= ~PcRtcScopes.Pc;
-                withPc = false;
-            }
-            else
+            var narrowed = PcRtcOfferScopes.AfterDeviceRefusal(granted, withPc);
+            if (narrowed.Refused)
             {
                 return Refuse(refusal, PcProblems.DeviceRefused(refusal));
             }
+
+            (granted, withPc) = (narrowed.Granted, narrowed.WithPc);
         }
 
         // No máximo um canal por PC: a oferta nova substitui a anterior (o agente também troca o par e solta o que segurava). As anteriores
