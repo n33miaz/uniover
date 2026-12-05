@@ -5,6 +5,8 @@
 //   node scripts/release-version.mjs --verify
 //   node scripts/release-version.mjs --prepare <patch|minor|major> [--date AAAA-MM-DD]
 //   node scripts/release-version.mjs --files    (os arquivos que --prepare escreve, um por linha; o gate do Deploy usa)
+//   node scripts/release-version.mjs --version-only <arquivo> <texto no pai> <texto no commit>...
+//                                               (falha se algum arquivo mudou além do que --prepare escreve; o gate usa)
 //
 // Além da versão do app, o modules.json guarda uma versão informativa por módulo (o deploy segue sendo um serviço só).
 // --prepare sobe só os módulos cujos arquivos mudaram desde a última publicação; --verify confere que o arquivo é válido.
@@ -469,6 +471,62 @@ export function releaseFiles() {
   return ['VERSION', MODULES_FILE, 'CHANGELOG.md', ...new Set(VERSION_FILES.map((file) => file.path))];
 }
 
+const CHANGELOG_HEADER = '# Changelog\n\n';
+
+/**
+ * O que impede tratar um commit como "só versão": cada `{ path, before, after }` (o texto no pai e no commit) precisa ter
+ * mudado apenas no que --prepare escreve. VERSION é uma linha SemVer; o modules.json tem só os módulos, com SemVer; o
+ * CHANGELOG ganha uma entrada `## [` no topo e o resto fica igual; nos demais, trocar a versão do commit pela do pai com
+ * os mesmos substituidores de --prepare devolve o pai byte a byte. Toda versão escrita é SemVer e a mesma em todos os
+ * arquivos. Devolve a lista de problemas (vazia = só versão).
+ */
+export function versionOnlyProblems(changes) {
+  const problems = [];
+  const versions = new Set();
+  const semver = (path, value) => {
+    if (typeof value === 'string' && SEMVER.test(value)) return versions.add(value);
+    problems.push(`${path}: a versão escrita não é SemVer: ${JSON.stringify(value ?? null)}`);
+  };
+  for (const { path, before, after } of changes) {
+    const writers = VERSION_FILES.filter((file) => file.path === path);
+    if (path === 'VERSION') {
+      if (after.endsWith('\n')) semver(path, after.slice(0, -1));
+      else problems.push('VERSION: deve ser uma linha só com a versão');
+    } else if (path === MODULES_FILE) {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(after);
+      } catch {
+        // cai na comparação abaixo
+      }
+      const ordered = Object.fromEntries(MODULE_NAMES.map((name) => [name, parsed?.[name]]));
+      if (after !== `${JSON.stringify(ordered, null, 2)}\n`) problems.push(`${MODULES_FILE}: mudou além das versões dos módulos`);
+      else MODULE_NAMES.forEach((name) => SEMVER.test(String(ordered[name])) || problems.push(`${MODULES_FILE}: '${name}' não é SemVer`));
+    } else if (path === 'CHANGELOG.md') {
+      const old = before.replace(/\r\n/g, '\n');
+      const next = after.replace(/\r\n/g, '\n');
+      const rest = old.slice(CHANGELOG_HEADER.length);
+      const added = next.slice(CHANGELOG_HEADER.length, next.length - rest.length);
+      if (!old.startsWith(CHANGELOG_HEADER) || !next.startsWith(CHANGELOG_HEADER) || !next.endsWith(rest) || !added.startsWith('## [')) {
+        problems.push('CHANGELOG.md: mudou além de uma entrada nova no topo');
+      }
+    } else if (writers.length > 0) {
+      const written = writers.map((file) => file.read(after));
+      written.forEach((value) => semver(path, value));
+      const previous = writers.map((file) => file.read(before));
+      if (new Set(written).size !== 1 || previous.includes(undefined)) {
+        problems.push(`${path}: a versão não está em todos os lugares que --prepare escreve`);
+      } else if (writers.reduce((text, file, index) => file.write(text, previous[index]), after) !== before) {
+        problems.push(`${path}: mudou além da versão`);
+      }
+    } else {
+      problems.push(`${path}: não é um arquivo que --prepare escreve`);
+    }
+  }
+  if (versions.size > 1) problems.push(`as versões escritas divergem: ${[...versions].join(', ')}`);
+  return problems;
+}
+
 /** Sobe VERSION e os arquivos que a repetem, escreve o modules.json e a entrada no topo do CHANGELOG. */
 export function prepare(root, kind, date) {
   if (!KINDS.includes(kind)) throw new Error(`use --prepare ${KINDS.join('|')}`);
@@ -506,6 +564,15 @@ export function run(argv, root) {
   const [command, ...rest] = argv;
   if (command === '--verify' && rest.length === 0) return verify(root);
   if (command === '--files' && rest.length === 0) return releaseFiles().join('\n');
+  if (command === '--version-only' && rest.length > 0 && rest.length % 3 === 0) {
+    const changes = [];
+    for (let i = 0; i < rest.length; i += 3) {
+      changes.push({ path: rest[i], before: readFileSync(rest[i + 1], 'utf8'), after: readFileSync(rest[i + 2], 'utf8') });
+    }
+    const problems = versionOnlyProblems(changes);
+    if (problems.length > 0) throw new Error(problems.join('\n'));
+    return `Só a versão mudou em ${changes.map(({ path }) => path).join(', ')}.`;
+  }
 
   if (command === '--prepare') {
     const kind = rest[0];
@@ -516,7 +583,9 @@ export function run(argv, root) {
     return prepare(root, kind, date);
   }
 
-  throw new Error('uso: --verify | --files | --prepare <patch|minor|major> [--date AAAA-MM-DD]');
+  throw new Error(
+    'uso: --verify | --files | --version-only <arquivo> <pai> <commit>... | --prepare <patch|minor|major> [--date AAAA-MM-DD]',
+  );
 }
 
 const here = fileURLToPath(import.meta.url);
