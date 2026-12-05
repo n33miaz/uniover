@@ -195,57 +195,16 @@ internal sealed partial class PcRtcHandler(
             return Refuse("pc_unavailable", RemoteCareProblems.Offline());
         }
 
-        if (!target.Connected)
-        {
-            return Refuse("agent_offline", RemoteCareProblems.Offline());
-        }
-
-        if (!OffersDirect(target))
-        {
-            return Refuse("direct_unsupported", PcProblems.DirectUnavailable());
-        }
-
-        if (isScreen && !target.Capabilities.Contains(PcMessages.ScreenRtcCapability, StringComparer.Ordinal))
-        {
-            return Refuse("screen_unsupported", PcProblems.DirectUnavailable());
-        }
-
-        // O escopo da TV só vai a quem declara `tv.rtc.v1` (o esquema da oferta de um agente anterior é fechado); sem ele a TV segue pela nuvem.
-        if (granted.HasFlag(PcRtcScopes.Tv))
-        {
-            (granted, tvId) = PcRtcOfferScopes.WithoutUnsupportedTv(
-                granted, tvId, target.Capabilities.Contains(PcMessages.TvRtcCapability, StringComparer.Ordinal));
-            if (granted == PcRtcScopes.None)
-            {
-                return PcProblems.DirectUnavailable();
-            }
-        }
-
-        // Um aparelho que o PC já avisou estar pendente ou recusado nem chega a mexer no canal de outro aparelho. Só vale para o PC: o canal só
-        // da TV não depende dessa aprovação (a TV pela nuvem também não depende).
+        // Presença, canal direto, capacidades e a aprovação do aparelho: as conferências do agente escolhido.
         var origin = origins.Read();
-        var withPc = granted.HasFlag(PcRtcScopes.Pc) || isScreen;
-        if (isScreen && origin.DeviceId is null)
+        var check = PcRtcOfferChecks.Check(target, granted, tvId, isScreen, origin, deviceStates.RefusalFor);
+        if (check.IsRefused)
         {
-            return Refuse("device_id_missing", PcProblems.DirectForbidden());
+            return check.Reason is null ? check.Problem! : Refuse(check.Reason, check.Problem!);
         }
-        if (isScreen && !target.Capabilities.Contains(PcMessages.DeviceCapability, StringComparer.Ordinal))
-        {
-            return Refuse("device_approval_unsupported", PcProblems.DirectForbidden());
-        }
-        if (withPc && origin.DeviceId is not null && deviceStates.RefusalFor(target.Slug, origin.DeviceId) is { } refusal)
-        {
-            // A aprovação é só do controle do PC. Quando a mesma oferta também pode levar a TV,
-            // conservamos esse escopo: o app recebe a lista concedida e não entra em recuo por um
-            // aparelho que o dono ainda não aprovou para o PC.
-            var narrowed = PcRtcOfferScopes.AfterDeviceRefusal(granted, withPc);
-            if (narrowed.Refused)
-            {
-                return Refuse(refusal, PcProblems.DeviceRefused(refusal));
-            }
 
-            (granted, withPc) = (narrowed.Granted, narrowed.WithPc);
-        }
+        (granted, tvId) = (check.Granted, check.TvId);
+        var withPc = check.WithPc;
 
         // No máximo um canal por PC: a oferta nova substitui a anterior (o agente também troca o par e solta o que segurava). As anteriores
         // só são fechadas e tiradas daqui DEPOIS de o agente aceitar a oferta nova: uma oferta recusada (aparelho pendente ou recusado, canal
@@ -567,11 +526,6 @@ internal sealed partial class PcRtcHandler(
 
     private static bool IsClosingTrail(EntityEntry entry) =>
         entry.Entity is PairingAuditEntry { Event: PairingEvents.PcDirectClosed or PairingEvents.PcScreenClosed };
-
-    /// <summary>O PC declarou o canal direto no <c>hello</c> desta sessão (um agente "esperado de volta" não conta: guarda as de antes).</summary>
-    private static bool OffersDirect(PcTarget target) =>
-        target.HelloAt is not null && target.Capabilities.Contains(PcMessages.RtcCapability, StringComparer.Ordinal);
-
     /// <summary>32 bytes aleatórios em base64url sem preenchimento: 43 caracteres.</summary>
     private static string NewToken() =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
