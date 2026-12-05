@@ -155,62 +155,48 @@ public sealed class AgentDiagnosticsTests(PostgresFixture postgres)
     [Fact]
     public async Task RetentionByTimeAlsoAppliesToAnAgentThatStoppedReporting()
     {
-        var gate = new PurgeGate();
+        var rounds = new RoundCounter();
         await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions
         {
-            ExtraSettings = new Dictionary<string, string?> { ["AuditPurge:FirstRunDelayMinutes"] = "10" },
-            ConfigureServices = services => services.AddSingleton(gate.Job),
+            // Primeira rodada nos 10 minutos e a seguinte só 10 dias depois: a segunda é a que já enxerga o evento como vencido.
+            ExtraSettings = new Dictionary<string, string?> { ["AuditPurge:FirstRunDelayMinutes"] = "10", ["AuditPurge:IntervalHours"] = "240" },
+            ConfigureServices = services => services.AddSingleton(rounds.Job),
         });
         await using var agent = await app.ConnectAsync();
         await agent.SendTextAsync(agent.Envelope("agent.diagnostics.v1", Batch(Event(Guid.NewGuid(), app.App.Time.GetUtcNow(), detail: "abandonado"))));
         await WaitForCountAsync(app, 1);
 
-        // Pior ordem possível, fixada de propósito: o relógio falso anda de temporizador em temporizador, então a rodada
-        // periódica acorda nos 10 minutos e lê a hora enquanto o resto dos 8 dias ainda não passou. A trava (última limpeza
-        // da fila) segura essa rodada até o avanço terminar; a espera seguinte dela fica para depois dos 8 dias.
+        // O relógio falso só dispara uma espera que já foi armada. Avançar uma vez e esperar em tempo real perde a rodada
+        // quando o serviço ainda não armou a espera seguinte; por isso o relógio anda um dia por checagem até a segunda
+        // rodada começar. O relógio só sobe, então toda rodada lê uma hora igual ou posterior ao vencimento da espera.
         await TransportApp.WaitUntilAsync(() =>
         {
-            if (!gate.Entered)
+            if (rounds.Count < 2)
             {
-                app.App.Time.Advance(TimeSpan.FromMinutes(1));
+                app.App.Time.Advance(TimeSpan.FromDays(1));
             }
 
-            return gate.Entered;
-        }, "a rodada periódica começar");
-        app.App.Time.Advance(TimeSpan.FromDays(8));
-        gate.Release();
+            return rounds.Count >= 2;
+        }, "a segunda rodada periódica começar");
 
-        // Por isso a rodada é chamada aqui, com o relógio parado nos 8 dias, no mesmo serviço e com a mesma lista de
-        // limpezas da aplicação. O agendamento (primeira espera e intervalo) é provado em RetentionTests.
-        var results = await app.App.Services.GetRequiredService<AuditPurgeService>().RunOnceAsync(Ct);
-
-        results.Single(r => r.Name == DiagnosticsRetentionRegistration.JobName).Succeeded.Should().BeTrue();
+        // A contagem fica por último na fila de limpezas: quando ela roda, a limpeza dos diagnósticos já terminou.
         (await CountAsync(app)).Should().Be(0, "a limpeza periódica apaga o vencido sem novo envio");
     }
 
-    /// <summary>Limpeza extra, a última da fila: só a primeira chamada fica presa até <see cref="Release"/>.</summary>
-    private sealed class PurgeGate
+    /// <summary>Limpeza extra, a última da fila: só conta quantas vezes a rodada periódica passou por ela.</summary>
+    private sealed class RoundCounter
     {
-        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _calls;
+        private int _count;
 
-        public PurgeGate() => Job = new AuditPurgeJob("test_gate", async (_, cancellationToken) =>
+        public RoundCounter() => Job = new AuditPurgeJob("test_round_counter", (_, _) =>
         {
-            if (Interlocked.Increment(ref _calls) == 1)
-            {
-                _entered.TrySetResult();
-                await _released.Task.WaitAsync(FakeAgent.Patience, cancellationToken);
-            }
-
-            return 0L;
+            Interlocked.Increment(ref _count);
+            return Task.FromResult(0L);
         });
 
         public AuditPurgeJob Job { get; }
 
-        public bool Entered => _entered.Task.IsCompleted;
-
-        public void Release() => _released.TrySetResult();
+        public int Count => Volatile.Read(ref _count);
     }
 
     [Fact]
