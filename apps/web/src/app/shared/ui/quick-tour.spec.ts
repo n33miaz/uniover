@@ -98,6 +98,15 @@ describe('QuickTour', () => {
     expect(root.querySelector('.tour')).toBeNull();
   });
 
+  it('expõe o passo atual como status e associa o painel ao título', () => {
+    const { root } = setup();
+
+    expect(root.querySelector('[role="status"]')?.textContent?.trim()).toBe('Primeiro passo');
+    expect(root.querySelector('aside')?.getAttribute('aria-label')).toBe(
+      'Como usar a tela do PC',
+    );
+  });
+
   it('segue disponível em memória quando o armazenamento local falha', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('bloqueado');
