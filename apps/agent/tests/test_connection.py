@@ -1116,3 +1116,48 @@ async def test_a_reconnect_to_an_older_api_drops_the_uptime_the_last_one_listed(
     assert len(seen) == 2
     assert seen[0]["uptimeSeconds"] == 5400
     assert "uptimeSeconds" not in seen[1]
+
+
+async def test_a_refresh_that_removes_only_handover_resends_the_confirmed_uptime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(connection_module, "windows_uptime_seconds", lambda: 5400.0)
+    handover_removed = asyncio.Event()
+
+    async def api_features(base_url: str, wait_seconds: float = 10.0) -> frozenset[str] | None:
+        if handover_removed.is_set():
+            return frozenset({"agent.hello.uptime"})
+        return frozenset({"agent.hello.uptime", "agent.handover.v1"})
+
+    monkeypatch.setattr(connection_module, "fetch_api_features", api_features)
+    seen: list[dict[str, Any]] = []
+
+    async def script(connection: Any) -> None:
+        async with asyncio.timeout(1.0):
+            try:
+                async for raw in connection:
+                    message = json.loads(raw)
+                    if message["type"] != "agent.hello.v1":
+                        continue
+                    seen.append(message["body"])
+                    if len(seen) == 1:
+                        break
+                    if "uptimeSeconds" in message["body"]:
+                        break
+            except TimeoutError:
+                pass
+        if len(seen) == 1:
+            handover_removed.set()
+            await connection.close(1011, "restart")
+        else:
+            await connection.close(4403, "revoked")
+
+    store = FakeSecretStore()
+    store.set(AGENT_ID, TOKEN)
+    async with FakeApi(script) as api:
+        settings = Settings(api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True)
+        await asyncio.wait_for(run(settings, lambda: store), timeout=30)
+
+    assert len(seen) >= 2
+    assert seen[0]["uptimeSeconds"] == 5400
+    assert seen[-1]["uptimeSeconds"] == 5400
