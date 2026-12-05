@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -149,6 +149,7 @@ async def run_until_revoked(
     tmp_path: Path,
     kit: care_setup.DiagnosticsKit | None = None,
     on_revoke: Callable[[], None] | None = None,
+    before_revoke: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
     """Runs the composed agent until the API takes the `hello` and revokes the credential.
 
@@ -158,6 +159,8 @@ async def run_until_revoked(
 
     async def script(connection: ServerConnection) -> None:
         await connection.recv()
+        if before_revoke is not None:
+            await before_revoke()
         if on_revoke is not None:
             on_revoke()
         await connection.close(4403, "revoked")
@@ -254,13 +257,24 @@ async def test_the_agent_waits_for_queued_diagnostics_before_it_exits(
     monkeypatch.setenv("UNIOVER_HOME", str(tmp_path))
     kit = care_setup.build_diagnostics(SystemClock())
     calls: list[str] = []
+    post_hello_flush = asyncio.Event()
 
     async def flush_appends() -> None:
         calls.append("appends")
+        post_hello_flush.set()
+
+    async def wait_for_post_hello_flush() -> None:
+        await asyncio.wait_for(post_hello_flush.wait(), timeout=5)
 
     monkeypatch.setattr(kit.recorder, "flush_pending", lambda: calls.append("pending"))
     monkeypatch.setattr(kit.store, "flush_appends", flush_appends)
 
-    await run_until_revoked(monkeypatch, tmp_path, kit, on_revoke=calls.clear)
+    await run_until_revoked(
+        monkeypatch,
+        tmp_path,
+        kit,
+        on_revoke=calls.clear,
+        before_revoke=wait_for_post_hello_flush,
+    )
 
     assert calls == ["pending", "appends"]
