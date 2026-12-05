@@ -336,8 +336,7 @@ def restore_root_logging() -> Iterator[None]:
     root.setLevel(level)
 
 
-@pytest.fixture(scope="session", autouse=True)
-def sweep_leftover_scheduler_tasks() -> None:
+def sweep_leftovers() -> None:
     """A killed run never reaches its finalizers: the next one removes what it left."""
     if os.name != "nt" or os.environ.get("UNIOVER_TEST_TASK_SWEEP", "1") == "0":
         return
@@ -351,6 +350,11 @@ def sweep_leftover_scheduler_tasks() -> None:
         scheduler.sweep_stale_tasks(max_age=max_age)
     except Exception as error:  # best effort: it must never turn a whole run into errors
         warnings.warn(f"could not sweep leftover test tasks: {error!r}", stacklevel=1)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def sweep_leftover_scheduler_tasks() -> None:
+    sweep_leftovers()
 
 
 @pytest.fixture

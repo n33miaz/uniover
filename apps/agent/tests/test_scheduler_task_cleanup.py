@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from . import conftest
+from . import scheduler_tasks
+from .conftest import sweep_leftovers
 from .scheduler_tasks import (
     MAX_AGE_SECONDS,
     PREFIX,
@@ -31,12 +32,12 @@ def test_invalid_sweep_age_falls_back_to_the_scheduler_default(
     monkeypatch.setenv("UNIOVER_TEST_TASK_MAX_AGE_SECONDS", "not-a-number")
     seen: list[float] = []
     monkeypatch.setattr(
-        conftest.scheduler,
+        scheduler_tasks,
         "sweep_stale_tasks",
         lambda *, max_age: seen.append(max_age),
     )
 
-    conftest.sweep_leftover_scheduler_tasks.__wrapped__()
+    sweep_leftovers()
 
     assert seen == [MAX_AGE_SECONDS]
 
