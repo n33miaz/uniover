@@ -694,7 +694,133 @@ async def run(
             await hop.stop()
 
 
-async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
+async def _admit(  # noqa: PLR0913 - a identidade, a API, o relógio, o prazo e o modo da passagem
+    agent_id: str,
+    api_url: str,
+    clock: SystemClock,
+    confirm_deadline: float,
+    *,
+    handover: bool,
+    settings: Settings,
+) -> frozenset[str] | int:
+    """A admissão de `_serve`: o que a API aceita na partida, ou o código de saída que a recusa.
+
+    O que a API disse aceitar no momento da partida: a passagem sem queda já o perguntou, e o
+    primeiro `hello` não pode sair mais pobre que o da execução que ela substitui."""
+    if handover and not settings.update_handover:
+        # A passagem está desligada nesta instalação (`update_handover`): nada é aberto, o
+        # supervisor usa o caminho de reserva.
+        _log.warning("a passagem sem queda está desligada (update_handover); uso a reserva")
+        return EXIT_HANDOVER_UNSUPPORTED
+    if handover:
+        probed = await _handover_features(
+            api_url, clock, min(HANDOVER_PROBE_SECONDS, confirm_deadline - clock.monotonic())
+        )
+        if probed is None:
+            # Antes de tudo: nada foi aberto nem gravado, o supervisor só troca de caminho.
+            _log.warning(
+                "a API não sabe passar a conexão para uma versão nova; uso o caminho de reserva"
+            )
+            return EXIT_HANDOVER_UNSUPPORTED
+        return probed
+    if not acquire_slug(agent_id):
+        # Outra pasta de instalação (ou uma execução manual) já serve esta identidade.
+        print(f"Erro: {ALREADY_RUNNING_MESSAGE}", file=sys.stderr)
+        _log.error("%s (mesma identidade)", ALREADY_RUNNING_MESSAGE)
+        return EXIT_ALREADY_RUNNING
+    return frozenset()
+
+
+async def _shutdown(  # noqa: PLR0913 - tudo o que o encerramento fecha, nomeado
+    exit_watch: asyncio.Task[None],
+    takeover: asyncio.Task[None] | None,
+    handover_tasks: list[asyncio.Task[None]],
+    background: list[asyncio.Task[None]],
+    refreshing: set[asyncio.Future[None]],
+    *,
+    supervisor: ConnectionSupervisor,
+    process: ProcessMessage,
+    pc: PcSetup | None,
+    tv: TvSetup | None,
+    tv_hop: TvLaneHop,
+    publisher: TvStatePublisher | None,
+    kit: DiagnosticsKit,
+    owner: asyncio.Event,
+    run_state: RunState,
+    stopped_because: str,
+) -> None:
+    """O encerramento de `_serve`: fecha tudo na ordem em que foi aberto, cada passo com prazo."""
+    # Ao encerrar, fecha a sessão com a TV de forma limpa (não deixa o canal pendurado).
+    exit_watch.cancel()
+    if takeover is not None:
+        takeover.cancel()
+    for task in handover_tasks:
+        task.cancel()
+    await asyncio.gather(
+        exit_watch,
+        *(task for task in (takeover, *handover_tasks) if task is not None),
+        return_exceptions=True,
+    )
+    for task in background:
+        task.cancel()
+    await _close_within("as tarefas de fundo", asyncio.gather(*background, return_exceptions=True))
+    for refresh in list(refreshing):
+        refresh.cancel()
+    await _close_within(
+        "a consulta do que a API aceita", asyncio.gather(*refreshing, return_exceptions=True)
+    )
+    if pc is not None:
+        await _close_within("o canal direto do PC", pc.close_direct())
+    if pc is not None and pc.volume is not None:
+        await _close_within("o volume do PC", pc.volume.aclose())
+    if supervisor.stop_reason == STOP_HANDOVER:
+        # Uma versão nova já é a dona: o que está em curso (na TV e na faixa do PC) termina
+        # antes de tudo ser fechado.
+        await process.drain(HANDOVER_DRAIN_SECONDS)
+    # Fecha a faixa no laço dela (solta as teclas e os botões lá) e depois para a thread.
+    await _close_within("os comandos em curso", process.aclose())
+    if pc is not None:
+        await _close_within("a thread da entrada do PC", pc.stop_input())
+    if tv is not None:
+        # No laço da TV: primeiro as tarefas de fundo dela, depois a sessão e os recursos, e só
+        # então a thread da faixa para (nenhuma thread fica órfã).
+        await _close_within("as tarefas de fundo da TV", tv_hop.stop_jobs())
+        await _close_within("a sessão com a TV", tv_hop.call(tv.manager.aclose))
+        for close in tv.closers:
+            await _close_within("um recurso da TV", tv_hop.call(close))
+    await _close_within("a thread da faixa da TV", tv_hop.stop())
+    if publisher is not None:
+        await _close_within("o publicador do estado da TV", publisher.aclose())
+    kit.recorder.flush_pending()
+    await _close_within("a fila de diagnóstico", kit.store.flush_appends())
+    if owner.is_set():
+        # Quem nunca chegou a ser a dona (a passagem não completou) não escreve no rastro dela.
+        run_state.end(stopped_because)
+
+
+def _exit_code(supervisor: ConnectionSupervisor, *, timed_out: bool, moved: bool) -> int:
+    """O código de saída de `_serve`, pelo motivo da parada."""
+    if timed_out:
+        return EXIT_ALREADY_RUNNING
+    if supervisor.stop_reason == STOP_HANDOVER_UNSUPPORTED:
+        # A API trocou de instância no meio e a nova não tem a rota da candidata: nada foi aberto.
+        return EXIT_HANDOVER_UNSUPPORTED
+    if moved:
+        return EXIT_TV_MOVED
+    if supervisor.stop_reason == STOP_HANDOVER:
+        _log.info("uma versão nova assumiu a conexão; saí de forma ordenada")
+        return EXIT_OK
+    if supervisor.stop_reason == STOP_DUPLICATE:
+        return EXIT_DUPLICATE_AGENT
+    # `run` só devolve quando a credencial foi recusada; o token continua no cofre.
+    print(
+        "Token revogado ou inválido. Rode `uniover-agent pair` para parear de novo.",
+        file=sys.stderr,
+    )
+    return EXIT_CREDENTIAL_REJECTED
+
+
+async def _serve(  # noqa: PLR0912, PLR0915 - composição
     settings: Settings,
     open_store: StoreFactory,
     kit: DiagnosticsKit | None,
@@ -715,34 +841,16 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
     clock = SystemClock()
     # O pedido de saída ordenada só vale se for mais novo que a partida desta execução.
     exit_signal = HandoverExitSignal()
-    # O que a API disse aceitar no momento da partida: a passagem sem queda já o perguntou, e o
-    # primeiro `hello` não pode sair mais pobre que o da execução que ela substitui.
-    known_features: frozenset[str] = frozenset()
     # O prazo da confirmação conta do começo desta execução (a sondagem e a montagem entram nele).
     confirm_deadline = clock.monotonic() + _handover_budget()
     # Quando a candidatura volta (4409 antes da posse) o prazo recomeça: ver `handover_restarted`.
     confirm_until = [confirm_deadline]
-    if handover and not settings.update_handover:
-        # A passagem está desligada nesta instalação (`update_handover`): nada é aberto, o
-        # supervisor usa o caminho de reserva.
-        _log.warning("a passagem sem queda está desligada (update_handover); uso a reserva")
-        return EXIT_HANDOVER_UNSUPPORTED
-    if handover:
-        probed = await _handover_features(
-            api_url, clock, min(HANDOVER_PROBE_SECONDS, confirm_deadline - clock.monotonic())
-        )
-        if probed is None:
-            # Antes de tudo: nada foi aberto nem gravado, o supervisor só troca de caminho.
-            _log.warning(
-                "a API não sabe passar a conexão para uma versão nova; uso o caminho de reserva"
-            )
-            return EXIT_HANDOVER_UNSUPPORTED
-        known_features = probed
-    elif not acquire_slug(agent_id):
-        # Outra pasta de instalação (ou uma execução manual) já serve esta identidade.
-        print(f"Erro: {ALREADY_RUNNING_MESSAGE}", file=sys.stderr)
-        _log.error("%s (mesma identidade)", ALREADY_RUNNING_MESSAGE)
-        return EXIT_ALREADY_RUNNING
+    admitted = await _admit(
+        agent_id, api_url, clock, confirm_deadline, handover=handover, settings=settings
+    )
+    if isinstance(admitted, int):
+        return admitted
+    known_features = admitted
     tray = TrayStatus(settings.tv_name, clock)
 
     kit = kit or build_diagnostics(clock)
@@ -1501,69 +1609,21 @@ async def _serve(  # noqa: PLR0911, PLR0912, PLR0915 - composição
         stopped_because = "cancelado"
         raise
     finally:
-        # Ao encerrar, fecha a sessão com a TV de forma limpa (não deixa o canal pendurado).
-        exit_watch.cancel()
-        if takeover is not None:
-            takeover.cancel()
-        for task in handover_tasks:
-            task.cancel()
-        await asyncio.gather(
+        await _shutdown(
             exit_watch,
-            *(task for task in (takeover, *handover_tasks) if task is not None),
-            return_exceptions=True,
+            takeover,
+            handover_tasks,
+            background,
+            refreshing,
+            supervisor=supervisor,
+            process=process,
+            pc=pc,
+            tv=tv,
+            tv_hop=tv_hop,
+            publisher=publisher,
+            kit=kit,
+            owner=owner,
+            run_state=run_state,
+            stopped_because=stopped_because,
         )
-        for task in background:
-            task.cancel()
-        await _close_within(
-            "as tarefas de fundo", asyncio.gather(*background, return_exceptions=True)
-        )
-        for refresh in list(refreshing):
-            refresh.cancel()
-        await _close_within(
-            "a consulta do que a API aceita", asyncio.gather(*refreshing, return_exceptions=True)
-        )
-        if pc is not None:
-            await _close_within("o canal direto do PC", pc.close_direct())
-        if pc is not None and pc.volume is not None:
-            await _close_within("o volume do PC", pc.volume.aclose())
-        if supervisor.stop_reason == STOP_HANDOVER:
-            # Uma versão nova já é a dona: o que está em curso (na TV e na faixa do PC) termina
-            # antes de tudo ser fechado.
-            await process.drain(HANDOVER_DRAIN_SECONDS)
-        # Fecha a faixa no laço dela (solta as teclas e os botões lá) e depois para a thread.
-        await _close_within("os comandos em curso", process.aclose())
-        if pc is not None:
-            await _close_within("a thread da entrada do PC", pc.stop_input())
-        if tv is not None:
-            # No laço da TV: primeiro as tarefas de fundo dela, depois a sessão e os recursos, e só
-            # então a thread da faixa para (nenhuma thread fica órfã).
-            await _close_within("as tarefas de fundo da TV", tv_hop.stop_jobs())
-            await _close_within("a sessão com a TV", tv_hop.call(tv.manager.aclose))
-            for close in tv.closers:
-                await _close_within("um recurso da TV", tv_hop.call(close))
-        await _close_within("a thread da faixa da TV", tv_hop.stop())
-        if publisher is not None:
-            await _close_within("o publicador do estado da TV", publisher.aclose())
-        kit.recorder.flush_pending()
-        await _close_within("a fila de diagnóstico", kit.store.flush_appends())
-        if owner.is_set():
-            # Quem nunca chegou a ser a dona (a passagem não completou) não escreve no rastro dela.
-            run_state.end(stopped_because)
-    if timed_out:
-        return EXIT_ALREADY_RUNNING
-    if supervisor.stop_reason == STOP_HANDOVER_UNSUPPORTED:
-        # A API trocou de instância no meio e a nova não tem a rota da candidata: nada foi aberto.
-        return EXIT_HANDOVER_UNSUPPORTED
-    if moved:
-        return EXIT_TV_MOVED
-    if supervisor.stop_reason == STOP_HANDOVER:
-        _log.info("uma versão nova assumiu a conexão; saí de forma ordenada")
-        return EXIT_OK
-    if supervisor.stop_reason == STOP_DUPLICATE:
-        return EXIT_DUPLICATE_AGENT
-    # `run` só devolve quando a credencial foi recusada; o token continua no cofre.
-    print(
-        "Token revogado ou inválido. Rode `uniover-agent pair` para parear de novo.",
-        file=sys.stderr,
-    )
-    return EXIT_CREDENTIAL_REJECTED
+    return _exit_code(supervisor, timed_out=timed_out, moved=moved)
