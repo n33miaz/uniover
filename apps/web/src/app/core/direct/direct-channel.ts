@@ -613,10 +613,12 @@ export class DirectChannel {
 
   /** A tela da TV diz qual TV quer controlar pelo canal e se ela pode agora; o canal abre (ou refaz) com o escopo da TV. */
   setTvTarget(target: DirectTvTarget | null): void {
+    // Só a troca de TV vence o pedido de nova tentativa: sem alvo, ele ainda vale para o PC.
     if (
+      target !== null &&
       this.link !== null &&
       this.link.requested.has('tv') &&
-      this.link.tvId !== (target?.tvId ?? null)
+      this.link.tvId !== target.tvId
     ) {
       this.takePendingRetry(this.account, this.link);
     }
@@ -1030,11 +1032,12 @@ export class DirectChannel {
   /**
    * Único lugar que zera o pedido de nova tentativa feito durante a negociação. Devolve se ele ainda vale: mesma conta, sem
    * revogação nem suspensão, PC aberto e, havendo canal, ele é o atual (ou já caiu) e, se
-   * pediu a TV, segue da mesma TV. Quem só quer descartar o pedido ignora o resultado.
+   * pediu a TV, a tela não passou a outra TV (ficar sem alvo não conta). Quem só quer descartar o pedido ignora o resultado.
    */
   private takePendingRetry(account: string | null, link: Link | null): boolean {
     const pending = this.retryPending;
     this.retryPending = false;
+    const target = this.tvTarget();
     return (
       pending &&
       this.session.accountId() === account &&
@@ -1043,7 +1046,7 @@ export class DirectChannel {
       this.owners.has('pc') &&
       (link === null ||
         ((this.link === null || this.link === link) &&
-          (!link.requested.has('tv') || link.tvId === (this.tvTarget()?.tvId ?? null))))
+          (!link.requested.has('tv') || target === null || link.tvId === target.tvId)))
     );
   }
 
@@ -1066,7 +1069,7 @@ export class DirectChannel {
     link.input.addEventListener('message', (event) => this.onInput(link, event.data));
     link.pointer.addEventListener('message', (event) => this.onPointer(link, event.data));
     const lost = () => {
-      if (this.link === link) this.teardown('closed', { unexpected: true });
+      if (this.link === link) this.teardown('closed', { unexpected: true, keepRetry: true });
     };
     link.input.addEventListener('close', lost);
     link.pointer.addEventListener('close', lost);
@@ -1182,7 +1185,7 @@ export class DirectChannel {
       // A vida acabou, ou a pessoa perdeu um dos escopos e não o acesso todo: abre outro já, só com o que ainda vale.
       this.teardown(reason, { unexpected: true, renew: true, peer: true });
     } else {
-      this.teardown(reason, { unexpected: true, peer: true });
+      this.teardown(reason, { unexpected: true, peer: true, keepRetry: true });
     }
   }
 
@@ -1256,7 +1259,7 @@ export class DirectChannel {
       readonly renew?: boolean;
       /** Quem fechou foi o agente (o `bye` dele): não há motivo a devolver. */
       readonly peer?: boolean;
-      /** Um pedido de nova tentativa feito durante a negociação sobrevive a este fechamento (a falha da própria oferta). */
+      /** Um pedido de nova tentativa feito durante a negociação sobrevive a este fechamento (uma falha recuperável). */
       readonly keepRetry?: boolean;
     },
   ): void {

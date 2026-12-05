@@ -9,6 +9,7 @@ import {
   DirectNotSent,
   DirectRetryCloud,
   DirectSignaling,
+  OPEN_TIMEOUT_MS,
   PC_RTC_CAPABILITY,
   PC_RTC_FACTORY,
   type DirectOfferRequest,
@@ -324,6 +325,57 @@ describe('DirectChannel scopes', () => {
     },
   );
 
+  it.each(['grants only the TV', 'is refused'])(
+    'keeps the approval retry when the TV target is removed and the joint offer %s',
+    async (outcome) => {
+      const { channel, signaling, connections, pc } = setup();
+      let settle: () => void = () => undefined;
+      signaling.offer.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = () =>
+              outcome === 'is refused'
+                ? reject(
+                    new HttpErrorResponse({
+                      status: 403,
+                      error: { type: 'https://uniover.dev/problems/pc-device-pending' },
+                    }),
+                  )
+                : resolve({ sessionId: 's1', sdp: 'ANSWER', token: 'tok-1', scopes: ['tv'] });
+          }),
+      );
+      channel.start('pc');
+      channel.start('tv');
+      pc.set(pcStatus());
+      channel.setTvTarget(tvTarget());
+      try {
+        await vi.waitFor(() => expect(signaling.offer).toHaveBeenCalledTimes(1));
+        expect(signaling.offer.mock.calls[0]![1]).toEqual({ scopes: ['pc', 'tv'], tvId: 'tv-1' });
+
+        channel.retryNow();
+        channel.setTvTarget(null);
+        settle();
+        if (outcome !== 'is refused') {
+          // O canal só da TV abre e já é refeito: não dá para esperar o modo `direct` dele.
+          await vi.waitFor(() => expect(connections[0]?.remoteDescription).toBeTruthy());
+          const first = connections[0]!;
+          first.channel('pointer').open();
+          first.channel('input').open();
+          await vi.waitFor(() => expect(first.channel('input').last('auth')).toBeDefined());
+          first.channel('input').receive({ k: 'ready', life: 600, caps: TV_MESSAGES });
+        }
+
+        await vi.waitFor(() => expect(signaling.offer).toHaveBeenCalledTimes(2));
+        expect(signaling.offer.mock.calls[1]![1]).toEqual({ scopes: ['pc'], tvId: null });
+        await finishOpening(channel, connections, 1, { k: 'ready', life: 600, sc: ['pc'] });
+        expect(channel.pcSessionId()).toBe('s2');
+      } finally {
+        channel.stop('pc');
+        channel.stop('tv');
+      }
+    },
+  );
+
   it('does not open for the TV when the TV is not usable, and opens when it becomes usable', async () => {
     const { channel, signaling, connections } = setup();
     channel.setTvTarget(tvTarget({ usable: false }));
@@ -586,6 +638,7 @@ describe('DirectChannel closing for access reasons', () => {
   });
 
   it('cancels a deferred retry when the peer is replaced during negotiation', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const { channel, signaling, connections, pc } = setup();
     channel.setTvTarget(tvTarget());
     channel.start('pc');
@@ -600,9 +653,11 @@ describe('DirectChannel closing for access reasons', () => {
 
       channel.retryNow();
       first.channel('input').receive({ k: 'bye', r: 'replaced' });
-      await vi.waitFor(() => expect(signaling.close).toHaveBeenCalled());
+      expect(signaling.close).toHaveBeenCalled();
+      // A abertura só termina (e a tentativa adiada só rodaria) quando o prazo do `ready` vence.
+      await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS + 100);
 
-      await vi.waitFor(() => expect(connections).toHaveLength(1));
+      expect(connections).toHaveLength(1);
       expect(signaling.offer).toHaveBeenCalledTimes(1);
     } finally {
       channel.stop('pc');

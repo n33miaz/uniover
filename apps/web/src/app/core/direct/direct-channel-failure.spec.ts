@@ -329,6 +329,72 @@ describe('direct channel retry after a refused offer', () => {
     expect(signaling.offer).toHaveBeenCalledTimes(2);
   });
 
+  /** Duas falhas de rede levam o recuo ao degrau de 60 s; a terceira oferta fica no ar até o teste decidir. */
+  async function heldOfferAfterTwoFailures() {
+    fakeTimers();
+    const context = setup();
+    let refuse: (error: unknown) => void = () => undefined;
+    let accept: () => void = () => undefined;
+    context.signaling.offer
+      .mockRejectedValueOnce(problem(0))
+      .mockRejectedValueOnce(problem(0))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            refuse = reject;
+            accept = () =>
+              resolve({ sessionId: 's3', sdp: 'ANSWER', token: 'tok-3', scopes: ['pc'] });
+          }),
+      );
+    context.channel.start('pc');
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(DIRECT_BACKOFF_MS[0]!);
+    await vi.advanceTimersByTimeAsync(DIRECT_BACKOFF_MS[1]!);
+    expect(context.signaling.offer).toHaveBeenCalledTimes(3);
+    return { ...context, refuse: (error: unknown) => refuse(error), accept: () => accept() };
+  }
+
+  it('keeps the approval retry when the offer is refused after the backoff has grown', async () => {
+    const { channel, signaling, refuse } = await heldOfferAfterTwoFailures();
+
+    channel.retryNow();
+    refuse(problem(403, 'pc-device-pending'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(signaling.offer).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the approval retry when the connection drops while the offer is negotiating', async () => {
+    const { channel, signaling, connections, refuse } = await heldOfferAfterTwoFailures();
+
+    channel.retryNow();
+    const connection = connections[2]!;
+    connection.connectionState = 'failed';
+    connection.dispatchEvent(new Event('connectionstatechange'));
+    refuse(problem(0));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(signaling.offer).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the approval retry when the agent drops the opening channel for an ordinary reason', async () => {
+    const { channel, signaling, connections, accept } = await heldOfferAfterTwoFailures();
+
+    channel.retryNow();
+    accept();
+    await vi.advanceTimersByTimeAsync(0);
+    const connection = connections[2]!;
+    connection.channel('pointer').open();
+    connection.channel('input').open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connection.channel('input').sent).toHaveLength(1);
+    connection.channel('input').receive({ k: 'bye', r: 'error' });
+    // A abertura derrubada só termina quando o prazo do `ready` vence, bem antes dos 60 s do recuo.
+    await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+
+    expect(signaling.offer).toHaveBeenCalledTimes(4);
+  });
+
   it('stops repeating on its own after a forbidden refusal and retries only on retryNow', async () => {
     fakeTimers();
     const { channel, signaling } = setup();
