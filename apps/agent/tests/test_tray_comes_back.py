@@ -69,7 +69,9 @@ def test_a_real_error_is_not_retried(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert calls == 1
 
 
-def test_a_repeated_state_refusal_is_bounded(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_repeated_state_refusal_is_bounded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     calls = 0
 
     def always_locked(_source: str, _target: str) -> None:
