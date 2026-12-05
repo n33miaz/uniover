@@ -2,6 +2,8 @@
 
 import importlib.metadata
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -173,6 +175,47 @@ async def test_uninstall_refused_uac_keeps_everything() -> None:
     )
     assert code == presence_module.EXIT_DECLINED
     assert api.calls == []
+
+
+def link_folder(link: Path, target: Path) -> None:
+    if sys.platform == "win32":
+        subprocess.run(  # noqa: S603 - o cmd do sistema, só para criar a junção do teste
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],  # noqa: S607
+            capture_output=True,
+            check=True,
+        )
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.usefixtures("on_windows")
+async def test_install_passes_the_real_paths_behind_links_and_no_log_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # O passo elevado recusa links: o atalho do winget para o `uv` chega como o arquivo de verdade.
+    real = tmp_path / "real"
+    (real / "uv").mkdir(parents=True)
+    (real / "uv" / "uv.exe").write_bytes(b"")
+    (real / "agent").mkdir()
+    link_folder(tmp_path / "link", real)
+    linked_uv = str(tmp_path / "link" / "uv" / "uv.exe")
+    monkeypatch.setattr(presence_module, "find_uv", lambda: linked_uv)
+    monkeypatch.setattr(presence_module, "agent_source_dir", lambda: tmp_path / "link" / "agent")
+    settings, store = paired()
+    elevator = FakeElevator("ok")
+    code = await presence_module.install(
+        settings,
+        store,
+        api=FakeApi(),
+        elevator=elevator,
+        sealer=FakeSealer(),
+        handoff=FakeHandoff(),
+    )
+    assert code == EXIT_OK
+    arguments = elevator.arguments
+    assert arguments[arguments.index("-Source") + 1] == str((real / "agent").resolve())
+    assert arguments[arguments.index("-Uv") + 1] == str((real / "uv" / "uv.exe").resolve())
+    assert "-LogFile" not in arguments
 
 
 def test_find_uv_uses_the_path_noted_by_the_installer(

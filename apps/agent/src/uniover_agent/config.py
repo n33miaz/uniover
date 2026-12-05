@@ -398,8 +398,21 @@ def require_pc_direct_extra_ranges(settings: Settings) -> ExtraRanges:
     return tuple(ranges)
 
 
+def is_loopback_host(host: str | None) -> bool:
+    """`localhost` ou um endereço de loopback (127.0.0.0/8, ::1): a API neste mesmo PC."""
+    if not host:
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def require_api_url(settings: Settings) -> str:
-    """Devolve a URL base: `https://` sempre; `http://` só com `UNIOVER_ALLOW_INSECURE=1`."""
+    """Devolve a URL base: `https://` sempre; `http://` só com `UNIOVER_ALLOW_INSECURE=1` e com a
+    API neste PC (o token de dispositivo nunca sai em texto claro pela rede)."""
     url = settings.api_url
     if not url:
         raise ConfigError("defina UNIOVER_API_URL (endereço https da API)")
@@ -411,6 +424,10 @@ def require_api_url(settings: Settings) -> str:
             raise ConfigError(
                 "UNIOVER_API_URL precisa ser https (http só em desenvolvimento, "
                 "com UNIOVER_ALLOW_INSECURE=1)"
+            )
+        if not is_loopback_host(parts.hostname):
+            raise ConfigError(
+                "UNIOVER_API_URL com http só vale para a API local (localhost, 127.x ou ::1)"
             )
         _log.warning(
             "conexão sem criptografia liberada por UNIOVER_ALLOW_INSECURE; só para desenvolvimento"

@@ -165,6 +165,21 @@ def test_api_url_must_be_https_unless_insecure_is_allowed() -> None:
     assert require_api_url(Settings(api_url="http://127.0.0.1:5000", allow_insecure=True))
 
 
+@pytest.mark.parametrize(
+    "url", ["http://localhost:5000", "http://127.0.0.2:5000", "http://[::1]:5000"]
+)
+def test_insecure_http_reaches_loopback_hosts(url: str) -> None:
+    assert require_api_url(Settings(api_url=url, allow_insecure=True)) == url
+
+
+@pytest.mark.parametrize(
+    "url", ["http://api.test", "http://192.168.0.10:5000", "http://localhost.evil.test"]
+)
+def test_insecure_http_never_sends_the_bearer_to_another_host(url: str) -> None:
+    with pytest.raises(ConfigError, match="local"):
+        require_api_url(Settings(api_url=url, allow_insecure=True))
+
+
 def test_status_without_pairing_says_not_paired_and_exits_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

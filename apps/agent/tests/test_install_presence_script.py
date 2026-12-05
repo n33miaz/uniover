@@ -107,11 +107,86 @@ foreach ($call in $Calls) { Write-Output "CALL $call" }
 Write-Output "RESULT $result"
 """
 
+# O log do passo elevado: a pasta de dados vai para dentro do teste e a ACL protegida (que pede
+# administrador para pôr o dono) só é anotada. `$LogFile` é o caminho que o usuário escolheria.
 LOG_HARNESS = r"""
 $ErrorActionPreference = 'Stop'
+$root = $env:UNIOVER_TEST_ROOT
 . $env:UNIOVER_TEST_SCRIPT -Action install
+$DataParent = Join-Path (Join-Path $root 'pd') 'UniOver'
+if (-not $DataParent.StartsWith($root + '\')) { throw "fora da pasta do teste: $DataParent" }
+$TrustedOwners += [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $LogFile = $env:UNIOVER_TEST_LOG
+$Calls = New-Object System.Collections.Generic.List[string]
+function Set-ProtectedAcl([string]$Path, [object[]]$Rules) {
+    $granted = $Rules | ForEach-Object { $_.IdentityReference.Value + '=' + $_.FileSystemRights }
+    $Calls.Add('acl:' + $Path + '|' + ($granted -join ';'))
+}
+if (Get-Command Initialize-InstallLog -ErrorAction SilentlyContinue) { Initialize-InstallLog }
 Write-Log 'linha de teste'
+foreach ($call in $Calls) { Write-Output "CALL $call" }
+Write-Output 'RESULT ok'
+"""
+
+# A conferência dos argumentos de verdade, com a fonte, o `uv` e a passagem numa pasta do teste.
+# `UNIOVER_TEST_PROTECT` tira a herança de um caminho (só o usuário, administradores e SYSTEM);
+# `UNIOVER_TEST_OPEN` abre outro a "Usuários autenticados: modificar", como uma pasta escolhida na
+# raiz de um disco herda.
+ARGS_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$root = $env:UNIOVER_TEST_ROOT
+$arguments = @{
+    Action = 'install'; Source = (Join-Path $root 'source'); Uv = (Join-Path $root 'uv\uv.exe')
+    Handoff = (Join-Path $root 'handoff.bin'); AgentId = 'sala-pc'; ApiUrl = $env:UNIOVER_TEST_API
+    AllowInsecure = $true
+}
+. $env:UNIOVER_TEST_SCRIPT @arguments
+$Rule = 'System.Security.AccessControl.FileSystemAccessRule'
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+if ($env:UNIOVER_TEST_PROTECT) {
+    $acl = Get-Acl -LiteralPath $env:UNIOVER_TEST_PROTECT
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in @($me, $AdminsSid, $SystemSid)) {
+        $acl.AddAccessRule((New-Rule $sid 'FullControl'))
+    }
+    (Get-Item -LiteralPath $env:UNIOVER_TEST_PROTECT -Force).SetAccessControl($acl)
+}
+if ($env:UNIOVER_TEST_OPEN) {
+    $acl = Get-Acl -LiteralPath $env:UNIOVER_TEST_OPEN
+    $everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-11')
+    $acl.AddAccessRule((New-Object $Rule($everyone, 'Modify', 'Allow')))
+    (Get-Item -LiteralPath $env:UNIOVER_TEST_OPEN -Force).SetAccessControl($acl)
+}
+# As pastas acima da do teste herdam da raiz do disco e nao sao do teste: a subida para nela.
+function Get-InputAncestors([string]$Path) {
+    $parent = Split-Path -Parent $Path
+    while ($parent -and ($parent -eq $root -or $parent.StartsWith($root + '\'))) {
+        $parent
+        $parent = Split-Path -Parent $parent
+    }
+}
+try {
+    Assert-InstallArguments
+    $result = 'ok'
+} catch {
+    $result = 'failed: ' + $_.Exception.Message
+}
+Write-Output "RESULT $result"
+"""
+
+# O registro de verdade, com o Gerenciador de Serviços e o `sc.exe` trocados por falsos que anotam.
+REGISTER_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+. $env:UNIOVER_TEST_SCRIPT -Action install
+$Calls = New-Object System.Collections.Generic.List[string]
+function Get-CimInstance { return $null }
+function Invoke-CimMethod { $Calls.Add('cim'); return [pscustomobject]@{ ReturnValue = 0 } }
+function Invoke-Checked([string]$What, [string]$Exe, [string[]]$Arguments) {
+    $Calls.Add('sc ' + ($Arguments -join ' '))
+    return ''
+}
+Register-PresenceService 'C:\pf\python.exe'
+foreach ($call in $Calls) { Write-Output "CALL $call" }
 Write-Output 'RESULT ok'
 """
 
@@ -153,6 +228,7 @@ def run_harness(  # noqa: PLR0913 - o roteiro e o que muda em cada teste, todos 
     fail_at: str = "",
     binary: str = OLD_BINARY,
     script: Path = SCRIPT,
+    extra: dict[str, str] | None = None,
 ) -> Run:
     path = layout.root / "harness.ps1"
     path.write_text(harness, encoding="utf-8-sig")
@@ -166,6 +242,7 @@ def run_harness(  # noqa: PLR0913 - o roteiro e o que muda em cada teste, todos 
         "UNIOVER_TEST_FAIL_AT": fail_at,
         "UNIOVER_TEST_BINARY": binary,
         "UNIOVER_TEST_LOG": str(layout.log),
+        **(extra or {}),
     }
     completed = subprocess.run(  # noqa: S603 - o PowerShell do sistema, com um script do teste
         [
@@ -313,17 +390,180 @@ def test_uninstall_never_deletes_through_a_planted_link(layout: Layout) -> None:
     assert not layout.program.exists()  # o programa sai mesmo assim
 
 
+def test_the_elevated_log_never_goes_to_a_folder_the_user_controls(tmp_path: Path) -> None:
+    # Conferir links e depois gravar deixa uma janela para trocar a pasta por uma junção: o passo
+    # elevado não grava em pasta do usuário nenhuma.
+    lay = Layout(tmp_path)
+    assert run_harness(lay, LOG_HARNESS).result == "ok"
+    assert not lay.log.parent.exists()
+
+
+def test_the_elevated_log_lives_in_the_protected_data_parent(tmp_path: Path) -> None:
+    lay = Layout(tmp_path)
+    run = run_harness(lay, LOG_HARNESS)
+    log = tmp_path / "pd" / "UniOver" / "presence-install.log"
+    assert "linha de teste" in log.read_text(encoding="utf-8")
+    [acl] = [call for call in run.calls if call.startswith("acl:")]
+    folder, granted = acl[len("acl:") :].split("|")
+    assert folder == str(log.parent)
+    rules = dict(rule.split("=", 1) for rule in granted.split(";"))
+    assert rules["S-1-5-32-544"] == "FullControl"  # administradores
+    assert rules["S-1-5-18"] == "FullControl"  # SYSTEM
+    assert rules["S-1-5-32-545"].startswith("ReadAndExecute")  # usuários só leem
+    assert set(rules) == {"S-1-5-32-544", "S-1-5-18", "S-1-5-32-545"}
+
+
 def test_the_elevated_log_is_never_written_through_a_link(tmp_path: Path) -> None:
     lay = Layout(tmp_path)
     victim = tmp_path / "protegida"
     victim.mkdir()
-    lay.log.parent.parent.mkdir(parents=True)
-    junction(lay.log.parent, victim)
-    assert run_harness(lay, LOG_HARNESS).result == "ok"
+    (tmp_path / "pd").mkdir()
+    junction(tmp_path / "pd" / "UniOver", victim)
+    run = run_harness(lay, LOG_HARNESS)
+    assert run.result == "ok"
     assert list(victim.iterdir()) == []
+    assert not [call for call in run.calls if call.startswith("acl:")]
 
 
-def test_the_elevated_log_is_written_to_a_plain_folder(tmp_path: Path) -> None:
-    lay = Layout(tmp_path)
-    assert run_harness(lay, LOG_HARNESS).result == "ok"
-    assert "linha de teste" in lay.log.read_text(encoding="utf-8")
+def test_an_entry_planted_where_the_log_goes_is_replaced_not_followed(tmp_path: Path) -> None:
+    victim = tmp_path / "alvo.txt"
+    victim.write_text("original", encoding="ascii")
+    folder = tmp_path / "pd" / "UniOver"
+    folder.mkdir(parents=True)
+    os.link(victim, folder / "presence-install.log")
+    assert run_harness(Layout(tmp_path), LOG_HARNESS).result == "ok"
+    assert victim.read_text(encoding="ascii") == "original"
+    assert "linha de teste" in (folder / "presence-install.log").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def inputs(tmp_path: Path) -> Layout:
+    """Fonte do agente, `uv` e passagem, como o processo do usuário os entrega ao passo elevado."""
+    write(tmp_path / "source" / "src" / "uniover_agent" / "main.py", "# agente\n")
+    write(tmp_path / "source" / "pyproject.toml", "")
+    write(tmp_path / "source" / "uv.lock", "")
+    write(tmp_path / "uv" / "uv.exe", "")
+    write(tmp_path / "handoff.bin", "sealed")
+    return Layout(tmp_path)
+
+
+def check_arguments(lay: Layout, api: str = "https://api.exemplo.com", **extra: str) -> str:
+    env = {"UNIOVER_TEST_API": api, "UNIOVER_TEST_PROTECT": str(lay.root), **extra}
+    return run_harness(lay, ARGS_HARNESS, extra=env).result
+
+
+def test_inputs_only_the_user_and_administrators_can_change_are_accepted(inputs: Layout) -> None:
+    assert check_arguments(inputs) == "ok"
+
+
+@pytest.mark.parametrize(
+    "api", ["http://localhost:5000", "http://127.0.0.2:5000", "http://[::1]:5000"]
+)
+def test_insecure_http_reaches_loopback_hosts(inputs: Layout, api: str) -> None:
+    assert check_arguments(inputs, api) == "ok"
+
+
+@pytest.mark.parametrize(
+    "api", ["http://192.168.0.10:5000", "http://api.exemplo.com", "http://localhost.evil.test"]
+)
+def test_insecure_http_is_refused_for_a_host_outside_this_pc(inputs: Layout, api: str) -> None:
+    assert check_arguments(inputs, api) == "failed: ApiUrl com http so vale para a API local"
+
+
+@pytest.mark.parametrize(
+    "opened",
+    ["source/src/uniover_agent/main.py", "source/src/uniover_agent", "uv/uv.exe", "handoff.bin"],
+)
+def test_the_elevated_step_refuses_inputs_other_users_can_change(
+    inputs: Layout, opened: str
+) -> None:
+    path = inputs.root / opened
+    result = check_arguments(inputs, UNIOVER_TEST_OPEN=str(path))
+    assert result == f"failed: '{path}' pode ser alterada por outros usuarios deste PC"
+
+
+@pytest.mark.parametrize("opened", ["source", "source/src", "uv", "."])
+def test_a_protected_input_inside_a_folder_others_can_swap_is_refused(
+    inputs: Layout, opened: str
+) -> None:
+    path = inputs.root if opened == "." else inputs.root / opened
+    result = check_arguments(inputs, UNIOVER_TEST_OPEN=str(path))
+    assert result == f"failed: '{path}' pode ser trocada por outros usuarios deste PC"
+
+
+def test_a_link_inside_the_agent_code_is_refused(inputs: Layout) -> None:
+    outside = inputs.root / "fora"
+    outside.mkdir()
+    link = inputs.root / "source" / "src" / "uniover_agent" / "extra"
+    junction(link, outside)
+    assert check_arguments(inputs) == f"failed: '{link}' e um link"
+
+
+ANCESTORS_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+. $env:UNIOVER_TEST_SCRIPT -Action install
+foreach ($folder in @(Get-InputAncestors 'C:\a\b\uv.exe')) { Write-Output "CALL $folder" }
+Write-Output 'RESULT ok'
+"""
+
+
+def test_the_folders_above_an_input_go_up_to_the_drive_root(tmp_path: Path) -> None:
+    calls = run_harness(Layout(tmp_path), ANCESTORS_HARNESS).calls
+    assert calls == ["C:\\a\\b", "C:\\a", "C:\\"]
+
+
+TRUST_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+. $env:UNIOVER_TEST_SCRIPT -Action install
+$path = $env:UNIOVER_TEST_ROOT
+$acl = Get-Acl -LiteralPath $path
+$acl.SetAccessRuleProtection($true, $false)
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$Rule = 'System.Security.AccessControl.FileSystemAccessRule'
+foreach ($sid in @($me, $AdminsSid, $SystemSid)) {
+    $acl.AddAccessRule((New-Rule $sid 'FullControl'))
+}
+(Get-Item -LiteralPath $path -Force).SetAccessControl($acl)
+Write-Output ("CALL protected:" + (Test-BroadAccess $path $WriteRights))
+$users = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-11')
+$inherit = 'ContainerInherit, ObjectInherit'
+$inheritOnly = New-Object $Rule($users, 'Modify', $inherit, 'InheritOnly', 'Allow')
+$acl.AddAccessRule($inheritOnly)
+(Get-Item -LiteralPath $path -Force).SetAccessControl($acl)
+Write-Output ("CALL inherit-only:" + (Test-BroadAccess $path $WriteRights))
+$create = New-Object $Rule($users, 'CreateDirectories', 'Allow')
+$acl.AddAccessRule($create)
+(Get-Item -LiteralPath $path -Force).SetAccessControl($acl)
+Write-Output ("CALL create-write:" + (Test-BroadAccess $path $WriteRights))
+Write-Output ("CALL create-swap:" + (Test-BroadAccess $path $SwapRights))
+$acl.AddAccessRule((New-Object $Rule($users, 'Modify', 'Allow')))
+(Get-Item -LiteralPath $path -Force).SetAccessControl($acl)
+Write-Output ("CALL open:" + (Test-BroadAccess $path $SwapRights))
+Write-Output 'RESULT ok'
+"""
+
+
+def test_only_effective_rules_of_broad_groups_count_as_open(tmp_path: Path) -> None:
+    folder = tmp_path / "alvo"
+    folder.mkdir()
+    run = run_harness(Layout(folder), TRUST_HARNESS)
+    # Criar uma pasta nova (o que a raiz do disco dá a todos) muda o conteúdo, mas não troca o que
+    # já existe: conta dentro do código copiado, não numa pasta acima.
+    assert run.calls == [
+        "protected:False",
+        "inherit-only:False",
+        "create-write:True",
+        "create-swap:False",
+        "open:True",
+    ]
+
+
+def test_a_service_that_stops_with_an_error_is_restarted(tmp_path: Path) -> None:
+    # Um erro pego pelo serviço termina em SERVICE_STOPPED com código de saída: sem o
+    # `failureflag`, o Windows só reinicia quando o processo cai.
+    run = run_harness(Layout(tmp_path), REGISTER_HARNESS)
+    assert run.result == "ok"
+    assert "sc failureflag UniOverPresence 1" in run.calls
+    actions = "restart/60000/restart/60000/restart/300000"
+    failure = run.calls.index(f"sc failure UniOverPresence reset= 86400 actions= {actions}")
+    assert run.calls.index("sc failureflag UniOverPresence 1") > failure

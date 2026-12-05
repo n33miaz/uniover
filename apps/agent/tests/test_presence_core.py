@@ -1,7 +1,9 @@
 """Serviço de presença: o estado que ele lê, o relato à API e a instalação com elevação."""
 
 import asyncio
+import threading
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -259,6 +261,25 @@ async def test_reports_again_when_the_heartbeat_is_due() -> None:
     await task
 
 
+async def test_a_growing_uptime_alone_waits_for_the_heartbeat() -> None:
+    class Ticking(FakeProbe):
+        def uptime_seconds(self) -> int:
+            self.uptime += 5
+            return self.uptime
+
+    transport, probe, clock = FakeTransport([]), Ticking(), [0.0]
+    stop = asyncio.Event()
+    task = asyncio.create_task(reporter(transport, probe, clock).run(stop))
+    await until(lambda: probe.reads >= 5)
+    assert len(transport.sent[0]) == 1  # só o tempo ligado mudou: o batimento ainda não venceu
+    clock[0] = FAST.report_seconds
+    await until(lambda: len(transport.sent[0]) == 2)
+    stop.set()
+    await task
+    first, second = bodies(transport.sent[0])
+    assert second["uptimeSeconds"] > first["uptimeSeconds"]
+
+
 async def test_ignores_anything_the_api_sends() -> None:
     transport, probe, clock = FakeTransport([]), FakeProbe(), [0.0]
     transport.inbound = ['{"type":"command.request.v1"}', "lixo"]
@@ -339,6 +360,35 @@ async def test_stop_ends_the_service_promptly_even_while_waiting() -> None:
     stop.set()
     async with asyncio.timeout(1.0):
         await task
+
+
+async def test_stop_cancels_a_connection_that_is_still_opening() -> None:
+    class Opening(FakeTransport):
+        def __init__(self) -> None:
+            super().__init__([])
+            self.entered = asyncio.Event()
+            self.cancelled = False
+
+        async def connect(self) -> None:
+            self.attempts += 1
+            self.entered.set()
+            try:
+                await asyncio.Event().wait()  # a API não termina o aperto de mão
+            except asyncio.CancelledError:
+                self.cancelled = True
+                raise
+
+    transport = Opening()
+    stop = asyncio.Event()
+    task = asyncio.create_task(reporter(transport, FakeProbe(), [0.0]).run(stop))
+    async with asyncio.timeout(1.0):
+        await transport.entered.wait()
+    stop.set()
+    async with asyncio.timeout(1.0):
+        await task
+    assert transport.cancelled
+    assert transport.closed == 1
+    assert transport.attempts == 1
 
 
 class Pauses:
@@ -496,6 +546,7 @@ async def test_a_failed_windows_read_keeps_the_channel_and_the_last_report() -> 
 TOKEN = "uo_prs_" + "A" * 43
 DEVICE = "device-token-de-teste"
 STEP = ElevatedStep(Path("C:/app/tools/install-presence.ps1"), ("-Action", "install"))
+UNINSTALL_STEP = ElevatedStep(STEP.script, ("-Action", "uninstall"))
 
 
 class FakeApi:
@@ -609,6 +660,75 @@ async def test_an_exception_in_the_elevated_step_still_discards_the_handoff() ->
     assert len(handoff.discarded) == 1
 
 
+class HeldElevator(FakeElevator):
+    """O passo elevado que só termina quando o teste solta (o UAC ainda na tela)."""
+
+    def __init__(self) -> None:
+        super().__init__(ElevationResult("ok", 0))
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def run(self, script: Path, arguments: list[str]) -> ElevationResult:
+        self.started.set()
+        self.release.wait(timeout=5)
+        return super().run(script, arguments)
+
+
+async def test_cancelling_keeps_the_handoff_until_the_elevated_step_returns() -> None:
+    elevator, handoff = HeldElevator(), FakeHandoff()
+    task = asyncio.create_task(
+        install_presence(
+            device_token=DEVICE,
+            step=STEP,
+            api=FakeApi(),
+            sealer=FakeSealer(),
+            handoff=handoff,
+            elevator=elevator,
+        )
+    )
+    assert await asyncio.to_thread(elevator.started.wait, 2)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert handoff.discarded == []  # o script elevado ainda pode ler a passagem
+    elevator.release.set()
+    await until(lambda: handoff.discarded)
+    assert len(elevator.runs) == 1
+    assert len(handoff.discarded) == 1
+
+
+async def test_cancelling_before_the_worker_starts_discards_and_never_elevates() -> None:
+    loop = asyncio.get_running_loop()
+    executor = ThreadPoolExecutor(max_workers=1)
+    loop.set_default_executor(executor)
+    busy = threading.Event()
+    blocker = loop.run_in_executor(None, busy.wait, 5)
+    elevator, handoff = FakeElevator(ElevationResult("ok", 0)), FakeHandoff()
+    try:
+        task = asyncio.create_task(
+            install_presence(
+                device_token=DEVICE,
+                step=STEP,
+                api=FakeApi(),
+                sealer=FakeSealer(),
+                handoff=handoff,
+                elevator=elevator,
+            )
+        )
+        await until(lambda: handoff.written)
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert len(handoff.discarded) == 1
+    finally:
+        busy.set()
+        await blocker
+    await asyncio.to_thread(lambda: None)  # a fila do executor andou
+    assert elevator.runs == []
+    assert len(handoff.discarded) == 1
+
+
 async def test_no_elevation_when_the_api_does_not_issue_the_token() -> None:
     elevator = FakeElevator(ElevationResult("ok", 0))
     outcome, handoff = await install(FakeApi(fail_issue=True), elevator)
@@ -627,15 +747,25 @@ async def test_no_elevation_when_the_token_cannot_be_sealed() -> None:
 
 async def uninstall(api: FakeApi, elevator: FakeElevator, device_token: str | None = DEVICE) -> str:
     return await uninstall_presence(
-        device_token=device_token, step=STEP, api=api, elevator=elevator
+        device_token=device_token, step=UNINSTALL_STEP, api=api, elevator=elevator
     )
 
 
 async def test_uninstall_removes_the_service_before_revoking_the_token() -> None:
-    api, elevator = FakeApi(), FakeElevator(ElevationResult("ok", 0))
-    assert await uninstall(api, elevator) == "removed"
-    assert len(elevator.runs) == 1
-    assert api.calls == [f"revoke:{DEVICE}"]
+    trace: list[str] = []
+
+    class Tracing(FakeElevator):
+        def run(self, script: Path, arguments: list[str]) -> ElevationResult:
+            trace.append(f"elevated:{' '.join(arguments)}")
+            return super().run(script, arguments)
+
+    class TracingApi(FakeApi):
+        async def revoke(self, device_token: str) -> None:
+            trace.append(f"revoke:{device_token}")
+            await super().revoke(device_token)
+
+    assert await uninstall(TracingApi(), Tracing(ElevationResult("ok", 0))) == "removed"
+    assert trace == ["elevated:-Action uninstall", f"revoke:{DEVICE}"]
 
 
 async def test_refused_uac_on_uninstall_keeps_service_and_token() -> None:

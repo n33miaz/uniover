@@ -177,9 +177,16 @@ def _script() -> Path:
 
 
 def _install_log() -> Path:
-    from uniover_agent.adapters.installation import installation_base  # noqa: PLC0415
+    """O log do passo elevado: numa pasta protegida dos dados (o processo elevado nunca grava numa
+    pasta que o usuário controla). Os usuários só leem."""
+    data = os.environ.get("ProgramData") or r"C:\ProgramData"
+    return Path(data) / "UniOver" / "presence-install.log"
 
-    return installation_base() / "logs" / "presence-install.log"
+
+def _final_path(path: Path | str) -> str:
+    """O caminho de verdade, sem links (o atalho do winget para o `uv` é um link): o passo elevado
+    recusa links e confere o arquivo e as pastas que vai mesmo usar."""
+    return os.path.realpath(path) if os.path.exists(path) else str(path)
 
 
 def _default_api(api_url: str, agent_id: str) -> PresenceTokenApi:
@@ -219,11 +226,10 @@ async def install(  # noqa: PLR0913 - as portas, todas por nome e com padrão
         return EXIT_FAILURE
     arguments = [
         "-Action", "install",
-        "-Source", str(agent_source_dir()),
+        "-Source", _final_path(agent_source_dir()),
         "-ApiUrl", api_url,
         "-AgentId", agent_id,
-        "-Uv", uv,
-        "-LogFile", str(_install_log()),
+        "-Uv", _final_path(uv),
     ]  # fmt: skip
     if api_url.startswith("http:"):
         arguments.append("-AllowInsecure")
@@ -281,7 +287,7 @@ async def uninstall(
         return EXIT_FAILURE
     agent_id = settings.agent_id if settings is not None else None
     device_token = _device_token(agent_id, open_store)
-    arguments = ["-Action", "uninstall", "-LogFile", str(_install_log())]
+    arguments = ["-Action", "uninstall"]
     resolved_api = api
     if resolved_api is None and agent_id and settings is not None and settings.api_url:
         try:

@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import logging
 import random
+import threading
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +25,7 @@ from uniover_agent.ports import (
 )
 from uniover_agent.ports.presence import (
     AgentState,
+    ElevationResult,
     Elevator,
     HandoffSealer,
     HandoffStore,
@@ -141,7 +143,8 @@ class PresenceReporter:
         while not stop.is_set():
             opened: float | None = None
             try:
-                await self.transport.connect()
+                if not await self._open(stop):
+                    continue
             except TransportError as exc:
                 failure: TransportError | None = exc
             else:
@@ -161,6 +164,26 @@ class PresenceReporter:
                 wait = backoff
                 backoff = min(backoff * 2, self.timings.max_backoff_seconds)
             await self.pause(stop, wait * (0.5 + self.jitter() / 2))
+
+    async def _open(self, stop: asyncio.Event) -> bool:
+        """Abre a conexão; `False` quando `stop` chega antes. Uma API que não termina o aperto de
+        mão não segura a parada do serviço pelo prazo inteiro da abertura."""
+        opening = asyncio.ensure_future(self.transport.connect())
+        halt = asyncio.ensure_future(stop.wait())
+        try:
+            await asyncio.wait({opening, halt}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            halt.cancel()
+            if not opening.done():
+                opening.cancel()
+                with contextlib.suppress(asyncio.CancelledError, TransportError):
+                    await opening
+                with contextlib.suppress(TransportError, OSError):
+                    await self.transport.close()
+        if opening.cancelled():
+            return False
+        opening.result()
+        return True
 
     def _wait_after(self, failure: TransportError, opened: bool) -> float | None:
         """A espera fixa depois de `failure`; `0.0` para a crescente e `None` para parar."""
@@ -218,7 +241,9 @@ class PresenceReporter:
             _log.debug("mensagem ignorada no canal de presença")
 
     async def _report_loop(self, stop: asyncio.Event, reader: asyncio.Task[None]) -> None:
-        last: PresenceState | None = None
+        # Só sessão e agente contam como mudança: o tempo ligado muda a cada leitura e segue no
+        # relato do batimento.
+        last: tuple[SessionState, AgentState] | None = None
         sent_at = 0.0
         failed_reads = 0
         while not stop.is_set():
@@ -242,7 +267,8 @@ class PresenceReporter:
                     failed_reads = 0
             if state is not None:
                 now = self.monotonic()
-                if state != last or now - sent_at >= self.timings.report_seconds:
+                current = (state.session, state.agent)
+                if current != last or now - sent_at >= self.timings.report_seconds:
                     await self.transport.send(
                         self.envelopes.presence_state(
                             uptime_seconds=state.uptime_seconds,
@@ -251,9 +277,9 @@ class PresenceReporter:
                             service_version=self.service_version,
                         )
                     )
-                    if state != last:
+                    if current != last:
                         _log.info("estado: sessão %s, agente %s", state.session, state.agent)
-                    last, sent_at = state, now
+                    last, sent_at = current, now
             pause = asyncio.create_task(_wait_or_stop(stop, self.timings.poll_seconds))
             try:
                 await asyncio.wait([reader, pause], return_when=asyncio.FIRST_COMPLETED)
@@ -304,12 +330,27 @@ async def install_presence(  # noqa: PLR0913 - as portas do caso de uso, todas p
         # O token novo fica pendente na API e não vale até ser usado: nada a desfazer lá.
         _log.warning("não consegui preparar a passagem do token (%s)", type(exc).__name__)
         return "failed"
+    # Quem apaga a passagem é quem espera o passo elevado: cancelada a espera (Ctrl+C), a thread
+    # que já chamou o script segue até ele voltar, e só então a passagem sai. Se a thread nem
+    # começou, ela não eleva mais e a passagem sai aqui.
+    claim = threading.Lock()
+
+    def elevate() -> ElevationResult | None:
+        if not claim.acquire(blocking=False):
+            return None
+        try:
+            return elevator.run(step.script, [*step.arguments, "-Handoff", str(path)])
+        finally:
+            handoff.discard(path)
+
     try:
-        result = await asyncio.to_thread(
-            elevator.run, step.script, [*step.arguments, "-Handoff", str(path)]
-        )
-    finally:
-        handoff.discard(path)
+        result = await asyncio.to_thread(elevate)
+    except BaseException:
+        if claim.acquire(blocking=False):
+            handoff.discard(path)
+        raise
+    if result is None:
+        return "cancelled"
     if result.outcome == "cancelled":
         return "cancelled"
     if result.outcome != "ok":
