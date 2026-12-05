@@ -6,12 +6,12 @@
  * Princípio: nunca um desenho pequeno no meio do azulejo, e errar para o lado de não cortar o desenho. A faixa
  * transparente em volta não tem desenho nenhum: ela sai inteira (até `MAX_CLEAR_TRIM` do lado), e um ícone com muita
  * folga cresce até encher o azulejo. Já a moldura opaca é tinta: dela cada borda perde no máximo `MAX_TRIM` a mais, e
- * só o que é claramente margem. Um desenho solto sobre o transparente mantém uma folga própria (`FREE_FORM_KEEP`); uma placa de
- * uma cor só (o quadrado arredondado preto do CineVS) é aparada rente, e a cor dela vira o fundo do azulejo, que
- * é o que esconde os cantos transparentes da placa e qualquer fio de arredondamento.
+ * só o que é claramente margem. Um desenho solto sobre o transparente mantém uma folga própria (`FREE_FORM_KEEP`); uma placa
+ * (o quadrado arredondado preto do CineVS) é aparada rente. Nada aqui escolhe cor de fundo: o que é transparente continua
+ * transparente.
  */
 
-export interface IconColor {
+interface IconColor {
   readonly r: number;
   readonly g: number;
   readonly b: number;
@@ -27,8 +27,6 @@ export interface EdgeTrim {
 
 export interface EdgeAnalysis {
   readonly trim: EdgeTrim;
-  /** A cor das bordas quando o ícone é uma placa (opaca em volta); `null` quando é um desenho solto. */
-  readonly background: IconColor | null;
   /** Não há tinta nenhuma (a imagem é toda transparente): o azulejo mostraria um quadrado vazio. */
   readonly blank?: boolean;
 }
@@ -59,7 +57,7 @@ const FRAME_AGREE_SHARE = 0.9;
 const FRAME_EXPOSED_SHARE = 0.5;
 
 const NO_TRIM: EdgeTrim = { left: 0, top: 0, right: 0, bottom: 0 };
-const NOTHING: EdgeAnalysis = { trim: NO_TRIM, background: null };
+const NOTHING: EdgeAnalysis = { trim: NO_TRIM };
 
 interface Box {
   readonly x0: number;
@@ -183,8 +181,8 @@ function keepSpan(start: number, end: number, pixels: number): [number, number] 
 }
 
 /**
- * Procura a margem do ícone em `rgba` (largura × altura × 4 bytes) e devolve quanto aparar de cada lado e a cor das
- * bordas. Qualquer entrada que não dê para ler com segurança (tamanho pequeno demais, buffer curto) não corta nada.
+ * Procura a margem do ícone em `rgba` (largura × altura × 4 bytes) e devolve quanto aparar de cada lado. Qualquer
+ * entrada que não dê para ler com segurança (tamanho pequeno demais, buffer curto) não corta nada.
  */
 export function analyzeIconEdges(rgba: Rgba, width: number, height: number): EdgeAnalysis {
   if (
@@ -241,42 +239,7 @@ export function analyzeIconEdges(rgba: Rgba, width: number, height: number): Edg
   };
   const [left, right] = keepSpan(raw.left, raw.right, width);
   const [top, bottom] = keepSpan(raw.top, raw.bottom, height);
-  const capped: EdgeTrim = { left, top, right, bottom };
-
-  // O fundo do azulejo é a cor da borda que sobrou, quando ela é de uma placa.
-  const finalRing = ringOf(rgba, width, {
-    x0: Math.round(capped.left * width),
-    y0: Math.round(capped.top * height),
-    x1: width - Math.round(capped.right * width),
-    y1: height - Math.round(capped.bottom * height),
-  });
-  const background =
-    finalRing.opaqueShare >= PLATE_OPAQUE_SHARE && finalRing.color
-      ? finalRing.color
-      : lightInk(rgba, width, height)
-        ? DARK_PLATE
-        : null;
-  return { trim: capped, background };
-}
-
-/** Fundo escuro para o ícone de tinta clara sem placa (a camada da frente de um ícone adaptativo, branca). */
-export const DARK_PLATE: IconColor = { r: 32, g: 38, b: 34 };
-/** Acima desta luminância média a tinta é clara demais para o fundo claro de reserva do azulejo. */
-const LIGHT_INK_LUMINANCE = 0.8;
-
-/**
- * A tinta do ícone (só os pixels opacos) é clara, em média? Um logotipo branco sobre transparente sumiria no fundo
- * claro de reserva do azulejo; com isto ele ganha um fundo escuro.
- */
-function lightInk(rgba: Rgba, width: number, height: number): boolean {
-  let sum = 0;
-  let count = 0;
-  for (let index = 0; index < width * height * 4; index += 4) {
-    if (rgba[index + 3] < SOLID_ALPHA) continue;
-    sum += (0.2126 * rgba[index] + 0.7152 * rgba[index + 1] + 0.0722 * rgba[index + 2]) / 255;
-    count++;
-  }
-  return count > 0 && sum / count > LIGHT_INK_LUMINANCE;
+  return { trim: { left, top, right, bottom } };
 }
 
 /** O recorte como um quadrado, em frações do lado da imagem: é o que o `cover` do azulejo consegue mostrar. */
@@ -299,13 +262,12 @@ export function cropSquare(trim: EdgeTrim): IconCrop {
   return { x: place(trim.left, width), y: place(trim.top, height), size };
 }
 
-/** O que o azulejo aplica, só em CSS: um `transform` sobre a imagem (já em `cover`) e a cor de fundo. */
+/** O que o azulejo aplica, só em CSS: um `transform` sobre a imagem (já em `cover`). */
 export interface IconFit {
   /** A imagem não tem tinta nenhuma: quem a mostra usa a inicial no lugar (nunca um azulejo vazio). */
   readonly blank: boolean;
   readonly crop: IconCrop;
   readonly transform: string | null;
-  readonly background: string | null;
 }
 
 const round3 = (value: number) => Math.round(value * 1000) / 1000;
@@ -317,12 +279,10 @@ export function iconFit(analysis: EdgeAnalysis): IconFit {
     crop.size > 0.995
       ? null
       : `scale(${round3(1 / crop.size)}) translate(${round3(-crop.x * 100)}%, ${round3(-crop.y * 100)}%)`;
-  const color = analysis.background;
   return {
     blank: analysis.blank === true,
     crop,
     transform,
-    background: color ? `rgb(${color.r} ${color.g} ${color.b})` : null,
   };
 }
 

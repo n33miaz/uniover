@@ -183,7 +183,8 @@ describe('AppIcon', () => {
       loaded();
       expect(reader).toHaveBeenCalledTimes(1);
       expect(image()!.style.transform).toBe('scale(1.333) translate(-12.5%, -12.5%)');
-      expect(host.style.backgroundColor).toBe('rgb(18, 18, 18)');
+      expect(host.style.backgroundColor).toBe('');
+      expect(host.classList.contains('with-image')).toBe(true);
     });
 
     it('never leaves an empty tile: an image with no ink at all gives way to the initial of the app', () => {
@@ -197,6 +198,7 @@ describe('AppIcon', () => {
       expect(image()).not.toBeNull();
       loaded();
       expect(image()).toBeNull();
+      expect(host.classList.contains('with-image')).toBe(false);
       expect(fallback()!.textContent?.trim()).toBe('S');
       expect(fallback()!.className).toMatch(/\bhue-[0-5]\b/);
     });
@@ -231,7 +233,7 @@ describe('AppIcon', () => {
       expect(reader).toHaveBeenCalledTimes(1);
       expect(firstImage.style.transform).toBe('scale(1.333) translate(-12.5%, -12.5%)');
       expect(image()!.style.transform).toBe('scale(1.333) translate(-12.5%, -12.5%)');
-      expect(firstHost.style.backgroundColor).toBe('rgb(18, 18, 18)');
+      expect(firstHost.style.backgroundColor).toBe('');
     });
 
     it('measures a new icon of the same app again, and goes back to a plain cover while it loads', () => {
@@ -272,7 +274,7 @@ describe('AppIcon', () => {
       expect(image()!.style.transform).toBe('');
     });
 
-    it('does not trim an icon with nothing to trim, but still gives the tile the color of its edge', () => {
+    it('neither trims nor paints behind an icon with nothing to trim', () => {
       withReader(() => {
         const data = new Uint8ClampedArray(64 * 64 * 4);
         for (let at = 0; at < data.length; at += 4) data.set([200, 60, 40, 255], at);
@@ -281,7 +283,7 @@ describe('AppIcon', () => {
       show(makeShortcut(1, { iconDataUri: pngIcon(96, 96) }));
       loaded();
       expect(image()!.style.transform).toBe('');
-      expect(host.style.backgroundColor).toBe('rgb(200, 60, 40)');
+      expect(host.style.backgroundColor).toBe('');
     });
 
     it('keeps the letter tile unchanged, with no background of its own', () => {
