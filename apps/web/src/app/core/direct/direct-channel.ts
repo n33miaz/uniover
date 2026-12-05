@@ -1,5 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import {
+  DestroyRef,
   Injectable,
   InjectionToken,
   Injector,
@@ -492,6 +493,8 @@ export class DirectChannel {
   private cloudRtt = 0;
   private readonly lostListeners = new Set<() => void>();
   private cleanup: (() => void) | null = null;
+  /** Fechamentos que esperam o `bye` sair (ver {@link BYE_FLUSH_MS}): a destruição do serviço os executa na hora. */
+  private readonly delayedCloses = new Map<ReturnType<typeof setTimeout>, () => void>();
   private account = this.session.accountId();
 
   /** O canal está aberto e o agente aceitou o token. */
@@ -546,6 +549,7 @@ export class DirectChannel {
         this.evaluate();
       });
     });
+    inject(DestroyRef).onDestroy(() => this.destroy());
   }
 
   /**
@@ -711,12 +715,28 @@ export class DirectChannel {
       this.evaluate();
     }
     if (this.wanted) return;
+    this.release();
+  }
+
+  /** Ninguém mais quer o canal: solta os ouvintes da página e o recuo, e fecha o que estiver aberto. */
+  private release(): void {
     this.cleanup?.();
     this.cleanup = null;
     this.resumedAt = null;
     this.clearBackoff();
     this.attempts = 0;
     this.teardown('stopped', {});
+  }
+
+  /** O app foi destruído: nenhum temporizador, ouvinte ou conexão pode sobreviver a ele. */
+  private destroy(): void {
+    this.owners.clear();
+    this.release();
+    for (const [timer, close] of this.delayedCloses) {
+      clearTimeout(timer);
+      close();
+    }
+    this.delayedCloses.clear();
   }
 
   /** Pede uma nova tentativa imediata (por exemplo, logo depois que este aparelho foi aprovado no PC). */
@@ -1328,8 +1348,13 @@ export class DirectChannel {
     } catch {
       // já estava fechado
     }
-    if (said) setTimeout(closeRest, BYE_FLUSH_MS);
-    else closeRest();
+    if (said) {
+      const timer = setTimeout(() => {
+        this.delayedCloses.delete(timer);
+        closeRest();
+      }, BYE_FLUSH_MS);
+      this.delayedCloses.set(timer, closeRest);
+    } else closeRest();
     if (link.sessionId !== null) {
       void this.signaling.close(link.sessionId, keepalive).catch(() => undefined);
       link.sessionId = null;
