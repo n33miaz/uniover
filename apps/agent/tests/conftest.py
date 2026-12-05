@@ -1,8 +1,10 @@
 """Isolamento: nenhum teste toca na configuração nem no certificado reais do usuário."""
 
 import faulthandler
+import os
 import sys
 import threading
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -10,6 +12,8 @@ import pytest
 
 from uniover_agent.adapters import crash_trace, local_networks, pc_screen_presence, startup_trace
 from uniover_agent.adapters import wol as _wol
+
+from . import scheduler_tasks as scheduler
 
 # O envio real do pacote mágico (os testes trocam `wol._send`; o do próprio WOL o usa de volta).
 REAL_WOL_SEND = _wol._send
@@ -330,3 +334,27 @@ def restore_root_logging() -> Iterator[None]:
             root.removeHandler(handler)
             handler.close()
     root.setLevel(level)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def sweep_leftover_scheduler_tasks() -> None:
+    """A killed run never reaches its finalizers: the next one removes what it left."""
+    if os.name != "nt" or os.environ.get("UNIOVER_TEST_TASK_SWEEP", "1") == "0":
+        return
+    max_age = float(os.environ.get("UNIOVER_TEST_TASK_MAX_AGE_SECONDS", scheduler.MAX_AGE_SECONDS))
+    try:
+        scheduler.sweep_stale_tasks(max_age=max_age)
+    except Exception as error:  # best effort: it must never turn a whole run into errors
+        warnings.warn(f"could not sweep leftover test tasks: {error!r}", stacklevel=1)
+
+
+@pytest.fixture
+def scheduler_tasks() -> Iterator[scheduler.SchedulerTasks]:
+    """Real tasks of one test, removed however it ends; a task that survives fails the test."""
+    with scheduler.exclusive_scheduler():
+        tasks = scheduler.SchedulerTasks()
+        try:
+            yield tasks
+        finally:
+            left = tasks.remove_all()
+            assert not left, f"test tasks still registered: {left}"
