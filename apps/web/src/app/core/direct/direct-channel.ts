@@ -957,8 +957,8 @@ export class DirectChannel {
       }
       link.sessionId = answer.sessionId;
       if (desired.has('pc') && this.owners.has('pc')) {
+        // A causa da última falha fica até o canal abrir de fato (abaixo): a oferta aceita ainda não é sucesso.
         this.offerRefusal.set(null);
-        this.openFailure.set(null);
       }
       stage = 'remote-answer';
       await connection.setRemoteDescription({ type: 'answer', sdp: answer.sdp });

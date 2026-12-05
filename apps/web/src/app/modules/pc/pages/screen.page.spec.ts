@@ -1185,6 +1185,40 @@ describe('Tela do PC (página)', () => {
       expect(codes(harness)).toEqual(['screen.direct-lost']);
     });
 
+    it.each([
+      ['device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
+      ['device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.'],
+    ] as const)(
+      'says what to do when the reopen after a drop is refused as %s',
+      async (kind, text) => {
+        const harness = setup();
+        await harness.open();
+        harness.parent.set(null);
+        harness.fixture.detectChanges();
+        harness.direct.pcOfferRefusal.set(kind);
+        harness.direct.pcOpenFailure.set(kind);
+
+        expect(notice(harness)).toContain(text);
+        harness.root.querySelector<HTMLButtonElement>('button.retry')!.click();
+        expect(harness.store.requestApproval).toHaveBeenCalledTimes(1);
+        expect(codes(harness)).toEqual(['screen.direct-lost']);
+      },
+    );
+
+    it('says what to do when the screen channel drops before the refused reopen', async () => {
+      const harness = setup();
+      await harness.open();
+      emit(harness, 'close');
+      harness.parent.set(null);
+      harness.fixture.detectChanges();
+      harness.direct.pcOfferRefusal.set('device-pending');
+      harness.direct.pcOpenFailure.set('device-pending');
+
+      expect(notice(harness)).toContain('Para ver a tela, aprove este aparelho no PC.');
+      expect(harness.root.querySelector('button.retry')).not.toBeNull();
+      expect(codes(harness)).toEqual(['screen.channel-closed']);
+    });
+
     function emit({ peer }: Harness, type: 'close' | 'error'): void {
       peer.channel.dispatchEvent(new Event(type));
     }
