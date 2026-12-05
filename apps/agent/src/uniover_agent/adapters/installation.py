@@ -558,15 +558,26 @@ def _install_launcher(
     runner = app / "tools" / "run-agent.ps1"
     if not launcher.is_file() or not runner.is_file():
         return
+    machine_wide = os.name == "nt" and real and _is_real_installation(anchor)
     try:
-        if not _copy_launcher(launcher, anchor / "launcher.ps1", root):
-            return
         fallback = root / "run-agent.fallback.ps1"
-        if not fallback.exists() and not _copy_launcher(runner, fallback, root):
-            return
-        if os.name == "nt" and real and _is_real_installation(anchor):
+        ready = _copy_launcher(launcher, anchor / "launcher.ps1", root) and (
+            fallback.exists() or _copy_launcher(runner, fallback, root)
+        )
+        if ready and machine_wide:
             _ensure_hidden_launcher_task(root, anchor)
+    except OSError:
+        ready = False
+    if machine_wide:
+        # A energia não depende do lançador: uma troca barrada por antivírus ou indexador só adia
+        # o lançador e a tarefa, e a retentativa do `powercfg` segue nesta mesma partida.
+        try:
             _apply_power_settings(root)
+        except OSError:
+            pass
+    if not ready:
+        return
+    try:
         if os.name == "nt" and start_now:
             # A tarefa antiga ainda está executando `agent-src`. Sobe o lançador novo fora
             # dela antes de o processo atual terminar; assim a atualização seguinte já usa

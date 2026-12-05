@@ -308,6 +308,42 @@ def test_a_failed_powercfg_does_not_mark_the_adjustment_as_done_and_is_retried_n
     assert "powercfg.exe" not in system.names(), "feito de verdade: não repete"
 
 
+def test_a_launcher_swap_blocked_by_another_process_does_not_skip_the_power_retry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Antivírus ou indexador segurando o `launcher.ps1` por um instante fazem a troca falhar com
+    # `PermissionError`. Isso adia só o lançador e a tarefa; a energia não depende deles.
+    base = installed_pc(tmp_path, monkeypatch)
+    system = FakeSystem(power_code=1)
+    forbid_real_system(monkeypatch, system)
+    marker = base / "runtime" / "power-settings"
+
+    migrate_layout()
+
+    assert not marker.exists()
+    (base / "runtime" / "launcher-task").unlink()
+    system.calls.clear()
+    system.power_code = 0
+    replace = os.replace
+
+    def blocked_launcher(
+        source: str | os.PathLike[str], destination: str | os.PathLike[str]
+    ) -> None:
+        if Path(destination).name == "launcher.ps1":
+            raise PermissionError(32, "arquivo em uso por outro processo", str(destination))
+        replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", blocked_launcher)
+
+    migrate_layout()
+
+    assert system.names().count("powercfg.exe") == 2, "a troca do lançador pulou a energia"
+    assert marker.read_text(encoding="ascii") == installation.POWER_SETTINGS_VERSION
+    assert "powershell.exe" not in system.names(), "sem o lançador novo a tarefa não é trocada"
+    assert not (base / "runtime" / "launcher-task").exists()
+    assert not (base / "launcher.ps1.new").exists()
+
+
 def test_a_powercfg_that_never_works_stops_being_retried_after_a_few_starts(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
