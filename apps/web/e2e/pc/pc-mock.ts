@@ -1,5 +1,6 @@
-import { BrowserContext, Route } from '@playwright/test';
-import { ALL_PERMISSIONS, IdentityMock } from '../auth/identity-mock';
+import type { BrowserContext, Route } from '@playwright/test';
+import type { IdentityMock } from '../auth/identity-mock';
+import { ALL_PERMISSIONS } from '../auth/identity-mock';
 
 export interface PcRequest {
   readonly method: string;
