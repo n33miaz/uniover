@@ -67,12 +67,17 @@ def remove_task(name: str) -> bool:
     command = (
         f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false "
         "-ErrorAction SilentlyContinue;"
-        f"if (Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue) "
-        "{ 'present' } else { 'absent' }"
+        "try { "
+        f"$task=@(Get-ScheduledTask -ErrorAction Stop | "
+        f"Where-Object {{ $_.TaskName -eq '{name}' }});"
+        "if ($task.Count -eq 0) { 'absent' } else { 'present' } "
+        "} catch { 'error' }"
     )
     for _ in range(2):
         try:
-            if powershell(command).stdout.strip() == "absent":
+            result = powershell(command)
+            status = result.stdout.strip()
+            if result.returncode == 0 and status == "absent":
                 return True
         except OSError, subprocess.TimeoutExpired:
             continue
@@ -112,7 +117,7 @@ class SchedulerTasks:
 
 
 def _is_stale(name: str, arguments: str, pids: set[int], max_age: float) -> bool:
-    quoted = re.search(r'"([^"]*\\pytest-of-[^"]*)"', arguments)
+    quoted = re.search(r'"([^"]*)"', arguments)
     if quoted is None:
         return False
     folder = Path(quoted[1]).parent
@@ -131,11 +136,17 @@ def sweep_stale_tasks(
     with exclusive_scheduler():
         listing = powershell(
             "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
-            f"$t=@(Get-ScheduledTask -TaskName '{PREFIX}*' -ErrorAction SilentlyContinue | "
+            "try { "
+            f"$t=@(Get-ScheduledTask -TaskName '{PREFIX}*' -ErrorAction Stop | "
             "ForEach-Object { @{name=$_.TaskName; arguments=[string]@($_.Actions)[0].Arguments} });"
-            "@{pids=@((Get-Process).Id); tasks=$t} | ConvertTo-Json -Compress -Depth 3"
+            "@{pids=@((Get-Process).Id); tasks=$t} | ConvertTo-Json -Compress -Depth 3 "
+            "} catch { @{error=[string]$_.Exception.Message} | ConvertTo-Json -Compress }"
         )
+        if listing.returncode != 0:
+            raise RuntimeError(f"could not query test scheduled tasks: {listing.stderr.strip()}")
         found = json.loads(listing.stdout)
+        if isinstance(found, dict) and found.get("error"):
+            raise RuntimeError(f"could not query test scheduled tasks: {found['error']}")
         pids = set(found.get("pids") or [])
         tasks = found.get("tasks") or []
         if isinstance(tasks, dict):

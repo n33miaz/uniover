@@ -341,7 +341,12 @@ def sweep_leftover_scheduler_tasks() -> None:
     """A killed run never reaches its finalizers: the next one removes what it left."""
     if os.name != "nt" or os.environ.get("UNIOVER_TEST_TASK_SWEEP", "1") == "0":
         return
-    max_age = float(os.environ.get("UNIOVER_TEST_TASK_MAX_AGE_SECONDS", scheduler.MAX_AGE_SECONDS))
+    try:
+        max_age = float(
+            os.environ.get("UNIOVER_TEST_TASK_MAX_AGE_SECONDS", scheduler.MAX_AGE_SECONDS)
+        )
+    except (TypeError, ValueError):
+        max_age = scheduler.MAX_AGE_SECONDS
     try:
         scheduler.sweep_stale_tasks(max_age=max_age)
     except Exception as error:  # best effort: it must never turn a whole run into errors
