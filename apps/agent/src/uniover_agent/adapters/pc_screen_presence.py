@@ -40,6 +40,9 @@ _ACK_CHECK_INTERVAL_SECONDS = 0.05
 TRAY_UNAVAILABLE: Final = "tray_unavailable"
 _ID_BYTES = 16
 _ID_CHARS = 2 * _ID_BYTES
+# Por que a visualização tem de parar: o dono pediu, ou o ícone da bandeja sumiu.
+STOP_OWNER: Final = "owner"
+STOP_TRAY: Final = "tray"
 _HEX = frozenset("0123456789abcdef")
 _FILE_MAP_READ = 0x0004
 _EVENT_MODIFY_STATE = 0x0002
@@ -237,10 +240,11 @@ async def _await_ack(kernel: Any, ack: wintypes.HANDLE) -> bool:
 
 
 @asynccontextmanager
-async def screen_indicator() -> AsyncIterator[Callable[[], bool]]:
-    """Mostra a visualização à bandeja; entrega a consulta "esta visualização tem de parar?".
+async def screen_indicator() -> AsyncIterator[Callable[[], str | None]]:
+    """Mostra a visualização à bandeja; entrega a consulta "por que ela tem de parar?".
 
-    A resposta é sim quando o dono pede ou quando a bandeja deixa de estar viva. A checagem inicial
+    A resposta é `STOP_OWNER` quando o dono pede, `STOP_TRAY` quando a bandeja deixa de estar
+    viva e `None` enquanto segue. A checagem inicial
     precede a publicação do identificador. Depois de publicá-lo, aguarda a confirmação de forma
     cooperativa (cancelável) antes de entregar a consulta. Se a bandeja estiver indisponível,
     levanta `TrayUnavailableError` e libera os objetos da visualização que tiver criado.
@@ -258,9 +262,10 @@ async def screen_indicator() -> AsyncIterator[Callable[[], bool]]:
         kernel.CloseHandle(stop)
         raise OSError("Não foi possível criar o evento de confirmação da tela.")
 
-    def must_stop() -> bool:
-        asked = bool(kernel.WaitForSingleObject(stop, 0) == _WAIT_OBJECT_0)
-        return asked or not _tray_alive(kernel)
+    def must_stop() -> str | None:
+        if kernel.WaitForSingleObject(stop, 0) == _WAIT_OBJECT_0:
+            return STOP_OWNER
+        return None if _tray_alive(kernel) else STOP_TRAY
 
     try:
         with mmap.mmap(-1, _ID_CHARS, tagname=f"{_namespace()}.Viewing") as shared:

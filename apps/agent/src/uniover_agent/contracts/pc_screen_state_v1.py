@@ -9,9 +9,10 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 
-class PcScreenStateV1State(RootModel[Literal['ok', 'locked', 'elevated']]):
+class PcScreenStateV1State(RootModel[Literal['ok', 'locked', 'elevated', 'stopped']]):
     root: Annotated[
-        Literal['ok', 'locked', 'elevated'], Field(title='PcScreenStateV1State')
+        Literal['ok', 'locked', 'elevated', 'stopped'],
+        Field(title='PcScreenStateV1State'),
     ]
 
 

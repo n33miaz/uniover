@@ -737,6 +737,51 @@ describe('Tela do PC (página)', () => {
     expect(root.querySelector('.notice')).toBeNull();
   });
 
+  it('shows the stop from the PC tray as its own notice and offers to ask again, without renewing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { fixture, peer, root, action, signaling, open } = setup();
+    await open();
+
+    peer.channel.receive('{"k":"s.state","state":"stopped"}');
+    peer.channel.dispatchEvent(new Event('close'));
+    fixture.detectChanges();
+    expect(root.querySelector('.notice')?.textContent).toContain('encerrado no PC');
+    expect(root.textContent).not.toContain('Não foi possível');
+    expect(signaling.close).toHaveBeenCalledWith('sessao-tela', true);
+    expect(action().textContent).toContain('Ver a tela');
+    expect(action().disabled).toBe(false);
+
+    // A renovação automática não sai depois da parada.
+    vi.advanceTimersByTime(120_000);
+    await flush();
+    expect(signaling.offer).toHaveBeenCalledTimes(1);
+
+    // Pedir de novo é uma visualização nova, sem o aviso antigo.
+    action().click();
+    await flush();
+    fixture.detectChanges();
+    expect(signaling.offer).toHaveBeenCalledTimes(2);
+    expect(root.textContent).not.toContain('encerrado no PC');
+  });
+
+  it('treats a renewal that the PC tray already stopped as stopped, even before any monitor list', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { fixture, peer, root, action, signaling } = setup();
+    action().click();
+    await flush();
+
+    // A renovação de uma visualização parada só traz o aviso, sem `s.mon`, e o PC fecha a sessão.
+    peer.channel.receive('{"k":"s.state","state":"stopped"}');
+    fixture.detectChanges();
+    expect(root.querySelector('.notice')?.textContent).toContain('encerrado no PC');
+    vi.advanceTimersByTime(30_000);
+    await flush();
+    fixture.detectChanges();
+    expect(root.querySelector('.notice')?.textContent).toContain('encerrado no PC');
+    expect(root.textContent).not.toContain('Não foi possível');
+    expect(signaling.offer).toHaveBeenCalledTimes(1);
+  });
+
   it('still fails when the session closes without a locked state', async () => {
     const { fixture, peer, root, open } = setup();
     await open();

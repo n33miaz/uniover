@@ -113,6 +113,10 @@ describe('parseViewerMessage', () => {
       k: 's.state',
       state: 'locked',
     });
+    expect(parseViewerMessage('{"k":"s.state","state":"stopped"}')).toEqual({
+      k: 's.state',
+      state: 'stopped',
+    });
   });
 
   it.each([

@@ -18,7 +18,8 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
     /// <summary>
     /// PC para app: estado do desktop ('s.state') no canal de dados WebRTC 'screen'. O objeto
     /// vai nu, sem envelope. 'ok' é a área de trabalho normal; 'locked' é a estação bloqueada ou
-    /// a tela de logon/UAC; 'elevated' indica janela de administrador em foco.
+    /// a tela de logon/UAC; 'elevated' indica janela de administrador em foco; 'stopped' indica
+    /// que o dono encerrou o compartilhamento na bandeja do PC.
     /// </summary>
     public partial class PcScreenStateV1Message
     {
@@ -29,7 +30,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         public PcScreenStateV1State State { get; set; }
     }
 
-    public enum PcScreenStateV1State { Elevated, Locked, Ok };
+    public enum PcScreenStateV1State { Elevated, Locked, Ok, Stopped };
 
     public partial class PcScreenStateV1Message
     {
@@ -68,6 +69,8 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
                     return PcScreenStateV1State.Locked;
                 case "ok":
                     return PcScreenStateV1State.Ok;
+                case "stopped":
+                    return PcScreenStateV1State.Stopped;
             }
             throw new Exception("Cannot unmarshal type PcScreenStateV1State");
         }
@@ -84,6 +87,9 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
                     return;
                 case PcScreenStateV1State.Ok:
                     JsonSerializer.Serialize(writer, "ok", options);
+                    return;
+                case PcScreenStateV1State.Stopped:
+                    JsonSerializer.Serialize(writer, "stopped", options);
                     return;
             }
             throw new Exception("Cannot marshal type PcScreenStateV1State");

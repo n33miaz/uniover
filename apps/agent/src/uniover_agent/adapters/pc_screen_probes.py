@@ -8,6 +8,8 @@ from uniover_agent.adapters.pc_windows import USER_DESKTOP
 STATE_OK = "ok"
 STATE_LOCKED = "locked"
 STATE_ELEVATED = "elevated"
+# Não vem do desktop: o dono encerrou o compartilhamento no ícone da bandeja.
+STATE_STOPPED = "stopped"
 
 
 def classify_state(desktop: str | None, foreground: int | None, own: int | None) -> str:

@@ -529,6 +529,8 @@ export class ScreenPage {
         return $localize`:@@pc.screen.paused:A tela parou porque a página ficou oculta.`;
       case 'locked':
         return this.lockedText();
+      case 'stopped':
+        return this.stoppedText();
     }
     if (this.phase() !== 'live') return null;
     if (this.state() === 'locked') return this.lockedText();
@@ -581,6 +583,22 @@ export class ScreenPage {
 
   private lockedText(): string {
     return $localize`:@@pc.screen.locked:PC bloqueado ou permissão pendente do Windows na tela: desbloqueie ou confirme no PC.`;
+  }
+
+  private stoppedText(): string {
+    return $localize`:@@pc.screen.stopped:O compartilhamento da tela foi encerrado no PC. Toque em "Ver a tela" para pedir de novo.`;
+  }
+
+  /** Como a sessão que caiu termina: com o aviso que o PC deu antes de fechar, ou como falha. */
+  private closingPhase(): ScreenPhase {
+    switch (this.state()) {
+      case 'locked':
+        return 'locked';
+      case 'stopped':
+        return 'stopped';
+      default:
+        return 'failed';
+    }
   }
 
   constructor() {
@@ -860,8 +878,9 @@ export class ScreenPage {
   /** A sessão caiu. Bloqueada, o PC avisa e fecha: é um aviso estável, não uma falha. */
   private lost(link: ScreenLink, cause: ScreenFailureCause): void {
     if (this.link !== link) return;
-    if (this.state() === 'locked') this.finish('locked');
-    else this.fail(link, cause);
+    const phase = this.closingPhase();
+    if (phase === 'failed') this.fail(link, cause);
+    else this.finish(phase);
   }
 
   /**
@@ -1022,6 +1041,10 @@ export class ScreenPage {
         // O estado chega sem ser pedido (a cada mudança) e não responde a nenhum `s.get`: não mexe no laço. Bloqueada,
         // o PC fecha a sessão logo depois e `lost` mostra o aviso como fase própria, não como falha.
         this.state.set(message.state);
+        if (message.state === 'stopped') {
+          // O dono parou no PC: nada de renovar. Pode chegar antes do `s.mon` (a renovação de uma visualização já parada).
+          this.finish('stopped');
+        }
         break;
     }
   }

@@ -195,3 +195,11 @@ def test_layout_stays_nullable() -> None:
     document = {"k": "s.mon", "monitors": [MONITOR], "layout": None}
     assert schema_accepts(document)
     assert model_of(document).model_dump() == document
+
+
+@pytest.mark.parametrize("state", ["ok", "locked", "elevated", "stopped"])
+def test_every_state_the_worker_sends_matches_the_schema_and_the_model(state: str) -> None:
+    """`stopped` é a parada pelo dono no ícone do PC: o esquema e o modelo gerado a aceitam."""
+    document = {"k": "s.state", "state": state}
+    assert schema_accepts(document)
+    assert model_of(document).model_dump(mode="json") == document

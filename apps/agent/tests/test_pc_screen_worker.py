@@ -539,13 +539,13 @@ async def test_a_monitor_exception_after_the_first_frame_sends_no_other_frame(
     async def answer(_sdp: str) -> str:
         return "resposta-sdp"
 
-    def requested() -> bool:
+    def requested() -> str | None:
         if measure.sequence == 2:
             # O segundo quadro já está pronto. A drenagem e a falha ocorrem na mesma consulta.
             channel.bufferedAmount = 0
             measure.buffer_low.set()
             raise OSError("a consulta da bandeja falhou")
-        return False
+        return None
 
     def memory() -> int:
         if measure.sequence == 1:

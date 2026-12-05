@@ -27,11 +27,19 @@ from uniover_agent.adapters.pc_direct_aiortc import _load, create_local_answer, 
 from uniover_agent.adapters.pc_direct_network import is_lan_address
 from uniover_agent.adapters.pc_screen_monitors import Monitor, list_monitors
 from uniover_agent.adapters.pc_screen_presence import (
+    STOP_OWNER,
+    STOP_TRAY,
     TRAY_UNAVAILABLE,
     screen_indicator,
     tray_alive,
 )
-from uniover_agent.adapters.pc_screen_probes import STATE_LOCKED, STATE_OK, read_cursor, read_state
+from uniover_agent.adapters.pc_screen_probes import (
+    STATE_LOCKED,
+    STATE_OK,
+    STATE_STOPPED,
+    read_cursor,
+    read_state,
+)
 from uniover_agent.adapters.pc_windows import USER_DESKTOP
 from uniover_agent.contracts.pc_screen_get_v1 import PcScreenGetV1Message
 from uniover_agent.core.pc.absolute import layout_print
@@ -52,6 +60,8 @@ MONITOR_RETRY_INTERVAL = 1.0
 CURSOR_INTERVAL = 1 / 30
 STATE_INTERVAL = 0.25
 STOP_INTERVAL = 0.2
+# Os estados que o PC avisa e em seguida encerra a sessão.
+CLOSING_STATES = frozenset({STATE_LOCKED, STATE_STOPPED})
 FRAME_MAGIC = b"UOSF"
 FRAME_VERSION = 1
 # Cabeçalho de 16 bytes: magic, versão, flags (reservado), largura, altura, sequência, tamanho.
@@ -224,9 +234,10 @@ def _remote_is_lan(peer: Any, extra_ranges: ExtraRanges = ()) -> bool:
         return False
 
 
-# A sinalização à bandeja: entrega a consulta "a visualização tem de parar?" (o dono mandou ou o
-# ícone sumiu; `None` se não há o que consultar).
-Viewing = Callable[[], AbstractAsyncContextManager[Callable[[], bool] | None]]
+# A sinalização à bandeja: entrega a consulta "por que a visualização tem de parar?" (`STOP_OWNER`
+# quando o dono mandou, `STOP_TRAY` quando o ícone sumiu, `None` enquanto segue; o contexto entrega
+# `None` se não há o que consultar).
+Viewing = Callable[[], AbstractAsyncContextManager[Callable[[], str | None] | None]]
 
 
 class ScreenIndicatorError(RuntimeError):
@@ -259,13 +270,18 @@ class ScreenSession:
         self.channel: Any = None
         self.closed = asyncio.Event()
         self.tray_failure: dict[str, str] | None = None
+        # O aviso `stopped` do dono saiu para o app.
+        self.stop_delivered = False
         self.ready = asyncio.Event()
         self.buffer_low = asyncio.Event()
         self.requests: asyncio.Queue[FrameRequest] = asyncio.Queue(maxsize=1)
         self.crc: int | None = None
         self.sequence = 0
         self.state = STATE_OK
-        self.locked_notice = asyncio.Event()
+        # O aviso de um estado que encerra a sessão já saiu (ou desistiu de sair).
+        self.closing_notice = asyncio.Event()
+        # O aviso de encerramento saiu da fila de envio do canal.
+        self.closing_sent = False
         self.monitors: list[Monitor] = []
         self.read_monitors: Callable[[], list[Monitor]] | None = None
         self.frames_since_refresh = 0
@@ -337,15 +353,17 @@ class ScreenSession:
         self.token = ""
         self.ready.set()
 
-    def send(self, data: str | bytes) -> None:
+    def send(self, data: str | bytes) -> bool:
+        """Devolve se o dado foi entregue ao canal."""
         # O estado pode mudar antes de o evento de fechamento chegar.
         if self.channel.readyState == "open":
             self.channel.send(data)
-        else:
-            self.closed.set()
+            return True
+        self.closed.set()
+        return False
 
-    def send_json(self, data: dict[str, Any]) -> None:
-        self.send(json.dumps(data))
+    def send_json(self, data: dict[str, Any]) -> bool:
+        return self.send(json.dumps(data))
 
     async def stream(
         self,
@@ -366,44 +384,73 @@ class ScreenSession:
             if stop_requested is None:
                 await self.send_frames(capture, memory, probes)
                 return
-            frames = asyncio.create_task(self.send_frames(capture, memory, probes))
+            # A consulta vem antes do primeiro quadro: a renovação de uma visualização parada só
+            # avisa o app.
+            frames: asyncio.Task[None] | None = None
             try:
                 while not self.closed.is_set():
                     try:
                         stop = stop_requested()
                     except Exception as exc:
                         self.tray_failure = _failure(TRAY_UNAVAILABLE, exc)
-                        stop = True
+                        stop = STOP_TRAY
+                    if stop == STOP_OWNER:
+                        # Nenhum quadro sai depois do pedido do dono; o aviso sai e o canal fecha.
+                        if frames is not None:
+                            frames.cancel()
+                            await asyncio.gather(frames, return_exceptions=True)
+                        # Com o canal já fechando, nada sai e a parada não conta como entregue.
+                        self.stop_delivered = await self.report_state(STATE_STOPPED)
+                        return
                     if stop:
                         self.closed.set()
                         return
+                    if frames is None:
+                        frames = asyncio.create_task(self.send_frames(capture, memory, probes))
                     done, _ = await asyncio.wait((frames,), timeout=STOP_INTERVAL)
                     if done:
                         frames.result()
                         return
             finally:
-                frames.cancel()
-                await asyncio.gather(frames, return_exceptions=True)
+                if frames is not None:
+                    frames.cancel()
+                    await asyncio.gather(frames, return_exceptions=True)
 
-    async def report_state(self, state: str) -> None:
-        """Avisa só quando o estado muda; o bloqueio encerra a sessão depois do aviso sair."""
+    async def report_state(self, state: str) -> bool:
+        """Avisa só quando o estado muda; o bloqueio e a parada pelo dono encerram a sessão depois
+        do aviso sair.
+
+        Devolve se o aviso de `state` foi entregue ao canal, nesta chamada ou, para um estado que
+        encerra a sessão, na de outro chamador. O aviso de encerramento só conta após a
+        drenagem do canal.
+        """
         if state == self.state:
-            if state == STATE_LOCKED:
-                # Outro chamador já enviou o aviso: espera a drenagem dele terminar.
-                await self.locked_notice.wait()
-            return
+            if state in CLOSING_STATES:
+                # Outro chamador já tentou o aviso: espera a drenagem dele terminar.
+                await self.closing_notice.wait()
+                return self.closing_sent
+            return False
+        if self.state in CLOSING_STATES:
+            # A sessão já está fechando por outro motivo, que já foi avisado.
+            await self.closing_notice.wait()
+            return False
         self.state = state
+        sent = False
         try:
-            self.send_json({"k": "s.state", "state": state})
-            if state == STATE_LOCKED:
-                # O fechamento do SCTP só pode ocorrer após o envio da notificação.
-                with contextlib.suppress(TimeoutError):
-                    async with asyncio.timeout(1):
-                        await self.wait_buffer(0)
+            sent = self.send_json({"k": "s.state", "state": state})
+            if state in CLOSING_STATES:
+                if sent:
+                    try:
+                        async with asyncio.timeout(1):
+                            await self.wait_buffer(0)
+                    except TimeoutError:
+                        sent = False
+                self.closing_sent = sent
                 self.closed.set()
         finally:
-            if state == STATE_LOCKED:
-                self.locked_notice.set()
+            if state in CLOSING_STATES:
+                self.closing_notice.set()
+        return sent
 
     async def watch_state(self, read: Callable[[], str]) -> None:
         while not self.closed.is_set():
