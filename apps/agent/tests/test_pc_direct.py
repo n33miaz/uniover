@@ -37,10 +37,9 @@ from uniover_agent.core.pc.direct import (
     RTC_SILENT_TYPES,
     RTC_TYPES,
     DirectRefused,
-    _Bucket,
     _press_cost,
-    _Rate,
 )
+from uniover_agent.core.pc.direct_rate import Bucket, Rate
 from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports import (
     INPUT_CHANNEL,
@@ -2221,7 +2220,7 @@ async def test_the_v3_text_with_lines_goes_through_the_channel_and_pays_each_lin
 
 
 def test_the_press_bucket_refills_over_time_and_never_past_its_burst() -> None:
-    bucket = _Bucket(rate=100, burst=250)
+    bucket = Bucket(rate=100, burst=250)
     assert bucket.allow(0.0, 250)
     assert not bucket.allow(0.0, 1), "vazio"
     assert not bucket.allow(0.2, 21), "20 voltaram, e 21 não cabem"
@@ -2231,14 +2230,14 @@ def test_the_press_bucket_refills_over_time_and_never_past_its_burst() -> None:
 
 
 def test_a_refused_request_spends_nothing_from_the_bucket() -> None:
-    bucket = _Bucket(rate=100, burst=250)
+    bucket = Bucket(rate=100, burst=250)
     assert bucket.allow(0.0, 200)
     assert not bucket.allow(0.0, 100)  # recusado: não gasta
     assert bucket.allow(0.0, 50)
 
 
 def test_a_fixed_window_refusal_spends_nothing_either() -> None:
-    window = _Rate(10)
+    window = Rate(10)
     assert not window.allow(0.0, 11)
     assert window.allow(0.0, 10), "a recusa de 11 não tirou a vaga"
     assert not window.allow(0.5, 1)
