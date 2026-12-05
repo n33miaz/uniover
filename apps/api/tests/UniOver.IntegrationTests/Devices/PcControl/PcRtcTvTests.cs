@@ -515,6 +515,39 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AnOfferCancelledWhileTheOpeningIsSaved_LeavesNoOpeningTrailNorTvUse_ButRecordsTheClose()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions
+        {
+            ConfigureServices = services => services.ConfigureDbContext<UniOver.Modules.Devices.Persistence.DevicesDbContext>(
+                builder => builder.AddInterceptors(new CancelOnOpenedTrailInterceptor(cancelled, afterSave: false))),
+        });
+        await using var agent = await ConnectWithTvAsync(app);
+        var tvId = await SeedTvAsync(app);
+        var userId = OwnerIdOf(app);
+        var registry = app.App.Services.GetRequiredService<PcRtcSessions>();
+        await using var scope = app.App.Services.CreateAsyncScope();
+        var handler = scope.ServiceProvider.GetRequiredService<PcRtcHandler>();
+
+        // A requisição cai quando a abertura (a trilha do canal e o aviso da TV) está sendo gravada: nada disso chegou ao banco.
+        var offering = handler.OfferAsync(
+            userId, true, null, TimeSpan.FromMinutes(10), new PcRtcOfferRequest(FakeSdp, TvOnly, tvId),
+            new UniOver.Modules.Devices.Security.ClientInfo(null, null), cancelled.Token);
+        var offer = await AnswerOfferAsync(agent);
+        var sessionId = offer.GetProperty("body").GetProperty("sessionId").GetGuid();
+
+        await FluentActions.Awaiting(() => offering).Should().ThrowAsync<OperationCanceledException>();
+        registry.Get(sessionId, userId, negotiating: false).Should().BeNull();
+        await ExpectCloseAsync(agent, sessionId, "revoked");
+
+        // A limpeza grava o fechamento, e só ele: a abertura que não foi gravada não pode sair junto, pendente, na mesma gravação.
+        (await ChannelTrailAsync(app, PairingEvents.PcDirectClosed)).Should().Be(1);
+        (await ChannelTrailAsync(app, PairingEvents.PcDirectOpened)).Should().Be(0, "o canal nunca chegou ao app");
+        (await DirectUsesAsync(app)).Should().BeEmpty("o uso da TV de um canal nunca entregue não vai para a outbox");
+    }
+
+    [Fact]
     public async Task TheOpening_GoesToTheDevicesOutbox_WithTheChannelTrail_AndTheConsumerWritesItToTheTvTrail()
     {
         await using var app = await TransportApp.StartAsync(postgres);

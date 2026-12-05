@@ -1578,6 +1578,38 @@ public sealed class PcRtcTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AnOfferCancelledRightAfterTheTrailIsSaved_NeverReturnsTheChannel_AndRecordsItsClose()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions
+        {
+            ConfigureServices = services => services.ConfigureDbContext<UniOver.Modules.Devices.Persistence.DevicesDbContext>(
+                builder => builder.AddInterceptors(new CancelOnOpenedTrailInterceptor(cancelled, afterSave: true))),
+        });
+        await using var agent = await ConnectDirectAsync(app);
+        var userId = await OwnerIdAsyncFromToken(app);
+        var registry = app.App.Services.GetRequiredService<PcRtcSessions>();
+        await using var scope = app.App.Services.CreateAsyncScope();
+        var handler = scope.ServiceProvider.GetRequiredService<PcRtcHandler>();
+
+        var offering = handler.OfferAsync(
+            userId, true, null, TimeSpan.FromMinutes(10), new PcRtcOfferRequest(FakeSdp),
+            new UniOver.Modules.Devices.Security.ClientInfo(null, null), cancelled.Token);
+        var offer = (await agent.ReceiveAsync())!.Value;
+        var sessionId = offer.GetProperty("body").GetProperty("sessionId").GetGuid();
+
+        // A requisição cai depois de a trilha de abertura ser gravada e antes de a resposta sair: ninguém recebe o canal.
+        await ReplyToOfferAsync(agent, offer);
+
+        await FluentActions.Awaiting(() => offering).Should().ThrowAsync<OperationCanceledException>();
+        registry.Get(sessionId, userId, negotiating: false).Should().BeNull("o canal que o app nunca recebeu não fica no registro");
+        await ExpectRevokedCloseAsync(agent, sessionId);
+        await using var db = app.App.Db();
+        (await db.PairingAudit.CountAsync(a => a.Event == "pc_direct_opened", Ct)).Should().Be(1, "a abertura já estava gravada");
+        (await db.PairingAudit.CountAsync(a => a.Event == "pc_direct_closed", Ct)).Should().Be(1, "o fechamento fecha a trilha da abertura");
+    }
+
+    [Fact]
     public async Task AScreenOfferCancelledOnTheWay_LogsTheReason_WithoutSdpOrToken()
     {
         await using var app = await StartScreenAppAsync();

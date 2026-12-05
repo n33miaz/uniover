@@ -206,6 +206,30 @@ public sealed class PcRtcSessionsTests
     }
 
     [Fact]
+    public void AScreenSession_IsTakenOnlyWithTheLoginFamilyThatOpenedIt()
+    {
+        var (sessions, _) = Build();
+        var family = Guid.NewGuid();
+        var screen = sessions.Open(Alice, Guid.NewGuid(), "pc-casa", family, PcRtcScopes.Screen);
+
+        // Outra sessão de login da mesma pessoa não fecha a tela: ela segue registrada.
+        sessions.TakeOwned(screen.Id, Alice, Guid.NewGuid()).Should().BeNull();
+        sessions.Get(screen.Id, Alice, negotiating: false).Should().Be(screen);
+
+        sessions.TakeOwned(screen.Id, Alice, family).Should().Be(screen);
+        sessions.Get(screen.Id, Alice, negotiating: false).Should().BeNull();
+    }
+
+    [Fact]
+    public void ASessionThatIsNotAScreen_IsTakenWhateverTheLoginFamilyGiven()
+    {
+        var (sessions, _) = Build();
+        var control = sessions.Open(Alice, Guid.NewGuid(), "pc-casa", Guid.NewGuid());
+
+        sessions.TakeOwned(control.Id, Alice, Guid.NewGuid()).Should().Be(control);
+    }
+
+    [Fact]
     public void AForgottenSessionIsPrunedAfterTheMaxAge()
     {
         var (sessions, time) = Build();
