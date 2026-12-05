@@ -53,7 +53,7 @@ import { ScreenPageChrome } from './screen-page-chrome';
 
 /**
  * A tela do PC ao vivo, em "foto ao vivo": pede um JPEG de cada vez ao PC (`s.get`), desenha e só então pede o próximo.
- * Só aparece para o dono, com o PC declarando a capacidade (atrás do `pc_screen`). Para de pedir quando a página fica
+ * Só aparece para o dono ou o convidado com `pc:screen`, com o PC declarando a capacidade (atrás do `pc_screen`). Para de pedir quando a página fica
  * oculta ou é fechada, e fecha a sessão da tela junto.
  */
 @Component({

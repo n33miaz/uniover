@@ -131,6 +131,39 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(page.getByRole('button', { name: 'Como usar a tela do PC' })).toHaveCount(0);
   });
 
+  test('abre a tela e o tour para o convidado com a permissão da tela no próprio PC', async ({
+    page,
+  }) => {
+    const guestId = '00000000-0000-4000-8000-000000000052';
+    identity.role = 'guest';
+    identity.guests.push({
+      ...GUEST,
+      id: guestId,
+      createdAt: '2026-10-19T15:00:00Z',
+      disabledAt: null,
+      permissions: ['module:pc', 'pc:screen'],
+    });
+
+    await page.goto('/pc', { waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveURL(/\/pc\/tela$/);
+    await expect(tabs(page).locator('[aria-current="page"]')).toHaveText('Tela');
+    const tour = page.getByRole('complementary', { name: 'Como usar a tela do PC' });
+    await expect(tour).toContainText('Conectar o PC');
+    await tour.getByRole('button', { name: 'Próximo' }).click();
+    await tour.getByRole('button', { name: 'Próximo' }).click();
+    await expect(tour).toContainText('aprovar este aparelho no PC');
+    await tour.getByRole('button', { name: 'Entendi' }).click();
+    expect(
+      await page.evaluate(
+        (account) => localStorage.getItem(`uniover.quick-tour.${account}.pc-screen`),
+        guestId,
+      ),
+    ).not.toBeNull();
+
+    await openPcScreen(page);
+    expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(true);
+  });
+
   test('mostra o tour na primeira visita, permite reabrir e oculta o botão ao expirar', async ({
     page,
   }) => {

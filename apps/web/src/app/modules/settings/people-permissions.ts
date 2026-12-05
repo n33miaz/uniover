@@ -4,6 +4,8 @@ export const TV_MODULE = 'module:tv';
 export const TRAINING_MODULE = 'module:training';
 export const SHOPPING_MODULE = 'module:shopping';
 export const PC_MODULE = 'module:pc';
+/** Ver a tela do PC ao vivo: só vale com o controle do PC (a API recusa a lista que a traga sem ele). */
+export const PC_SCREEN = 'pc:screen';
 
 /** As ações da TV: cada uma só vale com o módulo da TV (a API recusa a lista que traga uma sem ele). */
 export const TV_ACTIONS = [
@@ -33,6 +35,7 @@ export const CATALOG: readonly string[] = [
   TRAINING_MODULE,
   SHOPPING_MODULE,
   PC_MODULE,
+  PC_SCREEN,
 ];
 
 const MODULES: readonly string[] = [TV_MODULE, TRAINING_MODULE, SHOPPING_MODULE, PC_MODULE];
@@ -81,7 +84,8 @@ function visible(permissions: readonly string[]): readonly string[] {
 
 /**
  * Aplica o que a pessoa fez num interruptor, sempre sem recusar o toque: ligar qualquer ação da TV liga também "ver a
- * TV"; desligar "ver a TV" desliga todas as ações dela. O resultado já sai normalizado.
+ * TV"; desligar "ver a TV" desliga todas as ações dela. Com o PC é igual: ver a tela liga o controle do PC, e desligar o
+ * controle desliga a tela. O resultado já sai normalizado.
  */
 export function togglePermission(
   current: readonly string[],
@@ -92,9 +96,11 @@ export function togglePermission(
   if (on) {
     next.add(permission);
     if ((TV_ACTIONS as readonly string[]).includes(permission)) next.add(TV_MODULE);
+    if (permission === PC_SCREEN) next.add(PC_MODULE);
   } else {
     next.delete(permission);
     if (permission === TV_MODULE) for (const action of TV_ACTIONS) next.delete(action);
+    if (permission === PC_MODULE) next.delete(PC_SCREEN);
   }
   return normalizePermissions([...next]);
 }
@@ -164,6 +170,8 @@ export function permissionOptionLabel(permission: string): string {
       return $localize`:@@settings.people.option.shopping:Usar as Compras`;
     case PC_MODULE:
       return $localize`:@@settings.people.option.pc:Controlar o PC`;
+    case PC_SCREEN:
+      return $localize`:@@settings.people.option.pc-screen:Ver a tela do PC`;
     default:
       return permission;
   }

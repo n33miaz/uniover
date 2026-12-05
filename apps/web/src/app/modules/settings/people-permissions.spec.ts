@@ -29,6 +29,7 @@ describe('people permissions', () => {
         'module:training',
         'module:shopping',
         'module:pc',
+        'pc:screen',
       ]);
     });
 
@@ -64,6 +65,21 @@ describe('people permissions', () => {
       expect(togglePermission([...TV_CONTROL_ONLY, 'module:training'], 'module:tv', false)).toEqual(
         ['module:training'],
       );
+    });
+
+    it('turning on "see the PC screen" also turns on the PC control', () => {
+      expect(togglePermission(['module:tv'], 'pc:screen', true)).toEqual([
+        'module:tv',
+        'module:pc',
+        'pc:screen',
+      ]);
+    });
+
+    it('turning off the PC control turns off the PC screen, and turning off the screen keeps the control', () => {
+      expect(togglePermission(['module:pc', 'pc:screen'], 'module:pc', false)).toEqual([]);
+      expect(togglePermission(['module:pc', 'pc:screen'], 'pc:screen', false)).toEqual([
+        'module:pc',
+      ]);
     });
 
     it('turning off one TV action keeps the module and the others', () => {
@@ -181,6 +197,12 @@ describe('people permissions', () => {
       );
     });
 
+    it('names the PC screen next to the PC control, never as an additional permission', () => {
+      expect(permissionSummary(['module:pc', 'pc:screen'])).toBe(
+        'Controlar o PC · Ver a tela do PC',
+      );
+    });
+
     it('lists the TV and the Training together', () => {
       expect(permissionSummary(['module:tv', 'tv:edit-shortcuts', 'module:training'])).toBe(
         'Editar atalhos · Usar o Treino',
@@ -204,6 +226,7 @@ describe('people permissions', () => {
         expect(permissionOptionLabel(permission)).not.toMatch(/:/);
       }
       expect(permissionOptionLabel('module:pc')).toBe('Controlar o PC');
+      expect(permissionOptionLabel('pc:screen')).toBe('Ver a tela do PC');
       expect(permissionOptionLabel('module:shopping')).toBe('Usar as Compras');
       expect(permissionOptionLabel('tv:control')).toBe('Usar o controle e o teclado');
       expect(permissionOptionLabel('tv:launch')).toBe('Abrir apps e atualizar a lista');

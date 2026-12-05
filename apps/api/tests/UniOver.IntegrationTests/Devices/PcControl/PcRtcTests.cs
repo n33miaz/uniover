@@ -215,7 +215,7 @@ public sealed class PcRtcTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task ScreenIsRefusedForAGuestEvenWithEveryGrantablePermission()
+    public async Task ScreenOfTheOwnersPc_IsRefusedForAGuestWithTheScreenPermissionButNoPcOfHisOwn()
     {
         await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions { PcScreen = true });
         await using var agent = await ConnectAsync(app, "transport.keepalive.v1", Control, Rtc, "pc.device.v1", "pc.screen.v1");
@@ -227,7 +227,7 @@ public sealed class PcRtcTests(PostgresFixture postgres)
         using var response = await PostAsync(app, "offer",
             new { sdp = FakeSdp, scopes = ScreenScopes, parentSessionId = parentId }, guest.Login.AccessToken);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await ExpectProblemAsync(response, HttpStatusCode.Conflict, "pc-unavailable");
         await ExpectStillOpenAsync(app, agent, parentId);
     }
 
@@ -474,24 +474,92 @@ public sealed class PcRtcTests(PostgresFixture postgres)
         (await ScreenTrailAsync(app)).Should().Be((1, 1, 1), "o único fechamento do controle é o pedido pelo teste");
     }
 
+    private static readonly string[] PcWithScreen = ["module:pc", "pc:screen"];
+
     [Fact]
-    public async Task ScreenIsRefusedForAnAccountThatIsNotTheOwners_EvenOnItsOwnPcAndWithThePortGrantingTheScreen()
+    public async Task ScreenOpensForAGuestWithTheScreenPermission_OnHisOwnPc()
     {
-        var gate = new GrantGate();
-        gate.Forced["pc:screen"] = true;
-        await using var app = await StartScreenAppAsync(gate);
-        // Tudo o que a tela exige, menos o papel de dono: PC próprio, canal pai próprio e as capacidades do agente.
-        var (agent, guest, parentId) = await GuestWithChannelAsync(app, "Elisa", "pc.device.v1", "pc.screen.v1");
+        await using var app = await StartScreenAppAsync();
+        var (agent, guest, parentId) = await GuestWithChannelAsync(app, "Elisa", PcWithScreen, "pc.device.v1", "pc.screen.v1");
+        await using var _ = agent;
+        using var status = await app.App.SendAsync(HttpMethod.Get, "/api/v1/pc/status", bearer: guest.Login.AccessToken);
+        (await DevicesApp.JsonAsync(status)).GetProperty("capabilities").EnumerateArray().Select(c => c.GetString())
+            .Should().Contain("pc.screen.v1", "a aba Tela do app depende da capacidade no status do próprio PC");
+
+        var posting = PostAsync(app, "offer", ScreenRequest(parentId), guest.Login.AccessToken);
+        var offer = await AnswerOfferAsync(agent);
+        using var opened = await posting.WaitAsync(FakeAgent.Patience, Ct);
+
+        opened.StatusCode.Should().Be(HttpStatusCode.OK, await opened.Content.ReadAsStringAsync(Ct));
+        var screen = await DevicesApp.JsonAsync(opened);
+        screen.GetProperty("scopes").EnumerateArray().Select(e => e.GetString()).Should().Equal("screen");
+        offer.GetProperty("body").GetProperty("parentSessionId").GetGuid().Should().Be(parentId);
+        (await ScreenTrailAsync(app)).Should().Be((1, 0, 0));
+        using var close = await PostAsync(app, $"{screen.GetProperty("sessionId").GetGuid()}/close", null, guest.Login.AccessToken);
+        close.StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task ScreenIsRefusedForAGuestWithoutTheScreenPermission_EvenOnHisOwnPc()
+    {
+        await using var app = await StartScreenAppAsync();
+        // Tudo o que a tela exige, menos a permissão: PC próprio, canal pai próprio e as capacidades do agente.
+        var (agent, guest, parentId) = await GuestWithChannelAsync(app, "Fabio", "pc.device.v1", "pc.screen.v1");
         await using var _ = agent;
 
         using var refused = await PostAsync(app, "offer", ScreenRequest(parentId), guest.Login.AccessToken);
 
         await ExpectProblemAsync(refused, HttpStatusCode.Forbidden, "pc-direct-forbidden");
+        ExpectScreenRefusalLogged(app, "screen_permission_missing", parentId, secrets: guest.Login.AccessToken);
         (await ScreenTrailAsync(app)).Should().Be((0, 0, 0));
         using var close = await PostAsync(app, $"{parentId}/close", null, guest.Login.AccessToken);
         close.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var told = (await agent.ReceiveAsync())!.Value;
         told.GetProperty("body").GetProperty("reason").GetString().Should().Be("requested", "nenhuma oferta de tela chegou ao agente");
+    }
+
+    [Fact]
+    public async Task ScreenIsRefusedForAGuestWithTheScreenPermission_OnTheChannelOfTheOwnersPc()
+    {
+        await using var app = await StartScreenAppAsync();
+        await using var ownerAgent = await ConnectScreenAsync(app);
+        var (ownerParent, _) = await OpenAsync(app, ownerAgent);
+        var ownerParentId = ownerParent.GetProperty("sessionId").GetGuid();
+        var (agent, guest, _) = await GuestWithChannelAsync(app, "Gabriel", PcWithScreen, "pc.device.v1", "pc.screen.v1");
+        await using var __ = agent;
+
+        using var refused = await PostAsync(app, "offer", ScreenRequest(ownerParentId), guest.Login.AccessToken);
+
+        await ExpectProblemAsync(refused, HttpStatusCode.Forbidden, "pc-direct-forbidden");
+        ExpectScreenRefusalLogged(app, "parent_not_open", ownerParentId, secrets: guest.Login.AccessToken);
+        (await ScreenTrailAsync(app)).Should().Be((0, 0, 0));
+        await ExpectStillOpenAsync(app, ownerAgent, ownerParentId);
+    }
+
+    [Fact]
+    public async Task TakingTheScreenPermissionAwayFromTheGuest_ClosesHisScreen_AndKeepsTheControlChannel()
+    {
+        await using var app = await StartScreenAppAsync();
+        var (agent, guest, parentId) = await GuestWithChannelAsync(app, "Helena", PcWithScreen, "pc.device.v1", "pc.screen.v1");
+        await using var _ = agent;
+        var posting = PostAsync(app, "offer", ScreenRequest(parentId), guest.Login.AccessToken);
+        await AnswerOfferAsync(agent);
+        using var opened = await posting.WaitAsync(FakeAgent.Patience, Ct);
+        opened.StatusCode.Should().Be(HttpStatusCode.OK, await opened.Content.ReadAsStringAsync(Ct));
+        var screenId = (await DevicesApp.JsonAsync(opened)).GetProperty("sessionId").GetGuid();
+        await AllowPermissionsChangeAsync(app);
+
+        using var put = await app.App.SendAsync(
+            HttpMethod.Put, $"/api/v1/identity/guests/{guest.UserId}/permissions", new { permissions = OnlyPc },
+            bearer: app.Login.AccessToken);
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync(Ct));
+        await ExpectRevokedCloseAsync(agent, screenId);
+        using var close = await PostAsync(app, $"{parentId}/close", null, guest.Login.AccessToken);
+        close.StatusCode.Should().Be(HttpStatusCode.NoContent, "o canal de controle segue com o module:pc");
+        var told = (await agent.ReceiveAsync())!.Value;
+        told.GetProperty("body").GetProperty("sessionId").GetGuid().Should().Be(parentId);
+        told.GetProperty("body").GetProperty("reason").GetString().Should().Be("requested");
     }
 
     [Fact]
@@ -1347,10 +1415,15 @@ public sealed class PcRtcTests(PostgresFixture postgres)
     }
 
     /// <summary>O convidado pareia o PRÓPRIO PC (com o canal direto) e abre um canal com a sessão dele.</summary>
+    private static Task<(FakeAgent Agent, GuestSession Guest, Guid ChannelId)> GuestWithChannelAsync(
+        TransportApp app, string label, params string[] moreCapabilities) =>
+        GuestWithChannelAsync(app, label, OnlyPc, moreCapabilities);
+
+    /// <summary>O mesmo, com as permissões do convidado além de <c>module:tv</c> (a que deixa parear o próprio PC).</summary>
     private static async Task<(FakeAgent Agent, GuestSession Guest, Guid ChannelId)> GuestWithChannelAsync(
-        TransportApp app, string label, params string[] moreCapabilities)
+        TransportApp app, string label, string[] pcPermissions, params string[] moreCapabilities)
     {
-        var guest = await app.App.NewGuestAsync(["module:tv", "module:pc"], label);
+        var guest = await app.App.NewGuestAsync(["module:tv", .. pcPermissions], label);
         await app.App.ConfirmWithPasswordAsync(guest);
         var started = await app.App.StartAsync($"PC de {label}");
         using var approved = await app.App.ApproveOwnRawAsync(guest.Login, new { userCode = started.UserCode, tvName = $"TV de {label}" });
@@ -1927,7 +2000,7 @@ public sealed class PcRtcTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task ScreenRefusedForAGuest_LogsThatTheAccountIsNotTheOwner()
+    public async Task ScreenRefusedForAGuestWithoutAPcOfHisOwn_LogsThatThePcIsUnavailable()
     {
         await using var app = await StartScreenAppAsync();
         var guest = await GuestSeed.CreateGuestAsync(
@@ -1936,8 +2009,8 @@ public sealed class PcRtcTests(PostgresFixture postgres)
 
         using var response = await PostAsync(app, "offer", ScreenRequest(parentId), guest.Login.AccessToken);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        ExpectScreenRefusalLogged(app, "not_owner", parentId, secrets: guest.Login.AccessToken);
+        await ExpectProblemAsync(response, HttpStatusCode.Conflict, "pc-unavailable");
+        ExpectScreenRefusalLogged(app, "pc_unavailable", parentId, secrets: guest.Login.AccessToken);
     }
 
     /// <summary>As recusas que a rota não deixa chegar (a validação ou a autenticação respondem antes): a conferência do próprio handler.</summary>

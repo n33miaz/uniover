@@ -17,7 +17,7 @@ public sealed class IdentityPersistenceTests(PostgresFixture postgres) : IDispos
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static readonly string[] BadPermissions = ["nao-existe", "TV:CONTROL", "tv:*", "", .. AccessPermissions.OwnerOnly];
+    private static readonly string[] BadPermissions = ["nao-existe", "TV:CONTROL", "tv:*", "", "PC:SCREEN"];
 
     // Fecha os pools deste teste (cada um tem o seu banco): evita esgotar as conexões do contêiner compartilhado.
     public void Dispose() => NpgsqlConnection.ClearAllPools();
@@ -334,7 +334,7 @@ public sealed class IdentityPersistenceTests(PostgresFixture postgres) : IDispos
             await Exec(conn, $"INSERT INTO identity.user_grants (user_id, permission, granted_by, granted_at) VALUES ('{InvitedGuestId}', '{permission}', '{OwnerId}', now())");
         }
 
-        // As permissões exclusivas do dono nunca entram numa concessão: o banco também as recusa.
+        // O que está fora do catálogo nunca entra numa concessão: o banco também o recusa.
         foreach (var bad in BadPermissions)
         {
             var act = async () => await Exec(conn,
