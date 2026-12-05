@@ -3,7 +3,7 @@
 import pytest
 
 from uniover_agent.core import redact, redact_line
-from uniover_agent.core.redaction import REDACTED
+from uniover_agent.core.redaction import REDACTED, redact_excerpt
 
 from .support import TOKEN
 
@@ -78,3 +78,10 @@ def test_the_cut_never_sees_an_unclean_line() -> None:
     # A higienização roda sobre a linha inteira; o corte vem depois (ver test_remote_care).
     long_line = "x" * 5000 + f" token={TOKEN}"
     assert TOKEN not in redact_line(long_line)
+
+
+def test_redact_excerpt_masks_presence_token() -> None:
+    presence_token = "uo_prs_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789_-AbCdE"
+    assert len(presence_token) == 50
+    result = redact_excerpt([f"presence ws error with {presence_token} in log"])
+    assert result == [f"presence ws error with {REDACTED} in log"]
