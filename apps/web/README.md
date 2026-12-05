@@ -127,6 +127,24 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   ofuscação por nome mDNS dos candidatos (o agente só aceita endereços da rede local), então o PC precisa ter um endereço
   privado de rede local. Nenhum workflow de CI roda este ensaio.
 
+- **Ensaio real do canal direto do PC.** `e2e/pc/pc-direct-real.spec.ts` liga o Chromium de verdade ao serviço do canal
+  direto do agente de verdade (`PcDirectService`, o par `aiortc` e os handlers do PC, montados como no `Lab` de
+  `apps/agent/tests/test_pc_direct.py`): negociação, SCTP, token e sinais de vida reais nos canais `pointer` e `input`. O
+  PC do outro lado só anota o que receberia, então nada é digitado nem clicado na máquina, e nenhuma janela abre. O
+  agente só coleta 127.0.0.1 e o Chromium (sem a ofuscação mDNS) oferece o endereço privado da rede local do PC: o
+  tráfego não sai da máquina, mas o PC precisa ter esse endereço. Cobre: o canal abrir direto, um arrasto, um toque e
+  um texto chegarem ao PC sem passar pela nuvem; sair da tela fechar o canal, o PC soltar tudo e o agente encerrar com
+  código 0; e o token errado fazer o agente fechar o canal e o app seguir pela nuvem. Como lança processos do agente, é opt-in com a própria
+  variável, que nenhum script nem workflow define (`real-screen-gate.ts`, provado em `real-screen-gate.spec.ts`):
+
+  ```
+  $env:UNIOVER_E2E_REAL_RTC = "1"
+  npx playwright test e2e/pc/pc-direct-real.spec.ts --project=s23-fe --workers=2
+  ```
+
+  Precisa do ambiente do agente (`uv sync` em `apps/agent`, ou `UNIOVER_E2E_AGENT_PYTHON`), mas não de sessão interativa;
+  sem a variável, no WebKit ou sem o ambiente do agente os testes são pulados.
+
 - **CSP.** `index.html` leva `ngCspNonce="__CSP_NONCE__"` e o marcador do manifest; o servidor troca os dois.
   O único estilo em linha é a base mínima do esqueleto de abertura, sempre com esse nonce, para pintar antes da folha
   externa; não há script em linha, e o critical CSS do Angular fica desligado (`inlineCritical: false`).
