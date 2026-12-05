@@ -206,6 +206,25 @@ def test_viewing_session_rejects_an_invalid_state(monkeypatch: pytest.MonkeyPatc
     assert viewing_session() is None
 
 
+@windows_only
+async def test_a_reader_holding_the_mapping_open_does_not_see_a_finished_viewing(
+    live_tray: TrayBeat,
+) -> None:
+    kernel = pc_screen_presence._kernel()
+    reader = 0
+    async with screen_indicator():
+        # Um leitor concorrente (a bandeja) com o mapeamento aberto no instante em que fecha.
+        reader = kernel.OpenFileMappingW(
+            pc_screen_presence._FILE_MAP_READ, False, f"{pc_screen_presence._namespace()}.Viewing"
+        )
+        assert reader
+        assert viewing_session() is not None
+    try:
+        assert viewing_session() is None
+    finally:
+        kernel.CloseHandle(reader)
+
+
 async def test_cancelling_ack_wait_keeps_its_handle_open_until_the_worker_finishes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -237,6 +256,9 @@ async def test_cancelling_ack_wait_keeps_its_handle_open_until_the_worker_finish
             return self
 
         def __exit__(self, *_args: object) -> None:
+            pass
+
+        def seek(self, _position: int) -> None:
             pass
 
         def write(self, _data: bytes) -> None:
