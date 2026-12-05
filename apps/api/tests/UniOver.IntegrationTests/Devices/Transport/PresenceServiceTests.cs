@@ -84,6 +84,9 @@ public sealed class PresenceServiceTests(PostgresFixture postgres)
 
         (await HandshakeAsync(app, "ws", presence)).Should().Be(HttpStatusCode.Unauthorized);
         (await HandshakeAsync(app, "ws/handover", presence)).Should().Be(HttpStatusCode.Unauthorized);
+        var guest = await app.App.NewGuestAsync();
+        (await HandshakeAsync(app, "presence", null)).Should().Be(HttpStatusCode.Unauthorized);
+        (await HandshakeAsync(app, "presence", guest.Login.AccessToken)).Should().Be(HttpStatusCode.Unauthorized);
         (await HandshakeAsync(app, "presence", app.Agent.Token)).Should().Be(HttpStatusCode.Unauthorized);
         (await HandshakeAsync(app, "presence", app.Login.AccessToken)).Should().Be(HttpStatusCode.Unauthorized);
         (await HandshakeAsync(app, "presence", DeviceSecrets.NewPresenceToken().Token)).Should().Be(HttpStatusCode.Unauthorized);
