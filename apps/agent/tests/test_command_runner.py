@@ -326,7 +326,8 @@ class TestCommandRunnerTimeout:
 
         hc = HandleCommand({"pc.key.v1": slow_handler}, FakeClock())
         runner_with_timeout._handle_command = hc
-        runner_with_timeout._uncapped_types = frozenset({"pc.key.v1"})
+        # O fixture não liberou tipo nenhum: só o prefixo pc. isenta o comando do limite.
+        assert runner_with_timeout._uncapped_types == frozenset()
 
         cmd_id = str(uuid.uuid4())
         cmd = Command(id=cmd_id, type="pc.key.v1", body={"key": "A"})
