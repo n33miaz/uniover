@@ -4,11 +4,11 @@
 # <parte> é um nome de api-partitions.json (recorte do projeto de integração por namespace) ou "rest", o
 # complemento: a solução inteira menos os namespaces das outras partes. O projeto de integração (um container de
 # Postgres, todas as classes na mesma coleção do xUnit, portanto em fila) é quem pesa; repartir os namespaces entre
-# jobs é o que o encurta. Os demais projetos de teste (segundos) e qualquer namespace novo ficam no "rest".
+# jobs é o que o encurta. Os demais projetos de teste (segundos) e os namespaces não reivindicados ficam no "rest".
 #
 # O "rest" supõe a solução já compilada pelo passo anterior do job (dotnet build -warnaserror); as outras partes
 # compilam só o que o projeto de integração puxa. Um tipo de filtro por comando: misturar --filter-namespace com
-# --filter-class combina por E e roda zero testes (código de saída 8).
+# --filter-class combina por E e roda zero testes (código de saída 8). A exceção é excludeNamespaces, que usa o E.
 set -euo pipefail
 
 part="${1:?informe a parte: um nome de api-partitions.json ou \"rest\"}"
@@ -38,4 +38,8 @@ fi
 # ainda estavam em curso (em vez de ficar calada até o teto de 20 min do job). HANGDUMP_TIMEOUT vazio desliga; o prazo é do tempo total da parte (a mais lenta leva ~13 min no GitHub).
 hang=()
 if [ -n "${HANGDUMP_TIMEOUT-15m}" ]; then hang=(--hangdump --hangdump-timeout "${HANGDUMP_TIMEOUT-15m}" --hangdump-type Mini); fi
-exec dotnet test --project "$(jqr .project "$cfg")" "${common[@]}" "${hang[@]}" --filter-namespace "${patterns[@]}"
+# excludeNamespaces tira da parte o que outra parte pega; namespace e not-namespace combinam por E.
+mapfile -t excluded < <(jqr --arg n "$part" '.parts[] | select(.name == $n) | .excludeNamespaces[]?' "$cfg")
+skip=()
+if [ "${#excluded[@]}" -gt 0 ]; then skip=(--filter-not-namespace "${excluded[@]}"); fi
+exec dotnet test --project "$(jqr .project "$cfg")" "${common[@]}" "${hang[@]}" --filter-namespace "${patterns[@]}" "${skip[@]}"

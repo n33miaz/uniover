@@ -3,17 +3,23 @@
 # nenhum repetido). Roda no job da parte "rest", depois do build, e só lista testes: não executa nenhum.
 #
 # Como a conta fecha: as partes nomeadas em api-partitions.json pegam namespaces do projeto de integração e a parte
-# "rest" é o complemento (--filter-not-namespace dos mesmos padrões, sobre a solução inteira). Projeto ou namespace
-# novo, portanto, cai no "rest" sem ninguém lembrar de nada. Esta conferência prova que o complemento se comporta
+# "rest" é o complemento (--filter-not-namespace dos mesmos padrões, sobre a solução inteira). Projeto de teste
+# novo, portanto, cai no "rest" sem ninguém lembrar de nada; namespace novo de integração precisa ser declarado. Esta conferência prova que o complemento se comporta
 # como complemento, e falha se um padrão deixou de casar com algum teste (parte vazia, por exemplo depois de um
 # renomear de namespace).
 #
+# Antes disso, check-api-namespaces.sh exige que todo namespace de integração tenha partição declarada: cair no
+# "rest" sem declarar deixaria o teste fora do PR que muda só o módulo dele.
+#
 # Cuidado herdado do xUnit: filtros de tipos diferentes combinam por E (--filter-namespace com --filter-class roda
-# zero testes, código de saída 8). Cada comando aqui usa um tipo só.
+# zero testes, código de saída 8). A única combinação usada é --filter-namespace com --filter-not-namespace, para
+# excludeNamespaces, que depende justamente do E.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cfg="$here/api-partitions.json"
+
+bash "$here/check-api-namespaces.sh"
 
 # Roda de dentro de apps/api: o global.json de lá liga o Microsoft.Testing.Platform no dotnet test.
 cd "$here/../../apps/api"
@@ -52,7 +58,10 @@ echo "Suíte inteira: $(count "$all") testes."
 sum=""
 while IFS= read -r name; do
   mapfile -t patterns < <(jqr --arg n "$name" '.parts[] | select(.name == $n) | .namespaces[]' "$cfg")
-  part=$(discover --project "$project" --filter-namespace "${patterns[@]}")
+  mapfile -t excluded < <(jqr --arg n "$name" '.parts[] | select(.name == $n) | .excludeNamespaces[]?' "$cfg")
+  skip=()
+  if [ "${#excluded[@]}" -gt 0 ]; then skip=(--filter-not-namespace "${excluded[@]}"); fi
+  part=$(discover --project "$project" --filter-namespace "${patterns[@]}" "${skip[@]}")
   echo "Parte $name (${patterns[*]}): $(count "$part") testes."
   sum+="$part"$'\n'
 done < <(jqr '.parts[].name' "$cfg")

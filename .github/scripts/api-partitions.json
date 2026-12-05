@@ -39,6 +39,17 @@
     "contracts/http/openapi.json",
     "contracts/boot-variants.json"
   ],
+  "restNamespaces": [
+    "UniOver.IntegrationTests",
+    "UniOver.IntegrationTests.AgentProtocol*",
+    "UniOver.IntegrationTests.Audit*",
+    "UniOver.IntegrationTests.Edge*",
+    "UniOver.IntegrationTests.Guards*",
+    "UniOver.IntegrationTests.Idempotency*",
+    "UniOver.IntegrationTests.Infrastructure*",
+    "UniOver.IntegrationTests.Messaging*",
+    "UniOver.IntegrationTests.TestModule*"
+  ],
   "parts": [
     {
       "name": "training",
@@ -78,15 +89,8 @@
     },
     {
       "name": "devices",
-      "namespaces": [
-        "UniOver.IntegrationTests.Devices",
-        "UniOver.IntegrationTests.Devices.Beacons*",
-        "UniOver.IntegrationTests.Devices.ClientEvents*",
-        "UniOver.IntegrationTests.Devices.Diagnostics*",
-        "UniOver.IntegrationTests.Devices.Pairing*",
-        "UniOver.IntegrationTests.Devices.RemoteCare*",
-        "UniOver.IntegrationTests.Devices.Transport*"
-      ],
+      "namespaces": ["UniOver.IntegrationTests.Devices", "UniOver.IntegrationTests.Devices.*"],
+      "excludeNamespaces": ["UniOver.IntegrationTests.Devices.PcControl*"],
       "paths": [
         "apps/api/src/Modules/Devices/**",
         "apps/api/tests/UniOver.Modules.Devices.Tests/**",
