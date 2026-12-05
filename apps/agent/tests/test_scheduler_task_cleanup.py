@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -29,6 +30,7 @@ AGENT = Path(__file__).parents[1]
 def test_invalid_sweep_age_falls_back_to_the_scheduler_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("UNIOVER_TEST_TASK_SWEEP", "1")
     monkeypatch.setenv("UNIOVER_TEST_TASK_MAX_AGE_SECONDS", "not-a-number")
     seen: list[float] = []
     monkeypatch.setattr(
@@ -59,6 +61,23 @@ def test_remove_task_retries_when_a_query_reports_an_error(
     assert calls == 2
 
 
+def test_is_stale_never_takes_a_task_whose_script_is_outside_the_test_temp_folders() -> None:
+    orphan = f"{PREFIX}999999999-launcher"
+
+    assert _is_stale(orphan, r'//B "C:\AgentScripts\launcher.vbs"', set(), max_age=0) is False
+
+
+@pytest.mark.parametrize("base", ["system", "pytest"])
+def test_is_stale_takes_an_orphan_whose_script_is_in_a_test_temp_folder(
+    base: str, tmp_path: Path
+) -> None:
+    orphan = f"{PREFIX}999999999-temp"
+    folder = Path(tempfile.gettempdir()) if base == "system" else tmp_path
+    script = folder / f"gone-{uuid.uuid4().hex}" / "idle.vbs"
+
+    assert _is_stale(orphan, f'//B "{script}"', set(), max_age=3600) is True
+
+
 def test_is_stale_accepts_a_custom_basetemp_folder() -> None:
     name = f"{PREFIX}999999999-custom"
 
@@ -68,6 +87,7 @@ def test_is_stale_accepts_a_custom_basetemp_folder() -> None:
             r'"C:\custom-basetemp\run\idle.vbs"',
             set(),
             max_age=3600,
+            roots=[Path(r"C:\custom-basetemp")],
         )
         is True
     )

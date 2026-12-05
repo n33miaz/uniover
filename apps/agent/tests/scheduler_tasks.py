@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 import uuid
 from collections.abc import Collection, Iterator
@@ -116,9 +117,35 @@ class SchedulerTasks:
         return [name for name in self.names if not remove_task(name)]
 
 
-def _is_stale(name: str, arguments: str, pids: set[int], max_age: float) -> bool:
+def temp_roots() -> list[Path]:
+    """Where test scripts live: the system temp folder and the one pytest may be pointed at."""
+    roots = [Path(tempfile.gettempdir())]
+    if override := os.environ.get("PYTEST_DEBUG_TEMPROOT"):
+        roots.append(Path(override))
+    return roots
+
+
+def _inside(script: Path, roots: Collection[Path]) -> bool:
+    target = Path(os.path.normpath(script))
+    if not target.is_absolute():
+        return False
+    for root in roots:
+        for form in {Path(os.path.normpath(root)), Path(root).resolve()}:
+            if target.is_relative_to(form):
+                return True
+    return False
+
+
+def _is_stale(
+    name: str,
+    arguments: str,
+    pids: set[int],
+    max_age: float,
+    roots: Collection[Path] | None = None,
+) -> bool:
+    """Only a task whose script sits in a test temp folder can ever be taken as a leftover."""
     quoted = re.search(r'"([^"]*)"', arguments)
-    if quoted is None:
+    if quoted is None or not _inside(Path(quoted[1]), temp_roots() if roots is None else roots):
         return False
     folder = Path(quoted[1]).parent
     if not folder.is_dir():
@@ -130,7 +157,9 @@ def _is_stale(name: str, arguments: str, pids: set[int], max_age: float) -> bool
 
 
 def sweep_stale_tasks(
-    only: Collection[str] | None = None, max_age: float = MAX_AGE_SECONDS
+    only: Collection[str] | None = None,
+    max_age: float = MAX_AGE_SECONDS,
+    roots: Collection[Path] | None = None,
 ) -> list[str]:
     """Removes test tasks that an earlier, interrupted run left behind."""
     with exclusive_scheduler():
@@ -155,6 +184,6 @@ def sweep_stale_tasks(
             task["name"]
             for task in tasks
             if (only is None or task["name"] in only)
-            and _is_stale(task["name"], task["arguments"], pids, max_age)
+            and _is_stale(task["name"], task["arguments"], pids, max_age, roots)
             and remove_task(task["name"])
         ]
