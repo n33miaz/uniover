@@ -10,6 +10,8 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -50,6 +52,21 @@ sys.stdin.readline()
 """
 
 
+@contextmanager
+def held_viewing_reader() -> Iterator[None]:
+    """Um leitor concorrente (a bandeja) com o mapeamento da visualização aberto, que o mantém vivo
+    depois de o processo da tela o fechar."""
+    kernel = pc_screen_presence._kernel()
+    reader = kernel.OpenFileMappingW(
+        pc_screen_presence._FILE_MAP_READ, False, f"{pc_screen_presence._namespace()}.Viewing"
+    )
+    assert reader
+    try:
+        yield
+    finally:
+        kernel.CloseHandle(reader)
+
+
 @windows_only
 @pytest.mark.usefixtures("private_screen_names")
 async def test_without_a_tray_nothing_is_published() -> None:
@@ -88,16 +105,19 @@ async def test_the_transmission_ends_when_the_tray_dies_mid_view(
         await until(lambda: any(isinstance(item, bytes) for item in channel.sent))
         assert not task.done()
 
-        if death == "hung":
-            # O objeto segue lá, mas o carimbo para de ser renovado.
-            monkeypatch.setattr(pc_screen_presence, "TRAY_STALE_SECONDS", 0.3)
-        else:
-            getattr(live_tray, death)()
-        await asyncio.wait_for(task, timeout=2)
+        # Sem o leitor preso aqui, o resultado dependeria de a leitura de outra thread coincidir com
+        # o fim da visualização.
+        with held_viewing_reader():
+            if death == "hung":
+                # O objeto segue lá, mas o carimbo para de ser renovado.
+                monkeypatch.setattr(pc_screen_presence, "TRAY_STALE_SECONDS", 0.3)
+            else:
+                getattr(live_tray, death)()
+            await asyncio.wait_for(task, timeout=2)
 
-        assert screen.closed.is_set()
-        screen.peer.close.assert_awaited_once()
-        assert viewing_session() is None
+            assert screen.closed.is_set()
+            screen.peer.close.assert_awaited_once()
+            assert viewing_session() is None
         sent = len(channel.sent)
         channel.message(k="s.get")
         assert screen.requests.empty() and len(channel.sent) == sent
@@ -210,19 +230,11 @@ def test_viewing_session_rejects_an_invalid_state(monkeypatch: pytest.MonkeyPatc
 async def test_a_reader_holding_the_mapping_open_does_not_see_a_finished_viewing(
     live_tray: TrayBeat,
 ) -> None:
-    kernel = pc_screen_presence._kernel()
-    reader = 0
-    async with screen_indicator():
-        # Um leitor concorrente (a bandeja) com o mapeamento aberto no instante em que fecha.
-        reader = kernel.OpenFileMappingW(
-            pc_screen_presence._FILE_MAP_READ, False, f"{pc_screen_presence._namespace()}.Viewing"
-        )
-        assert reader
-        assert viewing_session() is not None
-    try:
+    with ExitStack() as stack:
+        async with screen_indicator():
+            stack.enter_context(held_viewing_reader())
+            assert viewing_session() is not None
         assert viewing_session() is None
-    finally:
-        kernel.CloseHandle(reader)
 
 
 async def test_cancelling_ack_wait_keeps_its_handle_open_until_the_worker_finishes(

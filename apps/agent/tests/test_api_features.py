@@ -13,8 +13,10 @@ from uniover_agent.adapters import pairing_http
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore
 from uniover_agent.composition import connection as connection_module
 from uniover_agent.composition.connection import run
+from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
 from uniover_agent.config import Settings
 from uniover_agent.core import ConnectionSupervisor
+from uniover_agent.core import api_features as api_features_module
 from uniover_agent.core.api_features import (
     KEEPALIVE_LOOP_LAG_FEATURE,
     ApiFeatures,
@@ -185,6 +187,13 @@ async def test_the_features_are_read_from_the_public_info_route(
 # --- composição: o hello e o envio seguem o que a API disse ---------------------------------------
 
 
+def _declares_diagnostics(message: dict[str, Any]) -> bool:
+    return (
+        message["type"] == "agent.hello.v1"
+        and DIAGNOSTICS_CAPABILITY in message["body"]["capabilities"]
+    )
+
+
 async def _run_against_the_fake_api(
     monkeypatch: pytest.MonkeyPatch,
     features: frozenset[str] | None,
@@ -261,7 +270,14 @@ async def test_an_api_that_cannot_be_asked_yet_is_treated_the_same_way(
 async def test_an_api_that_lists_diagnostics_gets_the_capability_and_the_events(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    received = await _run_against_the_fake_api(monkeypatch, frozenset({DIAGNOSTICS_CAPABILITY}))
+    def enough(received: list[dict[str, Any]]) -> bool:
+        return any(map(_declares_diagnostics, received)) and any(
+            m["type"] == "agent.diagnostics.v1" for m in received
+        )
+
+    received = await _run_against_the_fake_api(
+        monkeypatch, frozenset({DIAGNOSTICS_CAPABILITY}), until=enough
+    )
     hello = next(m for m in received if m["type"] == "agent.hello.v1")
     assert DIAGNOSTICS_CAPABILITY in hello["body"]["capabilities"]
     assert any(m["type"] == "agent.diagnostics.v1" for m in received)
@@ -279,20 +295,53 @@ async def test_a_connection_made_before_the_api_answered_asks_again_at_once(
         return None if len(calls) == 1 else frozenset({DIAGNOSTICS_CAPABILITY})
 
     monkeypatch.setattr(connection_module, "fetch_api_features", api_features)
+    # A consulta de fundo não repete durante o teste: só a feita ao conectar entrega o `hello`.
+    monkeypatch.setattr(api_features_module, "FIRST_RETRY_SECONDS", 3600.0)
 
     async def script(connection: Any) -> None:
-        await asyncio.sleep(0.6)
+        async for raw in connection:
+            api.received.append(json.loads(raw))
+            if _declares_diagnostics(api.received[-1]):
+                break
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
     store.set(AGENT_ID, TOKEN)
     async with FakeApi(script) as api:
         settings = Settings(api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True)
-        await run(settings, lambda: store)
+        # Só protege contra travar.
+        await asyncio.wait_for(run(settings, lambda: store), timeout=30)
 
     hellos = [m for m in api.received if m["type"] == "agent.hello.v1"]
-    assert len(calls) >= 2  # bem antes do recuo de 15 s da consulta de fundo
+    assert len(calls) >= 2
     assert DIAGNOSTICS_CAPABILITY in hellos[-1]["body"]["capabilities"]
+
+
+async def test_late_diagnostics_are_still_observed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Máquina carregada: o envio sai bem depois do `hello`.
+    after_hello = DiagnosticsDelivery.after_hello
+
+    async def starts_late(self: DiagnosticsDelivery) -> None:
+        await asyncio.sleep(0.6)
+        await after_hello(self)
+
+    monkeypatch.setattr(DiagnosticsDelivery, "after_hello", starts_late)
+    await test_an_api_that_lists_diagnostics_gets_the_capability_and_the_events(monkeypatch)
+
+
+async def test_a_late_second_answer_is_still_observed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Máquina carregada: a consulta feita ao conectar demora a responder.
+    refresh = ApiFeatures.refresh
+    refreshes: list[int] = []
+
+    async def answers_late(self: ApiFeatures) -> bool:
+        refreshes.append(1)
+        if len(refreshes) > 1:
+            await asyncio.sleep(0.9)
+        return await refresh(self)
+
+    monkeypatch.setattr(ApiFeatures, "refresh", answers_late)
+    await test_a_connection_made_before_the_api_answered_asks_again_at_once(monkeypatch)
 
 
 @pytest.mark.parametrize(
