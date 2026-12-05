@@ -25,37 +25,67 @@ internal sealed record PresenceServiceReport(
 /// </summary>
 /// <remarks>
 /// A revogação fecha só o que já está registrado. Uma conexão validada antes da revogação e registrada depois dela seria
-/// esquecida; por isso a abertura guarda a <see cref="AdmissionMark"/> antes de ler o token no banco, e o registro é
-/// recusado quando o agente teve uma revogação depois dessa marca. Uma emissão nova depois da revogação não é afetada:
-/// a abertura dela lê uma marca já posterior.
+/// esquecida; por isso a abertura pede uma <see cref="PresenceAdmission"/> antes de ler o token no banco, e o registro é
+/// recusado quando o agente teve uma revogação depois da marca dela. Uma emissão nova depois da revogação não é afetada:
+/// a abertura dela recebe uma marca já posterior. A revogação só fica guardada enquanto houver abertura pendente com
+/// marca anterior a ela.
 /// </remarks>
 internal sealed class PresenceServiceStates
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _bySlug = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _lastRevocation = new(StringComparer.Ordinal);
+    private readonly HashSet<PresenceAdmission> _pending = [];
     private long _revocations;
 
-    /// <summary>A marca que a abertura guarda antes de validar o token: as revogações vistas até aqui.</summary>
-    public long AdmissionMark()
+    /// <summary>Quantos agentes ainda têm uma revogação guardada.</summary>
+    internal int TrackedRevocations
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _lastRevocation.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Começa uma abertura, antes de validar o token: a marca são as revogações vistas até aqui. Ela fica pendente até o
+    /// registro da conexão ou o <c>Dispose</c>, o que vier primeiro.
+    /// </summary>
+    public PresenceAdmission BeginAdmission()
     {
         lock (_gate)
         {
-            return _revocations;
+            var admission = new PresenceAdmission(_revocations, Release);
+            _pending.Add(admission);
+            return admission;
         }
     }
 
     /// <summary>
     /// Registra a conexão como a atual do agente, com a substituída (se havia) em <paramref name="replaced"/>. <c>false</c>
-    /// quando o agente teve uma revogação depois de <paramref name="admissionMark"/>: a conexão não entra, e o chamador a fecha.
+    /// quando o agente teve uma revogação depois da marca de <paramref name="admission"/>, ou quando a abertura já não está
+    /// pendente: a conexão não entra, e o chamador a fecha. A abertura deixa de estar pendente aqui.
     /// </summary>
-    public bool TryAttach(IAgentSession session, long admissionMark, out IAgentSession? replaced)
+    public bool TryAttach(IAgentSession session, PresenceAdmission admission, out IAgentSession? replaced)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(admission);
         lock (_gate)
         {
             replaced = null;
-            if (_lastRevocation.TryGetValue(session.AgentId, out var revokedAt) && revokedAt > admissionMark)
+
+            // Fora das pendentes, a revogação que a recusaria pode já ter sido descartada.
+            if (!_pending.Remove(admission))
+            {
+                return false;
+            }
+
+            var revoked = _lastRevocation.TryGetValue(session.AgentId, out var revokedAt) && revokedAt > admission.Mark;
+            PruneRevocations();
+            if (revoked)
             {
                 return false;
             }
@@ -126,6 +156,7 @@ internal sealed class PresenceServiceStates
             if (reason == AgentCloseReason.Revoked)
             {
                 _lastRevocation[agentId] = ++_revocations;
+                PruneRevocations();
             }
 
             session = _bySlug.GetValueOrDefault(agentId)?.Session;
@@ -134,6 +165,41 @@ internal sealed class PresenceServiceStates
         if (session is not null)
         {
             await session.CloseAsync(reason, cancellationToken);
+        }
+    }
+
+    private void Release(PresenceAdmission admission)
+    {
+        lock (_gate)
+        {
+            // Repetir não solta outra abertura, mesmo com a mesma marca: a saída é por instância.
+            if (_pending.Remove(admission))
+            {
+                PruneRevocations();
+            }
+        }
+    }
+
+    /// <summary>Descarta as revogações que nenhuma abertura pendente começou antes. Chamar com o <c>_gate</c> tomado.</summary>
+    private void PruneRevocations()
+    {
+        if (_lastRevocation.Count == 0)
+        {
+            return;
+        }
+
+        var oldest = long.MaxValue;
+        foreach (var admission in _pending)
+        {
+            oldest = Math.Min(oldest, admission.Mark);
+        }
+
+        foreach (var (agentId, revokedAt) in _lastRevocation)
+        {
+            if (revokedAt <= oldest)
+            {
+                _lastRevocation.Remove(agentId);
+            }
         }
     }
 
