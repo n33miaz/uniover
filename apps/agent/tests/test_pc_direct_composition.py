@@ -1,10 +1,12 @@
 """Montagem do canal direto: capacidade só com biblioteca e configuração, e só se a API listar."""
 
 import ipaddress
+import sys
 
 import pytest
 
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
+from uniover_agent.adapters.pc_screen_presence import keep_screen_stop
 from uniover_agent.composition.connection import declarable_capabilities
 from uniover_agent.composition.pc import PcSetup, build_pc
 from uniover_agent.config import Settings
@@ -154,3 +156,11 @@ async def test_the_declaration_goes_out_as_a_message_that_fits_the_contract() ->
     [sent] = transport.sent
     assert sent["type"] == "pc.rtc.reconcile.v1"
     assert sent["body"]["sessions"][0]["sessionId"] == "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e01"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="o pedido de parar é um objeto do Windows")
+def test_the_agent_holds_the_screen_stop_between_renewals() -> None:
+    pc = build(Settings())
+
+    assert pc is not None and pc.direct is not None
+    assert pc.direct._keep_screen_stop is keep_screen_stop
