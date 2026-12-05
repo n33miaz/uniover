@@ -12,6 +12,7 @@ using UniOver.IntegrationTests.Guards;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.IntegrationTests.Training;
 using UniOver.IntegrationTests.Tv;
+using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Features.Totp;
 using UniOver.Modules.Identity.Security;
@@ -105,12 +106,15 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     /// </summary>
     private const string PcRtcUsageRoute = "/api/v1/pc/rtc/{sessionId:guid}/usage";
 
-    /// <summary>Rotas que se autenticam por credencial própria (o agente do PC), não por papel de pessoa.</summary>
-    private static readonly string[] RoleExempt =
-    [
-        "/api/v1/devices/agents/{agentId}/ws",
-        "/api/v1/devices/agents/{agentId}/ws/handover",
-    ];
+    /// <summary>Rotas autenticadas pelo dispositivo ou pelo serviço de presença, com o esquema exclusivo de cada uma.</summary>
+    private static readonly Dictionary<string, string> DeviceRouteSchemes = new(StringComparer.Ordinal)
+    {
+        ["GET /api/v1/devices/agents/{agentId}/ws"] = DeviceAuth.Scheme,
+        ["GET /api/v1/devices/agents/{agentId}/ws/handover"] = DeviceAuth.Scheme,
+        ["GET /api/v1/devices/agents/{agentId}/presence"] = DeviceAuth.PresenceScheme,
+        ["POST /api/v1/devices/agents/{agentId}/presence-token"] = DeviceAuth.Scheme,
+        ["DELETE /api/v1/devices/agents/{agentId}/presence-token"] = DeviceAuth.Scheme,
+    };
 
     /// <summary>
     /// Por papel o convidado entra em toda rota da TV (inclusive renomear e reordenar atalhos) e do Treino: o que o barra é
@@ -193,13 +197,19 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             var policy = (await AuthorizationPolicy.CombineAsync(policies, endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()))!;
             var roleRequirements = policy.Requirements.OfType<AccountRoleRequirement>().ToList();
 
-            if (roleRequirements.Count == 0)
+            if (DeviceRouteSchemes.TryGetValue(label, out var scheme))
             {
-                if (!RoleExempt.Contains(pattern))
+                if (roleRequirements.Count != 0 || policy.AuthenticationSchemes is not [var actual] || actual != scheme)
                 {
-                    failures.Add($"{label}: sem requisito de papel (rota nova precisa de política por papel)");
+                    failures.Add($"{label}: a rota precisa exigir exclusivamente {scheme}, sem papel de conta");
                 }
 
+                continue;
+            }
+
+            if (roleRequirements.Count == 0)
+            {
+                failures.Add($"{label}: sem requisito de papel (rota nova precisa de política por papel)");
                 continue;
             }
 
