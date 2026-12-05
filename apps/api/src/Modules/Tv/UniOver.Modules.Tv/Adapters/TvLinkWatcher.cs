@@ -27,11 +27,9 @@ internal sealed partial class TvLinkWatcher(
     internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
 
     private readonly object _gate = new();
-    private readonly Dictionary<string, Watched> _watched = new(StringComparer.Ordinal);
-    private readonly Dictionary<Guid, string> _watchedAgents = [];
+    private readonly TvWatchIndex _watch = new();
     private readonly Dictionary<Guid, Binding> _bindings = [];
 
-    private sealed record Watched(Guid TvId, string? LinkState);
     private sealed record Binding(string? AgentSlug, bool NeedsRefresh = false);
 
     /// <summary>
@@ -195,53 +193,19 @@ internal sealed partial class TvLinkWatcher(
         !_bindings.TryGetValue(tvId, out var current)
         || (current.AgentSlug is not null && string.Equals(current.AgentSlug, agentSlug, StringComparison.Ordinal));
 
-    private bool IsWatching(Guid tvId, string agentSlug) =>
-        _watchedAgents.TryGetValue(tvId, out var current) && string.Equals(current, agentSlug, StringComparison.Ordinal);
+    private bool IsWatching(Guid tvId, string agentSlug) => _watch.IsWatching(tvId, agentSlug);
 
     private void Note(Guid tvId, string agentSlug, TvState view)
     {
-        // O atalho só vale quando o item vigiado ainda é desta TV: o agente pode ter sido assumido por outra.
-        if (_watchedAgents.TryGetValue(tvId, out var knownAgent)
-            && string.Equals(knownAgent, agentSlug, StringComparison.Ordinal)
-            && _watched.TryGetValue(agentSlug, out var known)
-            && known.TvId == tvId)
+        if (!_watch.TryUpdateKnownLink(tvId, agentSlug, view.Link?.State))
         {
-            if (!string.Equals(known.LinkState, view.Link?.State, StringComparison.Ordinal))
-            {
-                _watched[agentSlug] = known with { LinkState = view.Link?.State };
-            }
-
-            return;
-        }
-
-        RemoveOtherAgents(tvId, agentSlug);
-        DetachOtherTv(tvId, agentSlug);
-        _watched[agentSlug] = new Watched(tvId, view.Link?.State);
-        _watchedAgents[tvId] = agentSlug;
-    }
-
-    private void RemoveOtherAgents(Guid tvId, string? agentSlug)
-    {
-        if (_watchedAgents.TryGetValue(tvId, out var watchedAgent)
-            && !string.Equals(watchedAgent, agentSlug, StringComparison.Ordinal))
-        {
-            _watched.Remove(watchedAgent);
-            _watchedAgents.Remove(tvId);
+            _watch.Watch(tvId, agentSlug, view.Link?.State);
         }
     }
 
-    private void DetachOtherTv(Guid tvId, string agentSlug)
-    {
-        if (_watched.TryGetValue(agentSlug, out var previous) && previous.TvId != tvId)
-        {
-            _watched.Remove(agentSlug);
-            if (_watchedAgents.TryGetValue(previous.TvId, out var previousAgent)
-                && string.Equals(previousAgent, agentSlug, StringComparison.Ordinal))
-            {
-                _watchedAgents.Remove(previous.TvId);
-            }
-        }
-    }
+    private void RemoveOtherAgents(Guid tvId, string? agentSlug) => _watch.RemoveOtherAgents(tvId, agentSlug);
+
+    private void DetachOtherTv(Guid tvId, string agentSlug) => _watch.DetachOtherTv(tvId, agentSlug);
 
     /// <summary>Uma passada: recalcula o elo de cada TV vigiada e publica as que mudaram.</summary>
     public void Check()
@@ -249,7 +213,7 @@ internal sealed partial class TvLinkWatcher(
         string[] agents;
         lock (_gate)
         {
-            agents = [.. _watched.Keys];
+            agents = _watch.Agents();
         }
 
         foreach (var agentId in agents)
@@ -267,7 +231,7 @@ internal sealed partial class TvLinkWatcher(
             // Visão, comparação, publicação e anotação juntas sob a trava: um relato que chegar no meio espera e vence depois.
             lock (_gate)
             {
-                if (!_watched.TryGetValue(agentId, out var watched))
+                if (!_watch.TryGet(agentId, out var watched))
                 {
                     return;
                 }
@@ -280,7 +244,7 @@ internal sealed partial class TvLinkWatcher(
                 }
 
                 stream.PublishState(watched.TvId, view);
-                _watched[agentId] = watched with { LinkState = view.Link?.State };
+                _watch.SetLinkState(agentId, watched, view.Link?.State);
             }
         }
         catch (Exception ex)

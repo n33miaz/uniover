@@ -99,15 +99,15 @@ public class TvLinkWatcherTests
     private static TvState ReadyView() =>
         TvState.From(new TvStateSnapshot(TvStateText.PowerOn, 10, null, TvStateText.ConnectionHot, DateTimeOffset.UtcNow), agentOnline: true);
 
-    private static IDictionary WatchedEntries(TvLinkWatcher watcher) =>
-        (IDictionary)typeof(TvLinkWatcher)
-            .GetField("_watched", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(watcher)!;
+    private static IDictionary WatchedEntries(TvLinkWatcher watcher) => IndexDictionary(watcher, "_byAgent");
 
-    private static IDictionary WatchedAgentEntries(TvLinkWatcher watcher) =>
-        (IDictionary)typeof(TvLinkWatcher)
-            .GetField("_watchedAgents", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(watcher)!;
+    private static IDictionary WatchedAgentEntries(TvLinkWatcher watcher) => IndexDictionary(watcher, "_agentByTv");
+
+    private static IDictionary IndexDictionary(TvLinkWatcher watcher, string field)
+    {
+        var index = typeof(TvLinkWatcher).GetField("_watch", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(watcher)!;
+        return (IDictionary)index.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(index)!;
+    }
 
     private static object TrackedEntry(TvLinkWatcher watcher, string agentSlug = _agent) =>
         WatchedEntries(watcher)[agentSlug]!;
