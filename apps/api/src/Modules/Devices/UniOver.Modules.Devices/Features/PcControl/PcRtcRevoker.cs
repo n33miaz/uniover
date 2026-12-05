@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Messaging;
@@ -11,7 +12,7 @@ using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
-/// <summary>Registra na trilha o fechamento do canal que o agente avisou (a sessão sai da memória uma vez só).</summary>
+/// <summary>Registra na trilha o fechamento do canal que o agente avisou (uma vez só; a sessão sai da memória depois de gravado).</summary>
 internal sealed class PcRtcClosures(
     PcRtcSessions sessions, PairingAuditWriter audit, DevicesDbContext db, IAgentGateway gateway, IEventBus events, TimeProvider time)
 {
@@ -21,21 +22,17 @@ internal sealed class PcRtcClosures(
     /// </summary>
     public async Task RetryRevocationsAsync(string agentSlug, CancellationToken cancellationToken)
     {
-        var closed = 0;
+        using var closing = new PcRtcClosing(sessions, db);
         foreach (var session in sessions.RevokePendingForAgent(agentSlug))
         {
             var sent = await gateway.SendAsync(agentSlug, PcMessages.RtcClose(session.Id, PcRtcCloseV1BodyReason.Revoked), cancellationToken);
-            if (sent.IsSuccess && sessions.TakeOwned(session.Id, session.UserId) is not null)
+            if (sent.IsSuccess && closing.Claim(session))
             {
                 audit.Add(PcRtcAudit.ClosedEvent(session), new ClientInfo(null, null), agentId: session.AgentId, userId: session.UserId);
-                closed++;
             }
         }
 
-        if (closed > 0)
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
+        await closing.SaveAsync(cancellationToken);
     }
 
     /// <summary>
@@ -46,34 +43,101 @@ internal sealed class PcRtcClosures(
     public async Task AgentClosedAsync(
         string agentSlug, Guid sessionId, string? reason, int? tvKeys, int? tvTexts, CancellationToken cancellationToken)
     {
-        var live = sessions.TakeForAgent(agentSlug, sessionId);
-        var session = live ?? sessions.TakeClosedTv(agentSlug, sessionId);
-        if (session is null)
-        {
-            return;
-        }
-
-        var changed = false;
+        using var closing = new PcRtcClosing(sessions, db);
+        var live = closing.ClaimForAgent(agentSlug, sessionId);
         if (live is not null)
         {
-            audit.Add(PcRtcAudit.ClosedEvent(session), new ClientInfo(null, null), agentId: session.AgentId, userId: session.UserId);
-            changed = true;
+            audit.Add(PcRtcAudit.ClosedEvent(live), new ClientInfo(null, null), agentId: live.AgentId, userId: live.UserId);
         }
 
-        if (session.TvId is { } tvId && tvKeys is not null && tvTexts is not null)
+        if (tvKeys is not null && tvTexts is not null && closing.ClaimTv(agentSlug, sessionId) is { TvId: { } tvId } session)
         {
             await events.PublishAsync(
                 new TvDirectUsed(
                     IdGenerator.NewId(), time.GetUtcNow(), session.UserId, tvId, session.AgentSlug, tvKeys.Value, tvTexts.Value,
                     reason ?? "closed", null, null),
                 cancellationToken);
-            changed = true;
         }
 
-        if (changed)
+        await closing.SaveAsync(cancellationToken);
+    }
+}
+
+/// <summary>
+/// Os fechamentos reservados de uma gravação: saem do registro só depois de a trilha estar gravada. Se ela falhar (ou nem chegar a
+/// acontecer), voltam, e o que ficou pendente sai do contexto para a nova tentativa não gravar em dobro.
+/// </summary>
+internal sealed class PcRtcClosing(PcRtcSessions sessions, DevicesDbContext db) : IDisposable
+{
+    private HashSet<object>? _before;
+    private readonly List<PcRtcSession> _claimed = [];
+    private Guid? _tv;
+    private bool _saved;
+
+    public bool Claim(PcRtcSession session) => Keep(sessions.ClaimOwned(session.Id, session.UserId)) is not null;
+
+    public PcRtcSession? ClaimForAgent(string agentSlug, Guid sessionId) => Keep(sessions.ClaimForAgent(agentSlug, sessionId));
+
+    public PcRtcSession? ClaimTv(string agentSlug, Guid sessionId)
+    {
+        var session = sessions.ClaimClosedTv(agentSlug, sessionId);
+        if (session is not null)
         {
-            await db.SaveChangesAsync(cancellationToken);
+            Snapshot();
+            _tv = session.Id;
         }
+
+        return session;
+    }
+
+    public async Task SaveAsync(CancellationToken cancellationToken)
+    {
+        if (_claimed.Count == 0 && _tv is null)
+        {
+            return;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        _saved = true;
+        _claimed.ForEach(sessions.CompleteClose);
+        if (_tv is { } tv)
+        {
+            sessions.CompleteClosedTv(tv);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_saved || (_claimed.Count == 0 && _tv is null))
+        {
+            return;
+        }
+
+        foreach (var pending in db.ChangeTracker.Entries().Where(e => e.State == EntityState.Added && !_before!.Contains(e.Entity)).ToList())
+        {
+            pending.State = EntityState.Detached;
+        }
+
+        _claimed.ForEach(s => sessions.ReleaseClose(s.Id));
+        if (_tv is { } tv)
+        {
+            sessions.ReleaseClosedTv(tv);
+        }
+    }
+
+    /// <summary>O que o contexto já tinha antes do primeiro fechamento: não é desta gravação.</summary>
+    private void Snapshot() =>
+        _before ??= db.ChangeTracker.Entries().Select(e => e.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
+
+    private PcRtcSession? Keep(PcRtcSession? session)
+    {
+        if (session is not null)
+        {
+            Snapshot();
+            _claimed.Add(session);
+        }
+
+        return session;
     }
 }
 
@@ -107,7 +171,7 @@ internal sealed partial class PcRtcRevoker(
 
     public async Task CloseAsync(IReadOnlyList<(PcRtcSession Session, PcRtcCloseV1BodyReason Reason)> plan, CancellationToken cancellationToken)
     {
-        var closed = 0;
+        using var closing = new PcRtcClosing(sessions, db);
         try
         {
             foreach (var (session, reason) in plan)
@@ -122,23 +186,19 @@ internal sealed partial class PcRtcRevoker(
                     continue;
                 }
 
-                if (sessions.TakeOwned(session.Id, session.UserId) is null)
+                if (!closing.Claim(session))
                 {
                     continue;
                 }
 
                 audit.Add(PcRtcAudit.ClosedEvent(session), new ClientInfo(null, null), agentId: session.AgentId, userId: session.UserId);
-                closed++;
             }
         }
         finally
         {
-            if (closed > 0)
-            {
-                // O que já saiu do registro tem a trilha gravada mesmo que o resto tenha estourado o prazo.
-                using var saving = new CancellationTokenSource(PcRtcAccessListener.Timeout);
-                await db.SaveChangesAsync(saving.Token);
-            }
+            // O que já foi fechado tem a trilha gravada mesmo que o resto tenha estourado o prazo.
+            using var saving = new CancellationTokenSource(PcRtcAccessListener.Timeout);
+            await closing.SaveAsync(saving.Token);
         }
     }
 
@@ -231,7 +291,7 @@ internal sealed class PcRtcAccessListener(PcRtcSessions sessions, PcRtcRevoker r
     }
 }
 
-/// <summary>Quem fecha as sessões de um plano (avisa o agente, tira do registro e grava a trilha): o <see cref="PcRtcRevoker"/>.</summary>
+/// <summary>Quem fecha as sessões de um plano (avisa o agente, grava a trilha e tira do registro): o <see cref="PcRtcRevoker"/>.</summary>
 internal interface IPcRtcCloser
 {
     Task CloseAsync(IReadOnlyList<(PcRtcSession Session, PcRtcCloseV1BodyReason Reason)> plan, CancellationToken cancellationToken);
