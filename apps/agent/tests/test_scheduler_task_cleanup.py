@@ -9,11 +9,64 @@ from pathlib import Path
 
 import pytest
 
-from .scheduler_tasks import PREFIX, SchedulerTasks, powershell, sweep_stale_tasks
+from . import conftest
+from .scheduler_tasks import (
+    MAX_AGE_SECONDS,
+    PREFIX,
+    SchedulerTasks,
+    _is_stale,
+    powershell,
+    remove_task,
+    sweep_stale_tasks,
+)
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="precisa do Windows")
 
 AGENT = Path(__file__).parents[1]
+
+
+def test_invalid_sweep_age_falls_back_to_the_scheduler_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("UNIOVER_TEST_TASK_MAX_AGE_SECONDS", "not-a-number")
+    seen: list[float] = []
+    monkeypatch.setattr(
+        conftest.scheduler,
+        "sweep_stale_tasks",
+        lambda *, max_age: seen.append(max_age),
+    )
+
+    conftest.sweep_leftover_scheduler_tasks.__wrapped__()
+
+    assert seen == [MAX_AGE_SECONDS]
+
+
+def test_remove_task_retries_when_a_query_reports_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = iter([subprocess.CompletedProcess([], 1, "absent", "Get-ScheduledTask failed")] * 2)
+    calls = 0
+
+    def answer(_command: str) -> subprocess.CompletedProcess[str]:
+        nonlocal calls
+        calls += 1
+        return next(answers)
+
+    monkeypatch.setattr("tests.scheduler_tasks.powershell", answer)
+
+    assert remove_task("UniOver-teste-error") is False
+    assert calls == 2
+
+
+def test_is_stale_accepts_a_custom_basetemp_folder() -> None:
+    name = f"{PREFIX}999999999-custom"
+
+    assert _is_stale(
+        name,
+        r'"C:\custom-basetemp\run\idle.vbs"',
+        set(),
+        max_age=3600,
+    ) is True
 
 
 @pytest.mark.parametrize(
