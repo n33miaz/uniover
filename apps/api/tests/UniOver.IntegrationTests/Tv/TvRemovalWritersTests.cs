@@ -134,6 +134,8 @@ public sealed class TvRemovalWritersTests(PostgresFixture postgres)
         using var response = await RaceAsync(setup, () => setup.App.SendAsync(
             HttpMethod.Put, $"/api/v1/tv/livre/config?tvId={setup.TvId}", config));
 
+        // O tratador suprime a gravação depois da remoção e responde 200: a falha antes de gravar não pode passar.
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
         await using var db = setup.App.Db();
         (await db.TvLivre.CountAsync(x => x.TvId == setup.TvId, Ct)).Should().Be(0, $"the save answered {(int)response.StatusCode}");
     }
@@ -155,6 +157,8 @@ public sealed class TvRemovalWritersTests(PostgresFixture postgres)
             return setup.App.Client.SendAsync(request, Ct);
         });
 
+        // O tratador suprime a gravação depois da remoção e responde 204: a falha antes de gravar não pode passar.
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         await using var db = setup.App.Db();
         (await db.TvLivre.CountAsync(x => x.TvId == setup.TvId, Ct)).Should().Be(0, $"the save answered {(int)response.StatusCode}");
     }
