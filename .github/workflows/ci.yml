@@ -11,6 +11,7 @@ name: CI
 #   agent            ruff, tipos (como no Windows), fronteiras do núcleo e o pytest sem cobertura (sem os módulos só do Windows)
 #   contracts        esquemas, exemplos e sincronismo dos modelos Python do canal de tela
 #   deploy-gate      casos do gate do Deploy, da publicação do Release e da seleção de partes da API
+#   terms            termos proibidos (lista e exceções no segredo FORBIDDEN_TERMS), com TERMS_CHECK = on
 # Nenhum check daqui é exigência de merge: virar exigência (ci-ok) é decisão do dono, nas regras de branch do GitHub.
 on:
   pull_request:
@@ -112,6 +113,27 @@ jobs:
         run: bash .github/scripts/check-commits.sh "$BASE_SHA" "$HEAD_SHA"
 
 
+  # Termos proibidos: a lista e as exceções vivem no segredo FORBIDDEN_TERMS, fora do git (formato em
+  # .github/scripts/check-terms.py). Liga com a variável de repositório TERMS_CHECK = on; ligado, falha fechado.
+  # Como em commits, só nos PRs para a develop (a porta de entrada; a main só recebe a develop, já checada) e só nos de
+  # pessoas: PRs de robôs não recebem os segredos do Actions. Nunca imprime os termos: só contagens.
+  terms:
+    name: terms
+    if: vars.TERMS_CHECK == 'on' && github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref != 'main' && github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Procurar termos proibidos
+        env:
+          FORBIDDEN_TERMS: ${{ secrets.FORBIDDEN_TERMS }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/check-terms.py "$BASE_SHA" "$HEAD_SHA"
+
   # Segundos e sem dependência: roda sempre, para que nenhuma mudança no gate do Deploy entre sem os casos passarem.
   deploy-gate:
     name: deploy-gate
@@ -127,6 +149,8 @@ jobs:
         run: bash .github/scripts/release-publish.test.sh
       - name: Testar a seleção de partes da API
         run: bash .github/scripts/plan-api-parts.test.sh
+      - name: Testar a conferência de termos
+        run: python3 .github/scripts/check-terms.test.py
       - name: Testar a checagem dos ADRs
         run: node --test .github/scripts/check-adrs.test.mjs
       - name: Conferir os índices dos ADRs
@@ -348,7 +372,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, commits, deploy-gate, api, api-integration, web, e2e-smoke, agent, contracts]
+    needs: [changes, commits, terms, deploy-gate, api, api-integration, web, e2e-smoke, agent, contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
