@@ -86,3 +86,19 @@ class ScreenPeer(Protocol):
 
 
 DirectPeerFactory = Callable[[PeerCallbacks], DirectPeer]
+
+
+class ScreenStopHold(Protocol):
+    """O pedido de parar de uma visualização, seguro pelo agente entre um processo da tela e o
+    seguinte."""
+
+    def asked(self) -> bool:
+        """O dono já mandou parar esta visualização?"""
+        ...
+
+    def release(self) -> None:
+        """Solta o pedido (chamar de novo não faz nada)."""
+        ...
+
+
+ScreenStopKeeper = Callable[[str], ScreenStopHold]
