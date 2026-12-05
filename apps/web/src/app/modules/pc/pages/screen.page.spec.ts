@@ -282,6 +282,7 @@ describe('Tela do PC (página)', () => {
     ['access-lost', 'O acesso ao canal direto deste PC deixou de valer.'],
     ['remote-answer', 'O navegador não aceitou a resposta do PC.'],
     ['auth-send', 'O pedido não pôde ser enviado ao PC.'],
+    ['connection-failed', 'A conexão com o PC caiu.'],
     ['open-timeout', 'O canal direto com o PC não abriu a tempo.'],
     ['start-timeout', 'O PC não confirmou o canal direto a tempo.'],
     ['clock-timeout', 'O PC não respondeu ao teste do canal direto.'],
