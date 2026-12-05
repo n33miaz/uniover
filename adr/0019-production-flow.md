@@ -1,6 +1,6 @@
 # 0019. Fluxo de produção pela `develop`
 
-- **Status:** Aceito
+- **Status:** Aceito (Nightly esclarecida em 0029; gate de release atualizado em 0030)
 - **Data:** 23/11/2026
 - **Substitui:** [ADR 0013](0013-fluxo-de-git.md)
 
