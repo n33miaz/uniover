@@ -61,8 +61,15 @@ def _release_windows(held: Any) -> None:
 @contextmanager
 def update_lock(base: Path, *, wait_seconds: float = 0.0) -> Iterator[bool]:
     """Toma a trava de atualização por até `wait_seconds`; devolve se a tomou. Solta ao sair."""
+    with named_lock(mutex_name(base), base / "runtime" / LOCK_FILE, wait_seconds) as held:
+        yield held
+
+
+@contextmanager
+def named_lock(name: str, path: Path, wait_seconds: float = 0.0) -> Iterator[bool]:
+    """Trava entre processos: o mutex `name` no Windows, um `flock` em `path` fora dele."""
     if sys.platform == "win32":
-        held = _acquire_windows(mutex_name(base), wait_seconds)
+        held = _acquire_windows(name, wait_seconds)
         try:
             yield held is not None
         finally:
@@ -72,7 +79,6 @@ def update_lock(base: Path, *, wait_seconds: float = 0.0) -> Iterator[bool]:
         return
     import fcntl  # noqa: PLC0415 - só existe fora do Windows
 
-    path = base / "runtime" / LOCK_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+") as handle:
         deadline = time.monotonic() + wait_seconds
