@@ -14,11 +14,12 @@ import os
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from .launcher_isolation import isolated_launcher
-from .support import read_now
+from .support import read_now, read_text_retrying
 from .test_launcher_recovery import POWERSHELL, TASKKILL, folder
 from .test_supervisor_guardrails import CURRENT, RUNNER, Pc, wait_for
 
@@ -33,9 +34,11 @@ def pc(tmp_path: Path) -> Pc:
 
 
 def status(pc: Pc) -> dict[str, object]:
+    """O `update-status.json` de agora; vazio só enquanto ele não existe. Uma leitura negada no
+    instante da troca do arquivo é repetida: não vale como estado vazio."""
     try:
         loaded: dict[str, object] = json.loads(
-            (pc.runtime / "update-status.json").read_text(encoding="utf-8")
+            read_text_retrying(pc.runtime / "update-status.json")
         )
     except OSError, ValueError:
         return {}
@@ -65,6 +68,24 @@ def hung_children(marker: int) -> int:
     return int(done.stdout.strip() or 0)
 
 
+def test_the_status_survives_a_read_denied_while_the_supervisor_replaces_the_file(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # O Windows nega a leitura que cai no instante da troca do arquivo.
+    path = pc.runtime / "update-status.json"
+    path.write_text('{"outcome": "failed", "reason": "x"}', encoding="utf-8")
+    read_text = Path.read_text
+    denials = [PermissionError(13, "acesso negado")]
+
+    def denied_once(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == path and denials:
+            raise denials.pop()
+        return read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", denied_once)
+    assert status(pc) == {"outcome": "failed", "reason": "x"}
+
+
 def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_moving(
     pc: Pc,
 ) -> None:
@@ -82,8 +103,10 @@ def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_mov
             time.sleep(0.5)
         # O supervisor esperou o filho dando sinal de vida (o defeito era ficar mudo).
         assert len(pulses) >= 2, f"o sinal de vida parou durante a espera: {pulses}"
-        assert status(pc)["outcome"] == "failed"
-        assert "passou do prazo" in str(status(pc)["reason"])
+        # Uma leitura só: o supervisor regrava o arquivo em seguida (próxima checagem).
+        finished = status(pc)
+        assert finished.get("outcome") == "failed", finished
+        assert "passou do prazo" in str(finished.get("reason")), finished
         assert wait_for(lambda: "passou de 8 s" in pc.supervisor_log(), 5)
         assert wait_for(
             lambda: any(i["kind"] == "update.timed_out" for i in pc.diagnostics()), 30

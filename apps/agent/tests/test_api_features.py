@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -185,22 +186,34 @@ async def test_the_features_are_read_from_the_public_info_route(
 
 
 async def _run_against_the_fake_api(
-    monkeypatch: pytest.MonkeyPatch, features: frozenset[str] | None
+    monkeypatch: pytest.MonkeyPatch,
+    features: frozenset[str] | None,
+    until: Callable[[list[dict[str, Any]]], bool] | None = None,
 ) -> list[dict[str, Any]]:
+    """Roda o agente contra a API falsa, que fecha o canal quando `until` se cumpre com o que
+    recebeu (sem `until`, depois de um tempo fixo)."""
+
     async def api_features(base_url: str, wait_seconds: float = 10.0) -> frozenset[str] | None:
         return features
 
     monkeypatch.setattr(connection_module, "fetch_api_features", api_features)
 
     async def script(connection: Any) -> None:
-        await asyncio.sleep(0.3)
+        if until is None:
+            await asyncio.sleep(0.3)
+        else:
+            async for raw in connection:
+                api.received.append(json.loads(raw))
+                if until(api.received):
+                    break
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
     store.set(AGENT_ID, TOKEN)
     async with FakeApi(script) as api:
         settings = Settings(api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True)
-        await run(settings, lambda: store)
+        # Só protege contra travar: se a condição nunca vier, o teste falha em vez de ficar preso.
+        await asyncio.wait_for(run(settings, lambda: store), timeout=30)
     return [json.loads(json.dumps(message)) for message in api.received]
 
 
@@ -296,7 +309,14 @@ async def test_the_loop_lag_rides_the_keepalive_only_to_an_api_that_lists_it(
             super().__init__(*args, **{**kwargs, "keepalive_interval": 0.05})
 
     monkeypatch.setattr(connection_module, "ConnectionSupervisor", FastBeats)
-    received = await _run_against_the_fake_api(monkeypatch, listed)
+
+    def enough(received: list[dict[str, Any]]) -> bool:
+        beats = [m["body"] for m in received if m["type"] == "agent.keepalive.v1"]
+        if carries_lag:  # os primeiros podem sair vazios, antes de a API confirmar o campo
+            return any("loopLagMs" in body for body in beats)
+        return len(beats) >= 3
+
+    received = await _run_against_the_fake_api(monkeypatch, listed, until=enough)
 
     beats = [m["body"] for m in received if m["type"] == "agent.keepalive.v1"]
     assert beats
@@ -305,6 +325,27 @@ async def test_the_loop_lag_rides_the_keepalive_only_to_an_api_that_lists_it(
         assert all(set(body) <= {"loopLagMs"} for body in beats)
     else:
         assert all(body == {} for body in beats)
+
+
+@pytest.mark.parametrize(
+    ("listed", "carries_lag"),
+    [(frozenset({KEEPALIVE_LOOP_LAG_FEATURE}), True), (frozenset(), False), (None, False)],
+)
+async def test_a_late_first_keepalive_is_still_observed(
+    monkeypatch: pytest.MonkeyPatch, listed: frozenset[str] | None, carries_lag: bool
+) -> None:
+    # Máquina carregada: o primeiro batimento sai bem depois do normal. O atraso aqui reproduz a
+    # falha; a API falsa tem de esperar os batimentos, e não um tempo fixo, para fechar o canal.
+    send_keepalives = ConnectionSupervisor._send_keepalives
+
+    async def starts_late(self: ConnectionSupervisor, generation: int) -> None:
+        await asyncio.sleep(0.6)
+        await send_keepalives(self, generation)
+
+    monkeypatch.setattr(ConnectionSupervisor, "_send_keepalives", starts_late)
+    await test_the_loop_lag_rides_the_keepalive_only_to_an_api_that_lists_it(
+        monkeypatch, listed, carries_lag
+    )
 
 
 def test_the_loop_lag_approval_belongs_to_the_connection_that_asked() -> None:
