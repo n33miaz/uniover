@@ -13,6 +13,8 @@
 #   NIGHTLY_WORKFLOW  arquivo do workflow da Nightly (padrão nightly.yml).
 #   NIGHTLY_EVENTS    eventos da Nightly que valem, separados por espaço (padrão: schedule workflow_dispatch).
 #   NIGHTLY_RUNS      quantas execuções recentes de cada evento examinar (padrão 50, máximo 100).
+#   NIGHTLY_BRANCH    a branch cujas execuções da Nightly valem (padrão develop, a branch padrão e a da produção).
+#   RELEASE_VERSION_SCRIPT  o scripts/release-version.mjs que confere o conteúdo (padrão: o do repositório deste script).
 #
 # Saída: imprime `publish=true` ou `publish=false` e, se GITHUB_OUTPUT existir, grava a mesma linha nele.
 #
@@ -22,12 +24,16 @@
 #   - qualquer outro evento não publica; evento vazio falha.
 #   - no push, um release precisa estar na fila da produção para publicar. Os demais pushes encerram com publish=false.
 #   - antes de responder publish=true (push ou manual, fora do ensaio), a execução mais recente da Nightly que TESTOU o
-#     commit publicado precisa ter terminado com sucesso. Se o commit tem um pai só e mexe apenas em RELEASE_FILES, uma
-#     execução que testou o pai também vale (o commit de release só muda a versão); a mais recente entre as duas decide.
+#     commit publicado precisa ter terminado com sucesso. Uma execução que testou o pai também vale só se o commit tem
+#     um pai só, modifica apenas arquivos de RELEASE_FILES e, no conteúdo (lido pela API nos dois commits), cada um
+#     mudou só no que `release-version.mjs --prepare` escreve (`--version-only` confere); a mais recente entre as duas
+#     decide. Qualquer outra mudança, até uma dependência num desses arquivos, exige a Nightly no próprio commit.
 #     Ausente, com falha, cancelada ou em andamento: o gate falha com ::error::, e o notify avisa.
+#   - só valem execuções da NIGHTLY_BRANCH (develop): uma execução manual em outra branch roda o nightly.yml dela.
 #   - no horário (schedule), o head_sha da execução é da develop, a branch padrão. Quem diz o que foi testado é o job
 #     `tested commit <sha>` do nightly.yml (o sha do checkout fixado pelo job plan),
-#     lido pela API de jobs da execução. Execução sem esse job (de antes da mudança, ou cujo plan falhou) não conta:
+#     lido pela API de jobs da mesma tentativa (run_attempt) que a lista de execuções informou: uma nova tentativa faz
+#     checkout de novo e pode testar outro commit. Execução sem esse job (de antes da mudança, ou cujo plan falhou) não conta:
 #     é não verificada e o gate falha fechado. As execuções de pull_request não valem: testam o merge do PR.
 #   - o gate olha as NIGHTLY_RUNS (padrão 50) execuções mais recentes de cada evento; um commit testado só além dessa
 #     janela conta como ausente.
@@ -73,10 +79,38 @@ case "$event" in
     ;;
 esac
 
+# version_only <commit> <pai>: lê cada arquivo de $files nos dois commits pela API (repo, server e files vêm de
+# require_green_nightly) e confere com `release-version.mjs --version-only` que só mudou o que --prepare escreve.
+# Responde com o status; falha da API encerra o gate com erro.
+version_only() {
+  local sha="$1" parent="$2" file before after out code=0 args=() temps=()
+  local script="${RELEASE_VERSION_SCRIPT:-$(dirname "${BASH_SOURCE[0]}")/../../scripts/release-version.mjs}"
+  while IFS= read -r file; do
+    file="${file%$'\r'}"
+    before="$(mktemp)"
+    after="$(mktemp)"
+    temps+=("$before" "$after")
+    if ! gh api "repos/$repo/contents/$file?ref=$parent" -H 'Accept: application/vnd.github.raw+json' > "$before" ||
+      ! gh api "repos/$repo/contents/$file?ref=$sha" -H 'Accept: application/vnd.github.raw+json' > "$after"; then
+      rm -f "${temps[@]}"
+      echo "::error::não consegui ler $file em $parent e $sha na API: sem ele o gate não confere o que o commit mudou. $server/$repo/commit/$sha"
+      exit 1
+    fi
+    args+=("$file" "$before" "$after")
+  done <<< "$files"
+  out="$(env -u GITHUB_ACTIONS node "$script" --version-only "${args[@]}" 2>&1)" || code=$?
+  rm -f "${temps[@]}"
+  if [ "$code" -ne 0 ]; then
+    echo "::notice::o commit $sha muda mais que a versão: ${out//$'\n'/; }"
+    return 1
+  fi
+}
+
 # Exige a Nightly verde que testou o commit publicado (ou o pai, se o commit só muda a versão). Termina o script com erro se não.
 require_green_nightly() {
   local sha="${RELEASE_SHA:-}" repo="${GITHUB_REPOSITORY:-}" server="${GITHUB_SERVER_URL:-https://github.com}"
   local workflow="${NIGHTLY_WORKFLOW:-nightly.yml}" events="${NIGHTLY_EVENTS:-schedule workflow_dispatch}"
+  local branch="${NIGHTLY_BRANCH:-develop}"
   local runs_url="$server/$repo/actions/workflows/$workflow"
   local commit parents files candidates status conclusion url run_sha
 
@@ -94,16 +128,19 @@ require_green_nightly() {
 
   candidates="$sha"
   if [ "$(grep -c . <<< "$parents")" -eq 1 ] && [ -n "$files" ] &&
-    ! grep -qFvx -f <(printf '%s\n' "$RELEASE_FILES") <<< "$files"; then
+    [ "$(jq '[.files[].status] | all(. == "modified")' <<< "$commit")" = true ] &&
+    ! grep -qFvx -f <(printf '%s\n' "$RELEASE_FILES") <<< "$files" && version_only "$sha" "$parents"; then
     candidates="$sha $parents"
   else
-    echo "::notice::o commit $sha não mexe só nos arquivos de versão (ou tem mais de um pai): vale só a Nightly no próprio commit."
+    echo "::notice::o commit $sha não muda só a versão (ou tem mais de um pai): vale só a Nightly no próprio commit."
   fi
 
-  local window="${NIGHTLY_RUNS:-50}" event_name runs="" run_id created tested jobs matched=""
+  local window="${NIGHTLY_RUNS:-50}" event_name runs="" run_id attempt created tested jobs matched=""
   for event_name in $events; do
-    if ! runs+="$(gh api "repos/$repo/actions/workflows/$workflow/runs?event=$event_name&per_page=$window" |
-      jq -r '.workflow_runs[] | [.created_at, .id, .status, (.conclusion // "none"), .html_url] | @tsv')"$'
+    # A API já filtra evento e branch; o jq confere de novo, para que uma execução de outra branch nunca conte.
+    if ! runs+="$(gh api "repos/$repo/actions/workflows/$workflow/runs?event=$event_name&branch=$branch&per_page=$window" |
+      jq -r --arg e "$event_name" --arg b "$branch" '.workflow_runs[] | select(.event == $e and .head_branch == $b) |
+        [.created_at, .id, .run_attempt, .status, (.conclusion // "none"), .html_url] | @tsv')"$'
 '; then
       echo "::error::não consegui listar as execuções da Nightly ($event_name). $runs_url"
       exit 1
@@ -111,9 +148,10 @@ require_green_nightly() {
   done
 
   # Da mais nova para a mais antiga: a primeira que testou um dos candidatos decide.
-  while IFS=$'	' read -r created run_id status conclusion url; do
-    if ! jobs="$(gh api "repos/$repo/actions/runs/$run_id/jobs?per_page=100")"; then
-      echo "::error::não consegui ler os jobs da execução $run_id da Nightly, que diriam o commit testado. $url"
+  # Os jobs lidos são os da tentativa que a lista informou, a mesma do status e da conclusão.
+  while IFS=$'	' read -r created run_id attempt status conclusion url; do
+    if ! jobs="$(gh api "repos/$repo/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")"; then
+      echo "::error::não consegui ler os jobs da tentativa $attempt da execução $run_id da Nightly, que diriam o commit testado. $url"
       exit 1
     fi
     tested="$(jq -r '[.jobs[].name | select(test("^tested commit [0-9a-f]{40}$")) | split(" ")[2]] | first // empty' <<< "$jobs")"
@@ -128,7 +166,7 @@ require_green_nightly() {
   done < <(grep . <<< "$runs" | sort -r)
 
   if [ -z "$matched" ]; then
-    echo "::error::nenhuma execução da Nightly testou ${candidates// / ou }: a publicação de $sha para aqui. Rode a Nightly (workflow_dispatch na develop) nesse commit. $runs_url"
+    echo "::error::nenhuma execução da Nightly testou ${candidates// / ou }: a publicação de $sha para aqui. Rode a Nightly (workflow_dispatch na $branch) nesse commit. $runs_url"
     exit 1
   fi
   if [ "$status" != "completed" ] || [ "$conclusion" != "success" ]; then
