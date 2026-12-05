@@ -27,8 +27,9 @@ export const ICON_PIXEL_READER = new InjectionToken<IconPixelReader>('ICON_PIXEL
  * Azulejo quadrado de cantos arredondados com o ícone de um app da TV. Todos têm o mesmo tamanho e o mesmo formato, e o
  * ícone enche o azulejo de ponta a ponta (`cover`, sem folga). A margem que o próprio ícone traz (uma faixa transparente
  * ou uma moldura de uma cor só) é medida uma vez, quando a imagem carrega, e aparada só com CSS (um `transform` sobre a
- * imagem); a cor das bordas vira o fundo do azulejo. Se a medida não é possível (sem canvas, imagem estranha), o
- * ícone aparece em `cover` simples, sem erro. O que não é quadrado (um banner 16:9 antigo) é centralizado e cortado
+ * imagem). A imagem não ganha fundo nem fio: onde o ícone é transparente aparece o que está atrás, igual nos atalhos da
+ * TV e no TV Livre. Se a medida não é possível (sem canvas, imagem estranha), o ícone aparece em `cover` simples, sem
+ * erro. O que não é quadrado (um banner 16:9 antigo) é centralizado e cortado
  * pelos lados, nunca ganha faixas. Sem ícone (ou se a imagem falhar), mostra a inicial do app sobre uma cor estável do
  * pacote. Um app do sistema da TV (Configurações) mostra o desenho do UniOver sobre a placa dos círculos do sistema, o
  * mesmo da TV. É decorativo: quem o usa dá o nome ao botão (`aria-label` ou o texto ao lado). O tamanho vem da variável
@@ -40,7 +41,7 @@ export const ICON_PIXEL_READER = new InjectionToken<IconPixelReader>('ICON_PIXEL
   styleUrl: './app-icon.css',
   imports: [TvIcon],
   host: {
-    '[style.background-color]': 'fit()?.background ?? null',
+    '[class.with-image]': 'systemGlyph() === null && source() !== null',
     '[class.system]': 'systemGlyph() !== null',
   },
 })

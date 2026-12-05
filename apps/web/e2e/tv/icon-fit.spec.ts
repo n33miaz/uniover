@@ -1,9 +1,9 @@
-import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { Locator, Page, TestInfo } from '@playwright/test';
 import { GUEST, IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { FIT_CASES, FitCase } from './icon-fit-icons';
+import { sampleColors, shoot } from './pixels';
 import {
   MockShortcut,
   TvMock,
@@ -90,51 +90,10 @@ async function settleMotion(page: Page) {
   );
 }
 
-/**
- * Um print da janela inteira, lido de volta como imagem. O print do elemento sozinho dispararia, no WebKit, o aviso de CSP
- * da folha que a ferramenta injeta; o `screenshot` do projeto sabe silenciá-lo, e as medidas saem do print da janela.
- */
-interface Shot {
-  readonly png: Buffer;
-  readonly ratio: number;
-}
-
-async function shoot(page: Page, info: TestInfo): Promise<Shot> {
-  const path = info.outputPath(`pixels-${String(Date.now())}.png`);
-  await screenshot(page, path);
-  const png = readFileSync(path);
-  rmSync(path, { force: true });
-  return { png, ratio: await page.evaluate(() => window.devicePixelRatio) };
-}
-
-/** As cores (RGBA) de pontos do print, dados em px de CSS da janela. */
-async function sampleColors(
-  page: Page,
-  shot: Shot,
-  points: readonly (readonly [number, number])[],
-): Promise<number[][]> {
-  return page.evaluate(
-    async ({ base64, ratio, spots }) => {
-      const image = new Image();
-      image.src = `data:image/png;base64,${base64}`;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      const context = canvas.getContext('2d')!;
-      context.drawImage(image, 0, 0);
-      return spots.map(([x, y]) =>
-        Array.from(context.getImageData(Math.floor(x * ratio), Math.floor(y * ratio), 1, 1).data),
-      );
-    },
-    { base64: shot.png.toString('base64'), ratio: shot.ratio, spots: points },
-  );
-}
-
-/** Claro como o neutro do azulejo (#eef2ee) ou o branco: nenhum canal abaixo de 205. */
+/** Claro como a superfície do tema claro ou o branco: nenhum canal abaixo de 205. */
 const isLight = ([r, g, b]: number[]) => Math.min(r, g, b) >= 205;
 
-/** O ícone já carregou e já foi medido (um ícone com cor própria ganha o fundo da borda; os outros ficam como estão). */
+/** O ícone já carregou e já foi medido (o que tem margem a aparar ganha o `transform`), com a tela já redesenhada. */
 async function expectMeasured(tile: Locator, item: FitCase) {
   const image = tile.locator('img');
   await expect
@@ -144,11 +103,15 @@ async function expectMeasured(tile: Locator, item: FitCase) {
       ),
     )
     .toBe(true);
-  if (item.own) {
+  if (item.trimmed) {
     await expect
-      .poll(() => tile.evaluate((el) => (el as HTMLElement).style.backgroundColor))
+      .poll(() => image.evaluate((el) => (el as HTMLElement).style.transform))
       .not.toBe('');
   }
+  await image.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
 }
 
 /** O fator de escala do `transform` da imagem (1 quando não há). */

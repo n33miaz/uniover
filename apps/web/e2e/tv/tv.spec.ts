@@ -3616,22 +3616,13 @@ test.describe('ícones dos apps', () => {
       for (const ratio of ratios)
         expect(ratio, `contraste da letra (${scheme})`).toBeGreaterThanOrEqual(4.5);
 
-      // Atrás de um ícone de desenho solto (fundo transparente) há o mesmo neutro claro nos dois temas, para ele não sumir
-      // no escuro. O ícone que é uma placa de uma cor (o banner preto, o quadrado) leva a cor das próprias bordas, e o
-      // neutro não aparece nele.
-      const neutral = /238,\s*242,\s*238/;
-      const backdrop = (index: number) =>
-        chips
-          .nth(index)
-          .locator('app-tv-app-icon')
-          .evaluate((el) => getComputedStyle(el).backgroundColor);
-      expect(await backdrop(2), 'desenho solto: o neutro claro').toMatch(neutral);
-      await expect
-        .poll(() => backdrop(0), { message: 'banner preto: a cor da borda' })
-        .not.toMatch(neutral);
-      await expect
-        .poll(() => backdrop(1), { message: 'quadrado: a cor da borda' })
-        .not.toMatch(neutral);
+      // Nenhum ícone com imagem ganha fundo: nem o desenho solto, nem o banner preto, nem o quadrado.
+      for (const index of [0, 1, 2]) {
+        await expect(chips.nth(index).locator('app-tv-app-icon')).toHaveCSS(
+          'background-color',
+          'rgba(0, 0, 0, 0)',
+        );
+      }
 
       await openApps(page);
       const dialog = appsDialog(page);

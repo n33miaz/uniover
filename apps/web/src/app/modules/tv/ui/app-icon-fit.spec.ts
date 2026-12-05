@@ -1,6 +1,5 @@
 import {
   ANALYSIS_SIDE,
-  DARK_PLATE,
   MAX_CLEAR_TRIM,
   MAX_TRIM,
   analyzeIconEdges,
@@ -40,12 +39,11 @@ const plateOn = (around: Rgba, plate: Rgba, margin: number, size = 64) =>
   );
 
 describe('analyzeIconEdges', () => {
-  it('trims a transparent margin down to the plate and takes the plate color as the background', () => {
+  it('trims a transparent margin down to the plate', () => {
     const result = analyzeIconEdges(plateOn(CLEAR, BLACK, 8), 64, 64);
     for (const side of [result.trim.left, result.trim.top, result.trim.right, result.trim.bottom]) {
       expect(side).toBeCloseTo(8 / 64, 5);
     }
-    expect(result.background).toEqual({ r: 18, g: 18, b: 18 });
   });
 
   it('does not let a soft shadow around the plate (low alpha) widen the box', () => {
@@ -65,14 +63,12 @@ describe('analyzeIconEdges', () => {
     for (const side of [result.trim.left, result.trim.top, result.trim.right, result.trim.bottom]) {
       expect(side).toBeCloseTo(7 / 64, 5);
     }
-    expect(result.background).toEqual({ r: 30, g: 120, b: 200 });
   });
 
   it('trims a margin of any flat color, not only white', () => {
     const result = analyzeIconEdges(plateOn(AMBER, BLACK, 5), 64, 64);
     expect(result.trim.left).toBeCloseTo(6 / 64, 5);
     expect(result.trim.bottom).toBeCloseTo(6 / 64, 5);
-    expect(result.background).toEqual({ r: 18, g: 18, b: 18 });
   });
 
   it('trims each side by its own margin', () => {
@@ -84,18 +80,16 @@ describe('analyzeIconEdges', () => {
     expect(trim.bottom).toBeCloseTo(8 / 64, 5);
   });
 
-  it('trims nothing from a full-bleed icon and still reports its edge color', () => {
+  it('trims nothing from a full-bleed icon', () => {
     const data = pixels(64, (x, y) => [40 + x, 90, 160 - y, 255]);
     const result = analyzeIconEdges(data, 64, 64);
     expect(result.trim).toEqual({ left: 0, top: 0, right: 0, bottom: 0 });
-    expect(result.background).not.toBeNull();
   });
 
   it('keeps a plate whose flat color is its own background (a logo floating on a black plate)', () => {
     const data = pixels(64, (x, y) => (Math.hypot(x - 32, y - 32) < 20 ? GREEN : BLACK));
     const result = analyzeIconEdges(data, 64, 64);
     expect(result.trim).toEqual({ left: 0, top: 0, right: 0, bottom: 0 });
-    expect(result.background).toEqual({ r: 18, g: 18, b: 18 });
   });
 
   it('keeps the black plate of an icon that also has a transparent margin and a logo inside', () => {
@@ -106,7 +100,6 @@ describe('analyzeIconEdges', () => {
     const result = analyzeIconEdges(data, 64, 64);
     expect(result.trim.left).toBeCloseTo(6 / 64, 5);
     expect(result.trim.top).toBeCloseTo(6 / 64, 5);
-    expect(result.background).toEqual({ r: 18, g: 18, b: 18 });
   });
 
   it('trims the corners of a rounded plate like a plate (the transparent corners do not make it free-form)', () => {
@@ -119,7 +112,6 @@ describe('analyzeIconEdges', () => {
     });
     const result = analyzeIconEdges(data, 64, 64);
     expect(result.trim.left).toBeCloseTo(6 / 64, 5);
-    expect(result.background).toEqual({ r: 18, g: 18, b: 18 });
   });
 
   it('keeps a breathing room around a free-form drawing on a transparent background', () => {
@@ -131,14 +123,15 @@ describe('analyzeIconEdges', () => {
     // A margem é de 6 px (9,4%): sobra a folga de 7%, só o resto é aparado.
     expect(result.trim.left).toBeGreaterThan(0);
     expect(result.trim.left).toBeLessThan(0.05);
-    expect(result.background).toBeNull();
   });
 
-  it('gives a dark plate to a light drawing on a transparent background (it would vanish on the light tile)', () => {
-    const glyph = pixels(64, (x, y) => (Math.hypot(x - 32, y - 32) < 16 ? WHITE : CLEAR));
-    expect(analyzeIconEdges(glyph, 64, 64).background).toEqual(DARK_PLATE);
-    const colored = pixels(64, (x, y) => (Math.hypot(x - 32, y - 32) < 16 ? AMBER : CLEAR));
-    expect(analyzeIconEdges(colored, 64, 64).background).toBeNull();
+  it('chooses no background color, whatever the drawing is', () => {
+    const light = pixels(64, (x, y) => (Math.hypot(x - 32, y - 32) < 16 ? WHITE : CLEAR));
+    for (const data of [light, plateOn(CLEAR, BLACK, 8), plateOn(WHITE, BLUE, 6)]) {
+      const analysis = analyzeIconEdges(data, 64, 64);
+      expect(analysis).not.toHaveProperty('background');
+      expect(iconFit(analysis)).not.toHaveProperty('background');
+    }
   });
 
   it('does not trim the side where a free-form drawing touches the border', () => {
@@ -165,7 +158,6 @@ describe('analyzeIconEdges', () => {
       expect(side).toBeCloseTo(20 / 64, 5);
     }
     expect(cropSquare(result.trim).size).toBeCloseTo(24 / 64, 5);
-    expect(result.background).toEqual({ r: 18, g: 18, b: 18 });
   });
 
   it('does not blow a speck of paint up past the transparent limit', () => {
@@ -246,7 +238,7 @@ describe('analyzeIconEdges', () => {
   });
 
   it('refuses what it cannot read safely: tiny images, a short buffer and sizes that are not whole numbers', () => {
-    const nothing = { trim: { left: 0, top: 0, right: 0, bottom: 0 }, background: null };
+    const nothing = { trim: { left: 0, top: 0, right: 0, bottom: 0 } };
     expect(analyzeIconEdges(new Uint8ClampedArray([1, 2, 3, 255]), 1, 1)).toEqual(nothing);
     expect(analyzeIconEdges(new Uint8ClampedArray(3 * 3 * 4), 3, 3)).toEqual(nothing);
     expect(analyzeIconEdges(new Uint8ClampedArray(10), 8, 8)).toEqual(nothing);
@@ -277,19 +269,16 @@ describe('cropSquare', () => {
 });
 
 describe('iconFit', () => {
-  it('turns the crop into one scale and one translation from the top-left corner, and the color into rgb()', () => {
+  it('turns the crop into one scale and one translation from the top-left corner', () => {
     const fit = iconFit({
       trim: { left: 0.1, top: 0.1, right: 0.1, bottom: 0.1 },
-      background: { r: 18, g: 18, b: 18 },
     });
     expect(fit.transform).toBe('scale(1.25) translate(-10%, -10%)');
-    expect(fit.background).toBe('rgb(18 18 18)');
   });
 
-  it('leaves the image alone when there is next to nothing to trim, and has no background without a plate', () => {
-    const fit = iconFit({ trim: { left: 0, top: 0.002, right: 0, bottom: 0 }, background: null });
+  it('leaves the image alone when there is next to nothing to trim', () => {
+    const fit = iconFit({ trim: { left: 0, top: 0.002, right: 0, bottom: 0 } });
     expect(fit.transform).toBeNull();
-    expect(fit.background).toBeNull();
   });
 });
 
@@ -347,7 +336,6 @@ describe('reading the pixels of an image', () => {
     const data = plateOn(CLEAR, BLACK, 8);
     const fit = fitFromImage(image(96, 96), () => ({ data, width: 64, height: 64 }));
     expect(fit?.transform).toBe('scale(1.333) translate(-12.5%, -12.5%)');
-    expect(fit?.background).toBe('rgb(18 18 18)');
     expect(fitFromImage(image(96, 96), () => null)).toBeNull();
     expect(
       fitFromImage(image(96, 96), () => {
@@ -366,7 +354,6 @@ describe('the in-memory cache', () => {
     expect(cachedIconFit('a')).toBeNull();
     const fit = iconFit({
       trim: { left: 0.1, top: 0.1, right: 0.1, bottom: 0.1 },
-      background: null,
     });
     rememberIconFit('b', fit);
     expect(cachedIconFit('b')).toBe(fit);
