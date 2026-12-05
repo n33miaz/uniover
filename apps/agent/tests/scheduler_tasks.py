@@ -28,7 +28,8 @@ POWERSHELL = (
 )
 
 
-def powershell(command: str) -> subprocess.CompletedProcess[str]:
+def powershell(command: str, task: str | None = None) -> subprocess.CompletedProcess[str]:
+    """`task` reaches the command as `$env:UNIOVER_TEST_TASK`: a name is data, never source."""
     return subprocess.run(  # noqa: S603 - system PowerShell running the tests' own commands
         [str(POWERSHELL), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
         check=False,
@@ -38,6 +39,7 @@ def powershell(command: str) -> subprocess.CompletedProcess[str]:
         errors="replace",
         timeout=120,
         creationflags=0x08000000,
+        env=None if task is None else os.environ | {"UNIOVER_TEST_TASK": task},
     )
 
 
@@ -66,17 +68,17 @@ def exclusive_scheduler() -> Iterator[None]:
 def remove_task(name: str) -> bool:
     """Unregisters one task by its exact name; True only when the scheduler confirms it is gone."""
     command = (
-        f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false "
+        "Unregister-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK -Confirm:$false "
         "-ErrorAction SilentlyContinue;"
         "try { "
-        f"$task=@(Get-ScheduledTask -ErrorAction Stop | "
-        f"Where-Object {{ $_.TaskName -eq '{name}' }});"
+        "$task=@(Get-ScheduledTask -ErrorAction Stop | "
+        "Where-Object { $_.TaskName -eq $env:UNIOVER_TEST_TASK });"
         "if ($task.Count -eq 0) { 'absent' } else { 'present' } "
         "} catch { 'error' }"
     )
     for _ in range(2):
         try:
-            result = powershell(command)
+            result = powershell(command, task=name)
             status = result.stdout.strip()
             if result.returncode == 0 and status == "absent":
                 return True
@@ -105,12 +107,14 @@ class SchedulerTasks:
             "$a=New-ScheduledTaskAction -Execute 'wscript.exe' "
             f"-Argument '//B //Nologo \"{quoted}\"';"
             "$t=New-ScheduledTaskTrigger -Once -At '2099-01-01';"
-            f"Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -Force | Out-Null"
+            "Register-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK "
+            "-Action $a -Trigger $t -Force | Out-Null",
+            task=name,
         )
 
     def disable(self, name: str) -> None:
         """The product script installs live triggers: switch them off once it has run."""
-        powershell(f"Disable-ScheduledTask -TaskName '{name}' | Out-Null")
+        powershell("Disable-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK | Out-Null", task=name)
 
     def remove_all(self) -> list[str]:
         """Tries every name, whatever happens to the others; returns the ones still registered."""
