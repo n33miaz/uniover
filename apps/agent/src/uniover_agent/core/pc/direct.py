@@ -83,6 +83,7 @@ from uniover_agent.core.pc.devices import (
     DeviceApprovals,
     DeviceDecision,
 )
+from uniover_agent.core.pc.direct_rate import Bucket, Rate
 from uniover_agent.core.pc.freshness import MAX_COMMAND_AGE_SECONDS
 from uniover_agent.core.pc.handlers import MAX_POINTER_DELTA, MAX_SCROLL_DELTA, POINTER_TYPE
 from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan
@@ -322,72 +323,6 @@ class DirectRefused(Exception):  # noqa: N818 - o nome diz o que aconteceu
         self.reason = reason or code
 
 
-class _Rate:
-    """Teto por segundo (janela fixa): passou, a mensagem é descartada. `cost` é o peso dela.
-
-    Só o que passa é cobrado: a mensagem recusada não gasta a janela (senão uma recusa tiraria a
-    vaga da seguinte, que caberia).
-    """
-
-    def __init__(self, limit: int) -> None:
-        self._limit = limit
-        self._start = 0.0
-        self._count = 0
-
-    def _roll(self, now: float) -> None:
-        if now - self._start >= 1.0:
-            self._start = now
-            self._count = 0
-
-    def can(self, now: float, cost: int = 1) -> bool:
-        self._roll(now)
-        return self._count + cost <= self._limit
-
-    def charge(self, now: float, cost: int = 1) -> None:
-        self._roll(now)
-        self._count += cost
-
-    def allow(self, now: float, cost: int = 1) -> bool:
-        if not self.can(now, cost):
-            return False
-        self.charge(now, cost)
-        return True
-
-
-class _Bucket:
-    """Balde contínuo: enche `rate` por segundo até `burst`, e cada mensagem tira o peso dela.
-
-    Serve às teclas apertadas: o pedido mais pesado que o contrato aceita (apagar 200 e apertar a
-    tecla do fim) cabe sempre num balde cheio, então nenhum pedido válido é recusado só por ser
-    grande; o que passa da média é que espera. A mensagem recusada não gasta nada.
-    """
-
-    def __init__(self, rate: int, burst: int) -> None:
-        self._rate = rate
-        self._burst = burst
-        self._tokens = float(burst)
-        self._at: float | None = None
-
-    def _fill(self, now: float) -> None:
-        if self._at is not None and now > self._at:
-            self._tokens = min(float(self._burst), self._tokens + (now - self._at) * self._rate)
-        self._at = now if self._at is None else max(self._at, now)
-
-    def can(self, now: float, cost: int = 1) -> bool:
-        self._fill(now)
-        return self._tokens >= cost
-
-    def charge(self, now: float, cost: int = 1) -> None:
-        self._fill(now)
-        self._tokens = max(0.0, self._tokens - cost)
-
-    def allow(self, now: float, cost: int = 1) -> bool:
-        if not self.can(now, cost):
-            return False
-        self.charge(now, cost)
-        return True
-
-
 @dataclass(slots=True)
 class _Session:
     id: str
@@ -396,12 +331,12 @@ class _Session:
     token_deadline: float
     lifetime: float
     clock: ClockOffset
-    input_rate: _Rate
-    press_rate: _Bucket
-    text_rate: _Rate
-    release_rate: _Rate
-    pointer_rate: _Rate
-    tv_rate: _Rate
+    input_rate: Rate
+    press_rate: Bucket
+    text_rate: Rate
+    release_rate: Rate
+    pointer_rate: Rate
+    tv_rate: Rate
     # O que a API concedeu a este canal (`pc`, `tv`); sem escopos na oferta, só o PC.
     scopes: frozenset[str] = frozenset({SCOPE_PC})
     # O bilhete assinado que a API deu na oferta, para ela reconhecer o canal depois de reiniciar
@@ -717,15 +652,15 @@ class PcDirectService:
             token_deadline=now + ttl_seconds,
             lifetime=lifetime,
             clock=ClockOffset(monotonic=self._monotonic),
-            input_rate=_Rate(settings.max_input_per_second),
-            press_rate=_Bucket(
+            input_rate=Rate(settings.max_input_per_second),
+            press_rate=Bucket(
                 settings.max_presses_per_second,
                 max(settings.max_press_burst, MAX_PRESSES_PER_REQUEST),
             ),
-            text_rate=_Rate(settings.max_text_chars_per_second),
-            release_rate=_Rate(settings.max_release_per_second),
-            pointer_rate=_Rate(settings.max_pointer_per_second),
-            tv_rate=_Rate(settings.max_tv_per_second),
+            text_rate=Rate(settings.max_text_chars_per_second),
+            release_rate=Rate(settings.max_release_per_second),
+            pointer_rate=Rate(settings.max_pointer_per_second),
+            tv_rate=Rate(settings.max_tv_per_second),
             scopes=granted,
             ticket=ticket,
             device_id=device_id,
@@ -1439,13 +1374,13 @@ class PcDirectService:
     @staticmethod
     def _rate_charges(
         session: _Session, message_type: str, body: dict[str, Any], *, release: bool
-    ) -> list[tuple[_Rate | _Bucket, int]]:
+    ) -> list[tuple[Rate | Bucket, int]]:
         """Os tetos que um pedido paga e quanto: soltar tem balde próprio; o resto paga mensagem,
         teclas e texto. Quem chama confere todos (`can`) e só cobra (`charge`) o que for aceito."""
         if release:
             return [(session.release_rate, 1)]
         text = body.get("text")
-        charges: list[tuple[_Rate | _Bucket, int]] = [
+        charges: list[tuple[Rate | Bucket, int]] = [
             (session.input_rate, 1),
             (session.press_rate, _press_cost(message_type, body)),
         ]
