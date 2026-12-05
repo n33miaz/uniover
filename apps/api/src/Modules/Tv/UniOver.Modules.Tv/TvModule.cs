@@ -10,6 +10,7 @@ using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Devices.Contracts.PcControl;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Audit;
@@ -81,7 +82,7 @@ public static class TvModule
         services.TryAddSingleton(TimeProvider.System);
         services.AddModuleDbContext<TvDbContext>(configuration, TvDbContext.SchemaName, typeof(TvDbContext).Assembly);
 
-        // Eventos pela outbox do schema tv. Nenhum assinante dentro do módulo: quem consome (a Saúde) registra o seu.
+        // Eventos pela outbox do schema tv: quem consome registra o seu assinante.
         services.AddModuleOutbox<TvDbContext>(Name);
         services.AddIntegrationEvent<TvStateChanged>(TvStateChanged.EventType);
         services.AddIntegrationEvent<TvWatchdogRecorded>(TvWatchdogRecorded.EventType);
@@ -113,6 +114,9 @@ public static class TvModule
         services.AddScoped<TvSelectionService>();
 
         services.AddScoped<ITvDirectChannels, TvDirectChannels>();
+
+        // O uso do canal direto chega pela outbox do Devices (o tipo é registrado lá) e vai direto à trilha, uma vez por evento.
+        services.AddScoped<IIntegrationEventHandler<TvDirectUsed>, TvDirectUsedHandler>();
 
         // Auditoria: os comandos da TV são uma fonte da trilha do administrador. A retenção (30 dias) roda no banco; a aplicação só chama a função.
         services.AddScoped<IAuditSource, TvAuditSource>();

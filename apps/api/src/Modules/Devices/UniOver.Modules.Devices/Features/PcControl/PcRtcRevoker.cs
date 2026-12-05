@@ -1,17 +1,19 @@
 using Microsoft.Extensions.Logging;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
+using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Devices.Contracts.PcControl;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
 using UniOver.Modules.Identity.Contracts;
-using UniOver.Modules.Tv.Contracts;
+using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
 /// <summary>Registra na trilha o fechamento do canal que o agente avisou (a sessão sai da memória uma vez só).</summary>
 internal sealed class PcRtcClosures(
-    PcRtcSessions sessions, PairingAuditWriter audit, DevicesDbContext db, IAgentGateway gateway, ITvDirectChannels? tv = null)
+    PcRtcSessions sessions, PairingAuditWriter audit, DevicesDbContext db, IAgentGateway gateway, IEventBus events, TimeProvider time)
 {
     /// <summary>
     /// O agente voltou: refaz o fechamento "revogado" das sessões cujo aviso não o alcançou na queda. Só sai do registro o que o aviso de
@@ -38,7 +40,8 @@ internal sealed class PcRtcClosures(
 
     /// <summary>
     /// O agente avisou que o canal fechou. Se a sessão ainda estava no registro, grava o fechamento. Se levava a TV, o agente manda também
-    /// a soma de teclas e textos, e ela vai para a trilha da TV (mesmo quando foi a API que mandou fechar, e a sessão já saiu daqui).
+    /// a soma de teclas e textos, e ela vai para a trilha da TV (mesmo quando foi a API que mandou fechar, e a sessão já saiu daqui). A
+    /// soma sai pela outbox, no mesmo SaveChanges do fechamento: a trilha do canal e a da TV saem juntas ou nenhuma sai.
     /// </summary>
     public async Task AgentClosedAsync(
         string agentSlug, Guid sessionId, string? reason, int? tvKeys, int? tvTexts, CancellationToken cancellationToken)
@@ -50,16 +53,26 @@ internal sealed class PcRtcClosures(
             return;
         }
 
+        var changed = false;
         if (live is not null)
         {
             audit.Add(PcRtcAudit.ClosedEvent(session), new ClientInfo(null, null), agentId: session.AgentId, userId: session.UserId);
-            await db.SaveChangesAsync(cancellationToken);
+            changed = true;
         }
 
-        if (session.TvId is { } tvId && tv is not null && tvKeys is not null && tvTexts is not null)
+        if (session.TvId is { } tvId && tvKeys is not null && tvTexts is not null)
         {
-            await PcRtcTvTrail.RecordAsync(
-                tv, new TvDirectUse(session.UserId, tvId, session.AgentSlug, tvKeys.Value, tvTexts.Value, reason ?? "closed", null, null), cancellationToken);
+            await events.PublishAsync(
+                new TvDirectUsed(
+                    IdGenerator.NewId(), time.GetUtcNow(), session.UserId, tvId, session.AgentSlug, tvKeys.Value, tvTexts.Value,
+                    reason ?? "closed", null, null),
+                cancellationToken);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await db.SaveChangesAsync(cancellationToken);
         }
     }
 }

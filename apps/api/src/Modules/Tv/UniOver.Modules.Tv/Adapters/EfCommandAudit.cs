@@ -31,18 +31,28 @@ internal sealed class EfCommandAudit(TvDbContext db) : ITvCommandAudit
 
     public async Task RecordAsync(CommandAuditEntry entry, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(entry);
-
-        if (await ShouldRecordAsync(entry, cancellationToken))
-        {
-            db.CommandAudit.Add(entry);
-        }
+        await StageAsync(db, entry, cancellationToken);
 
         // Salva sempre: quem chama (a troca do computador da TV) conta com este único SaveChanges para gravar a TV junto.
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<bool> ShouldRecordAsync(CommandAuditEntry entry, CancellationToken cancellationToken)
+    /// <summary>
+    /// Põe a linha no contexto, respeitando o teto diário, SEM salvar: quem chama decide o <c>SaveChanges</c> (o assinante idempotente
+    /// grava a trilha no mesmo salvamento do registro do evento).
+    /// </summary>
+    internal static async Task StageAsync(TvDbContext db, CommandAuditEntry entry, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(entry);
+
+        if (await ShouldRecordAsync(db, entry, cancellationToken))
+        {
+            db.CommandAudit.Add(entry);
+        }
+    }
+
+    private static async Task<bool> ShouldRecordAsync(TvDbContext db, CommandAuditEntry entry, CancellationToken cancellationToken)
     {
         if (entry.Command is TvCommandNames.Add or TvCommandNames.Remove or TvCommandNames.ConfigBind
             or TvCommandNames.CleanupSetting or TvCommandNames.SiriTokenCreate or TvCommandNames.SiriTokenRevoke)
@@ -65,8 +75,11 @@ internal sealed class EfCommandAudit(TvDbContext db) : ITvCommandAudit
             return true;
         }
 
-        var summarized = await db.CommandAudit.AsNoTracking()
-            .AnyAsync(a => a.UserId == userId && a.Command == TvCommandNames.AuditLimit && a.OccurredAt >= dayStart && a.OccurredAt < dayEnd, cancellationToken);
+        // O resumo pode estar só no contexto, ainda sem salvar (quem prepara várias linhas num salvamento só): conta também.
+        var summarized = db.CommandAudit.Local
+                .Any(a => a.UserId == userId && a.Command == TvCommandNames.AuditLimit && a.OccurredAt >= dayStart && a.OccurredAt < dayEnd)
+            || await db.CommandAudit.AsNoTracking()
+                .AnyAsync(a => a.UserId == userId && a.Command == TvCommandNames.AuditLimit && a.OccurredAt >= dayStart && a.OccurredAt < dayEnd, cancellationToken);
         if (!summarized)
         {
             db.CommandAudit.Add(CommandAuditEntry.Create(
