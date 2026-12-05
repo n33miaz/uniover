@@ -1,11 +1,13 @@
-## O que mudou
+<!-- Title and body in English, technical; no process notes. -->
 
-## Por que
+## What changed
 
-## Como testar
+## Why
+
+## How to test
 
 ## Checklist
-- [ ] testes passam localmente (comandos abaixo)
-- [ ] regras dos ADRs respeitadas (testes de arquitetura verdes)
-- [ ] sem segredo, sem texto de tela fixo, sem marca de ferramenta
-- [ ] migrations novas revisadas (nunca editar migration aplicada)
+- [ ] tests pass locally (commands below)
+- [ ] ADR rules respected (architecture tests green)
+- [ ] no secrets, no hardcoded UI text, no tool attribution
+- [ ] new migrations reviewed (never edit an applied migration)
