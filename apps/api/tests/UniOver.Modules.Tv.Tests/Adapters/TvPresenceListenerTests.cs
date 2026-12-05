@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Identity.Contracts;
@@ -222,6 +223,39 @@ public class TvPresenceListenerTests
 
         publisher.ReleaseAll();
         await WaitAsync(() => publisher.CompletedCount == 2);
+    }
+
+    [Fact]
+    public async Task WhenCleanupDeliveryFails_LogsAWarningWithOnlyTheErrorType_NeverTheExceptionOrItsMessage()
+    {
+        using var provider = new ServiceCollection()
+            .AddSingleton<ITvCleanupSettingsPublisher>(new FailingCleanupPublisher(
+                new InvalidOperationException("Host=ep-segredo.neon.tech;Password=senha-do-banco")))
+            .BuildServiceProvider();
+        var logger = new CapturingLogger<TvPresenceListener>();
+        var listener = new TvPresenceListener(
+            new Resolver(Saved("pc-novo")), new InMemoryTvStateStore(), new Stream(),
+            logger, provider.GetRequiredService<IServiceScopeFactory>());
+
+        listener.OnPresenceChanged(new AgentPresenceInfo(
+            "pc-novo", true, DateTimeOffset.UtcNow, "2.0.0", [CleanupSettingsPublisher.Capability], null));
+        // A leitura da TV em segundo plano também registra (o provider do teste não tem o TvDbContext): só a linha da limpeza interessa.
+        await WaitAsync(() => logger.Lines.ToArray().Any(l => l.Message.Contains("limpeza", StringComparison.Ordinal)));
+
+        var line = logger.Lines.ToArray().Single(l => l.Message.Contains("limpeza", StringComparison.Ordinal));
+        line.Level.Should().Be(LogLevel.Warning);
+        line.Exception.Should().BeNull("a exceção inteira carrega a mensagem do driver");
+        line.Message.Should().Contain(nameof(InvalidOperationException));
+        logger.Everything.Should().NotContain("ep-segredo").And.NotContain("senha-do-banco");
+    }
+
+    private sealed class FailingCleanupPublisher(Exception failure) : ITvCleanupSettingsPublisher
+    {
+        public Task PublishAsync(string? agentSlug = null, CancellationToken cancellationToken = default) =>
+            Task.FromException(failure);
+
+        public Task ReconcileAsync(string agentSlug, CancellationToken cancellationToken = default) =>
+            Task.FromException(failure);
     }
 
     private sealed class BlockingCleanupPublisher : ITvCleanupSettingsPublisher
