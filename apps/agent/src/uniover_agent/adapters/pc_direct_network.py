@@ -62,7 +62,7 @@ def direct_host_addresses(
     adapters = list(ifaddr.get_adapters())
     default = _default_host_addresses(adapters, use_ipv4, use_ipv6)
     if not extra_ranges:
-        return default
+        return list(dict.fromkeys(default))
     extra = _extra_range_host_addresses(adapters, use_ipv4, use_ipv6, extra_ranges)
     return list(dict.fromkeys([*default, *extra]))
 
