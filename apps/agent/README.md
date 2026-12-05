@@ -1349,6 +1349,10 @@ não recebe entrada, não captura tela e não executa comando: a API nunca manda
 
 - **Instalação opcional:** `uniover-agent presence install`. Pede o UAC uma vez. Recusado, nada muda: o agente
   segue como estava, e o serviço já instalado (se houver) segue com o token dele.
+  - Numa reinstalação, o que já existia (`app`, `python`, `presence.json`, `token.bin`) é renomeado para
+    `*.previous` antes de qualquer troca. Se um passo falhar (download, dependências, registro, partida), tudo
+    volta ao lugar e o serviço anterior é religado com o caminho de antes. Uma primeira instalação que falha
+    não deixa nada pela metade.
 - **Como roda:**
   - LocalService, início automático atrasado, SID próprio do serviço e só o privilégio de atravessar pastas;
   - reinício automático depois de falha (1 min, 1 min, 5 min);
@@ -1364,13 +1368,29 @@ não recebe entrada, não captura tela e não executa comando: a API nunca manda
     cifrado, num arquivo apagado logo depois; nunca vai em argumento, variável de ambiente ou log.
 - **Mensagem:** `presence.state.v1` (`contracts/agent`), a cada mudança e a cada 25 s. A API guarda o último
   relato só em memória e o mostra na lista de aparelhos; ele some quando a conexão do serviço cai.
+  - Uma leitura do Windows que falha não derruba o canal nem inventa um estado: o último relato segue valendo
+    e a leitura é tentada de novo no ciclo seguinte.
+- **Reconexão:**
+  - a espera cresce (1 s, 2 s, 4 s... até `max_backoff_seconds`) e só volta ao começo depois de uma conexão que
+    durou `stable_seconds`; uma API que aceita e logo fecha não vira uma reconexão por segundo;
+  - token recusado (401 ou 403 na abertura, 4401 ou 4403 depois): espera `rejected_seconds`;
+  - outra conexão do mesmo agente tomou o lugar (4409): espera `replaced_seconds`; duas vezes em
+    `duplicate_window_seconds` (outro PC com a mesma identidade, como uma imagem clonada) e o serviço para em
+    vez de disputar, até o próximo boot;
+  - a API recusou o relato (1008): espera `refused_seconds`.
 - **Desinstalação:** `uniover-agent presence uninstall`. Para e apaga o serviço, os arquivos conhecidos de
   `%ProgramData%\UniOver\presence` e a pasta do programa (sem seguir links), e depois tira o token na API.
   Revogar o PC no app também invalida o token de presença e fecha a conexão dele.
+  - Os dados só são apagados se as pastas forem de verdade (sem link) e de administrador; pastas criadas por
+    outra conta ficam como estão.
+  - Funciona mesmo com a configuração do agente recusada ou sem o cofre: o serviço sai do PC e só a retirada do
+    token na API fica para depois. `presence status` não lê a configuração.
 - **Diagnóstico:** o registro do serviço fica em `%ProgramData%\UniOver\presence\logs\presence.log`; o da
-  instalação, em `logs\presence-install.log` da pasta do agente.
+  instalação, em `logs\presence-install.log` da pasta do agente. O passo elevado não grava esse log quando há um
+  link (junction ou simbólico) no caminho.
 - **Ritmos** (opcionais, no `presence.json`): `report_seconds` (25), `poll_seconds` (5), `rejected_seconds`
-  (900) e `max_backoff_seconds` (60).
+  (900) e `max_backoff_seconds` (60). Com padrão fixo no código: `replaced_seconds` (60), `refused_seconds`
+  (900), `stable_seconds` (60) e `duplicate_window_seconds` (600).
 
 ### Roteiro de teste do serviço de presença
 
@@ -1392,7 +1412,10 @@ Estes passos precisam de uma máquina real com Windows e de um PC já pareado.
    LocalService não enxerga a pasta da outra sessão nesta versão do Windows: anote a versão.
 7. **Revogação.** Revogue o PC no app. Esperado: o relato some, e o registro do serviço diz que a API recusou o
    token.
-8. **Desinstalação.** Rode `uniover-agent presence uninstall` e aceite. Esperado: `presence status` diz "não
+8. **Reinstalação.** Com o serviço no ar, rode `uniover-agent presence install` de novo e aceite. Esperado:
+   `presence status` diz "no ar" e não sobra nenhum `*.previous` em `%ProgramFiles%\UniOver\presence` nem em
+   `%ProgramData%\UniOver\presence`.
+9. **Desinstalação.** Rode `uniover-agent presence uninstall` e aceite. Esperado: `presence status` diz "não
    instalado", e não sobram `%ProgramFiles%\UniOver\presence` nem `%ProgramData%\UniOver\presence`.
 
 ## Atualização

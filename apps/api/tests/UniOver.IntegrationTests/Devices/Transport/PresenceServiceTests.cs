@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
@@ -5,8 +6,16 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using UniOver.BuildingBlocks.Persistence;
+using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PresenceService;
+using UniOver.Modules.Devices.Features.Tokens;
+using UniOver.Modules.Devices.Persistence;
+using UniOver.Modules.Devices.Security;
 
 namespace UniOver.IntegrationTests.Devices.Transport;
 
@@ -236,5 +245,116 @@ public sealed class PresenceServiceTests(PostgresFixture postgres)
         (await service.WaitForCloseAsync()).Status.Should().Be((WebSocketCloseStatus)4403);
         (await HandshakeAsync(app, "presence", presence)).Should().Be(HttpStatusCode.Forbidden);
         (await AgentRowAsync(app)).GetProperty("presence").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    /// <summary>
+    /// A retirada perde a corrida para o primeiro uso do token novo: entre a leitura do agente (só o pendente) e a gravação
+    /// da retirada, outra conexão promove o pendente a token em uso. A retirada tem de apagar as duas colunas mesmo assim.
+    /// Teste direto no handler, com um interceptador que provoca a corrida de verdade.
+    /// </summary>
+    [Fact]
+    public async Task RemovingThePresenceToken_WhileItsFirstUsePromotesIt_LeavesNoTokenValid()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        var pending = await IssueAsync(app);
+        var racer = new PromotedDuringSave(app.App, app.Agent.Id, DeviceSecrets.HashToken(pending));
+        var builder = new DbContextOptionsBuilder<DevicesDbContext>();
+        ModuleDatabase.Configure(builder, app.App.Database.OwnerConnection, DevicesDbContext.SchemaName, typeof(DevicesDbContext).Assembly);
+        builder.AddInterceptors(racer);
+        await using var db = new DevicesDbContext(builder.Options);
+        var handler = new PresenceTokenHandler(
+            db,
+            app.App.Services.GetRequiredService<IDeviceTokenCache>(),
+            new PairingAuditWriter(db, app.App.Time),
+            app.App.Services.GetRequiredService<PresenceServiceStates>(),
+            app.App.Time);
+
+        (await handler.RevokeAsync(app.Agent.Id, app.Agent.Slug, new ClientInfo(null, null), Ct)).Should().BeTrue();
+
+        racer.Fired.Should().BeTrue("a promoção aconteceu entre a leitura e a gravação da retirada");
+        await using var check = app.App.Db();
+        var row = await check.Agents.AsNoTracking().SingleAsync(a => a.Id == app.Agent.Id, Ct);
+        row.PresenceTokenHash.Should().BeNull("o token promovido no meio da retirada também sai");
+        row.PresencePendingHash.Should().BeNull();
+        (await HandshakeAsync(app, "presence", pending)).Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    /// <summary>
+    /// Uma abertura que leu o token antes da retirada termina depois dela: a próxima abertura com o mesmo token tem de ser
+    /// recusada, sem uma resposta guardada da leitura anterior valendo até o cache vencer.
+    /// </summary>
+    [Fact]
+    public async Task AValidationThatRacesTheRemoval_DoesNotKeepTheRemovedTokenValid()
+    {
+        var racer = new RemovedAfterTheRead();
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions { CommandInterceptor = racer, TokenCacheSeconds = 30 });
+        var presence = await IssueAsync(app);
+        await using (var service = await FakeAgent.ConnectPresenceAsync(app.Server, app.Agent.Slug, presence))
+        {
+            await service.SendTextAsync(State(service));
+        }
+
+        var cache = app.App.Services.GetRequiredService<IDeviceTokenCache>();
+        cache.Invalidate(app.Agent.Id);
+        racer.OnRead = () =>
+        {
+            // O que a retirada faz, na mesma ordem: grava e só então tira o agente do cache.
+            using var other = app.App.Db();
+            other.Agents.Where(a => a.Id == app.Agent.Id).ExecuteUpdate(
+                u => u.SetProperty(a => a.PresenceTokenHash, (byte[]?)null).SetProperty(a => a.PresencePendingHash, (byte[]?)null));
+            cache.Invalidate(app.Agent.Id);
+        };
+
+        _ = await HandshakeAsync(app, "presence", presence);
+
+        racer.Fired.Should().BeTrue("a retirada aconteceu entre a leitura do token e a resposta");
+        (await HandshakeAsync(app, "presence", presence)).Should().Be(HttpStatusCode.Unauthorized, "o token retirado não vale mais");
+    }
+
+    /// <summary>Na primeira gravação, promove por outra conexão o pendente a token em uso (o primeiro uso do token novo).</summary>
+    private sealed class PromotedDuringSave(DevicesApp app, Guid agentId, byte[] hash) : SaveChangesInterceptor
+    {
+        public bool Fired { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Fired)
+            {
+                Fired = true;
+                await using var other = app.Db();
+                await other.Agents
+                    .Where(a => a.Id == agentId && a.PresencePendingHash == hash)
+                    .ExecuteUpdateAsync(
+                        u => u.SetProperty(a => a.PresenceTokenHash, hash).SetProperty(a => a.PresencePendingHash, (byte[]?)null),
+                        cancellationToken);
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>Quando armado, logo depois da leitura do agente pelo token de presença roda a retirada por outra conexão.</summary>
+    private sealed class RemovedAfterTheRead : DbCommandInterceptor
+    {
+        public Action? OnRead { get; set; }
+
+        public bool Fired { get; private set; }
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (OnRead is { } inject
+                && command.CommandText.Contains("presence_token_hash", StringComparison.OrdinalIgnoreCase)
+                && command.CommandText.Contains("presence_pending_hash", StringComparison.OrdinalIgnoreCase)
+                && command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            {
+                OnRead = null;
+                Fired = true;
+                inject();
+            }
+
+            return base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
+        }
     }
 }

@@ -224,6 +224,16 @@ describe('DevicesPage', () => {
       ]);
     });
 
+    it('does not call an unknown program state closed', async () => {
+      api.list.mockResolvedValue([
+        { ...PC, connected: false, presence: presence('open', 'unknown') },
+      ]);
+      const { el } = await render();
+      expect(el.querySelector('.connection')?.textContent?.trim()).toBe(
+        'Ligado, estado do programa desconhecido',
+      );
+    });
+
     it('keeps "connected" when the program itself is online', async () => {
       api.list.mockResolvedValue([{ ...PC, presence: presence('open', 'running') }]);
       const { el } = await render();

@@ -15,27 +15,18 @@ public interface IPresenceTokenValidator
 
 /// <summary>
 /// Procura o hash entre o token em uso e o recém-emitido (pendente). O pendente, no primeiro uso, passa a ser o token em
-/// uso e o anterior deixa de valer. Usa o mesmo cache curto e o mesmo teto de tentativas inválidas por origem do token de
-/// dispositivo: revogar o agente invalida os dois de uma vez.
+/// uso e o anterior deixa de valer. Usa o mesmo teto de tentativas inválidas por origem do token de dispositivo, mas sem
+/// cache: a validação só acontece na abertura da conexão do serviço (rara), e uma resposta guardada depois de uma
+/// retirada que correu junto deixaria o token retirado valendo até o cache vencer.
 /// </summary>
-internal sealed class PresenceTokenValidator(DevicesDbContext db, IDeviceTokenCache cache, IDeviceTokenAttemptGuard guard)
-    : IPresenceTokenValidator
+internal sealed class PresenceTokenValidator(DevicesDbContext db, IDeviceTokenAttemptGuard guard) : IPresenceTokenValidator
 {
-    /// <summary>Prefixo da chave no cache, para a entrada de presença nunca se passar pela do token de dispositivo.</summary>
-    private const string CachePrefix = "presence:";
-
     public async Task<DeviceTokenValidation> ValidateAsync(string? token, string? clientKey, CancellationToken cancellationToken)
     {
         var hash = DeviceSecrets.HashPresentedPresenceToken(token);
         if (hash is null)
         {
             return DeviceTokenValidation.Unknown;
-        }
-
-        var key = CachePrefix + Convert.ToBase64String(hash);
-        if (cache.TryGet(key, out var cached))
-        {
-            return cached;
         }
 
         if (clientKey is not null && guard.IsBlocked(clientKey, out var retryAfter))
@@ -69,9 +60,7 @@ internal sealed class PresenceTokenValidator(DevicesDbContext db, IDeviceTokenCa
             return DeviceTokenValidation.Unknown;
         }
 
-        var valid = new DeviceTokenValidation(TokenCheck.Valid, agent.Id, agent.Slug);
-        cache.Store(key, valid);
-        return valid;
+        return new DeviceTokenValidation(TokenCheck.Valid, agent.Id, agent.Slug);
     }
 
     /// <summary>
@@ -85,14 +74,7 @@ internal sealed class PresenceTokenValidator(DevicesDbContext db, IDeviceTokenCa
             .ExecuteUpdateAsync(
                 s => s.SetProperty(a => a.PresenceTokenHash, hash).SetProperty(a => a.PresencePendingHash, (byte[]?)null),
                 cancellationToken);
-        if (promoted == 0)
-        {
-            return false;
-        }
-
-        // O token anterior pode estar no cache: sai junto com o resto das entradas deste agente.
-        cache.Invalidate(agentId);
-        return true;
+        return promoted != 0;
     }
 
     private void RecordFailure(string? clientKey)

@@ -9,6 +9,8 @@
 #   - %ProgramData%\UniOver\presence com ACL protegida: administradores e SYSTEM, e o servico so le (escreve so em logs);
 #   - presence.json (endereco da API e id do agente, nada secreto) e token.bin (o token de presenca ja cifrado com DPAPI
 #     de maquina pelo processo do usuario; este script so copia o blob).
+#   Numa reinstalacao, o que ja existia (app, python, presence.json, token.bin) e renomeado para *.previous antes de
+#   mexer; se qualquer passo falhar, volta tudo ao lugar e o servico anterior e religado com o caminho de antes.
 # Remover: para e apaga o servico, os arquivos conhecidos dos dados e a pasta do programa (sem seguir links).
 [CmdletBinding()]
 param(
@@ -27,6 +29,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# O processo elevado herda o ambiente do usuario: nenhuma variavel UV_* dele muda o que o uv faz aqui.
+foreach ($variable in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'UV_*' })) {
+    [Environment]::SetEnvironmentVariable($variable.Name, $null, 'Process')
+}
+
 $ServiceName = 'UniOverPresence'
 $DisplayName = 'UniOver - presenca do PC'
 $Description = 'Informa ao UniOver que este PC esta ligado e se ha sessao aberta, mesmo antes do logon. Nao recebe comandos.'
@@ -35,6 +42,12 @@ $MaxTokenBytes = 4096
 $AdminsSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
 $SystemSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
 $TrustedInstaller = 'NT SERVICE\TrustedInstaller'
+$TrustedOwners = @($AdminsSid.Value, $SystemSid.Value)
+try {
+    $TrustedOwners += (New-Object System.Security.Principal.NTAccount($TrustedInstaller)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+} catch {
+    $TrustedOwners = @($AdminsSid.Value, $SystemSid.Value)
+}
 
 $ProgramFilesRoot = [Environment]::GetFolderPath('ProgramFiles')
 $ProgramDataRoot = [Environment]::GetFolderPath('CommonApplicationData')
@@ -43,13 +56,38 @@ $ProgramRoot = Join-Path $ProgramParent 'presence'
 $DataParent = Join-Path $ProgramDataRoot 'UniOver'
 $DataRoot = Join-Path $DataParent 'presence'
 $DataLogs = Join-Path $DataRoot 'logs'
-$KnownDataFiles = @('presence.json', 'token.bin', 'logs\presence.log', 'logs\presence.log.1', 'logs\presence.log.2')
+$PreviousSuffix = '.previous'
+$ProgramParts = @('app', 'python')
+$DataParts = @('presence.json', 'token.bin')
+$KnownDataFiles = @(
+    'presence.json', 'token.bin', 'presence.json.previous', 'token.bin.previous',
+    'logs\presence.log', 'logs\presence.log.1', 'logs\presence.log.2'
+)
+
+function Test-LinkInPath([string]$Path) {
+    # O proprio caminho ou alguma pasta acima dele e link (junction ou simbolico)?
+    $current = $Path
+    while ($current) {
+        if (Test-Path -LiteralPath $current) {
+            $item = Get-Item -LiteralPath $current -Force
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
+        }
+        $parent = Split-Path -Parent $current
+        if (-not $parent -or $parent -eq $current) { break }
+        $current = $parent
+    }
+    return $false
+}
 
 function Write-Log([string]$Message) {
-    if (-not $LogFile) { return }
+    # O log fica na pasta do usuario, que ele pode trocar por um link: com algum link no caminho, a linha nao e gravada
+    # (o log e so diagnostico; o processo elevado nunca escreve atraves de um link).
+    if (-not $LogFile -or -not [IO.Path]::IsPathRooted($LogFile)) { return }
     try {
+        if (Test-LinkInPath $LogFile) { return }
         $folder = Split-Path -Parent $LogFile
         if ($folder -and -not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+        if (Test-LinkInPath $LogFile) { return }
         $line = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $Message + [Environment]::NewLine
         [IO.File]::AppendAllText($LogFile, $line, (New-Object System.Text.UTF8Encoding($false)))
     } catch {
@@ -71,15 +109,17 @@ function Test-ReparsePoint([string]$Path) {
     return [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
 }
 
-function Assert-TrustedFolder([string]$Path) {
+function Test-TrustedFolder([string]$Path) {
     # Pasta que ja existia: precisa ser pasta de verdade (nao link) e ter dono administrador, SYSTEM ou TrustedInstaller.
     # Em %ProgramData% qualquer usuario cria pastas; uma criada antes por outra conta nao e reaproveitada.
-    if (-not (Test-Path -LiteralPath $Path)) { return }
-    if (Test-ReparsePoint $Path) { throw "'$Path' e um link; remova-o antes de instalar" }
+    if (-not (Test-Path -LiteralPath $Path)) { return $true }
+    if (Test-ReparsePoint $Path) { return $false }
     $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier])
-    $trusted = @($AdminsSid.Value, $SystemSid.Value)
-    $installer = (New-Object System.Security.Principal.NTAccount($TrustedInstaller)).Translate([System.Security.Principal.SecurityIdentifier]).Value
-    if (($trusted + $installer) -notcontains $owner.Value) { throw "'$Path' foi criada por outra conta; remova-a antes de instalar" }
+    return ($TrustedOwners -contains $owner.Value)
+}
+
+function Assert-TrustedFolder([string]$Path) {
+    if (-not (Test-TrustedFolder $Path)) { throw "'$Path' e um link ou foi criada por outra conta; remova-a antes de instalar" }
 }
 
 function New-Rule($Identity, [string]$Rights) {
@@ -117,7 +157,11 @@ function Remove-TreeNoFollow([string]$Path) {
 function Remove-ProgramFolder([string]$Path) {
     # So as pastas do proprio servico, conferidas pelo caminho completo; nunca a partir de algo vindo de fora.
     $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
-    $allowed = @($ProgramRoot, (Join-Path $ProgramRoot 'app'), (Join-Path $ProgramRoot 'python'))
+    $allowed = @($ProgramRoot)
+    foreach ($part in $ProgramParts) {
+        $allowed += (Join-Path $ProgramRoot $part)
+        $allowed += (Join-Path $ProgramRoot ($part + $PreviousSuffix))
+    }
     if ($allowed -notcontains $full) { throw "remocao recusada fora da pasta do servico: '$full'" }
     if (-not (Test-Path -LiteralPath $full)) { return }
     Write-Log "removendo $full"
@@ -128,6 +172,18 @@ function Remove-EmptyFolder([string]$Path) {
     if ((Test-Path -LiteralPath $Path) -and -not (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1)) {
         Remove-Item -LiteralPath $Path -Force
     }
+}
+
+function Remove-DataFile([string]$Path) {
+    # Um arquivo dos dados (ou o link deixado no lugar dele): sai so a entrada, nunca o destino.
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.PSIsContainer) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($item.FullName, $false) }
+        return
+    }
+    $item.Attributes = [IO.FileAttributes]::Normal
+    $item.Delete()
 }
 
 function Invoke-Checked([string]$What, [string]$Exe, [string[]]$Arguments) {
@@ -154,14 +210,42 @@ function Get-PresenceService {
     return Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 }
 
+function Get-ServiceBinary {
+    # O comando registrado do servico (com o caminho do Python), ou nulo quando o servico nao existe.
+    $existing = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'"
+    if ($null -eq $existing) { return $null }
+    return [string]$existing.PathName
+}
+
+function Set-ServiceBinary([string]$Binary) {
+    $existing = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'"
+    if ($null -eq $existing) { throw 'o servico anterior nao esta mais registrado' }
+    $result = Invoke-CimMethod -InputObject $existing -MethodName Change -Arguments @{ PathName = $Binary }
+    if ($result.ReturnValue -ne 0) { throw "restaurar o servico anterior falhou (codigo $($result.ReturnValue))" }
+}
+
+function Remove-PresenceServiceEntry {
+    if ($null -eq (Get-PresenceService)) { return }
+    $sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
+    Invoke-Checked 'remove o servico' $sc @('delete', $ServiceName) | Out-Null
+}
+
 function Stop-PresenceService {
     $service = Get-PresenceService
     if ($null -eq $service) { return }
     if ($service.Status -ne 'Stopped') {
+        # O servico avisa "parado" antes de o processo terminar; enquanto ele vive, o Python e as dependencias ficam
+        # presos e a pasta nao pode ser renomeada nem apagada. Espera o processo (o servico roda sozinho no dele).
+        $processId = [int](Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'").ProcessId
         Write-Log 'parando o servico'
         Stop-Service -Name $ServiceName -Force
         $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds($ServiceWaitSeconds))
+        if ($processId -gt 0) { Wait-Process -Id $processId -Timeout $ServiceWaitSeconds -ErrorAction SilentlyContinue }
     }
+}
+
+function Start-PreviousService {
+    Start-Service -Name $ServiceName
 }
 
 function Assert-InstallArguments {
@@ -177,6 +261,80 @@ function Assert-InstallArguments {
     if (-not (Test-Path -LiteralPath $Uv)) { throw 'uv nao encontrado' }
     $blob = Get-Item -LiteralPath $Handoff
     if ($blob.Length -le 0 -or $blob.Length -gt $MaxTokenBytes) { throw 'arquivo de passagem fora do tamanho esperado' }
+}
+
+function Move-Entry([string]$From, [string]$To) {
+    # Renomear nunca segue link: um link muda de nome sem tocar no destino.
+    if ((Get-Item -LiteralPath $From -Force).PSIsContainer) { [IO.Directory]::Move($From, $To) } else { [IO.File]::Move($From, $To) }
+}
+
+function Clear-Leftover([string]$Path, [bool]$IsProgram) {
+    # *.previous de uma execucao interrompida: sem o atual, ele volta ao lugar; com o atual, sai (o atual e o que
+    # sera guardado agora).
+    $aside = $Path + $PreviousSuffix
+    if (-not (Test-Path -LiteralPath $aside)) { return }
+    if (-not (Test-Path -LiteralPath $Path)) {
+        Move-Entry $aside $Path
+    } elseif ($IsProgram) {
+        Remove-ProgramFolder $aside
+    } else {
+        Remove-DataFile $aside
+    }
+}
+
+function Save-Installation([System.Collections.Generic.List[string]]$Saved) {
+    # Guarda o que ja existia renomeando para *.previous; cada caminho guardado entra em $Saved na hora, para uma falha no
+    # meio ainda saber o que devolver.
+    foreach ($folder in @($DataParent, $DataRoot, $DataLogs)) { Assert-TrustedFolder $folder }
+    if (Test-Path -LiteralPath $ProgramRoot) {
+        if (Test-ReparsePoint $ProgramRoot) { throw "'$ProgramRoot' e um link" }
+        foreach ($part in $ProgramParts) {
+            $path = Join-Path $ProgramRoot $part
+            Clear-Leftover $path $true
+            if (Test-Path -LiteralPath $path) {
+                Move-Entry $path ($path + $PreviousSuffix)
+                $Saved.Add($path)
+            }
+        }
+    }
+    if (Test-Path -LiteralPath $DataRoot) {
+        foreach ($part in $DataParts) {
+            $path = Join-Path $DataRoot $part
+            Clear-Leftover $path $false
+            if (Test-Path -LiteralPath $path) {
+                Move-Entry $path ($path + $PreviousSuffix)
+                $Saved.Add($path)
+            }
+        }
+    }
+    Write-Log ('guardado para voltar: ' + ($Saved -join ', '))
+}
+
+function Restore-Installation([string[]]$Saved) {
+    # Tira o que a tentativa criou e devolve cada *.previous ao lugar. Uma falha num item nao impede os outros.
+    foreach ($path in $Saved) {
+        try {
+            if (Test-Path -LiteralPath $path) {
+                if ($path.StartsWith($ProgramRoot + '\')) { Remove-ProgramFolder $path } else { Remove-DataFile $path }
+            }
+            Move-Entry ($path + $PreviousSuffix) $path
+            Write-Log "restaurado $path"
+        } catch {
+            Write-Log ("nao consegui restaurar ${path}: " + $_.Exception.Message)
+        }
+    }
+}
+
+function Remove-Saved([string[]]$Saved) {
+    foreach ($path in $Saved) {
+        $aside = $path + $PreviousSuffix
+        try {
+            if ($path.StartsWith($ProgramRoot + '\')) { Remove-ProgramFolder $aside } else { Remove-DataFile $aside }
+        } catch {
+            # Sobra que nao saiu agora sai na proxima instalacao ou na remocao.
+            Write-Log ("nao consegui descartar ${aside}: " + $_.Exception.Message)
+        }
+    }
 }
 
 function Install-Runtime {
@@ -272,36 +430,59 @@ function Start-PresenceService {
     Write-Log 'servico no ar'
 }
 
+function Undo-Install($PreviousBinary, [string[]]$Saved) {
+    # Volta ao que havia antes desta tentativa. O token anterior segue valendo enquanto o novo nao for usado; se o servico
+    # novo chegou a conectar antes da falha (o novo foi promovido), o anterior volta recusado e uma nova instalacao resolve.
+    try { Stop-PresenceService } catch { Write-Log ('servico novo nao parou: ' + $_.Exception.Message) }
+    if ($null -eq $PreviousBinary) {
+        # Primeira instalacao: antes nao havia nada, e nada pela metade fica.
+        try { Uninstall-Presence } catch { Write-Log ('limpeza da instalacao parcial falhou: ' + $_.Exception.Message) }
+        return
+    }
+    Restore-Installation $Saved
+    try {
+        Set-ServiceBinary $PreviousBinary
+        Start-PreviousService
+        Write-Log 'servico anterior de volta'
+    } catch {
+        Write-Log ('servico anterior nao voltou: ' + $_.Exception.Message)
+    }
+}
+
 function Install-Presence {
     Assert-InstallArguments
-    $wasInstalled = $null -ne (Get-PresenceService)
-    Stop-PresenceService
+    $previousBinary = Get-ServiceBinary
+    $saved = New-Object System.Collections.Generic.List[string]
     try {
+        Stop-PresenceService
+        Save-Installation $saved
         $python = Install-Runtime
         Register-PresenceService $python
         Install-Data
         Start-PresenceService
     } catch {
-        # Reinstalacao que falhou no meio: tenta deixar no ar o servico que ja existia (o token antigo segue valendo
-        # ate o novo ser usado).
-        if ($wasInstalled) {
-            try { Start-Service -Name $ServiceName } catch { Write-Log ('servico anterior nao voltou: ' + $_.Exception.Message) }
-        }
-        throw
+        $failure = $_
+        Write-Log ('instalacao falhou, voltando ao anterior: ' + $failure.Exception.Message)
+        Undo-Install $previousBinary $saved.ToArray()
+        throw $failure
     }
+    Remove-Saved $saved.ToArray()
 }
 
 function Uninstall-Presence {
     Stop-PresenceService
-    if ($null -ne (Get-PresenceService)) {
-        $sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
-        Invoke-Checked 'remove o servico' $sc @('delete', $ServiceName) | Out-Null
-    }
-    if ((Test-Path -LiteralPath $DataRoot) -and -not (Test-ReparsePoint $DataRoot)) {
-        foreach ($name in $KnownDataFiles) {
-            $path = Join-Path $DataRoot $name
-            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+    Remove-PresenceServiceEntry
+    # So apaga nos dados se as tres pastas forem de verdade (sem link) e de administrador: pastas que a instalacao nao
+    # criou (outra conta pode cria-las em %ProgramData%) ficam como estao.
+    $trusted = $true
+    foreach ($folder in @($DataParent, $DataRoot, $DataLogs)) {
+        if (-not (Test-TrustedFolder $folder)) {
+            Write-Log "dados mantidos: '$folder' e um link ou foi criada por outra conta"
+            $trusted = $false
         }
+    }
+    if ($trusted -and (Test-Path -LiteralPath $DataRoot)) {
+        foreach ($name in $KnownDataFiles) { Remove-DataFile (Join-Path $DataRoot $name) }
         Remove-EmptyFolder $DataLogs
         Remove-EmptyFolder $DataRoot
         Remove-EmptyFolder $DataParent
@@ -309,6 +490,9 @@ function Uninstall-Presence {
     Remove-ProgramFolder $ProgramRoot
     Remove-EmptyFolder $ProgramParent
 }
+
+# Carregado com `. install-presence.ps1` (os testes), so define as funcoes.
+if ($MyInvocation.InvocationName -eq '.') { return }
 
 try {
     Assert-ProgramPaths

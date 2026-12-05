@@ -33,6 +33,11 @@ class ServerRestartNow(ServerRestarting):
     """A API que vai parar mandou reconectar já (fechamento 4411): volta de 0,2 a 0,5 s."""
 
 
+class PolicyViolation(TransportError):  # noqa: N818
+    """A API fechou por política (1008): recusou o que esta conexão mandou. Quem manda sempre o
+    mesmo tipo de mensagem (o serviço de presença) ouve a mesma recusa a cada conexão."""
+
+
 class Transport(Protocol):
     """Canal de envelopes com a API; WebSocket hoje, MQTT depois, mesmo envelope."""
 

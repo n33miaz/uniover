@@ -12,6 +12,7 @@ from uniover_agent.core.envelope_gate import EnvelopeGate
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.presence_service import (
     MAX_UPTIME_SECONDS,
+    STOP_DUPLICATE,
     ElevatedStep,
     PresenceReporter,
     PresenceState,
@@ -22,7 +23,12 @@ from uniover_agent.core.presence_service import (
     summarize_session,
     uninstall_presence,
 )
-from uniover_agent.ports import CredentialRejected, TransportError
+from uniover_agent.ports import (
+    ConnectionReplaced,
+    CredentialRejected,
+    PolicyViolation,
+    TransportError,
+)
 from uniover_agent.ports.presence import ElevationResult, PresenceApiError, UserSession
 
 AGENT_ID = "sala-pc"
@@ -93,11 +99,16 @@ class FakeProbe:
         self.uptime = 120
         self.sessions: list[UserSession] = []
         self.running: dict[int, bool | None] = {}
+        self.reads = 0
+        self.failing = False
 
     def uptime_seconds(self) -> int:
         return self.uptime
 
     def user_sessions(self) -> list[UserSession]:
+        self.reads += 1
+        if self.failing:
+            raise OSError("WTSEnumerateSessionsW falhou")
         return list(self.sessions)
 
     def agent_running(self, session_id: int) -> bool | None:
@@ -154,6 +165,8 @@ class FakeTransport:
         self.inbound: list[str] = []
         self._end: asyncio.Event | None = None
         self._failure: Exception | None = None
+        # Tentativa (1, 2, ...) -> como a API fecha o canal logo depois do primeiro relato.
+        self.closing: dict[int, Exception] = {}
 
     @property
     def connected(self) -> bool:
@@ -172,6 +185,11 @@ class FakeTransport:
 
     async def send(self, message: dict[str, Any]) -> None:
         self.sent[-1].append(message)
+        failure = self.closing.get(self.attempts)
+        if failure is not None and len(self.sent[-1]) == 1:
+            assert self._end is not None
+            self._failure = failure
+            self._end.set()
 
     async def incoming(self) -> AsyncIterator[str | bytes]:
         for raw in self.inbound:
@@ -321,6 +339,154 @@ async def test_stop_ends_the_service_promptly_even_while_waiting() -> None:
     stop.set()
     async with asyncio.timeout(1.0):
         await task
+
+
+class Pauses:
+    """As esperas entre tentativas, anotadas em vez de dormidas; `advance` anda o relógio falso
+    junto (para simular esperas longas sem esperar)."""
+
+    def __init__(self, clock: list[float], *, advance: bool = False) -> None:
+        self.clock = clock
+        self.advance = advance
+        self.waits: list[float] = []
+
+    async def __call__(self, stop: asyncio.Event, seconds: float) -> None:
+        self.waits.append(seconds)
+        if self.advance:
+            self.clock[0] += seconds
+        await asyncio.sleep(0)
+
+
+CADENCE = PresenceTimings(
+    report_seconds=30.0,
+    poll_seconds=0.01,
+    rejected_seconds=900.0,
+    replaced_seconds=60.0,
+    refused_seconds=1800.0,
+    stable_seconds=60.0,
+    max_backoff_seconds=8.0,
+)
+
+
+def paced(
+    transport: FakeTransport,
+    clock: list[float],
+    timings: PresenceTimings = CADENCE,
+    *,
+    advance: bool = False,
+) -> tuple[PresenceReporter, Pauses]:
+    service = reporter(transport, FakeProbe(), clock)
+    service.timings = timings
+    pauses = Pauses(clock, advance=advance)
+    service.pause = pauses
+    return service, pauses
+
+
+async def test_a_replaced_connection_waits_the_replaced_pause_instead_of_one_second() -> None:
+    transport, clock = FakeTransport([]), [0.0]
+    transport.closing = {1: ConnectionReplaced("4409")}
+    service, pauses = paced(transport, clock)
+    stop = asyncio.Event()
+    task = asyncio.create_task(service.run(stop))
+    await until(lambda: transport.attempts == 2 and transport.sent[1])
+    stop.set()
+    await task
+    assert pauses.waits == [CADENCE.replaced_seconds]
+    assert service.stop_reason is None
+
+
+async def test_two_replacements_in_the_window_stop_the_service_as_a_duplicate() -> None:
+    transport, clock = FakeTransport([]), [0.0]
+    transport.closing = {1: ConnectionReplaced("4409"), 2: ConnectionReplaced("4409")}
+    service, pauses = paced(transport, clock)
+    stop = asyncio.Event()
+    async with asyncio.timeout(2.0):
+        await service.run(stop)  # volta sozinho, sem `stop`
+    assert not stop.is_set()
+    assert service.stop_reason == STOP_DUPLICATE
+    assert transport.attempts == 2
+    assert pauses.waits == [CADENCE.replaced_seconds]
+
+
+async def test_replacements_far_apart_are_not_a_duplicate() -> None:
+    timings = PresenceTimings(
+        poll_seconds=0.01, replaced_seconds=700.0, duplicate_window_seconds=600.0
+    )
+    transport, clock = FakeTransport([]), [0.0]
+    transport.closing = {n: ConnectionReplaced("4409") for n in (1, 2, 3)}
+    service, pauses = paced(transport, clock, timings, advance=True)
+    stop = asyncio.Event()
+    task = asyncio.create_task(service.run(stop))
+    await until(lambda: transport.attempts == 4 and transport.sent[3])
+    stop.set()
+    await task
+    assert service.stop_reason is None
+    assert pauses.waits == [700.0, 700.0, 700.0]
+
+
+async def test_a_policy_close_waits_the_refused_pause() -> None:
+    transport, clock = FakeTransport([]), [0.0]
+    transport.closing = {1: PolicyViolation("código 1008")}
+    service, pauses = paced(transport, clock)
+    stop = asyncio.Event()
+    task = asyncio.create_task(service.run(stop))
+    await until(lambda: transport.attempts == 2 and transport.sent[1])
+    stop.set()
+    await task
+    assert pauses.waits == [CADENCE.refused_seconds]
+
+
+async def test_a_channel_that_keeps_closing_right_away_backs_off() -> None:
+    transport, clock = FakeTransport([]), [0.0]
+    transport.closing = {n: TransportError("fechada pelo servidor") for n in range(1, 6)}
+    service, pauses = paced(transport, clock)
+    stop = asyncio.Event()
+    task = asyncio.create_task(service.run(stop))
+    await until(lambda: transport.attempts == 6 and transport.sent[5])
+    stop.set()
+    await task
+    assert pauses.waits == [1.0, 2.0, 4.0, 8.0, 8.0]
+
+
+async def test_a_connection_that_lasted_resets_the_backoff() -> None:
+    class Lasting(FakeTransport):
+        async def send(self, message: dict[str, Any]) -> None:
+            clock[0] += CADENCE.stable_seconds  # esta conexão durou o bastante
+            await super().send(message)
+
+    clock = [0.0]
+    transport = Lasting(["down", "down"])
+    transport.closing = {3: TransportError("caiu")}
+    service, pauses = paced(transport, clock)
+    stop = asyncio.Event()
+    task = asyncio.create_task(service.run(stop))
+    await until(lambda: transport.attempts == 4 and transport.sent[1])
+    stop.set()
+    await task
+    assert pauses.waits == [1.0, 2.0, 1.0]
+
+
+async def test_a_failed_windows_read_keeps_the_channel_and_the_last_report() -> None:
+    transport, probe, clock = FakeTransport([]), FakeProbe(), [0.0]
+    probe.failing = True
+    stop = asyncio.Event()
+    task = asyncio.create_task(reporter(transport, probe, clock).run(stop))
+    await until(lambda: probe.reads >= 3)
+    assert transport.sent == [[]]  # nada inventado enquanto a leitura falha
+    probe.failing = False
+    await until(lambda: len(transport.sent[0]) == 1)
+    probe.failing = True
+    reads = probe.reads
+    await until(lambda: probe.reads >= reads + 3)
+    probe.sessions = [UserSession(1, active=True, locked=False)]
+    probe.failing = False
+    await until(lambda: len(transport.sent[0]) == 2)
+    stop.set()
+    await task
+    assert transport.attempts == 1
+    assert transport.closed == 1
+    first, second = bodies(transport.sent[0])
+    assert (first["session"], second["session"]) == ("none", "open")
 
 
 # ---------------------------------------------------------------------------------------------
