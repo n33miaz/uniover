@@ -1219,6 +1219,42 @@ describe('Tela do PC (página)', () => {
       expect(codes(harness)).toEqual(['screen.channel-closed']);
     });
 
+    it.each([
+      ['stopped', 'device-pending', 'encerrado no PC'],
+      ['stopped', 'device-unknown', 'encerrado no PC'],
+      ['locked', 'device-pending', 'PC bloqueado'],
+      ['locked', 'device-unknown', 'PC bloqueado'],
+    ] as const)(
+      'offers the approval retry when %s and the reopen is refused as %s',
+      async (state, kind, text) => {
+        const harness = setup();
+        await harness.open();
+        harness.peer.channel.receive(JSON.stringify({ k: 's.state', state }));
+        emit(harness, 'close');
+        harness.parent.set(null);
+        harness.direct.pcOfferRefusal.set(kind);
+        harness.direct.pcOpenFailure.set(kind);
+
+        expect(notice(harness)).toContain(text);
+        expect(harness.action().disabled).toBe(true);
+        const retry = harness.root.querySelector<HTMLButtonElement>('button.retry');
+        expect(retry).not.toBeNull();
+        retry!.click();
+        expect(harness.store.requestApproval).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each(['connecting', 'live'] as const)('hides the approval retry while %s', async (phase) => {
+      const harness = setup();
+      if (phase === 'live') await harness.open();
+      else await click(harness);
+      harness.direct.pcOfferRefusal.set('device-pending');
+      harness.fixture.detectChanges();
+
+      expect(harness.action().textContent).toContain('Parar');
+      expect(harness.root.querySelector('button.retry')).toBeNull();
+    });
+
     function emit({ peer }: Harness, type: 'close' | 'error'): void {
       peer.channel.dispatchEvent(new Event(type));
     }

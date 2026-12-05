@@ -502,9 +502,12 @@ export class ScreenPage {
       top: clamp((relY / monitor.height) * 100),
     };
   });
-  /** A tela falhou e a reabertura do canal direto foi recusada por falta de aprovação: a falha diz o que fazer. */
+  /** A tela falhou, parou ou bloqueou e a reabertura do canal direto foi recusada por falta de aprovação: dá para pedi-la de novo. */
   protected readonly reopenBlock = computed(() => {
-    if (this.phase() !== 'failed' || this.canOpen()) return null;
+    const phase = this.phase();
+    if ((phase !== 'failed' && phase !== 'stopped' && phase !== 'locked') || this.canOpen()) {
+      return null;
+    }
     const block = this.directBlock();
     return block === 'device-pending' || block === 'device-unknown' ? block : null;
   });
