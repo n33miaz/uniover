@@ -1,4 +1,5 @@
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Contracts.PcControl;
 
 namespace UniOver.Modules.Tv;
 
@@ -66,7 +67,16 @@ public sealed class TvModuleOptions
 
     public int PowerOffStartupPollSeconds { get; set; } = 60;
 
+    /// <summary>
+    /// Dias que o inbox do schema <c>tv</c> guarda o registro de um evento aplicado: 30 dias, o prazo em que o Devices ainda guarda
+    /// as cópias do aviso na outbox e na fila de mortos, mais 7 de folga. A folga cobre com sobra a reentrega automática (com as 8
+    /// tentativas padrão, cerca de 13 min) e a varredura de reserva (6 h por padrão). O mínimo aceito é 31.
+    /// </summary>
+    public int InboxRetentionDays { get; set; } = 37;
+
     public SseStreamOptions Sse { get; set; } = new();
+
+    public TimeSpan InboxRetention => TimeSpan.FromDays(InboxRetentionDays);
 
     public TimeSpan PowerOffReserve => TimeSpan.FromMinutes(PowerOffReserveMinutes);
 
@@ -102,6 +112,7 @@ public sealed class TvModuleOptions
             && options.PowerOffReserveMinutes is >= 1 and <= 24 * 60
             && options.PowerOffStartupWindowMinutes is >= 0 and <= 60
             && options.PowerOffStartupPollSeconds is >= 1 and <= 600
+            && options.InboxRetentionDays is > TvDirectUsed.RetentionDays and <= 3650
             && options.Sse.IsValid();
     }
 }
