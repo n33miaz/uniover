@@ -3,6 +3,7 @@ import {
   PrecacheEntry,
   cleanupOutdatedCaches,
   createHandlerBoundToURL,
+  matchPrecache,
   precacheAndRoute,
 } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
@@ -11,7 +12,26 @@ import { CacheFirst } from 'workbox-strategies';
 import { SCOPED_MODULE_SLUGS } from './app/core/modules/module-slugs';
 import { createClaimPolicy } from './app/core/pwa/sw-claim';
 import { LIST_CLIENTS_MESSAGE, answerClientsQuery } from './app/core/pwa/sw-clients';
+import { THEME_BAR_COLORS, getStoredTheme } from './app/core/pwa/theme-db';
 import { EXERCISE_ART_CACHE } from './app/modules/training/illustrations/illustration-cache';
+
+async function modifyManifestResponse(response: Response): Promise<Response> {
+  const theme = (await getStoredTheme()) ?? 'light';
+  try {
+    const manifest = (await response.clone().json()) as Record<string, unknown>;
+    manifest['background_color'] = THEME_BAR_COLORS[theme];
+    const headers = new Headers(response.headers);
+    headers.delete('content-length');
+    if (!headers.has('content-type')) headers.set('content-type', 'application/manifest+json');
+    return new Response(JSON.stringify(manifest), {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  } catch {
+    return response;
+  }
+}
 
 declare const self: ServiceWorkerGlobalScope & {
   // O build troca este marcador pela lista de arquivos da casca (com hash de conteúdo).
@@ -44,6 +64,18 @@ self.addEventListener('activate', (event) => {
   if (claim.shouldClaim()) event.waitUntil(self.clients.claim());
 });
 cleanupOutdatedCaches();
+
+// Registrada antes do precache para vencer a rota padrão do Workbox: lê o manifest do precache (ou da rede) e
+// injeta `background_color` do tema atual sem alterar o arquivo guardado em cache.
+registerRoute(
+  ({ url }) => url.origin === self.location.origin && url.pathname.endsWith('.webmanifest'),
+  async ({ request, url }) => {
+    const cached = await matchPrecache(url.pathname);
+    const response = cached ?? (await fetch(request));
+    if (!response.ok || response.type === 'opaque') return response;
+    return modifyManifestResponse(response);
+  },
+);
 
 // A casca: JS/CSS/fontes com hash e as páginas `/`, `/tv/`, `/treino/` e `/pc/` (o build as acrescenta; elas vêm
 // do servidor, já com o manifest do módulo e o nonce da CSP trocados). O `index.html` cru não entra.

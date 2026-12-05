@@ -1,5 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, effect, inject, linkedSignal } from '@angular/core';
+import { THEME_BAR_COLORS, setStoredTheme } from '../pwa/theme-db';
 import { readLegacyOwner } from './account-id';
 import { SessionState } from './session-state';
 
@@ -19,7 +20,7 @@ export function themePreferenceStorageKey(accountId: string): string {
 const PREFERENCES: readonly ThemePreference[] = ['auto', 'light', 'dark'];
 
 /** Cor da barra do sistema em cada tema: o fundo (`--a-bg` do styles.css), para a barra emendar na tela. */
-export const THEME_BAR_COLORS = { light: '#f2f5f1', dark: '#101512' } as const;
+export { THEME_BAR_COLORS };
 
 /**
  * Preferência de tema guardada só neste aparelho. Antes da sessão, usa uma chave visual de pré-sessão; depois, uma chave
@@ -69,6 +70,7 @@ export class AppearanceService {
     const theme = preference === 'auto' ? (this.media?.matches ? 'dark' : 'light') : preference;
     this.doc.documentElement.setAttribute('data-theme', theme);
     this.applyBarColor(preference);
+    void setStoredTheme(theme);
   }
 
   /**

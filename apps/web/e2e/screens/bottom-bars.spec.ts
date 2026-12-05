@@ -1,6 +1,6 @@
 import { Page, TestInfo } from '@playwright/test';
 import { mockIdentityApi } from '../auth/identity-mock';
-import { expect, test } from '../fixtures';
+import { expect, test, waitForServiceWorkerControl } from '../fixtures';
 import { mockPcApi } from '../pc/pc-mock';
 import { mockShoppingApi } from '../shopping/shopping-mock';
 import { emitSse, installFakeEventSource, mockTvApi, sseUrls } from '../tv/tv-mock';
@@ -498,5 +498,62 @@ test.describe('a cor atrás da barra do sistema é a do fundo da tela', () => {
     const light = await colors(page);
     expect(light.metas.map((meta) => meta.content.toLowerCase())).toEqual(['#f2f5f1', '#f2f5f1']);
     expect(hex(light.body)).toBe('#f2f5f1');
+  });
+});
+
+test.describe('o manifest usa background_color do tema atual', () => {
+  test.use({ serviceWorkers: 'allow' });
+  const expectedBg = { light: '#f2f5f1', dark: '#101512' } as const;
+
+  async function expectManifestBackground(page: Page, expected: string): Promise<void> {
+    await waitForServiceWorkerControl(page);
+    const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+    expect(href).toBeTruthy();
+    // Busca dentro da página para passar pelo service worker (page.request ignora o worker) e aguarda a gravação no IndexedDB.
+    await expect
+      .poll(async () => {
+        const manifest = await page.evaluate(async (url) => {
+          const response = await fetch(url);
+          if (!response.ok) return null;
+          return (await response.json()) as { background_color?: string };
+        }, href!);
+        return manifest?.background_color?.toLowerCase() ?? null;
+      })
+      .toBe(expected);
+  }
+
+  for (const scope of ['/', '/tv/', '/treino/', '/pc/']) {
+    for (const scheme of ['light', 'dark'] as const) {
+      test(`${scope} no esquema emulado ${scheme}: background_color do manifest coincide com o tema`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+        await page.goto(scope);
+        await expect(page.locator('app-root')).toBeAttached();
+        await settle(page);
+        await expectManifestBackground(page, expectedBg[scheme]);
+      });
+    }
+  }
+
+  test('o tema fixado no app atualiza o background_color do manifest', async ({
+    context,
+    page,
+  }) => {
+    const identity = await mockIdentityApi(context);
+    identity.loggedIn = true;
+    await mockTvApi(context, identity);
+    await installFakeEventSource(page);
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    await page.goto('/ajustes/aparencia');
+    await expect(page.getByRole('radio', { name: 'Escuro' })).toBeVisible();
+
+    await page.getByRole('radio', { name: 'Escuro' }).check();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expectManifestBackground(page, expectedBg.dark);
+
+    await page.getByRole('radio', { name: 'Claro' }).check();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expectManifestBackground(page, expectedBg.light);
   });
 });
