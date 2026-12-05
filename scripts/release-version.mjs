@@ -4,6 +4,7 @@
 //
 //   node scripts/release-version.mjs --verify
 //   node scripts/release-version.mjs --prepare <patch|minor|major> [--date AAAA-MM-DD]
+//   node scripts/release-version.mjs --files    (os arquivos que --prepare escreve, um por linha; o gate do Deploy usa)
 //
 // Além da versão do app, o modules.json guarda uma versão informativa por módulo (o deploy segue sendo um serviço só).
 // --prepare sobe só os módulos cujos arquivos mudaram desde a última publicação; --verify confere que o arquivo é válido.
@@ -463,6 +464,11 @@ function bumpModules(root, tag, commits) {
   return { next, releases };
 }
 
+/** Os arquivos que --prepare escreve: um commit de release que mexe só neles não muda o código do commit pai. */
+export function releaseFiles() {
+  return ['VERSION', MODULES_FILE, 'CHANGELOG.md', ...new Set(VERSION_FILES.map((file) => file.path))];
+}
+
 /** Sobe VERSION e os arquivos que a repetem, escreve o modules.json e a entrada no topo do CHANGELOG. */
 export function prepare(root, kind, date) {
   if (!KINDS.includes(kind)) throw new Error(`use --prepare ${KINDS.join('|')}`);
@@ -499,6 +505,7 @@ export function prepare(root, kind, date) {
 export function run(argv, root) {
   const [command, ...rest] = argv;
   if (command === '--verify' && rest.length === 0) return verify(root);
+  if (command === '--files' && rest.length === 0) return releaseFiles().join('\n');
 
   if (command === '--prepare') {
     const kind = rest[0];
@@ -509,7 +516,7 @@ export function run(argv, root) {
     return prepare(root, kind, date);
   }
 
-  throw new Error('uso: --verify | --prepare <patch|minor|major> [--date AAAA-MM-DD]');
+  throw new Error('uso: --verify | --files | --prepare <patch|minor|major> [--date AAAA-MM-DD]');
 }
 
 const here = fileURLToPath(import.meta.url);
