@@ -373,3 +373,16 @@ def test_extra_addresses_respect_ip_family_and_drop_the_ones_outside_the_range(
     ]
     assert direct_host_addresses(True, False, ranges) == ["192.168.1.50", "100.101.102.103"]
     assert direct_host_addresses(False, True, ranges) == ["fd12::2"]
+
+
+def test_an_address_on_two_adapters_is_offered_once_without_extra_ranges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listed = [
+        FakeAdapter("Ethernet", "{A}", [FakeIp("192.168.1.10")]),
+        FakeAdapter("Ethernet 2", "{B}", [FakeIp("192.168.1.10"), FakeIp("10.0.0.5")]),
+        FakeAdapter("Wi-Fi", "{C}", [FakeIp("10.0.0.5")]),
+    ]
+    monkeypatch.setattr("ifaddr.get_adapters", lambda: listed)
+
+    assert direct_host_addresses(True, True) == ["192.168.1.10", "10.0.0.5"]
