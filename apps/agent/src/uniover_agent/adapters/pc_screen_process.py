@@ -9,10 +9,10 @@ import sys
 from collections.abc import Callable
 
 from uniover_agent.adapters.pc_screen_job import ScreenJob
-from uniover_agent.adapters.pc_screen_presence import TRAY_UNAVAILABLE
+from uniover_agent.adapters.pc_screen_presence import STOP_DELIVERED, TRAY_UNAVAILABLE
 from uniover_agent.adapters.process import exec_hidden
 from uniover_agent.core.pc.lan import ExtraRanges
-from uniover_agent.ports.pc_direct import DirectUnavailable
+from uniover_agent.ports.pc_direct import DirectUnavailable, ScreenViewing
 
 _log = logging.getLogger(__name__)
 
@@ -83,8 +83,11 @@ class ScreenProcess:
         self,
         record: Callable[[str, str, str], None] | None = None,
         extra_ranges: ExtraRanges = (),
+        stdout_drain_seconds: float = 1.0,
     ) -> None:
         self._record = record
+        # Quanto a leitura da saída ainda espera depois que o processo sai.
+        self._stdout_drain_seconds = stdout_drain_seconds
         # As faixas extras já validadas na leitura da configuração; vão na mensagem de início do
         # worker, que as aplica na própria checagem de endereço (a mesma regra do canal direto).
         self._extra_ranges = extra_ranges
@@ -93,9 +96,16 @@ class ScreenProcess:
         self._job: ScreenJob | None = None
         self._stdout_task: asyncio.Task[None] | None = None
         self._last_error: ScreenWorkerError | None = None
+        self._stop_reported = False
 
     async def accept_offer(
-        self, sdp: str, token: str, ttl_seconds: int, lifetime_seconds: int
+        self,
+        sdp: str,
+        token: str,
+        ttl_seconds: int,
+        lifetime_seconds: int,
+        *,
+        viewing: ScreenViewing | None = None,
     ) -> str:
         process = await exec_hidden(
             sys.executable,
@@ -117,13 +127,16 @@ class ScreenProcess:
                     self._record_error(err)
                 raise err
             await self._attach_job(process)
-            offer = {
+            offer: dict[str, object] = {
                 "sdp": sdp,
                 "token": token,
                 "tokenTtlSeconds": ttl_seconds,
                 "maxLifetimeSeconds": lifetime_seconds,
                 "extraRanges": [str(net) for net in self._extra_ranges],
             }
+            if viewing is not None:
+                # O worker repete o identificador nas renovações.
+                offer["viewing"] = viewing.id
             try:
                 process.stdin.write(json.dumps(offer).encode("ascii") + b"\n")
                 await process.stdin.drain()
@@ -253,7 +266,10 @@ class ScreenProcess:
 
     async def _finish_stdout(self) -> None:
         if self._stdout_task is not None:
-            # `asyncio.wait` não repassa o cancelamento de uma leitura ainda não iniciada.
+            # O processo já saiu: a leitura só termina o que ficou na saída, e nada a segura além
+            # do prazo. `asyncio.wait` não repassa o cancelamento de uma leitura ainda não iniciada.
+            await asyncio.wait([self._stdout_task], timeout=self._stdout_drain_seconds)
+            self._stdout_task.cancel()
             await asyncio.wait([self._stdout_task])
 
     async def _drain_stdout(self) -> None:
@@ -267,7 +283,11 @@ class ScreenProcess:
                 with contextlib.suppress(ValueError, TypeError):
                     data = json.loads(line)
                     if isinstance(data, dict) and data.get("k") == "error":
-                        self._report_worker_error(data, startup=False)
+                        # Depois da parada, a saída só é lida pelo aviso de entrega.
+                        if not self._stopped:
+                            self._report_worker_error(data, startup=False)
+                    elif isinstance(data, dict) and data.get("k") == STOP_DELIVERED:
+                        self._stop_reported = True
 
     def stop(self) -> None:
         self._stopped = True
@@ -280,8 +300,11 @@ class ScreenProcess:
                 process.stdin.close()
             with contextlib.suppress(ProcessLookupError):
                 process.terminate()
-        if self._stdout_task is not None:
-            self._stdout_task.cancel()
+        # A leitura da saída continua: a API pode fechar antes de o agente ler o aviso `stopped`
+        # que o processo já deixou ali; `wait` a encerra.
+
+    def stop_reported(self) -> bool:
+        return self._stop_reported
 
     async def wait(self) -> None:
         if self._process is not None:

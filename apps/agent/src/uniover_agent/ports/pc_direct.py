@@ -53,12 +53,32 @@ class DirectPeer(Protocol):
     async def close(self) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class ScreenViewing:
+    """A visualização a que uma sessão de tela pertence: as renovações dela repetem o `id`.
+
+    `id` são 32 hexadecimais sorteados pelo agente (o nome do pedido de parar que a bandeja
+    sinaliza)."""
+
+    id: str
+
+
 class ScreenPeer(Protocol):
     async def accept_offer(
-        self, sdp: str, token: str, ttl_seconds: int, lifetime_seconds: int
+        self,
+        sdp: str,
+        token: str,
+        ttl_seconds: int,
+        lifetime_seconds: int,
+        *,
+        viewing: ScreenViewing | None = None,
     ) -> str: ...
 
     def stop(self) -> None: ...
+
+    def stop_reported(self) -> bool:
+        """A sessão entregou ao app o aviso de que o dono parou a tela (`stopped`)?"""
+        ...
 
     async def wait(self) -> None:
         """Espera a medição acabar; levanta se ela falhou sem ter sido parada."""

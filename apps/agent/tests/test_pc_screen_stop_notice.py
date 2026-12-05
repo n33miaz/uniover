@@ -9,7 +9,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from uniover_agent.adapters.pc_screen_presence import STOP_OWNER, STOP_TRAY
+from uniover_agent.adapters.pc_screen_presence import (
+    STOP_DELIVERED,
+    STOP_OWNER,
+    STOP_TRAY,
+)
 from uniover_agent.adapters.pc_screen_worker import Capture, Offer, Probes, ScreenSession
 
 from .test_pc_screen_stop import until
@@ -89,10 +93,13 @@ async def test_the_worker_tells_the_agent_only_when_the_owner_stop_reached_the_a
     )
 
     assert replies[0] == {"sdp": "resposta"}
-    assert screen.stop_delivered is delivered
+    assert ({"k": STOP_DELIVERED} in replies) is delivered
     if stop == STOP_OWNER:
         assert texts(channel.sent) == [{"k": "s.state", "state": "stopped"}]
         assert await screen.report_state("stopped") is delivered
+    assert screen.stop_delivered is delivered
+    if delivered:
+        assert replies[-1] == {"k": STOP_DELIVERED}
 
 
 async def test_an_owner_stop_on_an_open_channel_is_reported_as_delivered() -> None:
