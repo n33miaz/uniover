@@ -207,15 +207,17 @@ def test_the_next_run_removes_only_the_tasks_of_a_run_that_is_gone(
     assert left.stdout.strip() == alive
 
 
+@pytest.mark.parametrize("folder", ["custom-base", "custom'base"])
 def test_the_sweep_test_works_with_a_base_temp_outside_the_system_temp(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    folder: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     registered: dict[str, str] = {}
 
     def fake(command: str, task: str = "") -> subprocess.CompletedProcess[str]:
         out = ""
         if "Register-ScheduledTask -TaskName" in command:
-            registered[task] = command.split("-Argument '")[1].split("';", maxsplit=1)[0]
+            quoted = command.split("-Argument '")[1].split("';", maxsplit=1)[0]
+            registered[task] = quoted.replace("''", "'")
         elif "Unregister-ScheduledTask" in command:
             registered.pop(task, None)
             out = "absent"
@@ -230,7 +232,7 @@ def test_the_sweep_test_works_with_a_base_temp_outside_the_system_temp(
     monkeypatch.setattr(sys.modules[__name__], "powershell", fake)
     monkeypatch.delenv("PYTEST_DEBUG_TEMPROOT", raising=False)
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path / "system-temp"))
-    base = tmp_path / "custom-base"
+    base = tmp_path / folder
     base.mkdir()
 
     test_the_next_run_removes_only_the_tasks_of_a_run_that_is_gone(SchedulerTasks(), base)
