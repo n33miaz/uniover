@@ -60,7 +60,6 @@ import contextlib
 import hmac
 import json
 import logging
-import math
 import re
 import statistics
 import time
@@ -74,6 +73,7 @@ from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.envelope_gate import Accepted, EnvelopeGate
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.handle_command import Handler
+from uniover_agent.core.pc import direct_protocol
 from uniover_agent.core.pc.absolute import ABS_POINTER_TYPE, MAX_ABS_SEQ, TAP_TYPE
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import (
@@ -101,6 +101,15 @@ from uniover_agent.ports.pc_direct import (
 )
 
 _log = logging.getLogger(__name__)
+
+MAX_ERASE = direct_protocol.MAX_ERASE
+MAX_KEY_REPEAT = direct_protocol.MAX_KEY_REPEAT
+_as_int = direct_protocol.as_int
+_as_millis = direct_protocol.as_millis
+_bucket = direct_protocol.bucket
+_iso = direct_protocol.iso
+_is_release = direct_protocol.is_release
+_press_cost = direct_protocol.press_cost
 
 # Declarada no `agent.hello.v1`, e só depois de a API listá-la em `features`.
 PC_RTC_CAPABILITY: Final = "pc.rtc.v1"
@@ -173,10 +182,6 @@ PEER_CLOSE_TIMEOUT_SECONDS: Final = 5.0
 BYE_FLUSH_SECONDS: Final = 0.1
 # Amostras de RTT guardadas para o resumo ao fechar.
 MAX_RTT_SAMPLES: Final = 200
-# O maior `repeat` do contrato do `pc.key.v2`.
-MAX_KEY_REPEAT: Final = 50
-# O maior `erase` do contrato do `pc.text.v2`.
-MAX_ERASE: Final = 200
 # O pedido mais pesado que o contrato aceita em apertos de tecla: apagar o máximo e apertar a tecla
 # do fim. O balde das teclas nunca é menor que isto, ou um pedido válido seria recusado só
 # pelo canal. Na `pc.text.v3` cada quebra de linha e tabulação também conta; o app nunca manda
@@ -386,60 +391,6 @@ class _Session:
     # Quando os dois canais de dados abriram e quando o app se autenticou (monotônico).
     opened_at: float | None = None
     ready_at: float | None = None
-
-
-def _iso(milliseconds: float) -> str:
-    return (
-        datetime.fromtimestamp(milliseconds / 1000.0, UTC)
-        .isoformat(timespec="milliseconds")
-        .replace("+00:00", "Z")
-    )
-
-
-def _as_int(value: object) -> int | None:
-    """O inteiro de um campo do protocolo; `None` para o que não é (inclusive `True` e `False`)."""
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-def _as_millis(value: object) -> float | None:
-    """O instante (ms) de um campo do protocolo; `None` se não é um número finito."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
-
-
-def _is_release(message_type: str, body: dict[str, Any]) -> bool:
-    """Soltar um botão ou um modificador: nunca expira e nunca espera vaga no limite."""
-    return message_type in ("pc.click.v1", "pc.key.v2", TAP_TYPE) and body.get("action") == "UP"
-
-
-def _press_cost(message_type: str, body: dict[str, Any]) -> int:
-    """Quantas teclas o comando aperta: `repeat` conta cada aperto, e na edição de texto cada
-    Backspace (`erase`) e a tecla do fim (o mesmo orçamento da nuvem; o texto puro paga um). Na
-    `pc.text.v3` cada quebra de linha e cada tabulação do texto também é uma tecla."""
-    if message_type in ("pc.text.v2", "pc.text.v3"):
-        erase = _as_int(body.get("erase"))
-        presses = (max(0, min(MAX_ERASE, erase)) if erase is not None else 0) + (
-            1 if body.get("key") is not None else 0
-        )
-        text = body.get("text")
-        if message_type == "pc.text.v3" and isinstance(text, str):
-            presses += text.count("\n") + text.count("\t")
-        return max(1, presses)
-    if message_type != "pc.key.v2":
-        return 1
-    repeat = _as_int(body.get("repeat"))
-    return max(1, min(MAX_KEY_REPEAT, repeat)) if repeat is not None else 1
-
-
-def _bucket(value: float | None, edges: tuple[int, ...]) -> str:
-    """Texto fixo por faixa: o registro de diagnóstico junta repetições pelo texto."""
-    if value is None:
-        return "sem medida"
-    for edge in edges:
-        if value < edge:
-            return f"abaixo de {edge} ms"
-    return f"{edges[-1]} ms ou mais"
 
 
 class PcDirectService:
