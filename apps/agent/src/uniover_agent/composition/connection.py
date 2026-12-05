@@ -1363,29 +1363,25 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
     hello_tasks: set[asyncio.Task[None]] = set()
 
     async def hello_with_uptime() -> None:
+        # Conferido só quando a tarefa roda: se a lista ganhou algo, o `on_added` já montou um
+        # hello com o tempo ligado e este não precisa sair.
+        if not uptime_held_back:
+            return
         try:
             await supervisor.hello_now()
         except Exception as exc:
             _log.info("hello com o tempo ligado fica para o periódico (%s)", type(exc).__name__)
 
-    def on_api_confirmed() -> None:
-        # A mesma API respondeu: o hello que saiu sem o tempo ligado (esperando a confirmação)
-        # pode levá-lo agora.
+    def on_api_answered() -> None:
+        # A API desta conexão respondeu, com a mesma lista ou outra: o hello que saiu sem o tempo
+        # ligado (esperando a confirmação) pode levá-lo agora.
         if uptime_held_back and features.supports_confirmed(HELLO_UPTIME_FEATURE):
             task = asyncio.get_running_loop().create_task(hello_with_uptime())
             hello_tasks.add(task)
             task.add_done_callback(hello_tasks.discard)
 
-    def on_api_changed() -> None:
-        # Qualquer mudança da lista pode alterar o hello: se esta conexão confirmou uptime, envie
-        # o campo já, inclusive quando só uma capacidade diferente foi removida.
-        if features.supports_confirmed(HELLO_UPTIME_FEATURE):
-            task = asyncio.get_running_loop().create_task(hello_with_uptime())
-            hello_tasks.add(task)
-            task.add_done_callback(hello_tasks.discard)
-
-    features.on_change(on_api_changed)
-    features.on_confirmed(on_api_confirmed)
+    features.on_change(on_api_answered)
+    features.on_confirmed(on_api_answered)
     if tv is not None:
         # O `adb` apareceu depois da partida (baixado em segundo plano): o `hello` leva já o que ele
         # declarou, sem esperar o periódico.

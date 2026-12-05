@@ -1118,36 +1118,45 @@ async def test_a_reconnect_to_an_older_api_drops_the_uptime_the_last_one_listed(
     assert "uptimeSeconds" not in seen[1]
 
 
-async def test_a_refresh_that_removes_only_handover_resends_the_confirmed_uptime(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "after_drop",
+    [
+        pytest.param(frozenset({"agent.hello.uptime"}), id="only-removes"),
+        pytest.param(frozenset({"agent.hello.uptime", "agent.restart.v1"}), id="also-adds"),
+    ],
+)
+async def test_a_changed_list_after_a_reconnect_resends_the_uptime_once(
+    monkeypatch: pytest.MonkeyPatch, after_drop: frozenset[str]
 ) -> None:
     monkeypatch.setattr(connection_module, "windows_uptime_seconds", lambda: 5400.0)
-    handover_removed = asyncio.Event()
+    dropped = asyncio.Event()
 
     async def api_features(base_url: str, wait_seconds: float = 10.0) -> frozenset[str] | None:
-        if handover_removed.is_set():
-            return frozenset({"agent.hello.uptime"})
+        if dropped.is_set():
+            return after_drop
         return frozenset({"agent.hello.uptime", "agent.handover.v1"})
 
     monkeypatch.setattr(connection_module, "fetch_api_features", api_features)
-    seen: list[dict[str, Any]] = []
+    connections: list[list[int | None]] = []
 
     async def script(connection: Any) -> None:
-        async with asyncio.timeout(1.0):
-            try:
+        uptimes: list[int | None] = []
+        connections.append(uptimes)
+        # O prazo fica por fora do `try`: estourar dentro dele derrubaria esta conexão, e a
+        # seguinte corrigiria o hello por outro caminho. Depois do primeiro hello, a segunda
+        # conexão continua lendo para pegar também um reenvio repetido.
+        try:
+            async with asyncio.timeout(1.0):
                 async for raw in connection:
                     message = json.loads(raw)
-                    if message["type"] != "agent.hello.v1":
-                        continue
-                    seen.append(message["body"])
-                    if len(seen) == 1:
-                        break
-                    if "uptimeSeconds" in message["body"]:
-                        break
-            except TimeoutError:
-                pass
-        if len(seen) == 1:
-            handover_removed.set()
+                    if message["type"] == "agent.hello.v1":
+                        uptimes.append(message["body"].get("uptimeSeconds"))
+                        if not dropped.is_set():
+                            break
+        except TimeoutError:
+            pass
+        if not dropped.is_set():
+            dropped.set()
             await connection.close(1011, "restart")
         else:
             await connection.close(4403, "revoked")
@@ -1158,6 +1167,5 @@ async def test_a_refresh_that_removes_only_handover_resends_the_confirmed_uptime
         settings = Settings(api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True)
         await asyncio.wait_for(run(settings, lambda: store), timeout=30)
 
-    assert len(seen) >= 2
-    assert seen[0]["uptimeSeconds"] == 5400
-    assert seen[-1]["uptimeSeconds"] == 5400
+    # Na segunda conexão: o hello sem o tempo (a lista ainda não confirmada) e um só reenvio.
+    assert connections == [[5400], [None, 5400]]
