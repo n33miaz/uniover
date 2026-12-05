@@ -54,7 +54,7 @@ def aiortc_installed() -> bool:
 
 
 def _host_addresses(use_ipv4: bool, use_ipv6: bool) -> list[str]:
-    return pc_direct_network.lan_host_addresses(use_ipv4, use_ipv6, _host_extra_ranges.get())
+    return pc_direct_network.direct_host_addresses(use_ipv4, use_ipv6, _host_extra_ranges.get())
 
 
 def _import_aiortc() -> Any:

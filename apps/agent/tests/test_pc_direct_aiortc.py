@@ -319,8 +319,8 @@ async def test_control_and_screen_answers_offer_their_own_extra_ranges(
             control.accept_offer(offer.sdp), screen.answer(offer.sdp)
         )
 
-        assert hosts(control_sdp) == {"100.101.102.103"}
-        assert hosts(screen_sdp) == {"10.99.0.2"}
+        assert hosts(control_sdp) == {"192.168.1.2", "fd00::2", "10.1.1.5", "100.101.102.103"}
+        assert hosts(screen_sdp) == {"192.168.1.2", "fd00::2", "10.1.1.5", "10.99.0.2"}
     finally:
         await control.close()
         if screen.peer is not None:
