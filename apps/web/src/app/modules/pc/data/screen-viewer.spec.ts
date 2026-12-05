@@ -83,6 +83,17 @@ describe('parseViewerMessage', () => {
     });
   });
 
+  it('rejects invalid left or top even when x or y are present', () => {
+    for (const monitor of [
+      '{"id":1,"width":1920,"height":1080,"primary":true,"x":0,"left":100001}',
+      '{"id":1,"width":1920,"height":1080,"primary":true,"y":0,"top":1.5}',
+    ]) {
+      expect(() =>
+        parseViewerMessage(`{"k":"s.mon","monitors":[${monitor}]}`),
+      ).toThrow();
+    }
+  });
+
   it('reads the layout print the tap sends back, and an older PC without it', () => {
     const monitors = '[{"id":0,"width":1920,"height":1080,"primary":true}]';
     expect(parseViewerMessage(`{"k":"s.mon","monitors":${monitors},"layout":4294967295}`)).toEqual({
