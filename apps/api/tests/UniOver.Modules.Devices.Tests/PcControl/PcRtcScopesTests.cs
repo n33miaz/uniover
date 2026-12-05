@@ -239,6 +239,40 @@ public sealed class PcRtcScopesTests
     }
 
     [Fact]
+    public void ARecordedTvTotalStaysConsumedAcrossARetry()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-08T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+        var sessions = new PcRtcSessions(time);
+        var opened = sessions.Open(UserId, Guid.NewGuid(), "pc-casa", null, PcRtcScopes.Tv, TvId);
+        sessions.ClaimForAgent("pc-casa", opened.Id).Should().NotBeNull();
+        sessions.ClaimClosedTv("pc-casa", opened.Id).Should().NotBeNull();
+        sessions.CompleteClosedTv(opened.Id);
+        sessions.ReleaseClose(opened.Id);
+
+        sessions.ClaimForAgent("pc-casa", opened.Id).Should().NotBeNull();
+
+        sessions.ClaimClosedTv("pc-casa", opened.Id).Should().BeNull("a soma gravada não volta a valer na retentativa");
+    }
+
+    [Fact]
+    public void AnUnrecordedTvTotalKeepsItsOriginalExpiryAcrossARetry()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-08T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+        var sessions = new PcRtcSessions(time);
+        var opened = sessions.Open(UserId, Guid.NewGuid(), "pc-casa", null, PcRtcScopes.Tv, TvId);
+        sessions.ClaimForAgent("pc-casa", opened.Id).Should().NotBeNull();
+        sessions.ClaimClosedTv("pc-casa", opened.Id).Should().NotBeNull();
+        sessions.ReleaseClosedTv(opened.Id);
+        sessions.ReleaseClose(opened.Id);
+
+        time.Advance(PcRtcSessions.ClosedTvMemory - TimeSpan.FromSeconds(1));
+        sessions.ClaimForAgent("pc-casa", opened.Id).Should().NotBeNull();
+        time.Advance(TimeSpan.FromSeconds(2));
+
+        sessions.ClaimClosedTv("pc-casa", opened.Id).Should().BeNull("a soma não gravada expira no prazo original");
+    }
+
+    [Fact]
     public void AnotherPersonsChannelIsLiveOnlyWithinTheLifetimeOfAChannel_ASessionOlderThanThatIsADeadOne()
     {
         var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-11-08T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
