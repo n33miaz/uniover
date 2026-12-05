@@ -32,15 +32,17 @@ def test_stop_reason_text(moved: bool, reason: str | None, text: str) -> None:
 def test_handover_budget_is_capped_by_the_supervisor_deadline_but_never_below_one_second(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    now = 1_000_000.0
+    monkeypatch.setattr(time, "time", lambda: now)
     own = connection.HANDOVER_CONFIRM_SECONDS
     env = connection.HANDOVER_DEADLINE_ENV
     monkeypatch.delenv(env, raising=False)
     assert connection._handover_budget() == own
-    monkeypatch.setenv(env, str(time.time() + own + 1000))
+    monkeypatch.setenv(env, str(now + own + 1000))
     assert connection._handover_budget() == own
-    monkeypatch.setenv(env, str(time.time() + 1.5))
-    assert 1.0 < connection._handover_budget() <= 1.5 < own
-    monkeypatch.setenv(env, str(time.time() - 100))
+    monkeypatch.setenv(env, str(now + 1.5))
+    assert connection._handover_budget() == 1.5 < own
+    monkeypatch.setenv(env, str(now - 100))
     assert connection._handover_budget() == 1.0
 
 
