@@ -38,10 +38,10 @@ public static class DeviceAuth
     public const string KeyClaim = "agent_key";
 
     /// <summary>
-    /// Na rota de presença: a marca de revogações lida antes de validar o token. Uma revogação depois dela recusa o registro
-    /// da conexão.
+    /// Na rota de presença: o item do pedido com a <see cref="Ports.PresenceAdmission"/> começada antes de validar o token.
+    /// Uma revogação depois dela recusa o registro da conexão.
     /// </summary>
-    public const string PresenceAdmissionClaim = "presence_admission";
+    public const string PresenceAdmissionItem = "uniover.presence.admission";
 
     internal const string FailureItem = "uniover.device.failure";
     internal const string RevokedFailure = "revoked";

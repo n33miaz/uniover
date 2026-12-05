@@ -7,9 +7,9 @@ namespace UniOver.Modules.Devices.Ports;
 public interface IPresenceSessionHandler
 {
     /// <summary>
-    /// Lê a conexão até ela acabar. <paramref name="admissionMark"/> é a marca guardada na abertura, antes de validar o
-    /// token (a claim <see cref="Features.Agents.DeviceAuth.PresenceAdmissionClaim"/>); <paramref name="stopping"/> é o
+    /// Lê a conexão até ela acabar. <paramref name="admission"/> é a abertura começada antes de validar o token (o item
+    /// <see cref="Features.Agents.DeviceAuth.PresenceAdmissionItem"/> do pedido); <paramref name="stopping"/> é o
     /// desligamento da API.
     /// </summary>
-    Task RunAsync(IAgentSession session, long admissionMark, CancellationToken stopping);
+    Task RunAsync(IAgentSession session, PresenceAdmission admission, CancellationToken stopping);
 }

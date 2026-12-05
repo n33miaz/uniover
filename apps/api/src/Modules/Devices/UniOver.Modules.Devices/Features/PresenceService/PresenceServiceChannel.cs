@@ -17,11 +17,11 @@ internal sealed partial class PresenceServiceChannel(
     TimeProvider time,
     ILogger<PresenceServiceChannel> logger) : IPresenceSessionHandler
 {
-    public async Task RunAsync(IAgentSession session, long admissionMark, CancellationToken stopping)
+    public async Task RunAsync(IAgentSession session, PresenceAdmission admission, CancellationToken stopping)
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        if (!states.TryAttach(session, admissionMark, out var replaced))
+        if (!states.TryAttach(session, admission, out var replaced))
         {
             // O token foi retirado (ou o agente revogado) entre a validação e este registro.
             LogRevokedBeforeAttach(session.AgentId);

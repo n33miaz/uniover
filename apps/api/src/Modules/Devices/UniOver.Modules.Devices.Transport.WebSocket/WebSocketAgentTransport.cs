@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net.WebSockets;
 using System.Security.Claims;
 using System.Threading.Channels;
@@ -93,7 +92,8 @@ internal sealed class WebSocketAgentTransport(
 
         var slug = context.User.FindFirstValue(DeviceAuth.SlugClaim);
         if (slug is null
-            || !long.TryParse(context.User.FindFirstValue(DeviceAuth.PresenceAdmissionClaim), NumberStyles.None, CultureInfo.InvariantCulture, out var admissionMark))
+            || !context.Items.TryGetValue(DeviceAuth.PresenceAdmissionItem, out var item)
+            || item is not PresenceAdmission admission)
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
@@ -114,7 +114,7 @@ internal sealed class WebSocketAgentTransport(
 
         var presence = context.RequestServices.GetRequiredService<IPresenceSessionHandler>();
         await using var session = new WebSocketAgentSession(slug, socket, settings);
-        await presence.RunAsync(session, admissionMark, lifetime.ApplicationStopping);
+        await presence.RunAsync(session, admission, lifetime.ApplicationStopping);
     }
 
     /// <summary>

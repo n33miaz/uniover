@@ -15,6 +15,7 @@ using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.Tokens;
 using UniOver.Modules.Devices.Persistence;
+using UniOver.Modules.Devices.Ports;
 using UniOver.Modules.Devices.Security;
 
 namespace UniOver.IntegrationTests.Devices.Transport;
@@ -340,6 +341,30 @@ public sealed class PresenceServiceTests(PostgresFixture postgres)
         racer.Fired.Should().BeTrue("a retirada aconteceu depois da leitura do token e antes do registro da conexão");
         (await service.WaitForCloseAsync()).Status.Should().Be((WebSocketCloseStatus)4403);
         (await AgentRowAsync(app)).GetProperty("presence").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    /// <summary>
+    /// A abertura recusada solta a pendência no fim do pedido, e a registrada solta no registro, com a conexão ainda no
+    /// ar: nenhuma das duas deixa guardada uma revogação posterior.
+    /// </summary>
+    [Fact]
+    public async Task NeitherARefusedNorALiveConnection_KeepsLaterRevocations()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        var presence = await IssueAsync(app);
+        var states = app.App.Services.GetRequiredService<PresenceServiceStates>();
+
+        (await HandshakeAsync(app, "presence", "uo_prs_" + new string('A', 43))).Should().Be(HttpStatusCode.Unauthorized);
+        await using var service = await FakeAgent.ConnectPresenceAsync(app.Server, app.Agent.Slug, presence);
+        await TransportApp.WaitUntilAsync(() => states.TryGetSession(app.Agent.Slug, out _), "a conexão foi registrada");
+
+        await TransportApp.WaitUntilAsync(
+            () =>
+            {
+                states.CloseAsync("outro-pc", AgentCloseReason.Revoked, Ct).GetAwaiter().GetResult();
+                return states.TrackedRevocations == 0;
+            },
+            "nenhuma abertura ficou pendente");
     }
 
     /// <summary>Na primeira gravação, promove por outra conexão o pendente a token em uso (o primeiro uso do token novo).</summary>

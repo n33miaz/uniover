@@ -35,7 +35,10 @@ internal sealed class PresenceTokenAuthentication(
         }
 
         // Antes da leitura no banco: uma revogação que termine depois dela já conta como posterior a esta abertura.
-        var admissionMark = states.AdmissionMark();
+        // O fim do pedido solta a abertura em qualquer caminho que não chegue ao registro da conexão.
+        var admission = states.BeginAdmission();
+        Context.Response.RegisterForDispose(admission);
+        Context.Items[DeviceAuth.PresenceAdmissionItem] = admission;
         var client = Context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var result = await validator.ValidateAsync(token, client, Context.RequestAborted);
         switch (result.Check)
@@ -45,7 +48,6 @@ internal sealed class PresenceTokenAuthentication(
                     [
                         new Claim(DeviceAuth.SlugClaim, result.AgentId),
                         new Claim(DeviceAuth.KeyClaim, result.Id.ToString()),
-                        new Claim(DeviceAuth.PresenceAdmissionClaim, admissionMark.ToString(CultureInfo.InvariantCulture)),
                     ],
                     DeviceAuth.PresenceScheme);
                 return AuthenticateResult.Success(
