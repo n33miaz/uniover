@@ -49,9 +49,11 @@ _MAX_BYTES: Final = 4096
 # ERROR_SHARING_VIOLATION e ERROR_LOCK_VIOLATION: o arquivo está aberto por outro processo.
 _SHARING_ERRORS: Final = frozenset({32, 33})
 # Troca recusada porque alguém lê o arquivo (a bandeja, um antivírus): a gravação fica retida e
-# é repetida em segundo plano, sem segurar o laço do agente, por até 60 s enquanto a execução roda.
+# é repetida em segundo plano, sem segurar o laço do agente. Enquanto a execução roda ela não é
+# descartada: passados 60 s, as tentativas só ficam mais espaçadas.
 RETRY_PAUSE_SECONDS: Final = 0.25
 RETRY_SECONDS: Final = 60.0
+SLOW_RETRY_PAUSE_SECONDS: Final = 1.0
 # Depois do `end()` a thread da repetição segura o processo (e a pasta) até desistir. O supervisor
 # pede a saída 4 s depois da versão nova conectar e derruba a antiga 10 s depois do pedido
 # (`run-agent.ps1`); o `end()` vem no fim do encerramento, então sobra pouco desse prazo.
@@ -94,6 +96,7 @@ class RunState:
         sleep: Callable[[float], None] = time.sleep,
         retry_seconds: float = RETRY_SECONDS,
         exit_retry_seconds: float = EXIT_RETRY_SECONDS,
+        slow_pause_seconds: float = SLOW_RETRY_PAUSE_SECONDS,
     ) -> None:
         self._path = runtime / STATE_FILE
         self._stop_reason = runtime / STOP_REASON_FILE
@@ -116,6 +119,7 @@ class RunState:
         self._sleep = sleep
         self._retry_attempts = _attempts(retry_seconds)
         self._exit_attempts = _attempts(exit_retry_seconds)
+        self._slow_pause = slow_pause_seconds
         # O registro que este escopo encontrou ao subir: o da execução anterior, que ele substitui.
         # Leitura recusada ao subir: a anterior é desconhecida e vale a primeira leitura que der.
         self._displaced: tuple[object, object, object] | None = None
@@ -243,14 +247,25 @@ class RunState:
             # Se chegou um estado mais novo enquanto este era gravado, a volta seguinte o grava.
 
     def _retry_unsaved(self) -> None:
+        slowed = False
         while True:
+            # Sem a thread principal o processo está saindo, com ou sem `end()`: esta thread não é
+            # daemon e não pode segurá-lo além do prazo de saída.
+            leaving = not threading.main_thread().is_alive()
             with self._lock:
-                if self._attempts_left <= 0:
+                if leaving:
+                    self._attempts_left = min(self._attempts_left, self._exit_attempts)
+                slow = self._attempts_left <= 0
+                if slow and (leaving or self._ended):
                     self._unsaved = None
                     self._writing = False
                     break
-                self._attempts_left -= 1
-            self._sleep(RETRY_PAUSE_SECONDS)
+                if not slow:
+                    self._attempts_left -= 1
+            if slow and not slowed:
+                slowed = True
+                _log.warning("rastro da execução ainda preso por outro processo; sigo tentando")
+            self._sleep(self._slow_pause if slow else RETRY_PAUSE_SECONDS)
             if self._save_pending():
                 return
         _log.warning("não consegui gravar o rastro da execução: arquivo preso por outro processo")
@@ -330,7 +345,8 @@ class RunState:
             return
         with self._lock:
             self._ended = True
-            self._attempts_left = min(self._attempts_left, self._exit_attempts)
+            # Vale também para a repetição que já passou da janela e ficou sem contagem.
+            self._attempts_left = self._exit_attempts
         data = self._load()
         if data and data.get("run") != self._run:
             # O registro é de outra execução (ou o desta nunca chegou ao arquivo): não cabe a esta
