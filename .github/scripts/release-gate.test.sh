@@ -10,19 +10,30 @@ failures=0
 total=0
 
 # A Nightly e o commit vêm da API do GitHub: um `gh` falso no PATH responde com os arquivos de $fixtures.
-# Sem arquivo do commit, a API "falha"; sem arquivo de execuções, a lista vem vazia.
+# Sem arquivo do commit, a API "falha"; sem execuções, a lista vem vazia; uma execução sem arquivo de jobs só tem o job plan.
+# O filtro por head_sha existe só para rodar a versão anterior do gate (GATE=...) contra os mesmos casos.
 work="$(mktemp -d)"
-trap 'rm -f "$work"/bin/gh "$work"/fixtures/*.json; rmdir "$work"/bin "$work"/fixtures "$work"' EXIT
+trap 'rm -f "$work"/bin/gh "$work"/fixtures/*.json "$work"/fixtures/*.tmp; rmdir "$work"/bin "$work"/fixtures "$work"' EXIT
 mkdir -p "$work/bin" "$work/fixtures"
 fixtures="$work/fixtures"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = api ] || exit 2
+runs="$FIXTURES/runs.json"
+[ -f "$runs" ] || echo '{"workflow_runs":[]}' > "$runs"
 case "$2" in
   repos/*/commits/*) cat "$FIXTURES/commit-${2##*/}.json" 2> /dev/null || exit 1 ;;
+  repos/*/actions/workflows/nightly.yml/runs\?event=*)
+    event="${2#*event=}"
+    jq --arg e "${event%%&*}" '{workflow_runs: [.workflow_runs[] | select(.event == $e)]}' "$runs"
+    ;;
   repos/*/actions/workflows/nightly.yml/runs\?head_sha=*)
     sha="${2#*head_sha=}"
-    cat "$FIXTURES/runs-${sha%%&*}.json" 2> /dev/null || echo '{"total_count":0,"workflow_runs":[]}'
+    jq --arg s "${sha%%&*}" '{workflow_runs: [.workflow_runs[] | select(.head_sha == $s)]}' "$runs"
+    ;;
+  repos/*/actions/runs/*/jobs*)
+    id="${2#*/runs/}"
+    cat "$FIXTURES/jobs-${id%%/*}.json" 2> /dev/null || echo '{"jobs":[{"name":"plan"}]}'
     ;;
   *) exit 2 ;;
 esac
@@ -31,6 +42,10 @@ chmod +x "$work/bin/gh"
 
 REL=1111111111111111111111111111111111111111
 PARENT=2222222222222222222222222222222222222222
+OTHER=4444444444444444444444444444444444444444
+MAIN=9999999999999999999999999999999999999999
+RUN_HEAD="$MAIN"
+run_seq=0
 VERSION_FILES=$'VERSION\nmodules.json\nCHANGELOG.md\napps/web/package.json\napps/web/package-lock.json\napps/agent/pyproject.toml\napps/agent/uv.lock\napps/api/Directory.Build.props'
 
 # commit_fixture <pais separados por espaço> <arquivos...>: o commit $REL como a API o devolve.
@@ -41,18 +56,32 @@ commit_fixture() {
     --args "$@" > "$fixtures/commit-$REL.json"
 }
 
-# runs_fixture <sha> <criação|evento|status|conclusão>...: as execuções da Nightly com head_sha <sha>.
+# runs_fixture <commit testado ou -> <criação|evento|status|conclusão>...: execuções da Nightly que testaram <commit>.
+# O head_sha da execução é $RUN_HEAD (no horário é o da main, não o testado). Com `-` a execução não tem o job do commit
+# testado, como as de antes da mudança no nightly.yml.
 runs_fixture() {
-  local sha="$1"
+  local tested="$1" row created event status conclusion
   shift
-  printf '%s\n' "$@" | jq -R -s --arg sha "$sha" '{workflow_runs: (split("\n") | map(select(. != "") | split("|")
-    | {created_at: .[0], event: .[1], status: .[2], conclusion: (if .[3] == "" then null else .[3] end), head_sha: $sha,
-       html_url: ("https://github.com/o/r/actions/runs/" + .[0])}))}' > "$fixtures/runs-$sha.json"
+  [ -f "$fixtures/runs.json" ] || echo '{"workflow_runs":[]}' > "$fixtures/runs.json"
+  # Substitui as execuções que já testaram este commit (o caso comum de reset_fixtures põe uma verde no pai).
+  jq --arg t "$tested" '.workflow_runs |= map(select(.tested != $t))' "$fixtures/runs.json" > "$fixtures/runs.tmp" &&
+    mv "$fixtures/runs.tmp" "$fixtures/runs.json"
+  for row in "$@"; do
+    IFS='|' read -r created event status conclusion <<< "$row"
+    run_seq=$((run_seq + 1))
+    jq --arg c "$created" --arg e "$event" --arg s "$status" --arg k "$conclusion" --arg h "$RUN_HEAD" --arg t "$tested" --argjson id "$run_seq"       '.workflow_runs += [{created_at: $c, id: $id, event: $e, status: $s, conclusion: (if $k == "" then null else $k end),
+        head_sha: $h, tested: $t, html_url: ("https://github.com/o/r/actions/runs/" + ($id | tostring))}]'       "$fixtures/runs.json" > "$fixtures/runs.tmp" && mv "$fixtures/runs.tmp" "$fixtures/runs.json"
+    if [ "$tested" = "-" ]; then
+      echo '{"jobs":[{"name":"plan"},{"name":"agent-full"}]}' > "$fixtures/jobs-$run_seq.json"
+    else
+      jq -n --arg t "$tested" '{jobs: [{name: "plan"}, {name: ("tested commit " + $t)}, {name: "agent-full"}]}'         > "$fixtures/jobs-$run_seq.json"
+    fi
+  done
 }
 
 # reset_fixtures: o caso comum, um release que só muda a versão e com a Nightly verde no pai.
 reset_fixtures() {
-  rm -f "$fixtures"/*.json
+  rm -f "$fixtures"/*.json "$fixtures"/*.tmp
   # shellcheck disable=SC2086
   commit_fixture "$PARENT" $VERSION_FILES
   runs_fixture "$PARENT" '2026-12-04T03:07:35Z|workflow_dispatch|completed|success'
@@ -177,7 +206,7 @@ reset_fixtures
 runs_fixture "$PARENT" '2026-12-04T03:07:35Z|schedule|completed|cancelled'
 nightly false 'Nightly cancelada no pai não publica'
 reset_fixtures
-rm -f "$fixtures/runs-$PARENT.json"
+rm -f "$fixtures/runs.json"
 nightly false 'sem execução da Nightly não publica'
 reset_fixtures
 runs_fixture "$PARENT" '2026-12-04T03:07:35Z|workflow_dispatch|in_progress|'
@@ -190,7 +219,7 @@ reset_fixtures
 runs_fixture "$REL" '2026-12-04T05:00:00Z|workflow_dispatch|completed|failure'
 nightly false 'Nightly vermelha no release, mais nova que a verde no pai, não publica'
 reset_fixtures
-rm -f "$fixtures/runs-$PARENT.json"
+rm -f "$fixtures/runs.json"
 runs_fixture "$REL" '2026-12-04T05:00:00Z|schedule|completed|success'
 nightly true 'Nightly verde no próprio release publica'
 reset_fixtures
@@ -206,6 +235,33 @@ reset_fixtures
 # shellcheck disable=SC2086
 commit_fixture "$PARENT 3333333333333333333333333333333333333333" $VERSION_FILES
 nightly false 'commit com dois pais não usa a Nightly do pai'
+# O head_sha da execução não diz o que foi testado: no horário é o da main e o checkout é o da develop.
+reset_fixtures
+rm -f "$fixtures/runs.json"
+runs_fixture "$PARENT" '2026-12-04T06:10:00Z|schedule|completed|success'
+nightly true 'agendada com head_sha da main que testou o pai publica'
+reset_fixtures
+rm -f "$fixtures/runs.json"
+RUN_HEAD="$REL" runs_fixture "$OTHER" '2026-12-04T06:10:00Z|schedule|completed|success'
+nightly false 'head_sha igual ao release, mas o commit testado é outro, não publica'
+reset_fixtures
+rm -f "$fixtures/runs.json"
+RUN_HEAD="$PARENT" runs_fixture "$OTHER" '2026-12-04T06:10:00Z|workflow_dispatch|completed|success'
+nightly false 'head_sha igual ao pai, mas o commit testado é outro, não publica'
+reset_fixtures
+rm -f "$fixtures/runs.json"
+RUN_HEAD="$REL" runs_fixture - '2026-12-04T06:10:00Z|schedule|completed|success'
+nightly false 'verde sem a informação do commit testado é não verificada e não publica'
+reset_fixtures
+runs_fixture "$OTHER" '2026-12-04T07:00:00Z|schedule|completed|failure'
+nightly true 'execução mais nova vermelha em outro commit não bloqueia a verde do pai'
+reset_fixtures
+runs_fixture - '2026-12-04T07:00:00Z|schedule|completed|success'
+nightly true 'execução mais nova sem commit testado é ignorada e a verde do pai vale'
+reset_fixtures
+runs_fixture "$REL" '2026-12-04T07:00:00Z|schedule|completed|failure'
+nightly false 'execução mais nova vermelha que testou o release bloqueia a verde do pai'
+
 reset_fixtures
 rm -f "$fixtures/commit-$REL.json"
 nightly false 'falha da API ao ler o commit não publica'

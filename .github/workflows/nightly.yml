@@ -9,6 +9,11 @@ name: Nightly
 # checkout explícito da `develop` (a produção). Em `workflow_dispatch` e no PR vale o commit da própria execução.
 # O PR só dispara esta rodada quando muda este arquivo ou as listas de partes que ela usa (e confere que a rodada funciona).
 #
+# Commit testado: o job `tested commit <sha>` leva o sha fixado pelo plan no nome; o gate do Deploy (release-gate.sh) só
+# aceita uma execução cujo commit testado é o candidato à publicação. O horário usa ESTE arquivo como está na `main`:
+# enquanto a `main` não tiver o job, as execuções agendadas não dizem o que testaram e o gate as trata como não
+# verificadas (falha fechado). Nesse caso, ou depois de mudar o job, rode a Nightly por `workflow_dispatch` na `develop`.
+#
 # Falha: o job notify abre (ou comenta) a issue "Rodada noturna falhou" mencionando o dono, o mesmo canal do deploy.yml
 # (a menção gera notificação e e-mail), e a primeira rodada inteira verde a comenta e a fecha. O PR não abre issue.
 on:
@@ -68,6 +73,18 @@ jobs:
   # compartilhado custaria mais (subir e baixar ~100 MB por parte) do que os ~50 s que cada parte gasta compilando.
   # TV e Devices já foram uma parte só (~920 testes, ~24 min somados no GitHub) e batiam no teto de 20 min em toda rodada;
   # hoje são três de tamanho parecido (~7 a 10 min de teste cada): tv, pc-control e o resto de devices.
+  # Publica o commit testado no NOME de um job, que o gate do Deploy lê pela API de jobs da execução. O head_sha da
+  # execução não serve: no horário ele é o da main, e o checkout é o da develop. Roda mesmo se os outros jobs falharem
+  # (a execução vermelha também precisa dizer que commit era), mas não sem o plan, que fixa o sha.
+  tested-commit:
+    name: tested commit ${{ needs.plan.outputs.sha }}
+    needs: plan
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Commit testado por esta rodada ${{ needs.plan.outputs.sha }}"
+
   api:
     name: api (${{ matrix.name }})
     needs: plan

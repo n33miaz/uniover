@@ -1,6 +1,6 @@
 # 0019. Fluxo de produção pela `develop`
 
-- **Status:** Aceito
+- **Status:** Aceito (gate de release atualizado em 0029)
 - **Data:** 23/11/2026
 - **Substitui:** [ADR 0013](0013-fluxo-de-git.md)
 
@@ -21,7 +21,7 @@ produção, enquanto entregas sem incremento de versão podem ser integradas par
   [Nightly](../.github/workflows/nightly.yml) no commit que está na ponta da `develop`. Confira o SHA
   fixado pela rodada. Na execução manual, selecione `develop`. Quando o agendamento está disponível na
   branch padrão, o workflow programado faz checkout explícito da `develop`. A confirmação da Nightly
-  é uma etapa operacional anterior ao PR de versão, e o `gate` do Deploy a exige de novo antes de publicar.
+  é uma etapa operacional anterior ao PR de versão.
 - No PR de versão, use o [script de versão](../scripts/release-version.mjs) para incrementar o SemVer em
   [`VERSION`](../VERSION) no nível `patch`, `minor` ou `major`, conforme a mudança. A preparação sincroniza
   os metadados do web, do agente e da API, atualiza as versões dos módulos afetados em
@@ -31,14 +31,7 @@ produção, enquanto entregas sem incremento de versão podem ser integradas par
 - O [Deploy](../.github/workflows/deploy.yml) só segue no merge de versão: o job `gate` confere se o
   assunto (primeira linha) do commit de head do push é exatamente `chore: release x.y.z`. Nos outros merges ele encerra
   a execução com sucesso, sem migrar, publicar nem notificar. A execução manual (`workflow_dispatch`,
-  inclusive o ensaio do alerta) passa sempre pelo `gate`. Antes de liberar uma publicação, por push ou
-  manual, o `gate` consulta a API do GitHub com o `GITHUB_TOKEN` (`actions: read`): a execução mais recente
-  da Nightly no commit publicado precisa ter terminado com sucesso. Quando o commit tem um pai só e mexe
-  apenas nos arquivos que `release-version.mjs --prepare` escreve (`--files` lista esses arquivos), uma
-  execução no pai também vale, e a mais recente entre os dois decide. Execuções de `pull_request` não
-  contam. Sem execução, ou com a mais recente vermelha, cancelada ou em andamento, o `gate` falha com o SHA
-  e o link, e o notify abre a issue de publicação. Para retomar, espere ou rode a Nightly no commit indicado
-  e reexecute o Deploy. O ensaio do alerta não consulta a Nightly, porque não publica. Como segunda proteção, se `VERSION` coincide
+  inclusive o ensaio do alerta) passa sempre pelo `gate`. Como segunda proteção, se `VERSION` coincide
   com a maior tag `v*` e ela aponta para outro commit, o workflow encerra com sucesso, sem publicar
   nem migrar o banco. Para uma publicação, `version` roda `--verify` antes das
   migrações. A versão precisa superar a maior tag de versão. A igualdade é permitida para republicar o
