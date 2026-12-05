@@ -90,10 +90,11 @@ export function parseViewerMessage(text: string): ScreenViewerMessage {
             throw new Error('monitor inválido');
           }
           x = entry['x'];
-        } else if (entry['left'] !== undefined) {
-          if (!whole(entry['left'], -MAX_COORD, MAX_COORD)) {
-            throw new Error('monitor inválido');
-          }
+        }
+        if (entry['left'] !== undefined) {
+          if (!whole(entry['left'], -MAX_COORD, MAX_COORD)) throw new Error('monitor inválido');
+        }
+        if (entry['x'] === undefined && entry['left'] !== undefined) {
           x = entry['left'];
         }
 
@@ -103,10 +104,11 @@ export function parseViewerMessage(text: string): ScreenViewerMessage {
             throw new Error('monitor inválido');
           }
           y = entry['y'];
-        } else if (entry['top'] !== undefined) {
-          if (!whole(entry['top'], -MAX_COORD, MAX_COORD)) {
-            throw new Error('monitor inválido');
-          }
+        }
+        if (entry['top'] !== undefined) {
+          if (!whole(entry['top'], -MAX_COORD, MAX_COORD)) throw new Error('monitor inválido');
+        }
+        if (entry['y'] === undefined && entry['top'] !== undefined) {
           y = entry['top'];
         }
 
