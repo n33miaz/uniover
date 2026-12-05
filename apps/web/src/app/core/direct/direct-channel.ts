@@ -540,6 +540,7 @@ export class DirectChannel {
           this.lastStalledRetryAt = Number.NEGATIVE_INFINITY;
           this.clearBackoff();
           this.offerRefusal.set(null);
+          this.openFailure.set(null);
           this.teardown('account', { quiet: true });
         }
         this.evaluate();
@@ -607,7 +608,11 @@ export class DirectChannel {
 
   /** A tela da TV diz qual TV quer controlar pelo canal e se ela pode agora; o canal abre (ou refaz) com o escopo da TV. */
   setTvTarget(target: DirectTvTarget | null): void {
-    if (this.link !== null && this.link.tvId !== (target?.tvId ?? null)) {
+    if (
+      this.link !== null &&
+      this.link.requested.has('tv') &&
+      this.link.tvId !== (target?.tvId ?? null)
+    ) {
       this.takePendingRetry(this.account, this.link);
     }
     this.tvTarget.set(target);
@@ -702,6 +707,8 @@ export class DirectChannel {
       this.takePendingRetry(this.account, this.link);
       this.refused = false;
       this.offerRefusal.set(null);
+      // A recusa do PC já não segura a TV que sobrou: reavalia a demanda dela (um canal já aberto fica como está).
+      this.evaluate();
     }
     if (this.wanted) return;
     this.cleanup?.();
@@ -911,14 +918,12 @@ export class DirectChannel {
       };
       this.link = link;
       this.listen(link);
+      stage = 'local-offer';
       await connection.setLocalDescription(await connection.createOffer());
       await gatherDirectIce(connection);
       if (this.link !== link || this.session.accountId() !== account) return;
       const sdp = connection.localDescription?.sdp;
-      if (!sdp) {
-        stage = 'local-offer';
-        throw new Error('sem oferta');
-      }
+      if (!sdp) throw new Error('sem oferta');
       stage = 'offer';
       const answer = await this.signaling.offer(sdp, {
         scopes: [...desired],
@@ -1003,8 +1008,8 @@ export class DirectChannel {
 
   /**
    * Único lugar que zera o pedido de nova tentativa feito durante a negociação. Devolve se ele ainda vale: mesma conta, sem
-   * revogação nem suspensão, PC aberto e, havendo canal, ele é o atual (ou já caiu) e segue da mesma TV. Quem só quer descartar
-   * o pedido ignora o resultado.
+   * revogação nem suspensão, PC aberto e, havendo canal, ele é o atual (ou já caiu) e, se
+   * pediu a TV, segue da mesma TV. Quem só quer descartar o pedido ignora o resultado.
    */
   private takePendingRetry(account: string | null, link: Link | null): boolean {
     const pending = this.retryPending;
@@ -1017,7 +1022,7 @@ export class DirectChannel {
       this.owners.has('pc') &&
       (link === null ||
         ((this.link === null || this.link === link) &&
-          link.tvId === (this.tvTarget()?.tvId ?? null)))
+          (!link.requested.has('tv') || link.tvId === (this.tvTarget()?.tvId ?? null))))
     );
   }
 
@@ -1257,6 +1262,19 @@ export class DirectChannel {
       waiting.reject(new HttpErrorResponse({ status: 504 }));
     }
     this.pending.clear();
+    // A abertura encerrada pelo `bye` `revoked` do agente não passa pelo `catch` do `connect` (o link já saiu): a causa da
+    // falha de abertura sai aqui, na hora em que o canal fechou.
+    if (reason === 'revoked' && !wasOpen && this.connecting) {
+      if (link.requested.has('pc') && this.owners.has('pc')) {
+        this.openFailure.set('access-lost');
+        this.telemetry.record({
+          kind: 'command-failure',
+          module: 'pc',
+          code: 'direct.access-lost',
+          transport: 'direct',
+        });
+      }
+    }
     // O uso do canal que ainda não foi contado à API sai agora, com a sessão que fecha.
     this.usage.flush({ ended: link.sessionId, keepalive: options.keepalive === true });
     // O agente rotula como "falha" o canal que o par fecha: o motivo daqui (`hidden`, `stopped`, `stalled`...) vai antes.
