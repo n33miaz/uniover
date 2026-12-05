@@ -191,14 +191,14 @@ def test_cache_round_trip_for_png_and_webp(tmp_path: Path) -> None:
     assert cache.load("com.a.b", 3) == CachedIcon(AppIcon("image/png", png_bytes()))
     cache.store("com.c.d", 1, AppIcon("image/webp", webp_bytes()))
     assert cache.load("com.c.d", 1) == CachedIcon(AppIcon("image/webp", webp_bytes()))
-    assert (tmp_path / "icons" / "com.a.b-3.r3.png").is_file()
+    assert (tmp_path / "icons" / "com.a.b-3.r4.png").is_file()
 
 
 def test_the_no_icon_marker_is_remembered(tmp_path: Path) -> None:
     cache = FileIconCache(tmp_path)
     cache.store("com.a.b", 3, None)
     assert cache.load("com.a.b", 3) == CachedIcon(None)
-    assert (tmp_path / "com.a.b-3.r3.none").is_file()
+    assert (tmp_path / "com.a.b-3.r4.none").is_file()
 
 
 def test_a_new_version_deletes_the_old_files_of_that_package_only(tmp_path: Path) -> None:
@@ -207,8 +207,8 @@ def test_a_new_version_deletes_the_old_files_of_that_package_only(tmp_path: Path
     cache.store("com.a.b2", 1, AppIcon("image/png", png_bytes()))
     cache.store("com.a.b", 2, AppIcon("image/webp", webp_bytes()))
     assert sorted(path.name for path in tmp_path.iterdir()) == [
-        "com.a.b-2.r3.webp",
-        "com.a.b2-1.r3.png",
+        "com.a.b-2.r4.webp",
+        "com.a.b2-1.r4.png",
     ]
     assert cache.load("com.a.b", 1) is None
 
@@ -217,7 +217,7 @@ def test_same_version_with_another_type_replaces_the_entry(tmp_path: Path) -> No
     cache = FileIconCache(tmp_path)
     cache.store("com.a.b", 1, AppIcon("image/png", png_bytes()))
     cache.store("com.a.b", 1, None)
-    assert [path.name for path in tmp_path.iterdir()] == ["com.a.b-1.r3.none"]
+    assert [path.name for path in tmp_path.iterdir()] == ["com.a.b-1.r4.none"]
 
 
 def test_entries_written_by_an_older_selection_rule_are_ignored_and_then_replaced(
@@ -227,14 +227,19 @@ def test_entries_written_by_an_older_selection_rule_are_ignored_and_then_replace
     # Nada disso pode valer: o app tem de ser resolvido de novo pela regra atual.
     (tmp_path / "com.cnvs.apptv-50.png").write_bytes(png_bytes(32, 18))
     (tmp_path / "com.a.b-7.none").write_bytes(b"")
+    # Idem o "sem ícone" de quando só imagem quadrada valia.
+    (tmp_path / "com.c.d-9.r3.none").write_bytes(b"")
     cache = FileIconCache(tmp_path)
+    assert cache.load("com.c.d", 9) is None
+    cache.store("com.c.d", 9, None)
     assert cache.load("com.cnvs.apptv", 50) is None
     assert cache.load("com.a.b", 7) is None
     cache.store("com.cnvs.apptv", 50, AppIcon("image/webp", webp_bytes(192)))
     cache.store("com.a.b", 7, None)
     assert sorted(path.name for path in tmp_path.iterdir()) == [
-        "com.a.b-7.r3.none",
-        "com.cnvs.apptv-50.r3.webp",
+        "com.a.b-7.r4.none",
+        "com.c.d-9.r4.none",
+        "com.cnvs.apptv-50.r4.webp",
     ]
 
 
@@ -267,7 +272,7 @@ def test_a_cache_folder_that_cannot_be_written_only_logs(
 def test_an_unreadable_cache_file_is_treated_as_missing(tmp_path: Path) -> None:
     cache = FileIconCache(tmp_path)
     cache.store("com.a.b", 1, AppIcon("image/png", png_bytes()))
-    target = tmp_path / "com.a.b-1.r3.png"
+    target = tmp_path / "com.a.b-1.r4.png"
     target.chmod(0)
     try:
         if os.access(target, os.R_OK):

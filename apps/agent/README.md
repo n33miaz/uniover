@@ -1204,9 +1204,12 @@ Com o `aapt2` do Android SDK no PC, a lista de apps (`tv.apps.v2`) leva o ícone
 APK pelo ADB (sem a trava dos comandos curtos), lê só a imagem de dentro dele e a manda em `data:` URI. Sem
 `aapt2` a lista segue sem ícones. Regras da escolha:
 
-- **Só ícone quadrado.** Largura igual à altura, PNG ou WebP, até 32 KB: a tela mostra azulejos quadrados. O
-  `banner` 16:9 do lançador da TV **nunca** é usado. App sem imagem quadrada fica sem ícone (a tela mostra a
-  inicial) e o motivo vai ao log em `INFO` (`app <pacote> ficou sem ícone: ...`), sem o conteúdo da imagem.
+- **Quadrado primeiro.** PNG ou WebP, até 32 KB. A imagem com largura igual à altura tem preferência, porque a
+  tela mostra azulejos quadrados. Sem nenhuma em nenhum APK, vale a imagem não quadrada que o app declara como
+  ícone (a tela a corta no centro). O `banner` 16:9 do lançador da TV **nunca** é candidato. App sem imagem
+  utilizável fica sem ícone (a tela mostra a inicial) e o motivo vai ao log em `INFO`
+  (`app <pacote> ficou sem ícone: ...`), sem o conteúdo da imagem.
+  Nas TVs Samsung vale a imagem PNG ou WebP que a própria TV entrega, quadrada ou não.
 - **Onde procurar.** Nas linhas `application-icon-*` do `aapt2 dump badging`. Ícone adaptativo (XML), que a tela
   não desenha, quase sempre traz o ícone legado em PNG/WebP no **mesmo recurso**, e ele só aparece em
   `aapt2 dump resources` (pedido só quando o `badging` não deu uma imagem quadrada). As camadas do adaptativo
@@ -1214,9 +1217,9 @@ APK pelo ADB (sem a trava dos comandos curtos), lê só a imagem de dentro dele 
   PNG/WebP, achada pela referência do próprio XML (`aapt2 dump xmltree --file <xml>`), sem o fundo (não há
   biblioteca para compor): a tela apara a margem transparente e, se a tinta for clara, põe um fundo escuro.
   Camada em vetor (como a do lançador do UniOver) deixa o app sem ícone, com o motivo no log.
-- **Tamanho padronizado.** Não há biblioteca de imagem para reduzir; por isso, entre as imagens quadradas do APK
-  que cabem no teto, vale a **maior de até 192 px** de lado (o ícone de lançador `xxxhdpi`). Se todas passam de
-  192 px, vale a menor delas.
+- **Tamanho padronizado.** Não há biblioteca de imagem para reduzir; por isso, entre as imagens do mesmo formato
+  (quadradas ou não) que cabem no teto, vale a **maior de até 192 px** no maior lado (o ícone de lançador
+  `xxxhdpi`). Se todas passam de 192 px, vale a menor delas.
 - **APK dividido.** O ícone sai do `base.apk` (ou do único APK de um app de sistema). Só se o principal não tiver a
   imagem o agente olha o APK de densidade (`split_config.<densidade>.apk`); os de idioma e de arquitetura não são
   copiados.

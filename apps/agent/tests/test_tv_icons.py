@@ -141,11 +141,11 @@ def test_validate_icon_refuses_empty_unknown_and_too_big() -> None:
     assert validate_icon(exact) is not None
 
 
-def test_validate_icon_refuses_anything_that_is_not_square() -> None:
-    assert validate_icon(png_bytes(320, 180)) is None
-    assert validate_icon(png_bytes(180, 320)) is None
-    assert validate_icon(webp_bytes(320, 180)) is None
-    # Sem cabeçalho legível não há como provar que é quadrado: não é publicado.
+def test_validate_icon_accepts_non_square_images_and_refuses_unreadable_headers() -> None:
+    for data in (png_bytes(320, 180), png_bytes(180, 320)):
+        assert validate_icon(data) == AppIcon("image/png", data)
+    assert validate_icon(webp_bytes(320, 180)) == AppIcon("image/webp", webp_bytes(320, 180))
+    # Sem cabeçalho legível não há como conferir a imagem: não é publicada.
     assert validate_icon(b"RIFF\x00\x00\x00\x00WEBP" + b"\x00" * 30) is None
 
 
@@ -180,6 +180,16 @@ async def test_the_banner_is_never_published_as_an_icon(
         " nem camada da frente em PNG/WebP"
     ) in caplog.text
     assert rig.scratch.leftovers() == []
+
+
+async def test_an_adaptive_app_with_only_a_non_square_legacy_image_gets_it(rig: Rig) -> None:
+    for key in rig.cinevs_members():
+        if key[1] != "res/sK.webp":
+            del rig.inspector.members[key]
+    wide = webp_bytes(32, 18)
+    rig.inspector.members[(b"apk-cinevs", "res/sK.webp")] = wide
+    assert await rig.resolver.resolve(CINEVS, 50) == AppIcon("image/webp", wide)
+    assert "res/Ec.png" not in rig.inspector.read
 
 
 async def test_the_legacy_image_wins_and_the_foreground_layer_is_not_even_looked_up(
@@ -221,17 +231,22 @@ async def test_an_unreadable_adaptive_xml_only_skips_the_foreground_layer(rig: R
     assert rig.scratch.leftovers() == []
 
 
-async def test_a_non_square_launcher_image_is_rejected_and_the_reason_is_logged(
+async def test_without_a_square_the_declared_icon_of_the_tv_app_is_still_published(
     rig: Rig, caplog: pytest.LogCaptureFixture
 ) -> None:
-    for name in PLAYER_CANDIDATES:
-        rig.inspector.members[(b"apk-player", name)] = png_bytes(320, 180)
-    with caplog.at_level(logging.INFO):
-        assert await rig.resolver.resolve(PLAYER, 7) is None
-    assert rig.cache.entries == {(PLAYER, 7): None}
-    assert f"{PLAYER} ficou sem ícone: só há imagem não quadrada (4 de 4 testadas)" in caplog.text
+    wide = png_bytes(32, 18)
+    rig.inspector.members[(b"apk-player", PLAYER_CANDIDATES[0])] = wide
+    pub = Pub(rig)
+    pub.publisher.request([AppEntry(PLAYER, "Player")])
+    with caplog.at_level(logging.DEBUG):
+        await pub.settle()
+    assert [icon_of(message["body"]["apps"][0]) for message in pub.v2()] == [wide]
+    assert rig.source.pulled == [PLAYER_BASE]
+    assert f"ícone de {PLAYER}: {PLAYER_CANDIDATES[0]}, 32x18, {len(wide)} bytes" in caplog.text
     # A imagem em si nunca vai para o registro.
-    assert base64.b64encode(png_bytes(320, 180)).decode() not in caplog.text
+    assert base64.b64encode(wide).decode() not in caplog.text
+    # Do cache em diante ela vale como qualquer ícone: o APK não é copiado de novo.
+    assert rig.resolver.cached(PLAYER, 7) == CachedIcon(AppIcon("image/png", wide))
 
 
 async def test_a_square_image_wins_over_a_non_square_one_listed_before_it(rig: Rig) -> None:
@@ -327,16 +342,6 @@ async def test_a_cache_hit_does_not_touch_the_tv(rig: Rig) -> None:
     cached = rig.resolver.cached(CINEVS, 50)
     assert cached == CachedIcon(AppIcon("image/webp", CINEVS_ICON))
     assert rig.source.pulled == []
-
-
-async def test_a_banner_kept_in_the_cache_by_the_old_rule_counts_as_never_downloaded(
-    rig: Rig,
-) -> None:
-    rig.cache.entries[(CINEVS, 50)] = AppIcon("image/png", png_bytes(320, 180))
-    assert rig.resolver.cached(CINEVS, 50) is None
-    # Resolvido de novo, o ícone quadrado substitui o banner.
-    assert await rig.resolver.resolve(CINEVS, 50) == AppIcon("image/webp", CINEVS_ICON)
-    assert rig.cache.entries == {(CINEVS, 50): AppIcon("image/webp", CINEVS_ICON)}
 
 
 async def test_a_new_version_misses_the_cache_and_replaces_the_old_entry(rig: Rig) -> None:
@@ -436,6 +441,24 @@ async def test_density_splits_are_all_tried_and_a_square_in_a_later_one_still_co
     rig.inspector.members[(b"split-hdpi", PLAYER_CANDIDATES[2])] = only_square
     assert await rig.resolver.resolve(PLAYER, 7) == AppIcon("image/png", only_square)
     assert rig.source.pulled == [PLAYER_BASE, xxhdpi, hdpi]
+
+
+async def test_a_square_in_a_split_wins_over_a_non_square_image_in_the_base(rig: Rig) -> None:
+    rig.source.paths[PLAYER] = [PLAYER_BASE, PLAYER_SPLIT]
+    rig.source.apks[PLAYER_SPLIT] = b"split-xxhdpi"
+    rig.inspector.members[(b"apk-player", PLAYER_CANDIDATES[0])] = png_bytes(32, 18)
+    square = png_bytes(5, 5)
+    rig.inspector.members[(b"split-xxhdpi", PLAYER_CANDIDATES[1])] = square
+    assert await rig.resolver.resolve(PLAYER, 7) == AppIcon("image/png", square)
+
+
+async def test_a_non_square_image_found_only_in_a_split_is_used(rig: Rig) -> None:
+    rig.source.paths[PLAYER] = [PLAYER_BASE, PLAYER_SPLIT]
+    rig.source.apks[PLAYER_SPLIT] = b"split-xxhdpi"
+    del rig.inspector.members[(b"apk-player", PLAYER_CANDIDATES[0])]
+    wide = png_bytes(32, 18)
+    rig.inspector.members[(b"split-xxhdpi", PLAYER_CANDIDATES[1])] = wide
+    assert await rig.resolver.resolve(PLAYER, 7) == AppIcon("image/png", wide)
 
 
 # --- APKs divididos: o ícone sai do `base.apk` --------------------------------------------------

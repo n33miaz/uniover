@@ -21,8 +21,8 @@ class IconToolError(Exception):
 class AppIcon:
     """Imagem pronta para a API: `mime` (`image/png` ou `image/webp`) e os bytes.
 
-    O núcleo só publica imagem **quadrada** (largura igual à altura) e dentro do teto do contrato:
-    o que vem do cache em disco é conferido de novo antes de seguir para a mensagem.
+    O núcleo só publica PNG ou WebP dentro do teto do contrato: o que vem do cache em disco é
+    conferido de novo antes de seguir para a mensagem.
     """
 
     mime: str

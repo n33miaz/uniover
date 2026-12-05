@@ -4,9 +4,9 @@ Duas peças:
 
 * `IconResolver`: para um app, devolve o ícone (do cache, ou trazendo o APK da TV, perguntando ao
   `aapt2` e lendo só o arquivo de imagem de dentro do ZIP). Guarda o resultado por versão do app,
-  inclusive o "esta versão não tem ícone útil", para não baixar dezenas de MB à toa. Só publica
-  imagem **quadrada**: o banner 16:9 da TV nunca vira ícone, e um app sem imagem quadrada fica
-  sem ícone (a tela mostra a inicial) em vez de ganhar um azulejo largo;
+  inclusive o "esta versão não tem ícone útil", para não baixar dezenas de MB à toa. Prefere
+  imagem **quadrada**; sem nenhuma, vale a imagem não quadrada que o app declara como ícone (a
+  tela a corta no centro). O `banner` do lançador da TV nunca é candidato;
 * `AppIconPublisher`: tarefa de fundo, um APK por vez, que publica os ícones **depois** da lista
   sem ícones (`tv.apps.v1`). A cópia do APK não passa pela trava dos comandos curtos do ADB, então
   uma tecla ou um texto digitado nunca esperam um download.
@@ -21,7 +21,7 @@ import hashlib
 import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, Protocol
 
@@ -78,14 +78,11 @@ _DENSITY_RANK: Final = {
 
 
 def validate_icon(data: bytes | None) -> AppIcon | None:
-    """O ícone se os bytes são PNG/WebP **quadrado** de verdade e cabem no limite do contrato.
-
-    Também vale para o que sai do cache: um banner guardado antes da regra do quadrado não passa.
-    """
+    """O ícone se os bytes são PNG/WebP de verdade e cabem no limite do contrato."""
     if not data or len(data) > MAX_ICON_BYTES:
         return None
     info = image_info(data)
-    return AppIcon(info.mime, data) if info is not None and info.is_square else None
+    return AppIcon(info.mime, data) if info is not None else None
 
 
 def _density_splits(paths: Sequence[str]) -> list[str]:
@@ -110,15 +107,20 @@ def _split_paths(paths: Sequence[str]) -> tuple[str, list[str]]:
 
 
 @dataclass(frozen=True, slots=True)
-class _Square:
-    """Uma imagem quadrada aceita: o lado em pixels e o arquivo de onde veio (para o registro)."""
+class _Image:
+    """Uma imagem aceita: as medidas em pixels e o arquivo de onde veio (para o registro)."""
 
     icon: AppIcon
-    side: int
+    width: int
+    height: int
     name: str
 
+    @property
+    def side(self) -> int:
+        return max(self.width, self.height)
 
-def _pick(found: Sequence[_Square]) -> _Square | None:
+
+def _pick(found: Sequence[_Image]) -> _Image | None:
     """A maior imagem de até `PREFERRED_MAX_SIDE` px; se todas passam disso, a menor delas.
 
     Sem biblioteca de imagem não há como reduzir, então o tamanho padronizado vem da escolha: o
@@ -138,13 +140,12 @@ class _Tally:
     tried: int = 0
     absent: int = 0  # fora do APK, ou acima do limite de tamanho
     unusable: int = 0  # não é PNG/WebP legível
-    non_square: int = 0  # imagem de verdade, mas largura diferente da altura (banner)
     adaptive: bool = False  # o app declara o ícone em XML adaptativo
+    # Imagens não quadradas: só valem se nenhum APK der uma quadrada.
+    wide: list[_Image] = field(default_factory=list)
 
     def reason(self) -> str:
         """Texto fixo: nunca o conteúdo da imagem nem caminho do computador."""
-        if self.non_square:
-            return f"só há imagem não quadrada ({self.non_square} de {self.tried} testadas)"
         if self.tried == 0:
             if self.adaptive:
                 return (
@@ -161,7 +162,7 @@ class _Tally:
 class _Look:
     """Resultado de olhar um APK: o ícone achado (ou não), os nomes tentados e a versão."""
 
-    square: _Square | None
+    square: _Image | None
     candidates: tuple[str, ...]
     version: int | None
     # Camada da frente do ícone adaptativo: só vale depois de todos os candidatos, em qualquer APK.
@@ -203,17 +204,18 @@ class IconResolver:
             return None
         tally = _Tally()
         square, badging_version = await self._icon_from(paths, tally)
-        icon = None if square is None else square.icon
-        if square is None:
+        chosen = square or _pick(tally.wide)
+        icon = None if chosen is None else chosen.icon
+        if chosen is None:
             _log.info("app %s ficou sem ícone: %s", package, tally.reason())
         else:
             _log.debug(
                 "ícone de %s: %s, %dx%d, %d bytes",
                 package,
-                square.name,
-                square.side,
-                square.side,
-                len(square.icon.data),
+                chosen.name,
+                chosen.width,
+                chosen.height,
+                len(chosen.icon.data),
             )
         effective = version if version is not None else badging_version
         if effective is not None:
@@ -222,7 +224,7 @@ class IconResolver:
 
     async def _icon_from(
         self, paths: Sequence[str], tally: _Tally
-    ) -> tuple[_Square | None, int | None]:
+    ) -> tuple[_Image | None, int | None]:
         main, others = _split_paths(paths)
         first = await self._look_in(main, None, tally)
         if first.square is not None or not (first.candidates or first.layers):
@@ -287,9 +289,9 @@ class IconResolver:
                 layers.extend(parse_resource_rasters(table, layer))
         return list(dict.fromkeys(layers))
 
-    async def _scan(self, apk: Path, names: Sequence[str], tally: _Tally) -> list[_Square]:
-        """Lê cada candidato e fica só com as imagens quadradas que cabem no limite."""
-        found: list[_Square] = []
+    async def _scan(self, apk: Path, names: Sequence[str], tally: _Tally) -> list[_Image]:
+        """Devolve as imagens quadradas que cabem no limite; as demais ficam em `tally.wide`."""
+        found: list[_Image] = []
         for name in names:
             tally.tried += 1
             data = await self._inspector.read_member(apk, name, MAX_ICON_BYTES)
@@ -299,10 +301,9 @@ class IconResolver:
             info = image_info(data)
             if info is None:
                 tally.unusable += 1
-            elif not info.is_square:
-                tally.non_square += 1
-            else:
-                found.append(_Square(AppIcon(info.mime, data), info.width, name))
+                continue
+            image = _Image(AppIcon(info.mime, data), info.width, info.height, name)
+            (found if info.is_square else tally.wide).append(image)
         return found
 
 
