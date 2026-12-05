@@ -1371,11 +1371,20 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
     def on_api_confirmed() -> None:
         # A mesma API respondeu: o hello que saiu sem o tempo ligado (esperando a confirmação)
         # pode levá-lo agora.
-        if uptime_held_back:
+        if uptime_held_back and features.supports_confirmed(HELLO_UPTIME_FEATURE):
             task = asyncio.get_running_loop().create_task(hello_with_uptime())
             hello_tasks.add(task)
             task.add_done_callback(hello_tasks.discard)
 
+    def on_api_changed() -> None:
+        # Qualquer mudança da lista pode alterar o hello: se esta conexão confirmou uptime, envie
+        # o campo já, inclusive quando só uma capacidade diferente foi removida.
+        if features.supports_confirmed(HELLO_UPTIME_FEATURE):
+            task = asyncio.get_running_loop().create_task(hello_with_uptime())
+            hello_tasks.add(task)
+            task.add_done_callback(hello_tasks.discard)
+
+    features.on_change(on_api_changed)
     features.on_confirmed(on_api_confirmed)
     if tv is not None:
         # O `adb` apareceu depois da partida (baixado em segundo plano): o `hello` leva já o que ele
