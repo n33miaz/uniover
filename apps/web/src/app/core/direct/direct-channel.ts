@@ -454,6 +454,8 @@ export class DirectChannel {
   private busyProbe: (() => boolean) | null = null;
   private connecting = false;
   private retryPending = false;
+  /** A API recusou a permissão do PC (403 `forbidden`): a abertura não se repete sozinha até `retryNow`. */
+  private refused = false;
   private link: Link | null = null;
   private attempts = 0;
   private backoffTimer: ReturnType<typeof setTimeout> | null = null;
@@ -532,7 +534,8 @@ export class DirectChannel {
           this.account = this.session.accountId();
           this.suspended = false;
           this.revoked = false;
-          this.retryPending = false;
+          this.takePendingRetry(this.account, this.link);
+          this.refused = false;
           this.attempts = 0;
           this.lastStalledRetryAt = Number.NEGATIVE_INFINITY;
           this.clearBackoff();
@@ -605,7 +608,7 @@ export class DirectChannel {
   /** A tela da TV diz qual TV quer controlar pelo canal e se ela pode agora; o canal abre (ou refaz) com o escopo da TV. */
   setTvTarget(target: DirectTvTarget | null): void {
     if (this.link !== null && this.link.tvId !== (target?.tvId ?? null)) {
-      this.retryPending = false;
+      this.takePendingRetry(this.account, this.link);
     }
     this.tvTarget.set(target);
   }
@@ -696,7 +699,8 @@ export class DirectChannel {
   stop(owner: DirectOwner = 'pc'): void {
     this.owners.delete(owner);
     if (!this.owners.has('pc')) {
-      this.retryPending = false;
+      this.takePendingRetry(this.account, this.link);
+      this.refused = false;
       this.offerRefusal.set(null);
     }
     if (this.wanted) return;
@@ -718,6 +722,7 @@ export class DirectChannel {
     }
     this.suspended = false;
     this.revoked = false;
+    this.refused = false;
     this.attempts = 0;
     this.clearBackoff();
     // Uma oferta conjunta pode ter aberto só a TV enquanto o aparelho ainda aguardava aprovação.
@@ -861,6 +866,8 @@ export class DirectChannel {
     if (this.factory === null || document.visibilityState === 'hidden') return;
     const desired = this.desiredScopes();
     if (desired.size === 0) return;
+    // A API recusou a permissão do PC: sem repetição automática; só um novo pedido explícito (`retryNow`) tenta de novo.
+    if (this.refused && desired.has('pc')) return;
     const link = this.link;
     if (this.open() && link !== null) {
       // Alguém passou a querer algo que o canal aberto nunca pediu (a tela do PC abriu com o canal só da TV): refaz com a união.
@@ -973,25 +980,18 @@ export class DirectChannel {
       if (isDirectRevoked(error) || (refusal === 'forbidden' && !desired.has('pc'))) {
         this.markRevoked();
       }
-      if (link !== null && this.link === link) this.teardown('failed', {});
-      this.scheduleRetry();
+      const refused = refusal === 'forbidden' && desired.has('pc') && this.owners.has('pc');
+      // O teardown zera o pedido de nova tentativa; uma aprovação que chegou durante a negociação não pode se perder.
+      if (link !== null && this.link === link) this.teardown('failed', { keepRetry: true });
+      if (refused) {
+        this.refused = true;
+      } else {
+        this.scheduleRetry();
+      }
     } finally {
       this.connecting = false;
       this.readyWaiter = null;
-      if (
-        this.retryPending &&
-        this.session.accountId() === account &&
-        !this.revoked &&
-        !this.suspended &&
-        this.owners.has('pc') &&
-        (link === null || this.link === link) &&
-        (link === null || link.tvId === (this.tvTarget()?.tvId ?? null))
-      ) {
-        this.retryPending = false;
-        this.retryNow();
-      } else {
-        this.retryPending = false;
-      }
+      if (this.takePendingRetry(account, link)) this.retryNow();
       if (this.open()) {
         // Uma tela abriu enquanto este canal negociava: se ela quer algo que ele não pediu, refaz agora.
         queueMicrotask(() => this.evaluate());
@@ -999,6 +999,26 @@ export class DirectChannel {
         this.evaluate();
       }
     }
+  }
+
+  /**
+   * Único lugar que zera o pedido de nova tentativa feito durante a negociação. Devolve se ele ainda vale: mesma conta, sem
+   * revogação nem suspensão, PC aberto e, havendo canal, ele é o atual (ou já caiu) e segue da mesma TV. Quem só quer descartar
+   * o pedido ignora o resultado.
+   */
+  private takePendingRetry(account: string | null, link: Link | null): boolean {
+    const pending = this.retryPending;
+    this.retryPending = false;
+    return (
+      pending &&
+      this.session.accountId() === account &&
+      !this.revoked &&
+      !this.suspended &&
+      this.owners.has('pc') &&
+      (link === null ||
+        ((this.link === null || this.link === link) &&
+          link.tvId === (this.tvTarget()?.tvId ?? null)))
+    );
   }
 
   private opened(link: Link): Promise<void> {
@@ -1210,9 +1230,11 @@ export class DirectChannel {
       readonly renew?: boolean;
       /** Quem fechou foi o agente (o `bye` dele): não há motivo a devolver. */
       readonly peer?: boolean;
+      /** Um pedido de nova tentativa feito durante a negociação sobrevive a este fechamento (a falha da própria oferta). */
+      readonly keepRetry?: boolean;
     },
   ): void {
-    this.retryPending = false;
+    if (options.keepRetry !== true) this.takePendingRetry(this.account, this.link);
     const link = this.link;
     if (link === null) return;
     this.link = null;
@@ -1297,7 +1319,7 @@ export class DirectChannel {
   }
 
   private markRevoked(): void {
-    this.retryPending = false;
+    this.takePendingRetry(this.account, this.link);
     this.revoked = true;
     this.revokedAtExpiry = this.session.expiresAt();
   }

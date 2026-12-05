@@ -149,3 +149,45 @@ describe('direct channel open failure cause', () => {
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ code: 'direct.open-timeout' }));
   });
 });
+
+describe('direct channel retry after a refused offer', () => {
+  const fakeTimers = () =>
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+
+  it('retries at once when the device is approved while the offer is negotiating', async () => {
+    fakeTimers();
+    const { channel, signaling } = setup();
+    let refuse: (error: unknown) => void = () => undefined;
+    signaling.offer.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    channel.start('pc');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(signaling.offer).toHaveBeenCalledTimes(1);
+
+    channel.retryNow();
+    refuse(problem(403, 'pc-device-pending'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(signaling.offer).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops repeating on its own after a forbidden refusal and retries only on retryNow', async () => {
+    fakeTimers();
+    const { channel, signaling } = setup();
+    signaling.offer.mockRejectedValue(problem(403, 'pc-direct-forbidden'));
+    channel.start('pc');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(signaling.offer).toHaveBeenCalledTimes(1);
+    expect(channel.pcOfferRefusal()).toBe('forbidden');
+
+    channel.retryNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(signaling.offer).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(signaling.offer).toHaveBeenCalledTimes(2);
+  });
+});
