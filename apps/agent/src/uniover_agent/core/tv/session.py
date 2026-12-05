@@ -890,8 +890,11 @@ class TvSessionManager:
             before = self._power_sequence
             await self._close_channels()
             if self._power_sequence != before:
-                # Uma leitura chegou enquanto os canais fechavam: ela vale mais que a capturada.
-                kept = self.snapshot().mode
+                # Uma leitura chegou enquanto os canais fechavam: ela vale mais que a capturada,
+                # salvo um desligado sem detalhe, que não desfaz o `standby`.
+                fresh = self.snapshot().mode
+                if not (kept == "standby" and fresh == "off" and self._observed_power_mode is None):
+                    kept = fresh
             self._state = SessionState.HIBERNATING
             self._kept_mode = kept if kept in {"off", "standby"} else None
             self._set_connection("hibernating")
