@@ -36,7 +36,7 @@ ADR aceito não se reescreve; este registro substitui apenas os pontos abaixo.
 
 - Quem lê o ADR 0021 deve consultar este registro no ponto do registro de uso da TV; o restante do ADR 0021
   continua valendo, e o [ADR 0026](0026-esclarecimentos-dos-adrs-0016-e-0021.md) segue valendo nos seus pontos.
-- O registro deixa de ser de melhor esforço: a entrada fica na outbox e é reentregue até gravar.
+- O registro deixa de ser de melhor esforço: a entrada fica na outbox e é reentregue por até 8 tentativas; se todas falharem, vai para dead-letter.
 - Como a Nightly não é conferida por automação, uma versão pode ser publicada sem ela se a etapa for
   esquecida. Automatizar a conferência exige decisão própria.
 

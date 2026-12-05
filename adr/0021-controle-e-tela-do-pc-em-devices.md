@@ -28,6 +28,8 @@ A sinalização, a reconexão e a revogação continuam junto ao ciclo de vida d
 sessões e a auditoria do PC continuam sob responsabilidade de `Devices`. A fatia acompanha o ciclo de
 publicação de `Devices`.
 
+> **Nota:** o parágrafo abaixo sobre o registro de uso da TV foi parcialmente substituído pelo [ADR 0029](0029-uso-do-canal-da-tv-por-evento-e-nightly-antes-da-versao.md).
+
 Na implementação atual, `Devices` chama [`ITvDirectChannels.RecordUseAsync`][tv-trail] diretamente
 para registrar a abertura do canal com escopo `tv` e, quando disponíveis, as contagens de uso no fechamento.
 `Tv` enfileira as entradas em memória para gravação em segundo plano. É um registro de melhor esforço.
