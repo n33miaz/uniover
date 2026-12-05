@@ -271,9 +271,17 @@ async def screen_indicator() -> AsyncIterator[Callable[[], str | None]]:
         with mmap.mmap(-1, _ID_CHARS, tagname=f"{_namespace()}.Viewing") as shared:
             shared.write(viewing.encode("ascii"))
             wake_tray()
-            if not await _await_ack(kernel, ack):
-                raise TrayUnavailableError("O ícone do UniOver não confirmou a exibição da tela.")
-            yield must_stop
+            try:
+                if not await _await_ack(kernel, ack):
+                    raise TrayUnavailableError(
+                        "O ícone do UniOver não confirmou a exibição da tela."
+                    )
+                yield must_stop
+            finally:
+                # Um leitor com o mapeamento aberto o mantém vivo: sem apagar o identificador, ele
+                # seguiria mostrando uma visualização que já acabou.
+                shared.seek(0)
+                shared.write(bytes(_ID_CHARS))
     finally:
         kernel.CloseHandle(ack)
         kernel.CloseHandle(stop)
