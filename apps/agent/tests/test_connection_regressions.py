@@ -145,12 +145,21 @@ def test_recording_a_logged_error_never_writes_on_the_calling_thread(
 
 
 async def run_until_revoked(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kit: care_setup.DiagnosticsKit | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kit: care_setup.DiagnosticsKit | None = None,
+    on_revoke: Callable[[], None] | None = None,
 ) -> None:
-    """Runs the composed agent until the API takes the `hello` and revokes the credential."""
+    """Runs the composed agent until the API takes the `hello` and revokes the credential.
+
+    `on_revoke` runs just before the fake API closes the connection, marking where the
+    shutdown phase starts.
+    """
 
     async def script(connection: ServerConnection) -> None:
         await connection.recv()
+        if on_revoke is not None:
+            on_revoke()
         await connection.close(4403, "revoked")
 
     monkeypatch.setenv("UNIOVER_HOME", str(tmp_path))
@@ -252,6 +261,6 @@ async def test_the_agent_waits_for_queued_diagnostics_before_it_exits(
     monkeypatch.setattr(kit.recorder, "flush_pending", lambda: calls.append("pending"))
     monkeypatch.setattr(kit.store, "flush_appends", flush_appends)
 
-    await run_until_revoked(monkeypatch, tmp_path, kit)
+    await run_until_revoked(monkeypatch, tmp_path, kit, on_revoke=calls.clear)
 
-    assert calls[-2:] == ["pending", "appends"]
+    assert calls == ["pending", "appends"]
