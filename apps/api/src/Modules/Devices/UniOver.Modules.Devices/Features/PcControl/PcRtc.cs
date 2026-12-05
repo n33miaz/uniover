@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Messaging;
@@ -402,6 +403,9 @@ internal sealed partial class PcRtcHandler(
 
             await db.SaveChangesAsync(cancellationToken);
 
+            // A requisição pode ter caído enquanto a trilha era gravada: sem ninguém para receber o canal, o catch abaixo o limpa e o registra.
+            cancellationToken.ThrowIfCancellationRequested();
+
             return TypedResults.Ok(new PcRtcOfferResponse(
                 session.Id, answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted)));
         }
@@ -543,6 +547,13 @@ internal sealed partial class PcRtcHandler(
         using var timeout = new CancellationTokenSource(PcRtcAccessListener.Timeout);
         try
         {
+            // O que a gravação interrompida deixou pendente (a trilha de abertura e o aviso da TV na outbox) descreve um canal que o app nunca
+            // recebeu: sai do contexto para não ser gravado junto com o fechamento.
+            foreach (var pending in db.ChangeTracker.Entries().Where(e => e.State == EntityState.Added).ToList())
+            {
+                pending.State = EntityState.Detached;
+            }
+
             audit.Add(PcRtcAudit.ClosedEvent(removed), client, agentId: removed.AgentId, userId: removed.UserId);
             await db.SaveChangesAsync(timeout.Token);
         }
