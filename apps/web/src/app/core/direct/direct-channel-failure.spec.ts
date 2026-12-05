@@ -6,6 +6,7 @@ import { PcAvailability, type PcStatus } from '../modules/pc-availability';
 import { SessionState } from '../session/session-state';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
 import {
+  DIRECT_BACKOFF_MS,
   DirectChannel,
   DirectSignaling,
   OPEN_TIMEOUT_MS,
@@ -82,6 +83,8 @@ const status: PcStatus = {
   volume: null,
 };
 
+const started: DirectChannel[] = [];
+
 function setup(
   options: {
     factory?: () => FakeConnection;
@@ -122,7 +125,9 @@ function setup(
       },
     ],
   });
-  return { channel: TestBed.inject(DirectChannel), signaling, record, connections };
+  const channel = TestBed.inject(DirectChannel);
+  started.push(channel);
+  return { channel, signaling, record, connections };
 }
 
 const problem = (status: number, type?: string) =>
@@ -132,6 +137,8 @@ const problem = (status: number, type?: string) =>
   });
 
 afterEach(() => {
+  // Para antes de devolver os temporizadores: os do canal falso são limpos pelo mesmo relógio que os criou.
+  for (const channel of started.splice(0)) channel.stop('pc');
   vi.useRealTimers();
 });
 
@@ -253,6 +260,33 @@ describe('direct channel open failure cause', () => {
     expect(record).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'direct.connection-failed' }),
     );
+  });
+
+  it('keeps the last failure until a retry actually opens the channel', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { channel, signaling, connections } = setup();
+    signaling.offer.mockRejectedValueOnce(problem(0));
+    channel.start('pc');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(channel.pcOpenFailure()).toBe('offer-network');
+
+    await vi.advanceTimersByTimeAsync(DIRECT_BACKOFF_MS[0]!);
+    const connection = connections[1]!;
+    // A API aceitou a oferta, mas o canal ainda não abriu.
+    expect(connection.remoteDescription).toBeTruthy();
+    expect(channel.pcOpenFailure()).toBe('offer-network');
+
+    connection.channel('pointer').open();
+    connection.channel('input').open();
+    await vi.advanceTimersByTimeAsync(0);
+    connection.channel('input').receive({ k: 'ready', life: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(channel.pcOpenFailure()).toBe('offer-network');
+    connection.channel('pointer').receive({ k: 'pong', n: 1, c: true });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(channel.mode()).toBe('direct');
+    expect(channel.pcOpenFailure()).toBeNull();
   });
 
   it('forgets the failure of the previous account when the account changes', async () => {

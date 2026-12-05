@@ -199,16 +199,16 @@ import { ScreenPageChrome } from './screen-page-chrome';
           >
             {{ text }}
           </p>
-          @if (showApprovalRetry()) {
-            <button
-              type="button"
-              class="secondary ui-btn retry"
-              [disabled]="retryingApproval()"
-              (click)="retryApproval()"
-            >
-              <span i18n="@@pc.screen.approval-retry">Tentar de Novo</span>
-            </button>
-          }
+        }
+        @if (showApprovalRetry() && (idleNotice() || reopenBlock())) {
+          <button
+            type="button"
+            class="secondary ui-btn retry"
+            [disabled]="retryingApproval()"
+            (click)="retryApproval()"
+          >
+            <span i18n="@@pc.screen.approval-retry">Tentar de Novo</span>
+          </button>
         }
         @if (phase() === 'live' || phase() === 'connecting') {
           <button type="button" class="action" (click)="stop()" i18n="@@pc.screen.stop">
@@ -502,6 +502,12 @@ export class ScreenPage {
       top: clamp((relY / monitor.height) * 100),
     };
   });
+  /** A tela falhou e a reabertura do canal direto foi recusada por falta de aprovação: a falha diz o que fazer. */
+  protected readonly reopenBlock = computed(() => {
+    if (this.phase() !== 'failed' || this.canOpen()) return null;
+    const block = this.directBlock();
+    return block === 'device-pending' || block === 'device-unknown' ? block : null;
+  });
   /** Sem o canal direto a tela não abre: o aviso diz o que falta ou por que ele não abriu. */
   protected readonly idleNotice = computed(() => {
     if (this.canOpen() || this.phase() !== 'idle') return null;
@@ -549,7 +555,7 @@ export class ScreenPage {
   }
 
   private failureText(cause: ScreenFailureCause | null): string {
-    const refused = this.refusalText(cause);
+    const refused = this.refusalText(this.reopenBlock() ?? cause);
     if (refused !== null) return refused;
     // O canal caiu com a tela aberta e não volta: a causa da última tentativa diz mais que a queda.
     const reopening = cause === 'direct-lost' ? this.directOpenText() : null;

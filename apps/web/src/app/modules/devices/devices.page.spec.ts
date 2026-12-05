@@ -125,6 +125,21 @@ describe('DevicesPage', () => {
   describe('uptime line', () => {
     afterEach(() => vi.useRealTimers());
 
+    it('moves the time on while the page stays open', async () => {
+      // `setTimeout` fica real para o agendador de detecção de mudanças rodar sozinho.
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(new Date('2026-12-04T09:30:00Z'));
+      api.list.mockResolvedValue([{ ...PC, bootedAt: '2026-12-04T09:18:00Z' }]);
+      const { fixture, el } = await render();
+      expect(el.querySelector('.uptime')?.textContent).toContain('Ligado há 12 min');
+
+      // Sem `detectChanges`: quem precisa redesenhar é a própria página.
+      await vi.advanceTimersByTimeAsync(60_000);
+      await fixture.whenStable();
+
+      expect(el.querySelector('.uptime')?.textContent).toContain('Ligado há 13 min');
+    });
+
     it('says since when a connected computer is on, from the time the API worked out', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date('2026-12-04T09:30:00Z'));

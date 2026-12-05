@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { isStepUpRequired, problemOf } from '../../core/auth/api-problem';
@@ -17,6 +17,9 @@ import { CONNECTOR_URL, isWindowsPc } from './windows-pc';
 
 /** Parâmetro do endereço que o QR do agente traz (`?codigo=XXXX-XXXX`). */
 const CODE_PARAM = 'codigo';
+
+/** De quanto em quanto tempo o "Ligado há" é recalculado com a página aberta. */
+export const UPTIME_REFRESH_MS = 30_000;
 
 /** Agente de uma versão que não sabe fazer o pedido: ele se atualiza sozinho em algumas horas. */
 const outdatedText = () =>
@@ -91,6 +94,7 @@ export class DevicesPage {
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly messageIsError = signal(false);
+  private readonly uptimeTick = signal(0);
   protected readonly dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' });
   /** Curto, para caber na metade da largura do resumo: "18/10, 15:30". */
   protected readonly sinceFormat = new Intl.DateTimeFormat('pt-BR', {
@@ -105,6 +109,8 @@ export class DevicesPage {
   });
 
   constructor() {
+    const timer = setInterval(() => this.uptimeTick.update((tick) => tick + 1), UPTIME_REFRESH_MS);
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
     if (this.canManage) void this.load();
     // Assina em vez de ler uma vez: com o app já aberto nesta tela, um novo QR muda só o endereço.
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
@@ -152,6 +158,7 @@ export class DevicesPage {
    */
   protected uptime(agent: DeviceAgent): string | null {
     if ((!agent.connected && !agent.presence) || !agent.bootedAt) return null;
+    this.uptimeTick();
     const bootedAt = new Date(agent.bootedAt);
     const since = this.sinceFormat.format(bootedAt);
     const minutes = Math.floor(Math.max(0, Date.now() - bootedAt.getTime()) / 60_000);
