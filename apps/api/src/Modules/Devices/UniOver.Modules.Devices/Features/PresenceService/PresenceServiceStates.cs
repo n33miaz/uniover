@@ -23,20 +23,47 @@ internal sealed record PresenceServiceReport(
 /// As conexões vivas do serviço de presença, uma por agente: a nova substitui a anterior (que o chamador fecha). Só a
 /// conexão atual grava o relato e só ela, ao cair, apaga o que se sabia. Não toca na conexão do agente.
 /// </summary>
+/// <remarks>
+/// A revogação fecha só o que já está registrado. Uma conexão validada antes da revogação e registrada depois dela seria
+/// esquecida; por isso a abertura guarda a <see cref="AdmissionMark"/> antes de ler o token no banco, e o registro é
+/// recusado quando o agente teve uma revogação depois dessa marca. Uma emissão nova depois da revogação não é afetada:
+/// a abertura dela lê uma marca já posterior.
+/// </remarks>
 internal sealed class PresenceServiceStates
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _bySlug = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _lastRevocation = new(StringComparer.Ordinal);
+    private long _revocations;
 
-    /// <summary>Registra a conexão como a atual do agente e devolve a que ela substituiu, se havia.</summary>
-    public IAgentSession? Attach(IAgentSession session)
+    /// <summary>A marca que a abertura guarda antes de validar o token: as revogações vistas até aqui.</summary>
+    public long AdmissionMark()
+    {
+        lock (_gate)
+        {
+            return _revocations;
+        }
+    }
+
+    /// <summary>
+    /// Registra a conexão como a atual do agente, com a substituída (se havia) em <paramref name="replaced"/>. <c>false</c>
+    /// quando o agente teve uma revogação depois de <paramref name="admissionMark"/>: a conexão não entra, e o chamador a fecha.
+    /// </summary>
+    public bool TryAttach(IAgentSession session, long admissionMark, out IAgentSession? replaced)
     {
         ArgumentNullException.ThrowIfNull(session);
         lock (_gate)
         {
+            replaced = null;
+            if (_lastRevocation.TryGetValue(session.AgentId, out var revokedAt) && revokedAt > admissionMark)
+            {
+                return false;
+            }
+
             var previous = _bySlug.GetValueOrDefault(session.AgentId)?.Session;
             _bySlug[session.AgentId] = new Entry(session);
-            return ReferenceEquals(previous, session) ? null : previous;
+            replaced = ReferenceEquals(previous, session) ? null : previous;
+            return true;
         }
     }
 
@@ -87,10 +114,24 @@ internal sealed class PresenceServiceStates
         }
     }
 
-    /// <summary>Fecha a conexão viva do serviço de presença do agente, se houver (revogação do agente ou do token de presença).</summary>
+    /// <summary>
+    /// Fecha a conexão viva do serviço de presença do agente, se houver (revogação do agente ou do token de presença). Com
+    /// <see cref="AgentCloseReason.Revoked"/>, também recusa as aberturas do agente já validadas e ainda não registradas.
+    /// </summary>
     public async Task CloseAsync(string agentId, AgentCloseReason reason, CancellationToken cancellationToken)
     {
-        if (TryGetSession(agentId, out var session))
+        IAgentSession? session;
+        lock (_gate)
+        {
+            if (reason == AgentCloseReason.Revoked)
+            {
+                _lastRevocation[agentId] = ++_revocations;
+            }
+
+            session = _bySlug.GetValueOrDefault(agentId)?.Session;
+        }
+
+        if (session is not null)
         {
             await session.CloseAsync(reason, cancellationToken);
         }

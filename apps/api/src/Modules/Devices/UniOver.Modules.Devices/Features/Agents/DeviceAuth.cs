@@ -37,6 +37,12 @@ public static class DeviceAuth
     /// <summary>Chave (id no banco) do agente, vinda do token validado.</summary>
     public const string KeyClaim = "agent_key";
 
+    /// <summary>
+    /// Na rota de presença: a marca de revogações lida antes de validar o token. Uma revogação depois dela recusa o registro
+    /// da conexão.
+    /// </summary>
+    public const string PresenceAdmissionClaim = "presence_admission";
+
     internal const string FailureItem = "uniover.device.failure";
     internal const string RevokedFailure = "revoked";
     internal const string MalformedFailure = "malformed";

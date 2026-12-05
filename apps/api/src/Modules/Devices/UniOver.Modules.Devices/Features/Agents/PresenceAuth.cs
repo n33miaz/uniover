@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.Tokens;
 
 namespace UniOver.Modules.Devices.Features.Agents;
@@ -20,7 +21,8 @@ internal sealed class PresenceTokenAuthentication(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory loggerFactory,
     UrlEncoder encoder,
-    IPresenceTokenValidator validator) : AuthenticationHandler<AuthenticationSchemeOptions>(options, loggerFactory, encoder)
+    IPresenceTokenValidator validator,
+    PresenceServiceStates states) : AuthenticationHandler<AuthenticationSchemeOptions>(options, loggerFactory, encoder)
 {
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -32,6 +34,8 @@ internal sealed class PresenceTokenAuthentication(
             return AuthenticateResult.NoResult();
         }
 
+        // Antes da leitura no banco: uma revogação que termine depois dela já conta como posterior a esta abertura.
+        var admissionMark = states.AdmissionMark();
         var client = Context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var result = await validator.ValidateAsync(token, client, Context.RequestAborted);
         switch (result.Check)
@@ -41,6 +45,7 @@ internal sealed class PresenceTokenAuthentication(
                     [
                         new Claim(DeviceAuth.SlugClaim, result.AgentId),
                         new Claim(DeviceAuth.KeyClaim, result.Id.ToString()),
+                        new Claim(DeviceAuth.PresenceAdmissionClaim, admissionMark.ToString(CultureInfo.InvariantCulture)),
                     ],
                     DeviceAuth.PresenceScheme);
                 return AuthenticateResult.Success(

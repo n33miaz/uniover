@@ -84,7 +84,7 @@ public class PresenceServiceTests
     {
         var (channel, states, _) = Rig();
         var session = new ScriptedSession("pc-casa");
-        var run = channel.RunAsync(session, TestContext.Current.CancellationToken);
+        var run = channel.RunAsync(session, 0, TestContext.Current.CancellationToken);
 
         session.Receive(State(session: "locked", agent: "running", uptime: 3600));
         await Eventually(() => states.Get("pc-casa") is not null);
@@ -109,7 +109,7 @@ public class PresenceServiceTests
     {
         var (channel, states, _) = Rig();
         var session = new ScriptedSession("pc-casa");
-        var run = channel.RunAsync(session, TestContext.Current.CancellationToken);
+        var run = channel.RunAsync(session, 0, TestContext.Current.CancellationToken);
 
         var frame = type == "agent.keepalive.v1"
             ? """{ "v": 1, "id": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f", "type": "agent.keepalive.v1", "source": "agent:pc-casa", "target": "api", "ts": "2026-12-04T09:00:00Z", "correlationId": null, "body": {} }"""
@@ -126,7 +126,7 @@ public class PresenceServiceTests
     {
         var (channel, _, _) = Rig();
         var session = new ScriptedSession("pc-casa");
-        var run = channel.RunAsync(session, TestContext.Current.CancellationToken);
+        var run = channel.RunAsync(session, 0, TestContext.Current.CancellationToken);
 
         session.Receive(State(session: "away"));
         await run.WaitAsync(Patience, TestContext.Current.CancellationToken);
@@ -139,12 +139,12 @@ public class PresenceServiceTests
     {
         var (channel, states, _) = Rig();
         var first = new ScriptedSession("pc-casa");
-        var firstRun = channel.RunAsync(first, TestContext.Current.CancellationToken);
+        var firstRun = channel.RunAsync(first, 0, TestContext.Current.CancellationToken);
         first.Receive(State(session: "open"));
         await Eventually(() => states.Get("pc-casa")?.Session == "open");
 
         var second = new ScriptedSession("pc-casa");
-        var secondRun = channel.RunAsync(second, TestContext.Current.CancellationToken);
+        var secondRun = channel.RunAsync(second, 0, TestContext.Current.CancellationToken);
         await firstRun.WaitAsync(Patience, TestContext.Current.CancellationToken);
 
         first.Closes.Should().Equal(AgentCloseReason.Replaced);
@@ -163,7 +163,7 @@ public class PresenceServiceTests
     {
         var (channel, states, _) = Rig();
         var session = new ScriptedSession("pc-casa");
-        var run = channel.RunAsync(session, TestContext.Current.CancellationToken);
+        var run = channel.RunAsync(session, 0, TestContext.Current.CancellationToken);
         await Eventually(() => states.TryGetSession("pc-casa", out _));
 
         await states.CloseAsync("pc-casa", AgentCloseReason.Revoked, TestContext.Current.CancellationToken);
@@ -174,12 +174,62 @@ public class PresenceServiceTests
     }
 
     [Fact]
+    public async Task ARevocation_BetweenTheValidationAndTheAttach_RefusesTheConnection()
+    {
+        var (channel, states, _) = Rig();
+        var admitted = states.AdmissionMark();
+
+        // A revogação termina antes do registro: não há conexão para fechar, e a que entra depois tem de ser recusada.
+        await states.CloseAsync("pc-casa", AgentCloseReason.Revoked, TestContext.Current.CancellationToken);
+        var session = new ScriptedSession("pc-casa");
+        await channel.RunAsync(session, admitted, TestContext.Current.CancellationToken).WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        session.Closes.Should().Equal(AgentCloseReason.Revoked);
+        states.TryGetSession("pc-casa", out _).Should().BeFalse();
+        states.Get("pc-casa").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AConnectionValidatedAfterTheRevocation_IsAccepted()
+    {
+        var (channel, states, _) = Rig();
+        await states.CloseAsync("pc-casa", AgentCloseReason.Revoked, TestContext.Current.CancellationToken);
+
+        // Um token emitido depois da revogação (uma reinstalação) abre com uma marca já posterior a ela.
+        var session = new ScriptedSession("pc-casa");
+        var run = channel.RunAsync(session, states.AdmissionMark(), TestContext.Current.CancellationToken);
+        session.Receive(State(session: "open"));
+        await Eventually(() => states.Get("pc-casa")?.Session == "open");
+
+        session.Closes.Should().BeEmpty();
+        session.Hangup();
+        await run.WaitAsync(Patience, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ARevocationOfAnotherAgent_OrACloseThatIsNotARevocation_DoesNotRefuseTheConnection()
+    {
+        var (channel, states, _) = Rig();
+        var admitted = states.AdmissionMark();
+        await states.CloseAsync("outro-pc", AgentCloseReason.Revoked, TestContext.Current.CancellationToken);
+        await states.CloseAsync("pc-casa", AgentCloseReason.Replaced, TestContext.Current.CancellationToken);
+
+        var session = new ScriptedSession("pc-casa");
+        var run = channel.RunAsync(session, admitted, TestContext.Current.CancellationToken);
+        await Eventually(() => states.TryGetSession("pc-casa", out _));
+
+        session.Closes.Should().BeEmpty();
+        session.Hangup();
+        await run.WaitAsync(Patience, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task ApiShutdown_EndsTheConnectionQuietly()
     {
         var (channel, states, _) = Rig();
         var session = new ScriptedSession("pc-casa");
         using var stopping = new CancellationTokenSource();
-        var run = channel.RunAsync(session, stopping.Token);
+        var run = channel.RunAsync(session, 0, stopping.Token);
         await Eventually(() => states.TryGetSession("pc-casa", out _));
 
         await stopping.CancelAsync();
@@ -194,8 +244,10 @@ public class PresenceServiceTests
         var states = new PresenceServiceStates();
         var old = new ScriptedSession("pc-casa");
         var current = new ScriptedSession("pc-casa");
-        states.Attach(old).Should().BeNull();
-        states.Attach(current).Should().BeSameAs(old);
+        states.TryAttach(old, 0, out var replacedByOld).Should().BeTrue();
+        replacedByOld.Should().BeNull();
+        states.TryAttach(current, 0, out var replacedByCurrent).Should().BeTrue();
+        replacedByCurrent.Should().BeSameAs(old);
 
         states.Record(old, new PresenceServiceReport(Start, "open", "running", "1", Start)).Should().BeFalse();
         states.Detach(old);
