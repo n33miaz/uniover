@@ -4,7 +4,8 @@ namespace UniOver.Modules.Devices.Contracts.PcControl;
 
 /// <summary>
 /// Um canal direto com o escopo da TV abriu ou fechou, para a trilha da TV. Sai pela outbox do módulo Devices, na MESMA transação da
-/// trilha do canal: a linha da TV não se perde se o processo cair, e a entrega é repetida até dar certo. O <see cref="Id"/> é a chave de
+/// trilha do canal: a linha da TV não se perde se o processo cair, e a entrega é repetida até dar certo ou atingir o limite de
+/// tentativas da outbox (8 por padrão, quando a mensagem vai para a fila de mortos). O <see cref="Id"/> é a chave de
 /// idempotência de quem assina (a reentrega não duplica a trilha). Imutável depois de publicado.
 /// <para>
 /// As teclas e os textos vão só como soma: nenhuma tecla vai uma a uma, e o texto digitado nunca chega aqui, nem o tamanho. IP e
