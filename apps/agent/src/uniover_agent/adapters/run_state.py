@@ -17,6 +17,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -40,9 +41,13 @@ _MAX_BYTES: Final = 4096
 # ERROR_SHARING_VIOLATION e ERROR_LOCK_VIOLATION: o arquivo está aberto por outro processo.
 _SHARING_ERRORS: Final = frozenset({32, 33})
 # Troca recusada porque alguém lê o arquivo (a bandeja, um antivírus): a gravação fica retida e
-# é repetida em segundo plano, sem segurar o laço do agente, por até 60 s.
+# é repetida em segundo plano, sem segurar o laço do agente, por até 60 s enquanto a execução roda.
 RETRY_PAUSE_SECONDS: Final = 0.25
-RETRY_ATTEMPTS: Final = 240
+RETRY_SECONDS: Final = 60.0
+# Depois do `end()` a thread da repetição segura o processo (e a pasta) até desistir. O supervisor
+# pede a saída 4 s depois da versão nova conectar e derruba a antiga 10 s depois do pedido
+# (`run-agent.ps1`); o `end()` vem no fim do encerramento, então sobra pouco desse prazo.
+EXIT_RETRY_SECONDS: Final = 2.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,8 +66,16 @@ def _is_transient(exc: OSError) -> bool:
     return isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in _SHARING_ERRORS
 
 
+def _attempts(seconds: float) -> int:
+    return max(1, round(seconds / RETRY_PAUSE_SECONDS))
+
+
+def _identity(record: dict[str, Any]) -> tuple[object, object, object]:
+    return record.get("run"), record.get("pid"), record.get("startedAt")
+
+
 class RunState:
-    def __init__(  # noqa: PLR0913 - relógio, uptime, troca e pausa são injetáveis nos testes
+    def __init__(  # noqa: PLR0913 - relógio, uptime, troca, pausa e prazos são injetáveis
         self,
         runtime: Path,
         *,
@@ -71,18 +84,43 @@ class RunState:
         uptime: Callable[[], float | None] = windows_uptime_seconds,
         replace: Callable[[Path, Path], None] = os.replace,
         sleep: Callable[[float], None] = time.sleep,
+        retry_seconds: float = RETRY_SECONDS,
+        exit_retry_seconds: float = EXIT_RETRY_SECONDS,
     ) -> None:
         self._path = runtime / STATE_FILE
         self._stop_reason = runtime / STOP_REASON_FILE
         self._pid = pid if pid is not None else os.getpid()
+        # Identifica o registro deste escopo: o mesmo processo abre outro quando a TV muda de
+        # endereço, com o mesmo PID e às vezes no mesmo segundo.
+        self._run = uuid.uuid4().hex
         self._now = now
         self._uptime = uptime
         self._ended = False
         self._replace = replace
         self._sleep = sleep
+        self._retry_attempts = _attempts(retry_seconds)
+        self._exit_attempts = _attempts(exit_retry_seconds)
+        # O registro que este escopo encontrou ao subir: o da execução anterior, que ele substitui.
+        # Leitura recusada ao subir: a anterior é desconhecida e vale a primeira leitura que der.
+        self._displaced: tuple[object, object, object] | None = None
+        self._displaced_known = True
         self._lock = threading.Lock()
         self._unsaved: dict[str, Any] | None = None
+        # Há um dono da gravação (a chamada em curso ou a thread da repetição): só ele grava, e
+        # sempre o estado mais novo. Muda só sob `_lock`, junto com a decisão de gravar ou sair.
+        self._writing = False
+        self._attempts_left = 0
         self._retrier: threading.Thread | None = None
+
+    def _on_disk(self) -> dict[str, Any]:
+        """O registro no arquivo; ausente ou ilegível é `{}`. Leitura recusada levanta `OSError`."""
+        try:
+            if self._path.stat().st_size > _MAX_BYTES:
+                return {}
+            data = json.loads(self._path.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError, ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
 
     def _load(self) -> dict[str, Any]:
         with self._lock:
@@ -90,12 +128,18 @@ class RunState:
                 # O que ainda não entrou no arquivo é a verdade desta execução.
                 return dict(self._unsaved)
         try:
-            if self._path.stat().st_size > _MAX_BYTES:
-                return {}
-            data = json.loads(self._path.read_text(encoding="utf-8-sig"))
-        except OSError, ValueError:
+            return self._on_disk()
+        except OSError:
             return {}
-        return data if isinstance(data, dict) else {}
+
+    def _may_replace(self, current: dict[str, Any]) -> bool:
+        """Só substitui o próprio registro ou o da execução que este escopo encontrou ao subir."""
+        if not current or current.get("run") == self._run:
+            return True
+        if not self._displaced_known:
+            self._displaced = _identity(current)
+            self._displaced_known = True
+        return _identity(current) == self._displaced
 
     def _store(self, data: dict[str, Any]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,54 +159,56 @@ class RunState:
     def _write(self, data: dict[str, Any]) -> None:
         with self._lock:
             self._unsaved = data
-        try:
-            self._store(data)
-        except OSError as exc:
-            if _is_transient(exc):
-                self._retry_in_background()
+            if self._writing:
+                # Quem está gravando grava este em seguida.
                 return
-            with self._lock:
-                self._unsaved = None
-            _log.warning("não consegui gravar o rastro da execução", exc_info=True)
+            self._writing = True
+        if self._save_pending():
             return
         with self._lock:
-            if self._unsaved is data:
-                self._unsaved = None
+            self._attempts_left = self._exit_attempts if self._ended else self._retry_attempts
+        self._retrier = threading.Thread(
+            target=self._retry_unsaved, name="run-state-retry", daemon=False
+        )
+        self._retrier.start()
 
-    def _retry_in_background(self) -> None:
-        with self._lock:
-            if self._retrier is not None and self._retrier.is_alive():
-                return
-            self._retrier = threading.Thread(
-                target=self._retry_unsaved, name="run-state-retry", daemon=False
-            )
-            self._retrier.start()
+    def _save_pending(self) -> bool:
+        """Grava o estado retido até não sobrar nenhum.
 
-    def _retry_unsaved(self) -> None:
-        for _ in range(RETRY_ATTEMPTS):
-            self._sleep(RETRY_PAUSE_SECONDS)
+        `False`: troca recusada por quem lê o arquivo; o estado segue retido e este segue o dono.
+        """
+        while True:
             with self._lock:
                 data = self._unsaved
-            if data is None:
-                return
+                if data is None:
+                    self._writing = False
+                    return True
             try:
-                self._store(data)
+                if self._may_replace(self._on_disk()):
+                    self._store(data)
+                else:
+                    _log.info("outra execução já assumiu o rastro; o desta não é gravado")
             except OSError as exc:
                 if _is_transient(exc):
-                    continue
+                    return False
                 _log.warning("não consegui gravar o rastro da execução", exc_info=True)
-                break
             with self._lock:
                 if self._unsaved is data:
                     self._unsaved = None
-                    return
-            # Chegou um estado mais novo enquanto este era gravado: o laço grava o novo também.
-        else:
-            _log.warning(
-                "não consegui gravar o rastro da execução: arquivo preso por outro processo"
-            )
-        with self._lock:
-            self._unsaved = None
+            # Se chegou um estado mais novo enquanto este era gravado, a volta seguinte o grava.
+
+    def _retry_unsaved(self) -> None:
+        while True:
+            with self._lock:
+                if self._attempts_left <= 0:
+                    self._unsaved = None
+                    self._writing = False
+                    break
+                self._attempts_left -= 1
+            self._sleep(RETRY_PAUSE_SECONDS)
+            if self._save_pending():
+                return
+        _log.warning("não consegui gravar o rastro da execução: arquivo preso por outro processo")
 
     def flush(self, timeout: float | None = None) -> None:
         """Espera a gravação retida (se houver) terminar."""
@@ -183,12 +229,19 @@ class RunState:
 
         `None`: não há rastro de execução anterior.
         """
-        previous = self._load()
+        try:
+            previous = self._on_disk()
+        except OSError:
+            previous = {}
+            self._displaced_known = False
+        else:
+            self._displaced = _identity(previous) if previous else None
         reason = self._read_stop_reason()
         started = self._now()
         self._write(
             {
                 "state": "running",
+                "run": self._run,
                 "pid": self._pid,
                 "version": version,
                 "startedAt": started.isoformat(timespec="seconds").replace("+00:00", "Z"),
@@ -228,10 +281,13 @@ class RunState:
         """Marca esta execução como encerrada de forma ordenada. Só a primeira chamada vale."""
         if self._ended:
             return
-        self._ended = True
+        with self._lock:
+            self._ended = True
+            self._attempts_left = min(self._attempts_left, self._exit_attempts)
         data = self._load()
-        if data.get("pid") not in (None, self._pid):
-            # Outra execução já assumiu o arquivo: não cabe a esta dizer que ela terminou.
+        if data and data.get("run") != self._run:
+            # O registro é de outra execução (ou o desta nunca chegou ao arquivo): não cabe a esta
+            # dizer que ela terminou.
             return
         data.update(state="stopped", reason=reason[:60])
         self._write(data)

@@ -6,8 +6,10 @@ import logging
 import os
 import sys
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -199,27 +201,207 @@ async def test_a_task_nobody_waited_for_is_recorded_by_the_loop_handler(
 def test_a_swap_refused_for_longer_than_any_short_retry_still_lands_the_stop(
     tmp_path: Path,
 ) -> None:
-    refusals = 40
-    real_replace = os.replace
+    # Enquanto roda, o `running` espera uma leitura de 10 s (40 recusas); o `stopped` espera uma de
+    # 1,5 s (6 recusas), dentro do prazo de saída.
+    run = RunState(
+        tmp_path,
+        pid=100,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=refusing(set(range(1, 41)) | set(range(42, 48))),
+        sleep=lambda _seconds: None,
+    )
+    run.begin("0.1.0")
+    run.flush(timeout=5)
+    assert written(tmp_path)["state"] == "running"
+    run.end("pedido_do_dono")
+    run.flush(timeout=5)
+    assert (written(tmp_path)["state"], written(tmp_path).get("reason")) == (
+        "stopped",
+        "pedido_do_dono",
+    )
+    assert not list(tmp_path.glob("*.tmp"))
 
-    def refused_while_the_tray_reads(source: Path, target: Path) -> None:
-        nonlocal refusals
-        if refusals > 0:
-            refusals -= 1
+
+def refusing(calls: set[int]) -> Callable[[Path, Path], None]:
+    """Troca recusada (a bandeja lendo o arquivo) nas chamadas de número dado, contadas de 1."""
+    count = 0
+
+    def replace(source: Path, target: Path) -> None:
+        nonlocal count
+        count += 1
+        if count in calls:
             raise PermissionError(13, "Access is denied", None, 5)
-        real_replace(source, target)
+        os.replace(source, target)
+
+    return replace
+
+
+def written(runtime: Path) -> dict[str, object]:
+    data: dict[str, object] = json.loads((runtime / STATE_FILE).read_text(encoding="utf-8"))
+    return data
+
+
+def test_an_older_retry_never_replaces_the_stop_that_already_landed(tmp_path: Path) -> None:
+    storing = threading.Event()
+    resume = threading.Event()
+    resumed: list[bool] = []
+
+    class PausedRetry(RunState):
+        def _store(self, data: dict[str, Any]) -> None:
+            if threading.current_thread() is not threading.main_thread() and not storing.is_set():
+                # A repetição já escolheu o `running` e está prestes a gravá-lo.
+                storing.set()
+                resumed.append(resume.wait(5))
+            super()._store(data)
+
+    run = PausedRetry(
+        tmp_path,
+        pid=100,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=refusing({1}),
+        sleep=lambda _seconds: None,
+    )
+    run.begin("0.1.0")
+    assert storing.wait(5)
+    run.end("pedido_do_dono")
+    resume.set()
+    run.flush(timeout=5)
+    # Liberada pelo teste, não pelo prazo: o `end()` não esperou a repetição pausada.
+    assert resumed == [True]
+    assert (written(tmp_path)["state"], written(tmp_path).get("reason")) == (
+        "stopped",
+        "pedido_do_dono",
+    )
+
+
+def test_a_stop_refused_right_after_a_retry_decided_to_leave_still_gets_its_own_retry(
+    tmp_path: Path,
+) -> None:
+    left = threading.Event()
+    release = threading.Event()
+
+    class LingeringRetry(RunState):
+        def _retry_unsaved(self) -> None:
+            super()._retry_unsaved()
+            # A thread que já decidiu sair ainda está viva por um instante.
+            left.set()
+            release.wait(5)
+
+    run = LingeringRetry(
+        tmp_path,
+        pid=100,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=refusing({1, 3}),
+        sleep=lambda _seconds: None,
+    )
+    run.begin("0.1.0")
+    assert left.wait(5)
+    run.end("pedido_do_dono")
+    release.set()
+    run.flush(timeout=5)
+    assert (written(tmp_path)["state"], written(tmp_path).get("reason")) == (
+        "stopped",
+        "pedido_do_dono",
+    )
+
+
+def test_a_held_record_never_replaces_the_one_a_newer_owner_wrote(tmp_path: Path) -> None:
+    # Passagem sem queda: a antiga ainda tem o `running` retido quando a nova grava o dela.
+    held = threading.Event()
+    release = threading.Event()
+
+    def paused(_seconds: float) -> None:
+        held.set()
+        release.wait(5)
+
+    old = RunState(
+        tmp_path,
+        pid=100,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=refusing({1}),
+        sleep=paused,
+    )
+    old.begin("0.1.0")
+    assert held.wait(5)
+    state(tmp_path, now=START + timedelta(minutes=1), pid=200).begin("0.2.0")
+    old.end("handover")
+    release.set()
+    old.flush(timeout=5)
+    assert (written(tmp_path)["state"], written(tmp_path)["pid"]) == ("running", 200)
+
+
+def test_a_deferred_stop_never_closes_the_next_scope_of_the_same_process(tmp_path: Path) -> None:
+    # A TV mudou de endereço: o mesmo processo abre outro escopo enquanto o `stopped` do anterior
+    # ainda espera a troca.
+    held = threading.Event()
+    release = threading.Event()
+
+    def paused(_seconds: float) -> None:
+        held.set()
+        release.wait(5)
+
+    first = RunState(
+        tmp_path,
+        pid=100,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=refusing({2}),
+        sleep=paused,
+    )
+    first.begin("0.1.0")
+    first.end("tv_mudou_de_endereco")
+    assert held.wait(5)
+    # Mesmo PID e mesmo segundo: só o escopo distingue um registro do outro.
+    state(tmp_path, now=START, pid=100).begin("0.2.0")
+    release.set()
+    first.flush(timeout=5)
+    assert (written(tmp_path)["state"], written(tmp_path)["version"]) == ("running", "0.2.0")
+
+
+def test_a_stop_still_refused_gives_up_within_the_supervisor_exit_budget(tmp_path: Path) -> None:
+    # O supervisor pede a saída e derruba o processo 10 s depois (`run-agent.ps1`); a thread da
+    # repetição não pode segurar o processo além disso.
+    ended = threading.Event()
+    slept_after_end = 0.0
+
+    def pause(seconds: float) -> None:
+        nonlocal slept_after_end
+        ended.wait(5)
+        slept_after_end += seconds
 
     run = RunState(
         tmp_path,
         pid=100,
         now=lambda: START,
         uptime=lambda: None,
-        replace=refused_while_the_tray_reads,
-        sleep=lambda _seconds: None,
+        replace=refusing(set(range(1, 1000))),
+        sleep=pause,
     )
     run.begin("0.1.0")
     run.end("pedido_do_dono")
+    ended.set()
     run.flush(timeout=5)
-    written = json.loads((tmp_path / STATE_FILE).read_text(encoding="utf-8"))
-    assert (written["state"], written["reason"]) == ("stopped", "pedido_do_dono")
-    assert not list(tmp_path.glob("*.tmp"))
+    assert slept_after_end <= 5.0
+
+
+def test_a_refused_first_read_does_not_make_this_run_drop_its_own_record(tmp_path: Path) -> None:
+    (tmp_path / STATE_FILE).write_text(
+        json.dumps({"state": "stopped", "pid": 7, "startedAt": "2026-10-30T08:00:00Z"}),
+        encoding="utf-8",
+    )
+    refused = [True]
+
+    class TrayReadingAtStart(RunState):
+        def _on_disk(self) -> dict[str, Any]:
+            if refused.pop() if refused else False:
+                raise PermissionError(13, "Access is denied", None, 5)
+            return super()._on_disk()
+
+    run = TrayReadingAtStart(tmp_path, pid=100, now=lambda: START, uptime=lambda: None)
+    run.begin("0.1.0")
+    run.flush(timeout=5)
+    assert (written(tmp_path)["state"], written(tmp_path)["pid"]) == ("running", 100)
