@@ -32,6 +32,10 @@ CONFIG_FILE_ENV = "UNIOVER_CONFIG_FILE"
 APP_DIR_ENV = "UNIOVER_APP_DIR"
 # Quantos IDs Tizen extras a lista `tv_samsung_apps` aceita.
 MAX_SAMSUNG_EXTRA_APPS = 32
+_EXTRA_RANGE_REFUSED = (
+    "pc_direct_extra_ranges aceita só CIDR estrito de casa ou CGNAT (IPv4, até /10) ou ULA "
+    "(IPv6); uma das faixas não é"
+)
 
 _log = logging.getLogger(__name__)
 
@@ -84,7 +88,9 @@ def config_path() -> Path:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="UNIOVER_", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="UNIOVER_", extra="ignore", hide_input_in_errors=True
+    )
 
     api_url: str | None = None
     agent_id: str | None = None
@@ -248,8 +254,8 @@ class Settings(BaseSettings):
     # local na resposta SDP, para uma VPN roteada (por exemplo o CGNAT 100.64.0.0/10). Vazio por
     # padrão: sem isto, nada muda. Só vale para a conexão direta do PC (controle e tela); não alarga
     # a descoberta da TV, a varredura nem o Wake-on-LAN. Cada faixa é validada na leitura
-    # (`require_pc_direct_extra_ranges`): valor inválido, público ou amplo demais é recusado, não
-    # abre nada e é registrado sem o endereço. Na variável de ambiente, separadas por vírgula; no
+    # (`parse_extra_range`): valor inválido, público ou amplo demais impede a inicialização, com o
+    # nome do campo e sem o valor recebido. Na variável de ambiente, separadas por vírgula; no
     # arquivo, uma lista TOML ou o mesmo texto.
     pc_direct_extra_ranges: Annotated[list[str], NoDecode] = Field(default_factory=list)
     # O canal direto também leva as teclas e o texto da TV (a oferta traz o escopo `tv`): o mesmo
@@ -309,6 +315,14 @@ class Settings(BaseSettings):
     def _split_pc_direct_extra_ranges(cls, value: Any) -> Any:
         if isinstance(value, str):
             return [part.strip() for part in value.split(",") if part.strip()]
+        return value
+
+    @field_validator("pc_direct_extra_ranges")
+    @classmethod
+    def _validate_pc_direct_extra_ranges(cls, value: list[str]) -> list[str]:
+        # A mensagem não leva o valor: a faixa recusada não aparece no erro nem no registro.
+        if any(parse_extra_range(text) is None for text in value):
+            raise ValueError(_EXTRA_RANGE_REFUSED)
         return value
 
     @field_validator("update_channel")
@@ -387,21 +401,18 @@ def require_cleanup_keep(settings: Settings) -> frozenset[str]:
 
 
 def require_pc_direct_extra_ranges(settings: Settings) -> ExtraRanges:
-    """As faixas extras do canal direto do PC, já validadas; as recusadas não abrem nada.
+    """As faixas extras do canal direto do PC, já validadas.
 
     Cada faixa precisa ser um CIDR estrito, de casa ou CGNAT (IPv4) ou ULA (IPv6), nunca mais ampla
-    que o /10 do CGNAT. Valor recusado é ignorado e registrado sem expor o endereço completo; as
-    faixas válidas seguem valendo. Sem nenhuma faixa configurada, o resultado é vazio (nada muda).
+    que o /10 do CGNAT. Uma faixa recusada impede a montagem (`ConfigError`, sem o valor); a
+    leitura de `Settings` já recusa o mesmo antes, na inicialização. Sem nenhuma faixa configurada,
+    o resultado é vazio (nada muda).
     """
     ranges: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
     for text in settings.pc_direct_extra_ranges:
         network = parse_extra_range(text)
         if network is None:
-            _log.warning(
-                "faixa extra do canal direto do PC recusada (valor inválido, público ou amplo "
-                "demais); nenhuma faixa extra foi aberta por ela"
-            )
-            continue
+            raise ConfigError(_EXTRA_RANGE_REFUSED)
         ranges.append(network)
     return tuple(ranges)
 
