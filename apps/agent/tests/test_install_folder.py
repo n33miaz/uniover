@@ -29,6 +29,7 @@ FUNCTIONS = (
     "Write-InstallLog",
     "Test-InstallFolder",
     "Resolve-InstallFolder",
+    "Protect-InstallFolder",
     "Initialize-InstallFolder",
     "Get-ZipComment",
 )
@@ -81,7 +82,10 @@ def run(  # noqa: PLR0913 - cada argumento é um ingrediente do cenário
     out = work / "saida.txt"
     script = work / "ensaio.ps1"
     script.write_text(PRELUDE + body, encoding="ascii")
-    environment = os.environ | {
+    # Sem o `PSModulePath` de quem chamou: um PowerShell 7 poe os modulos dele ali e o Windows PowerShell
+    # nao os carrega (o `Get-Acl` some).
+    inherited = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
+    environment = inherited | {
         "UNIOVER_TEST_INSTALLER": str(INSTALLER),
         "UNIOVER_TEST_FUNCTIONS": ",".join(FUNCTIONS),
         "UNIOVER_TEST_ANCHOR": str(anchor or work / "fixa"),
@@ -185,6 +189,52 @@ def test_a_first_install_with_a_folder_writes_the_utf8_pointer_and_moves_everyth
     raw = (anchor / "location.txt").read_bytes()
     assert raw == str(final).encode("utf-8")  # UTF-8 sem BOM, o caminho com acento intacto
     assert final.is_dir()
+
+
+ACL_REPORT = """
+$acl = Get-Acl -LiteralPath $env:UNIOVER_TEST_PATH
+$sids = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }) | Sort-Object -Unique
+Out-Result ([string]$acl.AreAccessRulesProtected + '|' + ($sids -join ',') + '|' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+"""
+
+
+def protected_only_for_the_owner(short: Path, folder: Path) -> None:
+    done, out = run(short, ACL_REPORT, path=str(folder))
+    assert done.returncode == 0, done.stderr
+    protected, sids, user = result(out).split("|")
+    # Nada herdado da pasta de cima (em C:\, Usuarios autenticados podem modificar).
+    assert protected == "True"
+    assert set(sids.split(",")) == {user, "S-1-5-32-544", "S-1-5-18"}
+
+
+def test_a_chosen_folder_is_protected_for_this_account_admins_and_system_only(
+    short: Path,
+) -> None:
+    anchor = short / "fixa" / "UniOver"
+    anchor.parent.mkdir()
+    body = "Initialize-InstallFolder; Out-Result $base"
+    done, out = run(short, body, anchor=anchor, install_dir=str(short / "Escolhida"))
+    assert done.returncode == 0, done.stderr
+    final = short / "Escolhida" / "UniOver"
+    assert result(out) == str(final)
+    protected_only_for_the_owner(short, final)
+
+
+def test_a_reinstall_in_a_chosen_folder_protects_it_too(short: Path) -> None:
+    existing = short / "Antiga" / "UniOver"
+    # O script que uma versao antiga deixou ali, com a ACL aberta herdada de cima.
+    script = existing / "app" / "tools" / "install-presence.ps1"
+    script.parent.mkdir(parents=True)
+    script.write_text("exit 0", encoding="ascii")
+    body = "Set-Layout $existingBase; Initialize-InstallFolder; Out-Result $base"
+    done, out = run(short, body, anchor=short / "UniOver", existing=existing)
+    assert done.returncode == 0, done.stderr
+    assert result(out) == str(existing)
+    done, out = run(short, ACL_REPORT, path=str(script))
+    assert done.returncode == 0, done.stderr
+    _, sids, user = result(out).split("|")
+    assert set(sids.split(",")) == {user, "S-1-5-32-544", "S-1-5-18"}
+    protected_only_for_the_owner(short, existing)
 
 
 def test_choosing_the_same_path_as_the_fixed_folder_writes_no_pointer(short: Path) -> None:

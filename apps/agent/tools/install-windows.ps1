@@ -993,12 +993,35 @@ function Resolve-InstallFolder([string]$Path) {
     return $full
 }
 
+function Protect-InstallFolder([string]$Path) {
+    # A pasta escolhida pertence so a esta conta (ADR 0017): fora do perfil ela herdaria a ACL do disco (em C:\, Usuarios
+    # autenticados podem modificar) e outro usuario comum trocaria o codigo que o passo elevado da presenca roda. Fica so
+    # esta conta, os Administradores e o SYSTEM, sem heranca. So a DACL muda: trocar o dono exigiria administrador.
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $owners = @([Security.Principal.WindowsIdentity]::GetCurrent().User) + @('S-1-5-32-544', 'S-1-5-18' | ForEach-Object { New-Object System.Security.Principal.SecurityIdentifier($_) })
+    foreach ($sid in $owners) {
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', $inherit, 'None', 'Allow')))
+    }
+    $folder = Get-Item -LiteralPath $Path -Force
+    # Quem criou a pasta antes (a raiz do disco deixa qualquer conta criar uma) seguiria dono e poderia trocar a ACL.
+    $owner = $folder.GetAccessControl('Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($owners.Value -notcontains $owner) { throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.' }
+    $folder.SetAccessControl($acl)
+}
+
 function Initialize-InstallFolder {
     # Primeira instalacao: usa -InstallDir ou a pasta padrao. Reinstalacao: mantem a pasta que ja existe (mudar de
     # pasta exige remover antes; mover um programa em uso e pareamento no meio de uma atualizacao nao vale o risco).
     New-Item -ItemType Directory -Path $anchor -Force | Out-Null
     if ($existingBase) {
         if ($InstallDir) { Write-InstallLog 'Ja existe uma instalacao: a pasta pedida foi ignorada e a atual foi mantida.' }
+        # Uma pasta escolhida por uma versao antiga pode ter ficado aberta a outros usuarios: a reinstalacao a fecha.
+        if ($existingBase -ne $anchor) {
+            try { Protect-InstallFolder $existingBase }
+            catch { Write-InstallLog ('Nao consegui restringir a pasta de instalacao: ' + $_.Exception.Message) }
+        }
         return
     }
     # Sem -InstallDir fica na pasta padrao, sem perguntar: cada janela a mais e um passo que a pessoa nao precisava dar.
@@ -1008,6 +1031,7 @@ function Initialize-InstallFolder {
     $final = Resolve-InstallFolder $wanted
     if ($final -ne $anchor) {
         New-Item -ItemType Directory -Path $final -Force | Out-Null
+        Protect-InstallFolder $final
         [System.IO.File]::WriteAllText($pointerFile, $final, [System.Text.UTF8Encoding]::new($false))
         Set-Layout $final
     }
