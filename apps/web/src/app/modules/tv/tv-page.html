@@ -1,3 +1,5 @@
+@let needsSetup = unconfigured() || noPcEver();
+
 <div
   class="tv"
   [attr.data-pills]="prefs.pillLayout()"
@@ -93,10 +95,10 @@
     </div>
     <div class="actions">
       <!-- Sem ver a TV não há estado nenhum para mostrar. -->
-      @if (access.view()) {
+      @if (access.view() && !needsSetup) {
         <app-status-indicator />
       }
-      @if (access.power() || sleepOnly()) {
+      @if (!needsSetup && (access.power() || sleepOnly())) {
         <button
           type="button"
           class="circle power"
@@ -115,7 +117,7 @@
   </header>
 
   <!-- O elo entre a tela, o PC e a TV, como a API o publica: uma frase sempre à vista, que muda com o fluxo. -->
-  @if (access.view() && !unconfigured()) {
+  @if (access.view() && !needsSetup) {
     <p class="link-state" role="status" [attr.data-state]="store.linkState() ?? 'unconfirmed'">
       {{ linkText() }}
     </p>
@@ -128,7 +130,7 @@
   -->
   @if (
     access.view() &&
-      !unconfigured() &&
+      !needsSetup &&
       !store.pcOff() &&
       !notPaired() &&
       (access.control() || access.power() || access.launch()) &&
@@ -158,6 +160,13 @@
       <app-tv-icon name="tv" />
       <p i18n="@@tv.no-access">Esta conta não tem acesso à TV.</p>
     </div>
+  } @else if (noPcEver()) {
+    <section class="empty" aria-labelledby="tv-no-pc-title">
+      <app-tv-icon name="tv" />
+      <h2 id="tv-no-pc-title" i18n="@@tv.no-pc.title">Nenhum PC Conectado</h2>
+      <p i18n="@@tv.no-pc.text">Conecte o PC para usar o controle da TV.</p>
+      <a class="ui-btn primary" routerLink="/conectar" i18n="@@tv.no-pc.action">Conectar o PC</a>
+    </section>
   } @else if (unconfigured()) {
     <!--
       Sem computador escolhido para a TV nenhum botão chegaria a lugar nenhum: no lugar do controle fica uma única ação,

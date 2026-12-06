@@ -96,6 +96,15 @@ export class TvApi {
     return list;
   }
 
+  /** Confere se já houve pareamento, inclusive quando o PC está desligado ou foi revogado. */
+  async hasPcPairingHistory(): Promise<boolean> {
+    const agents = await firstValueFrom(
+      this.http.get<unknown>(`${APP_CONFIG.apiBase}/v1/devices/agents`),
+    );
+    if (!Array.isArray(agents)) throw new Error('Lista de PCs em formato inesperado.');
+    return agents.length > 0;
+  }
+
   /** Base comum da TV; 204 indica que o dono ainda não a definiu. */
   async layout(tvId: string): Promise<TvLayoutValue | null> {
     const result = await firstValueFrom(
