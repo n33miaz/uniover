@@ -30,6 +30,7 @@ _windows: dict[str, int] = {}
 _lock = threading.Lock()
 _PORTUGUESE = 0x16
 _TDN_CREATED, _TDN_TIMER, _TDN_DESTROYED = 0, 4, 5
+_TDM_CLICK_BUTTON = 0x400 + 102
 
 
 def uses_portuguese() -> bool:
@@ -45,7 +46,7 @@ def close_dialog(key: str, button: int) -> bool:
         hwnd = _windows.get(key)
         if hwnd is None:
             return False
-        posted: int = c.windll.user32.PostMessageW(w.HWND(hwnd), 0x400 + 102, button, 0)
+        posted: int = c.windll.user32.PostMessageW(w.HWND(hwnd), _TDM_CLICK_BUTTON, button, 0)
         return bool(posted)
 
 
@@ -92,10 +93,21 @@ def show_dialog(dialog: Dialog, key: str) -> int:
 
     user32 = c.windll.user32
     seconds = seconds_left()
+    expired = False
+
+    def close_when_expired(hwnd: int) -> None:
+        # Prazo vencido: a própria janela se fecha pelo botão padrão (nunca o que decide), mesmo
+        # que o Windows a tenha criado depois de quem a mandou fechar desistir.
+        nonlocal expired
+        if not expired and seconds_left() == 0:
+            expired = True
+            user32.PostMessageW(w.HWND(hwnd), _TDM_CLICK_BUTTON, dialog.default, 0)
 
     @callback_type  # type: ignore[untyped-decorator]
     def callback(hwnd: int, notification: int, *_: int) -> int:
         nonlocal seconds
+        if notification in (_TDN_CREATED, _TDN_TIMER):
+            close_when_expired(hwnd)
         if notification == _TDN_CREATED:
             with _lock:
                 _windows[key] = hwnd

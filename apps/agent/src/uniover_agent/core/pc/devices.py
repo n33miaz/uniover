@@ -66,6 +66,12 @@ def device_key(device_id: str) -> str:
     return hashlib.sha256(device_id.encode("utf-8")).hexdigest()[:32]
 
 
+def session_code(device_id: str) -> str:
+    """O código curto da sessão que a janela mostra (6 letras do resumo, nunca o identificador):
+    dois aparelhos com o mesmo nome ("iPhone (Safari)") aparecem diferentes para o dono."""
+    return device_key(device_id)[:6].upper()
+
+
 def clean_name(name: str | None) -> str:
     """O nome do aparelho como o dono o vê: sem controle, sem formatação invisível, sem excesso."""
     text = "".join(ch for ch in (name or "") if unicodedata.category(ch)[0] != "C" or ch in " \t")
@@ -194,11 +200,12 @@ class DeviceApprovals:
 
         Sem `device_id` (o comando não traz aparelho): passa só se a API confirmou que não faz a
         aprovação; com isso desconhecido (partida, consulta que falhou) falha fechado, e o app
-        tenta de novo quando as duas pontas tiverem negociado.
+        tenta de novo quando as duas pontas tiverem negociado. Energia sem aparelho nunca passa:
+        ela sempre exige a aprovação local, que só existe por aparelho.
         """
         control = scope is ApprovalScope.CONTROL
         if device_id is None:
-            if self.api_without_approval():
+            if scope is not ApprovalScope.POWER and self.api_without_approval():
                 if not self._legacy_logged:
                     self._legacy_logged = True
                     _log.info("a API não oferece a aprovação de aparelho; comandos passam sem ela")
@@ -247,7 +254,7 @@ class DeviceApprovals:
     async def _ask(self, key: str, name: str, device_id: str, scope: ApprovalScope) -> None:
         async with self._one_at_a_time:
             try:
-                answer = await self._prompt.ask(name, scope)
+                answer = await self._prompt.ask(name, scope, session_code(device_id))
             except Exception:
                 _log.warning("a pergunta ao dono falhou", exc_info=True)
                 answer = None
