@@ -179,6 +179,7 @@ public static class DevicesModule
         group.MapListAgents();
         group.MapRevokeAgent();
         group.MapPresenceToken();
+        group.MapAgentTokenCheck();
         group.MapAgentAlerts();
         group.MapAgentDiagnostics();
         group.MapAgentParity();
