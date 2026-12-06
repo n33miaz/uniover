@@ -53,4 +53,62 @@ public class TvDirectUsedHandlerTests
         TvDirectUsedHandler.EntriesFor(Use(1, 0, reason)).Should().ContainSingle()
             .Which.Detail.Should().Be("via=direct count=1 reason=closed");
     }
+
+    [Theory]
+    [InlineData("idle timeout")]
+    [InlineData(" idle")]
+    [InlineData("idle ")]
+    [InlineData("IDLE")]
+    [InlineData("idle-timeout")]
+    [InlineData("idle1")]
+    [InlineData("idle=1")]
+    [InlineData("idle reason=x")]
+    [InlineData("ociosoç")]
+    [InlineData("<script>")]
+    [InlineData("a_reason_with_21_chars_")]
+    public void AReasonWithSpacesSymbolsOrCapitals_FallsBackToClosed(string reason)
+    {
+        var entry = TvDirectUsedHandler.EntriesFor(Use(3, 0, reason)).Should().ContainSingle().Subject;
+
+        entry.Detail.Should().Be("via=direct count=3 reason=closed");
+        entry.Detail.Should().NotContain(reason.Trim());
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("_")]
+    [InlineData("idle_timeout")]
+    [InlineData("abcdefghijklmnopqrst")]
+    public void AReasonWithinTheContract_IsKeptAsIs(string reason)
+    {
+        TvDirectUsedHandler.EntriesFor(Use(1, 0, reason)).Should().ContainSingle()
+            .Which.Detail.Should().Be($"via=direct count=1 reason={reason}");
+    }
+
+    [Fact]
+    public void AMixedClosing_WithAReasonOutsideTheContract_WritesBothRowsAsClosed()
+    {
+        TvDirectUsedHandler.EntriesFor(Use(5, 3, "Idle now!")).Select(e => (e.Command, e.Detail)).Should().Equal(
+            (TvCommandNames.Key, "via=direct count=5 reason=closed"),
+            (TvCommandNames.Text, "via=direct count=3 reason=closed"));
+    }
+
+    [Fact]
+    public void ATextOnlyClosing_WithAReasonOutsideTheContract_WritesOneTextRowAsClosed()
+    {
+        var entry = TvDirectUsedHandler.EntriesFor(Use(0, 4, "bad reason")).Should().ContainSingle().Subject;
+
+        entry.Command.Should().Be(TvCommandNames.Text);
+        entry.Detail.Should().Be("via=direct count=4 reason=closed");
+    }
+
+    [Fact]
+    public void AMixedClosing_CarriesTheSameClientAndInstantOnBothRows()
+    {
+        var entries = TvDirectUsedHandler.EntriesFor(Use(2, 2, "requested", "203.0.113.7", "navegador/1.0"));
+
+        entries.Should().HaveCount(2);
+        entries.Should().OnlyContain(e => e.UserId == User && e.TvId == Tv && e.AgentId == "pc-casa" && e.OccurredAt == At
+            && e.Ip == "203.0.113.7" && e.UserAgent == "navegador/1.0");
+    }
 }
