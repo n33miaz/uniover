@@ -62,6 +62,97 @@ def test_remove_task_retries_when_a_query_reports_an_error(
     assert calls == 2
 
 
+def test_remove_task_raises_on_unexpected_scheduler_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unexpected scheduler error (not 'task not found') should be
+    reported, not treated as absent."""
+    # Simulate the PowerShell command returning 'error' status (unexpected failure)
+    answers = iter(
+        [
+            subprocess.CompletedProcess([], 0, "error", ""),
+            subprocess.CompletedProcess([], 0, "error", ""),
+        ]
+    )
+
+    def answer(_command: str, task: str = "") -> subprocess.CompletedProcess[str]:
+        return next(answers)
+
+    monkeypatch.setattr("tests.scheduler_tasks.powershell", answer)
+
+    with pytest.raises(RuntimeError, match="scheduler query failed"):
+        remove_task("UniOver-teste-error")
+
+
+def test_remove_task_recovers_when_a_later_query_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = iter(
+        [
+            subprocess.CompletedProcess([], 0, "error", ""),
+            subprocess.CompletedProcess([], 0, "absent", ""),
+        ]
+    )
+    monkeypatch.setattr("tests.scheduler_tasks.powershell", lambda _command, task="": next(answers))
+
+    assert remove_task("UniOver-teste-error") is True
+
+
+def test_remove_all_tries_every_name_before_reporting_a_query_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tried: list[str] = []
+
+    def fake_remove(name: str) -> bool:
+        tried.append(name)
+        if name == "bad":
+            raise RuntimeError("scheduler query failed")
+        return True
+
+    monkeypatch.setattr(scheduler_tasks, "remove_task", fake_remove)
+    tasks = SchedulerTasks()
+    tasks.names = ["first", "bad", "last"]
+
+    with pytest.raises(RuntimeError, match="bad"):
+        tasks.remove_all()
+
+    assert tried == ["first", "bad", "last"]
+
+
+def test_sweep_tries_every_stale_task_before_reporting_a_query_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    listing = json.dumps(
+        {
+            "pids": [],
+            "tasks": [
+                {"name": name, "arguments": f'//B "{tmp_path / name / "x.vbs"}"'}
+                for name in ("bad", "good")
+            ],
+        }
+    )
+    monkeypatch.setattr(
+        scheduler_tasks,
+        "powershell",
+        lambda _command, task=None: subprocess.CompletedProcess([], 0, listing, ""),
+    )
+    monkeypatch.setattr(scheduler_tasks, "_is_stale", lambda *_args: True)
+    tried: list[str] = []
+
+    def fake_remove(name: str) -> bool:
+        tried.append(name)
+        if name == "bad":
+            raise RuntimeError("scheduler query failed")
+        return True
+
+    monkeypatch.setattr(scheduler_tasks, "remove_task", fake_remove)
+
+    with pytest.raises(RuntimeError, match="bad"):
+        sweep_stale_tasks(roots=[tmp_path])
+
+    assert tried == ["bad", "good"]
+
+
 def test_a_task_name_reaches_powershell_as_data_and_never_as_code(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
