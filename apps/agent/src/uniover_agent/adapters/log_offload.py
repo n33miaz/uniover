@@ -33,6 +33,7 @@ class OffloadHandler(logging.Handler):
         super().__init__(target.level)
         self.target = target
         self.dropped = 0
+        self._closed = False
         self._lock = threading.Lock()
         self._drain = drain
         self._queue: queue.Queue[logging.LogRecord | None] = queue.Queue(maxsize)
@@ -82,6 +83,10 @@ class OffloadHandler(logging.Handler):
     def close(self) -> None:
         # O marcador de fim espera um lugar na fila (com prazo): descartá-lo deixaria a thread
         # viva e a fila sem esvaziar.
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
         deadline = time.monotonic() + self._drain
         try:
             self._queue.put(None, timeout=max(0.05, deadline - time.monotonic()))
