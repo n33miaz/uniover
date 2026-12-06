@@ -386,3 +386,35 @@ def test_an_address_on_two_adapters_is_offered_once_without_extra_ranges(
     monkeypatch.setattr("ifaddr.get_adapters", lambda: listed)
 
     assert direct_host_addresses(True, True) == ["192.168.1.10", "10.0.0.5"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("192.168.1.5", True),
+        ("172.16.0.1", True),
+        ("10.1.2.3", True),
+        ("fd00::1", True),
+        ("100.64.0.1", False),
+        ("198.18.0.1", False),
+        ("169.254.1.1", False),
+        ("fe80::1", False),
+        ("::ffff:10.0.0.1", False),
+        ("nome.local", False),
+    ],
+)
+def test_rfc1918_or_ula_helper_is_strict(text: str, expected: bool) -> None:
+    from uniover_agent.core.pc.lan import is_rfc1918_or_ula
+
+    assert is_rfc1918_or_ula(text) is expected
+
+
+def test_a_reserved_non_rfc1918_adapter_address_is_not_offered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listed = [
+        FakeAdapter("Ethernet", "{A}", [FakeIp("198.18.0.5"), FakeIp("192.168.1.10")]),
+    ]
+    monkeypatch.setattr("ifaddr.get_adapters", lambda: listed)
+
+    assert direct_host_addresses(True, True) == ["192.168.1.10"]

@@ -26,6 +26,7 @@ _LAN_V4: Final = tuple(
     ipaddress.IPv4Network(net)
     for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")
 )
+_RFC1918_V4: Final = _LAN_V4[:3]
 _ULA_V6: Final = ipaddress.IPv6Network("fc00::/7")
 _LAN_V6: Final = (_ULA_V6, ipaddress.IPv6Network("fe80::/10"))
 
@@ -81,6 +82,17 @@ def is_lan_address(text: str, extra_ranges: ExtraRanges = ()) -> bool:
     return any(address in net for net in _LAN_V4) or any(
         address in net for net in extra_ranges if isinstance(net, ipaddress.IPv4Network)
     )
+
+
+def is_rfc1918_or_ula(text: str) -> bool:
+    """O literal é IPv4 RFC1918 ou IPv6 ULA (sem enlace local, sem faixa reservada, sem extras)?"""
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address):
+        return address.ipv4_mapped is None and address in _ULA_V6
+    return any(address in net for net in _RFC1918_V4)
 
 
 def candidate_is_lan(candidate: str, extra_ranges: ExtraRanges = ()) -> bool:

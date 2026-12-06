@@ -63,7 +63,7 @@ async def test_warmup_loads_in_background_and_reuses_the_import(
     try:
         assert await asyncio.to_thread(started.wait, 5)
         assert not task.done()
-        offer = asyncio.create_task(pc_direct_aiortc._load())
+        offer = asyncio.create_task(pc_direct_aiortc.load_aiortc())
     finally:
         release.set()
         await task
@@ -82,7 +82,7 @@ async def test_failed_warmup_leaves_import_for_first_offer(monkeypatch: pytest.M
     monkeypatch.setattr(pc_direct_aiortc, "_import_aiortc", fail)
     await warm_up_aiortc()
     monkeypatch.setattr(pc_direct_aiortc, "_import_aiortc", lambda: module)
-    assert await pc_direct_aiortc._load() is module
+    assert await pc_direct_aiortc.load_aiortc() is module
 
 
 def test_the_offer_loses_its_local_names_and_keeps_the_rest() -> None:
@@ -176,7 +176,7 @@ async def close_quietly(phone: Phone) -> None:
 
 
 async def test_a_real_peer_opens_authenticates_and_drives_the_pc(loopback_only: None) -> None:
-    aiortc = await pc_direct_aiortc._load()
+    aiortc = await pc_direct_aiortc.load_aiortc()
     lab = Lab(factory=build_peer)
     phone = Phone(aiortc)
     try:
@@ -232,7 +232,7 @@ async def test_a_real_peer_opens_authenticates_and_drives_the_pc(loopback_only: 
 async def test_a_real_peer_with_the_wrong_token_is_closed_and_nothing_runs(
     loopback_only: None,
 ) -> None:
-    aiortc = await pc_direct_aiortc._load()
+    aiortc = await pc_direct_aiortc.load_aiortc()
     lab = Lab(factory=build_peer)
     phone = Phone(aiortc)
     try:
@@ -256,7 +256,7 @@ async def test_a_real_peer_with_the_wrong_token_is_closed_and_nothing_runs(
 
 
 async def test_a_real_peer_refuses_extra_or_unknown_channels(loopback_only: None) -> None:
-    aiortc = await pc_direct_aiortc._load()
+    aiortc = await pc_direct_aiortc.load_aiortc()
     lab = Lab(factory=build_peer)
     phone = Phone(aiortc)
     stray = phone.connection.createDataChannel("outro")
@@ -298,7 +298,7 @@ async def test_control_and_screen_answers_offer_their_own_extra_ranges(
             for i, ip in enumerate(addresses)
         ]
 
-    aiortc = await pc_direct_aiortc._load()
+    aiortc = await pc_direct_aiortc.load_aiortc()
     monkeypatch.setattr(Connection, "get_component_candidates", gather)
     monkeypatch.setattr("ifaddr.get_adapters", adapters)
     phone = Phone(aiortc)
@@ -348,7 +348,7 @@ async def test_a_peer_that_reaches_us_from_outside_the_local_network_is_dropped(
     # O celular de mentira chega por 127.0.0.1 (peer-reflexive, já que a oferta foi limpa): sem a
     # permissão de loopback, o par escolhido não é "da rede local" e o canal é derrubado.
     monkeypatch.setattr(lan, "ALLOW_LOOPBACK", False)
-    aiortc = await pc_direct_aiortc._load()
+    aiortc = await pc_direct_aiortc.load_aiortc()
     lab = Lab(factory=build_peer)
     phone = Phone(aiortc)
     try:
@@ -456,7 +456,7 @@ def test_the_peer_accepts_a_vpn_remote_only_when_the_range_is_configured() -> No
 
 
 async def test_the_peer_accepts_a_late_vpn_candidate_when_the_range_is_configured() -> None:
-    await pc_direct_aiortc._load()
+    await pc_direct_aiortc.load_aiortc()
     reached: list[Any] = []
 
     class FakeConnection:
