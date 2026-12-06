@@ -552,10 +552,15 @@ mídia, zoom, volume e o canal direto dividiam o laço com a TV, a rede, o diagn
   comando do app.
 - **Aparelho novo aprovado no PC** (`pc_device_approval`, padrão ligado; capacidade `pc.device.v1`). A API manda no envelope o
   aparelho (`deviceId`: a família da sessão do app; `deviceName`: "iPhone (Safari)", tirado do navegador). A janela do Windows
-  mostra o aparelho, a conta local do Windows e a permissão pedida. "Recusar" é o botão padrão. O comando volta
+  mostra o aparelho, um código curto da sessão (6 letras do resumo do identificador, para diferenciar dois aparelhos com o
+  mesmo nome), a conta local do Windows e a permissão pedida; a de controle inclui a área de transferência. "Recusar" é o
+  botão padrão, e a janela vencida se fecha sozinha. O comando volta
   `device_pending` (403 `pc-device-pending`) até o dono responder. As permissões para controlar, ver a tela e usar ações de
   energia são independentes. Uma aprovação antiga continua valendo para controle. Cancelar uma contagem de energia usa a
-  permissão de controle. O agente guarda a aprovação sem prazo em `runtime\pc-devices.json`, com um resumo do identificador
+  permissão de energia. Com a pergunta de tela ou de energia aberta, o agente recusa o mouse e o teclado vindos do app (só a
+  soltura do que ficou apertado sai) e descarta a resposta se alguma entrada remota chegou à tela: só quem está no PC
+  libera. Energia sem `deviceId` nunca passa (`device_unknown`); com uma API anterior, só o cancelamento sem aparelho segue
+  como antes. O agente guarda a aprovação sem prazo em `runtime\pc-devices.json`, com um resumo do identificador
   e a permissão concedida. Uma recusa (`device_denied`, 403 `pc-device-denied`) vale por uma hora. Reconectar ou renovar uma
   sessão preserva a aprovação enquanto a família for a mesma. Um novo login pode gerar uma família nova e exigir aprovação.
   A janela funciona na sessão do usuário mesmo com a bandeja fechada.

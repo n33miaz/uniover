@@ -18,6 +18,7 @@ from functools import partial
 from typing import Any, Final, NoReturn, Protocol
 
 from uniover_agent.adapters import pc_inputs
+from uniover_agent.adapters.pc_input_guard import GUARD, InputGuard
 from uniover_agent.adapters.pc_inputs import RawInput
 from uniover_agent.adapters.process import run_hidden
 from uniover_agent.core.pc.absolute import AbsoluteTarget, LayoutChanged, MonitorArea, locate
@@ -535,7 +536,9 @@ class WindowsPcInput:
         key_probe: KeyProbe | None = None,
         layout: Callable[[], Sequence[MonitorArea]] | None = None,
         elevated_at: Callable[[int, int], bool] | None = None,
+        guard: InputGuard = GUARD,
     ) -> None:
+        self._guard = guard
         self._send = send or (_send_input if sys.platform == "win32" else _refuse_unsupported)
         self._layout = layout or _read_layout
         self._elevated_at = elevated_at or _elevated_at
@@ -688,7 +691,7 @@ class WindowsPcInput:
                 _log.warning(
                     "soltando o que a execução anterior deixou apertado (%d evento(s))", len(events)
                 )
-                self._send(events)
+                self._guard.send(lambda: self._send(events), release=True)
                 self._held = self._held.difference(buttons)
         except Exception as exc:
             _log.warning("não foi possível soltar o que a execução anterior deixou: %s", exc)
@@ -712,7 +715,7 @@ class WindowsPcInput:
             self._retry_stuck()
             before = self._held
             try:
-                self._send(inputs)
+                self._guard.send(lambda: self._send(inputs))
             except OSError as exc:
                 # Num lote parcial só os primeiros eventos entraram: o que eles apertaram (botões
                 # e teclas) é solto.
@@ -756,7 +759,8 @@ class WindowsPcInput:
         """Manda a soltura de `buttons` e `keys`. Se o Windows recusar, eles seguem pendentes (o
         temporizador tenta de novo)."""
         try:
-            self._send([*pc_inputs.release_inputs(buttons), *keys])
+            events = [*pc_inputs.release_inputs(buttons), *keys]
+            self._guard.send(lambda: self._send(events), release=True)
         except OSError as exc:
             # Na repetição a cada comando o aviso iria ao registro 30 vezes por segundo.
             (_log.debug if quiet else _log.warning)(

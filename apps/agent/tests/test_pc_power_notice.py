@@ -152,3 +152,28 @@ def test_closing_another_countdown_leaves_this_notice_open() -> None:
     _wait_thread("uniover-power-notice-close")
     _wait_thread("uniover-power-notice")
     assert box.closed_titles == [box.shown[0][1]]
+
+
+def test_the_notice_counts_down_from_when_the_countdown_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time  # noqa: PLC0415
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    shown: list[pc_dialog.Dialog] = []
+
+    def slow_language() -> bool:
+        time.sleep(0.3)  # a thread do aviso demora a rodar (PC ocupado)
+        return True
+
+    def show(dialog: pc_dialog.Dialog, key: str) -> int:
+        shown.append(dialog)
+        return 1
+
+    monkeypatch.setattr(pc_power_notice, "uses_portuguese", slow_language)
+    monkeypatch.setattr(pc_power_notice, "show_dialog", show)
+    started = time.monotonic()
+    WindowsPowerNotice().show("c1", "SHUTDOWN", 30, lambda: None)
+    _wait_thread("uniover-power-notice")
+    assert len(shown) == 1
+    assert shown[0].deadline <= started + 30 + 0.1
