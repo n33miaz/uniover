@@ -11,7 +11,12 @@ import {
 import { ActivatedRoute, Router } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
 import { clearPendingShare, interruptedShareId } from './pending-share-storage';
-import { VideoInboxService } from './video-inbox.service';
+import { type ImportSummary, VideoInboxService } from './video-inbox.service';
+import {
+  IMPORT_ACCEPT,
+  InstagramImportError,
+  readInstagramLinksFile,
+} from './instagram-export-import';
 import { isHttpUrl } from './video-url-normalizer';
 import {
   type VideoInboxItem,
@@ -45,6 +50,8 @@ export class VideoInboxPage implements OnInit {
   protected readonly inputUrl = signal('');
   protected readonly adding = signal(false);
   protected readonly copiedId = signal<string | null>(null);
+  protected readonly importing = signal(false);
+  protected readonly importAccept = IMPORT_ACCEPT;
 
   constructor() {
     let previousAccount = this.activeAccountId();
@@ -57,6 +64,7 @@ export class VideoInboxPage implements OnInit {
       this.copiedId.set(null);
       this.inputUrl.set('');
       this.adding.set(false);
+      this.importing.set(false);
       if (accountId) untracked(() => void this.loadItems());
       else this.loading.set(false);
     });
@@ -159,6 +167,49 @@ export class VideoInboxPage implements OnInit {
       );
     } finally {
       if (this.activeAccountId() === accountId) this.adding.set(false);
+    }
+  }
+
+  /** Importa o `links.json` da exportação do Instagram escolhido pelo dono, lido só no aparelho. */
+  protected async importExport(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    const accountId = this.activeAccountId();
+    if (!file || !accountId) return;
+
+    this.importing.set(true);
+    try {
+      const { links } = await readInstagramLinksFile(file);
+      const summary = await this.inboxService.importLinks(links);
+      if (this.activeAccountId() !== accountId) return;
+      this.showFeedback(this.importSummaryLabel(summary));
+      await this.loadItems();
+    } catch (error) {
+      if (this.activeAccountId() !== accountId) return;
+      this.showFeedback(this.importErrorLabel(error));
+    } finally {
+      if (this.activeAccountId() === accountId) this.importing.set(false);
+    }
+  }
+
+  private importSummaryLabel({ added, existing, invalid }: ImportSummary): string {
+    const base = $localize`:@@videos.inbox.import.summary:Importação concluída: ${added}:added: novos, ${existing}:existing: já estavam na caixa.`;
+    return invalid
+      ? base + ' ' + $localize`:@@videos.inbox.import.invalid:${invalid}:invalid: links recusados.`
+      : base;
+  }
+
+  private importErrorLabel(error: unknown): string {
+    const reason = error instanceof InstagramImportError ? error.reason : null;
+    switch (reason) {
+      case 'too_large':
+        return $localize`:@@videos.inbox.import.too-large:O arquivo é grande demais para importar.`;
+      case 'not_json':
+      case 'unknown_schema':
+        return $localize`:@@videos.inbox.import.unknown:O arquivo não é uma lista de links da exportação do Instagram.`;
+      default:
+        return $localize`:@@videos.inbox.import.error:Não foi possível importar os links. Tente novamente.`;
     }
   }
 

@@ -255,3 +255,28 @@ export function normalizeVideoUrl(rawUrl: string | URL): NormalizedVideoUrl {
 
   return normalizeOther(parsed);
 }
+
+const INSTAGRAM_MEDIA_PATH = /^\/(?:[^/]+\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]{5,})(?:\/|$)/;
+
+/**
+ * Código do reel ou post do Instagram (`/reel/<código>/`, `/p/<código>/`, `/tv/<código>/`).
+ * O código diferencia maiúsculas: nunca é convertido.
+ */
+export function instagramCode(canonicalUrl: string): string | null {
+  try {
+    const url = new URL(canonicalUrl);
+    const host = url.hostname.toLowerCase();
+    if (host !== 'instagram.com' && !host.endsWith('.instagram.com') && host !== 'instagr.am') {
+      return null;
+    }
+    return INSTAGRAM_MEDIA_PATH.exec(url.pathname)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Chave de deduplicação: o mesmo vídeo em `/p/X` e `/reel/X` vira `instagram:X`. */
+export function videoSourceKey(canonicalUrl: string): string {
+  const code = instagramCode(canonicalUrl);
+  return code ? `instagram:${code}` : canonicalUrl;
+}

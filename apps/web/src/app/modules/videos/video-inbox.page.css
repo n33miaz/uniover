@@ -266,3 +266,24 @@
 .btn-delete:hover {
   background: var(--a-bad-soft);
 }
+
+.import-btn {
+  margin-top: var(--space-3);
+  min-height: var(--tap);
+}
+
+.import-btn:focus-within {
+  outline: 2px solid var(--a-accent);
+  outline-offset: 1px;
+}
+
+.import-btn--busy {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.item-author {
+  margin: 0 0 var(--space-2);
+  color: var(--a-ink3);
+  font-size: var(--fs-small);
+}

@@ -28,6 +28,20 @@
         Salvar
       </button>
     </form>
+    <label class="btn-action import-btn" [class.import-btn--busy]="importing()">
+      @if (importing()) {
+        <span i18n="@@videos.inbox.import.busy">Importando…</span>
+      } @else {
+        <span i18n="@@videos.inbox.import.button">Importar exportação do Instagram</span>
+      }
+      <input
+        type="file"
+        class="ui-visually-hidden"
+        [accept]="importAccept"
+        [disabled]="importing() || !activeAccountId()"
+        (change)="importExport($event)"
+      />
+    </label>
   </section>
 
   <section class="list-section" aria-labelledby="list-heading">
@@ -67,6 +81,10 @@
 
             @if (item.title) {
               <h3 class="item-title">{{ item.title }}</h3>
+            }
+
+            @if (item.author) {
+              <p class="item-author">&#64;{{ item.author }}</p>
             }
 
             <div class="item-url-row">

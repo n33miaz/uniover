@@ -250,4 +250,68 @@ describe('VideoInboxService', () => {
       expect(await service.list()).toHaveLength(0);
     });
   });
+
+  describe('importLinks', () => {
+    const reel = {
+      url: 'https://www.instagram.com/reel/AbCdE12345x/?igsh=abc',
+      captured_at: '2026-01-02T12:00:00.000Z',
+      title: 'Receita de pão inventada',
+      author: 'perfil.ficticio',
+    };
+    const post = {
+      url: 'https://www.instagram.com/p/ZyXwV98765q/',
+      captured_at: '2026-02-03T13:00:00.000Z',
+      title: null,
+      author: null,
+    };
+
+    it('saves export links with date, caption, author and source key', async () => {
+      const summary = await service.importLinks([reel, post]);
+      expect(summary).toEqual({ added: 2, existing: 0, invalid: 0 });
+      const [latest, oldest] = await service.list();
+      expect(latest.canonical_url).toBe('https://www.instagram.com/p/ZyXwV98765q/');
+      expect(oldest).toMatchObject({
+        canonical_url: 'https://www.instagram.com/reel/AbCdE12345x/',
+        platform: 'instagram',
+        captured_at: '2026-01-02T12:00:00.000Z',
+        captured_via: 'instagram_export',
+        status: 'link_only',
+        title: 'Receita de pão inventada',
+        author: 'perfil.ficticio',
+        source_key: 'instagram:AbCdE12345x',
+      });
+    });
+
+    it('does not duplicate when the same export is imported twice', async () => {
+      await service.importLinks([reel, post]);
+      const again = await service.importLinks([reel, post]);
+      expect(again).toEqual({ added: 0, existing: 2, invalid: 0 });
+      expect(await service.list()).toHaveLength(2);
+    });
+
+    it('treats /p/ and /reel/ with the same code as one video, keeping the oldest', async () => {
+      const summary = await service.importLinks([
+        { ...reel, captured_at: '2026-03-01T00:00:00.000Z', title: 'depois' },
+        { ...reel, url: 'https://www.instagram.com/p/AbCdE12345x/', title: 'antes' },
+      ]);
+      expect(summary).toEqual({ added: 1, existing: 1, invalid: 0 });
+      expect((await service.list()).map((i) => i.title)).toEqual(['antes']);
+    });
+
+    it('skips a link already shared by hand', async () => {
+      await service.captureShare({ text: 'olha https://instagram.com/reel/AbCdE12345x' }, 'manual');
+      const summary = await service.importLinks([reel]);
+      expect(summary).toEqual({ added: 0, existing: 1, invalid: 0 });
+      expect(await service.list()).toHaveLength(1);
+    });
+
+    it('refuses links that are not http video urls', async () => {
+      const summary = await service.importLinks([
+        { ...reel, url: 'javascript:alert(1)' },
+        { ...reel, url: 'your_instagram_activity/messages/inbox/x/videos/1.mp4' },
+        post,
+      ]);
+      expect(summary).toEqual({ added: 1, existing: 0, invalid: 2 });
+    });
+  });
 });

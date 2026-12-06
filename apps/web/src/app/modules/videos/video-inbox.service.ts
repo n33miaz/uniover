@@ -4,8 +4,18 @@ import { VIDEO_INBOX_DB_FACTORY, VideoInboxDb } from './video-inbox-db';
 import type { RawSharePayload, VideoInboxItem } from './video-inbox.model';
 import { extractVideoUrl } from './video-url-extractor';
 import { clampShareParam, clampSharePayload } from './share-input-limits';
-import { isHttpUrl, normalizeVideoUrl } from './video-url-normalizer';
+import { isHttpUrl, normalizeVideoUrl, videoSourceKey } from './video-url-normalizer';
 import { clearPendingShare, peekPendingShare } from './pending-share-storage';
+import type { ExportedLink } from './instagram-export-import';
+
+export interface ImportSummary {
+  /** Links novos gravados na caixa. */
+  readonly added: number;
+  /** Links que já estavam na caixa ou repetidos no próprio arquivo. */
+  readonly existing: number;
+  /** Links recusados (sem URL http/https de vídeo). */
+  readonly invalid: number;
+}
 
 @Injectable({ providedIn: 'root' })
 export class VideoInboxService {
@@ -38,6 +48,63 @@ export class VideoInboxService {
    * Salva diretamente um item capturado no banco local.
    */
   async add(item: VideoInboxItem): Promise<void> {
+    const db = this.db();
+    await db.items.put(this.validated(item));
+  }
+
+  /**
+   * Grava os links de uma exportação do Instagram. O mesmo vídeo nunca entra duas vezes:
+   * a chave é o código do link (`instagram:<código>`), já salvo antes ou repetido no arquivo.
+   */
+  async importLinks(links: readonly ExportedLink[]): Promise<ImportSummary> {
+    const fresh = new Map<string, VideoInboxItem>();
+    let invalid = 0;
+    let repeated = 0;
+    for (const link of links) {
+      // A exportação traz URLs absolutas; caminho de anexo (relativo) não vira https://.
+      if (!isHttpUrl(link.url)) {
+        invalid++;
+        continue;
+      }
+      const normalized = normalizeVideoUrl(link.url);
+      let item: VideoInboxItem;
+      try {
+        item = this.validated({
+          id: crypto.randomUUID(),
+          canonical_url: normalized.canonical_url,
+          platform: normalized.platform,
+          captured_at: link.captured_at,
+          raw_text: normalized.canonical_url,
+          captured_via: 'instagram_export',
+          status: 'link_only',
+          title: link.title,
+          author: link.author,
+        });
+      } catch {
+        invalid++;
+        continue;
+      }
+      const key = item.source_key!;
+      const previous = fresh.get(key);
+      if (previous) repeated++;
+      if (!previous || item.captured_at < previous.captured_at) fresh.set(key, item);
+    }
+    const db = this.db();
+    return db.transaction('rw', db.items, async () => {
+      const known = new Set(
+        await db.items
+          .where('source_key')
+          .anyOf([...fresh.keys()])
+          .uniqueKeys(),
+      );
+      const added = [...fresh.values()].filter((item) => !known.has(item.source_key!));
+      await db.items.bulkAdd(added);
+      return { added: added.length, existing: repeated + fresh.size - added.length, invalid };
+    });
+  }
+
+  /** Aplica os limites de texto e recusa o que não for link http/https de vídeo. */
+  private validated(item: VideoInboxItem): VideoInboxItem {
     const raw_text = clampShareParam(item.raw_text) ?? '';
     const title = clampShareParam(item.title);
     if (
@@ -46,8 +113,7 @@ export class VideoInboxService {
     ) {
       throw new Error('URL de vídeo inválida.');
     }
-    const db = this.db();
-    await db.items.put({ ...item, raw_text, title });
+    return { ...item, raw_text, title, source_key: videoSourceKey(item.canonical_url) };
   }
 
   /**
