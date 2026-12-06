@@ -1,0 +1,186 @@
+"""Elevação do serviço de presença: o script só sobe com UAC se nenhum outro usuário pode trocá-lo.
+
+Os casos de lógica rodam em qualquer sistema: a leitura da ACL e a chamada ao Windows são falsas e
+só anotam o que aconteceu. Os de ACL de verdade rodam só no Windows, numa pasta temporária do teste.
+"""
+
+import ctypes
+import os
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, NamedTuple
+
+import pytest
+
+from uniover_agent.adapters import presence_elevation
+from uniover_agent.adapters.presence_elevation import ShellElevator
+
+USER = "S-1-5-21-1-2-3-1001"
+OTHER = "S-1-5-21-1-2-3-1002"
+ADMINS = "S-1-5-32-544"
+SYSTEM = "S-1-5-18"
+TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+USERS = "S-1-5-32-545"
+AUTHENTICATED = "S-1-5-11"
+FULL = 0x1F01FF
+MODIFY = 0x1301BF
+READ_EXECUTE = 0x1200A9
+ADD_SUBDIRECTORY = 0x4
+
+
+class Security(NamedTuple):
+    reparse: bool
+    owner: str
+    grants: tuple[tuple[str, int], ...]
+
+
+SAFE = Security(False, ADMINS, ((USER, FULL), (ADMINS, FULL), (SYSTEM, FULL)))
+
+
+class FakeFunction:
+    def __init__(self, name: str, calls: list[str], result: int) -> None:
+        self.name, self.calls, self.result = name, calls, result
+
+    def __call__(self, *_args: Any) -> int:
+        self.calls.append(self.name)
+        return self.result
+
+
+class FakeDll:
+    """`shell32` e `kernel32`: o `ShellExecuteExW` só anota a chamada e responde "UAC recusado"."""
+
+    def __init__(self, calls: list[str]) -> None:
+        for name in ("ShellExecuteExW", "WaitForSingleObject", "GetExitCodeProcess", "CloseHandle"):
+            setattr(self, name, FakeFunction(name, calls, 0))
+
+
+def elevate(
+    monkeypatch: pytest.MonkeyPatch, script: Path, read: Callable[[Path], Security]
+) -> tuple[str, list[str]]:
+    calls: list[str] = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_k: FakeDll(calls), raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 1223, raising=False)
+    monkeypatch.setattr(presence_elevation, "_read_security", read, raising=False)
+    monkeypatch.setattr(presence_elevation, "_current_user_sid", lambda: USER, raising=False)
+    return ShellElevator().run(script, ["-Action", "install"]).outcome, calls
+
+
+def reader(changes: dict[Path, Security]) -> Callable[[Path], Security]:
+    known = {Path(os.path.abspath(path)): value for path, value in changes.items()}
+    return lambda path: known.get(Path(os.path.abspath(path)), SAFE)
+
+
+def script_in(tmp_path: Path) -> Path:
+    return tmp_path / "UniOver" / "app" / "tools" / "install-presence.ps1"
+
+
+def test_a_script_only_this_account_and_the_system_can_change_is_elevated(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = script_in(tmp_path)
+    # Como a raiz do disco: dono TrustedInstaller, Usuários leem e Usuários autenticados só criam
+    # pastas novas.
+    root = Security(
+        False,
+        TRUSTED_INSTALLER,
+        ((ADMINS, FULL), (USERS, READ_EXECUTE), (AUTHENTICATED, ADD_SUBDIRECTORY)),
+    )
+    read = reader({script.parents[3]: root, script: Security(False, USER, SAFE.grants)})
+    outcome, calls = elevate(monkeypatch, script, read)
+    assert calls[0] == "ShellExecuteExW"
+    assert outcome == "cancelled"
+
+
+@pytest.mark.parametrize(
+    ("where", "security"),
+    [
+        ("script", Security(True, USER, SAFE.grants)),
+        ("ancestor", Security(True, USER, SAFE.grants)),
+        ("script", Security(False, USER, (*SAFE.grants, (USERS, 0x2)))),
+        ("script", Security(False, USER, (*SAFE.grants, (OTHER, 0x40000000)))),
+        ("script", Security(False, OTHER, SAFE.grants)),
+        ("ancestor", Security(False, ADMINS, (*SAFE.grants, (AUTHENTICATED, MODIFY)))),
+        ("ancestor", Security(False, ADMINS, (*SAFE.grants, (OTHER, 0x40000)))),
+        ("ancestor", Security(False, OTHER, SAFE.grants)),
+    ],
+    ids=[
+        "script-link",
+        "ancestor-link",
+        "users-write-script",
+        "other-generic-write-script",
+        "other-owns-script",
+        "authenticated-modify-ancestor",
+        "other-write-dac-ancestor",
+        "other-owns-ancestor",
+    ],
+)
+def test_elevation_refuses_a_script_other_users_can_change(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str, security: Security
+) -> None:
+    script = script_in(tmp_path)
+    target = script if where == "script" else script.parents[2]
+    outcome, calls = elevate(monkeypatch, script, reader({target: security}))
+    assert "ShellExecuteExW" not in calls  # nenhum pedido de UAC
+    assert outcome == "failed"
+
+
+def test_elevation_refuses_when_an_acl_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def broken(_path: Path) -> Security:
+        raise OSError(5, "acesso negado")
+
+    outcome, calls = elevate(monkeypatch, script_in(tmp_path), broken)
+    assert "ShellExecuteExW" not in calls
+    assert outcome == "failed"
+
+
+# ---------------------------------------------------------------------------------------------
+# ACL de verdade (Windows)
+# ---------------------------------------------------------------------------------------------
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="ACL e junção só no Windows")
+
+
+def icacls(*arguments: str) -> None:
+    subprocess.run(["icacls", *arguments], check=True, capture_output=True)  # noqa: S603, S607
+
+
+def protected_folder(tmp_path: Path) -> Path:
+    """Pasta só desta conta, dos Administradores e do SYSTEM (nada herdado da pasta temporária)."""
+    folder = tmp_path / "protegida"
+    folder.mkdir()
+    user = presence_elevation._current_user_sid()
+    grants = [f"*{sid}:(OI)(CI)F" for sid in (user, ADMINS, SYSTEM)]
+    icacls(str(folder), "/inheritance:r", "/grant:r", *grants)
+    return folder
+
+
+@windows_only
+def test_a_script_everyone_can_modify_is_refused_by_its_real_acl(tmp_path: Path) -> None:
+    script = protected_folder(tmp_path) / "install-presence.ps1"
+    script.write_text("exit 0", encoding="ascii")
+    before = presence_elevation.script_refusal(script)
+    # Só uma pasta acima (o TEMP) poderia recusar: o script em si está fechado.
+    assert before is None or str(script) not in before
+    icacls(str(script), "/grant", "*S-1-1-0:(M)")
+    after = presence_elevation.script_refusal(script)
+    assert after is not None
+    assert str(script) in after
+
+
+@windows_only
+def test_a_script_reached_through_a_junction_is_refused(tmp_path: Path) -> None:
+    import _winapi  # noqa: PLC0415 - só existe no Windows
+
+    real = protected_folder(tmp_path) / "real"
+    real.mkdir()
+    (real / "install-presence.ps1").write_text("exit 0", encoding="ascii")
+    link = tmp_path / "atalho"
+    _winapi.CreateJunction(str(real), str(link))
+    refusal = presence_elevation.script_refusal(link / "install-presence.ps1")
+    assert refusal is not None
+    assert str(link) in refusal

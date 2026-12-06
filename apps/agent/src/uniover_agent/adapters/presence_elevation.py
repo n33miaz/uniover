@@ -2,13 +2,20 @@
 
 `ShellExecuteExW` com o verbo `runas` mostra o pedido do UAC; o PowerShell sobe oculto e o processo
 do usuário espera ele terminar. Recusar o UAC dá `ERROR_CANCELLED` (1223): nada rodou e nada mudou.
+
+Antes do UAC o script e cada pasta acima dele são conferidos: nenhum link no caminho e nenhum outro
+usuário comum deste PC consegue alterar o script ou trocar uma pasta acima dele. Sem isso, quem
+pudesse mexer ali rodaria o próprio código como administrador assim que o dono aceitasse o UAC.
 """
 
 import ctypes
+import logging
 import os
+import stat
 import subprocess
 import sys
 from ctypes import wintypes
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -21,6 +28,30 @@ _ERROR_CANCELLED: Final = 1223
 # O passo elevado baixa o Python e instala as dependências: pode levar minutos numa rede lenta.
 _WAIT_MS: Final = 30 * 60 * 1000
 _WAIT_TIMEOUT: Final = 0x00000102
+
+_log = logging.getLogger(__name__)
+
+# Quem pode mexer no script sem risco: a própria conta (que pediu a instalação), os Administradores,
+# o SYSTEM e o TrustedInstaller (SID fixo do serviço, sem depender do nome traduzido).
+_ADMINS: Final = "S-1-5-32-544"
+_SYSTEM: Final = "S-1-5-18"
+_TRUSTED_INSTALLER: Final = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+_EVERYONE: Final = "S-1-1-0"
+_GENERIC_ALL: Final = 0x10000000
+# Numa pasta acima, só o que deixa trocar o que já está dentro dela: apagar dentro, apagar, trocar a
+# ACL ou o dono (e os genéricos). Criar uma pasta nova ao lado não troca nada (a raiz do disco dá
+# isso a Usuários autenticados).
+_SWAP_RIGHTS: Final = 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | _GENERIC_ALL
+# No script, também gravar, anexar e gravar atributos estendidos.
+_WRITE_RIGHTS: Final = _SWAP_RIGHTS | 0x2 | 0x4 | 0x10
+_SE_FILE_OBJECT: Final = 1
+_OWNER_AND_DACL: Final = 0x1 | 0x4
+_INHERIT_ONLY_ACE: Final = 0x08
+# ACCESS_ALLOWED e ACCESS_ALLOWED_CALLBACK: o SID vem logo após a máscara.
+_ALLOWED_ACES: Final = frozenset({0, 9})
+_DENIED_ACES: Final = frozenset({1, 6, 10, 12})
+_TOKEN_QUERY: Final = 0x0008
+_TOKEN_USER: Final = 1
 
 
 class _ShellExecuteInfo(ctypes.Structure):
@@ -64,11 +95,170 @@ def build_parameters(script: Path, arguments: list[str]) -> str:
     return subprocess.list2cmdline([*head, *arguments])
 
 
+@dataclass(frozen=True)
+class PathSecurity:
+    """O que importa de um caminho: se é link, o dono e as regras de permitir que valem nele mesmo
+    (as só de herança não contam), cada uma como (SID, máscara)."""
+
+    reparse: bool
+    owner: str
+    grants: tuple[tuple[str, int], ...]
+
+
+def script_refusal(script: Path) -> str | None:
+    """Por que o script não pode subir com elevação, ou `None` se só a própria conta, os
+    Administradores, o SYSTEM e o TrustedInstaller conseguem alterá-lo ou trocar uma pasta acima
+    dele. Links nunca são seguidos: o caminho conferido é o que o PowerShell elevado abre."""
+    target = Path(os.path.abspath(script))
+    chain: list[tuple[Path, PathSecurity]] = []
+    try:
+        trusted = {_current_user_sid(), _ADMINS, _SYSTEM, _TRUSTED_INSTALLER}
+        for path in (target, *target.parents):
+            chain.append((path, _read_security(path)))
+    except OSError as exc:
+        return f"não consegui ler as permissões de '{target}' ({exc})"
+    for path, security in chain:
+        if security.reparse:
+            return f"'{path}' é um link"
+    for index, (path, security) in enumerate(chain):
+        rights = _WRITE_RIGHTS if index == 0 else _SWAP_RIGHTS
+        if security.owner not in trusted:
+            return f"'{path}' tem como dono outra conta ({security.owner})"
+        for sid, mask in security.grants:
+            if sid not in trusted and mask & rights:
+                return f"'{path}' pode ser alterada por {sid} (direitos {mask:#x})"
+    return None
+
+
+def _sid_text(sid: int) -> str:
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi.ConvertSidToStringSidW.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
+    advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
+    text = ctypes.c_void_p()
+    if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.wstring_at(text.value) if text.value else ""
+    finally:
+        ctypes.windll.kernel32.LocalFree(text)
+
+
+def _current_user_sid() -> str:
+    """O SID da conta deste processo (a que pediu a instalação)."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    advapi.OpenProcessToken.argtypes = (
+        wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)
+    )  # fmt: skip
+    advapi.OpenProcessToken.restype = wintypes.BOOL
+    advapi.GetTokenInformation.argtypes = (
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    )  # fmt: skip
+    advapi.GetTokenInformation.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    token = wintypes.HANDLE()
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        size = wintypes.DWORD()
+        advapi.GetTokenInformation(token, _TOKEN_USER, None, 0, ctypes.byref(size))
+        buffer = ctypes.create_string_buffer(size.value)
+        if not advapi.GetTokenInformation(token, _TOKEN_USER, buffer, size, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        sid = ctypes.c_void_p.from_buffer(buffer).value  # TOKEN_USER começa pelo ponteiro do SID
+        if not sid:
+            raise OSError("o token não trouxe o SID da conta")
+        return _sid_text(sid)
+    finally:
+        kernel.CloseHandle(token)
+
+
+class _AceHeader(ctypes.Structure):
+    _fields_ = (
+        ("AceType", ctypes.c_ubyte),
+        ("AceFlags", ctypes.c_ubyte),
+        ("AceSize", wintypes.WORD),
+    )
+
+
+class _Acl(ctypes.Structure):
+    _fields_ = (
+        ("AclRevision", ctypes.c_ubyte),
+        ("Sbz1", ctypes.c_ubyte),
+        ("AclSize", wintypes.WORD),
+        ("AceCount", wintypes.WORD),
+        ("Sbz2", wintypes.WORD),
+    )
+
+
+def _read_security(path: Path) -> PathSecurity:
+    """O dono, as regras de permitir e o atributo de link do caminho, sem seguir links."""
+    attributes = getattr(os.lstat(path), "st_file_attributes", 0)
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi.GetNamedSecurityInfoW.argtypes = (
+        wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    )  # fmt: skip
+    advapi.GetNamedSecurityInfoW.restype = wintypes.DWORD
+    advapi.GetAce.argtypes = (ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p))
+    advapi.GetAce.restype = wintypes.BOOL
+    owner, dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    error = advapi.GetNamedSecurityInfoW(
+        str(path), _SE_FILE_OBJECT, _OWNER_AND_DACL,
+        ctypes.byref(owner), None, ctypes.byref(dacl), None, ctypes.byref(descriptor),
+    )  # fmt: skip
+    if error:
+        raise ctypes.WinError(error)
+    try:
+        if not owner.value:
+            raise OSError(f"'{path}' sem dono legível")
+        if not dacl.value:  # DACL nula: todos podem tudo
+            grants: tuple[tuple[str, int], ...] = ((_EVERYONE, _GENERIC_ALL),)
+        else:
+            grants = _allowed(advapi, dacl.value)
+        reparse = bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        return PathSecurity(reparse, _sid_text(owner.value), grants)
+    finally:
+        ctypes.windll.kernel32.LocalFree(descriptor)
+
+
+def _allowed(advapi: Any, dacl: int) -> tuple[tuple[str, int], ...]:
+    """As regras de permitir que valem no próprio objeto. Um tipo de regra desconhecido conta como
+    tudo liberado a um SID que ninguém confia (na dúvida, recusa)."""
+    grants: list[tuple[str, int]] = []
+    for index in range(_Acl.from_address(dacl).AceCount):
+        ace = ctypes.c_void_p()
+        if not advapi.GetAce(dacl, index, ctypes.byref(ace)) or not ace.value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        header = _AceHeader.from_address(ace.value)
+        if header.AceType in _DENIED_ACES or header.AceFlags & _INHERIT_ONLY_ACE:
+            continue
+        if header.AceType not in _ALLOWED_ACES:
+            grants.append(("?", _GENERIC_ALL))
+            continue
+        mask = wintypes.DWORD.from_address(ace.value + ctypes.sizeof(_AceHeader)).value
+        grants.append((_sid_text(ace.value + ctypes.sizeof(_AceHeader) + 4), mask))
+    return tuple(grants)
+
+
 class ShellElevator:
     """Implementa `Elevator` no Windows."""
 
     def run(self, script: Path, arguments: list[str]) -> ElevationResult:
         if sys.platform != "win32":
+            return ElevationResult("failed")
+        refusal = script_refusal(script)
+        if refusal is not None:
+            _log.error("passo elevado recusado: %s", refusal)
+            print(
+                f"Não pedi a permissão de administrador: {refusal}. O script que sobe como "
+                "administrador só pode ser alterado por esta conta, pelos Administradores e pelo "
+                "sistema.",
+                file=sys.stderr,
+            )
             return ElevationResult("failed")
         shell = ctypes.WinDLL("shell32", use_last_error=True)
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
