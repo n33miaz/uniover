@@ -12,6 +12,7 @@ import { SessionState } from '../../../core/session/session-state';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { safeCode } from '../../../core/telemetry/telemetry-sanitize';
 import { PcStore } from '../data/pc-store';
+import { LOCKED_RETRY_DELAYS_MS, LOCKED_RETRY_LIMIT_MS } from '../data/screen-connection-state';
 import { PcScreenAccess } from '../data/screen-access';
 import { createFakePcStore } from '../pc-test-kit';
 import { SENTINEL } from '../ui/live-keyboard';
@@ -772,7 +773,7 @@ describe('Tela do PC (página)', () => {
 
     peer.channel.receive('{"k":"s.state","state":"locked"}');
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('PC bloqueado');
+    expect(root.querySelector('.notice')?.textContent).toContain('tela protegida');
     // O estado não responde ao pedido: nenhum segundo `s.get` sai com o primeiro ainda em andamento.
     vi.advanceTimersByTime(1_100);
     expect(requests()).toHaveLength(1);
@@ -785,7 +786,7 @@ describe('Tela do PC (página)', () => {
     expect(requests()).toHaveLength(2);
   });
 
-  it('keeps "PC bloqueado" as a stable notice, not a failure, when the PC closes the session after locking', async () => {
+  it('keeps the locked notice stable, not a failure, when the PC closes the session after locking', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { accountId, fixture, peer, root, action, open } = setup();
     await open();
@@ -793,17 +794,135 @@ describe('Tela do PC (página)', () => {
     peer.channel.receive('{"k":"s.state","state":"locked"}');
     peer.channel.dispatchEvent(new Event('close'));
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('PC bloqueado');
+    expect(root.querySelector('.notice')?.textContent).toContain('tela protegida');
     expect(root.textContent).not.toContain('Não foi possível');
     expect(action().textContent).toContain('Ver a tela');
 
-    vi.advanceTimersByTime(30_000);
+    // Before the first automatic reopen nothing changes on screen.
+    vi.advanceTimersByTime(LOCKED_RETRY_DELAYS_MS[0] - 1);
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('PC bloqueado');
+    expect(root.querySelector('.notice')?.textContent).toContain('tela protegida');
 
     accountId.set('conta-2');
     fixture.detectChanges();
     expect(root.querySelector('.notice')).toBeNull();
+  });
+
+  describe('Windows secure desktop (lock screen, UAC or password prompt)', () => {
+    const noticeText = (root: HTMLElement) => root.querySelector('.notice')?.textContent ?? '';
+
+    async function lockedAfterOpen() {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = setup();
+      await harness.open();
+      harness.peer.channel.receive('{"k":"s.state","state":"locked"}');
+      harness.peer.channel.dispatchEvent(new Event('close'));
+      harness.fixture.detectChanges();
+      return harness;
+    }
+
+    it('reopens the screen by itself once the secure desktop goes away', async () => {
+      const harness = await lockedAfterOpen();
+      const { fixture, root, signaling, createPeer, action } = harness;
+      expect(noticeText(root)).toContain('volta aqui sozinha');
+      const next = new FakeConnection();
+      createPeer.mockImplementation(() => next);
+
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_DELAYS_MS[0] - 1);
+      expect(signaling.offer).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await flush();
+      fixture.detectChanges();
+      expect(signaling.offer).toHaveBeenCalledTimes(2);
+      // The attempt keeps the same notice instead of flashing "Abrindo a tela".
+      expect(noticeText(root)).toContain('tela protegida');
+
+      next.channel.receive(JSON.stringify(MONITOR));
+      fixture.detectChanges();
+      expect(noticeText(root)).toContain('tela protegida');
+      next.channel.receive(jpegFrame(1));
+      await flush();
+      fixture.detectChanges();
+      expect(root.querySelector('.notice')).toBeNull();
+      expect(action().textContent).toContain('Parar');
+    });
+
+    it('waits longer between attempts while the PC stays on the secure desktop', async () => {
+      const harness = await lockedAfterOpen();
+      const { signaling, createPeer } = harness;
+      const peers: FakeConnection[] = [];
+      createPeer.mockImplementation(() => {
+        const peer = new FakeConnection();
+        peers.push(peer);
+        return peer;
+      });
+
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_DELAYS_MS[0]);
+      await flush();
+      expect(signaling.offer).toHaveBeenCalledTimes(2);
+      peers[0].channel.receive('{"k":"s.state","state":"locked"}');
+      peers[0].channel.dispatchEvent(new Event('close'));
+
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_DELAYS_MS[1] - 1);
+      expect(signaling.offer).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await flush();
+      expect(signaling.offer).toHaveBeenCalledTimes(3);
+    });
+
+    it('gives up after the limit and tells the user to open it again', async () => {
+      const harness = await lockedAfterOpen();
+      const { fixture, root, signaling, createPeer } = harness;
+      createPeer.mockImplementation(() => {
+        const peer = new FakeConnection();
+        // Still on the secure desktop: every attempt is answered as locked and closed.
+        peer.setRemoteDescription = async () => {
+          peer.channel.dispatchEvent(new Event('open'));
+          queueMicrotask(() => {
+            peer.channel.receive('{"k":"s.state","state":"locked"}');
+            peer.channel.dispatchEvent(new Event('close'));
+          });
+        };
+        return peer;
+      });
+
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS + 60_000);
+      await flush();
+      const attempts = signaling.offer.mock.calls.length;
+      expect(attempts).toBeGreaterThan(2);
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
+      expect(signaling.offer).toHaveBeenCalledTimes(attempts);
+      fixture.detectChanges();
+      expect(noticeText(root)).toContain('toque em "Ver a tela"');
+    });
+
+    it('does not reopen after the owner stopped sharing on the PC', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { peer, signaling, open } = setup();
+      await open();
+      peer.channel.receive('{"k":"s.state","state":"stopped"}');
+      peer.channel.dispatchEvent(new Event('close'));
+
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
+      expect(signaling.offer).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops trying when the user taps Parar during an automatic attempt', async () => {
+      const harness = await lockedAfterOpen();
+      const { fixture, signaling, createPeer, action } = harness;
+      createPeer.mockImplementation(() => new FakeConnection());
+
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_DELAYS_MS[0]);
+      await flush();
+      fixture.detectChanges();
+      expect(action().textContent).toContain('Parar');
+      action().click();
+      fixture.detectChanges();
+
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
+      expect(signaling.offer).toHaveBeenCalledTimes(2);
+      expect(action().textContent).toContain('Ver a tela');
+    });
   });
 
   it('shows the stop from the PC tray as its own notice and offers to ask again, without renewing', async () => {
@@ -1250,8 +1369,8 @@ describe('Tela do PC (página)', () => {
     it.each([
       ['stopped', 'device-pending', 'encerrado no PC'],
       ['stopped', 'device-unknown', 'encerrado no PC'],
-      ['locked', 'device-pending', 'PC bloqueado'],
-      ['locked', 'device-unknown', 'PC bloqueado'],
+      ['locked', 'device-pending', 'tela protegida'],
+      ['locked', 'device-unknown', 'tela protegida'],
     ] as const)(
       'offers the approval retry when %s and the reopen is refused as %s',
       async (state, kind, text) => {
