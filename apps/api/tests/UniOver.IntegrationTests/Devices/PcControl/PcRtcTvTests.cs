@@ -576,6 +576,28 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task TheOpening_TruncatesTheClientIpAndUserAgent_BeforeTheOutboxPayload()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectWithTvAsync(app);
+        var tvId = await SeedTvAsync(app);
+        var userId = OwnerIdOf(app);
+        await using var scope = app.App.Services.CreateAsyncScope();
+        var handler = scope.ServiceProvider.GetRequiredService<PcRtcHandler>();
+
+        var offering = handler.OfferAsync(
+            userId, true, null, TimeSpan.FromMinutes(10), new PcRtcOfferRequest(FakeSdp, TvOnly, tvId),
+            new UniOver.Modules.Devices.Security.ClientInfo(new string('1', 100), new string('u', 1000)), Ct);
+        await AnswerOfferAsync(agent);
+        await offering.WaitAsync(FakeAgent.Patience, Ct);
+
+        var outbox = (await DirectUsesAsync(app)).Should().ContainSingle().Subject;
+        var published = JsonSerializer.Deserialize<TvDirectUsed>(outbox.Payload, EventJson)!;
+        published.Ip.Should().HaveLength(AuditText.IpMax);
+        published.UserAgent.Should().HaveLength(AuditText.UserAgentMax);
+    }
+
+    [Fact]
     public async Task TheClosingSum_AndTheChannelTrail_AreOneTransaction_ARollbackLeavesNeither()
     {
         await using var app = await TransportApp.StartAsync(postgres);

@@ -358,7 +358,8 @@ internal sealed partial class PcRtcHandler(
                 await events.PublishAsync(
                     new TvDirectUsed(
                         IdGenerator.NewId(), time?.GetUtcNow() ?? DateTimeOffset.UtcNow, userId, openedTv, target.Slug, 0, 0,
-                        TvDirectUsed.OpenedReason, client.Ip, client.UserAgent),
+                        TvDirectUsed.OpenedReason,
+                        AuditText.Truncate(client.Ip, AuditText.IpMax), AuditText.Truncate(client.UserAgent, AuditText.UserAgentMax)),
                     cancellationToken);
             }
 
