@@ -1213,9 +1213,15 @@ class PcDirectService:
             return False
         return hmac.compare_digest(token.encode("utf-8"), session.token.encode("utf-8"))
 
-    def _on_command(  # noqa: PLR0911 - uma recusa por regra, cada uma com código
-        self, session: _Session, data: dict[str, Any], now: float
+    def _refuse_command(
+        self, session: _Session, command_id: str, code: str, *, violation: bool = False
     ) -> None:
+        session.dropped += 1
+        self._send(session, INPUT_CHANNEL, {"k": "ack", "i": command_id, "ok": False, "c": code})
+        if violation:
+            self._violation(session)
+
+    def _on_command(self, session: _Session, data: dict[str, Any], now: float) -> None:
         command_id = data.get("i")
         message_type = data.get("t")
         body = data.get("b")
@@ -1227,16 +1233,38 @@ class PcDirectService:
         self._note_cloud_marker(session, data)
 
         def refuse(code: str, *, violation: bool = False) -> None:
-            session.dropped += 1
-            self._send(
-                session, INPUT_CHANNEL, {"k": "ack", "i": command_id, "ok": False, "c": code}
-            )
-            if violation:
-                self._violation(session)
+            self._refuse_command(session, command_id, code, violation=violation)
 
         if isinstance(message_type, str) and message_type in TV_TYPES and isinstance(body, dict):
             self._on_tv_command(session, data, command_id, message_type, body, now, refuse)
             return
+        prepared = self._prepare_pc_command(
+            session, data, message_type, body, now=now, refuse=refuse
+        )
+        if prepared is None:
+            return
+        charges, accepted, is_tap, valid_body = prepared
+        self._dispatch_pc_command(
+            session,
+            data,
+            command_id,
+            valid_body,
+            now=now,
+            charges=charges,
+            accepted=accepted,
+            is_tap=is_tap,
+        )
+
+    def _prepare_pc_command(  # noqa: PLR0911, PLR0913 - uma recusa por regra, cada uma com código
+        self,
+        session: _Session,
+        data: dict[str, Any],
+        message_type: Any,
+        body: Any,
+        *,
+        now: float,
+        refuse: Callable[..., None],
+    ) -> tuple[Any, Any, bool, dict[str, Any]] | None:
         is_tap = message_type == TAP_TYPE and self._absolute
         if (
             not isinstance(message_type, str)
@@ -1246,31 +1274,31 @@ class PcDirectService:
             or SCOPE_PC not in session.scopes
         ):
             refuse("not_allowed", violation=True)
-            return
+            return None
         release = _is_release(message_type, body)
         if is_tap and not release and not self._screen_open_for(session):
             # A tela fechou (ou nunca abriu) neste canal: o app pode não saber ainda, não é abuso.
             refuse("not_allowed")
-            return
+            return None
         # Os tetos são conferidos já (a enxurrada é barrada antes de qualquer trabalho), mas só
         # são COBRADOS depois de o pedido passar na idade, na prontidão e no esquema: uma recusa
         # por `invalid_message`, `not_ready` ou `expired` não gasta vaga nem balde de ninguém.
         charges = self._rate_charges(session, message_type, body, release=release)
         if not all(rate.can(now, cost) for rate, cost in charges):
             refuse("rate_limited")
-            return
+            return None
         # Todo comando de entrada traz o instante do app (`ts`); sem ele não há como medir a idade.
         sent_ms = _as_millis(data.get("ts"))
         if sent_ms is None:
             refuse("invalid_message", violation=True)
-            return
+            return None
         age = self._age_of(session, sent_ms, release=release)
         if age is None:
             refuse("not_ready")  # a escala de relógio ainda não existe: só soltar passa
-            return
+            return None
         if age > MAX_COMMAND_AGE_SECONDS:
             refuse("expired")
-            return
+            return None
         # O movimento que antecedeu o comando entra antes dele, mesmo se o ponteiro atrasou.
         snapshot = data.get("p")
         if isinstance(snapshot, dict):
@@ -1278,7 +1306,21 @@ class PcDirectService:
         accepted = self._validate(message_type, body, age)
         if accepted is None:
             refuse("invalid_message", violation=True)
-            return
+            return None
+        return charges, accepted, is_tap, body
+
+    def _dispatch_pc_command(  # noqa: PLR0913 - parâmetros diretos do comando já validado
+        self,
+        session: _Session,
+        data: dict[str, Any],
+        command_id: str,
+        body: dict[str, Any],
+        *,
+        now: float,
+        charges: Any,
+        accepted: Any,
+        is_tap: bool,
+    ) -> None:
         for rate, cost in charges:
             rate.charge(now, cost)
         self._accepted(session)
