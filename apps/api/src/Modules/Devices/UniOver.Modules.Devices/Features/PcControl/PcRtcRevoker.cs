@@ -50,7 +50,8 @@ internal sealed class PcRtcClosures(
             audit.Add(PcRtcAudit.ClosedEvent(live), new ClientInfo(null, null), agentId: live.AgentId, userId: live.UserId);
         }
 
-        if (tvKeys is not null && tvTexts is not null && closing.ClaimTv(agentSlug, sessionId) is { TvId: { } tvId } session)
+        if (tvKeys is not null && tvTexts is not null && closing.ClaimTv(agentSlug, sessionId) is { TvId: { } tvId } session
+            && (tvKeys > 0 || tvTexts > 0))
         {
             await events.PublishAsync(
                 new TvDirectUsed(
