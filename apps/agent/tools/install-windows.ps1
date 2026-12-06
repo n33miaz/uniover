@@ -333,31 +333,6 @@ function Restore-RunningAgent {
     catch { }
 }
 
-if ($Uninstall) {
-    Set-StartupNames
-    Stop-Agent
-    foreach ($name in @($taskName, $previousTaskName, 'UniOver agente') | Select-Object -Unique) {
-        Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
-    }
-    Remove-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $launcherVbs -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $fallback -Force -ErrorAction SilentlyContinue
-    # O atalho que traz o icone da bandeja de volta (criado pelo supervisor) nao deve sobrar apontando para o nada.
-    $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-    $oldStartup = Join-Path $base 'runtime\startup-label.txt'
-    $labels = @($startupAppName, 'UniOver Agente')
-    try { $labels += [System.IO.File]::ReadAllText($oldStartup, [System.Text.Encoding]::UTF8).Trim() } catch { }
-    foreach ($label in $labels | Select-Object -Unique) {
-        if ($label -and $label -notmatch '[\\/:*?"<>|\[\]]') {
-            Remove-Item -LiteralPath (Join-Path $programs ($label + '.lnk')) -Force -ErrorAction SilentlyContinue
-            Remove-Item -LiteralPath (Join-Path (Join-Path $programs 'Startup') ($label + '.lnk')) -Force -ErrorAction SilentlyContinue
-        }
-    }
-    Write-Host 'O UniOver foi desligado: ele nao inicia mais com o Windows e parou de funcionar neste computador.'
-    Write-Host "Suas configuracoes e o pareamento ficaram em $base; apague essa pasta se quiser tirar tudo."
-    exit 0
-}
-
 function Show-Step([string]$Step, [string]$Message) {
     Write-Page 'Conectando este PC' $Message $Step
 }
@@ -829,9 +804,8 @@ function Write-StartMenuShortcut {
     catch { }
 }
 
-function Cleanup-OldStartupShortcuts {
-    # Remove atalhos antigos da pasta Inicializar e do menu Iniciar que usavam o nome antigo
-    # ("UniOver Agente" ou "UniOver agente"). O atalho atual (com $startupAppName) e mantido.
+function Cleanup-OldStartupShortcuts([switch]$IncludeCurrent) {
+    # Remove atalhos antigos da pasta Inicializar e do menu Iniciar. Na desinstalacao, inclui o nome atual.
     # O nome nao basta: so sai um arquivo que abre, pelo wscript.exe, um tray-open.vbs de dentro da pasta de instalacao
     # (por exemplo `app\tools` ou `app.staging\<sha>\tools`), a mesma ideia de Ensure-TrayShortcut em run-agent.ps1.
     try {
@@ -839,20 +813,21 @@ function Cleanup-OldStartupShortcuts {
         $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
         $startup = Join-Path $programs 'Startup'
         $oldStartupLabel = Join-Path $base 'runtime\startup-label.txt'
-        $oldNames = @('UniOver Agente', 'UniOver agente')
+        $names = @('UniOver Agente', 'UniOver agente')
+        if ($IncludeCurrent) { $names += $startupAppName }
         try {
             $saved = [System.IO.File]::ReadAllText($oldStartupLabel, [System.Text.Encoding]::UTF8).Trim()
             if ($saved -and $saved -ne '.' -and $saved -ne '..' -and $saved -notmatch '[\\/:*?"<>|\[\]\x00-\x1F]') {
-                $oldNames += $saved
+                $names += $saved
             }
         } catch { }
         $inside = [System.IO.Path]::GetFullPath($base).TrimEnd('\') + '\'
         $shell = New-Object -ComObject WScript.Shell
-        foreach ($old in $oldNames | Select-Object -Unique) {
-            if (-not $old -or $old -ieq $startupAppName) { continue }
+        foreach ($name in $names | Select-Object -Unique) {
+            if (-not $name -or (-not $IncludeCurrent -and $name -ieq $startupAppName)) { continue }
             foreach ($folder in @($programs, $startup)) {
                 try {
-                    $path = Join-Path $folder ($old + '.lnk')
+                    $path = Join-Path $folder ($name + '.lnk')
                     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
                     $link = $shell.CreateShortcut($path)
                     if ([System.IO.Path]::GetFileName($link.TargetPath) -ine 'wscript.exe') { continue }
@@ -867,6 +842,21 @@ function Cleanup-OldStartupShortcuts {
             }
         }
     } catch { }
+}
+
+if ($Uninstall) {
+    Set-StartupNames
+    Stop-Agent
+    foreach ($name in @($taskName, $previousTaskName, 'UniOver agente') | Select-Object -Unique) {
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+    }
+    Remove-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $launcherVbs -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $fallback -Force -ErrorAction SilentlyContinue
+    Cleanup-OldStartupShortcuts -IncludeCurrent
+    Write-Host 'O UniOver foi desligado: ele nao inicia mais com o Windows e parou de funcionar neste computador.'
+    Write-Host "Suas configuracoes e o pareamento ficaram em $base; apague essa pasta se quiser tirar tudo."
+    exit 0
 }
 
 function Write-AgentLauncher {

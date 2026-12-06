@@ -168,10 +168,6 @@ def test_installer_migrates_the_old_layout_and_creates_the_user_facing_files() -
         assert old in installer and new in installer
     assert "LEIA-ME.txt" in installer
     assert "$startupAppName + '.lnk'" in installer
-    # Desinstalar tira o atalho que traz o ícone da bandeja de volta (o supervisor o cria).
-    uninstall = installer.split("if ($Uninstall) {", 1)[1].split("exit 0", 1)[0]
-    assert "startupAppName" in uninstall
-    assert "'Startup'" in uninstall
 
 
 def test_powershell_scripts_are_ascii_and_parse_in_windows_powershell() -> None:
@@ -610,8 +606,10 @@ WSCRIPT = os.path.join(os.environ["SystemRoot"], "System32", "wscript.exe")
 STAGED_SHA = "a" * 40
 
 
-def _run_cleanup(tmp_path: Path, links: dict[str, tuple[str, str]], label: str = "") -> Path:
-    """Cria .lnk de verdade numa pasta isolada e roda so a funcao de limpeza do instalador.
+def _run_cleanup(
+    tmp_path: Path, links: dict[str, tuple[str, str]], label: str = "", *, uninstall: bool = False
+) -> Path:
+    """Cria .lnk de verdade numa pasta isolada e roda a limpeza de atalhos do instalador.
 
     `links`: caminho relativo a `Programs` -> (alvo, argumentos). Devolve a pasta `Programs`.
     """
@@ -654,7 +652,23 @@ def _run_cleanup(tmp_path: Path, links: dict[str, tuple[str, str]], label: str =
                 "Invoke-Expression $found.Extent.Text",
                 "$base = $env:UNIOVER_TEST_BASE",
                 "$startupAppName = 'UniOver'",
-                "Cleanup-OldStartupShortcuts",
+                *(
+                    [
+                        "function Set-StartupNames {}",
+                        "function Stop-Agent {}",
+                        "function Unregister-ScheduledTask {}",
+                        "$launcher = Join-Path $base 'launcher.ps1'",
+                        "$launcherVbs = Join-Path $base 'launcher.vbs'",
+                        "$fallback = Join-Path $base 'run-agent.fallback.ps1'",
+                        "$Uninstall = $true",
+                        "$block = $ast.Find({ param($node) "
+                        "($node -is [System.Management.Automation.Language.IfStatementAst]) "
+                        "-and ($node.Clauses[0].Item1.Extent.Text -eq '$Uninstall') }, $false)",
+                        "Invoke-Expression $block.Extent.Text",
+                    ]
+                    if uninstall
+                    else ["Cleanup-OldStartupShortcuts"]
+                ),
             ]
         ),
         encoding="ascii",
@@ -681,6 +695,26 @@ def _run_cleanup(tmp_path: Path, links: dict[str, tuple[str, str]], label: str =
 
 def _tray_argument(*parts: str | Path) -> str:
     return f'"{Path(*parts)}"'
+
+
+@pytest.mark.skipif(not Path(POWERSHELL).is_file(), reason="precisa do Windows")
+def test_uninstall_removes_only_owned_tray_shortcuts(tmp_path: Path) -> None:
+    owned = (WSCRIPT, _tray_argument(tmp_path / "UniOver", "app", "tools", "tray-open.vbs"))
+    outside = (WSCRIPT, _tray_argument(tmp_path / "Other", "app", "tools", "tray-open.vbs"))
+    notepad = str(Path(os.environ["SystemRoot"]) / "System32" / "notepad.exe")
+    removed = ["Startup/UniOver.lnk", "UniOver Agente.lnk", "Startup/Saved Label.lnk"]
+    preserved = {
+        "UniOver.lnk": (notepad, owned[1]),
+        "Startup/UniOver Agente.lnk": outside,
+        "Saved Label.lnk": outside,
+    }
+
+    programs = _run_cleanup(
+        tmp_path, dict.fromkeys(removed, owned) | preserved, label="Saved Label", uninstall=True
+    )
+
+    assert [name for name in removed if (programs / name).exists()] == []
+    assert [name for name in preserved if not (programs / name).exists()] == []
 
 
 @pytest.mark.skipif(not Path(POWERSHELL).is_file(), reason="precisa do Windows")
