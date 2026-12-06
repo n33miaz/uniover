@@ -19,6 +19,7 @@ uv run uniover-agent diagnose      # confere a saúde deste PC (pasta, início a
 uv run uniover-agent presence install     # instala o serviço de presença (pede UAC uma vez; recusado, nada muda)
 uv run uniover-agent presence uninstall   # tira o serviço de presença e o token dele (pede UAC)
 uv run uniover-agent presence status      # mostra se o serviço de presença está no ar
+uv run uniover-agent pc-control on|off|status   # liga, desliga ou mostra o controle deste PC pelo app (grava no agent.toml)
 ```
 
 Verificação do projeto:
@@ -85,7 +86,7 @@ Variáveis de ambiente (vencem o arquivo):
 | `UNIOVER_SELF_CARE` | `0` desliga o auto-diagnóstico periódico, o auto-reparo e o envio das ocorrências à API (padrão ligado; ver "Auto-diagnóstico") |
 | `UNIOVER_HOME` | pasta de instalação (caminho absoluto); sem ela vale a escolhida na instalação (ver "Pasta de instalação") ou `%LOCALAPPDATA%\UniOver` |
 | `UNIOVER_TV_CLEANUP_KEEP` | pacotes que a limpeza da TV **nunca** fecha, além dos protegidos de fábrica (ver "Limpeza da TV"): nomes de pacote do Android separados por vírgula (`com.exemplo.app,com.outro.app`); no `agent.toml`, `tv_cleanup_keep` como lista ou como esse mesmo texto. Item fora do formato de pacote é erro de configuração e o agente não sobe |
-| `UNIOVER_PC_CONTROL` | `1` liga o controle deste PC pelo app (mouse, teclado, mídia, energia, favoritos). **Desligado por padrão**: sem isto o agente nem declara a capacidade `pc.control.v1` e recusa todo `pc.*`. Mais fácil: `uv run uniover-agent pc-control on` (grava no `agent.toml`; `off` desliga, `status` mostra) e reiniciar o agente |
+| `UNIOVER_PC_CONTROL` | controle deste PC pelo app (mouse, teclado, mídia, energia, favoritos). **Ligado por padrão** (`0` desliga): desligado, o agente nem declara a capacidade `pc.control.v1` e recusa todo `pc.*`. Mais fácil: `uv run uniover-agent pc-control off` (grava no `agent.toml`; `on` liga, `status` mostra) e reiniciar o agente |
 | `UNIOVER_PC_APPS` | favoritos que o app pode abrir, `Nome=destino` (programa, documento ou endereço), separados por `;`. No `agent.toml`, `pc_apps` como lista (`["Navegador=C:\...\chrome.exe", "Notas=notepad"]`). O app só recebe o nome e um identificador; o destino nunca sai do PC |
 | `UNIOVER_PC_SHUTDOWN_DELAY_SECONDS` | contagem do desligamento pedido pelo app, de 10 a 300 (padrão `30`); o Windows avisa na tela durante ela e o app pode cancelar antes do fim |
 | `UNIOVER_PC_DIRECT` | `0` desliga o canal direto (WebRTC) deste PC (padrão ligado; ver "Canal direto"). `UNIOVER_PC_DIRECT_CONNECT_TIMEOUT_SECONDS` (padrão `15`), `UNIOVER_PC_DIRECT_IDLE_SECONDS` (padrão `20`) e `UNIOVER_PC_DIRECT_MAX_LIFETIME_SECONDS` (padrão `900`) são o prazo para o app abrir e autenticar o canal, o silêncio que o fecha e a vida máxima dele |
@@ -94,6 +95,45 @@ Variáveis de ambiente (vencem o arquivo):
 | `UNIOVER_TV_LIVRE` | `0` desliga o módulo TV Livre neste PC (padrão: ligado, sempre opt-in por comando do dono; ver "TV Livre") |
 | `UNIOVER_TV_LIVRE_APK_URL` | pasta HTTPS da publicação com `uniover-launcher.apk` e `uniover-launcher.apk.sha256` (padrão: a última publicação do repositório) |
 | `UNIOVER_TV_LIVRE_SIGNER_SHA256` | SHA-256 do certificado de assinatura do APK do TV Livre (hexadecimal, com ou sem `:`; vários separados por vírgula). O padrão é o certificado público da chave fixa do projeto; lista vazia = **nada é instalado**, porque o hash da publicação não prova quem assinou. Conferido com o `apksigner` do Android SDK (`UNIOVER_TV_LIVRE_APKSIGNER_PATH` para indicar outro caminho) |
+
+Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULAS>`, ou a chave em minúsculas no `agent.toml`):
+
+| Opção | Padrão | Para quê |
+|---|---|---|
+| `tv_mac` | vazio | MAC Wi-Fi da TV; reencontra a TV pela tabela ARP e serve ao Wake-on-LAN. O `tv-find`, o pareamento e a primeira conexão gravam |
+| `tv_text_adb_group_chars` | `80` (1 a 200) | tamanho máximo de um grupo de texto digitado pelo ADB |
+| `tv_text_remote_settle_ms` | `150` (0 a 2000) | espera do primeiro grupo do ADB depois de um envio pelo Remote v2 |
+| `tv_text_cursor` | `library` | cursor do lote de texto do Remote v2: `library`, `chunk_end` ou `field_end` |
+| `tv_text_counters` | `library` | contadores do lote: `library` ou `echo` |
+| `tv_text_trace` | `false` | registra em DEBUG, a cada eco ou lote, contadores, tamanho e cursor (nunca o texto) |
+| `tv_watchdog_probe_seconds`, `tv_watchdog_restart_seconds`, `tv_watchdog_budget_seconds` | `3`, `15`, `240` | prazos do vigia do controle: teste de porta, religação e orçamento total |
+| `tv_watchdog_cooldown_first_seconds`, `..._second_seconds`, `..._third_seconds`, `..._max_seconds` | `60`, `120`, `300`, `600` | esperas crescentes entre tentativas do vigia |
+| `tv_watchdog_adb_cooldown_seconds` | `3600` | espera do vigia depois de uma falha do ADB |
+| `tv_session_warm_timeout_seconds` | `20` | prazo para abrir a sessão com a TV |
+| `tv_session_disconnect_timeout_seconds` | `5` | prazo para fechar a sessão com a TV |
+| `tv_command_timeout_seconds` | `45` | teto de um comando da TV; precisa ser pelo menos `2 x tv_session_warm_timeout_seconds + 5`, senão o agente não sobe |
+| `tv_locator_empty_searches`, `tv_locator_slow_search_seconds` | `6`, `1800` | depois de tantas buscas seguidas sem achar a TV, só uma por intervalo |
+| `tv_certificate_refusals_needed`, `tv_certificate_refusal_gap_seconds` | `3`, `30` | recusas do certificado da TV (e o intervalo entre elas) até virar "não pareada" |
+| `adb_kill_server` | `false` | permite derrubar o servidor do `adb` (compartilhado pelo PC); opt-in |
+| `adb_kill_server_cooldown_seconds` | `600` | espaço mínimo entre dois `kill-server`; `0` desliga o descanso |
+| `update_tv_idle_seconds` | `60` | uso parado exigido antes da troca por reinício; `0` desliga a espera |
+| `update_max_defer_seconds` | `600` | espera máxima por essa folga |
+| `update_handover` | `false` | passagem sem queda (ver a seção própria; `UNIOVER_UPDATE_HANDOVER=1`) |
+| `disk_warn_mb`, `disk_critical_mb` | `2048`, `600` | alarmes de espaço livre na pasta do agente (aviso e crítico) |
+| `net_wake`, `net_wake_per_hour` | `true`, `6` | acordar outro aparelho da rede local a pedido da API (`net.wake.v1`) e o teto de envios por hora |
+| `pc_clipboard_read` | `false` | permite ao app ler a área de transferência do PC |
+| `pc_direct_api_grace_seconds` | `30` | quanto o canal direto sobrevive à queda da conexão com a API |
+| `pc_direct_reconcile_seconds` | `10` | prazo da API para reconhecer o canal direto depois de o agente reconectar |
+| `tv_direct` | `true` | leva teclas e texto da TV pelo canal direto (só vale com `pc_direct`) |
+| `pc_input_thread` | `true` | roda a entrada do PC em laço de eventos e thread próprios |
+| `tv_lane_thread` | `false` | roda a sessão com a TV e a fila de teclas em thread própria (`UNIOVER_TV_LANE_THREAD=1`) |
+| `stall_dump` | `true` | grava a pilha das threads em `logs\stalls.log` quando o laço da entrada para |
+| `pc_device_approval` | `true` | pergunta no PC antes de um aparelho novo controlá-lo |
+| `pc_pointer_spread_ms`, `pc_pointer_spread_min_px` | `16`, `12` | espalha saltos grandes do ponteiro em passos curtos; `0` desliga |
+| `pc_working_set_min_mb` | `64` (0 a 512) | conjunto de trabalho mínimo pedido ao Windows; `0` desliga |
+
+Também lidas do ambiente, mas pelo supervisor e não pelo `agent.toml`: `UNIOVER_APP_DIR` (pasta absoluta do código em
+uso, que o supervisor define e que vale mais que `runtime\current.json`).
 
 Arquivo local (fora do repositório): `%LOCALAPPDATA%\UniOver\config\agent.toml`, com `api_url` e `agent_id`. Nunca
 guarda segredo.
@@ -187,7 +227,7 @@ pasta de um agente vivo).
    (depois dele a TV segue e o preparo termina sozinho), e só os comandos `tv.*` seguem recusados até ele acabar. Só
    então o supervisor grava o ponteiro, mantém a versão anterior para voltar atrás e adota o processo novo.
 3. **Reserva** (o padrão: a passagem desligada, ou a API sem a capacidade, ou a passagem que não deu): a versão já está
-   preparada em segundo plano e `self-update --apply` a aplica **logo**, sem esperar ociosidade (pedido do dono), gravando
+   preparada em segundo plano e `self-update --apply` a aplica **logo**, sem esperar ociosidade, gravando
    o ponteiro; o agente reinicia e sobe da versão nova (o ambiente já está pronto: nada de `uv sync` com o agente
    parado). Como o reinício derruba o agente por uns 5 a 15 s, com a TV ou o controle do PC em uso naquele instante a
    troca espera: só até haver **60 s sem uso** (`update_tv_idle_seconds`, padrão 60) e **no máximo 10 min** desde que
@@ -218,7 +258,7 @@ pasta de um agente vivo).
    (`new_start_to_connected_s`) e do ACK da API até a nova virar a dona (`connected_to_ready_s`, `readyAt` menos `connectedAt`,
    sempre maior ou igual a zero); `mode=restart`: do encerramento do agente até a primeira conexão).
 
-**Tratadas** (eram as três pendências de maior risco da 4ª releitura):
+**Casos tratados:**
 
 - **4409 depois do ACK.** (a) A nova que recebe `ConnectionReplaced` antes de ser dona volta a ser candidata (mesmo
   `instanceId`, rota `/handover`) e reconecta em 0,2 a 0,5 s, sem os 60 s de `replaced_wait` (depois de 5 voltas em 1
@@ -244,20 +284,20 @@ pasta de um agente vivo).
   O que depende da TV (os comandos `tv.*`, o vigia do endereço, o anúncio da conexão e as tarefas de fundo da TV)
   espera o preparo ou o prazo; o PC não espera. Sem a passagem (`run` comum) nada disso muda.
 
-**Pendências da passagem** (achados da 4ª releitura que sobram; `update_handover` segue desligada por padrão):
+**Limitações conhecidas da passagem** (`update_handover` segue desligada por padrão):
 
-- **[BAIXA]** Se o ACK se perde, a nova segue candidata para sempre (o `hello` periódico leva `handover`/`instanceId` e
+- Se o ACK se perde, a nova segue candidata para sempre (o `hello` periódico leva `handover`/`instanceId` e
   toda reconexão vai à rota `/handover`; com a API revertida isso vira código 6 já sendo dona): zerar
   `_handover_pending` também quando `take_over` pega a trava. E no supervisor o teste do código 6 vem antes da marca de
   conexão.
-- **[BAIXA]** A sessão passada só entrega `command.result`: `agent.logs.v1` em curso na antiga é descartado
+- A sessão passada só entrega `command.result`: `agent.logs.v1` em curso na antiga é descartado
   (`AgentHub`, aceitar também `AgentLogsV1` de `IsHandedOver`).
-- **[BAIXA]** A carência de 10 s da antiga pode ser menor que a soma das etapas de encerramento dela (cada uma com até
+- A carência de 10 s da antiga pode ser menor que a soma das etapas de encerramento dela (cada uma com até
   10 s): soltar as teclas logo no começo do `finally` quando o motivo é `STOP_HANDOVER`, ou subir a carência.
-- **[BAIXA]** Depois de uma passagem que falhou o reinício não é "na hora": o laço espera `Sleep-Beating` (5 s ou mais),
+- Depois de uma passagem que falhou o reinício não é "na hora": o laço espera `Sleep-Beating` (5 s ou mais),
   envia `child_exit` e registra `process.exited`, um alarme falso de queda. Marcar o fim da passagem e reiniciar sem
   espera e sem esse diagnóstico.
-- **[INCERTO]** (a) o código `agent_starting` não é conhecido pela API nem pela web (o texto fixo em pt-BR do agente
+- A verificar: (a) o código `agent_starting` não é conhecido pela API nem pela web (o texto fixo em pt-BR do agente
   pode chegar à tela: mapear o código na web com `$localize`); (b) `kit.recorder.flush_pending()` e
   `kit.store.flush_appends()` rodam no `finally` mesmo quando a nova nunca virou dona (proteger com `if owner.is_set()`
   se o append em disco não for atômico entre processos); (c) conferir se algum `transport.send` concorrente (uma recusa
@@ -321,8 +361,8 @@ mídia (tocar, faixa, volume, mudo), energia (bloquear, suspender, desligar ou r
 favoritos de `pc_apps`. Tudo é a API do Windows pelo `ctypes` (`SendInput`, `LockWorkStation`, `SetSuspendState`,
 `shutdown.exe`), sem dependência nova, e só roda no Windows. O agente continua só discando para fora: nada escuta porta.
 
-- **Desligado por padrão.** O agente se atualiza sozinho, e remotear mouse e teclado é poder demais para valer sem o dono
-  ligar neste PC. Sem `pc_control` o `hello` não traz `pc.control.v1` e a API nem oferece o módulo.
+- **Ligado por padrão** (`pc_control = true`), mas quem usa ainda precisa da permissão do módulo na API e só controla o
+  próprio PC. Para desligar neste PC, use `pc-control off`. Sem `pc_control` o `hello` não traz `pc.control.v1` e a API nem oferece o módulo.
 - **Listas fechadas.** Teclas, botões, ações de mídia e de energia são as do contrato; um favorito só abre pelo
   identificador que este PC publicou (`pc.apps.v1`).
 - **O texto digitado nunca vai para o registro** (pode ser senha). Desligar e suspender ficam no registro, sem detalhe.
@@ -388,7 +428,7 @@ qualquer falha ao abrir, queda ou parada do canal devolve tudo a ela, sem que o 
   usa a nuvem (nada quebra, só não há o ganho). Quando o app negocia o canal e nenhum pacote chega em `pc_direct_connect_timeout_seconds`,
   o agente grava o diagnóstico `pc.direct_unreachable` (em Sistema) apontando o Firewall e o perfil da rede; marcar a rede como
   Privada (Configurações, Rede) e aceitar o aviso uma vez resolve. No PC do dono a regra do Python base provavelmente já existe;
-  em um PC novo (o do Raphael) o aviso aparece.
+  em um PC novo o aviso aparece.
 - **Dependência.** `aiortc` e `aioice` (versões exatas, de pelo menos 7 dias de publicadas quando entraram; os hashes estão no
   `uv.lock`), sem o `av` (FFmpeg, ~70 MB, com x264 e x265 sob GPL), que o `uv` exclui; um
   módulo pequeno (`adapters/pc_direct_stub_av.py`) faz o papel dele para o `aiortc` poder ser importado. A
@@ -464,7 +504,7 @@ mídia, zoom, volume e o canal direto dividiam o laço com a TV, a rede, o diagn
   `faulthandler` (que não precisa do GIL) grava a pilha de TODAS as threads em `logs/stalls.log` (no máximo 1 a cada 10 min, 20 por
   dia e 2 MB; o arquivo cheio vira `.1` na execução seguinte) e uma linha no `agent.log`. A linha de atraso de cada laço passa a trazer
   também as falhas de página do minuto, o conjunto de trabalho e a maior pausa do GC (`adapters/process_memory.py`, `loop_lag.py`).
-- **Movimento atrasado é somado e aplicado** (decisão do dono de 10/11): só o que passa de 5 s é descartado (antes, 2 s). Os
+- **Movimento atrasado é somado e aplicado**: só o que passa de 5 s é descartado (antes, 2 s). Os
   movimentos vizinhos que já esperam na faixa viram um só (o mesmo caminho: o movimento é relativo), sem atravessar clique nem
   tecla e sem misturar nuvem e canal direto. Um salto grande do ponteiro (acima de `pc_pointer_spread_min_px`, 12 px no maior
   eixo) sai em 2 a 4 passos espalhados em `pc_pointer_spread_ms` (16 ms; 0 desliga), só quando nada espera atrás dele; qualquer
@@ -776,10 +816,31 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\install-windows.ps1 -TvKind samsung -TvHost 192.168.0.11
 ```
 
-Com `-TvHost` o instalador segue o fluxo manual (sem descoberta e com a pergunta abaixo). Ele instala o `uv` pelo `winget` se necessário, baixa somente `apps/agent` da branch pública `main` em
-`%LOCALAPPDATA%\UniOver\app`, prepara as dependências, mostra o código para aprovar o PC no app, pareia a
-TV e pergunta explicitamente antes de criar a tarefa **UniOver** para iniciar sem janela ao entrar no Windows.
-Para remover só a tarefa: `.\install-windows.ps1 -Uninstall`.
+Parâmetros do `install-windows.ps1`:
+
+| Parâmetro | Padrão | Para quê |
+|---|---|---|
+| `-TvKind` | `android` | `android` ou `samsung` |
+| `-TvHost` | vazio | IP da TV; com ele o instalador segue o fluxo manual (sem descoberta e com a pergunta abaixo) |
+| `-ApiUrl` | `https://uniover.onrender.com` | endereço da API |
+| `-Ref` | `develop` | branch de onde baixa a primeira cópia; se for `main`, `develop` ou `homolog`, é gravada como `update_channel` no `agent.toml` |
+| `-InstallDir` | pasta padrão | pasta de instalação (ver "Pasta de instalação"); numa reinstalação a pasta existente é mantida e o parâmetro é ignorado |
+| `-Uninstall` | desligado | remove a tarefa **UniOver**, o lançador e os atalhos de início e para o agente; configuração e pareamento ficam na pasta de instalação |
+
+O instalador instala o `uv` pelo `winget` se necessário, baixa somente `apps/agent` da branch `-Ref` em `app` (dentro da
+pasta de instalação), prepara as dependências, mostra o código para aprovar o PC no app, pareia a TV e, no fluxo manual,
+pergunta explicitamente antes de criar a tarefa **UniOver** para iniciar sem janela ao entrar no Windows. Para remover
+só a tarefa: `.\install-windows.ps1 -Uninstall`.
+
+O `install-presence.ps1` é chamado por `uniover-agent presence install|uninstall` (não é para rodar à mão) e roda
+elevado. Parâmetros: `-Action` (`install` ou `uninstall`, obrigatório), `-Source`, `-Handoff`, `-ApiUrl`, `-AgentId`,
+`-Uv`, `-PythonVersion` (`3.14`), `-ServiceWaitSeconds` (`30`) e `-AllowInsecure` (só para API local de desenvolvimento).
+
+Os demais arquivos de `tools/`: `launcher.ps1` e `launcher.vbs` (lançador estável da tarefa), `run-agent.ps1`
+(supervisor), `tray-host.ps1` e `tray-open.vbs` (bandeja), `conectar-uniover.cmd` (instalação em um clique),
+`windows-startup.json` (nomes da tarefa e da entrada de inicialização), `update-channel.json` (`production_ref`),
+`build_tray_icons.mjs`, `check_memory_protection.py`, `measure_tv_session.py`, `sign_agent_manifest.py` e os do ensaio
+de atualização (`upgrade-drill.ps1`, `upgrade_drill*.py`).
 
 ## TV (Android TV Remote v2)
 
