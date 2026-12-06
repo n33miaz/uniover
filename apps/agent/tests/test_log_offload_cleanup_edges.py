@@ -88,9 +88,6 @@ def test_failed_destination_write_does_not_stop_delivery() -> None:
             handler.close()
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="Repeated close queues another sentinel"
-)
 def test_repeated_close_leaves_the_queue_drained() -> None:
     handler = OffloadHandler(logging.StreamHandler(io.StringIO()), drain=0)
     handler.close()
