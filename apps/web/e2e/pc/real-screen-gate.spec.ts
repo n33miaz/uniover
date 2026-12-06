@@ -82,8 +82,9 @@ test.describe('gate do ensaio real do canal direto', () => {
   });
 
   test('o spec real usa o gate e nenhum script ou workflow liga a variável', () => {
-    const spec = readFileSync(resolve(__dirname, 'pc-direct-real.spec.ts'), 'utf8');
-    expect(spec).toContain('realRtcSkipReason(');
+    for (const file of ['pc-direct-real.spec.ts', 'pc-screen-rtc-real.spec.ts']) {
+      expect(readFileSync(resolve(__dirname, file), 'utf8')).toContain('realRtcSkipReason(');
+    }
     expect(readFileSync(resolve(__dirname, '../../package.json'), 'utf8')).not.toContain(
       REAL_RTC_ENV,
     );
