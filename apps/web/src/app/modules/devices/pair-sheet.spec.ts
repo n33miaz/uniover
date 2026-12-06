@@ -233,7 +233,9 @@ describe('PairSheet', () => {
       ]);
       const { fixture, el, button, type, outcomes } = await render();
       fixture.detectChanges();
-      const switches = Array.from(el.querySelectorAll<HTMLInputElement>('input[role="switch"]'));
+      const switches = Array.from(
+        el.querySelectorAll<HTMLInputElement>('.people input[role="switch"]'),
+      );
       expect(switches).toHaveLength(1); // a conta desativada não aparece
       expect(el.textContent).toContain('Raphael');
       expect(el.textContent).not.toContain('Ana');
@@ -254,7 +256,7 @@ describe('PairSheet', () => {
       authApi.guests.mockResolvedValue([guest('g1', 'Raphael')]);
       const { fixture, el, button, type, outcomes } = await render();
       fixture.detectChanges();
-      el.querySelector<HTMLInputElement>('input[role="switch"]')!.click();
+      el.querySelector<HTMLInputElement>('.people input[role="switch"]')!.click();
       await type('BCDF2345');
       button('Aprovar').click();
       await vi.waitFor(() => expect(outcomes).toHaveLength(1));
@@ -280,7 +282,9 @@ describe('PairSheet', () => {
       authApi.guests.mockResolvedValue([guest('g1', 'Raphael'), guest('g2', 'Ana')]);
       const { fixture, el, button, type, outcomes } = await render();
       fixture.detectChanges();
-      el.querySelectorAll<HTMLInputElement>('input[role="switch"]').forEach((box) => box.click());
+      el.querySelectorAll<HTMLInputElement>('.people input[role="switch"]').forEach((box) =>
+        box.click(),
+      );
       await type('BCDF2345');
       button('Aprovar').click();
       await vi.waitFor(() => expect(outcomes).toHaveLength(1));
@@ -336,6 +340,76 @@ describe('PairSheet', () => {
         fixture.detectChanges();
         expect(el.textContent).toContain('Só você tem conta por enquanto');
       });
+    });
+  });
+
+  describe('Este PC não controla TV', () => {
+    it('starts unchecked and keeps the TV fields visible by default', async () => {
+      const { el } = await render();
+      const noTv = el.querySelector<HTMLInputElement>('#pair-no-tv')!;
+      expect(noTv.getAttribute('role')).toBe('switch');
+      expect(noTv.checked).toBe(false);
+      expect(el.textContent).toContain('Este PC não controla TV');
+      expect(el.querySelector('#pair-nickname')).not.toBeNull();
+      expect(el.querySelector('fieldset.people')).not.toBeNull();
+    });
+
+    it('hides the TV fields and sends createTv=false when checked', async () => {
+      authApi.guests.mockResolvedValue([guest('g1', 'Raphael')]);
+      const { fixture, el, button, type, outcomes } = await render();
+      fixture.detectChanges();
+      el.querySelector<HTMLInputElement>('.people input[role="switch"]')!.click();
+      const nickname = el.querySelector<HTMLInputElement>('#pair-nickname')!;
+      nickname.value = '#invalido';
+      nickname.dispatchEvent(new Event('input'));
+      await type('BCDF2345');
+      fixture.detectChanges();
+      expect(button('Aprovar').disabled).toBe(true);
+
+      const noTv = el.querySelector<HTMLInputElement>('#pair-no-tv')!;
+      noTv.click();
+      fixture.detectChanges();
+
+      expect(noTv.checked).toBe(true);
+      expect(el.querySelector('#pair-nickname')).toBeNull();
+      expect(el.querySelector('fieldset.people')).toBeNull();
+      expect(el.textContent).not.toContain('Como Chamar Esta TV?');
+      expect(el.textContent).not.toContain('Para Quem é a TV');
+      expect(button('Aprovar').disabled).toBe(false);
+
+      button('Aprovar').click();
+      await vi.waitFor(() => expect(outcomes).toEqual([{ kind: 'approved', name: 'PC de casa' }]));
+      expect(api.approve).toHaveBeenCalledExactlyOnceWith(
+        'BCDF2345',
+        'PC de casa',
+        null,
+        [],
+        false,
+      );
+    });
+
+    it('allows approving without TV even when loading the guest list failed', async () => {
+      authApi.guests.mockRejectedValueOnce(new HttpErrorResponse({ status: 0 }));
+      const { fixture, el, button, type, outcomes } = await render();
+      await type('BCDF2345');
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(button('Aprovar').disabled).toBe(true);
+      });
+
+      el.querySelector<HTMLInputElement>('#pair-no-tv')!.click();
+      fixture.detectChanges();
+      expect(button('Aprovar').disabled).toBe(false);
+
+      button('Aprovar').click();
+      await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+      expect(api.approve).toHaveBeenCalledExactlyOnceWith(
+        'BCDF2345',
+        'PC de casa',
+        null,
+        [],
+        false,
+      );
     });
   });
 

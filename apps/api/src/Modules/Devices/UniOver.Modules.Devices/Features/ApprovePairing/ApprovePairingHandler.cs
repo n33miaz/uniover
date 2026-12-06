@@ -19,13 +19,13 @@ namespace UniOver.Modules.Devices.Features.ApprovePairing;
 /// <param name="UserCode">Já normalizado (<see cref="Domain.UserCode.Normalize"/>).</param>
 /// <param name="Name">Nome final escolhido pelo dono; nulo mantém o nome que o agente pediu.</param>
 /// <param name="TvName">Nome da TV criada junto; nulo usa o nome do computador.</param>
-/// <param name="TvMemberIds">Quem vê a TV (vazia: só o administrador). A aprovação sempre cria a TV ligada ao computador.</param>
+/// <param name="TvMemberIds">Quem vê a TV (vazia: só o administrador). Ignorada quando <paramref name="CreateTv"/> é <c>false</c>.</param>
 /// <param name="OwnTvOnly">
 /// Aprovação de um convidado para a PRÓPRIA TV: a TV nasce só com ele como membro (a lista recebida é ignorada), nunca vira
 /// a padrão e o convidado tem um teto de computadores ativos. O endpoint que a liga já exige a confirmação da senha.
 /// </param>
 /// <param name="CreateTv">
-/// <c>false</c> pareia só o computador, sem criar TV: é o caso de quem tem o controle do PC mas não a permissão da TV.
+/// <c>false</c> pareia só o computador, sem criar TV (escolha de quem aprova ou falta da permissão da TV).
 /// </param>
 internal sealed record ApprovePairingCommand(
     Guid UserId,

@@ -143,7 +143,7 @@ public sealed class GuestSelfApprovalTests(PostgresFixture postgres)
         await app.ConfirmWithPasswordAsync(guest);
         var started = await app.StartAsync("PC da Alice");
 
-        using var response = await app.ApproveOwnRawAsync(guest.Login, new { userCode = started.UserCode, tvName = "TV da Alice" });
+        using var response = await app.ApproveOwnRawAsync(guest.Login, new { userCode = started.UserCode, tvName = "TV da Alice", createTv = true });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         await using var devices = app.Db();
@@ -153,6 +153,24 @@ public sealed class GuestSelfApprovalTests(PostgresFixture postgres)
         (await tv.TvMembers.CountAsync(Ct)).Should().Be(0);
         using var poll = await app.PollRawAsync(started.PairingId, started.DeviceCode);
         (await DevicesApp.JsonAsync(poll)).GetProperty("status").GetString().Should().Be("approved");
+    }
+
+    [Fact]
+    public async Task Guest_WithTheTvPermission_AndCreateTvFalse_ApprovesHisOwnComputer_WithoutGettingAnyTv()
+    {
+        await using var app = await DevicesApp.StartAsync(postgres);
+        var guest = await app.NewGuestAsync(["module:tv", "module:pc"]);
+        await app.ConfirmWithPasswordAsync(guest);
+        var started = await app.StartAsync("PC do Raphael");
+
+        using var response = await app.ApproveOwnRawAsync(guest.Login, new { userCode = started.UserCode, tvName = "TV de Raphael", createTv = false });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var devices = app.Db();
+        (await devices.Agents.SingleAsync(Ct)).PairedBy.Should().Be(guest.UserId);
+        await using var tv = TvApp.CreateContext(app.Database.OwnerConnection);
+        (await tv.Tvs.CountAsync(Ct)).Should().Be(0, "createTv=false pareia o computador sem criar TV");
+        (await tv.TvMembers.CountAsync(Ct)).Should().Be(0);
     }
 
     [Fact]

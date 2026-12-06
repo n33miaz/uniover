@@ -14,10 +14,10 @@ using UniOver.Modules.Tv.Contracts;
 
 namespace UniOver.Modules.Devices.Features.ApprovePairing;
 
-internal sealed record ApprovePairingRequest(string? UserCode, string? Name, string? TvName, IReadOnlyList<Guid>? TvMemberIds);
+internal sealed record ApprovePairingRequest(string? UserCode, string? Name, string? TvName, IReadOnlyList<Guid>? TvMemberIds, bool? CreateTv = null);
 
-/// <summary>O convidado só diz qual código aprova e como chamar o computador e a TV dele: nunca quem mais a vê.</summary>
-internal sealed record ApproveOwnPairingRequest(string? UserCode, string? Name, string? TvName);
+/// <summary>O convidado só diz qual código aprova, como chamar o computador e a TV dele e se cria TV: nunca quem mais a vê.</summary>
+internal sealed record ApproveOwnPairingRequest(string? UserCode, string? Name, string? TvName, bool? CreateTv = null);
 
 /// <param name="ReplacedAgentId">O agente antigo do mesmo PC que a aprovação revogou e cuja TV passa a este (ADR 0030); nulo sem troca.</param>
 internal sealed record ApprovePairingResponse(Guid Id, string Slug, string Name, string Platform, Guid? ReplacedAgentId = null);
@@ -89,6 +89,7 @@ internal static class ApprovePairingEndpoint
         HttpContext http,
         ApprovePairingRequest? request,
         ApprovePairingHandler handler,
+        IAccessGrants grants,
         CancellationToken cancellationToken)
     {
         if (current.UserId is not { } userId)
@@ -117,8 +118,10 @@ internal static class ApprovePairingEndpoint
             return PairingProblems.NotFound();
         }
 
+        var createTv = (request?.CreateTv ?? true)
+            && await grants.HasAsync(userId, AccessPermissions.TvModule, cancellationToken);
         var result = await handler.HandleAsync(
-            new ApprovePairingCommand(userId, code, name, tvName, tvMemberIds, ClientInfo.From(http)),
+            new ApprovePairingCommand(userId, code, name, tvName, tvMemberIds, ClientInfo.From(http), CreateTv: createTv),
             cancellationToken);
         return Respond(result);
     }
@@ -157,11 +160,13 @@ internal static class ApprovePairingEndpoint
             return PairingProblems.NotFound();
         }
 
+        var createTv = (request?.CreateTv ?? true)
+            && await grants.HasAsync(userId, AccessPermissions.TvModule, cancellationToken);
         var result = await handler.HandleAsync(
             new ApprovePairingCommand(
                 userId, code, name, tvName, [], ClientInfo.From(http), OwnTvOnly: true,
-                // Só quem pode ver a TV ganha a "TV própria" junto; com só o controle do PC o computador é pareado sem TV.
-                CreateTv: await grants.HasAsync(userId, AccessPermissions.TvModule, cancellationToken)),
+                // Só quem pode ver a TV ganha a "TV própria" junto; sem a permissão ou com createTv=false o computador entra sem TV.
+                CreateTv: createTv),
             cancellationToken);
         return Respond(result);
     }

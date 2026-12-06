@@ -104,18 +104,20 @@ export class DevicesApi {
     });
   }
 
-  /** Aprova o código e cria a TV já ligada ao computador. Exige a mesma confirmação com passkey usada ao criar uma TV. */
+  /** Aprova o código e, por padrão, cria a TV já ligada ao computador. Exige a mesma confirmação com passkey usada ao criar uma TV. */
   async approve(
     userCode: string,
     name: string | null,
     tvName: string | null,
     tvMemberIds: readonly string[],
+    createTv?: boolean,
   ): Promise<void> {
     const body: components['schemas']['ApprovePairingRequest'] = {
       userCode,
       name,
       tvName,
       tvMemberIds: [...tvMemberIds],
+      ...(createTv === undefined ? {} : { createTv }),
     };
     await firstValueFrom(this.http.post(`${BASE}/pairing/approve`, body));
   }

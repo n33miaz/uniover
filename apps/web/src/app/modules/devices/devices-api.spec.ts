@@ -82,6 +82,21 @@ describe('DevicesApi', () => {
     await done;
   });
 
+  it('sends createTv=false when approving a PC without a TV', async () => {
+    const done = api.approve('BCDF2345', 'PC de casa', null, [], false);
+    const request = http.expectOne('/api/v1/devices/pairing/approve');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({
+      userCode: 'BCDF2345',
+      name: 'PC de casa',
+      tvName: null,
+      tvMemberIds: [],
+      createTv: false,
+    });
+    request.flush({ id: 'a1', slug: 'agent:pc', name: 'PC de casa', platform: 'windows' });
+    await done;
+  });
+
   it('approves his own PC with only the code and the TV name (no people, no default)', async () => {
     const done = api.approveOwn('BCDF2345', 'TV de Raphael');
     const request = http.expectOne('/api/v1/devices/pairing/approve-own');

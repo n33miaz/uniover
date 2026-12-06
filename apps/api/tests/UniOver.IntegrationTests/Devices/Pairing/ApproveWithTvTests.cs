@@ -17,6 +17,32 @@ public sealed class ApproveWithTvTests(PostgresFixture postgres)
     private static readonly DevicesAppOptions NoStepUp = new() { RequireStepUp = false };
 
     [Fact]
+    public async Task Approve_WithCreateTvFalse_PairsTheComputerWithoutCreatingAnyTv()
+    {
+        await using var app = await DevicesApp.StartAsync(postgres, NoStepUp);
+        var login = await app.LoginAsync();
+        var started = await app.StartAsync("PC Sala");
+
+        using var response = await app.SendAsync(
+            HttpMethod.Post, "/api/v1/devices/pairing/approve",
+            new { userCode = started.UserCode, name = "PC Sala", tvName = "TV Sala", tvMemberIds = new[] { Guid.NewGuid() }, createTv = false },
+            login.AccessToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var slug = (await DevicesApp.JsonAsync(response)).GetProperty("slug").GetString();
+
+        await using var devices = app.Db();
+        (await devices.Agents.SingleAsync(Ct)).Slug.Should().Be(slug);
+
+        await using var tv = TvApp.CreateContext(app.Database.OwnerConnection);
+        (await tv.Tvs.CountAsync(Ct)).Should().Be(0, "createTv=false não cria TV");
+        (await tv.TvMembers.CountAsync(Ct)).Should().Be(0);
+
+        using var poll = await app.PollRawAsync(started.PairingId, started.DeviceCode);
+        (await DevicesApp.JsonAsync(poll)).GetProperty("status").GetString().Should().Be("approved");
+    }
+
+    [Fact]
     public async Task Approve_WithMembers_CreatesTheDefaultTvBoundToTheNewAgent_WithThoseMembers()
     {
         await using var app = await DevicesApp.StartAsync(postgres, NoStepUp);

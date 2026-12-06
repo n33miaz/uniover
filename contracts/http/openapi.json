@@ -751,6 +751,12 @@
       },
       "ApproveOwnPairingRequest": {
         "properties": {
+          "createTv": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "name": {
             "type": [
               "null",
@@ -779,6 +785,12 @@
       },
       "ApprovePairingRequest": {
         "properties": {
+          "createTv": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "name": {
             "type": [
               "null",

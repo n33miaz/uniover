@@ -14903,11 +14903,13 @@ export interface components {
       state: string;
     };
     ApproveOwnPairingRequest: {
+      createTv?: null | boolean;
       name: null | string;
       tvName: null | string;
       userCode: null | string;
     };
     ApprovePairingRequest: {
+      createTv?: null | boolean;
       name: null | string;
       tvMemberIds: null | string[];
       tvName: null | string;
