@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from uniover_agent.adapters import power_id_file
 from uniover_agent.adapters.power_id_file import POWER_IDS_FILE, PowerIdFile
 
 MAX_BYTES = 256 * 1024
@@ -371,7 +370,7 @@ def test_a_failed_replace_keeps_the_previous_file_and_removes_the_temporary_one(
     def locked(source: object, target: object) -> None:
         raise PermissionError("arquivo em uso")
 
-    monkeypatch.setattr(power_id_file.os, "replace", locked)
+    monkeypatch.setattr(os, "replace", locked)
 
     assert store.save({"new": 2.0}) is False
 
@@ -389,7 +388,7 @@ def test_a_failed_replace_and_a_failed_cleanup_still_return_false_without_raisin
     def stuck(self: Path, *args: object, **kwargs: object) -> None:
         raise PermissionError("não apaga")
 
-    monkeypatch.setattr(power_id_file.os, "replace", locked)
+    monkeypatch.setattr(os, "replace", locked)
     monkeypatch.setattr(Path, "unlink", stuck)
 
     assert PowerIdFile(tmp_path).save({"a": 1.0}) is False
