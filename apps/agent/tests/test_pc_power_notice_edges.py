@@ -3,6 +3,7 @@
 import re
 import sys
 import threading
+from collections.abc import Callable
 from datetime import datetime
 
 import pytest
@@ -12,6 +13,14 @@ from uniover_agent.adapters.pc_power_notice import WindowsPowerNotice, notice_te
 
 _NOW = datetime(2026, 11, 21, 21, 42, 40)
 _DEADLINE = datetime(2026, 11, 21, 21, 43, 10)
+
+
+def _recorder(sink: list[str], result: bool) -> Callable[[str], bool]:
+    def close(title: str) -> bool:
+        sink.append(title)
+        return result
+
+    return close
 
 
 class ScriptedBox:
@@ -131,7 +140,7 @@ def test_a_failing_cancel_is_logged_and_does_not_raise(caplog: pytest.LogCapture
 def test_after_the_box_ends_the_notice_is_forgotten() -> None:
     box = ScriptedBox()
     closed: list[str] = []
-    notice = WindowsPowerNotice(box, lambda title: closed.append(title) or True, now=lambda: _NOW)
+    notice = WindowsPowerNotice(box, _recorder(closed, True), now=lambda: _NOW)
     notice.show("cid", "SHUTDOWN", 30, lambda: None)
     assert box.opened.wait(5)
     box.respond(box.shown[0][1], 1)
@@ -147,7 +156,7 @@ def test_a_box_that_raised_leaves_nothing_to_close() -> None:
     def broken(text: str, title: str, flags: int) -> int:
         raise OSError("sem desktop")
 
-    notice = WindowsPowerNotice(broken, lambda title: closed.append(title) or True)
+    notice = WindowsPowerNotice(broken, _recorder(closed, True))
     notice.show("cid", "SHUTDOWN", 30, lambda: None)
     _wait_all()
     notice.close("cid")
@@ -303,7 +312,7 @@ def test_a_zero_wait_never_calls_the_closer(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(pc_power_notice, "CLOSE_WAIT_SECONDS", 0.0)
     box = ScriptedBox()
     calls: list[str] = []
-    notice = WindowsPowerNotice(box, lambda title: calls.append(title) or True, now=lambda: _NOW)
+    notice = WindowsPowerNotice(box, _recorder(calls, True), now=lambda: _NOW)
     notice.show("cid", "SHUTDOWN", 30, lambda: None)
     assert box.opened.wait(5)
     notice.close("cid")
@@ -320,7 +329,7 @@ def test_the_wait_is_bounded_when_the_window_is_never_found(
     monkeypatch.setattr(pc_power_notice, "CLOSE_POLL_SECONDS", 0.05)
     box = ScriptedBox()
     calls: list[str] = []
-    notice = WindowsPowerNotice(box, lambda title: calls.append(title) or False, now=lambda: _NOW)
+    notice = WindowsPowerNotice(box, _recorder(calls, False), now=lambda: _NOW)
     notice.show("cid", "SHUTDOWN", 30, lambda: None)
     assert box.opened.wait(5)
     notice.close("cid")
@@ -333,7 +342,7 @@ def test_the_wait_is_bounded_when_the_window_is_never_found(
 
 def test_dismiss_without_a_thread_returns_at_once() -> None:
     calls: list[str] = []
-    notice = WindowsPowerNotice(lambda *args: 1, lambda title: calls.append(title) or True)
+    notice = WindowsPowerNotice(lambda *args: 1, _recorder(calls, True))
     window = pc_power_notice._Window("UniOver (abcd)", "cid")
     notice._dismiss(window)
     assert calls == []
@@ -342,7 +351,7 @@ def test_dismiss_without_a_thread_returns_at_once() -> None:
 
 def test_dismiss_of_a_finished_thread_returns_at_once() -> None:
     calls: list[str] = []
-    notice = WindowsPowerNotice(lambda *args: 1, lambda title: calls.append(title) or True)
+    notice = WindowsPowerNotice(lambda *args: 1, _recorder(calls, True))
     window = pc_power_notice._Window("UniOver (abcd)", "cid")
     window.thread = threading.Thread(target=lambda: None)
     window.thread.start()
