@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   ScreenFrameLoop,
   ScreenViewerFrameAssembler,
@@ -127,6 +130,75 @@ describe('parseViewerMessage', () => {
     expect(parseViewerMessage('{"k":"s.state","state":"stopped"}')).toEqual({
       k: 's.state',
       state: 'stopped',
+    });
+  });
+
+  it.each([
+    '{"k":"s.same","crc":1,"extra":1}',
+    '{"k":"s.cur","x":1,"y":2,"extra":1}',
+    '{"k":"s.state","state":"ok","extra":1}',
+    '{"k":"s.stat","bytes":1,"cpu":null,"privateMB":1,"extra":1}',
+  ])('rejects unknown keys: %s', (text) => {
+    expect(() => parseViewerMessage(text)).toThrow();
+  });
+
+  it('reads s.stat, with a null cpu too', () => {
+    expect(parseViewerMessage('{"k":"s.stat","bytes":65536,"cpu":12.5,"privateMB":42}')).toEqual({
+      k: 's.stat',
+      bytes: 65536,
+      cpu: 12.5,
+      privateMB: 42,
+    });
+    expect(parseViewerMessage('{"k":"s.stat","bytes":0,"cpu":null,"privateMB":0}')).toMatchObject({
+      cpu: null,
+    });
+  });
+
+  it.each([
+    '{"k":"s.stat","bytes":1.5,"cpu":1,"privateMB":1}',
+    '{"k":"s.stat","bytes":1,"cpu":-1,"privateMB":1}',
+    '{"k":"s.stat","bytes":1,"cpu":"a","privateMB":1}',
+    '{"k":"s.stat","bytes":1,"cpu":1,"privateMB":-1}',
+    '{"k":"s.stat","bytes":1,"cpu":1}',
+  ])('rejects invalid s.stat %s', (text) => {
+    expect(() => parseViewerMessage(text)).toThrow();
+  });
+
+  it.each(['null', '"a"', 'true', '[]'])(
+    'rejects left or top of invalid type even when x and y are present: %s',
+    (bad) => {
+      const base = '"id":1,"width":10,"height":10,"primary":true';
+      for (const monitor of [
+        `{${base},"x":0,"left":${bad}}`,
+        `{${base},"y":0,"top":${bad}}`,
+      ]) {
+        expect(() =>
+          parseViewerMessage(`{"k":"s.mon","monitors":[${monitor}]}`),
+        ).toThrow();
+      }
+    },
+  );
+
+  describe('contract examples', () => {
+    const root = resolve(process.cwd(), '../../contracts/agent/screen/examples');
+    // `s.get` goes from the app to the PC: the viewer never parses it.
+    const names = (dir: string) =>
+      readdirSync(resolve(root, dir))
+        .filter((name) => name.endsWith('.json') && !/\.get\.|-get-/.test(name))
+        .sort();
+    const read = (dir: string, name: string) => readFileSync(resolve(root, dir, name), 'utf8');
+
+    it('finds the examples', () => {
+      expect(names('valid').length).toBeGreaterThanOrEqual(5);
+      expect(names('invalid').length).toBeGreaterThanOrEqual(8);
+    });
+
+    it.each(names('valid'))('accepts valid/%s', (name) => {
+      expect(() => parseViewerMessage(read('valid', name))).not.toThrow();
+    });
+
+    it.each(names('invalid'))('rejects invalid/%s', (name) => {
+      expect(() => parseViewerMessage(read('invalid', name))).toThrow();
     });
   });
 
