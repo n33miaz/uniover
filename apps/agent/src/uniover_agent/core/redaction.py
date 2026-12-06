@@ -21,8 +21,9 @@ _BEARER = re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+")
 _AUTHORIZATION = re.compile(r"(?i)(authorization|proxy-authorization)\b([\"']?\s*[:=]\s*).*")
 _JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*")
 _DEVICE_TOKEN = re.compile(r"uo_(?:dev|prs)_[A-Za-z0-9_-]+")
+# Sem limite de palavra antes do nome do campo: `mypassword=...` e `xtoken=...` também saem.
 _KEYED = re.compile(
-    r"(?i)(?<![A-Za-z0-9])"
+    r"(?i)"
     r"((?:access|refresh|id|device|api|auth|bearer|session|client)[_-]?(?:token|key|secret|code)"
     r"|token|password|passwd|pwd|senha|secret|credential|passkey|codigo|user[_-]?code|pairing[_-]?code)"
     r"([\"']?\s*[:=]\s*)"

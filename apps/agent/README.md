@@ -1299,7 +1299,7 @@ há quanto tempo o PC está ligado; ver "Volta depois de uma queda de energia").
   configuração local, `logs\agent.log`; nunca um caminho vindo da rede), tira o que parece segredo e responde
   `agent.logs.v1`. A higienização (`core/redaction.py`) vem **antes** do corte por tamanho e troca por `[removido]`:
   `Bearer ...`, o cabeçalho `Authorization` inteiro, JWT, `uo_dev_...`, campos `token`, `access_token`,
-  `refresh_token`, `device_code`, `password`, `senha`, `secret`, `codigo`..., o código curto do pareamento
+  `refresh_token`, `device_code`, `password`, `senha`, `secret`, `codigo`... (mesmo colados a um caractere anterior, como `mypassword=...`), o código curto do pareamento
   (`ABCD-EFGH`), o `deviceCode` (43 caracteres em base64url) e o token deste agente por igualdade. Do mesmo trecho
   saem os caminhos de perfil de usuário, inteiros (`<caminho>`, inclusive os arquivos do agente instalado no perfil),
   os e-mails (`<email>`) e os endereços IPv4 e IPv6 (`<ip>`); outros caminhos, horários e endereços MAC ficam. O
