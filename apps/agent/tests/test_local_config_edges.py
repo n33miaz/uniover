@@ -291,7 +291,7 @@ def test_non_finite_floats_leave_a_readable_file(tmp_path: Path, value: float) -
 
 @pytest.mark.xfail(
     strict=True,
-    reason="caractere fora do plano básico (emoji) sai como par substituto \ud83d\ude00, que o "
+    reason="caractere fora do plano básico (emoji) sai como par substituto \\ud83d\\ude00, que o "
     "TOML recusa: o arquivo fica ilegível",
 )
 def test_a_character_outside_the_basic_plane_leaves_a_readable_file(tmp_path: Path) -> None:
