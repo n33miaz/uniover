@@ -31,7 +31,7 @@ internal static class TvDirectUsedRetention
         var dead = await db.Set<DeadLetter>()
             .Where(m => m.Type == TvDirectUsed.EventType && m.OccurredAt < floor)
             .ExecuteDeleteAsync(cancellationToken);
-        return delivered + dead;
+        return (long)delivered + dead;
     }
 
     public static IServiceCollection AddTvDirectUsedRetention(this IServiceCollection services)
