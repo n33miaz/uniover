@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Reflection;
 using System.Text.Json;
 using AwesomeAssertions;
 using UniOver.BuildingBlocks.AgentProtocol;
@@ -239,6 +241,91 @@ public sealed class PcRtcSessionsTests
         sessions.Open(Alice, Guid.NewGuid(), "pc-casa");
 
         sessions.Get(old.Id, Alice, negotiating: false).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClosedTvRetentionEvictsTheOldestEntryAtCapacity(bool consumed)
+    {
+        var (sessions, time) = Build();
+        var oldest = CloseTv(sessions, consumed);
+        PcRtcSession newest = oldest;
+        for (var i = 0; i < PcRtcSessions.MaxTombstones; i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(1));
+            newest = CloseTv(sessions, consumed);
+        }
+
+        var retained = RetainedTv(sessions, consumed);
+        retained.Count.Should().Be(PcRtcSessions.MaxTombstones);
+        retained.Contains(oldest.Id).Should().BeFalse();
+        retained.Contains(newest.Id).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OpeningASessionPrunesOnlyExpiredClosedTvEntries(bool consumed)
+    {
+        var (sessions, time) = Build();
+        var oldest = CloseTv(sessions, consumed);
+        time.Advance(TimeSpan.FromSeconds(1));
+        var newest = CloseTv(sessions, consumed);
+        time.Advance(PcRtcSessions.ClosedTvMemory - TimeSpan.FromSeconds(1));
+
+        var retained = RetainedTv(sessions, consumed);
+        retained.Count.Should().Be(2);
+        sessions.Open(Alice, Guid.NewGuid(), "pc-casa");
+
+        retained.Count.Should().Be(1);
+        retained.Contains(oldest.Id).Should().BeFalse();
+        retained.Contains(newest.Id).Should().BeTrue();
+    }
+
+    [Fact]
+    public void CompletingAReservedTvTotalKeepsItsOriginalDeadlineAfterEviction()
+    {
+        var (sessions, time) = Build();
+        var session = sessions.Open(Alice, Guid.NewGuid(), "pc-casa", scopes: PcRtcScopes.Tv, tvId: Guid.NewGuid());
+        sessions.ClaimOwned(session.Id, Alice).Should().Be(session);
+        sessions.ClaimClosedTv(session.AgentSlug, session.Id).Should().Be(session);
+
+        for (var i = 0; i < PcRtcSessions.MaxTombstones; i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(1));
+            CloseTv(sessions, consumed: false);
+        }
+
+        RetainedTv(sessions, consumed: false).Contains(session.Id).Should().BeFalse();
+        sessions.CompleteClosedTv(session.Id);
+        RetainedTv(sessions, consumed: true)[session.Id].Should().Be(session.OpenedAt + PcRtcSessions.ClosedTvMemory);
+
+        sessions.ReleaseClose(session.Id);
+        sessions.ClaimForAgent(session.AgentSlug, session.Id).Should().NotBeNull();
+        sessions.ClaimClosedTv(session.AgentSlug, session.Id).Should().BeNull();
+    }
+
+    private static PcRtcSession CloseTv(PcRtcSessions sessions, bool consumed)
+    {
+        var session = sessions.Open(Alice, Guid.NewGuid(), "pc-casa", scopes: PcRtcScopes.Tv, tvId: Guid.NewGuid());
+        sessions.TakeOwned(session.Id, Alice).Should().Be(session);
+        if (consumed)
+        {
+            sessions.ClaimClosedTv(session.AgentSlug, session.Id).Should().Be(session);
+            sessions.CompleteClosedTv(session.Id);
+        }
+
+        return session;
+    }
+
+    private static IDictionary RetainedTv(PcRtcSessions sessions, bool consumed)
+    {
+        // O prazo já impede o aceite. Conferir o registro distingue expiração de remoção da memória.
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var totals = typeof(PcRtcSessions).GetField("_tvTotals", fields)!.GetValue(sessions)!;
+        var field = consumed ? "_consumedClosedTv" : "_closedTv";
+        return (IDictionary)typeof(ClosedTvTotals).GetField(field, fields)!.GetValue(totals)!;
     }
 }
 

@@ -72,18 +72,12 @@ internal sealed class PcRtcSessions(TimeProvider time)
     private readonly object _gate = new();
     private readonly Dictionary<Guid, PcRtcSession> _sessions = [];
     private readonly Dictionary<Guid, DateTimeOffset> _tombstones = [];
-    private readonly Dictionary<Guid, (PcRtcSession Session, DateTimeOffset Until)> _closedTv = [];
-    private readonly Dictionary<Guid, DateTimeOffset> _consumedClosedTv = [];
-    private readonly Dictionary<Guid, (Guid UserId, string AgentSlug, DateTimeOffset OpenedAt, DateTimeOffset Until)> _closedUsage = [];
+    private readonly ClosedTvTotals _tvTotals = new();
+    private readonly PcRtcUsageTracker _usage = new();
 
     // Fechamentos com a trilha sendo gravada: o resto do registro já não vê a sessão (nem a soma da TV), mas os dados dela só saem depois
     // de a gravação dar certo.
     private readonly HashSet<Guid> _closing = [];
-    private readonly HashSet<Guid> _closingTv = [];
-
-    // O total de uso já aceito de cada sessão: o app manda o TOTAL acumulado, então repetir não soma de novo, e o aceito nunca passa do
-    // tempo que de fato correu desde a abertura do canal (mais a folga).
-    private readonly Dictionary<Guid, int> _usage = [];
 
     /// <summary>Teto do total de uso de uma sessão (a vida de um canal é bem menor: isto só barra número absurdo).</summary>
     public const int MaxUsageTotalSeconds = 3_600;
@@ -186,10 +180,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
             _sessions.Remove(old);
         }
 
-        foreach (var old in _closedTv.Where(c => c.Value.Until <= now).Select(c => c.Key).ToList())
-        {
-            _closedTv.Remove(old);
-        }
+        _tvTotals.Prune(now);
 
         _sessions[session.Id] = session;
         return session;
@@ -212,36 +203,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     private void Forget(PcRtcSession session)
     {
         Drop(session);
-        RememberTv(session);
-    }
-
-    private void RememberTv(PcRtcSession session)
-    {
-        if (session.TvId is not null)
-        {
-            var now = time.GetUtcNow();
-            if (_consumedClosedTv.TryGetValue(session.Id, out var consumedUntil))
-            {
-                if (consumedUntil > now)
-                {
-                    return;
-                }
-
-                _consumedClosedTv.Remove(session.Id);
-            }
-
-            if (_closedTv.TryGetValue(session.Id, out var existing))
-            {
-                if (existing.Until > now)
-                {
-                    return;
-                }
-
-                _closedTv.Remove(session.Id);
-            }
-
-            _closedTv[session.Id] = (session, now + ClosedTvMemory);
-        }
+        _tvTotals.Remember(session, time.GetUtcNow());
     }
 
     private void Drop(PcRtcSession session)
@@ -250,51 +212,8 @@ internal sealed class PcRtcSessions(TimeProvider time)
         Remember(session.Id);
         if (session.Scopes != PcRtcScopes.Screen)
         {
-            RememberUsage(session);
+            _usage.Remember(session, _sessions, time.GetUtcNow());
         }
-    }
-
-    private void RememberUsage(PcRtcSession session)
-    {
-        var now = time.GetUtcNow();
-        _closedUsage[session.Id] = (session.UserId, session.AgentSlug, session.OpenedAt, now + ClosedUsageMemory);
-        PruneUsageLocked(now);
-        while (_closedUsage.Count > MaxTombstones)
-        {
-            var oldest = _closedUsage.MinBy(c => c.Value.Until).Key;
-            _closedUsage.Remove(oldest);
-            _usage.Remove(oldest);
-        }
-    }
-
-    /// <summary>Quem chama segura o trinco: some o que já não pode receber uso (fechada há mais do prazo, ou que saiu sem lembrança).</summary>
-    private void PruneUsageLocked(DateTimeOffset now)
-    {
-        foreach (var old in _closedUsage.Where(c => c.Value.Until <= now).Select(c => c.Key).ToList())
-        {
-            _closedUsage.Remove(old);
-        }
-
-        foreach (var orphan in _usage.Keys.Where(id => !_sessions.ContainsKey(id) && !_closedUsage.ContainsKey(id)).ToList())
-        {
-            _usage.Remove(orphan);
-        }
-    }
-
-    /// <summary>Quem chama segura o trinco: o agente e a abertura da sessão que pode receber uso desta pessoa agora, ou nada.</summary>
-    private (string AgentSlug, DateTimeOffset OpenedAt)? UsageSessionLocked(Guid sessionId, Guid userId, DateTimeOffset now)
-    {
-        if (_sessions.TryGetValue(sessionId, out var live))
-        {
-            // Viva, desta pessoa e dentro da vida máxima de um canal (a esquecida pelo agente não conta).
-            return live.UserId == userId && live.Scopes != PcRtcScopes.Screen && now - live.OpenedAt <= PcRtcHandler.MaxLifetime + TokenLifetime
-                ? (live.AgentSlug, live.OpenedAt)
-                : null;
-        }
-
-        return _closedUsage.TryGetValue(sessionId, out var closed) && closed.UserId == userId && closed.Until > now
-            ? (closed.AgentSlug, closed.OpenedAt)
-            : null;
     }
 
     /// <summary>
@@ -305,7 +224,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            return UsageSessionLocked(sessionId, userId, time.GetUtcNow()) is not null;
+            return _usage.Accepts(sessionId, userId, _sessions.GetValueOrDefault(sessionId), time.GetUtcNow());
         }
     }
 
@@ -320,21 +239,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
         var now = time.GetUtcNow();
         lock (_gate)
         {
-            PruneUsageLocked(now);
-            if (UsageSessionLocked(sessionId, userId, now) is not { } target)
-            {
-                return null;
-            }
-
-            var accepted = _usage.GetValueOrDefault(sessionId);
-            var ceiling = (int)Math.Ceiling(Math.Max(0, (now - target.OpenedAt + UsageSlack).TotalSeconds));
-            var added = Math.Max(0, Math.Min(total, ceiling) - accepted);
-            if (added > 0)
-            {
-                _usage[sessionId] = accepted + added;
-            }
-
-            return (target.AgentSlug, added);
+            return _usage.Record(sessionId, userId, total, _sessions, now);
         }
     }
 
@@ -412,25 +317,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            var now = time.GetUtcNow();
-            if (_consumedClosedTv.TryGetValue(sessionId, out var consumedUntil))
-            {
-                if (consumedUntil > now)
-                {
-                    return null;
-                }
-
-                _consumedClosedTv.Remove(sessionId);
-            }
-
-            if (!_closedTv.TryGetValue(sessionId, out var entry) || entry.Until <= time.GetUtcNow()
-                || !string.Equals(entry.Session.AgentSlug, agentSlug, StringComparison.Ordinal)
-                || !_closingTv.Add(sessionId))
-            {
-                return null;
-            }
-
-            return entry.Session;
+            return _tvTotals.Claim(agentSlug, sessionId, time.GetUtcNow());
         }
     }
 
@@ -438,19 +325,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            var now = time.GetUtcNow();
-            foreach (var expired in _consumedClosedTv.Where(p => p.Value <= now).Select(p => p.Key).ToList())
-            {
-                _consumedClosedTv.Remove(expired);
-            }
-
-            if (_closedTv.TryGetValue(sessionId, out var entry))
-            {
-                _consumedClosedTv[sessionId] = entry.Until;
-            }
-
-            _closedTv.Remove(sessionId);
-            _closingTv.Remove(sessionId);
+            _tvTotals.Complete(sessionId, time.GetUtcNow());
         }
     }
 
@@ -458,7 +333,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         lock (_gate)
         {
-            _closingTv.Remove(sessionId);
+            _tvTotals.Release(sessionId);
         }
     }
 
@@ -490,7 +365,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
         _closing.Add(session.Id);
 
         // A soma da TV pode chegar enquanto a trilha é gravada.
-        RememberTv(session);
+        _tvTotals.Remember(session, time.GetUtcNow());
         return session;
     }
 
