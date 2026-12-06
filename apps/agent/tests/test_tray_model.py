@@ -53,6 +53,13 @@ def test_viewing_the_screen_has_its_own_state_icon_and_tooltip() -> None:
     ]
 
 
+def test_the_viewing_tooltip_fits_the_windows_host_with_a_long_unicode_name() -> None:
+    letter = "\U0001d54f"
+    view = view_of(inputs(screen_session=VIEWING, screen_device_name="A" + letter * 59))
+
+    assert view.title == "UniOver: tela vista por A" + letter * 19
+
+
 def test_the_icon_goes_to_viewing_and_back_with_the_session() -> None:
     states = [
         view_of(inputs(screen_session=session)).state for session in (None, VIEWING, "b" * 32, None)
