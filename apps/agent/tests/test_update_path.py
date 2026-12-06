@@ -6,6 +6,7 @@ sem controle para sempre. Aqui se prova cada etapa que a atualização executa l
 
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -123,9 +124,11 @@ def test_an_isolated_folder_never_touches_the_machine_wide_task_or_power_plan(
 ) -> None:
     # Um ensaio ou um teste troca LOCALAPPDATA para isolar o agente; a tarefa agendada e o plano de
     # energia, porém, são da máquina inteira e só a instalação de verdade pode mexer neles.
+    real_installation = installation._is_real_installation
     base = installed_pc(tmp_path, monkeypatch)
-    monkeypatch.undo()
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    # Volta só a checagem real. Um `monkeypatch.undo()` desfaria também o isolamento do conftest
+    # (`UNIOVER_HOME`, `LOCALAPPDATA`) e a migração usaria a instalação de fora do teste.
+    monkeypatch.setattr(installation, "_is_real_installation", real_installation)
     system = FakeSystem()
     forbid_real_system(monkeypatch, system)
 
@@ -135,6 +138,106 @@ def test_an_isolated_folder_never_touches_the_machine_wide_task_or_power_plan(
     assert not (base / "launcher.vbs").exists()
     assert not (base / "runtime" / "launcher-task").exists()
     assert not (base / "runtime" / "power-settings").exists()
+
+
+UPDATE_TESTS_RUN = (
+    "test_an_isolated_folder_never_touches_the_machine_wide_task_or_power_plan",
+    "test_a_failed_powercfg_does_not_mark_the_adjustment_as_done_and_is_retried_next_start",
+    "test_a_held_failure_counter_does_not_keep_the_power_retry_from_being_marked_done",
+)
+
+# Plugin do pytest filho: anota a variável da migração que sobrou depois do teardown de um teste.
+ENV_LEAK_PLUGIN = """import os
+
+NAMES = (
+    "UNIOVER_CONFIG_FILE",
+    "UNIOVER_LOG_FILE",
+    "UV_PROJECT_ENVIRONMENT",
+    "UNIOVER_LEGACY_TAKEOVER",
+)
+BEFORE = {}
+
+
+def pytest_configure(config):
+    BEFORE.update({name: os.environ.get(name) for name in NAMES})
+
+
+def pytest_runtest_logfinish(nodeid, location):
+    left = [name for name in NAMES if os.environ.get(name) != BEFORE[name]]
+    if left:
+        with open(os.environ["UNIOVER_TEST_ENV_LEAKS"], "a", encoding="utf-8") as handle:
+            handle.write(nodeid.rsplit("::", 1)[-1] + " " + ",".join(left) + "\\n")
+"""
+
+
+def run_update_tests_in_a_new_process(
+    tmp_path: Path, env_extra: dict[str, str], *options: str
+) -> subprocess.CompletedProcess[str]:
+    """Roda alguns testes deste arquivo num pytest novo, com o ambiente de fora que o teste dá."""
+    agent = Path(__file__).parents[1]
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith(("COV_CORE_", "PYTEST_"))
+    }
+    env |= {"PYTHONPATH": str(agent / "src"), "UNIOVER_TEST_TASK_SWEEP": "0", **env_extra}
+    return subprocess.run(  # noqa: S603 - o próprio pytest, só com nós fixos deste arquivo
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            *(f"tests/test_update_path.py::{name}" for name in UPDATE_TESTS_RUN),
+            "-p",
+            "no:cacheprovider",
+            "--no-cov",
+            "-q",
+            f"--basetemp={tmp_path / 'inner'}",
+            *options,
+        ],
+        cwd=agent,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        check=False,
+    )
+
+
+def test_the_update_tests_never_use_an_installation_named_outside_the_test(tmp_path: Path) -> None:
+    # O processo do pytest herda um `UNIOVER_HOME` de fora (PC de quem desenvolve, agente
+    # supervisionado). Os testes da atualização têm de seguir só na pasta temporária deles.
+    foreign = tmp_path / "foreign" / "UniOver"
+    foreign.mkdir(parents=True)
+
+    done = run_update_tests_in_a_new_process(tmp_path, {installation.HOME_ENV: str(foreign)})
+
+    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-2000:]
+    assert list(foreign.iterdir()) == [], "the migration used the installation outside the test"
+
+
+def test_the_update_tests_leave_no_migration_variable_for_the_next_test(tmp_path: Path) -> None:
+    # A migração grava variáveis direto em `os.environ`; o teste seguinte no mesmo processo (o
+    # mesmo worker do xdist) não pode herdá-las.
+    plugins = tmp_path / "plugins"
+    plugins.mkdir()
+    (plugins / "update_env_leak_probe.py").write_text(ENV_LEAK_PLUGIN, encoding="utf-8")
+    leaks = tmp_path / "leaks.txt"
+    leaks.touch()
+    agent = Path(__file__).parents[1]
+
+    done = run_update_tests_in_a_new_process(
+        tmp_path,
+        {
+            "PYTHONPATH": os.pathsep.join((str(agent / "src"), str(plugins))),
+            "UNIOVER_TEST_ENV_LEAKS": str(leaks),
+        },
+        "-p",
+        "update_env_leak_probe",
+    )
+
+    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-2000:]
+    assert leaks.read_text(encoding="utf-8") == "", "a test left migration variables behind"
 
 
 def lock_swaps_of(monkeypatch: pytest.MonkeyPatch, name: str, failures: int) -> list[str]:
