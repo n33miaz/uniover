@@ -397,7 +397,8 @@ def test_eco_qos_is_turned_off_by_controlling_the_speed_and_leaving_it_off() -> 
     kernel32 = _FakeDll(SetProcessInformation=set_)
     assert ws._turn_off_eco_qos(_api(kernel32), None) is True
     # `ProcessPowerThrottling` (4), três ULONG, versão 1, controla a velocidade (0x1), estado 0.
-    assert seen == [(4, 12, 1, 1, 0)]
+    # O tamanho acompanha `ULONG` da plataforma (4 bytes no Windows, 8 no Linux x86_64).
+    assert seen == [(4, 3 * ctypes.sizeof(wintypes.ULONG), 1, 1, 0)]
     assert ws._turn_off_eco_qos(_api(_FakeDll(SetProcessInformation=lambda *_: 0)), None) is False
 
 
