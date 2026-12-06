@@ -745,3 +745,103 @@ def test_a_service_that_stops_with_an_error_is_restarted(tmp_path: Path) -> None
     actions = "restart/60000/restart/60000/restart/300000"
     failure = run.calls.index(f"sc failure UniOverPresence reset= 86400 actions= {actions}")
     assert run.calls.index("sc failureflag UniOverPresence 1") > failure
+
+
+# Pasta com DACL nula (sem lista de acesso: todos podem tudo), gravada pela API do Windows.
+NULL_DACL_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+. $env:UNIOVER_TEST_SCRIPT -Action install
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class NullDacl {
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint SetNamedSecurityInfo(string name, int type, uint info,
+        IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
+}
+'@
+$path = $env:UNIOVER_TEST_ROOT
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$owners = @($TrustedOwners) + $me.Value
+# 4 = DACL_SECURITY_INFORMATION; 1 = SE_FILE_OBJECT; ponteiro nulo = DACL nula.
+$z = [IntPtr]::Zero
+$code = [NullDacl]::SetNamedSecurityInfo($path, 1, 4, $z, $z, $z, $z)
+if ($code -ne 0) { throw "SetNamedSecurityInfo: $code" }
+$acl = Get-Acl -LiteralPath $path
+$form = $acl.GetSecurityDescriptorBinaryForm()
+$raw = New-Object System.Security.AccessControl.RawSecurityDescriptor($form, 0)
+Write-Output ("CALL null-dacl:" + ($null -eq $raw.DiscretionaryAcl))
+Write-Output ("CALL open:" + (Test-BroadAccess $path $SwapRights $owners))
+Write-Output 'RESULT ok'
+"""
+
+
+def test_a_null_dacl_counts_as_open_to_everyone(tmp_path: Path) -> None:
+    folder = tmp_path / "alvo"
+    folder.mkdir()
+    run = run_harness(Layout(folder), NULL_DACL_HARNESS)
+    assert run.calls == ["null-dacl:True", "open:True"]
+
+
+# `Install-Data` de verdade, com as ACLs só anotadas, para ver o que sobra da passagem.
+HANDOFF_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$root = $env:UNIOVER_TEST_ROOT
+$handoff = Join-Path $root 'handoff.bin'
+. $env:UNIOVER_TEST_SCRIPT -Action install -Handoff $handoff -AgentId sala-pc `
+    -ApiUrl https://api.exemplo.com
+$DataParent = Join-Path $root 'pd\UniOver'
+$DataRoot = Join-Path $DataParent 'presence'
+$DataLogs = Join-Path $DataRoot 'logs'
+foreach ($path in @($DataParent, $DataRoot, $DataLogs)) {
+    if (-not $path.StartsWith($root + '\')) { throw "fora da pasta do teste: $path" }
+}
+$TrustedOwners += [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+function Set-ProtectedAcl([string]$Path, [object[]]$Rules) { }
+function New-ProtectedFolder([string]$Path, [object[]]$Rules) {
+    New-Item -ItemType Directory -Path $Path | Out-Null
+}
+function Write-Log([string]$Message) { }
+try {
+    Install-Data
+    $result = 'ok'
+} catch {
+    $result = 'failed: ' + $_.Exception.Message
+}
+Write-Output ('CALL token:' + [IO.File]::ReadAllText((Join-Path $DataRoot 'token.bin')))
+Write-Output ('CALL handoff-left:' + (Test-Path -LiteralPath $Handoff))
+Write-Output "RESULT $result"
+"""
+
+
+def test_the_handoff_is_removed_by_the_script_after_it_is_read(tmp_path: Path) -> None:
+    write(tmp_path / "handoff.bin", "sealed")
+    run = run_harness(Layout(tmp_path), HANDOFF_HARNESS)
+    assert run.result == "ok"
+    assert run.calls == ["token:sealed", "handoff-left:False"]
+
+
+# Um `Get-Acl` que não inventa a regra "Todos" para a DACL nula (o .NET do Windows PowerShell
+# 5.1 inventa): sem regras para iterar, só a leitura do descritor mostra a pasta aberta.
+NULL_DACL_NO_RULES_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+. $env:UNIOVER_TEST_SCRIPT -Action install
+$sd = New-Object System.Security.AccessControl.RawSecurityDescriptor('O:BAG:BAD:NO_ACCESS_CONTROL')
+$bytes = New-Object byte[] $sd.BinaryLength
+$sd.GetBinaryForm($bytes, 0)
+function Get-Acl {
+    param([string]$LiteralPath)
+    $fake = [pscustomobject]@{}
+    $fake | Add-Member -MemberType ScriptMethod -Name GetAccessRules -Value { @() }
+    $form = { , $bytes }.GetNewClosure()
+    $fake | Add-Member -MemberType ScriptMethod -Name GetSecurityDescriptorBinaryForm -Value $form
+    return $fake
+}
+Write-Output ("CALL open:" + (Test-BroadAccess 'C:\ignorado' $SwapRights @($TrustedOwners)))
+Write-Output 'RESULT ok'
+"""
+
+
+def test_a_null_dacl_is_refused_even_without_rules_to_iterate(tmp_path: Path) -> None:
+    run = run_harness(Layout(tmp_path), NULL_DACL_NO_RULES_HARNESS)
+    assert run.calls == ["open:True"]
