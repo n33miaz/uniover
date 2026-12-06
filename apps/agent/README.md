@@ -89,7 +89,7 @@ Variáveis de ambiente (vencem o arquivo):
 | `UNIOVER_PC_APPS` | favoritos que o app pode abrir, `Nome=destino` (programa, documento ou endereço), separados por `;`. No `agent.toml`, `pc_apps` como lista (`["Navegador=C:\...\chrome.exe", "Notas=notepad"]`). O app só recebe o nome e um identificador; o destino nunca sai do PC |
 | `UNIOVER_PC_SHUTDOWN_DELAY_SECONDS` | contagem do desligamento pedido pelo app, de 10 a 300 (padrão `30`); o Windows avisa na tela durante ela e o app pode cancelar antes do fim |
 | `UNIOVER_PC_DIRECT` | `0` desliga o canal direto (WebRTC) deste PC (padrão ligado; ver "Canal direto"). `UNIOVER_PC_DIRECT_CONNECT_TIMEOUT_SECONDS` (padrão `15`), `UNIOVER_PC_DIRECT_IDLE_SECONDS` (padrão `20`) e `UNIOVER_PC_DIRECT_MAX_LIFETIME_SECONDS` (padrão `900`) são o prazo para o app abrir e autenticar o canal, o silêncio que o fecha e a vida máxima dele |
-| `UNIOVER_PC_DIRECT_EXTRA_RANGES` | faixas extras (CIDR) para aceitar pares e acrescentar endereços locais à seleção padrão do canal direto do PC, por exemplo `100.64.0.0/10` para Tailscale. **Vazio por padrão: sem isto, nada muda.** Separadas por vírgula; no `agent.toml`, `pc_direct_extra_ranges` como lista ou como esse mesmo texto. Só vale para a conexão direta do PC (controle e tela); não alarga a descoberta da TV, a varredura nem o Wake-on-LAN. Cada faixa é validada na leitura: valor inválido, faixa pública, prefixo mais amplo que o `/10` do CGNAT, `0.0.0.0/0` e IPv6 fora de ULA são recusados, não abrem nada e são registrados sem o endereço completo (ver "Canal direto") |
+| `UNIOVER_PC_DIRECT_EXTRA_RANGES` | faixas extras (CIDR) para aceitar pares e acrescentar endereços locais à seleção padrão do canal direto do PC, por exemplo `100.64.0.0/10` para Tailscale. **Vazio por padrão: sem isto, nada muda.** Separadas por vírgula; no `agent.toml`, `pc_direct_extra_ranges` como lista ou como esse mesmo texto. Só vale para a conexão direta do PC (controle e tela); não alarga a descoberta da TV, a varredura nem o Wake-on-LAN. Cada faixa é validada na inicialização: valor inválido, faixa pública, prefixo mais amplo que o `/10` do CGNAT, `0.0.0.0/0` e IPv6 fora de ULA impedem o agente de iniciar, com o nome do campo e sem o valor recebido (ver "Canal direto") |
 | `UNIOVER_PC_HOTSPOT` | `1` habilita só a **consulta** do hotspot móvel do Windows (o que ele permite e se está ligado; nunca o nome da rede nem a senha). **Desligado por padrão**; o agente nunca liga o hotspot ([ADR 0032](../../adr/0032-internet-da-tv-pelo-hotspot-do-pc.md)) |
 | `UNIOVER_TV_LIVRE` | `0` desliga o módulo TV Livre neste PC (padrão: ligado, sempre opt-in por comando do dono; ver "TV Livre") |
 | `UNIOVER_TV_LIVRE_APK_URL` | pasta HTTPS da publicação com `uniover-launcher.apk` e `uniover-launcher.apk.sha256` (padrão: a última publicação do repositório) |
@@ -420,10 +420,10 @@ continuam recusados, como antes.
   recebem esses IPs e as portas UDP efêmeras dos candidatos. A lista da tela chega na mensagem de início do processo.
   A descoberta da TV, a varredura e o Wake-on-LAN usam os próprios filtros de rede.
   Veja o [ADR 0028](../../adr/0028-candidatos-lan-e-vpn-na-resposta-do-pc.md).
-- **Validação estrita na leitura.** Cada faixa precisa ser um CIDR estrito, de casa ou CGNAT em IPv4 (nunca mais ampla que o
+- **Validação estrita na inicialização.** Cada faixa precisa ser um CIDR estrito, de casa ou CGNAT em IPv4 (nunca mais ampla que o
   `/10` do CGNAT) ou ULA em IPv6. São recusados: valor inválido, faixa pública, prefixo mais amplo que o `/10`,
-  `0.0.0.0/0` e o IPv6 fora de ULA (inclusive `::/0`). Faixa recusada **não abre nada** e gera um registro claro, sem expor o
-  endereço completo; as faixas válidas da lista seguem valendo.
+  `0.0.0.0/0` e o IPv6 fora de ULA (inclusive `::/0`). Uma faixa recusada **impede o agente de iniciar**, mesmo ao lado de
+  faixas válidas: o erro de configuração cita só o nome do campo, sem expor o valor recebido.
 - **O que não muda.** Permissão do módulo, aprovação por aparelho no PC, indicador local de visualização e o botão de parar
   continuam obrigatórios e iguais. Nenhum STUN/TURN é acrescentado; a nuvem segue como reserva.
 - **O que ainda falta para o acesso de fora de casa.** A configuração, sozinha, não viabiliza a ponta a ponta: é preciso uma
