@@ -1,12 +1,15 @@
-"""Faixas extras do canal direto do PC: opt-in, vazio por padrão, validação estrita na leitura."""
+"""Faixas extras do canal direto do PC: opt-in, vazio por padrão, validadas ao iniciar."""
 
 import ipaddress
-import logging
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
-from uniover_agent.config import Settings, require_pc_direct_extra_ranges
+from uniover_agent.config import ConfigError, Settings, require_pc_direct_extra_ranges
+from uniover_agent.main import InvalidSettingsError, _load_settings
 
 ENV = "UNIOVER_PC_DIRECT_EXTRA_RANGES"
 
@@ -42,26 +45,47 @@ def test_a_valid_extra_range_is_accepted(monkeypatch: pytest.MonkeyPatch, cidr: 
         "::/0",  # a internet inteira (IPv6)
     ],
 )
-def test_each_invalid_form_is_refused_and_opens_nothing(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, cidr: str
+def test_each_invalid_form_stops_the_startup(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cidr: str
 ) -> None:
     monkeypatch.setenv(ENV, cidr)
-    with caplog.at_level(logging.WARNING):
-        assert require_pc_direct_extra_ranges(Settings()) == ()
-    # Um registro claro, sem expor o endereço completo recusado.
-    assert "recusada" in caplog.text
-    assert cidr not in caplog.text
+    # Nem o erro cru do pydantic leva o valor (a bandeja registra o rastro completo).
+    with pytest.raises(ValidationError) as raw:
+        Settings()
+    assert cidr not in str(raw.value)
+    # Na inicialização a recusa vira erro de configuração com o nome do campo, sem o valor recebido.
+    with pytest.raises(InvalidSettingsError) as refused:
+        _load_settings()
+    assert refused.value.fields == ("pc_direct_extra_ranges",)
+    assert cidr not in str(refused.value)
+    assert cidr not in capsys.readouterr().err
 
 
-def test_a_refused_range_does_not_drop_the_valid_ones(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_one_invalid_range_stops_the_startup_even_beside_valid_ones(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv(ENV, "8.8.8.0/24,100.64.0.0/10,0.0.0.0/0")
-    with caplog.at_level(logging.WARNING):
-        ranges = require_pc_direct_extra_ranges(Settings())
-    assert ranges == (ipaddress.ip_network("100.64.0.0/10"),)
-    assert "8.8.8.0/24" not in caplog.text
-    assert "0.0.0.0/0" not in caplog.text
+    monkeypatch.setenv(ENV, "100.64.0.0/10,8.8.8.0/24")
+    with pytest.raises(InvalidSettingsError) as refused:
+        _load_settings()
+    assert "8.8.8.0/24" not in str(refused.value)
+    assert "100.64.0.0/10" not in str(refused.value)
+
+
+def test_an_invalid_range_in_the_file_stops_the_startup(
+    monkeypatch: pytest.MonkeyPatch, isolated_env: Path
+) -> None:
+    monkeypatch.delenv(ENV, raising=False)
+    isolated_env.write_text('pc_direct_extra_ranges = ["0.0.0.0/0"]\n', encoding="utf-8")
+    with pytest.raises(InvalidSettingsError):
+        _load_settings()
+
+
+def test_the_composition_check_also_refuses_an_invalid_range() -> None:
+    # A montagem confere de novo (quem a chama sem `Settings`, como os testes de composição).
+    settings: Any = SimpleNamespace(pc_direct_extra_ranges=["100.64.0.0/10", "8.8.8.0/24"])
+    with pytest.raises(ConfigError) as refused:
+        require_pc_direct_extra_ranges(settings)
+    assert "8.8.8.0/24" not in str(refused.value)
 
 
 def test_the_env_list_is_comma_separated(monkeypatch: pytest.MonkeyPatch) -> None:
