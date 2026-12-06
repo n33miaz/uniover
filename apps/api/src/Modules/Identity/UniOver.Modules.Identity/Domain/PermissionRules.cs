@@ -22,7 +22,15 @@ public static class PermissionRules
     public const string ErrorTooMany = "permissions-too-many";
     public const string ErrorUnknown = "permissions-unknown";
     public const string ErrorNoModule = "permissions-no-module";
-    public const string ErrorMissingModule = "permissions-missing-module";
+    public const string ErrorMissingTvModule = "permissions-missing-tv-module";
+    public const string ErrorMissingPcModule = "permissions-missing-pc-module";
+
+    /// <summary>
+    /// Ações que uma página de Pessoas anterior a elas devolve como estão, sem saber nomear: ao desligar o módulo, essa página
+    /// tira o módulo e mantém a ação. Na edição, a ação já gravada que chega sem o módulo é revogada junto (ver
+    /// <see cref="ValidateEdit"/>). Ação nova que a página publicada ainda não conheça entra aqui.
+    /// </summary>
+    private static readonly string[] KeptByOlderPages = [AccessPermissions.PcScreen];
 
     /// <summary>
     /// Modelo "só controle da TV": EXATAMENTE o que a convidada que já existe tem hoje (a TV inteira, desligar inclusive,
@@ -88,14 +96,56 @@ public static class PermissionRules
             errors.Add(ErrorNoModule);
         }
 
-        if (chosen.Any(p => AccessPermissions.RequiredModule(p) is { } module && !chosen.Contains(module)))
+        // Um erro por módulo que falta, para a mensagem dizer qual (a tela do PC não é "uma permissão da TV").
+        var missingModules = chosen
+            .Select(AccessPermissions.RequiredModule)
+            .OfType<string>()
+            .Where(module => !chosen.Contains(module))
+            .Distinct(StringComparer.Ordinal);
+        foreach (var module in missingModules)
         {
-            errors.Add(ErrorMissingModule);
+            errors.Add(module == AccessPermissions.PcModule ? ErrorMissingPcModule : ErrorMissingTvModule);
         }
 
         return errors.Count > 0
             ? new PermissionValidation([], errors)
             : new PermissionValidation(InCatalogOrder(chosen), []);
+    }
+
+    /// <summary>
+    /// A conferência da edição, com o que já está gravado para a pessoa: uma ação de <see cref="KeptByOlderPages"/> que chega
+    /// sem o módulo dela e JÁ está gravada é a página antiga revogando o módulo, então sai da lista (e da conta) em vez de
+    /// recusar tudo. Nada é concedido a mais: só se tira item do pedido. Conceder essa ação sem o módulo, ou qualquer outra
+    /// ação sem o módulo, segue recusado por <see cref="Validate"/>.
+    /// </summary>
+    public static PermissionValidation ValidateEdit(IReadOnlyCollection<string?>? requested, IReadOnlyCollection<string> stored)
+    {
+        ArgumentNullException.ThrowIfNull(stored);
+
+        if (requested is null || requested.Count > MaxRequestedItems)
+        {
+            return Validate(requested);
+        }
+
+        var revokedByOlderPage = requested
+            .Where(p => p is not null
+                && KeptByOlderPages.Contains(p, StringComparer.Ordinal)
+                && stored.Contains(p, StringComparer.Ordinal)
+                && !requested.Contains(AccessPermissions.RequiredModule(p), StringComparer.Ordinal))
+            .ToHashSet(StringComparer.Ordinal);
+        return Validate([.. requested.Where(p => p is null || !revokedByOlderPage.Contains(p))]);
+    }
+
+    /// <summary>
+    /// Se a lista recusada por <see cref="Validate"/> ainda pode ser aceita por <see cref="ValidateEdit"/>: só quando o
+    /// único erro é a falta do módulo de uma ação de <see cref="KeptByOlderPages"/> (se já faltou qualquer módulo, tirar
+    /// a ação órfã continua sem módulo). A edição então decide depois de ler o que está gravado; qualquer outro erro já é
+    /// a resposta.
+    /// </summary>
+    public static bool MayBeRevocationFromOlderPage(PermissionValidation result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return result.Errors is [ErrorMissingPcModule];
     }
 
     /// <summary>

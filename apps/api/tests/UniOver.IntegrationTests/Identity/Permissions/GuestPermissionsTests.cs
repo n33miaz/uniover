@@ -391,6 +391,56 @@ public sealed class GuestPermissionsTests(PostgresFixture postgres)
         (await StoredGrantsAsync(app, guest.UserId)).Should().Equal(Sorted(TvControlModel));
     }
 
+    [Fact]
+    public async Task SetPermissions_FromAPageThatDoesNotKnowTheScreen_RevokesThePcAndTheScreenTogether()
+    {
+        // A página carregada antes de "Ver a tela do PC" existir devolve a permissão como está: ao desligar o controle do PC
+        // ela tira o módulo e mantém a tela. A edição revoga as duas, sem recusar a lista nem deixar a tela órfã gravada.
+        var (app, owner, authenticator) = await StartOwnerAsync();
+        await using var appScope = app;
+        using var authScope = authenticator;
+        var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await using (var seed = app.Db())
+        {
+            var ownerId = (await seed.Users.SingleAsync(u => u.Role == AccountRoles.Owner, Ct)).Id;
+            seed.UserGrants.AddRange(
+                UserGrant.Create(guest.UserId, AccessPermissions.PcModule, ownerId, app.Time.GetUtcNow()),
+                UserGrant.Create(guest.UserId, AccessPermissions.PcScreen, ownerId, app.Time.GetUtcNow()));
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        await ConfirmPermissionsChangeAsync(app, owner, authenticator);
+
+        using var response = await PutPermissionsAsync(
+            app, owner, guest.UserId, new { permissions = TvControlModel.Append(AccessPermissions.PcScreen).ToArray() });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        Strings((await PasskeyApp.JsonAsync(response)).GetProperty("permissions")).Should().Equal(TvControlModel);
+        (await StoredGrantsAsync(app, guest.UserId)).Should().Equal(Sorted(TvControlModel));
+        await using var db = app.Db();
+        var audit = await db.LoginAudit.SingleAsync(a => a.Event == AuditEvents.PermissionsChanged, Ct);
+        audit.Detail.Should().Be($"{guest.UserId:N}|+|-module:pc,pc:screen");
+    }
+
+    [Fact]
+    public async Task SetPermissions_GrantingTheScreenWithoutThePcModule_IsStillRefused_WithThePcMessage()
+    {
+        // A tolerância acima só vale para tirar o que já estava gravado: conceder a tela sem o controle do PC segue recusado.
+        var (app, owner, authenticator) = await StartOwnerAsync();
+        await using var appScope = app;
+        using var authScope = authenticator;
+        var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await ConfirmPermissionsChangeAsync(app, owner, authenticator);
+
+        using var response = await PutPermissionsAsync(
+            app, owner, guest.UserId, new { permissions = TvControlModel.Append(AccessPermissions.PcScreen).ToArray() });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Strings((await PasskeyApp.JsonAsync(response)).GetProperty("errors").GetProperty("permissions"))
+            .Should().Equal("A tela do PC precisa do controle do PC na lista.");
+        (await StoredGrantsAsync(app, guest.UserId)).Should().Equal(Sorted(TvControlModel));
+    }
+
     [Theory]
     [MemberData(nameof(BadLists))]
     public async Task SetPermissions_WithAListOutsideTheRules_Returns400_AndChangesNothing(string[] permissions)

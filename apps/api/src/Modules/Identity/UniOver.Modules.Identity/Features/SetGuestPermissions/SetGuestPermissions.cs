@@ -29,19 +29,26 @@ internal enum SetGuestPermissionsStatus
 
     /// <summary>Outra mudança de permissão na mesma conta venceu a corrida.</summary>
     Conflict,
+
+    /// <summary>A lista fica fora das regras mesmo depois de olhar o que está gravado (ver <see cref="PermissionRules.ValidateEdit"/>).</summary>
+    Invalid,
 }
 
-internal sealed record SetGuestPermissionsResult(SetGuestPermissionsStatus Status, GuestSummary? Guest = null);
+internal sealed record SetGuestPermissionsResult(
+    SetGuestPermissionsStatus Status, GuestSummary? Guest = null, IReadOnlyList<string>? Errors = null);
 
 internal sealed class SetGuestPermissionsHandler(
     IdentityDbContext db, LoginAuditWriter audit, AccessGrantsService grants, TimeProvider time,
     IEventBus events, UserAccessNotifier? access = null)
 {
-    /// <param name="permissions">Já conferidas por <see cref="PermissionRules.Validate"/> (catálogo, módulo, dependência).</param>
+    /// <param name="permissions">
+    /// A lista pedida. É conferida aqui por <see cref="PermissionRules.ValidateEdit"/>, com as concessões lidas sob a trava da
+    /// conta: a revogação de uma página antiga depende do que está gravado, e ler antes da trava abriria uma corrida.
+    /// </param>
     public async Task<SetGuestPermissionsResult> HandleAsync(
         Guid ownerId,
         Guid guestId,
-        IReadOnlyList<string> permissions,
+        IReadOnlyCollection<string?> permissions,
         ClientInfo client,
         CancellationToken cancellationToken = default)
     {
@@ -68,7 +75,13 @@ internal sealed class SetGuestPermissionsHandler(
         }
 
         var current = await db.UserGrants.Where(g => g.UserId == guestId).ToListAsync(cancellationToken);
-        var wanted = permissions.ToHashSet(StringComparer.Ordinal);
+        var checkedPermissions = PermissionRules.ValidateEdit(permissions, [.. current.Select(g => g.Permission)]);
+        if (!checkedPermissions.IsValid)
+        {
+            return new SetGuestPermissionsResult(SetGuestPermissionsStatus.Invalid, Errors: checkedPermissions.Errors);
+        }
+
+        var wanted = checkedPermissions.Permissions.ToHashSet(StringComparer.Ordinal);
         var removed = current.Where(g => !wanted.Contains(g.Permission)).ToList();
         var added = wanted.Where(p => current.All(g => g.Permission != p)).ToList();
 
@@ -162,18 +175,21 @@ internal static class SetGuestPermissionsEndpoint
             return IdentityProblems.Unauthenticated();
         }
 
+        // A conferência sem o que está gravado já responde quase tudo; só a falta do controle do PC pode ser a página antiga
+        // revogando, e isso o handler decide com as concessões lidas sob a trava.
         var permissions = PermissionRules.Validate(request?.Permissions);
-        if (!permissions.IsValid)
+        if (!permissions.IsValid && !PermissionRules.MayBeRevocationFromOlderPage(permissions))
         {
             return IdentityProblems.InvalidPermissions(permissions.Errors);
         }
 
-        var result = await handler.HandleAsync(userId, id, permissions.Permissions, ClientInfo.From(http), cancellationToken);
+        var result = await handler.HandleAsync(userId, id, request?.Permissions ?? [], ClientInfo.From(http), cancellationToken);
         return result.Status switch
         {
             SetGuestPermissionsStatus.Updated => TypedResults.Ok(result.Guest),
             SetGuestPermissionsStatus.Revoked => IdentityProblems.GuestRevoked(),
             SetGuestPermissionsStatus.Conflict => IdentityProblems.PermissionsConflict(),
+            SetGuestPermissionsStatus.Invalid => IdentityProblems.InvalidPermissions(result.Errors ?? []),
             _ => TypedResults.NotFound(),
         };
     }
