@@ -629,7 +629,7 @@ class PcDirectService:
         async with self._screen_lifecycle:
             if disconnects != self._screen_disconnects:
                 raise DirectRefused(REFUSED_CLOSED, "api_disconnected")
-            self._check_screen_offer(session_id, device_id, parent_session_id)
+            parent = self._check_screen_offer(session_id, device_id, parent_session_id)
             if self._screen is not None and self._screen[0] == session_id:
                 raise DirectRefused(REFUSED_UNAVAILABLE, "duplicate_session")
             self._stop_screen()
@@ -638,11 +638,11 @@ class PcDirectService:
                 self._screen_exit = None
                 if disconnects != self._screen_disconnects:
                     raise DirectRefused(REFUSED_CLOSED, "api_disconnected")
-                self._check_screen_offer(session_id, device_id, parent_session_id)
+                parent = self._check_screen_offer(session_id, device_id, parent_session_id)
             # O processo nasce antes de a visualização ser retomada: se ele falhar, ela segue com o
             # prazo da renovação e o pedido de parar que guarda.
             peer = factory()
-            viewing = self._screen_viewing(parent_session_id, device_id)
+            viewing = self._screen_viewing(parent)
             screen = (session_id, peer)
             self._screen = screen
             lifetime = min(
@@ -703,14 +703,14 @@ class PcDirectService:
             reason = _peer_failure_reason(unavailable, timed_out)
         return DirectRefused(REFUSED_UNAVAILABLE if unavailable else REFUSED_FAILED, reason)
 
-    def _screen_viewing(self, parent: str | None, device: str | None) -> ScreenViewing:
+    def _screen_viewing(self, parent: _Session) -> ScreenViewing:
         """A visualização desta oferta: a mesma da sessão anterior quando é a renovação dela (mesmo
         canal e aparelho, logo depois do fim), senão uma nova."""
         current = self._viewing
         if (
             current is not None
-            and current.parent == parent
-            and current.device == device
+            and current.parent == parent.id
+            and current.device == parent.device_id
             and current.ended is not None
             and self._monotonic() <= self._renewal_deadline(current)
         ):
@@ -727,9 +727,9 @@ class PcDirectService:
                 # Sem o pedido guardado, a parada ainda vale para o processo da tela em curso.
                 _log.warning("não foi possível guardar o pedido de parar a tela", exc_info=True)
                 hold = _keep_nothing(viewing_id)
-            current = _ScreenViewing(viewing_id, parent, device, hold)
+            current = _ScreenViewing(viewing_id, parent.id, parent.device_id, hold)
             self._viewing = current
-        return ScreenViewing(current.id)
+        return ScreenViewing(current.id, device_name=parent.device_name)
 
     def _renewal_deadline(self, viewing: _ScreenViewing) -> float:
         start = viewing.stop_reported_at
@@ -824,7 +824,7 @@ class PcDirectService:
 
     def _check_screen_offer(
         self, session_id: str, device_id: str | None, parent_session_id: str | None
-    ) -> None:
+    ) -> _Session:
         if self._was_closed(session_id):
             raise DirectRefused(REFUSED_CLOSED, "session_closed")
         parent = self._current
@@ -841,6 +841,7 @@ class PcDirectService:
         if parent.device_id != device_id:
             raise DirectRefused(REFUSED_UNAVAILABLE, "device_mismatch")
         self._check_device(device_id, parent.device_name)
+        return parent
 
     async def _watch_screen(self, screen: tuple[str, ScreenPeer]) -> None:
         session_id, peer = screen
