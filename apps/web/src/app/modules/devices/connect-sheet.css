@@ -129,6 +129,26 @@ h2 {
   font-size: var(--fs-small);
 }
 
+.what-happens {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+}
+
+.remove-info {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--a-surface-2);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+}
+
 /* Atalho discreto para a página com os avisos do navegador; sai da folha ao abrir. */
 .help {
   display: inline-flex;
