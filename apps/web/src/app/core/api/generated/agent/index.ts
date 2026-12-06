@@ -11,6 +11,7 @@ export * from './agent_maintenance_v1';
 export * from './agent_update_status_v1';
 export * from './api_keepalive_v1';
 export * from './command_result_v1';
+export * from './net_wake_v1';
 export * from './pc_app_launch_v1';
 export * from './pc_apps_v1';
 export * from './pc_click_v1';

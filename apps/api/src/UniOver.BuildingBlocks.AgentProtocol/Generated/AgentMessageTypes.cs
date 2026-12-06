@@ -37,6 +37,9 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>command.result.v1</c>.</summary>
     public const string CommandResultV1 = "command.result.v1";
 
+    /// <summary>Tipo de mensagem <c>net.wake.v1</c>.</summary>
+    public const string NetWakeV1 = "net.wake.v1";
+
     /// <summary>Tipo de mensagem <c>pc.app.launch.v1</c>.</summary>
     public const string PcAppLaunchV1 = "pc.app.launch.v1";
 
@@ -230,6 +233,7 @@ public static class AgentMessageTypes
         AgentUpdateStatusV1,
         ApiKeepaliveV1,
         CommandResultV1,
+        NetWakeV1,
         PcAppLaunchV1,
         PcAppsV1,
         PcClickV1,

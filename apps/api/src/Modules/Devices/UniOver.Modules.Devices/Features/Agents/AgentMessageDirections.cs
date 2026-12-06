@@ -58,6 +58,7 @@ internal static class AgentMessageDirections
         AgentMessageTypes.AgentHandoverAcceptedV1,
         AgentMessageTypes.AgentLogsRequestV1,
         AgentMessageTypes.AgentMaintenanceV1,
+        AgentMessageTypes.NetWakeV1,
         AgentMessageTypes.PcAppLaunchV1,
         AgentMessageTypes.PcClickV1,
         AgentMessageTypes.PcClickV2,

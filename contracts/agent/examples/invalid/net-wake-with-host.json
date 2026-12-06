@@ -1,0 +1,2 @@
+{ "v": 1, "id": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f", "type": "net.wake.v1", "source": "api", "target": "agent:pc-sala",
+  "ts": "2026-12-05T14:00:00Z", "correlationId": null, "body": { "mac": "02:00:5e:10:00:01", "host": "192.168.0.20" } }

@@ -58,6 +58,7 @@ MAINTENANCE_TYPES: Final = frozenset(
     {
         "tv.apps.refresh.v1",
         "tv.adb.rebind.v1",
+        "net.wake.v1",
         "tv.cleanup.config.v1",
         "agent.logs.request.v1",
         "agent.maintenance.v1",

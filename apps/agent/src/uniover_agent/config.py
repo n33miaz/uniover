@@ -215,6 +215,10 @@ class Settings(BaseSettings):
     # dono): quem usa ainda precisa da permissão do módulo e só controla o próprio PC. Desliga
     # neste PC com `uniover-agent pc-control off`; desligado, nem declara a capacidade.
     pc_control: bool = True
+    # Acordar outro aparelho da rede local a pedido da API (`net.wake.v1`): só difusão local, com
+    # teto de envios por hora para todos os MACs. Desligado, nem declara a capacidade.
+    net_wake: bool = True
+    net_wake_per_hour: int = Field(default=6, ge=1, le=60)
     # Favoritos que o app pode abrir: `Nome=destino` (programa, documento ou endereço). Só o nome e
     # um identificador viajam; o destino fica neste PC. Na variável de ambiente, separados por `;`.
     pc_apps: Annotated[list[str], NoDecode] = Field(default_factory=list)

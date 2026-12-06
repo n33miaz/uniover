@@ -140,6 +140,11 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/tv.adb.rebind.v1.schema.json'
+      netWake:
+        name: net.wake.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/net.wake.v1.schema.json'
       tvPair:
         name: tv.pair.v1
         contentType: application/json
