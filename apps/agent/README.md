@@ -1393,7 +1393,7 @@ não recebe entrada, não captura tela e não executa comando: a API nunca manda
   - Funciona mesmo com a configuração do agente recusada ou sem o cofre: o serviço sai do PC e só a retirada do
     token na API fica para depois. `presence status` não lê a configuração.
 - **Diagnóstico:** o registro do serviço fica em `%ProgramData%\UniOver\presence\logs\presence.log`; o da
-  instalação, em `logs\presence-install.log` da pasta do agente. O passo elevado não grava esse log quando há um
+  instalação, em `%ProgramData%\UniOver\presence-install.log`. O passo elevado não grava esse log quando há um
   link (junction ou simbólico) no caminho.
 - **Ritmos** (opcionais, no `presence.json`): `report_seconds` (25), `poll_seconds` (5), `rejected_seconds`
   (900) e `max_backoff_seconds` (60). Com padrão fixo no código: `replaced_seconds` (60), `refused_seconds`

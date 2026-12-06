@@ -1,6 +1,6 @@
 # 0030. Reinstalação do agente no mesmo PC assume as TVs do antigo
 
-- **Status:** Proposto
+- **Status:** Aceito (fatia da API implementada na `develop`, com a fatia do agente e da web ainda pendente)
 - **Data:** 05/12/2026
 
 ## Contexto
