@@ -13,7 +13,8 @@ export type ModuleIconName =
   | 'network'
   | 'backup'
   | 'bell'
-  | 'desktop';
+  | 'desktop'
+  | 'video';
 export type WidgetSize = 'small' | 'wide';
 
 export interface ModuleDefinition {
@@ -79,6 +80,16 @@ export class ModuleRegistry {
       description: $localize`:@@home.module.shopping-hint:Lista da casa e mercado`,
       actionLabel: $localize`:@@module.shopping.action:Abrir compras`,
       icon: 'bag',
+      status: 'available',
+      defaultSize: 'small',
+    },
+    {
+      id: 'videos',
+      route: '/videos',
+      title: $localize`:@@module.videos.title:Vídeos`,
+      description: $localize`:@@home.module.videos-hint:Links salvos do Android`,
+      actionLabel: $localize`:@@module.videos.action:Abrir caixa`,
+      icon: 'video',
       status: 'available',
       defaultSize: 'small',
     },

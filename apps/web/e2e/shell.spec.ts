@@ -11,7 +11,8 @@ import { settle } from './screens/screen-helpers';
 
 const agentIndicator = (page: Page) => page.locator('.agent-status');
 const blocks = (page: Page) => page.locator('article.card');
-// TV, Treino e Compras, que já têm tela, e os seis planejados, que aparecem como "Em breve".
+// TV, Treino, Compras e Vídeos, que já têm tela, o cartão "Conectar o PC" (a API não responde: a conta fica sem
+// computador) e os seis planejados, que aparecem como "Em breve".
 const PLANNED = [
   'Saúde e Eventos',
   'Monitor dos Serviços',
@@ -20,7 +21,7 @@ const PLANNED = [
   'Avisos',
   'Controle do PC',
 ];
-const MODULE_COUNT = 3 + PLANNED.length;
+const MODULE_COUNT = 5 + PLANNED.length;
 const status = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
 async function expectNoSeriousA11yViolations(page: Page) {
@@ -123,8 +124,8 @@ test.describe('início e navegação', () => {
       await expect(card).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     }
     await expect(page.locator('article[data-module="tv"]')).toHaveCSS('border-top-style', 'solid');
-    // Só TV, Treino e Compras levam a algum lugar.
-    await expect(page.locator('article.card a')).toHaveCount(3);
+    // Só os módulos com tela levam a algum lugar: Conectar o PC, TV, Treino, Compras e Vídeos.
+    await expect(page.locator('article.card a')).toHaveCount(5);
 
     // Passando pela tela inteira com o teclado, o foco nunca para dentro de um cartão planejado.
     const stops: string[] = [];
@@ -136,7 +137,9 @@ test.describe('início e navegação', () => {
         ),
       );
     }
-    expect(stops.filter((id) => id && !['tv', 'training', 'shopping'].includes(id))).toEqual([]);
+    expect(
+      stops.filter((id) => id && !['connect-pc', 'tv', 'training', 'shopping', 'videos'].includes(id)),
+    ).toEqual([]);
   });
 
   test('TV e Treino ficam lado a lado, no mesmo tamanho, mesmo com um tamanho largo salvo', async ({
@@ -147,6 +150,8 @@ test.describe('início e navegação', () => {
       localStorage.setItem(
         'uniover.home.widgets.v1.u1',
         JSON.stringify([
+          // Compras entra na escolha para TV e Treino caírem na mesma linha (o cartão "Conectar o PC" abre a grade).
+          { id: 'shopping', size: 'small', enabled: true },
           { id: 'training', size: 'wide', enabled: true },
           { id: 'tv', size: 'small', enabled: true },
         ]),
@@ -336,7 +341,14 @@ test.describe('início e navegação', () => {
     await page.addInitScript(() => localStorage.setItem('uniover.account-id', 'u1'));
     await page.goto('/');
     const titles = blocks(page).locator('h3');
-    await expect(titles).toHaveText(['TV', 'Treino', 'Compras', ...PLANNED]);
+    await expect(titles).toHaveText([
+      'Conectar o PC',
+      'TV',
+      'Treino',
+      'Compras',
+      'Vídeos',
+      ...PLANNED,
+    ]);
 
     await page.getByRole('button', { name: 'Editar' }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
@@ -373,7 +385,14 @@ test.describe('início e navegação', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
-    await expect(titles).toHaveText(['TV', 'Treino', 'Compras', ...PLANNED]);
+    await expect(titles).toHaveText([
+      'Conectar o PC',
+      'TV',
+      'Treino',
+      'Compras',
+      'Vídeos',
+      ...PLANNED,
+    ]);
 
     // Concluir guarda a nova ordem.
     await page.getByRole('button', { name: 'Editar' }).click();
@@ -381,25 +400,47 @@ test.describe('início e navegação', () => {
     await page.keyboard.press('Enter');
     await sheet.getByRole('button', { name: 'Concluir' }).click();
     await expect(sheet).toBeHidden();
-    await expect(titles).toHaveText(['Treino', 'TV', 'Compras', ...PLANNED]);
+    await expect(titles).toHaveText([
+      'Conectar o PC',
+      'Treino',
+      'TV',
+      'Compras',
+      'Vídeos',
+      ...PLANNED,
+    ]);
 
     // A escolha fica no aparelho: sobrevive ao recarregamento.
     await page.reload();
-    await expect(titles).toHaveText(['Treino', 'TV', 'Compras', ...PLANNED]);
+    await expect(titles).toHaveText([
+      'Conectar o PC',
+      'Treino',
+      'TV',
+      'Compras',
+      'Vídeos',
+      ...PLANNED,
+    ]);
 
     // Módulo desligado some da grade.
     await page.getByRole('button', { name: 'Editar' }).click();
     await sheet.locator('li', { hasText: 'Treino' }).getByRole('switch').uncheck();
     await sheet.getByRole('button', { name: 'Concluir' }).click();
-    await expect(titles).toHaveText(['TV', 'Compras', ...PLANNED]);
+    await expect(titles).toHaveText([
+      'Conectar o PC',
+      'TV',
+      'Compras',
+      'Vídeos',
+      ...PLANNED,
+    ]);
 
     // Um módulo em breve também pode ser ocultado.
     await page.getByRole('button', { name: 'Editar' }).click();
     await sheet.locator('li', { hasText: 'Rede da Casa' }).getByRole('switch').uncheck();
     await sheet.getByRole('button', { name: 'Concluir' }).click();
     await expect(titles).toHaveText([
+      'Conectar o PC',
       'TV',
       'Compras',
+      'Vídeos',
       ...PLANNED.filter((name) => name !== 'Rede da Casa'),
     ]);
   });

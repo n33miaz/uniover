@@ -157,7 +157,8 @@ test.describe('Início: ativos primeiro e "em breve" só os que o administrador 
     identity.soonModules = [];
     pc.status = { available: false, online: false, apps: [] };
     await page.goto('/');
-    await expect(titles(page)).toHaveText(['TV', 'Treino', 'Compras']);
+    // Sem computador, o cartão "Conectar o PC" abre a lista; Vídeos é o quarto módulo que funciona.
+    await expect(titles(page)).toHaveText(['Conectar o PC', 'TV', 'Treino', 'Compras', 'Vídeos']);
     await expect(page.locator('app-home-soon-badge')).toHaveCount(0);
     await expect(page.locator('article.card.planned')).toHaveCount(0);
   });
@@ -167,9 +168,11 @@ test.describe('Início: ativos primeiro e "em breve" só os que o administrador 
     pc.status = { available: false, online: false, apps: [] };
     await page.goto('/');
     await expect(titles(page)).toHaveText([
+      'Conectar o PC',
       'TV',
       'Treino',
       'Compras',
+      'Vídeos',
       'Saúde e Eventos',
       'Backup de Fotos',
     ]);
@@ -185,6 +188,7 @@ test.describe('Início: ativos primeiro e "em breve" só os que o administrador 
       'TV',
       'Treino',
       'Compras',
+      'Vídeos',
       'Controle do PC',
       'Saúde e Eventos',
     ]);

@@ -120,7 +120,7 @@ describe('HomePage', () => {
     'Avisos',
     'Controle do PC',
   ];
-  const WORKING = ['TV', 'Treino', 'Compras'];
+  const WORKING = ['TV', 'Treino', 'Compras', 'Vídeos'];
   /** O administrador libera estes "em breve" para a Início (por padrão nenhum aparece). */
   const showSoon = (
     ids: readonly string[] = ['health', 'monitor', 'network', 'backup', 'notifications', 'pc'],
@@ -178,7 +178,8 @@ describe('HomePage', () => {
 
   it('shows only the working modules by default: the "em breve" ones stay hidden until the admin releases them', async () => {
     const { el } = await render();
-    expect(titles(el)).toEqual(WORKING);
+    // Sem PC conectado, o cartão "Conectar o PC" aparece no topo para o dono.
+    expect(titles(el)).toEqual(['Conectar o PC', ...WORKING]);
     expect(el.querySelectorAll('li.widget.wide')).toHaveLength(0);
     expect(el.querySelectorAll('app-home-soon-badge')).toHaveLength(0);
   });
@@ -186,13 +187,15 @@ describe('HomePage', () => {
   it('shows the released "em breve" modules after the working ones, in order', async () => {
     showSoon();
     const { el } = await render();
-    expect(titles(el)).toEqual([...WORKING, ...PLANNED]);
+    // Sem PC conectado, o cartão "Conectar o PC" aparece no topo.
+    expect(titles(el)).toEqual(['Conectar o PC', ...WORKING, ...PLANNED]);
   });
 
   it('shows only the "em breve" modules the admin released', async () => {
     showSoon(['backup', 'health']);
     const { el } = await render();
-    expect(titles(el)).toEqual([...WORKING, 'Saúde e Eventos', 'Backup de Fotos']);
+    // Sem PC conectado, o cartão "Conectar o PC" aparece no topo.
+    expect(titles(el)).toEqual(['Conectar o PC', ...WORKING, 'Saúde e Eventos', 'Backup de Fotos']);
   });
 
   it('puts the working modules first even when a saved order put a planned one on top', async () => {
@@ -206,18 +209,20 @@ describe('HomePage', () => {
     );
     showSoon(['health']);
     const { el } = await render();
-    expect(titles(el)).toEqual(['Treino', 'TV', 'Compras', 'Saúde e Eventos']);
+    // Sem PC conectado, o cartão "Conectar o PC" aparece no topo.
+    expect(titles(el)).toEqual(['Conectar o PC', 'Treino', 'TV', 'Compras', 'Vídeos', 'Saúde e Eventos']);
   });
 
   it('never lets the edit sheet show or switch on a "em breve" module the admin did not release', async () => {
     const { fixture, el } = await render();
     el.querySelector<HTMLButtonElement>('button.edit')!.click();
     await fixture.whenStable();
+    // O cartão "Conectar o PC" não aparece na folha de edição (não é configurável pelo usuário).
     expect(
       Array.from(el.querySelectorAll('app-home-edit-sheet [data-id]')).map((row) =>
         row.getAttribute('data-id'),
       ),
-    ).toEqual(['tv', 'training', 'shopping']);
+    ).toEqual(['tv', 'training', 'shopping', 'videos']);
   });
 
   it('does not show TV Livre in the grid or editor, even with an old saved preference', async () => {
@@ -227,18 +232,28 @@ describe('HomePage', () => {
     el.querySelector<HTMLButtonElement>('button.edit')!.click();
     await fixture.whenStable();
     expect(el.querySelector('app-home-edit-sheet [data-id="tv-livre"]')).toBeNull();
-    expect(el.querySelectorAll('app-home-edit-sheet [data-id]')).toHaveLength(3);
+    // O cartão "Conectar o PC" não está na folha de edição.
+    expect(el.querySelectorAll('app-home-edit-sheet [data-id]')).toHaveLength(4);
   });
 
   it('links only the modules that have a screen', async () => {
     const { el } = await render();
     const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('article a'));
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/tv', '/treino', '/compras']);
+    // Inclui "Conectar o PC" (vai para /conectar, a mesma página da aba PC) e "Vídeos" (vai para /videos).
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      '/conectar',
+      '/tv',
+      '/treino',
+      '/compras',
+      '/videos',
+    ]);
     // O nome acessível leva a ação junto do nome que se vê.
     expect(links.map((a) => a.getAttribute('aria-label'))).toEqual([
+      'Conectar o PC: Abrir guia',
       'TV: Abrir controle',
       'Treino: Ver treino',
       'Compras: Abrir compras',
+      'Vídeos: Abrir caixa',
     ]);
     expect(el.querySelectorAll('article .card-action')).toHaveLength(0);
     expect(el.querySelector('article[data-module="tv"] app-home-soon-badge')).toBeNull();
@@ -278,13 +293,16 @@ describe('HomePage', () => {
       expect(label.parentElement?.matches('article.card.planned')).toBe(true);
     }
     expect(el.querySelectorAll('article .card-action')).toHaveLength(0);
-    expect(el.querySelectorAll('article a.card-link')).toHaveLength(3);
+    // 5 cartões clicáveis: Conectar o PC, TV, Treino, Compras, Vídeos.
+    expect(el.querySelectorAll('article a.card-link')).toHaveLength(5);
   });
 
   it('hides a module that was turned off', async () => {
     storeAll((id) => id !== 'tv');
     showSoon();
-    expect(titles((await render()).el)).toEqual(['Treino', 'Compras', ...PLANNED]);
+    const { el } = await render();
+    // Sem PC conectado, o cartão "Conectar o PC" aparece no topo.
+    expect(titles(el)).toEqual(['Conectar o PC', 'Treino', 'Compras', 'Vídeos', ...PLANNED]);
   });
 
   it('hides a planned module that was turned off', async () => {
@@ -304,7 +322,8 @@ describe('HomePage', () => {
     );
     showSoon();
     const { el } = await render();
-    expect(titles(el)).toEqual(['Treino', 'TV', 'Compras', ...PLANNED]);
+    // Sem PC conectado, o cartão "Conectar o PC" aparece no topo.
+    expect(titles(el)).toEqual(['Conectar o PC', 'Treino', 'TV', 'Compras', 'Vídeos', ...PLANNED]);
     expect(
       el
         .querySelector('article[data-module="training"]')
@@ -495,6 +514,8 @@ describe('HomePage', () => {
   });
 
   it('marca o último cartão ímpar, em uso ou Em breve, para centralizar', async () => {
+    // Com PC conectado, o cartão "Conectar o PC" some e só TV fica (ímpar -> centralizado).
+    setPc(true);
     storeAll((id) => id === 'tv');
     const owner = await render();
     const ownerLast = owner.el.querySelector<HTMLElement>('article[data-module="tv"]')!;
@@ -519,7 +540,8 @@ describe('HomePage', () => {
     loading.set(true);
     const { el } = await render();
     expect(el.querySelectorAll('.hero .ui-skeleton')).toHaveLength(2);
-    expect(el.querySelectorAll('article.card')).toHaveLength(3);
+    // Conectar o PC, TV, Treino, Compras, Vídeos = 5 cartões.
+    expect(el.querySelectorAll('article.card')).toHaveLength(5);
     loading.set(false);
     expect((await render()).el.querySelectorAll('.hero .ui-skeleton')).toHaveLength(0);
   });
@@ -536,17 +558,21 @@ describe('HomePage', () => {
     showSoon();
     const { el } = await render();
     const icons = Array.from(el.querySelectorAll('article app-module-app-icon.ico'));
-    expect(icons).toHaveLength(9);
+    // 5 ativos (Conectar o PC, TV, Treino, Compras, Vídeos) + 6 planejados = 11 cartões.
+    // Mas "Conectar o PC" e "Controle do PC" usam o mesmo ícone 'desktop', então 10 desenhos únicos.
+    expect(icons).toHaveLength(11);
     const drawings = icons.map((icon) =>
       Array.from(icon.querySelectorAll('svg path'))
         .map((path) => path.getAttribute('d'))
         .join('|'),
     );
     expect(drawings.every((drawing) => drawing.length > 0)).toBe(true);
-    expect(new Set(drawings).size).toBe(9);
+    expect(new Set(drawings).size).toBe(10);
   });
 
   it('shows a friendly empty state when every module is hidden, and it opens the editor', async () => {
+    // Com PC conectado, o cartão "Conectar o PC" some e a grade fica vazia.
+    setPc(true);
     storeAll(() => false);
     const { fixture, el } = await render();
     expect(el.querySelectorAll('article.card')).toHaveLength(0);
@@ -557,6 +583,8 @@ describe('HomePage', () => {
   });
 
   it('opens the edit sheet, where Esc discards and Concluir saves', async () => {
+    // Com PC conectado, o cartão "Conectar o PC" some, mas "Controle do PC" aparece.
+    setPc(true);
     const { fixture, el } = await render();
     const press = async (selector: string, index = 0) => {
       el.querySelectorAll<HTMLButtonElement>(selector)[index].click();
@@ -573,12 +601,13 @@ describe('HomePage', () => {
     sheet.dispatchEvent(new Event('cancel', { cancelable: true }));
     await fixture.whenStable();
     expect(el.querySelector('app-home-edit-sheet')).toBeNull();
-    expect(titles(el)).toEqual(WORKING);
+    // Com PC conectado, "Controle do PC" está disponível e aparece na grade.
+    expect(titles(el)).toEqual([...WORKING, 'Controle do PC']);
 
     await press('button.edit');
     await press('.moves .down');
     await press('.done'); // Concluir
-    expect(titles(el)).toEqual(['Treino', 'TV', 'Compras']);
+    expect(titles(el)).toEqual(['Treino', 'TV', 'Compras', 'Vídeos', 'Controle do PC']);
     expect(JSON.parse(localStorage.getItem(KEY)!)[0].id).toBe('training');
   });
 
@@ -611,6 +640,7 @@ describe('HomePage', () => {
       pcRefresh.mockImplementationOnce(() => new Promise<boolean>(() => undefined));
       const { el } = await render();
       expect(card(el)).toBeNull();
+      // Sem PC conhecido, o cartão "Conectar o PC" NÃO aparece (só aparece quando available === false).
       expect(titles(el)).toEqual(WORKING);
     });
 
@@ -623,6 +653,7 @@ describe('HomePage', () => {
       expect(card(el).querySelector('app-home-soon-badge')).toBeNull();
       expect(card(el).querySelector('a.card-link')?.getAttribute('href')).toBe('/pc');
       // O cartão ativo entra junto dos que funcionam, antes de qualquer "em breve".
+      // WORKING agora inclui 'Vídeos'.
       expect(titles(el)).toEqual([...WORKING, 'Controle do PC']);
     });
 
@@ -735,6 +766,124 @@ describe('HomePage', () => {
       const refused = await render();
       // Mesmo que o estado diga "disponível", o módulo aberto só aparece a quem tem a permissão.
       expect(card(refused.el)).toBeNull();
+    });
+  });
+
+  describe('the Connect PC card', () => {
+    const connectCard = (el: HTMLElement) =>
+      el.querySelector<HTMLElement>('article[data-module="connect-pc"]')!;
+
+    it('appears at the top when the owner has no PC connected', async () => {
+      // Dono sem PC: o cartão "Conectar o PC" aparece no topo.
+      const { el } = await render();
+      expect(connectCard(el)).not.toBeNull();
+      expect(connectCard(el).querySelector('h3')?.textContent?.trim()).toBe('Conectar o PC');
+      expect(connectCard(el).querySelector('a.card-link')?.getAttribute('href')).toBe('/conectar');
+      // É o primeiro cartão da grade.
+      const firstCard = el.querySelector<HTMLElement>('article.card');
+      expect(firstCard?.dataset['module']).toBe('connect-pc');
+    });
+
+    it('disappears when a PC is connected', async () => {
+      setPc(true);
+      const { el } = await render();
+      // Com PC conectado, o cartão "Conectar o PC" some.
+      expect(connectCard(el)).toBeNull();
+      // O módulo "Controle do PC" aparece no lugar dele (como módulo ativo).
+      const pcCard = el.querySelector<HTMLElement>('article[data-module="pc"]')!;
+      expect(pcCard).not.toBeNull();
+      expect(pcCard.classList.contains('planned')).toBe(false);
+    });
+
+    it('does not appear for a guest without PC permission', async () => {
+      TestBed.inject(SessionState).setUser({
+        id: 'guest',
+        email: 'g@exemplo.com',
+        displayName: 'Raphael',
+        role: 'guest',
+        permissions: ['module:training'],
+      });
+      const { el } = await render();
+      // Convidado sem permissão de PC não vê o cartão "Conectar o PC".
+      expect(connectCard(el)).toBeNull();
+    });
+
+    it('appears for a guest with PC permission when no PC is connected', async () => {
+      TestBed.inject(SessionState).setUser({
+        id: 'guest',
+        email: 'g@exemplo.com',
+        displayName: 'Raphael',
+        role: 'guest',
+        permissions: ['module:pc'],
+      });
+      const { el } = await render();
+      // Convidado com permissão de PC vê o cartão "Conectar o PC" quando não há PC.
+      expect(connectCard(el)).not.toBeNull();
+      expect(connectCard(el).querySelector('a.card-link')?.getAttribute('href')).toBe('/conectar');
+    });
+  });
+
+  describe('the Videos module in the catalog', () => {
+    it('appears in the working modules list by default', async () => {
+      const { el } = await render();
+      const videosCard = el.querySelector<HTMLElement>('article[data-module="videos"]')!;
+      expect(videosCard).not.toBeNull();
+      expect(videosCard.querySelector('h3')?.textContent?.trim()).toBe('Vídeos');
+      expect(videosCard.querySelector('a.card-link')?.getAttribute('href')).toBe('/videos');
+      expect(videosCard.querySelector('app-home-soon-badge')).toBeNull();
+      expect(videosCard.classList.contains('planned')).toBe(false);
+    });
+
+    it('has its own app icon', async () => {
+      const { el } = await render();
+      const videosIcon = el.querySelector('article[data-module="videos"] app-module-app-icon.ico')!;
+      expect(videosIcon).not.toBeNull();
+      // O ícone de vídeo tem seu próprio desenho (não cai no glifo genérico).
+      const paths = videosIcon.querySelectorAll('svg path');
+      expect(paths.length).toBeGreaterThan(0);
+    });
+
+    it('appears in the edit sheet and can be toggled', async () => {
+      const { fixture, el } = await render();
+      el.querySelector<HTMLButtonElement>('button.edit')!.click();
+      await fixture.whenStable();
+      // O módulo Vídeos está na folha de edição.
+      const videosRow = el.querySelector('app-home-edit-sheet [data-id="videos"]')!;
+      expect(videosRow).not.toBeNull();
+      // Pode ser desligado.
+      const checkbox = videosRow.querySelector<HTMLInputElement>('.show input')!;
+      expect(checkbox.checked).toBe(true);
+      checkbox.checked = false;
+      checkbox.dispatchEvent(new Event('change'));
+      await fixture.whenStable();
+      el.querySelector<HTMLButtonElement>('.done')!.click();
+      await fixture.whenStable();
+      // Após desligar, o cartão some da grade.
+      expect(el.querySelector('article[data-module="videos"]')).toBeNull();
+    });
+
+    it('is hidden for a guest without videos permission', async () => {
+      TestBed.inject(SessionState).setUser({
+        id: 'guest',
+        email: 'g@exemplo.com',
+        displayName: 'Raphael',
+        role: 'guest',
+        permissions: ['module:tv'],
+      });
+      const { el } = await render();
+      expect(el.querySelector('article[data-module="videos"]')).toBeNull();
+    });
+
+    it('appears for a guest with videos permission', async () => {
+      TestBed.inject(SessionState).setUser({
+        id: 'guest',
+        email: 'g@exemplo.com',
+        displayName: 'Raphael',
+        role: 'guest',
+        permissions: ['module:videos'],
+      });
+      const { el } = await render();
+      expect(el.querySelector('article[data-module="videos"]')).not.toBeNull();
     });
   });
 });

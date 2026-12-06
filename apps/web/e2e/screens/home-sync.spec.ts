@@ -24,7 +24,8 @@ test.beforeEach(async ({ context, page }) => {
   await installFakeEventSource(page);
 });
 
-const HOME_CARDS = 9;
+// TV, Treino, Compras, Vídeos, "Conectar o PC" (a API do PC não está simulada) e os seis "Em breve" liberados.
+const HOME_CARDS = 11;
 
 async function openHome(page: Page) {
   await page.goto('/');
@@ -35,10 +36,15 @@ async function openHome(page: Page) {
   await settle(page);
 }
 
+// O cartão "Conectar o PC" é fixo no topo e não faz parte da escolha da conta: fica fora da lista lida aqui.
 const visibleModules = (page: Page) =>
   page
     .locator('article.card')
-    .evaluateAll((cards) => cards.map((card) => card.getAttribute('data-module')));
+    .evaluateAll((cards) =>
+      cards
+        .map((card) => card.getAttribute('data-module'))
+        .filter((id) => id !== 'connect-pc'),
+    );
 
 test.describe('Início sincronizada com a conta', () => {
   test('Personalizar grava na conta e um aparelho sem nada local recebe a mesma Início', async ({
@@ -265,7 +271,7 @@ test.describe('Pessoas e Sessões mostram o que cada um deixou', () => {
     };
     await page.goto('/ajustes/pessoas');
     // Compras não está na lista salva: módulo novo entra ligado, depois dos que a pessoa ordenou.
-    await expect(page.locator('.owner-usage .home-line')).toHaveText('Treino, TV, Compras');
+    await expect(page.locator('.owner-usage .home-line')).toHaveText('Treino, TV, Compras, Vídeos');
   });
 
   test('o convidado não vê a Início nem as sessões de ninguém, e não consulta as rotas do dono', async ({

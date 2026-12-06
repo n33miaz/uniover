@@ -136,6 +136,14 @@ const GLYPHS = {
       ['solid', 'M9 6.4l5.2 2.4-2.2.8-.9 2.2z'],
     ],
   },
+  video: {
+    box: '0 0 24 24',
+    layers: [
+      ['fill', 'M2 5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5z'],
+      ['line', 'M2 5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5z M10 8.5l6 4.5-6 4.5V8.5z'],
+      ['solid', 'M10 8.5l6 4.5-6 4.5V8.5z'],
+    ],
+  },
   grid: {
     box: '0 0 24 24',
     layers: [
@@ -258,6 +266,7 @@ const MODULE_GLYPHS: Record<ModuleIconName, HomeGlyphName> = {
   backup: 'backup',
   bell: 'bell',
   desktop: 'desktop',
+  video: 'video',
 };
 
 export function moduleGlyph(icon: ModuleIconName): HomeGlyphName {

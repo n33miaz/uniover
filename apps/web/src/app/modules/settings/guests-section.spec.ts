@@ -687,7 +687,8 @@ describe('GuestsSection', () => {
           }),
         ]);
         const { el } = await render();
-        expect(homeText(el)).toEqual(['Treino, TV, Compras']);
+        // 'Vídeos' é um módulo funcional habilitado por padrão.
+        expect(homeText(el)).toEqual(['Treino, TV, Compras, Vídeos']);
       });
 
       it('leaves out what the person turned off and says so when nothing is left', async () => {
@@ -703,7 +704,8 @@ describe('GuestsSection', () => {
           guest('g1', 'Bia', null, ['module:tv', 'module:training', 'tv:control']),
         ]);
         const { el } = await render();
-        expect(homeText(el)).toEqual(['Treino, Compras', 'Nenhum módulo']);
+        // 'Vídeos' é um módulo funcional habilitado por padrão.
+        expect(homeText(el)).toEqual(['Treino, Compras, Vídeos', 'Nenhum módulo']);
       });
 
       it('shows a guest only what the permissions of that guest allow', async () => {
