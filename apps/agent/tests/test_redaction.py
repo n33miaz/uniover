@@ -3,7 +3,7 @@
 import pytest
 
 from uniover_agent.core import redact, redact_line
-from uniover_agent.core.redaction import REDACTED, redact_excerpt
+from uniover_agent.core.redaction import REDACTED, redact_excerpt, scrub_personal
 
 from .support import TOKEN
 
@@ -85,3 +85,22 @@ def test_redact_excerpt_masks_presence_token() -> None:
     assert len(presence_token) == 50
     result = redact_excerpt([f"presence ws error with {presence_token} in log"])
     assert result == [f"presence ws error with {REDACTED} in log"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "tok=xuo_dev_aBcDeFgHiJkLmNoPqRsTuVw",
+        "id_uo_prs_aBcDeFgHiJkLmNoPqRsTuVw",
+        f"jwt=x{JWT}",
+        "sBearer abcdef0123456789",
+        "xAuthorization: Basic YWxhZGRpbjpvcGVuc2VzYW1l",
+    ],
+)
+def test_a_token_glued_to_a_preceding_character_is_still_removed(line: str) -> None:
+    for result in (redact_line(line), scrub_personal(line)):
+        assert "abcdef0123456789" not in result
+        assert "aBcDeFgHiJkLmNoPqRsTuVw" not in result
+        assert "YWxhZGRpbjpvcGVuc2VzYW1l" not in result
+        assert "c2lnbmF0dXJlMTIzNDU2" not in result
+        assert REDACTED in result
