@@ -111,4 +111,11 @@ public class TvDirectUsedHandlerTests
         entries.Should().OnlyContain(e => e.UserId == User && e.TvId == Tv && e.AgentId == "pc-casa" && e.OccurredAt == At
             && e.Ip == "203.0.113.7" && e.UserAgent == "navegador/1.0");
     }
+
+    [Fact]
+    public void ANullReason_FromTheOutbox_IsWrittenAsClosed()
+    {
+        TvDirectUsedHandler.EntriesFor(Use(1, 0, null!)).Should().ContainSingle()
+            .Which.Detail.Should().Be("via=direct count=1 reason=closed");
+    }
 }
