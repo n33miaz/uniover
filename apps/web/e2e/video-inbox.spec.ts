@@ -63,3 +63,47 @@ test('redirects a guest without video permission from the inbox to the home page
   await expect(page.locator('app-home-page')).toBeVisible();
   await expect(page.locator('app-video-inbox-page')).toBeHidden();
 });
+
+test('imports the Instagram export links file once, even when chosen twice', async ({
+  context,
+  page,
+}) => {
+  const identity = await mockIdentityApi(context);
+  identity.loggedIn = true;
+  const links = {
+    schema: 'uniover.instagram-links/v1',
+    itens: [
+      {
+        data_utc: '2026-01-02T12:00:00.000000Z',
+        url: 'https://www.instagram.com/reel/AbCdE12345x/',
+        texto: 'Receita de pão inventada',
+        autor_original: 'perfil.ficticio',
+      },
+      {
+        data_utc: '2026-02-03T13:00:00.000000Z',
+        url: 'https://www.instagram.com/p/ZyXwV98765q/',
+        texto: '',
+        autor_original: '',
+      },
+    ],
+  };
+  const file = {
+    name: 'links.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(links)),
+  };
+
+  await page.goto('/videos');
+  const input = page.locator('input[type=file]');
+  await input.setInputFiles(file);
+  await expect(page.locator('app-video-inbox-page .notice')).toContainText('2 novos, 0 já estavam');
+  const items = page.locator('.item-card');
+  await expect(items).toHaveCount(2);
+  await expect(items.last()).toContainText('@perfil.ficticio');
+  await expectNoHorizontalScroll(page);
+
+  await input.setInputFiles(file);
+  await expect(page.locator('app-video-inbox-page .notice')).toContainText('0 novos, 2 já estavam');
+  await page.reload();
+  await expect(items).toHaveCount(2);
+});

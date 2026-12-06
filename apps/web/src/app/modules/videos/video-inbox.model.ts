@@ -9,9 +9,13 @@ export interface VideoInboxItem {
   readonly platform: VideoPlatform;
   readonly captured_at: string;
   readonly raw_text: string;
-  readonly captured_via: 'share_target' | 'manual';
+  readonly captured_via: 'share_target' | 'manual' | 'instagram_export';
   readonly status: 'link_only';
   readonly title?: string | null;
+  /** Perfil de quem publicou o vídeo, quando a origem informa (exportação do Instagram). */
+  readonly author?: string | null;
+  /** Chave de deduplicação: `instagram:<código>` para reels e posts; nos demais, a URL canônica. */
+  readonly source_key?: string;
 }
 
 export interface RawSharePayload {
@@ -56,5 +60,7 @@ export function viaLabel(via: VideoInboxItem['captured_via']): string {
       return $localize`:@@videos.inbox.via.manual:Adicionado à mão`;
     case 'share_target':
       return $localize`:@@videos.inbox.via.share-target:Compartilhamento`;
+    case 'instagram_export':
+      return $localize`:@@videos.inbox.via.instagram-export:Exportação do Instagram`;
   }
 }

@@ -16,6 +16,7 @@ import { VIDEO_INBOX_DB_FACTORY, VideoInboxDb } from './video-inbox-db';
 import { platformLabel, type VideoInboxItem } from './video-inbox.model';
 import { VideoInboxPage } from './video-inbox.page';
 import { VideoInboxService } from './video-inbox.service';
+import { instagramLinksFixture, POST_B, REEL_A } from './testing/instagram-links.fixture';
 
 describe('VideoInboxPage', () => {
   let fakeIdb: IDBFactory;
@@ -403,6 +404,49 @@ describe('VideoInboxPage', () => {
       expect(anchor).not.toBeNull();
       expect(anchor?.getAttribute('href')).toBe('https://www.youtube.com/watch?v=abc');
       expect(el.querySelector('.item-url-row .item-url--unsafe')).toBeNull();
+    });
+  });
+
+  describe('import from the Instagram export', () => {
+    function chooseFile(el: HTMLElement, file: File): void {
+      const input = el.querySelector<HTMLInputElement>('.import-btn input[type=file]')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      input.dispatchEvent(new Event('change'));
+    }
+
+    it('imports the links file and lists caption and author without duplicating', async () => {
+      const { harness, el } = await open();
+      const file = new File([instagramLinksFixture([REEL_A, POST_B])], 'links.json', {
+        type: 'application/json',
+      });
+      chooseFile(el, file);
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelectorAll('.item-card')).toHaveLength(2);
+      });
+      expect(el.querySelector('.notice')?.textContent).toContain('2 novos, 0 já estavam');
+      expect(el.textContent).toContain('Receita de pão inventada');
+      expect(el.querySelector('.item-author')?.textContent).toBe('@perfil.ficticio');
+      expect(el.textContent).toContain('Exportação do Instagram');
+
+      chooseFile(el, file);
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice')?.textContent).toContain('0 novos, 2 já estavam');
+      });
+      expect(await inboxService.list()).toHaveLength(2);
+    });
+
+    it('explains when the file is not an export links list', async () => {
+      const { harness, el } = await open();
+      chooseFile(el, new File(['{"schema":"outro"}'], 'x.json'));
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice')?.textContent).toContain(
+          'não é uma lista de links da exportação',
+        );
+      });
+      expect(el.querySelector('.empty-state')).not.toBeNull();
     });
   });
 });

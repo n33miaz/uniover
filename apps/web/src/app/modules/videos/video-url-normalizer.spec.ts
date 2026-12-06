@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isHttpUrl, normalizeVideoUrl } from './video-url-normalizer';
+import {
+  instagramCode,
+  isHttpUrl,
+  normalizeVideoUrl,
+  videoSourceKey,
+} from './video-url-normalizer';
 
 describe('normalizeVideoUrl', () => {
   describe('Instagram', () => {
@@ -212,5 +217,23 @@ describe('isHttpUrl', () => {
   it('rejects null and undefined', () => {
     expect(isHttpUrl(null)).toBe(false);
     expect(isHttpUrl(undefined)).toBe(false);
+  });
+});
+
+describe('videoSourceKey', () => {
+  it.each([
+    ['https://www.instagram.com/reel/AbCdE12345x/', 'instagram:AbCdE12345x'],
+    ['https://www.instagram.com/p/AbCdE12345x/', 'instagram:AbCdE12345x'],
+    ['https://www.instagram.com/tv/AbCdE12345x/', 'instagram:AbCdE12345x'],
+    ['https://www.instagram.com/perfil.ficticio/reel/AbCdE12345x/', 'instagram:AbCdE12345x'],
+    ['https://www.instagram.com/perfil.ficticio/', 'https://www.instagram.com/perfil.ficticio/'],
+    ['https://www.youtube.com/watch?v=abc', 'https://www.youtube.com/watch?v=abc'],
+    ['https://example.org/reel/AbCdE12345x/', 'https://example.org/reel/AbCdE12345x/'],
+  ])('maps %s to %s', (url, key) => {
+    expect(videoSourceKey(url)).toBe(key);
+  });
+
+  it('keeps the case of the code', () => {
+    expect(instagramCode('https://www.instagram.com/reel/aBcDe12345X/')).toBe('aBcDe12345X');
   });
 });
