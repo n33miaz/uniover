@@ -33,9 +33,10 @@ _TDN_CREATED, _TDN_TIMER, _TDN_DESTROYED = 0, 4, 5
 
 
 def uses_portuguese() -> bool:
-    if sys.platform != "win32":
+    windll = getattr(c, "windll", None)
+    if sys.platform != "win32" or windll is None:
         return True
-    language: int = c.windll.kernel32.GetUserDefaultUILanguage()
+    language: int = windll.kernel32.GetUserDefaultUILanguage()
     return (language & 0x3FF) == _PORTUGUESE
 
 
