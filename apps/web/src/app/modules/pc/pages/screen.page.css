@@ -1,0 +1,139 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+/* O campo escondido do teclado se posiciona por aqui. */
+.shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+/*
+ * Fixa a tela sobre a página inteira em qualquer modo: na Fullscreen API isso não muda nada; sem ela (iPhone), ou com um
+ * navegador que aceita o pedido e não entra, é o que dá à imagem a altura toda (abaixo só do aviso de versão nova).
+ */
+.shell.full {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: max(var(--space-2), env(safe-area-inset-top))
+    max(var(--space-2), env(safe-area-inset-right)) max(var(--space-2), env(safe-area-inset-bottom))
+    max(var(--space-2), env(safe-area-inset-left));
+  gap: var(--space-2);
+  background: var(--a-bg);
+  overflow: hidden;
+}
+.frame {
+  min-width: 0;
+}
+/*
+ * Em tela cheia a imagem ocupa o espaço que sobra sem distorcer: o palco tem sempre a proporção da imagem (o toque mapeia
+ * o palco inteiro para a imagem inteira), centrado e limitado pela largura e pela altura livres.
+ */
+.shell.full .frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.shell.full .stage {
+  flex: none;
+  width: min(100cqw, calc(100cqh * var(--ratio)));
+}
+.stage {
+  position: relative;
+  line-height: 0;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--a-surface);
+}
+.stage.touch {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.view {
+  position: relative;
+  transform-origin: 0 0;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.tools button {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.tools button[aria-pressed='true'] {
+  background: var(--a-accent-soft);
+  border-color: var(--a-accent);
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cursor {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  fill: var(--a-ink);
+  stroke: var(--a-surface);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+.monitors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.monitors button,
+.action {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.monitors button[aria-pressed='true'] {
+  background: var(--a-accent-soft);
+  border-color: var(--a-accent);
+}
+button:focus-visible {
+  outline: 3px solid var(--a-accent);
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.5;
+}
+.note {
+  margin: 0;
+  color: var(--a-ink2);
+}
+.retry {
+  align-self: flex-start;
+}
