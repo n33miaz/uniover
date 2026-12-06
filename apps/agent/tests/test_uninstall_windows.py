@@ -65,9 +65,13 @@ if ($env:UNIOVER_TEST_DECLINE) { $splat['DeclineQuestion'] = $true }
 $scratch = 'Software\UniOverUninstallTest-' + $env:UNIOVER_TEST_ID
 $hkcu = [Microsoft.Win32.Registry]::CurrentUser
 $approved = $hkcu.CreateSubKey($scratch + '\Approved')
-$approved.SetValue('UniOver.lnk', [byte[]](2, 0, 0, 0), [Microsoft.Win32.RegistryValueKind]::Binary)
+if (-not $env:UNIOVER_TEST_NOREG) {
+    $kind = [Microsoft.Win32.RegistryValueKind]::Binary
+    $approved.SetValue('UniOver.lnk', [byte[]](2, 0, 0, 0), $kind)
+}
 $approved.Dispose()
-$hkcu.CreateSubKey($scratch + '\Uninstall\UniOver').Dispose()
+$hkcu.CreateSubKey($scratch + '\Uninstall').Dispose()
+if (-not $env:UNIOVER_TEST_NOREG) { $hkcu.CreateSubKey($scratch + '\Uninstall\UniOver').Dispose() }
 $splat['UninstallKeyRoot'] = $scratch + '\Uninstall'
 $splat['StartupApprovedKey'] = $scratch + '\Approved'
 & $env:UNIOVER_TEST_SCRIPT @splat
@@ -112,6 +116,7 @@ class Pc:
         install_dir: Path | None = None,
         force: bool = False,
         decline: bool = False,
+        no_registry: bool = False,
         timeout: int = 90,
     ) -> subprocess.CompletedProcess[str]:
         wrapper = self.root / "wrapper.ps1"
@@ -127,6 +132,7 @@ class Pc:
             "UNIOVER_TEST_DIR": str(install_dir or ""),
             "UNIOVER_TEST_FORCE": "1" if force else "",
             "UNIOVER_TEST_DECLINE": "1" if decline else "",
+            "UNIOVER_TEST_NOREG": "1" if no_registry else "",
             "TEMP": str(self.temp),
             "TMP": str(self.temp),
             "UNIOVER_TEST_TRAY": str(self.base / "app" / "tools" / TRAY),
@@ -148,6 +154,29 @@ class Pc:
 
     def calls(self) -> list[str]:
         return self.log.read_text(encoding="ascii").splitlines()
+
+
+def junction(link: Path, target: Path) -> None:
+    made = subprocess.run(  # noqa: S603 - programas do sistema, com argumentos do teste
+        [CMD, "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert made.returncode == 0, made.stdout + made.stderr
+
+
+def mark_outside(pc: Pc) -> None:
+    (pc.outside / "runtime").mkdir(exist_ok=True)
+    (pc.outside / "sentinel.txt").write_text("keep", encoding="ascii")
+
+
+def outside_is_intact(pc: Pc) -> bool:
+    return (
+        (pc.outside / "keep.txt").read_text(encoding="ascii") == "keep"
+        and (pc.outside / "sentinel.txt").read_text(encoding="ascii") == "keep"
+        and (pc.outside / "runtime").is_dir()
+    )
 
 
 @pytest.fixture
@@ -302,3 +331,108 @@ def test_the_windows_questions_are_native_yes_no_boxes_with_no_as_default() -> N
     assert "MessageBoxW" in text
     assert "0x100" in text  # botao padrao: o segundo (Nao)
     assert "[switch]$NoDialogs" in text
+
+
+def test_a_missing_install_folder_still_cleans_the_registrations(pc: Pc) -> None:
+    pc.base.rename(pc.root / "moved-base")
+    done = pc.run(force=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not pc.base.exists()
+    assert {"unregister:UniOver", "approval-left:False", "entry-left:False"} <= set(pc.calls())
+    assert not (pc.startup / "UniOver.lnk").exists()
+
+
+def test_a_missing_folder_chosen_by_install_dir_exits_cleanly(pc: Pc) -> None:
+    ghost = pc.base / "nao-existe"
+    done = pc.run(install_dir=ghost)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not ghost.exists()
+    assert (pc.base / "config" / "agent.toml").exists()
+    forced = pc.run(install_dir=ghost, force=True)
+    assert forced.returncode == 0, forced.stdout + forced.stderr
+    assert not ghost.exists()
+    assert (pc.outside / "keep.txt").exists()
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_a_missing_uninstall_entry_and_approval_value_are_not_an_error(pc: Pc, force: bool) -> None:
+    done = pc.run(force=force, no_registry=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert {"entry-left:False", "approval-left:False", "unregister:UniOver"} <= set(pc.calls())
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_a_second_run_is_idempotent(pc: Pc, force: bool) -> None:
+    (pc.base / "minhas-notas.txt").write_text("minhas", encoding="ascii")
+    first = pc.run(force=force)
+    assert first.returncode == 0, first.stdout + first.stderr
+    pc.log.write_text("", encoding="ascii")
+    second = pc.run(force=force)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert (pc.base / "minhas-notas.txt").read_text(encoding="ascii") == "minhas"
+    assert {"entry-left:False", "approval-left:False"} <= set(pc.calls())
+    assert not (pc.startup / "UniOver.lnk").exists()
+    assert (pc.startup / "UniOver Agente.lnk").exists()
+
+
+def test_a_second_force_run_after_the_folder_is_gone_exits_cleanly(pc: Pc) -> None:
+    assert pc.run(force=True).returncode == 0
+    assert not pc.base.exists()
+    pc.log.write_text("", encoding="ascii")
+    again = pc.run(force=True)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert (pc.outside / "keep.txt").exists()
+
+
+def test_a_junction_as_the_install_dir_is_refused_and_not_followed(pc: Pc) -> None:
+    mark_outside(pc)
+    link = pc.base / "escolhida"
+    junction(link, pc.outside)
+    done = pc.run(install_dir=link, force=True)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "link ou junction" in done.stdout
+    assert outside_is_intact(pc)
+    assert not any(c.startswith(("stop:", "unregister:", "cmdkey:")) for c in pc.calls())
+
+
+def test_a_junction_in_the_middle_of_the_path_is_refused(pc: Pc) -> None:
+    mark_outside(pc)
+    (pc.outside / "filho" / "runtime").mkdir(parents=True)
+    junction(pc.base / "ponte", pc.outside)
+    done = pc.run(install_dir=pc.base / "ponte" / "filho", force=True)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "link ou junction" in done.stdout
+    assert (pc.outside / "filho" / "runtime").is_dir()
+    assert outside_is_intact(pc)
+
+
+def test_a_junction_as_the_default_folder_is_refused_and_not_followed(pc: Pc) -> None:
+    mark_outside(pc)
+    moved = pc.root / "moved-base"
+    pc.base.rename(moved)
+    junction(pc.base, pc.outside)
+    done = pc.run(force=True)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert outside_is_intact(pc)
+    assert (moved / "config" / "agent.toml").exists()
+
+
+def test_a_junction_nested_inside_an_owned_folder_is_unlinked_not_followed(pc: Pc) -> None:
+    junction(pc.base / "app" / "dados", pc.outside)
+    done = pc.run(force=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not (pc.base / "app").exists()
+    assert (pc.outside / "keep.txt").read_text(encoding="ascii") == "keep"
+
+
+def test_a_junction_named_like_an_owned_folder_is_unlinked_without_touching_its_target(
+    pc: Pc,
+) -> None:
+    (pc.base / "app" / "tools" / TRAY).unlink()
+    (pc.base / "app" / "tools").rmdir()
+    (pc.base / "app").rmdir()
+    junction(pc.base / "app.staging", pc.outside)
+    done = pc.run(force=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not (pc.base / "app.staging").exists()
+    assert (pc.outside / "keep.txt").read_text(encoding="ascii") == "keep"
