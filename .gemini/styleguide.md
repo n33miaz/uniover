@@ -1,24 +1,24 @@
-# Review guide
+# Guia de revisão
 
-The project rules live in `README.md`, `SECURITY.md`, `DESIGN.md` and the decision records in `adr/`. This guide only sets review priorities.
+As regras do projeto estão no `README.md`, no `SECURITY.md`, no `DESIGN.md` e nas decisões em `adr/`. Este guia só define as prioridades da revisão.
 
-## Priorities
+## Prioridades
 
-1. Security: authentication and authorization gaps, secrets or tokens in logs, responses or query strings, and missing rate limits.
-2. Correctness of commands sent to household devices: the right target, the right user, and an audit record.
-3. A fixed bug comes with a regression test that fails without the fix.
-4. Module boundaries: a module talks to another only through its public `*.Contracts` API or integration events.
+1. Segurança: falhas de autenticação e autorização, segredo ou token em log, resposta ou query string, e falta de limite de taxa.
+2. Comandos enviados a aparelhos da casa: alvo certo, usuário certo e registro de auditoria.
+3. Correção de bug vem com teste de regressão que falha sem a correção.
+4. Fronteiras de módulo: um módulo fala com outro só pela API pública `*.Contracts` ou por eventos de integração.
 
-## Sensitive areas
+## Áreas sensíveis
 
-- `apps/api/src/Modules/Identity/**`: strong password hashing, short-lived access tokens, rotating refresh tokens in HttpOnly, Secure, SameSite=Strict cookies, token family revoked on reuse. Flag routes without policies, tokens in query strings and missing rate limits on login or refresh.
-- `apps/api/src/Modules/Devices/**`: validate the target device on the server; guests never target someone else's PC. Every command is rate-limited and audited (who, origin, target, result).
-- `apps/api/src/Modules/**/Persistence/Migrations/**`: applied migrations are immutable; fixes go into new migrations. One schema and history table per module, no cross-schema foreign keys, joins or views.
-- `contracts/**`: the source of truth across languages. Agent messages are versioned (`*.v1`); a breaking change is a new version and both stay available.
-- `apps/agent/**`: runs on household Windows PCs. Flag file deletion outside the agent directory, forced shutdown, secrets in logs, messages executed without schema validation and inbound listening ports.
-- `apps/web/**`: all UI text through `$localize`, generated contract types for HTTP calls, accessible labels, contrast and visible focus.
-- `**/*.md`: public text describes the subject and the outcome, with no internal process history, planning codes, personal data or local machine paths.
+- `apps/api/src/Modules/Identity/**`: hash de senha forte, token de acesso curto, refresh token rotativo em cookie HttpOnly, Secure e SameSite=Strict, família de tokens revogada no reuso. Aponte rota sem política, token em query string e falta de limite de taxa no login e no refresh.
+- `apps/api/src/Modules/Devices/**`: o alvo do comando é validado no servidor; convidado nunca comanda o PC de outra pessoa. Todo comando tem limite de taxa e auditoria (quem, origem, alvo, resultado).
+- `apps/api/src/Modules/**/Persistence/Migrations/**`: migração aplicada é imutável; correção vai em migração nova. Um schema e uma tabela de histórico por módulo, sem chave estrangeira, join ou view entre schemas.
+- `contracts/**`: fonte da verdade entre linguagens. Mensagens do agente são versionadas (`*.v1`); mudança incompatível vira versão nova e as duas continuam disponíveis.
+- `apps/agent/**`: roda em PCs Windows da casa. Aponte exclusão de arquivo fora da pasta do agente, desligamento forçado, segredo em log, mensagem executada sem validação de schema e porta de entrada aberta.
+- `apps/web/**`: todo texto de tela por `$localize`, tipos de contrato gerados nas chamadas HTTP, rótulos acessíveis, contraste e foco visível.
+- `**/*.md`: texto público descreve o assunto e o resultado, sem histórico de processo interno, códigos de planejamento, dados pessoais nem caminhos da máquina local.
 
-## Comments
+## Comentários
 
-Report defects with a concrete failure scenario (input, state, wrong result). Skip formatting preferences already enforced by the linters and CI.
+Aponte defeitos com um cenário concreto de falha (entrada, estado, resultado errado). Não repita preferências de formatação que os linters e o CI já cobram.
