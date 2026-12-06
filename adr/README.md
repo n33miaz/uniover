@@ -23,16 +23,16 @@ que o código é como é, sem precisar adivinhar.
 | [0004](0004-monorepo-e-contracts.md) | Monorepo com `contracts/` como fonte de verdade entre linguagens | Aceito |
 | [0005](0005-api-dotnet-e-agente-python.md) | API em .NET 10 e agente em Python | Aceito |
 | [0006](0006-pwa-angular.md) | PWA em Angular 22 com Workbox, servido pela própria API | Aceito |
-| [0007](0007-agente-por-websocket.md) | Agente local que disca para fora por WebSocket; MQTT depois | Aceito |
+| [0007](0007-agente-por-websocket.md) | Agente local que disca para fora por WebSocket; MQTT como adaptador futuro | Aceito |
 | [0008](0008-contrato-do-agente.md) | Contrato do agente: envelope versionado, JSON Schema e AsyncAPI | Aceito |
-| [0009](0009-postgres-schema-por-modulo.md) | Postgres (Neon) com um schema e um DbContext por módulo | Aceito |
-| [0010](0010-eventos-com-outbox.md) | Eventos de integração por porta própria com outbox em Postgres | Aceito |
-| [0011](0011-autenticacao.md) | Autenticação: senha, JWT curto, refresh rotativo, passkey e token de dispositivo | Aceito (exceção em 0015) |
-| [0012](0012-material-de-terceiros.md) | Material de terceiros com licença própria | Aceito |
+| [0009](0009-postgres-schema-por-modulo.md) | Postgres (Neon) com um schema e um DbContext por módulo, sem chave estrangeira entre módulos | Aceito |
+| [0010](0010-eventos-com-outbox.md) | Eventos de integração por porta própria com outbox em Postgres; broker depois | Aceito |
+| [0011](0011-autenticacao.md) | Autenticação: senha, JWT curto, refresh rotativo em cookie, passkey para ação perigosa, token de dispositivo | Aceito (exceção em 0015) |
+| [0012](0012-material-de-terceiros.md) | Material de terceiros com licença própria em `assets-third-party/` | Aceito |
 | [0013](0013-fluxo-de-git.md) | Fluxo de git: `develop` e `main` protegidas, Conventional Commits | Substituído por 0019 |
-| [0014](0014-csp-com-nonce.md) | CSP estrita com nonce por requisição | Aceito |
-| [0015](0015-recuperacao-do-refresh.md) | Recuperação do refresh cuja resposta se perdeu, com prova da chave do aparelho | Aceito |
-| [0016](0016-atualizacao-do-agente.md) | Atualização do agente: canal, pacote conferido, prova antes de confiar | Aceito (pontos esclarecidos em 0026) |
+| [0014](0014-csp-com-nonce.md) | CSP estrita com nonce por requisição, gerado pela API e injetado no `index.html` | Aceito |
+| [0015](0015-recuperacao-do-refresh.md) | Recuperação do refresh cuja resposta se perdeu, com prova da chave do aparelho | Aceito (exceção à detecção de reuso de 0011) |
+| [0016](0016-atualizacao-do-agente.md) | Atualização do agente: canal configurável, pacote conferido, prova antes de confiar | Aceito (pontos esclarecidos em 0026) |
 | [0017](0017-instalacao-por-usuario-no-windows.md) | Instalação por usuário e pastas do agente no Windows | Aceito |
 | [0018](0018-manifesto-assinado-do-agente.md) | Manifesto assinado para atualização do agente | Aceito |
 | [0019](0019-production-flow.md) | Fluxo de produção pela `develop` | Aceito (Nightly esclarecida em 0029) |
@@ -41,10 +41,10 @@ que o código é como é, sem precisar adivinhar.
 | [0022](0022-assinatura-e-publicacao-do-release.md) | Assinatura do manifesto antes da publicação do Release | Aceito |
 | [0023](0023-faixa-vpn-no-canal-direto-do-pc.md) | Faixa de VPN (CGNAT) opcional no canal direto do PC | Aceito (seleção dos candidatos locais atualizada em 0028) |
 | [0024](0024-modulo-shopping.md) | Módulo Shopping: grupo da casa, lista local-first e leitura opcional do Economize | Aceito |
-| [0025](0025-acesso-antes-do-logon.md) | Acesso ao PC antes do logon e desbloqueio de longe | Proposto |
+| [0025](0025-acesso-antes-do-logon.md) | Acesso ao PC antes do logon e desbloqueio de longe | Aceito (fatia 1 implementada na `develop`, com o desbloqueio de longe ainda pendente) |
 | [0026](0026-esclarecimentos-dos-adrs-0016-e-0021.md) | Esclarecimentos dos ADRs 0016 e 0021: rollback, árvore do GitHub e rota legada do PC | Aceito |
-| [0027](0027-volta-depois-de-queda-de-energia.md) | Volta do PC depois de uma queda de energia: tempo ligado no app e requisitos do Wake-on-LAN | Proposto |
+| [0027](0027-volta-depois-de-queda-de-energia.md) | Volta do PC depois de uma queda de energia | Proposto |
 | [0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md) | Candidatos de LAN e VPN na resposta SDP do PC | Aceito |
 | [0029](0029-uso-do-canal-da-tv-por-evento-e-nightly-antes-da-versao.md) | Uso do canal da TV por evento e Nightly antes da versão | Aceito |
-| [0030](0030-reinstalacao-do-agente-no-mesmo-pc.md) | Reinstalação do agente no mesmo PC assume as TVs do antigo | Proposto |
-| [0032](0032-internet-da-tv-pelo-hotspot-do-pc.md) | Internet da TV pelo hotspot móvel do PC: consulta primeiro, ligar só com aviso e passkey | Proposto |
+| [0030](0030-reinstalacao-do-agente-no-mesmo-pc.md) | Reinstalação do agente no mesmo PC assume as TVs do antigo | Aceito (fatia da API implementada na `develop`, com a fatia do agente e da web ainda pendente) |
+| [0032](0032-internet-da-tv-pelo-hotspot-do-pc.md) | Internet da TV pelo hotspot móvel do PC | Proposto |
