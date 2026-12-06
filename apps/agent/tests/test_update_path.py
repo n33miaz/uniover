@@ -497,7 +497,7 @@ def test_the_real_launcher_swap_works_in_task_scheduler_and_rolls_back_on_failur
     scheduler_tasks: SchedulerTasks,
     tmp_path: Path,
 ) -> None:
-    """Contra o Agendador de verdade, com uma tarefa de teste de nome único (a real fica)."""
+    """Contra o Agendador falso, com uma tarefa de teste de nome único."""
     name = scheduler_tasks.name()
     # Uma tarefa de teste nunca deve mirar a tarefa real como nome anterior.
     assert f"$oldName='{name}'" in launcher_task_script(tmp_path, name)
