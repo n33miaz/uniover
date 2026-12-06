@@ -43,7 +43,7 @@ internal sealed partial class TvDirectUsedHandler(TvDbContext context, TimeProvi
         }
 
         // Só o motivo do contrato (letras e `_`): o que veio do agente nunca entra na trilha como texto livre.
-        var reason = ReasonPattern().IsMatch(use.Reason) ? use.Reason : "closed";
+        var reason = !string.IsNullOrEmpty(use.Reason) && ReasonPattern().IsMatch(use.Reason) ? use.Reason : "closed";
         var entries = new List<CommandAuditEntry>(2);
         if (use.Keys > 0)
         {
