@@ -301,6 +301,8 @@ function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners) {
         if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
         if ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
         if ($Owners -contains $rule.IdentityReference.Value) { continue }
+        # SIDs de pacote e de capacidade (S-1-15-*) so existem em processos de pacote: nao dao acesso a outra conta.
+        if ($rule.IdentityReference.Value.StartsWith('S-1-15-')) { continue }
         if (([int]$rule.FileSystemRights) -band $Rights) { return $true }
     }
     return $false

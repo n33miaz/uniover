@@ -151,6 +151,57 @@ def test_elevation_refuses_a_script_other_users_can_change(
     assert outcome == "failed"
 
 
+CAPABILITY = "S-1-15-3-1024-1065365936-1281604716-3511738428-1654721687-432734479"
+APP_PACKAGE = "S-1-15-2-1"
+
+
+@pytest.mark.parametrize("sid", [CAPABILITY, APP_PACKAGE], ids=["capability", "app-package"])
+@pytest.mark.parametrize("where", ["script", "ancestor"])
+def test_a_capability_sid_with_full_control_does_not_block_the_elevation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sid: str, where: str
+) -> None:
+    # O AppData\Local concede controle total a um SID de capacidade (S-1-15-*): ele só existe em
+    # processos de pacote e não dá acesso a outra conta.
+    script = script_in(tmp_path)
+    target = script if where == "script" else script.parents[2]
+    security = Security(False, USER, (*SAFE.grants, (sid, FULL)))
+    outcome, calls = elevate(monkeypatch, script, reader({target: security}))
+    assert calls[0] == "ShellExecuteExW"
+    assert outcome == "cancelled"
+
+
+@pytest.mark.parametrize(
+    "sid",
+    [
+        OTHER,
+        USERS,
+        AUTHENTICATED,
+        "S-1-5-15-1-2-3",  # lembra S-1-15, mas é outra autoridade
+        "S-1-150-3-1",
+        "S-1-1-0",
+    ],
+)
+def test_sids_that_only_look_like_a_capability_are_still_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sid: str
+) -> None:
+    script = script_in(tmp_path)
+    security = Security(False, USER, (*SAFE.grants, (sid, FULL)))
+    outcome, calls = elevate(monkeypatch, script, reader({script.parents[2]: security}))
+    assert "ShellExecuteExW" not in calls
+    assert outcome == "failed"
+
+
+def test_a_capability_sid_that_owns_the_path_is_still_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # O dono troca a ACL: capacidade como dono não é confiável.
+    script = script_in(tmp_path)
+    security = Security(False, CAPABILITY, SAFE.grants)
+    outcome, calls = elevate(monkeypatch, script, reader({script.parents[2]: security}))
+    assert "ShellExecuteExW" not in calls
+    assert outcome == "failed"
+
+
 @pytest.mark.parametrize("owner", [USER, ADMINS], ids=["this-account", "admins"])
 @pytest.mark.parametrize("where", ["script", "ancestor"])
 def test_owner_rights_is_trusted_when_the_owner_is(

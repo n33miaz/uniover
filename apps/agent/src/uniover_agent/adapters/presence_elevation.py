@@ -39,6 +39,7 @@ _TRUSTED_INSTALLER: Final = "S-1-5-80-956008885-3418522649-1831038044-1853292631
 _EVERYONE: Final = "S-1-1-0"
 # OWNER RIGHTS: a regra só vale para quem é dono do objeto, então só é segura com dono confiável.
 _OWNER_RIGHTS: Final = "S-1-3-4"
+_CAPABILITY_AUTHORITY: Final = "S-1-15-"
 _GENERIC_ALL: Final = 0x10000000
 # Numa pasta acima, só o que deixa trocar o que já está dentro dela: apagar dentro, apagar, trocar a
 # ACL ou o dono (e os genéricos). Criar uma pasta nova ao lado não troca nada (a raiz do disco dá
@@ -129,9 +130,15 @@ def script_refusal(script: Path) -> str | None:
         for sid, mask in security.grants:
             if sid == _OWNER_RIGHTS and security.owner in trusted:
                 continue
-            if sid not in trusted and mask & rights:
+            if sid not in trusted and not _is_capability(sid) and mask & rights:
                 return f"'{path}' pode ser alterada por {sid} (direitos {mask:#x})"
     return None
+
+
+def _is_capability(sid: str) -> bool:
+    """SIDs de pacote e de capacidade (autoridade 15): só existem em processos de pacote e não
+    dão acesso a outra conta sozinhos."""
+    return sid.startswith(_CAPABILITY_AUTHORITY)
 
 
 def _sid_text(sid: int) -> str:
