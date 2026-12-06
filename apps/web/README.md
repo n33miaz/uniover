@@ -5,17 +5,21 @@ Node `^24.15.0 || ^26`. TypeScript fixado em `~6.0`.
 
 ## Comandos
 
-| Comando                 | O que faz                                                                                         |
-| ----------------------- | ------------------------------------------------------------------------------------------------- |
-| `npm start`             | `ng serve` com proxy de `/api` e `/health` para `http://localhost:5080`                           |
-| `npm run build`         | build de produção em `dist/web/browser` e geração do service worker (o que a imagem Docker copia) |
-| `npm run lint`          | ESLint (Angular, acessibilidade, i18n, fronteiras entre módulos) e tipos do service worker        |
-| `npm test`              | testes unitários (Vitest, sem watch)                                                              |
-| `npm run test:coverage` | idem, com cobertura                                                                               |
-| `npm run e2e`           | Playwright: `iphone-12` (WebKit, 390x664) e `s23-fe` (Chromium, 411x800)                          |
-| `npm run format:check`  | confere o Prettier                                                                                |
-| `npm run audit:pwa`     | Lighthouse sobre o build (precisa de Chrome; use `CHROME_PATH` se não achar)                      |
-| `npm run serve:dist`    | serve o build em `http://localhost:4300` como a API serve (CSP e nonce)                           |
+| Comando                 | O que faz                                                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `npm start`             | `ng serve` com proxy de `/api` e `/health` para `http://localhost:5080`                                           |
+| `npm run build`         | build de produção em `dist/web/browser`, estilos adiados e service worker (o que a imagem Docker copia)           |
+| `npm run watch`         | `ng build --watch` na configuração de desenvolvimento                                                             |
+| `npm run build:icons`   | regera os PNGs dos ícones a partir dos SVGs de `design/icons` (os PNGs são versionados)                           |
+| `npm run lint`          | variáveis CSS, ESLint (Angular, acessibilidade, i18n, fronteiras entre módulos) e tipos do service worker         |
+| `npm test`              | testes unitários (Vitest, sem watch)                                                                              |
+| `npm run test:ci`       | idem, com cada arquivo isolado (`--isolate`)                                                                      |
+| `npm run test:coverage` | idem, com cobertura                                                                                               |
+| `npm run e2e`           | Playwright (constrói o app e o serve): `iphone-12` (WebKit, 390x664) e `s23-fe` (Chromium, 411x800)               |
+| `npm run catalog`       | catálogo de telas: visita todas as rotas no iPhone 12 e monta um HTML só (`npm run catalog:html` refaz só o HTML) |
+| `npm run format:check`  | confere o Prettier                                                                                                |
+| `npm run audit:pwa`     | Lighthouse sobre o build (precisa de Chrome; use `CHROME_PATH` se não achar)                                      |
+| `npm run serve:dist`    | serve o build em `http://localhost:4300` como a API serve (CSP e nonce)                                           |
 
 Primeira vez: `npm ci` e `npx playwright install chromium webkit`. Os prints do e2e ficam em `test-results/` (não versionados).
 
@@ -23,15 +27,21 @@ Primeira vez: `npm ci` e `npx playwright install chromium webkit`. Os prints do 
 
 ```
 src/app/
-  core/        tema, configuração (depois: autenticação, interceptadores, fila offline)
-  shared/ui/   componentes visuais sem regra de negócio
+  core/        api, auth, sessão, configuração, conectividade, fila offline, pwa, módulos, SSE, tema e afins
+  shared/      componentes visuais sem regra de negócio (`ui/`) e utilitários de entrada
   modules/
-    home/      rota /       grade de módulos
+    home/      rota /        grade de módulos
     tv/        rota /tv
     training/  rota /treino
+    shopping/  rota /compras
+    videos/    rota /videos
+    pc/        rota /pc
+    settings/  rota /ajustes (rotas em `settings.routes.ts`)
+    devices/   dispositivos e agente (usado pelos ajustes)
 ```
 
-Cada módulo é uma rota preguiçosa declarada em `app.routes.ts` (`loadChildren`).
+Cada módulo é uma rota preguiçosa declarada em `app.routes.ts` (`loadChildren`); as telas de entrada (`entrar`, `conectar`,
+`convite`, `boas-vindas`) ficam fora da casca.
 
 ## Regra de fronteira
 
@@ -53,8 +63,8 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
 
 - **Build do service worker.** `npm run build` roda `ng build` e depois `scripts/build-sw.mjs`: empacota `src/sw.ts`
   com esbuild e injeta a lista de arquivos da casca (`workbox-build`, `injectManifest`) em `dist/web/browser/sw.js`.
-  O `index.html` cru não entra no precache, porque tem marcadores que só o servidor troca; as páginas `/`, `/tv/` e
-  `/treino/` são buscadas do servidor na instalação, já com o manifest do módulo e o nonce da CSP. Um roteador de
+  O `index.html` cru não entra no precache, porque tem marcadores que só o servidor troca; as páginas `/`, `/tv/`,
+  `/treino/` e `/pc/` são buscadas do servidor na instalação, já com o manifest do módulo e o nonce da CSP. Um roteador de
   navegação por escopo mantém o manifest certo ao recarregar dentro de um módulo, online ou offline.
 - **API fora do cache.** `/api/**` usa `NetworkOnly`; escrita offline é da fila do app, não do worker.
 - **Versão nova.** O worker novo espera; o app mostra "Nova versão disponível". A troca (`SKIP_WAITING`) acontece por três
@@ -152,8 +162,8 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   nonce e o manifest e envia a mesma CSP da API. Cópia manual: pode divergir da API, então o teste contra o contêiner
   real repete a checagem. O e2e falha com qualquer violação de CSP, online ou offline.
 - **Auditoria.** `npm run audit:pwa` roda o Lighthouse (`lighthouserc.json`: acessibilidade >= 0,95, boas práticas
-  > = 0,9, desempenho como aviso) e, quando existir, `scripts/audit-manifests.mjs`. A categoria "PWA" não existe mais
-  > no Lighthouse 12+; a conferência de PWA fica por conta do e2e e do script de manifests.
+  > = 0,9, desempenho como aviso) e `scripts/audit-manifests.mjs`. A categoria "PWA" não existe mais no
+  > Lighthouse 12+; a conferência de PWA fica por conta do e2e e do script de manifests.
 - **Módulos.** `core/modules/` guarda o catálogo (`ModuleRegistry`) e as preferências da Início (`ModulePrefs`, só
   neste aparelho, em `localStorage`). Para um módulo novo com escopo próprio, acrescente o caminho em
   `core/modules/module-slugs.ts` (o service worker, o servidor de teste e o build leem a mesma lista).
