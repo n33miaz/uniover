@@ -212,14 +212,17 @@ public sealed class PcRtcSessionsTests
     {
         var (sessions, _) = Build();
         var family = Guid.NewGuid();
-        var screen = sessions.Open(Alice, Guid.NewGuid(), "pc-casa", family, PcRtcScopes.Screen);
+        var agentId = Guid.NewGuid();
+        var parent = sessions.TryOpen(Alice, true, agentId, "pc-casa", family, PcRtcScopes.Pc, null, out _)!;
+        sessions.FinishNegotiation(parent.Id, Alice, DateTimeOffset.MaxValue).Should().BeTrue();
+        var screen = sessions.TryOpenScreen(Alice, agentId, "pc-casa", family, parent.Id, out _)!;
 
-        // Outra sessão de login da mesma pessoa não fecha a tela: ela segue registrada.
+        // Outra sessão de login da mesma pessoa não fecha a tela: ela segue registrada para a família que a abriu.
         sessions.TakeOwned(screen.Id, Alice, Guid.NewGuid()).Should().BeNull();
-        sessions.Get(screen.Id, Alice, negotiating: false).Should().Be(screen);
+        sessions.Get(screen.Id, Alice, negotiating: false, sessionFamily: family).Should().Be(screen);
 
         sessions.TakeOwned(screen.Id, Alice, family).Should().Be(screen);
-        sessions.Get(screen.Id, Alice, negotiating: false).Should().BeNull();
+        sessions.Get(screen.Id, Alice, negotiating: false, sessionFamily: family).Should().BeNull();
     }
 
     [Fact]
