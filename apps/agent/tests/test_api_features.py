@@ -397,6 +397,38 @@ async def test_a_late_first_keepalive_is_still_observed(
     )
 
 
+async def test_the_first_keepalive_waits_for_an_event_and_never_for_a_fixed_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Sem relógio: o primeiro batimento só sai depois de a API falsa já ter lido o `hello`, e a
+    # API falsa só fecha o canal depois de ler batimentos. Antes, uma janela fixa de 0,3 s fechava
+    # o canal sem nenhum batimento (`assert beats` com lista vazia) quando o primeiro saía tarde.
+    hello_seen = asyncio.Event()
+    send_keepalives = ConnectionSupervisor._send_keepalives
+
+    async def after_the_hello(self: ConnectionSupervisor, generation: int) -> None:
+        await hello_seen.wait()
+        await send_keepalives(self, generation)
+
+    monkeypatch.setattr(ConnectionSupervisor, "_send_keepalives", after_the_hello)
+
+    class FastBeats(ConnectionSupervisor):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **{**kwargs, "keepalive_interval": 0.05})
+
+    monkeypatch.setattr(connection_module, "ConnectionSupervisor", FastBeats)
+
+    def enough(received: list[dict[str, Any]]) -> bool:
+        if any(m["type"] == "agent.hello.v1" for m in received):
+            hello_seen.set()
+        beats = [m for m in received if m["type"] == "agent.keepalive.v1"]
+        return len(beats) >= 3
+
+    received = await _run_against_the_fake_api(monkeypatch, frozenset(), until=enough)
+
+    assert [m["type"] for m in received].count("agent.keepalive.v1") >= 3
+
+
 def test_the_loop_lag_approval_belongs_to_the_connection_that_asked() -> None:
     gate = LoopLagGate()
     late = gate.checking()  # a consulta da conexão 0 ainda não voltou
