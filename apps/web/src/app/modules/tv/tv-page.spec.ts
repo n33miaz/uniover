@@ -14,6 +14,7 @@ import { TV_ROUTES } from './tv.routes';
 describe('TvPage', () => {
   let store: FakeTvStore;
   let pairApi: {
+    hasPcPairingHistory: ReturnType<typeof vi.fn<TvApi['hasPcPairingHistory']>>;
     pair: ReturnType<typeof vi.fn<(code?: string) => Promise<void>>>;
     cancelPair: ReturnType<typeof vi.fn<() => Promise<void>>>;
   };
@@ -62,6 +63,7 @@ describe('TvPage', () => {
     localStorage.clear();
     store = createFakeTvStore();
     pairApi = {
+      hasPcPairingHistory: vi.fn<TvApi['hasPcPairingHistory']>().mockResolvedValue(false),
       pair: vi.fn<(code?: string) => Promise<void>>().mockResolvedValue(undefined),
       cancelPair: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     };
@@ -305,7 +307,7 @@ describe('TvPage', () => {
       expect(actions).toHaveLength(1);
       expect(actions[0].textContent?.trim()).toBe('Configurar TV');
       expect(actions[0].getAttribute('href')).toBe('/tv/configurar');
-      // Nenhum botão de comando para parecer pronto: o que sobra na tela é a casca (voltar, desligar e o menu).
+      // Sem comandos no estado de configuração.
       expect(
         root.querySelectorAll('button.round, button.pill-btn, button.seg, button.num'),
       ).toHaveLength(0);
@@ -334,6 +336,110 @@ describe('TvPage', () => {
       await render();
       expect(root.querySelector('.empty')).toBeNull();
       expect(root.querySelector('app-tv-control')).not.toBeNull();
+    });
+
+    const reportNoTv = (status: 'agent-off' | 'unconfigured') => {
+      store.tvs.set([]);
+      store.status.set(status);
+      store.canSend.set(false);
+      store.disabledReason.set('O computador que controla a TV está desligado.');
+      store.linkState.set('pc_offline');
+    };
+
+    it('offers PC connection when no TV or paired PC exists', async () => {
+      reportNoTv('agent-off');
+      await render();
+
+      const empty = root.querySelector('.empty');
+      expect(empty?.querySelector('h2')?.textContent?.trim()).toBe('Nenhum PC Conectado');
+      expect(empty?.textContent).toContain('Conecte o PC para usar o controle da TV.');
+      const actions = empty?.querySelectorAll('a, button');
+      expect(actions).toHaveLength(1);
+      expect(actions?.[0].textContent?.trim()).toBe('Conectar o PC');
+      expect(actions?.[0].getAttribute('href')).toBe('/conectar');
+      expect(
+        root.querySelector(
+          'app-tv-control, app-tv-view-only, app-status-indicator, .power, .reason-row, .link-state, .seal',
+        ),
+      ).toBeNull();
+      expect(root.querySelector('.head button')).toBeNull();
+      expect(pairApi.hasPcPairingHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it('restores the controls when the TV and its PC become available', async () => {
+      reportNoTv('agent-off');
+      await render();
+      expect(root.querySelector('.empty a')?.getAttribute('href')).toBe('/conectar');
+
+      store.tvs.set([makeTv('tv1')]);
+      store.status.set('hot');
+      store.canSend.set(true);
+      store.disabledReason.set(null);
+      store.linkState.set('ready');
+      await render();
+
+      expect(root.querySelector('.empty')).toBeNull();
+      expect(root.querySelector('app-tv-control')).not.toBeNull();
+      expect(root.querySelector('.link-state')).not.toBeNull();
+    });
+
+    it('offers PC connection when the API reports no TV configuration and no paired PC', async () => {
+      reportNoTv('unconfigured');
+      await render();
+
+      expect(root.querySelector('.empty a')?.getAttribute('href')).toBe('/conectar');
+    });
+
+    it('keeps TV setup available when a PC is paired but no TV is configured', async () => {
+      pairApi.hasPcPairingHistory.mockResolvedValue(true);
+      reportNoTv('agent-off');
+      await render();
+
+      expect(root.querySelector('.empty a')?.getAttribute('href')).toBe('/tv/configurar');
+      expect(pairApi.hasPcPairingHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps TV setup available when checking for paired PCs fails', async () => {
+      pairApi.hasPcPairingHistory.mockRejectedValue(new Error('unavailable'));
+      reportNoTv('unconfigured');
+      await render();
+
+      expect(root.querySelector('.empty a')?.getAttribute('href')).toBe('/tv/configurar');
+    });
+
+    it('gives a guest without a configured TV guidance and no connection action', async () => {
+      TestBed.inject(SessionState).setUser({
+        id: 'g',
+        email: 'g@example.com',
+        displayName: 'Gi',
+        role: 'guest',
+        permissions: ['module:tv', 'tv:control'],
+      });
+      reportNoTv('agent-off');
+      await render();
+
+      const empty = root.querySelector('.empty');
+      expect(empty?.textContent).toContain('Peça a quem administra o app para configurar a TV.');
+      expect(empty?.querySelector('a, button')).toBeNull();
+      expect(pairApi.hasPcPairingHistory).not.toHaveBeenCalled();
+    });
+
+    it('keeps an offline TV when the agent slug is hidden from the guest', async () => {
+      TestBed.inject(SessionState).setUser({
+        id: 'g',
+        email: 'g@example.com',
+        displayName: 'Gi',
+        role: 'guest',
+        permissions: ['module:tv', 'tv:control'],
+      });
+      reportNoTv('agent-off');
+      store.tvs.set([makeTv('tv1', { agentSlug: null, online: false })]);
+      await render();
+
+      expect(root.querySelector('.empty')).toBeNull();
+      expect(root.querySelector('app-tv-control')).not.toBeNull();
+      expect(root.querySelector('.reason-row')).not.toBeNull();
+      expect(pairApi.hasPcPairingHistory).not.toHaveBeenCalled();
     });
 
     it('shows the owner an unpaired-TV state with a button that opens the pairing sheet, only on tap', async () => {
@@ -454,6 +560,7 @@ describe('TvPage', () => {
 
   describe('PC Desligado', () => {
     const pcOff = async () => {
+      store.tvs.set([makeTv('tv1', { online: false })]);
       store.status.set('pc-off');
       store.pcOff.set(true);
       store.pcOffSince.set('28/10 19:24');
@@ -466,6 +573,8 @@ describe('TvPage', () => {
       await pcOff();
       const seal = root.querySelector('.seal')!;
       expect(seal).not.toBeNull();
+      expect(root.querySelector('.empty')).toBeNull();
+      expect(pairApi.hasPcPairingHistory).not.toHaveBeenCalled();
       expect(seal.querySelector('app-pc-off-icon')).not.toBeNull();
       expect(seal.querySelector('h2')?.textContent?.trim()).toBe('PC Desligado');
       expect(seal.querySelector('.seal-since')?.textContent?.trim()).toBe('desde 28/10 19:24');

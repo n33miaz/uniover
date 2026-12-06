@@ -6,6 +6,7 @@ import {
   computed,
   effect,
   inject,
+  resource,
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -15,6 +16,7 @@ import { ViewOnlyPage } from './pages/view-only.page';
 import { TV_PANEL_PARAM, TvPanelName, panelFromParam } from './data/tv-panels';
 import { SlowCommandNotice } from '../../core/connectivity/slow-command-notice';
 import { SessionState } from '../../core/session/session-state';
+import { TvApi } from './data/tv-api';
 import { TvAccess } from './data/tv-access';
 import { TvHelpGuides } from './data/tv-help-guides';
 import { TvPrefs } from './data/tv-prefs';
@@ -106,7 +108,8 @@ export class TvPage {
   protected readonly roundKeys = inject(TvRoundKeys);
   private readonly helpGuides = inject(TvHelpGuides);
   /** Quem administra pode escolher o computador da TV; o convidado só sabe que falta configurar. */
-  protected readonly isGuest = inject(SessionState).isGuest;
+  private readonly session = inject(SessionState);
+  protected readonly isGuest = this.session.isGuest;
 
   protected readonly powerOpen = signal(false);
   /** A folha de pareamento: só abre pelo toque do dono em "Parear de novo", nunca sozinha. */
@@ -150,11 +153,18 @@ export class TvPage {
   protected readonly isOwner = computed(() => !this.isGuest());
   /** O botão dos três pontos só existe se o menu tem alguma linha para esta conta. */
   protected readonly hasMenu = computed(
-    () => this.access.view() && (this.access.apps() || this.access.control() || this.isOwner()),
+    () =>
+      this.access.view() &&
+      !this.noPcEver() &&
+      (this.access.apps() || this.access.control() || this.isOwner()),
   );
   protected readonly linkText = computed(() => linkLabel(this.store.linkState()));
-  /** Sem computador escolhido para a TV: nada de botões que não chegariam a lugar nenhum. */
-  protected readonly unconfigured = computed(() => this.store.status() === 'unconfigured');
+  private readonly tvListEmpty = computed(() => this.store.tvs()?.length === 0);
+  protected readonly unconfigured = computed(
+    () =>
+      this.store.status() === 'unconfigured' ||
+      (this.tvListEmpty() && this.store.status() === 'agent-off'),
+  );
   /** A TV não tem pareamento válido (recusa confirmada ou nunca pareada); só o dono pode recomeçar o pareamento. */
   protected readonly notPaired = computed(() => this.store.status() === 'not-paired');
   /**
@@ -219,7 +229,7 @@ export class TvPage {
   /** Com várias TVs o nome é o seletor (qualquer conta que veja a TV); com uma só, é o atalho para Personalizar (de quem controla). */
   protected readonly titleAction = computed<'switch' | 'customize' | null>(() => {
     if (this.store.multiple()) return 'switch';
-    return this.access.control() ? 'customize' : null;
+    return this.access.control() && !this.noPcEver() ? 'customize' : null;
   });
 
   /** O aviso flutuante some enquanto há um painel aberto: o painel mostra o aviso dentro dele. */
@@ -237,6 +247,24 @@ export class TvPage {
   );
 
   private readonly injector = inject(Injector);
+  // A lista de TVs não confirma se há um PC pareado, e o identificador do agente é oculto para convidados.
+  private readonly pairedPcMissing = resource({
+    params: () => {
+      if (!this.isOwner() || !this.access.view() || !this.tvListEmpty() || !this.unconfigured()) {
+        return undefined;
+      }
+      return this.session.accountId() ?? undefined;
+    },
+    loader: async () => {
+      try {
+        return !(await this.injector.get(TvApi).hasPcPairingHistory());
+      } catch {
+        return false;
+      }
+    },
+    defaultValue: false,
+  });
+  protected readonly noPcEver = this.pairedPcMissing.value;
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
@@ -264,8 +292,9 @@ export class TvPage {
     // A sessão pode trazer outra lista de permissões com a tela aberta: o que a pessoa deixou de poder usar fecha, em vez
     // de ficar aberto (ou de reaparecer se a permissão voltar).
     effect(() => {
-      if (!this.access.power() && !this.sleepOnly()) this.powerOpen.set(false);
-      if (!this.access.control()) this.customizeOpen.set(false);
+      const noPc = this.noPcEver();
+      if (noPc || (!this.access.power() && !this.sleepOnly())) this.powerOpen.set(false);
+      if (noPc || !this.access.control()) this.customizeOpen.set(false);
       if (!this.access.cleanup()) this.cleanupOpen.set(false);
       if (!this.hasMenu()) {
         this.menuOpen.set(false);
@@ -281,7 +310,10 @@ export class TvPage {
       const text = this.access.text();
       const keys = this.access.control() && this.roundKeys.more().length > 0;
       this.panel.update((open) =>
-        (open === 'apps' && !apps) || (open === 'keyboard' && !text) || (open === 'keys' && !keys)
+        noPc ||
+        (open === 'apps' && !apps) ||
+        (open === 'keyboard' && !text) ||
+        (open === 'keys' && !keys)
           ? null
           : open,
       );
@@ -289,6 +321,7 @@ export class TvPage {
   }
 
   private canOpen(panel: TvPanelName): boolean {
+    if (this.noPcEver()) return false;
     if (panel === 'keys') return this.access.control() && this.roundKeys.more().length > 0;
     return panel === 'apps' ? this.access.apps() : this.access.text();
   }

@@ -56,6 +56,18 @@ describe('TvApi', () => {
     expect((await result)?.freedMb).toBe(120);
   });
 
+  it('counts prior PC pairings even when the PC is offline or revoked', async () => {
+    const noPc = api.hasPcPairingHistory();
+    const request = http.expectOne('/api/v1/devices/agents');
+    expect(request.request.method).toBe('GET');
+    request.flush([]);
+    await expect(noPc).resolves.toBe(false);
+
+    const revokedPc = api.hasPcPairingHistory();
+    http.expectOne('/api/v1/devices/agents').flush([{ online: false, revoked: true }]);
+    await expect(revokedPc).resolves.toBe(true);
+  });
+
   it('reads and normalizes the state', async () => {
     const state = api.state();
     const request = http.expectOne('/api/v1/tv/state');
