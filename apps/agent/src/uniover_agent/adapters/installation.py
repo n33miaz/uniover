@@ -502,7 +502,10 @@ def _apply_power_settings(root: Path) -> None:
     if failed:
         _note(root, "energia: não consegui aplicar " + ", ".join(failed) + " sem administrador")
     else:
-        failures.unlink(missing_ok=True)
+        # Antivírus ou indexador podem segurar o arquivo por um instante: isso não pode impedir a
+        # marca de "feito" logo abaixo.
+        with contextlib.suppress(OSError):
+            failures.unlink(missing_ok=True)
         _note(root, "energia: na tomada o PC não suspende nem hiberna (a tela pode apagar)")
     _note(
         root,
@@ -518,7 +521,8 @@ def _apply_power_settings(root: Path) -> None:
                 failures.write_text(str(attempts), encoding="ascii")
                 return
             _note(root, "energia: desisti depois de várias tentativas")
-        failures.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            failures.unlink(missing_ok=True)
         marker.write_text(POWER_SETTINGS_VERSION, encoding="ascii")
     except OSError:
         return
