@@ -195,7 +195,7 @@ Em `UniOver.BuildingBlocks.Messaging`.
     delas só seria visto pela outra na reserva de 6 h (e passaria de 10 min de atraso), então esse desenho
     pressupõe uma instância.
   - O ritmo dos pedidos ao Economize (a chave aceita 60 por minuto) também é contado só na memória do processo
-    (`EconomizeThrottle`, no módulo Compras) e pressupõe uma instância: na sobreposição do deploy as duas podem somar
+    (`EconomizeThrottle`, no módulo Shopping) e pressupõe uma instância: na sobreposição do deploy as duas podem somar
     até o dobro por um instante, e o 429 do Economize é tentado de novo no `Retry-After`. Com instâncias fixas a
     mais, o limitador precisa ser distribuído.
   - Limitação aceita: com o batimento fora do banco, quem lê o resumo persistido (a lista de computadores) numa
@@ -215,8 +215,10 @@ Módulo Identity, com a composição de autenticação em `UniOver.BuildingBlock
   `HttpOnly`, `Secure`, `SameSite=Strict`, restrito ao caminho `/api/v1/identity/auth`, com rotação a cada uso
   e detecção de reuso.
 - **Política padrão "autenticado"**: todo endpoint real exige login. Rotas públicas são marcadas
-  explicitamente com `.AllowAnonymous()` (hoje: `login`, `refresh` e `info` do Identity, `info` do Tv, health
-  e OpenAPI em Development). Esqueceu de marcar, a rota fica fechada.
+  explicitamente com `.AllowAnonymous()` (hoje, entre outras: `login`, `refresh`, entrada pelo QR, recuperação de
+  senha, aceite de convite de convidado e `info` do Identity; início e consulta do pareamento e a baliza do agente
+  em Devices; `info` e a ordem do Siri no Tv; health e OpenAPI em Development). Esqueceu de marcar, a rota fica
+  fechada.
 - **Sem cadastro aberto**: não existe endpoint de registro. A conta do dono é criada na partida a partir de
   `UNIOVER_OWNER_EMAIL` e `UNIOVER_OWNER_PASSWORD`, em segundo plano e sem derrubar a partida se o banco ainda
   não estiver pronto. Depois da primeira criação, remova a senha do ambiente.
@@ -259,8 +261,9 @@ Quem fez o quê, quando, de onde (IP e aparelho) e com que resultado. Só o admi
 O Host só compõe: cada módulo é chamado explicitamente (`Add<M>Module` e `Map<M>Endpoints`), sem descoberta
 por reflexão, e não define tipos próprios. Comentários-marcador mostram onde cada assunto entra:
 
-- `// [composição: eventos]`, `// [composição: autenticação]` e `// [composição: passkeys]` marcam, em ordem, o
-  ponto de registro de serviços de cada assunto.
+- `// [composição: eventos]`, `// [composição: autenticação]`, `// [composição: passkeys]`,
+  `// [composição: tv]`, `// [composição: training]`, `// [composição: shopping]` e
+  `// [composição: devices-transport]` marcam, em ordem, o ponto de registro de serviços de cada assunto.
 - `// [pipeline: autenticação]` marca onde autenticação e autorização entram no pipeline de requisição (depois
   de IP real, cabeçalhos, erros, arquivos estáticos e limite de requisições).
 
