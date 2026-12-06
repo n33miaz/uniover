@@ -12,6 +12,7 @@ de mentira e nunca tocam no áudio de verdade. Fora do Windows tudo recusa com `
 """
 
 import logging
+import math
 import sys
 import uuid
 from collections.abc import Callable, Iterator
@@ -68,7 +69,9 @@ EndpointOpener = Callable[[], AbstractContextManager[Endpoint]]
 
 
 def to_percent(scalar: float) -> int:
-    """A fração do Windows como porcentagem inteira (0 a 100)."""
+    """A fração do Windows como porcentagem inteira (0 a 100). NaN ou infinito é erro de áudio."""
+    if not math.isfinite(scalar):
+        raise OSError("o Windows devolveu um volume inválido (não é número finito)")
     return max(MIN_LEVEL, min(MAX_LEVEL, round(scalar * 100)))
 
 
