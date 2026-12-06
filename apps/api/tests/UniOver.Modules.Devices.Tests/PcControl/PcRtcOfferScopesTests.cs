@@ -74,4 +74,46 @@ public sealed class PcRtcOfferScopesTests
         PcRtcOfferScopes.PcGrant(true).Should().Be(PcRtcScopes.Screen);
         PcRtcOfferScopes.PcGrant(false).Should().Be(PcRtcScopes.Pc);
     }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(8, false)]
+    public void OfferWireScopes_OmitsTheFieldOnlyForPcAlone(int raw, bool omitted)
+    {
+        var wire = PcRtcOfferScopes.OfferWireScopes((PcRtcScopes)raw);
+
+        (wire is null).Should().Be(omitted);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    [InlineData(11, true)]
+    public void RetriesAsTvOnly_NeedsBothPcAndTv(int raw, bool expected) =>
+        PcRtcOfferScopes.RetriesAsTvOnly((PcRtcScopes)raw).Should().Be(expected);
+
+    [Fact]
+    public void IsReconcilable_NeedsEveryCondition()
+    {
+        var capable = new[] { PcMessages.RtcReconcileCapability };
+        var family = Guid.NewGuid();
+
+        PcRtcOfferScopes.IsReconcilable(false, true, family, capable).Should().BeTrue();
+        PcRtcOfferScopes.IsReconcilable(true, true, family, capable).Should().BeFalse();
+        PcRtcOfferScopes.IsReconcilable(false, false, family, capable).Should().BeFalse();
+        PcRtcOfferScopes.IsReconcilable(false, true, null, capable).Should().BeFalse();
+        PcRtcOfferScopes.IsReconcilable(false, true, family, []).Should().BeFalse();
+    }
+
+    [Fact]
+    public void MaxLifetimeSeconds_CapsByChannelKind()
+    {
+        PcRtcHandler.MaxLifetimeSeconds(TimeSpan.FromSeconds(120), false).Should().Be(120);
+        PcRtcHandler.MaxLifetimeSeconds(TimeSpan.FromHours(1), false).Should().Be(900);
+        PcRtcHandler.MaxLifetimeSeconds(TimeSpan.FromHours(1), true).Should().Be(90);
+        PcRtcHandler.MaxLifetimeSeconds(TimeSpan.FromSeconds(60), true).Should().Be(60);
+    }
 }
