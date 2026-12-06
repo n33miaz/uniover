@@ -521,16 +521,10 @@ def test_discard_recovers_on_the_last_attempt(
     assert not path.parent.exists()
 
 
-def test_discard_with_zero_attempts_removes_nothing_and_does_not_raise(
-    temp_root: Path, sleeps: list[float]
-) -> None:
-    store = TempHandoffStore(unlink_attempts=0)
-    path = store.write(b"blob")
-    store.discard(path)
-    assert path.exists()
-    assert sleeps == []
-    TempHandoffStore().discard(path)
-    assert not path.parent.exists()
+@pytest.mark.parametrize("attempts", [0, -1])
+def test_zero_unlink_attempts_is_refused(attempts: int) -> None:
+    with pytest.raises(ValueError, match="unlink_attempts precisa ser pelo menos 1"):
+        TempHandoffStore(unlink_attempts=attempts)
 
 
 async def test_discard_inside_the_event_loop_retries_without_sleeping(
