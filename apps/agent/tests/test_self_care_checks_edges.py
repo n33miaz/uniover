@@ -1,5 +1,6 @@
 """Boundary and probe-failure coverage for the self-care adapters."""
 
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from uniover_agent.adapters import self_care_checks as checks
+from uniover_agent.core.self_care import CheckResult
 
 
 @pytest.fixture
@@ -36,7 +38,7 @@ async def test_installation_disk_thresholds(
     expected: tuple[bool, str, bool],
 ) -> None:
     disk_usage = Mock(return_value=SimpleNamespace(free=free_bytes))
-    monkeypatch.setattr(checks.shutil, "disk_usage", disk_usage)
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
 
     result = await checks.installation_check(installation_root).run()
 
@@ -50,11 +52,11 @@ async def test_installation_reports_denied_log_probe_before_checking_disk_space(
     write_probe = Mock(side_effect=PermissionError("log directory is read-only"))
     disk_usage = Mock()
     monkeypatch.setattr(Path, "write_text", write_probe)
-    monkeypatch.setattr(checks.shutil, "disk_usage", disk_usage)
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
 
     result = await checks.installation_check(installation_root).run()
 
-    assert result == checks.CheckResult(False, "não consigo gravar na pasta de registros")
+    assert result == CheckResult(False, "não consigo gravar na pasta de registros")
     write_probe.assert_called_once()
     disk_usage.assert_not_called()
 
@@ -63,11 +65,11 @@ async def test_installation_stays_healthy_when_disk_usage_is_unavailable(
     installation_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     disk_usage = Mock(side_effect=OSError("disk usage unavailable"))
-    monkeypatch.setattr(checks.shutil, "disk_usage", disk_usage)
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
 
     result = await checks.installation_check(installation_root).run()
 
-    assert result == checks.CheckResult(True, "pasta em ordem (espaço em disco desconhecido)")
+    assert result == CheckResult(True, "pasta em ordem (espaço em disco desconhecido)")
     assert not (installation_root / "logs" / ".escrita").exists()
 
 
