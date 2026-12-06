@@ -330,6 +330,30 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return config
 
 
+# A migração grava estas variáveis direto em `os.environ`. O `monkeypatch` não registra nada ao
+# apagar uma variável que não existe, então sem esta guarda o valor de um teste vazaria para os
+# próximos testes do mesmo processo (do mesmo worker no xdist).
+MIGRATION_ENV = (
+    "UNIOVER_CONFIG_FILE",
+    "UNIOVER_LOG_FILE",
+    "UV_PROJECT_ENVIRONMENT",
+    "UNIOVER_LEGACY_TAKEOVER",
+)
+
+
+@pytest.fixture(autouse=True)
+def restore_migration_env() -> Iterator[None]:
+    """Devolve as variáveis que a migração grava, independente do `monkeypatch` (que um
+    `monkeypatch.undo()` no meio do teste esvaziaria)."""
+    before = {name: os.environ.get(name) for name in MIGRATION_ENV}
+    yield
+    for name, value in before.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+
+
 @pytest.fixture(autouse=True)
 def restore_root_logging() -> Iterator[None]:
     """`configure_logging` troca os destinos do logger raiz, e cada um escreve numa thread de
