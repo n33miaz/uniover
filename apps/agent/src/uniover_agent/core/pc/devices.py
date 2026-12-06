@@ -66,11 +66,13 @@ def device_key(device_id: str) -> str:
     return hashlib.sha256(device_id.encode("utf-8")).hexdigest()[:32]
 
 
-def clean_name(name: str | None) -> str:
-    """O nome do aparelho como o dono o vê: sem controle, sem formatação invisível, sem excesso."""
+def clean_name(name: str | None, fallback: str = "um aparelho") -> str:
+    """O nome do aparelho como o dono o vê: sem controle, sem formatação invisível, sem excesso.
+
+    `fallback` é o que volta quando nada sobra do nome."""
     text = "".join(ch for ch in (name or "") if unicodedata.category(ch)[0] != "C" or ch in " \t")
     text = _SPACES.sub(" ", text).strip()[:MAX_NAME].strip()
-    return text or "um aparelho"
+    return text or fallback
 
 
 class DeviceApprovals:

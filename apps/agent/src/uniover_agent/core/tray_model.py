@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from typing import Final, Literal
 
 from uniover_agent.core.net_status import NetProblem
+from uniover_agent.core.pc.devices import clean_name
 from uniover_agent.core.update_report import UPDATING_STALE_AFTER
 
 ConnectionState = Literal["connected", "reconnecting", "error", "updating"]
@@ -42,6 +43,8 @@ _STATE_TEXT: Final[dict[TrayState, str]] = {
     "viewing": "tela sendo vista",
 }
 _VIEWING_TITLE: Final = "UniOver: um aparelho está vendo a tela"
+# O host WinForms corta a legenda em 63 unidades UTF-16.
+_VIEWING_TOOLTIP_LIMIT: Final = 63
 # Uma queda mais curta que isto não ganha motivo: um tropeço de DNS não vira "sem internet".
 NET_PROBLEM_AFTER: Final = timedelta(seconds=60)
 # Motivo da queda, curto (cabe na legenda do ícone, cortada em 63 caracteres, e na linha de estado
@@ -85,6 +88,7 @@ class TrayInputs:
     net_problem: NetProblem | None = None
     # Identificador da visualização da tela em curso; nulo quando ninguém está vendo.
     screen_session: str | None = None
+    screen_device_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +169,13 @@ def tooltip(
     """Texto do balãozinho ao parar o mouse; o Windows corta em 127 caracteres, então fica curto."""
     text = f"UniOver: {_PROBLEM_TEXT[problem] if problem else _STATE_TEXT[state]}"
     if state == "viewing":
+        # O nome vem do aparelho: sem controle nem formatação invisível; vazio fica a legenda
+        # genérica.
+        name = clean_name(inputs.screen_device_name, fallback="")
+        if name:
+            label = f"UniOver: tela vista por {name}".encode("utf-16-le")
+            cut = label[: 2 * _VIEWING_TOOLTIP_LIMIT].decode("utf-16-le", errors="ignore")
+            return cut.rstrip()
         text = _VIEWING_TITLE
     if state == "connected":
         text += f" - {_tv_text(inputs)}"

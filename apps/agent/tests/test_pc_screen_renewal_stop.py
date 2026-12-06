@@ -101,6 +101,7 @@ async def test_a_renewal_keeps_the_viewing_held(
     await screen_offer(lab, "tela-1")
     first = viewing_of(screens[0])
     assert pc_screen_presence.is_viewing_id(first.id)
+    assert first.device_name == _NAME
 
     # O app fecha a sessão e abre a seguinte logo em seguida (a renovação dos 75 s).
     await lab.service.close("tela-1")
