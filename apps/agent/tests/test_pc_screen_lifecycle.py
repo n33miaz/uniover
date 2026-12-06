@@ -21,7 +21,7 @@ from uniover_agent.adapters.pc_screen_process import (
 from uniover_agent.composition import pc as pc_composition
 from uniover_agent.core import Command, CommandResult, pc_rtc_handlers
 from uniover_agent.core.pc.devices import DeviceDecision
-from uniover_agent.core.pc.direct import DirectRefused, DirectSettings
+from uniover_agent.core.pc.direct_types import DirectRefused, DirectSettings
 from uniover_agent.ports import TransportError
 from uniover_agent.ports.pc_direct import DirectUnavailable, ScreenViewing
 

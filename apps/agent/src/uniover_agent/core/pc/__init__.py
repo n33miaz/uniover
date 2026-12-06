@@ -11,11 +11,10 @@ from uniover_agent.core.pc.direct import (
     RTC_SILENT_TYPES,
     RTC_TYPES,
     TV_RTC_CAPABILITY,
-    DirectSettings,
     PcDirectService,
-    TvCounts,
     pc_rtc_handlers,
 )
+from uniover_agent.core.pc.direct_types import DirectSettings, TvCounts
 from uniover_agent.core.pc.handlers import (
     PC_CLICK_V2_CAPABILITY,
     PC_CONTROL_CAPABILITY,

@@ -16,7 +16,7 @@ from uniover_agent.core import (
     EnvelopeFactory,
     EnvelopeGate,
 )
-from uniover_agent.core.pc.direct import ReconcileClaim
+from uniover_agent.core.pc.direct_types import ReconcileClaim
 
 from .support import AGENT_ID, FakeAudio
 from .test_pc_composition import FakeInput, FakeLauncher, FakePower, hello_capabilities

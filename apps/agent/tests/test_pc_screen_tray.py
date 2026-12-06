@@ -31,7 +31,7 @@ from uniover_agent.adapters.pc_screen_presence import (
 from uniover_agent.adapters.pc_screen_process import ScreenProcess
 from uniover_agent.adapters.pc_screen_worker import Capture, ScreenSession
 from uniover_agent.core.pc.devices import DeviceDecision
-from uniover_agent.core.pc.direct import DirectRefused
+from uniover_agent.core.pc.direct_types import DirectRefused
 from uniover_agent.ports.pc_direct import DirectUnavailable
 
 from .test_pc_direct import Lab, _Approvals
