@@ -165,7 +165,8 @@ internal static class IdentityProblems
             PermissionRules.ErrorTooMany => "Há permissões demais na lista.",
             PermissionRules.ErrorUnknown => "A lista tem uma permissão que não existe.",
             PermissionRules.ErrorNoModule => "Escolha ao menos um módulo (TV, Treino ou Controle do PC) para dar acesso.",
-            PermissionRules.ErrorMissingModule => "Uma permissão da TV precisa do módulo da TV na lista.",
+            PermissionRules.ErrorMissingTvModule => "Uma permissão da TV precisa do módulo da TV na lista.",
+            PermissionRules.ErrorMissingPcModule => "A tela do PC precisa do controle do PC na lista.",
             _ => "A lista de permissões é inválida.",
         }).Distinct().ToArray();
 

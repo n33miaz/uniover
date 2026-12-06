@@ -375,6 +375,45 @@ public sealed class IdentityPersistenceTests(PostgresFixture postgres) : IDispos
         }
     }
 
+    private const string MigrationBeforePcScreen = "20261120195822_AddOutboxAndPredatesModuleInvites";
+    private const string ScreenOnlyInviteId = "0192f1e4-0000-7000-8000-0000000000d1";
+    private const string PcAndScreenInviteId = "0192f1e4-0000-7000-8000-0000000000d2";
+
+    [Fact]
+    public async Task PcScreenMigration_RollsBack_EvenWithAnInviteThatHoldsOnlyTheScreen()
+    {
+        // Um convite só com a tela do PC não sobra vazio na volta (a restrição exige ao menos um item): ele sai, porque sem o
+        // módulo do PC já não concedia nada. Os demais perdem só a tela, e a concessão gravada da tela também sai.
+        var database = await MigratedDatabaseAsync();
+        await using (var conn = new NpgsqlConnection(database.OwnerConnection))
+        {
+            await conn.OpenAsync(Ct);
+            await Exec(conn, "INSERT INTO identity.users (id, email, display_name, password_hash, created_at, failed_login_count, role) "
+                + $"VALUES ('{InvitedGuestId}', 'alice@uniover.test', 'Alice', 'hash', now(), 0, 'guest')");
+            await Exec(conn, "INSERT INTO identity.user_grants (user_id, permission, granted_by, granted_at) "
+                + $"VALUES ('{InvitedGuestId}', 'module:pc', '{OwnerId}', now()), ('{InvitedGuestId}', 'pc:screen', '{OwnerId}', now())");
+            await Exec(conn, "INSERT INTO identity.guest_invites (id, token_hash, role, label, created_by, created_at, expires_at, permissions) VALUES "
+                + $"('{ScreenOnlyInviteId}', '\\x06'::bytea, 'guest', 'Só a tela', '{OwnerId}', now(), now(), ARRAY['pc:screen']::text[]), "
+                + $"('{PcAndScreenInviteId}', '\\x07'::bytea, 'guest', 'PC e tela', '{OwnerId}', now(), now(), ARRAY['module:pc','pc:screen']::text[])");
+        }
+
+        await using (var context = IdentityApp.CreateContext(database.OwnerConnection))
+        {
+            await context.GetService<IMigrator>().MigrateAsync(MigrationBeforePcScreen, Ct);
+        }
+
+        (await QueryAsync(database.OwnerConnection, "SELECT id::text || '=' || array_to_string(permissions, ',') FROM identity.guest_invites"))
+            .Should().Equal($"{PcAndScreenInviteId}=module:pc");
+        (await QueryAsync(database.OwnerConnection, $"SELECT permission FROM identity.user_grants WHERE user_id = '{InvitedGuestId}'"))
+            .Should().Equal("module:pc");
+
+        // E a ida de novo continua funcionando sobre o que sobrou.
+        await using (var context = IdentityApp.CreateContext(database.OwnerConnection))
+        {
+            await context.Database.MigrateAsync(Ct);
+        }
+    }
+
     [Fact]
     public async Task ModelAndMigrations_AgreeOnTheNewTablesAndColumns_SoNoPendingChangeIsLeftBehind()
     {

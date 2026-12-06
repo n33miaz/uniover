@@ -115,7 +115,7 @@ public class PermissionRulesTests
 
         result.IsValid.Should().BeFalse();
         result.Permissions.Should().BeEmpty();
-        result.Errors.Should().Contain(PermissionRules.ErrorMissingModule);
+        result.Errors.Should().Contain(PermissionRules.ErrorMissingTvModule);
     }
 
     [Theory]
@@ -162,7 +162,57 @@ public class PermissionRulesTests
 
         var withoutModule = PermissionRules.Validate(["module:tv", "pc:screen"]);
         withoutModule.IsValid.Should().BeFalse();
-        withoutModule.Errors.Should().Equal(PermissionRules.ErrorMissingModule);
+        withoutModule.Errors.Should().Equal(PermissionRules.ErrorMissingPcModule);
+    }
+
+    [Fact]
+    public void Validate_ReportsEachMissingModuleWithItsOwnCode()
+    {
+        PermissionRules.Validate(["module:training", "tv:power", "pc:screen"]).Errors
+            .Should().BeEquivalentTo([PermissionRules.ErrorMissingTvModule, PermissionRules.ErrorMissingPcModule]);
+    }
+
+    [Fact]
+    public void ValidateEdit_DropsTheStoredScreen_WhenTheRequestTurnsThePcModuleOff()
+    {
+        var result = PermissionRules.ValidateEdit(["module:tv", "pc:screen"], ["module:tv", "module:pc", "pc:screen"]);
+
+        result.IsValid.Should().BeTrue();
+        result.Permissions.Should().Equal("module:tv");
+    }
+
+    [Fact]
+    public void ValidateEdit_StillRefusesTheScreenWithoutThePcModule_WhenItIsNotStored()
+    {
+        PermissionRules.ValidateEdit(["module:tv", "pc:screen"], ["module:tv"]).Errors
+            .Should().Equal(PermissionRules.ErrorMissingPcModule);
+    }
+
+    [Fact]
+    public void ValidateEdit_StillRefusesAStoredTvActionWithoutTheTvModule()
+    {
+        // Toda página publicada conhece as ações da TV e as desliga com o módulo: só a tela do PC tem a tolerância.
+        PermissionRules.ValidateEdit(["module:training", "tv:power"], ["module:tv", "tv:power"]).Errors
+            .Should().Equal(PermissionRules.ErrorMissingTvModule);
+    }
+
+    [Fact]
+    public void ValidateEdit_KeepsTheOtherRules()
+    {
+        PermissionRules.ValidateEdit(null, []).Errors.Should().Equal(PermissionRules.ErrorRequired);
+        PermissionRules.ValidateEdit(["pc:screen"], ["module:pc", "pc:screen"]).Errors.Should().Equal(PermissionRules.ErrorNoModule);
+        PermissionRules.ValidateEdit(["module:tv", "pc:screen", "nao-existe"], ["pc:screen"]).Errors
+            .Should().Equal(PermissionRules.ErrorUnknown);
+    }
+
+    [Fact]
+    public void MayBeRevocationFromOlderPage_OnlyForAMissingPcModule()
+    {
+        PermissionRules.MayBeRevocationFromOlderPage(PermissionRules.Validate(["module:tv", "pc:screen"])).Should().BeTrue();
+        PermissionRules.MayBeRevocationFromOlderPage(PermissionRules.Validate(["pc:screen"])).Should().BeFalse();
+        PermissionRules.MayBeRevocationFromOlderPage(PermissionRules.Validate(["module:training", "tv:power"])).Should().BeFalse();
+        PermissionRules.MayBeRevocationFromOlderPage(PermissionRules.Validate(["module:tv", "pc:screen", "nao-existe"])).Should().BeFalse();
+        PermissionRules.MayBeRevocationFromOlderPage(PermissionRules.Validate([])).Should().BeFalse();
     }
 
     [Fact]
