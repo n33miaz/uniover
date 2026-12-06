@@ -37,6 +37,8 @@ _ADMINS: Final = "S-1-5-32-544"
 _SYSTEM: Final = "S-1-5-18"
 _TRUSTED_INSTALLER: Final = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 _EVERYONE: Final = "S-1-1-0"
+# OWNER RIGHTS: a regra só vale para quem é dono do objeto, então só é segura com dono confiável.
+_OWNER_RIGHTS: Final = "S-1-3-4"
 _GENERIC_ALL: Final = 0x10000000
 # Numa pasta acima, só o que deixa trocar o que já está dentro dela: apagar dentro, apagar, trocar a
 # ACL ou o dono (e os genéricos). Criar uma pasta nova ao lado não troca nada (a raiz do disco dá
@@ -125,6 +127,8 @@ def script_refusal(script: Path) -> str | None:
         if security.owner not in trusted:
             return f"'{path}' tem como dono outra conta ({security.owner})"
         for sid, mask in security.grants:
+            if sid == _OWNER_RIGHTS and security.owner in trusted:
+                continue
             if sid not in trusted and mask & rights:
                 return f"'{path}' pode ser alterada por {sid} (direitos {mask:#x})"
     return None
