@@ -33,13 +33,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
       </button>
       @if (opened()) {
         <aside class="tour ui-card" [attr.aria-label]="heading()">
-          <p role="status">{{ steps()[step()] }}</p>
+          <p role="status">{{ steps()[currentStep()] }}</p>
           <div class="actions">
             <button type="button" class="secondary ui-btn" (click)="close()">
               <span i18n="@@tour.close">Fechar</span>
             </button>
             <button type="button" class="primary ui-btn" (click)="next()">
-              @if (step() < steps().length - 1) {
+              @if (currentStep() < steps().length - 1) {
                 <span i18n="@@tour.next">Próximo</span>
               } @else {
                 <span i18n="@@tour.done">Entendi</span>
@@ -90,16 +90,20 @@ export class QuickTour {
     const account = this.account.id();
     return account === null ? null : `uniover.quick-tour.${account}.${this.tourId()}`;
   });
+  private readonly hasSteps = computed(() => this.steps().length > 0);
 
   protected readonly opened = signal(false);
   protected readonly available = signal(false);
   protected readonly step = signal(0);
+  protected readonly currentStep = computed(() =>
+    Math.min(this.step(), Math.max(0, this.steps().length - 1)),
+  );
   private readonly seen = new Map<string, number>();
 
   constructor() {
     effect(() => {
       const key = this.key();
-      const hasSteps = this.steps().length > 0;
+      const hasSteps = this.hasSteps();
       const days = this.days();
       untracked(() => {
         if (key === null || !hasSteps || days <= 0) {
@@ -130,8 +134,9 @@ export class QuickTour {
   }
 
   protected next(): void {
-    if (this.step() === this.steps().length - 1) this.close();
-    else this.step.update((step) => step + 1);
+    const current = this.currentStep();
+    if (current >= this.steps().length - 1) this.close();
+    else this.step.set(current + 1);
   }
 
   protected close(): void {

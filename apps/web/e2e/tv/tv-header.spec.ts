@@ -1374,21 +1374,46 @@ test.describe('folha de desligar', () => {
 });
 
 test.describe('aviso passageiro', () => {
-  /** Amostra, quadro a quadro, o aviso: se existe, com que classes e quantas animações rodam nele. */
+  /** Observa a saída do aviso sem depender do quadro em que o executor olha: se recebeu a classe, se animou e se saiu. */
   async function watchToastLeave(page: Page) {
     return page.evaluate(async () => {
-      document.querySelector<HTMLElement>('header button[aria-label="Mais opções"]')!.click();
+      const target = document.querySelector<HTMLElement>('.toast');
       let sawLeaveClass = false;
       let sawAnimation = false;
-      const start = performance.now();
-      while (performance.now() - start < 3000) {
-        const toast = document.querySelector('.toast');
-        if (!toast) return { sawLeaveClass, sawAnimation, removed: true };
-        if (toast.classList.contains('toast-leave')) sawLeaveClass = true;
-        if (toast.getAnimations().length > 0) sawAnimation = true;
-        await new Promise((resolve) => requestAnimationFrame(resolve));
+      const sample = (el: Element | null) => {
+        if (!el) return;
+        if (el.classList.contains('toast-leave')) {
+          sawLeaveClass = true;
+          if (el.getAnimations().length > 0) sawAnimation = true;
+        }
+      };
+      const onAnimStart = () => {
+        sawAnimation = true;
+      };
+      target?.addEventListener('animationstart', onAnimStart);
+      const observer = new MutationObserver(() =>
+        sample(document.querySelector('.toast') ?? target),
+      );
+      if (target) {
+        observer.observe(target, { attributes: true, attributeFilter: ['class'] });
       }
-      return { sawLeaveClass, sawAnimation, removed: false };
+      document.querySelector<HTMLElement>('header button[aria-label="Mais opções"]')!.click();
+      try {
+        const start = performance.now();
+        while (performance.now() - start < 3000) {
+          const toast = document.querySelector('.toast');
+          if (!toast) {
+            sample(target);
+            return { sawLeaveClass, sawAnimation, removed: true };
+          }
+          sample(toast);
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        return { sawLeaveClass, sawAnimation, removed: false };
+      } finally {
+        observer.disconnect();
+        target?.removeEventListener('animationstart', onAnimStart);
+      }
     });
   }
 

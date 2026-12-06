@@ -148,7 +148,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(page).toHaveURL(/\/pc\/tela$/);
     await expect(tabs(page).locator('[aria-current="page"]')).toHaveText('Tela');
     const tour = page.getByRole('complementary', { name: 'Como usar a tela do PC' });
-    await expect(tour).toContainText('Conectar o PC');
+    await expect(tour).toContainText('Seu computador já está conectado');
     await tour.getByRole('button', { name: 'Próximo' }).click();
     await tour.getByRole('button', { name: 'Próximo' }).click();
     await expect(tour).toContainText('aprovar este aparelho no PC');
@@ -170,7 +170,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     await page.goto('/pc/tela');
     const info = page.getByRole('button', { name: 'Como usar a tela do PC' });
     const tour = page.getByRole('complementary', { name: 'Como usar a tela do PC' });
-    await expect(tour).toContainText('Conectar o PC');
+    await expect(tour).toContainText('Seu computador já está conectado');
     await tour.getByRole('button', { name: 'Próximo' }).click();
     await expect(tour).toContainText('Toque direto');
     await tour.getByRole('button', { name: 'Próximo' }).click();
@@ -182,7 +182,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(info).toHaveAttribute('aria-expanded', 'false');
     await expect(tour).toHaveCount(0);
     await info.click();
-    await expect(tour).toContainText('Conectar o PC');
+    await expect(tour).toContainText('Seu computador já está conectado');
 
     await page.evaluate((account) => {
       const firstVisit = Date.now() - 31 * 24 * 60 * 60 * 1000;

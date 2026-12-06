@@ -102,9 +102,7 @@ describe('QuickTour', () => {
     const { root } = setup();
 
     expect(root.querySelector('[role="status"]')?.textContent?.trim()).toBe('Primeiro passo');
-    expect(root.querySelector('aside')?.getAttribute('aria-label')).toBe(
-      'Como usar a tela do PC',
-    );
+    expect(root.querySelector('aside')?.getAttribute('aria-label')).toBe('Como usar a tela do PC');
   });
 
   it('segue disponível em memória quando o armazenamento local falha', () => {
@@ -120,5 +118,39 @@ describe('QuickTour', () => {
     fixture.detectChanges();
     expect(root.querySelector('.tour')).toBeNull();
     expect(root.querySelector('.info')).not.toBeNull();
+  });
+
+  it('keeps the tour open and on the current step when step copy updates', () => {
+    const { fixture, root } = setup({
+      steps: ['Step 1 disconnected', 'Step 2 controls', 'Step 3 permissions'],
+    });
+    const tour = () => root.querySelector<HTMLElement>('.tour');
+
+    expect(tour()?.textContent).toContain('Step 1 disconnected');
+
+    fixture.componentRef.setInput('steps', [
+      'Step 1 connected',
+      'Step 2 controls',
+      'Step 3 permissions',
+    ]);
+    fixture.detectChanges();
+    expect(tour()?.textContent).toContain('Step 1 connected');
+
+    root.querySelector<HTMLButtonElement>('.actions .primary')!.click();
+    fixture.detectChanges();
+    expect(tour()?.textContent).toContain('Step 2 controls');
+
+    fixture.componentRef.setInput('steps', [
+      'Step 1 disconnected',
+      'Step 2 controls',
+      'Step 3 permissions',
+    ]);
+    fixture.detectChanges();
+    expect(tour()?.textContent).toContain('Step 2 controls');
+
+    fixture.componentRef.setInput('steps', ['Only step']);
+    fixture.detectChanges();
+    expect(tour()?.textContent).toContain('Only step');
+    expect(root.querySelector('.actions .primary')?.textContent).toContain('Entendi');
   });
 });

@@ -275,9 +275,16 @@ describe('Tela do PC (página)', () => {
     expect(connected).not.toContain('primeiro computador');
     TestBed.resetTestingModule();
     localStorage.removeItem('uniover.quick-tour.conta-1.pc-screen');
-    const alone = tourText(setup({ connected: false }).root);
-    expect(alone).toContain('Para conectar seu primeiro computador, use Conectar o PC');
-    expect(alone).not.toContain('já está conectado');
+    const alone = setup({ connected: false });
+    expect(tourText(alone.root)).toContain(
+      'Para conectar seu primeiro computador, use Conectar o PC',
+    );
+    expect(tourText(alone.root)).not.toContain('já está conectado');
+
+    alone.parent.set('sessao-pc');
+    alone.fixture.detectChanges();
+    expect(alone.root.querySelector('app-quick-tour .tour')).not.toBeNull();
+    expect(tourText(alone.root)).toContain('já está conectado');
   });
 
   it('keeps the guide hidden for a guest with the PC control but not the screen permission', () => {
