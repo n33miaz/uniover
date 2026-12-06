@@ -1,6 +1,8 @@
 """Bordas do rastro das execuções: arquivo ausente, estragado, truncado e dono antigo."""
 
 import json
+import logging
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -210,3 +212,75 @@ def test_an_owner_file_corrupted_after_the_claim_does_not_raise(tmp_path: Path) 
     (tmp_path / OWNER_FILE).write_bytes(b"\xff\xfe\x00 lixo")
     run.end("pedido_do_dono")  # o módulo promete que nada aqui levanta erro
     run.flush(timeout=5)
+
+
+def test_a_refused_read_while_loading_is_treated_as_no_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = state(tmp_path)
+
+    def refuse() -> dict[str, object]:
+        raise PermissionError(13, "sharing violation")
+
+    monkeypatch.setattr(run, "_on_disk", refuse)
+    assert run._load() == {}
+
+
+def test_a_non_transient_replace_failure_is_logged_and_not_retried(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(_source: Path, _target: Path) -> None:
+        raise OSError(5, "input/output error")
+
+    run = RunState(tmp_path, pid=1, now=lambda: START, uptime=lambda: None, replace=broken)
+    with caplog.at_level(logging.WARNING):
+        assert run.begin("0.1.0") is None
+    run.flush(timeout=5)
+    assert not (tmp_path / STATE_FILE).exists()
+    assert list(tmp_path.glob("*.tmp")) == []
+    assert any("não consegui gravar" in record.message for record in caplog.records)
+
+
+def test_a_failed_cleanup_of_the_temporary_file_keeps_the_original_error_handled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(_source: Path, _target: Path) -> None:
+        raise OSError(5, "input/output error")
+
+    def refuse_unlink(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError(13, "cannot remove")
+
+    monkeypatch.setattr(Path, "unlink", refuse_unlink)
+    run = RunState(tmp_path, pid=1, now=lambda: START, uptime=lambda: None, replace=broken)
+    with caplog.at_level(logging.WARNING):
+        run.begin("0.1.0")
+    run.flush(timeout=5)
+    assert not (tmp_path / STATE_FILE).exists()
+    assert any("não consegui gravar" in record.message for record in caplog.records)
+
+
+def test_a_retry_gives_up_when_the_main_thread_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    class Gone:
+        def is_alive(self) -> bool:
+            return False
+
+    def locked(_source: Path, _target: Path) -> None:
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr(threading, "main_thread", Gone)
+    run = RunState(
+        tmp_path,
+        pid=1,
+        now=lambda: START,
+        uptime=lambda: None,
+        replace=locked,
+        sleep=lambda _seconds: None,
+        exit_retry_seconds=0.5,
+    )
+    with caplog.at_level(logging.WARNING):
+        run.begin("0.1.0")
+        run.flush(timeout=5)
+    assert not (tmp_path / STATE_FILE).exists()
+    assert any("arquivo preso por outro processo" in r.message for r in caplog.records)
