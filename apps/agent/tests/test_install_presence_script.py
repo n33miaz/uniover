@@ -690,7 +690,7 @@ Write-Output 'RESULT ok'
     [
         "S-1-5-32-547",  # Power Users
         "S-1-5-21-1000000001-1000000002-1000000003-1001",  # usuário local criado no PC
-        "S-1-15-3-1024-1-2-3",  # SID de capacidade: também fica de fora
+        "S-1-5-15-1-2-3",  # lembra S-1-15, mas é outra autoridade
     ],
 )
 def test_any_principal_outside_the_owners_counts_as_open(tmp_path: Path, sid: str) -> None:
@@ -698,6 +698,14 @@ def test_any_principal_outside_the_owners_counts_as_open(tmp_path: Path, sid: st
     folder.mkdir()
     run = run_harness(Layout(folder), ALLOWLIST_HARNESS, extra={"UNIOVER_TEST_SID": sid})
     assert run.calls == ["open:True"]
+
+
+@pytest.mark.parametrize("sid", ["S-1-15-3-1024-1-2-3", "S-1-15-2-1"])
+def test_a_capability_sid_does_not_count_as_open(tmp_path: Path, sid: str) -> None:
+    folder = tmp_path / "alvo"
+    folder.mkdir()
+    run = run_harness(Layout(folder), ALLOWLIST_HARNESS, extra={"UNIOVER_TEST_SID": sid})
+    assert run.calls == ["open:False"]
 
 
 # Um módulo de outro PowerShell que se diz dono do `Get-Acl` e quebra ao carregar, como os do
