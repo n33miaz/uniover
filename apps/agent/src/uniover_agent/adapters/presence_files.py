@@ -10,15 +10,19 @@ Em `%ProgramData%\UniOver\presence`, pasta que o passo com elevação cria com A
 - `logs\presence.log`: o registro do serviço (o serviço só escreve aqui).
 
 O arquivo de passagem (do processo do usuário para o passo com elevação) leva o mesmo blob cifrado,
-numa pasta nova, só do usuário, apagada logo depois.
+numa pasta nova, só do usuário, dos administradores e do SYSTEM, apagada logo depois.
 """
 
+import asyncio
 import ctypes
 import json
+import logging
 import os
 import re
+import secrets
 import sys
 import tempfile
+import time
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,6 +45,8 @@ _SLUG: Final = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _SLUG_MAX: Final = 64
 _TOKEN: Final = re.compile(r"^uo_prs_[A-Za-z0-9_-]{43}$")
 _MAX_TOKEN_FILE: Final = 4096
+_HANDOFF_PREFIX: Final = "uniover-presence-"
+_log = logging.getLogger(__name__)
 _TIMING_LIMITS: Final = {
     "report_seconds": (5.0, 300.0),
     "poll_seconds": (1.0, 60.0),
@@ -201,13 +207,109 @@ def read_token(data_dir: Path) -> str | None:
     return token if _TOKEN.match(token) else None
 
 
+class _SecurityAttributes(ctypes.Structure):
+    _fields_ = (
+        ("nLength", wintypes.DWORD),
+        ("lpSecurityDescriptor", ctypes.c_void_p),
+        ("bInheritHandle", wintypes.BOOL),
+    )
+
+
+def _security_api() -> tuple[Any, Any]:
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.LocalFree.argtypes = (ctypes.c_void_p,)
+    kernel.CreateDirectoryW.argtypes = (wintypes.LPCWSTR, ctypes.POINTER(_SecurityAttributes))
+    kernel.CreateDirectoryW.restype = wintypes.BOOL
+    advapi.OpenProcessToken.argtypes = (
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    )
+    advapi.GetTokenInformation.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    )
+    advapi.ConvertSidToStringSidW.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
+    advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p,
+    )
+    return advapi, kernel
+
+
+def _current_user_sid(advapi: Any, kernel: Any) -> str:
+    token = wintypes.HANDLE()
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x8, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        size = wintypes.DWORD(0)
+        advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))  # TokenUser
+        buffer = ctypes.create_string_buffer(size.value)
+        if not advapi.GetTokenInformation(token, 1, buffer, size, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(token)
+    # TOKEN_USER começa com o ponteiro do SID do usuário.
+    text = ctypes.c_void_p()
+    if not advapi.ConvertSidToStringSidW(ctypes.c_void_p.from_buffer(buffer), ctypes.byref(text)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.wstring_at(text.value or 0)
+    finally:
+        kernel.LocalFree(text)
+
+
+def _private_folder() -> Path:
+    """Pasta nova já nascida com ACL protegida: o usuário atual, administradores e SYSTEM.
+
+    A ACL vai na criação (não depois): sem herdar o que o `%TEMP%` dá a outros SIDs nem por um
+    instante, e com o SID do usuário em vez de OWNER RIGHTS, que o passo elevado não aceita."""
+    if sys.platform != "win32":
+        return Path(tempfile.mkdtemp(prefix=_HANDOFF_PREFIX))
+    advapi, kernel = _security_api()
+    user = _current_user_sid(advapi, kernel)
+    sddl = f"D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"
+    descriptor = ctypes.c_void_p()
+    if not advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl, 1, ctypes.byref(descriptor), None
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
+        folder = Path(tempfile.gettempdir()) / (_HANDOFF_PREFIX + secrets.token_hex(16))
+        if not kernel.CreateDirectoryW(str(folder), ctypes.byref(attributes)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return folder
+    finally:
+        kernel.LocalFree(descriptor)
+
+
+def _in_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+@dataclass(frozen=True, slots=True)
 class TempHandoffStore:
-    """Implementa `HandoffStore`: uma pasta nova em `%TEMP%` (só do usuário e dos administradores,
-    pela ACL do perfil) com um arquivo só, apagados um a um depois do passo elevado."""
+    """Implementa `HandoffStore`: uma pasta nova em `%TEMP%` (só do usuário, dos administradores e
+    do SYSTEM) com um arquivo só, apagados um a um depois do passo elevado."""
+
+    unlink_attempts: int = 10
+    unlink_pause_seconds: float = 0.05
 
     def write(self, blob: bytes) -> Path:
-        folder = Path(tempfile.mkdtemp(prefix="uniover-presence-"))
-        path = folder / "handoff.bin"
+        path = _private_folder() / "handoff.bin"
         try:
             path.write_bytes(blob)
         except BaseException:
@@ -217,9 +319,32 @@ class TempHandoffStore:
         return path
 
     def discard(self, path: Path) -> None:
-        path.unlink(missing_ok=True)
+        # Nunca levanta: a instalação já terminou (bem ou mal) e um antivírus segurando o arquivo
+        # não pode mudar o resultado dela.
+        if not self._unlink(path):
+            return
         try:
             path.parent.rmdir()
         except OSError:
             # Pasta com algo inesperado: fica (nunca se apaga o que não foi criado aqui).
             return
+
+    def _unlink(self, path: Path) -> bool:
+        # Dentro do laço de eventos nunca dorme (travaria o agente): as tentativas vêm seguidas.
+        pause = not _in_event_loop()
+        error: OSError | None = None
+        for attempt in range(1, self.unlink_attempts + 1):
+            try:
+                path.unlink(missing_ok=True)
+            except PermissionError as exc:
+                # Antivírus ou indexador com o arquivo aberto: costuma soltar logo.
+                error = exc
+                if pause and attempt < self.unlink_attempts:
+                    time.sleep(self.unlink_pause_seconds * attempt)
+            except OSError as exc:
+                error = exc
+                break
+            else:
+                return True
+        _log.warning("não consegui apagar a passagem do token (%s)", type(error).__name__)
+        return False

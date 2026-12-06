@@ -8,6 +8,7 @@ mover, guardar, devolver e apagar rodam como no PC.
 import os
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -129,22 +130,26 @@ Write-Output 'RESULT ok'
 """
 
 # A conferência dos argumentos de verdade, com a fonte, o `uv` e a passagem numa pasta do teste.
-# `UNIOVER_TEST_PROTECT` tira a herança de um caminho (só o usuário, administradores e SYSTEM);
+# `UNIOVER_TEST_PROTECT` troca a ACL de um caminho por uma só do usuário, administradores e SYSTEM
+# (sem a herança e sem o OWNER RIGHTS que o Python põe nas pastas temporárias do pytest);
 # `UNIOVER_TEST_OPEN` abre outro a "Usuários autenticados: modificar", como uma pasta escolhida na
-# raiz de um disco herda.
+# raiz de um disco herda; `UNIOVER_TEST_READ` deixa "Usuários autenticados" lerem outro.
+# `UNIOVER_TEST_HANDOFF` troca a passagem por uma gravada pelo agente.
 ARGS_HARNESS = r"""
 $ErrorActionPreference = 'Stop'
 $root = $env:UNIOVER_TEST_ROOT
+$handoff = $env:UNIOVER_TEST_HANDOFF
+if (-not $handoff) { $handoff = Join-Path $root 'handoff.bin' }
 $arguments = @{
     Action = 'install'; Source = (Join-Path $root 'source'); Uv = (Join-Path $root 'uv\uv.exe')
-    Handoff = (Join-Path $root 'handoff.bin'); AgentId = 'sala-pc'; ApiUrl = $env:UNIOVER_TEST_API
+    Handoff = $handoff; AgentId = 'sala-pc'; ApiUrl = $env:UNIOVER_TEST_API
     AllowInsecure = $true
 }
 . $env:UNIOVER_TEST_SCRIPT @arguments
 $Rule = 'System.Security.AccessControl.FileSystemAccessRule'
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
 if ($env:UNIOVER_TEST_PROTECT) {
-    $acl = Get-Acl -LiteralPath $env:UNIOVER_TEST_PROTECT
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true, $false)
     foreach ($sid in @($me, $AdminsSid, $SystemSid)) {
         $acl.AddAccessRule((New-Rule $sid 'FullControl'))
@@ -156,6 +161,12 @@ if ($env:UNIOVER_TEST_OPEN) {
     $everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-11')
     $acl.AddAccessRule((New-Object $Rule($everyone, 'Modify', 'Allow')))
     (Get-Item -LiteralPath $env:UNIOVER_TEST_OPEN -Force).SetAccessControl($acl)
+}
+if ($env:UNIOVER_TEST_READ) {
+    $acl = Get-Acl -LiteralPath $env:UNIOVER_TEST_READ
+    $everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-11')
+    $acl.AddAccessRule((New-Object $Rule($everyone, 'ReadData', 'Allow')))
+    (Get-Item -LiteralPath $env:UNIOVER_TEST_READ -Force).SetAccessControl($acl)
 }
 # As pastas acima da do teste herdam da raiz do disco e nao sao do teste: a subida para nela.
 function Get-InputAncestors([string]$Path) {
@@ -491,6 +502,33 @@ def test_a_protected_input_inside_a_folder_others_can_swap_is_refused(
     assert result == f"failed: '{path}' pode ser trocada por outros usuarios deste PC"
 
 
+def test_a_handoff_other_users_can_read_is_refused(inputs: Layout) -> None:
+    # O blob é DPAPI de máquina: quem consegue lê-lo, decifra o token de presença.
+    path = inputs.root / "handoff.bin"
+    result = check_arguments(inputs, UNIOVER_TEST_READ=str(path))
+    assert result == f"failed: '{path}' pode ser lida por outros usuarios deste PC"
+
+
+def test_agent_code_other_users_can_read_is_still_accepted(inputs: Layout) -> None:
+    path = inputs.root / "source" / "src" / "uniover_agent" / "main.py"
+    assert check_arguments(inputs, UNIOVER_TEST_READ=str(path)) == "ok"
+
+
+def test_a_handoff_written_by_the_agent_passes_the_elevated_check(
+    inputs: Layout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from uniover_agent.adapters.presence_files import TempHandoffStore  # noqa: PLC0415
+
+    monkeypatch.setattr(tempfile, "tempdir", str(inputs.root))
+    store = TempHandoffStore()
+    handoff = store.write(b"sealed")
+    try:
+        result = check_arguments(inputs, UNIOVER_TEST_HANDOFF=str(handoff))
+    finally:
+        store.discard(handoff)
+    assert result == "ok"
+
+
 def test_a_link_inside_the_agent_code_is_refused(inputs: Layout) -> None:
     outside = inputs.root / "fora"
     outside.mkdir()
@@ -524,21 +562,22 @@ foreach ($sid in @($me, $AdminsSid, $SystemSid)) {
     $acl.AddAccessRule((New-Rule $sid 'FullControl'))
 }
 (Get-Item -LiteralPath $path -Force).SetAccessControl($acl)
-Write-Output ("CALL protected:" + (Test-BroadAccess $path $WriteRights))
+$owners = @($TrustedOwners) + $me.Value
+Write-Output ("CALL protected:" + (Test-BroadAccess $path $WriteRights $owners))
 $users = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-11')
 $inherit = 'ContainerInherit, ObjectInherit'
 $inheritOnly = New-Object $Rule($users, 'Modify', $inherit, 'InheritOnly', 'Allow')
 $acl.AddAccessRule($inheritOnly)
 (Get-Item -LiteralPath $path -Force).SetAccessControl($acl)
-Write-Output ("CALL inherit-only:" + (Test-BroadAccess $path $WriteRights))
+Write-Output ("CALL inherit-only:" + (Test-BroadAccess $path $WriteRights $owners))
 $create = New-Object $Rule($users, 'CreateDirectories', 'Allow')
 $acl.AddAccessRule($create)
 (Get-Item -LiteralPath $path -Force).SetAccessControl($acl)
-Write-Output ("CALL create-write:" + (Test-BroadAccess $path $WriteRights))
-Write-Output ("CALL create-swap:" + (Test-BroadAccess $path $SwapRights))
+Write-Output ("CALL create-write:" + (Test-BroadAccess $path $WriteRights $owners))
+Write-Output ("CALL create-swap:" + (Test-BroadAccess $path $SwapRights $owners))
 $acl.AddAccessRule((New-Object $Rule($users, 'Modify', 'Allow')))
 (Get-Item -LiteralPath $path -Force).SetAccessControl($acl)
-Write-Output ("CALL open:" + (Test-BroadAccess $path $SwapRights))
+Write-Output ("CALL open:" + (Test-BroadAccess $path $SwapRights $owners))
 Write-Output 'RESULT ok'
 """
 
@@ -556,6 +595,78 @@ def test_only_effective_rules_of_broad_groups_count_as_open(tmp_path: Path) -> N
         "create-swap:False",
         "open:True",
     ]
+
+
+# Pasta só do usuário, administradores e SYSTEM, mais "modificar" para `UNIOVER_TEST_SID`.
+ALLOWLIST_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+. $env:UNIOVER_TEST_SCRIPT -Action install
+$path = $env:UNIOVER_TEST_ROOT
+$acl = Get-Acl -LiteralPath $path
+$acl.SetAccessRuleProtection($true, $false)
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+foreach ($sid in @($me, $AdminsSid, $SystemSid)) {
+    $acl.AddAccessRule((New-Rule $sid 'FullControl'))
+}
+$other = New-Object System.Security.Principal.SecurityIdentifier($env:UNIOVER_TEST_SID)
+$Rule = 'System.Security.AccessControl.FileSystemAccessRule'
+$acl.AddAccessRule((New-Object $Rule($other, 'Modify', 'Allow')))
+(Get-Item -LiteralPath $path -Force).SetAccessControl($acl)
+$owners = @($TrustedOwners) + $me.Value
+Write-Output ("CALL open:" + (Test-BroadAccess $path $SwapRights $owners))
+Write-Output 'RESULT ok'
+"""
+
+
+@pytest.mark.parametrize(
+    "sid",
+    [
+        "S-1-5-32-547",  # Power Users
+        "S-1-5-21-1000000001-1000000002-1000000003-1001",  # usuário local criado no PC
+        "S-1-15-3-1024-1-2-3",  # SID de capacidade: também fica de fora
+    ],
+)
+def test_any_principal_outside_the_owners_counts_as_open(tmp_path: Path, sid: str) -> None:
+    folder = tmp_path / "alvo"
+    folder.mkdir()
+    run = run_harness(Layout(folder), ALLOWLIST_HARNESS, extra={"UNIOVER_TEST_SID": sid})
+    assert run.calls == ["open:True"]
+
+
+# Um módulo de outro PowerShell que se diz dono do `Get-Acl` e quebra ao carregar, como os do
+# PowerShell 7 no Windows PowerShell 5.1.
+FOREIGN_MODULE = """@{
+    ModuleVersion = '7.0.0.0'
+    RootModule = 'Microsoft.PowerShell.Security.psm1'
+    FunctionsToExport = @('Get-Acl', 'Set-Acl')
+}
+"""
+
+MODULES_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+. $env:UNIOVER_TEST_SCRIPT -Action install
+try {
+    Get-Acl -LiteralPath $env:UNIOVER_TEST_ROOT | Out-Null
+    $result = 'ok'
+} catch {
+    $result = 'failed: ' + $_.Exception.Message
+}
+Write-Output ('CALL ' + $env:PSModulePath)
+Write-Output "RESULT $result"
+"""
+
+
+def test_the_module_path_of_a_calling_powershell_7_is_ignored(tmp_path: Path) -> None:
+    modules = tmp_path / "pwsh-modules"
+    security = modules / "Microsoft.PowerShell.Security"
+    security.mkdir(parents=True)
+    (security / "Microsoft.PowerShell.Security.psd1").write_text(FOREIGN_MODULE, encoding="ascii")
+    (security / "Microsoft.PowerShell.Security.psm1").write_text(
+        "throw 'modulo de outro PowerShell'\n", encoding="ascii"
+    )
+    run = run_harness(Layout(tmp_path), MODULES_HARNESS, extra={"PSModulePath": str(modules)})
+    assert run.result == "ok"
+    assert str(modules) not in run.calls[0]
 
 
 def test_a_service_that_stops_with_an_error_is_restarted(tmp_path: Path) -> None:
