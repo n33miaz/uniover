@@ -122,12 +122,18 @@ function setup({
   authorized = true,
   screenAvailable = true,
   guest,
-}: { authorized?: boolean; screenAvailable?: boolean; guest?: GuestAccess } = {}) {
+  connected = true,
+}: {
+  authorized?: boolean;
+  screenAvailable?: boolean;
+  guest?: GuestAccess;
+  connected?: boolean;
+} = {}) {
   const allowed = signal(authorized && screenAvailable);
   const accountCanView = signal(authorized);
   const accountId = signal<string | null>('conta-1');
   const touchOn = signal(false);
-  const parent = signal<string | null>('sessao-pc');
+  const parent = signal<string | null>(connected ? 'sessao-pc' : null);
   const direct = {
     pcSessionId: parent,
     pcOfferRefusal: signal<ReturnType<DirectChannel['pcOfferRefusal']>>(null),
@@ -246,7 +252,8 @@ describe('Tela do PC (página)', () => {
       fixture.detectChanges();
     };
 
-    expect(tour()).toContain('Conectar o PC');
+    expect(tour()).toContain('já está conectado');
+    expect(tour()).not.toContain('Conectar o PC');
     expect(tour()).toContain('Ver a tela');
     next();
     expect(tour()).toContain('Toque direto');
@@ -257,6 +264,20 @@ describe('Tela do PC (página)', () => {
     expect(root.querySelector('app-quick-tour .info')).toBeTruthy();
     expect(localStorage.getItem('uniover.quick-tour.conta-1.pc-screen')).not.toBeNull();
     expect(action().disabled).toBe(false);
+  });
+
+  it('tells the first step to connect a computer only while none is connected', () => {
+    const tourText = (root: HTMLElement) =>
+      root.querySelector('app-quick-tour .tour')?.textContent ?? '';
+    const connected = tourText(setup().root);
+    expect(connected).toContain('já está conectado');
+    expect(connected).toContain('aprove este aparelho');
+    expect(connected).not.toContain('primeiro computador');
+    TestBed.resetTestingModule();
+    localStorage.removeItem('uniover.quick-tour.conta-1.pc-screen');
+    const alone = tourText(setup({ connected: false }).root);
+    expect(alone).toContain('Para conectar seu primeiro computador, use Conectar o PC');
+    expect(alone).not.toContain('já está conectado');
   });
 
   it('keeps the guide hidden for a guest with the PC control but not the screen permission', () => {
