@@ -72,6 +72,8 @@ export class PairSheet {
   /** A lista não carregou: nada de aprovar às cegas (uma TV sem as pessoas certas é um passo manual de volta). */
   protected readonly peopleFailed = signal(false);
   protected readonly members = signal<readonly string[]>([]);
+  /** Se o PC não controla TV: esconde o bloco da TV e envia createTv=false. */
+  protected readonly createTv = signal(true);
   protected readonly busy = signal(false);
   /** A folha já está descendo: nada mais vale (nem aprovar, nem recusar, nem cancelar de novo). */
   protected readonly leaving = signal(false);
@@ -81,15 +83,15 @@ export class PairSheet {
   protected readonly normalized = computed(() => normalizeCode(this.code()));
   protected readonly nameValid = computed(() => isValidDeviceName(this.name()));
   protected readonly nicknameValid = computed(() => isValidTvNickname(this.nickname()));
+  protected readonly showTvFields = computed(() => this.createTv());
   protected readonly canApprove = computed(
     () =>
       this.online() &&
       !this.busy() &&
       !this.leaving() &&
-      this.people() !== null &&
       this.normalized() !== null &&
       this.nameValid() &&
-      this.nicknameValid(),
+      (!this.showTvFields() || (this.people() !== null && this.nicknameValid())),
   );
   protected readonly canDeny = computed(
     () => this.online() && !this.busy() && !this.leaving() && this.normalized() !== null,
@@ -137,6 +139,11 @@ export class PairSheet {
     this.error.set(null);
   }
 
+  protected onNoTvChange(event: Event): void {
+    this.createTv.set(!(event.target as HTMLInputElement).checked);
+    this.error.set(null);
+  }
+
   protected cancel(event?: Event): void {
     event?.preventDefault(); // quem tira a folha do DOM é a página; evita o fechamento duplo do navegador
     if (!this.busy()) this.leave(() => this.closed.emit());
@@ -150,9 +157,13 @@ export class PairSheet {
     this.error.set(null);
     const name = this.name().trim() || null;
     // O apelido que o administrador deu à TV; em branco, a API a chama de "TV". O nome do computador nunca vira o da TV.
-    const tvName = this.nickname().trim() || null;
+    const tvName = this.showTvFields() ? this.nickname().trim() || null : null;
     try {
-      await this.api.approve(code, name, tvName, this.members());
+      if (this.createTv()) {
+        await this.api.approve(code, name, tvName, this.members());
+      } else {
+        await this.api.approve(code, name, null, [], false);
+      }
       this.leave(() => this.done.emit({ kind: 'approved', name }));
     } catch (error) {
       this.error.set(this.approveError(error));
