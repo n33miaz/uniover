@@ -227,15 +227,12 @@ internal sealed partial class PcRtcHandler(
         {
             var token = NewToken();
             using var pending = answers.Expect(target.Slug, session.Id);
-            var maxLifetime = (int)Math.Min(lifetime.TotalSeconds, (isScreen ? ScreenMaxLifetime : MaxLifetime).TotalSeconds);
-            // Sem o escopo da TV a oferta é a de sempre (sem o campo): é a única que um agente anterior entende.
-            var scopes = granted == PcRtcScopes.Pc ? null : PcRtcScopeNames.ToWire(granted);
+            var maxLifetime = MaxLifetimeSeconds(lifetime, isScreen);
+            var scopes = PcRtcOfferScopes.OfferWireScopes(granted);
             // Quem sabe reconciliar (reconectar depois de a API reiniciar) leva um bilhete assinado pela API, que o agente só guarda e devolve; o
             // esquema da oferta de um agente anterior é fechado, então o campo nem sai para ele. Sem a sessão de login não há bilhete (a API
             // não teria como saber se ela ainda vale): o canal, se sobreviver a uma reinicialização, é reaberto pelo app.
-            var reconcilable = !isScreen && tickets is not null
-                && sessionFamily is not null
-                && target.Capabilities.Contains(PcMessages.RtcReconcileCapability, StringComparer.Ordinal);
+            var reconcilable = PcRtcOfferScopes.IsReconcilable(isScreen, tickets is not null, sessionFamily, target.Capabilities);
             var issuedAt = time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
             var ticket = reconcilable
                 ? tickets!.Issue(new PcRtcTicketClaims(
@@ -284,7 +281,7 @@ internal sealed partial class PcRtcHandler(
                     // não o sabia); refazemos a oferta apenas para a TV. O mesmo SDP serve: o agente recusa pelo aparelho ANTES de criar o par,
                     // então nada ficou negociado. Só quando a oferta tinha o PC E a TV: a oferta só da TV não passa pela aprovação do aparelho,
                     // e um código desses vindo dela é do agente, não de algo a refazer (e não pode entrar em laço).
-                    if (granted.HasFlag(PcRtcScopes.Pc) && granted.HasFlag(PcRtcScopes.Tv))
+                    if (PcRtcOfferScopes.RetriesAsTvOnly(granted))
                     {
                         return await OfferAsync(
                             userId, isOwner, sessionFamily, lifetime,
@@ -386,6 +383,10 @@ internal sealed partial class PcRtcHandler(
             throw;
         }
     }
+
+    /// <summary>A vida do canal em segundos: o que resta do token de acesso, limitado pelo teto do tipo de canal.</summary>
+    internal static int MaxLifetimeSeconds(TimeSpan lifetime, bool isScreen) =>
+        (int)Math.Min(lifetime.TotalSeconds, (isScreen ? ScreenMaxLifetime : MaxLifetime).TotalSeconds);
 
     /// <summary>A oferta da tela que a validação do pedido recusou, antes de chegar a <see cref="OfferAsync"/>.</summary>
     public void NoteInvalidOffer(PcRtcOfferRequest? request)

@@ -74,6 +74,20 @@ internal static class PcRtcOfferScopes
         targetSlug is null || string.Equals(pcSlug, targetSlug, StringComparison.Ordinal);
 
     public static PcRtcScopes PcGrant(bool isScreen) => isScreen ? PcRtcScopes.Screen : PcRtcScopes.Pc;
+
+    /// <summary>Sem o escopo da TV a oferta é a de sempre (sem o campo): é a única que um agente anterior entende.</summary>
+    public static string[]? OfferWireScopes(PcRtcScopes granted) =>
+        granted == PcRtcScopes.Pc ? null : PcRtcScopeNames.ToWire(granted);
+
+    /// <summary>A recusa do aparelho só se refaz para a TV quando a oferta tinha o PC E a TV; só a TV não passa pela aprovação do aparelho.</summary>
+    public static bool RetriesAsTvOnly(PcRtcScopes granted) =>
+        granted.HasFlag(PcRtcScopes.Pc) && granted.HasFlag(PcRtcScopes.Tv);
+
+    /// <summary>Só o canal do PC/TV, com sessão de login e agente que declara a reconciliação, leva bilhete assinado.</summary>
+    public static bool IsReconcilable(bool isScreen, bool hasTickets, Guid? sessionFamily, IReadOnlyList<string> capabilities) =>
+        !isScreen && hasTickets
+        && sessionFamily is not null
+        && capabilities.Contains(PcMessages.RtcReconcileCapability, StringComparer.Ordinal);
 }
 
 /// <summary>
