@@ -12,6 +12,7 @@ teste abriu (pela árvore do PID dele).
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -34,15 +35,35 @@ def pc(tmp_path: Path) -> Pc:
 
 
 def status(pc: Pc) -> dict[str, object]:
-    """O `update-status.json` de agora; vazio só enquanto ele não existe. Uma leitura negada no
-    instante da troca do arquivo é repetida: não vale como estado vazio."""
-    try:
-        loaded: dict[str, object] = json.loads(
-            read_text_retrying(pc.runtime / "update-status.json")
-        )
-    except OSError, ValueError:
-        return {}
-    return loaded
+    """O `update-status.json` de agora; vazio só enquanto ele não existe. Uma leitura negada ou um
+    instante sem o destino enquanto o `.tmp` está no lugar é repetida: não vale como estado vazio."""
+    path = pc.runtime / "update-status.json"
+    tmp = pc.runtime / "update-status.json.tmp"
+    end = time.monotonic() + 10.0
+    while True:
+        try:
+            loaded: dict[str, object] = json.loads(read_text_retrying(path))
+        except FileNotFoundError:
+            if tmp.exists() and time.monotonic() < end:
+                time.sleep(0.05)
+                continue
+            return {}
+        except OSError, ValueError:
+            return {}
+        return loaded
+
+
+def wait_for_outcome(pc: Pc, wanted: str, seconds: float) -> dict[str, object]:
+    """Espera `outcome == wanted` e devolve a mesma leitura (o arquivo muda logo em seguida)."""
+    captured: dict[str, object] = {}
+
+    def matches() -> bool:
+        nonlocal captured
+        captured = status(pc)
+        return captured.get("outcome") == wanted
+
+    assert wait_for(matches, seconds), pc.supervisor_log()
+    return captured
 
 
 def pulse(pc: Pc) -> float:
@@ -86,28 +107,61 @@ def test_the_status_survives_a_read_denied_while_the_supervisor_replaces_the_fil
     assert status(pc) == {"outcome": "failed", "reason": "x"}
 
 
+def test_the_status_survives_a_missing_instant_while_the_temporary_file_is_in_place(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Sem `MoveFileEx`, o `Move-Item -Force` apaga o destino um instante antes de renomear o `.tmp`.
+    path = pc.runtime / "update-status.json"
+    tmp = pc.runtime / "update-status.json.tmp"
+    path.write_text('{"outcome": "failed", "reason": "x"}', encoding="utf-8")
+    tmp.write_text('{"outcome": "failed", "reason": "x"}', encoding="utf-8")
+    read_text = Path.read_text
+    gaps = [FileNotFoundError(2, "arquivo ausente durante a troca")]
+
+    def missing_once(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == path and gaps:
+            raise gaps.pop()
+        tmp.unlink(missing_ok=True)
+        return read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", missing_once)
+    assert status(pc) == {"outcome": "failed", "reason": "x"}
+
+
 def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_moving(
     pc: Pc,
 ) -> None:
     marker = 617
+    skew_file = pc.bin.parent / "clock-skew.txt"
     pc.uv(
         ["ping -n 300 127.0.0.1 > nul", "exit /b 0"],
         update_lines=[f"ping -n {marker} 127.0.0.1 > nul", "exit /b 0"],
     )
-    with pc.running(UNIOVER_SUPERVISOR_UPDATE_TIMEOUT_SECONDS="8"):
+    with pc.running(
+        UNIOVER_SUPERVISOR_UPDATE_TIMEOUT_SECONDS="45",
+        UNIOVER_SUPERVISOR_TEST_CLOCK_SKEW_FILE=str(skew_file),
+    ):
         assert wait_for(lambda: status(pc).get("outcome") == "updating", 40), pc.supervisor_log()
         pulses: set[float] = set()
-        end = time.monotonic() + 40
-        while status(pc).get("outcome") == "updating" and time.monotonic() < end:
+        finished: dict[str, object] = {}
+        advanced = False
+        end = time.monotonic() + 60
+        while time.monotonic() < end:
+            finished = status(pc)
+            if finished.get("outcome") not in (None, "updating"):
+                break
             pulses.add(pulse(pc))
+            if len(pulses) >= 2 and not advanced:
+                # Só depois de observar o pulso em movimento o relógio do prazo avança: uma máquina
+                # lenta nunca esgota o prazo antes de o teste colher os batimentos.
+                skew_file.write_text("45", encoding="ascii")
+                advanced = True
             time.sleep(0.5)
         # O supervisor esperou o filho dando sinal de vida (o defeito era ficar mudo).
         assert len(pulses) >= 2, f"o sinal de vida parou durante a espera: {pulses}"
-        # Uma leitura só: o supervisor regrava o arquivo em seguida (próxima checagem).
-        finished = status(pc)
         assert finished.get("outcome") == "failed", finished
         assert "passou do prazo" in str(finished.get("reason")), finished
-        assert wait_for(lambda: "passou de 8 s" in pc.supervisor_log(), 5)
+        assert wait_for(lambda: "passou de 45 s" in pc.supervisor_log(), 5)
         assert wait_for(
             lambda: any(i["kind"] == "update.timed_out" for i in pc.diagnostics()), 30
         ), pc.supervisor_log()
@@ -116,12 +170,43 @@ def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_mov
         assert wait_for(lambda: hung_children(marker) == 0, 30), "o filho preso sobreviveu ao prazo"
 
 
+def test_a_hung_update_deadline_survives_a_transient_empty_read_and_a_stalled_observer(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Reprodução sem depender de carga real: o processo de teste atrasa 9 s após ver `updating` e
+    # uma leitura intermediária volta vazia; o laço ainda colhe os pulsos e lê o desfecho certo.
+    real_pulse = pulse
+    real_status = status
+    stalled = False
+    emptied = False
+
+    def slow_first_pulse(target: Pc) -> float:
+        nonlocal stalled
+        value = real_pulse(target)
+        if not stalled:
+            stalled = True
+            time.sleep(9)
+        return value
+
+    def status_with_one_blip(target: Pc) -> dict[str, object]:
+        nonlocal emptied
+        current = real_status(target)
+        if stalled and not emptied and current.get("outcome") == "updating":
+            emptied = True
+            return {}
+        return current
+
+    monkeypatch.setattr(sys.modules[__name__], "pulse", slow_first_pulse)
+    monkeypatch.setattr(sys.modules[__name__], "status", status_with_one_blip)
+    test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_moving(pc)
+
+
 def test_an_update_that_exits_without_recording_a_result_never_stays_updating(pc: Pc) -> None:
     # `uv` falso que termina com 0 e nada grava (o Python não conseguiu escrever, disco cheio).
     pc.uv(["ping -n 300 127.0.0.1 > nul", "exit /b 0"])
     with pc.running():
-        assert wait_for(lambda: status(pc).get("outcome") == "failed", 40), pc.supervisor_log()
-        assert "sem registrar o resultado" in str(status(pc)["reason"])
+        finished = wait_for_outcome(pc, "failed", 40)
+        assert "sem registrar o resultado" in str(finished.get("reason")), finished
 
 
 def test_a_nearly_full_disk_skips_the_update_and_says_why_without_running_the_child(
@@ -133,8 +218,8 @@ def test_a_nearly_full_disk_skips_the_update_and_says_why_without_running_the_ch
         update_lines=[f'echo x>"{ran}"', "exit /b 0"],
     )
     with pc.running(UNIOVER_SUPERVISOR_MIN_FREE_MB="999999999"):
-        assert wait_for(lambda: status(pc).get("outcome") == "failed", 40), pc.supervisor_log()
-        assert "pouco espaco em disco" in str(status(pc)["reason"])
+        finished = wait_for_outcome(pc, "failed", 40)
+        assert "pouco espaco em disco" in str(finished.get("reason")), finished
         assert wait_for(lambda: pc.starts() >= 1, 40), pc.supervisor_log()
         assert any(i["kind"] == "update.low_disk" for i in pc.diagnostics())
     assert not ran.exists(), "o filho de atualização rodou com o disco cheio"

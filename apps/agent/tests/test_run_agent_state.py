@@ -485,6 +485,58 @@ def test_scheduling_the_next_check_writes_it_down_and_still_returns_one_date(pc:
     assert next_check.endswith("Z") and len(next_check) == len("2026-10-24T19:00:00.000Z")
 
 
+def test_scheduling_the_next_check_during_read_contention_keeps_the_update_outcome(
+    pc: Pc,
+) -> None:
+    # Logo após o prazo da atualização, o supervisor lê o desfecho e grava `nextCheckAt`. Se outro
+    # processo (antivírus, leitor) segurar `update-status.json` por um instante sem compartilhar a
+    # leitura, o supervisor não pode zerar o estado anterior e apagar `outcome` e `reason`.
+    done = pc.run(
+        r"""
+Set-UpdateState @{ outcome = 'failed'; checkedAt = '2026-12-05T12:00:00.000Z'; reason = 'a atualizacao passou do prazo e foi interrompida' } | Out-Null
+$path = Join-Path $runtime 'update-status.json'
+$script:heldStatus = [System.IO.File]::Open($path, 'Open', 'Read', 'None')
+function Start-Sleep([int]$Milliseconds) {
+    if ($null -ne $script:heldStatus) {
+        $script:heldStatus.Dispose()
+        $script:heldStatus = $null
+    }
+}
+$outcome = Get-UpdateOutcome
+$script:heldStatus = [System.IO.File]::Open($path, 'Open', 'Read', 'None')
+$when = Schedule-NextUpdate ($(if ($outcome -eq 'failed') { 1 } else { 0 }))
+[int](($when - (Get-Date)).TotalMinutes)
+"""
+    )
+    assert done.returncode == 0, done.stderr
+    state = pc.state()
+    assert state["outcome"] == "failed"
+    assert "passou do prazo" in str(state["reason"])
+    assert "nextCheckAt" in state
+    assert 2 <= int(done.stdout.split()[-1]) <= 5
+
+
+def test_a_status_file_held_without_read_sharing_is_kept_intact_instead_of_reset(pc: Pc) -> None:
+    # Se a leitura continuar negada após todas as tentativas, `Set-UpdateState` desiste e mantém o
+    # arquivo anterior inteiro, em vez de recomeçar de `{}` e sobrescrever quando o arquivo soltar.
+    done = pc.run(
+        r"""
+Set-UpdateState @{ outcome = 'failed'; reason = 'a atualizacao passou do prazo e foi interrompida' } | Out-Null
+$path = Join-Path $runtime 'update-status.json'
+$held = [System.IO.File]::Open($path, 'Open', 'Read', 'None')
+try { Set-UpdateState @{ nextCheckAt = '2026-12-05T12:10:00.000Z' } | Out-Null }
+finally { $held.Dispose() }
+"""
+    )
+    assert done.returncode == 0, done.stderr
+    state = pc.state()
+    assert state["outcome"] == "failed"
+    assert "passou do prazo" in str(state["reason"])
+    assert "nextCheckAt" not in state
+    log = (pc.base / "logs" / "supervisor.log").read_text(encoding="utf-8")
+    assert "WARNING supervisor: nao consegui gravar update-status.json:" in log
+
+
 def test_the_real_supervisor_loop_goes_back_when_the_owner_asks_and_restarts_itself(
     tmp_path: Path,
 ) -> None:
