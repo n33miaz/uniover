@@ -46,6 +46,8 @@ public class TvDirectUsedHandlerTests
     [InlineData("idle; drop")]
     [InlineData("")]
     [InlineData("a_reason_longer_than_twenty")]
+    [InlineData("idle\n")]
+    [InlineData("idle\r\n")]
     public void AReasonOutsideTheContract_IsWrittenAsClosed(string reason)
     {
         TvDirectUsedHandler.EntriesFor(Use(1, 0, reason)).Should().ContainSingle()
