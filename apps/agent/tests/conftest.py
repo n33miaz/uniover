@@ -149,6 +149,18 @@ def no_real_media_or_clipboard(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_real_hotspot_query(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nenhum teste consulta o hotspot móvel de quem roda os testes: a resposta vem sempre do
+    cenário (`run` no adaptador)."""
+    from uniover_agent.adapters import pc_hotspot_windows  # noqa: PLC0415
+
+    def refuse(*args: object, **kwargs: object) -> object:
+        raise AssertionError("um teste tentou consultar o hotspot móvel de verdade")
+
+    monkeypatch.setattr(pc_hotspot_windows, "run_hidden", refuse)
+
+
+@pytest.fixture(autouse=True)
 def fresh_agent_start(monkeypatch: pytest.MonkeyPatch) -> None:
     """Cada teste é uma partida nova do agente: a TV que faltou num teste não vaza para o próximo
     (a partida é do processo e sobrevive ao recomeço de `run`, ver `core/tv/relocator.py`)."""

@@ -47,3 +47,4 @@ que o código é como é, sem precisar adivinhar.
 | [0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md) | Candidatos de LAN e VPN na resposta SDP do PC | Aceito |
 | [0029](0029-uso-do-canal-da-tv-por-evento-e-nightly-antes-da-versao.md) | Uso do canal da TV por evento e Nightly antes da versão | Aceito |
 | [0030](0030-reinstalacao-do-agente-no-mesmo-pc.md) | Reinstalação do agente no mesmo PC assume as TVs do antigo | Proposto |
+| [0032](0032-internet-da-tv-pelo-hotspot-do-pc.md) | Internet da TV pelo hotspot móvel do PC: consulta primeiro, ligar só com aviso e passkey | Proposto |
