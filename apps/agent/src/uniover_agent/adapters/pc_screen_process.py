@@ -137,6 +137,8 @@ class ScreenProcess:
             if viewing is not None:
                 # O worker repete o identificador nas renovações.
                 offer["viewing"] = viewing.id
+                if viewing.device_name:
+                    offer["deviceName"] = viewing.device_name
             try:
                 process.stdin.write(json.dumps(offer).encode("ascii") + b"\n")
                 await process.stdin.drain()

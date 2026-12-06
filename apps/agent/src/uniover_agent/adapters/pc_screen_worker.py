@@ -87,6 +87,7 @@ class Offer:
     extra_ranges: tuple[str, ...] = ()
     # A visualização que as renovações repetem (32 hexadecimais).
     viewing: str | None = None
+    device_name: str | None = None
 
     @classmethod
     def parse(cls, line: bytes) -> Offer:
@@ -105,6 +106,7 @@ class Offer:
         if not isinstance(raw_ranges, list) or not all(isinstance(r, str) for r in raw_ranges):
             raise ValueError("Oferta inválida.")
         viewing = data.get("viewing")
+        device_name = data.get("deviceName")
         # Vai ao nome de um objeto do Windows: só o formato exato passa.
         if viewing is not None and not is_viewing_id(viewing):
             raise ValueError("Oferta inválida.")
@@ -115,6 +117,7 @@ class Offer:
             _integer(data.get("maxLifetimeSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
             tuple(raw_ranges),
             viewing,
+            device_name if isinstance(device_name, str) else None,
         )
 
 
@@ -781,7 +784,7 @@ async def _run_worker(reply: Callable[[dict[str, str]], None]) -> None:
                 }
             )
             return
-        indicator = partial(screen_indicator, offer.viewing)
+        indicator = partial(screen_indicator, offer.viewing, device_name=offer.device_name)
         await ScreenSession(offer).run(offer, closed, reply, indicator)
     finally:
         startup.cancel()

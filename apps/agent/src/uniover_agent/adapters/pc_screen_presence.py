@@ -25,13 +25,14 @@ import sys
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager, suppress
 from ctypes import wintypes
 from functools import cache
 from typing import Any, Final
 
 from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.tray_win32 import mutex_name
+from uniover_agent.core.pc.devices import MAX_NAME, clean_name
 
 _log = logging.getLogger(__name__)
 
@@ -48,6 +49,7 @@ TRAY_UNAVAILABLE: Final = "tray_unavailable"
 STOP_DELIVERED: Final = "stopped"
 _ID_BYTES = 16
 _ID_CHARS = 2 * _ID_BYTES
+_NAME_BYTES = 4 * MAX_NAME  # até quatro bytes UTF-8 por caractere
 # Por que a visualização tem de parar: o dono pediu, ou o ícone da bandeja sumiu.
 STOP_OWNER: Final = "owner"
 STOP_TRAY: Final = "tray"
@@ -256,7 +258,7 @@ async def _await_ack(kernel: Any, ack: wintypes.HANDLE) -> bool:
 
 @asynccontextmanager
 async def screen_indicator(
-    viewing: str | None = None,
+    viewing: str | None = None, *, device_name: str | None = None
 ) -> AsyncIterator[Callable[[], str | None]]:
     """Mostra a visualização à bandeja; entrega a consulta "por que ela tem de parar?".
 
@@ -296,7 +298,18 @@ async def screen_indicator(
         if not ack:
             raise OSError("Não foi possível criar o evento de confirmação da tela.")
         try:
-            with mmap.mmap(-1, _ID_CHARS, tagname=f"{_namespace()}.Viewing") as shared:
+            with ExitStack() as stack:
+                shown = clean_name(device_name, fallback="")
+                if shown:
+                    # O nome é opcional e fica ligado apenas a esta visualização.
+                    with suppress(OSError):
+                        name = stack.enter_context(
+                            mmap.mmap(-1, _NAME_BYTES, tagname=f"{_namespace()}.Viewer.{viewing}")
+                        )
+                        name[:] = shown.encode("utf-8").ljust(_NAME_BYTES, b"\0")
+                shared = stack.enter_context(
+                    mmap.mmap(-1, _ID_CHARS, tagname=f"{_namespace()}.Viewing")
+                )
                 shared.write(viewing.encode("ascii"))
                 wake_tray()
                 try:
@@ -369,6 +382,19 @@ def viewing_session() -> str | None:
         return None
     value = raw.decode("ascii", errors="replace")
     return value if _is_viewing_id(value) else None
+
+
+def viewing_device_name(viewing: str) -> str | None:
+    """O nome publicado para a visualização que a bandeja leu."""
+    if sys.platform != "win32" or not _is_viewing_id(viewing):
+        return None
+    raw = _read_mapping(_kernel(), f"{_namespace()}.Viewer.{viewing}", _NAME_BYTES)
+    if raw:
+        with suppress(UnicodeDecodeError):
+            name = raw.split(b"\0", 1)[0].decode("utf-8")
+            # Um nome que só tinha controle ou espaço vale como nome nenhum.
+            return clean_name(name, fallback="") or None
+    return None
 
 
 def request_screen_stop(viewing: str) -> bool:
