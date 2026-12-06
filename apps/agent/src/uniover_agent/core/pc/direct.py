@@ -85,6 +85,7 @@ from uniover_agent.core.pc.devices import (
     DeviceDecision,
 )
 from uniover_agent.core.pc.direct_rate import Bucket, Rate
+from uniover_agent.core.pc.direct_touch import TouchState
 from uniover_agent.core.pc.direct_types import (
     DirectRefused,
     DirectSettings,
@@ -346,14 +347,8 @@ class _Session:
     pointer_seq: int = 0
     # O maior `s` de posição absoluta já aplicado (ou coberto por um toque aceito).
     abs_seq: int = 0
-    # O arrasto sobre a imagem: só depois de o `DOWN` do toque EXECUTAR (o canal do ponteiro não é
-    # ordenado e a posição pode passar na frente dele) as posições absolutas movem o ponteiro.
-    # `taps` conta os toques aceitos: a resposta de um `DOWN` que chega depois de outro toque (o
-    # `UP`) não reabre o arrasto. `drag_button` é o botão do último `DOWN` aceito, o único que o
-    # agente solta quando a tela para no meio do arrasto.
-    drag_held: bool = False
-    drag_button: str = ""
-    taps: int = 0
+    # O toque e o arrasto sobre a imagem (ver `direct_touch`).
+    touch: TouchState = field(default_factory=TouchState)
     totals: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
     lost_pointers: int = 0
     dropped: int = 0
@@ -867,8 +862,8 @@ class PcDirectService:
             self._screen = None
             self._screen_parent = None
             session = self._current
-            if session is not None and session.drag_held:
-                session.drag_held = False
+            if session is not None and session.touch.held:
+                session.touch.held = False
                 # Canal fechando (`_halt`) já solta tudo o que o PC segurava.
                 if not session.closed:
                     self._release_drag(session)
@@ -1305,12 +1300,9 @@ class PcDirectService:
         if covered is not None and 0 < covered <= MAX_ABS_SEQ:
             session.abs_seq = max(session.abs_seq, covered)
         # Qualquer toque novo encerra o arrasto anterior; o `DOWN` só o abre quando executar.
-        session.drag_held = False
-        session.taps += 1
-        if body.get("action") != "DOWN":
+        turn = session.touch.register(body)
+        if turn is None:
             return None
-        session.drag_button = str(body["button"])
-        turn = session.taps
         # A tela que aceitou o toque precisa continuar sendo a atual quando o `DOWN` executar.
         screen = self._screen
 
@@ -1323,10 +1315,10 @@ class PcDirectService:
         self, session: _Session, turn: int, screen: tuple[str, ScreenPeer] | None
     ) -> None:
         """O `DOWN` do toque executou: o botão está apertado no PC."""
-        if session.taps != turn or session.closed:
+        if not session.touch.is_current(turn, closed=session.closed):
             return  # há outro toque depois dele na faixa, ou o canal fechou (e soltou tudo)
         if self._screen is screen and self._screen_open_for(session):
-            session.drag_held = True
+            session.touch.held = True
         else:
             self._release_drag(session)  # a tela que o aceitou parou enquanto ele esperava
 
@@ -1334,8 +1326,7 @@ class PcDirectService:
         """Solta só o botão que o `DOWN` do toque apertou: um `UP` na faixa, depois do que já
         espera nela, sem mover o ponteiro (o ponto do `DOWN` desfaria o arrasto) e sem mexer no
         que mais estiver segurado."""
-        body = {"button": session.drag_button, "action": "UP"}
-        accepted = self._validate("pc.click.v1", body, 0.0)
+        accepted = self._validate("pc.click.v1", session.touch.release_body(), 0.0)
         if accepted is not None:
             self._submit(accepted.command, None)
 
@@ -1493,7 +1484,7 @@ class PcDirectService:
         if accepted is None:
             self._violation(session)
             return
-        if not session.drag_held:
+        if not session.touch.held:
             # Fora de um arrasto, ou antes de o `DOWN` que o abre ter executado: mover o ponteiro
             # agora o tiraria do ponto onde o botão vai ser apertado. A próxima posição (ou o `UP`,
             # que leva o ponto) corrige.
