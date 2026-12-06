@@ -629,6 +629,25 @@ test.describe('sem TV configurada', () => {
   });
 });
 
+test.describe('abertura direta das subpáginas', () => {
+  for (const [path, marker] of [
+    ['/tv/internet', 'tv-offline-guide'],
+    ['/tv/configurar', 'tv-setup-guide'],
+  ] as const) {
+    test(`${path} aberto pelo endereço tira o esqueleto e não mostra o aviso de demora`, async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto(path);
+      await expect(page.locator(`[data-screen-ready="${marker}"]`)).toBeVisible();
+      await expect(page.locator('#boot-skeleton')).toHaveCount(0);
+      await expect(page.locator('.bs-root')).toHaveCount(0);
+      await expect(page.locator('.bs-timeout')).toHaveCount(0);
+      await expect(page.locator('html')).not.toHaveAttribute('data-screen-timeout', /.*/);
+    });
+  }
+});
+
 test.describe('sem rede', () => {
   test('o controle fica apagado com o motivo, sem ação (volta sozinho) e com o menu disponível', async ({
     page,

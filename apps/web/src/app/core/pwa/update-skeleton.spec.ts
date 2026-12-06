@@ -38,6 +38,8 @@ describe('UpdateSkeleton', () => {
           { path: '', component: Blank },
           { path: 'ok', component: Blank },
           { path: 'tv', component: Blank },
+          { path: 'tv/internet', component: Blank },
+          { path: 'tv/configurar', component: Blank },
           { path: 'cancelada', component: Blank, canActivate: [() => false] },
           {
             path: 'sumiu',
@@ -287,6 +289,25 @@ describe('UpdateSkeleton', () => {
     expect(service.showSkeleton()).toBe(true);
     addReadyMarker('tv');
     await vi.waitFor(() => expect(service.showSkeleton()).toBe(false));
+  });
+
+  it.each([
+    ['/tv/internet', 'tv-offline-guide'],
+    ['/tv/configurar', 'tv-setup-guide'],
+  ])('leaves the skeleton when %s opens directly and publishes its own marker', async (path, marker) => {
+    vi.useFakeTimers();
+    history.pushState({}, '', path);
+    sessionStorage.setItem('uniover.update.refreshing', String(Date.now()));
+    const { service, fixture } = setup();
+    fixture.detectChanges();
+    await TestBed.inject(Router).navigateByUrl(path);
+    addReadyMarker(marker);
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(service.showSkeleton()).toBe(false);
+    vi.advanceTimersByTime(PAGE_READY_TIMEOUT_MS);
+    fixture.detectChanges();
+    expect(document.documentElement.getAttribute('data-screen-timeout')).toBeNull();
   });
 
   it('keeps the destination skeleton and records the reason when no screen marker arrives in time', async () => {
