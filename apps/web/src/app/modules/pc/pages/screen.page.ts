@@ -33,13 +33,7 @@ import {
 } from '../data/screen-connection-state';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
-import {
-  ScreenFailureCause,
-  directOpenDetail,
-  offerFailureCause,
-  screenFailureCode,
-  screenFailureDetail,
-} from '../data/screen-failure';
+import { ScreenFailureCause, offerFailureCause, screenFailureCode } from '../data/screen-failure';
 import {
   ScreenFrameLoop,
   ScreenViewerFrameAssembler,
@@ -50,12 +44,12 @@ import { ScreenInput } from '../input/screen-input';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcScreenControls } from '../ui/screen-controls';
 import { ScreenPageChrome } from './screen-page-chrome';
+import { ScreenPageNotices } from './screen-page-notices';
 import {
   arrangementChanged,
   chooseMonitor,
   closingPhase,
   expectedFrameSize,
-  refusalText,
 } from './screen-page-helpers';
 
 /**
@@ -330,6 +324,17 @@ export class ScreenPage {
   protected readonly canOpen = computed(
     () => this.access.allowed() && this.factory !== null && this.direct.pcSessionId() !== null,
   );
+  private readonly notices = new ScreenPageNotices({
+    phase: this.phase,
+    state: this.state,
+    failure: this.failure,
+    directBlock: this.directBlock,
+    canOpen: this.canOpen,
+    openFailure: this.direct.pcOpenFailure,
+  });
+  protected readonly reopenBlock = this.notices.reopenBlock;
+  protected readonly idleNotice = this.notices.idleNotice;
+  protected readonly notice = this.notices.notice;
   protected readonly current = computed(
     () => this.monitors().find((item) => item.id === this.monitorId()) ?? null,
   );
@@ -370,79 +375,6 @@ export class ScreenPage {
       top: clamp((relY / monitor.height) * 100),
     };
   });
-  /** A tela falhou, parou ou bloqueou e a reabertura do canal direto foi recusada por falta de aprovação: dá para pedi-la de novo. */
-  protected readonly reopenBlock = computed(() => {
-    const phase = this.phase();
-    if ((phase !== 'failed' && phase !== 'stopped' && phase !== 'locked') || this.canOpen()) {
-      return null;
-    }
-    const block = this.directBlock();
-    return block === 'device-pending' || block === 'device-unknown' ? block : null;
-  });
-  /** Sem o canal direto a tela não abre: o aviso diz o que falta ou por que ele não abriu. */
-  protected readonly idleNotice = computed(() => {
-    if (this.canOpen() || this.phase() !== 'idle') return null;
-    return (
-      refusalText(this.directBlock()) ??
-      this.directOpenText() ??
-      $localize`:@@pc.screen.waitDirect:Aguardando o canal direto do PC na rede local.`
-    );
-  });
-  protected readonly notice = computed(() => {
-    switch (this.phase()) {
-      case 'connecting':
-        return $localize`:@@pc.screen.connecting:Abrindo a tela do PC…`;
-      case 'failed':
-        return this.failureText(this.failure());
-      case 'paused':
-        return $localize`:@@pc.screen.paused:A tela parou porque a página ficou oculta.`;
-      case 'locked':
-        return this.lockedText();
-      case 'stopped':
-        return this.stoppedText();
-    }
-    if (this.phase() !== 'live') return null;
-    if (this.state() === 'locked') return this.lockedText();
-    if (this.state() === 'elevated') {
-      return $localize`:@@pc.screen.elevated:Há uma janela de administrador na tela: o Windows não deixa controlá-la daqui.`;
-    }
-    return null;
-  });
-
-  private directOpenText(): string | null {
-    const cause = this.direct.pcOpenFailure();
-    // A recusa que ainda vale chega por `directBlock`; uma que só restou aqui já foi retirada (a tela fechou desde então).
-    if (
-      cause === null ||
-      cause === 'forbidden' ||
-      cause === 'device-pending' ||
-      cause === 'device-denied' ||
-      cause === 'device-unknown'
-    ) {
-      return null;
-    }
-    const headline = $localize`:@@pc.screen.direct-failed:Não foi possível abrir o canal direto com o PC.`;
-    return `${headline} ${directOpenDetail(cause)}`;
-  }
-
-  private failureText(cause: ScreenFailureCause | null): string {
-    const refused = refusalText(this.reopenBlock() ?? cause);
-    if (refused !== null) return refused;
-    // O canal caiu com a tela aberta e não volta: a causa da última tentativa diz mais que a queda.
-    const reopening = cause === 'direct-lost' ? this.directOpenText() : null;
-    if (reopening !== null) return reopening;
-    const generic = $localize`:@@pc.screen.failed:Não foi possível mostrar a tela do PC.`;
-    return cause === null ? generic : `${generic} ${screenFailureDetail(cause)}`;
-  }
-
-  private lockedText(): string {
-    return $localize`:@@pc.screen.locked:PC bloqueado ou permissão pendente do Windows na tela: desbloqueie ou confirme no PC.`;
-  }
-
-  private stoppedText(): string {
-    return $localize`:@@pc.screen.stopped:O compartilhamento da tela foi encerrado no PC. Toque em "Ver a tela" para pedir de novo.`;
-  }
-
   constructor() {
     let account = this.accountId();
     effect(() => {
@@ -775,9 +707,7 @@ export class ScreenPage {
             requestedMonitorId !== undefined &&
             !message.monitors.some((item) => item.id === requestedMonitorId);
           // Outra impressão é outro arranjo, mesmo com o monitor de mesmo número e tamanho (dois iguais, o primeiro desligado).
-          if (
-            arrangementChanged({ gone, beforeLayout, layout: message.layout, before, chosen })
-          ) {
+          if (arrangementChanged({ gone, beforeLayout, layout: message.layout, before, chosen })) {
             // Um toque que esperava o segundo e o zoom eram do quadro antigo: um clique atrasado cairia no lugar errado.
             this.settleTouch();
             this.resetZoom();
