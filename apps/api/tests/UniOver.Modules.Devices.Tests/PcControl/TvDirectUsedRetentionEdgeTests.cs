@@ -82,6 +82,17 @@ public sealed class TvDirectUsedRetentionEdgeTests
     }
 
     [Fact]
+    public async Task ThePurge_SumsTheTwoDeletes_AsLong_WithoutIntOverflow()
+    {
+        var spy = new SqlSpy(int.MaxValue, int.MaxValue);
+        using var db = NewDb(spy);
+
+        var removed = await TvDirectUsedRetention.PurgeExpiredAsync(db, new FixedClock(Now), Ct);
+
+        removed.Should().Be(4_294_967_294L);
+    }
+
+    [Fact]
     public async Task NothingExpired_ReturnsZero()
     {
         var spy = new SqlSpy(0, 0);
