@@ -49,6 +49,10 @@ function whole(value: unknown, min: number, max: number): value is number {
 }
 
 const MONITOR_LIST_KEYS = new Set(['k', 'monitors', 'layout']);
+const SAME_KEYS = new Set(['k', 'crc']);
+const CURSOR_KEYS = new Set(['k', 'x', 'y']);
+const STATE_KEYS = new Set(['k', 'state']);
+const STAT_KEYS = new Set(['k', 'bytes', 'cpu', 'privateMB']);
 const MONITOR_KEYS = new Set(['id', 'primary', 'width', 'height', 'x', 'y', 'left', 'top']);
 
 /** O contrato não admite chaves além das declaradas. */
@@ -129,9 +133,11 @@ export function parseViewerMessage(text: string): ScreenViewerMessage {
       return { k: 's.mon', monitors, layout: layout ?? null };
     }
     case 's.same':
+      if (!onlyKnownKeys(data, SAME_KEYS)) throw new Error('mensagem inválida');
       if (!whole(data['crc'], 0, 0xffff_ffff)) throw new Error('quadro igual inválido');
       return { k: 's.same', crc: data['crc'] };
     case 's.cur': {
+      if (!onlyKnownKeys(data, CURSOR_KEYS)) throw new Error('mensagem inválida');
       const { x, y } = data;
       if (!whole(x, -MAX_COORD, MAX_COORD) || !whole(y, -MAX_COORD, MAX_COORD)) {
         throw new Error('cursor inválido');
@@ -139,6 +145,7 @@ export function parseViewerMessage(text: string): ScreenViewerMessage {
       return { k: 's.cur', cursor: { x, y } };
     }
     case 's.state':
+      if (!onlyKnownKeys(data, STATE_KEYS)) throw new Error('mensagem inválida');
       if (
         data['state'] !== 'ok' &&
         data['state'] !== 'locked' &&
@@ -149,6 +156,7 @@ export function parseViewerMessage(text: string): ScreenViewerMessage {
       }
       return { k: 's.state', state: data['state'] };
     case 's.stat': {
+      if (!onlyKnownKeys(data, STAT_KEYS)) throw new Error('mensagem inválida');
       const { bytes, cpu, privateMB } = data;
       if (
         !whole(bytes, 0, Number.MAX_SAFE_INTEGER) ||
