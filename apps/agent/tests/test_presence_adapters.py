@@ -1,10 +1,13 @@
 """Serviço de presença: configuração, cifra, leitura do Windows, elevação, serviço e API."""
 
 import json
+import logging
+import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -189,6 +192,91 @@ def test_a_failed_handoff_write_leaves_no_folder_or_partial_blob(
     with pytest.raises(OSError, match="disco cheio"):
         TempHandoffStore().write(b"sealed-blob")
     assert list(tmp_path.iterdir()) == []
+
+
+_ACE_SID = re.compile(r"\(A;[^;]*;[^;]*;;;([^)]+)\)")
+
+
+def _sddl(path: Path) -> tuple[str, str]:
+    """A SDDL do caminho e o SID do usuário atual, pelo Windows PowerShell."""
+    script = (
+        "$ErrorActionPreference = 'Stop';"
+        "(Get-Acl -LiteralPath $env:UNIOVER_TEST_PATH).Sddl;"
+        "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"
+    )
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    completed = subprocess.run(  # noqa: S603 - o PowerShell do sistema, com um comando fixo
+        [str(powershell_path()), "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True,
+        text=True,
+        env={**env, "UNIOVER_TEST_PATH": str(path)},
+        check=True,
+        timeout=60,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    sddl, user = completed.stdout.split()
+    return sddl, user
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="ACL do Windows")
+def test_the_handoff_folder_grants_only_the_user_administrators_and_system(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Sem herdar do %TEMP% (que em alguns PCs dá controle total a um SID de capacidade) e sem
+    # OWNER RIGHTS: o passo elevado só aceita SIDs da lista de permitidos.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    store = TempHandoffStore()
+    path = store.write(b"blob")
+    try:
+        folder, user = _sddl(path.parent)
+        blob, _ = _sddl(path)
+    finally:
+        store.discard(path)
+    assert "D:P(" in folder
+    expected = {user, "BA", "SY"}
+    assert set(_ACE_SID.findall(folder)) == expected
+    assert set(_ACE_SID.findall(blob)) == expected
+
+
+def test_discarding_the_handoff_waits_out_a_short_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    store = TempHandoffStore()
+    path = store.write(b"blob")
+    unlink = Path.unlink
+    locks = [PermissionError(13, "em uso pelo antivírus")] * 2
+
+    def flaky(self: Path, missing_ok: bool = False) -> None:
+        if locks:
+            raise locks.pop()
+        unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", flaky)
+    store.discard(path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_handoff_that_stays_locked_is_logged_not_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    store = TempHandoffStore()
+    path = store.write(b"blob")
+
+    def locked(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError(13, "em uso pelo antivírus")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", locked)
+        with caplog.at_level(logging.WARNING):
+            store.discard(path)
+    assert "PermissionError" in caplog.text
+    assert path.exists()  # o arquivo ficou: a pasta também
+    store.discard(path)
+    assert not path.parent.exists()
 
 
 # ---------------------------------------------------------------------------------------------

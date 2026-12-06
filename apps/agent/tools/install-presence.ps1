@@ -30,6 +30,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# Chamado de um PowerShell 7, o processo herda o PSModulePath dele e carregaria os modulos de la (Get-Acl e Set-Acl
+# falham). Ficam so as pastas de modulos do Windows PowerShell; a do usuario fica de fora (gravavel por ele, e este
+# processo e elevado). Montado sem cmdlets: qualquer um deles ja carregaria um modulo pelo caminho herdado.
+$env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
+
 # O processo elevado herda o ambiente do usuario: nenhuma variavel UV_* dele muda o que o uv faz aqui.
 foreach ($variable in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'UV_*' })) {
     [Environment]::SetEnvironmentVariable($variable.Name, $null, 'Process')
@@ -50,9 +55,8 @@ try {
     $TrustedOwners = @($AdminsSid.Value, $SystemSid.Value)
 }
 $UsersSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')
-# Grupos que incluem outros usuarios comuns deste PC: Todos, Usuarios autenticados, Usuarios, INTERATIVO, Convidados e
-# logon anonimo.
-$BroadSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4', 'S-1-5-32-546', 'S-1-5-7')
+# Direitos que leem o conteudo: ler dados e os genericos de leitura e total.
+$ReadRights = 0x1 -bor 0x80000000 -bor 0x10000000
 # Direitos que mudam um arquivo ou pasta: gravar, criar dentro, apagar, trocar a ACL ou o dono (e os genericos).
 $WriteRights = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
 # Numa pasta acima, so os que deixam trocar o que ja esta dentro dela (criar uma pasta nova ao lado nao troca nada).
@@ -264,22 +268,23 @@ function Test-LoopbackHost([string]$HostName) {
     return $false
 }
 
-function Test-BroadAccess([string]$Path, [int]$Rights) {
-    # Alguma regra que vale no proprio caminho (as so de heranca nao contam) da a um grupo amplo algum dos direitos?
+function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners) {
+    # Alguma regra que vale no proprio caminho (as so de heranca nao contam) da algum dos direitos a quem esta fora da
+    # lista de permitidos? Lista de permitidos, nao de proibidos: um usuario ou grupo criado neste PC tambem conta.
     $rules = (Get-Acl -LiteralPath $Path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
     foreach ($rule in $rules) {
         if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
         if ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
-        if ($BroadSids -notcontains $rule.IdentityReference.Value) { continue }
+        if ($Owners -contains $rule.IdentityReference.Value) { continue }
         if (([int]$rule.FileSystemRights) -band $Rights) { return $true }
     }
     return $false
 }
 
 function Test-OpenToOthers([string]$Path, [int]$Rights, [string[]]$Owners) {
-    # Dono fora da lista (o dono pode trocar a ACL) ou algum direito dado a um grupo amplo.
+    # Dono fora da lista (o dono pode trocar a ACL) ou algum direito dado a quem esta fora dela.
     $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-    return (($Owners -notcontains $owner) -or (Test-BroadAccess $Path $Rights))
+    return (($Owners -notcontains $owner) -or (Test-BroadAccess $Path $Rights $Owners))
 }
 
 function Get-InputAncestors([string]$Path) {
@@ -307,6 +312,8 @@ function Assert-InputsProtected {
         if (Test-ReparsePoint $item) { throw "'$item' e um link" }
         if (Test-OpenToOthers $item $WriteRights $owners) { throw "'$item' pode ser alterada por outros usuarios deste PC" }
     }
+    # A passagem e DPAPI de maquina: quem le o blob decifra o token.
+    if (Test-BroadAccess $Handoff $ReadRights $owners) { throw "'$Handoff' pode ser lida por outros usuarios deste PC" }
     $seen = @{}
     foreach ($top in $tops) {
         foreach ($folder in @(Get-InputAncestors $top)) {
