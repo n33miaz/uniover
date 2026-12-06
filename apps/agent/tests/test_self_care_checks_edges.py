@@ -1,0 +1,173 @@
+"""Boundary and probe-failure coverage for the self-care adapters."""
+
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from uniover_agent.adapters import self_care_checks as checks
+
+
+@pytest.fixture
+def installation_root(tmp_path: Path) -> Path:
+    for name in ("runtime", "config", "logs", "web", "icons", "app/tools"):
+        (tmp_path / name).mkdir(parents=True, exist_ok=True)
+    (tmp_path / "app" / "pyproject.toml").touch()
+    (tmp_path / "app" / "tools" / "run-agent.ps1").touch()
+    (tmp_path / "app" / ".version").write_text("a" * 40, encoding="ascii")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("free_bytes", "expected"),
+    [
+        pytest.param(checks.LOW_DISK_BYTES - 1, (False, "error", True), id="below-error"),
+        pytest.param(checks.LOW_DISK_BYTES, (False, "warn", False), id="at-error"),
+        pytest.param(checks.TIGHT_DISK_BYTES - 1, (False, "warn", False), id="below-warning"),
+        pytest.param(checks.TIGHT_DISK_BYTES, (True, "error", False), id="at-warning"),
+    ],
+)
+async def test_installation_disk_thresholds(
+    installation_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    free_bytes: int,
+    expected: tuple[bool, str, bool],
+) -> None:
+    disk_usage = Mock(return_value=SimpleNamespace(free=free_bytes))
+    monkeypatch.setattr(checks.shutil, "disk_usage", disk_usage)
+
+    result = await checks.installation_check(installation_root).run()
+
+    assert (result.ok, result.severity, result.fixable) == expected
+    disk_usage.assert_called_once_with(installation_root)
+
+
+async def test_installation_reports_denied_log_probe_before_checking_disk_space(
+    installation_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_probe = Mock(side_effect=PermissionError("log directory is read-only"))
+    disk_usage = Mock()
+    monkeypatch.setattr(Path, "write_text", write_probe)
+    monkeypatch.setattr(checks.shutil, "disk_usage", disk_usage)
+
+    result = await checks.installation_check(installation_root).run()
+
+    assert result == checks.CheckResult(False, "não consigo gravar na pasta de registros")
+    write_probe.assert_called_once()
+    disk_usage.assert_not_called()
+
+
+async def test_installation_stays_healthy_when_disk_usage_is_unavailable(
+    installation_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    disk_usage = Mock(side_effect=OSError("disk usage unavailable"))
+    monkeypatch.setattr(checks.shutil, "disk_usage", disk_usage)
+
+    result = await checks.installation_check(installation_root).run()
+
+    assert result == checks.CheckResult(True, "pasta em ordem (espaço em disco desconhecido)")
+    assert not (installation_root / "logs" / ".escrita").exists()
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout"),
+    [
+        pytest.param(1, '{"present": false}', id="nonzero-exit"),
+        pytest.param(0, " \r\n", id="empty-output"),
+        pytest.param(0, "not JSON", id="malformed-json"),
+        pytest.param(0, "[]", id="non-object-json"),
+    ],
+)
+def test_query_task_treats_unusable_command_results_as_unknown(
+    monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str
+) -> None:
+    run = Mock(return_value=subprocess.CompletedProcess([], returncode, stdout))
+    monkeypatch.setattr(checks, "_powershell_run", run)
+
+    assert checks.query_task("fixture-task") is None
+    assert run.call_args.args[1] == "fixture-task"
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(OSError("PowerShell unavailable"), id="os-error"),
+        pytest.param(subprocess.TimeoutExpired("powershell", 60), id="timeout"),
+    ],
+)
+def test_query_task_treats_command_failures_as_unknown(
+    monkeypatch: pytest.MonkeyPatch, failure: OSError | subprocess.TimeoutExpired
+) -> None:
+    monkeypatch.setattr(checks, "_powershell_run", Mock(side_effect=failure))
+
+    assert checks.query_task("fixture-task") is None
+
+
+async def test_supervisor_signal_at_silence_threshold_does_not_trigger_recheck_or_repair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alive = tmp_path / "supervisor-alive"
+    alive.touch()
+    now = alive.stat().st_mtime + checks.SUPERVISOR_SILENCE_SECONDS
+    recheck = AsyncMock(side_effect=AssertionError("unexpected recheck"))
+    start = Mock()
+    kill = Mock()
+    monkeypatch.setattr(checks, "asyncio", SimpleNamespace(sleep=recheck))
+    check = checks.supervisor_check(
+        tmp_path, now=lambda: now, start_task=start, kill_supervisor=kill
+    )
+
+    assert (await check.run()).ok
+    assert check.repair is not None
+    assert await check.repair() is None
+    recheck.assert_not_awaited()
+    start.assert_not_called()
+    kill.assert_not_called()
+
+
+@pytest.mark.parametrize("offset", [-1, 0], ids=["before-grace", "at-grace"])
+async def test_connection_probe_starts_at_grace_boundary(tmp_path: Path, offset: int) -> None:
+    clock = Mock(side_effect=[0.0, checks.CONNECTION_GRACE_SECONDS + offset])
+    watch = checks.ConnectionWatch(clock)
+    watch.disconnected_now()
+    reachable = AsyncMock(return_value=False)
+    check = checks.connection_check(
+        watch, reachable, request_restart=Mock(), restarts_marker=tmp_path / "restart"
+    )
+
+    result = await check.run()
+
+    if offset < 0:
+        assert result.ok
+        reachable.assert_not_awaited()
+    else:
+        assert (result.ok, result.severity, result.fixable) == (False, "warn", False)
+        reachable.assert_awaited_once_with()
+
+
+@pytest.mark.parametrize(
+    ("offset", "fixable"), [pytest.param(-1, False, id="before"), pytest.param(0, True, id="at")]
+)
+async def test_connection_restart_becomes_available_at_spacing_boundary(
+    tmp_path: Path, offset: int, fixable: bool
+) -> None:
+    clock = Mock(side_effect=[0.0, checks.CONNECTION_GRACE_SECONDS + 1])
+    watch = checks.ConnectionWatch(clock)
+    watch.disconnected_now()
+    marker = tmp_path / "restart"
+    marker.touch()
+    now = marker.stat().st_mtime + checks.RESTART_SPACING_SECONDS + offset
+    check = checks.connection_check(
+        watch,
+        AsyncMock(return_value=True),
+        request_restart=Mock(),
+        restarts_marker=marker,
+        now=lambda: now,
+    )
+
+    result = await check.run()
+
+    assert not result.ok
+    assert result.fixable is fixable
