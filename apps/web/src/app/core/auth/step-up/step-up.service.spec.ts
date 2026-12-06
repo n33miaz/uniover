@@ -6,6 +6,14 @@ import { AuthService } from '../auth.service';
 import { StepUpService } from './step-up.service';
 
 const OPTIONS = { challengeId: 'c-1', options: { challenge: 'AQID', rpId: 'localhost' } };
+const REGISTRATION = {
+  challengeId: 'registration',
+  options: {
+    challenge: 'AQID',
+    rp: { name: 'UniOver' },
+    user: { id: 'AQ', name: 'owner', displayName: 'Owner' },
+  },
+};
 
 function fakeCredential(): PublicKeyCredential {
   const buffer = (...values: number[]) => new Uint8Array(values).buffer;
@@ -18,14 +26,21 @@ function fakeCredential(): PublicKeyCredential {
       clientDataJSON: buffer(3),
       signature: buffer(4),
       userHandle: null,
+      attestationObject: buffer(5),
     },
     getClientExtensionResults: () => ({}),
   } as unknown as PublicKeyCredential;
 }
 
 describe('StepUpService', () => {
-  const api = { stepUpOptions: vi.fn(), stepUpComplete: vi.fn() };
+  const api = {
+    stepUpOptions: vi.fn(),
+    stepUpComplete: vi.fn(),
+    registrationOptions: vi.fn(),
+    registrationComplete: vi.fn(),
+  };
   const get = vi.fn();
+  const create = vi.fn();
 
   beforeEach(() => {
     api.stepUpOptions.mockReset().mockResolvedValue(OPTIONS);
@@ -33,8 +48,11 @@ describe('StepUpService', () => {
       .mockReset()
       .mockResolvedValue({ action: 'identity.passkey-remove', expiresAt: 'x' });
     get.mockReset().mockResolvedValue(fakeCredential());
+    create.mockReset().mockResolvedValue(fakeCredential());
+    api.registrationOptions.mockReset().mockResolvedValue(REGISTRATION);
+    api.registrationComplete.mockReset().mockResolvedValue({});
     Object.defineProperty(window, 'PublicKeyCredential', { value: class {}, configurable: true });
-    Object.defineProperty(navigator, 'credentials', { value: { get }, configurable: true });
+    Object.defineProperty(navigator, 'credentials', { value: { get, create }, configurable: true });
     TestBed.configureTestingModule({
       providers: [
         { provide: AuthApi, useValue: api },
@@ -72,7 +90,7 @@ describe('StepUpService', () => {
     await vi.waitFor(() => expect(button('Confirmar')?.disabled).toBe(false));
     const element = dialog()!.querySelector('dialog')!;
     expect(element.getAttribute('aria-labelledby')).toBe('step-up-title');
-    expect(dialog()!.querySelector('#step-up-title')?.textContent).toBe('Confirmar com passkey');
+    expect(dialog()!.querySelector('#step-up-title')?.textContent).toBe('Confirmar com Passkey');
     expect(
       Array.from(dialog()!.querySelectorAll('button')).map((b) => b.textContent?.trim()),
     ).toEqual(['Cancelar', 'Confirmar']);
@@ -85,7 +103,7 @@ describe('StepUpService', () => {
     const result = open('identity.permissions-change');
     await vi.waitFor(() => expect(button('Confirmar')?.disabled).toBe(false));
     expect(dialog()!.querySelector('#step-up-title')?.textContent).toBe(
-      'Confirmar a mudança de permissões',
+      'Confirmar a Mudança de Permissões',
     );
     expect(dialog()!.textContent).toContain('Para mudar as permissões de uma pessoa, confirme');
     expect(api.stepUpOptions).toHaveBeenCalledWith('tok', 'identity.permissions-change');
@@ -167,13 +185,111 @@ describe('StepUpService', () => {
     await expect(result).resolves.toBe(false);
   });
 
-  it('without a registered passkey explains where to register one', async () => {
-    api.stepUpOptions.mockRejectedValue(new ApiProblem(404, 'no-passkey', 'x'));
-    const result = service().confirm('identity.passkey-remove');
-    await vi.waitFor(() => expect(service().phase()).toBe('blocked'));
-    await stable();
-    expect(dialog()?.textContent).toContain('Nenhuma passkey cadastrada');
-    expect(button('Confirmar')).toBeUndefined();
+  async function fillRegistration() {
+    await vi.waitFor(() => expect(button('Cadastrar Passkey')).toBeTruthy());
+    button('Cadastrar Passkey')!.click();
+    const passwordField = () => dialog()?.querySelector<HTMLInputElement>('input[type="password"]');
+    await vi.waitFor(() => expect(passwordField()).toBeTruthy());
+    passwordField()!.value = 'test-password';
+    passwordField()!.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  it('registers the first passkey and confirms the pending pairing in the same dialog', async () => {
+    api.stepUpOptions.mockRejectedValueOnce(new ApiProblem(404, 'no-passkey', 'x'));
+    const result = open('tv.bind-agent');
+    await fillRegistration();
+    expect(dialog()?.textContent).toContain('Para conectar um computador, confirme');
+    expect(dialog()?.textContent).not.toContain('ligar um computador à TV');
+    const originalDialog = dialog();
+    button('Cadastrar')!.click();
+
+    await vi.waitFor(() => expect(button('Confirmar')?.disabled).toBe(false));
+    expect(dialog()).toBe(originalDialog);
+    expect(api.registrationOptions).toHaveBeenCalledWith('tok', 'test-password');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(api.registrationComplete).toHaveBeenCalledWith(
+      'tok',
+      'registration',
+      null,
+      expect.objectContaining({ id: 'cred' }),
+    );
+    expect(api.stepUpOptions.mock.calls).toEqual([
+      ['tok', 'tv.bind-agent'],
+      ['tok', 'tv.bind-agent'],
+    ]);
+    expect(api.stepUpComplete).not.toHaveBeenCalled();
+    button('Confirmar')!.click();
+    await expect(result).resolves.toBe(true);
+  });
+
+  it.each([
+    [
+      new ApiProblem(400, 'passkey-registration-failed', 'x'),
+      'O cadastro da passkey foi recusado.',
+      'complete',
+    ],
+    [new ApiProblem(403, 'invalid-password', 'x'), 'Senha incorreta.', 'options'],
+    [
+      new DOMException('x', 'NotAllowedError'),
+      'O cadastro foi cancelado ou demorou demais.',
+      'create',
+    ],
+    [new DOMException('x', 'TimeoutError'), 'O tempo para cadastrar a passkey acabou.', 'create'],
+  ])('keeps pairing pending after registration fails with %s', async (error, message, stage) => {
+    api.stepUpOptions.mockRejectedValueOnce(new ApiProblem(404, 'no-passkey', 'x'));
+    if (stage === 'options') api.registrationOptions.mockRejectedValueOnce(error);
+    else if (stage === 'complete') api.registrationComplete.mockRejectedValueOnce(error);
+    else create.mockRejectedValueOnce(error);
+    const result = open('tv.bind-agent');
+    const settled = vi.fn();
+    void result.then(settled);
+    await fillRegistration();
+    button('Cadastrar')!.click();
+
+    await vi.waitFor(() =>
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(message),
+    );
+    expect(button('Cadastrar Passkey')).toBeTruthy();
+    expect(dialog()?.querySelector('input[type="password"]')).toBeNull();
+    expect(settled).not.toHaveBeenCalled();
+    expect(api.stepUpOptions).toHaveBeenCalledTimes(1);
+    expect(api.stepUpComplete).not.toHaveBeenCalled();
+
+    await fillRegistration();
+    button('Cadastrar')!.click();
+    await vi.waitFor(() => expect(button('Confirmar')?.disabled).toBe(false));
+    button('Confirmar')!.click();
+    await expect(result).resolves.toBe(true);
+  });
+
+  it('cancelling the password form or pressing Esc while registering returns to the pending pairing', async () => {
+    api.stepUpOptions.mockRejectedValueOnce(new ApiProblem(404, 'no-passkey', 'x'));
+    const result = open('tv.bind-agent');
+    await fillRegistration();
+    button('Cancelar')!.click();
+
+    await vi.waitFor(() => expect(button('Cadastrar Passkey')).toBeTruthy());
+    expect(dialog()?.textContent).toContain('Cadastro cancelado.');
+    expect(api.registrationOptions).not.toHaveBeenCalled();
+    expect(service().action()).toBe('tv.bind-agent');
+
+    let finishCreate!: (cred: PublicKeyCredential) => void;
+    create.mockImplementationOnce(
+      () => new Promise<PublicKeyCredential>((resolve) => (finishCreate = resolve)),
+    );
+    await fillRegistration();
+    button('Cadastrar')!.click();
+    await vi.waitFor(() => expect(service().phase()).toBe('registering'));
+
+    dialog()!
+      .querySelector('dialog')!
+      .dispatchEvent(new Event('cancel', { cancelable: true }));
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain('Cadastro cancelado.'));
+    expect(service().phase()).toBe('no-passkey');
+    finishCreate(fakeCredential());
+    await Promise.resolve();
+    expect(api.registrationComplete).not.toHaveBeenCalled();
+
     service().cancel();
     await expect(result).resolves.toBe(false);
   });

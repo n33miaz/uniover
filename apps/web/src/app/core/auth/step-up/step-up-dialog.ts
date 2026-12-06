@@ -1,4 +1,13 @@
-import { Component, ElementRef, afterNextRender, computed, inject, viewChild } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  viewChild,
+} from '@angular/core';
 import { onDialogBackdropClick } from '../../../shared/ui/dialog-motion';
 import { StepUpError, StepUpService } from './step-up.service';
 
@@ -18,7 +27,7 @@ export function actionLabel(action: string | null): string {
     case 'devices.agent-maintenance':
       return $localize`:@@auth.step-up.action.agent-maintenance:atualizar ou reiniciar um computador à distância`;
     case 'tv.bind-agent':
-      return $localize`:@@auth.step-up.action.tv-bind-agent:ligar um computador à TV`;
+      return $localize`:@@auth.step-up.action.tv-bind-agent:conectar um computador`;
     case 'identity.permissions-change':
       return $localize`:@@auth.step-up.action.permissions-change:mudar as permissões de uma pessoa`;
     case 'identity.qr-login-approve':
@@ -29,15 +38,15 @@ export function actionLabel(action: string | null): string {
 }
 
 /**
- * Título do diálogo. Quase toda ação usa o mesmo ("Confirmar com passkey"); mudar permissões diz o que está sendo
+ * Título do diálogo. Quase toda ação usa o mesmo ("Confirmar com Passkey"); mudar permissões diz o que está sendo
  * confirmado, porque amplia o que uma pessoa pode fazer e merece o aviso já no título.
  */
 export function actionTitle(action: string | null): string {
   switch (action) {
     case 'identity.permissions-change':
-      return $localize`:@@auth.step-up.title.permissions-change:Confirmar a mudança de permissões`;
+      return $localize`:@@auth.step-up.title.permissions-change:Confirmar a Mudança de Permissões`;
     default:
-      return $localize`:@@auth.step-up.title:Confirmar com passkey`;
+      return $localize`:@@auth.step-up.title:Confirmar com Passkey`;
   }
 }
 
@@ -55,8 +64,7 @@ function errorText(error: StepUpError): string {
 }
 
 /**
- * Diálogo "Confirmar com passkey". Sem botão de fechar: a saída é "Cancelar" (ou Esc) e "Confirmar". O foco
- * inicial fica em "Cancelar", o caminho seguro para uma ação perigosa. Quem o abre e fecha é o `StepUpService`.
+ * O foco inicial fica em "Cancelar". Quando é preciso cadastrar uma passkey, o foco passa para o campo de senha.
  */
 @Component({
   selector: 'app-step-up-dialog',
@@ -65,7 +73,10 @@ function errorText(error: StepUpError): string {
 })
 export class StepUpDialog {
   protected readonly service = inject(StepUpService);
+  private readonly injector = inject(Injector);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private readonly passwordField = viewChild<ElementRef<HTMLInputElement>>('passwordField');
+  private readonly primaryAction = viewChild<ElementRef<HTMLButtonElement>>('primaryAction');
 
   protected readonly action = computed(() => actionLabel(this.service.action()));
   protected readonly title = computed(() => actionTitle(this.service.action()));
@@ -80,12 +91,55 @@ export class StepUpDialog {
       const dialog = this.dialog().nativeElement;
       dialog.showModal();
       // Cancelar pelo fundo segue o mesmo caminho seguro da tecla Esc.
-      onDialogBackdropClick(dialog, () => this.service.cancel());
+      onDialogBackdropClick(dialog, () => this.cancel());
     });
+
+    // Só quando o formulário de cadastro sai do DOM o foco precisa voltar para a ação do diálogo.
+    let wasRegistering = false;
+    effect(() => {
+      const phase = this.service.phase();
+      if (phase === 'registration' || phase === 'registering') {
+        wasRegistering = true;
+        return;
+      }
+      if (!wasRegistering || (phase !== 'no-passkey' && phase !== 'ready')) return;
+      wasRegistering = false;
+      afterNextRender(
+        () => {
+          const dialog = this.dialog().nativeElement;
+          if (!dialog.open || dialog.contains(dialog.ownerDocument.activeElement)) return;
+          this.primaryAction()?.nativeElement.focus();
+        },
+        { injector: this.injector },
+      );
+    });
+  }
+
+  protected openRegistration(): void {
+    this.service.startRegistration();
+    afterNextRender(() => this.passwordField()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected register(event: Event, passwordField: HTMLInputElement): void {
+    event.preventDefault();
+    const password = passwordField.value;
+    passwordField.value = '';
+    void this.service.register(password);
   }
 
   protected onCancel(event: Event): void {
     event.preventDefault(); // o serviço tira o diálogo do DOM; evita o fechamento duplo do navegador
-    this.service.cancel();
+    this.cancel();
+  }
+
+  private cancel(): void {
+    switch (this.service.phase()) {
+      case 'registration':
+      case 'registering':
+        this.service.cancelRegistration();
+        break;
+      default:
+        this.service.cancel();
+    }
   }
 }
