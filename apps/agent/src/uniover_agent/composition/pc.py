@@ -382,7 +382,168 @@ def _reply_handlers(  # noqa: PLR0913 - portas e opção de leitura
     return handlers
 
 
-def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, todas com padrão
+@dataclass(frozen=True, slots=True)
+class _InputIsolation:
+    """Fiação do laço próprio da entrada quando `isolate_input` está ligado."""
+
+    host: PcInputThread | None
+    main_call: Callable[..., None] | None
+    sender: Sender
+    fire: Callable[[dict[str, Any]], None] | None
+    lane_gate: EnvelopeGate | None
+    lane_envelopes: EnvelopeFactory
+
+
+def _hop_to_main(
+    main_call: Callable[..., None] | None, callback: Callable[..., None] | None
+) -> Callable[..., None] | None:
+    """O aviso de quem roda no laço da entrada, levado ao laço do agente (sem esperar)."""
+    if callback is None or main_call is None:
+        return callback
+
+    def hop(*args: Any) -> None:
+        main_call(callback, *args)
+
+    return hop
+
+
+def _build_input_isolation(  # noqa: PLR0913
+    *,
+    isolate_input: bool,
+    transport: Transport,
+    envelopes: EnvelopeFactory,
+    gate: EnvelopeGate | None,
+    agent_id: str,
+    clock_now: Clock,
+    prioritize: Callable[[], bool] | None,
+    exception_handler: ExceptionHandler | None,
+    lag_recorder: LagRecorder | None,
+    stall_logs: Path | None,
+) -> _InputIsolation:
+    if not isolate_input:
+        return _InputIsolation(
+            host=None,
+            main_call=None,
+            sender=transport,
+            fire=None,
+            lane_gate=gate,
+            lane_envelopes=envelopes,
+        )
+    main_loop = asyncio.get_running_loop()
+    main_call = MainLoopCaller(main_loop)
+    main_sender = MainLoopSender(main_loop, transport)
+    host = PcInputThread(
+        prioritize=prioritize or windows_scheduling.raise_thread_priority,
+        exception_handler=exception_handler,
+        background=[
+            LoopLagMonitor(
+                name="entrada",
+                recorder=(
+                    _MainLoopLagRecorder(lag_recorder, main_call)
+                    if lag_recorder is not None
+                    else None
+                ),
+            ).run,
+            # O cão das paradas só roda onde há pasta de registros (os testes não passam).
+            *([StallDumper(stall_logs).run] if stall_logs is not None else []),
+        ],
+    )
+    # O laço da entrada tem o seu próprio portão e a sua própria fábrica de envelopes: o que os
+    # dois laços compartilham é só o que é imutável.
+    lane_gate = EnvelopeGate(agent_id)
+    lane_envelopes = EnvelopeFactory(agent_id, lane_gate, clock_now)
+    return _InputIsolation(
+        host=host,
+        main_call=main_call,
+        sender=main_sender,
+        fire=main_sender.fire,
+        lane_gate=lane_gate,
+        lane_envelopes=lane_envelopes,
+    )
+
+
+def _attach_direct(  # noqa: PLR0913
+    *,
+    settings: Settings,
+    iso: _InputIsolation,
+    agent_id: str,
+    clock: ClockOffset,
+    direct_factory: DirectPeerFactory | None,
+    direct_available: Callable[[], bool],
+    on_record: Callable[..., None] | None,
+    devices: DeviceApprovals | None,
+    absolute: bool,
+    handlers: dict[str, Handler],
+    silent_types: set[str],
+    capabilities: list[str],
+) -> PcDirectService | None:
+    if not (settings.pc_direct and iso.lane_gate is not None and direct_available()):
+        return None
+    direct = _build_direct(
+        settings,
+        iso.sender,
+        iso.fire,
+        iso.lane_envelopes,
+        iso.lane_gate,
+        agent_id,
+        clock,
+        direct_factory,
+        on_record,
+        devices,
+        absolute=absolute,
+    )
+    handlers.update(pc_rtc_handlers(direct, iso.sender, iso.lane_envelopes))
+    silent_types |= RTC_SILENT_TYPES
+    capabilities.extend((PC_RTC_CAPABILITY, RECONCILE_CAPABILITY))
+    if sys.platform == "win32" and devices is not None:
+        capabilities.append(PC_SCREEN_CAPABILITY)
+        # O toque na imagem da tela: só com a tela, e só pelo canal direto com ela aberta.
+        if absolute:
+            capabilities.append(PC_ABS_CAPABILITY)
+    return direct
+
+
+def _build_lane(  # noqa: PLR0913
+    *,
+    settings: Settings,
+    handlers: dict[str, Handler],
+    clock_now: Clock,
+    clock: ClockOffset,
+    iso: _InputIsolation,
+    silent_types: set[str],
+    pc_input: PcInput,
+    pacer: ClickPacer,
+    direct: PcDirectService | None,
+    devices: DeviceApprovals | None,
+) -> PcLane:
+    lane = PcLane(
+        HandleCommand(handlers, clock_now),
+        iso.lane_envelopes,
+        iso.sender,
+        silent_types=silent_types,
+        release_inputs=pc_input.release_all,
+        on_cloud_pc_input=direct.cloud_input if direct is not None else None,
+        on_release_queued=pacer.hurry,
+        direct_active=(lambda: direct.holds_inputs) if direct is not None else None,
+        pointer_stale=lambda command: _older_than(clock, command, MAX_POINTER_AGE_SECONDS),
+        devices=devices,
+        spread=(
+            PointerSpread(
+                min_pixels=settings.pc_pointer_spread_min_px,
+                total_seconds=settings.pc_pointer_spread_ms / 1000,
+            )
+            if settings.pc_pointer_spread_ms > 0
+            else None
+        ),
+    )
+    pacer.bind(lane.release_waiting)
+    if direct is not None:
+        # O canal direto usa a mesma faixa do PC e, ao fechar, solta o que ele segurava.
+        direct.bind(lane.submit_direct, lane.direct_lost)
+    return lane
+
+
+def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com padrão
     settings: Settings,
     transport: Transport,
     envelopes: EnvelopeFactory,
@@ -433,62 +594,28 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
     apps = parse_favorites(settings.pc_apps)
     pc_input = pc_input or WindowsPcInput()
     clock_now = clock_source or SystemClock()
-
-    host: PcInputThread | None = None
-    main_call: Callable[..., None] | None = None
-    sender: Sender = transport
-    fire: Callable[[dict[str, Any]], None] | None = None
-    lane_gate = gate
-    lane_envelopes = envelopes
-    if isolate_input:
-        main_loop = asyncio.get_running_loop()
-        main_call = MainLoopCaller(main_loop)
-        main_sender = MainLoopSender(main_loop, transport)
-        sender, fire = main_sender, main_sender.fire
-        host = PcInputThread(
-            prioritize=prioritize or windows_scheduling.raise_thread_priority,
-            exception_handler=exception_handler,
-            background=[
-                LoopLagMonitor(
-                    name="entrada",
-                    recorder=(
-                        _MainLoopLagRecorder(lag_recorder, main_call)
-                        if lag_recorder is not None
-                        else None
-                    ),
-                ).run,
-                # O cão das paradas só roda onde há pasta de registros (os testes não passam).
-                *([StallDumper(stall_logs).run] if stall_logs is not None else []),
-            ],
-        )
-        # O laço da entrada tem o seu próprio portão e a sua própria fábrica de envelopes: o que os
-        # dois laços compartilham é só o que é imutável.
-        lane_gate = EnvelopeGate(agent_id)
-        lane_envelopes = EnvelopeFactory(agent_id, lane_gate, clock_now)
-
-    def on_main(callback: Callable[..., None] | None) -> Callable[..., None] | None:
-        """O aviso de quem roda no laço da entrada, levado ao laço do agente (sem esperar)."""
-        if callback is None or main_call is None:
-            return callback
-        call = main_call
-
-        def hop(*args: Any) -> None:
-            call(callback, *args)
-
-        return hop
-
+    iso = _build_input_isolation(
+        isolate_input=isolate_input,
+        transport=transport,
+        envelopes=envelopes,
+        gate=gate,
+        agent_id=agent_id,
+        clock_now=clock_now,
+        prioritize=prioritize,
+        exception_handler=exception_handler,
+        lag_recorder=lag_recorder,
+        stall_logs=stall_logs,
+    )
     clock = ClockOffset(
-        on_skew=on_main(on_clock_skew),
-        on_refused=on_main(on_expired),
-        on_unstable=on_main(on_clock_unstable),
+        on_skew=_hop_to_main(iso.main_call, on_clock_skew),
+        on_refused=_hop_to_main(iso.main_call, on_expired),
+        on_unstable=_hop_to_main(iso.main_call, on_clock_unstable),
     )
     use = PcUseTracker()
     pacer = ClickPacer()
     audio = audio or WindowsPcAudio()
     volume = PcVolumeAnnouncer(audio, transport, envelopes, clock_now, enabled=lambda: False)
-    volume_changed: Callable[[], None] = (
-        (lambda: main_call(volume.soon)) if main_call is not None else volume.soon
-    )
+    volume_changed: Callable[[], None] = _hop_to_main(iso.main_call, volume.soon) or volume.soon
     outcomes = _power_outcomes(transport, envelopes, clock_now, power_marker)
     # O toque na imagem da tela do PC: o adaptador do Windows sabe; os handlers só são alcançados
     # pelo canal direto com a tela aberta (a faixa recusa os dois tipos pela nuvem).
@@ -510,8 +637,8 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
         extra=_reply_handlers(
             media_session or WindowsPcMediaSession(),
             clipboard or WindowsPcClipboard(),
-            sender,
-            lane_envelopes,
+            iso.sender,
+            iso.lane_envelopes,
             use,
             clipboard_read=settings.pc_clipboard_read,
         ),
@@ -520,54 +647,33 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
     capabilities = _capabilities()
     if devices is not None:
         capabilities.append(PC_DEVICE_CAPABILITY)
-    direct: PcDirectService | None = None
     silent_types = set(PC_SILENT_TYPES) | {ABS_POINTER_TYPE}
-    if settings.pc_direct and lane_gate is not None and direct_available():
-        direct = _build_direct(
-            settings,
-            sender,
-            fire,
-            lane_envelopes,
-            lane_gate,
-            agent_id,
-            clock,
-            direct_factory,
-            on_main(record),
-            devices,
-            absolute=absolute is not None,
-        )
-        handlers.update(pc_rtc_handlers(direct, sender, lane_envelopes))
-        silent_types |= RTC_SILENT_TYPES
-        capabilities.extend((PC_RTC_CAPABILITY, RECONCILE_CAPABILITY))
-        if sys.platform == "win32" and devices is not None:
-            capabilities.append(PC_SCREEN_CAPABILITY)
-            # O toque na imagem da tela: só com a tela, e só pelo canal direto com ela aberta.
-            if absolute is not None:
-                capabilities.append(PC_ABS_CAPABILITY)
-    lane = PcLane(
-        HandleCommand(handlers, clock_now),
-        lane_envelopes,
-        sender,
-        silent_types=silent_types,
-        release_inputs=pc_input.release_all,
-        on_cloud_pc_input=direct.cloud_input if direct is not None else None,
-        on_release_queued=pacer.hurry,
-        direct_active=(lambda: direct.holds_inputs) if direct is not None else None,
-        pointer_stale=lambda command: _older_than(clock, command, MAX_POINTER_AGE_SECONDS),
+    direct = _attach_direct(
+        settings=settings,
+        iso=iso,
+        agent_id=agent_id,
+        clock=clock,
+        direct_factory=direct_factory,
+        direct_available=direct_available,
+        on_record=_hop_to_main(iso.main_call, record),
         devices=devices,
-        spread=(
-            PointerSpread(
-                min_pixels=settings.pc_pointer_spread_min_px,
-                total_seconds=settings.pc_pointer_spread_ms / 1000,
-            )
-            if settings.pc_pointer_spread_ms > 0
-            else None
-        ),
+        absolute=absolute is not None,
+        handlers=handlers,
+        silent_types=silent_types,
+        capabilities=capabilities,
     )
-    pacer.bind(lane.release_waiting)
-    if direct is not None:
-        # O canal direto usa a mesma faixa do PC e, ao fechar, solta o que ele segurava.
-        direct.bind(lane.submit_direct, lane.direct_lost)
+    lane = _build_lane(
+        settings=settings,
+        handlers=handlers,
+        clock_now=clock_now,
+        clock=clock,
+        iso=iso,
+        silent_types=silent_types,
+        pc_input=pc_input,
+        pacer=pacer,
+        direct=direct,
+        devices=devices,
+    )
     return PcSetup(
         handlers,
         capabilities,
@@ -584,14 +690,14 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
         lane,
         volume,
         direct,
-        host,
-        settings.pc_working_set_min_mb if host is not None else 0,
+        iso.host,
+        settings.pc_working_set_min_mb if iso.host is not None else 0,
         protect_memory,
         devices,
-        lane_envelopes.pc_device_state,
-        fire,
-        sender.send,
-        main_call,
+        iso.lane_envelopes.pc_device_state,
+        iso.fire,
+        iso.sender.send,
+        iso.main_call,
         release_orphans=pc_input.release_orphans,
         conditions={
             PC_HIBERNATE_CAPABILITY: HibernationProbe(
