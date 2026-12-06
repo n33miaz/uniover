@@ -428,6 +428,28 @@ class TestUpdateStatusWatcher:
         await watcher.poll()
         assert len(transport.sent) == 1
 
+    @pytest.mark.parametrize("error", [OSError("rede"), TimeoutError(), RuntimeError("inesperado")])
+    async def test_unexpected_send_error_is_retried(
+        self,
+        watcher: UpdateStatusWatcher,
+        source: FakeUpdateSource,
+        transport: FakeTransport,
+        error: Exception,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        source.set_data({"outcome": "updated"})
+        transport.error = error
+        await watcher.poll()
+        assert transport.attempts == 1
+        assert "falha ao enviar o estado da atualização" in caplog.text
+        assert "não consegui montar" not in caplog.text
+
+        # A mudança não foi descartada: a próxima rodada tenta de novo e entrega.
+        transport.error = None
+        await watcher.poll()
+        assert transport.attempts == 2
+        assert [m["body"]["outcome"] for m in transport.sent] == ["updated"]
+
     async def test_envelope_build_error_handled(
         self,
         watcher: UpdateStatusWatcher,
