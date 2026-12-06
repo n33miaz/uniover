@@ -551,16 +551,21 @@ mídia, zoom, volume e o canal direto dividiam o laço com a TV, a rede, o diagn
   direto>; fila n ms; execução n ms; resultado r`. Nunca texto, teclas nem coordenadas. No canal direto o código é o `i` do
   comando do app.
 - **Aparelho novo aprovado no PC** (`pc_device_approval`, padrão ligado; capacidade `pc.device.v1`). A API manda no envelope o
-  aparelho (`deviceId`: a sessão do app; `deviceName`: "iPhone (Safari)", tirado do navegador). Na primeira vez o agente abre uma
-  janela do Windows no PC ("Permitir que <nome> controle este PC?", por cima de tudo, "Não" como padrão); o comando volta
-  `device_pending` (403 `pc-device-pending`) até o dono responder. Permitiu: fica guardado por aparelho em
-  `runtime\pc-devices.json` (só um resumo do identificador) e não pergunta de novo. Recusou: `device_denied` (403
-  `pc-device-denied`) por uma hora, depois pergunta de novo. A oferta do canal direto também passa por isso. **Por que não pela
-  bandeja:** o agente roda na sessão do usuário (é por isso que o `SendInput` funciona) e mostra a janela de aprovação
-  mesmo com o ícone fechado. A bandeja principal recebe o estado do ícone e informa ao agente as ações do menu e
-  qual visualização está sinalizando.
+  aparelho (`deviceId`: a família da sessão do app; `deviceName`: "iPhone (Safari)", tirado do navegador). A janela do Windows
+  mostra o aparelho, um código curto da sessão (6 letras do resumo do identificador, para diferenciar dois aparelhos com o
+  mesmo nome), a conta local do Windows e a permissão pedida; a de controle inclui a área de transferência. "Recusar" é o
+  botão padrão, e a janela vencida se fecha sozinha. O comando volta
+  `device_pending` (403 `pc-device-pending`) até o dono responder. As permissões para controlar, ver a tela e usar ações de
+  energia são independentes. Uma aprovação antiga continua valendo para controle. Cancelar uma contagem de energia usa a
+  permissão de energia. Com a pergunta de tela ou de energia aberta, o agente recusa o mouse e o teclado vindos do app (só a
+  soltura do que ficou apertado sai) e descarta a resposta se alguma entrada remota chegou à tela: só quem está no PC
+  libera. Energia sem `deviceId` nunca passa (`device_unknown`); com uma API anterior, só o cancelamento sem aparelho segue
+  como antes. O agente guarda a aprovação sem prazo em `runtime\pc-devices.json`, com um resumo do identificador
+  e a permissão concedida. Uma recusa (`device_denied`, 403 `pc-device-denied`) vale por uma hora. Reconectar ou renovar uma
+  sessão preserva a aprovação enquanto a família for a mesma. Um novo login pode gerar uma família nova e exigir aprovação.
+  A janela funciona na sessão do usuário mesmo com a bandeja fechada.
   Convidados continuam sem `module:pc` por padrão (o modelo "só TV" do convite não o inclui).
-  **Falha fechado:** com a aprovação ligada, comando sem `deviceId` só passa se a API RESPONDEU à consulta de `features` e NÃO
+  **Falha fechado:** com a aprovação ligada, controle básico sem `deviceId` só passa se a API RESPONDEU à consulta de `features` e NÃO
   lista `pc.device.v1` (uma API anterior: decisão registrada no log). Com isso desconhecido (partida, consulta que falhou, o
   `hello` ainda negociando) o comando volta `device_unknown` (403 `pc-device-unknown`, "tente de novo"). **O movimento do mouse**
   de um aparelho pendente ou recusado é descartado sem resposta; para o app saber, o agente conta o estado à API
@@ -575,9 +580,8 @@ mídia, zoom, volume e o canal direto dividiam o laço com a TV, a rede, o diagn
   `agent.toml` ou apagar `runtime\pc-devices.json` (apaga também as decisões já tomadas, e os aparelhos voltam a ser
   perguntados). Enquanto `apiSeen` valer e a API não listar `pc.device.v1` (instância antiga no deploy), o agente pede nova
   consulta de features a cada 15 s, no máximo, para o `hello` voltar a declarar a capacidade em segundos.
-  **Encerramento:** a janela roda numa thread daemon com título único; ao encerrar o agente, ele a acha pelo título e clica em
-  "Não" (`WM_COMMAND`; uma caixa Sim/Não ignora `WM_CLOSE`), espera a thread por até 3 s e a resposta assim dada nunca vira
-  decisão.
+  A pergunta continua ocupando a vez até a janela fechar. O fechamento por tempo esgotado ou encerramento do agente não
+  grava uma decisão. Na troca sem queda, a nova instância relê as decisões depois de assumir a instalação.
 
 ## TV Samsung (Tizen)
 

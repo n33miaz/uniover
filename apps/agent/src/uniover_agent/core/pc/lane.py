@@ -35,6 +35,7 @@ from uniover_agent.core.pc.devices import (
 from uniover_agent.core.pc.handlers import POINTER_TYPE, merge_pointer_commands
 from uniover_agent.core.pc.pointer_order import PointerSequence
 from uniover_agent.ports import Sender, TransportError
+from uniover_agent.ports.pc_devices import ApprovalScope
 
 _log = logging.getLogger(__name__)
 
@@ -189,7 +190,14 @@ class PcLane:
             )
             return
         if self._devices is not None:
-            decision = self._devices.check(command.device_id, command.device_name)
+            scope = ApprovalScope.CONTROL
+            if command.type in {"pc.power.v1", "pc.power.v2"}:
+                # Cancelar também é energia (o aparelho só com energia cancela a própria contagem);
+                # sem aparelho (API anterior) o cancelamento segue a regra de antes.
+                cancel = command.body.get("action") == "CANCEL_SHUTDOWN"
+                if not cancel or command.device_id is not None:
+                    scope = ApprovalScope.POWER
+            decision = self._devices.check(command.device_id, command.device_name, scope)
             if decision is not DeviceDecision.APPROVED:
                 self._refuse_device(command, decision)
                 return

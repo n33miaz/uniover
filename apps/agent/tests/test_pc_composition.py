@@ -566,7 +566,9 @@ async def test_run_serves_the_pc_commands_without_any_tv(
     # Duas soltaduras: uma quando a conexão caiu (`on_disconnected`) e outra ao encerrar o agente
     # (`aclose`). Só a segunda existiria se a queda da conexão não chegasse ao PC.
     assert pc_input.calls.count(("release_all",)) == 2
-    assert power.calls == [("lock",)]
+    # Energia sem aparelho nunca dispensa a aprovação local, nem com a API anterior.
+    assert results[ids[3]]["error"]["code"] == "device_unknown"
+    assert power.calls == []
     assert launcher.opened == ["notepad"]
 
 
