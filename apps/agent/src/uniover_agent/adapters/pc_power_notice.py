@@ -12,6 +12,8 @@ from typing import Final
 
 from uniover_agent.adapters.pc_dialog import Dialog, close_dialog, show_dialog, uses_portuguese
 
+__all__ = ["WindowsPowerNotice", "notice_text", "power_dialog", "show_dialog"]
+
 _log = logging.getLogger(__name__)
 
 TITLE: Final = "UniOver"
