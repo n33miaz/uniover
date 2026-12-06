@@ -61,6 +61,7 @@ class ScreenViewing:
     sinaliza)."""
 
     id: str
+    device_name: str | None = None
 
 
 class ScreenPeer(Protocol):

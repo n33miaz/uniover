@@ -34,9 +34,11 @@ async def test_the_screen_process_hands_the_viewing_to_the_worker(
 ) -> None:
     fake_proc = FakeSubprocess(stdout_lines=[b'{"sdp": "resposta-sdp"}\n'])
     patch_worker_process(monkeypatch, fake_proc)
-    await ScreenProcess().accept_offer("sdp", "token", 10, 60, viewing=ScreenViewing(_VIEWING))
+    viewing = ScreenViewing(_VIEWING, device_name="Celular da sala")
+    await ScreenProcess().accept_offer("sdp", "token", 10, 60, viewing=viewing)
     offer = json.loads(fake_proc.stdin.written[0])
     assert offer["viewing"] == _VIEWING
+    assert offer["deviceName"] == viewing.device_name
 
 
 def test_the_worker_takes_only_a_well_formed_viewing() -> None:

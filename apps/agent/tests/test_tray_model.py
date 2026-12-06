@@ -53,6 +53,53 @@ def test_viewing_the_screen_has_its_own_state_icon_and_tooltip() -> None:
     ]
 
 
+def test_the_viewing_tooltip_fits_the_windows_host_with_a_long_unicode_name() -> None:
+    letter = "\U0001d54f"
+    view = view_of(inputs(screen_session=VIEWING, screen_device_name="A" + letter * 59))
+
+    assert view.title == "UniOver: tela vista por A" + letter * 19
+
+
+def test_the_viewing_tooltip_names_the_device() -> None:
+    view = view_of(inputs(screen_session=VIEWING, screen_device_name="Celular da sala"))
+
+    assert view.title == "UniOver: tela vista por Celular da sala"
+
+
+@pytest.mark.parametrize("name", [None, "", "   ", "\n\t\x07", "\u202e\u200b\x1b"])
+def test_without_a_device_name_the_viewing_tooltip_stays_generic(name: str | None) -> None:
+    view = view_of(inputs(screen_session=VIEWING, screen_device_name=name))
+
+    assert view.title == "UniOver: um aparelho está vendo a tela"
+
+
+def test_a_long_device_name_is_cut_to_the_windows_host_limit() -> None:
+    view = view_of(inputs(screen_session=VIEWING, screen_device_name="Tablet " + "x" * 200))
+
+    assert view.title == ("UniOver: tela vista por Tablet " + "x" * 200)[:63]
+    assert len(view.title) == 63
+
+
+def test_a_cut_that_lands_on_a_space_leaves_no_trailing_space() -> None:
+    name = "y" * 38 + " depois"
+    view = view_of(inputs(screen_session=VIEWING, screen_device_name=name))
+
+    assert view.title == "UniOver: tela vista por " + "y" * 38
+
+
+def test_control_and_invisible_characters_leave_the_device_name() -> None:
+    name = "  Celular\x07 da\u202e\n\r  sala\x1b\u200b  "
+    view = view_of(inputs(screen_session=VIEWING, screen_device_name=name))
+
+    assert view.title == "UniOver: tela vista por Celular da sala"
+
+
+def test_the_device_name_shows_only_while_the_screen_is_viewed() -> None:
+    view = view_of(inputs(power="on", tv_name="Sala", screen_device_name="Celular da sala"))
+
+    assert view.title == "UniOver: conectado - Sala ligada"
+
+
 def test_the_icon_goes_to_viewing_and_back_with_the_session() -> None:
     states = [
         view_of(inputs(screen_session=session)).state for session in (None, VIEWING, "b" * 32, None)
