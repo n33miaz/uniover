@@ -36,10 +36,10 @@ from uniover_agent.core.pc.direct import (
     REFUSED_UNAVAILABLE,
     RTC_SILENT_TYPES,
     RTC_TYPES,
-    DirectRefused,
     _press_cost,
 )
 from uniover_agent.core.pc.direct_rate import Bucket, Rate
+from uniover_agent.core.pc.direct_types import DirectRefused
 from uniover_agent.core.pc.lan import ExtraRanges
 from uniover_agent.ports import (
     INPUT_CHANNEL,

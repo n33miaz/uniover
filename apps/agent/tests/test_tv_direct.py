@@ -32,7 +32,8 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.domain import CommandResult, ResultStatus
 from uniover_agent.core.pc.devices import DeviceDecision
-from uniover_agent.core.pc.direct import REFUSED_UNAVAILABLE, DirectRefused
+from uniover_agent.core.pc.direct import REFUSED_UNAVAILABLE
+from uniover_agent.core.pc.direct_types import DirectRefused
 from uniover_agent.core.tv.handlers import ValidatedCommand, tv_key_handler, tv_text_handler
 from uniover_agent.core.tv.session import TvSessionError
 from uniover_agent.ports import INPUT_CHANNEL, POINTER_CHANNEL, PeerCallbacks

@@ -14,7 +14,8 @@ import pytest
 
 from uniover_agent.core import Command, DirectSettings, pc_rtc_handlers
 from uniover_agent.core.pc.devices import DeviceDecision
-from uniover_agent.core.pc.direct import REASON_RESCOPED, RECONCILED_TYPE, ReconcileClaim
+from uniover_agent.core.pc.direct import REASON_RESCOPED, RECONCILED_TYPE
+from uniover_agent.core.pc.direct_types import ReconcileClaim
 from uniover_agent.ports import INPUT_CHANNEL
 
 from .support import dump, envelope

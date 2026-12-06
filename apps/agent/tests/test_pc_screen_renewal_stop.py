@@ -14,7 +14,7 @@ from uniover_agent.adapters import pc_screen_presence
 from uniover_agent.adapters.pc_screen_presence import STOP_OWNER
 from uniover_agent.adapters.pc_screen_worker import Capture
 from uniover_agent.core.pc.devices import DeviceDecision
-from uniover_agent.core.pc.direct import DirectRefused, DirectSettings
+from uniover_agent.core.pc.direct_types import DirectRefused, DirectSettings
 from uniover_agent.ports.pc_direct import ScreenViewing
 
 from .test_pc_direct import SESSION, Lab, _Approvals, settle

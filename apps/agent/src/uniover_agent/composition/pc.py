@@ -85,9 +85,8 @@ from uniover_agent.core.pc.direct import (
     PC_SCREEN_CAPABILITY,
     RECONCILE_CAPABILITY,
     RTC_SILENT_TYPES,
-    ReconcileClaim,
-    TvCounts,
 )
+from uniover_agent.core.pc.direct_types import ReconcileClaim, TvCounts
 from uniover_agent.core.pc.focus import PC_TARGET_CAPABILITY
 from uniover_agent.core.pc.freshness import MAX_POINTER_AGE_SECONDS
 from uniover_agent.core.pc.handlers import PC_DEVICE_CAPABILITY, PC_OP_CAPABILITY, PC_SILENT_TYPES
