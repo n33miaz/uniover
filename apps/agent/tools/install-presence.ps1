@@ -292,7 +292,11 @@ function Test-LoopbackHost([string]$HostName) {
 function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners) {
     # Alguma regra que vale no proprio caminho (as so de heranca nao contam) da algum dos direitos a quem esta fora da
     # lista de permitidos? Lista de permitidos, nao de proibidos: um usuario ou grupo criado neste PC tambem conta.
-    $rules = (Get-Acl -LiteralPath $Path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+    $acl = Get-Acl -LiteralPath $Path
+    # DACL nula = sem lista de acesso, todos podem tudo: conta como aberto, sem depender de regras para iterar.
+    $raw = New-Object System.Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorBinaryForm(), 0)
+    if ($null -eq $raw.DiscretionaryAcl) { return $true }
+    $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
     foreach ($rule in $rules) {
         if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
         if ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
@@ -568,6 +572,8 @@ function Install-Data {
     $json = ConvertTo-Json -InputObject $config -Compress
     Write-NewFile (Join-Path $DataRoot 'presence.json') ((New-Object System.Text.UTF8Encoding($false)).GetBytes($json))
     Write-NewFile (Join-Path $DataRoot 'token.bin') ([IO.File]::ReadAllBytes($Handoff))
+    # Ja lida (e conferida como arquivo comum por Assert-InputsProtected): a passagem nao fica orfa no %TEMP%.
+    Remove-DataFile $Handoff
     Write-Log 'configuracao e token gravados'
 }
 
