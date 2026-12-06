@@ -104,3 +104,18 @@ def test_a_token_glued_to_a_preceding_character_is_still_removed(line: str) -> N
         assert "YWxhZGRpbjpvcGVuc2VzYW1l" not in result
         assert "c2lnbmF0dXJlMTIzNDU2" not in result
         assert REDACTED in result
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "xtoken=hunter2secret",
+        "mypassword=hunter2secret",
+        "xsecret: hunter2secret",
+        "1api_key=hunter2secret",
+    ],
+)
+def test_a_keyed_value_glued_to_a_preceding_word_is_still_removed(line: str) -> None:
+    for result in (redact_line(line), scrub_personal(line)):
+        assert "hunter2secret" not in result
+        assert REDACTED in result
