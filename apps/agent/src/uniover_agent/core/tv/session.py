@@ -884,20 +884,16 @@ class TvSessionManager:
             # Reconfere dentro do lock: um comando pode ter chegado enquanto se esperava.
             if self._state is not SessionState.HOT or not self._is_idle() or self._keep_hot:
                 return False
-            # A leitura de energia da sessão aberta é a última prova: sem ela, hibernar apagaria o
-            # `off` e o `standby` e a TV passaria por pronta.
-            kept = self.snapshot().mode
-            before = self._power_sequence
-            await self._close_channels()
-            if self._power_sequence != before:
-                # Uma leitura chegou enquanto os canais fechavam: ela vale mais que a capturada,
-                # salvo um desligado sem detalhe, que não desfaz o `standby`.
-                fresh = self.snapshot().mode
-                if not (kept == "standby" and fresh == "off" and self._observed_power_mode is None):
-                    kept = fresh
+            # A leitura de energia desta conexão, inclusive a que chegar enquanto os canais
+            # fecham, é a última prova: sem ela, o `off` e o `standby` se perderiam ao hibernar.
+            generation = self._connection_generation
             self._state = SessionState.HIBERNATING
-            self._kept_mode = kept if kept in {"off", "standby"} else None
-            self._set_connection("hibernating")
+            try:
+                await self._close_channels()
+            finally:
+                if self._state is not SessionState.REPAIRING:
+                    self._kept_mode = self._session_power_mode(generation)
+                    self._set_connection("hibernating")
             _log.info("TV hibernada depois de %.0f s sem uso", self._hibernate_seconds)
             return True
 
@@ -1331,6 +1327,12 @@ class TvSessionManager:
 
     # --- presença e modo da TV ----------------------------------------------------------------
 
+    def _session_power_mode(self, generation: int) -> TvMode | None:
+        """`off` ou `standby` lido na conexão `generation`; `None` se ligada ou sem leitura."""
+        if self._power_generation != generation or self._power is not False:
+            return None
+        return self._observed_power_mode or "off"
+
     def _mode_with_source(self, power: Power) -> tuple[TvMode | None, ModeSource | None]:
         """Energia da sessão atual ou a tela que o ADB abriu."""
         if power == "off":
@@ -1387,14 +1389,17 @@ class TvSessionManager:
     # --- estado empurrado pela TV -------------------------------------------------------------
 
     def _on_power(self, is_on: bool) -> None:
-        if not is_on or (
-            self._power is False and self._power_generation == self._connection_generation
-        ):
+        same_off = self._power is False and self._power_generation == self._connection_generation
+        if not is_on or same_off:
             self._sleep_screen = None
         remote = self._remote
-        self._observed_power_mode = (
-            remote.power_mode if not is_on and isinstance(remote, ReportsPowerMode) else None
-        )
+        if is_on or not isinstance(remote, ReportsPowerMode):
+            self._observed_power_mode = None
+        elif remote.power_mode is not None:
+            self._observed_power_mode = remote.power_mode
+        elif not same_off:
+            # Um desligado sem detalhe na mesma sequência não desfaz o `standby` já informado.
+            self._observed_power_mode = None
         self._power = is_on
         self._power_generation = self._connection_generation
         self._power_sequence += 1
