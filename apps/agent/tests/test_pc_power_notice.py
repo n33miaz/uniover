@@ -1,12 +1,13 @@
 """O aviso da contagem na tela do PC, com a caixa do Windows trocada: nenhuma janela de verdade."""
 
+import ctypes
 import sys
 import threading
 from datetime import datetime
 
 import pytest
 
-from uniover_agent.adapters import pc_power_notice
+from uniover_agent.adapters import pc_dialog, pc_power_notice
 from uniover_agent.adapters.pc_power_notice import WindowsPowerNotice, notice_text
 
 _NOW = datetime(2026, 11, 21, 21, 42, 40)
@@ -123,6 +124,14 @@ def test_the_test_suite_never_opens_a_real_notice(monkeypatch: pytest.MonkeyPatc
         pc_power_notice.show_dialog(pc_power_notice.power_dialog("RESTART", 30, _NOW), "UniOver")
     with pytest.raises(AssertionError, match="aviso de energia"):
         pc_power_notice._windows_close("UniOver")
+
+
+def test_language_lookup_without_windll_falls_back_to_portuguese(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.delattr(ctypes, "windll", raising=False)
+    assert pc_dialog.uses_portuguese() is True
 
 
 def test_outside_windows_there_is_no_notice(monkeypatch: pytest.MonkeyPatch) -> None:
