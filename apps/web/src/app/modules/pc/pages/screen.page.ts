@@ -73,7 +73,7 @@ import { ScreenPageChrome } from './screen-page-chrome';
         <p class="note" i18n="@@pc.screen.unavailable">A tela do PC não está disponível aqui.</p>
       }
     } @else {
-      <app-quick-tour [tourId]="'pc-screen'" [heading]="tourHeading" [steps]="tourSteps" />
+      <app-quick-tour [tourId]="'pc-screen'" [heading]="tourHeading" [steps]="tourSteps()" />
       <!-- O que entra na tela cheia: os controles, a imagem, os avisos e o campo escondido do teclado (o que fica fora do
            elemento em tela cheia não aparece, e o teclado não abriria). -->
       <div
@@ -433,11 +433,13 @@ export class ScreenPage {
   protected readonly zoomed = this.screenInput.zoomed;
   protected readonly viewTransform = this.screenInput.viewTransform;
   protected readonly tourHeading = $localize`:@@pc.screen.tour.heading:Como usar a tela do PC`;
-  protected readonly tourSteps = [
-    $localize`:@@pc.screen.tour.open:Para conectar seu primeiro computador, use Conectar o PC. Com os dois aparelhos na mesma rede, abra a aba Tela e toque em Ver a tela.`,
+  protected readonly tourSteps = computed(() => [
+    this.direct.pcSessionId() !== null
+      ? $localize`:@@pc.screen.tour.open-connected:Seu computador já está conectado. Toque em Ver a tela para abrir a imagem dele; na primeira vez, o PC pode pedir que você aprove este aparelho.`
+      : $localize`:@@pc.screen.tour.open:Para conectar seu primeiro computador, use Conectar o PC. Com os dois aparelhos na mesma rede, abra a aba Tela e toque em Ver a tela.`,
     $localize`:@@pc.screen.tour.touch:Quando os controles aparecerem, toque na imagem para interagir, usar o Teclado ou entrar em Tela cheia. Para mover o ponteiro como em um touchpad, toque em Toque direto.`,
     $localize`:@@pc.screen.tour.permission:Cada conta e cada aparelho têm autorização própria: se o PC perguntar na tela dele, confirme lá. Se não abrir, o aviso abaixo indica se falta liberar a conta no servidor, aprovar este aparelho no PC ou desbloquear o Windows.`,
-  ];
+  ]);
   protected readonly retryingApproval = signal(false);
   protected readonly directBlock = computed<DirectOfferRefusal | null>(() => {
     const storeKind = this.store.notice()?.kind;
