@@ -2,6 +2,7 @@
 
 Seis bytes `FF` e o MAC dezesseis vezes, em UDP para a difusão da rede da TV. O socket sai pela
 placa que alcança a TV (e não pela rota padrão, que com várias placas pode ser outra).
+`send_wake_to_local_networks` acorda um vizinho (outro PC da casa) pela difusão de cada rede local.
 """
 
 import asyncio
@@ -9,8 +10,9 @@ import ipaddress
 import logging
 import re
 import socket
+from collections.abc import Callable
 
-from uniover_agent.adapters.local_networks import local_ipv4
+from uniover_agent.adapters.local_networks import LocalInterface, local_interfaces, local_ipv4
 from uniover_agent.adapters.tv_discovery import local_address_for
 
 _log = logging.getLogger(__name__)
@@ -58,3 +60,44 @@ async def send_wake_on_lan(mac: str, tv_host: str) -> bool:
         _log.warning("não consegui enviar o Wake-on-LAN (%s)", type(exc).__name__)
         return False
     return True
+
+
+def _send_on(interface: LocalInterface, payload: bytes) -> None:
+    network = ipaddress.ip_network(f"{interface.address}/{interface.prefix}", strict=False)
+    with _new_socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.bind((interface.address, 0))
+        for target in dict.fromkeys((str(network.broadcast_address), "255.255.255.255")):
+            for port in WOL_PORTS:
+                sock.sendto(payload, (target, port))
+
+
+def _send_to_networks(mac: str, interfaces: list[LocalInterface]) -> int:
+    """Uma placa que falha não impede as outras; só levanta se nenhuma conseguiu."""
+    payload = magic_packet(mac)
+    sent = 0
+    failure: OSError | None = None
+    for interface in interfaces:
+        try:
+            _send_on(interface, payload)
+        except OSError as exc:
+            failure = exc
+            continue
+        sent += 1
+    if sent == 0 and failure is not None:
+        raise failure
+    return sent
+
+
+async def send_wake_to_local_networks(
+    mac: str, interfaces: Callable[[], list[LocalInterface] | None] = local_interfaces
+) -> int:
+    """Manda o pacote mágico pela difusão de cada rede local real (privada, ligada) deste PC.
+
+    Só difusão e só pelas placas deste PC: nenhum endereço vem de fora. Devolve em quantas redes
+    saiu (0 sem rede local). Levanta `OSError` se o envio falha.
+    """
+    found = await asyncio.to_thread(interfaces)
+    if not found:
+        return 0
+    return await asyncio.to_thread(_send_to_networks, mac, found)

@@ -18,6 +18,7 @@ from .agent_maintenance_v1 import AgentMaintenanceV1Message
 from .agent_update_status_v1 import AgentUpdateStatusV1Message
 from .api_keepalive_v1 import ApiKeepaliveV1Message
 from .command_result_v1 import CommandResultV1Message
+from .net_wake_v1 import NetWakeV1Message
 from .pc_app_launch_v1 import PcAppLaunchV1Message
 from .pc_apps_v1 import PcAppsV1Message
 from .pc_click_v1 import PcClickV1Message
@@ -92,6 +93,7 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "agent.update.status.v1": AgentUpdateStatusV1Message,
     "api.keepalive.v1": ApiKeepaliveV1Message,
     "command.result.v1": CommandResultV1Message,
+    "net.wake.v1": NetWakeV1Message,
     "pc.app.launch.v1": PcAppLaunchV1Message,
     "pc.apps.v1": PcAppsV1Message,
     "pc.click.v1": PcClickV1Message,

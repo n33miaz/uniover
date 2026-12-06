@@ -1304,8 +1304,10 @@ só se todos os itens abaixo estiverem certos.
 
 Quem pode mandar o pacote:
 
-- **Outro agente do UniOver na mesma rede:** fica para uma próxima versão. O app vai pedir a um agente ligado que
-  acorde o outro.
+- **Outro agente do UniOver na mesma rede:** a API pede a um agente ligado que acorde o outro (`net.wake.v1`).
+  O agente manda só para a difusão das próprias redes locais, recusa MAC de difusão, multicast ou zerado e
+  atende até `net_wake_per_hour` pedidos por hora (padrão 6). `net_wake = false` no `agent.toml` desliga. O pedido
+  pelo app fica para uma próxima versão.
 - **Um ESP32 na tomada:**
   - liga sozinho quando a energia volta;
   - espera o roteador subir (alguns minutos);

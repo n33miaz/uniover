@@ -360,7 +360,7 @@ def test_the_default_signal_folder_is_under_the_isolated_local_app_data() -> Non
 
 def test_the_composition_registers_both_commands() -> None:
     care = build_remote_care(Settings(), FakeTransport(), factory(), FakeSecretStore(), AGENT_ID)
-    assert set(care) == {"agent.logs.request.v1", "agent.maintenance.v1"}
+    assert set(care) == {"agent.logs.request.v1", "agent.maintenance.v1", "net.wake.v1"}
 
 
 def test_the_version_carries_the_installed_commit(

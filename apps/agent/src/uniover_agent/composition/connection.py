@@ -60,6 +60,7 @@ from uniover_agent.adapters.tv_use_marker import MARKER_FILE as TV_USE_MARKER_FI
 from uniover_agent.adapters.tv_use_marker import PC_MARKER_FILE as PC_USE_MARKER_FILE
 from uniover_agent.adapters.tv_use_marker import TvUseMarker
 from uniover_agent.adapters.update_status import FileUpdateStatus, default_status_path
+from uniover_agent.adapters.wol import send_wake_to_local_networks
 from uniover_agent.care_setup import (
     DiagnosticsKit,
     announce_start,
@@ -155,6 +156,13 @@ from uniover_agent.core.diagnostics import (
 )
 from uniover_agent.core.disk_alarm import DiskAlarm
 from uniover_agent.core.loop_progress import LoopProgress
+from uniover_agent.core.net_wake import (
+    NET_WAKE_CAPABILITY,
+    NET_WAKE_TYPE,
+    HourlyLimit,
+    net_wake_capabilities,
+    net_wake_handler,
+)
 from uniover_agent.core.pc.absolute import PC_ABS_CAPABILITY
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import DeviceApprovals
@@ -257,6 +265,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PC_OP_CAPABILITY,
         PC_DEVICE_CAPABILITY,
         PC_TARGET_CAPABILITY,
+        NET_WAKE_CAPABILITY,
     }
 )
 
@@ -339,7 +348,8 @@ def build_remote_care(
     secrets: SecretStore,
     agent_id: str,
 ) -> dict[str, Handler]:
-    """Manutenção remota: registro sem segredos e pedidos de atualizar ou reiniciar."""
+    """Manutenção remota: registro sem segredos e pedidos de atualizar ou reiniciar; com
+    `net_wake`, acordar um vizinho da rede local."""
     source = FileLogSource(
         log_file_path(settings),
         fallback=installation_base() / "agent.log",
@@ -350,9 +360,14 @@ def build_remote_care(
         token = secrets.get(agent_id)
         return [token] if token else []
 
+    wake: dict[str, Handler] = {}
+    if settings.net_wake:
+        limit = HourlyLimit(settings.net_wake_per_hour, time.monotonic)
+        wake[NET_WAKE_TYPE] = net_wake_handler(send_wake_to_local_networks, limit)
     return {
         LOGS_REQUEST_TYPE: agent_logs_handler(source, transport, envelopes, known_secrets),
         MAINTENANCE_TYPE: agent_maintenance_handler(RuntimeFlagSignals()),
+        **wake,
     }
 
 
@@ -1323,6 +1338,7 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
             ),
             LOGS_CAPABILITY,
             MAINTENANCE_CAPABILITY,
+            *net_wake_capabilities(enabled=settings.net_wake, api_supports=features.supports),
             *delivery.capabilities(),
             *(
                 declarable_capabilities(tv.capabilities, features.supports)
