@@ -50,6 +50,13 @@ import { ScreenInput } from '../input/screen-input';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcScreenControls } from '../ui/screen-controls';
 import { ScreenPageChrome } from './screen-page-chrome';
+import {
+  arrangementChanged,
+  chooseMonitor,
+  closingPhase,
+  expectedFrameSize,
+  refusalText,
+} from './screen-page-helpers';
 
 /**
  * A tela do PC ao vivo, em "foto ao vivo": pede um JPEG de cada vez ao PC (`s.get`), desenha e só então pede o próximo.
@@ -517,7 +524,7 @@ export class ScreenPage {
   protected readonly idleNotice = computed(() => {
     if (this.canOpen() || this.phase() !== 'idle') return null;
     return (
-      this.refusalText(this.directBlock()) ??
+      refusalText(this.directBlock()) ??
       this.directOpenText() ??
       $localize`:@@pc.screen.waitDirect:Aguardando o canal direto do PC na rede local.`
     );
@@ -560,7 +567,7 @@ export class ScreenPage {
   }
 
   private failureText(cause: ScreenFailureCause | null): string {
-    const refused = this.refusalText(this.reopenBlock() ?? cause);
+    const refused = refusalText(this.reopenBlock() ?? cause);
     if (refused !== null) return refused;
     // O canal caiu com a tela aberta e não volta: a causa da última tentativa diz mais que a queda.
     const reopening = cause === 'direct-lost' ? this.directOpenText() : null;
@@ -569,39 +576,12 @@ export class ScreenPage {
     return cause === null ? generic : `${generic} ${screenFailureDetail(cause)}`;
   }
 
-  private refusalText(cause: ScreenFailureCause | null): string | null {
-    switch (cause) {
-      case 'forbidden':
-        return $localize`:@@pc.screen.refused.server:O servidor não liberou a visualização da tela do PC para esta conta.`;
-      case 'device-denied':
-        return $localize`:@@pc.screen.refused.pc:O PC não permitiu este aparelho a ver a tela. Aguarde uma hora e tente novamente.`;
-      case 'device-pending':
-        return $localize`:@@pc.screen.approval-pending:Para ver a tela, aprove este aparelho no PC.`;
-      case 'device-unknown':
-        return $localize`:@@pc.screen.approval-unknown:O PC ainda não reconheceu este aparelho. Tente novamente.`;
-      default:
-        return null;
-    }
-  }
-
   private lockedText(): string {
     return $localize`:@@pc.screen.locked:PC bloqueado ou permissão pendente do Windows na tela: desbloqueie ou confirme no PC.`;
   }
 
   private stoppedText(): string {
     return $localize`:@@pc.screen.stopped:O compartilhamento da tela foi encerrado no PC. Toque em "Ver a tela" para pedir de novo.`;
-  }
-
-  /** Como a sessão que caiu termina: com o aviso que o PC deu antes de fechar, ou como falha. */
-  private closingPhase(): ScreenPhase {
-    switch (this.state()) {
-      case 'locked':
-        return 'locked';
-      case 'stopped':
-        return 'stopped';
-      default:
-        return 'failed';
-    }
   }
 
   constructor() {
@@ -808,7 +788,7 @@ export class ScreenPage {
   /** A sessão caiu. Bloqueada, o PC avisa e fecha: é um aviso estável, não uma falha. */
   private lost(link: ScreenLink, cause: ScreenFailureCause): void {
     if (this.link !== link) return;
-    const phase = this.closingPhase();
+    const phase = closingPhase(this.state());
     if (phase === 'failed') this.fail(link, cause);
     else this.finish(phase);
   }
@@ -906,11 +886,7 @@ export class ScreenPage {
       // Dentro do pedido em andamento, o PC pode anunciar outro arranjo antes de capturar.
       const monitor = this.monitors().find((item) => item.id === requested.view.monitor.id);
       if (!monitor) throw new Error('monitor do quadro indisponível');
-      const width = Math.min(requested.width, monitor.width);
-      const frame = link.assembler.push(data, {
-        width,
-        height: Math.max(1, Math.round((monitor.height * width) / monitor.width)),
-      });
+      const frame = link.assembler.push(data, expectedFrameSize(requested.width, monitor));
       if (frame) {
         link.painting = true;
         // O toque aguarda o quadro de um pedido feito com o novo arranjo.
@@ -924,10 +900,7 @@ export class ScreenPage {
         // O PC manda a lista de monitores assim que a sessão autoriza, sem esperar pedido: é o sinal de que está pronto.
         const before = this.current();
         const beforeLayout = this.layout();
-        const chosen =
-          message.monitors.find((item) => item.id === this.monitorId()) ??
-          message.monitors.find((item) => item.primary) ??
-          message.monitors[0];
+        const chosen = chooseMonitor(message.monitors, this.monitorId());
         this.monitors.set(message.monitors);
         this.monitorId.set(chosen.id);
         this.layout.set(message.layout);
@@ -944,12 +917,7 @@ export class ScreenPage {
             !message.monitors.some((item) => item.id === requestedMonitorId);
           // Outra impressão é outro arranjo, mesmo com o monitor de mesmo número e tamanho (dois iguais, o primeiro desligado).
           if (
-            gone ||
-            beforeLayout !== message.layout ||
-            before === null ||
-            before.id !== chosen.id ||
-            before.width !== chosen.width ||
-            before.height !== chosen.height
+            arrangementChanged({ gone, beforeLayout, layout: message.layout, before, chosen })
           ) {
             // Um toque que esperava o segundo e o zoom eram do quadro antigo: um clique atrasado cairia no lugar errado.
             this.settleTouch();
