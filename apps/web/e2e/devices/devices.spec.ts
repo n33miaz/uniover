@@ -129,7 +129,7 @@ test.describe('dispositivos', () => {
     if (browserName === 'chromium') {
       const dialog = page.getByRole('dialog', { name: 'Confirmar com passkey' });
       await expect(dialog).toBeVisible();
-      await expect(dialog).toContainText('ligar um computador à TV');
+      await expect(dialog).toContainText('conectar um computador');
       await dialog.getByRole('button', { name: 'Confirmar' }).click();
     }
 

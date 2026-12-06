@@ -8,17 +8,27 @@ import {
   signal,
 } from '@angular/core';
 import { closeDialog, leaveDialog } from '../../../shared/ui/dialog-motion';
-import { ApiProblem } from '../api-problem';
+import { ApiProblem, problemOf } from '../api-problem';
 import { AuthApi, WebAuthnChallenge } from '../auth-api';
 import { AuthService } from '../auth.service';
 import { StepUpDialog } from './step-up-dialog';
-import { assertionToJson, isWebAuthnAvailable, toRequestOptions } from './webauthn';
+import {
+  assertionToJson,
+  attestationToJson,
+  isWebAuthnAvailable,
+  toCreationOptions,
+  toRequestOptions,
+} from './webauthn';
 
-/**
- * `preparing`: buscando o desafio · `ready`: pode confirmar · `confirming`: aguardando o autenticador ·
- * `unavailable`: este aparelho não tem WebAuthn · `blocked`: não há como confirmar (sem passkey cadastrada).
- */
-export type StepUpPhase = 'preparing' | 'ready' | 'confirming' | 'unavailable' | 'blocked';
+export type StepUpPhase =
+  | 'preparing'
+  | 'ready'
+  | 'confirming'
+  | 'unavailable'
+  | 'blocked'
+  | 'no-passkey'
+  | 'registration'
+  | 'registering';
 
 /** O que deu errado na última tentativa (a mensagem de cada um vem do diálogo, em pt-BR). */
 export type StepUpError = 'cancelled' | 'refused' | 'network' | 'failed';
@@ -35,7 +45,7 @@ interface Pending {
 /**
  * Confirmação de ação perigosa com a passkey. A confirmação vale minutos, não a sessão (a API é quem conta
  * o prazo). `confirm(action)` abre um diálogo acessível e devolve `true` só se a API aceitou a confirmação;
- * sem WebAuthn ou sem passkey cadastrada devolve `false` e o pedido perigoso não segue.
+ * quando falta uma passkey, o mesmo diálogo oferece o cadastro antes de confirmar.
  *
  * O desafio é buscado quando o diálogo abre, e não ao tocar em "Confirmar": o Safari só deixa o autenticador
  * abrir se `navigator.credentials.get` roda logo depois do toque, sem rede no meio.
@@ -50,9 +60,11 @@ export class StepUpService {
 
   readonly phase = signal<StepUpPhase>('preparing');
   readonly error = signal<StepUpError | null>(null);
+  readonly registrationError = signal<string | null>(null);
   readonly action = signal<string | null>(null);
 
   private pending: Pending | null = null;
+  private registrationAttempt = 0;
   /** Só existe enquanto um diálogo ainda está saindo da tela; o pedido seguinte espera o fim para abrir o dele. */
   private leaving: Promise<void> | null = null;
 
@@ -106,6 +118,56 @@ export class StepUpService {
     await this.prepare(pending);
   }
 
+  startRegistration(): void {
+    if (!this.pending || this.phase() !== 'no-passkey') return;
+    this.error.set(null);
+    this.registrationError.set(null);
+    this.phase.set('registration');
+  }
+
+  cancelRegistration(): void {
+    if (this.phase() !== 'registration' && this.phase() !== 'registering') return;
+    this.registrationAttempt++;
+    this.registrationError.set(
+      $localize`:@@auth.step-up.registration.cancelled:Cadastro cancelado.`,
+    );
+    this.phase.set('no-passkey');
+  }
+
+  async register(password: string): Promise<void> {
+    const pending = this.pending;
+    const credentials = this.doc.defaultView?.navigator.credentials;
+    if (!pending || !credentials?.create || !password || this.phase() !== 'registration') return;
+
+    const attempt = ++this.registrationAttempt;
+    this.phase.set('registering');
+    try {
+      const challenge = await this.auth.authorized(
+        (token) => this.api.registrationOptions(token, password),
+        { stepUp: false },
+      );
+      if (this.pending !== pending || this.registrationAttempt !== attempt) return;
+      const credential = (await credentials.create({
+        publicKey: toCreationOptions(challenge.options),
+      })) as PublicKeyCredential | null;
+      if (this.pending !== pending || this.registrationAttempt !== attempt) return;
+      if (!credential) throw new DOMException('sem credencial', 'NotAllowedError');
+      const body = attestationToJson(credential);
+      await this.auth.authorized(
+        (token) => this.api.registrationComplete(token, challenge.challengeId, null, body),
+        { stepUp: false },
+      );
+    } catch (error) {
+      if (this.pending !== pending || this.registrationAttempt !== attempt) return;
+      this.registrationError.set(registrationErrorText(error));
+      this.phase.set('no-passkey');
+      return;
+    }
+    if (this.pending === pending && this.registrationAttempt === attempt) {
+      await this.prepare(pending);
+    }
+  }
+
   /** Botão "Cancelar" e tecla Esc. */
   cancel(): void {
     this.finish(false);
@@ -126,6 +188,7 @@ export class StepUpService {
     this.pending = pending;
     this.action.set(action);
     this.error.set(null);
+    this.registrationError.set(null);
     this.appRef.attachView(dialog.hostView);
     this.doc.body.appendChild(dialog.location.nativeElement as Node);
 
@@ -148,8 +211,12 @@ export class StepUpService {
       if (this.pending === pending) this.phase.set('ready');
     } catch (error) {
       if (this.pending !== pending) return;
-      if (error instanceof ApiProblem && error.kind === 'no-passkey') {
-        this.phase.set('blocked');
+      const problem = problemOf(error);
+      if (problem?.kind === 'no-passkey') {
+        this.error.set(null);
+        this.phase.set(
+          this.doc.defaultView?.navigator.credentials?.create ? 'no-passkey' : 'unavailable',
+        );
         return;
       }
       this.error.set(classify(error));
@@ -193,6 +260,36 @@ export class StepUpService {
   }
 }
 
+function registrationErrorText(error: unknown): string {
+  if (error instanceof DOMException) {
+    if (error.name === 'TimeoutError') {
+      return $localize`:@@auth.step-up.registration.timeout:O tempo para cadastrar a passkey acabou. Tente de novo.`;
+    }
+    if (error.name === 'NotAllowedError' || error.name === 'AbortError') {
+      return $localize`:@@auth.step-up.registration.interrupted:O cadastro foi cancelado ou demorou demais. Tente de novo.`;
+    }
+  }
+  const problem = problemOf(error);
+  if (problem) {
+    if (problem.kind === 'invalid-password') {
+      return $localize`:@@auth.step-up.registration.invalid-password:Senha incorreta.`;
+    }
+    if (problem.kind === 'login-locked') {
+      return $localize`:@@auth.step-up.registration.locked:Conta bloqueada por um tempo, por causa de tentativas erradas.`;
+    }
+    if (problem.status === 429) {
+      return $localize`:@@auth.step-up.registration.rate-limited:Muitas tentativas seguidas. Espere um pouco.`;
+    }
+    if (problem.isNetwork) {
+      return $localize`:@@auth.step-up.registration.network:Sem conexão. Tente de novo.`;
+    }
+    if (problem.kind === 'passkey-registration-failed') {
+      return $localize`:@@auth.step-up.registration.refused:O cadastro da passkey foi recusado. O desafio pode ter expirado. Tente de novo.`;
+    }
+  }
+  return $localize`:@@auth.step-up.registration.failed:Não foi possível cadastrar a passkey. Tente de novo.`;
+}
+
 function classify(error: unknown): StepUpError {
   if (
     error instanceof DOMException &&
@@ -200,9 +297,10 @@ function classify(error: unknown): StepUpError {
   ) {
     return 'cancelled';
   }
-  if (error instanceof ApiProblem) {
-    if (error.isNetwork) return 'network';
-    if (error.kind === 'step-up-failed') return 'refused';
+  const problem = problemOf(error);
+  if (problem) {
+    if (problem.isNetwork) return 'network';
+    if (problem.kind === 'step-up-failed') return 'refused';
   }
   return 'failed';
 }
