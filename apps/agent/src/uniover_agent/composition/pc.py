@@ -16,6 +16,7 @@ from uniover_agent.adapters.loop_lag import LagRecorder, LoopLagMonitor
 from uniover_agent.adapters.pc_audio import WindowsPcAudio
 from uniover_agent.adapters.pc_clipboard import WindowsPcClipboard
 from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed, build_peer
+from uniover_agent.adapters.pc_hotspot_windows import WindowsHotspotProbe
 from uniover_agent.adapters.pc_input_thread import (
     ExceptionHandler,
     MainLoopCaller,
@@ -113,6 +114,7 @@ from uniover_agent.ports import (
 )
 from uniover_agent.ports.diagnostics import Severity
 from uniover_agent.ports.pc import PcUnsupported, PowerCountdownMarker
+from uniover_agent.ports.pc_hotspot import HotspotProbe
 from uniover_agent.ports.pc_media import PcClipboard, PcMediaSession
 
 _log = logging.getLogger("uniover_agent")
@@ -744,3 +746,11 @@ def pc_control(settings: Settings, state: str) -> int:
     else:
         print("Controle do PC desligado. Reinicie o agente para valer.")
     return EXIT_OK
+
+
+def hotspot_probe(settings: Settings, platform: str = sys.platform) -> HotspotProbe | None:
+    """A consulta do hotspot móvel (ADR 0032): só com `pc_hotspot` ligado neste PC (desligado por
+    padrão) e no Windows. É só leitura; nenhuma parte do agente liga o hotspot."""
+    if not settings.pc_hotspot or platform != "win32":
+        return None
+    return WindowsHotspotProbe()
