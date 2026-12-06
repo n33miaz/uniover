@@ -1,6 +1,6 @@
 # 0025. Acesso ao PC antes do logon e desbloqueio de longe
 
-- **Status:** Proposto
+- **Status:** Aceito (fatia 1 implementada na `develop`, com o desbloqueio de longe ainda pendente)
 - **Data:** 03/12/2026
 
 ## Contexto
@@ -17,7 +17,8 @@ enxerga nem digita nesse desktop. Quem está longe de casa fica sem a máquina a
    - **O que é:** um serviço do Windows separado do agente, instalado uma vez com elevação (UAC) e com início
      automático no boot. Roda como `NT AUTHORITY\LocalService`, com o menor privilégio que dá rede de saída.
    - **Conexão:** disca para fora pelo mesmo WebSocket do ADR 0007. Usa uma credencial própria, o token de
-     presença, que a API emite no pareamento com escopo só de presença e que é revogável à parte.
+     presença. A API o emite sob demanda via `POST /api/v1/devices/agents/{agentId}/presence-token`, autenticado
+     pelo token de dispositivo do próprio agente. O token tem escopo só de presença e é revogável à parte.
    - **Guarda do token:** DPAPI com escopo de máquina, num arquivo em `%ProgramData%` com ACL só do serviço e
      dos administradores.
    - **O que informa:** ligado desde quando, se há sessão do usuário (nenhuma, aberta ou bloqueada) e se o
