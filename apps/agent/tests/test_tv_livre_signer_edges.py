@@ -28,7 +28,7 @@ V3_ID = 0xF05368C0
 MAGIC = b"APK Sig Block 42"
 FOOTER = 24
 
-_HASH = {
+_HASH: dict[int, type[hashes.SHA256] | type[hashes.SHA512]] = {
     PSS_SHA256: hashes.SHA256,
     PKCS1_SHA256: hashes.SHA256,
     ECDSA_SHA256: hashes.SHA256,
