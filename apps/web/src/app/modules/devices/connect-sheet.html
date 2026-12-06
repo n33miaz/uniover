@@ -5,15 +5,29 @@
     Um link no PC e um QR no celular. O resto (TV, início automático) termina sozinho.
   </p>
 
+  <p class="what-happens" i18n="@@devices.connect.what-happens">
+    O que acontece: baixa um arquivo pequeno que instala o UniOver só para o seu usuário do Windows,
+    pede uma permissão do Windows uma vez e abre uma página com o QR.
+  </p>
+
   <ol class="steps">
     @if (windowsPc) {
       <li i18n="@@devices.connect.step-open">Baixe e abra o programa neste PC</li>
     } @else {
-      <li i18n="@@devices.connect.step-open-on-pc">No PC, abra o endereço abaixo e baixe o programa</li>
+      <li i18n="@@devices.connect.step-open-on-pc">
+        No PC, abra o endereço abaixo e baixe o programa
+      </li>
     }
     <li i18n="@@devices.connect.step-windows">Aceite o aviso do Windows (só uma vez)</li>
-    <li i18n="@@devices.connect.step-scan">Escaneie com o celular o QR que aparecer</li>
+    <li i18n="@@devices.connect.step-scan">
+      Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.
+    </li>
   </ol>
+
+  <p class="remove-info" i18n="@@devices.connect.remove-info">
+    Para remover: o comando de remoção fica no arquivo instalacao.log, na pasta de logs do UniOver
+    (suas configurações ficam guardadas).
+  </p>
 
   @if (!windowsPc) {
     <div class="address">
@@ -34,7 +48,8 @@
   }
 
   <p class="tv-note" i18n="@@devices.connect.tv-note">
-    Na TV Android, o app pede o código que aparecer na tela da TV. É a própria TV que exige, uma vez só.
+    Na TV Android, o app pede o código que aparecer na tela da TV. É a própria TV que exige, uma vez
+    só.
   </p>
 
   <a class="help" routerLink="/conectar" i18n="@@devices.connect.help">Se o navegador avisar</a>
@@ -50,7 +65,7 @@
         download="conectar-uniover.cmd"
         i18n-download="@@devices.connect.download-file"
         i18n="@@devices.connect.download"
-        >Baixar Programa</a
+        >Baixar o Programa</a
       >
     }
   </div>

@@ -1,4 +1,4 @@
-<app-auth-layout [attr.data-screen-ready]="'devices-connect'" [aside]="hasQr()">
+<app-auth-layout [attr.data-screen-ready]="'devices-connect'">
   <div class="pane">
     <h1 i18n="@@devices.connect-page.title">Conectar Este PC</h1>
 
@@ -18,26 +18,31 @@
         [attr.href]="connectorUrl"
         download="conectar-uniover.cmd"
         i18n-download="@@devices.connect.download-file"
-        i18n="@@devices.connect-page.download"
+        i18n="@@devices.connect.download"
         >Baixar o Programa</a
       >
+
+      <p class="what-happens" i18n="@@devices.connect-page.what-happens">
+        O que acontece: baixa um arquivo pequeno que instala o UniOver só para o seu usuário do
+        Windows, pede uma permissão do Windows uma vez e abre uma página com o QR.
+      </p>
 
       <ol class="steps">
         <li i18n="@@devices.connect-page.step-open">Abra o arquivo baixado</li>
         <li i18n="@@devices.connect-page.step-windows">Aceite o aviso do Windows (só uma vez)</li>
-        @if (signedIn()) {
-          <li i18n="@@devices.connect-page.step-approve">
-            Escaneie o QR com o celular, ou toque em Aprovar neste computador
-          </li>
-        } @else {
-          <li i18n="@@devices.connect-page.step-scan">
-            Escaneie o QR com o celular em que você já entrou
-          </li>
-        }
+        <li i18n="@@devices.connect-page.step-scan">
+          Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.
+        </li>
       </ol>
+
+      <p class="remove-info" i18n="@@devices.connect-page.remove-info">
+        Para remover: o comando de remoção fica no arquivo instalacao.log, na pasta de logs do
+        UniOver (suas configurações ficam guardadas).
+      </p>
+
       <p class="after" i18n="@@devices.connect-page.after">
-        Pronto: a TV e o início com o Windows ficam prontos sozinhos. Na TV Android, o app do celular pede o
-        código que a TV mostrar, uma vez só.
+        Pronto: a TV e o início com o Windows ficam prontos sozinhos. Na TV Android, o app do
+        celular pede o código que a TV mostrar, uma vez só.
       </p>
 
       <section class="warnings" aria-labelledby="connect-warnings">
@@ -72,6 +77,4 @@
       </p>
     }
   </div>
-
-  <app-qr-login />
 </app-auth-layout>

@@ -33,8 +33,10 @@ describe('ConnectSheet', () => {
     expect(steps(el)).toEqual([
       'Baixe e abra o programa neste PC',
       'Aceite o aviso do Windows (só uma vez)',
-      'Escaneie com o celular o QR que aparecer',
+      'Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.',
     ]);
+    expect(el.querySelector('.what-happens')?.textContent).toContain('baixa um arquivo pequeno');
+    expect(el.querySelector('.remove-info')?.textContent).toContain('comando de remoção');
     expect(el.querySelector('.tv-note')?.textContent).toContain('uma vez só');
   });
 
@@ -46,7 +48,7 @@ describe('ConnectSheet', () => {
   it('on the Windows PC downloads the connector file from the site', async () => {
     const { el } = await render();
     const link = el.querySelector<HTMLAnchorElement>('a.primary')!;
-    expect(link.textContent?.trim()).toBe('Baixar Programa');
+    expect(link.textContent?.trim()).toBe('Baixar o Programa');
     expect(link.getAttribute('href')).toBe('/conectar/conectar-uniover.cmd');
     expect(link.getAttribute('download')).toBe('conectar-uniover.cmd');
     expect(el.querySelector('.address')).toBeNull();

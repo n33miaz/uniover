@@ -24,7 +24,7 @@ describe('ConnectPage', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('on Windows offers the download, the three steps, what happens alone and the exact buttons of the warnings', async () => {
+  it('on Windows offers the download, the three steps, what happens, remove info and the exact buttons of the warnings', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS);
     const el = await render();
     const link = el.querySelector<HTMLAnchorElement>('a.download')!;
@@ -34,8 +34,10 @@ describe('ConnectPage', () => {
     expect(Array.from(el.querySelectorAll('ol > li')).map((li) => li.textContent?.trim())).toEqual([
       'Abra o arquivo baixado',
       'Aceite o aviso do Windows (só uma vez)',
-      'Escaneie o QR com o celular em que você já entrou',
+      'Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.',
     ]);
+    expect(el.querySelector('.what-happens')?.textContent).toContain('baixa um arquivo pequeno');
+    expect(el.querySelector('.remove-info')?.textContent).toContain('comando de remoção');
     expect(el.querySelector('.after')?.textContent).toContain('ficam prontos sozinhos');
     expect(Array.from(el.querySelectorAll('.warnings strong')).map((s) => s.textContent)).toEqual([
       'Manter',
@@ -73,8 +75,10 @@ describe('ConnectPage', () => {
     expect(Array.from(el.querySelectorAll('ol > li')).map((li) => li.textContent?.trim())).toEqual([
       'Abra o arquivo baixado',
       'Aceite o aviso do Windows (só uma vez)',
-      'Escaneie o QR com o celular, ou toque em Aprovar neste computador',
+      'Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.',
     ]);
+    expect(el.querySelector('.what-happens')?.textContent).toContain('baixa um arquivo pequeno');
+    expect(el.querySelector('.remove-info')?.textContent).toContain('comando de remoção');
   });
 
   it('on other systems only says the connector is for a Windows PC', async () => {
