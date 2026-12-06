@@ -1,3 +1,4 @@
+import ctypes
 import logging
 import sys
 import threading
@@ -138,3 +139,153 @@ def test_without_a_stop_event_there_is_no_thread_and_stop_is_harmless() -> None:
     assert watcher._thread is None
     watcher.stop()
     assert api.open == set()
+
+
+def _join(watcher: WindowsNetworkChangeWatcher) -> None:
+    assert watcher._thread is not None
+    watcher._thread.join(timeout=5)
+    assert not watcher._thread.is_alive()
+
+
+def test_a_burst_of_rapid_changes_calls_back_once_per_change_and_leaks_no_handle() -> None:
+    api = FakeApi([CHANGED] * 25)
+    calls: list[int] = []
+    watcher = WindowsNetworkChangeWatcher(lambda: calls.append(1), api)
+    watcher.start()
+    assert api.waiting.wait(timeout=5)
+    watcher.stop()
+
+    assert len(calls) == 25
+    assert api.open == set()
+    assert len(api.closed) == len(set(api.closed))
+
+
+def test_with_no_changes_the_callback_never_runs_and_stop_still_releases_everything() -> None:
+    api = FakeApi([])
+    calls: list[int] = []
+    watcher = WindowsNetworkChangeWatcher(lambda: calls.append(1), api)
+    watcher.start()
+    assert api.waiting.wait(timeout=5)
+    watcher.stop()
+
+    assert calls == []
+    assert api.open == set()
+
+
+def test_a_change_that_arrives_after_stop_was_requested_is_not_delivered() -> None:
+    holder: list[WindowsNetworkChangeWatcher] = []
+
+    class StopsDuringWait(FakeApi):
+        def wait_for_change(self, changed_handle: int, stop_handle: int) -> str:
+            holder[0]._stopped.set()
+            return CHANGED
+
+    api = StopsDuringWait()
+    calls: list[int] = []
+    watcher = WindowsNetworkChangeWatcher(lambda: calls.append(1), api)
+    holder.append(watcher)
+    watcher.start()
+    _join(watcher)
+
+    assert calls == []
+    assert api.open == set()
+    watcher.stop()
+
+
+def test_stop_before_start_makes_the_thread_exit_at_once_and_release_the_handle() -> None:
+    api = FakeApi()
+    calls: list[int] = []
+    watcher = WindowsNetworkChangeWatcher(lambda: calls.append(1), api)
+    watcher.stop()
+    watcher.start()
+    _join(watcher)
+
+    assert calls == []
+    assert api.open == set()
+    assert not api.waiting.is_set()
+    watcher.stop()
+    assert api.open == set()
+
+
+def test_losing_the_event_source_mid_run_ends_the_watch_and_keeps_earlier_callbacks() -> None:
+    class RunsOutOfEvents(FakeApi):
+        def create_event(self) -> int | None:
+            # 1st call is the stop event; the watch loop then gets two more before "removal".
+            if self._next >= 103:
+                return None
+            return super().create_event()
+
+    api = RunsOutOfEvents([CHANGED, CHANGED])
+    calls: list[int] = []
+    watcher = WindowsNetworkChangeWatcher(lambda: calls.append(1), api)
+    watcher.start()
+    _join(watcher)
+
+    assert len(calls) == 2
+    assert api.open == set()
+    watcher.stop()
+    assert api.open == set()
+
+
+def test_a_failure_after_several_changes_stops_the_watch_without_extra_callbacks() -> None:
+    api = FakeApi([CHANGED, CHANGED, FAILED, CHANGED])
+    calls: list[int] = []
+    watcher = WindowsNetworkChangeWatcher(lambda: calls.append(1), api)
+    watcher.start()
+    _join(watcher)
+
+    assert len(calls) == 2
+    assert api.open == set()
+
+
+def test_an_unexpected_wait_outcome_ends_the_watch_like_a_failure() -> None:
+    api = FakeApi(["unknown", CHANGED])
+    calls: list[int] = []
+    watcher = WindowsNetworkChangeWatcher(lambda: calls.append(1), api)
+    watcher.start()
+    _join(watcher)
+
+    assert calls == []
+    assert api.open == set()
+
+
+def test_a_change_event_is_closed_per_round_even_when_the_wait_raises() -> None:
+    api = FakeApi(raises=True)
+    watcher = WindowsNetworkChangeWatcher(lambda: None, api)
+    watcher.start()
+    _join(watcher)
+
+    assert api.open == set()
+    assert len(api.closed) == 2  # the per-wait event and the stop event
+
+
+def test_stop_from_several_threads_closes_each_handle_once() -> None:
+    api = FakeApi()
+    watcher = WindowsNetworkChangeWatcher(lambda: None, api)
+    watcher.start()
+    assert api.waiting.wait(timeout=5)
+    stoppers = [threading.Thread(target=watcher.stop) for _ in range(4)]
+    for stopper in stoppers:
+        stopper.start()
+    for stopper in stoppers:
+        stopper.join(timeout=5)
+
+    assert api.open == set()
+    assert len(api.closed) == len(set(api.closed))
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        (0, None),
+        (7, 7),
+        (ctypes.c_void_p(9), 9),
+        (ctypes.c_void_p(None), None),
+        ("12", None),
+    ],
+)
+def test_handle_value_normalizes_every_shape_ctypes_can_return(
+    value: object, expected: int | None
+) -> None:
+    assert network_change._handle_value(value) == expected
