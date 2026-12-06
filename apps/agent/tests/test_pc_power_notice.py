@@ -120,7 +120,7 @@ def test_a_broken_box_never_raises_to_the_countdown(caplog: pytest.LogCaptureFix
 def test_the_test_suite_never_opens_a_real_notice(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "win32")
     with pytest.raises(AssertionError, match="aviso de energia"):
-        pc_power_notice._windows_message_box("texto", "UniOver", 0)
+        pc_power_notice.show_dialog(pc_power_notice.power_dialog("RESTART", 30, _NOW), "UniOver")
     with pytest.raises(AssertionError, match="aviso de energia"):
         pc_power_notice._windows_close("UniOver")
 

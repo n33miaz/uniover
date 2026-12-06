@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,7 @@ from uniover_agent.core.pc.devices import (
     device_key,
 )
 from uniover_agent.core.pc.lane import PcLane
-from uniover_agent.ports.pc_devices import DeviceRecord
+from uniover_agent.ports.pc_devices import ApprovalScope, DeviceRecord
 
 from .support import AGENT_ID
 
@@ -68,7 +69,7 @@ class Prompt:
         self.peak = 0
         self.closed = False
 
-    async def ask(self, name: str) -> bool | None:
+    async def ask(self, name: str, scope: ApprovalScope = ApprovalScope.CONTROL) -> bool | None:
         self.asked.append(name)
         self.active += 1
         self.peak = max(self.peak, self.active)
@@ -208,7 +209,7 @@ async def test_only_one_window_is_open_at_a_time() -> None:
 
 async def test_a_failing_prompt_leaves_the_device_pending_without_crashing() -> None:
     class Broken:
-        async def ask(self, name: str) -> bool | None:
+        async def ask(self, name: str, scope: ApprovalScope = ApprovalScope.CONTROL) -> bool | None:
             raise RuntimeError("sem janela")
 
         async def aclose(self) -> None: ...
@@ -452,6 +453,27 @@ async def test_a_question_nobody_answers_closes_as_no_answer_and_frees_the_turn(
     await prompt.aclose()
 
 
+async def test_a_timed_out_window_blocks_another_prompt_until_it_closes() -> None:
+    import threading  # noqa: PLC0415
+
+    release = threading.Event()
+    shown: list[str] = []
+
+    def box(text: str, title: str, flags: int) -> int:
+        shown.append(text)
+        release.wait(5)
+        return 7
+
+    prompt = WindowsApprovalPrompt(box, lambda title: False, ask_timeout_seconds=0.1)
+    try:
+        assert await prompt.ask("Phone A") is None
+        assert await prompt.ask("Phone B") is None
+        assert len(shown) == 1
+    finally:
+        release.set()
+        await prompt.aclose()
+
+
 async def test_the_window_asks_with_no_as_the_default_and_maps_the_answer() -> None:
     shown: list[tuple[str, str, int]] = []
 
@@ -495,7 +517,14 @@ def lane_with(
     clock = FakeClock()
     transport = FakeTransport()
     lane = PcLane(
-        HandleCommand({"pc.click.v1": probe.click, "pc.pointer.v1": probe.pointer}, clock),
+        HandleCommand(
+            {
+                "pc.click.v1": probe.click,
+                "pc.pointer.v1": probe.pointer,
+                "pc.power.v1": probe.click,
+            },
+            clock,
+        ),
         EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), clock),
         transport,
         silent_types={"pc.pointer.v1"},
@@ -573,6 +602,26 @@ async def test_a_refused_device_gets_a_clear_denied_result() -> None:
 
         assert results(transport)["22222222-2222-4222-8222-222222222222"] == DEVICE_DENIED
         assert probe.log == []
+    finally:
+        await lane.aclose()
+        await approvals.aclose()
+
+
+async def test_control_approval_does_not_authorize_power_commands() -> None:
+    approvals, prompt, _, _ = make()
+    approvals.check(DEVICE, "Test phone")
+    prompt.gate.set()
+    await settle()
+    prompt.gate.clear()
+    probe, closed = Probe(), list[str]()
+    lane, transport = lane_with(approvals, probe, closed)
+    command = click("11111111-1111-4111-8111-111111111111")
+    try:
+        lane.accept(replace(command, type="pc.power.v1", body={"action": "SHUTDOWN"}))
+        await settle()
+        assert results(transport)[command.id] == "device_pending"
+        assert probe.log == []
+        assert approvals.check(DEVICE, "Test phone") is DeviceDecision.APPROVED
     finally:
         await lane.aclose()
         await approvals.aclose()

@@ -1,25 +1,16 @@
-"""O aviso na tela do PC durante a contagem de desligar ou reiniciar.
-
-O pedido vem do app, às vezes de outra pessoa (o convidado confirma só na folha do celular): quem
-está na frente do PC precisa ver que ele vai desligar, quando, e como impedir. É a mesma janela
-leve da pergunta de aprovação (`pc_approval_prompt`): um `MessageBoxW` numa thread própria, por
-cima de tudo, com título único. Sem `MB_SETFOREGROUND`: o aviso aparece sem roubar o foco de quem
-está digitando (um Enter no meio do texto não decide nada por engano).
-
-"Cancelar" (ou Esc) cancela a contagem; "OK" só fecha o aviso, e a contagem segue. O texto de uma
-caixa dessas não muda depois de aberta, então ele diz a hora do fim e quantos segundos faltavam.
-Quando a contagem acaba ou o app a cancela, o agente fecha a janela clicando em "OK" por ela
-(`WM_COMMAND`); a resposta dada assim nunca vale como pedido de cancelamento. Nada vai a disco.
-"""
+"""Local notice and cancel button for a shutdown or restart countdown."""
 
 import contextlib
 import logging
 import secrets
 import sys
 import threading
+import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Final
+
+from uniover_agent.adapters.pc_dialog import Dialog, close_dialog, show_dialog, uses_portuguese
 
 _log = logging.getLogger(__name__)
 
@@ -51,25 +42,24 @@ def notice_text(action: str, seconds: int, deadline: datetime) -> str:
     )
 
 
-def _windows_message_box(text: str, title: str, flags: int) -> int:
-    import ctypes  # noqa: PLC0415 - só no Windows
-
-    return int(ctypes.windll.user32.MessageBoxW(None, text, title, flags))
+def power_dialog(action: str, seconds: int, deadline: datetime) -> Dialog:
+    if uses_portuguese():
+        heading = "Reinício do PC" if action == "RESTART" else "Desligamento do PC"
+        text = f"Este PC vai {_VERB[action]} às {deadline:%H:%M:%S}.\n\n"
+        text += f'Para impedir, clique em Cancelar ou toque em "{_APP_BUTTON[action]}" no app.'
+        cancel, remaining = "Cancelar", "Tempo restante: {seconds} s"
+    else:
+        heading = "PC restart" if action == "RESTART" else "PC shutdown"
+        verb = "restart" if action == "RESTART" else "shut down"
+        text = f"This PC will {verb} at {deadline:%H:%M:%S}.\n\n"
+        text += "To stop the countdown, select Cancel here or in the app."
+        cancel, remaining = "Cancel", "Time remaining: {seconds} s"
+    buttons = ((_IDOK, "OK"), (_IDCANCEL, cancel))
+    return Dialog(heading, text, buttons, _IDOK, time.monotonic() + seconds, remaining)
 
 
 def _windows_close(title: str) -> bool:
-    import ctypes  # noqa: PLC0415 - só no Windows
-    from ctypes import wintypes  # noqa: PLC0415
-
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
-    user32.FindWindowW.restype = wintypes.HWND
-    user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
-    user32.PostMessageW.restype = wintypes.BOOL
-    window = user32.FindWindowW("#32770", title)  # a classe das caixas de diálogo
-    if not window:
-        return False
-    return bool(user32.PostMessageW(window, 0x0111, _IDOK, 0))  # WM_COMMAND, IDOK
+    return close_dialog(title, _IDOK)
 
 
 class _Window:
@@ -97,12 +87,6 @@ class WindowsPowerNotice:
         self._lock = threading.Lock()
         self._current: _Window | None = None
 
-    def _show_box(self) -> MessageBox | None:
-        if self._message_box is not None:
-            return self._message_box
-        # Lido na hora (não no `__init__`): a guarda dos testes troca a função do módulo.
-        return _windows_message_box if sys.platform == "win32" else None
-
     def _closer(self) -> WindowCloser:
         if self._close_window is not None:
             return self._close_window
@@ -111,16 +95,20 @@ class WindowsPowerNotice:
     def show(
         self, countdown_id: str, action: str, seconds: int, cancel: Callable[[], None]
     ) -> None:
-        box = self._show_box()
-        if box is None:
+        if self._message_box is None and sys.platform != "win32":
             return
         self._close_current()
-        window = _Window(f"{TITLE} ({secrets.token_hex(2)})", countdown_id)
-        text = notice_text(action, seconds, self._now() + timedelta(seconds=seconds))
+        window = _Window(f"{TITLE} ({secrets.token_hex()})", countdown_id)
+        deadline = self._now() + timedelta(seconds=seconds)
 
         def work() -> None:
             try:
-                answer = box(text, window.title, _FLAGS)
+                if self._message_box is not None:
+                    answer = self._message_box(
+                        notice_text(action, seconds, deadline), window.title, _FLAGS
+                    )
+                else:
+                    answer = show_dialog(power_dialog(action, seconds, deadline), window.title)
             except Exception:
                 _log.warning("não consegui mostrar o aviso da contagem na tela", exc_info=True)
                 return
