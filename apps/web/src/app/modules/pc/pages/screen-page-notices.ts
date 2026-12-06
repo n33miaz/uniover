@@ -18,6 +18,8 @@ export interface ScreenNoticeSources {
   readonly canOpen: Signal<boolean>;
   /** Causa da última tentativa de abrir o canal direto (`DirectChannel.pcOpenFailure`). */
   readonly openFailure: Signal<DirectOpenCause | null>;
+  /** The page is reopening the screen by itself after `locked` (see `ScreenConnectionState.autoResume`). */
+  readonly autoResume: Signal<boolean>;
 }
 
 /** Os textos de aviso da página da tela do PC, derivados da fase, da falha e da recusa do canal direto. */
@@ -47,6 +49,10 @@ export class ScreenPageNotices {
 
   readonly notice = computed(() => {
     const phase = this.sources.phase();
+    // While the page retries on its own, the attempts in between keep the same notice instead of flashing "Abrindo".
+    if (this.sources.autoResume() && (phase === 'connecting' || phase === 'live')) {
+      return this.lockedText();
+    }
     switch (phase) {
       case 'connecting':
         return $localize`:@@pc.screen.connecting:Abrindo a tela do PC…`;
@@ -97,7 +103,11 @@ export class ScreenPageNotices {
   }
 
   private lockedText(): string {
-    return $localize`:@@pc.screen.locked:PC bloqueado ou permissão pendente do Windows na tela: desbloqueie ou confirme no PC.`;
+    const reason = $localize`:@@pc.screen.locked:O Windows abriu uma tela protegida no PC (senha, permissão de administrador ou tela de bloqueio). Ela só aceita o mouse e o teclado do próprio PC: responda lá.`;
+    const next = this.sources.autoResume()
+      ? $localize`:@@pc.screen.locked-resume:A imagem volta aqui sozinha quando ela fechar.`
+      : $localize`:@@pc.screen.locked-manual:Quando ela fechar, toque em "Ver a tela".`;
+    return `${reason} ${next}`;
   }
 
   private stoppedText(): string {

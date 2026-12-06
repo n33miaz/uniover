@@ -198,7 +198,7 @@ export function pcFailureOf(error: unknown): PcFailure {
   if (code === SESSION_LOCKED_CODE) {
     return {
       kind: 'locked',
-      message: $localize`:@@pc.error.locked:O PC está bloqueado.`,
+      message: $localize`:@@pc.error.locked:O Windows está pedindo senha ou permissão na tela do PC, ou ele está bloqueado: responda no próprio PC. O controle volta quando a janela fechar.`,
     };
   }
   if (code === APP_NOT_IN_FRONT_CODE) {

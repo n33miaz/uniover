@@ -109,7 +109,9 @@ describe('pcFailureOf', () => {
   it('tells a locked PC apart from a window that needs administrator rights', () => {
     const locked = pcFailureOf(http(502, { agentError: 'session_locked' }));
     expect(locked.kind).toBe('locked');
-    expect(locked.message).toBe('O PC está bloqueado.');
+    expect(locked.message).toBe(
+      'O Windows está pedindo senha ou permissão na tela do PC, ou ele está bloqueado: responda no próprio PC. O controle volta quando a janela fechar.',
+    );
     const elevated = pcFailureOf(http(502, { agentError: 'elevated_window' }));
     expect(elevated.kind).toBe('elevated');
     expect(elevated.message).toBe('Há uma janela de administrador na frente.');
