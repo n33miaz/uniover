@@ -44,6 +44,10 @@ class Rig:
             margin_bytes=margin,
         )
 
+    @property
+    def level(self) -> str:
+        return str(self.alarm.level)
+
     def look(self, free: int | None) -> list[tuple[str, str]]:
         self.free = free
         before = len(self.store.events)
@@ -55,22 +59,22 @@ class TestDiskThresholds:
     def test_exactly_the_warning_limit_is_still_ok(self) -> None:
         rig = Rig()
         assert rig.look(WARN) == []
-        assert rig.alarm.level == "ok"
+        assert rig.level == "ok"
 
     def test_one_byte_under_the_warning_limit_warns(self) -> None:
         rig = Rig()
         assert rig.look(WARN - 1) == [("disk.low", "warn")]
-        assert rig.alarm.level == "warn"
+        assert rig.level == "warn"
 
     def test_exactly_the_critical_limit_is_only_a_warning(self) -> None:
         rig = Rig()
         assert rig.look(CRITICAL) == [("disk.low", "warn")]
-        assert rig.alarm.level == "warn"
+        assert rig.level == "warn"
 
     def test_one_byte_under_the_critical_limit_is_critical(self) -> None:
         rig = Rig()
         assert rig.look(CRITICAL - 1) == [("disk.low", "error")]
-        assert rig.alarm.level == "critical"
+        assert rig.level == "critical"
 
     def test_an_empty_disk_is_critical(self) -> None:
         rig = Rig()
@@ -100,17 +104,17 @@ class TestDiskMargin:
         rig = Rig()
         rig.look(WARN - 1)
         assert rig.look(WARN + MARGIN - 1) == []
-        assert rig.alarm.level == "warn"
+        assert rig.level == "warn"
         assert rig.look(WARN + MARGIN) == [("disk.recovered", "info")]
-        assert rig.alarm.level == "ok"
+        assert rig.level == "ok"
 
     def test_leaving_critical_needs_the_margin_above_the_critical_limit(self) -> None:
         rig = Rig()
         rig.look(0)
         assert rig.look(CRITICAL + MARGIN - 1) == []
-        assert rig.alarm.level == "critical"
+        assert rig.level == "critical"
         assert rig.look(CRITICAL + MARGIN) == [("disk.low", "info")]
-        assert rig.alarm.level == "warn"
+        assert rig.level == "warn"
 
     def test_a_zero_margin_recovers_exactly_at_the_limit(self) -> None:
         rig = Rig(margin=0)
@@ -121,7 +125,7 @@ class TestDiskMargin:
         rig = Rig()
         rig.look(0)
         assert rig.look(50_000 * MIB) == [("disk.recovered", "info")]
-        assert rig.alarm.level == "ok"
+        assert rig.level == "ok"
 
     def test_getting_worse_ignores_the_margin(self) -> None:
         rig = Rig()
@@ -167,7 +171,7 @@ class TestDiskReadFailures:
     def test_a_failed_read_at_the_start_leaves_the_level_ok(self) -> None:
         rig = Rig()
         assert rig.look(None) == []
-        assert rig.alarm.level == "ok"
+        assert rig.level == "ok"
 
     def test_the_unreadable_gap_does_not_repeat_the_alarm_afterwards(self) -> None:
         rig = Rig()
@@ -184,7 +188,7 @@ class TestDiskReadFailures:
         rig.alarm._free_bytes = broken
         with pytest.raises(ValueError, match="leitura inválida"):
             rig.alarm.check()
-        assert rig.alarm.level == "ok"
+        assert rig.level == "ok"
 
 
 def _sockaddr_in(address: str) -> ctypes.Array[ctypes.c_char]:
