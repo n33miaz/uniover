@@ -308,6 +308,34 @@ def test_a_failed_powercfg_does_not_mark_the_adjustment_as_done_and_is_retried_n
     assert "powercfg.exe" not in system.names(), "feito de verdade: não repete"
 
 
+def test_a_held_failure_counter_does_not_keep_the_power_retry_from_being_marked_done(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # O contador da tentativa anterior acabou de ser gravado: antivírus ou indexador o seguram e a
+    # remoção falha com `PermissionError`. O `powercfg` já funcionou: a marca tem de ser gravada.
+    base = installed_pc(tmp_path, monkeypatch)
+    system = FakeSystem(power_code=1)
+    forbid_real_system(monkeypatch, system)
+    marker = base / "runtime" / "power-settings"
+    migrate_layout()
+    assert not marker.exists()
+    system.calls.clear()
+    system.power_code = 0
+    unlink = Path.unlink
+
+    def held(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "power-settings.failures":
+            raise PermissionError(32, "arquivo em uso por outro processo", str(self))
+        unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", held)
+
+    migrate_layout()
+
+    assert system.names().count("powercfg.exe") == 2
+    assert marker.read_text(encoding="ascii") == installation.POWER_SETTINGS_VERSION
+
+
 def test_a_launcher_swap_blocked_by_another_process_does_not_skip_the_power_retry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
