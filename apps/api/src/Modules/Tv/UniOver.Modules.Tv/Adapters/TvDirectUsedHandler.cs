@@ -61,6 +61,6 @@ internal sealed partial class TvDirectUsedHandler(TvDbContext context, TimeProvi
     private static CommandAuditEntry Entry(TvDirectUsed use, string command, string detail, ClientInfo client) =>
         CommandAuditEntry.Create(use.UserId, use.AgentSlug, command, detail, ok: true, errorCode: null, latencyMs: null, client, use.OccurredAt, use.TvId);
 
-    [GeneratedRegex("^[a-z_]{1,20}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("\\A[a-z_]{1,20}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex ReasonPattern();
 }
