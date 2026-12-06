@@ -90,6 +90,7 @@ from uniover_agent.core.pc.handlers import MAX_POINTER_DELTA, MAX_SCROLL_DELTA, 
 from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan
 from uniover_agent.core.tv.handlers import KEY_MAX_AGE_SECONDS
 from uniover_agent.ports import Sender, TransportError
+from uniover_agent.ports.pc_devices import ApprovalScope
 from uniover_agent.ports.pc_direct import (
     INPUT_CHANNEL,
     POINTER_CHANNEL,
@@ -876,10 +877,15 @@ class PcDirectService:
             return "api_disconnected"
         return "closed_during_offer"
 
-    def _check_device(self, device_id: str | None, device_name: str | None) -> None:
+    def _check_device(
+        self,
+        device_id: str | None,
+        device_name: str | None,
+        scope: ApprovalScope = ApprovalScope.CONTROL,
+    ) -> None:
         if self._devices is None:
             raise DirectRefused(REFUSED_UNAVAILABLE, "device_approvals_unavailable")
-        decision = self._devices.check(device_id, device_name)
+        decision = self._devices.check(device_id, device_name, scope)
         if decision is not DeviceDecision.APPROVED:
             raise DirectRefused(
                 {
@@ -906,7 +912,7 @@ class PcDirectService:
             raise DirectRefused(REFUSED_UNAVAILABLE, "device_missing")
         if parent.device_id != device_id:
             raise DirectRefused(REFUSED_UNAVAILABLE, "device_mismatch")
-        self._check_device(device_id, parent.device_name)
+        self._check_device(device_id, parent.device_name, ApprovalScope.SCREEN)
 
     async def _watch_screen(self, screen: tuple[str, ScreenPeer]) -> None:
         session_id, peer = screen

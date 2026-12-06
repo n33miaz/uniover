@@ -1,18 +1,4 @@
-"""A pergunta ao dono na tela do PC: uma janela do Windows, a primeira vez de cada aparelho.
-
-O ícone da bandeja é outro processo (o PowerShell dela só lê o estado e devolve ações de menu):
-mostrar uma pergunta de sim ou não ali pediria um protocolo de ida e volta por arquivos e o ouvido
-da bandeja ligado, e uma pergunta que não aparece deixaria o aparelho pendente para sempre. O
-agente roda na própria sessão do usuário (é por isso que o `SendInput` alcança a área de trabalho),
-então ele mesmo mostra a janela. Ela fica por cima de tudo (`TOPMOST`), com "Não" como padrão:
-apertar Enter sem ler nunca libera o PC.
-
-O `MessageBoxW` bloqueia a thread que o chama, então cada janela roda numa thread própria
-(daemon: nunca segura o encerramento do processo) e tem um título único. Para o agente encerrar com
-a janela aberta, `aclose` acha a janela pelo título e manda o clique em "Não" (`WM_COMMAND`: uma
-caixa Sim/Não ignora `WM_CLOSE`); a resposta dada assim vale como "sem resposta" e nunca vira
-decisão. Depois espera a thread terminar, por pouco tempo.
-"""
+"""Local consent for a new device or a new PC permission."""
 
 import asyncio
 import contextlib
@@ -20,8 +6,14 @@ import logging
 import secrets
 import sys
 import threading
+import time
 from collections.abc import Callable
+from getpass import getuser
 from typing import Final
+
+from uniover_agent.adapters.pc_dialog import Dialog, close_dialog, show_dialog, uses_portuguese
+from uniover_agent.core.pc.devices import clean_name
+from uniover_agent.ports.pc_devices import ApprovalScope
 
 _log = logging.getLogger(__name__)
 
@@ -51,25 +43,29 @@ def question(name: str) -> str:
     )
 
 
-def _windows_message_box(text: str, title: str, flags: int) -> int:
-    import ctypes  # noqa: PLC0415 - só no Windows
-
-    return int(ctypes.windll.user32.MessageBoxW(None, text, title, flags))
-
-
-def _windows_close(title: str) -> bool:
-    import ctypes  # noqa: PLC0415 - só no Windows
-    from ctypes import wintypes  # noqa: PLC0415
-
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
-    user32.FindWindowW.restype = wintypes.HWND
-    user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
-    user32.PostMessageW.restype = wintypes.BOOL
-    window = user32.FindWindowW("#32770", title)  # a classe das caixas de diálogo
-    if not window:
-        return False
-    return bool(user32.PostMessageW(window, 0x0111, _IDNO, 0))  # WM_COMMAND, IDNO
+def approval_dialog(name: str, scope: ApprovalScope, deadline: float) -> Dialog:
+    pt = uses_portuguese()
+    if pt:
+        heading = "Permitir acesso a este PC?"
+        permission = {
+            ApprovalScope.CONTROL: "Controlar o mouse e o teclado e abrir programas.",
+            ApprovalScope.SCREEN: "Ver a tela deste PC.",
+            ApprovalScope.POWER: "Usar ações de energia, como suspender, desligar ou reiniciar.",
+        }[scope]
+        details = f"Aparelho: {name}\nUsuário do Windows: {clean_name(getuser())}\n\n{permission}"
+        buttons = ((_IDYES, "Permitir"), (_IDNO, "Recusar"))
+        remaining = "Tempo restante: {seconds} s"
+    else:
+        heading = "Allow access to this PC?"
+        permission = {
+            ApprovalScope.CONTROL: "Control the mouse and keyboard and open apps.",
+            ApprovalScope.SCREEN: "View the screen of this PC.",
+            ApprovalScope.POWER: "Use power actions such as sleep, shut down, or restart.",
+        }[scope]
+        details = f"Device: {name}\nWindows user: {clean_name(getuser())}\n\n{permission}"
+        buttons = ((_IDYES, "Allow"), (_IDNO, "Deny"))
+        remaining = "Time remaining: {seconds} s"
+    return Dialog(heading, details, buttons, _IDNO, deadline, remaining, foreground=True)
 
 
 class _Window:
@@ -98,25 +94,19 @@ class WindowsApprovalPrompt:
         # Os fechamentos em andamento (cada um numa thread própria): quem encerra espera por eles.
         self._closers: set[threading.Thread] = set()
 
-    def _show(self) -> MessageBox | None:
-        if self._message_box is not None:
-            return self._message_box
-        return _windows_message_box if sys.platform == "win32" else None
-
     def _closer(self) -> WindowCloser:
-        return self._close_window or (
-            _windows_close if sys.platform == "win32" else lambda t: False
-        )
+        return self._close_window or (lambda key: close_dialog(key, _IDNO))
 
-    async def ask(self, name: str) -> bool | None:
-        show = self._show()
-        if show is None:
+    async def ask(self, name: str, scope: ApprovalScope = ApprovalScope.CONTROL) -> bool | None:
+        if self._open or (self._message_box is None and sys.platform != "win32"):
             return None
         loop = asyncio.get_running_loop()
-        window = _Window(f"{TITLE} ({secrets.token_hex(2)})")
+        window = _Window(f"{TITLE} ({secrets.token_hex()})")
         answered: asyncio.Future[int] = loop.create_future()
+        deadline = time.monotonic() + self._ask_timeout
 
         def deliver(value: int | BaseException) -> None:
+            self._open.discard(window)
             if answered.done():
                 return
             if isinstance(value, BaseException):
@@ -127,7 +117,10 @@ class WindowsApprovalPrompt:
         def work() -> None:
             outcome: int | BaseException
             try:
-                outcome = show(question(name), window.title, _FLAGS)
+                if self._message_box is not None:
+                    outcome = self._message_box(question(name), window.title, _FLAGS)
+                else:
+                    outcome = show_dialog(approval_dialog(name, scope, deadline), window.title)
             except Exception as exc:
                 outcome = exc
             with contextlib.suppress(RuntimeError):  # o laço já fechou (encerrando)
@@ -148,9 +141,7 @@ class WindowsApprovalPrompt:
             window.dismissed = True
             self._dismiss_in_background(window)  # nunca prende o laço de quem cancelou
             raise
-        finally:
-            self._open.discard(window)
-        if window.dismissed:
+        if window.dismissed or time.monotonic() >= deadline:
             return None
         if answer == _IDYES:
             return True
@@ -191,7 +182,7 @@ class WindowsApprovalPrompt:
 
     async def aclose(self) -> None:
         """O agente está encerrando: fecha as janelas abertas (sem decisão) e espera as threads."""
-        windows = list(self._open)
+        windows = [window for window in self._open if not window.dismissed]
         for window in windows:
             window.dismissed = True
         closers = list(self._closers)
