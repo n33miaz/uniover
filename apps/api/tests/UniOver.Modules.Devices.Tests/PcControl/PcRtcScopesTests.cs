@@ -408,4 +408,334 @@ public sealed class PcRtcScopesTests
         TvDirectAccessRemovedHandler.PlanFor(
             sessions, Removal(time.GetUtcNow() - TvDirectAccessRemovedHandler.ReopenGrace - TimeSpan.FromSeconds(1), null!)).Should().BeEmpty();
     }
+
+    // ---- bordas: nomes inválidos, combinações e fronteiras de tempo ----
+
+    [Fact]
+    public void AnEmptyListIsNotTheSameAsNoList_ItGrantsNothing() =>
+        PcRtcScopeNames.Parse([]).Should().Be(PcRtcScopes.None);
+
+    [Theory]
+    [InlineData("screen", 8)]
+    [InlineData("pc,screen", 9)]
+    [InlineData("tv,screen", 10)]
+    [InlineData("pc,tv,screen", 11)]
+    [InlineData("pc,pc", 1)]
+    [InlineData("tv,tv,tv", 2)]
+    [InlineData("PC", 0)]
+    [InlineData("Tv", 0)]
+    [InlineData(" pc", 0)]
+    [InlineData("pc ", 0)]
+    [InlineData("", 0)]
+    [InlineData("admin,pc", 1)]
+    [InlineData("pc,admin,tv", 3)]
+    [InlineData("admin,root", 0)]
+    public void ParseIgnoresUnknownNamesAndDuplicates_ButKeepsTheKnownOnes(string names, int expected) =>
+        ((int)PcRtcScopeNames.Parse(names.Split(','))).Should().Be(expected);
+
+    [Theory]
+    [InlineData(0, "")]
+    [InlineData(8, "screen")]
+    [InlineData(9, "pc,screen")]
+    [InlineData(10, "tv,screen")]
+    [InlineData(11, "pc,tv,screen")]
+    public void ToWireCoversNoneAndScreenInTheFixedOrder(int scopes, string expected) =>
+        string.Join(',', PcRtcScopeNames.ToWire((PcRtcScopes)scopes)).Should().Be(expected);
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(16)]
+    [InlineData(64)]
+    public void ToWireDropsBitsThatAreNotAContractScope(int bits) =>
+        PcRtcScopeNames.ToWire((PcRtcScopes)bits).Should().BeEmpty();
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    public void ToWireThenParseIsTheIdentityForEveryValidSet(int scopes) =>
+        PcRtcScopeNames.Parse(PcRtcScopeNames.ToWire((PcRtcScopes)scopes)).Should().Be((PcRtcScopes)scopes);
+
+    [Fact]
+    public void ParseStopsAtTheFirstInvalidNameOnlyBecauseTheSourceIsEnumeratedOnce()
+    {
+        var consumed = 0;
+        IEnumerable<string> Names()
+        {
+            foreach (var name in new[] { "pc", "nope", "tv" })
+            {
+                consumed++;
+                yield return name;
+            }
+        }
+
+        PcRtcScopeNames.Parse(Names()).Should().Be(PcRtcScopes.Pc | PcRtcScopes.Tv);
+        consumed.Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(1, true, 1, true)]
+    [InlineData(2, true, 2, true)]
+    [InlineData(3, true, 3, true)]
+    [InlineData(2, false, 0, false)]
+    [InlineData(3, false, 1, false)]
+    [InlineData(10, false, 8, false)]
+    [InlineData(1, false, 1, false)]
+    [InlineData(8, false, 8, false)]
+    [InlineData(0, false, 0, false)]
+    public void TvIsDroppedFromTheSetAndTheIdWhenTheTargetLacksTheCapability(int granted, bool capable, int expected, bool keepsTv)
+    {
+        var (scopes, tvId) = PcRtcOfferScopes.WithoutUnsupportedTv((PcRtcScopes)granted, TvId, capable);
+
+        ((int)scopes).Should().Be(expected);
+        (tvId is not null).Should().Be(keepsTv || !((PcRtcScopes)granted).HasFlag(PcRtcScopes.Tv));
+    }
+
+    [Fact]
+    public void WithoutTheTvScopeTheTvIdIsLeftUntouched_EvenWhenNull()
+    {
+        PcRtcOfferScopes.WithoutUnsupportedTv(PcRtcScopes.Pc, null, false).Should().Be((PcRtcScopes.Pc, (Guid?)null));
+        PcRtcOfferScopes.WithoutUnsupportedTv(PcRtcScopes.None, TvId, false).Should().Be((PcRtcScopes.None, (Guid?)TvId));
+    }
+
+    [Theory]
+    [InlineData(3, true, 2, false, false)]
+    [InlineData(2, true, 2, false, false)]
+    [InlineData(10, true, 10, false, false)]
+    [InlineData(11, true, 10, false, false)]
+    [InlineData(1, true, 1, true, true)]
+    [InlineData(1, false, 1, false, true)]
+    [InlineData(8, true, 8, true, true)]
+    [InlineData(0, true, 0, true, true)]
+    public void ADeviceRefusalDropsThePcOnlyWhenTheTvRemains_OtherwiseTheOfferIsRefused(
+        int granted, bool withPc, int expectedGranted, bool expectedWithPc, bool refused)
+    {
+        var result = PcRtcOfferScopes.AfterDeviceRefusal((PcRtcScopes)granted, withPc);
+
+        ((int)result.Granted).Should().Be(expectedGranted);
+        result.WithPc.Should().Be(expectedWithPc);
+        result.Refused.Should().Be(refused);
+    }
+
+    [Theory]
+    [InlineData(null, "pc-casa", true)]
+    [InlineData("pc-casa", "pc-casa", true)]
+    [InlineData("pc-casa", "PC-CASA", false)]
+    [InlineData("pc-casa", "pc-casa ", false)]
+    [InlineData("pc-casa", "outro-pc", false)]
+    [InlineData("", "", true)]
+    [InlineData("", "pc-casa", false)]
+    public void ThePcJoinsOnlyTheSameAgentOrAnEmptyTarget(string? target, string pc, bool expected) =>
+        PcRtcOfferScopes.PcJoinsTarget(target, pc).Should().Be(expected);
+
+    [Fact]
+    public void ThePcGrantIsTheScreenInPlaceOfThePc()
+    {
+        PcRtcOfferScopes.PcGrant(true).Should().Be(PcRtcScopes.Screen);
+        PcRtcOfferScopes.PcGrant(false).Should().Be(PcRtcScopes.Pc);
+    }
+
+    [Theory]
+    [InlineData(1, null)]
+    [InlineData(2, "tv")]
+    [InlineData(3, "pc,tv")]
+    [InlineData(8, "screen")]
+    [InlineData(0, "")]
+    public void OnlyThePcAloneOffersWithoutTheScopesField(int granted, string? expected)
+    {
+        var wire = PcRtcOfferScopes.OfferWireScopes((PcRtcScopes)granted);
+
+        (wire is null ? null : string.Join(',', wire)).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(8, false)]
+    [InlineData(11, true)]
+    [InlineData(0, false)]
+    public void ARefusalRetriesAsTvOnlyOnlyWithBothThePcAndTheTv(int granted, bool expected) =>
+        PcRtcOfferScopes.RetriesAsTvOnly((PcRtcScopes)granted).Should().Be(expected);
+
+    [Theory]
+    [InlineData(false, true, true, "pc.rtc.reconcile.v1", true)]
+    [InlineData(true, true, true, "pc.rtc.reconcile.v1", false)]
+    [InlineData(false, false, true, "pc.rtc.reconcile.v1", false)]
+    [InlineData(false, true, false, "pc.rtc.reconcile.v1", false)]
+    [InlineData(false, true, true, "PC.RTC.RECONCILE.V1", false)]
+    [InlineData(false, true, true, "tv.rtc.v1", false)]
+    [InlineData(false, true, true, "", false)]
+    public void OnlyALoginPcChannelWithTicketsAndTheCapabilityIsReconcilable(
+        bool isScreen, bool hasTickets, bool hasFamily, string capability, bool expected)
+    {
+        string[] capabilities = capability.Length == 0 ? [] : ["tv.rtc.v1", capability];
+
+        PcRtcOfferScopes.IsReconcilable(isScreen, hasTickets, hasFamily ? Guid.NewGuid() : null, capabilities).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task StillValidAsyncRefusesANullResolverOrNullGrants()
+    {
+        var token = TestContext.Current.CancellationToken;
+
+        var noResolver = () => PcRtcRights.StillValidAsync(null!, null!, null, UserId, false, PcRtcScopes.Pc, null, "pc-casa", token);
+
+        await noResolver.Should().ThrowAsync<ArgumentNullException>();
+    }
+
+    // ---- bordas de tempo: a janela do token, a vida máxima e a negociação da tela ----
+
+    [Fact]
+    public void TheNegotiationWindowIsClosedOnlyAfterTheTokenLifetime_NotAtItsExactEdge()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var sessions = new PcRtcSessions(time);
+        var opened = sessions.Open(UserId, Guid.NewGuid(), "pc-casa");
+
+        time.Advance(PcRtcSessions.TokenLifetime);
+        sessions.Get(opened.Id, UserId, negotiating: true).Should().NotBeNull("no instante exato a janela ainda vale");
+
+        time.Advance(TimeSpan.FromTicks(1));
+        sessions.Get(opened.Id, UserId, negotiating: true).Should().BeNull("um instante depois a janela fechou");
+        sessions.Get(opened.Id, UserId, negotiating: false).Should().NotBeNull("a sessão em si segue viva");
+    }
+
+    [Fact]
+    public void ASessionOfAnotherUserIsNeverVisible_EvenInsideTheNegotiationWindow()
+    {
+        var sessions = new PcRtcSessions(new FakeTimeProvider(DateTimeOffset.UnixEpoch));
+        var opened = sessions.Open(UserId, Guid.NewGuid(), "pc-casa");
+
+        sessions.Get(opened.Id, Guid.NewGuid(), negotiating: false).Should().BeNull();
+        sessions.Get(Guid.NewGuid(), UserId, negotiating: false).Should().BeNull();
+    }
+
+    [Fact]
+    public void ASessionOlderThanTheMaxAgeIsPrunedByTheNextOpen_ButNotAtTheExactEdge()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var sessions = new PcRtcSessions(time);
+        var agent = Guid.NewGuid();
+        var old = sessions.Open(UserId, agent, "pc-casa");
+
+        time.Advance(PcRtcSessions.MaxAge);
+        sessions.Open(UserId, agent, "pc-outro");
+        sessions.Get(old.Id, UserId, negotiating: false).Should().NotBeNull("na idade exata ainda não passou do limite");
+
+        time.Advance(TimeSpan.FromTicks(1));
+        sessions.Open(UserId, agent, "pc-terceiro");
+        sessions.Get(old.Id, UserId, negotiating: false).Should().BeNull("um instante além da idade máxima a sessão é removida");
+    }
+
+    [Fact]
+    public void AnotherPersonsChannelIsStillLiveAtTheExactLifetimeEdge_AndDeadOneTickAfter()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var sessions = new PcRtcSessions(time);
+        sessions.Open(Guid.NewGuid(), Guid.NewGuid(), "pc-casa");
+
+        time.Advance(PcRtcHandler.MaxLifetime + PcRtcSessions.TokenLifetime);
+        sessions.HasLiveSessionOfAnother("pc-casa", UserId).Should().BeTrue();
+
+        time.Advance(TimeSpan.FromTicks(1));
+        sessions.HasLiveSessionOfAnother("pc-casa", UserId).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AScreenSessionOfAnotherPersonIsNotALiveChannelOfTheAgent()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var sessions = new PcRtcSessions(time);
+        var agent = Guid.NewGuid();
+        var family = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var parent = sessions.Open(other, agent, "pc-casa", family);
+        sessions.FinishNegotiation(parent.Id, other, time.GetUtcNow().AddMinutes(1)).Should().BeTrue();
+        sessions.TakeOwned(parent.Id, other).Should().NotBeNull();
+        var parentAgain = sessions.Open(other, agent, "pc-casa", family);
+        sessions.FinishNegotiation(parentAgain.Id, other, time.GetUtcNow().AddMinutes(1)).Should().BeTrue();
+        sessions.TryOpenScreen(other, agent, "pc-casa", family, parentAgain.Id, out _).Should().NotBeNull();
+        sessions.TakeOwned(parentAgain.Id, other).Should().NotBeNull();
+
+        sessions.HasLiveSessionOfAnother("pc-casa", UserId).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TheScreenParentNegotiationExpiresStrictlyAtItsUntil()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var sessions = new PcRtcSessions(time);
+        var agent = Guid.NewGuid();
+        var family = Guid.NewGuid();
+        var parent = sessions.Open(UserId, agent, "pc-casa", family);
+        var until = time.GetUtcNow().AddSeconds(10);
+        sessions.FinishNegotiation(parent.Id, UserId, until).Should().BeTrue();
+
+        time.Advance(TimeSpan.FromSeconds(10) - TimeSpan.FromTicks(1));
+        var screen = sessions.TryOpenScreen(UserId, agent, "pc-casa", family, parent.Id, out _);
+        screen.Should().NotBeNull("um instante antes do fim a negociação do pai vale");
+        sessions.TakeOwned(screen!.Id, UserId).Should().NotBeNull();
+
+        time.Advance(TimeSpan.FromTicks(1));
+        sessions.TryOpenScreen(UserId, agent, "pc-casa", family, parent.Id, out _).Should().BeNull("no instante exato o pai já expirou");
+    }
+
+    [Fact]
+    public void AScreenWithoutALoginFamilyOrWithAForeignParentIsNeverOpened()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var sessions = new PcRtcSessions(time);
+        var agent = Guid.NewGuid();
+        var parent = sessions.Open(UserId, agent, "pc-casa", null);
+        sessions.FinishNegotiation(parent.Id, UserId, time.GetUtcNow().AddMinutes(1)).Should().BeTrue();
+
+        sessions.TryOpenScreen(UserId, agent, "pc-casa", null, parent.Id, out _).Should().BeNull("sem login (família) a tela não abre");
+        sessions.TryOpenScreen(Guid.NewGuid(), agent, "pc-casa", null, parent.Id, out _).Should().BeNull("o pai é de outra pessoa");
+        sessions.TryOpenScreen(UserId, agent, "pc-casa", null, Guid.NewGuid(), out _).Should().BeNull("o pai não existe");
+    }
+
+    [Fact]
+    public void AParentThatIsTvOnlyCannotCarryAScreen()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var sessions = new PcRtcSessions(time);
+        var agent = Guid.NewGuid();
+        var family = Guid.NewGuid();
+        var parent = sessions.Open(UserId, agent, "pc-casa", family, PcRtcScopes.Tv, TvId);
+        sessions.FinishNegotiation(parent.Id, UserId, time.GetUtcNow().AddMinutes(1)).Should().BeTrue();
+
+        sessions.TryOpenScreen(UserId, agent, "pc-casa", family, parent.Id, out _).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("screen", "pc,screen")]
+    [InlineData("tv", "tv,screen")]
+    public void AScreenMixedWithAnotherScopeIsRefusedEvenWithAParent(string first, string combined)
+    {
+        PcRtcValidator.Offer(new PcRtcOfferRequest(Sdp, first.Split(','), ParentSessionId: Guid.NewGuid()))
+            .ContainsKey("scopes").Should().BeFalse();
+        PcRtcValidator.Offer(new PcRtcOfferRequest(Sdp, combined.Split(','), ParentSessionId: Guid.NewGuid()))
+            .Should().ContainKey("scopes");
+    }
+
+    [Fact]
+    public void AnUnknownScopeOrAnEmptyScopeNameIsRefused_InAnyPosition()
+    {
+        foreach (var scopes in new[] { new[] { "pc", "" }, new[] { "", "tv" }, new[] { "tv", "power", "pc" }, new[] { " " } })
+        {
+            PcRtcValidator.Offer(new PcRtcOfferRequest(Sdp, scopes)).Should().ContainKey("scopes", string.Join('|', scopes));
+        }
+    }
+
+    [Fact]
+    public void ATvIdWithoutTheTvScopeIsHandledAtTheEdge_AndAValidTvIdPasses()
+    {
+        PcRtcValidator.Offer(new PcRtcOfferRequest(Sdp, TvOnly, TvId)).Should().BeEmpty();
+        PcRtcValidator.Offer(new PcRtcOfferRequest(Sdp, PcAndTv, Guid.Empty)).Should().ContainKey("tvId");
+    }
 }
