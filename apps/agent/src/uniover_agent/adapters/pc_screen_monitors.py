@@ -6,6 +6,8 @@ from ctypes import wintypes
 from dataclasses import dataclass
 
 MONITORINFOF_PRIMARY = 1
+# O teto de `monitors` em `pc.screen.mon.v1.schema.json`.
+MAX_MONITORS = 16
 
 
 @dataclass(frozen=True)
@@ -72,4 +74,15 @@ def list_monitors() -> list[Monitor]:
     user.EnumDisplayMonitors.restype = wintypes.BOOL
     if not user.EnumDisplayMonitors(None, None, callback, 0):
         raise OSError("Falha ao enumerar os monitores.")
-    return found
+    return cap_monitors(found)
+
+
+def cap_monitors(monitors: list[Monitor]) -> list[Monitor]:
+    """No máximo `MAX_MONITORS` (o teto do contrato), com o principal sempre dentro.
+
+    Os ids e a ordem da enumeração são mantidos.
+    """
+    if len(monitors) <= MAX_MONITORS:
+        return monitors
+    kept = {m.id for m in sorted(monitors, key=lambda m: not m.primary)[:MAX_MONITORS]}
+    return [m for m in monitors if m.id in kept]

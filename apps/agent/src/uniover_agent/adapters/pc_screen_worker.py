@@ -24,9 +24,13 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageGrab
 from pydantic import ValidationError
 
-from uniover_agent.adapters.pc_direct_aiortc import _load, create_local_answer, prepare_offer
-from uniover_agent.adapters.pc_direct_network import is_lan_address
-from uniover_agent.adapters.pc_screen_monitors import Monitor, list_monitors
+from uniover_agent.adapters.pc_direct_aiortc import (
+    create_local_answer,
+    load_aiortc,
+    prepare_offer,
+    remote_is_lan,
+)
+from uniover_agent.adapters.pc_screen_monitors import Monitor, cap_monitors, list_monitors
 from uniover_agent.adapters.pc_screen_presence import (
     STOP_DELIVERED,
     STOP_OWNER,
@@ -236,14 +240,6 @@ def private_bytes() -> int:
     return int(counters.private_usage)
 
 
-def _remote_is_lan(peer: Any, extra_ranges: ExtraRanges = ()) -> bool:
-    try:
-        pair = peer.sctp.transport.transport._connection._nominated[1]
-        return is_lan_address(str(pair.remote_addr[0]), extra_ranges)
-    except AttributeError, IndexError, KeyError, TypeError, ValueError:
-        return False
-
-
 # A sinalização à bandeja: entrega a consulta "por que a visualização tem de parar?" (`STOP_OWNER`
 # quando o dono mandou, `STOP_TRAY` quando o ícone sumiu, `None` enquanto segue; o contexto entrega
 # `None` se não há o que consultar).
@@ -328,7 +324,7 @@ class ScreenSession:
 
     async def answer(self, sdp: str) -> str:
         prepared = prepare_offer(sdp, self.extra_ranges)
-        aiortc = await _load()
+        aiortc = await load_aiortc()
         peer = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
         self.peer = peer
         peer.on("connectionstatechange", self.on_state)
@@ -339,7 +335,7 @@ class ScreenSession:
     def on_state(self) -> None:
         if self.peer.connectionState in {"closed", "failed", "disconnected"} or (
             self.peer.connectionState == "connected"
-            and not _remote_is_lan(self.peer, self.extra_ranges)
+            and not remote_is_lan(self.peer, self.extra_ranges)
         ):
             self.closed.set()
 
@@ -380,7 +376,7 @@ class ScreenSession:
     def authenticate(self, token: Any) -> None:
         if (
             self.peer.connectionState != "connected"
-            or not _remote_is_lan(self.peer, self.extra_ranges)
+            or not remote_is_lan(self.peer, self.extra_ranges)
             or monotonic() >= self.auth_deadline
             or not isinstance(token, str)
             or not token.isascii()
@@ -519,11 +515,12 @@ class ScreenSession:
         probes = probes or Probes()
         # A lista é lida antes do primeiro quadro e relida de tempos em tempos (frame_loop).
         self.read_monitors = probes.monitors
-        self.monitors = probes.monitors() if probes.monitors else []
-        self.announce_monitors()
+        self.monitors = []
+        await self.refresh_monitors()
         watchers = [
             asyncio.create_task(watcher)
             for watcher in (
+                self.watch_monitors() if probes.monitors else None,
                 self.watch_state(probes.state) if probes.state else None,
                 self.watch_cursor(probes.cursor) if probes.cursor else None,
             )
@@ -536,11 +533,18 @@ class ScreenSession:
                 watcher.cancel()
             await asyncio.gather(*watchers, return_exceptions=True)
 
+    async def watch_monitors(self) -> None:
+        """Com a lista vazia, tenta de novo: o receptor só pede quadro depois do `s.mon`."""
+        while not self.closed.is_set() and not self.monitors:
+            await asyncio.sleep(MONITOR_RETRY_INTERVAL)
+            await self.refresh_monitors()
+
     def announce_monitors(self) -> None:
         # O contrato exige de 1 a 16 monitores: sem nenhum, não há o que anunciar.
-        if not self.monitors:
+        monitors = cap_monitors(self.monitors)
+        if not monitors:
             return
-        self.send_json(monitors_message(self.monitors))
+        self.send_json(monitors_message(monitors))
 
     async def refresh_monitors(self) -> None:
         """Relê o layout; se mudou, troca a lista e avisa o receptor."""
@@ -553,6 +557,7 @@ class ScreenSession:
         except OSError:
             self.monitor_retry_at = monotonic() + MONITOR_RETRY_INTERVAL
             return
+        current = cap_monitors(current)
         if not current:
             # Leitura vazia (monitores desligando, sessão trocando): mantém a lista anunciada.
             self.monitor_retry_at = monotonic() + MONITOR_RETRY_INTERVAL

@@ -77,15 +77,31 @@ def _load_once() -> Any:
         return _loaded["aiortc"]
 
 
-async def _load() -> Any:
+async def load_aiortc() -> Any:
     if "aiortc" in _loaded:
         return _loaded["aiortc"]
     return await asyncio.to_thread(_load_once)
 
 
+def remote_is_lan(peer: Any, extra_ranges: ExtraRanges = ()) -> bool:
+    """O endereço de onde o app de fato chegou (o par escolhido) é da rede local?
+
+    Os candidatos da oferta já foram filtrados, mas o `aioice` aceita também o endereço de onde um
+    teste de conectividade chega (o que fecha a conexão com `.local`); este é o conferido. Se a
+    biblioteca mudar e o par não puder ser lido, a conferência FALHA FECHADA: o canal é derrubado
+    (o app segue pela nuvem) em vez de ficar aberto para um endereço não conferido.
+    """
+    try:
+        pair = peer.sctp.transport.transport._connection._nominated[1]
+        return pc_direct_network.is_lan_address(str(pair.remote_addr[0]), extra_ranges)
+    except Exception:
+        _log.warning("canal direto derrubado: não consegui conferir o endereço do par")
+        return False
+
+
 async def warm_up_aiortc() -> None:
     try:
-        await _load()
+        await load_aiortc()
     except Exception as exc:
         _log.debug("WebRTC fica para a primeira oferta (%s)", type(exc).__name__)
 
@@ -126,7 +142,7 @@ class AiortcPeer:
         self._close_info = ""
 
     async def accept_offer(self, sdp: str) -> str:
-        aiortc = await _load()
+        aiortc = await load_aiortc()
         offer = prepare_offer(sdp, self._extra_ranges)
         pc = aiortc.RTCPeerConnection(aiortc.RTCConfiguration(iceServers=[]))
         self._pc = pc
@@ -145,20 +161,7 @@ class AiortcPeer:
         return await create_local_answer(pc, self._extra_ranges)
 
     def _remote_is_lan(self) -> bool:
-        """O endereço de onde o app de fato chegou (o par escolhido) é da rede local?
-
-        Os candidatos da oferta já foram filtrados, mas o `aioice` aceita também o endereço de onde
-        um
-        teste de conectividade chega (o que fecha a conexão com `.local`); este é o conferido. Se a
-        biblioteca mudar e o par não puder ser lido, a conferência FALHA FECHADA: o canal é
-        derrubado (o app segue pela nuvem) em vez de ficar aberto para um endereço não conferido.
-        """
-        try:
-            pair = self._pc.sctp.transport.transport._connection._nominated[1]
-            return pc_direct_network.is_lan_address(str(pair.remote_addr[0]), self._extra_ranges)
-        except Exception:
-            _log.warning("canal direto derrubado: não consegui conferir o endereço do par")
-            return False
+        return remote_is_lan(self._pc, self._extra_ranges)
 
     def _adopt(self, channel: Any) -> None:
         label = str(channel.label)
