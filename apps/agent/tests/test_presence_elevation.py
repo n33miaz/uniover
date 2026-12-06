@@ -24,6 +24,7 @@ SYSTEM = "S-1-5-18"
 TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 USERS = "S-1-5-32-545"
 AUTHENTICATED = "S-1-5-11"
+OWNER_RIGHTS = "S-1-3-4"
 FULL = 0x1F01FF
 MODIFY = 0x1301BF
 READ_EXECUTE = 0x1200A9
@@ -127,6 +128,35 @@ def test_elevation_refuses_a_script_other_users_can_change(
     assert outcome == "failed"
 
 
+@pytest.mark.parametrize("owner", [USER, ADMINS], ids=["this-account", "admins"])
+@pytest.mark.parametrize("where", ["script", "ancestor"])
+def test_owner_rights_is_trusted_when_the_owner_is(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, owner: str, where: str
+) -> None:
+    # S-1-3-4 (OWNER RIGHTS) só vale para o dono do objeto: com dono confiável, não abre nada.
+    script = script_in(tmp_path)
+    target = script if where == "script" else script.parents[2]
+    security = Security(False, owner, (*SAFE.grants, (OWNER_RIGHTS, FULL)))
+    outcome, calls = elevate(monkeypatch, script, reader({target: security}))
+    assert calls[0] == "ShellExecuteExW"
+    assert outcome == "cancelled"
+
+
+@pytest.mark.parametrize("where", ["script", "ancestor"])
+def test_owner_rights_is_refused_when_another_account_owns_the_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str
+) -> None:
+    script = script_in(tmp_path)
+    target = script if where == "script" else script.parents[2]
+    security = Security(False, OTHER, (*SAFE.grants, (OWNER_RIGHTS, FULL)))
+    outcome, calls = elevate(monkeypatch, script, reader({target: security}))
+    assert "ShellExecuteExW" not in calls
+    assert outcome == "failed"
+    refusal = presence_elevation.script_refusal(script)
+    assert refusal is not None
+    assert OTHER in refusal
+
+
 def test_elevation_refuses_when_an_acl_cannot_be_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -170,6 +200,15 @@ def test_a_script_everyone_can_modify_is_refused_by_its_real_acl(tmp_path: Path)
     after = presence_elevation.script_refusal(script)
     assert after is not None
     assert str(script) in after
+
+
+@windows_only
+def test_owner_rights_on_a_script_this_account_owns_is_accepted(tmp_path: Path) -> None:
+    script = protected_folder(tmp_path) / "install-presence.ps1"
+    script.write_text("exit 0", encoding="ascii")
+    icacls(str(script), "/grant", f"*{OWNER_RIGHTS}:(F)")
+    refusal = presence_elevation.script_refusal(script)
+    assert refusal is None or str(script) not in refusal
 
 
 @windows_only
