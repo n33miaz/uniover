@@ -103,13 +103,35 @@ export class HomePage {
    * Os módulos da grade: os que já funcionam primeiro (cada grupo na ordem que a pessoa escolheu) e, depois, só os "em breve"
    * que o administrador liberou para a Início. Quem ainda não se sabe como está (o PC, antes da primeira resposta) fica de
    * fora: assim o cartão nunca nasce com uma cara e muda para outra.
+   *
+   * Quando a conta pode usar o Controle do PC mas ainda não tem computador, o cartão "Conectar o PC" aparece no topo,
+   * antes dos demais módulos.
    */
   protected readonly widgets = computed(() => {
     const visible = this.prefs
       .visible()
       .filter((widget) => this.canSeeModule(widget.definition.id));
     const active = visible.filter((widget) => this.stateOf(widget.definition) === 'available');
-    return [...active, ...visible.filter((widget) => !active.includes(widget))];
+    const modules = [...active, ...visible.filter((widget) => !active.includes(widget))];
+
+    if (this.showConnectPcCard()) {
+      const connectPcWidget = {
+        definition: {
+          id: 'connect-pc',
+          title: $localize`:@@home.connect-pc.title:Conectar o PC`,
+          description: $localize`:@@home.connect-pc.description:Primeiro passo para usar o Controle do PC`,
+          actionLabel: $localize`:@@home.connect-pc.action:Abrir guia`,
+          icon: 'desktop' as const,
+          // A mesma página de conexão que o botão "Conectar o PC" da aba PC abre (passos e download do conector).
+          route: '/conectar',
+          status: 'available' as const,
+          defaultSize: 'small' as const,
+        } satisfies ModuleDefinition,
+        size: 'small' as const,
+      };
+      return [connectPcWidget, ...modules];
+    }
+    return modules;
   });
   /** A folha de edição também não revela nem altera módulos fora do acesso da conta. */
   protected readonly allWidgets = computed(() => {
@@ -128,6 +150,15 @@ export class HomePage {
   );
 
   protected readonly dayPart = computed(() => dayPartFor(this.clock.now().getHours()));
+
+  /** Mostra o cartão "Conectar o PC" no topo quando a conta pode usar o módulo mas ainda não tem computador pareado. */
+  protected readonly showConnectPcCard = computed(() => {
+    if (!this.canUsePc()) return false;
+    const available = this.pcCard.available();
+    // Só aparece quando a leitura terminou e disse que NÃO há computador (false).
+    // Enquanto a leitura está em andamento (null) ou já há computador (true), não mostra.
+    return available === false;
+  });
 
   protected readonly greeting = computed(() => {
     const base = greetingFor(this.clock.now().getHours());

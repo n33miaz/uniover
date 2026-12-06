@@ -294,6 +294,7 @@ const MODULE_GLYPHS: Record<ModuleIconName, SettingsGlyphName> = {
   backup: 'backup',
   bell: 'bell',
   desktop: 'desktop',
+  video: 'tv',
 };
 
 export function moduleGlyph(icon: ModuleIconName): SettingsGlyphName {

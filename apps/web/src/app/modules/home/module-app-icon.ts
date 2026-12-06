@@ -31,6 +31,20 @@ const APP_ICONS: Partial<Record<ModuleIconName, AppIconDefinition>> = {
       { kind: 'line', d: 'M201.82 108.66A88 88 0 0 1 310.18 108.66', width: 20 },
     ],
   },
+  video: {
+    transform: 'translate(-8 -12)',
+    parts: [
+      {
+        kind: 'line',
+        d: 'M64 96H448A80 80 0 0 1 528 176V336A80 80 0 0 1 448 416H64A80 80 0 0 1 -16 336V176A80 80 0 0 1 64 96Z',
+      },
+      { kind: 'line', d: 'M184 256a48 48 0 1 0 96 0a48 48 0 1 0 -96 0Z', width: 24 },
+      { kind: 'solid', d: 'M184 256a16 16 0 1 0 32 0a16 16 0 1 0 -32 0Z' },
+      { kind: 'solid', d: 'M352 256a18 18 0 1 0 36 0a18 18 0 1 0 -36 0Z' },
+      { kind: 'line', d: 'M108.91 64A56 56 0 0 1 403.09 64', width: 28 },
+      { kind: 'line', d: 'M26.82 27.33A136 136 0 0 1 485.18 27.33', width: 28 },
+    ],
+  },
   activity: {
     transform: 'translate(0 3)',
     parts: [

@@ -2,6 +2,7 @@ import { Page, Route, TestInfo } from '@playwright/test';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { IdentityMock, OWNER, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { passkeyPassword } from '../auth/passkey-form';
+import { mockPcApi } from '../pc/pc-mock';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { expectNoA11yViolations, settle, smallTargets } from './screen-helpers';
 
@@ -20,8 +21,10 @@ test.beforeEach(async ({ context, page }) => {
   mock = await mockIdentityApi(context);
   mock.loggedIn = true;
   // A Início consulta o estado da casa e abre o fluxo de eventos: sem a TV simulada as telas dependeriam do que a
-  // API real responderia (aqui, nada).
+  // API real responderia (aqui, nada). O PC simulado tem computador: as capturas mostram a Início de uma conta
+  // completa, sem o cartão "Conectar o PC".
   await mockTvApi(context, mock);
+  await mockPcApi(context, mock);
   await installFakeEventSource(page);
 });
 
@@ -79,8 +82,8 @@ async function openHome(page: Page, scheme: Scheme) {
   await expect(page.getByRole('heading', { level: 1 })).toContainText(
     OWNER.displayName.split(' ')[0],
   );
-  // TV, Treino e Compras, que já têm tela, e os seis módulos planejados ("Em breve").
-  await expect(page.locator('article.card')).toHaveCount(9);
+  // TV, Treino, Compras, Vídeos e Controle do PC, que já têm tela, e os cinco módulos planejados ("Em breve").
+  await expect(page.locator('article.card')).toHaveCount(10);
   await settle(page);
 }
 
@@ -139,7 +142,7 @@ test.describe('Início', () => {
       await expect(sheet).toBeVisible();
       await expect(sheet.locator('.head .done')).toHaveText('Concluir');
       await expect(sheet.locator('.footer')).toHaveCount(0);
-      await expect(sheet.locator('.grip')).toHaveCount(9);
+      await expect(sheet.locator('.grip')).toHaveCount(10);
       await settle(page);
       // O foco inicial é o título (nenhuma seta ganha anel sem a pessoa ter tocado) e cada nome cabe numa linha, sem corte.
       await expect(sheet.getByRole('heading', { name: 'Personalizar' })).toBeFocused();
@@ -235,6 +238,7 @@ test.describe('Início', () => {
               'tv',
               'training',
               'shopping',
+              'videos',
               'health',
               'monitor',
               'network',

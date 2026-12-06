@@ -7,11 +7,12 @@ import { SCOPED_MODULE_SLUGS } from './module-slugs';
 describe('ModuleRegistry', () => {
   const registry = () => TestBed.inject(ModuleRegistry);
 
-  it('lists TV, Treino and Compras first, then the planned modules in order', () => {
+  it('lists TV, Treino, Compras and Vídeos first, then the planned modules in order', () => {
     expect(registry().modules.map((m) => [m.id, m.status])).toEqual([
       ['tv', 'available'],
       ['training', 'available'],
       ['shopping', 'available'],
+      ['videos', 'available'],
       ['health', 'soon'],
       ['monitor', 'soon'],
       ['network', 'soon'],
@@ -24,7 +25,7 @@ describe('ModuleRegistry', () => {
   it('titles the planned modules in pt-BR', () => {
     expect(
       registry()
-        .modules.slice(3)
+        .modules.slice(4)
         .map((m) => m.title),
     ).toEqual([
       'Saúde e Eventos',
@@ -39,9 +40,15 @@ describe('ModuleRegistry', () => {
   it('only modules with a screen have a slug, and the slugs match the service worker list', () => {
     const withSlug = registry().modules.flatMap((m) => (m.slug ? [m.slug] : []));
     expect(withSlug).toEqual([...SCOPED_MODULE_SLUGS]);
-    // Compras tem tela no app principal e o Controle do PC tem tela e app próprios; os demais planejados ainda
+    // TV, Treino, Compras, Vídeos têm tela; Compras e Controle do PC têm tela no app principal; os demais planejados ainda
     // não têm caminho nem ação.
-    for (const planned of registry().modules.slice(2)) {
+    for (const planned of registry().modules.slice(3)) {
+      if (planned.id === 'videos') {
+        // Vídeos tem rota no app principal (não é slug escopado).
+        expect(planned.route).toBe('/videos');
+        expect(planned.actionLabel).toBeDefined();
+        continue;
+      }
       if (planned.id === 'pc') {
         expect(planned.route, planned.id).toBeUndefined();
         continue;
