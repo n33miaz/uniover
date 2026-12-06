@@ -1,4 +1,11 @@
 # Supervisor atualizado junto com app. Somente ASCII: Windows PowerShell 5.1 le sem BOM como ANSI.
+[CmdletBinding()]
+param(
+    # Pagina mostrada em Aplicativos instalados; a mesma do instalador (install-windows.ps1 -ApiUrl).
+    [string]$AboutUrl = 'https://uniover.onrender.com',
+    [string]$UninstallKeyName = 'UniOver',
+    [string]$ProductName = 'UniOver Agent'
+)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 # A pasta fixa guarda o lancador e o ponteiro (location.txt) da pasta que a pessoa escolheu na instalacao; sem
@@ -1237,6 +1244,43 @@ function Ensure-TrayShortcut {
     }
 }
 
+function Get-DisplayVersion {
+    # Versao do pacote instalado (pyproject.toml da pasta app); sem ele, o inicio do commit de .version. Nunca um valor fixo.
+    try {
+        $text = [System.IO.File]::ReadAllText((Join-Path $source 'pyproject.toml'), [System.Text.Encoding]::UTF8)
+        $m = [regex]::Match($text, '(?m)^version\s*=\s*"([0-9][0-9A-Za-z.+-]{0,40})"')
+        if ($m.Success) { return $m.Groups[1].Value }
+    } catch { }
+    $sha = Get-Version
+    if ($sha -and $sha.Length -ge 7) { return $sha.Substring(0, 7) }
+    return $null
+}
+
+function Ensure-UninstallEntry {
+    # Entrada por usuario (HKCU, sem UAC) em Aplicativos instalados. O desinstalador vive em app\tools e a atualizacao o renova.
+    $key = $null
+    try {
+        $script = Join-Path $source 'tools\uninstall-windows.ps1'
+        if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { return }
+        $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $command = '"' + $powershell + '" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $script + '"'
+        $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall\' + $UninstallKeyName)
+        $values = [ordered]@{
+            DisplayName = $ProductName; Publisher = 'UniOver'; InstallLocation = $base
+            UninstallString = $command; URLInfoAbout = $AboutUrl
+        }
+        $version = Get-DisplayVersion
+        if ($version) { $values['DisplayVersion'] = $version }
+        $icon = Join-Path $source 'assets\tray\connected.ico'
+        if (Test-Path -LiteralPath $icon -PathType Leaf) { $values['DisplayIcon'] = $icon }
+        foreach ($name in $values.Keys) { $key.SetValue($name, [string]$values[$name], [Microsoft.Win32.RegistryValueKind]::String) }
+        $key.SetValue('NoModify', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+        $key.SetValue('NoRepair', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+    } catch {
+        Write-SupLog 'WARNING' 'nao consegui registrar o UniOver em Aplicativos instalados'
+    } finally { if ($null -ne $key) { $key.Dispose() } }
+}
+
 # Estado da atualizacao (runtime/update-status.json) e volta a versao anterior. Tudo isto e
 # informativo ou pedido pelo dono: nada aqui pode derrubar o supervisor, entao nada levanta erro.
 function Get-UtcStamp([DateTime]$Moment) {
@@ -1975,6 +2019,7 @@ Touch-Alive
 Remove-StaleChildOutputs
 Update-AnchorLauncher
 Ensure-TrayShortcut
+Ensure-UninstallEntry
 Ensure-TvUseMarker
 Touch-Alive
 $wait = 5
