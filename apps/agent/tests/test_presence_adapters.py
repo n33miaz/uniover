@@ -233,9 +233,40 @@ def test_the_handoff_folder_grants_only_the_user_administrators_and_system(
     finally:
         store.discard(path)
     assert "D:P(" in folder
-    expected = {user, "BA", "SY"}
+    expected = _expected_ace_sids(user)
     assert set(_ACE_SID.findall(folder)) == expected
     assert set(_ACE_SID.findall(blob)) == expected
+
+
+_BUILTIN_ADMIN_SID = re.compile(r"S-1-5-21(?:-\d+){3}-500")
+
+
+def _expected_ace_sids(user_sid: str) -> set[str]:
+    """Os SIDs esperados nos ACEs; o Windows abrevia o Administrador embutido (-500) como LA."""
+    user = "LA" if _BUILTIN_ADMIN_SID.fullmatch(user_sid) else user_sid
+    return {user, "BA", "SY"}
+
+
+def test_expected_ace_sids_keep_an_ordinary_user_sid_literal() -> None:
+    sid = "S-1-5-21-3844424287-2097225502-1594716964-1001"
+    assert _expected_ace_sids(sid) == {sid, "BA", "SY"}
+
+
+def test_expected_ace_sids_abbreviate_the_builtin_administrator_as_la() -> None:
+    sid = "S-1-5-21-3844424287-2097225502-1594716964-500"
+    folder = "D:PAI(A;OICI;FA;;;LA)(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"
+    # Sem a correção a expectativa seria {sid, "BA", "SY"} e divergiria do que o Windows imprime.
+    assert set(_ACE_SID.findall(folder)) != {sid, "BA", "SY"}
+    assert set(_ACE_SID.findall(folder)) == _expected_ace_sids(sid)
+
+
+def test_expected_ace_sids_do_not_open_the_la_shortcut_to_other_sids() -> None:
+    for sid in (
+        "S-1-5-21-3844424287-2097225502-1594716964-5000",
+        "S-1-5-21-3844424287-2097225502-1594716964-1500",
+        "S-1-5-32-500",
+    ):
+        assert _expected_ace_sids(sid) == {sid, "BA", "SY"}
 
 
 def test_discarding_the_handoff_waits_out_a_short_lock(
