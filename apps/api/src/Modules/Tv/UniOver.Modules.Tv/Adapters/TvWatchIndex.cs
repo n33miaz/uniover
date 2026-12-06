@@ -24,7 +24,7 @@ internal sealed class TvWatchIndex
     // O atalho só vale quando o item vigiado ainda é desta TV: o agente pode ter sido assumido por outra.
     public bool TryUpdateKnownLink(Guid tvId, string agentSlug, string? linkState)
     {
-        if (!IsWatching(tvId, agentSlug) || !_byAgent.TryGetValue(agentSlug, out var known) || known.TvId != tvId)
+        if (!_byAgent.TryGetValue(agentSlug, out var known) || known.TvId != tvId)
         {
             return false;
         }
@@ -45,28 +45,29 @@ internal sealed class TvWatchIndex
         _agentByTv[tvId] = agentSlug;
     }
 
+    // Esquece o agente que a TV vigiava, se for outro que não o informado (null esquece qualquer um).
     public void RemoveOtherAgents(Guid tvId, string? agentSlug)
     {
         if (_agentByTv.TryGetValue(tvId, out var watchedAgent)
             && !string.Equals(watchedAgent, agentSlug, StringComparison.Ordinal))
         {
-            _byAgent.Remove(watchedAgent);
-            _agentByTv.Remove(tvId);
+            Unlink(tvId, watchedAgent);
         }
     }
 
+    // Esquece o item do agente se ele pertencia a outra TV.
     public void DetachOtherTv(Guid tvId, string agentSlug)
     {
-        if (!_byAgent.TryGetValue(agentSlug, out var previous) || previous.TvId == tvId)
+        if (_byAgent.TryGetValue(agentSlug, out var previous) && previous.TvId != tvId)
         {
-            return;
+            Unlink(previous.TvId, agentSlug);
         }
+    }
 
+    // Único ponto que remove: apaga as duas visões do par juntas, mantendo uma o inverso exato da outra.
+    private void Unlink(Guid tvId, string agentSlug)
+    {
         _byAgent.Remove(agentSlug);
-        if (_agentByTv.TryGetValue(previous.TvId, out var previousAgent)
-            && string.Equals(previousAgent, agentSlug, StringComparison.Ordinal))
-        {
-            _agentByTv.Remove(previous.TvId);
-        }
+        _agentByTv.Remove(tvId);
     }
 }
