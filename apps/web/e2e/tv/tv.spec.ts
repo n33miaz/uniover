@@ -1131,7 +1131,7 @@ test.describe('ponto de estado clicável', () => {
     await expect(statusDot(page, 'Sem rede')).toHaveCount(0);
   });
 
-  test('sem computador configurado o ponto pede atenção e o controle dá lugar ao estado vazio', async ({
+  test('sem computador configurado esconde o ponto de estado e o controle dá lugar ao estado vazio', async ({
     page,
   }) => {
     // Sem computador configurado a API informa agente fora do ar, e o aquecer volta 503 com o tipo próprio.
@@ -1142,14 +1142,13 @@ test.describe('ponto de estado clicável', () => {
     await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
-    await expect(statusDot(page, 'Sem computador configurado')).toHaveAttribute(
-      'data-phase',
-      'attention',
-    );
-    // Nenhum botão de comando chegaria a lugar nenhum: no lugar deles, uma ação só (o detalhe está em tv-menu.spec.ts).
+    // Sem TV configurada não há estado de controle nem desligamento para exibir no cabeçalho (o detalhe está em tv-menu.spec.ts).
     await expect(
       page.getByRole('heading', { level: 2, name: 'Nenhuma TV configurada' }),
     ).toBeVisible();
+    await expect(statusDot(page)).toHaveCount(0);
+    await expect(button(page, 'Desligar a TV')).toHaveCount(0);
+    await expect(page.locator('.link-state')).toHaveCount(0);
     await expect(button(page, 'OK')).toHaveCount(0);
   });
 
