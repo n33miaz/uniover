@@ -15,7 +15,7 @@ from uniover_agent.ports.presence import PresenceApiError
 
 # A API grátis dorme: a primeira chamada pode levar minutos.
 _TIMEOUT: Final = httpx.Timeout(connect=30.0, read=300.0, write=30.0, pool=30.0)
-_TOKEN: Final = re.compile(r"^uo_prs_[A-Za-z0-9_-]{43}$")
+_TOKEN: Final = re.compile(r"uo_prs_[A-Za-z0-9_-]{43}")
 
 
 class HttpPresenceTokenApi:
@@ -45,7 +45,7 @@ class HttpPresenceTokenApi:
             token = response.json().get("token")
         except ValueError, AttributeError:
             token = None
-        if not isinstance(token, str) or not _TOKEN.match(token):
+        if not isinstance(token, str) or not _TOKEN.fullmatch(token):
             raise PresenceApiError("resposta da API fora do esperado")
         return token
 
