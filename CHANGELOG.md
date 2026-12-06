@@ -1,5 +1,139 @@
 # Changelog
 
+## [0.82.0](https://github.com/n33miaz/uniover/compare/v0.81.2...v0.82.0) (2026-12-06)
+
+
+### Bug Fixes
+
+* **api:** stabilize diagnostics retention test
+
+
+### Identity 0.47.0
+
+#### Features
+
+* allow guests to view the pc screen
+* **web:** add home onboarding shortcuts
+
+#### Bug Fixes
+
+* **api:** keep pc screen revocation working
+
+
+### Devices 0.72.0
+
+#### Features
+
+* **agent:** add optional presence service
+* allow guests to view the pc screen
+* **devices:** take over agent on same pc
+* **agent:** wake a neighbor pc on the lan
+* **devices:** approve a pc without creating a tv
+
+#### Bug Fixes
+
+* **api:** persist tv direct usage via outbox
+* **agent:** show tray stop as its own notice
+* **api:** drop pending trail on cancelled offer
+* **api:** keep closing trail on cancelled offer
+* **web:** validate screen monitor left and top
+* **agent:** harden presence service reinstall
+* **api:** refuse presence session after revoke
+* **web:** keep pc and device states current
+* **web:** offer approval retry when stopped
+* **api:** drop settled revocation marks
+* **api:** keep rtc session until audit saves
+* **api:** keep tv total consumed on retry
+* **api:** close replaced presence connection
+* **web:** reject unknown screen message keys
+* **web:** adapt pc screen tour to connection state
+* **web:** keep quick tour open when copy updates
+
+
+### TV 0.57.0
+
+#### Features
+
+* **tv:** drop app icon backgrounds
+* **devices:** take over agent on same pc
+* **tv:** purge old inbox messages
+
+#### Bug Fixes
+
+* **api:** persist tv direct usage via outbox
+* **api:** log redelivery under its own session
+* **web:** guide tv setup without a paired pc
+
+
+### Web 0.77.0
+
+#### Features
+
+* **agent:** add optional presence service
+* allow guests to view the pc screen
+* **tv:** drop app icon backgrounds
+* **devices:** take over agent on same pc
+* **web:** show pending reload notice at the top
+* **agent:** wake a neighbor pc on the lan
+* **web:** add home onboarding shortcuts
+* **web:** add passkey signup to step-up dialog
+* **devices:** approve a pc without creating a tv
+
+#### Bug Fixes
+
+* **agent:** show tray stop as its own notice
+* **web:** keep pc and device states current
+* **web:** keep approval retry on dropped offer
+* **web:** keep quick tour open when copy updates
+
+
+### Agent 0.66.0
+
+#### Features
+
+* **agent:** add optional presence service
+* **agent:** publish non-square tv app icons
+* **agent:** accept a repeated screen viewing
+* **agent:** add pc hotspot adapter
+* **agent:** wake a neighbor pc on the lan
+
+#### Bug Fixes
+
+* **agent:** deduplicate direct host addresses
+* **agent:** show tray stop as its own notice
+* **agent:** clean scheduler tasks left by tests
+* **agent:** harden test task cleanup
+* **agent:** retry refused tray state swap
+* **agent:** retry refused run-state swap
+* **agent:** own run-state writes per run
+* **agent:** drop stale uptime on reconnect
+* **agent:** harden presence service reinstall
+* **agent:** address presence review threads
+* **agent:** run power retry if launcher swap fails
+* **agent:** guard tv probes and stale replies
+* **agent:** pass test task names as data
+* **agent:** stabilize two timing tests
+* **agent:** resend uptime on feature change
+* **agent:** cover removed feature in resend
+* **agent:** serialize run state writes
+* **agent:** clear viewing id when it ends
+* **agent:** remove old startup shortcuts
+* **agent:** check shortcut target before removal
+* **agent:** keep newer run state owner
+* **agent:** keep standby on late off reading
+* **agent:** unescape paths in scheduler fake
+* **agent:** keep retrying locked run-state writes
+* **agent:** keep tray stop across renewals
+* **agent:** mask presence tokens in redaction
+* **agent:** keep tv standby while closing
+* **agent:** lock down elevated install script
+* **agent:** allow owner rights for trusted owner
+* **agent:** report all scheduler query errors
+* **agent:** tighten presence handoff acl
+* **agent:** split envelope build and send errors
+* **agent:** uninstall only owned tray shortcuts
+* **agent:** run elevated uv from admin-only folder
+
 ## [0.81.2](https://github.com/n33miaz/uniover/compare/v0.81.1...v0.81.2) (2026-12-05)
 
 
