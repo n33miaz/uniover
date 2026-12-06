@@ -138,7 +138,7 @@ async def assert_no_pending_tasks() -> None:
 
 
 async def client_for_loopback() -> ScreenClient:
-    return ScreenClient(await asyncio.wait_for(pc_direct_aiortc._load(), WAIT))
+    return ScreenClient(await asyncio.wait_for(pc_direct_aiortc.load_aiortc(), WAIT))
 
 
 @contextlib.asynccontextmanager

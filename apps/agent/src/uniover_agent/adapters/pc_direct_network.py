@@ -11,7 +11,12 @@ from typing import Final
 
 import ifaddr
 
-from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan, is_lan_address
+from uniover_agent.core.pc.lan import (
+    ExtraRanges,
+    candidate_is_lan,
+    is_lan_address,
+    is_rfc1918_or_ula,
+)
 
 __all__ = [
     "candidate_is_lan",
@@ -32,7 +37,6 @@ _NEVER: Final = re.compile(
 _VIRTUAL: Final = re.compile(
     r"vethernet|hyper-v|wsl|docker|virtualbox|vbox|vmware|npcap", re.IGNORECASE
 )
-_ULA: Final = ipaddress.ip_network("fc00::/7")
 
 
 def filter_offer_candidates(lines: list[str], extra_ranges: ExtraRanges = ()) -> list[str]:
@@ -85,9 +89,9 @@ def _default_host_addresses(
         target = virtual if _VIRTUAL.search(name) else physical
         for entry in adapter.ips:
             if isinstance(entry.ip, str):
-                if use_ipv4 and _private_ipv4(entry.ip):
+                if use_ipv4 and is_rfc1918_or_ula(entry.ip):
                     target.append(entry.ip)
-            elif use_ipv6 and _ula_ipv6(entry.ip[0]):
+            elif use_ipv6 and is_rfc1918_or_ula(entry.ip[0]):
                 target.append(entry.ip[0])
     return physical or virtual
 
@@ -118,21 +122,3 @@ def _in_extra_ranges(text: str, extra_ranges: ExtraRanges) -> bool:
     except ValueError:
         return False
     return any(address in network for network in extra_ranges)
-
-
-def _private_ipv4(text: str) -> bool:
-    try:
-        address = ipaddress.IPv4Address(text)
-    except ValueError:
-        return False
-    return address.is_private and not (
-        address.is_loopback or address.is_link_local or address.is_unspecified
-    )
-
-
-def _ula_ipv6(text: str) -> bool:
-    try:
-        address = ipaddress.IPv6Address(text)
-    except ValueError:
-        return False
-    return address in _ULA

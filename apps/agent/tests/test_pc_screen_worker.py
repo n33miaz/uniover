@@ -46,12 +46,17 @@ class Channel:
         self.handlers: dict[str, Any] = {}
         self.sent: list[str | bytes] = []
         self.complete = asyncio.Event()
+        self.message_sent = asyncio.Event()
+        self.frame_sent = asyncio.Event()
 
     def on(self, event: str, handler: Any) -> None:
         self.handlers[event] = handler
 
     def send(self, payload: str | bytes) -> None:
         self.sent.append(payload)
+        self.message_sent.set()
+        if isinstance(payload, bytes):
+            self.frame_sent.set()
         if len(self.sent) == 4:
             self.complete.set()
 
@@ -955,37 +960,88 @@ async def test_session_without_monitors_announces_nothing_and_still_serves_frame
     )
     try:
         channel.message(k="s.get")
-        await asyncio.sleep(0.1)
+        async with asyncio.timeout(5):
+            await channel.frame_sent.wait()
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     assert [m for m in channel.sent if isinstance(m, str)] == []
-    assert any(isinstance(m, bytes) for m in channel.sent)
 
 
-async def test_empty_layout_reading_keeps_the_announced_monitors() -> None:
+async def test_initial_oserror_and_empty_list_retry_until_the_monitors_appear(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pc_screen_worker, "MONITOR_RETRY_INTERVAL", 0.001)
+    measure, channel = session("192.168.1.6")
+    measure.authorized = True
+    measure.ready.set()
+    calls = 0
+
+    def read() -> list[Monitor]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("transient")
+        return [] if calls == 2 else [PRIMARY]
+
+    task = asyncio.create_task(
+        measure.stream(lambda *_: Capture(1, 10, 10, b"j"), lambda: 0, nullcontext, Probes(read))
+    )
+    try:
+        async with asyncio.timeout(5):
+            await channel.message_sent.wait()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert calls >= 3
+    assert json.loads(channel.sent[0])["k"] == "s.mon"
+    assert measure.monitors == [PRIMARY]
+
+
+def test_announced_monitors_are_capped_at_16_keeping_the_primary() -> None:
+    measure, channel = session("192.168.1.6")
+    measure.monitors = [Monitor(i, i * 10, 0, 10, 10, i == 20) for i in range(21)]
+    measure.announce_monitors()
+    message = PcScreenMonV1Message.model_validate_json(channel.sent[0])
+    ids = [item.id for item in message.monitors]
+    assert len(ids) == 16 and 20 in ids and ids[:15] == list(range(15))
+
+
+async def test_empty_layout_reading_keeps_the_announced_monitors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     measure, channel = session("192.168.1.6")
     measure.authorized = True
     measure.ready.set()
     layout = [PRIMARY]
+    rejected = asyncio.Event()
 
     def capture(request: FrameRequest, _previous: int | None) -> Capture:
         return Capture(1, 10, 10, b"jpeg")
 
+    original_reject = measure.reject_request
+
+    def reject() -> None:
+        original_reject()
+        rejected.set()
+
+    monkeypatch.setattr(measure, "reject_request", reject)
     task = asyncio.create_task(
         measure.stream(capture, lambda: 0, nullcontext, Probes(monitors=lambda: list(layout)))
     )
     try:
-        await asyncio.sleep(0.05)
+        async with asyncio.timeout(5):
+            await channel.message_sent.wait()
         layout.clear()
         channel.message(k="s.get", monitor=7)
-        await asyncio.sleep(0.2)
+        async with asyncio.timeout(5):
+            await rejected.wait()
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-    announced = [json.loads(m) for m in channel.sent if isinstance(m, str)]
-    assert [m["k"] for m in announced] == ["s.mon"]
-    for item in announced:
+    announced_messages = [json.loads(m) for m in channel.sent if isinstance(m, str)]
+    assert [m["k"] for m in announced_messages] == ["s.mon"]
+    for item in announced_messages:
         PcScreenMonV1Message.model_validate(item)
     assert measure.monitors == [PRIMARY]
 
