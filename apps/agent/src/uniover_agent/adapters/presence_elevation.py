@@ -280,7 +280,7 @@ class ShellElevator:
         info.lpVerb = "runas"
         info.lpFile = str(powershell_path())
         info.lpParameters = build_parameters(script, arguments)
-        info.lpDirectory = str(script.parent)
+        info.lpDirectory = str(powershell_path().parent)
         info.nShow = _SW_HIDE
         if not shell.ShellExecuteExW(ctypes.byref(info)):
             error = ctypes.get_last_error()

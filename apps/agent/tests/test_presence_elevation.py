@@ -95,6 +95,29 @@ def test_a_script_only_this_account_and_the_system_can_change_is_elevated(
     assert outcome == "cancelled"
 
 
+def test_elevated_powershell_does_not_start_in_the_script_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = script_in(tmp_path)
+    seen: list[str] = []
+
+    def capture(request: Any) -> int:
+        seen.append(request._obj.lpDirectory)
+        return 0
+
+    calls: list[str] = []
+    dll = FakeDll(calls)
+    setattr(dll, "ShellExecuteExW", capture)  # noqa: B010
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_k: dll, raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 1223, raising=False)
+    monkeypatch.setattr(presence_elevation, "_read_security", lambda _p: SAFE, raising=False)
+    monkeypatch.setattr(presence_elevation, "_current_user_sid", lambda: USER, raising=False)
+    ShellElevator().run(script, ["-Action", "install"])
+    assert seen == [str(presence_elevation.powershell_path().parent)]
+    assert seen != [str(script.parent)]
+
+
 @pytest.mark.parametrize(
     ("where", "security"),
     [
