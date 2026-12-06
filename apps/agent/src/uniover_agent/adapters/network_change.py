@@ -1,12 +1,15 @@
 """Observador de mudança de rede do Windows (`NotifyAddrChange`): acorda a reconexão da API."""
 
 import ctypes
+import logging
 import sys
 import threading
 from collections.abc import Callable
 from typing import Final, Protocol
 
 from uniover_agent.ports import NetworkChangeWatcher
+
+_log = logging.getLogger(__name__)
 
 CHANGED: Final = "changed"
 STOPPED: Final = "stopped"
@@ -164,6 +167,13 @@ class WindowsNetworkChangeWatcher:
         if handle is not None:
             self._api.close_handle(handle)
 
+    def _notify_change(self) -> None:
+        """Chama o callback; a falha dele não pode encerrar a observação."""
+        try:
+            self._on_change()
+        except Exception as error:
+            _log.warning("Callback de mudança de rede falhou (%s)", type(error).__name__)
+
     def _watch(self) -> None:
         stop_handle = self._stop_handle
         try:
@@ -178,7 +188,7 @@ class WindowsNetworkChangeWatcher:
                 if outcome != CHANGED:
                     return
                 if not self._stopped.is_set():
-                    self._on_change()
+                    self._notify_change()
         except Exception:
             # Uma API ausente ou recusada não pode impedir a reconexão normal.
             return
