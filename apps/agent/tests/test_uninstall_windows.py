@@ -60,6 +60,8 @@ foreach ($pair in $pairs) {
 $splat = @{}
 if ($env:UNIOVER_TEST_DIR) { $splat['InstallDir'] = $env:UNIOVER_TEST_DIR }
 if ($env:UNIOVER_TEST_FORCE) { $splat['ForceRemoveFolder'] = $true }
+if ($env:UNIOVER_TEST_WINDOWS -ne '1') { $splat['NoDialogs'] = $true }
+if ($env:UNIOVER_TEST_DECLINE) { $splat['DeclineQuestion'] = $true }
 $scratch = 'Software\UniOverUninstallTest-' + $env:UNIOVER_TEST_ID
 $hkcu = [Microsoft.Win32.Registry]::CurrentUser
 $approved = $hkcu.CreateSubKey($scratch + '\Approved')
@@ -89,6 +91,8 @@ class Pc:
         self.roaming = self.profile / "AppData" / "Roaming"
         self.base = self.local / "UniOver"
         self.log = root / "calls.log"
+        self.temp = root / "temp"
+        self.temp.mkdir()
         self.startup = (
             self.roaming / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
         )
@@ -103,7 +107,12 @@ class Pc:
         self.log.write_text("", encoding="ascii")
 
     def run(
-        self, *, install_dir: Path | None = None, force: bool = False, timeout: int = 90
+        self,
+        *,
+        install_dir: Path | None = None,
+        force: bool = False,
+        decline: bool = False,
+        timeout: int = 90,
     ) -> subprocess.CompletedProcess[str]:
         wrapper = self.root / "wrapper.ps1"
         wrapper.write_text(WRAPPER, encoding="ascii")
@@ -117,6 +126,9 @@ class Pc:
             "UNIOVER_TEST_SCRIPT": str(UNINSTALL),
             "UNIOVER_TEST_DIR": str(install_dir or ""),
             "UNIOVER_TEST_FORCE": "1" if force else "",
+            "UNIOVER_TEST_DECLINE": "1" if decline else "",
+            "TEMP": str(self.temp),
+            "TMP": str(self.temp),
             "UNIOVER_TEST_TRAY": str(self.base / "app" / "tools" / TRAY),
             "UNIOVER_TEST_FOREIGN": str(self.outside / "other.vbs"),
         }
@@ -130,6 +142,9 @@ class Pc:
             creationflags=subprocess.CREATE_NO_WINDOW,
             check=False,
         )
+
+    def detail(self) -> str:
+        return (self.temp / "uniover-desinstalacao.log").read_text(encoding="utf-8")
 
     def calls(self) -> list[str]:
         return self.log.read_text(encoding="ascii").splitlines()
@@ -254,3 +269,36 @@ def test_a_path_outside_the_allowed_prefix_is_rejected_without_deleting(pc: Pc, 
     assert not any(c.startswith(("stop:", "unregister:", "cmdkey:")) for c in pc.calls())
     assert {"approval-left:True", "entry-left:True"} <= set(pc.calls())
     assert (pc.base / "config" / "agent.toml").exists()
+
+
+def test_declining_the_question_removes_nothing(pc: Pc) -> None:
+    done = pc.run(force=True, decline=True)
+    assert done.returncode == 3, done.stdout + done.stderr
+    assert not any(c.startswith(("stop:", "unregister:", "cmdkey:")) for c in pc.calls())
+    assert {"approval-left:True", "entry-left:True"} <= set(pc.calls())
+    assert (pc.base / "config" / "agent.toml").exists()
+    assert (pc.base / "launcher.ps1").exists()
+    assert (pc.startup / "UniOver.lnk").exists()
+    assert "AVISO: O UniOver foi removido" not in done.stdout
+
+
+def test_the_final_notice_says_how_to_leave_the_device_list_after_success(pc: Pc) -> None:
+    done = pc.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "AVISO: O UniOver foi removido deste computador." in done.stdout
+    assert "Ajustes > Dispositivos" in done.stdout
+
+
+def test_the_final_notice_says_nothing_was_deleted_after_a_refusal(pc: Pc) -> None:
+    done = pc.run(install_dir=pc.outside, force=True)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "AVISO: Nada foi apagado." in done.stdout
+    assert "uniover-desinstalacao.log" in done.stdout
+    assert "recusada" in pc.detail()
+
+
+def test_the_windows_questions_are_native_yes_no_boxes_with_no_as_default() -> None:
+    text = UNINSTALL.read_text(encoding="ascii")
+    assert "MessageBoxW" in text
+    assert "0x100" in text  # botao padrao: o segundo (Nao)
+    assert "[switch]$NoDialogs" in text
