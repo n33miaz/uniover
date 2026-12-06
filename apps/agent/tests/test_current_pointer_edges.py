@@ -2,6 +2,7 @@ r"""Bordas do ponteiro `runtime\current.json`: vazio, inválido, troca de versã
 
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -203,14 +204,14 @@ def test_pruning_survives_a_folder_that_cannot_be_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     locked, free = make_dirs(tmp_path, OLDER), make_dirs(tmp_path, OLD)
-    real = pointer.shutil.rmtree
+    real = shutil.rmtree
 
     def selective(path: Path) -> None:
         if Path(path) == locked.app:
             raise PermissionError("in use")
         real(path)
 
-    monkeypatch.setattr(pointer.shutil, "rmtree", selective)
+    monkeypatch.setattr(shutil, "rmtree", selective)
     removed = pointer.prune(tmp_path)
     assert locked.app.exists()
     assert not free.app.exists()
