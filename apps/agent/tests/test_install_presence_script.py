@@ -35,9 +35,13 @@ $DataRoot = Join-Path $DataParent 'presence'
 $DataLogs = Join-Path $DataRoot 'logs'
 $LogFile = $env:UNIOVER_TEST_LOG
 $Source = Join-Path $root 'source'
-foreach ($path in @($ProgramParent, $ProgramRoot, $DataParent, $DataRoot, $DataLogs, $Source)) {
+$Uv = Join-Path $root 'uv\uv.exe'
+$paths = @($ProgramParent, $ProgramRoot, $DataParent, $DataRoot, $DataLogs, $Source, $Uv)
+foreach ($path in $paths) {
     if (-not $path.StartsWith($root + '\')) { throw "fora da pasta do teste: $path" }
 }
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Uv) | Out-Null
+[IO.File]::WriteAllText($Uv, 'uv')
 Assert-ProgramPaths
 $TrustedOwners += [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $FailAt = $env:UNIOVER_TEST_FAIL_AT
@@ -53,6 +57,11 @@ function Stop-PresenceService { $Calls.Add('stop') }
 function Start-PreviousService { $Calls.Add('start-previous') }
 function Remove-PresenceServiceEntry { $Calls.Add('delete-service') }
 function Register-PresenceService([string]$Python) { $Calls.Add('register') }
+# Pôr administradores como dono pede elevação: a ACL protegida só é anotada.
+function Set-ProtectedAcl([string]$Path, [object[]]$Rules) {
+    $granted = $Rules | ForEach-Object { $_.IdentityReference.Value + '=' + $_.FileSystemRights }
+    $Calls.Add('acl:' + $Path + '|' + ($granted -join ';'))
+}
 function Start-PresenceService {
     $Calls.Add('start-new')
     if ($FailAt -eq 'start') { throw 'o servico novo nao subiu' }
@@ -69,6 +78,7 @@ function Install-Data {
 }
 function Invoke-Checked([string]$What, [string]$Exe, [string[]]$Arguments) {
     $Calls.Add("run:$What")
+    $Calls.Add("exe:$What=$Exe|" + (Test-Path -LiteralPath $Exe -PathType Leaf))
     $python = Join-Path $ProgramRoot 'python'
     switch ($What) {
         'uv python install' {
@@ -122,6 +132,11 @@ $Calls = New-Object System.Collections.Generic.List[string]
 function Set-ProtectedAcl([string]$Path, [object[]]$Rules) {
     $granted = $Rules | ForEach-Object { $_.IdentityReference.Value + '=' + $_.FileSystemRights }
     $Calls.Add('acl:' + $Path + '|' + ($granted -join ';'))
+}
+function New-ProtectedFolder([string]$Path, [object[]]$Rules) {
+    $granted = $Rules | ForEach-Object { $_.IdentityReference.Value + '=' + $_.FileSystemRights }
+    $Calls.Add('new:' + $Path + '|' + ($granted -join ';'))
+    New-Item -ItemType Directory -Path $Path | Out-Null
 }
 if (Get-Command Initialize-InstallLog -ErrorAction SilentlyContinue) { Initialize-InstallLog }
 Write-Log 'linha de teste'
@@ -380,6 +395,20 @@ def test_a_first_install_that_fails_leaves_nothing_half_done(tmp_path: Path) -> 
     assert "set-binary" not in " ".join(run.calls)
 
 
+def test_the_elevated_step_runs_a_copy_of_uv_from_an_admin_only_folder(layout: Layout) -> None:
+    # Windows procura DLLs primeiro na pasta do programa: o `uv` elevado nunca roda da pasta de
+    # onde veio (outro usuário poderia pôr uma DLL ao lado), só de uma cópia sob o programa.
+    run = run_harness(layout, HARNESS)
+    assert run.result == "ok"
+    copy = layout.program / "uv" / "uv.exe"
+    uv_runs = [call for call in run.calls if call.startswith("exe:uv ")]
+    assert len(uv_runs) == 4
+    assert all(call.endswith(f"={copy}|True") for call in uv_runs)
+    acl = f"acl:{copy.parent}|S-1-5-32-544=FullControl;S-1-5-18=FullControl"
+    assert run.calls.index(acl) < run.calls.index(uv_runs[0])
+    assert not copy.parent.exists()
+
+
 def test_uninstall_removes_the_known_files_of_trusted_folders(layout: Layout) -> None:
     write(layout.data / "logs" / "presence.log", "log")
     run = run_harness(layout, HARNESS, action="uninstall")
@@ -422,6 +451,44 @@ def test_the_elevated_log_lives_in_the_protected_data_parent(tmp_path: Path) -> 
     assert rules["S-1-5-18"] == "FullControl"  # SYSTEM
     assert rules["S-1-5-32-545"].startswith("ReadAndExecute")  # usuários só leem
     assert set(rules) == {"S-1-5-32-544", "S-1-5-18", "S-1-5-32-545"}
+    # Em %ProgramData% qualquer usuário cria dentro: a pasta já nasce com a mesma ACL protegida.
+    assert run.calls.index(f"new:{folder}|{granted}") < run.calls.index(acl)
+
+
+PROTECTED_FOLDER_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+. $env:UNIOVER_TEST_SCRIPT -Action install
+$root = $env:UNIOVER_TEST_ROOT
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$folder = Join-Path $root 'nova'
+New-ProtectedFolder $folder @((New-Rule $me 'FullControl'), (New-Rule $AdminsSid 'FullControl'))
+$acl = Get-Acl -LiteralPath $folder
+Write-Output ('CALL protected:' + $acl.AreAccessRulesProtected)
+$Sid = [System.Security.Principal.SecurityIdentifier]
+foreach ($rule in $acl.GetAccessRules($true, $true, $Sid)) {
+    Write-Output ('CALL rule:' + $rule.IdentityReference.Value + '=' + $rule.IsInherited)
+}
+try {
+    Set-ProtectedAcl (Join-Path $root 'link') @((New-Rule $AdminsSid 'FullControl'))
+    $result = 'ok'
+} catch {
+    $result = 'failed: ' + $_.Exception.Message
+}
+Write-Output "RESULT $result"
+"""
+
+
+def test_data_folders_are_born_protected_and_acls_never_go_through_a_link(tmp_path: Path) -> None:
+    target = tmp_path / "alvo"
+    target.mkdir()
+    junction(tmp_path / "link", target)
+    run = run_harness(Layout(tmp_path), PROTECTED_FOLDER_HARNESS)
+    rules = sorted(call for call in run.calls if call.startswith("rule:"))
+    assert run.calls[0] == "protected:True"
+    assert len(rules) == 2
+    assert "rule:S-1-5-32-544=False" in rules
+    assert all(rule.endswith("=False") for rule in rules)
+    assert run.result == f"failed: '{tmp_path / 'link'}' e um link"
 
 
 def test_the_elevated_log_is_never_written_through_a_link(tmp_path: Path) -> None:
