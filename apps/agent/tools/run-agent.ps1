@@ -435,7 +435,8 @@ function Invoke-Bounded([string]$File, [string]$Arguments, [double]$TimeoutSecon
         $null = $child.Handle
         # O prazo conta pelo relogio, que salta numa suspensao do PC: o filho (e o supervisor) dormiram junto e ao acordar o
         # prazo ja pareceria vencido. Como no lancador, um salto entre duas voltas (de 2 s) alonga o prazo pelo que passou.
-        # Gancho de teste: UNIOVER_SUPERVISOR_TEST_CLOCK_JUMP="<apos s>:<salto s>" faz o relogio saltar uma vez.
+        # Gancho de teste: UNIOVER_SUPERVISOR_TEST_CLOCK_JUMP="<apos s>:<salto s>" faz o relogio saltar uma vez;
+        # UNIOVER_SUPERVISOR_TEST_CLOCK_SKEW_FILE aponta para um arquivo com segundos somados ao relogio a cada volta.
         $skew = 0.0
         $jumpAfter = -1.0
         $jumpBy = 0.0
@@ -444,16 +445,24 @@ function Invoke-Bounded([string]$File, [string]$Arguments, [double]$TimeoutSecon
             $jumpAfter = [double]::Parse($Matches[1], [System.Globalization.CultureInfo]::InvariantCulture)
             $jumpBy = [double]::Parse($Matches[2], [System.Globalization.CultureInfo]::InvariantCulture)
         }
-        $began = [DateTime]::UtcNow
+        $skewFile = [Environment]::GetEnvironmentVariable('UNIOVER_SUPERVISOR_TEST_CLOCK_SKEW_FILE')
+        $fileSkew = 0.0
+        if ($skewFile) {
+            try { [void][double]::TryParse([System.IO.File]::ReadAllText($skewFile).Trim(), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$fileSkew) } catch { }
+        }
+        $began = [DateTime]::UtcNow.AddSeconds($fileSkew)
         $previousTick = $began
         $deadline = $began.AddSeconds($TimeoutSeconds)
         while (-not $child.WaitForExit(2000)) {
             Touch-Alive
-            $tick = [DateTime]::UtcNow.AddSeconds($skew)
+            if ($skewFile) {
+                try { [void][double]::TryParse([System.IO.File]::ReadAllText($skewFile).Trim(), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$fileSkew) } catch { }
+            }
+            $tick = [DateTime]::UtcNow.AddSeconds($skew + $fileSkew)
             if ($jumpAfter -ge 0 -and ($tick - $began).TotalSeconds -ge $jumpAfter) {
                 $skew += $jumpBy
                 $jumpAfter = -1.0
-                $tick = [DateTime]::UtcNow.AddSeconds($skew)
+                $tick = [DateTime]::UtcNow.AddSeconds($skew + $fileSkew)
             }
             $gap = ($tick - $previousTick).TotalSeconds
             if ($gap -gt 60) { $deadline = $deadline.AddSeconds($gap - 2) }
@@ -801,12 +810,9 @@ function Schedule-NextUpdate([int]$Failures = 0) {
 }
 
 function Get-UpdateOutcome {
-    try {
-        Add-Type -AssemblyName System.Web.Extensions
-        $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-        $state = $serializer.DeserializeObject([System.IO.File]::ReadAllText((Join-Path $runtime 'update-status.json')))
-        return [string]$state['outcome']
-    } catch { return '' }
+    $state = Read-JsonFile (Join-Path $runtime 'update-status.json') 5
+    if ($state -is [System.Collections.IDictionary]) { return [string]$state['outcome'] }
+    return ''
 }
 
 $script:lowDiskNotedAt = [DateTime]::MinValue
@@ -1293,10 +1299,25 @@ function Set-UpdateState([hashtable]$Changes) {
         Add-Type -AssemblyName System.Web.Extensions
         $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
         $state = @{}
-        if (Test-Path -LiteralPath $path) {
+        $raw = $null
+        for ($try = 1; ; $try++) {
+            if (-not (Test-Path -LiteralPath $path)) { break }
             try {
-                $old = $serializer.DeserializeObject([System.IO.File]::ReadAllText($path))
-                foreach ($name in $old.Keys) { $state[$name] = $old[$name] }
+                $raw = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+                break
+            } catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException] {
+                break
+            } catch {
+                if ($try -ge 10) { throw }
+                Start-Sleep -Milliseconds 200
+            }
+        }
+        if ($null -ne $raw) {
+            try {
+                $old = $serializer.DeserializeObject($raw)
+                if ($old -is [System.Collections.IDictionary]) {
+                    foreach ($name in $old.Keys) { $state[$name] = $old[$name] }
+                }
             } catch { $state = @{} }
         }
         foreach ($key in @($Changes.Keys)) {
