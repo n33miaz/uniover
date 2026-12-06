@@ -365,17 +365,35 @@ def sweep_leftovers() -> None:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def sweep_leftover_scheduler_tasks() -> None:
-    sweep_leftovers()
+def sweep_leftover_scheduler_tasks(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """The sweep, like every test, runs against the fake scheduler."""
+    session = pytest.MonkeyPatch()
+    state = tmp_path_factory.mktemp("fake-scheduler")
+    for key, value in scheduler.shadow_environment(dict(os.environ), state).items():
+        session.setenv(key, value)
+    try:
+        sweep_leftovers()
+        yield
+    finally:
+        session.undo()
+
+
+@pytest.fixture(autouse=True)
+def fake_task_scheduler(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
+    """Every test gets its own empty fake Task Scheduler, and none can reach the real one."""
+    state = tmp_path / "fake-scheduler"
+    for key, value in scheduler.shadow_environment(dict(os.environ), state).items():
+        monkeypatch.setenv(key, value)
+    scheduler.forbid_real_scheduler(monkeypatch)
+    yield state
 
 
 @pytest.fixture
 def scheduler_tasks() -> Iterator[scheduler.SchedulerTasks]:
-    """Real tasks of one test, removed however it ends; a task that survives fails the test."""
-    with scheduler.exclusive_scheduler():
-        tasks = scheduler.SchedulerTasks()
-        try:
-            yield tasks
-        finally:
-            left = tasks.remove_all()
-            assert not left, f"test tasks still registered: {left}"
+    """Fake tasks of one test, removed however it ends; a task that survives fails the test."""
+    tasks = scheduler.SchedulerTasks()
+    try:
+        yield tasks
+    finally:
+        left = tasks.remove_all()
+        assert not left, f"test tasks still registered: {left}"
