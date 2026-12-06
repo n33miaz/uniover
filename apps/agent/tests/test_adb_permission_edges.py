@@ -1,0 +1,105 @@
+import logging
+from typing import cast
+from unittest.mock import Mock, call
+
+import pytest
+
+from uniover_agent.core.tv.adb_permission import AdbPermissionTracker
+from uniover_agent.ports import AdbPermissionState
+
+LOGGER_NAME = "uniover_agent.core.tv.adb_permission"
+
+
+def test_first_report_with_empty_reason_is_logged_without_a_recorder(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    tracker = AdbPermissionTracker()
+    listener = Mock()
+    tracker.on_change(listener)
+
+    assert tracker.state is None
+    assert tracker.reason == ""
+
+    with caplog.at_level(logging.INFO, logger=LOGGER_NAME):
+        tracker.report("pending", "")
+
+    assert tracker.state == "pending"
+    assert tracker.reason == ""
+    listener.assert_called_once_with()
+    [record] = caplog.records
+    assert record.name == LOGGER_NAME
+    assert record.levelno == logging.INFO
+    assert record.args == ("pending: ",)
+
+
+def test_report_with_only_a_different_detail_is_suppressed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    tracker = AdbPermissionTracker()
+    recorder = Mock()
+    listener = Mock()
+    tracker.record_with(recorder)
+    tracker.on_change(listener)
+
+    tracker.report("missing", "unproven", "first probe")
+    caplog.clear()
+    tracker.report("missing", "unproven", "second probe")
+
+    recorder.assert_called_once_with(
+        "adb.permission.missing", "warn", "missing: unproven (first probe)"
+    )
+    listener.assert_called_once_with()
+    assert caplog.records == []
+
+
+def test_recorder_can_write_the_next_change_after_an_io_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    tracker = AdbPermissionTracker()
+    write_error = OSError("diagnostic storage unavailable")
+    recorder = Mock(side_effect=[write_error, None])
+    tracker.record_with(recorder)
+    caplog.set_level(logging.ERROR, logger=LOGGER_NAME)
+
+    tracker.report("pending", "prompt_on_tv")
+
+    assert (tracker.state, tracker.reason) == ("pending", "prompt_on_tv")
+    [failure] = caplog.records
+    assert failure.name == LOGGER_NAME
+    assert failure.levelno == logging.ERROR
+    assert failure.exc_info is not None
+    assert failure.exc_info[1] is write_error
+
+    caplog.clear()
+    tracker.report("granted", "accepted")
+
+    assert recorder.call_args_list == [
+        call("adb.permission.pending", "info", "pending: prompt_on_tv"),
+        call("adb.permission.granted", "info", "granted: accepted"),
+    ]
+    assert (tracker.state, tracker.reason) == ("granted", "accepted")
+    assert caplog.records == []
+
+
+@pytest.mark.xfail(
+    strict=False,
+    raises=AssertionError,
+    reason="The tracker stores an unknown state and notifies listeners with it.",
+)
+def test_unknown_permission_state_does_not_replace_the_last_valid_report() -> None:
+    tracker = AdbPermissionTracker()
+    tracker.report("granted", "accepted")
+    recorder = Mock()
+    listener = Mock()
+    tracker.record_with(recorder)
+    tracker.on_change(listener)
+
+    try:
+        tracker.report(cast("AdbPermissionState", "unknown"), "invalid_state")
+    except ValueError:
+        pass
+
+    assert tracker.state == "granted"
+    assert tracker.reason == "accepted"
+    recorder.assert_not_called()
+    listener.assert_not_called()
