@@ -76,14 +76,18 @@ def remove_task(name: str) -> bool:
         "if ($task.Count -eq 0) { 'absent' } else { 'present' } "
         "} catch { 'error' }"
     )
+    status = ""
     for _ in range(2):
         try:
             result = powershell(command, task=name)
-            status = result.stdout.strip()
-            if result.returncode == 0 and status == "absent":
-                return True
         except OSError, subprocess.TimeoutExpired:
+            status = ""
             continue
+        status = result.stdout.strip() if result.returncode == 0 else ""
+        if status == "absent":
+            return True
+    if status == "error":
+        raise RuntimeError(f"scheduler query failed for task {name!r}")
     return False
 
 
@@ -117,8 +121,20 @@ class SchedulerTasks:
         powershell("Disable-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK | Out-Null", task=name)
 
     def remove_all(self) -> list[str]:
-        """Tries every name, whatever happens to the others; returns the ones still registered."""
-        return [name for name in self.names if not remove_task(name)]
+        """Tries every name, whatever happens to the others; returns the ones still registered.
+
+        A name whose query kept failing is reported only after all the others were tried."""
+        left: list[str] = []
+        failed: list[str] = []
+        for name in self.names:
+            try:
+                if not remove_task(name):
+                    left.append(name)
+            except RuntimeError:
+                failed.append(name)
+        if failed:
+            raise RuntimeError(f"scheduler query failed for tasks {failed!r}")
+        return left
 
 
 def temp_roots() -> list[Path]:
@@ -184,10 +200,18 @@ def sweep_stale_tasks(
         tasks = found.get("tasks") or []
         if isinstance(tasks, dict):
             tasks = [tasks]
-        return [
-            task["name"]
-            for task in tasks
-            if (only is None or task["name"] in only)
-            and _is_stale(task["name"], task["arguments"], pids, max_age, roots)
-            and remove_task(task["name"])
-        ]
+        removed: list[str] = []
+        failed: list[str] = []
+        for task in tasks:
+            name = task["name"]
+            if (only is None or name in only) and _is_stale(
+                name, task["arguments"], pids, max_age, roots
+            ):
+                try:
+                    if remove_task(name):
+                        removed.append(name)
+                except RuntimeError:
+                    failed.append(name)
+        if failed:
+            raise RuntimeError(f"scheduler query failed for tasks {failed!r}")
+        return removed
