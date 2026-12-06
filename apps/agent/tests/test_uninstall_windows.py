@@ -1,0 +1,256 @@
+"""Desinstalador do Windows (`uninstall-windows.ps1`) e a entrada em Aplicativos instalados.
+
+O script roda de verdade no Windows PowerShell, com perfil e AppData numa pasta de teste.
+Ficam falsos só o Agendador de Tarefas, o `cmdkey` e a busca de processos; o registro é uma
+chave de teste em HKCU. Nada do PC de quem roda os testes é tocado.
+"""
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from uniover_agent.adapters.secret_store_keyring import SERVICE
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+UNINSTALL = TOOLS / "uninstall-windows.ps1"
+SUPERVISOR = TOOLS / "run-agent.ps1"
+SYSTEM32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+POWERSHELL = str(SYSTEM32 / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+CMD = str(SYSTEM32 / "cmd.exe")
+TRAY = "tray-open.vbs"
+
+WRAPPER = r"""
+$ErrorActionPreference = 'Stop'
+$log = $env:UNIOVER_TEST_LOG
+function Get-ScheduledTask {
+    param($TaskName)
+    if ($TaskName -eq 'UniOver') { [pscustomobject]@{ TaskName = $TaskName } }
+}
+function Stop-ScheduledTask { param($TaskName) Add-Content $log "stop:$TaskName" }
+function Unregister-ScheduledTask {
+    param($TaskName, $Confirm)
+    Add-Content $log "unregister:$TaskName"
+}
+function Stop-InstalledProcesses { param($Base) Add-Content $log "processes:$Base" }
+function cmdkey {
+    if ($args[0] -eq '/list') {
+        'Target: LegacyGeneric:target=uniover-agent'
+        'Target: LegacyGeneric:target=device-1@uniover-agent'
+        'Target: LegacyGeneric:target=other@uniover-agent-x'
+        'Target: LegacyGeneric:target=unrelated'
+    } else { Add-Content $log ('cmdkey:' + $args[0]) }
+}
+$shell = New-Object -ComObject WScript.Shell
+$startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
+New-Item -ItemType Directory -Path $startup -Force | Out-Null
+$wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
+$pairs = @(@('UniOver', $env:UNIOVER_TEST_TRAY), @('UniOver Agente', $env:UNIOVER_TEST_FOREIGN))
+foreach ($pair in $pairs) {
+    $link = $shell.CreateShortcut((Join-Path $startup ($pair[0] + '.lnk')))
+    $link.TargetPath = $wscript
+    $link.Arguments = '"' + $pair[1] + '"'
+    $link.Save()
+}
+$splat = @{}
+if ($env:UNIOVER_TEST_DIR) { $splat['InstallDir'] = $env:UNIOVER_TEST_DIR }
+if ($env:UNIOVER_TEST_FORCE) { $splat['ForceRemoveFolder'] = $true }
+$scratch = 'Software\UniOverUninstallTest-' + $env:UNIOVER_TEST_ID
+$hkcu = [Microsoft.Win32.Registry]::CurrentUser
+$approved = $hkcu.CreateSubKey($scratch + '\Approved')
+$approved.SetValue('UniOver.lnk', [byte[]](2, 0, 0, 0), [Microsoft.Win32.RegistryValueKind]::Binary)
+$approved.Dispose()
+$hkcu.CreateSubKey($scratch + '\Uninstall\UniOver').Dispose()
+$splat['UninstallKeyRoot'] = $scratch + '\Uninstall'
+$splat['StartupApprovedKey'] = $scratch + '\Approved'
+& $env:UNIOVER_TEST_SCRIPT @splat
+$code = $LASTEXITCODE
+$approved = $hkcu.OpenSubKey($scratch + '\Approved')
+Add-Content $log ('approval-left:' + ($null -ne $approved.GetValue('UniOver.lnk')))
+$approved.Dispose()
+$entry = $hkcu.OpenSubKey($scratch + '\Uninstall\UniOver')
+Add-Content $log ('entry-left:' + ($null -ne $entry))
+if ($null -ne $entry) { $entry.Dispose() }
+$hkcu.DeleteSubKeyTree($scratch, $false)
+exit $code
+"""
+
+
+class Pc:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.profile = root / "profile"
+        self.local = self.profile / "AppData" / "Local"
+        self.roaming = self.profile / "AppData" / "Roaming"
+        self.base = self.local / "UniOver"
+        self.log = root / "calls.log"
+        self.startup = (
+            self.roaming / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+        )
+        self.outside = root / "outside"
+        for folder in ("runtime", "config", "app/tools"):
+            (self.base / folder).mkdir(parents=True)
+        (self.base / "config" / "agent.toml").write_text("x", encoding="ascii")
+        (self.base / "launcher.ps1").write_text("x", encoding="ascii")
+        (self.base / "app" / "tools" / TRAY).write_text("x", encoding="ascii")
+        self.outside.mkdir()
+        (self.outside / "keep.txt").write_text("keep", encoding="ascii")
+        self.log.write_text("", encoding="ascii")
+
+    def run(
+        self, *, install_dir: Path | None = None, force: bool = False, timeout: int = 90
+    ) -> subprocess.CompletedProcess[str]:
+        wrapper = self.root / "wrapper.ps1"
+        wrapper.write_text(WRAPPER, encoding="ascii")
+        env = {
+            **os.environ,
+            "USERPROFILE": str(self.profile),
+            "LOCALAPPDATA": str(self.local),
+            "APPDATA": str(self.roaming),
+            "UNIOVER_TEST_LOG": str(self.log),
+            "UNIOVER_TEST_ID": self.root.name,
+            "UNIOVER_TEST_SCRIPT": str(UNINSTALL),
+            "UNIOVER_TEST_DIR": str(install_dir or ""),
+            "UNIOVER_TEST_FORCE": "1" if force else "",
+            "UNIOVER_TEST_TRAY": str(self.base / "app" / "tools" / TRAY),
+            "UNIOVER_TEST_FOREIGN": str(self.outside / "other.vbs"),
+        }
+        return subprocess.run(  # noqa: S603 - programas do sistema, com argumentos do teste
+            [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(wrapper)],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            check=False,
+        )
+
+    def calls(self) -> list[str]:
+        return self.log.read_text(encoding="ascii").splitlines()
+
+
+@pytest.fixture
+def pc(tmp_path: Path) -> Pc:
+    return Pc(tmp_path)
+
+
+def test_both_scripts_parse_and_stay_ascii() -> None:
+    for script in (UNINSTALL, SUPERVISOR):
+        assert script.read_bytes().isascii()
+        check = (
+            "$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("
+            f"'{script}', [ref]$null, [ref]$e); "
+            "if ($e) { $e | ForEach-Object { $_.Message }; exit 1 }"
+        )
+        done = subprocess.run(  # noqa: S603 - programas do sistema, com argumentos do teste
+            [POWERSHELL, "-NoProfile", "-Command", check],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            check=False,
+        )
+        assert done.returncode == 0, done.stdout
+
+
+def test_the_script_never_prompts_and_never_deletes_blindly() -> None:
+    text = UNINSTALL.read_text(encoding="ascii")
+    assert "Read-Host" not in text
+    assert not re.search(r"Remove-Item[^\n]*-Recurse", text)
+
+
+def test_the_default_credential_service_is_the_one_the_keyring_store_uses() -> None:
+    text = UNINSTALL.read_text(encoding="ascii")
+    assert f"[string]$CredentialService = '{SERVICE}'" in text
+
+
+def test_the_supervisor_registers_a_dynamic_entry_without_fixed_values() -> None:
+    text = SUPERVISOR.read_text(encoding="ascii")
+    assert "function Ensure-UninstallEntry" in text
+    assert re.search(r"(?m)^Ensure-UninstallEntry\s*$", text)
+    assert "[string]$AboutUrl = 'https://" in text
+    assert "DisplayVersion = '" not in text
+    assert "Get-DisplayVersion" in text
+    # A entrada usa o desinstalador da pasta app, nunca um caminho fixo.
+    assert "Join-Path $source 'tools\\uninstall-windows.ps1'" in text
+
+
+def test_without_force_it_removes_the_registrations_and_keeps_the_data(pc: Pc) -> None:
+    done = pc.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    calls = pc.calls()
+    assert {"stop:UniOver", "unregister:UniOver", "approval-left:False", "entry-left:False"} <= set(
+        calls
+    )
+    assert "unregister:UniOver agente" not in calls
+    assert sorted(c for c in calls if c.startswith("cmdkey:")) == [
+        "cmdkey:/delete:device-1@uniover-agent",
+        "cmdkey:/delete:uniover-agent",
+    ]
+    assert not (pc.startup / "UniOver.lnk").exists()
+    assert (pc.startup / "UniOver Agente.lnk").exists()  # aponta para outro programa
+    assert (pc.base / "config" / "agent.toml").exists()
+    assert not (pc.base / "launcher.ps1").exists()
+
+
+def test_hidden_mode_without_force_exits_cleanly_without_waiting_for_input(pc: Pc) -> None:
+    done = pc.run(timeout=60)  # stdin fechado e sem janela: um Read-Host travaria ou falharia
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (pc.base / "config" / "agent.toml").exists()
+    assert (pc.base / "runtime").is_dir()
+
+
+def test_force_removes_owned_items_one_by_one_and_keeps_foreign_files(pc: Pc) -> None:
+    (pc.base / "minhas-notas.txt").write_text("minhas", encoding="ascii")
+    done = pc.run(force=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not (pc.base / "app").exists()
+    assert not (pc.base / "config").exists()
+    assert not (pc.base / "runtime").exists()
+    assert (pc.base / "minhas-notas.txt").read_text(encoding="ascii") == "minhas"
+
+
+def test_force_removes_the_emptied_folder_and_a_junction_never_reaches_its_target(pc: Pc) -> None:
+    (pc.base / "app" / "tools" / TRAY).unlink()
+    (pc.base / "app" / "tools").rmdir()
+    (pc.base / "app").rmdir()
+    made = subprocess.run(  # noqa: S603 - programas do sistema, com argumentos do teste
+        [CMD, "/c", "mklink", "/J", str(pc.base / "app"), str(pc.outside)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert made.returncode == 0, made.stdout + made.stderr
+    done = pc.run(force=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    # O link dentro da pasta é removido como link; o alvo fora dela continua inteiro.
+    assert not (pc.base / "app").exists()
+    assert (pc.outside / "keep.txt").read_text(encoding="ascii") == "keep"
+
+
+@pytest.mark.parametrize("where", ["outside", "profile", "local", "drive"])
+def test_a_path_outside_the_allowed_prefix_is_rejected_without_deleting(pc: Pc, where: str) -> None:
+    target = {
+        "outside": pc.outside,
+        "profile": pc.profile,
+        "local": pc.local,
+        "drive": Path(pc.root.anchor),
+    }[where]
+    if where != "drive":
+        (target / "runtime").mkdir(exist_ok=True)
+        (target / "sentinel.txt").write_text("keep", encoding="ascii")
+    done = pc.run(install_dir=target, force=True)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "recusada" in done.stdout
+    if where != "drive":
+        assert (target / "sentinel.txt").read_text(encoding="ascii") == "keep"
+        assert (target / "runtime").is_dir()
+    assert not any(c.startswith(("stop:", "unregister:", "cmdkey:")) for c in pc.calls())
+    assert {"approval-left:True", "entry-left:True"} <= set(pc.calls())
+    assert (pc.base / "config" / "agent.toml").exists()
