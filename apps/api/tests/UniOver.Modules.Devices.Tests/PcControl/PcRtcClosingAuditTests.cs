@@ -55,6 +55,29 @@ public sealed class PcRtcClosingAuditTests
     }
 
     [Fact]
+    public async Task AgentClosed_OfATvChannelWithZeroKeysAndTexts_PublishesNothing()
+    {
+        using var rig = new Rig();
+        var session = rig.Open(PcRtcScopes.Tv);
+
+        await rig.AgentClosedAsync(session, keys: 0);
+
+        rig.Events.Saved.Should().Be(0);
+        rig.Events.Published.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AgentClosed_OfATvChannelWithOnlyTexts_StillPublishes()
+    {
+        using var rig = new Rig();
+        var session = rig.Open(PcRtcScopes.Tv);
+
+        await rig.Closures.AgentClosedAsync(Slug, session.Id, "idle", 0, 3, Ct);
+
+        rig.Events.Saved.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Revocation_ThatFailsToSave_KeepsTheSessionForRetry_AndRecordsItOnce()
     {
         using var rig = new Rig();
@@ -222,8 +245,11 @@ public sealed class PcRtcClosingAuditTests
     {
         public int Saved => saves.Events;
 
+        public int Published { get; private set; }
+
         public Task PublishAsync(IIntegrationEvent integrationEvent, CancellationToken cancellationToken = default)
         {
+            Published++;
             saves.PendingEvents++;
             return Task.CompletedTask;
         }
