@@ -263,6 +263,35 @@ class Probes:
     state: Callable[[], str] | None = None
 
 
+def monitors_message(monitors: list[Monitor]) -> dict[str, Any]:
+    return {
+        "k": "s.mon",
+        "monitors": [
+            {
+                "id": m.id,
+                "width": m.width,
+                "height": m.height,
+                "primary": m.primary,
+                "x": m.left,
+                "y": m.top,
+            }
+            for m in monitors
+        ],
+        # A impressão do arranjo, que o toque na imagem devolve (`l`): o agente confere na
+        # hora do toque que os monitores ainda são estes.
+        "layout": layout_print(monitors),
+    }
+
+
+def stat_message(size: int, cpu_seconds: float, elapsed: float, peak: int) -> dict[str, Any]:
+    return {
+        "k": "s.stat",
+        "bytes": size,
+        "cpu": 100 * cpu_seconds / elapsed if elapsed > 0 else None,
+        "privateMB": peak / 1_000_000,
+    }
+
+
 class ScreenSession:
     def __init__(self, offer: Offer) -> None:
         started = monotonic()
@@ -511,25 +540,7 @@ class ScreenSession:
         # O contrato exige de 1 a 16 monitores: sem nenhum, não há o que anunciar.
         if not self.monitors:
             return
-        self.send_json(
-            {
-                "k": "s.mon",
-                "monitors": [
-                    {
-                        "id": m.id,
-                        "width": m.width,
-                        "height": m.height,
-                        "primary": m.primary,
-                        "x": m.left,
-                        "y": m.top,
-                    }
-                    for m in self.monitors
-                ],
-                # A impressão do arranjo, que o toque na imagem devolve (`l`): o agente confere na
-                # hora do toque que os monitores ainda são estes.
-                "layout": layout_print(self.monitors),
-            }
-        )
+        self.send_json(monitors_message(self.monitors))
 
     async def refresh_monitors(self) -> None:
         """Relê o layout; se mudou, troca a lista e avisa o receptor."""
@@ -607,14 +618,7 @@ class ScreenSession:
                 if request.marker:
                     # Só a medição pede a marca; ela também recebe o custo do processo.
                     elapsed = monotonic() - start
-                    self.send_json(
-                        {
-                            "k": "s.stat",
-                            "bytes": len(payload),
-                            "cpu": 100 * (process_time() - cpu) / elapsed if elapsed > 0 else None,
-                            "privateMB": peak / 1_000_000,
-                        }
-                    )
+                    self.send_json(stat_message(len(payload), process_time() - cpu, elapsed, peak))
                 for offset in range(0, len(payload), CHUNK_BYTES):
                     await self.wait_buffer(4 * CHUNK_BYTES - 1)
                     if self.closed.is_set():
