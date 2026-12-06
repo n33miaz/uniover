@@ -71,6 +71,9 @@ $ProgramRoot = Join-Path $ProgramParent 'presence'
 $DataParent = Join-Path $ProgramDataRoot 'UniOver'
 $DataRoot = Join-Path $DataParent 'presence'
 $DataLogs = Join-Path $DataRoot 'logs'
+# Copia do uv que o passo elevado roda: Windows procura DLLs primeiro na pasta do programa, e a pasta de origem pode
+# deixar outro usuario criar arquivos ao lado. Existe so durante a instalacao.
+$UvCopyFolder = 'uv'
 $PreviousSuffix = '.previous'
 $ProgramParts = @('app', 'python')
 $DataParts = @('presence.json', 'token.bin')
@@ -140,12 +143,30 @@ function New-Rule($Identity, [string]$Rights) {
     return New-Object System.Security.AccessControl.FileSystemAccessRule($Identity, $Rights, $inherit, $propagation, 'Allow')
 }
 
-function Set-ProtectedAcl([string]$Path, [object[]]$Rules) {
+function New-ProtectedAcl([object[]]$Rules) {
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
-    $acl.SetOwner($AdminsSid)
     $acl.SetAccessRuleProtection($true, $false)
     foreach ($rule in $Rules) { $acl.AddAccessRule($rule) }
+    return $acl
+}
+
+function Set-ProtectedAcl([string]$Path, [object[]]$Rules) {
+    $acl = New-ProtectedAcl $Rules
+    $acl.SetOwner($AdminsSid)
+    # Conferido de novo logo antes: num link, a ACL nova iria para o destino.
+    if (Test-ReparsePoint $Path) { throw "'$Path' e um link" }
     Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+function New-ProtectedFolder([string]$Path, [object[]]$Rules) {
+    # A pasta nasce ja com a ACL protegida, sem herdar de %ProgramData% (onde usuarios criam arquivos e pastas). Se
+    # outra conta a criou no meio tempo, CreateDirectory nao falha: o dono diz quem criou.
+    [IO.Directory]::CreateDirectory($Path, (New-ProtectedAcl $Rules)) | Out-Null
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ((Test-ReparsePoint $Path) -or (@($TrustedOwners) + $me) -notcontains $owner) {
+        throw "'$Path' e um link ou foi criada por outra conta; remova-a antes de instalar"
+    }
 }
 
 function Remove-TreeNoFollow([string]$Path) {
@@ -169,7 +190,7 @@ function Remove-TreeNoFollow([string]$Path) {
 function Remove-ProgramFolder([string]$Path) {
     # So as pastas do proprio servico, conferidas pelo caminho completo; nunca a partir de algo vindo de fora.
     $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
-    $allowed = @($ProgramRoot)
+    $allowed = @($ProgramRoot, (Join-Path $ProgramRoot $UvCopyFolder))
     foreach ($part in $ProgramParts) {
         $allowed += (Join-Path $ProgramRoot $part)
         $allowed += (Join-Path $ProgramRoot ($part + $PreviousSuffix))
@@ -417,6 +438,18 @@ function Remove-Saved([string[]]$Saved) {
     }
 }
 
+function Copy-UvToProgram {
+    # A pasta da copia nasce do zero e fica so com administradores e SYSTEM antes de o uv entrar nela.
+    $folder = Join-Path $ProgramRoot $UvCopyFolder
+    Remove-ProgramFolder $folder
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    if (Test-ReparsePoint $folder) { throw "'$folder' e um link" }
+    Set-ProtectedAcl $folder @((New-Rule $AdminsSid 'FullControl'), (New-Rule $SystemSid 'FullControl'))
+    $copy = Join-Path $folder 'uv.exe'
+    [IO.File]::Copy($Uv, $copy, $false)
+    return $copy
+}
+
 function Install-Runtime {
     # Codigo e Python ficam em %ProgramFiles%: o servico nunca roda nada de uma pasta que o usuario possa alterar.
     if (-not (Test-Path -LiteralPath $ProgramRoot)) { New-Item -ItemType Directory -Path $ProgramRoot -Force | Out-Null }
@@ -434,16 +467,18 @@ function Install-Runtime {
     $env:UV_LINK_MODE = 'copy'
     Push-Location -LiteralPath $ProgramRoot
     try {
-        Invoke-Checked 'uv python install' $Uv @('python', 'install', $PythonVersion, '--no-bin', '--no-registry', '--no-config') | Out-Null
-        $found = (Invoke-Checked 'uv python find' $Uv @('python', 'find', '--managed-python', '--no-project', '--no-config', $PythonVersion)).Trim()
+        $uvCopy = Copy-UvToProgram
+        Invoke-Checked 'uv python install' $uvCopy @('python', 'install', $PythonVersion, '--no-bin', '--no-registry', '--no-config') | Out-Null
+        $found = (Invoke-Checked 'uv python find' $uvCopy @('python', 'find', '--managed-python', '--no-project', '--no-config', $PythonVersion)).Trim()
         $py = [IO.Path]::GetFullPath($found)
         if (-not $py.StartsWith($python + '\') -or -not (Test-Path -LiteralPath $py)) { throw "Python fora da pasta do servico: '$py'" }
         $requirements = Join-Path $ProgramRoot 'requirements.txt'
-        Invoke-Checked 'uv export' $Uv @('export', '--project', $app, '--frozen', '--no-dev', '--no-emit-project', '--no-header', '--no-config', '--format', 'requirements-txt', '--output-file', $requirements) | Out-Null
+        Invoke-Checked 'uv export' $uvCopy @('export', '--project', $app, '--frozen', '--no-dev', '--no-emit-project', '--no-header', '--no-config', '--format', 'requirements-txt', '--output-file', $requirements) | Out-Null
         # A lista exportada ja e completa e fixa (o uv.lock deixa o `av` de fora); `--no-deps` impede resolver de novo.
-        Invoke-Checked 'uv pip install' $Uv @('pip', 'install', '--python', $py, '--system', '--break-system-packages', '--require-hashes', '--only-binary', ':all:', '--no-deps', '--no-config', '-r', $requirements) | Out-Null
+        Invoke-Checked 'uv pip install' $uvCopy @('pip', 'install', '--python', $py, '--system', '--break-system-packages', '--require-hashes', '--only-binary', ':all:', '--no-deps', '--no-config', '-r', $requirements) | Out-Null
     } finally {
         Pop-Location
+        try { Remove-ProgramFolder (Join-Path $ProgramRoot $UvCopyFolder) } catch { Write-Log ('copia do uv ficou: ' + $_.Exception.Message) }
     }
     $purelib = (Invoke-Checked 'site-packages' $py @('-I', '-c', "import sysconfig; print(sysconfig.get_paths()['purelib'])")).Trim()
     [IO.File]::WriteAllText((Join-Path $purelib 'uniover-presence.pth'), $app + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
@@ -499,7 +534,7 @@ function Initialize-InstallLog {
         if (-not (Test-TrustedFolder $DataParent)) { return }
         if (-not (Test-Path -LiteralPath $DataParent)) {
             if ($Action -ne 'install') { return }
-            New-Item -ItemType Directory -Path $DataParent | Out-Null
+            New-ProtectedFolder $DataParent (Get-DataParentRules)
         }
         if (-not (Test-TrustedFolder $DataParent)) { return }
         Set-ProtectedAcl $DataParent (Get-DataParentRules)
@@ -519,14 +554,15 @@ function Install-Data {
     $system = New-Rule $SystemSid 'FullControl'
     foreach ($folder in @($DataParent, $DataRoot, $DataLogs)) {
         Assert-TrustedFolder $folder
-        if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
         if ($folder -eq $DataParent) {
-            Set-ProtectedAcl $folder (Get-DataParentRules)
+            $rules = Get-DataParentRules
         } elseif ($folder -eq $DataRoot) {
-            Set-ProtectedAcl $folder @($admins, $system, (New-Rule $service 'ReadAndExecute'))
+            $rules = @($admins, $system, (New-Rule $service 'ReadAndExecute'))
         } else {
-            Set-ProtectedAcl $folder @($admins, $system, (New-Rule $service 'Modify'))
+            $rules = @($admins, $system, (New-Rule $service 'Modify'))
         }
+        if (-not (Test-Path -LiteralPath $folder)) { New-ProtectedFolder $folder $rules }
+        Set-ProtectedAcl $folder $rules
     }
     $config = [ordered]@{ api_url = $ApiUrl; agent_id = $AgentId; allow_insecure = [bool]$AllowInsecure }
     $json = ConvertTo-Json -InputObject $config -Compress
