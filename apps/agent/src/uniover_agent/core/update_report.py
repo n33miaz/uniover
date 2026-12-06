@@ -160,11 +160,18 @@ class UpdateStatusWatcher:
         if status == self._sent:
             return
         try:
-            await self._transport.send(self._envelopes.agent_update_status(update_body(status)))
+            envelope = self._envelopes.agent_update_status(update_body(status))
+        except Exception:
+            # Fora do contrato: repetir não adianta, então esta leitura é dada como vista.
+            _log.exception("não consegui montar o estado da atualização")
+            self._sent = status
+            return
+        try:
+            await self._transport.send(envelope)
         except TransportError:
             return
         except Exception:
-            _log.exception("não consegui montar o estado da atualização")
-            self._sent = status
+            # Falha inesperada no envio: a mudança continua pendente para a próxima rodada.
+            _log.exception("falha ao enviar o estado da atualização")
             return
         self._sent = status
