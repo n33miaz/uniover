@@ -96,13 +96,16 @@ class CommandRunner:
         self, command: Command, reply: Reply | None = None, *, respond: Respond | None = None
     ) -> None:
         """Executa e responde; com `respond`, a resposta é entregue a ele e não esperada aqui."""
+        result = await self._run(command)
+        self._remember(command, result)
+        await self._answer(command, result, reply, respond)
+
+    async def _run(self, command: Command) -> CommandResult:
         if is_power(command):
             # O id já está na memória (o leitor reconhece o repetido); vai a disco aqui, fora do
             # leitor, antes de a tecla ir à TV.
             await self._power.persist()
-        result = await self._handle_command(command)
-        self._remember(command, result)
-        await self._answer(command, result, reply, respond)
+        return await self._handle_command(command)
 
     async def _answer(
         self,
@@ -141,19 +144,21 @@ class CommandRunner:
         reply: Reply | None = None,
         respond: Respond | None = None,
     ) -> None:
+        # O prazo vale só enquanto o comando roda; guardar e responder ficam fora dele.
         # O corte só vale se foi o prazo que o causou: um `TimeoutError` do próprio comando passa.
         try:
             async with asyncio.timeout(limit) as deadline:
-                await self.execute(command, reply, respond=respond)
+                result = await self._run(command)
         except TimeoutError:
             if not deadline.expired():
                 raise
-        else:
-            return
-        _log.warning("comando %s passou do tempo máximo (id=%s)", command.type, command.id)
-        result = CommandResult(
-            command.id, ResultStatus.FAILED, "a TV demorou demais para responder", TV_UNREACHABLE
-        )
+            _log.warning("comando %s passou do tempo máximo (id=%s)", command.type, command.id)
+            result = CommandResult(
+                command.id,
+                ResultStatus.FAILED,
+                "a TV demorou demais para responder",
+                TV_UNREACHABLE,
+            )
         self._remember(command, result)
         await self._answer(command, result, reply, respond)
 

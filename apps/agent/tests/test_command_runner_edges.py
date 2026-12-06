@@ -46,11 +46,14 @@ class _Sender(Sender):
         self.sent: list[dict[str, Any]] = []
         self.error: BaseException | None = None
         self.hang = False
+        self.delay = 0.0
 
     async def send(self, message: dict[str, Any]) -> None:
         if self.hang:
             self.hang = False  # só o primeiro envio trava; a resposta do prazo precisa passar
             await asyncio.Event().wait()
+        if self.delay:
+            await asyncio.sleep(self.delay)
         if self.error is not None:
             raise self.error
         self.sent.append(message)
@@ -258,18 +261,12 @@ class TestDeadline:
         assert rig.power.persisted == 1
         assert rig.last.code == "tv_unreachable"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "defeito: o prazo que estoura durante o envio troca o resultado já guardado (ok) "
-            "por tv_unreachable e responde uma segunda vez"
-        ),
-    )
     async def test_deadline_during_send_keeps_the_result_already_remembered(self) -> None:
-        rig = _Rig({"tv.key.v1": _ok}, timeout=0)
-        rig.sender.hang = True
+        rig = _Rig({"tv.key.v1": _ok}, timeout=0.05)
+        rig.sender.delay = 0.2  # o envio passa do prazo, o comando não
         await rig.runner.execute_detached(_cmd("t8", key="MUTE"))
         assert [r.status for _, r in rig.remembered] == [ResultStatus.OK]
+        assert len(rig.sender.sent) == 1
 
 
 class TestRepeatedResult:
@@ -305,3 +302,108 @@ class TestRepeatedResult:
         await rig.runner.execute(_cmd("r3", key="POWER"))
         assert rig.power.persisted == 2
         assert len(rig.sender.sent) == 2
+
+
+class TestSilentAndReplyEdges:
+    async def test_silent_type_without_reply_sends_nothing(self) -> None:
+        rig = _Rig({"pc.mouse.move.v1": _ok})
+        rig.runner = CommandRunner(
+            rig.runner._handle_command,
+            rig.runner._envelopes,
+            rig.sender,
+            rig.power,
+            lambda c, r: rig.remembered.append((c.id, r)),
+            silent_types=["pc.mouse.move.v1"],
+        )
+        await rig.runner.execute(_cmd("s1", "pc.mouse.move.v1"))
+        assert rig.sender.sent == []
+        assert rig.last.status is ResultStatus.OK
+
+    async def test_silent_type_still_uses_the_direct_reply(self) -> None:
+        rig = _Rig({"pc.mouse.move.v1": _ok})
+        rig.runner = CommandRunner(
+            rig.runner._handle_command,
+            rig.runner._envelopes,
+            rig.sender,
+            rig.power,
+            lambda c, r: rig.remembered.append((c.id, r)),
+            silent_types=["pc.mouse.move.v1"],
+        )
+        replies: list[CommandResult] = []
+
+        async def reply(command: Command, result: CommandResult) -> None:
+            replies.append(result)
+
+        await rig.runner.execute(_cmd("s2", "pc.mouse.move.v1"), reply)
+        assert len(replies) == 1
+        assert rig.sender.sent == []
+
+    async def test_ok_result_carries_the_notice_on_the_wire(self) -> None:
+        async def with_notice(command: Command) -> CommandResult:
+            return CommandResult(command.id, ResultStatus.OK, notice="heads up")
+
+        rig = _Rig({"tv.key.v1": with_notice})
+        await rig.runner.execute(_cmd("s3"))
+        body = rig.sender.sent[0]["body"]
+        assert body == {"ok": True, "notice": "heads up"}
+
+    async def test_failed_result_without_code_uses_the_status_value(self) -> None:
+        async def failed(command: Command) -> CommandResult:
+            return CommandResult(command.id, ResultStatus.FAILED)
+
+        rig = _Rig({"tv.key.v1": failed})
+        await rig.runner.execute(_cmd("s5"))
+        error = rig.sender.sent[0]["body"]["error"]
+        assert error["code"] == ResultStatus.FAILED.value
+
+    async def test_uncapped_type_ignores_the_deadline(self) -> None:
+        rig = _Rig({"tv.key.v1": _ok})
+        rig.runner = CommandRunner(
+            rig.runner._handle_command,
+            rig.runner._envelopes,
+            rig.sender,
+            rig.power,
+            lambda c, r: rig.remembered.append((c.id, r)),
+            command_timeout_seconds=0.0,
+            uncapped_types=["tv.key.v1"],
+        )
+        await rig.runner.execute_detached(_cmd("s4"))
+        assert rig.last.status is ResultStatus.OK
+
+
+class TestAnswerStopping:
+    async def test_empty_iterable_sends_nothing(self) -> None:
+        rig = _Rig({})
+        await rig.runner.answer_stopping([])
+        assert rig.sender.sent == []
+
+    async def test_each_command_gets_one_stopping_answer(self) -> None:
+        rig = _Rig({})
+        await rig.runner.answer_stopping([(_cmd("a1"), None), (_cmd("a2"), None)])
+        assert len(rig.sender.sent) == 2
+        for message in rig.sender.sent:
+            assert message["body"]["ok"] is False
+            assert message["body"]["error"]["code"] == "agent_stopping"
+
+    async def test_unexpected_error_is_logged_and_the_rest_still_answered(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        rig = _Rig({})
+        replies: list[str] = []
+
+        async def broken(command: Command, result: CommandResult) -> None:
+            raise RuntimeError("channel closed")
+
+        async def good(command: Command, result: CommandResult) -> None:
+            assert result.code == "agent_stopping"
+            replies.append(command.id)
+
+        with caplog.at_level(logging.ERROR, logger="uniover_agent.core.command_runner"):
+            await rig.runner.answer_stopping([(_cmd("b1"), broken), (_cmd("b2"), good)])
+        assert "ao encerrar" in caplog.text
+        assert replies == [_id("b2")]
+
+    async def test_accepts_a_generator(self) -> None:
+        rig = _Rig({})
+        await rig.runner.answer_stopping((_cmd(f"g{i}"), None) for i in range(3))
+        assert len(rig.sender.sent) == 3
