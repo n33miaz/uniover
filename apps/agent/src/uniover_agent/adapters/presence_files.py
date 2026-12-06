@@ -41,9 +41,9 @@ LOG_FILE: Final = "presence.log"
 _ENTROPY: Final = b"UniOver.Presence.v1"
 _CRYPTPROTECT_UI_FORBIDDEN: Final = 0x1
 _CRYPTPROTECT_LOCAL_MACHINE: Final = 0x4
-_SLUG: Final = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_SLUG: Final = re.compile(r"[a-z0-9][a-z0-9-]*")
 _SLUG_MAX: Final = 64
-_TOKEN: Final = re.compile(r"^uo_prs_[A-Za-z0-9_-]{43}$")
+_TOKEN: Final = re.compile(r"uo_prs_[A-Za-z0-9_-]{43}")
 _MAX_TOKEN_FILE: Final = 4096
 _HANDOFF_PREFIX: Final = "uniover-presence-"
 _log = logging.getLogger(__name__)
@@ -88,7 +88,7 @@ def parse_config(raw: dict[str, Any]) -> PresenceConfig:
         raise PresenceConfigError("api_url precisa ser um endereço https completo")
     if parts.scheme == "http" and not is_loopback_host(parts.hostname):
         raise PresenceConfigError("api_url com http só vale para a API local")
-    if not isinstance(agent_id, str) or len(agent_id) > _SLUG_MAX or not _SLUG.match(agent_id):
+    if not isinstance(agent_id, str) or len(agent_id) > _SLUG_MAX or not _SLUG.fullmatch(agent_id):
         raise PresenceConfigError("agent_id fora do formato")
     values: dict[str, float] = {}
     for key, (low, high) in _TIMING_LIMITS.items():
@@ -204,7 +204,7 @@ def read_token(data_dir: Path) -> str | None:
         token = unseal(blob)
     except OSError, UnicodeDecodeError:
         return None
-    return token if _TOKEN.match(token) else None
+    return token if _TOKEN.fullmatch(token) else None
 
 
 class _SecurityAttributes(ctypes.Structure):
@@ -307,6 +307,10 @@ class TempHandoffStore:
 
     unlink_attempts: int = 10
     unlink_pause_seconds: float = 0.05
+
+    def __post_init__(self) -> None:
+        if self.unlink_attempts < 1:
+            raise ValueError("unlink_attempts precisa ser pelo menos 1")
 
     def write(self, blob: bytes) -> Path:
         path = _private_folder() / "handoff.bin"
