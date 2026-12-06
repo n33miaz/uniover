@@ -2,11 +2,18 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using UniOver.BuildingBlocks.Messaging;
 using UniOver.IntegrationTests.Devices.Transport;
+using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.IntegrationTests.Tv;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PresenceService;
+using UniOver.Modules.Devices.Ports;
+using UniOver.SharedKernel;
 
 namespace UniOver.IntegrationTests.Devices.Pairing;
 
@@ -196,6 +203,67 @@ public sealed class SamePcTakeoverTests(PostgresFixture postgres)
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await TvApp.JsonAsync(response)).GetProperty("errors").TryGetProperty("machineHash", out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Takeover_ClosesTheReplacedAgentsLivePresenceConnectionImmediately()
+    {
+        await using var app = await DevicesApp.StartAsync(postgres, new DevicesAppOptions
+        {
+            RequireStepUp = false,
+            ConfigureServices = services => services.Replace(ServiceDescriptor.Scoped<IEventBus, NoOpEventBus>()),
+        });
+        var owner = await app.LoginAsync();
+        var first = await PairWithHashAsync(app, owner, "PC Casa", Hash);
+        app.Time.Advance(TimeSpan.FromSeconds(30));
+
+        var states = app.Services.GetRequiredService<PresenceServiceStates>();
+        using var admission = states.BeginAdmission();
+        var session = new RecordingPresenceSession(first.Slug);
+        states.TryAttach(session, admission, out _).Should().BeTrue();
+
+        var second = await PairWithHashAsync(app, owner, "PC Casa", Hash);
+
+        second.Approved.GetProperty("replacedAgentId").GetGuid().Should().Be(first.Id);
+        session.Closes.Should().Equal(AgentCloseReason.Revoked);
+    }
+
+    private static async Task<(Guid Id, string Slug, JsonElement Approved)> PairWithHashAsync(
+        DevicesApp app, LoggedIn owner, string name, string machineHash)
+    {
+        using var start = await app.SendAsync(
+            HttpMethod.Post, "/api/v1/devices/pairing/start",
+            new { agentName = name, platform = "windows", agentVersion = "0.2.0", machineHash });
+        start.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await DevicesApp.JsonAsync(start);
+        var approved = await app.ApproveAsync(owner, started.GetProperty("userCode").GetString()!);
+        return (approved.GetProperty("id").GetGuid(), approved.GetProperty("slug").GetString()!, approved);
+    }
+
+    private sealed class NoOpEventBus : IEventBus
+    {
+        public Task PublishAsync(IIntegrationEvent integrationEvent, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class RecordingPresenceSession(string agentId) : IAgentSession
+    {
+        public string AgentId { get; } = agentId;
+
+        public List<AgentCloseReason> Closes { get; } = [];
+
+        public ValueTask<byte[]?> ReceiveAsync(CancellationToken cancellationToken) => ValueTask.FromResult<byte[]?>(null);
+
+        public ValueTask<bool> SendAsync(ReadOnlyMemory<byte> envelope, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(true);
+
+        public Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken)
+        {
+            Closes.Add(reason);
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private static async Task<JsonElement> GuestApproveAsync(DevicesApp app, GuestSession guest, string name, string hash)

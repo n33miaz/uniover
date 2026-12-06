@@ -5,8 +5,10 @@ using UniOver.BuildingBlocks.Messaging;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.Tokens;
 using UniOver.Modules.Devices.Persistence;
+using UniOver.Modules.Devices.Ports;
 using UniOver.Modules.Devices.Security;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Contracts;
@@ -66,7 +68,8 @@ internal sealed class ApprovePairingHandler(
     TimeProvider time,
     ISystemSettings settings,
     IAgentPresenceReader? presence = null,
-    IDeviceTokenCache? tokens = null)
+    IDeviceTokenCache? tokens = null,
+    PresenceServiceStates? presenceService = null)
 {
     /// <summary>Motivo gravado no agente antigo quando o novo, do mesmo PC, o substitui.</summary>
     public const string ReplacedReason = "replaced";
@@ -145,6 +148,10 @@ internal sealed class ApprovePairingHandler(
                 {
                     // Também direto, como na revogação manual: o token antigo não sobrevive aos segundos da entrega do evento.
                     tokens?.Invalidate(replaced.Id);
+                    if (presenceService is not null)
+                    {
+                        await presenceService.CloseAsync(replaced.Slug, AgentCloseReason.Revoked, cancellationToken);
+                    }
                 }
 
                 return ApprovalResult.Approved(new ApprovedAgent(agent.Id, agent.Slug, agent.Name, agent.Platform, replaced?.Id));
