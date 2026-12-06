@@ -22,6 +22,17 @@ export const BOOT_SKELETON_ID = 'boot-skeleton';
 /** Tempo da saída do esqueleto estático (a animação `leaving` dura `--dur-exit`); passado isso ele é tirado do documento. */
 const BOOT_LEAVE_MS = 260;
 export { STYLES_READY_EVENT };
+
+/** Subpáginas da TV que não são o controle publicam o próprio marcador (a "tv" é só do controle e do TV Livre). */
+const TV_SUBPAGE_MARKERS: Record<string, string> = {
+  internet: 'tv-offline-guide',
+  configurar: 'tv-setup-guide',
+};
+
+function tvScreenMarker(pathname: string): string {
+  const sub = pathname.replace(/\/+$/, '').split('/')[2] ?? '';
+  return TV_SUBPAGE_MARKERS[sub] ?? 'tv';
+}
 /** Teto para registrar a demora sem expor a página incompleta por baixo da cobertura. */
 export const PAGE_READY_TIMEOUT_MS = 8_000;
 
@@ -1011,7 +1022,9 @@ export class UpdateSkeleton {
    * para /entrar) muda a tela que vai aparecer sem trocar o desenho no meio da espera.
    */
   private screenMarker(): string {
-    const variant = bootVariantFor(this.win?.location.pathname ?? '/');
+    const pathname = this.win?.location.pathname ?? '/';
+    const variant = bootVariantFor(pathname);
+    if (variant === 'tv') return tvScreenMarker(pathname);
     if (variant.startsWith('training-')) return 'training';
     if (
       variant === 'settings-system' ||
