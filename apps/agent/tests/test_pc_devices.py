@@ -344,16 +344,39 @@ async def test_a_window_that_cannot_be_found_does_not_hold_the_exit_forever(
 
     from uniover_agent.adapters import pc_approval_prompt  # noqa: PLC0415
 
+    # Sem relógio real: a thread pool presa (carga) segura o `aclose` o tempo que for; o teste só
+    # a solta depois de ver o `aclose` pendente. Antes, um `wait_for` de 3 s estourava.
     monkeypatch.setattr(pc_approval_prompt, "CLOSE_WAIT_SECONDS", 0.2)
+    real_to_thread = asyncio.to_thread
+    pool_free = asyncio.Event()
+
+    async def starved_to_thread(func: Any, /, *args: Any, **kwargs: Any) -> Any:
+        await pool_free.wait()
+        return await real_to_thread(func, *args, **kwargs)
+
     release = threading.Event()
-    prompt = WindowsApprovalPrompt(lambda t, ti, f: release.wait(10) and 7, lambda title: False)
+    shown = threading.Event()
+
+    def blocking_box(text: str, title: str, flags: int) -> int:
+        shown.set()
+        release.wait(30)
+        return 7
+
+    prompt = WindowsApprovalPrompt(blocking_box, lambda title: False)
     asking = asyncio.ensure_future(prompt.ask("iPhone"))
-    await asyncio.sleep(0.05)
     try:
-        await asyncio.wait_for(prompt.aclose(), 3)  # desiste depois do prazo; a thread é daemon
+        assert await real_to_thread(shown.wait, 30)
+        monkeypatch.setattr(asyncio, "to_thread", starved_to_thread)
+        closing = asyncio.ensure_future(prompt.aclose())
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert not closing.done()  # a pool presa não faz o encerramento falhar nem passar
+        pool_free.set()
+        await closing  # desiste depois do prazo; a thread é daemon
+        assert not release.is_set()  # a janela nunca foi achada e o encerramento seguiu
     finally:
         release.set()
-        await asyncio.wait_for(asking, 2)
+        await asking
 
 
 async def test_cancelling_the_question_does_not_block_the_loop_and_close_waits_for_the_closer() -> (
