@@ -21,6 +21,7 @@ Então aqui a chave não é trocada, e sim **guardada e vigiada**:
 Nada aqui registra o conteúdo da chave: só um resumo curto dela (SHA-256) entra no arquivo e no log.
 """
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -680,7 +681,9 @@ class AdbAuthorization:
             self._pending = None
         except OSError as exc:
             self._pending = record
-            temporary.unlink(missing_ok=True)  # a troca falhou: não deixa o `.tmp` para trás
+            # A troca falhou: não deixa o `.tmp` para trás. Erro de limpeza não troca o original.
+            with contextlib.suppress(OSError):
+                temporary.unlink(missing_ok=True)
             # Sem disco o estado fica só na memória: o agente segue, mas não lembra ao reiniciar.
             _log.warning(
                 "não consegui gravar o estado da permissão do ADB (%s)", type(exc).__name__
