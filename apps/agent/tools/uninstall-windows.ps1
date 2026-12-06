@@ -1,10 +1,15 @@
 # Desinstalador do UniOver Agent (Aplicativos instalados do Windows). Somente ASCII.
-# Sem janela de pergunta: a pasta de dados (configuracao e pareamento) so e apagada com -ForceRemoveFolder.
-# Codigos de saida: 0 concluido; 2 pasta recusada pela trava de caminho (nada foi apagado).
+# Pergunta Sim/Nao do Windows antes de remover (padrao Nao) e aviso ao terminar. -NoDialogs roda sem janelas.
+# A pasta de dados (configuracao e pareamento) so e apagada com -ForceRemoveFolder.
+# Codigos de saida: 0 concluido; 1 falha inesperada; 2 pasta recusada pela trava de caminho (nada foi apagado);
+# 3 a pessoa respondeu Nao (nada foi apagado).
 [CmdletBinding()]
 param(
     [string]$InstallDir,
     [switch]$ForceRemoveFolder,
+    [switch]$NoDialogs,
+    [switch]$DeclineQuestion,
+    [string]$LogPath = (Join-Path $env:TEMP 'uniover-desinstalacao.log'),
     [string]$CredentialService = 'uniover-agent',
     [string]$UninstallKeyName = 'UniOver',
     [string]$UninstallKeyRoot = 'Software\Microsoft\Windows\CurrentVersion\Uninstall',
@@ -17,6 +22,32 @@ $ProgressPreference = 'SilentlyContinue'
 # Itens que o UniOver cria na pasta de instalacao. So estes saem, um a um; qualquer outra coisa fica.
 $OwnedItems = @('app', 'app.previous', 'app.staging', 'runtime', 'config', 'logs', 'web', 'venv', 'agent-src',
     'launcher.ps1', 'launcher.vbs', 'run-agent.ps1', 'run-agent.fallback.ps1', 'location.txt', 'README.txt')
+
+function Expand-Text([string]$Text) {
+    # Textos das janelas ficam em ASCII no arquivo: \uXXXX vira o caractere e \n vira quebra de linha.
+    $text = [regex]::Replace($Text, '[\x5c]u([0-9a-fA-F]{4})', { param($m) [string][char][Convert]::ToInt32($m.Groups[1].Value, 16) })
+    return $text.Replace('\n', "`n")
+}
+
+function Say([string]$Message) {
+    Write-Host $Message
+    try { Add-Content -LiteralPath $LogPath -Value ((Get-Date -Format 's') + ' ' + $Message) -Encoding UTF8 } catch { }
+}
+
+function Show-Box([string]$Text, [uint32]$Flags, [string]$Kind) {
+    # Devolve 6 (Sim), 7 (Nao) ou 1 (OK). Com -NoDialogs nada aparece: o texto sai na saida padrao.
+    $title = Expand-Text 'Desinstalar o UniOver'
+    $body = Expand-Text $Text
+    if ($NoDialogs) {
+        Write-Host ($Kind + ': ' + $body)
+        if ($Kind -eq 'PERGUNTA') { if ($DeclineQuestion) { return 7 } else { return 6 } }
+        return 1
+    }
+    if (-not ('UniOverUninstall.Native' -as [type])) {
+        Add-Type -Namespace UniOverUninstall -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern int MessageBoxW(System.IntPtr hWnd, string text, string caption, uint type);'
+    }
+    return [UniOverUninstall.Native]::MessageBoxW([System.IntPtr]::Zero, $body, $title, $Flags)
+}
 
 function Get-FullPath([string]$Path) {
     return [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
@@ -85,7 +116,7 @@ function Remove-OwnedTree([string]$Path, [string]$Root) {
 }
 
 function Remove-OwnedItems([string]$Folder) {
-    Write-Host "Removendo itens do UniOver em: $Folder"
+    Say "Removendo itens do UniOver em: $Folder"
     foreach ($name in $OwnedItems) {
         $path = Join-Path $Folder $name
         if (Test-Path -LiteralPath $path) { Remove-OwnedTree $path $Folder }
@@ -94,7 +125,7 @@ function Remove-OwnedItems([string]$Folder) {
     if (-not (Get-ChildItem -LiteralPath $Folder -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
         Remove-Item -LiteralPath $Folder -Force -ErrorAction SilentlyContinue
     } else {
-        Write-Host "A pasta tem outros arquivos e foi mantida: $Folder"
+        Say "A pasta tem outros arquivos e foi mantida: $Folder"
     }
 }
 
@@ -170,7 +201,7 @@ function Remove-OwnedShortcuts([string[]]$Labels, [string[]]$Bases) {
                 Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
                 if ($folder -eq $startup) { Remove-StartupApproval ($label + '.lnk') }
             } else {
-                Write-Host "Atalho mantido (nao aponta para o UniOver): $path"
+                Say "Atalho mantido (nao aponta para o UniOver): $path"
             }
         }
     }
@@ -190,6 +221,12 @@ function Remove-AgentCredentials([string]$Service) {
 }
 
 function Invoke-Uninstall {
+    # Sim/Nao (0x4), icone de pergunta (0x20), botao padrao Nao (0x100), em primeiro plano e por cima (0x50000).
+    $answer = Show-Box 'Deseja remover o UniOver deste computador?\n\nO programa, o atalho e o in\u00edcio autom\u00e1tico ser\u00e3o removidos.' 0x50124 'PERGUNTA'
+    if ($answer -ne 6) {
+        Say 'Remocao cancelada pela pessoa, nada foi apagado.'
+        return 3
+    }
     $anchor = Join-Path $env:LOCALAPPDATA 'UniOver'
     $base = $anchor
     if ($InstallDir) {
@@ -204,10 +241,11 @@ function Invoke-Uninstall {
         $base = Assert-SafeBase $base
         $anchor = Assert-SafeBase $anchor
     } catch {
-        Write-Host "Desinstalacao recusada, nada foi apagado: $($_.Exception.Message)"
+        Say "Desinstalacao recusada, nada foi apagado: $($_.Exception.Message)"
+        try { [void](Show-Box ('Nada foi apagado. A pasta de instala\u00e7\u00e3o n\u00e3o foi aceita como segura.\n\nDetalhes em: ' + $LogPath) 0x50010 'AVISO') } catch { }
         return 2
     }
-    Write-Host "Pasta de instalacao: $base"
+    Say "Pasta de instalacao: $base"
     $names = Get-StartupNames $base
     $taskNames = @($names.scheduled_task_name, 'UniOver', 'UniOver agente') | Select-Object -Unique
     foreach ($task in $taskNames) {
@@ -235,10 +273,19 @@ function Invoke-Uninstall {
             $path = Join-Path $anchor $name
             if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-OwnedTree $path $anchor }
         }
-        Write-Host "Configuracao e pareamento mantidos em $base. Rode com -ForceRemoveFolder para apagar tambem."
+        Say "Configuracao e pareamento mantidos em $base. Rode com -ForceRemoveFolder para apagar tambem."
     }
-    Write-Host 'O UniOver foi removido deste computador.'
+    Say 'O UniOver foi removido deste computador.'
+    [void](Show-Box 'O UniOver foi removido deste computador.\n\nPara tirar este PC da lista do app, remova-o em Ajustes > Dispositivos.' 0x50040 'AVISO')
     return 0
 }
 
-exit (Invoke-Uninstall)
+function Invoke-Guarded {
+    try { return (Invoke-Uninstall) } catch {
+        Say "Falha inesperada: $($_.Exception.Message)"
+        [void](Show-Box ('N\u00e3o foi poss\u00edvel concluir a remo\u00e7\u00e3o do UniOver. Nada mais foi apagado al\u00e9m do que j\u00e1 estava removido.\n\nDetalhes em: ' + $LogPath) 0x50010 'AVISO')
+        return 1
+    }
+}
+
+exit (Invoke-Guarded)
