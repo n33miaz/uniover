@@ -1,6 +1,7 @@
 """Casos de borda da arrumação da pasta de instalação (`adapters/housekeeping.py`)."""
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -264,7 +265,7 @@ def test_a_removal_that_fails_is_not_reported_and_is_retried_next_time(
         def locked(path: object) -> None:
             raise PermissionError("em uso")
 
-        patch.setattr(housekeeping.shutil, "rmtree", locked)
+        patch.setattr(shutil, "rmtree", locked)
         assert housekeeping.tidy(tmp_path, now=NOW) == []
     assert leftover.exists()
     assert housekeeping.tidy(tmp_path, now=NOW) == ["resto de uma atualização que não terminou"]
