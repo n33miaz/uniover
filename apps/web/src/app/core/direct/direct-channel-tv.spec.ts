@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PcAvailability, type PcStatus } from '../modules/pc-availability';
 import {
+  DIRECT_BACKOFF_MS,
   DIRECT_TV_MAX_RTT_MS,
   DirectChannel,
   DirectNotSent,
@@ -814,6 +815,45 @@ describe('DirectChannel demand left after the PC screen closes', () => {
       expect(signaling.offer.mock.calls[1]![1]).toEqual({ scopes: ['tv'], tvId: 'tv-1' });
       expect(channel.pcOfferRefusal()).toBeNull();
       await finishOpening(channel, connections, 1);
+    } finally {
+      channel.stop('tv');
+    }
+  });
+
+  it('opens for the TV at once when the PC screen closes during a forbidden joint offer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { channel, signaling, connections, pc } = setup();
+    let refuse: (error: unknown) => void = () => undefined;
+    signaling.offer.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    channel.start('pc');
+    channel.start('tv');
+    pc.set(pcStatus());
+    channel.setTvTarget(tvTarget());
+    try {
+      // A oferta conjunta (pc + tv) fica no ar até o teste decidir.
+      await vi.advanceTimersByTimeAsync(10);
+      expect(signaling.offer).toHaveBeenCalledTimes(1);
+      expect(signaling.offer.mock.calls[0]![1]).toEqual({ scopes: ['pc', 'tv'], tvId: 'tv-1' });
+
+      // A tela do PC fecha durante a negociação e só então a API recusa o PC (403 `pc-direct-forbidden`).
+      channel.stop('pc');
+      refuse(refusal('pc-direct-forbidden'));
+
+      // A recusa era do PC: a TV que sobrou abre bem antes do primeiro recuo, e a recusa não fica na tela que já fechou.
+      await vi.advanceTimersByTimeAsync(DIRECT_BACKOFF_MS[0]! / 10);
+      expect(signaling.offer).toHaveBeenCalledTimes(2);
+      expect(signaling.offer.mock.calls[1]![1]).toEqual({ scopes: ['tv'], tvId: 'tv-1' });
+      expect(channel.pcOfferRefusal()).toBeNull();
+      await finishOpening(channel, connections, 1);
+
+      // Nada volta a pedir o PC sozinho.
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(signaling.offer).toHaveBeenCalledTimes(2);
     } finally {
       channel.stop('tv');
     }

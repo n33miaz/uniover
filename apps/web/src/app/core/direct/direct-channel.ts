@@ -750,8 +750,6 @@ export class DirectChannel {
       this.retryPending = true;
       return;
     }
-    this.suspended = false;
-    this.revoked = false;
     this.refused = false;
     this.attempts = 0;
     this.clearBackoff();
@@ -1008,12 +1006,15 @@ export class DirectChannel {
       if (isDirectRevoked(error) || (refusal === 'forbidden' && !desired.has('pc'))) {
         this.markRevoked();
       }
-      const refused = refusal === 'forbidden' && desired.has('pc') && this.owners.has('pc');
+      const pcForbidden = refusal === 'forbidden' && desired.has('pc');
+      const refused = pcForbidden && this.owners.has('pc');
       // O teardown zera o pedido de nova tentativa; uma aprovação que chegou durante a negociação não pode se perder.
       if (link !== null && this.link === link) this.teardown('failed', { keepRetry: true });
+      // Um `forbidden` do PC cuja tela fechou durante a oferta não arma o recuo: a recusa era do PC, não da TV que sobrou, e
+      // o `finally` reavalia na hora só o escopo que ainda resta.
       if (refused) {
         this.refused = true;
-      } else {
+      } else if (!pcForbidden) {
         this.scheduleRetry();
       }
     } finally {
