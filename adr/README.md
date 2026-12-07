@@ -48,3 +48,4 @@ que o código é como é, sem precisar adivinhar.
 | [0029](0029-uso-do-canal-da-tv-por-evento-e-nightly-antes-da-versao.md) | Uso do canal da TV por evento e Nightly antes da versão | Aceito |
 | [0030](0030-reinstalacao-do-agente-no-mesmo-pc.md) | Reinstalação do agente no mesmo PC assume as TVs do antigo | Aceito (fatia da API implementada na `develop`, com a fatia do agente e da web ainda pendente) |
 | [0032](0032-internet-da-tv-pelo-hotspot-do-pc.md) | Internet da TV pelo hotspot móvel do PC | Proposto |
+| [0033](0033-controle-e-tela-no-desktop-seguro.md) | Controle e tela do PC no desktop seguro (tela de bloqueio, UAC e Ctrl+Alt+Del) | Proposto |
