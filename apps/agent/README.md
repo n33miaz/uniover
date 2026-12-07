@@ -1506,7 +1506,7 @@ Decisão e modelo de ameaça no [ADR 0033](../../adr/0033-controle-e-tela-no-des
 - **Parâmetro:** `secure_desktop_helper = false` no `agent.toml` desliga o uso da ponte sem tirar o serviço.
 - **Limites:** funciona com a sessão aberta (bloqueada); depois de um reinício, antes do primeiro logon, não. Se o
   Windows exigir Ctrl+Alt+Del antes da senha, ele precisa ser apertado no teclado do PC.
-- **Teste manual:** `powershell -NoProfile -File tools\test-secure-desktop.ps1` confere o serviço, o ajudante, o
+- **Teste manual:** `powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-secure-desktop.ps1` confere o serviço, o ajudante, o
   pipe e o segredo, imprime o roteiro (Win+L, UAC, Ctrl+Alt+Del) e, num PowerShell de administrador, o fim dos
   logs de auditoria em `%ProgramData%\UniOver\desktop\logs`.
 

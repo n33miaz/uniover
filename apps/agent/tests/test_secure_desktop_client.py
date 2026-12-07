@@ -312,3 +312,59 @@ def test_serve_closes_on_garbage_and_releases_slot() -> None:
     assert channel.closed
     assert slots.acquire(blocking=False)
     assert session.audit.rejected == {"protocol": 1}
+
+
+class FlakyDesktop(FakeDesktop):
+    """Falha as primeiras `failures` capturas, como numa troca de desktop ou num pico de pedidos."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__("Winlogon")
+        self.failures = failures
+
+    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+        if self.failures > 0:
+            self.failures -= 1
+            raise OSError("grab failed")
+        return super().grab(request)
+
+
+def test_capture_secure_retries_a_transient_rejection_instead_of_locking() -> None:
+    from uniover_agent.adapters.pc_screen_worker import FrameRequest, _capture_secure  # noqa: PLC0415
+
+    request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
+    client = _client(FlakyDesktop(1))
+    pauses: list[float] = []
+    shot = _capture_secure(request, None, lambda: client, pauses.append)
+    assert (shot.width, shot.height) == (8, 4)
+    assert len(pauses) == 1
+
+
+def test_capture_secure_locks_after_repeated_rejections() -> None:
+    from uniover_agent.adapters.pc_screen_worker import (  # noqa: PLC0415
+        SECURE_CAPTURE_RETRIES,
+        DesktopLockedError,
+        FrameRequest,
+        _capture_secure,
+    )
+
+    request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
+    client = _client(FlakyDesktop(SECURE_CAPTURE_RETRIES + 1))
+    pauses: list[float] = []
+    with pytest.raises(DesktopLockedError):
+        _capture_secure(request, None, lambda: client, pauses.append)
+    assert len(pauses) == SECURE_CAPTURE_RETRIES
+
+
+def test_client_capture_reports_rate_limit_as_busy() -> None:
+    clock = lambda: 0.0  # noqa: E731
+    session = BrokerSession(
+        SECRET,
+        FakeDesktop(),
+        AuditCounters(),
+        RateLimiter(1e6, 1e6, clock),
+        RateLimiter(1.0, 1.0, clock),
+    )
+    client = bridge.BrokerClient(lambda: (LoopChannel(session), SECRET))
+    assert client.capture((0, 0, 4, 2)) is not None
+    with pytest.raises(bridge.BrokerBusyError):
+        client.capture((0, 0, 4, 2))

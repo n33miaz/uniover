@@ -11,6 +11,7 @@ import ctypes
 import subprocess
 import sys
 import threading
+import time
 from typing import Any
 
 import pytest
@@ -146,3 +147,78 @@ def test_drop_privileges_removes_held_ones_and_skips_missing() -> None:
     first, second = done.stdout.strip().splitlines()
     assert first == "['SeTimeZonePrivilege']"
     assert second == "[]"
+
+
+class _SecureLooking:
+    """Reports a secure desktop name but captures for real through the desktop thread."""
+
+    def __init__(self, worker: Any) -> None:
+        self.worker = worker
+
+    def current(self) -> str:
+        return "Winlogon"
+
+    def send(self, _events: Any) -> int:
+        return 0
+
+    def grab(self, request: Any) -> tuple[int, int, bytes]:
+        return self.worker.grab(request)
+
+
+def test_client_and_helper_talk_over_the_real_pipe(monkeypatch: pytest.MonkeyPatch) -> None:
+    from uniover_agent.adapters.secure_desktop_client import BrokerClient  # noqa: PLC0415
+    from uniover_agent.composition.secure_desktop import _serve  # noqa: PLC0415
+    from uniover_agent.core.pc.secure_desktop import (  # noqa: PLC0415
+        SECRET_BYTES,
+        AuditCounters,
+        BrokerSession,
+        RateLimiter,
+    )
+
+    sid = _own_sid()
+    session = win.own_session()
+    real_sddl = win.pipe_sddl
+    # A normal user cannot make SYSTEM the owner: own the pipe and accept our SID as "SYSTEM".
+    monkeypatch.setattr(
+        win, "pipe_sddl", lambda user: real_sddl(user).replace("O:SYG:SY", f"O:{sid}G:{sid}")
+    )
+    monkeypatch.setattr(win, "SYSTEM_SID", sid)
+    try:
+        server = win.create_pipe(session, sid, first=True)
+    except OSError:
+        pytest.skip("secure desktop pipe already exists in this session")
+    secret = b"\x11" * SECRET_BYTES
+    tracker = DesktopTracker(win.Win32DesktopApi())
+    worker = win.DesktopWorker(tracker, lambda _events: 0, win.grab_rgb)
+    clock = time.monotonic
+    broker = BrokerSession(
+        secret,
+        _SecureLooking(worker),
+        AuditCounters(),
+        RateLimiter(100.0, 100.0, clock),
+        RateLimiter(10.0, 10.0, clock),
+    )
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+
+    def serve() -> None:
+        win.accept(server)
+        _serve(win.PipeChannel(server), broker, threading.Lock(), slots)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    client = BrokerClient(lambda: (win.open_client(session, 500), secret))
+    try:
+        if worker.current() is None:
+            pytest.skip("no interactive input desktop (service session)")
+        assert (client.desktop() or "").lower() == "winlogon"
+        shot = client.capture((0, 0, 4, 3))
+        assert shot is not None
+        assert shot[:2] == (4, 3)
+        assert len(shot[2]) == 4 * 3 * 3
+        assert broker.audit.captures == 1
+    finally:
+        if client._channel is not None:
+            client._channel.close()
+        thread.join(timeout=5)
+        worker.close()

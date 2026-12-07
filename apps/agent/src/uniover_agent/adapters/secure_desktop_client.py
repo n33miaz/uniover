@@ -16,6 +16,8 @@ from collections.abc import Callable, Sequence
 from typing import Any, Final, Protocol
 
 from uniover_agent.core.pc.secure_desktop import (
+    ERROR_FAILED,
+    ERROR_RATE,
     PROTOCOL_VERSION,
     InputEvent,
     ProtocolError,
@@ -33,6 +35,11 @@ ENV_FLAG: Final = "UNIOVER_SECURE_DESKTOP_HELPER"
 RETRY_SECONDS: Final = 5.0
 STATE_CACHE_SECONDS: Final = 1.0
 CONNECT_TIMEOUT_MS: Final = 500
+TRANSIENT_ERRORS: Final = frozenset({ERROR_RATE, ERROR_FAILED})
+
+
+class BrokerBusyError(RuntimeError):
+    """O ajudante respondeu, mas recusou este pedido por ora (limite de taxa ou captura falha)."""
 
 
 def enabled(environ: dict[str, str] | None = None) -> bool:
@@ -167,7 +174,11 @@ class BrokerClient:
 
     def capture(self, bbox: tuple[int, int, int, int]) -> tuple[int, int, bytes] | None:
         answer = self._ask(capture_message(bbox))
-        if answer is None or not answer[0].get("ok"):
+        if answer is None:
+            return None
+        if not answer[0].get("ok"):
+            if answer[0].get("error") in TRANSIENT_ERRORS:
+                raise BrokerBusyError(str(answer[0].get("error")))
             return None
         width, height = answer[0].get("w"), answer[0].get("h")
         if not isinstance(width, int) or not isinstance(height, int):
