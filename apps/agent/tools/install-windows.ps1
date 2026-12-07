@@ -10,7 +10,7 @@ param(
     # Pasta onde o UniOver fica guardado (sem isto, uma janela pergunta na primeira instalacao; numa reinstalacao a
     # pasta que ja existe e mantida).
     [string]$InstallDir,
-    # Servico do desktop seguro (controle e tela na tela de bloqueio, UAC e Ctrl+Alt+Del; ADR 0027): pede administrador
+    # Servico do desktop seguro (controle e tela na tela de bloqueio, UAC e Ctrl+Alt+Del; ADR 0033): pede administrador
     # uma vez depois do pareamento. Recusado, a instalacao segue sem ele.
     [ValidateSet('on', 'off')][string]$SecureDesktop = 'on',
     [switch]$Uninstall
@@ -1148,6 +1148,7 @@ function Invoke-AutomaticInstall {
 
     # 1b. Controle na tela de bloqueio: um pedido de administrador (UAC). Recusado ou com erro, segue sem ele.
     if ($SecureDesktop -eq 'on') {
+        Show-Step 'phone' 'Para o controle funcionar tamb&eacute;m na tela de bloqueio, o Windows vai pedir permiss&atilde;o de administrador.'
         & $uv run --project $source --no-dev uniover-agent secure-desktop install
         Write-InstallLog "secure-desktop install terminou com codigo $LASTEXITCODE"
     }

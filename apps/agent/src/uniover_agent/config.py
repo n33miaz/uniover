@@ -215,7 +215,7 @@ class Settings(BaseSettings):
     # dono): quem usa ainda precisa da permissão do módulo e só controla o próprio PC. Desliga
     # neste PC com `uniover-agent pc-control off`; desligado, nem declara a capacidade.
     pc_control: bool = True
-    # Tela de bloqueio, UAC e Ctrl+Alt+Del (ADR 0027): com o serviço `UniOverDesktop` instalado,
+    # Tela de bloqueio, UAC e Ctrl+Alt+Del (ADR 0033): com o serviço `UniOverDesktop` instalado,
     # a entrada e a tela que o Windows recusa ao agente passam pelo ajudante do serviço. Sem o
     # serviço, nada muda. Desligado, este usuário nunca fala com o ajudante.
     secure_desktop_helper: bool = True

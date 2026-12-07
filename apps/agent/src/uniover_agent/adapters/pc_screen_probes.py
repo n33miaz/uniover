@@ -35,7 +35,7 @@ def read_state() -> str:
 
 
 def secure_state(client: Callable[[], Any] | None = None) -> str:
-    """Desktop seguro: com o ajudante do serviço (ADR 0027) vendo um desktop que não é o do usuário,
+    """Desktop seguro: com o ajudante do serviço (ADR 0033) vendo um desktop que não é o do usuário,
     a tela segue normal (o quadro vem dele); sem ajudante, bloqueado como antes."""
     from uniover_agent.adapters import secure_desktop_client  # noqa: PLC0415
 

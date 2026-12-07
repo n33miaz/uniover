@@ -1,4 +1,4 @@
-r"""Ponte para o desktop seguro (ADR 0027): protocolo, regras do ajudante e do serviço, sem Win32.
+r"""Ponte para o desktop seguro (ADR 0033): protocolo, regras do ajudante e do serviço, sem Win32.
 
 O serviço `UniOverDesktop` (LocalSystem) mantém um ajudante na sessão do console, no desktop de
 entrada. O agente do usuário fala com ele por um pipe local (`\\.\pipe\UniOverDesktop-<sessão>`) só

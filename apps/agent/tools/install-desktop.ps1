@@ -1,4 +1,4 @@
-# Instala ou remove o servico do desktop seguro do UniOver (UniOverDesktop, ADR 0027). Roda com elevacao (UAC), oculto,
+# Instala ou remove o servico do desktop seguro do UniOver (UniOverDesktop, ADR 0033). Roda com elevacao (UAC), oculto,
 # chamado por `uniover-agent secure-desktop install|uninstall`; nunca pede nada na tela.
 #
 # Reaproveita install-presence.ps1 (mesmas conferencias de origem, Python proprio em %ProgramFiles%, ACLs protegidas,

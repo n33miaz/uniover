@@ -756,7 +756,7 @@ def hotspot_probe(settings: Settings, platform: str = sys.platform) -> HotspotPr
 
 
 def _windows_pc_input(settings: Settings) -> WindowsPcInput:
-    """O mouse e o teclado do Windows com a ponte do desktop seguro (ADR 0027), se ligada. O
+    """O mouse e o teclado do Windows com a ponte do desktop seguro (ADR 0033), se ligada. O
     processo da tela herda a escolha pela variável de ambiente."""
     import os  # noqa: PLC0415
 

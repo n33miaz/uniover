@@ -1,0 +1,148 @@
+"""Smoke tests of the Win32 side of the secure desktop bridge, run as a normal user.
+
+Nothing here sends input or needs elevation: they check that the descriptors parse, that the
+client refuses a pipe not owned by SYSTEM (squatting), that the server reads the peer facts the
+helper relies on, that one framed message crosses a real pipe and that the desktop thread and
+the capture work on the user desktop."""
+
+from __future__ import annotations
+
+import ctypes
+import subprocess
+import sys
+import threading
+from typing import Any
+
+import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Win32 only")
+
+if sys.platform == "win32":
+    from uniover_agent.adapters import secure_desktop_windows as win
+    from uniover_agent.core.pc.secure_desktop import (
+        INTEGRITY_MEDIUM,
+        CaptureRequest,
+        DesktopTracker,
+        encode_message,
+        peer_refusal,
+        read_message,
+    )
+
+
+def _own_sid() -> str:
+    token = win.HANDLE()
+    assert win._advapi32.OpenProcessToken(
+        win._kernel32.GetCurrentProcess(), win._TOKEN_QUERY, ctypes.byref(token)
+    )
+    try:
+        return win.token_user_sid(token)
+    finally:
+        win._kernel32.CloseHandle(token)
+
+
+def _parses(sddl: str) -> bool:
+    descriptor = ctypes.c_void_p()
+    ok = win._advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl, 1, ctypes.byref(descriptor), None
+    )
+    if ok:
+        win._kernel32.LocalFree(descriptor)
+    return bool(ok)
+
+
+def _plain_pipe(name: str) -> int:
+    handle = win._kernel32.CreateNamedPipeW(
+        name,
+        win._PIPE_ACCESS_DUPLEX | win._FIRST_PIPE_INSTANCE,
+        win._PIPE_REJECT_REMOTE,
+        1,
+        64 * 1024,
+        64 * 1024,
+        0,
+        None,
+    )
+    if handle == win.INVALID_HANDLE or not handle:
+        pytest.skip(f"pipe name in use: {name}")
+    return int(handle)
+
+
+def _raw_client(name: str) -> Any:
+    handle = win._kernel32.CreateFileW(
+        name, win.PIPE_CLIENT_ACCESS, 0, None, win._OPEN_EXISTING, 0, None
+    )
+    assert handle not in (None, 0, win.INVALID_HANDLE)
+    return win.PipeChannel(int(handle))
+
+
+def test_descriptors_parse_for_the_current_user() -> None:
+    sid = _own_sid()
+    assert _parses(win.pipe_sddl(sid))
+    assert _parses(win.secret_sddl(sid))
+
+
+def test_client_refuses_a_pipe_not_owned_by_system() -> None:
+    server = _plain_pipe(win.pipe_name(win.own_session()))
+    try:
+        with pytest.raises(PermissionError):
+            win.open_client(win.own_session(), timeout_ms=200)
+    finally:
+        win._kernel32.CloseHandle(server)
+
+
+def test_server_reads_peer_facts_and_a_message_crosses_the_pipe() -> None:
+    name = rf"\\.\pipe\UniOverDesktopTest-{win.own_session()}-{threading.get_ident()}"
+    server = _plain_pipe(name)
+    client = _raw_client(name)
+    try:
+        win.accept(server)
+        facts = win.client_facts(server)
+        sid = _own_sid()
+        assert facts.session == win.own_session()
+        assert facts.user_sid == sid
+        assert facts.integrity is not None
+        assert facts.integrity >= INTEGRITY_MEDIUM
+        refusal = peer_refusal(
+            client_session=facts.session,
+            client_sid=facts.user_sid,
+            client_integrity=facts.integrity,
+            session=win.own_session(),
+            user_sid=sid,
+        )
+        assert refusal is None
+        client.write(encode_message({"op": "state"}, b"abc"))
+        header, body = read_message(win.PipeChannel(server).read_exact)
+        assert header == {"op": "state"}
+        assert body == b"abc"
+    finally:
+        client.close()
+        win._kernel32.CloseHandle(server)
+
+
+def test_desktop_thread_sees_the_user_desktop_and_captures() -> None:
+    tracker = DesktopTracker(win.Win32DesktopApi())
+    worker = win.DesktopWorker(tracker, lambda _events: 0, win.grab_rgb)
+    try:
+        current = worker.current()
+        if current is None:
+            pytest.skip("no interactive input desktop (service session)")
+        assert current == "Default"
+        width, height, data = worker.grab(CaptureRequest(0, 0, 4, 3))
+        assert (width, height) == (4, 3)
+        assert len(data) == 4 * 3 * 3
+    finally:
+        worker.close()
+
+
+def test_drop_privileges_removes_held_ones_and_skips_missing() -> None:
+    # In a child process: a removed privilege never comes back for that process.
+    code = (
+        "from uniover_agent.adapters import secure_desktop_windows as w;"
+        "print(w.drop_privileges(['SeTimeZonePrivilege', 'SeTcbPrivilege', 'SeNoSuchPrivilege']));"
+        "print(w.drop_privileges(['SeTimeZonePrivilege']))"
+    )
+    done = subprocess.run(  # noqa: S603 - fixed code, current interpreter
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=True
+    )
+    first, second = done.stdout.strip().splitlines()
+    assert first == "['SeTimeZonePrivilege']"
+    assert second == "[]"

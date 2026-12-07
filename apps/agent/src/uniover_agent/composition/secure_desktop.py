@@ -1,4 +1,4 @@
-r"""Montagem do serviço do desktop seguro (ADR 0027) e dos comandos que o instalam e tiram.
+r"""Montagem do serviço do desktop seguro (ADR 0033) e dos comandos que o instalam e tiram.
 
 - `desktop-service`: o serviço `UniOverDesktop` (LocalSystem). Só mantém um ajudante vivo na sessão
   do console; não abre rede, não lê a pasta do usuário, não recebe comandos.
@@ -155,6 +155,9 @@ def run_helper(session: int, user_sid: str, *, limits: BrokerLimits | None = Non
     with contextlib.suppress(Exception):
         # Pixels físicos: o recorte pedido pelo agente já vem em pixels físicos.
         ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    # O ajudante só usa o desktop: o que o serviço precisa para lançá-lo sai do token já aqui.
+    removed = win.drop_privileges(SERVICE_PRIVILEGES)
+    _log.info("privilégios removidos do ajudante: %s", ", ".join(removed) or "nenhum")
     secret = win.write_secret(session, user_sid)
     worker = win.DesktopWorker(DesktopTracker(win.Win32DesktopApi()), win.send_events, win.grab_rgb)
     chosen = limits or BrokerLimits()
@@ -176,8 +179,9 @@ def run_helper(session: int, user_sid: str, *, limits: BrokerLimits | None = Non
         try:
             win.accept(listening)
         except OSError:
-            win.PipeChannel(listening).close()
-            listening = win.create_pipe(session, user_sid, first=True)
+            broken = listening
+            listening = win.create_pipe(session, user_sid, first=False)
+            win.PipeChannel(broken).close()
             continue
         accepted = listening
         # A próxima instância nasce antes de qualquer outra fechar: o nome do pipe nunca fica livre

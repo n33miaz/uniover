@@ -154,19 +154,22 @@ function Get-CredentialService([string]$Base, [string]$Default) {
 }
 
 function Remove-SecureDesktopService([string]$Base) {
-    # O servico do desktop seguro (ADR 0027) e do sistema: tira-lo pede administrador uma vez. Recusado ou ausente, o
-    # resto da desinstalacao segue; `uniover-agent secure-desktop uninstall` tira depois.
+    # O servico do desktop seguro (ADR 0033) e do sistema: tira-lo pede administrador uma vez. Quem pede e o proprio
+    # agente (`secure-desktop uninstall`), que confere o script antes do UAC. Recusado, sem dialogos ou sem o agente, o
+    # resto da desinstalacao segue e o servico fica; `uniover-agent secure-desktop uninstall` tira depois.
     if (-not (Get-Service -Name 'UniOverDesktop' -ErrorAction SilentlyContinue)) { return }
-    $script = Join-Path $Base 'app\tools\install-desktop.ps1'
-    if (-not (Test-Path -LiteralPath $script)) { Say 'Servico da tela de bloqueio mantido: script de remocao nao achado.'; return }
-    $powershell = Join-Path $PSHOME 'powershell.exe'
+    if ($NoDialogs) { Say 'Servico da tela de bloqueio mantido: remover pede o UAC (rode uniover-agent secure-desktop uninstall).'; return }
+    $python = Join-Path $Base 'runtime\venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $python)) { Say 'Servico da tela de bloqueio mantido: agente nao achado.'; return }
     try {
-        $process = Start-Process -FilePath $powershell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList @(
-            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $script + '"'), '-Action', 'uninstall')
-        Say "Servico da tela de bloqueio removido (codigo $($process.ExitCode))."
+        & $python -I -m uniover_agent.main secure-desktop uninstall | Out-Null
+        $code = $LASTEXITCODE
     } catch {
-        Say 'Servico da tela de bloqueio mantido: permissao recusada.'
+        $code = -1
     }
+    if ($code -eq 0) { Say 'Servico da tela de bloqueio removido.' }
+    elseif ($code -eq 9) { Say 'Servico da tela de bloqueio mantido: permissao recusada.' }
+    else { Say "Servico da tela de bloqueio mantido (codigo $code)." }
 }
 
 function Stop-InstalledProcesses([string]$Base) {

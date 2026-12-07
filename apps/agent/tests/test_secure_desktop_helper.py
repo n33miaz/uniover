@@ -1,0 +1,104 @@
+"""The helper loop with a fake Win32 side: privilege drop first, pipe name never left free."""
+
+from __future__ import annotations
+
+import sys
+import types
+from collections.abc import Sequence
+from typing import Any
+
+import pytest
+
+from uniover_agent import adapters
+from uniover_agent.composition import secure_desktop
+from uniover_agent.composition.system import EXIT_FAILURE
+
+
+class _HaltError(Exception):
+    pass
+
+
+class _FakeWin(types.ModuleType):
+    HELPER_LOG = "helper.log"
+    PIPE_INSTANCES = 4
+
+    def __init__(self, *, create_limit: int) -> None:
+        super().__init__("fake_secure_desktop_windows")
+        self.calls: list[Any] = []
+        self._creates = 0
+        self._accepts = 0
+        self._limit = create_limit
+
+    def own_session(self) -> int:
+        return 1
+
+    def drop_privileges(self, names: Sequence[str]) -> list[str]:
+        self.calls.append(("drop", tuple(names)))
+        return list(names)
+
+    def write_secret(self, session: int, user_sid: str) -> bytes:
+        self.calls.append("secret")
+        return b"s" * 32
+
+    def Win32DesktopApi(self) -> object:  # noqa: N802 - mirrors the adapter class name
+        return object()
+
+    def DesktopWorker(self, *_args: object) -> object:  # noqa: N802 - mirrors the adapter class name
+        return object()
+
+    def send_events(self, _events: object) -> int:
+        return 0
+
+    def grab_rgb(self, _request: object) -> tuple[int, int, bytes]:
+        return 0, 0, b""
+
+    def create_pipe(self, session: int, user_sid: str, *, first: bool) -> int:
+        if self._creates >= self._limit:
+            raise _HaltError
+        handle = 100 + self._creates
+        self._creates += 1
+        self.calls.append(("create", handle, first))
+        return handle
+
+    def accept(self, handle: int) -> None:
+        self._accepts += 1
+        self.calls.append(("accept", handle))
+        if self._accepts == 1:
+            raise OSError("broken instance")
+        raise _HaltError
+
+    def PipeChannel(self, handle: int) -> Any:  # noqa: N802 - mirrors the adapter class name
+        calls = self.calls
+        return types.SimpleNamespace(close=lambda: calls.append(("close", handle)))
+
+
+@pytest.fixture
+def fake_win(monkeypatch: pytest.MonkeyPatch) -> _FakeWin:
+    fake = _FakeWin(create_limit=5)
+    monkeypatch.setitem(sys.modules, "uniover_agent.adapters.secure_desktop_windows", fake)
+    monkeypatch.setattr(adapters, "secure_desktop_windows", fake, raising=False)
+    monkeypatch.setattr(secure_desktop, "_logging", lambda _name: None)
+    monkeypatch.setattr(secure_desktop, "ctypes", types.SimpleNamespace())
+    return fake
+
+
+def test_helper_drops_service_privileges_before_secret_and_pipe(fake_win: _FakeWin) -> None:
+    with pytest.raises(_HaltError):
+        secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001")
+    assert fake_win.calls[0] == ("drop", secure_desktop.SERVICE_PRIVILEGES)
+    assert fake_win.calls[1] == "secret"
+    assert fake_win.calls[2] == ("create", 100, True)
+
+
+def test_helper_replaces_a_broken_instance_before_closing_it(fake_win: _FakeWin) -> None:
+    with pytest.raises(_HaltError):
+        secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001")
+    replaced = fake_win.calls.index(("create", 101, False))
+    closed = fake_win.calls.index(("close", 100))
+    assert replaced < closed
+    assert ("create", 101, True) not in fake_win.calls
+
+
+def test_helper_refuses_another_session(fake_win: _FakeWin) -> None:
+    assert secure_desktop.run_helper(2, "S-1-5-21-1-2-3-1001") == EXIT_FAILURE
+    assert fake_win.calls == []

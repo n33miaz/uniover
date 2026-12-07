@@ -1,4 +1,4 @@
-r"""Win32 da ponte do desktop seguro (ADR 0027), por `ctypes`: o lado do serviço e do ajudante.
+r"""Win32 da ponte do desktop seguro (ADR 0033), por `ctypes`: o lado do serviço e do ajudante.
 
 - serviço (LocalSystem): acha a sessão do console e o usuário dela, lança o ajudante nessa sessão
   com uma cópia do próprio token (só a sessão muda) no desktop `winsta0\winlogon`, preso a um job
@@ -410,6 +410,7 @@ if sys.platform == "win32":
     _SE_KERNEL_OBJECT: Final = 6
     _OWNER_INFO: Final = 0x1
     _SE_PRIVILEGE_ENABLED: Final = 0x2
+    _SE_PRIVILEGE_REMOVED: Final = 0x4
 
     def _check(ok: object, what: str) -> None:
         if not ok:
@@ -501,6 +502,33 @@ if sys.platform == "win32":
                 )
         finally:
             _kernel32.CloseHandle(token)
+
+    def drop_privileges(names: Sequence[str]) -> list[str]:
+        """Tira os privilégios do token deste processo para sempre (não dá para religar)."""
+        token = HANDLE()
+        _check(
+            _advapi32.OpenProcessToken(
+                _kernel32.GetCurrentProcess(),
+                _TOKEN_ADJUST_PRIVILEGES | _TOKEN_QUERY,
+                ctypes.byref(token),
+            ),
+            "OpenProcessToken",
+        )
+        removed: list[str] = []
+        try:
+            for name in names:
+                privilege = _TokenPrivileges(1, _Luid(), _SE_PRIVILEGE_REMOVED)
+                if not _advapi32.LookupPrivilegeValueW(None, name, ctypes.byref(privilege.Luid)):
+                    continue
+                ok = _advapi32.AdjustTokenPrivileges(
+                    token, False, ctypes.byref(privilege), 0, None, None
+                )
+                # ERROR_NOT_ALL_ASSIGNED (1300): o token não tinha esse privilégio.
+                if ok and ctypes.get_last_error() == 0:
+                    removed.append(name)
+        finally:
+            _kernel32.CloseHandle(token)
+        return removed
 
     @dataclass
     class HelperProcess:

@@ -1,4 +1,4 @@
-"""O lado do agente do usuário na ponte do desktop seguro (ADR 0027).
+"""O lado do agente do usuário na ponte do desktop seguro (ADR 0033).
 
 Só entra em ação quando o Windows recusa a entrada ou a captura porque o desktop de entrada não é o
 do usuário. Sem o serviço (não instalado, parado, outra versão) tudo segue como antes: a recusa

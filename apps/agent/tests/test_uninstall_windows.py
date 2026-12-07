@@ -180,6 +180,16 @@ def test_the_script_never_prompts_and_never_deletes_blindly() -> None:
     assert not re.search(r"Remove-Item[^\n]*-Recurse", text)
 
 
+def test_the_secure_desktop_service_leaves_through_the_agent_checks() -> None:
+    text = UNINSTALL.read_text(encoding="ascii")
+    start = text.index("function Remove-SecureDesktopService")
+    body = text[start : text.index("\nfunction ", start + 1)]
+    # The agent checks the script ACLs before UAC; a raw RunAs of a user-writable script never.
+    assert "-Verb RunAs" not in body
+    assert "-m uniover_agent.main secure-desktop uninstall" in body
+    assert body.index("if ($NoDialogs)") < body.index("-m uniover_agent.main secure-desktop")
+
+
 def test_the_default_credential_service_is_the_one_the_keyring_store_uses() -> None:
     text = UNINSTALL.read_text(encoding="ascii")
     assert f"[string]$CredentialService = '{SERVICE}'" in text

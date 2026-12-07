@@ -225,7 +225,7 @@ def _capture_secure(
     client: Callable[[], Any] | None = None,
 ) -> Capture:
     """Tela de bloqueio, UAC ou Ctrl+Alt+Del: o quadro vem do ajudante do serviço do desktop seguro
-    (ADR 0027). Sem ele, `DesktopLockedError`, como antes."""
+    (ADR 0033). Sem ele, `DesktopLockedError`, como antes."""
     from uniover_agent.adapters import secure_desktop_client  # noqa: PLC0415
 
     broker = (client or secure_desktop_client.shared_client)()
