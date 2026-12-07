@@ -44,6 +44,12 @@ $ServiceName = 'UniOverPresence'
 $DisplayName = 'UniOver - presenca do PC'
 $Description = 'Informa ao UniOver que este PC esta ligado e se ha sessao aberta, mesmo antes do logon. Nao recebe comandos.'
 $ServiceAccount = 'NT AUTHORITY\LocalService'
+# O que muda de um servico do UniOver para outro (install-desktop.ps1 carrega este script e troca estes valores).
+$ServiceCommand = 'presence-service'
+$ServicePrivileges = 'SeChangeNotifyPrivilege'
+$PthName = 'uniover-presence.pth'
+$ImportCheck = 'uniover_agent.composition.presence'
+$InstallLogName = 'presence-install.log'
 $MaxTokenBytes = 4096
 $AdminsSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
 $SystemSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
@@ -485,14 +491,14 @@ function Install-Runtime {
         try { Remove-ProgramFolder (Join-Path $ProgramRoot $UvCopyFolder) } catch { Write-Log ('copia do uv ficou: ' + $_.Exception.Message) }
     }
     $purelib = (Invoke-Checked 'site-packages' $py @('-I', '-c', "import sysconfig; print(sysconfig.get_paths()['purelib'])")).Trim()
-    [IO.File]::WriteAllText((Join-Path $purelib 'uniover-presence.pth'), $app + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText((Join-Path $purelib $PthName), $app + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
     Invoke-Checked 'compileall' $py @('-I', '-m', 'compileall', '-q', $app) | Out-Null
-    Invoke-Checked 'importa o servico' $py @('-I', '-c', 'import uniover_agent.composition.presence') | Out-Null
+    Invoke-Checked 'importa o servico' $py @('-I', '-c', ('import ' + $ImportCheck)) | Out-Null
     return $py
 }
 
 function Register-PresenceService([string]$Python) {
-    $binary = '"' + $Python + '" -I -m uniover_agent.main presence-service'
+    $binary = '"' + $Python + '" -I -m uniover_agent.main ' + $ServiceCommand
     $existing = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'"
     if ($null -eq $existing) {
         $arguments = @{
@@ -514,7 +520,7 @@ function Register-PresenceService([string]$Python) {
     # Um erro pego pelo servico termina em SERVICE_STOPPED com codigo de saida diferente de zero; sem esta marca, o
     # Windows so aplica o reinicio quando o processo cai.
     Invoke-Checked 'reinicio depois de erro' $sc @('failureflag', $ServiceName, '1') | Out-Null
-    Invoke-Checked 'privilegios' $sc @('privs', $ServiceName, 'SeChangeNotifyPrivilege') | Out-Null
+    Invoke-Checked 'privilegios' $sc @('privs', $ServiceName, $ServicePrivileges) | Out-Null
 }
 
 function Write-NewFile([string]$Path, [byte[]]$Bytes) {
@@ -543,7 +549,7 @@ function Initialize-InstallLog {
         if (-not (Test-TrustedFolder $DataParent)) { return }
         Set-ProtectedAcl $DataParent (Get-DataParentRules)
         # Uma entrada deixada antes da ACL (arquivo, link ou hardlink) nunca e reaproveitada: o log comeca do zero.
-        $path = Join-Path $DataParent 'presence-install.log'
+        $path = Join-Path $DataParent $InstallLogName
         Remove-DataFile $path
         Write-NewFile $path ([byte[]]@())
         $script:LogFile = $path

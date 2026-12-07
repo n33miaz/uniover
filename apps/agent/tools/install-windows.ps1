@@ -10,6 +10,9 @@ param(
     # Pasta onde o UniOver fica guardado (sem isto, uma janela pergunta na primeira instalacao; numa reinstalacao a
     # pasta que ja existe e mantida).
     [string]$InstallDir,
+    # Servico do desktop seguro (controle e tela na tela de bloqueio, UAC e Ctrl+Alt+Del; ADR 0027): pede administrador
+    # uma vez depois do pareamento. Recusado, a instalacao segue sem ele.
+    [ValidateSet('on', 'off')][string]$SecureDesktop = 'on',
     [switch]$Uninstall
 )
 
@@ -1141,6 +1144,12 @@ function Invoke-AutomaticInstall {
     if ($LASTEXITCODE -ne 0) {
         Write-InstallLog "pair terminou com codigo $LASTEXITCODE"
         throw 'Este computador nao foi ligado a sua conta: o codigo venceu ou foi recusado. Abra o conector de novo para ganhar um codigo novo.'
+    }
+
+    # 1b. Controle na tela de bloqueio: um pedido de administrador (UAC). Recusado ou com erro, segue sem ele.
+    if ($SecureDesktop -eq 'on') {
+        & $uv run --project $source --no-dev uniover-agent secure-desktop install
+        Write-InstallLog "secure-desktop install terminou com codigo $LASTEXITCODE"
     }
 
     # 2. Acha a TV na rede (o agente grava tipo, endereco e identificador no agent.toml) e, na Samsung, pede o "Permitir"

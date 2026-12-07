@@ -153,6 +153,22 @@ function Get-CredentialService([string]$Base, [string]$Default) {
     return $Default
 }
 
+function Remove-SecureDesktopService([string]$Base) {
+    # O servico do desktop seguro (ADR 0027) e do sistema: tira-lo pede administrador uma vez. Recusado ou ausente, o
+    # resto da desinstalacao segue; `uniover-agent secure-desktop uninstall` tira depois.
+    if (-not (Get-Service -Name 'UniOverDesktop' -ErrorAction SilentlyContinue)) { return }
+    $script = Join-Path $Base 'app\tools\install-desktop.ps1'
+    if (-not (Test-Path -LiteralPath $script)) { Say 'Servico da tela de bloqueio mantido: script de remocao nao achado.'; return }
+    $powershell = Join-Path $PSHOME 'powershell.exe'
+    try {
+        $process = Start-Process -FilePath $powershell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList @(
+            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $script + '"'), '-Action', 'uninstall')
+        Say "Servico da tela de bloqueio removido (codigo $($process.ExitCode))."
+    } catch {
+        Say 'Servico da tela de bloqueio mantido: permissao recusada.'
+    }
+}
+
 function Stop-InstalledProcesses([string]$Base) {
     $mine = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
         $_.CommandLine -and ($_.ProcessId -ne $PID) -and (
@@ -254,6 +270,7 @@ function Invoke-Uninstall {
         }
     }
     Stop-InstalledProcesses $base
+    Remove-SecureDesktopService $base
     foreach ($task in $taskNames) {
         if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
             Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
