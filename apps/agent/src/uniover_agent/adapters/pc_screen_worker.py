@@ -211,6 +211,10 @@ def capture_frame(request: FrameRequest, previous_crc: int | None = None) -> Cap
     desktop = _input_desktop_name()
     if desktop is None or desktop.lower() != USER_DESKTOP:
         return _capture_secure(request, previous_crc)
+    return _capture_local(request, previous_crc)
+
+
+def _capture_local(request: FrameRequest, previous_crc: int | None = None) -> Capture:
     # O modo DPI do processo fornece pixels físicos.
     if request.area is not None:
         # Com `all_screens`, o recorte usa o retângulo virtual: monitores à esquerda ou acima do
@@ -228,6 +232,7 @@ def _capture_secure(
     previous_crc: int | None,
     client: Callable[[], Any] | None = None,
     pause: Callable[[float], None] = sleep,
+    local: Callable[[FrameRequest, int | None], Capture] | None = None,
 ) -> Capture:
     """Tela de bloqueio, UAC ou Ctrl+Alt+Del: o quadro vem do ajudante do serviço do desktop seguro
     (ADR 0033). Sem ele, `DesktopLockedError`, como antes. Uma recusa passageira do ajudante (limite
@@ -247,6 +252,9 @@ def _capture_secure(
         try:
             shot = broker.capture((left, top, right, bottom))
             break
+        except secure_desktop_client.BrokerUserDesktopError:
+            # Desbloqueado entre a leitura do desktop e o pedido: o agente captura sozinho.
+            return (local or _capture_local)(request, previous_crc)
         except secure_desktop_client.BrokerBusyError:
             if attempt == SECURE_CAPTURE_RETRIES:
                 raise DesktopLockedError from None

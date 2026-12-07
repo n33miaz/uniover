@@ -18,6 +18,7 @@ from typing import Any, Final, Protocol
 from uniover_agent.core.pc.secure_desktop import (
     ERROR_FAILED,
     ERROR_RATE,
+    ERROR_USER_DESKTOP,
     PROTOCOL_VERSION,
     InputEvent,
     ProtocolError,
@@ -40,6 +41,10 @@ TRANSIENT_ERRORS: Final = frozenset({ERROR_RATE, ERROR_FAILED})
 
 class BrokerBusyError(RuntimeError):
     """O ajudante respondeu, mas recusou este pedido por ora (limite de taxa ou captura falha)."""
+
+
+class BrokerUserDesktopError(RuntimeError):
+    """O ajudante viu o desktop do usuário: o PC acabou de ser desbloqueado."""
 
 
 def enabled(environ: dict[str, str] | None = None) -> bool:
@@ -179,6 +184,8 @@ class BrokerClient:
         if not answer[0].get("ok"):
             if answer[0].get("error") in TRANSIENT_ERRORS:
                 raise BrokerBusyError(str(answer[0].get("error")))
+            if answer[0].get("error") == ERROR_USER_DESKTOP:
+                raise BrokerUserDesktopError
             return None
         width, height = answer[0].get("w"), answer[0].get("h")
         if not isinstance(width, int) or not isinstance(height, int):

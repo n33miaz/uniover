@@ -183,13 +183,17 @@ def test_client_and_helper_talk_over_the_real_pipe(monkeypatch: pytest.MonkeyPat
         win, "pipe_sddl", lambda user: real_sddl(user).replace("O:SYG:SY", f"O:{sid}G:{sid}")
     )
     monkeypatch.setattr(win, "SYSTEM_SID", sid)
+    tracker = DesktopTracker(win.Win32DesktopApi())
+    worker = win.DesktopWorker(tracker, lambda _events: 0, win.grab_rgb)
+    if worker.current() is None:
+        worker.close()
+        pytest.skip("no interactive input desktop (service session)")
     try:
         server = win.create_pipe(session, sid, first=True)
     except OSError:
+        worker.close()
         pytest.skip("secure desktop pipe already exists in this session")
     secret = b"\x11" * SECRET_BYTES
-    tracker = DesktopTracker(win.Win32DesktopApi())
-    worker = win.DesktopWorker(tracker, lambda _events: 0, win.grab_rgb)
     clock = time.monotonic
     broker = BrokerSession(
         secret,
@@ -209,8 +213,6 @@ def test_client_and_helper_talk_over_the_real_pipe(monkeypatch: pytest.MonkeyPat
     thread.start()
     client = BrokerClient(lambda: (win.open_client(session, 500), secret))
     try:
-        if worker.current() is None:
-            pytest.skip("no interactive input desktop (service session)")
         assert (client.desktop() or "").lower() == "winlogon"
         shot = client.capture((0, 0, 4, 3))
         assert shot is not None

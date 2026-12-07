@@ -368,3 +368,24 @@ def test_client_capture_reports_rate_limit_as_busy() -> None:
     assert client.capture((0, 0, 4, 2)) is not None
     with pytest.raises(bridge.BrokerBusyError):
         client.capture((0, 0, 4, 2))
+
+
+def test_capture_secure_uses_local_grab_when_the_pc_was_just_unlocked() -> None:
+    from uniover_agent.adapters.pc_screen_worker import (  # noqa: PLC0415
+        Capture,
+        FrameRequest,
+        _capture_secure,
+    )
+
+    request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
+    local = Capture(1, 8, 4, b"jpeg")
+    calls: list[Any] = []
+
+    def grab_local(req: Any, crc: int | None) -> Capture:
+        calls.append((req, crc))
+        return local
+
+    client = _client(FakeDesktop("Default"))
+    shot = _capture_secure(request, None, lambda: client, lambda _s: None, grab_local)
+    assert shot is local
+    assert calls == [(request, None)]
