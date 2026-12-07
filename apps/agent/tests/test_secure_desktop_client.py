@@ -1,0 +1,314 @@
+"""Ponte do desktop seguro, lado do agente: o envio com recuo, o cliente do pipe e a tela."""
+
+from collections.abc import Sequence
+from typing import Any
+
+import pytest
+
+from uniover_agent.adapters import secure_desktop_client as bridge
+from uniover_agent.adapters import secure_desktop_windows as win
+from uniover_agent.adapters.pc_inputs import RawInput
+from uniover_agent.adapters.pc_screen_probes import STATE_LOCKED, STATE_OK, secure_state
+from uniover_agent.adapters.pc_windows import PartialSendError
+from uniover_agent.composition.secure_desktop import _serve
+from uniover_agent.core.pc.secure_desktop import (
+    SECRET_BYTES,
+    AuditCounters,
+    BrokerSession,
+    CaptureRequest,
+    InputEvent,
+    RateLimiter,
+    peer_refusal,
+)
+from uniover_agent.ports.pc import CAUSE_ELEVATED_WINDOW, CAUSE_SESSION_LOCKED
+
+SECRET = b"\x07" * SECRET_BYTES
+SID = "S-1-5-21-111-222-333-1001"
+
+
+class FakeDesktop:
+    def __init__(self, name: str = "Winlogon") -> None:
+        self.name = name
+        self.sent: list[InputEvent] = []
+
+    def current(self) -> str:
+        return self.name
+
+    def send(self, events: Sequence[InputEvent]) -> int:
+        self.sent.extend(events)
+        return len(events)
+
+    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+        width, height = request.right - request.left, request.bottom - request.top
+        return width, height, b"\x80" * (width * height * 3)
+
+
+class LoopChannel:
+    """Um canal que entrega cada pedido a uma `BrokerSession` real (o ajudante em memória)."""
+
+    def __init__(self, session: BrokerSession) -> None:
+        self.session = session
+        self.pending = bytearray()
+        self.closed = False
+
+    def write(self, data: bytes) -> None:
+        from uniover_agent.core.pc.secure_desktop import encode_message, read_message  # noqa: PLC0415
+
+        view = memoryview(data)
+        offset = [0]
+
+        def read_exact(size: int) -> bytes:
+            chunk = bytes(view[offset[0] : offset[0] + size])
+            offset[0] += size
+            return chunk
+
+        header, _body = read_message(read_exact)
+        reply, body, _keep = self.session.handle(header)
+        self.pending += encode_message(reply, body)
+
+    def read_exact(self, size: int) -> bytes:
+        if len(self.pending) < size:
+            raise EOFError
+        chunk = bytes(self.pending[:size])
+        del self.pending[:size]
+        return chunk
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _session(desktop: FakeDesktop, secret: bytes = SECRET) -> BrokerSession:
+    clock = lambda: 0.0  # noqa: E731
+    return BrokerSession(
+        secret, desktop, AuditCounters(), RateLimiter(1e6, 1e6, clock), RateLimiter(1e6, 1e6, clock)
+    )
+
+
+def _client(desktop: FakeDesktop, *, client_secret: bytes = SECRET) -> bridge.BrokerClient:
+    session = _session(desktop)
+    return bridge.BrokerClient(lambda: (LoopChannel(session), client_secret))
+
+
+# --- cliente ----------------------------------------------------------------------------------
+
+
+def test_client_sends_through_helper() -> None:
+    desktop = FakeDesktop()
+    client = _client(desktop)
+    events = [InputEvent("keyboard", 0, vk=0x0D), InputEvent("keyboard", 2, vk=0x0D)]
+    assert client.send(events) == 2
+    assert desktop.sent == events
+    assert client.desktop() == "winlogon"
+
+
+def test_client_with_wrong_secret_gets_nothing_and_backs_off() -> None:
+    desktop = FakeDesktop()
+    now = [0.0]
+    session = _session(desktop)
+    opened = []
+
+    def opener() -> tuple[Any, bytes]:
+        opened.append(1)
+        return LoopChannel(session), b"\x00" * SECRET_BYTES
+
+    client = bridge.BrokerClient(opener, retry_seconds=5, monotonic=lambda: now[0])
+    assert client.send([InputEvent("keyboard", 0, vk=0x41)]) is None
+    assert client.send([InputEvent("keyboard", 0, vk=0x41)]) is None
+    assert len(opened) == 1
+    assert desktop.sent == []
+    now[0] = 6.0
+    client.send([InputEvent("keyboard", 0, vk=0x41)])
+    assert len(opened) == 2
+
+
+def test_client_without_service_returns_none() -> None:
+    def opener() -> tuple[Any, bytes]:
+        raise FileNotFoundError
+
+    client = bridge.BrokerClient(opener)
+    assert client.send([InputEvent("keyboard", 0, vk=0x41)]) is None
+    assert client.capture((0, 0, 4, 4)) is None
+    assert client.desktop() is None
+
+
+def test_client_capture_returns_pixels() -> None:
+    client = _client(FakeDesktop())
+    shot = client.capture((0, 0, 4, 2))
+    assert shot is not None
+    assert shot[:2] == (4, 2)
+    assert len(shot[2]) == 4 * 2 * 3
+
+
+def test_flag_off_disables_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(bridge.ENV_FLAG, "0")
+    assert bridge.shared_client() is None
+    assert bridge.enabled({bridge.ENV_FLAG: "off"}) is False
+    assert bridge.enabled({}) is True
+
+
+# --- envio com recuo --------------------------------------------------------------------------
+
+RAWS = [RawInput("keyboard", 0, vk=0x41), RawInput("keyboard", 2, vk=0x41)]
+
+
+def _refuse(sent: int, cause: str):
+    def primary(inputs: Sequence[RawInput]) -> None:
+        raise PartialSendError(sent, len(inputs), cause)
+
+    return primary
+
+
+def test_locked_refusal_goes_to_helper() -> None:
+    desktop = FakeDesktop()
+    client = _client(desktop)
+    send = bridge.brokered_sender(_refuse(0, CAUSE_SESSION_LOCKED), lambda: client)
+    send(RAWS)
+    assert [event.vk for event in desktop.sent] == [0x41, 0x41]
+
+
+def test_partial_locked_refusal_forwards_only_the_rest() -> None:
+    desktop = FakeDesktop()
+    client = _client(desktop)
+    send = bridge.brokered_sender(_refuse(1, CAUSE_SESSION_LOCKED), lambda: client)
+    send(RAWS)
+    assert [event.flags for event in desktop.sent] == [2]
+
+
+def test_without_helper_the_original_refusal_is_kept() -> None:
+    """Regressão do #1037: sem o serviço, a recusa e a causa chegam iguais a antes."""
+    send = bridge.brokered_sender(_refuse(0, CAUSE_SESSION_LOCKED), lambda: None)
+    with pytest.raises(PartialSendError) as caught:
+        send(RAWS)
+    assert caught.value.cause == CAUSE_SESSION_LOCKED
+    assert caught.value.sent == 0
+
+
+def test_elevated_window_refusal_never_uses_helper() -> None:
+    desktop = FakeDesktop()
+    client = _client(desktop)
+    send = bridge.brokered_sender(_refuse(0, CAUSE_ELEVATED_WINDOW), lambda: client)
+    with pytest.raises(PartialSendError):
+        send(RAWS)
+    assert desktop.sent == []
+
+
+def test_helper_on_user_desktop_refuses_so_error_stays() -> None:
+    desktop = FakeDesktop("Default")
+    client = _client(desktop)
+    send = bridge.brokered_sender(_refuse(0, CAUSE_SESSION_LOCKED), lambda: client)
+    with pytest.raises(PartialSendError):
+        send(RAWS)
+    assert desktop.sent == []
+
+
+def test_elevated_check_only_on_user_desktop() -> None:
+    calls = []
+
+    def elevated(x: int, y: int) -> bool:
+        calls.append((x, y))
+        return True
+
+    names = iter(["Winlogon", None, "Default"])
+    check = bridge.user_desktop_only(elevated, lambda: next(names))
+    assert check(1, 2) is False
+    assert check(1, 2) is False
+    assert check(1, 2) is True
+    assert calls == [(1, 2)]
+
+
+# --- tela ---------------------------------------------------------------------------------------
+
+
+def test_screen_state_ok_on_secure_desktop_with_helper() -> None:
+    assert secure_state(lambda: _client(FakeDesktop("Winlogon"))) == STATE_OK
+    assert secure_state(lambda: _client(FakeDesktop("Default"))) == STATE_LOCKED
+    assert secure_state(lambda: None) == STATE_LOCKED
+
+
+def test_capture_secure_encodes_helper_frame() -> None:
+    from uniover_agent.adapters.pc_screen_worker import (  # noqa: PLC0415
+        DesktopLockedError,
+        FrameRequest,
+        _capture_secure,
+    )
+
+    request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
+    shot = _capture_secure(request, None, lambda: _client(FakeDesktop("Winlogon")))
+    assert (shot.width, shot.height) == (8, 4)
+    assert shot.jpeg
+    with pytest.raises(DesktopLockedError):
+        _capture_secure(request, None, lambda: None)
+
+
+# --- partes puras do Win32 e do ajudante ------------------------------------------------------
+
+
+def test_pipe_and_secret_acls_name_only_system_and_the_user() -> None:
+    sddl = win.pipe_sddl(SID)
+    assert sddl.startswith("O:SYG:SYD:P(A;;GA;;;SY)")
+    assert f";;;{SID})" in sddl
+    assert "(ML;;NWNR;;;ME)" in sddl
+    # Sem FILE_APPEND_DATA (criar instância) nem gravar atributos para o usuário.
+    assert win.PIPE_CLIENT_RIGHTS & 0x4 == 0
+    assert win.PIPE_CLIENT_RIGHTS & 0x100 == 0
+    assert win.secret_sddl(SID) == f"O:SYG:SYD:P(A;;FA;;;SY)(A;;FR;;;{SID})"
+    with pytest.raises(ValueError, match="SID"):
+        win.pipe_sddl("S-1-5-21-1;(A;;GA;;;WD)")
+
+
+def test_helper_command_is_isolated_and_quoted() -> None:
+    command = win.helper_command(r"C:\Program Files\UniOver\desktop\python\pythonw.exe", 3, SID)
+    assert command.startswith('"C:\\Program Files\\UniOver\\desktop\\python\\pythonw.exe" -I -m')
+    assert command.endswith(f"desktop-helper --session 3 --user-sid {SID}")
+    assert win.pipe_name(3) == r"\\.\pipe\UniOverDesktop-3"
+
+
+@pytest.mark.parametrize(
+    ("facts", "reason"),
+    [
+        ((1, SID, 0x2000), None),
+        ((1, SID, 0x3000), None),
+        ((2, SID, 0x2000), "outra sessão"),
+        ((1, "S-1-5-21-9", 0x2000), "outro usuário"),
+        ((1, None, 0x2000), "outro usuário"),
+        ((1, SID, 0x1000), "integridade baixa"),
+        ((1, SID, None), "integridade baixa"),
+    ],
+)
+def test_peer_refusal(facts: tuple[int, str | None, int | None], reason: str | None) -> None:
+    session, sid, integrity = facts
+    assert (
+        peer_refusal(
+            client_session=session,
+            client_sid=sid,
+            client_integrity=integrity,
+            session=1,
+            user_sid=SID,
+        )
+        == reason
+    )
+
+
+def test_serve_closes_on_garbage_and_releases_slot() -> None:
+    import threading  # noqa: PLC0415
+
+    class Garbage:
+        closed = False
+
+        def read_exact(self, size: int) -> bytes:
+            return b"\xff" * size
+
+        def write(self, data: bytes) -> None:
+            raise AssertionError
+
+        def close(self) -> None:
+            self.closed = True
+
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+    channel = Garbage()
+    session = _session(FakeDesktop())
+    _serve(channel, session, threading.Lock(), slots)
+    assert channel.closed
+    assert slots.acquire(blocking=False)
+    assert session.audit.rejected == {"protocol": 1}

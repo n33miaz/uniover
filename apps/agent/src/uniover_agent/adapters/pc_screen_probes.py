@@ -1,7 +1,9 @@
 """Leituras leves do desktop para a tela ao vivo: estado (bloqueado/elevado) e posição do cursor."""
 
 import ctypes
+from collections.abc import Callable
 from ctypes import wintypes
+from typing import Any
 
 from uniover_agent.adapters.pc_windows import USER_DESKTOP
 
@@ -27,9 +29,21 @@ def read_state() -> str:
 
     desktop = pc_windows._input_desktop_name()
     if desktop is None or desktop.lower() != USER_DESKTOP:
-        return STATE_LOCKED
+        return secure_state()
     own = pc_windows._process_integrity(ctypes.windll.kernel32.GetCurrentProcess())
     return classify_state(desktop, pc_windows._foreground_integrity(), own)
+
+
+def secure_state(client: Callable[[], Any] | None = None) -> str:
+    """Desktop seguro: com o ajudante do serviço (ADR 0027) vendo um desktop que não é o do usuário,
+    a tela segue normal (o quadro vem dele); sem ajudante, bloqueado como antes."""
+    from uniover_agent.adapters import secure_desktop_client  # noqa: PLC0415
+
+    broker = (client or secure_desktop_client.shared_client)()
+    seen = broker.desktop() if broker is not None else None
+    if seen is None or seen == USER_DESKTOP:
+        return STATE_LOCKED
+    return STATE_OK
 
 
 def read_cursor() -> tuple[int, int] | None:

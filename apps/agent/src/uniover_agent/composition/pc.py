@@ -431,7 +431,7 @@ def build_pc(  # noqa: PLR0913, PLR0915 - portas trocáveis para os testes, toda
         _log.warning("controle do PC ligado, mas só o Windows o suporta; nada foi habilitado")
         return None
     apps = parse_favorites(settings.pc_apps)
-    pc_input = pc_input or WindowsPcInput()
+    pc_input = pc_input or _windows_pc_input(settings)
     clock_now = clock_source or SystemClock()
 
     host: PcInputThread | None = None
@@ -753,3 +753,22 @@ def hotspot_probe(settings: Settings, platform: str = sys.platform) -> HotspotPr
     if not settings.pc_hotspot or platform != "win32":
         return None
     return WindowsHotspotProbe()
+
+
+def _windows_pc_input(settings: Settings) -> WindowsPcInput:
+    """O mouse e o teclado do Windows com a ponte do desktop seguro (ADR 0027), se ligada. O
+    processo da tela herda a escolha pela variável de ambiente."""
+    import os  # noqa: PLC0415
+
+    from uniover_agent.adapters import pc_windows  # noqa: PLC0415
+    from uniover_agent.adapters import secure_desktop_client as bridge  # noqa: PLC0415
+
+    if not settings.secure_desktop_helper:
+        os.environ[bridge.ENV_FLAG] = "0"
+        return WindowsPcInput()
+    return WindowsPcInput(
+        send=bridge.brokered_sender(pc_windows._send_input, bridge.shared_client),
+        elevated_at=bridge.user_desktop_only(
+            pc_windows._elevated_at, pc_windows._input_desktop_name
+        ),
+    )

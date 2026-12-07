@@ -206,7 +206,7 @@ def capture_frame(request: FrameRequest, previous_crc: int | None = None) -> Cap
 
     desktop = _input_desktop_name()
     if desktop is None or desktop.lower() != USER_DESKTOP:
-        raise DesktopLockedError
+        return _capture_secure(request, previous_crc)
     # O modo DPI do processo fornece pixels físicos.
     if request.area is not None:
         # Com `all_screens`, o recorte usa o retângulo virtual: monitores à esquerda ou acima do
@@ -217,6 +217,31 @@ def capture_frame(request: FrameRequest, previous_crc: int | None = None) -> Cap
     metrics = ctypes.windll.user32.GetSystemMetrics
     with ImageGrab.grab(bbox=(0, 0, metrics(0), metrics(1))) as image:
         return encode_frame(image, request, previous_crc)
+
+
+def _capture_secure(
+    request: FrameRequest,
+    previous_crc: int | None,
+    client: Callable[[], Any] | None = None,
+) -> Capture:
+    """Tela de bloqueio, UAC ou Ctrl+Alt+Del: o quadro vem do ajudante do serviço do desktop seguro
+    (ADR 0027). Sem ele, `DesktopLockedError`, como antes."""
+    from uniover_agent.adapters import secure_desktop_client  # noqa: PLC0415
+
+    broker = (client or secure_desktop_client.shared_client)()
+    if broker is None:
+        raise DesktopLockedError
+    if request.area is not None:
+        left, top, right, bottom = request.area
+    else:
+        metrics = ctypes.windll.user32.GetSystemMetrics
+        left, top, right, bottom = 0, 0, metrics(0), metrics(1)
+    shot = broker.capture((left, top, right, bottom))
+    if shot is None:
+        raise DesktopLockedError
+    width, height, pixels = shot
+    image = Image.frombytes("RGB", (width, height), pixels)
+    return encode_frame(image, request, previous_crc)
 
 
 class _MemoryCounters(ctypes.Structure):
