@@ -162,7 +162,8 @@ class _SecureLooking:
         return 0
 
     def grab(self, request: Any) -> tuple[int, int, bytes]:
-        return self.worker.grab(request)
+        width, height, data = self.worker.grab(request)
+        return int(width), int(height), bytes(data)
 
 
 def test_client_and_helper_talk_over_the_real_pipe(monkeypatch: pytest.MonkeyPatch) -> None:

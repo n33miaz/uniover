@@ -1,6 +1,6 @@
 """Ponte do desktop seguro, lado do agente: o envio com recuo, o cliente do pipe e a tela."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
@@ -151,7 +151,7 @@ def test_flag_off_disables_client(monkeypatch: pytest.MonkeyPatch) -> None:
 RAWS = [RawInput("keyboard", 0, vk=0x41), RawInput("keyboard", 2, vk=0x41)]
 
 
-def _refuse(sent: int, cause: str):
+def _refuse(sent: int, cause: str) -> Callable[[Sequence[RawInput]], None]:
     def primary(inputs: Sequence[RawInput]) -> None:
         raise PartialSendError(sent, len(inputs), cause)
 
