@@ -1189,35 +1189,44 @@ async def test_unknown_monitor_triggers_a_layout_reread_before_rejecting() -> No
         measure.stream(capture, lambda: 0, nullcontext, Probes(monitors=lambda: list(layout)))
     )
     try:
-        await asyncio.sleep(0.05)
+        await asyncio.wait_for(channel.message_sent.wait(), timeout=FRAME_TIMEOUT)
         layout.append(LEFT)
         channel.message(k="s.get", monitor=1)
-        await asyncio.sleep(0.2)
+        await asyncio.wait_for(channel.frame_sent.wait(), timeout=FRAME_TIMEOUT)
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     assert (measure.invalid, areas) == (0, [LEFT.area])
 
 
-async def test_unknown_monitor_is_an_invalid_request_and_the_loop_survives() -> None:
+async def test_unknown_monitor_is_an_invalid_request_and_the_loop_survives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     measure, channel = session("192.168.1.6")
     measure.authorized = True
     measure.ready.set()
     captured: list[FrameRequest] = []
+    rejected = asyncio.Event()
+    reject_request = measure.reject_request
 
     def capture(request: FrameRequest, _previous: int | None) -> Capture:
         captured.append(request)
         return Capture(1, 10, 10, b"jpeg")
 
+    def reject() -> None:
+        reject_request()
+        rejected.set()
+
+    monkeypatch.setattr(measure, "reject_request", reject)
     task = asyncio.create_task(
         measure.stream(capture, lambda: 0, nullcontext, Probes(monitors=lambda: [PRIMARY]))
     )
     try:
         channel.message(k="s.get", monitor=7)
-        await asyncio.sleep(0.05)
+        await asyncio.wait_for(rejected.wait(), timeout=FRAME_TIMEOUT)
         assert (measure.invalid, captured, measure.closed.is_set()) == (1, [], False)
         channel.message(k="s.get")
-        await asyncio.sleep(0.1)
+        await asyncio.wait_for(channel.frame_sent.wait(), timeout=FRAME_TIMEOUT)
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
