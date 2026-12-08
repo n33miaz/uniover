@@ -38,6 +38,7 @@
         type="file"
         class="ui-visually-hidden"
         [accept]="importAccept"
+        multiple
         [disabled]="importing() || !activeAccountId()"
         (change)="importExport($event)"
       />
