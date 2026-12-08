@@ -1,4 +1,4 @@
-"""A entrada remota fica fora da tela enquanto o dono responde a uma pergunta de tela ou energia.
+"""A entrada remota fica fora da tela enquanto o dono responde a uma pergunta de permissão.
 
 A janela de permissão abre no mesmo desktop em que o agente injeta o mouse e o teclado do app: sem
 isto, um aparelho que já controla o PC poderia clicar em "Permitir" sozinho. Uma trava por processo
