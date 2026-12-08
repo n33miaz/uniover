@@ -729,7 +729,15 @@ class PcDirectService:
                 hold = _keep_nothing(viewing_id)
             current = _ScreenViewing(viewing_id, parent.id, parent.device_id, hold)
             self._viewing = current
-        return ScreenViewing(current.id, device_name=parent.device_name)
+        return ScreenViewing(current.id, device_name=self._viewer_name(parent))
+
+    def _viewer_name(self, parent: _Session) -> str | None:
+        """O nome que o dono aprovou; o da oferta só vale sem registro de aprovação."""
+        if self._devices is not None:
+            approved = self._devices.approved_name(parent.device_id)
+            if approved:
+                return approved
+        return parent.device_name
 
     def _renewal_deadline(self, viewing: _ScreenViewing) -> float:
         start = viewing.stop_reported_at

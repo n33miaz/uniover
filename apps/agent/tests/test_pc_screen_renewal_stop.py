@@ -114,6 +114,17 @@ async def test_a_renewal_keeps_the_viewing_held(
     assert keeper.released == []
 
 
+async def test_the_viewing_carries_the_approved_name_not_the_offered_one(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    lab, screens, _ = viewing_lab
+    lab.service._devices.names[_DEVICE] = "Celular do João"  # type: ignore[union-attr]
+    await screen_offer(lab, "tela-1")
+
+    assert viewing_of(screens[0]).device_name == "Celular do João"
+    assert _NAME != "Celular do João"
+
+
 async def test_a_renewal_inherits_a_stop_asked_while_the_previous_session_was_live(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
 ) -> None:

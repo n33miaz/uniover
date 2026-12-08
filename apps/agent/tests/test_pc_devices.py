@@ -148,6 +148,19 @@ async def test_allowing_remembers_the_device_and_never_asks_again() -> None:
     assert memory.records[saved].state == "approved"
 
 
+async def test_the_approved_name_is_the_one_the_owner_saw() -> None:
+    approvals, prompt, _, _ = make()
+    assert approvals.approved_name(DEVICE) is None
+    approvals.check(DEVICE, "iPhone (Safari)")
+    assert approvals.approved_name(DEVICE) is None
+    prompt.gate.set()
+    await settle()
+
+    approvals.check(DEVICE, "outro nome qualquer")
+    assert approvals.approved_name(DEVICE) == "iPhone (Safari)"
+    assert approvals.approved_name(None) is None
+
+
 async def test_a_new_agent_process_still_knows_the_approved_device() -> None:
     approvals, prompt, memory, _ = make()
     approvals.check(DEVICE, "iPhone")

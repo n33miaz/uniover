@@ -212,6 +212,15 @@ class DeviceApprovals:
         task.add_done_callback(lambda _: self._asking.pop(key, None))
         return DeviceDecision.PENDING
 
+    def approved_name(self, device_id: str | None) -> str | None:
+        """O nome sob o qual o dono aprovou o aparelho; `None` sem aprovação registrada."""
+        if device_id is None:
+            return None
+        record = self._records.get(device_key(device_id))
+        if record is None or record.state != APPROVED:
+            return None
+        return record.name
+
     def _announce(self, device_id: str, key: str, state: str, *, force: bool) -> None:
         """Conta à API o estado do aparelho, no máximo a cada `announce_every_seconds` por aparelho
         (a mudança de decisão sempre vai): é o que deixa a API responder ao movimento do mouse, que
