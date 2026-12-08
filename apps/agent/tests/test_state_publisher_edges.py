@@ -360,6 +360,25 @@ async def test_an_unexpected_error_in_the_drain_does_not_silence_the_publisher()
     assert [m["body"]["volume"] for m in transport.sent] == [2]
 
 
+async def test_an_unexpected_error_in_the_drain_is_logged_without_its_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    publisher, transport = make()
+
+    async def broken(message: dict[str, Any]) -> None:
+        raise ValueError("token=segredo-ficticio")
+
+    transport.send = broken  # type: ignore[method-assign]
+    publisher.publish(state())
+    await settle()
+    # `aclose` consome a exceção da tarefa: sem o log do publicador, ela sumiria.
+    await publisher.aclose()
+    logged = [r for r in caplog.records if r.name.endswith("tv.state_publisher")]
+    assert [r.levelname for r in logged] == ["ERROR"]
+    assert "ValueError" in logged[0].getMessage()
+    assert "segredo-ficticio" not in caplog.text
+
+
 async def test_a_message_that_cannot_be_built_does_not_leave_a_stuck_state() -> None:
     boom = [True]
 
