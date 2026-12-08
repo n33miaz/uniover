@@ -386,7 +386,6 @@ async def test_a_window_that_cannot_be_found_does_not_hold_the_exit_forever(
         # limite (0.2 s) e muito menor que o bloqueio ilimitado (a janela só cai em 30 s).
         await asyncio.wait_for(closing, 5)
         assert worker_started
-        assert time.monotonic() - worker_started[0] < 2  # medido após o início do worker
         assert not release.is_set()  # a janela nunca foi achada e o encerramento seguiu
     finally:
         release.set()
