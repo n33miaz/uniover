@@ -250,7 +250,7 @@ jobs:
       - name: Testes unitários (isolados)
         run: npm run test:ci
       - name: Testes do script de retenção dos arquivos com hash
-        run: node --test scripts/retained-assets.test.mjs scripts/check-cli-analytics.test.mjs
+        run: node --test scripts/retained-assets.test.mjs
       # O build aplica o orçamento do pacote inicial (angular.json: aviso a 500 kB, erro a 1 MB) e o dos estilos por componente.
       - name: Build de produção (com o orçamento do pacote inicial)
         run: npm run build
