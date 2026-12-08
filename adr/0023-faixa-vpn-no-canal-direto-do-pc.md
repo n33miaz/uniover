@@ -1,6 +1,6 @@
 # 0023. Faixa de VPN (CGNAT) opcional no canal direto do PC
 
-- **Status:** Aceito (seleção dos candidatos locais atualizada pelo [ADR 0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md))
+- **Status:** Aceito (seleção dos candidatos locais atualizada pelo [ADR 0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md); tratamento da faixa recusada substituído pelo [ADR 0033](0033-faixa-de-vpn-invalida-impede-o-agente-de-iniciar.md))
 - **Data:** 03/12/2026
 
 ## Contexto
@@ -26,9 +26,8 @@ cabeçalho encaminhado não é prova de rede. Quem confere o endereço do par é
   isso, nada muda: o CGNAT segue recusado.
 - **Validação estrita na leitura** (`parse_extra_range`). Só entra CIDR estrito de casa ou CGNAT em IPv4, nunca
   mais amplo que o `/10` do CGNAT, ou ULA em IPv6. São recusados valor inválido, faixa pública, `0.0.0.0/0`,
-  `::/0` e IPv6 fora de ULA. Uma faixa recusada impede o agente de iniciar, mesmo ao lado de faixas válidas,
-  e o erro cita só o nome do campo, sem o valor (atualizado em 06/12/2026; antes a faixa recusada era ignorada
-  com um aviso e as válidas seguiam valendo).
+  `::/0` e IPv6 fora de ULA. Faixa recusada não abre nada e é registrada sem o endereço completo; as válidas da
+  lista continuam valendo.
 - **Escopo mínimo.** A faixa vale só no canal direto do PC: candidatos da oferta, candidatos tardios, canal de
   controle e checagem do par ICE no processo da tela (que recebe as faixas já validadas na mensagem de início).
   Não alarga a descoberta da TV, a varredura, o Wake-on-LAN nem o que o agente oferece (interfaces de VPN
