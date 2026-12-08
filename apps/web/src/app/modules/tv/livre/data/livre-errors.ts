@@ -26,6 +26,7 @@ export const LIVRE_AGENT_CODES: readonly string[] = [
   'no_factory_launcher',
   'signature_mismatch',
   'install_failed',
+  'launcher_not_running',
   'apk_unavailable',
   'apk_hash_mismatch',
   'apk_invalid',
@@ -64,6 +65,8 @@ export function livreCodeMessage(code: string): string | null {
       return $localize`:@@tv-livre.error.signature-mismatch:A versão instalada tem outra assinatura. Volte ao original e instale de novo.`;
     case 'install_failed':
       return $localize`:@@tv-livre.error.install-failed:A instalação não deu certo.`;
+    case 'launcher_not_running':
+      return $localize`:@@tv-livre.error.launcher-not-running:O TV Livre não abriu na TV.`;
     case 'apk_unavailable':
       return $localize`:@@tv-livre.error.apk-unavailable:O computador que controla a TV não tem o arquivo de instalação.`;
     case 'apk_hash_mismatch':

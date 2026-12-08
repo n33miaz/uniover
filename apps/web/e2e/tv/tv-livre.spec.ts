@@ -673,6 +673,17 @@ test.describe('erros', () => {
     await expect(button(page, 'Voltar ao Original')).toBeEnabled();
   });
 
+  test('Atualizar que não abre na TV diz a causa real', async ({ page }) => {
+    livre.failures['/install'] = {
+      status: 502,
+      kind: 'command-failed',
+      agentError: 'launcher_not_running',
+    };
+    await openLivre(page, 'Instalação');
+    await button(page, 'Atualizar').click();
+    await expect(page.getByRole('alert')).toHaveText('O TV Livre não abriu na TV.');
+  });
+
   test('guardou mas a TV não aplicou: diz que ficou salvo', async ({ page }) => {
     livre.failures['/apply'] = { status: 502, kind: 'command-failed', agentError: 'push_failed' };
     await openLivre(page);
