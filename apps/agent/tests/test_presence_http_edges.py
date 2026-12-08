@@ -161,10 +161,6 @@ async def test_issue_expects_exactly_200(status: int) -> None:
         await api.issue(DEVICE)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a regex com `$` aceita uma quebra de linha final; `fullmatch` fecharia a borda",
-)
 async def test_issue_refuses_a_token_with_a_trailing_newline() -> None:
     api, _ = build(lambda _: httpx.Response(200, json={"token": TOKEN + "\n"}))
     with pytest.raises(PresenceApiError, match="fora do esperado"):
