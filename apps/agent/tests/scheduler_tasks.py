@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import time
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -51,21 +51,24 @@ def shadow_environment(environment: dict[str, str], state: Path) -> dict[str, st
     return {"PSModulePath": inherited, FAKE_DIR_VARIABLE: str(state)}
 
 
-def _reaches_the_real_scheduler(args: object, environment: dict[str, str]) -> bool:
+def _reaches_the_real_scheduler(
+    args: str | os.PathLike[str] | Sequence[str | os.PathLike[str]],
+    environment: dict[str, str],
+) -> bool:
     if isinstance(args, str | os.PathLike):
         # A command line: the program is whatever comes first, spaces in a quoted path included.
         head = os.fspath(args).lower()
         head = head[: head.find('"', 1) + 1] if head.startswith('"') else head.split(" ")[0]
         name = Path(head.strip('"')).name
     else:
-        name = Path(os.fspath(next(iter(args), ""))).name.lower()  # type: ignore[call-overload]
+        name = Path(next(iter(args), "")).name.lower()
     if name in ("schtasks.exe", "schtasks"):
         return True
     if name not in _SHELLS:
         return False
     # Only an inline command is read: the `-File` scripts of the installer tests define their own
     # stubs and run with a PSModulePath of their own.
-    words = [args] if isinstance(args, str) else [str(word) for word in args]
+    words = [str(args)] if isinstance(args, str | os.PathLike) else [str(word) for word in args]
     if not any("scheduledtask" in word.lower() for word in words):
         return False
     shadowed = _variable(environment, "PSModulePath").startswith(f"{FAKE_MODULES};")
