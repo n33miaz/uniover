@@ -630,7 +630,10 @@ class TvLivre:
         await self._runs(f"am start -n {component}", package)
 
     async def _install(self) -> None:
-        await self._capture_original()
+        # Atualizar por cima não troca a tela inicial, e com o TV Livre já como Home não há original
+        # a capturar. "Usar Como Tela Inicial" captura o seu antes de trocar.
+        if not await self._is_installed():
+            await self._capture_original()
         was_home = await self._resolved_home_package() == PACKAGE
         # Antes de instalar: é melhor esforço e o aviso não pode se perder se a instalação falhar.
         await self._ensure_tcl_tv_package()

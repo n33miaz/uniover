@@ -19,6 +19,7 @@ function http(status: number, kind = '', extra: Record<string, unknown> = {}) {
 
 describe('livreCodeMessage', () => {
   it('has a short sentence in pt-BR for every code the agent can return', () => {
+    expect(livreCodeMessage('launcher_not_running')).toBe('O TV Livre não abriu na TV.');
     for (const code of LIVRE_AGENT_CODES) {
       const message = livreCodeMessage(code);
       expect(message, code).toBeTruthy();

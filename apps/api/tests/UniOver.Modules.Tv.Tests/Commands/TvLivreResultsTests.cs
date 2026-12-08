@@ -87,7 +87,7 @@ public class TvLivreResultsTests
         "no_factory_launcher", "signature_mismatch", "install_failed", "apk_unavailable", "apk_hash_mismatch",
         "apk_invalid", "set_home_failed", "verify_failed", "disable_failed", "enable_failed", "uninstall_failed",
         "protected_package", "invalid_package", "sleep_failed", "unknown_action", "livre_failed", "send_failed",
-        "adb_unreachable", "adb_timeout",
+        "adb_unreachable", "adb_timeout", "launcher_not_running",
     ];
 
     [Theory]

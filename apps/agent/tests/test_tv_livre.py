@@ -212,6 +212,31 @@ async def test_install_failure_has_a_stable_code(tmp_path: Path) -> None:
     await expect_error(livre, {"action": "install"}, "install_failed")
 
 
+async def test_update_as_the_home_needs_no_factory_launcher(tmp_path: Path) -> None:
+    # Sem o original guardado (agente reinstalado, outro PC), a Home atual é o próprio TV Livre.
+    android = FakeAndroid()
+    android.installed = True
+    android.home = HOME_COMPONENT
+    livre, android, _, apk = make(tmp_path, android)
+
+    await livre.run({"action": "install"})
+
+    assert apk.fetches == 1
+    assert "install" in android.log
+    assert not any(command.startswith("cmd package query-activities") for command in android.log)
+    assert android.home == HOME_COMPONENT
+
+
+async def test_failed_update_as_the_home_reports_the_real_cause(tmp_path: Path) -> None:
+    android = FakeAndroid()
+    android.installed = True
+    android.home = HOME_COMPONENT
+    android.fail.add("install")
+    livre, android, _, _ = make(tmp_path, android)
+
+    await expect_error(livre, {"action": "install"}, "install_failed")
+
+
 # --- pacote de TV ao vivo da TCL -------------------------------------------------------------
 
 
