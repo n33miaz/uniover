@@ -557,7 +557,7 @@ mídia, zoom, volume e o canal direto dividiam o laço com a TV, a rede, o diagn
   botão padrão, e a janela vencida se fecha sozinha. O comando volta
   `device_pending` (403 `pc-device-pending`) até o dono responder. As permissões para controlar, ver a tela e usar ações de
   energia são independentes. Uma aprovação antiga continua valendo para controle. Cancelar uma contagem de energia usa a
-  permissão de energia. Com a pergunta de tela ou de energia aberta, o agente recusa o mouse e o teclado vindos do app (só a
+  permissão de energia. Com qualquer pergunta de permissão aberta, o agente recusa o mouse e o teclado vindos do app (só a
   soltura do que ficou apertado sai) e descarta a resposta se alguma entrada remota chegou à tela: só quem está no PC
   libera. Energia sem `deviceId` nunca passa (`device_unknown`); com uma API anterior, só o cancelamento sem aparelho segue
   como antes. O agente guarda a aprovação sem prazo em `runtime\pc-devices.json`, com um resumo do identificador

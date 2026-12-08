@@ -174,15 +174,15 @@ class WindowsApprovalPrompt:
     def _show(
         self, window: _Window, name: str, scope: ApprovalScope, deadline: float, code: str
     ) -> int:
-        """Mostra a janela e espera a resposta (na thread dela). Tela e energia: só a mão de quem
-        está no PC responde, a entrada remota fica fora da tela (ver `pc_input_guard`)."""
-        mark = self._guard.hold() if scope is not ApprovalScope.CONTROL else None
+        """Mostra a janela e espera a resposta (na thread dela). Só a mão de quem está no PC
+        responde: a entrada remota fica fora da tela (ver `pc_input_guard`)."""
+        mark = self._guard.hold()
         try:
             if self._message_box is not None:
                 return self._message_box(question(name), window.title, _FLAGS)
             return show_dialog(approval_dialog(name, scope, deadline, code), window.title)
         finally:
-            if mark is not None and not self._guard.release(mark):
+            if not self._guard.release(mark):
                 window.touched = True
 
     def _dismiss(self, window: _Window, budget: float | None = None) -> None:

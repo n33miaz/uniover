@@ -1092,15 +1092,12 @@ async def test_the_dead_closer_threads_are_pruned() -> None:
     assert not prompt._closers
 
 
-# ---- a pergunta de tela ou energia só vale com a mão de quem está no PC -------------------------
+# ---- a pergunta de permissão só vale com a mão de quem está no PC ------------------------------
 
 
-@pytest.mark.parametrize(
-    ("scope", "refused"),
-    [(ApprovalScope.SCREEN, True), (ApprovalScope.POWER, True), (ApprovalScope.CONTROL, False)],
-)
-async def test_remote_input_cannot_reach_the_screen_while_a_screen_or_power_question_is_open(
-    scope: ApprovalScope, refused: bool
+@pytest.mark.parametrize("scope", list(ApprovalScope))
+async def test_remote_input_cannot_reach_the_screen_while_a_question_is_open(
+    scope: ApprovalScope,
 ) -> None:
     from uniover_agent.adapters.pc_windows import WindowsPcInput  # noqa: PLC0415
     from uniover_agent.ports.pc import PcInputRefused  # noqa: PLC0415
@@ -1119,13 +1116,16 @@ async def test_remote_input_cannot_reach_the_screen_while_a_screen_or_power_ques
         return 6
 
     assert await WindowsApprovalPrompt(box).ask("Test phone", scope) is True
-    assert during == (["refused"] if refused else ["sent"])
-    assert len(sent) == (0 if refused else 1)
+    assert during == ["refused"]
+    assert not sent
     pc_input.click("LEFT", "CLICK")  # janela fechada: a entrada volta
-    assert len(sent) == (1 if refused else 2)
+    assert len(sent) == 1
 
 
-async def test_an_answer_given_while_remote_input_reached_the_screen_is_not_taken() -> None:
+@pytest.mark.parametrize("scope", list(ApprovalScope))
+async def test_an_answer_given_while_remote_input_reached_the_screen_is_not_taken(
+    scope: ApprovalScope,
+) -> None:
     from uniover_agent.adapters.pc_windows import WindowsPcInput  # noqa: PLC0415
 
     sent: list[object] = []
@@ -1136,7 +1136,7 @@ async def test_an_answer_given_while_remote_input_reached_the_screen_is_not_take
         pc_input.release_all()  # a soltura passa (nada fica preso no PC), mas conta como entrada
         return 6
 
-    assert await WindowsApprovalPrompt(box).ask("Test phone", ApprovalScope.POWER) is None
+    assert await WindowsApprovalPrompt(box).ask("Test phone", scope) is None
     assert len(sent) == 2
 
 
