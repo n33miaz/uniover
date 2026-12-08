@@ -104,3 +104,6 @@ class TvStatePublisher:
             except TransportError as exc:
                 # Sem canal com a API agora: o estado é reenviado no próximo `hello`.
                 _log.debug("estado da TV não enviado (%s)", exc)
+            except Exception as exc:
+                # Só o tipo: a mensagem de um erro inesperado pode carregar segredo ou dado pessoal.
+                _log.error("falha inesperada ao publicar o estado da TV (%s)", type(exc).__name__)
