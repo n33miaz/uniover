@@ -362,7 +362,16 @@ async def test_a_window_that_cannot_be_found_does_not_hold_the_exit_forever(
         release.wait(30)
         return 7
 
-    prompt = WindowsApprovalPrompt(blocking_box, lambda title: False)
+    import time  # noqa: PLC0415
+
+    worker_started: list[float] = []
+
+    def never_finds(title: str) -> bool:
+        if not worker_started:
+            worker_started.append(time.monotonic())  # o worker de fechamento começou a rodar
+        return False
+
+    prompt = WindowsApprovalPrompt(blocking_box, never_finds)
     asking = asyncio.ensure_future(prompt.ask("iPhone"))
     try:
         assert await real_to_thread(shown.wait, 30)
@@ -371,8 +380,13 @@ async def test_a_window_that_cannot_be_found_does_not_hold_the_exit_forever(
         for _ in range(20):
             await asyncio.sleep(0)
         assert not closing.done()  # a pool presa não faz o encerramento falhar nem passar
+        assert not worker_started
         pool_free.set()
-        await closing  # desiste depois do prazo; a thread é daemon
+        # O prazo corre só depois do worker começar; o teto do teste (5 s) é bem maior que o
+        # limite (0.2 s) e muito menor que o bloqueio ilimitado (a janela só cai em 30 s).
+        await asyncio.wait_for(closing, 5)
+        assert worker_started
+        assert time.monotonic() - worker_started[0] < 2  # medido após o início do worker
         assert not release.is_set()  # a janela nunca foi achada e o encerramento seguiu
     finally:
         release.set()
