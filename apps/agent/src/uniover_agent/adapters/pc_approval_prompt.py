@@ -142,6 +142,11 @@ class WindowsApprovalPrompt:
                 outcome = self._show(window, name, scope, deadline, code)
             except Exception as exc:
                 outcome = exc
+            except BaseException:
+                # A thread acaba sem resposta: libera a vez, senão nenhuma outra pergunta aparece.
+                with contextlib.suppress(RuntimeError):
+                    loop.call_soon_threadsafe(self._open.discard, window)
+                raise
             with contextlib.suppress(RuntimeError):  # o laço já fechou (encerrando)
                 loop.call_soon_threadsafe(deliver, outcome)
 
