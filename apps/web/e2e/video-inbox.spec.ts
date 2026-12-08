@@ -1,5 +1,6 @@
 import { GUEST, mockIdentityApi, OWNER } from './auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from './fixtures';
+import { exportZip } from '../src/app/modules/videos/testing/instagram-export.fixture';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -106,4 +107,18 @@ test('imports the Instagram export links file once, even when chosen twice', asy
   await expect(page.locator('app-video-inbox-page .notice')).toContainText('0 novos, 2 já estavam');
   await page.reload();
   await expect(items).toHaveCount(2);
+});
+
+test('imports the Instagram export zip read on the device', async ({ context, page }) => {
+  const identity = await mockIdentityApi(context);
+  identity.loggedIn = true;
+  const zip = Buffer.from(await (await exportZip()).arrayBuffer());
+
+  await page.goto('/videos');
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'instagram.zip', mimeType: 'application/zip', buffer: zip });
+  await expect(page.locator('app-video-inbox-page .notice')).toContainText('2 novos, 1 já estavam');
+  await expect(page.locator('.item-card')).toHaveCount(2);
+  await expect(page.locator('.item-card').first()).toContainText('Treino é top');
 });

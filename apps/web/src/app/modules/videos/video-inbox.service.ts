@@ -86,8 +86,19 @@ export class VideoInboxService {
       }
       const key = item.source_key!;
       const previous = fresh.get(key);
-      if (previous) repeated++;
-      if (!previous || item.captured_at < previous.captured_at) fresh.set(key, item);
+      if (!previous) {
+        fresh.set(key, item);
+        continue;
+      }
+      repeated++;
+      // Vale a mensagem mais antiga; legenda e autor vazios são completados pela outra.
+      const [oldest, other] =
+        item.captured_at < previous.captured_at ? [item, previous] : [previous, item];
+      fresh.set(key, {
+        ...oldest,
+        title: oldest.title || other.title,
+        author: oldest.author || other.author,
+      });
     }
     const db = this.db();
     return db.transaction('rw', db.items, async () => {
