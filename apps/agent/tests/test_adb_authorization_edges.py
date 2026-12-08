@@ -1006,8 +1006,29 @@ def test_a_successful_save_clears_a_pending_change(
     auth.note_serial("SER1")  # fica pendente
     monkeypatch.setattr("uniover_agent.adapters.adb_authorization.replace_file", real)
     auth.note_serial("SER2")  # grava e zera a pendência
+    state_file = setup.state / STATE_FILE
+    seen = state_file.stat().st_mtime_ns
     other = setup.auth()
     other.note_timeout_attempt()  # outro processo grava depois
+    # O tamanho não muda (0 vira 1) e duas gravações seguidas podem cair no mesmo instante do
+    # relógio do sistema de arquivos: o horário posterior é fixado aqui, sem depender da sorte.
+    os.utime(state_file, ns=(seen + 1_000_000_000, seen + 1_000_000_000))
     with caplog.at_level(logging.WARNING):
         assert auth.record.timeout_attempts == 1
     assert "descartada" not in caplog.text
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="defeito: só horário e tamanho identificam uma gravação feita por outro processo",
+)
+def test_a_write_with_the_same_size_and_timestamp_is_still_read(setup: Setup) -> None:
+    auth = granted_record(setup, timeout_attempts=0)
+    state_file = setup.state / STATE_FILE
+    auth.note_serial("SER1")
+    before = state_file.stat()
+    setup.auth().note_timeout_attempt()
+    os.utime(state_file, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert state_file.stat().st_size == before.st_size  # a troca é só de um algarismo
+    assert auth.record.timeout_attempts == 1
