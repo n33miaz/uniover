@@ -19,7 +19,30 @@ $sid = $env:UNIOVER_TEST_SID
     -RequesterSid $sid
 $refused = ''
 try { Assert-InstallArguments } catch { $refused = $_.Exception.Message }
+$guard = ''
+try { Assert-ProgramPaths } catch { $guard = $_.Exception.Message }
+# The guard still refuses roots outside the known system folders or for another service.
+$strays = @()
+$folder = Get-Variable -Name ServiceFolder -ValueOnly -ErrorAction SilentlyContinue
+$expected = @{ ProgramRoot = $ProgramRoot; DataRoot = $DataRoot; ServiceFolder = $folder }
+$bad = @(
+    @{ ProgramRoot = 'C:\elsewhere\UniOver\desktop' },
+    @{ DataRoot = 'C:\elsewhere\UniOver\desktop' },
+    @{ ProgramRoot = (Join-Path $ProgramParent 'other') },
+    @{
+        ServiceFolder = 'other'
+        ProgramRoot = (Join-Path $ProgramParent 'other')
+        DataRoot = (Join-Path $DataParent 'other')
+    }
+)
+foreach ($case in $bad) {
+    foreach ($key in $expected.Keys) { Set-Variable -Name $key -Value $expected[$key] }
+    foreach ($key in $case.Keys) { Set-Variable -Name $key -Value $case[$key] }
+    try { Assert-ProgramPaths; $strays += ($case.Values -join ',') } catch { }
+}
+foreach ($key in $expected.Keys) { Set-Variable -Name $key -Value $expected[$key] }
 [pscustomobject]@{
+    guard = $guard; strays = @($strays)
     service = $ServiceName; account = $ServiceAccount; command = $ServiceCommand
     privs = $ServicePrivileges; pth = $PthName; import = $ImportCheck; log = $InstallLogName
     program = $ProgramRoot; data = $DataRoot
@@ -67,6 +90,13 @@ def test_desktop_installer_overrides_presence_values(tmp_path: Path) -> None:
     assert "session-1.key" in values["known"]  # type: ignore[operator]
     # Origem incompleta: recusada antes de qualquer mudança.
     assert "incompleto" in str(values["refused"])
+
+
+def test_desktop_installer_path_guard_accepts_only_its_own_roots(tmp_path: Path) -> None:
+    values = _run("S-1-5-21-1-2-3-1001", tmp_path)
+    # Install and uninstall start with this guard: it must pass for the desktop roots.
+    assert values["guard"] == ""
+    assert values["strays"] == []
 
 
 def test_desktop_installer_refuses_requester_that_is_not_a_user_sid(tmp_path: Path) -> None:

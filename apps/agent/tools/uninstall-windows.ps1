@@ -153,14 +153,46 @@ function Get-CredentialService([string]$Base, [string]$Default) {
     return $Default
 }
 
+function Get-AgentPython([string]$Base) {
+    # O Python da versao em uso, como o supervisor escolhe: a do ponteiro runtime\current.json (atualizacao sem queda,
+    # `runtime\venv-<sha>`), a anterior dele, e por fim o layout de sempre `runtime\venv`. Caminhos do ponteiro sao
+    # relativos e ficam dentro da instalacao. Nulo se nenhuma versao estiver inteira.
+    $root = [System.IO.Path]::GetFullPath($Base).TrimEnd('\') + '\'
+    $slots = @()
+    try {
+        $file = Join-Path $Base 'runtime\current.json'
+        if ((Get-Item -LiteralPath $file -ErrorAction Stop).Length -le 4096) {
+            $pointer = [System.IO.File]::ReadAllText($file) | ConvertFrom-Json
+            foreach ($name in @('current', 'previous')) {
+                $slot = $pointer.$name
+                if ($null -ne $slot) { $slots += , @([string]$slot.app, [string]$slot.venv) }
+            }
+        }
+    } catch { }
+    $slots += , @('app', 'runtime\venv')
+    foreach ($slot in $slots) {
+        $paths = @()
+        foreach ($relative in $slot) {
+            if (-not $relative -or $relative.Length -gt 260 -or [System.IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') { break }
+            $full = [System.IO.Path]::GetFullPath((Join-Path $Base $relative))
+            if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { break }
+            $paths += $full
+        }
+        if ($paths.Count -ne 2) { continue }
+        $python = Join-Path $paths[1] 'Scripts\python.exe'
+        if ((Test-Path -LiteralPath (Join-Path $paths[0] 'pyproject.toml')) -and (Test-Path -LiteralPath $python)) { return $python }
+    }
+    return $null
+}
+
 function Remove-SecureDesktopService([string]$Base) {
     # O servico do desktop seguro (ADR 0033) e do sistema: tira-lo pede administrador uma vez. Quem pede e o proprio
     # agente (`secure-desktop uninstall`), que confere o script antes do UAC. Recusado, sem dialogos ou sem o agente, o
     # resto da desinstalacao segue e o servico fica; `uniover-agent secure-desktop uninstall` tira depois.
     if (-not (Get-Service -Name 'UniOverDesktop' -ErrorAction SilentlyContinue)) { return }
     if ($NoDialogs) { Say 'Servico da tela de bloqueio mantido: remover pede o UAC (rode uniover-agent secure-desktop uninstall).'; return }
-    $python = Join-Path $Base 'runtime\venv\Scripts\python.exe'
-    if (-not (Test-Path -LiteralPath $python)) { Say 'Servico da tela de bloqueio mantido: agente nao achado.'; return }
+    $python = Get-AgentPython $Base
+    if (-not $python) { Say 'Servico da tela de bloqueio mantido: agente nao achado.'; return }
     try {
         & $python -I -m uniover_agent.main secure-desktop uninstall | Out-Null
         $code = $LASTEXITCODE

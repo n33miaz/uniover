@@ -73,9 +73,12 @@ $LogFile = ''
 $ProgramFilesRoot = [Environment]::GetFolderPath('ProgramFiles')
 $ProgramDataRoot = [Environment]::GetFolderPath('CommonApplicationData')
 $ProgramParent = Join-Path $ProgramFilesRoot 'UniOver'
-$ProgramRoot = Join-Path $ProgramParent 'presence'
+# Pasta deste servico dentro de ...\UniOver (o desktop seguro troca por 'desktop'); so as de $ServiceFolders valem.
+$ServiceFolder = 'presence'
+$ServiceFolders = @('presence', 'desktop')
+$ProgramRoot = Join-Path $ProgramParent $ServiceFolder
 $DataParent = Join-Path $ProgramDataRoot 'UniOver'
-$DataRoot = Join-Path $DataParent 'presence'
+$DataRoot = Join-Path $DataParent $ServiceFolder
 $DataLogs = Join-Path $DataRoot 'logs'
 # Copia do uv que o passo elevado roda: Windows procura DLLs primeiro na pasta do programa, e a pasta de origem pode
 # deixar outro usuario criar arquivos ao lado. Existe so durante a instalacao.
@@ -121,8 +124,12 @@ function Assert-ProgramPaths {
     foreach ($root in @($ProgramFilesRoot, $ProgramDataRoot)) {
         if (-not $root -or -not [IO.Path]::IsPathRooted($root) -or $root.Length -le 3) { throw "pasta do sistema inesperada: '$root'" }
     }
-    if (-not $ProgramRoot.EndsWith('\UniOver\presence')) { throw "pasta do programa inesperada: '$ProgramRoot'" }
-    if (-not $DataRoot.EndsWith('\UniOver\presence')) { throw "pasta de dados inesperada: '$DataRoot'" }
+    # Exatamente <pasta do sistema>\UniOver\<servico conhecido>: nada fora delas nem de outro servico.
+    if ($ServiceFolders -cnotcontains $ServiceFolder) { throw "servico inesperado: '$ServiceFolder'" }
+    $programParentExpected = Join-Path $ProgramFilesRoot 'UniOver'
+    $dataParentExpected = Join-Path $ProgramDataRoot 'UniOver'
+    if ($ProgramParent -ne $programParentExpected -or $ProgramRoot -ne (Join-Path $programParentExpected $ServiceFolder)) { throw "pasta do programa inesperada: '$ProgramRoot'" }
+    if ($DataParent -ne $dataParentExpected -or $DataRoot -ne (Join-Path $dataParentExpected $ServiceFolder)) { throw "pasta de dados inesperada: '$DataRoot'" }
 }
 
 function Test-ReparsePoint([string]$Path) {
