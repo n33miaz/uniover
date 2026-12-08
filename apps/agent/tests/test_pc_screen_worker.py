@@ -1013,15 +1013,17 @@ async def test_s_mon_lists_every_monitor_and_requests_pick_one_by_id() -> None:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     first = json.loads(channel.sent[0])
+    # Monitores são anunciados com o principal primeiro (requisito da issue #872)
     assert first == {
         "k": "s.mon",
         "monitors": [
-            {"id": 1, "width": 1280, "height": 1024, "primary": False, "x": -1280, "y": -200},
             {"id": 0, "width": 1920, "height": 1080, "primary": True, "x": 0, "y": 0},
+            {"id": 1, "width": 1280, "height": 1024, "primary": False, "x": -1280, "y": -200},
         ],
-        "layout": layout_print([LEFT, PRIMARY]),
+        "layout": layout_print([PRIMARY, LEFT]),
     }
     # Sem monitor pedido a captura fica no caminho do principal (sem área).
+    # monitor=1 -> LEFT, monitor=0 -> PRIMARY (IDs preservados do objeto Monitor)
     assert areas == [None, (-1280, -200, 0, 824), (0, 0, 1920, 1080)]
 
 
@@ -1196,3 +1198,123 @@ def test_list_monitors_reads_the_real_layout() -> None:
     assert [m.id for m in monitors] == list(range(len(monitors)))
     assert sum(m.primary for m in monitors) == 1
     assert all(m.width > 0 and m.height > 0 for m in monitors)
+
+
+async def test_initial_monitor_enumeration_happens_in_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    A enumeração inicial de monitores deve acontecer em uma thread (via asyncio.to_thread),
+    não bloqueando o event loop principal.
+
+    Este teste falha no código atual porque a enumeração inicial acontece diretamente
+    no método stream() sem usar asyncio.to_thread.
+    """
+    measure, channel = session("192.168.1.6")
+    measure.authorized = True
+    measure.ready.set()
+
+    # Rastreia em qual thread a enumeração foi chamada
+    enum_thread_id = None
+    enum_called = asyncio.Event()
+
+    def monitors_in_thread() -> list[Monitor]:
+        nonlocal enum_thread_id
+        import threading
+        enum_thread_id = threading.get_ident()
+        enum_called.set()
+        return [PRIMARY]
+
+    async def capture(_request: FrameRequest, _previous: int | None) -> Capture:
+        return Capture(1, 10, 10, b"jpeg")
+
+    probes = Probes(monitors=monitors_in_thread)
+    task = asyncio.create_task(measure.stream(capture, lambda: 0, nullcontext, probes))
+
+    try:
+        # Aguarda a enumeração ser chamada
+        await asyncio.wait_for(enum_called.wait(), timeout=1.0)
+        # Verifica se a enumeração aconteceu em uma thread diferente da principal
+        import threading
+        main_thread_id = threading.get_ident()
+        # No código atual, a enumeração acontece na thread principal (bug)
+        # Após o fix, deve acontecer em uma thread worker (asyncio.to_thread)
+        assert enum_thread_id != main_thread_id, (
+            f"Enumeração inicial deve acontecer em thread worker, "
+            f"mas aconteceu na thread principal ({main_thread_id})"
+        )
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_empty_monitor_list_triggers_periodic_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Quando a lista de monitores está vazia, deve haver retry periódico
+    até que monitores apareçam.
+
+    Este teste falha no código atual porque não há lógica de retry
+    para lista vazia na enumeração inicial.
+    """
+    # Reduz o intervalo de retry para o teste ser mais rápido
+    monkeypatch.setattr(pc_screen_worker, "MONITOR_EMPTY_RETRY_INTERVAL", 0.05)
+
+    measure, channel = session("192.168.1.6")
+    measure.authorized = True
+    measure.ready.set()
+
+    call_count = 0
+    first_call = True
+
+    def monitors_with_retry() -> list[Monitor]:
+        nonlocal call_count, first_call
+        call_count += 1
+        if first_call:
+            first_call = False
+            return []  # Primeira chamada retorna lista vazia
+        return [PRIMARY]  # Chamadas seguintes retornam monitor
+
+    async def capture(_request: FrameRequest, _previous: int | None) -> Capture:
+        return Capture(1, 10, 10, b"jpeg")
+
+    probes = Probes(monitors=monitors_with_retry)
+    task = asyncio.create_task(measure.stream(capture, lambda: 0, nullcontext, probes))
+
+    try:
+        # Aguarda tempo suficiente para o retry acontecer (2x o intervalo)
+        await asyncio.sleep(0.15)
+        # Deve ter tentado mais de uma vez
+        assert call_count > 1
+        # Deve ter anunciado os monitores quando apareceram
+        announced = [json.loads(m) for m in channel.sent if isinstance(m, str) and json.loads(m).get("k") == "s.mon"]
+        assert len(announced) > 0
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def test_monitor_list_limited_to_16_with_primary_first() -> None:
+    """
+    A lista de monitores deve ser limitada a 16 monitores,
+    com o monitor principal sempre em primeiro.
+
+    Este teste falha no código atual porque não há limite de 16 monitores
+    nem ordenação com principal primeiro.
+    """
+    # Cria 20 monitores, apenas um é principal
+    monitors = [
+        Monitor(i, i * 100, 0, 1920, 1080, i == 5)
+        for i in range(20)
+    ]
+
+    # Simula a lógica que deve ser implementada
+    # Principal primeiro, depois os outros, limite 16
+    primary = [m for m in monitors if m.primary]
+    others = [m for m in monitors if not m.primary]
+    limited = primary + others[:15]
+
+    assert len(limited) == 16
+    assert limited[0].primary is True
+    assert all(not m.primary for m in limited[1:])

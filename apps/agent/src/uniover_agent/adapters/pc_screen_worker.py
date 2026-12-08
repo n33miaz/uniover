@@ -60,6 +60,10 @@ MARKER_BITS = 16
 MARKER_CELL = 8
 MONITOR_RECHECK_FRAMES = 30
 MONITOR_RETRY_INTERVAL = 1.0
+# Intervalo de retry quando a lista de monitores está vazia na enumeração inicial.
+MONITOR_EMPTY_RETRY_INTERVAL = 1.0
+# Limite máximo de monitores anunciados (o contrato exige 1-16).
+MAX_MONITORS = 16
 CURSOR_INTERVAL = 1 / 30
 STATE_INTERVAL = 0.25
 STOP_INTERVAL = 0.2
@@ -325,6 +329,7 @@ class ScreenSession:
         self.read_monitors: Callable[[], list[Monitor]] | None = None
         self.frames_since_refresh = 0
         self.monitor_retry_at: float | None = None
+        self._monitor_retry_task: asyncio.Task[None] | None = None
 
     async def answer(self, sdp: str) -> str:
         prepared = prepare_offer(sdp, self.extra_ranges)
@@ -519,8 +524,13 @@ class ScreenSession:
         probes = probes or Probes()
         # A lista é lida antes do primeiro quadro e relida de tempos em tempos (frame_loop).
         self.read_monitors = probes.monitors
-        self.monitors = probes.monitors() if probes.monitors else []
+
+        # Enumeração inicial em thread com retry periódico se a lista estiver vazia.
+        # Usa asyncio.Event para aguardar monitores sem busy-wait.
+        self.monitors = await self._wait_for_monitors()
+        self._limit_and_sort_monitors()
         self.announce_monitors()
+
         watchers = [
             asyncio.create_task(watcher)
             for watcher in (
@@ -535,6 +545,73 @@ class ScreenSession:
             for watcher in watchers:
                 watcher.cancel()
             await asyncio.gather(*watchers, return_exceptions=True)
+            # Cancela a task de retry de monitores se estiver rodando
+            if self._monitor_retry_task is not None:
+                self._monitor_retry_task.cancel()
+                await asyncio.gather(self._monitor_retry_task, return_exceptions=True)
+
+    async def _wait_for_monitors(self) -> list[Monitor]:
+        """Aguarda monitores, mas devolve lista vazia imediatamente se não houver nenhum.
+
+        Se a primeira enumeração retorna lista vazia, devolve vazio para que a sessão
+        possa prosseguir e servir frames. Inicia uma task em background para retry
+        periódico e anunciar monitores quando aparecerem.
+        """
+        if self.read_monitors is None:
+            return []
+
+        # Primeira enumeração
+        try:
+            current = await asyncio.to_thread(self.read_monitors)
+        except OSError:
+            current = []
+
+        if current:
+            # Limita e ordena: principal primeiro, depois os outros, máximo 16
+            primary = [m for m in current if m.primary]
+            others = [m for m in current if not m.primary]
+            return primary + others[:MAX_MONITORS - len(primary)]
+
+        # Lista vazia: devolve vazio para a sessão prosseguir
+        # Inicia retry em background para quando monitores aparecerem
+        self._monitor_retry_task = asyncio.create_task(self._monitor_retry_loop())
+        return []
+
+    async def _monitor_retry_loop(self) -> None:
+        """Retry periódico de enumeração de monitores em background.
+
+        Quando monitores aparecem, atualiza a lista e anuncia.
+        """
+        while not self.closed.is_set():
+            await asyncio.sleep(MONITOR_EMPTY_RETRY_INTERVAL)
+            if self.closed.is_set():
+                break
+            try:
+                current = await asyncio.to_thread(self.read_monitors)
+            except OSError:
+                continue
+
+            if not current:
+                continue
+
+            # Limita e ordena: principal primeiro, depois os outros, máximo 16
+            primary = [m for m in current if m.primary]
+            others = [m for m in current if not m.primary]
+            limited = primary + others[:MAX_MONITORS - len(primary)]
+
+            # Atualiza a lista e anuncia se mudou
+            if limited != self.monitors:
+                self.monitors = limited
+                self.announce_monitors()
+            break
+
+    def _limit_and_sort_monitors(self) -> None:
+        """Limita a 16 monitores com o principal sempre em primeiro."""
+        if not self.monitors:
+            return
+        primary = [m for m in self.monitors if m.primary]
+        others = [m for m in self.monitors if not m.primary]
+        self.monitors = primary + others[:MAX_MONITORS - len(primary)]
 
     def announce_monitors(self) -> None:
         # O contrato exige de 1 a 16 monitores: sem nenhum, não há o que anunciar.
