@@ -27,9 +27,11 @@ from typing import Any, Final
 
 from uniover_agent.core.pc.secure_desktop import (
     SECRET_BYTES,
+    USER_DESKTOP,
     CaptureRequest,
     DesktopTracker,
     InputEvent,
+    UserDesktopError,
 )
 
 _log = logging.getLogger(__name__)
@@ -142,16 +144,24 @@ class DesktopWorker:
     def current(self) -> str | None:
         return self._call(self._tracker.follow)  # type: ignore[no-any-return]
 
+    def _follow_secure(self) -> None:
+        # Conferido de novo na própria thread: o desktop pode ter mudado com o pedido na fila.
+        name = self._tracker.follow()
+        if name is None:
+            raise OSError("desktop de entrada inacessível")
+        if name.lower() == USER_DESKTOP:
+            raise UserDesktopError
+
     def send(self, events: Sequence[InputEvent]) -> int:
         def work() -> int:
-            self._tracker.follow()
+            self._follow_secure()
             return self._send(events)
 
         return self._call(work)  # type: ignore[no-any-return]
 
     def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
         def work() -> tuple[int, int, bytes]:
-            self._tracker.follow()
+            self._follow_secure()
             return self._grab(request)
 
         return self._call(work)  # type: ignore[no-any-return]

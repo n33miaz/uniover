@@ -1500,9 +1500,15 @@ Decisão e modelo de ameaça no [ADR 0033](../../adr/0033-controle-e-tela-no-des
   desktop seguro. Com a tela bloqueada, no pedido do UAC ou na tela do Ctrl+Alt+Del, o agente manda o mouse, o
   teclado e o pedido de captura para esse ajudante por um pipe local (dono `SYSTEM`, só o usuário da sessão,
   segredo por sessão). No desktop normal nada muda.
-- **Instalação:** o instalador pede um UAC a mais (`install-windows.ps1 -SecureDesktop on`, o padrão). Depois,
+- **Instalação:** o instalador automático pede um UAC a mais (`install-windows.ps1 -SecureDesktop on`, o padrão). No
+  modo manual (`-TvHost`) o serviço não é instalado. Depois, ou no modo manual,
   `uniover-agent secure-desktop install|uninstall|status`. Recusado, vale o comportamento anterior: o app mostra
   "bloqueado" e volta sozinho depois do desbloqueio.
+- **Atualização:** o serviço roda uma cópia própria em `%ProgramFiles%\UniOver\desktop`, que a atualização do agente
+  não renova. Depois de atualizar, rode `uniover-agent secure-desktop install` de novo; com versões de protocolo
+  diferentes a ponte não é usada.
+- **Verificação pendente:** o lançamento do ajudante pelo serviço ainda não foi conferido numa tela de bloqueio real;
+  até o teste manual abaixo passar no PC, trate o controle nessas telas como não confirmado.
 - **Parâmetro:** `secure_desktop_helper = false` no `agent.toml` desliga o uso da ponte sem tirar o serviço.
 - **Limites:** funciona com a sessão aberta (bloqueada); depois de um reinício, antes do primeiro logon, não. Se o
   Windows exigir Ctrl+Alt+Del antes da senha, ele precisa ser apertado no teclado do PC.

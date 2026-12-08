@@ -34,7 +34,8 @@ processo segue o desktop de entrada para injetar entrada e capturar a tela.
 3. **Ponte local.** O agente do usuário fala com o ajudante por um pipe nomeado da sessão
    (`\\.\pipe\UniOverDesktop-<sessão>`):
    - dono `SYSTEM`, DACL protegida só com o `SYSTEM` e o usuário da sessão, rótulo de integridade média,
-     `PIPE_REJECT_REMOTE_CLIENTS` e primeira instância exclusiva (o nome nunca fica livre para outro processo);
+     `PIPE_REJECT_REMOTE_CLIENTS` e primeira instância exclusiva (depois dela, o nome não fica livre enquanto o
+     ajudante roda);
    - o ajudante confere o processo do outro lado: mesma sessão, mesmo usuário, integridade média ou acima;
    - o cliente confere que o pipe é do `SYSTEM` e da mesma sessão antes de mandar qualquer coisa;
    - um segredo novo a cada início do ajudante, num arquivo em `%ProgramData%\UniOver\desktop` que só o usuário
@@ -58,6 +59,9 @@ processo segue o desktop de entrada para injetar entrada e capturar a tela.
   O serviço não escuta na rede.
 - **Impostor do pipe:** o ajudante cria a primeira instância e sempre deixa uma ouvindo. O cliente recusa um pipe
   que não seja do `SYSTEM`.
+- **Nome tomado antes (risco aceito):** o nome é previsível, e um processo local que o crie antes do ajudante impede
+  a ponte enquanto o segurar. É só negação do recurso: o cliente não fala com esse pipe, o ajudante registra a
+  recusa, sai e o serviço tenta de novo com espera, e vale o comportamento sem o serviço.
 - **Troca do código do serviço:** o serviço só roda a cópia em `%ProgramFiles%`. Antes do UAC, o instalador
   confere que nenhum outro usuário comum pode alterar o script elevado.
 - **Risco aceito:** um programa malicioso que já roda como o próprio usuário, em integridade média, consegue usar

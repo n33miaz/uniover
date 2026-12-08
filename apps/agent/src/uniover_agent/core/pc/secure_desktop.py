@@ -52,6 +52,10 @@ class ProtocolError(Exception):
     """Quadro ou pedido fora do formato: a conexão é fechada."""
 
 
+class UserDesktopError(Exception):
+    """O desktop de entrada voltou a ser o do usuário antes de o ajudante agir."""
+
+
 # ---------------------------------------------------------------------------------------------
 # Quadros
 # ---------------------------------------------------------------------------------------------
@@ -213,7 +217,11 @@ def parse_request(header: Mapping[str, Any]) -> Request:
         if not isinstance(bbox, list) or len(bbox) != 4:  # noqa: PLR2004 - esquerda, topo, direita, base
             raise ProtocolError("recorte fora do formato")
         left, top, right, bottom = (_int(value, -COORD_LIMIT, COORD_LIMIT) for value in bbox)
-        if not (0 < right - left <= MAX_CAPTURE_SIDE and 0 < bottom - top <= MAX_CAPTURE_SIDE):
+        width, height = right - left, bottom - top
+        if not (0 < width <= MAX_CAPTURE_SIDE and 0 < height <= MAX_CAPTURE_SIDE):
+            raise ProtocolError("recorte fora do limite")
+        # Antes de capturar: um recorte que não cabe na resposta nem chega a ser alocado.
+        if width * height * 3 > MAX_BODY_BYTES:
             raise ProtocolError("recorte fora do limite")
         return CaptureRequest(left, top, right, bottom)
     raise ProtocolError("operação desconhecida")
@@ -379,6 +387,9 @@ class BrokerSession:
             return {"ok": False, "error": ERROR_RATE}, b"", True
         try:
             sent = self.desktop.send(request.events)
+        except UserDesktopError:
+            self.audit.reject(ERROR_USER_DESKTOP)
+            return {"ok": False, "error": ERROR_USER_DESKTOP}, b"", True
         except Exception:
             self.audit.reject(ERROR_FAILED)
             return {"ok": False, "error": ERROR_FAILED}, b"", True
@@ -392,6 +403,9 @@ class BrokerSession:
             return {"ok": False, "error": ERROR_RATE}, b"", True
         try:
             width, height, pixels = self.desktop.grab(request)
+        except UserDesktopError:
+            self.audit.reject(ERROR_USER_DESKTOP)
+            return {"ok": False, "error": ERROR_USER_DESKTOP}, b"", True
         except Exception:
             self.audit.reject(ERROR_FAILED)
             return {"ok": False, "error": ERROR_FAILED}, b"", True

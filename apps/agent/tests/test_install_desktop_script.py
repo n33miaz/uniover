@@ -29,6 +29,8 @@ $bad = @(
     @{ ProgramRoot = 'C:\elsewhere\UniOver\desktop' },
     @{ DataRoot = 'C:\elsewhere\UniOver\desktop' },
     @{ ProgramRoot = (Join-Path $ProgramParent 'other') },
+    @{ ProgramRoot = (Join-Path $ProgramParent 'presence') },
+    @{ DataRoot = (Join-Path $DataParent 'presence') },
     @{
         ServiceFolder = 'other'
         ProgramRoot = (Join-Path $ProgramParent 'other')
@@ -41,7 +43,13 @@ foreach ($case in $bad) {
     try { Assert-ProgramPaths; $strays += ($case.Values -join ',') } catch { }
 }
 foreach ($key in $expected.Keys) { Set-Variable -Name $key -Value $expected[$key] }
+foreach ($name in @('session-1.key', 'session-4000.key', 'session-x.key', 'other.txt')) {
+    [IO.File]::WriteAllText((Join-Path $env:UNIOVER_TEST_SOURCE $name), 'x')
+}
+$keys = @()
+try { $keys = @(Get-SessionKeyNames $env:UNIOVER_TEST_SOURCE) } catch { }
 [pscustomobject]@{
+    keys = @($keys)
     guard = $guard; strays = @($strays)
     service = $ServiceName; account = $ServiceAccount; command = $ServiceCommand
     privs = $ServicePrivileges; pth = $PthName; import = $ImportCheck; log = $InstallLogName
@@ -60,7 +68,15 @@ def _run(sid: str, source: Path) -> dict[str, object]:
     from uniover_agent.adapters.presence_elevation import powershell_path  # noqa: PLC0415
 
     result = subprocess.run(  # noqa: S603 - o PowerShell do sistema, com um script do teste
-        [str(powershell_path()), "-NoProfile", "-NonInteractive", "-Command", HARNESS],
+        [
+            str(powershell_path()),
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            HARNESS,
+        ],
         capture_output=True,
         text=True,
         env=env,
@@ -87,7 +103,7 @@ def test_desktop_installer_overrides_presence_values(tmp_path: Path) -> None:
     assert str(values["data"]).endswith(r"\UniOver\desktop")
     # Os parâmetros do script de fora chegam inteiros depois de carregar o da presença.
     assert values["source"] == str(tmp_path)
-    assert "session-1.key" in values["known"]  # type: ignore[operator]
+
     # Origem incompleta: recusada antes de qualquer mudança.
     assert "incompleto" in str(values["refused"])
 
@@ -97,6 +113,11 @@ def test_desktop_installer_path_guard_accepts_only_its_own_roots(tmp_path: Path)
     # Install and uninstall start with this guard: it must pass for the desktop roots.
     assert values["guard"] == ""
     assert values["strays"] == []
+
+
+def test_desktop_installer_removes_the_key_of_any_session(tmp_path: Path) -> None:
+    values = _run("S-1-5-21-1-2-3-1001", tmp_path)
+    assert sorted(values["keys"]) == ["session-1.key", "session-4000.key"]  # type: ignore[call-overload]
 
 
 def test_desktop_installer_refuses_requester_that_is_not_a_user_sid(tmp_path: Path) -> None:

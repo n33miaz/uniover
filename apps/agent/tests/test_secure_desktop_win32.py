@@ -18,12 +18,16 @@ import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Win32 only")
 
+# ERROR_ACCESS_DENIED (first instance already exists) and ERROR_PIPE_BUSY.
+PIPE_NAME_TAKEN = frozenset({5, 231})
+
 if sys.platform == "win32":
     from uniover_agent.adapters import secure_desktop_windows as win
     from uniover_agent.core.pc.secure_desktop import (
         INTEGRITY_MEDIUM,
         CaptureRequest,
         DesktopTracker,
+        UserDesktopError,
         encode_message,
         peer_refusal,
         read_message,
@@ -63,6 +67,9 @@ def _plain_pipe(name: str) -> int:
         None,
     )
     if handle == win.INVALID_HANDLE or not handle:
+        error = ctypes.get_last_error()
+        if error not in PIPE_NAME_TAKEN:
+            raise OSError(error, f"CreateNamedPipe: {ctypes.FormatError(error)}")
         pytest.skip(f"pipe name in use: {name}")
     return int(handle)
 
@@ -127,7 +134,9 @@ def test_desktop_thread_sees_the_user_desktop_and_captures() -> None:
         if current is None:
             pytest.skip("no interactive input desktop (service session)")
         assert current == "Default"
-        width, height, data = worker.grab(CaptureRequest(0, 0, 4, 3))
+        with pytest.raises(UserDesktopError):
+            worker.grab(CaptureRequest(0, 0, 4, 3))
+        width, height, data = win.grab_rgb(CaptureRequest(0, 0, 4, 3))
         assert (width, height) == (4, 3)
         assert len(data) == 4 * 3 * 3
     finally:
@@ -149,21 +158,11 @@ def test_drop_privileges_removes_held_ones_and_skips_missing() -> None:
     assert second == "[]"
 
 
-class _SecureLooking:
-    """Reports a secure desktop name but captures for real through the desktop thread."""
+class _SecureLookingTracker(DesktopTracker if sys.platform == "win32" else object):  # type: ignore[misc]
+    """Reports a secure desktop name while the thread really follows the user one."""
 
-    def __init__(self, worker: Any) -> None:
-        self.worker = worker
-
-    def current(self) -> str:
-        return "Winlogon"
-
-    def send(self, _events: Any) -> int:
-        return 0
-
-    def grab(self, request: Any) -> tuple[int, int, bytes]:
-        width, height, data = self.worker.grab(request)
-        return int(width), int(height), bytes(data)
+    def follow(self) -> str | None:
+        return "Winlogon" if super().follow() is not None else None
 
 
 def test_client_and_helper_talk_over_the_real_pipe(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -184,21 +183,23 @@ def test_client_and_helper_talk_over_the_real_pipe(monkeypatch: pytest.MonkeyPat
         win, "pipe_sddl", lambda user: real_sddl(user).replace("O:SYG:SY", f"O:{sid}G:{sid}")
     )
     monkeypatch.setattr(win, "SYSTEM_SID", sid)
-    tracker = DesktopTracker(win.Win32DesktopApi())
+    tracker = _SecureLookingTracker(win.Win32DesktopApi())
     worker = win.DesktopWorker(tracker, lambda _events: 0, win.grab_rgb)
     if worker.current() is None:
         worker.close()
         pytest.skip("no interactive input desktop (service session)")
     try:
         server = win.create_pipe(session, sid, first=True)
-    except OSError:
+    except OSError as exc:
         worker.close()
+        if exc.errno not in PIPE_NAME_TAKEN:
+            raise
         pytest.skip("secure desktop pipe already exists in this session")
     secret = b"\x11" * SECRET_BYTES
     clock = time.monotonic
     broker = BrokerSession(
         secret,
-        _SecureLooking(worker),
+        worker,
         AuditCounters(),
         RateLimiter(100.0, 100.0, clock),
         RateLimiter(10.0, 10.0, clock),

@@ -17,6 +17,7 @@ from typing import Any, Final, Protocol
 
 from uniover_agent.core.pc.secure_desktop import (
     ERROR_FAILED,
+    ERROR_NO_DESKTOP,
     ERROR_RATE,
     ERROR_USER_DESKTOP,
     PROTOCOL_VERSION,
@@ -36,7 +37,10 @@ ENV_FLAG: Final = "UNIOVER_SECURE_DESKTOP_HELPER"
 RETRY_SECONDS: Final = 5.0
 STATE_CACHE_SECONDS: Final = 1.0
 CONNECT_TIMEOUT_MS: Final = 500
-TRANSIENT_ERRORS: Final = frozenset({ERROR_RATE, ERROR_FAILED})
+TRANSIENT_ERRORS: Final = frozenset({ERROR_RATE, ERROR_FAILED, ERROR_NO_DESKTOP})
+# Leituras seguidas de desktop inacessível (a troca em andamento) toleradas antes de desistir.
+STATE_RETRIES: Final = 3
+UNSETTLED_DESKTOP: Final = ""
 
 
 class BrokerBusyError(RuntimeError):
@@ -95,6 +99,7 @@ class BrokerClient:
         self._channel: Channel | None = None
         self._blocked_until = 0.0
         self._state: tuple[float, str | None] | None = None
+        self._state_misses = 0
         self._warned = False
 
     def _connect(self) -> Channel | None:
@@ -152,11 +157,18 @@ class BrokerClient:
                 return None
 
     def desktop(self) -> str | None:
-        """O desktop de entrada visto pelo ajudante (`None`: sem ajudante)."""
+        """O desktop de entrada visto pelo ajudante (`None`: sem ajudante; vazio: o ajudante
+        respondeu, mas o desktop está trocando)."""
         now = self._monotonic()
         if self._state is not None and now - self._state[0] < self._state_cache:
             return self._state[1]
         answer = self._ask({"op": "state"})
+        if answer and answer[0].get("error") == ERROR_NO_DESKTOP:
+            if self._state_misses < STATE_RETRIES:
+                self._state_misses += 1
+                return UNSETTLED_DESKTOP
+        else:
+            self._state_misses = 0
         name = answer[0].get("desktop") if answer and answer[0].get("ok") else None
         value = name if isinstance(name, str) else None
         self._state = (now, value)

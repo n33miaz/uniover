@@ -244,7 +244,8 @@ def _serve(
     try:
         while True:
             try:
-                header, _body = read_message(channel.read_exact)
+                # Nenhum pedido tem corpo: um anunciado é recusado sem esperar pelos bytes.
+                header, _body = read_message(channel.read_exact, max_body=0)
             except ProtocolError:
                 with shared:
                     broker.audit.reject("protocol")

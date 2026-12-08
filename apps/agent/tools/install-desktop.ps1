@@ -40,10 +40,17 @@ $ProgramRoot = Join-Path $ProgramParent $ServiceFolder
 $DataRoot = Join-Path $DataParent $ServiceFolder
 $DataLogs = Join-Path $DataRoot 'logs'
 $DataParts = @()
+
+function Get-SessionKeyNames([string]$Folder) {
+    # Um segredo por sessao do Windows, e o numero da sessao nao tem teto: vale o que esta na pasta.
+    @(Get-ChildItem -LiteralPath $Folder -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^session-\d+\.key$' } | ForEach-Object { $_.Name })
+}
+
 $KnownDataFiles = @(
     'logs\desktop.log', 'logs\desktop.log.1', 'logs\desktop.log.2',
     'logs\desktop-helper.log', 'logs\desktop-helper.log.1', 'logs\desktop-helper.log.2'
-) + @(0..64 | ForEach-Object { "session-$_.key" })
+) + @(Get-SessionKeyNames $DataRoot)
 
 function Assert-InstallArguments {
     if ($RequesterSid -notmatch '^S-1-5-21(-\d+){4}$') { throw 'RequesterSid fora do formato' }

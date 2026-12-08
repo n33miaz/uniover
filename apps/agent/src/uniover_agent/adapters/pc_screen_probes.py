@@ -35,15 +35,14 @@ def read_state() -> str:
 
 
 def secure_state(client: Callable[[], Any] | None = None) -> str:
-    """Desktop seguro: com o ajudante do serviço (ADR 0033) vendo um desktop que não é o do usuário,
-    a tela segue normal (o quadro vem dele); sem ajudante, bloqueado como antes."""
+    """Desktop seguro: com o ajudante do serviço (ADR 0033) respondendo, a tela segue normal (o
+    quadro vem dele, ou da captura local se ele já vê o desktop do usuário, recém-desbloqueado);
+    sem ajudante, bloqueado como antes."""
     from uniover_agent.adapters import secure_desktop_client  # noqa: PLC0415
 
     broker = (client or secure_desktop_client.shared_client)()
     seen = broker.desktop() if broker is not None else None
-    if seen is None or seen == USER_DESKTOP:
-        return STATE_LOCKED
-    return STATE_OK
+    return STATE_LOCKED if seen is None else STATE_OK
 
 
 def read_cursor() -> tuple[int, int] | None:

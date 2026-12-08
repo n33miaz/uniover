@@ -11,7 +11,7 @@ param(
     # pasta que ja existe e mantida).
     [string]$InstallDir,
     # Servico do desktop seguro (controle e tela na tela de bloqueio, UAC e Ctrl+Alt+Del; ADR 0033): pede administrador
-    # uma vez depois do pareamento. Recusado, a instalacao segue sem ele.
+    # uma vez depois do pareamento. Recusado, a instalacao segue sem ele. So vale no modo automatico (sem -TvHost).
     [ValidateSet('on', 'off')][string]$SecureDesktop = 'on',
     [switch]$Uninstall
 )

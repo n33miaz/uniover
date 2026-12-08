@@ -160,7 +160,10 @@ def test_input_rejects_oversized_batch() -> None:
         parse_request({"op": "input", "events": events})
 
 
-@pytest.mark.parametrize("bbox", [[0, 0, 0, 10], [10, 0, 0, 10], [0, 0, 20000, 10], [0, 0, 1]])
+@pytest.mark.parametrize(
+    "bbox",
+    [[0, 0, 0, 10], [10, 0, 0, 10], [0, 0, 20000, 10], [0, 0, 1], [0, 0, 16384, 16384]],
+)
 def test_capture_rejects_bad_bbox(bbox: list[int]) -> None:
     with pytest.raises(ProtocolError):
         parse_request({"op": "capture", "bbox": bbox})

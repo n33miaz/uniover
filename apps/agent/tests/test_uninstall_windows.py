@@ -188,6 +188,7 @@ def test_the_secure_desktop_service_leaves_through_the_agent_checks() -> None:
     # The agent checks the script ACLs before UAC; a raw RunAs of a user-writable script never.
     assert "-Verb RunAs" not in body
     assert "-m uniover_agent.main secure-desktop uninstall" in body
+    assert re.search(r"if \(\$NoDialogs\)\s*\{[^}]*\breturn\b", body, re.DOTALL)
     assert body.index("if ($NoDialogs)") < body.index("-m uniover_agent.main secure-desktop")
 
 
@@ -206,7 +207,9 @@ Remove-SecureDesktopService $env:UNIOVER_TEST_BASE
 """
 
 FAKE_AGENT = """import os, pathlib, sys
-pathlib.Path(os.environ["UNIOVER_TEST_MARK"]).write_text(sys.prefix + "|" + " ".join(sys.argv[1:]))
+mark = pathlib.Path(os.environ["UNIOVER_TEST_MARK"])
+mark.write_text(sys.prefix + "|" + " ".join(sys.argv[1:]))
+mark.with_suffix(".app").write_text(os.environ.get("UNIOVER_APP_DIR", ""))
 """
 
 
@@ -281,6 +284,9 @@ def test_the_secure_desktop_service_falls_back_to_the_previous_then_legacy_venv(
     _pointer(base, _staged(base, "c" * 40), _staged(base, old))
     _out, mark = _remove_service(tmp_path, base)
     assert Path(mark.partition("|")[0]) == base / "runtime" / f"venv-{old}"
+    # The child must take the install script from the same slot as its Python.
+    app = (tmp_path / "mark.app").read_text(encoding="utf-8")
+    assert Path(app) == base / "app.staging" / old
     _fake_venv(base / "runtime" / "venv")
     (base / "app").mkdir()
     (base / "app" / "pyproject.toml").write_text("x", encoding="ascii")

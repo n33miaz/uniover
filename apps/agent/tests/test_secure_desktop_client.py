@@ -221,8 +221,44 @@ def test_elevated_check_only_on_user_desktop() -> None:
 
 def test_screen_state_ok_on_secure_desktop_with_helper() -> None:
     assert secure_state(lambda: _client(FakeDesktop("Winlogon"))) == STATE_OK
-    assert secure_state(lambda: _client(FakeDesktop("Default"))) == STATE_LOCKED
     assert secure_state(lambda: None) == STATE_LOCKED
+
+
+def test_screen_state_ok_when_the_helper_already_sees_the_user_desktop() -> None:
+    # Unlocked between the agent's probe and the helper's answer: the local grab takes over.
+    assert secure_state(lambda: _client(FakeDesktop("Default"))) == STATE_OK
+
+
+class UnreadableDesktop(FakeDesktop):
+    """The helper cannot read the input desktop for the first `failures` queries."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__("Winlogon")
+        self.failures = failures
+
+    def current(self) -> str | None:  # type: ignore[override]
+        if self.failures > 0:
+            self.failures -= 1
+            return None
+        return self.name
+
+
+def test_screen_state_survives_a_short_desktop_query_failure() -> None:
+    client = _client(UnreadableDesktop(2))
+    states = [secure_state(lambda: client) for _ in range(3)]
+    assert states == [STATE_OK, STATE_OK, STATE_OK]
+
+
+def test_screen_state_locks_when_the_desktop_stays_unreadable() -> None:
+    client = _client(UnreadableDesktop(100))
+    states = [secure_state(lambda: client) for _ in range(5)]
+    assert states[-1] == STATE_LOCKED
+
+
+def test_client_capture_reports_an_unreadable_desktop_as_busy() -> None:
+    client = _client(UnreadableDesktop(1))
+    with pytest.raises(bridge.BrokerBusyError):
+        client.capture((0, 0, 4, 2))
 
 
 def test_capture_secure_encodes_helper_frame() -> None:
@@ -389,3 +425,74 @@ def test_capture_secure_uses_local_grab_when_the_pc_was_just_unlocked() -> None:
     shot = _capture_secure(request, None, lambda: client, lambda _s: None, grab_local)
     assert shot is local
     assert calls == [(request, None)]
+
+
+def test_serve_refuses_a_request_body_before_reading_it() -> None:
+    import threading  # noqa: PLC0415
+
+    from uniover_agent.core.pc.secure_desktop import HEADER  # noqa: PLC0415
+
+    class Announcing:
+        def __init__(self) -> None:
+            self.reads: list[int] = []
+            self.chunks = [HEADER.pack(2, 1024), b"{}"]
+
+        def read_exact(self, size: int) -> bytes:
+            self.reads.append(size)
+            if not self.chunks:
+                raise EOFError
+            return self.chunks.pop(0)
+
+        def write(self, data: bytes) -> None:
+            raise AssertionError
+
+        def close(self) -> None:
+            return None
+
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+    channel = Announcing()
+    session = _session(FakeDesktop())
+    _serve(channel, session, threading.Lock(), slots)
+    assert channel.reads == [HEADER.size]
+    assert session.audit.rejected == {"protocol": 1}
+
+
+@pytest.mark.parametrize("operation", ["send", "grab"])
+@pytest.mark.parametrize("seen", ["Default", None])
+def test_desktop_worker_acts_only_on_a_secure_desktop(operation: str, seen: str | None) -> None:
+    # The input desktop may switch between the broker's check and the queued job.
+    class Tracker:
+        def follow(self) -> str | None:
+            return seen
+
+        def release(self) -> None:
+            return None
+
+    touched: list[str] = []
+
+    def send(_events: Sequence[InputEvent]) -> int:
+        touched.append("send")
+        return 1
+
+    def grab(_request: CaptureRequest) -> tuple[int, int, bytes]:
+        touched.append("grab")
+        return 1, 1, b"\0\0\0"
+
+    worker = win.DesktopWorker(Tracker(), send, grab)  # type: ignore[arg-type]
+    session = _session(FakeDesktop())
+    session.authenticated = True
+    session.desktop.send = worker.send  # type: ignore[method-assign]
+    session.desktop.grab = worker.grab  # type: ignore[method-assign]
+    header: dict[str, Any] = (
+        {"op": "input", "events": [["keyboard", 0, 0, 0, 0, 0x41, 0]]}
+        if operation == "send"
+        else {"op": "capture", "bbox": [0, 0, 1, 1]}
+    )
+    try:
+        reply, _body, keep = session.handle(header)
+    finally:
+        worker.close()
+    assert touched == []
+    assert keep
+    assert reply == {"ok": False, "error": "user_desktop" if seen else "failed"}

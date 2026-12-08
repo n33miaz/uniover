@@ -180,7 +180,7 @@ function Get-AgentPython([string]$Base) {
         }
         if ($paths.Count -ne 2) { continue }
         $python = Join-Path $paths[1] 'Scripts\python.exe'
-        if ((Test-Path -LiteralPath (Join-Path $paths[0] 'pyproject.toml')) -and (Test-Path -LiteralPath $python)) { return $python }
+        if ((Test-Path -LiteralPath (Join-Path $paths[0] 'pyproject.toml')) -and (Test-Path -LiteralPath $python)) { return @{ Python = $python; App = $paths[0] } }
     }
     return $null
 }
@@ -191,13 +191,18 @@ function Remove-SecureDesktopService([string]$Base) {
     # resto da desinstalacao segue e o servico fica; `uniover-agent secure-desktop uninstall` tira depois.
     if (-not (Get-Service -Name 'UniOverDesktop' -ErrorAction SilentlyContinue)) { return }
     if ($NoDialogs) { Say 'Servico da tela de bloqueio mantido: remover pede o UAC (rode uniover-agent secure-desktop uninstall).'; return }
-    $python = Get-AgentPython $Base
-    if (-not $python) { Say 'Servico da tela de bloqueio mantido: agente nao achado.'; return }
+    $agent = Get-AgentPython $Base
+    if (-not $agent) { Say 'Servico da tela de bloqueio mantido: agente nao achado.'; return }
+    $previousApp = $env:UNIOVER_APP_DIR
     try {
-        & $python -I -m uniover_agent.main secure-desktop uninstall | Out-Null
+        # O script de instalacao vem da mesma versao do Python escolhido, mesmo que o ponteiro aponte outra.
+        $env:UNIOVER_APP_DIR = $agent.App
+        & $agent.Python -I -m uniover_agent.main secure-desktop uninstall | Out-Null
         $code = $LASTEXITCODE
     } catch {
         $code = -1
+    } finally {
+        $env:UNIOVER_APP_DIR = $previousApp
     }
     if ($code -eq 0) { Say 'Servico da tela de bloqueio removido.' }
     elseif ($code -eq 9) { Say 'Servico da tela de bloqueio mantido: permissao recusada.' }
