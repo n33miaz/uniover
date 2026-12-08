@@ -2525,10 +2525,14 @@ class _Approvals:
     def __init__(self, decision: DeviceDecision) -> None:
         self.decision = decision
         self.checked: list[tuple[str | None, str | None]] = []
+        self.names: dict[str, str] = {}
 
     def check(self, device_id: str | None, device_name: str | None) -> DeviceDecision:
         self.checked.append((device_id, device_name))
         return self.decision
+
+    def approved_name(self, device_id: str | None) -> str | None:
+        return self.names.get(device_id or "")
 
 
 class FakeScreenPeer:
