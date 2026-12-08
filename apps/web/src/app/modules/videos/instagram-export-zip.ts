@@ -2,6 +2,7 @@ import {
   type ExportedLink,
   InstagramImportError,
   MAX_AUTHOR_LENGTH,
+  MAX_IMPORT_LINKS,
   readInstagramLinksFile,
 } from './instagram-export-import';
 import { clampShareParam } from './share-input-limits';
@@ -17,9 +18,15 @@ const TRAILING = /[.,;:!?)\]}>"']+$/;
 
 /** Desfaz o UTF-8 gravado como Latin-1 pela Meta ("Ã©" vira "é"). Texto já certo fica como está. */
 export function fixMojibake(value: string): string {
-  const codes = Array.from(value, (c) => c.charCodeAt(0));
-  if (!codes.some((c) => c > 0x7f) || codes.some((c) => c > 0xff)) return value;
-  const bytes = Uint8Array.from(codes);
+  let ascii = true;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code > 0xff) return value;
+    if (code > 0x7f) ascii = false;
+  }
+  if (ascii) return value;
+  const bytes = new Uint8Array(value.length);
+  for (let i = 0; i < value.length; i++) bytes[i] = value.charCodeAt(i);
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
@@ -33,7 +40,13 @@ const isRecord = (v: unknown): v is Json =>
 const text = (v: unknown): string => (typeof v === 'string' ? fixMojibake(v).trim() : '');
 
 async function readJson(file: Blob, entry: ZipEntry): Promise<unknown> {
-  const bytes = await readZipEntry(file, entry, MAX_EXPORT_ENTRY_BYTES);
+  let bytes: Uint8Array;
+  try {
+    bytes = await readZipEntry(file, entry, MAX_EXPORT_ENTRY_BYTES);
+  } catch (error) {
+    if (error instanceof ZipFormatError) throw new InstagramImportError('unknown_schema');
+    throw error;
+  }
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
@@ -72,10 +85,11 @@ function isSelfConversation(people: Set<string>, owners: Set<string>): boolean {
   return (people.size === 1 && owners.size === 0) || allOwner;
 }
 
-function linksOf(message: Json): ExportedLink[] {
+function linksOf(message: Json, limit: number): ExportedLink[] {
   const timestamp = Number(message['timestamp_ms'] ?? message['timestamp']);
-  if (!Number.isFinite(timestamp)) return [];
-  const captured_at = new Date(timestamp).toISOString();
+  const date = new Date(timestamp);
+  if (!Number.isFinite(timestamp) || Number.isNaN(date.getTime())) return [];
+  const captured_at = date.toISOString();
   const links: ExportedLink[] = [];
   const seen = new Set<string>();
   const share = isRecord(message['share']) ? message['share'] : null;
@@ -88,6 +102,7 @@ function linksOf(message: Json): ExportedLink[] {
   }
   const content = text(message['content'] ?? message['text']);
   for (const match of content.matchAll(URL_IN_TEXT)) {
+    if (links.length >= limit) break;
     const url = match[0].replace(TRAILING, '');
     if (seen.has(url)) continue;
     seen.add(url);
@@ -113,7 +128,9 @@ export async function readInstagramExportZip(file: Blob): Promise<ExportedLink[]
     const match = MESSAGE_FILE.exec(entry.name);
     if (!match || IGNORED_BOXES.has(match[1])) continue;
     const key = `${match[1]}/${match[2]}`;
-    threads.set(key, [...(threads.get(key) ?? []), entry]);
+    const list = threads.get(key);
+    if (list) list.push(entry);
+    else threads.set(key, [entry]);
   }
   if (threads.size === 0) throw new InstagramImportError('unknown_schema');
 
@@ -127,8 +144,13 @@ export async function readInstagramExportZip(file: Blob): Promise<ExportedLink[]
     selfThreads++;
     for (const [i, part] of parts.entries()) {
       const doc = i === 0 ? first : await readJson(file, part);
+      if (doc === null) throw new InstagramImportError('unknown_schema');
       const messages = isRecord(doc) && Array.isArray(doc['messages']) ? doc['messages'] : [];
-      for (const message of messages) if (isRecord(message)) links.push(...linksOf(message));
+      for (const message of messages) {
+        if (!isRecord(message)) continue;
+        if (links.length >= MAX_IMPORT_LINKS) return links;
+        for (const link of linksOf(message, MAX_IMPORT_LINKS - links.length)) links.push(link);
+      }
     }
   }
   if (selfThreads === 0) throw new InstagramImportError('no_self_conversation');

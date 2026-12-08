@@ -52,7 +52,11 @@ async function findDirectory(file: Blob): Promise<Directory> {
   const tail = await bytesAt(file, tailStart, file.size);
   let at = -1;
   for (let i = tail.byteLength - 22; i >= 0; i--) {
-    if (tail.getUint32(i, true) === EOCD) {
+    // O comentário declarado tem de terminar exatamente no fim do arquivo.
+    if (
+      tail.getUint32(i, true) === EOCD &&
+      i + 22 + tail.getUint16(i + 20, true) === tail.byteLength
+    ) {
       at = i;
       break;
     }
@@ -107,10 +111,18 @@ export async function listZipEntries(file: Blob): Promise<ZipEntry[]> {
       const id = view.getUint16(e, true);
       const length = view.getUint16(e + 2, true);
       if (id === 0x0001) {
+        const fieldEnd = e + 4 + length;
         let q = e + 4;
-        if (size === U32_MAX) [size, q] = [u64(view, q), q + 8];
-        if (compressedSize === U32_MAX) [compressedSize, q] = [u64(view, q), q + 8];
-        if (localHeaderOffset === U32_MAX) localHeaderOffset = u64(view, q);
+        const next = (): number => {
+          if (q + 8 > fieldEnd || fieldEnd > extraEnd)
+            throw new ZipFormatError('campo ZIP64 curto');
+          const value = u64(view, q);
+          q += 8;
+          return value;
+        };
+        if (size === U32_MAX) size = next();
+        if (compressedSize === U32_MAX) compressedSize = next();
+        if (localHeaderOffset === U32_MAX) localHeaderOffset = next();
       }
       e += 4 + length;
     }
@@ -171,7 +183,10 @@ export async function readZipEntry(
     entry.localHeaderOffset + 30 + header.getUint16(26, true) + header.getUint16(28, true);
   const raw = new Uint8Array(await file.slice(start, start + entry.compressedSize).arrayBuffer());
   if (raw.byteLength !== entry.compressedSize) throw new ZipFormatError('entrada truncada');
-  if (entry.method === 0) return raw;
+  if (entry.method === 0) {
+    if (raw.byteLength !== entry.size) throw new ZipFormatError('tamanho divergente');
+    return raw;
+  }
   if (entry.method === 8) return inflateRaw(raw, maxBytes);
   throw new ZipFormatError('compressão não suportada');
 }

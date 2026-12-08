@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildZip } from './testing/zip-builder';
 import { listZipEntries, readZipEntry, ZipFormatError } from './zip-reader';
 
@@ -42,7 +42,9 @@ describe('zip reader', () => {
     const zip = await buildZip([{ name: 'a.txt', content: 'hi' }]);
     const [entry] = await listZipEntries(zip);
     const huge = { ...entry, compressedSize: 10_000_000 };
+    const slice = vi.spyOn(zip, 'slice');
     await expect(readZipEntry(zip, huge, 1000)).rejects.toBeInstanceOf(ZipFormatError);
+    expect(slice).not.toHaveBeenCalled();
   });
 
   it('refuses a truncated entry body', async () => {
@@ -80,5 +82,51 @@ describe('zip reader', () => {
     await expect(listZipEntries(new Blob(['{"schema":"x"}']))).rejects.toBeInstanceOf(
       ZipFormatError,
     );
+  });
+
+  it('refuses a stored entry whose real length differs from the declared size', async () => {
+    const zip = await buildZip([{ name: 'a.txt', content: 'hello world' }]);
+    const [entry] = await listZipEntries(zip);
+    await expect(readZipEntry(zip, { ...entry, size: 3 }, 100)).rejects.toBeInstanceOf(
+      ZipFormatError,
+    );
+  });
+
+  it('refuses a ZIP64 entry count above the limit', async () => {
+    const bytes = new Uint8Array(
+      await (await buildZip([{ name: 'a', content: 'x' }], { zip64: true })).arrayBuffer(),
+    );
+    const view = new DataView(bytes.buffer);
+    const locator = bytes.byteLength - 22 - 20;
+    const record = Number(view.getBigUint64(locator + 8, true));
+    view.setBigUint64(record + 32, 600_000n, true);
+    await expect(listZipEntries(new Blob([bytes]))).rejects.toThrow('diretório grande demais');
+  });
+
+  it('turns a truncated ZIP64 extra field into a format error', async () => {
+    const bytes = new Uint8Array(
+      await (await buildZip([{ name: 'a', content: 'x' }], { zip64: true })).arrayBuffer(),
+    );
+    const view = new DataView(bytes.buffer);
+    const record = Number(view.getBigUint64(bytes.byteLength - 22 - 20 + 8, true));
+    const dirOffset = Number(view.getBigUint64(record + 48, true));
+    // Campo ZIP64 declarado com 0 bytes enquanto os tamanhos pedem o valor.
+    view.setUint16(dirOffset + 46 + 1 + 2, 0, true);
+    await expect(listZipEntries(new Blob([bytes]))).rejects.toBeInstanceOf(ZipFormatError);
+  });
+
+  it('finds the real end record when the comment holds the signature', async () => {
+    const bytes = new Uint8Array(
+      await (await buildZip([{ name: 'a', content: 'x' }])).arrayBuffer(),
+    );
+    const comment = new Uint8Array(22);
+    comment.set([0x50, 0x4b, 0x05, 0x06]);
+    comment[20] = 5;
+    const out = new Uint8Array(bytes.byteLength + comment.byteLength);
+    out.set(bytes);
+    out.set(comment, bytes.byteLength);
+    new DataView(out.buffer).setUint16(bytes.byteLength - 2, comment.byteLength, true);
+    const entries = await listZipEntries(new Blob([out]));
+    expect(entries.map((e) => e.name)).toEqual(['a']);
   });
 });
