@@ -282,7 +282,7 @@ def test_a_huge_integer_stamp_is_dropped_without_raising(tmp_path: Path) -> None
     raises=RecursionError,
 )
 def test_a_deeply_nested_file_is_empty_without_raising(tmp_path: Path) -> None:
-    write(tmp_path, "[" * 100_000)
+    write(tmp_path, "[" * MAX_BYTES)
 
     assert PowerIdFile(tmp_path).load() == {}
 
