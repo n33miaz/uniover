@@ -17,6 +17,7 @@ import { platformLabel, type VideoInboxItem } from './video-inbox.model';
 import { VideoInboxPage } from './video-inbox.page';
 import { VideoInboxService } from './video-inbox.service';
 import { instagramLinksFixture, POST_B, REEL_A } from './testing/instagram-links.fixture';
+import { exportZip } from './testing/instagram-export.fixture';
 
 describe('VideoInboxPage', () => {
   let fakeIdb: IDBFactory;
@@ -435,6 +436,17 @@ describe('VideoInboxPage', () => {
         expect(el.querySelector('.notice')?.textContent).toContain('0 novos, 2 já estavam');
       });
       expect(await inboxService.list()).toHaveLength(2);
+    });
+
+    it('imports the export zip, keeping one item per video', async () => {
+      const { harness, el } = await open();
+      chooseFile(el, new File([await exportZip()], 'instagram-export.zip'));
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelectorAll('.item-card')).toHaveLength(2);
+      });
+      expect(el.querySelector('.notice')?.textContent).toContain('2 novos, 1 já estavam');
+      expect(el.textContent).toContain('Treino é top');
     });
 
     it('explains when the file is not an export links list', async () => {
