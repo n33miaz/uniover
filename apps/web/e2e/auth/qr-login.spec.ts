@@ -231,21 +231,28 @@ test.describe('computador: o bloco "Entrar com o Celular"', () => {
     await phone.context.close();
   });
 
-  test('também aparece na página pública /conectar, e some depois de entrar', async ({
+  test('a página pública /conectar não tem o bloco: entrar por ele passa pelo login e volta', async ({
     page,
     browser,
   }, info) => {
     const phone = await openPhone(browser, qr, true);
     await page.goto('/conectar');
+    const login = page.getByRole('link', { name: 'Entrar', exact: true });
+    await expect(login).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Entrar com o Celular', exact: true }),
+    ).toHaveCount(0);
+    expect(pc.requests.some((r) => r.path.startsWith('/auth/qr'))).toBe(false);
+
+    await login.click();
     await openQr(page);
     await screenshot(page, info.outputPath('pc-conectar-qr.png'), { fullPage: true });
 
     await phone.page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
     await phone.page.getByRole('button', { name: 'Confirmar', exact: true }).click();
 
-    // Na página pública não há para onde seguir: ela fica e mostra que a pessoa entrou.
-    await expect(page.getByText('Pronto, entrando…')).toBeVisible({ timeout: 15_000 });
-    await expect(page).toHaveURL(/\/conectar$/);
+    await expect(page).toHaveURL(/\/conectar$/, { timeout: 15_000 });
+    await expect(page.getByText(`Você entrou como ${GUEST.displayName}.`)).toBeVisible();
     expect(pc.loggedIn).toBe(true);
     await phone.context.close();
   });

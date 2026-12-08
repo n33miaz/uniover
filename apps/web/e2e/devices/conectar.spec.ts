@@ -7,6 +7,8 @@ import { DevicesMock, mockDevicesApi } from './devices-mock';
 const WINDOWS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const GUEST_ID = '00000000-0000-4000-8000-000000000051';
+const SCAN_STEP =
+  'Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -56,9 +58,9 @@ test.describe('página pública /conectar', () => {
       expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
       await expect(page.getByText('Abra o arquivo baixado')).toBeVisible();
-      await expect(
-        page.getByText('Escaneie o QR com o celular em que você já entrou'),
-      ).toBeVisible();
+      await expect(page.getByText(SCAN_STEP)).toBeVisible();
+      await expect(page.getByText('baixa um arquivo pequeno')).toBeVisible();
+      await expect(page.getByText('o comando de remoção fica no arquivo')).toBeVisible();
       // Na TV Android o código é digitado no celular; nada de janela no PC.
       await expect(page.getByText('o app do celular pede o código que a TV mostrar')).toBeVisible();
       for (const text of [
@@ -106,9 +108,7 @@ test.describe('página pública /conectar', () => {
       await expect(page.locator('app-shell')).toHaveCount(0);
       await expect(page.getByText(`Você entrou como ${identity.owner.displayName}.`)).toBeVisible();
       await expect(page.getByRole('link', { name: 'Entrar' })).toHaveCount(0);
-      await expect(
-        page.getByText('Escaneie o QR com o celular, ou toque em Aprovar neste computador'),
-      ).toBeVisible();
+      await expect(page.getByText(SCAN_STEP)).toBeVisible();
       await expectNoHorizontalScroll(page);
       await settle(page);
       await screenshot(page, info.outputPath('conectar-logado.png'));
