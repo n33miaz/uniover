@@ -5,7 +5,7 @@ da janela, agrupamento em baldes, refazer a estimativa pelo menor valor da sequ�
 avisos sem callback.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -83,7 +83,8 @@ def test_a_naive_timestamp_is_ignored_even_when_the_window_is_empty() -> None:
 def test_a_timestamp_with_a_non_utc_offset_is_read_as_the_same_instant() -> None:
     rig = Rig()
     utc = datetime.fromtimestamp(_API_BASE + rig.t - 0.2, UTC)
-    local = utc.astimezone().isoformat()
+    # Fuso explícito (+05:30): não depende da máquina que roda o teste.
+    local = utc.astimezone(timezone(timedelta(hours=5, minutes=30))).isoformat()
     rig.clock.observe(utc.isoformat())
     rig.t += 1.0
     rig.clock.observe(datetime.fromtimestamp(_API_BASE + rig.t - 0.2, UTC).isoformat())
@@ -152,11 +153,11 @@ def test_a_candidate_at_exactly_the_window_edge_still_pairs() -> None:
 
 def test_the_rejected_pair_count_resets_when_the_candidate_expires() -> None:
     rig = Rig()
-    for index in range(9):  # nove pares que discordam: um a menos que o limite
+    for index in range(9):  # oito pares rejeitados: um a menos que o limite
         rig.beat(0.2 if index % 2 else 3.0, advance=1.0)
     rig.beat(3.0, advance=WINDOW_SECONDS + 10.0)  # candidato vencido: zera a contagem
-    for index in range(9):
-        rig.beat(0.2 if index % 2 else 3.0, advance=1.0)
+    for index in range(9):  # começa discordando do candidato (3,0 vs 0,2)
+        rig.beat(3.0 if index % 2 else 0.2, advance=1.0)
     assert rig.unstable == []
 
 
@@ -176,7 +177,8 @@ def test_beats_in_the_same_bucket_keep_only_the_lowest_sample() -> None:
     rig.beat(0.2, advance=1.0)
     rig.beat(0.45, advance=1.0)  # um pouco acima do mínimo, dentro da margem
     # A menor latência do balde é a que vale, não a última nem a média.
-    assert rig.clock.age(rig.stamp(0.2)) == pytest.approx(0.0, abs=1e-6)
+    # Sonda de 10 s: idade = 10 - menor latência (0,2) = 9,8; sem o piso em zero.
+    assert rig.clock.age(rig.stamp(10.0)) == pytest.approx(9.8)
     assert len(rig.clock._buckets) == 1
 
 
@@ -211,7 +213,8 @@ def test_a_low_beat_exactly_at_the_limit_is_not_an_outlier() -> None:
     rig.confirm(latency=6.0)
     # O estimado é 6 s de latência; um batimento 5 s "mais rápido" está no limite e é aceito.
     rig.beat(6.0 - LOW_MARGIN_SECONDS, advance=1.0)
-    assert rig.clock.age(rig.stamp(1.0)) == pytest.approx(0.0, abs=1e-6)
+    # Mínimo passou a 1,0 s: a sonda de 10 s tem idade 9,0 (com 6,0 seria 4,0).
+    assert rig.clock.age(rig.stamp(10.0)) == pytest.approx(9.0)
 
 
 def test_the_offset_is_none_when_nothing_was_ever_observed() -> None:
@@ -231,7 +234,8 @@ def test_the_rebase_keeps_the_lowest_sample_of_the_streak() -> None:
     rig.beat(9.0, advance=5.0)
     rig.beat(7.0, advance=5.0)
     rig.beat(8.0, advance=5.0)
-    assert rig.clock.age(rig.stamp(7.0)) == pytest.approx(0.0, abs=1e-6)
+    # Mínimo da sequência é 7,0: a sonda de 10 s tem idade 3,0.
+    assert rig.clock.age(rig.stamp(10.0)) == pytest.approx(3.0)
     assert len(rig.clock._buckets) == 1
 
 
@@ -284,7 +288,8 @@ def test_three_low_beats_rebase_to_the_lowest_of_the_streak() -> None:
     rig.beat(0.0, advance=5.0)
     rig.beat(-2.0, advance=5.0)
     rig.beat(-1.0, advance=5.0)
-    assert rig.clock.age(rig.stamp(-2.0)) == pytest.approx(0.0, abs=1e-6)
+    # Mínimo da sequência é -2,0: a sonda de 10 s tem idade 12,0.
+    assert rig.clock.age(rig.stamp(10.0)) == pytest.approx(12.0)
 
 
 def test_the_rebase_updates_the_pc_clock_difference_for_the_warning() -> None:
