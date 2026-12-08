@@ -157,15 +157,11 @@ def test_a_percent_at_the_half_point_follows_the_bankers_rounding() -> None:
     assert to_percent(0.135) == 14
 
 
-def test_a_nan_scalar_from_the_system_is_not_hidden_as_a_valid_level() -> None:
-    # Hoje `round(nan)` levanta `ValueError`: o erro sobe em vez de virar um nível inventado.
-    with pytest.raises(ValueError):
-        to_percent(math.nan)
-
-
-def test_an_infinite_scalar_from_the_system_raises_overflow() -> None:
-    with pytest.raises(OverflowError):
-        to_percent(math.inf)
+@pytest.mark.parametrize("scalar", [math.nan, math.inf, -math.inf])
+def test_a_non_finite_scalar_from_the_system_is_an_audio_error(scalar: float) -> None:
+    # Vira `OSError`, como as outras falhas de áudio, em vez de um nível inventado.
+    with pytest.raises(OSError, match="volume inválido"):
+        to_percent(scalar)
 
 
 def test_the_range_constants_are_the_contract_limits() -> None:
