@@ -67,6 +67,50 @@ describe('readInstagramExportZip', () => {
   });
 });
 
+describe('readInstagramExportZip hardening', () => {
+  const selfDoc = (messages: unknown[]) =>
+    JSON.stringify({ participants: [{ name: 'Eu' }], messages });
+  const part = (n: number, content: string) => ({
+    name: `messages/inbox/eu_1/message_${n}.json`,
+    content,
+  });
+
+  it('maps an unreadable entry to unknown_schema', async () => {
+    const zip = await buildZip([part(1, selfDoc([]))]);
+    const bytes = new Uint8Array(await zip.arrayBuffer());
+    // Corrompe a assinatura do cabeçalho local da única entrada.
+    bytes[0] = 0;
+    await expect(readInstagramExportZip(new Blob([bytes]))).rejects.toMatchObject({
+      reason: 'unknown_schema',
+    });
+  });
+
+  it('rejects a later part with malformed json', async () => {
+    const zip = await buildZip([part(1, selfDoc([])), part(2, '{oops')]);
+    await expect(readInstagramExportZip(zip)).rejects.toMatchObject({ reason: 'unknown_schema' });
+  });
+
+  it('skips a message with an out-of-range timestamp and keeps the valid ones', async () => {
+    const zip = await buildZip([
+      part(
+        1,
+        selfDoc([
+          { timestamp_ms: 8640000000000001, content: 'https://youtu.be/aaaaaaaaaaa' },
+          { timestamp_ms: 1763650000000, content: 'https://youtu.be/bbbbbbbbbbb' },
+        ]),
+      ),
+    ]);
+    const links = await readInstagramExportZip(zip);
+    expect(links.map((l) => l.url)).toEqual(['https://youtu.be/bbbbbbbbbbb']);
+  });
+
+  it('caps the links of a message-heavy export at the import limit', async () => {
+    const content = Array.from({ length: 12_000 }, (_, i) => `https://youtu.be/v${i}`).join(' ');
+    const zip = await buildZip([part(1, selfDoc([{ timestamp_ms: 1763650000000, content }]))]);
+    expect(await readInstagramExportZip(zip)).toHaveLength(10_000);
+  });
+});
+
 describe('readInstagramExportFile', () => {
   it('reads either the zip or the links list', async () => {
     expect(await readInstagramExportFile(await exportZip())).toHaveLength(3);
