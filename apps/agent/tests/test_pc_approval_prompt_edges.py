@@ -4,22 +4,23 @@ import asyncio
 import ctypes
 import sys
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
-from uniover_agent.adapters import pc_approval_prompt
+from uniover_agent.adapters import pc_approval_prompt, pc_dialog
 from uniover_agent.adapters.pc_approval_prompt import (
     ASK_TIMEOUT_SECONDS,
     TITLE,
     WindowsApprovalPrompt,
     _Window,
-    _windows_close,
-    _windows_message_box,
     question,
 )
+from uniover_agent.adapters.pc_input_guard import InputGuard
+from uniover_agent.ports.pc_devices import ApprovalScope
 
 _WAIT = 5.0
 
@@ -49,20 +50,49 @@ def test_the_question_names_the_device_and_warns_about_control() -> None:
 # --- platform defaults -----------------------------------------------------------------------
 
 
-def test_without_a_box_off_windows_nothing_is_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_without_a_box_off_windows_nothing_is_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
+    shown: list[str] = []
+
+    def show(dialog: pc_dialog.Dialog, key: str) -> int:
+        shown.append(key)
+        return 6
+
+    monkeypatch.setattr(pc_approval_prompt, "show_dialog", show)
     prompt = WindowsApprovalPrompt()
-    assert prompt._show() is None
+    assert await prompt.ask("Pixel") is None
+    assert shown == []
     assert prompt._closer()("any") is False
 
 
-def test_without_a_box_on_windows_the_real_functions_are_used(
+async def test_without_a_box_on_windows_the_real_functions_are_used(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(sys, "platform", "win32")
+    shown: list[tuple[pc_dialog.Dialog, str]] = []
+    closed: list[tuple[str, int]] = []
+
+    def show(dialog: pc_dialog.Dialog, key: str) -> int:
+        shown.append((dialog, key))
+        return 6
+
+    def close(key: str, button: int) -> bool:
+        closed.append((key, button))
+        return True
+
+    monkeypatch.setattr(pc_approval_prompt, "show_dialog", show)
+    monkeypatch.setattr(pc_approval_prompt, "close_dialog", close)
     prompt = WindowsApprovalPrompt()
-    assert prompt._show() is _windows_message_box
-    assert prompt._closer() is _windows_close
+    assert await prompt.ask("Pixel") is True
+    dialog, key = shown[0]
+    assert "Pixel" in dialog.text
+    assert dialog.default == 7  # "No"
+    assert [button for button, _label in dialog.buttons] == [6, 7]
+    assert key.startswith(f"{TITLE} (")
+    assert prompt._closer()(key) is True
+    assert closed == [(key, 7)]
 
 
 def test_injected_functions_win_over_the_platform_defaults(
@@ -73,8 +103,10 @@ def test_injected_functions_win_over_the_platform_defaults(
     def box(text: str, title: str, flags: int) -> int:
         return 6
 
-    prompt = WindowsApprovalPrompt(box, _never_close)
-    assert prompt._show() is box
+    prompt = WindowsApprovalPrompt(box, _never_close, guard=InputGuard())
+    window = _Window("UniOver (injected)")
+    assert prompt._show(window, "Pixel", ApprovalScope.CONTROL, 0.0, "") == 6
+    assert window.touched is False
     assert prompt._closer() is _never_close
 
 
@@ -120,6 +152,7 @@ async def test_the_box_receives_the_question_a_unique_title_and_the_flags() -> N
     for _text, title, flags in seen:
         assert title.startswith(f"{TITLE} (") and title.endswith(")")
         assert flags == pc_approval_prompt._FLAGS
+    assert seen[0][1] != seen[1][1]
     # defaults to "No", always on top
     flags = seen[0][2]
     assert flags & 0x100
@@ -140,8 +173,13 @@ async def test_an_exception_in_the_box_reaches_the_caller_and_clears_the_window(
 async def test_a_base_exception_in_the_box_is_not_swallowed_as_an_answer() -> None:
     # `work` only catches `Exception`; a SystemExit-like failure ends the thread without an answer,
     # so the question is bounded by the timeout and ends as no answer.
+    answers: list[int] = []
+
     def box(text: str, title: str, flags: int) -> int:
-        raise SystemExit(3)
+        if not answers:
+            answers.append(6)
+            raise SystemExit(3)
+        return answers[0]
 
     prompt = WindowsApprovalPrompt(box, _never_close, ask_timeout_seconds=0.2)
     hook_calls: list[Any] = []
@@ -152,6 +190,7 @@ async def test_a_base_exception_in_the_box_is_not_swallowed_as_an_answer() -> No
     finally:
         threading.excepthook = original
     assert prompt._open == set()
+    assert await prompt.ask("Pixel") is True  # the next question is still shown
 
 
 async def test_the_window_is_removed_from_the_open_set_after_each_outcome() -> None:
@@ -382,45 +421,93 @@ async def test_a_dismissed_window_turns_a_yes_into_no_answer() -> None:
 
 # --- real Windows functions against a fake user32 --------------------------------------------
 
+_HWND = 1234
+_CREATED, _DESTROYED = 0, 5
+_CLICK_BUTTON = 0x400 + 102
 
-def test_the_real_message_box_passes_the_arguments_and_returns_an_int(
+
+def _fake_windows(
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
+    while_open: Callable[[Any], None],
+    posted: int = 1,
+    result: int = 0,
+) -> MagicMock:
+    """Replaces every Windows entry point of the dialog: no window reaches the desktop."""
     user32 = MagicMock()
-    user32.MessageBoxW.return_value = 7
-    monkeypatch.setattr(ctypes, "windll", MagicMock(user32=user32), raising=False)
-    result = _windows_message_box("text", "title", 0x124)
-    assert result == 7
-    assert isinstance(result, int)
-    user32.MessageBoxW.assert_called_once_with(None, "text", "title", 0x124)
-
-
-def _fake_user32(monkeypatch: pytest.MonkeyPatch, window: int, posted: int) -> MagicMock:
-    user32 = MagicMock()
-    user32.FindWindowW.return_value = window
     user32.PostMessageW.return_value = posted
-    monkeypatch.setattr(ctypes, "WinDLL", lambda name, use_last_error=False: user32, raising=False)
+
+    def task_dialog(config_ref: Any, answer_ref: Any, radio: None, checked: None) -> int:
+        config = config_ref._obj
+        config.callback(_HWND, _CREATED, 0, 0, 0)
+        try:
+            while_open(config)
+        finally:
+            config.callback(_HWND, _DESTROYED, 0, 0, 0)
+        answer_ref._obj.value = 7
+        return result
+
+    comctl32 = MagicMock(TaskDialogIndirect=task_dialog)
+    monkeypatch.setattr(ctypes, "windll", MagicMock(user32=user32), raising=False)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name: comctl32, raising=False)
+    monkeypatch.setattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE, raising=False)
+    monkeypatch.setattr(pc_dialog, "load_icon_handle", lambda path, size: 0)
     return user32
 
 
-def test_the_real_closer_returns_false_when_no_window_has_that_title(
+def _dialog() -> pc_dialog.Dialog:
+    buttons = ((6, "Allow"), (7, "Deny"))
+    return pc_dialog.Dialog("heading", "text", buttons, 7, time.monotonic() + 60, "{seconds}")
+
+
+def test_the_real_dialog_passes_the_arguments_and_returns_an_int(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    user32 = _fake_user32(monkeypatch, window=0, posted=1)
-    assert _windows_close("UniOver (zz)") is False
-    user32.FindWindowW.assert_called_once_with("#32770", "UniOver (zz)")
+    seen: list[tuple[str, str, str, int, int]] = []
+
+    def while_open(config: Any) -> None:
+        seen.append(
+            (config.title, config.heading, config.content, config.default, config.button_count)
+        )
+
+    _fake_windows(monkeypatch, while_open)
+    result = pc_dialog.show_dialog(_dialog(), "UniOver (zz)")
+    assert result == 7
+    assert isinstance(result, int)
+    assert seen == [("UniOver", "heading", "text", 7, 2)]
+
+
+def test_the_real_dialog_raises_when_windows_cannot_show_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_windows(monkeypatch, lambda config: None, result=-1)
+    with pytest.raises(OSError, match="TaskDialogIndirect"):
+        pc_dialog.show_dialog(_dialog(), "UniOver (zz)")
+    assert pc_dialog.close_dialog("UniOver (zz)", 7) is False
+
+
+def test_the_real_closer_returns_false_when_no_window_has_that_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closer = WindowsApprovalPrompt()._closer()
+    found: list[bool] = []
+    user32 = _fake_windows(monkeypatch, lambda config: found.append(closer("UniOver (other)")))
+    pc_dialog.show_dialog(_dialog(), "UniOver (zz)")
+    assert found == [False]
     user32.PostMessageW.assert_not_called()
 
 
+@pytest.mark.parametrize(("posted", "expected"), [(1, True), (0, False)])
 def test_the_real_closer_clicks_no_on_the_window_it_found(
-    monkeypatch: pytest.MonkeyPatch,
+    posted: int, expected: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    user32 = _fake_user32(monkeypatch, window=1234, posted=1)
-    assert _windows_close("UniOver (zz)") is True
-    user32.PostMessageW.assert_called_once_with(1234, 0x0111, 7, 0)
-
-
-def test_the_real_closer_reports_a_failed_post(monkeypatch: pytest.MonkeyPatch) -> None:
-    user32 = _fake_user32(monkeypatch, window=1234, posted=0)
-    assert _windows_close("UniOver (zz)") is False
+    closer = WindowsApprovalPrompt()._closer()
+    found: list[bool] = []
+    user32 = _fake_windows(
+        monkeypatch, lambda config: found.append(closer("UniOver (zz)")), posted=posted
+    )
+    pc_dialog.show_dialog(_dialog(), "UniOver (zz)")
+    assert found == [expected]
     user32.PostMessageW.assert_called_once()
+    window, message, button, extra = user32.PostMessageW.call_args.args
+    assert (window.value, message, button, extra) == (_HWND, _CLICK_BUTTON, 7, 0)
+    assert closer("UniOver (zz)") is False  # the window is gone
