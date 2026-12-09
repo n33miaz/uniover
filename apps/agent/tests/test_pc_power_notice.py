@@ -1,12 +1,13 @@
 """O aviso da contagem na tela do PC, com a caixa do Windows trocada: nenhuma janela de verdade."""
 
+import ctypes
 import sys
 import threading
 from datetime import datetime
 
 import pytest
 
-from uniover_agent.adapters import pc_power_notice
+from uniover_agent.adapters import pc_dialog, pc_power_notice
 from uniover_agent.adapters.pc_power_notice import WindowsPowerNotice, notice_text
 
 _NOW = datetime(2026, 11, 21, 21, 42, 40)
@@ -120,9 +121,17 @@ def test_a_broken_box_never_raises_to_the_countdown(caplog: pytest.LogCaptureFix
 def test_the_test_suite_never_opens_a_real_notice(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "win32")
     with pytest.raises(AssertionError, match="aviso de energia"):
-        pc_power_notice._windows_message_box("texto", "UniOver", 0)
+        pc_power_notice.show_dialog(pc_power_notice.power_dialog("RESTART", 30, _NOW), "UniOver")
     with pytest.raises(AssertionError, match="aviso de energia"):
         pc_power_notice._windows_close("UniOver")
+
+
+def test_language_lookup_without_windll_falls_back_to_portuguese(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.delattr(ctypes, "windll", raising=False)
+    assert pc_dialog.uses_portuguese() is True
 
 
 def test_outside_windows_there_is_no_notice(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -143,3 +152,28 @@ def test_closing_another_countdown_leaves_this_notice_open() -> None:
     _wait_thread("uniover-power-notice-close")
     _wait_thread("uniover-power-notice")
     assert box.closed_titles == [box.shown[0][1]]
+
+
+def test_the_notice_counts_down_from_when_the_countdown_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time  # noqa: PLC0415
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    shown: list[pc_dialog.Dialog] = []
+
+    def slow_language() -> bool:
+        time.sleep(0.3)  # a thread do aviso demora a rodar (PC ocupado)
+        return True
+
+    def show(dialog: pc_dialog.Dialog, key: str) -> int:
+        shown.append(dialog)
+        return 1
+
+    monkeypatch.setattr(pc_power_notice, "uses_portuguese", slow_language)
+    monkeypatch.setattr(pc_power_notice, "show_dialog", show)
+    started = time.monotonic()
+    WindowsPowerNotice().show("c1", "SHUTDOWN", 30, lambda: None)
+    _wait_thread("uniover-power-notice")
+    assert len(shown) == 1
+    assert shown[0].deadline <= started + 30 + 0.1

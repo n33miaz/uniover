@@ -1153,7 +1153,12 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
         # A API listou a aprovação: o modo sem aprovação nunca mais volta (fica gravado).
         # (na faixa do PC: é lá que o estado da aprovação vive)
         approvals = pc.approvals
-        features.on_change(lambda: pc.on_lane(approvals.note_api))
+
+        def note_approval_feature() -> None:
+            if owner.is_set():
+                pc.on_lane(approvals.note_api)
+
+        features.on_change(note_approval_feature)
     if pc is not None:
         # A aprovação só dispensa o aparelho se a API RESPONDEU e não a oferece; até lá (partida,
         # consulta que falhou) o comando sem aparelho falha fechado.
@@ -1578,6 +1583,9 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
             # ser de uma pessoa de verdade. Solto no laço da entrada, antes do primeiro comando.
             pc.on_lane(pc.release_orphans)
         diary.start()
+        if pc is not None and pc.approvals is not None:
+            pc.on_lane(pc.approvals.load_decisions)
+            pc.on_lane(pc.approvals.note_api)
         # Dona logo depois da trava: o PC já atende. A arrumação da pasta e o preparo da TV (que
         # podem levar dezenas de segundos) não seguram mais a recusa `agent_starting`.
         owner.set()

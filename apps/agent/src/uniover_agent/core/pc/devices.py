@@ -21,7 +21,7 @@ from collections.abc import Callable
 from enum import StrEnum
 from typing import Final
 
-from uniover_agent.ports.pc_devices import ApprovalPrompt, DeviceRecord, DeviceStore
+from uniover_agent.ports.pc_devices import ApprovalPrompt, ApprovalScope, DeviceRecord, DeviceStore
 
 _log = logging.getLogger(__name__)
 
@@ -66,6 +66,12 @@ def device_key(device_id: str) -> str:
     return hashlib.sha256(device_id.encode("utf-8")).hexdigest()[:32]
 
 
+def session_code(device_id: str) -> str:
+    """O código curto da sessão que a janela mostra (6 letras do resumo, nunca o identificador):
+    dois aparelhos com o mesmo nome ("iPhone (Safari)") aparecem diferentes para o dono."""
+    return device_key(device_id)[:6].upper()
+
+
 def clean_name(name: str | None) -> str:
     """O nome do aparelho como o dono o vê: sem controle, sem formatação invisível, sem excesso."""
     text = "".join(ch for ch in (name or "") if unicodedata.category(ch)[0] != "C" or ch in " \t")
@@ -104,21 +110,27 @@ class DeviceApprovals:
         self._legacy_logged = False
         # A API já listou a aprovação alguma vez (gravado): daí em diante "não lista" é uma resposta
         # suspeita (instância antiga no deploy, página torta), nunca o modo sem aprovação.
-        try:
-            self._api_seen = store.api_seen()
-        except Exception:
-            self._api_seen = False
-        self._seen_saved = self._api_seen
+        self._api_seen = False
         self._records: dict[str, DeviceRecord] = {}
-        try:
-            self._records = dict(store.load())
-        except Exception:
-            _log.warning("não consegui ler os aparelhos aprovados; recomeçando sem eles")
+        self.load_decisions()
         # Perguntas em andamento (chave -> tarefa) e quando cada uma pode ser tentada de novo.
-        self._asking: dict[str, asyncio.Task[None]] = {}
+        self._asking: dict[str, tuple[ApprovalScope, asyncio.Task[None]]] = {}
         self._retry_at: dict[str, float] = {}
         # Uma janela de cada vez: os outros aparelhos esperam a vez como pendentes.
         self._one_at_a_time = asyncio.Lock()
+
+    def load_decisions(self) -> None:
+        """Read the previous process's final decisions before taking over PC control."""
+        try:
+            self._seen_saved |= self._store.api_seen()
+            self._api_seen |= self._seen_saved
+        except Exception:
+            _log.warning("não consegui ler se a API oferece a aprovação", exc_info=True)
+        try:
+            self._records = dict(self._store.load())
+        except Exception:
+            self._records = {}
+            _log.warning("não consegui ler os aparelhos aprovados; recomeçando sem eles")
 
     def bind_api(
         self,
@@ -172,42 +184,56 @@ class DeviceApprovals:
         except Exception:
             _log.debug("pedido de nova consulta de features não enviado", exc_info=True)
 
-    def check(self, device_id: str | None, device_name: str | None) -> DeviceDecision:
+    def check(
+        self,
+        device_id: str | None,
+        device_name: str | None,
+        scope: ApprovalScope = ApprovalScope.CONTROL,
+    ) -> DeviceDecision:
         self.note_api()
-        return self._check(device_id, device_name)
+        return self._check(device_id, device_name, scope)
 
-    def _check(self, device_id: str | None, device_name: str | None) -> DeviceDecision:
+    def _check(
+        self, device_id: str | None, device_name: str | None, scope: ApprovalScope
+    ) -> DeviceDecision:
         """A decisão sobre o aparelho; a primeira vez (ou após a recusa vencida) abre a pergunta.
 
         Sem `device_id` (o comando não traz aparelho): passa só se a API confirmou que não faz a
         aprovação; com isso desconhecido (partida, consulta que falhou) falha fechado, e o app
-        tenta de novo quando as duas pontas tiverem negociado.
+        tenta de novo quando as duas pontas tiverem negociado. Energia sem aparelho nunca passa:
+        ela sempre exige a aprovação local, que só existe por aparelho.
         """
+        control = scope is ApprovalScope.CONTROL
         if device_id is None:
-            if self.api_without_approval():
+            if scope is not ApprovalScope.POWER and self.api_without_approval():
                 if not self._legacy_logged:
                     self._legacy_logged = True
                     _log.info("a API não oferece a aprovação de aparelho; comandos passam sem ela")
                 return DeviceDecision.APPROVED
             self._ask_for_features()
             return DeviceDecision.UNKNOWN
-        key = device_key(device_id)
+        device = device_key(device_id)
+        key = device if control else f"{device}:{scope}"
         record = self._records.get(key)
         if record is not None:
             if record.state == APPROVED:
                 return DeviceDecision.APPROVED
             if self._now() - record.at < self._denied_ttl:
-                self._announce(device_id, key, DENIED, force=False)
+                if control:
+                    self._announce(device_id, key, DENIED, force=False)
                 return DeviceDecision.DENIED
-        if key in self._asking or self._now() < self._retry_at.get(key, 0.0):
-            self._announce(device_id, key, "pending", force=False)
+        asking = self._asking.get(device)
+        if asking is not None or self._now() < self._retry_at.get(key, 0.0):
+            if control and (asking is None or asking[0] is scope):
+                self._announce(device_id, key, "pending", force=False)
             return DeviceDecision.PENDING
         name = clean_name(device_name)
         _log.info("aparelho novo pede controle do PC; perguntando ao dono (%s)", key[:8])
-        task = asyncio.ensure_future(self._ask(key, name, device_id))
-        self._asking[key] = task
-        self._announce(device_id, key, "pending", force=True)
-        task.add_done_callback(lambda _: self._asking.pop(key, None))
+        task = asyncio.ensure_future(self._ask(key, name, device_id, scope))
+        self._asking[device] = (scope, task)
+        if control:
+            self._announce(device_id, key, "pending", force=True)
+        task.add_done_callback(lambda _: self._asking.pop(device, None))
         return DeviceDecision.PENDING
 
     def _announce(self, device_id: str, key: str, state: str, *, force: bool) -> None:
@@ -225,10 +251,10 @@ class DeviceApprovals:
         except Exception:
             _log.debug("aviso do estado do aparelho não enviado", exc_info=True)
 
-    async def _ask(self, key: str, name: str, device_id: str) -> None:
+    async def _ask(self, key: str, name: str, device_id: str, scope: ApprovalScope) -> None:
         async with self._one_at_a_time:
             try:
-                answer = await self._prompt.ask(name)
+                answer = await self._prompt.ask(name, scope, session_code(device_id))
             except Exception:
                 _log.warning("a pergunta ao dono falhou", exc_info=True)
                 answer = None
@@ -244,7 +270,8 @@ class DeviceApprovals:
         except Exception:
             _log.warning("não consegui gravar a decisão sobre o aparelho", exc_info=True)
         _log.info("aparelho %s pelo dono (%s)", "aprovado" if answer else "recusado", key[:8])
-        self._announce(device_id, key, APPROVED if answer else DENIED, force=True)
+        if scope is ApprovalScope.CONTROL:
+            self._announce(device_id, key, APPROVED if answer else DENIED, force=True)
 
     def _trim(self) -> None:
         extra = len(self._records) - MAX_RECORDS
@@ -254,7 +281,7 @@ class DeviceApprovals:
 
     async def aclose(self) -> None:
         """Encerra: a janela aberta é fechada (sem decisão) e as perguntas terminam."""
-        tasks = list(self._asking.values())
+        tasks = [task for _, task in self._asking.values()]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

@@ -120,12 +120,13 @@ def no_real_power_actions(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(pc_composition, "_PROCESS_OUTCOMES", PendingOutcomes())
     # Nem o aviso da contagem na tela: uma janela de verdade apareceria no desktop de quem roda.
-    from uniover_agent.adapters import pc_power_notice  # noqa: PLC0415
+    from uniover_agent.adapters import pc_approval_prompt, pc_power_notice  # noqa: PLC0415
 
     def refuse_notice(*args: object, **kwargs: object) -> object:
         raise AssertionError("um teste tentou abrir o aviso de energia de verdade na tela")
 
-    monkeypatch.setattr(pc_power_notice, "_windows_message_box", refuse_notice)
+    monkeypatch.setattr(pc_power_notice, "show_dialog", refuse_notice)
+    monkeypatch.setattr(pc_approval_prompt, "show_dialog", refuse_notice)
     monkeypatch.setattr(pc_power_notice, "_windows_close", refuse_notice)
     # Só leitura, mas também fora dos testes: a resposta vem sempre de quem monta o cenário.
     monkeypatch.setattr(pc_windows, "_hibernation_enabled", refuse)
