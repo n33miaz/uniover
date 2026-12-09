@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import pystray  # type: ignore[import-untyped]
+from pydantic import ValidationError
 
 from uniover_agent.adapters.diagnostics_file import open_diagnostics
 from uniover_agent.adapters.installation import installation_base
@@ -174,7 +175,12 @@ def _run(base: Path, recorder: _Recorder) -> int:
 def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
     base: Path, recorder: _Recorder, indicator: TrayBeat
 ) -> int:
-    settings = Settings()
+    try:
+        site_url = Settings().api_url or DEFAULT_SITE
+    except ValidationError:
+        # Configuração recusada: o ícone continua visível, com o site padrão.
+        _log.warning("configuração inválida: a bandeja usa o site padrão")
+        site_url = DEFAULT_SITE
     assets = assets_dir()
     holder: dict[str, Any] = {}
 
@@ -206,7 +212,7 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
         stop=stop,
         stop_screen=request_screen_stop,
         record=recorder,
-        site_url=settings.api_url or DEFAULT_SITE,
+        site_url=site_url,
     )
     controller = TrayController(env)
     # Primeira leitura só para escolher o ícone: o balão espera o ícone aparecer (ver `refresh`).
