@@ -40,14 +40,22 @@ def _load_contracts() -> None:
 
 
 def _load_configuration() -> None:
+    from pydantic import ValidationError  # noqa: PLC0415 - só aqui
+
     from uniover_agent.config import (  # noqa: PLC0415 - só aqui
+        ConfigError,
         Settings,
         require_api_url,
         require_cleanup_keep,
         require_tv_host,
     )
 
-    settings = Settings()
+    try:
+        settings = Settings()
+    except ValidationError as exc:
+        # Só os nomes dos campos: a mensagem do pydantic traz os valores recebidos.
+        fields = ", ".join(sorted({".".join(str(part) for part in e["loc"]) for e in exc.errors()}))
+        raise ConfigError(f"configuração inválida ({fields})") from None
     require_cleanup_keep(settings)
     if settings.api_url:
         require_api_url(settings)
