@@ -155,6 +155,19 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   Precisa do ambiente do agente (`uv sync` em `apps/agent`, ou `UNIOVER_E2E_AGENT_PYTHON`), mas não de sessão interativa;
   sem a variável, no WebKit ou sem o ambiente do agente os testes são pulados.
 
+- **Ensaio real da negociação da tela, sem janela.** `e2e/pc/pc-screen-rtc-real.spec.ts` liga o Chromium de verdade à
+  sessão de tela do worker de verdade (`ScreenSession` com o par `aiortc`): negociação, SCTP, autenticação por token,
+  protocolo de quadros e encerramento reais no canal `screen`. A captura é uma imagem lisa que passa pelo codificador
+  JPEG real do worker e a bandeja fica de fora, então nenhuma janela abre e o desktop não é capturado (a captura e a
+  bandeja reais ficam no ensaio de `pc-screen-real.spec.ts`). Cobre: um quadro chegar ao `canvas` com a cor da imagem,
+  "Parar" encerrar a sessão do worker com código 0, e o token errado fazer o worker fechar o canal sem enviar quadro.
+  Usa a mesma variável do canal direto e as mesmas condições:
+
+  ```
+  $env:UNIOVER_E2E_REAL_RTC = "1"
+  npx playwright test e2e/pc/pc-screen-rtc-real.spec.ts --project=s23-fe --workers=2
+  ```
+
 - **CSP.** `index.html` leva `ngCspNonce="__CSP_NONCE__"` e o marcador do manifest; o servidor troca os dois.
   O único estilo em linha é a base mínima do esqueleto de abertura, sempre com esse nonce, para pintar antes da folha
   externa; não há script em linha, e o critical CSS do Angular fica desligado (`inlineCritical: false`).
