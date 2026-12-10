@@ -44,6 +44,12 @@ $ServiceName = 'UniOverPresence'
 $DisplayName = 'UniOver - presenca do PC'
 $Description = 'Informa ao UniOver que este PC esta ligado e se ha sessao aberta, mesmo antes do logon. Nao recebe comandos.'
 $ServiceAccount = 'NT AUTHORITY\LocalService'
+# O que muda de um servico do UniOver para outro (install-desktop.ps1 carrega este script e troca estes valores).
+$ServiceCommand = 'presence-service'
+$ServicePrivileges = 'SeChangeNotifyPrivilege'
+$PthName = 'uniover-presence.pth'
+$ImportCheck = 'uniover_agent.composition.presence'
+$InstallLogName = 'presence-install.log'
 $MaxTokenBytes = 4096
 $AdminsSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
 $SystemSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
@@ -67,9 +73,12 @@ $LogFile = ''
 $ProgramFilesRoot = [Environment]::GetFolderPath('ProgramFiles')
 $ProgramDataRoot = [Environment]::GetFolderPath('CommonApplicationData')
 $ProgramParent = Join-Path $ProgramFilesRoot 'UniOver'
-$ProgramRoot = Join-Path $ProgramParent 'presence'
+# Pasta deste servico dentro de ...\UniOver (o desktop seguro troca por 'desktop'); so as de $ServiceFolders valem.
+$ServiceFolder = 'presence'
+$ServiceFolders = @('presence', 'desktop')
+$ProgramRoot = Join-Path $ProgramParent $ServiceFolder
 $DataParent = Join-Path $ProgramDataRoot 'UniOver'
-$DataRoot = Join-Path $DataParent 'presence'
+$DataRoot = Join-Path $DataParent $ServiceFolder
 $DataLogs = Join-Path $DataRoot 'logs'
 # Copia do uv que o passo elevado roda: Windows procura DLLs primeiro na pasta do programa, e a pasta de origem pode
 # deixar outro usuario criar arquivos ao lado. Existe so durante a instalacao.
@@ -115,8 +124,12 @@ function Assert-ProgramPaths {
     foreach ($root in @($ProgramFilesRoot, $ProgramDataRoot)) {
         if (-not $root -or -not [IO.Path]::IsPathRooted($root) -or $root.Length -le 3) { throw "pasta do sistema inesperada: '$root'" }
     }
-    if (-not $ProgramRoot.EndsWith('\UniOver\presence')) { throw "pasta do programa inesperada: '$ProgramRoot'" }
-    if (-not $DataRoot.EndsWith('\UniOver\presence')) { throw "pasta de dados inesperada: '$DataRoot'" }
+    # Exatamente <pasta do sistema>\UniOver\<servico conhecido>: nada fora delas nem de outro servico.
+    if ($ServiceFolders -cnotcontains $ServiceFolder) { throw "servico inesperado: '$ServiceFolder'" }
+    $programParentExpected = Join-Path $ProgramFilesRoot 'UniOver'
+    $dataParentExpected = Join-Path $ProgramDataRoot 'UniOver'
+    if ($ProgramParent -ne $programParentExpected -or $ProgramRoot -ne (Join-Path $programParentExpected $ServiceFolder)) { throw "pasta do programa inesperada: '$ProgramRoot'" }
+    if ($DataParent -ne $dataParentExpected -or $DataRoot -ne (Join-Path $dataParentExpected $ServiceFolder)) { throw "pasta de dados inesperada: '$DataRoot'" }
 }
 
 function Test-ReparsePoint([string]$Path) {
@@ -485,14 +498,14 @@ function Install-Runtime {
         try { Remove-ProgramFolder (Join-Path $ProgramRoot $UvCopyFolder) } catch { Write-Log ('copia do uv ficou: ' + $_.Exception.Message) }
     }
     $purelib = (Invoke-Checked 'site-packages' $py @('-I', '-c', "import sysconfig; print(sysconfig.get_paths()['purelib'])")).Trim()
-    [IO.File]::WriteAllText((Join-Path $purelib 'uniover-presence.pth'), $app + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText((Join-Path $purelib $PthName), $app + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
     Invoke-Checked 'compileall' $py @('-I', '-m', 'compileall', '-q', $app) | Out-Null
-    Invoke-Checked 'importa o servico' $py @('-I', '-c', 'import uniover_agent.composition.presence') | Out-Null
+    Invoke-Checked 'importa o servico' $py @('-I', '-c', ('import ' + $ImportCheck)) | Out-Null
     return $py
 }
 
 function Register-PresenceService([string]$Python) {
-    $binary = '"' + $Python + '" -I -m uniover_agent.main presence-service'
+    $binary = '"' + $Python + '" -I -m uniover_agent.main ' + $ServiceCommand
     $existing = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'"
     if ($null -eq $existing) {
         $arguments = @{
@@ -514,7 +527,7 @@ function Register-PresenceService([string]$Python) {
     # Um erro pego pelo servico termina em SERVICE_STOPPED com codigo de saida diferente de zero; sem esta marca, o
     # Windows so aplica o reinicio quando o processo cai.
     Invoke-Checked 'reinicio depois de erro' $sc @('failureflag', $ServiceName, '1') | Out-Null
-    Invoke-Checked 'privilegios' $sc @('privs', $ServiceName, 'SeChangeNotifyPrivilege') | Out-Null
+    Invoke-Checked 'privilegios' $sc @('privs', $ServiceName, $ServicePrivileges) | Out-Null
 }
 
 function Write-NewFile([string]$Path, [byte[]]$Bytes) {
@@ -543,7 +556,7 @@ function Initialize-InstallLog {
         if (-not (Test-TrustedFolder $DataParent)) { return }
         Set-ProtectedAcl $DataParent (Get-DataParentRules)
         # Uma entrada deixada antes da ACL (arquivo, link ou hardlink) nunca e reaproveitada: o log comeca do zero.
-        $path = Join-Path $DataParent 'presence-install.log'
+        $path = Join-Path $DataParent $InstallLogName
         Remove-DataFile $path
         Write-NewFile $path ([byte[]]@())
         $script:LogFile = $path

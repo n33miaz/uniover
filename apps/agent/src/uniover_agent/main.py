@@ -47,6 +47,7 @@ LAZY_MODULES: Final = (
     "uniover_agent.composition.pairing",
     "uniover_agent.composition.pc",
     "uniover_agent.composition.presence",
+    "uniover_agent.composition.secure_desktop",
     "uniover_agent.composition.tv",
 )
 _KEYRING_STORE: Final = "uniover_agent.adapters.secret_store_keyring"
@@ -135,6 +136,20 @@ def _parser() -> argparse.ArgumentParser:
         choices=("install", "uninstall", "status"),
         help="`install` instala, `uninstall` tira, `status` mostra",
     )
+    secure_parser = sub.add_parser(
+        "secure-desktop",
+        help="instala ou tira o serviço que leva o controle à tela de bloqueio e ao UAC (pede UAC)",
+    )
+    secure_parser.add_argument(
+        "action",
+        choices=("install", "uninstall", "status"),
+        help="`install` instala, `uninstall` tira, `status` mostra",
+    )
+    desktop_service = sub.add_parser("desktop-service", help=argparse.SUPPRESS)
+    desktop_service.add_argument("--console", action="store_true", help=argparse.SUPPRESS)
+    desktop_helper = sub.add_parser("desktop-helper", help=argparse.SUPPRESS)
+    desktop_helper.add_argument("--session", type=int, required=True, help=argparse.SUPPRESS)
+    desktop_helper.add_argument("--user-sid", required=True, help=argparse.SUPPRESS)
     sub.add_parser("tray", help=argparse.SUPPRESS)
     service_parser = sub.add_parser("presence-service", help=argparse.SUPPRESS)
     service_parser.add_argument("--console", action="store_true", help=argparse.SUPPRESS)
@@ -214,6 +229,20 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         from uniover_agent.composition import presence  # noqa: PLC0415
 
         return presence.run_service(console=args.console, data_dir=args.data_dir)
+    if command in {"desktop-service", "desktop-helper", "secure-desktop"}:
+        # O serviço e o ajudante rodam como SYSTEM (nada da pasta do usuário); instalar, tirar e
+        # consultar não dependem da configuração do agente.
+        from uniover_agent.composition import secure_desktop  # noqa: PLC0415
+
+        if command == "desktop-service":
+            return secure_desktop.run_service(console=args.console)
+        if command == "desktop-helper":
+            return secure_desktop.run_helper(args.session, args.user_sid)
+        if args.action == "install":
+            return asyncio.run(secure_desktop.install())
+        if args.action == "uninstall":
+            return asyncio.run(secure_desktop.uninstall())
+        return secure_desktop.status()
     if command == "presence" and args.action == "status":
         # Só pergunta ao Gerenciador de Serviços: não depende da pasta do usuário nem da
         # configuração do agente (uma configuração recusada não esconde o estado do serviço).

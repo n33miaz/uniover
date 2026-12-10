@@ -462,6 +462,9 @@ else:
     def _elevated_at(x: int, y: int) -> bool:
         return False
 
+    def _input_desktop_name() -> str | None:
+        return None
+
     def _foreground_image() -> str | None:
         return None
 

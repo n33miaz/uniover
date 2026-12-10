@@ -19,6 +19,9 @@ uv run uniover-agent diagnose      # confere a saúde deste PC (pasta, início a
 uv run uniover-agent presence install     # instala o serviço de presença (pede UAC uma vez; recusado, nada muda)
 uv run uniover-agent presence uninstall   # tira o serviço de presença e o token dele (pede UAC)
 uv run uniover-agent presence status      # mostra se o serviço de presença está no ar
+uv run uniover-agent secure-desktop install     # controle e tela do PC também na tela de bloqueio, no UAC e no Ctrl+Alt+Del (pede UAC uma vez)
+uv run uniover-agent secure-desktop uninstall   # tira o serviço do desktop seguro (pede UAC)
+uv run uniover-agent secure-desktop status      # mostra se o serviço do desktop seguro está no ar
 uv run uniover-agent pc-control on|off|status   # liga, desliga ou mostra o controle deste PC pelo app (grava no agent.toml)
 ```
 
@@ -1488,6 +1491,30 @@ Estes passos precisam de uma máquina real com Windows e de um PC já pareado.
    `%ProgramData%\UniOver\presence`.
 9. **Desinstalação.** Rode `uniover-agent presence uninstall` e aceite. Esperado: `presence status` diz "não
    instalado", e não sobram `%ProgramFiles%\UniOver\presence` nem `%ProgramData%\UniOver\presence`.
+
+## Controle na tela de bloqueio (desktop seguro)
+
+Decisão e modelo de ameaça no [ADR 0033](../../adr/0033-controle-e-tela-no-desktop-seguro.md).
+
+- **O que faz:** o serviço `UniOverDesktop` (`LocalSystem`, sem rede) mantém um ajudante na sessão do console, no
+  desktop seguro. Com a tela bloqueada, no pedido do UAC ou na tela do Ctrl+Alt+Del, o agente manda o mouse, o
+  teclado e o pedido de captura para esse ajudante por um pipe local (dono `SYSTEM`, só o usuário da sessão,
+  segredo por sessão). No desktop normal nada muda.
+- **Instalação:** o instalador automático pede um UAC a mais (`install-windows.ps1 -SecureDesktop on`, o padrão). No
+  modo manual (`-TvHost`) o serviço não é instalado. Depois, ou no modo manual,
+  `uniover-agent secure-desktop install|uninstall|status`. Recusado, vale o comportamento anterior: o app mostra
+  "bloqueado" e volta sozinho depois do desbloqueio.
+- **Atualização:** o serviço roda uma cópia própria em `%ProgramFiles%\UniOver\desktop`, que a atualização do agente
+  não renova. Depois de atualizar, rode `uniover-agent secure-desktop install` de novo; com versões de protocolo
+  diferentes a ponte não é usada.
+- **Verificação pendente:** o lançamento do ajudante pelo serviço ainda não foi conferido numa tela de bloqueio real;
+  até o teste manual abaixo passar no PC, trate o controle nessas telas como não confirmado.
+- **Parâmetro:** `secure_desktop_helper = false` no `agent.toml` desliga o uso da ponte sem tirar o serviço.
+- **Limites:** funciona com a sessão aberta (bloqueada); depois de um reinício, antes do primeiro logon, não. Se o
+  Windows exigir Ctrl+Alt+Del antes da senha, ele precisa ser apertado no teclado do PC.
+- **Teste manual:** `powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-secure-desktop.ps1` confere o serviço, o ajudante, o
+  pipe e o segredo, imprime o roteiro (Win+L, UAC, Ctrl+Alt+Del) e, num PowerShell de administrador, o fim dos
+  logs de auditoria em `%ProgramData%\UniOver\desktop\logs`.
 
 ## Atualização
 

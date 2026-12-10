@@ -1,0 +1,376 @@
+r"""Montagem do serviço do desktop seguro (ADR 0033) e dos comandos que o instalam e tiram.
+
+- `desktop-service`: o serviço `UniOverDesktop` (LocalSystem). Só mantém um ajudante vivo na sessão
+  do console; não abre rede, não lê a pasta do usuário, não recebe comandos.
+- `desktop-helper`: o ajudante, lançado pelo serviço na sessão do console, no desktop seguro. Atende
+  o pipe local do usuário daquela sessão e só age quando o desktop de entrada não é o dele.
+- `secure-desktop install | uninstall | status`: rodam como o usuário; instalar e tirar pedem UAC
+  uma vez. Recusado o UAC, nada muda.
+
+Registro de auditoria: `%ProgramData%\UniOver\desktop\logs` (lançamentos, conexões aceitas e
+recusadas com o pid, contagens por minuto e nomes de desktop; nunca teclas nem imagens).
+"""
+
+import asyncio
+import contextlib
+import ctypes
+import logging
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Final
+
+from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
+from uniover_agent.config import agent_source_dir
+from uniover_agent.core.pc.secure_desktop import (
+    NO_SESSION,
+    AuditCounters,
+    BrokerLimits,
+    BrokerSession,
+    DesktopTracker,
+    HelperSupervisor,
+    Launch,
+    ProtocolError,
+    RateLimiter,
+    Stop,
+    SupervisorTimings,
+    encode_message,
+    peer_refusal,
+    read_message,
+)
+from uniover_agent.core.presence_service import ElevatedStep
+from uniover_agent.ports.presence import Elevator
+
+_log = logging.getLogger(__name__)
+
+EXIT_DECLINED: Final = 9
+SCRIPT_NAME: Final = "install-desktop.ps1"
+AUDIT_SECONDS: Final = 60.0
+# O serviço só precisa disto (o instalador restringe o token do serviço a esta lista).
+SERVICE_PRIVILEGES: Final = (
+    "SeTcbPrivilege",
+    "SeAssignPrimaryTokenPrivilege",
+    "SeIncreaseQuotaPrivilege",
+)
+_WINDOWS_ONLY: Final = "O serviço do desktop seguro só existe no Windows."
+_DECLINED: Final = "Permissão recusada. Nada mudou neste PC."
+
+
+def _logging(name: str) -> None:
+    from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
+    from uniover_agent.composition import system  # noqa: PLC0415
+
+    system.configure_logging("INFO", str(win.data_dir() / win.LOG_DIR / name))
+
+
+# ---------------------------------------------------------------------------------------------
+# O serviço
+# ---------------------------------------------------------------------------------------------
+
+
+def run_service(*, console: bool = False, timings: SupervisorTimings | None = None) -> int:
+    from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
+
+    _logging(win.SERVICE_LOG)
+
+    def body(stop: threading.Event) -> int:
+        win.enable_privileges(SERVICE_PRIVILEGES)
+        _log.info("serviço do desktop seguro iniciado")
+        supervise(stop, timings or SupervisorTimings())
+        _log.info("serviço do desktop seguro parado")
+        return EXIT_OK
+
+    if console:
+        stop = threading.Event()
+        try:
+            return body(stop)
+        except KeyboardInterrupt:
+            stop.set()
+            return EXIT_OK
+    from uniover_agent.adapters.windows_service import run_as_service  # noqa: PLC0415
+
+    return run_as_service(win.SERVICE_NAME, body)
+
+
+def supervise(stop: threading.Event, timings: SupervisorTimings) -> None:
+    from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
+
+    supervisor = HelperSupervisor(timings)
+    helper: win.HelperProcess | None = None
+    python = win.helper_python()
+    try:
+        while not stop.is_set():
+            now = time.monotonic()
+            session = win.active_console_session()
+            user = win.session_user_sid(session) if session != NO_SESSION else None
+            alive = helper.alive() if helper is not None else False
+            action = supervisor.decide(session, user, alive, now)
+            if isinstance(action, Stop) and helper is not None:
+                _log.info("ajudante pid %s sai: %s", helper.pid, action.reason)
+                helper.stop()
+                helper = None
+                supervisor.stopped(now, crashed=not alive)
+            elif isinstance(action, Launch):
+                helper = _launch(win, supervisor, action, python, now)
+            stop.wait(timings.poll_seconds)
+    finally:
+        if helper is not None:
+            helper.stop()
+        _forget_secrets(win.data_dir())
+
+
+def _launch(win: Any, supervisor: HelperSupervisor, action: Launch, python: str, now: float) -> Any:
+    try:
+        command = win.helper_command(python, action.session, action.user_sid)
+        helper = win.launch_helper(action.session, command)
+    except OSError as exc:
+        _log.warning("ajudante não subiu na sessão %s: %s", action.session, exc)
+        supervisor.launch_failed(now)
+        return None
+    _log.info("ajudante pid %s na sessão %s", helper.pid, action.session)
+    supervisor.launched(action, now)
+    return helper
+
+
+def _forget_secrets(folder: Path) -> None:
+    with contextlib.suppress(OSError):
+        for path in folder.glob("session-*.key"):
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+
+# ---------------------------------------------------------------------------------------------
+# O ajudante
+# ---------------------------------------------------------------------------------------------
+
+
+def run_helper(session: int, user_sid: str, *, limits: BrokerLimits | None = None) -> int:
+    from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
+
+    _logging(win.HELPER_LOG)
+    if win.own_session() != session:
+        _log.error("ajudante fora da sessão pedida (%s); saindo", session)
+        return EXIT_FAILURE
+    with contextlib.suppress(Exception):
+        # Pixels físicos: o recorte pedido pelo agente já vem em pixels físicos.
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    # O ajudante só usa o desktop: o que o serviço precisa para lançá-lo sai do token já aqui.
+    removed = win.drop_privileges(SERVICE_PRIVILEGES)
+    _log.info("privilégios removidos do ajudante: %s", ", ".join(removed) or "nenhum")
+    secret = win.write_secret(session, user_sid)
+    worker = win.DesktopWorker(DesktopTracker(win.Win32DesktopApi()), win.send_events, win.grab_rgb)
+    chosen = limits or BrokerLimits()
+    audit = AuditCounters()
+    shared = threading.Lock()
+    events = RateLimiter(chosen.events_per_second, chosen.events_burst, time.monotonic)
+    captures = RateLimiter(chosen.captures_per_second, chosen.captures_burst, time.monotonic)
+    threading.Thread(target=_audit_loop, args=(audit, shared), daemon=True).start()
+    slots = threading.BoundedSemaphore(win.PIPE_INSTANCES)
+    _log.info("ajudante no ar na sessão %s", session)
+    try:
+        listening = win.create_pipe(session, user_sid, first=True)
+    except OSError as exc:
+        # Alguém criou o pipe antes (o primeiro precisa ser este processo): sai, e o serviço tenta
+        # de novo com espera.
+        _log.error("pipe recusado (%s); saindo", exc)
+        return EXIT_FAILURE
+    while True:
+        try:
+            win.accept(listening)
+        except OSError:
+            broken = listening
+            listening = win.create_pipe(session, user_sid, first=False)
+            win.PipeChannel(broken).close()
+            continue
+        accepted = listening
+        # A próxima instância nasce antes de qualquer outra fechar: o nome do pipe nunca fica livre
+        # para outro processo criá-lo.
+        listening = win.create_pipe(session, user_sid, first=False)
+        _admit(
+            win,
+            accepted,
+            session,
+            user_sid,
+            audit,
+            shared,
+            slots,
+            (secret, worker, events, captures),
+        )
+
+
+def _admit(  # noqa: PLR0913, PLR0917 - as partes do ajudante, montadas em `run_helper`
+    win: Any,
+    handle: int,
+    session: int,
+    user_sid: str,
+    audit: AuditCounters,
+    shared: threading.Lock,
+    slots: threading.BoundedSemaphore,
+    parts: tuple[bytes, Any, RateLimiter, RateLimiter],
+) -> None:
+    facts = win.client_facts(handle)
+    reason = peer_refusal(
+        client_session=facts.session,
+        client_sid=facts.user_sid,
+        client_integrity=facts.integrity,
+        session=session,
+        user_sid=user_sid,
+    )
+    if reason is None and not slots.acquire(blocking=False):
+        reason = "conexões demais"
+    if reason is not None:
+        with shared:
+            audit.refused += 1
+        _log.warning("cliente pid %s recusado: %s", facts.pid, reason)
+        win.PipeChannel(handle).close()
+        return
+    with shared:
+        audit.connections += 1
+    _log.info("cliente pid %s conectado", facts.pid)
+    secret, worker, events, captures = parts
+    broker = BrokerSession(secret, worker, audit, events, captures)
+    threading.Thread(
+        target=_serve, args=(win.PipeChannel(handle), broker, shared, slots), daemon=True
+    ).start()
+
+
+def _serve(
+    channel: Any,
+    broker: BrokerSession,
+    shared: threading.Lock,
+    slots: threading.BoundedSemaphore,
+) -> None:
+    try:
+        while True:
+            try:
+                # Nenhum pedido tem corpo: um anunciado é recusado sem esperar pelos bytes.
+                header, _body = read_message(channel.read_exact, max_body=0)
+            except ProtocolError:
+                with shared:
+                    broker.audit.reject("protocol")
+                return
+            with shared:
+                reply, body, keep = broker.handle(header)
+            channel.write(encode_message(reply, body))
+            if not keep:
+                return
+    except EOFError, OSError:
+        return
+    finally:
+        channel.close()
+        slots.release()
+
+
+def _audit_loop(audit: AuditCounters, shared: threading.Lock) -> None:
+    while True:
+        time.sleep(AUDIT_SECONDS)
+        with shared:
+            if audit.busy():
+                _log.info("auditoria: %s", audit.summary())
+                audit.reset()
+
+
+# ---------------------------------------------------------------------------------------------
+# Os comandos do usuário
+# ---------------------------------------------------------------------------------------------
+
+
+def _script() -> Path:
+    return agent_source_dir() / "tools" / SCRIPT_NAME
+
+
+def _default_elevator() -> Elevator:
+    from uniover_agent.adapters.presence_elevation import ShellElevator  # noqa: PLC0415
+
+    return ShellElevator()
+
+
+def _requester_sid() -> str:
+    from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
+
+    token = win.HANDLE()
+    kernel = ctypes.windll.kernel32
+    advapi = ctypes.windll.advapi32
+    advapi.OpenProcessToken.argtypes = (win.HANDLE, win.DWORD, ctypes.POINTER(win.HANDLE))
+    kernel.GetCurrentProcess.restype = win.HANDLE
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x8, ctypes.byref(token)):
+        raise OSError("OpenProcessToken")
+    try:
+        return win.token_user_sid(token)
+    finally:
+        kernel.CloseHandle(token)
+
+
+async def _elevated(step: ElevatedStep, elevator: Elevator) -> str:
+    result = await asyncio.to_thread(elevator.run, step.script, list(step.arguments))
+    if result.outcome == "cancelled":
+        return "cancelled"
+    return "ok" if result.outcome == "ok" else "failed"
+
+
+def _install_log() -> Path:
+    from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
+
+    return win.data_dir().parent / "desktop-install.log"
+
+
+async def install(*, elevator: Elevator | None = None) -> int:
+    """Instala (ou reinstala) o serviço do desktop seguro. Um pedido de UAC; recusado, nada muda."""
+    if sys.platform != "win32":
+        print(_WINDOWS_ONLY, file=sys.stderr)
+        return EXIT_FAILURE
+    from uniover_agent.composition.presence import _final_path, find_uv  # noqa: PLC0415
+
+    uv = find_uv()
+    if uv is None:
+        print("Não achei o `uv` deste PC (o instalador do agente o instala).", file=sys.stderr)
+        return EXIT_FAILURE
+    arguments = (
+        "-Action", "install",
+        "-Source", _final_path(agent_source_dir()),
+        "-Uv", _final_path(uv),
+        "-RequesterSid", _requester_sid(),
+    )  # fmt: skip
+    print("O Windows vai pedir permissão de administrador para o controle na tela de bloqueio.")
+    outcome = await _elevated(ElevatedStep(_script(), arguments), elevator or _default_elevator())
+    if outcome == "ok":
+        print("Pronto: o controle e a tela do PC passam a funcionar também na tela de bloqueio.")
+        return EXIT_OK
+    if outcome == "cancelled":
+        print(_DECLINED)
+        return EXIT_DECLINED
+    print(f"A instalação não terminou. Veja {_install_log()}.", file=sys.stderr)
+    return EXIT_FAILURE
+
+
+async def uninstall(*, elevator: Elevator | None = None) -> int:
+    if sys.platform != "win32":
+        print(_WINDOWS_ONLY, file=sys.stderr)
+        return EXIT_FAILURE
+    print("O Windows vai pedir permissão de administrador para tirar o serviço.")
+    step = ElevatedStep(_script(), ("-Action", "uninstall"))
+    outcome = await _elevated(step, elevator or _default_elevator())
+    if outcome == "ok":
+        print("Serviço do desktop seguro removido.")
+        return EXIT_OK
+    if outcome == "cancelled":
+        print(_DECLINED)
+        return EXIT_DECLINED
+    print(f"A remoção não terminou. Veja {_install_log()}.", file=sys.stderr)
+    return EXIT_FAILURE
+
+
+def status() -> int:
+    from uniover_agent.adapters.windows_service import query_state  # noqa: PLC0415
+
+    texts = {
+        "running": "no ar",
+        "stopped": "parado",
+        "starting": "iniciando",
+        "stopping": "parando",
+        "not_installed": "não instalado",
+        "unknown": "estado desconhecido",
+    }
+    print(f"Serviço do desktop seguro: {texts[query_state('UniOverDesktop')]}.")
+    return EXIT_OK

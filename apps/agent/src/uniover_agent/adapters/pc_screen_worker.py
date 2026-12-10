@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from io import BytesIO
 from threading import Thread
-from time import monotonic, process_time
+from time import monotonic, process_time, sleep
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageGrab
@@ -153,6 +153,10 @@ class FrameRequest:
         )
 
 
+SECURE_CAPTURE_RETRIES = 3
+SECURE_CAPTURE_RETRY_SECONDS = 0.05
+
+
 class DesktopLockedError(RuntimeError):
     """O desktop de entrada deixou de ser o do usuário."""
 
@@ -209,7 +213,11 @@ def capture_frame(request: FrameRequest, previous_crc: int | None = None) -> Cap
 
     desktop = _input_desktop_name()
     if desktop is None or desktop.lower() != USER_DESKTOP:
-        raise DesktopLockedError
+        return _capture_secure(request, previous_crc)
+    return _capture_local(request, previous_crc)
+
+
+def _capture_local(request: FrameRequest, previous_crc: int | None = None) -> Capture:
     # O modo DPI do processo fornece pixels físicos.
     if request.area is not None:
         # Com `all_screens`, o recorte usa o retângulo virtual: monitores à esquerda ou acima do
@@ -220,6 +228,45 @@ def capture_frame(request: FrameRequest, previous_crc: int | None = None) -> Cap
     metrics = ctypes.windll.user32.GetSystemMetrics
     with ImageGrab.grab(bbox=(0, 0, metrics(0), metrics(1))) as image:
         return encode_frame(image, request, previous_crc)
+
+
+def _capture_secure(
+    request: FrameRequest,
+    previous_crc: int | None,
+    client: Callable[[], Any] | None = None,
+    pause: Callable[[float], None] = sleep,
+    local: Callable[[FrameRequest, int | None], Capture] | None = None,
+) -> Capture:
+    """Tela de bloqueio, UAC ou Ctrl+Alt+Del: o quadro vem do ajudante do serviço do desktop seguro
+    (ADR 0033). Sem ele, `DesktopLockedError`, como antes. Uma recusa passageira do ajudante (limite
+    de taxa, captura falha na troca de desktop) é tentada de novo, para não fechar a tela à toa."""
+    from uniover_agent.adapters import secure_desktop_client  # noqa: PLC0415
+
+    broker = (client or secure_desktop_client.shared_client)()
+    if broker is None:
+        raise DesktopLockedError
+    if request.area is not None:
+        left, top, right, bottom = request.area
+    else:
+        metrics = ctypes.windll.user32.GetSystemMetrics
+        left, top, right, bottom = 0, 0, metrics(0), metrics(1)
+    shot = None
+    for attempt in range(SECURE_CAPTURE_RETRIES + 1):
+        try:
+            shot = broker.capture((left, top, right, bottom))
+            break
+        except secure_desktop_client.BrokerUserDesktopError:
+            # Desbloqueado entre a leitura do desktop e o pedido: o agente captura sozinho.
+            return (local or _capture_local)(request, previous_crc)
+        except secure_desktop_client.BrokerBusyError:
+            if attempt == SECURE_CAPTURE_RETRIES:
+                raise DesktopLockedError from None
+            pause(SECURE_CAPTURE_RETRY_SECONDS)
+    if shot is None:
+        raise DesktopLockedError
+    width, height, pixels = shot
+    image = Image.frombytes("RGB", (width, height), pixels)
+    return encode_frame(image, request, previous_crc)
 
 
 class _MemoryCounters(ctypes.Structure):
