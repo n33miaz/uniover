@@ -763,7 +763,9 @@ describe('Tela do PC (página)', () => {
 
     const primaryCursor = root.querySelector<SVGElement>('.cursor')!;
     expect(primaryCursor).not.toBeNull();
-    expect(primaryCursor.style.left).toBe(`${(500 / 1920) * 100}%`);
+    // O jsdom 31 arredonda percentuais de CSS: compara numericamente com tolerância.
+    expect(primaryCursor.style.left.endsWith('%')).toBe(true);
+    expect(parseFloat(primaryCursor.style.left)).toBeCloseTo((500 / 1920) * 100, 3);
   });
 
   it('shows the locked notice without touching the pending request', async () => {
