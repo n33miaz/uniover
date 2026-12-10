@@ -1,6 +1,6 @@
 # 0023. Faixa de VPN (CGNAT) opcional no canal direto do PC
 
-- **Status:** Aceito (seleção dos candidatos locais atualizada pelo [ADR 0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md))
+- **Status:** Aceito (seleção dos candidatos locais atualizada pelo [ADR 0028](0028-candidatos-lan-e-vpn-na-resposta-do-pc.md); tratamento da faixa recusada substituído pelo [ADR 0033](0033-faixa-de-vpn-invalida-impede-o-agente-de-iniciar.md))
 - **Data:** 03/12/2026
 
 ## Contexto

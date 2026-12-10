@@ -4,10 +4,11 @@
 import os
 import subprocess
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from uniover_agent.adapters import installation
+from uniover_agent.adapters import installation, tray
 
 from .test_supervisor_guardrails import wait_for
 from .test_tray_comes_back import HOST, POWERSHELL
@@ -83,3 +84,20 @@ def test_an_unreadable_startup_manifest_falls_back_to_the_product_name(
     monkeypatch.setattr("uniover_agent.adapters.installation.json.loads", unreadable)
 
     assert installation._startup_names() == ("UniOver", "UniOver")
+
+
+def test_a_bad_vpn_range_does_not_stop_the_tray(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, str] = {}
+
+    class StopError(Exception):
+        pass
+
+    def fake_controller(env: object) -> None:
+        seen["site"] = env.site_url  # type: ignore[attr-defined]
+        raise StopError
+
+    monkeypatch.setenv("UNIOVER_PC_DIRECT_EXTRA_RANGES", "8.8.8.0/24")
+    monkeypatch.setattr(tray, "TrayController", fake_controller)
+    with pytest.raises(StopError):
+        tray._show(Path("."), Mock(), Mock())
+    assert seen["site"] == tray.DEFAULT_SITE

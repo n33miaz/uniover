@@ -79,9 +79,17 @@ def test_a_configuration_the_new_version_does_not_accept_is_a_problem_without_li
     problems = selfcheck.run()
     assert len(problems) == 1 and "a configuração deste PC é aceita" in problems[0]
     # O texto da biblioteca (pydantic) pode trazer valores e caminhos: só o tipo vai adiante.
-    assert "xyz" not in problems[0] and "ValidationError" in problems[0]
+    assert "xyz" not in problems[0] and "update_channel" in problems[0]
     assert selfcheck.main() == selfcheck.EXIT_PROBLEM
     assert "falhou em" in capsys.readouterr().err
+
+
+def test_a_bad_vpn_range_names_the_field_in_the_selfcheck(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("UNIOVER_PC_DIRECT_EXTRA_RANGES", "100.64.0.0/10,8.8.8.0/24")
+    [problem] = selfcheck.run()
+    assert "pc_direct_extra_ranges" in problem and "8.8.8.0" not in problem
 
 
 def test_our_own_configuration_error_keeps_its_clear_message(isolated_env: Path) -> None:
