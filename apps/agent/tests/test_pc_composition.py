@@ -1,6 +1,7 @@
 """Composição do controle do PC: só existe quando ligado, e de ponta a ponta pelo agente."""
 
 import asyncio
+import json
 import tomllib
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -693,7 +694,7 @@ async def hello_body(
     )
 
     async def script(connection: ServerConnection) -> None:
-        await asyncio.sleep(0.2)
+        api.received.append(json.loads(await connection.recv()))
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -707,7 +708,9 @@ async def hello_body(
             pc_control=True,
             update_handover=handover,
         )
-        assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
+        # Só evita travar a suíte: um erro no roteiro deixaria o agente reconectando sem fim.
+        async with asyncio.timeout(60):
+            assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
     return dict(api.received[0]["body"])
 
 
