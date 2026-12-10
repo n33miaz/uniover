@@ -38,9 +38,9 @@ class PowerIdFile:
                 raise TypeError("ids não é um objeto")
         except FileNotFoundError:
             return {}
-        except OSError, ValueError, TypeError, KeyError:
+        except OSError, ValueError, TypeError, KeyError, RecursionError:
             # `UnicodeDecodeError` e `JSONDecodeError` são `ValueError`; um JSON que não é objeto
-            # dá `TypeError` ou `KeyError`.
+            # dá `TypeError` ou `KeyError`; aninhado fundo estoura a pilha (`RecursionError`).
             _log.warning("lembrança dos POWER ilegível; seguindo sem ela", exc_info=True)
             return {}
         ids: dict[str, float] = {}
@@ -50,9 +50,9 @@ class PowerIdFile:
                 and 0 < len(key) <= _MAX_ID_LENGTH
                 and isinstance(stamp, int | float)
                 and not isinstance(stamp, bool)
-                and math.isfinite(stamp)
+                and (value := _as_finite(stamp)) is not None
             ):
-                ids[key] = float(stamp)
+                ids[key] = value
         return ids
 
     def save(self, ids: Mapping[str, float]) -> bool:
@@ -73,3 +73,12 @@ class PowerIdFile:
                 _log.debug("não consegui apagar o arquivo temporário dos POWER")
             return False
         return True
+
+
+def _as_finite(stamp: int | float) -> float | None:
+    # Um inteiro grande demais para `float` (ex.: 10**400) levanta `OverflowError` na conversão.
+    try:
+        value = float(stamp)
+    except OverflowError:
+        return None
+    return value if math.isfinite(value) else None

@@ -201,6 +201,25 @@ def test_entries_with_bad_values_are_dropped_and_good_ones_kept(tmp_path: Path) 
     assert PowerIdFile(tmp_path).load() == {good: START}
 
 
+def test_a_huge_integer_stamp_is_dropped_without_raising(tmp_path: Path) -> None:
+    good = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f"
+    huge = "1" + "0" * 400
+    (tmp_path / POWER_IDS_FILE).write_text(
+        f'{{"ids": {{"bad": {huge}, "{good}": {START}}}}}', encoding="utf-8"
+    )
+
+    assert PowerIdFile(tmp_path).load() == {good: START}
+
+
+def test_a_deeply_nested_file_is_empty_with_a_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / POWER_IDS_FILE).write_text("[" * 200_000, encoding="utf-8")
+
+    assert PowerIdFile(tmp_path).load() == {}
+    assert any("POWER" in record.message for record in caplog.records)
+
+
 async def test_the_cap_is_1000_ids_and_the_oldest_leave_first() -> None:
     wall = Wall()
     store = MemoryStore()
