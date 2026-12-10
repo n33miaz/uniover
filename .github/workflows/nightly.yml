@@ -4,10 +4,16 @@ name: Nightly
 # suíte inteira do agente com o piso de cobertura, auditoria de PWA, APK do lançador e varredura da imagem). O ci.yml
 # roda só o conjunto enxuto em cada PR e push; aqui roda tudo, uma vez por noite, fora do notebook do dono.
 #
-# Onde roda: o `schedule` só dispara a partir do arquivo que está na branch PADRÃO do repositório. Enquanto a padrão for a
-# `main`, que não recebe a produção, este arquivo precisa existir lá para o horário valer; por isso o `schedule` faz o
-# checkout explícito da `develop` (a produção). Em `workflow_dispatch` e no PR vale o commit da própria execução.
+# Onde roda: o `schedule` só dispara a partir do arquivo que está na branch PADRÃO do repositório, que é a `develop` (a
+# produção). O horário, portanto, usa este arquivo como está na ponta da `develop`, e o head_sha da execução agendada é o
+# da `develop`. O checkout explícito da `develop` no `schedule` só deixa isso escrito (e não muda o commit testado). Em
+# `workflow_dispatch` e no PR vale o commit da própria execução.
 # O PR só dispara esta rodada quando muda este arquivo ou as listas de partes que ela usa (e confere que a rodada funciona).
+#
+# Tested commit: the `tested commit <sha>` job carries the sha pinned by plan in its name; the Deploy gate (release-gate.sh)
+# only accepts a run whose tested commit is the release candidate. A run without the job (from before it existed, or whose
+# plan failed) is unverified and the gate fails closed; in that case run Nightly through `workflow_dispatch` on `develop`.
+# The gate does not compare head_sha: it reads the tested commit from the job name.
 #
 # Failure: the notify job opens (or comments on) the "Nightly run failed" issue mentioning the owner, the same channel as
 # deploy.yml (the mention triggers a notification and an e-mail), and the first fully green run comments on it and closes
@@ -36,7 +42,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # No horário (schedule) o commit da execução é o da main; a produção é a develop. Vazio = o commit da própria execução.
+  # No horário (schedule) o checkout é explícito na develop, a branch padrão e a produção. Vazio = o commit da própria execução.
   CHECKOUT_REF: ${{ github.event_name == 'schedule' && 'develop' || '' }}
 
 jobs:
@@ -70,6 +76,18 @@ jobs:
   # compartilhado custaria mais (subir e baixar ~100 MB por parte) do que os ~50 s que cada parte gasta compilando.
   # TV e Devices já foram uma parte só (~920 testes, ~24 min somados no GitHub) e batiam no teto de 20 min em toda rodada;
   # hoje são três de tamanho parecido (~7 a 10 min de teste cada): tv, pc-control e o resto de devices.
+  # Publica o commit testado no NOME de um job, que o gate do Deploy lê pela API de jobs da execução. O head_sha da
+  # execução não é a fonte: o gate lê o commit que o plan fixou e todos os jobs testaram. Roda mesmo se os outros jobs falharem
+  # (a execução vermelha também precisa dizer que commit era), mas não sem o plan, que fixa o sha.
+  tested-commit:
+    name: tested commit ${{ needs.plan.outputs.sha }}
+    needs: plan
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Commit tested by this run ${{ needs.plan.outputs.sha }}"
+
   api:
     name: api (${{ matrix.name }})
     needs: plan
