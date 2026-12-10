@@ -4,14 +4,15 @@ import { clampShareParam } from './share-input-limits';
 export const INSTAGRAM_LINKS_SCHEMA = 'uniover.instagram-links/v1';
 /** Maior arquivo de links aceito (bytes). O arquivo é lido inteiro na memória do aparelho. */
 export const MAX_LINKS_FILE_BYTES = 20 * 1024 * 1024;
-/** Tipos aceitos pelo seletor de arquivo da importação. */
-export const IMPORT_ACCEPT = '.json,application/json';
+/** Tipos aceitos pelo seletor de arquivo da importação: a lista de links ou o .zip da exportação. */
+export const IMPORT_ACCEPT = '.json,.zip,application/json,application/zip';
 /** Maior número de links lidos de um arquivo; o excedente é ignorado. */
 export const MAX_IMPORT_LINKS = 10_000;
 /** Maior @ de autor guardado. */
 export const MAX_AUTHOR_LENGTH = 256;
 
-export type InstagramImportFailure = 'too_large' | 'not_json' | 'unknown_schema';
+export type InstagramImportFailure =
+  'too_large' | 'not_json' | 'unknown_schema' | 'no_self_conversation';
 
 export class InstagramImportError extends Error {
   constructor(readonly reason: InstagramImportFailure) {

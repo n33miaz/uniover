@@ -12,11 +12,8 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
 import { clearPendingShare, interruptedShareId } from './pending-share-storage';
 import { type ImportSummary, VideoInboxService } from './video-inbox.service';
-import {
-  IMPORT_ACCEPT,
-  InstagramImportError,
-  readInstagramLinksFile,
-} from './instagram-export-import';
+import { IMPORT_ACCEPT, InstagramImportError, MAX_IMPORT_LINKS } from './instagram-export-import';
+import { readInstagramExportFile } from './instagram-export-zip';
 import { isHttpUrl } from './video-url-normalizer';
 import {
   type VideoInboxItem,
@@ -170,17 +167,36 @@ export class VideoInboxPage implements OnInit {
     }
   }
 
-  /** Importa o `links.json` da exportação do Instagram escolhido pelo dono, lido só no aparelho. */
+  /** Importa o .zip da exportação do Instagram (ou o `links.json`), lido só no aparelho. */
   protected async importExport(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
+    const files = [...(input.files ?? [])];
     input.value = '';
     const accountId = this.activeAccountId();
-    if (!file || !accountId) return;
+    if (!files.length || !accountId) return;
 
     this.importing.set(true);
     try {
-      const { links } = await readInstagramLinksFile(file);
+      // A exportação grande vem em várias partes: todas entram num lote só.
+      const links: Awaited<ReturnType<typeof readInstagramExportFile>> = [];
+      let noSelf: unknown = null;
+      let readable = 0;
+      for (const file of files) {
+        try {
+          for (const link of await readInstagramExportFile(file)) {
+            if (links.length >= MAX_IMPORT_LINKS) break;
+            links.push(link);
+          }
+          readable++;
+        } catch (error) {
+          // Uma parte sem a conversa consigo mesmo não invalida as demais.
+          if (error instanceof InstagramImportError && error.reason === 'no_self_conversation') {
+            noSelf = error;
+          } else throw error;
+        }
+      }
+      if (readable === 0 && noSelf) throw noSelf;
+      if (this.activeAccountId() !== accountId) return;
       const summary = await this.inboxService.importLinks(links);
       if (this.activeAccountId() !== accountId) return;
       this.showFeedback(this.importSummaryLabel(summary));
@@ -205,6 +221,8 @@ export class VideoInboxPage implements OnInit {
     switch (reason) {
       case 'too_large':
         return $localize`:@@videos.inbox.import.too-large:O arquivo é grande demais para importar.`;
+      case 'no_self_conversation':
+        return $localize`:@@videos.inbox.import.no-self:A exportação não tem a conversa com você mesmo. Exporte as mensagens em formato JSON.`;
       case 'not_json':
       case 'unknown_schema':
         return $localize`:@@videos.inbox.import.unknown:O arquivo não é uma lista de links da exportação do Instagram.`;

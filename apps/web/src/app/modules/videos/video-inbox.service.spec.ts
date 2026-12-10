@@ -298,6 +298,19 @@ describe('VideoInboxService', () => {
       expect((await service.list()).map((i) => i.title)).toEqual(['antes']);
     });
 
+    it('fills an empty caption and author from a newer share of the same video', async () => {
+      await service.importLinks([
+        reel,
+        { ...reel, captured_at: '2025-12-01T00:00:00.000Z', title: null, author: null },
+      ]);
+      const [item] = await service.list();
+      expect(item).toMatchObject({
+        captured_at: '2025-12-01T00:00:00.000Z',
+        title: 'Receita de pão inventada',
+        author: 'perfil.ficticio',
+      });
+    });
+
     it('skips a link already shared by hand', async () => {
       await service.captureShare({ text: 'olha https://instagram.com/reel/AbCdE12345x' }, 'manual');
       const summary = await service.importLinks([reel]);
