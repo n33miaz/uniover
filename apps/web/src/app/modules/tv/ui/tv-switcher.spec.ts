@@ -57,6 +57,25 @@ describe('TvSwitcher', () => {
     expect(picked).toEqual(['amigo', 'casa']);
   });
 
+  it.each([
+    ['ready', true, 'connected', 'Tudo pronto'],
+    ['tv_off', true, 'sleeping', 'TV desligada'],
+    ['tv_standby', true, 'sleeping', 'TV em standby'],
+    ['tv_sleep', true, 'sleeping', 'TV no Modo Dormir'],
+    ['tv_unresponsive', true, 'no-reply', 'A TV não responde ao PC'],
+    ['pc_offline', false, 'pc-off', 'PC desligado ou sem conexão'],
+    ['unknown', true, 'connecting', 'Estado da TV sem confirmação'],
+    [null, true, 'connected', 'conectada'],
+    [null, false, 'agent-off', 'computador desligado'],
+  ] as const)('matches the icon and text for link %s with agent online: %s', (link, online, phase, label) => {
+    mount();
+    store.tvs.set([{ ...CASA, link, online }]);
+    fixture.detectChanges();
+
+    expect(rows()[0].textContent).toContain(label);
+    expect(rows()[0].querySelector('app-status-dot [data-phase]')?.getAttribute('data-phase')).toBe(phase);
+  });
+
   it('shows the nickname in bold, then brand and model, the standard name and the connection', () => {
     mount();
     store.tvs.set([
@@ -86,6 +105,23 @@ describe('TvSwitcher', () => {
     store.tvs.set([{ ...CASA, ...samsung, model: 'QN55Q60D', standardName: 'Samsung' }]);
     fixture.detectChanges();
     expect(titles()).toEqual(['Samsung']);
+  });
+
+  it('shows the standard name of a nicknamed TV whose brand is unknown', () => {
+    mount();
+    store.tvs.set([{ ...CASA, nickname: 'Sala', standardName: 'TV' }]);
+    fixture.detectChanges();
+
+    expect(rows()[0].textContent).toContain('Nome padrão: TV');
+  });
+
+  it('omits the standard name when the hardware line already shows it', () => {
+    mount();
+    store.tvs.set([{ ...CASA, nickname: 'Sala', brand: 'TCL', model: 'S65A', standardName: 'TCL S65A' }]);
+    fixture.detectChanges();
+
+    expect(rows()[0].querySelector('.detail')?.textContent).toContain('TCL S65A');
+    expect(rows()[0].textContent).not.toContain('Nome padrão');
   });
 
   it('keeps the TV in use in the list even while it cannot be reached', () => {

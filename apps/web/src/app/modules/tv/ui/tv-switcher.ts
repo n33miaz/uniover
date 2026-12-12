@@ -1,11 +1,21 @@
 import { Component, computed, inject, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { tvHardware, tvShortName } from '../data/tv-name';
-import { TvPhase, linkLabel, statusLabel } from '../data/tv-status';
-import { TvStore } from '../data/tv-store';
-import { availableTv, TvSummary } from '../data/tv-types';
+import { deriveIndicator, indicatorPhase, linkLabel, statusLabel, TvPhase } from '../data/tv-status';
+import { TvStatus, TvStore } from '../data/tv-store';
+import { availableTv, TvLinkState, TvSummary } from '../data/tv-types';
 import { StatusDot } from './status-dot';
 import { TvIcon } from './tv-icon';
+
+const LINK_STATUS: Record<TvLinkState, TvStatus> = {
+  pc_offline: 'pc-off',
+  tv_off: 'hibernating',
+  tv_standby: 'hibernating',
+  tv_sleep: 'hibernating',
+  tv_unresponsive: 'tv-unreachable',
+  ready: 'hot',
+  unknown: 'loading',
+};
 
 /**
  * Conteúdo da folha que troca de TV (vai dentro de um `TvPanel`, que cuida do fundo, do Esc, da saída e do foco). Uma
@@ -42,13 +52,13 @@ export class TvSwitcher {
   /** O nome padrão só aparece quando acrescenta algo ao nome curto e à marca (`TCL 2`, ou a TV tem apelido). */
   protected standardName(tv: TvSummary): string | null {
     const standard = tv.standardName?.trim();
-    if (!standard || !tv.brand || standard === tv.brand.trim() || standard === this.label(tv)) return null;
+    if (!standard || [this.label(tv), tv.brand?.trim(), this.hardware(tv)].includes(standard)) return null;
     return standard;
   }
 
   protected phase(tv: TvSummary): TvPhase {
-    if (!availableTv(tv)) return 'agent-off';
-    return tv.link === 'tv_standby' || tv.link === 'tv_sleep' || tv.link === 'tv_off' ? 'sleeping' : 'connected';
+    const status = tv.link ? LINK_STATUS[tv.link] : tv.online ? 'hot' : 'agent-off';
+    return indicatorPhase(deriveIndicator(status, null));
   }
 
   /** O estado em palavras, para o leitor de tela (o ponto é só desenho). */
