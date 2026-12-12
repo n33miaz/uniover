@@ -75,17 +75,16 @@ async function ownerNames(file: Blob, entries: readonly ZipEntry[]): Promise<Set
   return names;
 }
 
-function participants(doc: unknown): Set<string> {
+/** Participantes como listados, sem juntar nomes iguais: dois perfis com o mesmo nome são duas pessoas. */
+function participants(doc: unknown): string[] {
   const list = isRecord(doc) && Array.isArray(doc['participants']) ? doc['participants'] : [];
-  return new Set(
-    list.map((p) => text(isRecord(p) ? p['name'] : p).toLocaleLowerCase()).filter((name) => name),
-  );
+  return list.map((p) => text(isRecord(p) ? p['name'] : p).toLocaleLowerCase());
 }
 
-function isSelfConversation(people: Set<string>, owners: Set<string>): boolean {
-  if (people.size === 0) return false;
-  const allOwner = [...people].every((p) => owners.has(p));
-  return (people.size === 1 && owners.size === 0) || allOwner;
+/** A conversa consigo mesmo tem um único participante. */
+function isSelfConversation(people: string[], owners: Set<string>): boolean {
+  if (people.length !== 1 || !people[0]) return false;
+  return owners.size === 0 || owners.has(people[0]);
 }
 
 function linksOf(message: Json, limit: number): ExportedLink[] {
