@@ -1,176 +1,157 @@
+<!--
+  Janela no centro com até três opções do mesmo formato, cada uma com título: Desligar (em destaque, no topo), Agendar
+  desligamento (abre os tempos prontos, o horário do dia e o agendamento que vale) e Modo dormir. Sem título, textos de
+  apoio nem botão Cancelar: fecha tocando fora ou com Esc. Cada opção só existe para quem pode usá-la.
+-->
 <dialog
   #dialog
-  class="sheet"
-  aria-labelledby="power-title"
-  [attr.aria-describedby]="store.safePowerOff() ? 'power-text power-checked' : 'power-text'"
+  class="modal"
+  tabindex="-1"
+  [attr.aria-label]="dialogLabel()"
   (cancel)="cancel($event)"
 >
-  @if (canPower()) {
-    <h2 id="power-title" i18n="@@tv.power.title">Desligar a TV?</h2>
-  } @else {
-    <h2 id="power-title" i18n="@@tv.power.title-sleep">Apagar a Tela?</h2>
-  }
-  @if (store.multiple() && store.selectedTv(); as tv) {
-    <p class="target" i18n="@@tv.power.target">Para: {{ tv.name }}</p>
-  }
-  @if (showSleep()) {
-    <!--
-      O Modo Dormir vem primeiro, logo abaixo do título: é o que mais se usa à noite e não desliga nada (a tela fica preta,
-      o som e o controle continuam). Está sempre aqui numa TV Android: sem o TV Livre na TV, o computador o instala antes.
-      Para o convidado com um agente antigo ele fica desligado e a dica diz o que fazer.
-    -->
-    <button
-      type="button"
-      class="sleep"
-      [disabled]="busy() || !store.canSend() || sleepNeedsUpdate()"
-      [attr.aria-busy]="sleeping() ? 'true' : null"
-      (click)="blackOut()"
-    >
-      <app-tv-icon class="moon" name="sleep" />
-      <span class="sleep-text">
-        <span id="power-sleep-title" class="sleep-title" i18n="@@tv.power.black-out"
-          >Modo Dormir</span
-        >
-        @if (sleepNeedsUpdate()) {
-          <span id="power-sleep-hint" class="sleep-hint">{{ sleepUpdateHint }}</span>
-        } @else {
-          <span id="power-sleep-hint" class="sleep-hint" i18n="@@tv.power.black-out-hint"
-            >Tela preta e TV ligada; qualquer botão acorda.</span
-          >
-        }
-      </span>
-    </button>
-  }
-
-  @if (canPower()) {
-    <p id="power-text" class="text" i18n="@@tv.power.text">
-      Sem o emissor infravermelho, a TV só volta com o controle original.
-    </p>
-  } @else {
-    <p id="power-text" class="text" i18n="@@tv.power.text-sleep">
-      A tela fica preta e a TV continua ligada.
-    </p>
-  }
-
-  @if (canPower() && store.safePowerOff()) {
-    <p id="power-checked" class="text" i18n="@@tv.power.checked">
-      O app só desliga se a TV estiver ligada e confirma o resultado. Se não conseguir confirmar,
-      não repete a tecla.
-    </p>
-  }
-
   @if (error(); as text) {
     <p class="error" role="alert">{{ text }}</p>
   }
 
   @if (canPower()) {
-    <!-- A ação principal: grande e destrutiva. Cancelar fica por último, e o agendamento é a segunda opção, no meio. -->
-    <button
-      type="button"
-      class="danger now"
-      [disabled]="busy() || !store.canSend()"
-      (click)="confirm()"
-      i18n="@@tv.power.confirm"
-    >
-      Desligar
-    </button>
+    <div class="opt danger">
+      <button
+        type="button"
+        class="opt-head danger now"
+        appPressFx="power"
+        [disabled]="busy() || !store.canSend()"
+        (click)="confirm()"
+      >
+        <span class="opt-icon" aria-hidden="true"><app-tv-icon name="power" /></span>
+        <span class="opt-title" i18n="@@tv.power.confirm">Desligar</span>
+      </button>
+    </div>
 
-    <section class="schedule" aria-labelledby="power-schedule-title">
-      <h3 id="power-schedule-title" i18n="@@tv.power.schedule">Agendar</h3>
-      @if (store.powerSchedule(); as active) {
-        <p class="schedule-active">
-          <span i18n="@@tv.power.schedule.active">Desliga às {{ activeTime(active) }}</span>
-          @if (remaining(); as left) {
-            <span class="left">{{ left }}</span>
-          }
-        </p>
-        @if (active.status === 'dispatching') {
-          <p class="text" i18n="@@tv.power.schedule.dispatching">Desligamento em andamento.</p>
-        }
+    @if (store.canSchedulePowerOff() || store.powerSchedule()) {
+      <div class="opt schedule" [class.expanded]="scheduleOpen()">
         <button
           type="button"
-          class="secondary"
-          [disabled]="busy() || active.status !== 'pending'"
-          (click)="cancelSchedule()"
-          i18n="@@tv.power.schedule.cancel"
+          class="opt-head schedule-toggle"
+          appPressFx="clock"
+          aria-controls="power-schedule-body"
+          [attr.aria-expanded]="scheduleOpen()"
+          (click)="toggleSchedule()"
         >
-          Cancelar Agendamento
+          <span class="opt-icon" aria-hidden="true"><app-tv-icon name="clock" /></span>
+          <span id="power-schedule-title" class="opt-title" i18n="@@tv.power.schedule"
+            >Agendar desligamento</span
+          >
+          <app-tv-icon class="chevron" name="down" />
         </button>
-      }
-      @if (store.canSchedulePowerOff()) {
-        <div class="chips" role="group" aria-labelledby="power-schedule-title">
-          @for (chip of chips; track chip.minutes) {
-            <button
-              type="button"
-              class="chip"
-              [attr.aria-pressed]="selected() === chip.minutes"
-              [disabled]="busy()"
-              (click)="chooseMinutes(chip.minutes)"
-            >
-              {{ chip.label }}
-            </button>
-          }
-          <button
-            type="button"
-            class="chip"
-            [attr.aria-pressed]="selected() === 'custom'"
-            [disabled]="busy()"
-            (click)="chooseCustom()"
-            i18n="@@tv.power.schedule.custom"
-          >
-            Personalizar
-          </button>
+        <div id="power-schedule-body" class="opt-body" [attr.inert]="scheduleOpen() ? null : ''">
+          <div>
+            <div class="opt-inner">
+              @if (store.powerSchedule(); as active) {
+                <p class="schedule-active">
+                  <span i18n="@@tv.power.schedule.active">Desliga às {{ activeTime(active) }}</span>
+                  @if (remaining(); as left) {
+                    <span class="left">{{ left }}</span>
+                  }
+                </p>
+                <button
+                  type="button"
+                  class="ui-btn schedule-cancel"
+                  [disabled]="busy() || active.status !== 'pending'"
+                  (click)="cancelSchedule()"
+                  i18n="@@tv.power.schedule.cancel"
+                >
+                  Cancelar agendamento
+                </button>
+              }
+              @if (store.canSchedulePowerOff()) {
+                <div class="chips" role="group" aria-labelledby="power-schedule-title">
+                  @for (chip of chips; track chip.minutes) {
+                    <button
+                      type="button"
+                      class="chip"
+                      [attr.aria-pressed]="selected() === chip.minutes"
+                      [disabled]="busy()"
+                      (click)="chooseMinutes(chip.minutes)"
+                    >
+                      {{ chip.label }}
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    class="chip custom"
+                    [attr.aria-pressed]="selected() === 'custom'"
+                    [disabled]="busy()"
+                    (click)="chooseCustom()"
+                    i18n="@@tv.power.schedule.custom"
+                  >
+                    Escolher horário
+                  </button>
+                </div>
+                @if (selected() === 'custom') {
+                  <label class="day-time" for="power-day-time" i18n="@@tv.power.schedule.day-time"
+                    >Horário do dia</label
+                  >
+                  <input
+                    id="power-day-time"
+                    class="ui-input"
+                    type="time"
+                    [value]="dayTime()"
+                    [disabled]="busy()"
+                    (change)="updateDayTime($event)"
+                  />
+                }
+                @if (chosen(); as date) {
+                  <button
+                    type="button"
+                    class="ui-btn primary schedule-confirm"
+                    [disabled]="busy()"
+                    (click)="saveSchedule()"
+                    i18n="@@tv.power.schedule.confirm"
+                  >
+                    Agendar para {{ clock(date) }}
+                  </button>
+                }
+              }
+              @if (store.lastPowerSchedule(); as last) {
+                @if (
+                  last.status === 'completed' ||
+                  (last.status === 'cancelled' && last.reason !== 'requested')
+                ) {
+                  <p class="schedule-result" i18n="@@tv.power.schedule.last-result">
+                    Último agendamento: {{ lastResult(last.reason ?? last.result) }}
+                  </p>
+                }
+              }
+            </div>
+          </div>
         </div>
-        @if (selected() === 'custom') {
-          <label class="day-time" for="power-day-time" i18n="@@tv.power.schedule.day-time"
-            >Horário do dia</label
-          >
-          <input
-            id="power-day-time"
-            type="time"
-            [value]="dayTime()"
-            [disabled]="busy()"
-            (change)="updateDayTime($event)"
-          />
-        }
-        @if (chosen(); as date) {
-          <button
-            type="button"
-            class="schedule-confirm"
-            [disabled]="busy()"
-            (click)="saveSchedule()"
-            i18n="@@tv.power.schedule.confirm"
-          >
-            Agendar para {{ clock(date) }}
-          </button>
-        }
-      } @else if (!store.powerSchedule()) {
-        <p class="text" i18n="@@tv.power.schedule.unavailable">
-          O agendamento precisa da TV configurada e do computador que a controla ligado e
-          atualizado.
-        </p>
-      }
-      @if (store.lastPowerSchedule(); as last) {
-        @if (
-          last.status === 'completed' ||
-          (last.status === 'cancelled' && last.reason !== 'requested')
-        ) {
-          <p class="schedule-result" i18n="@@tv.power.schedule.last-result">
-            Último agendamento: {{ lastResult(last.reason ?? last.result) }}
-          </p>
-        }
-      }
-    </section>
+      </div>
+    }
   }
 
-  <button
-    type="button"
-    #closeButton
-    class="secondary close"
-    [disabled]="busy()"
-    (click)="cancel()"
-    i18n="@@tv.power.cancel"
-  >
-    Cancelar
-  </button>
+  @if (showSleep()) {
+    <!--
+      Está sempre aqui numa TV Android: sem o TV Livre na TV, o computador o instala antes. Para o convidado com um agente
+      antigo fica desligado, e só então uma linha diz o que fazer.
+    -->
+    <div class="opt sleep-opt">
+      <button
+        type="button"
+        class="opt-head sleep"
+        appPressFx="moon"
+        [disabled]="busy() || !store.canSend() || sleepNeedsUpdate()"
+        [attr.aria-busy]="sleeping() ? 'true' : null"
+        (click)="blackOut()"
+      >
+        <span class="opt-icon" aria-hidden="true"><app-tv-icon name="moon" /></span>
+        <span class="opt-text">
+          <span class="opt-title sleep-title" i18n="@@tv.power.black-out">Modo dormir</span>
+          @if (sleepNeedsUpdate()) {
+            <span class="sleep-hint">{{ sleepUpdateHint }}</span>
+          }
+        </span>
+      </button>
+    </div>
+  }
 </dialog>
