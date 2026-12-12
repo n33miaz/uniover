@@ -1,5 +1,6 @@
 """Apoio dos testes: envelopes válidos e um servidor WebSocket falso local (sem rede externa)."""
 
+import asyncio
 import json
 import subprocess
 import sys
@@ -58,6 +59,26 @@ def dump(data: dict[str, Any]) -> str:
 
 
 Script = Callable[[ServerConnection], Awaitable[None]]
+
+
+class BeatTicker:
+    """Espera do batimento controlada pelo teste: cada `tick()` libera uma volta do laço.
+
+    Nada aqui olha o relógio de verdade: a quantidade de batimentos depende só de quantos `tick()`
+    o teste deu, nunca da carga da máquina. `requested` guarda cada intervalo pedido pelo laço.
+    """
+
+    def __init__(self) -> None:
+        self.requested: list[float] = []
+        self._ticks = asyncio.Semaphore(0)
+
+    async def sleep(self, seconds: float) -> None:
+        self.requested.append(seconds)
+        await self._ticks.acquire()
+
+    def tick(self, times: int = 1) -> None:
+        for _ in range(times):
+            self._ticks.release()
 
 
 class FakeAudio:

@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from tests.support import AGENT_ID, TOKEN, FakeApi
+from tests.support import AGENT_ID, TOKEN, BeatTicker, FakeApi
 from uniover_agent.adapters import pairing_http
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore
 from uniover_agent.composition import connection as connection_module
@@ -198,9 +198,11 @@ async def _run_against_the_fake_api(
     monkeypatch: pytest.MonkeyPatch,
     features: frozenset[str] | None,
     until: Callable[[list[dict[str, Any]]], bool] | None = None,
+    beats: BeatTicker | None = None,
 ) -> list[dict[str, Any]]:
     """Roda o agente contra a API falsa, que fecha o canal quando `until` se cumpre com o que
-    recebeu (sem `until`, depois de um tempo fixo)."""
+    recebeu (sem `until`, depois de um tempo fixo). Com `beats`, cada mensagem lida pela API libera
+    mais um batimento: o ritmo vem da API, nunca do relógio."""
 
     async def api_features(base_url: str, wait_seconds: float = 10.0) -> frozenset[str] | None:
         return features
@@ -215,6 +217,8 @@ async def _run_against_the_fake_api(
                 api.received.append(json.loads(raw))
                 if until(api.received):
                     break
+                if beats is not None:
+                    beats.tick()
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -224,6 +228,19 @@ async def _run_against_the_fake_api(
         # Só protege contra travar: se a condição nunca vier, o teste falha em vez de ficar preso.
         await asyncio.wait_for(run(settings, lambda: store), timeout=30)
     return [json.loads(json.dumps(message)) for message in api.received]
+
+
+def _lockstep_beats(monkeypatch: pytest.MonkeyPatch) -> BeatTicker:
+    """O supervisor que `run` monta espera cada batimento no `BeatTicker`, não em tempo real (#821):
+    numa máquina carregada o número de batimentos não muda, só a velocidade."""
+    ticker = BeatTicker()
+
+    class LockstepBeats(ConnectionSupervisor):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **{**kwargs, "keepalive_sleep": ticker.sleep})
+
+    monkeypatch.setattr(connection_module, "ConnectionSupervisor", LockstepBeats)
+    return ticker
 
 
 async def test_an_api_that_does_not_list_diagnostics_gets_a_hello_without_it_and_no_diagnostics(
@@ -353,11 +370,7 @@ async def test_the_loop_lag_rides_the_keepalive_only_to_an_api_that_lists_it(
 ) -> None:
     # Uma API anterior recusaria cada batimento com o campo e, recusas seguidas, fecharia a
     # conexão: para ela (ou sem resposta ainda), o batimento sai vazio como sempre.
-    class FastBeats(ConnectionSupervisor):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **{**kwargs, "keepalive_interval": 0.05})
-
-    monkeypatch.setattr(connection_module, "ConnectionSupervisor", FastBeats)
+    ticker = _lockstep_beats(monkeypatch)
 
     def enough(received: list[dict[str, Any]]) -> bool:
         beats = [m["body"] for m in received if m["type"] == "agent.keepalive.v1"]
@@ -365,7 +378,7 @@ async def test_the_loop_lag_rides_the_keepalive_only_to_an_api_that_lists_it(
             return any("loopLagMs" in body for body in beats)
         return len(beats) >= 3
 
-    received = await _run_against_the_fake_api(monkeypatch, listed, until=enough)
+    received = await _run_against_the_fake_api(monkeypatch, listed, until=enough, beats=ticker)
 
     beats = [m["body"] for m in received if m["type"] == "agent.keepalive.v1"]
     assert beats
@@ -385,10 +398,12 @@ async def test_a_late_first_keepalive_is_still_observed(
 ) -> None:
     # Máquina carregada: o primeiro batimento sai bem depois do normal. O atraso aqui reproduz a
     # falha; a API falsa tem de esperar os batimentos, e não um tempo fixo, para fechar o canal.
+    # O atraso é contado em voltas do laço de eventos, não em segundos: igual em qualquer máquina.
     send_keepalives = ConnectionSupervisor._send_keepalives
 
     async def starts_late(self: ConnectionSupervisor, generation: int) -> None:
-        await asyncio.sleep(0.6)
+        for _ in range(500):
+            await asyncio.sleep(0)
         await send_keepalives(self, generation)
 
     monkeypatch.setattr(ConnectionSupervisor, "_send_keepalives", starts_late)
@@ -411,12 +426,7 @@ async def test_the_first_keepalive_waits_for_an_event_and_never_for_a_fixed_wind
         await send_keepalives(self, generation)
 
     monkeypatch.setattr(ConnectionSupervisor, "_send_keepalives", after_the_hello)
-
-    class FastBeats(ConnectionSupervisor):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **{**kwargs, "keepalive_interval": 0.05})
-
-    monkeypatch.setattr(connection_module, "ConnectionSupervisor", FastBeats)
+    ticker = _lockstep_beats(monkeypatch)
 
     def enough(received: list[dict[str, Any]]) -> bool:
         if any(m["type"] == "agent.hello.v1" for m in received):
@@ -424,7 +434,7 @@ async def test_the_first_keepalive_waits_for_an_event_and_never_for_a_fixed_wind
         beats = [m for m in received if m["type"] == "agent.keepalive.v1"]
         return len(beats) >= 3
 
-    received = await _run_against_the_fake_api(monkeypatch, frozenset(), until=enough)
+    received = await _run_against_the_fake_api(monkeypatch, frozenset(), until=enough, beats=ticker)
 
     assert [m["type"] for m in received].count("agent.keepalive.v1") >= 3
 

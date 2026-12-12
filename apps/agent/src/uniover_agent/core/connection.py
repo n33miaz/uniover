@@ -162,6 +162,7 @@ class ConnectionSupervisor:
         on_disconnected: Callable[[], None] | None = None,
         keepalive_interval: float = APPLICATION_KEEPALIVE_SECONDS,
         keepalive_lag_ms: Callable[[], int | None] | None = None,
+        keepalive_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         rehello_interval: float = REHELLO_SECONDS,
         os_description: str | None = None,
         tv: tuple[str, str] | None = None,
@@ -216,6 +217,9 @@ class ConnectionSupervisor:
         self._keepalive_interval = keepalive_interval
         # O atraso do laço que vai no batimento (`None`: batimento vazio, como numa API anterior).
         self._keepalive_lag_ms = keepalive_lag_ms
+        # A espera entre batimentos, injetável: o teste dá cada volta sem depender do tempo real.
+        # Fica fora de `clock.sleep` porque o relógio falso avança na hora e inundaria o canal.
+        self._keepalive_sleep = keepalive_sleep
         self._rehello_interval = rehello_interval
         # Opcionais do `hello` (sistema do PC; tipo e endereço da TV): só aparecem na tela do dono.
         self._os_description = os_description
@@ -931,7 +935,7 @@ class ConnectionSupervisor:
         last_hello = self._clock.monotonic()
         while generation == self._generation:
             self._expect(self._keepalive_interval)
-            await asyncio.sleep(self._keepalive_interval)
+            await self._keepalive_sleep(self._keepalive_interval)
             if generation != self._generation:
                 return
             lag_ms = self._keepalive_lag_ms() if self._keepalive_lag_ms is not None else None
