@@ -47,6 +47,8 @@ class TvStateV1Body(BaseModel):
         extra='forbid',
     )
     power: Annotated[TvStateV1BodyPower, Field(title='TvStateV1BodyPower')]
+    brand: Annotated[str | None, Field(max_length=40, min_length=1)] = None
+    model: Annotated[str | None, Field(max_length=80, min_length=1)] = None
     volume: Annotated[int | None, Field(ge=0, le=100)]
     app: str | None
     connection: Annotated[

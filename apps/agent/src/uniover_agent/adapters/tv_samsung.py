@@ -334,6 +334,7 @@ class SamsungTvDriver:
         self._client: SamsungClient | None = None
         self._connected = False
         self._power_mode: TvMode | None = None
+        self.hardware: tuple[str, str | None] = ("Samsung", None)
         self._power: list[Callable[[bool], None]] = []
         self._app: list[Callable[[str], None]] = []
         self._volume: list[Callable[[int], None]] = []
@@ -443,6 +444,10 @@ class SamsungTvDriver:
             return await self._fetch_power(self._host)
         info = await fetch_samsung_info(self._host)
         identity = samsung_identity(info)
+        if info and identity is not None:
+            model = info["device"].get("modelName") or info["device"].get("model")
+            if isinstance(model, str):
+                self.hardware = ("Samsung", model)
         if identity is not None and self._on_identity is not None:
             try:
                 self._on_identity(identity)

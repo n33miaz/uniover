@@ -138,6 +138,7 @@ from uniover_agent.core.api_features import (
     HELLO_UPTIME_FEATURE,
     KEEPALIVE_LOOP_LAG_FEATURE,
     NOT_PAIRED_FEATURE,
+    TV_STATE_HARDWARE_FEATURE,
     TV_STATE_MODE_FEATURE,
     WAKE_HINTS_FEATURE,
     WAKING_FEATURE,
@@ -1103,6 +1104,11 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
             reports_wake_hints=lambda: features.supports_confirmed(WAKE_HINTS_FEATURE),
             wake_hints=lambda: tv.wake_check.hints if tv.wake_check else (),
             reports_mode=lambda: features.supports_confirmed(TV_STATE_MODE_FEATURE),
+            hardware=lambda: (
+                tv.hardware()
+                if features.supports_confirmed(TV_STATE_HARDWARE_FEATURE)
+                else (None, None)
+            ),
         )
         # O estado nasce na sessão (no laço da TV) e é publicado neste laço.
         tv.manager.subscribe(tv_hop.to_main(publisher.publish))

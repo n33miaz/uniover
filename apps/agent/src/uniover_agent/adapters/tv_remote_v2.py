@@ -307,6 +307,14 @@ class AndroidTvRemoteV2:
         return AndroidTVRemote(client_name, certfile, keyfile, host, api_port=REMOTE_PORT)
 
     @property
+    def hardware(self) -> tuple[str | None, str | None]:
+        """Marca e modelo que a TV contou no pareamento (`device_info` do protocolo), se contou."""
+        info = getattr(self._client, "device_info", None)
+        if not isinstance(info, dict):
+            return (None, None)
+        return (info.get("manufacturer"), info.get("model"))
+
+    @property
     def connected(self) -> bool:
         lost = _lost_future(self._client)
         return self._connected and (lost is None or not lost.done())

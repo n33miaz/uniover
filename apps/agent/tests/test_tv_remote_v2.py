@@ -158,6 +158,7 @@ async def test_connects_and_translates_the_pushed_state(tmp_path: Path) -> None:
         await adapter.connect()
         try:
             assert adapter.connected
+            assert adapter.hardware == ("TCL", "S65A")
             await eventually(lambda: bool(volume) and bool(apps))
         finally:
             await adapter.disconnect()

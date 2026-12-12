@@ -155,6 +155,18 @@ async def test_rest_power_state_is_published_and_power_is_not_sent_twice() -> No
     assert client.keys == [("KEY_POWER", "Click"), ("KEY_POWER", "Click")]
 
 
+async def test_model_comes_from_the_same_rest_read_as_power(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def info(_host: str) -> dict[str, object]:
+        return {"device": {"type": "Samsung SmartTV", "modelName": "Q60", "PowerState": "on"}}
+
+    monkeypatch.setattr("uniover_agent.adapters.tv_samsung.fetch_samsung_info", info)
+    driver = SamsungTvDriver("192.0.2.1", None, "TV")
+    assert await driver._read_power_and_identity() is True
+    assert driver.hardware == ("Samsung", "Q60")
+
+
 async def test_standby_reported_by_rest_becomes_power_off() -> None:
     client = FakeSamsungClient()
     clock = FakeClock()
