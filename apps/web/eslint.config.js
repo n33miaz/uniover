@@ -84,6 +84,9 @@ module.exports = defineConfig([
           ignoreAttributes: [
             'aria-labelledby',
             'aria-describedby',
+            'aria-controls',
+            'appPressFx',
+            'data-stage',
             'routerLink',
             'ariaCurrentWhenActive',
             'data-module',
