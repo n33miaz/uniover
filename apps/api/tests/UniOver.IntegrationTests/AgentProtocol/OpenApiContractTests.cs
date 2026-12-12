@@ -58,6 +58,40 @@ public class OpenApiContractTests
         operation["responses"]!.AsObject().Should().ContainKeys("409", "422");
     }
 
+    /// <summary>The SPA fallback serves HTML, not an API operation; it is owned by the web building block.</summary>
+    private static readonly HashSet<string> PathsWithoutBoundVariables = ["/{path}"];
+
+    [Fact]
+    public async Task EveryPathVariable_IsDeclaredAsAPathParameter()
+    {
+        await using var factory = new EdgeFactory("Development");
+        using var client = factory.CreateClient();
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken))!;
+        var missing = new List<string>();
+        foreach (var (path, item) in document["paths"]!.AsObject())
+        {
+            if (PathsWithoutBoundVariables.Contains(path))
+            {
+                continue;
+            }
+
+            var variables = System.Text.RegularExpressions.Regex.Matches(path, "{([^}]+)}").Select(m => m.Groups[1].Value).ToArray();
+            var shared = DeclaredPathParameters(item!["parameters"]);
+            foreach (var (method, operation) in item!.AsObject().Where(p => p.Key != "parameters"))
+            {
+                var declared = DeclaredPathParameters(operation!["parameters"]).Concat(shared).ToHashSet(StringComparer.Ordinal);
+                missing.AddRange(variables.Where(v => !declared.Contains(v)).Select(v => $"{method.ToUpperInvariant()} {path}: {v}"));
+            }
+        }
+
+        missing.Should().BeEmpty("a typed client can only fill path variables the contract declares");
+    }
+
+    private static IEnumerable<string> DeclaredPathParameters(JsonNode? parameters) =>
+        parameters?.AsArray().Select(p => p!.AsObject())
+            .Where(p => p["in"]?.GetValue<string>() == "path")
+            .Select(p => p["name"]!.GetValue<string>()) ?? [];
+
     /// <summary>Saída determinística: chaves ordenadas, sem servidores (dependem do host), versão fixa e LF.</summary>
     private static string Normalize(string json)
     {

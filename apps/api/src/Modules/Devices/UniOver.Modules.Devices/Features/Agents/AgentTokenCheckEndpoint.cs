@@ -19,8 +19,10 @@ internal static class AgentTokenCheckEndpoint
     /// cabeçalho), 403 token revogado ou de outro agente. Não lê nada além da validação do token (que já tem cache) e nunca devolve segredo.
     /// </summary>
     public static void MapAgentTokenCheck(this IEndpointRouteBuilder group) =>
-        group.MapGet(Route, (HttpContext http) =>
+        // agentId is bound only so the contract declares it: the agent policy already matched it against the token.
+        group.MapGet(Route, (string agentId, HttpContext http) =>
             {
+                _ = agentId;
                 http.Response.Headers.CacheControl = "no-store";
                 return TypedResults.Ok(new AgentTokenCheckResponse(http.User.FindFirstValue(DeviceAuth.SlugClaim) ?? string.Empty));
             })
