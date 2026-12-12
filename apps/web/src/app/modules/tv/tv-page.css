@@ -47,6 +47,12 @@
    * os alvos de toque; o teste de layout mede os dois lados.
    */
   --head-gap: 16px;
+  /*
+   * Ajuste fino do dono (prévia aprovada): os três pontos andam um pouco para a direita (para longe do voltar) e o ponto
+   * de estado também (para perto do desligar). Só o desenho anda; os alvos de 44 px e as colunas ficam onde estão.
+   */
+  --head-more-shift: 4px;
+  --head-dot-shift: 6px;
   --gap: 4px;
   --items: 2;
   --side: calc(var(--items) * var(--tap) + (var(--items) - 1) * var(--gap));
@@ -112,7 +118,7 @@
   gap: max(0px, calc(var(--head-gap) - 20px));
 }
 .lead .circle.bare {
-  padding-right: max(0px, calc(40px - 2 * var(--head-gap)));
+  padding-right: max(0px, calc(40px - 2 * var(--head-gap) - 2 * var(--head-more-shift)));
 }
 .power {
   color: var(--a-bad);
