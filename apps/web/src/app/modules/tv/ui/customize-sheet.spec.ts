@@ -195,15 +195,14 @@ describe('CustomizeSheet', () => {
       await open();
     });
 
-    it('lists only the keys the TV declares, and shows as on the ones the grid already carries', () => {
+    it('lists only the keys the TV declares, none on by default: the six-key grid is already full', () => {
       expect(chips().map((chip) => chip.textContent?.trim())).toEqual([
         'Entradas',
         'Guia',
         'Informações',
         'Vermelho',
       ]);
-      expect(on()).toEqual(['Entradas']);
-      expect(chips()[0]!.classList.contains('auto')).toBe(true);
+      expect(on()).toEqual([]);
       expect(root.querySelector('#tv-custom-extras-label')?.textContent?.trim()).toBe(
         'Botões extras',
       );
@@ -214,8 +213,10 @@ describe('CustomizeSheet', () => {
       fixture.detectChanges();
       expect(prefs().extraKeys()).toEqual(['GUIDE']);
       expect(prefs().customized()).toBe(true);
-      expect(on()).toEqual(['Guia']);
+      // A escolha abre uma fileira; as mais importantes da TV a fecham, marcadas como preenchimento.
+      expect(on()).toEqual(['Entradas', 'Guia', 'Informações']);
       expect(chips()[1]!.classList.contains('auto')).toBe(false);
+      expect(chips()[0]!.classList.contains('auto')).toBe(true);
     });
 
     it('takes a choice back with a second tap, and with Restaurar padrão brings the automatic one back', () => {
@@ -229,14 +230,21 @@ describe('CustomizeSheet', () => {
       button('Restaurar padrão').click();
       fixture.detectChanges();
       expect(prefs().extraKeys()).toBeNull();
-      expect(on()).toEqual(['Entradas']);
+      expect(on()).toEqual([]);
     });
 
     it('turns off a key the grid could not complete, instead of choosing it in vain', () => {
-      chips()[3]!.click();
+      // Uma TV que só tem o vermelho (e a Fonte): uma escolha abriria uma fileira que ninguém fecha.
+      TestBed.inject(TvSelection).setTvs([
+        makeTv('tv', {
+          isDefault: true,
+          kind: 'samsung',
+          capabilities: ['tv.remote', 'tv.kind.samsung', 'tv.key.v3', 'tv.key.RED'],
+        }),
+      ]);
       fixture.detectChanges();
-      // Vermelho escolhido: com as Entradas e o Guia o total não fecha a fileira, então as outras ficam desligadas.
-      expect(chips()[1]!.disabled).toBe(true);
+      expect(chips().length).toBeGreaterThan(0);
+      expect(chips().every((chip) => chip.disabled)).toBe(true);
     });
   });
 
