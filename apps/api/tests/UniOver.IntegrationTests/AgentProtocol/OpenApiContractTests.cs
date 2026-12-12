@@ -79,6 +79,16 @@ public class OpenApiContractTests
         missing.Should().BeEmpty("a typed client can only fill path variables the contract declares");
     }
 
+    [Fact]
+    public async Task SpaFallback_IsNotDescribedAsAnApiOperation()
+    {
+        await using var factory = new EdgeFactory("Development");
+        using var client = factory.CreateClient();
+        var document = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken))!;
+
+        document["paths"]!.AsObject().Select(p => p.Key).Should().NotContain("/{path}", "the SPA fallback is not an API operation");
+    }
+
     private static IEnumerable<string> DeclaredPathParameters(JsonNode? parameters) =>
         parameters?.AsArray().Select(p => p!.AsObject())
             .Where(p => p["in"]?.GetValue<string>() == "path")
