@@ -114,6 +114,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         ["GET /api/v1/devices/agents/{agentId}/presence"] = DeviceAuth.PresenceScheme,
         ["POST /api/v1/devices/agents/{agentId}/presence-token"] = DeviceAuth.Scheme,
         ["DELETE /api/v1/devices/agents/{agentId}/presence-token"] = DeviceAuth.Scheme,
+        ["GET /api/v1/devices/agents/{agentId}/token"] = DeviceAuth.Scheme,
     };
 
     /// <summary>
