@@ -115,6 +115,19 @@ describe('zip reader', () => {
     await expect(listZipEntries(new Blob([bytes]))).rejects.toBeInstanceOf(ZipFormatError);
   });
 
+  it('rejects a ZIP64 extra field that overruns the declared extra area', async () => {
+    const zip = await buildZip([{ name: 'a', content: 'x' }], { zip64: true });
+    const bytes = new Uint8Array(await zip.arrayBuffer());
+    const view = new DataView(bytes.buffer);
+    const record = Number(view.getBigUint64(bytes.byteLength - 22 - 20 + 8, true));
+    const dirOffset = Number(view.getBigUint64(record + 48, true));
+    view.setUint32(dirOffset + 20, 1, true);
+    view.setUint32(dirOffset + 24, 1, true);
+    view.setUint32(dirOffset + 42, 0, true);
+    view.setUint16(dirOffset + 46 + 1 + 2, 0xffff, true);
+    await expect(listZipEntries(new Blob([bytes]))).rejects.toBeInstanceOf(ZipFormatError);
+  });
+
   it('finds the real end record when the comment holds the signature', async () => {
     const bytes = new Uint8Array(
       await (await buildZip([{ name: 'a', content: 'x' }])).arrayBuffer(),

@@ -12,7 +12,11 @@ export interface ZipEntry {
 }
 
 export class ZipFormatError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly reason:
+      'invalid_zip_entry' | 'too_large' | 'unsupported_compression' = 'invalid_zip_entry',
+  ) {
     super(message);
     this.name = 'ZipFormatError';
   }
@@ -110,12 +114,12 @@ export async function listZipEntries(file: Blob): Promise<ZipEntry[]> {
     while (e + 4 <= extraEnd) {
       const id = view.getUint16(e, true);
       const length = view.getUint16(e + 2, true);
+      const fieldEnd = e + 4 + length;
+      if (fieldEnd > extraEnd) throw new ZipFormatError('campo extra truncado');
       if (id === 0x0001) {
-        const fieldEnd = e + 4 + length;
         let q = e + 4;
         const next = (): number => {
-          if (q + 8 > fieldEnd || fieldEnd > extraEnd)
-            throw new ZipFormatError('campo ZIP64 curto');
+          if (q + 8 > fieldEnd) throw new ZipFormatError('campo ZIP64 curto');
           const value = u64(view, q);
           q += 8;
           return value;
@@ -124,7 +128,7 @@ export async function listZipEntries(file: Blob): Promise<ZipEntry[]> {
         if (compressedSize === U32_MAX) compressedSize = next();
         if (localHeaderOffset === U32_MAX) localHeaderOffset = next();
       }
-      e += 4 + length;
+      e = fieldEnd;
     }
     entries.push({
       name,
@@ -154,7 +158,7 @@ async function inflateRaw(data: Uint8Array<ArrayBuffer>, maxBytes: number): Prom
     total += value.byteLength;
     if (total > maxBytes) {
       await reader.cancel();
-      throw new ZipFormatError('entrada grande demais');
+      throw new ZipFormatError('entrada grande demais', 'too_large');
     }
     parts.push(value);
   }
@@ -176,7 +180,7 @@ export async function readZipEntry(
   // Deflate de dado incompressível passa do original em ~0,03%: 1% de folga cobre isso.
   const maxStored = Math.ceil(maxBytes * 1.01) + 1024;
   if (entry.size > maxBytes || entry.compressedSize > maxStored)
-    throw new ZipFormatError('entrada grande demais');
+    throw new ZipFormatError('entrada grande demais', 'too_large');
   const header = await bytesAt(file, entry.localHeaderOffset, entry.localHeaderOffset + 30);
   if (header.getUint32(0, true) !== LOCAL) throw new ZipFormatError('cabeçalho local inválido');
   const start =
@@ -188,5 +192,5 @@ export async function readZipEntry(
     return raw;
   }
   if (entry.method === 8) return inflateRaw(raw, maxBytes);
-  throw new ZipFormatError('compressão não suportada');
+  throw new ZipFormatError('compressão não suportada', 'unsupported_compression');
 }
