@@ -21,22 +21,24 @@ import {
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
+import { PressFx } from './press-fx';
 import { leaveSheet } from './sheet-motion';
 import { TvIcon } from './tv-icon';
 
 /**
- * Folha "Desligar a TV?": sobe de baixo, sem botão de fechar (a saída é "Cancelar" ou Esc). Desligar é a única
- * ação perigosa do controle, porque sem o emissor infravermelho a TV só volta com o controle original. Por decisão
- * do dono a confirmação é só esta folha (sem passkey). "Desligar" é a ação principal (grande, destrutiva); agendar é a
- * segunda opção, com tempos prontos (15 min, 30 min, 1 h, 2 h) e "Personalizar" para escolher a hora; com um
- * agendamento valendo a folha mostra "Desliga às HH:MM" e o tempo que falta, e permite cancelá-lo. O foco começa em
- * "Cancelar", nunca na ação destrutiva. Se o pedido falhar, o motivo aparece aqui dentro e a folha
- * continua aberta; se der certo, ela fecha e o aviso fica na tela. A entrada e a saída são suaves (CSS); o `closed`
- * só sai depois da saída, para a página não desmontar a folha no meio dela.
+ * Janela de desligar: abre no centro, sem título visível nem botão de fechar (a saída é tocar fora ou Esc), com até
+ * três opções do mesmo formato. "Desligar" (destaque, no topo) é a única ação perigosa do controle: sem o emissor
+ * infravermelho a TV só volta com o controle original. Por decisão do dono a confirmação é só esta janela (sem
+ * passkey). "Agendar desligamento" abre os tempos prontos (15 min, 30 min, 1 h, 2 h) e "Escolher horário"; com um
+ * agendamento valendo mostra "Desliga às HH:MM", o tempo que falta, e permite cancelá-lo. "Modo dormir" segue as regras
+ * de sempre (não na Samsung; o convidado precisa do agente atualizado). O foco começa na própria janela, nunca na ação
+ * destrutiva. Se um pedido falhar, o motivo aparece aqui dentro e a janela continua aberta; se der certo, ela fecha e o
+ * aviso fica na tela. A entrada e a saída são suaves (CSS); o `closed` só sai depois da saída, para a página não
+ * desmontar a janela no meio dela.
  */
 @Component({
   selector: 'app-power-sheet',
-  imports: [TvIcon],
+  imports: [PressFx, TvIcon],
   templateUrl: './power-sheet.html',
   styleUrl: './power-sheet.css',
 })
@@ -47,12 +49,19 @@ export class PowerSheet {
   private readonly livre = inject(TvLivreApi);
   private readonly destroy = inject(DestroyRef);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
-  private readonly closeButton = viewChild.required<ElementRef<HTMLButtonElement>>('closeButton');
   private opener: Element | null = null;
 
   readonly closed = output<void>();
 
   protected readonly busy = signal(false);
+  /** A opção Agendar desligamento aberta (os tempos, o horário e o agendamento que vale). Começa fechada. */
+  protected readonly scheduleOpen = signal(false);
+  /** O nome da janela para o leitor de tela: sem título visível, ele diz o que ela faz. */
+  protected readonly dialogLabel = computed(() =>
+    this.canPower()
+      ? $localize`:@@tv.power.title:Desligar a TV`
+      : $localize`:@@tv.power.title-sleep:Apagar a tela`,
+  );
   /**
    * O Modo Dormir está sempre na folha de uma TV Android: ele nunca some. Não depende de o TV Livre já estar na TV, porque
    * o computador o instala no próprio pedido quando falta; se algo impedir, o motivo aparece aqui dentro. Só a Samsung,
@@ -90,12 +99,12 @@ export class PowerSheet {
 
   constructor() {
     afterNextRender(() => {
-      // showModal prende o foco na folha (começa em "Cancelar"), deixa o resto inerte e trata o Esc.
+      // showModal prende o foco na janela, deixa o resto inerte e trata o Esc.
       const dialog = this.dialog().nativeElement;
       this.opener = document.activeElement;
       dialog.showModal();
-      // A ação principal é destrutiva: o foco entra em "Cancelar" (o primeiro do documento seria o "Desligar").
-      this.closeButton().nativeElement.focus({ preventScroll: true });
+      // A primeira opção é destrutiva: o foco entra na própria janela, e o Tab leva às opções.
+      dialog.focus({ preventScroll: true });
       // O fundo escurecido é o próprio <dialog>; só fecha se o toque começou e terminou fora da folha.
       onDialogBackdropClick(dialog, () => this.cancel());
       void this.store.refreshPowerSchedule();
@@ -151,13 +160,17 @@ export class PowerSheet {
     }
   }
 
+  protected toggleSchedule(): void {
+    this.scheduleOpen.update((open) => !open);
+  }
+
   protected chooseMinutes(minutes: number): void {
     this.error.set(null);
     this.selected.set(minutes);
     this.chosen.set(new Date(Date.now() + minutes * 60_000));
   }
 
-  /** "Personalizar": mostra o campo do horário do dia e já propõe o horário que ele traz. */
+  /** "Escolher horário": mostra o campo do horário do dia e já propõe o horário que ele traz. */
   protected chooseCustom(): void {
     this.error.set(null);
     this.selected.set('custom');
