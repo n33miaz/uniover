@@ -197,21 +197,29 @@ test.describe('duas TVs', () => {
     await title.click();
     const dialog = switchDialog(page);
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator('button.ui-row')).toHaveCount(2);
+    await expect(dialog.locator('button.ui-row')).toHaveCount(1);
     await expect(dialog.getByRole('button', { name: /Casa/ })).toHaveAttribute(
       'aria-current',
       'true',
     );
-    await expect(dialog.getByRole('button', { name: /Raphael/ })).not.toHaveAttribute(
-      'aria-current',
-      'true',
-    );
-    await expect(dialog.getByRole('button', { name: /Raphael/ })).toContainText(
-      'computador desligado',
-    );
+    // TVs that cannot be used now are hidden, not greyed out.
+    await expect(dialog.getByRole('button', { name: /Raphael/ })).toHaveCount(0);
     await settle(page);
     await shoot(page, 'seletor-aberto', info.project.name);
     await expectSound(page);
+  });
+
+  test('a TV em uso continua na lista mesmo desligada', async ({ page }) => {
+    serve([{ ...CASA, online: false }, RAPHAEL]);
+    await openTv(page, 'Casa');
+    await switcherButton(page).click();
+    const dialog = switchDialog(page);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /Casa/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await expect(dialog.getByRole('button', { name: /Raphael/ })).toBeVisible();
   });
 
   test('a seta do seletor não desloca o título: o texto fica no centro real da tela, com a seta solta ao lado', async ({

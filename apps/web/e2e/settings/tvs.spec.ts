@@ -165,7 +165,7 @@ test.describe('Configurações > Sistema > TVs', () => {
       const dialog = sheet(page);
       await expect(dialog).toBeVisible();
       await expect(dialog.getByRole('heading', { name: 'Editar TV' })).toBeVisible();
-      await expect(dialog.getByLabel('Nome')).toHaveValue('Raphael');
+      await expect(dialog.getByLabel('Apelido (opcional)')).toHaveValue('Raphael');
       await expect(dialog.getByRole('radio', { name: /PC do Raphael/ })).toBeChecked();
       // Só as contas ativas; quem já usa a TV vem marcado.
       await expect(dialog.getByRole('switch', { name: 'Bia' })).toBeChecked();
@@ -181,9 +181,9 @@ test.describe('Configurações > Sistema > TVs', () => {
       await page.getByRole('button', { name: 'Adicionar TV' }).click();
       const dialog = sheet(page);
       await expect(dialog.getByRole('heading', { name: 'Nova TV' })).toBeVisible();
-      // O único computador livre já vem escolhido; falta só o nome.
+      // O único computador livre já vem escolhido; o apelido é opcional.
       await expect(dialog.getByRole('radio', { name: /Notebook/ })).toBeChecked();
-      await expect(dialog.getByRole('button', { name: 'Salvar' })).toBeDisabled();
+      await expect(dialog.getByRole('button', { name: 'Salvar' })).toBeEnabled();
       await check(page, info, 'tvs-nova', scheme);
     });
   }
@@ -249,7 +249,7 @@ test.describe('Configurações > Sistema > TVs', () => {
     await open(page);
     await page.getByRole('button', { name: 'Adicionar TV' }).click();
     const dialog = sheet(page);
-    await dialog.getByLabel('Nome').fill('Quarto');
+    await dialog.getByLabel('Apelido (opcional)').fill('Quarto');
     await dialog.getByRole('switch', { name: 'Bruno' }).check();
     await dialog.getByRole('button', { name: 'Salvar' }).click();
 
@@ -283,7 +283,7 @@ test.describe('Configurações > Sistema > TVs', () => {
     await open(page);
     await row(page, 'Raphael').click();
     const dialog = sheet(page);
-    await dialog.getByLabel('Nome').fill('Casa do Raphael');
+    await dialog.getByLabel('Apelido (opcional)').fill('Casa do Raphael');
     await dialog.getByRole('radio', { name: /Notebook/ }).check();
     await dialog.getByRole('switch', { name: 'Bia' }).uncheck();
     await dialog.getByRole('switch', { name: 'Bruno' }).check();
