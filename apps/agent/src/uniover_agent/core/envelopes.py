@@ -158,13 +158,15 @@ class EnvelopeFactory:
             body["notice"] = notice
         return self._build("command.result.v1", body, correlation_id)
 
-    def tv_state(
+    def tv_state(  # noqa: PLR0913 - um argumento por campo opcional do contrato
         self,
         state: TvState,
         connection: WireConnection | None = None,
         adb_permission: str | None = None,
         adb_permission_reason: str | None = None,
         wake_hints: Sequence[str] = (),
+        *,
+        hardware: tuple[str | None, str | None] = (None, None),
     ) -> dict[str, Any]:
         """`connection` troca o valor da sessão pelo do fio (o publicador decide, por API).
 
@@ -184,6 +186,11 @@ class EnvelopeFactory:
                 body["adbPermissionReason"] = adb_permission_reason
         if wake_hints:
             body["wakeHints"] = list(wake_hints)
+        for key, value, limit in (("brand", hardware[0], 40), ("model", hardware[1], 80)):
+            if isinstance(value, str) and value.isprintable():
+                label = value.strip()
+                if 0 < len(label) <= limit:
+                    body[key] = label
         if state.mode is not None:
             body["mode"] = state.mode
         return self._build("tv.state.v1", body, None)

@@ -25,6 +25,8 @@ NOT_PAIRED_FEATURE: Final = "tv.state.not_paired"
 WAKING_FEATURE: Final = "tv.state.waking"
 # A API aceita o campo opcional `mode` no corpo de `tv.state.v1`.
 TV_STATE_MODE_FEATURE: Final = "tv.state.mode"
+# A API aceita `brand` e `model` (o que a TV diz de si) no corpo de `tv.state.v1`.
+TV_STATE_HARDWARE_FEATURE: Final = "tv.state.hardware"
 # A API aceita `adbPermission` (granted, missing, pending) no corpo de `tv.state.v1`; uma anterior
 # recusaria o campo e perderia o estado inteiro.
 ADB_PERMISSION_FEATURE: Final = "tv.state.adb_permission"

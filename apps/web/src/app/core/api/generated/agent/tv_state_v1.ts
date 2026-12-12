@@ -22,6 +22,8 @@ export interface TvStateV1Message {
 }
 export interface TvStateV1Body {
   power: TvStateV1BodyPower;
+  brand?: string;
+  model?: string;
   volume: number | null;
   app: string | null;
   connection: TvStateV1BodyConnection;

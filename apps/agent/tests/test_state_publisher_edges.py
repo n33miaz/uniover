@@ -50,6 +50,17 @@ class Gate:
 # --- ganchos por API ----------
 
 
+async def test_device_labels_are_optional_and_never_block_state() -> None:
+    publisher, transport = make(hardware=lambda: ("TCL", "S65A"))
+    await publisher.announce(state())
+    assert transport.sent[0]["body"]["brand"] == "TCL"
+    assert transport.sent[0]["body"]["model"] == "S65A"
+    publisher, transport = make(hardware=lambda: ("bad\nbrand", "x" * 200))
+    await publisher.announce(state())
+    assert "brand" not in transport.sent[0]["body"]
+    assert "model" not in transport.sent[0]["body"]
+
+
 async def test_adb_permission_is_left_out_while_the_api_does_not_accept_it() -> None:
     publisher, transport = make(adb_permission=lambda: "missing", adb_permission_reason=lambda: "x")
     await publisher.announce(state())

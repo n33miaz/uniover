@@ -19,6 +19,8 @@
       "required": ["power", "volume", "app", "connection"],
       "properties": {
         "power": { "enum": ["on", "off", "unknown"] },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 80 },
         "volume": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
         "app": { "type": ["string", "null"] },
         "connection": { "enum": ["hot", "hibernating", "disconnected", "not_paired", "waking"] },

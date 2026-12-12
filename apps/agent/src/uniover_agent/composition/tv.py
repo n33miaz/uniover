@@ -200,6 +200,7 @@ class TvSetup:
     closers: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
     # O que a API diz aceitar (preenchido na conexão): campo novo só vai a quem entende.
     api_supports: Callable[[str], bool] = lambda _feature: False
+    hardware: Callable[[], tuple[str | None, str | None]] = lambda: (None, None)
 
 
 def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à parte
@@ -342,6 +343,7 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
         manager,
         transport,
         envelopes,
+        hardware=lambda: remote.hardware,
         handlers={
             "tv.key.v1": keys,
             "tv.key.v2": keys,
@@ -581,6 +583,7 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
         manager,
         transport,
         envelopes,
+        hardware=lambda: remote.hardware,
         handlers={
             "tv.key.v1": keys,
             "tv.key.v2": keys,

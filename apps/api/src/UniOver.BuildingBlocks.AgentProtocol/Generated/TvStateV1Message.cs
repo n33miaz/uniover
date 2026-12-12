@@ -58,12 +58,22 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         [JsonPropertyName("app")]
         public string? App { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("brand")]
+        [JsonConverter(typeof(TvStateV1MessagePurpleMinMaxLengthCheckConverter))]
+        public string? Brand { get; set; }
+
         [JsonPropertyName("connection")]
         public TvStateV1BodyConnection Connection { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("mode")]
         public TvStateV1BodyMode? Mode { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("model")]
+        [JsonConverter(typeof(TvStateV1MessageFluffyMinMaxLengthCheckConverter))]
+        public string? Model { get; set; }
 
         [JsonPropertyName("power")]
         public TvStateV1BodyPower Power { get; set; }
@@ -149,6 +159,33 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         }
 
         public static readonly TvStateV1MessageTvStateV1BodyAdbPermissionConverter Singleton = new TvStateV1MessageTvStateV1BodyAdbPermissionConverter();
+    }
+
+    internal class TvStateV1MessagePurpleMinMaxLengthCheckConverter : JsonConverter<string>
+    {
+        public override bool CanConvert(Type t) => t == typeof(string);
+
+        public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString();
+            if (value.Length >= 1 && value.Length <= 40)
+            {
+                return value;
+            }
+            throw new Exception("Cannot unmarshal type string");
+        }
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+        {
+            if (value.Length >= 1 && value.Length <= 40)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new Exception("Cannot marshal type string");
+        }
+
+        public static readonly TvStateV1MessagePurpleMinMaxLengthCheckConverter Singleton = new TvStateV1MessagePurpleMinMaxLengthCheckConverter();
     }
 
     internal class TvStateV1MessageTvStateV1BodyConnectionConverter : JsonConverter<TvStateV1BodyConnection>
@@ -237,6 +274,33 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         }
 
         public static readonly TvStateV1MessageTvStateV1BodyModeConverter Singleton = new TvStateV1MessageTvStateV1BodyModeConverter();
+    }
+
+    internal class TvStateV1MessageFluffyMinMaxLengthCheckConverter : JsonConverter<string>
+    {
+        public override bool CanConvert(Type t) => t == typeof(string);
+
+        public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString();
+            if (value.Length >= 1 && value.Length <= 80)
+            {
+                return value;
+            }
+            throw new Exception("Cannot unmarshal type string");
+        }
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+        {
+            if (value.Length >= 1 && value.Length <= 80)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new Exception("Cannot marshal type string");
+        }
+
+        public static readonly TvStateV1MessageFluffyMinMaxLengthCheckConverter Singleton = new TvStateV1MessageFluffyMinMaxLengthCheckConverter();
     }
 
     internal class TvStateV1MessageTvStateV1BodyPowerConverter : JsonConverter<TvStateV1BodyPower>

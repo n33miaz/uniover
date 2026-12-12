@@ -30,6 +30,7 @@ class TvStatePublisher:
         reports_wake_hints: Callable[[], bool] = lambda: False,
         wake_hints: Callable[[], tuple[str, ...]] = tuple,
         reports_mode: Callable[[], bool] = lambda: False,
+        hardware: Callable[[], tuple[str | None, str | None]] = lambda: (None, None),
     ) -> None:
         self._transport = transport
         self._envelopes = envelopes
@@ -48,6 +49,7 @@ class TvStatePublisher:
         self._wake_hints = wake_hints
         # Uma API anterior recusaria o estado inteiro se recebesse `mode`.
         self._reports_mode = reports_mode
+        self._hardware = hardware
         self._pending: TvState | None = None
         self._task: asyncio.Task[None] | None = None
 
@@ -74,7 +76,9 @@ class TvStatePublisher:
         wire = self._wire(state)
         if state.mode is not None and not self._reports_mode():
             state = replace(state, mode=None)
-        return self._envelopes.tv_state(state, wire, permission, reason, hints)
+        return self._envelopes.tv_state(
+            state, wire, permission, reason, hints, hardware=self._hardware()
+        )
 
     def _wire(self, state: TvState) -> WireConnection:
         if state.waking and self._reports_waking():
