@@ -188,8 +188,8 @@
       <app-tv-icon name="home" />
     </button>
     <!--
-      A engrenagem abre as configurações da própria TV (o mesmo que "Configurações da TV" no menu). Onde a TV não as abre
-      (Samsung), a tecla Menu de antes continua.
+      A engrenagem abre as configurações da própria TV, em toda TV. Onde o agente as abre (Android TV) é o mesmo que
+      "Configurações da TV" no menu; nas outras (Samsung) vai a tecla Menu, que na Samsung abre o menu de configurações.
     -->
     @if (access.settings()) {
       <button
@@ -201,18 +201,18 @@
         [class.off]="!store.canSend()"
         (click)="openSettings()"
       >
-        <app-tv-icon name="settings" />
+        <app-tv-icon name="gear" />
       </button>
     } @else {
       <button
         type="button"
-        class="round"
-        appPressFx="pop"
+        class="round settings"
+        appPressFx="gear"
         [appKey]="'MENU'"
-        aria-label="Menu"
-        i18n-aria-label="@@tv.key.menu"
+        aria-label="Configurações da TV"
+        i18n-aria-label="@@tv.key.settings"
       >
-        <app-tv-icon name="menu" />
+        <app-tv-icon name="gear" />
       </button>
     }
     @if (prefs.showMedia()) {
