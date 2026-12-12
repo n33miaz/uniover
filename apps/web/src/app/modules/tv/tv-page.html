@@ -116,13 +116,6 @@
     </div>
   </header>
 
-  <!-- O elo entre a tela, o PC e a TV, como a API o publica: uma frase sempre à vista, que muda com o fluxo. -->
-  @if (access.view() && !needsSetup) {
-    <p class="link-state" role="status" [attr.data-state]="store.linkState() ?? 'unconfirmed'">
-      {{ linkText() }}
-    </p>
-  }
-
   <!--
     O motivo dos botões apagados é de quem tem algum botão: o controle, o desligar ou os atalhos que abrem apps. Com o
     agente fora do ar a ação é tentar de novo; sem rede ou com o servidor acordando o controle volta sozinho. Com o PC
