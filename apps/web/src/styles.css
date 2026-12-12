@@ -1007,6 +1007,50 @@ html:has(> body > #boot-skeleton) {
   }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  /*
+   * Os redondos do meio do controle da TV nunca se mexem (como o mudo e o Teclado): o movimento é só do ícone, cada um com o seu ao passar o
+   * mouse (voltar inclina, início sobe, engrenagem gira, anterior e próxima andam, play/pause cresce). Pressionado, o
+   * ícone afunda; ao soltar toca a animação de toque dele (`data-fx`). Usa `translate`/`rotate`/`scale`, que somam com a
+   * animação de toque em `transform`.
+   */
+  app-tv-bottom-keys .round app-tv-icon {
+    transition:
+      translate 240ms cubic-bezier(0.3, 1.4, 0.5, 1),
+      rotate 420ms cubic-bezier(0.3, 1.4, 0.5, 1),
+      scale 240ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+  app-tv-bottom-keys .round.pressed app-tv-icon,
+  app-tv-bottom-keys .round:active app-tv-icon {
+    scale: 0.84;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  app-tv-bottom-keys .round:not(.media, :disabled, .off)[data-fx='back']:hover app-tv-icon {
+    translate: -2px 0;
+    rotate: -12deg;
+  }
+  app-tv-bottom-keys .round:not(:disabled, .off)[data-fx='home']:hover app-tv-icon {
+    translate: 0 -2px;
+    scale: 1.06;
+  }
+  app-tv-bottom-keys .round:not(:disabled, .off)[data-fx='gear']:hover app-tv-icon {
+    rotate: 45deg;
+  }
+  app-tv-bottom-keys .round.media:not(:disabled, .off)[data-fx='back']:hover app-tv-icon {
+    translate: -2px 0;
+  }
+  app-tv-bottom-keys .round.media:not(:disabled, .off)[data-fx='next']:hover app-tv-icon {
+    translate: 2px 0;
+  }
+  app-tv-bottom-keys .play-pause:not(:disabled, .off):hover app-tv-icon {
+    scale: 1.1;
+  }
+  app-tv-bottom-keys .round:not(:disabled, .off):is(.pressed, :active) app-tv-icon {
+    scale: 0.84;
+  }
+}
+
 /* Resposta ao toque para controles pequenos (o ui-press é para cartões). */
 .ui-tap {
   transition:
