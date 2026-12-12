@@ -58,9 +58,6 @@ public class OpenApiContractTests
         operation["responses"]!.AsObject().Should().ContainKeys("409", "422");
     }
 
-    /// <summary>The SPA fallback serves HTML, not an API operation; it is owned by the web building block.</summary>
-    private static readonly HashSet<string> PathsWithoutBoundVariables = ["/{path}"];
-
     [Fact]
     public async Task EveryPathVariable_IsDeclaredAsAPathParameter()
     {
@@ -70,11 +67,6 @@ public class OpenApiContractTests
         var missing = new List<string>();
         foreach (var (path, item) in document["paths"]!.AsObject())
         {
-            if (PathsWithoutBoundVariables.Contains(path))
-            {
-                continue;
-            }
-
             var variables = System.Text.RegularExpressions.Regex.Matches(path, "{([^}]+)}").Select(m => m.Groups[1].Value).ToArray();
             var shared = DeclaredPathParameters(item!["parameters"]);
             foreach (var (method, operation) in item!.AsObject().Where(p => p.Key != "parameters"))

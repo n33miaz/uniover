@@ -24244,28 +24244,6 @@
           "PwaExtensions"
         ]
       }
-    },
-    "/{path}": {
-      "get": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "tags": [
-          "PwaExtensions"
-        ]
-      },
-      "head": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "tags": [
-          "PwaExtensions"
-        ]
-      }
     }
   },
   "tags": [
