@@ -372,7 +372,7 @@ test.describe('atalhos maiores e centralizados', () => {
       expect(ring.width, 'anel no 390 x 664').toBeGreaterThanOrEqual(316);
     }
     expect(ring.width).toBeGreaterThanOrEqual(0.85 * Math.min(stage.width, stage.height));
-    for (const name of ['Aumentar o volume', 'Voltar', 'OK', 'Mais opções', 'Página 1 de 3']) {
+    for (const name of ['Aumentar o volume', 'Voltar', 'OK', 'Mais opções', 'Mudo']) {
       const box = (await button(page, name).boundingBox())!;
       expect(box.width, name).toBeGreaterThanOrEqual(43.5);
       expect(box.height, name).toBeGreaterThanOrEqual(43.5);

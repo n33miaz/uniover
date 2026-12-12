@@ -288,7 +288,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     await page.getByRole('button', { name: 'Mudo', exact: true }).click();
     await expect.poll(() => tv.keysSent().slice(before)).toEqual(['MUTE']);
     await page.getByRole('button', { name: 'Desligar a TV' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Desligar a TV?' });
+    const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheet).toHaveCount(0);
     expect(tv.count('/power/off')).toBe(1);

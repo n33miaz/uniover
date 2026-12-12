@@ -355,7 +355,7 @@ test.describe('com o teclado aberto o que fica embaixo sobe com ele', () => {
     await cover(page);
     await page.getByRole('button', { name: 'Desligar a TV' }).click();
     await page
-      .getByRole('dialog', { name: 'Desligar a TV?' })
+      .getByRole('dialog', { name: 'Desligar a TV', exact: true })
       .getByRole('button', { name: 'Desligar', exact: true })
       .click();
     const toast = page.locator('.toast');

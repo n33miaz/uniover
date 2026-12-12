@@ -82,21 +82,32 @@ test('Início', async ({ page }) => {
 test('TV: controle, painéis e estados', async ({ page }) => {
   const M = 'TV';
   const tv = { module: M, route: '/tv', url: '/tv' };
-  const dot = (n: number) => page.getByRole('button', { name: `Página ${n} de 3`, exact: true });
   const indicator = page.getByRole('button', { name: /^Estado do controle:/ });
-  /** O palco rola suave até a página; o destaque dos pontos segue a rolagem e só fica no ponto quando ela para. */
-  const showPage = async (n: number) => {
-    await dot(n).click();
-    await expect(dot(n)).toHaveAttribute('aria-current', 'true');
-    await page.waitForFunction(
-      (x) =>
-        document
-          .querySelector<HTMLElement>('app-page-dots .thumb')
-          ?.style.getPropertyValue('--x') === x,
-      `${17 + 44 * (n - 1)}px`,
-    );
+  /**
+   * Números e touchpad são páginas opcionais do palco (Personalizar): liga as duas, abre o controle já na página pedida
+   * e espera a rolagem parar. Não há pontos de página.
+   */
+  const showPage = async (n: 2 | 3) => {
+    const start = n === 2 ? 'numbers' : 'touchpad';
+    await page.evaluate((startPage) => {
+      const accountId = localStorage.getItem('uniover.account-id') ?? '';
+      const key = `uniover.tv.prefs.v2.${encodeURIComponent(accountId)}`;
+      const saved = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>;
+      localStorage.setItem(
+        key,
+        JSON.stringify({ ...saved, showNumbers: true, showTouchpad: true, startPage }),
+      );
+    }, start);
+    await openTv(page);
+    await expect(page.locator('.pager .panel:not([inert])')).toHaveAttribute('data-page', start);
     await still(page);
   };
+  /** Volta ao padrão (só o direcional), para as fotos seguintes. */
+  const defaultPages = () =>
+    page.evaluate(() => {
+      const accountId = localStorage.getItem('uniover.account-id') ?? '';
+      localStorage.removeItem(`uniover.tv.prefs.v2.${encodeURIComponent(accountId)}`);
+    });
 
   let release!: () => void;
   await snap(
@@ -129,6 +140,7 @@ test('TV: controle, painéis e estados', async ({ page }) => {
     await openTv(page);
     await showPage(3);
   });
+  await defaultPages();
   await snap(page, { ...tv, state: 'menu (Mais opções)', kind: 'folha' }, async () => {
     await openTv(page);
     await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
@@ -154,7 +166,7 @@ test('TV: controle, painéis e estados', async ({ page }) => {
   await snap(page, { ...tv, state: 'confirmar desligar', kind: 'folha' }, async () => {
     await openTv(page);
     await page.getByRole('button', { name: 'Desligar a TV', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Desligar a TV?' }).waitFor();
+    await page.getByRole('dialog', { name: 'Desligar a TV', exact: true }).waitFor();
   });
   await snap(page, { ...tv, state: 'erro: a TV não respondeu', kind: 'erro' }, async () => {
     await openTv(page);
