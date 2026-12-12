@@ -115,6 +115,14 @@ describe('TvSwitcher', () => {
     expect(rows()[0].textContent).toContain('Nome padrão: TV');
   });
 
+  it('omits the standard name when it differs from the hardware line only in case and spacing', () => {
+    mount();
+    store.tvs.set([{ ...CASA, nickname: 'Sala', brand: 'TCL', model: 'S65A', standardName: ' tcl s65a ' }]);
+    fixture.detectChanges();
+
+    expect(rows()[0].textContent).not.toContain('Nome padrão');
+  });
+
   it('omits the standard name when the hardware line already shows it', () => {
     mount();
     store.tvs.set([{ ...CASA, nickname: 'Sala', brand: 'TCL', model: 'S65A', standardName: 'TCL S65A' }]);

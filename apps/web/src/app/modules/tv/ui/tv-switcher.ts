@@ -52,8 +52,9 @@ export class TvSwitcher {
   /** O nome padrão só aparece quando acrescenta algo ao nome curto e à marca (`TCL 2`, ou a TV tem apelido). */
   protected standardName(tv: TvSummary): string | null {
     const standard = tv.standardName?.trim();
-    if (!standard || [this.label(tv), tv.brand?.trim(), this.hardware(tv)].includes(standard)) return null;
-    return standard;
+    if (!standard) return null;
+    const shown = [this.label(tv), tv.brand, this.hardware(tv)].map((part) => part?.trim().toLowerCase());
+    return shown.includes(standard.toLowerCase()) ? null : standard;
   }
 
   protected phase(tv: TvSummary): TvPhase {

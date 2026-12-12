@@ -45,6 +45,27 @@ describe('tv names', () => {
     expect(tvShortName(second, [first, second])).toBe('TCL 2');
   });
 
+  it('numbers available TVs that resolve to the same name, by id', () => {
+    const plain = (id: string): TvSummary => makeTv(id, { name: 'TV', standardName: 'TV', nickname: null });
+    const [a, b, c] = [plain('a'), plain('b'), plain('c')];
+    const all = [c, a, b];
+    expect(tvShortName(a, all)).toBe('TV');
+    expect(tvShortName(b, all)).toBe('TV 2');
+    expect(tvShortName(c, all)).toBe('TV 3');
+    expect(tvTitle(b, all)).toBe('TV 2');
+    expect(tvShortName(a, [a, { ...b, online: false }])).toBe('TV');
+  });
+
+  it('does not reuse a standard name already taken by another TV', () => {
+    const first = tcl('a');
+    const second = tcl('b', { standardName: 'TCL 2' });
+    const third = tcl('c');
+    const all = [first, second, third];
+    expect(tvShortName(first, all)).toBe('TCL');
+    expect(tvShortName(second, all)).toBe('TCL 2');
+    expect(tvShortName(third, all)).toBe('TCL 3');
+  });
+
   it('keeps the free name of a TV that has not identified itself yet', () => {
     const tv = makeTv('a', { name: 'TV', standardName: 'TV', nickname: null });
     expect(tvShortName(tv, [tv])).toBe('TV');
