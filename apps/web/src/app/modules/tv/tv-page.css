@@ -41,6 +41,12 @@
  * coluna nem dos 44 px, e o nome completo continua no nome acessível do botão e na folha Personalizar.
  */
 .head {
+  /*
+   * A folga desenhada dos dois lados, a mesma (pedido do dono): do círculo do voltar até o desenho dos três pontos e do
+   * ponto de estado até o círculo do desligar. As contas abaixo tiram dela o recuo do desenho de cada um e o vão entre
+   * os alvos de toque; o teste de layout mede os dois lados.
+   */
+  --head-gap: 16px;
   --gap: 4px;
   --items: 2;
   --side: calc(var(--items) * var(--tap) + (var(--items) - 1) * var(--gap));
@@ -98,16 +104,15 @@
   gap: 0;
 }
 /*
- * O lado esquerdo espelha o direito: lá o ponto de estado encosta no desligar (folga zero e o ponto puxado 3 px para ele),
- * e a distância desenhada entre o disco e o círculo fica em 11 px. Aqui os três pontos encostam no voltar e o desenho
- * deles é puxado para o voltar pela folga à direita do botão (o alvo segue com 44 px). O teste de layout mede as duas
- * distâncias desenhadas e exige que sejam iguais.
+ * O lado esquerdo espelha o direito: os três pontos encostam no voltar e o desenho deles é puxado para o voltar pela
+ * folga à direita do botão (o alvo segue com 44 px), até a distância desenhada ser `--head-gap`.
  */
 .lead {
   justify-self: start;
+  gap: max(0px, calc(var(--head-gap) - 20px));
 }
 .lead .circle.bare {
-  padding-right: 18px;
+  padding-right: max(0px, calc(40px - 2 * var(--head-gap)));
 }
 .power {
   color: var(--a-bad);
@@ -126,10 +131,11 @@
   width: 12px;
   height: 12px;
 }
-/* Sem folga entre o ponto e o desligar: o alvo de 44 px do ponto já deixa 10 px de ar em volta dos seus 24 px. */
+/* O alvo de 44 px do ponto já deixa 14 px de ar à direita do disco; o que faltar para `--head-gap` vira vão. */
 .actions {
   align-items: center;
   justify-self: end;
+  gap: max(0px, calc(var(--head-gap) - 14px));
 }
 
 .name,

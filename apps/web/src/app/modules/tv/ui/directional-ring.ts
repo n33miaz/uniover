@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { KeyButton } from '../input/key-button';
+import { PressFx } from './press-fx';
 import { TvIcon } from './tv-icon';
 
 /**
@@ -9,7 +10,7 @@ import { TvIcon } from './tv-icon';
  */
 @Component({
   selector: 'app-directional-ring',
-  imports: [KeyButton, TvIcon],
+  imports: [KeyButton, PressFx, TvIcon],
   templateUrl: './directional-ring.html',
   styleUrl: './directional-ring.css',
 })

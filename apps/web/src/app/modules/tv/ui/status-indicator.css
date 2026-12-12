@@ -9,8 +9,8 @@
   place-items: center;
   width: var(--tap);
   height: var(--tap);
-  /* O ponto desliza 3 px para o desligar (o alvo segue com os 44 px; só o desenho se aproxima). */
-  padding: 0 0 0 6px;
+  /* Com folga pequena no cabeçalho o ponto desliza para o desligar (o alvo segue com os 44 px; só o desenho se move). */
+  padding: 0 0 0 max(0px, calc(28px - 2 * var(--head-gap, 11px)));
   border: 0;
   border-radius: 50%;
   background: transparent;
