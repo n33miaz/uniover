@@ -82,6 +82,11 @@ export type TvKind = 'android' | 'samsung';
 export interface TvSummary {
   readonly id: string;
   readonly name: string;
+  readonly nickname?: string | null;
+  readonly brand?: string;
+  readonly model?: string;
+  readonly standardName?: string;
+  readonly link?: TvLinkState | null;
   readonly isDefault: boolean;
   readonly agentSlug: string | null;
   readonly kind: TvKind | null;
@@ -89,6 +94,11 @@ export interface TvSummary {
   readonly capabilities: readonly string[];
   /** A limpeza desta TV pode fechar apps em segundo plano; desligado, ela só alivia a memória. */
   readonly allowBackgroundAppClosing?: boolean;
+}
+
+/** A TV pode ser escolhida agora: o agente dela está ligado e o PC alcança a TV (os nomes curtos só contam estas). */
+export function availableTv(tv: TvSummary): boolean {
+  return tv.online && tv.link !== 'pc_offline' && tv.link !== 'tv_unresponsive';
 }
 
 /** O que uma TV pode ou não oferecer no controle. */
@@ -173,6 +183,13 @@ function parseTv(value: unknown): TvSummary | null {
   return {
     id: dto['id'],
     name: dto['name'],
+    ...(typeof dto['standardName'] === 'string' && {
+      standardName: dto['standardName'],
+      nickname: typeof dto['nickname'] === 'string' ? dto['nickname'] : null,
+    }),
+    ...(typeof dto['brand'] === 'string' && { brand: dto['brand'] }),
+    ...(typeof dto['model'] === 'string' && { model: dto['model'] }),
+    ...(dto['link'] && typeof dto['link'] === 'object' ? { link: toLink(dto['link']) } : {}),
     isDefault: dto['isDefault'] === true,
     agentSlug: typeof dto['agentSlug'] === 'string' ? dto['agentSlug'] : null,
     kind: dto['kind'] === 'android' || dto['kind'] === 'samsung' ? dto['kind'] : null,

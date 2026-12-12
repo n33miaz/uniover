@@ -1425,7 +1425,7 @@ describe('TvPage', () => {
 
   describe('several TVs', () => {
     const CASA = makeTv('casa', { name: 'Casa', isDefault: true });
-    const AMIGO = makeTv('amigo', { name: 'Raphael', kind: 'samsung', online: false });
+    const AMIGO = makeTv('amigo', { name: 'Raphael', kind: 'samsung' });
     const showTvs = async (list = [CASA, AMIGO]) => {
       store.tvs.set(list);
       const selection = TestBed.inject(TvSelection);

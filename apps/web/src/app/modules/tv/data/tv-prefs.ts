@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, effect, inject, linkedSignal } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
 import { isExtraKey, MAIN_EXTRAS_MAX } from './tv-extras';
+import { tvTitle } from './tv-name';
 import { TvSelection } from './tv-selection';
 import { TvKey } from './tv-types';
 import { TvApi } from './tv-api';
@@ -262,14 +263,11 @@ export class TvPrefs {
   /** O apelido aparado; vazio quando não há. */
   readonly name = computed(() => this.value().name.trim());
   /**
-   * O que o cabeçalho mostra: o apelido ou, com várias TVs, o nome que o administrador deu à TV (é ele que diz qual é qual)
-   * e, por último, o nome padrão. Com uma TV só o título é o de sempre.
+   * O que o cabeçalho mostra: o apelido ou o nome curto da TV (`tvTitle`: apelido do administrador, senão a marca) e,
+   * por último, o nome padrão.
    */
   readonly title = computed(
-    () =>
-      this.name() ||
-      (this.selection.multiple() ? (this.selection.selected()?.name.trim() ?? '') : '') ||
-      this.defaultName,
+    () => this.name() || tvTitle(this.selection.selected(), this.selection.tvs() ?? []) || this.defaultName,
   );
   readonly buttonSize = computed(() => this.value().buttonSize);
   readonly keyScale = computed(() => KEY_SCALE[this.buttonSize()]);

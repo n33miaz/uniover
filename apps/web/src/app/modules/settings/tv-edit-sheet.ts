@@ -38,6 +38,10 @@ import {
 
 /** Tamanho máximo do nome da TV, o mesmo da API. */
 const NAME_MAX = 60;
+
+function editableNickname(tv: TvItem | null): string {
+  return tv?.nickname === undefined ? (tv?.name ?? '') : (tv.nickname ?? '');
+}
 /** Anunciada pelo agente que fecha os outros apps no Modo Foco; sem ela o campo nem é enviado. */
 const FOCUS_CLOSES_CAPABILITY = 'tv.focus-closes-background.v1';
 /** Anunciada pelo agente que aceita o catálogo de apps do Modo Foco; sem ela a lista nem aparece. */
@@ -101,7 +105,7 @@ export class TvEditSheet implements OnInit {
   protected readonly maxName = NAME_MAX;
   /** A TV de que a folha trata agora: a editada ou, depois de criar, a criada (para tentar de novo só as pessoas). */
   protected readonly current = linkedSignal<TvItem | null>(() => this.tv());
-  protected readonly name = linkedSignal(() => this.tv()?.name ?? '');
+  protected readonly name = linkedSignal(() => editableNickname(this.tv()));
   protected readonly agent = linkedSignal<string | null>(() => {
     const own = this.tv()?.agentSlug;
     if (own) return own;
@@ -222,7 +226,7 @@ export class TvEditSheet implements OnInit {
   );
 
   private readonly nameChanged = computed(
-    () => this.name().trim() !== (this.current()?.name ?? ''),
+    () => this.name().trim() !== editableNickname(this.current()),
   );
   private readonly agentChanged = computed(
     () => this.agent() !== null && this.agent() !== this.current()?.agentSlug,
@@ -263,7 +267,7 @@ export class TvEditSheet implements OnInit {
   protected readonly canSave = computed(() => {
     if (this.busy() || this.leaving() || this.confirmingRemove()) return false;
     const name = this.name().trim();
-    if (name === '' || name.length > NAME_MAX) return false;
+    if (name.length > NAME_MAX) return false;
     if (this.creating()) return this.agent() !== null;
     return (
       this.nameChanged() ||
@@ -325,7 +329,6 @@ export class TvEditSheet implements OnInit {
   /** Escolher uma TV achada escolhe o computador que a achou e, com o nome em branco, usa o nome dela. */
   protected pickNearby(row: NearbyRow): void {
     this.agent.set(row.slug);
-    if (this.name().trim() === '' && row.tv.name) this.name.set(row.tv.name.slice(0, NAME_MAX));
   }
 
   protected nearbyTitle(row: NearbyRow): string {

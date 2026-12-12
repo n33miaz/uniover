@@ -220,14 +220,14 @@ describe('TvEditSheet', () => {
   });
 
   describe('creating', () => {
-    it('only saves with a name and a computer, and preselects the computer when there is one only', async () => {
+    it('can save the selected computer with or without a nickname', async () => {
       const { radio, button, type } = await render(null, [FREE]);
       expect(radio('Notebook').checked).toBe(true);
-      expect(button('Salvar').disabled).toBe(true);
+      expect(button('Salvar').disabled).toBe(false);
       await type('Quarto');
       expect(button('Salvar').disabled).toBe(false);
       await type('   ');
-      expect(button('Salvar').disabled).toBe(true);
+      expect(button('Salvar').disabled).toBe(false);
     });
 
     it('with several computers waits for the choice', async () => {
@@ -1016,13 +1016,13 @@ describe('TvEditSheet', () => {
       expect(api.nearbyTvs).toHaveBeenCalledWith('pc-livre');
     });
 
-    it('choosing a found TV picks its computer and uses its name when the name is empty', async () => {
+    it('choosing a discovered TV leaves the optional nickname empty', async () => {
       api.nearbyTvs.mockResolvedValue({ status: 'ok', items: [SALA] });
       const { pick, name, save } = await render(null, [FREE]);
       await pick('Samsung Sala');
-      expect(name().value).toBe('Samsung Sala');
+      expect(name().value).toBe('');
       await save();
-      expect(api.createTv).toHaveBeenCalledWith('pc-livre', 'Samsung Sala');
+      expect(api.createTv).toHaveBeenCalledWith('pc-livre', '');
     });
 
     it('keeps the name the person already typed', async () => {
