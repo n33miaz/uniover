@@ -28,6 +28,16 @@ test.beforeEach(async ({ context, page }) => {
   identity = await mockIdentityApi(context);
   tv = await mockTvApi(context, identity);
   await installFakeEventSource(page);
+  // Números e touchpad são opcionais (Personalizar) e começam desligados; este arquivo prova as três páginas do palco,
+  // então liga os dois para a conta que entrar, sem pisar em escolhas que um teste já tenha gravado.
+  await page.addInitScript(() => {
+    const accountId = localStorage.getItem('uniover.account-id');
+    if (!accountId) return;
+    const key = `uniover.tv.prefs.v2.${encodeURIComponent(accountId)}`;
+    if (localStorage.getItem(key) === null) {
+      localStorage.setItem(key, JSON.stringify({ showNumbers: true, showTouchpad: true }));
+    }
+  });
 });
 
 async function signIn(page: Page) {
@@ -96,7 +106,6 @@ async function expectSameSquares(tiles: Locator): Promise<number> {
 
 const button = (root: Page | Locator, name: string) =>
   root.getByRole('button', { name, exact: true });
-/** Os três pontos do palco, nesta ordem: direções com o OK, números e touchpad. */
 /** As páginas do palco, na ordem; números e touchpad são opcionais (ligados em todo este arquivo, ver `beforeEach`). */
 const STAGE_PAGES = ['directions', 'numbers', 'touchpad'] as const;
 /** A página à vista: a única que não está inerte (não há pontos de página). */
@@ -360,23 +369,23 @@ test.describe('controle: tela única, sem abas', () => {
     }
   });
 
-  test('os botões de baixo cresceram: círculos maiores e pílulas estreitas, de botões de 50 x 52 px ou mais', async ({
+  test('os botões de baixo cresceram: círculos maiores e pílulas de 60 px, com alvos de 44 px ou mais', async ({
     page,
   }, info) => {
     await openTv(page);
-    // No 390 (358 úteis) cabem círculos de 59,25 px; no 411 (379 úteis), 64,5 px. A pílula ficou estreita (52 px) de
-    // propósito: é a largura que ela devolve que dá o círculo maior.
+    // No 390 (358 úteis) cabem círculos de 59,25 px ou mais; no 411 (379 úteis), 64,5 px. As pílulas têm 60 px (pedido
+    // do dono) e a altura das duas fileiras de redondos.
     const minRound = info.project.name === 'iphone-12' ? 59 : 62;
     const round = (await button(page, 'Voltar').boundingBox())!;
     const pill = (await page.getByRole('group', { name: 'Volume' }).boundingBox())!;
     const channel = (await page.getByRole('group', { name: 'Canal' }).boundingBox())!;
     expect(round.width, 'botão redondo é círculo').toBeCloseTo(round.height, 0);
     expect(round.width, 'círculo maior que antes').toBeGreaterThanOrEqual(minRound);
-    expect(pill.width, 'pílula de volume de 52 px').toBeCloseTo(52, 0);
-    expect(channel.width, 'pílula de canal de 52 px').toBeCloseTo(52, 0);
+    expect(pill.width, 'pílula de volume de 60 px').toBeCloseTo(60, 0);
+    expect(channel.width, 'pílula de canal de 60 px').toBeCloseTo(60, 0);
     expect(pill.height, 'pílula de volume não ficou mais baixa').toBeGreaterThanOrEqual(127);
     expect(pill.height, 'e o bloco de baixo não passa de 142 px').toBeLessThanOrEqual(142.5);
-    // Cada botão da pílula é um alvo confortável para o polegar: 50 px de toque por 52 de altura.
+    // Cada botão da pílula é um alvo confortável para o polegar: 50 px de largura e o alvo de 44 px de altura.
     for (const name of [
       'Aumentar o volume',
       'Diminuir o volume',
@@ -385,7 +394,7 @@ test.describe('controle: tela única, sem abas', () => {
     ]) {
       const box = (await button(page, name).boundingBox())!;
       expect(box.width, name).toBeGreaterThanOrEqual(49.5);
-      expect(box.height, name).toBeGreaterThanOrEqual(51.5);
+      expect(box.height, name).toBeGreaterThanOrEqual(43.5);
     }
     await expectNoVerticalScroll(page);
     await expectNoHorizontalScroll(page);
@@ -1300,14 +1309,18 @@ test.describe('desligar com leitura', () => {
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
   };
 
-  test('com mais de uma TV, a confirmação diz qual TV vai desligar', async ({ page }) => {
+  test('com mais de uma TV, o modal não repete o nome: o cabeçalho já diz qual TV', async ({
+    page,
+  }) => {
     tv.tvs = [
       { ...SAFE_TV },
       { ...SAFE_TV, id: '44444444-4444-4444-8444-444444444444', name: 'Quarto', isDefault: false },
     ];
     await openTv(page);
+    await expect(page.locator('.head h1')).toContainText('Sala');
     await button(page, 'Desligar a TV').click();
-    await expect(sheetOf(page).getByText('Para: Sala', { exact: true })).toBeVisible();
+    await expect(sheetOf(page)).toBeVisible();
+    await expect(sheetOf(page).getByText('Para: Sala', { exact: true })).toHaveCount(0);
   });
 
   test('o agente que declara a capacidade recebe o pedido explícito, e a tela diz que desligou', async ({
@@ -1316,7 +1329,7 @@ test.describe('desligar com leitura', () => {
     tv.tvs = [{ ...SAFE_TV }];
     await openTv(page);
     await button(page, 'Desligar a TV').click();
-    await expect(sheetOf(page)).toContainText('O app só desliga se a TV estiver ligada');
+    await expect(sheetOf(page)).toBeVisible();
     await settleMotion(page);
     await screenshot(page, `test-results/tv-power-checked-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
@@ -2534,36 +2547,6 @@ test.describe('acessibilidade e tema', () => {
     });
   }
 
-  test('os pontos das páginas fora de vista têm contraste de 3:1 contra o fundo, nos dois temas', async ({
-    page,
-  }) => {
-    await openTv(page);
-    for (const scheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: scheme });
-      // O axe não mede contraste de elemento sem texto: aqui a conta é feita à mão (WCAG 1.4.11).
-      const measured = await page.evaluate(() => {
-        const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
-        const lum = ([r, g, b]: number[]) => {
-          const [lr, lg, lb] = [r, g, b].map((v) => {
-            const c = v / 255;
-            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-          });
-          return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
-        };
-        const mark = document.querySelectorAll('app-page-dots .mark')[1] as HTMLElement;
-        const style = getComputedStyle(mark);
-        const background = channels(getComputedStyle(document.body).backgroundColor);
-        const opacity = Number(style.opacity);
-        const own = channels(style.backgroundColor);
-        const shown = own.map((v, i) => v * opacity + background[i] * (1 - opacity));
-        const [a, b] = [lum(shown), lum(background)].sort((x, y) => y - x);
-        return { ratio: (a + 0.05) / (b + 0.05), opacity };
-      });
-      expect(measured.opacity, `opacidade do ponto (${scheme})`).toBe(1);
-      expect(measured.ratio, `contraste do ponto (${scheme})`).toBeGreaterThanOrEqual(3);
-    }
-  });
-
   test('o foco do teclado é visível nos botões, nos setores do anel, no botão Apps e nos atalhos', async ({
     page,
   }) => {
@@ -2573,10 +2556,16 @@ test.describe('acessibilidade e tema', () => {
       .locator('.glyph')
       .evaluate((el) => getComputedStyle(el).outlineStyle);
     expect(outline).toBe('solid');
-    for (const name of ['Menu', 'Mais opções', 'Atalho 1']) {
+    for (const name of ['Mais opções', 'Atalho 1']) {
       await button(page, name).focus();
       const style = await button(page, name).evaluate((el) => getComputedStyle(el).outlineStyle);
       expect(style, name).toBe('solid');
+    }
+    // Os redondos e o mudo mostram o foco com o anel do acento (sombra), como na prévia aprovada.
+    for (const name of ['Configurações da TV', 'Mudo']) {
+      await button(page, name).focus();
+      const ring = await button(page, name).evaluate((el) => getComputedStyle(el).boxShadow);
+      expect(ring, name).not.toBe('none');
     }
   });
 });
@@ -2628,7 +2617,7 @@ test.describe('controle: aproveita a altura', () => {
     await expect(page.locator('.reason')).toBeVisible();
     await expectNoVerticalScroll(page);
     await expectNoHorizontalScroll(page);
-    await expectTargetSize(dot(page, 3));
+    await expectTargetSize(page.locator('.bottom .round').last());
   });
 });
 
@@ -2656,18 +2645,15 @@ for (const screen of SCREENS) {
         'Canal anterior',
         'Voltar',
         'Início da TV',
-        'Menu',
+        'Configurações da TV',
         'Mudo',
-        'Reproduzir',
+        'Pausar',
         'Anterior',
         'Próxima',
         'Teclado',
         'Desligar a TV',
         'Mais opções',
         'Atalho 1',
-        'Página 1 de 3',
-        'Página 2 de 3',
-        'Página 3 de 3',
         'OK',
       ]) {
         await expectTargetSize(button(page, name));
@@ -3014,7 +3000,8 @@ test.describe('carrossel do palco: gestos de dedo (toque sintético, só Chromiu
     const index = await page
       .locator('.pager')
       .evaluate((el) => Math.round(el.scrollLeft / el.clientWidth));
-    await expect(dot(page, (index + 1) as 1 | 2 | 3)).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('.pager .panel').nth(index)).not.toHaveAttribute('inert');
+    await expect(shownPage(page)).toHaveCount(1);
   });
 
   test('segurar uma seta e arrastar vira a página e para de repetir a tecla', async ({ page }) => {

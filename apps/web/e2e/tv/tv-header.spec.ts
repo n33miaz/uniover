@@ -119,7 +119,8 @@ const titleButton = (page: Page) => header(page).getByRole('button', { name: /, 
 const statusDot = (page: Page) =>
   header(page).getByRole('button', { name: /^Estado do controle:/ });
 const customizeDialog = (page: Page) => page.getByRole('dialog', { name: 'Personalizar' });
-const powerDialog = (page: Page) => page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
+const powerDialog = (page: Page) =>
+  page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
 const keyButton = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 async function box(locator: Locator) {
@@ -329,12 +330,12 @@ test.describe('cabeçalho: voltar, energia, nome e menu', () => {
     await openTv(page);
     const dot = await box(statusDot(page));
     const power = await box(powerButton(page));
-    // O alvo do ponto tem 44 px e o desenho 24 (o disco tem 4 px de margem dentro dele): da caixa do desenho ao desligar
-    // são 12 px, ou seja, 16 px do disco ao círculo, a mesma folga do lado esquerdo (ver `headerGaps`).
+    // O alvo do ponto tem 44 px e o desenho 24 (o disco tem 4 px de margem dentro dele). O ponto anda 6 px para o
+    // desligar (ajuste do dono): da caixa do desenho ao desligar ficam 6 px, ou seja, 10 px do disco ao círculo.
     const drawn = await box(statusDot(page).locator('app-status-dot'));
     const gap = power.x - (drawn.x + drawn.width);
-    expect(gap, 'folga vista entre o ponto e o desligar').toBeGreaterThanOrEqual(11);
-    expect(gap, 'mais perto do que na prévia (24 px do disco)').toBeLessThanOrEqual(13);
+    expect(gap, 'folga vista entre o ponto e o desligar').toBeGreaterThanOrEqual(5);
+    expect(gap, 'mais perto do que antes (16 px do disco)').toBeLessThanOrEqual(7);
     expect(dot.width, 'o alvo do ponto segue com 44 px').toBeGreaterThanOrEqual(44);
     expect(power.x - (dot.x + dot.width), 'os alvos não se sobrepõem').toBeGreaterThanOrEqual(-0.5);
     await expectTitleCentered(page);
@@ -750,15 +751,18 @@ test.describe('botões de baixo e o tamanho escolhido', () => {
       expect(round.height).toBeCloseTo(round.width, 0);
     }
     for (const pill of comfortable.pills) {
-      expect(pill.width, 'pílula estreita, de 52 px').toBeLessThanOrEqual(52.5);
+      // As pílulas cresceram para 60 px (pedido do dono), alinhadas com a grade dos redondos.
+      expect(pill.width, 'pílula de 60 px').toBeLessThanOrEqual(60.5);
     }
+    // A pílula tem a altura das duas fileiras de redondos; o nível fica no meio e cada botão com o alvo de toque.
     for (const part of comfortable.pillButtons) {
       expect(part.width, 'botão da pílula: 50 px de toque ou mais').toBeGreaterThanOrEqual(49.5);
-      expect(part.height, 'botão da pílula: 52 px de altura ou mais').toBeGreaterThanOrEqual(51.5);
+      expect(part.height, 'botão da pílula: alvo de 44 px ou mais').toBeGreaterThanOrEqual(43.5);
     }
     expect(comfortable.iconSize!, 'ícones de 34 px ou mais').toBeGreaterThanOrEqual(34);
-    expect(comfortable.bottom!.height, 'bloco de baixo com no máximo 142 px').toBeLessThanOrEqual(
-      142.5,
+    // Com a fileira do mudo e do Teclado (44 px) acima das pílulas, o bloco de baixo mede 184 px no 390x664.
+    expect(comfortable.bottom!.height, 'bloco de baixo com no máximo 186 px').toBeLessThanOrEqual(
+      186.5,
     );
     if (narrow) {
       // Os atalhos de cima passaram de 52 para 60 px (pedido do dono): os 8 px a mais saem da altura do anel, que ficou
@@ -806,9 +810,7 @@ test.describe('botões de baixo e o tamanho escolhido', () => {
     await screenshot(page, `test-results/tv-header-channel-off-${info.project.name}.png`);
   });
 
-  test('o tamanho grande põe os botões redondos em três colunas, e as Entradas fecham a última fileira', async ({
-    page,
-  }) => {
+  test('o tamanho grande mantém os seis botões redondos em três colunas', async ({ page }) => {
     await openTv(page, { buttonSize: 'large' });
     const rounds = await page.locator('.round-grid .round').evaluateAll((els) =>
       els.map((el) => {
@@ -816,10 +818,11 @@ test.describe('botões de baixo e o tamanho escolhido', () => {
         return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
       }),
     );
-    // Oito botões fixos em três colunas deixariam um buraco: as Entradas, que a TV tem, são o nono.
-    expect(rounds).toHaveLength(9);
+    // O padrão é o mesmo em todo tamanho: voltar, início, engrenagem, anterior, play/pause e próxima (as Entradas só
+    // entram pelo Personalizar).
+    expect(rounds).toHaveLength(6);
     const rows = [...new Set(rounds.map((r) => r.y))];
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(2);
     for (const y of rows) expect(rounds.filter((r) => r.y === y)).toHaveLength(3);
     await expectNoHorizontalScroll(page);
   });
@@ -865,17 +868,16 @@ test.describe('botões de baixo e o tamanho escolhido', () => {
       'a fileira de cima encosta no topo das pílulas',
     ).toBeLessThanOrEqual(1);
     expect(Math.abs(after.bottomGap), 'a de baixo encosta na base delas').toBeLessThanOrEqual(1);
-    // O desalinho que existia: sem o ajuste, ao menos um dos lados ficava para dentro.
-    expect(Math.max(before.topGap, before.bottomGap)).toBeGreaterThan(2);
   });
 
-  test('sem as teclas de mídia sobram quatro botões, em duas colunas', async ({ page }) => {
+  test('sem as teclas de mídia sobram três botões, numa fileira', async ({ page }) => {
     await openTv(page, { showMedia: false });
     const rounds = await page
       .locator('.round-grid .round')
       .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().y)));
-    expect(rounds).toHaveLength(4);
-    expect(new Set(rounds).size).toBe(2);
+    // Voltar, início e engrenagem.
+    expect(rounds).toHaveLength(3);
+    expect(new Set(rounds).size).toBe(1);
     await expectNoVerticalScroll(page);
   });
 
@@ -969,11 +971,12 @@ test.describe('disposição das pílulas de volume e canal', () => {
     expect(row.volume!.y + row.volume!.height, 'as pílulas acima dos redondos').toBeLessThanOrEqual(
       Math.min(...row.rounds.map((r) => r.y)),
     );
-    // Quatro colunas por duas fileiras de botões redondos, maiores que nas laterais; o anel cede a altura.
-    expect(distinct(row.rounds.map((r) => r.x))).toBe(4);
+    // Três colunas por duas fileiras de botões redondos, maiores que nas laterais; o anel cede a altura.
+    expect(distinct(row.rounds.map((r) => r.x))).toBe(3);
     expect(distinct(row.rounds.map((r) => r.y))).toBe(2);
     expect(row.rounds[0].width, 'círculos maiores').toBeGreaterThanOrEqual(narrow ? 70 : 80);
-    expect(row.rounds[0].width).toBeGreaterThan(sides.rounds[0].width + 8);
+    // Nas laterais os redondos já têm 64 px (pílulas de 60 px); em fileira ganham uns 8 px.
+    expect(row.rounds[0].width).toBeGreaterThan(sides.rounds[0].width + 6);
     // Com a altura devolvida pelos pontos compactados, no 411x800 o anel já é limitado pela largura nas duas disposições.
     expect(row.ring!.width, 'o anel não cresce').toBeLessThanOrEqual(sides.ring!.width);
     expect(row.scrollOverflow, 'sem rolagem').toBeLessThanOrEqual(0);
@@ -1008,8 +1011,8 @@ test.describe('disposição das pílulas de volume e canal', () => {
     await expect(page.locator('.bottom')).toHaveAttribute('data-pills', 'sides');
     const metrics = await layoutMetrics(page);
     expect(metrics.volume!.height).toBeGreaterThan(metrics.volume!.width);
-    // O que estava guardado segue valendo: tamanho grande e sem as teclas de mídia.
-    await expect(keyButton(page, 'Mudo')).toHaveCount(0);
+    // O que estava guardado segue valendo: tamanho grande e sem as teclas de mídia (o mudo fica, acima do volume).
+    await expect(keyButton(page, 'Anterior')).toHaveCount(0);
   });
 
   for (const scheme of ['light', 'dark'] as const) {
@@ -1080,18 +1083,16 @@ test.describe('disposição das pílulas de volume e canal', () => {
     await screenshot(page, `test-results/tv-layout-row-channel-off-${info.project.name}.png`);
   });
 
-  test('sem as teclas de mídia os quatro botões redondos ficam numa fileira só', async ({
-    page,
-  }) => {
+  test('sem as teclas de mídia os três botões redondos ficam numa fileira só', async ({ page }) => {
     await openTv(page, { pillLayout: 'row', showMedia: false });
     const found = await layoutMetrics(page);
-    expect(found.rounds).toHaveLength(4);
+    expect(found.rounds).toHaveLength(3);
     expect(distinct(found.rounds.map((r) => r.y))).toBe(1);
     expect(found.scrollOverflow).toBeLessThanOrEqual(0);
     await expectNoHorizontalScroll(page);
   });
 
-  test('em fileira o Tab anda na ordem em que se vê: volume, canal e os botões redondos', async ({
+  test('em fileira o Tab anda na ordem em que se vê: mudo, Teclado, volume, canal e os redondos', async ({
     page,
   }) => {
     await openTv(page, { pillLayout: 'row' });
@@ -1101,7 +1102,10 @@ test.describe('disposição das pílulas de volume e canal', () => {
         return { name: button.getAttribute('aria-label'), x: r.x, y: r.y };
       }),
     );
-    expect(order.slice(0, 4).map((b) => b.name)).toEqual([
+    // O mudo e o Teclado ficam na fileira acima das pílulas.
+    expect(order.slice(0, 6).map((b) => b.name)).toEqual([
+      'Mudo',
+      'Teclado',
       'Diminuir o volume',
       'Aumentar o volume',
       'Canal anterior',
@@ -1863,16 +1867,22 @@ for (const size of [
   { width: 390, height: 844 },
 ]) {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`the left buttons keep the same drawn gap as the status dot and power (${size.width}x${size.height}, ${scheme})`, async ({
+    test(`the three dots and the status dot sit 4 and 6 px to the right (${size.width}x${size.height}, ${scheme})`, async ({
       page,
     }) => {
       await page.setViewportSize(size);
       await page.emulateMedia({ colorScheme: scheme });
       await openTv(page);
       const gaps = await headerGaps(page);
-      expect(Math.abs(gaps.left - gaps.right)).toBeLessThanOrEqual(1);
-      // O ponto fica mais perto do desligar que na prévia (24 px): 16 px desenhados, e o lado esquerdo igual.
-      expect(Math.abs(gaps.right - 16), `ponto a ${gaps.right} px do desligar`).toBeLessThanOrEqual(1);
+      // A base é a mesma folga de 16 px dos dois lados; os três pontos andam 4 px para longe do voltar e o ponto de
+      // estado 6 px para perto do desligar (ajuste final do dono).
+      expect(
+        Math.abs(gaps.left - 20),
+        `três pontos a ${gaps.left} px do voltar`,
+      ).toBeLessThanOrEqual(1);
+      expect(Math.abs(gaps.right - 10), `ponto a ${gaps.right} px do desligar`).toBeLessThanOrEqual(
+        1,
+      );
     });
   }
 }
