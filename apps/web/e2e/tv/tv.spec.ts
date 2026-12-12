@@ -2723,23 +2723,22 @@ for (const screen of SCREENS) {
 }
 
 test.describe('carrossel do palco: o indicador e a posição não perdem o fio', () => {
-  test('tocar num ponto distante leva o indicador direto, sem passar pelas páginas do caminho', async ({
+  test('a tecla Fim leva direto à última página, sem liberar as páginas do caminho', async ({
     page,
   }) => {
     await openTv(page);
     await page.evaluate(() => {
       const w = window as unknown as { __seq: number[] };
       w.__seq = [];
-      const dots = [...document.querySelectorAll('app-page-dots .dot')];
+      const panels = [...document.querySelectorAll('.pager .panel')];
       const observer = new MutationObserver(() => {
-        const index = dots.findIndex((d) => d.getAttribute('aria-current') === 'true');
+        const index = panels.findIndex((p) => !p.hasAttribute('inert'));
         if (w.__seq[w.__seq.length - 1] !== index) w.__seq.push(index);
       });
-      dots.forEach((d) =>
-        observer.observe(d, { attributes: true, attributeFilter: ['aria-current'] }),
-      );
+      panels.forEach((p) => observer.observe(p, { attributes: true, attributeFilter: ['inert'] }));
     });
-    await goToPage(page, 3);
+    await page.locator('.pager').focus();
+    await page.keyboard.press('End');
     await settlePage(page, 2);
     // Alguns quadros depois do encaixe: qualquer volta tardia do indicador já teria aparecido na sequência.
     await afterFrames(page, 5);
@@ -2765,6 +2764,8 @@ test.describe('carrossel do palco: o indicador e a posição não perdem o fio',
     await openTv(page);
     await goToPage(page, 2);
     await settlePage(page, 1);
+    // A página à vista é anotada no evento de rolagem, um quadro depois de a posição chegar: só então ela fica guardada.
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     await page.reload();
     await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
     await emitSse(page, 'tv.state', tv.state);
