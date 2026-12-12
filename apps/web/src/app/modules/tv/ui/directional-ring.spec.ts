@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { TvStore } from '../data/tv-store';
-import { FakeTvStore, createFakeTvStore } from '../tv-test-kit';
+import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { DirectionalRing } from './directional-ring';
 
 describe('DirectionalRing', () => {
@@ -42,6 +42,28 @@ describe('DirectionalRing', () => {
     root.querySelector<HTMLButtonElement>('.ok')!.click();
     await fixture.whenStable();
     expect(store.sendKey).toHaveBeenCalledWith('OK');
+  });
+
+  it('spins the border highlight on entering and again on a TV switch', async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const ring = root.querySelector<HTMLElement>('.ring')!;
+    await frame();
+    fixture.detectChanges();
+    expect(ring.classList).toContain('sweep');
+
+    // An icon animation bubbling up does not end the sweep; the ring's own does.
+    root.querySelector('.seg')!.dispatchEvent(new Event('animationend', { bubbles: true }));
+    fixture.detectChanges();
+    expect(ring.classList).toContain('sweep');
+    ring.dispatchEvent(new Event('animationend'));
+    fixture.detectChanges();
+    expect(ring.classList).not.toContain('sweep');
+
+    store.tvs.set([makeTv('tv-2')]);
+    fixture.detectChanges();
+    await frame();
+    fixture.detectChanges();
+    expect(ring.classList).toContain('sweep');
   });
 
   it('every part is disabled when the remote cannot send', () => {

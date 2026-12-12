@@ -1,4 +1,11 @@
-<div class="ring" role="group" aria-label="Setas de direção" i18n-aria-label="@@tv.ring.label">
+<div
+  class="ring"
+  [class.sweep]="sweeping()"
+  (animationend)="sweepEnd($event)"
+  role="group"
+  aria-label="Setas de direção"
+  i18n-aria-label="@@tv.ring.label"
+>
   <div class="disk">
     <button
       type="button"
