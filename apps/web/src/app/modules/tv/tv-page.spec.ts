@@ -135,8 +135,8 @@ describe('TvPage', () => {
       // Três pontos, um sobre o outro (mesmo x, y diferentes): três círculos no traço do ícone.
       const path = menu.querySelector('app-tv-icon path')!.getAttribute('d')!;
       expect(path.match(/M/g)).toHaveLength(3);
-      expect(path).toContain('a1.2 1.2');
-      expect(path.match(/M10\.8 \d+/g)).toHaveLength(3);
+      expect(path).toContain('a1.25 1.25');
+      expect(path.match(/M10\.75 \d+/g)).toHaveLength(3);
     });
 
     it('has no settings gear in the header: Configurações is reached only from Início', () => {
@@ -149,16 +149,12 @@ describe('TvPage', () => {
       const back = root.querySelector('a.back')!;
       expect(back.classList.contains('circle')).toBe(true);
       expect(back.textContent?.trim()).toBe('');
-      const svg = back.querySelector('svg')!;
+      // A seta do conjunto único de ícones (o mesmo traço das teclas), com a animação de voltar ao toque.
+      const svg = back.querySelector('app-tv-icon svg')!;
       expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
-      expect(svg.getAttribute('width')).toBe('22');
-      expect(svg.getAttribute('height')).toBe('22');
-      expect(svg.getAttribute('stroke-width')).toBe('2.2');
       expect(svg.getAttribute('aria-hidden')).toBe('true');
-      expect([...svg.querySelectorAll('path')].map((p) => p.getAttribute('d'))).toEqual([
-        'M19 12H5',
-        'M11 18l-6-6 6-6',
-      ]);
+      expect(svg.querySelector('path')?.getAttribute('d')).toBe('M19 12H5 M11 6l-6 6 6 6');
+      expect(back.getAttribute('data-fx')).toBe('back');
     });
 
     it('gives back, the menu and power the same 44 px target, and only the menu goes without a background', () => {
@@ -1057,7 +1053,9 @@ describe('TvPage', () => {
       byLabel('Desligar a TV').click();
       await render();
       expect(root.querySelector('app-power-sheet')).not.toBeNull();
-      expect(root.querySelector('app-power-sheet h2')?.textContent).toBe('Desligar a TV?');
+      expect(root.querySelector('app-power-sheet dialog')?.getAttribute('aria-label')).toBe(
+        'Desligar a TV',
+      );
       expect(store.powerOff).not.toHaveBeenCalled();
 
       sheetButton('Desligar').click();
@@ -1066,10 +1064,12 @@ describe('TvPage', () => {
       expect(root.querySelector('app-power-sheet')).toBeNull();
     });
 
-    it('Cancelar closes the sheet and sends nothing', async () => {
+    it('Esc closes the modal and sends nothing', async () => {
       byLabel('Desligar a TV').click();
       await render();
-      sheetButton('Cancelar').click();
+      root
+        .querySelector('app-power-sheet dialog')!
+        .dispatchEvent(new Event('cancel', { cancelable: true }));
       await render();
       expect(root.querySelector('app-power-sheet')).toBeNull();
       expect(store.powerOff).not.toHaveBeenCalled();

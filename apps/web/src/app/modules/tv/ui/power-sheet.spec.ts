@@ -45,69 +45,71 @@ describe('PowerSheet', () => {
     root = fixture.nativeElement;
   });
 
-  it('opens as a modal sheet with the question and the warning', () => {
+  const titles = () =>
+    [...root.querySelectorAll('.opt-head .opt-title')].map((t) => t.textContent?.trim());
+
+  it('opens as a centered modal named "Desligar a TV", with no title, hints or Cancelar button', () => {
     const dialog = root.querySelector('dialog')!;
     expect(dialog.hasAttribute('open')).toBe(true);
-    expect(root.querySelector('h2')?.textContent).toBe('Desligar a TV?');
-    expect(root.textContent).toContain(
-      'Sem o emissor infravermelho, a TV só volta com o controle original.',
-    );
-    expect(dialog.getAttribute('aria-labelledby')).toBe('power-title');
+    expect(dialog.classList.contains('modal')).toBe(true);
+    expect(dialog.getAttribute('aria-label')).toBe('Desligar a TV');
+    expect(root.querySelector('h2, h3')).toBeNull();
+    expect(root.textContent).not.toContain('Sem o emissor infravermelho');
+    expect(named('Cancelar')).toBeUndefined();
   });
 
-  it('names the TV that will receive the shutdown only when there is more than one', () => {
-    store.tvs.set([makeTv('sala', { name: 'Sala' })]);
-    fixture.detectChanges();
-    expect(root.querySelector('.target')).toBeNull();
-
+  it('never names the target TV nor explains the reading: nothing but the options', async () => {
     store.tvs.set([makeTv('sala', { name: 'Sala' }), makeTv('quarto', { name: 'Quarto' })]);
-    fixture.detectChanges();
-    expect(root.querySelector('.target')?.textContent?.trim()).toBe('Para: Sala');
-  });
-
-  it('explains the reading only for an agent that does it, and describes the dialog with it', async () => {
-    const dialog = root.querySelector('dialog')!;
-    expect(root.textContent).not.toContain('O app só desliga se a TV estiver ligada');
-    expect(dialog.getAttribute('aria-describedby')).toBe('power-text');
-
     store.safePowerOff.set(true);
     fixture.detectChanges();
     await fixture.whenStable();
-
-    expect(root.querySelector('#power-checked')?.textContent).toContain(
-      'O app só desliga se a TV estiver ligada e confirma o resultado.',
-    );
-    expect(dialog.getAttribute('aria-describedby')).toBe('power-text power-checked');
+    expect(root.querySelector('.target')).toBeNull();
+    expect(root.textContent).not.toContain('Para: Sala');
+    expect(root.textContent).not.toContain('O app só desliga se a TV estiver ligada');
+    expect(root.querySelector('dialog')!.hasAttribute('aria-describedby')).toBe(false);
   });
 
-  it('puts the one destructive action first and big, then the schedule, and Cancelar last', () => {
-    // O Modo Dormir (não destrutivo) vem antes de tudo; ver o bloco dele abaixo.
-    const order = buttons()
-      .filter((b) => !b.classList.contains('sleep'))
-      .map((b) => b.textContent?.trim());
-    expect(order[0]).toBe('Desligar');
-    expect(order.at(-1)).toBe('Cancelar');
-    expect(root.querySelector('button.danger.now')).not.toBeNull();
-    // A ação destrutiva é a única vermelha, e a folha começa com o foco em Cancelar, nunca nela.
-    expect(root.querySelectorAll('button.danger')).toHaveLength(1);
-    expect(document.activeElement).toBe(named('Cancelar'));
+  it('has exactly three options, each with a title: Desligar highlighted on top, then the schedule and Modo dormir', () => {
+    store.canSchedulePowerOff.set(true);
+    fixture.detectChanges();
+    expect(root.querySelectorAll('dialog > .opt')).toHaveLength(3);
+    expect(titles()).toEqual(['Desligar', 'Agendar desligamento', 'Modo dormir']);
+    expect(root.querySelector('.opt.danger button.now')).not.toBeNull();
+    // A ação destrutiva é a única vermelha, e a janela começa com o foco nela mesma, nunca no Desligar.
+    expect(root.querySelectorAll('.opt.danger')).toHaveLength(1);
+    expect(document.activeElement).toBe(root.querySelector('dialog'));
   });
 
   describe('Agendar', () => {
-    const row = () => root.querySelector<HTMLElement>('.schedule')!;
+    const row = () => root.querySelector<HTMLElement>('.opt.schedule')!;
+    const toggle = () => row().querySelector<HTMLButtonElement>('.schedule-toggle')!;
     const chip = (name: string) =>
       [...row().querySelectorAll<HTMLButtonElement>('.chip')].find(
         (b) => b.textContent?.trim() === name,
       )!;
     const confirm = () => row().querySelector<HTMLButtonElement>('.schedule-confirm')!;
 
-    it('shows why scheduling is unavailable without a safe online agent', () => {
-      expect(row().textContent).toContain('Agendar');
-      expect(row().textContent).toContain('O agendamento precisa da TV configurada');
-      expect(row().querySelector('button, input')).toBeNull();
+    it('is not offered without a safe online agent and no schedule running', () => {
+      expect(row()).toBeNull();
+      expect(titles()).toEqual(['Desligar', 'Modo dormir']);
     });
 
-    it('offers quick times as chips: 15 min, 30 min, 1 h, 2 h and Personalizar', () => {
+    it('starts closed and expands on tap, saying so to assistive technology', () => {
+      store.canSchedulePowerOff.set(true);
+      fixture.detectChanges();
+      expect(toggle().getAttribute('aria-expanded')).toBe('false');
+      expect(row().querySelector('.opt-body')!.hasAttribute('inert')).toBe(true);
+      toggle().click();
+      fixture.detectChanges();
+      expect(toggle().getAttribute('aria-expanded')).toBe('true');
+      expect(row().classList.contains('expanded')).toBe(true);
+      expect(row().querySelector('.opt-body')!.hasAttribute('inert')).toBe(false);
+      toggle().click();
+      fixture.detectChanges();
+      expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('offers quick times as chips: 15 min, 30 min, 1 h, 2 h and Escolher horário', () => {
       store.canSchedulePowerOff.set(true);
       fixture.detectChanges();
       expect([...row().querySelectorAll('.chip')].map((b) => b.textContent?.trim())).toEqual([
@@ -115,7 +117,7 @@ describe('PowerSheet', () => {
         '30 min',
         '1 h',
         '2 h',
-        'Personalizar',
+        'Escolher horário',
       ]);
       expect(row().querySelector('input[type="time"]')).toBeNull();
     });
@@ -171,12 +173,12 @@ describe('PowerSheet', () => {
       expect(store.powerOff).not.toHaveBeenCalled();
     });
 
-    it('Personalizar reveals the time of the day and proposes it', () => {
+    it('Escolher horário reveals the time of the day and proposes it', () => {
       store.canSchedulePowerOff.set(true);
       fixture.detectChanges();
-      chip('Personalizar').click();
+      chip('Escolher horário').click();
       fixture.detectChanges();
-      expect(chip('Personalizar').getAttribute('aria-pressed')).toBe('true');
+      expect(chip('Escolher horário').getAttribute('aria-pressed')).toBe('true');
       const input = row().querySelector<HTMLInputElement>('input[type="time"]')!;
       expect(input.value).toBe('22:00');
       expect(confirm()).not.toBeNull();
@@ -201,7 +203,7 @@ describe('PowerSheet', () => {
       const active = row().querySelector('.schedule-active')!;
       expect(active.textContent).toMatch(/Desliga às (\d{2}\/\d{2}\/\d{2,4},? )?\d{2}:\d{2}/);
       expect(active.querySelector('.left')?.textContent).toMatch(/^em 1 h [56] min$/);
-      named('Cancelar Agendamento').click();
+      named('Cancelar agendamento').click();
       await fixture.whenStable();
       expect(store.cancelPowerSchedule).toHaveBeenCalledOnce();
       expect(store.powerOff).not.toHaveBeenCalled();
@@ -261,6 +263,7 @@ describe('PowerSheet', () => {
     });
 
     it('shows the last dispatch result discreetly', () => {
+      store.canSchedulePowerOff.set(true);
       store.lastPowerSchedule.set({
         id: 'anterior',
         dueAtUtc: new Date().toISOString(),
@@ -275,6 +278,7 @@ describe('PowerSheet', () => {
     });
 
     it('says a schedule that was too late to run was missed, not cancelled', () => {
+      store.canSchedulePowerOff.set(true);
       store.lastPowerSchedule.set({
         id: 'perdido',
         dueAtUtc: new Date().toISOString(),
@@ -290,18 +294,14 @@ describe('PowerSheet', () => {
       expect(text).not.toContain('cancelado');
     });
 
-    it('sits between the main action and Cancelar, so the main action stays the first thing the eye reaches', () => {
+    it('sits between Desligar and Modo dormir, so the main action stays the first thing the eye reaches', () => {
+      store.canSchedulePowerOff.set(true);
+      fixture.detectChanges();
       const now = root.querySelector('.now')!;
-      const close = root.querySelector('.close')!;
+      const sleep = root.querySelector('.sleep')!;
       expect(now.compareDocumentPosition(row()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(row().compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(row().compareDocumentPosition(sleep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
-  });
-
-  it('Cancelar closes without sending anything', () => {
-    named('Cancelar').click();
-    expect(closed).toHaveBeenCalledTimes(1);
-    expect(store.powerOff).not.toHaveBeenCalled();
   });
 
   it('Esc cancels the same way, and stops the browser from closing it twice', () => {
@@ -367,7 +367,7 @@ describe('PowerSheet', () => {
     named('Desligar').click();
     fixture.detectChanges();
     expect(named('Desligar').disabled).toBe(true);
-    expect(named('Cancelar').disabled).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('button.sleep')!.disabled).toBe(true);
     named('Desligar').click();
     expect(store.powerOff).toHaveBeenCalledTimes(1);
     release();
@@ -393,6 +393,8 @@ describe('PowerSheet leaving smoothly', () => {
       (b) => b.textContent?.trim() === name,
     )!;
   const dialog = () => root.querySelector('dialog')!;
+  /** Esc: o navegador dispara `cancel` no <dialog> (tocar fora segue o mesmo caminho). */
+  const cancel = () => dialog().dispatchEvent(new Event('cancel', { cancelable: true }));
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -422,8 +424,8 @@ describe('PowerSheet leaving smoothly', () => {
     vi.restoreAllMocks();
   });
 
-  it('Cancelar starts the exit and only emits closed when the transition ends', () => {
-    named('Cancelar').click();
+  it('Esc starts the exit and only emits closed when the transition ends', () => {
+    cancel();
     expect(dialog().hasAttribute('data-closing')).toBe(true);
     expect(closed).not.toHaveBeenCalled();
 
@@ -434,7 +436,7 @@ describe('PowerSheet leaving smoothly', () => {
   });
 
   it('ignores the end of a transition that is not the sheet own (the backdrop one bubbles up)', () => {
-    named('Cancelar').click();
+    cancel();
     const inner = document.createElement('span');
     dialog().appendChild(inner);
     inner.dispatchEvent(new Event('transitionend', { bubbles: true }));
@@ -442,7 +444,7 @@ describe('PowerSheet leaving smoothly', () => {
   });
 
   it('does not wait forever: after the safety limit it closes even if no transition ever ends', () => {
-    named('Cancelar').click();
+    cancel();
     vi.advanceTimersByTime(299);
     expect(closed).not.toHaveBeenCalled();
     vi.advanceTimersByTime(2);
@@ -451,7 +453,7 @@ describe('PowerSheet leaving smoothly', () => {
 
   it('closes at once for who asked for less motion', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
-    named('Cancelar').click();
+    cancel();
     expect(dialog().hasAttribute('data-closing')).toBe(false);
     expect(closed).toHaveBeenCalledTimes(1);
   });
@@ -464,7 +466,7 @@ describe('PowerSheet leaving smoothly', () => {
     expect(dialog().hasAttribute('data-closing')).toBe(true);
 
     named('Desligar').click();
-    named('Cancelar').click();
+    cancel();
     await vi.advanceTimersByTimeAsync(0);
     expect(store.powerOff).toHaveBeenCalledTimes(1);
 
@@ -521,19 +523,17 @@ describe('PowerSheet, Modo Dormir', () => {
     root = fixture.nativeElement;
   }
 
-  it('puts Modo Dormir first, before the text and Desligar', async () => {
+  it('puts Modo dormir last, after Desligar, with no hint text', async () => {
     await open();
     const labels = names();
-    expect(labels[0]).toBe('Modo Dormir');
-    expect(labels.indexOf('Modo Dormir')).toBeLessThan(labels.indexOf('Desligar'));
+    expect(labels.at(-1)).toBe('Modo dormir');
+    expect(labels.indexOf('Modo dormir')).toBeGreaterThan(labels.indexOf('Desligar'));
     const sleep = blackOut()!;
     expect(sleep.disabled).toBe(false);
     // O nome falado vem do próprio texto visível (título e dica), como pede a regra de nome igual ao rótulo.
     expect(sleep.hasAttribute('aria-labelledby')).toBe(false);
-    expect(sleep.compareDocumentPosition(root.querySelector('#power-text')!)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    expect(root.textContent).toContain('qualquer botão acorda');
+    expect(root.querySelector('#power-text')).toBeNull();
+    expect(root.textContent).not.toContain('qualquer botão acorda');
   });
 
   it('never hides it on an Android TV, ready from the first frame, even before knowing the kind', async () => {
@@ -580,8 +580,8 @@ describe('PowerSheet, Modo Dormir', () => {
     fixture.detectChanges();
     root = fixture.nativeElement;
 
-    expect(root.querySelector('h2')?.textContent).toBe('Apagar a Tela?');
-    expect(names()).toEqual(['Modo Dormir', 'Cancelar']);
+    expect(root.querySelector('dialog')?.getAttribute('aria-label')).toBe('Apagar a tela');
+    expect(names()).toEqual(['Modo dormir']);
     expect(root.textContent).not.toContain('emissor infravermelho');
     expect(root.querySelector('.schedule')).toBeNull();
   });
@@ -625,13 +625,13 @@ describe('PowerSheet, Modo Dormir', () => {
     it('keeps the button for a guest whose computer can sleep without installing', async () => {
       await openWith('guest', { capabilities: [...older, TV_LIVRE_SLEEP_NO_INSTALL_CAPABILITY] });
       expect(blackOut()?.disabled).toBe(false);
-      expect(hint()).toContain('qualquer botão acorda');
+      expect(hint()).toBeUndefined();
     });
 
     it('changes nothing for the owner, who may install', async () => {
       await openWith('owner', { capabilities: older });
       expect(blackOut()?.disabled).toBe(false);
-      expect(hint()).toContain('qualquer botão acorda');
+      expect(hint()).toBeUndefined();
     });
 
     it('keeps the button when it is not known: agent offline or no capability list', async () => {
