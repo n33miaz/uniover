@@ -97,7 +97,13 @@ async function expectSameSquares(tiles: Locator): Promise<number> {
 const button = (root: Page | Locator, name: string) =>
   root.getByRole('button', { name, exact: true });
 /** Os três pontos do palco, nesta ordem: direções com o OK, números e touchpad. */
-const dot = (page: Page, n: 1 | 2 | 3) => button(page, `Página ${n} de 3`);
+/** As páginas do palco, na ordem; números e touchpad são opcionais (ligados em todo este arquivo, ver `beforeEach`). */
+const STAGE_PAGES = ['directions', 'numbers', 'touchpad'] as const;
+/** A página à vista: a única que não está inerte (não há pontos de página). */
+const shownPage = (page: Page) => page.locator('.pager .panel:not([inert])');
+/** Rola o palco até a página n (1 a 3), como o gesto faria. */
+const goToPage = (page: Page, n: 1 | 2 | 3) =>
+  page.locator('.pager').evaluate((el, i) => el.scrollTo({ left: i * el.clientWidth }), n - 1);
 /** As três páginas do palco ficam no DOM; o resto do controle é fixo, fora delas. */
 const numbersPage = (page: Page) => page.locator('.panel').nth(1);
 
@@ -334,18 +340,15 @@ test.describe('controle: tela única, sem abas', () => {
       'Canal anterior',
       'Voltar',
       'Início da TV',
-      'Menu',
+      'Configurações da TV',
       'Mudo',
-      'Reproduzir',
+      'Pausar',
       'Anterior',
       'Próxima',
       'Teclado',
       'Desligar a TV',
       'Mais opções',
       'Atalho 1',
-      'Página 1 de 3',
-      'Página 2 de 3',
-      'Página 3 de 3',
     ];
     for (const name of targets) await expectTargetSize(button(page, name));
     await expectTargetSize(button(page, 'OK'));
@@ -397,9 +400,8 @@ test.describe('controle: tela única, sem abas', () => {
       ['Canal anterior', 'CHANNEL_DOWN'],
       ['Voltar', 'BACK'],
       ['Início da TV', 'HOME'],
-      ['Menu', 'MENU'],
       ['Mudo', 'MUTE'],
-      ['Reproduzir', 'PLAY_PAUSE'],
+      ['Pausar', 'PLAY_PAUSE'],
       ['Anterior', 'MEDIA_PREVIOUS'],
       ['Próxima', 'MEDIA_NEXT'],
       ['OK', 'OK'],
@@ -431,17 +433,17 @@ test.describe('controle: tela única, sem abas', () => {
     // O relógio falso entra antes da navegação: o intervalo de repetição da tecla segurada é do navegador.
     await page.clock.install();
     await openTv(page);
-    const menu = (await button(page, 'Menu').boundingBox())!;
-    await page.touchscreen.tap(menu.x + menu.width / 2, menu.y + menu.height / 2);
-    await expect.poll(() => tv.keysSent()).toEqual(['MENU']);
+    const back = (await button(page, 'Voltar').boundingBox())!;
+    await page.touchscreen.tap(back.x + back.width / 2, back.y + back.height / 2);
+    await expect.poll(() => tv.keysSent()).toEqual(['BACK']);
 
     const up = (await button(page, 'Para cima').boundingBox())!;
     await page.touchscreen.tap(up.x + up.width / 2, up.y + up.height * 0.14);
-    await expect.poll(() => tv.keysSent()).toEqual(['MENU', 'UP']);
+    await expect.poll(() => tv.keysSent()).toEqual(['BACK', 'UP']);
     // Se o toque tivesse virado "segurar", a repetição já teria começado dentro deste tempo.
     await page.clock.runFor(700);
     await flushRequests(page);
-    expect(tv.keysSent()).toEqual(['MENU', 'UP']);
+    expect(tv.keysSent()).toEqual(['BACK', 'UP']);
   });
 
   test('segurar volume e setas repete cerca de 4 por segundo e para ao soltar', async ({
@@ -695,12 +697,12 @@ test.describe('controle: as três páginas do palco central', () => {
     page,
   }, info) => {
     await openTv(page);
-    await expect(dot(page, 1)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[0]);
     await expect(button(page, 'OK')).toBeInViewport({ ratio: 1 });
 
-    await dot(page, 2).click();
+    await goToPage(page, 2);
     await settlePage(page, 1);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     await expect(button(numbersPage(page), 'Número 5')).toBeInViewport({ ratio: 1 });
     await expectNoHorizontalScroll(page);
     await expectNoVerticalScroll(page);
@@ -718,9 +720,9 @@ test.describe('controle: as três páginas do palco central', () => {
     await button(numbersPage(page), 'Origem').click();
     await expect.poll(() => tv.keysSent().slice(before)).toEqual(['INPUT']);
 
-    await dot(page, 3).click();
+    await goToPage(page, 3);
     await settlePage(page, 2);
-    await expect(dot(page, 3)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[2]);
     await expect(page.locator('app-touchpad-surface .pad')).toBeInViewport({ ratio: 1 });
     await expect(page.getByText('Deslize para mover · toque para OK')).toBeVisible();
     await expectNoHorizontalScroll(page);
@@ -728,9 +730,9 @@ test.describe('controle: as três páginas do palco central', () => {
     await screenshot(page, `test-results/tv-touchpad-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
 
-    await dot(page, 1).click();
+    await goToPage(page, 1);
     await settlePage(page, 0);
-    await expect(dot(page, 1)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[0]);
     await expect(button(page, 'OK')).toBeInViewport({ ratio: 1 });
   });
 
@@ -746,34 +748,34 @@ test.describe('controle: as três páginas do palco central', () => {
   test('rolar o carrossel marca o ponto da página à vista', async ({ page }) => {
     await openTv(page);
     await page.locator('.pager').evaluate((el) => el.scrollTo({ left: el.clientWidth }));
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     await page.locator('.pager').evaluate((el) => el.scrollTo({ left: 2 * el.clientWidth }));
-    await expect(dot(page, 3)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[2]);
     await expectNoHorizontalScroll(page);
   });
 
   test('as setas do teclado nos pontos trocam a página sem gesto, pelas três', async ({ page }) => {
     await openTv(page);
-    await dot(page, 1).focus();
+    await page.locator('.pager').focus();
     await page.keyboard.press('ArrowRight');
     await settlePage(page, 1);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     await page.keyboard.press('ArrowRight');
     await settlePage(page, 2);
-    await expect(dot(page, 3)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[2]);
     await page.keyboard.press('ArrowLeft');
     await settlePage(page, 1);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
   });
 
   test('o palco é focável e as setas do teclado rolam entre as páginas', async ({ page }) => {
     await openTv(page);
-    const pager = page.getByRole('group', { name: 'Direções, números e touchpad' });
+    const pager = page.getByRole('group', { name: 'Direções, Números e Touchpad' });
     await pager.focus();
     await expect(pager).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await settlePage(page, 1);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
   });
 
   test('só o palco troca de página: atalhos, Apps, pílulas, botões redondos e pontos não saem do lugar', async ({
@@ -781,17 +783,17 @@ test.describe('controle: as três páginas do palco central', () => {
   }, info) => {
     await openTv(page);
     const before = await fixedBoxes(page);
-    await dot(page, 2).click();
+    await goToPage(page, 2);
     await settlePage(page, 1);
     await screenshot(page, `test-results/tv-stage-numbers-${info.project.name}.png`);
     expect(await fixedBoxes(page)).toEqual(before);
     // Só o palco mudou de conteúdo: os números aparecem onde estava o anel.
     await expect(button(numbersPage(page), 'Número 1')).toBeInViewport({ ratio: 1 });
     await expect(button(page, 'OK')).not.toBeInViewport();
-    await dot(page, 3).click();
+    await goToPage(page, 3);
     await settlePage(page, 2);
     expect(await fixedBoxes(page)).toEqual(before);
-    await dot(page, 1).click();
+    await goToPage(page, 1);
     await settlePage(page, 0);
     expect(await fixedBoxes(page)).toEqual(before);
     await expect(button(page, 'OK')).toBeInViewport({ ratio: 1 });
@@ -805,7 +807,7 @@ test.describe('controle: as três páginas do palco central', () => {
     await openTv(page);
     const ok = (await button(page, 'OK').boundingBox())!;
     await swipe(page, { x: ok.x + ok.width / 2, y: ok.y + ok.height / 2 }, -250);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     expect(tv.keysSent()).toEqual([]);
   });
 
@@ -815,12 +817,12 @@ test.describe('controle: as três páginas do palco central', () => {
   }) => {
     test.skip(browserName !== 'chromium', 'o gesto de toque sintético só existe no Chromium');
     await openTv(page);
-    const menu = (await button(page, 'Menu').boundingBox())!;
-    await swipe(page, { x: menu.x + menu.width / 2, y: menu.y + menu.height / 2 }, -200);
+    const back = (await button(page, 'Voltar').boundingBox())!;
+    await swipe(page, { x: back.x + back.width / 2, y: back.y + back.height / 2 }, -200);
     // O encaixe do carrossel acaba na página 1 (nada a virar) e a tela termina de pintar antes de conferir.
     await settlePage(page, 0);
     await afterFrames(page, 3);
-    await expect(dot(page, 1)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[0]);
     expect(tv.keysSent()).toEqual([]);
   });
 
@@ -830,14 +832,14 @@ test.describe('controle: as três páginas do palco central', () => {
   }) => {
     test.skip(browserName !== 'chromium', 'o gesto de toque sintético só existe no Chromium');
     await openTv(page);
-    await dot(page, 3).click();
+    await goToPage(page, 3);
     await settlePage(page, 2);
     const pager = (await page.locator('.pager').boundingBox())!;
     const pad = (await page.locator('app-touchpad-surface .pad').boundingBox())!;
     expect(pad.x - pager.x, 'margem do touchpad').toBeGreaterThanOrEqual(12);
     // Começando na margem (fora do touchpad), o deslize vira a página e não manda tecla.
     await swipe(page, { x: pager.x + 6, y: pad.y + pad.height / 2 }, 250);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     expect(tv.keysSent()).toEqual([]);
   });
 
@@ -846,7 +848,7 @@ test.describe('controle: as três páginas do palco central', () => {
   }) => {
     await page.clock.install();
     await openTv(page);
-    await dot(page, 3).click();
+    await goToPage(page, 3);
     await settlePage(page, 2);
     const pad = page.locator('app-touchpad-surface .pad');
     await expect(pad).toBeVisible();
@@ -887,7 +889,7 @@ test.describe('controle: as três páginas do palco central', () => {
     await button(page, 'Aumentar o volume').click();
     await expect.poll(() => tv.keysSent().slice(row)).toEqual(['BACK', 'VOLUME_UP']);
 
-    await dot(page, 1).click();
+    await goToPage(page, 1);
     await settlePage(page, 0);
     await expect(page.getByRole('group', { name: 'Setas de direção' })).toBeVisible();
     await expect(button(page, 'OK')).toBeInViewport({ ratio: 1 });
@@ -1204,7 +1206,7 @@ test.describe('erros de comando', () => {
       kind: 'command-failed',
       extra: { agentError: 'TV_UNREACHABLE' },
     };
-    await button(page, 'Menu').click();
+    await button(page, 'Voltar').click();
     await expect(page.getByRole('alert')).toContainText('A TV não respondeu ao controle');
 
     tv.commandFailure = {
@@ -1212,11 +1214,11 @@ test.describe('erros de comando', () => {
       kind: 'rate-limited',
       headers: { 'retry-after': '7' },
     };
-    await button(page, 'Menu').click();
+    await button(page, 'Voltar').click();
     await expect(page.getByRole('alert')).toHaveText(
       'Comandos demais em pouco tempo. Aguarde 7 s.',
     );
-    expect(tv.keysSent()).toEqual(['MENU', 'MENU']);
+    expect(tv.keysSent()).toEqual(['BACK', 'BACK']);
   });
 
   test('o aviso passageiro não segura o toque nos botões de baixo', async ({ page }) => {
@@ -1226,8 +1228,8 @@ test.describe('erros de comando', () => {
     await expect(page.getByRole('alert')).toBeVisible();
     tv.commandFailure = null;
     // O aviso cobre a fileira de baixo, mas deixa o toque passar.
-    await button(page, 'Menu').click();
-    await expect.poll(() => tv.keysSent()).toEqual(['OK', 'MENU']);
+    await button(page, 'Voltar').click();
+    await expect.poll(() => tv.keysSent()).toEqual(['OK', 'BACK']);
   });
 });
 
@@ -1235,19 +1237,16 @@ test.describe('desligar', () => {
   test('a folha confirma e o pedido sai uma vez, sem passkey', async ({ page }, info) => {
     await openTv(page);
     await button(page, 'Desligar a TV').click();
-    const sheet = page.getByRole('dialog', { name: 'Desligar a TV?' });
+    const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await expect(sheet).toBeVisible();
-    await expect(
-      sheet.getByText('Sem o emissor infravermelho, a TV só volta com o controle original.'),
-    ).toBeVisible();
     await expect(sheet.getByRole('button', { name: /fechar|close/i })).toHaveCount(0);
-    await expect(sheet.getByRole('button')).toHaveText([/^Modo Dormir/, 'Desligar', 'Cancelar']);
+    await expect(sheet.getByRole('button')).toHaveText(['Desligar', /^Modo dormir/]);
     await settleMotion(page);
     await screenshot(page, `test-results/tv-power-sheet-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
 
-    // Cancelar não manda nada.
-    await sheet.getByRole('button', { name: 'Cancelar' }).click();
+    // Tocar fora não manda nada.
+    await page.mouse.click(5, 5);
     await expect(sheet).toHaveCount(0);
     expect(tv.count('/power/off')).toBe(0);
 
@@ -1276,7 +1275,7 @@ test.describe('desligar', () => {
     await openTv(page);
     tv.commandFailure = { status: 504, kind: 'agent-timeout' };
     await button(page, 'Desligar a TV').click();
-    const sheet = page.getByRole('dialog', { name: 'Desligar a TV?' });
+    const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheet.getByRole('alert')).toHaveText('A TV não respondeu a tempo. Tente de novo.');
     await expect(sheet).toBeVisible();
@@ -1295,7 +1294,7 @@ test.describe('desligar com leitura', () => {
     online: true,
     capabilities: ['tv.remote', 'tv.kind.android', 'tv.power.off.v1', 'tv.key.v3'],
   };
-  const sheetOf = (page: Page) => page.getByRole('dialog', { name: 'Desligar a TV?' });
+  const sheetOf = (page: Page) => page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
   const turnOff = async (page: Page) => {
     await button(page, 'Desligar a TV').click();
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
@@ -2448,8 +2447,8 @@ test.describe('painel Teclado', () => {
     await expect(page).toHaveURL(/\/tv\/$/);
     await page.keyboard.press('Escape');
     await expect(keyboardDialog(page)).toHaveCount(0);
-    await button(page, 'Menu').click();
-    await expect.poll(() => tv.keysSent()).toEqual(['MENU']);
+    await button(page, 'Voltar').click();
+    await expect.poll(() => tv.keysSent()).toEqual(['BACK']);
   });
 
   test('recusa mais de 200 caracteres: nada é enviado enquanto passar do limite', async ({
@@ -2506,13 +2505,13 @@ test.describe('acessibilidade e tema', () => {
       await screenshot(page, `test-results/tv-control-${scheme}-${info.project.name}.png`);
       await expectNoSeriousViolations(page);
 
-      await dot(page, 2).click();
+      await goToPage(page, 2);
       await settlePage(page, 1);
       await expectNoSeriousViolations(page);
-      await dot(page, 3).click();
+      await goToPage(page, 3);
       await settlePage(page, 2);
       await expectNoSeriousViolations(page);
-      await dot(page, 1).click();
+      await goToPage(page, 1);
       await settlePage(page, 0);
 
       await statusDot(page).click();
@@ -2589,13 +2588,11 @@ async function fixedBoxes(page: Page) {
     ['atalho', button(page, 'Atalho 1')],
     ['volume+', button(page, 'Aumentar o volume')],
     ['voltar', button(page, 'Voltar')],
-    ['menu', button(page, 'Menu')],
+    ['engrenagem', button(page, 'Configurações da TV')],
+    ['mudo', button(page, 'Mudo')],
     ['teclado', button(page, 'Teclado')],
     ['anterior', button(page, 'Anterior')],
     ['canal+', button(page, 'Próximo canal')],
-    ['ponto 1', dot(page, 1)],
-    ['ponto 2', dot(page, 2)],
-    ['ponto 3', dot(page, 3)],
     ['palco', page.locator('.viewport')],
   ];
   const boxes: Record<string, { x: number; y: number; width: number; height: number }> = {};
@@ -2696,7 +2693,7 @@ for (const screen of SCREENS) {
       await openTv(page);
       const before = await fixedBoxes(page);
 
-      await dot(page, 2).click();
+      await goToPage(page, 2);
       await settlePage(page, 1);
       for (const digit of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']) {
         await expectTargetSize(button(numbersPage(page), `Número ${digit}`));
@@ -2706,7 +2703,7 @@ for (const screen of SCREENS) {
       await expectNoHorizontalScroll(page);
       await screenshot(page, `test-results/tv-numbers-${screen.name}-${info.project.name}.png`);
 
-      await dot(page, 3).click();
+      await goToPage(page, 3);
       await settlePage(page, 2);
       const pad = (await page.locator('app-touchpad-surface .pad').boundingBox())!;
       expect(pad.height).toBeGreaterThanOrEqual(120);
@@ -2756,7 +2753,7 @@ test.describe('carrossel do palco: o indicador e a posição não perdem o fio',
         observer.observe(d, { attributes: true, attributeFilter: ['aria-current'] }),
       );
     });
-    await dot(page, 3).click();
+    await goToPage(page, 3);
     await settlePage(page, 2);
     // Alguns quadros depois do encaixe: qualquer volta tardia do indicador já teria aparecido na sequência.
     await afterFrames(page, 5);
@@ -2768,25 +2765,25 @@ test.describe('carrossel do palco: o indicador e a posição não perdem o fio',
     page,
   }) => {
     await openTv(page);
-    await dot(page, 2).click();
+    await goToPage(page, 2);
     await settlePage(page, 1);
     await page.setViewportSize({ width: 340, height: 640 });
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     await settlePage(page, 1);
     await page.setViewportSize({ width: 430, height: 700 });
     await settlePage(page, 1);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
   });
 
   test('recarregar a tela volta à mesma página do palco', async ({ page }) => {
     await openTv(page);
-    await dot(page, 2).click();
+    await goToPage(page, 2);
     await settlePage(page, 1);
     await page.reload();
     await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     await settlePage(page, 1);
   });
 
@@ -2795,7 +2792,7 @@ test.describe('carrossel do palco: o indicador e a posição não perdem o fio',
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openTv(page);
-    await dot(page, 3).click();
+    await goToPage(page, 3);
     // Dois quadros depois do toque a posição já chegou: uma rolagem animada levaria uns 300 ms.
     const distance = await page
       .locator('.pager')
@@ -2808,7 +2805,7 @@ test.describe('carrossel do palco: o indicador e a posição não perdem o fio',
           ),
       );
     expect(distance).toBeLessThanOrEqual(1);
-    await expect(dot(page, 3)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[2]);
   });
 });
 
@@ -2894,7 +2891,7 @@ test.describe('carrossel do palco: gestos de dedo (toque sintético, só Chromiu
     );
     await expect.poll(() => scroll.evaluate((observed) => observed.ended)).toBe(true);
     await settlePage(page, 0);
-    await expect(dot(page, 1)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[0]);
     // Dá tempo para o pager tentar uma correção após os 140 ms de rolagem parada.
     await page.waitForTimeout(200);
     expect(await scroll.evaluate((observed) => observed.scrollToCalls)).toBe(0);
@@ -2910,7 +2907,7 @@ test.describe('carrossel do palco: gestos de dedo (toque sintético, só Chromiu
       },
     );
     await settlePage(page, 1);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     expect(tv.keysSent()).toEqual([]);
   });
 
@@ -2930,7 +2927,7 @@ test.describe('carrossel do palco: gestos de dedo (toque sintético, só Chromiu
       },
     );
     await settlePage(page, 1);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     await drag(
       page,
       { x: box.x + box.width * 0.95, y },
@@ -2940,7 +2937,7 @@ test.describe('carrossel do palco: gestos de dedo (toque sintético, só Chromiu
         stepMs: 6,
       },
     );
-    await expect(dot(page, 3)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[2]);
     // Encaixado na página 3 (índice 2): se o deslize tivesse passado de uma página, o carrossel iria além dela.
     await settlePage(page, 2);
     const left = await page.locator('.pager').evaluate((el) => el.scrollLeft / el.clientWidth);
@@ -2978,7 +2975,7 @@ test.describe('carrossel do palco: gestos de dedo (toque sintético, só Chromiu
     );
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await settlePage(page, 1);
-    await expect(dot(page, 2)).toHaveAttribute('aria-current', 'true');
+    await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     expect(tv.keysSent()).toEqual([]);
   });
 
@@ -2986,7 +2983,7 @@ test.describe('carrossel do palco: gestos de dedo (toque sintético, só Chromiu
     page,
   }) => {
     await openTv(page);
-    await dot(page, 3).click();
+    await goToPage(page, 3);
     // O arrasto começa com a rolagem já em andamento (saiu do zero e ainda não chegou ao fim).
     await expect
       .poll(() => page.locator('.pager').evaluate((el) => el.scrollLeft))

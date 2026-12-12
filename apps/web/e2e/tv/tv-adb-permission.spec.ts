@@ -82,7 +82,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
       { x: arrow.x + arrow.width / 2, y: arrow.y + arrow.height / 2 },
     );
     expect(hit).toBe('Para cima');
-    await expect(button(page, 'Menu')).toBeEnabled();
+    await expect(button(page, 'Configurações da TV')).toBeEnabled();
     await settle(page);
     await expectNoHorizontalScroll(page);
     expect(await smallTargets(page)).toEqual([]);

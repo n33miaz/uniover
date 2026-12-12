@@ -190,7 +190,7 @@ test.describe('nenhuma tela deixa um alvo tocável sob a barra de baixo do celul
     expect(await bottomOf(lastKey)).toBeLessThanOrEqual(page.viewportSize()!.height - inset + 0.5);
 
     await page.getByRole('button', { name: 'Desligar a TV' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Desligar a TV?' });
+    const dialog = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await expect(dialog).toBeVisible();
     await settle(page);
     expect(await bandIntruders(page, inset, false), 'folha aberta').toEqual([]);

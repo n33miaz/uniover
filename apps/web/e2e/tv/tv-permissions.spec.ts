@@ -409,7 +409,7 @@ test.describe('(d) tudo, como o dono', () => {
 
     // Desligar, abrir app e editar, todos com a permissão do dono.
     await power(page).click();
-    const sheet = page.getByRole('dialog', { name: 'Desligar a TV?' });
+    const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheet).toHaveCount(0);
     expect(tv.count('/power/off')).toBe(1);

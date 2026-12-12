@@ -72,7 +72,7 @@ const tab = (page: Page, name: string) => tabs(page).getByRole('tab', { name, ex
 const button = (root: Page | Locator, name: string) =>
   root.getByRole('button', { name, exact: true });
 /** O Modo Dormir da folha de energia: o nome falado é o texto visível inteiro (título e dica), por isso o começo dele. */
-const sleepButton = (sheet: Locator) => sheet.getByRole('button', { name: /^Modo Dormir/ });
+const sleepButton = (sheet: Locator) => sheet.getByRole('button', { name: /^Modo dormir/i });
 const preview = (page: Page) => page.locator('app-livre-preview');
 const previewNames = (page: Page) => preview(page).locator('.name');
 const applyBar = (page: Page) => page.locator('.ui-action-bar');
@@ -153,7 +153,8 @@ test.describe('a entrada no menu da TV', () => {
     await page.goto('/tv');
     await page.getByRole('button', { name: 'Apagar a tela da TV' }).click();
     const sheet = page.getByRole('dialog');
-    await expect(sheet.getByRole('heading', { name: 'Apagar a Tela?' })).toBeVisible();
+    // A janela se chama Apagar a tela; não há título visível nem textos de apoio.
+    await expect(page.getByRole('dialog', { name: 'Apagar a tela', exact: true })).toBeVisible();
     await expect(button(sheet, 'Desligar')).toHaveCount(0);
     await expect(sheet.getByText('Agendar')).toHaveCount(0);
     await sleepButton(sheet).click();
@@ -185,7 +186,7 @@ test.describe('a entrada no menu da TV', () => {
     livre.view = livreView({ installed: false });
     await page.goto('/tv');
     await button(page, 'Desligar a TV').click();
-    const sheet = page.getByRole('dialog', { name: 'Desligar a TV?' });
+    const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await expect(sleepButton(sheet)).toBeEnabled();
     await sleepButton(sheet).click();
     await expect(sheet).toHaveCount(0);
@@ -197,7 +198,7 @@ test.describe('a entrada no menu da TV', () => {
     tv.tvs = [{ ...SAMSUNG }];
     await page.goto('/tv');
     await button(page, 'Desligar a TV').click();
-    const sheet = page.getByRole('dialog', { name: 'Desligar a TV?' });
+    const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await expect(button(sheet, 'Desligar')).toBeVisible();
     await expect(sleepButton(sheet)).toHaveCount(0);
   });

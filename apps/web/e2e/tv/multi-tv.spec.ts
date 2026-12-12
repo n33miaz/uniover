@@ -414,31 +414,11 @@ test.describe('capacidades da TV', () => {
     await pickTv(page, 'Raphael');
     await expect(page.getByRole('heading', { level: 1, name: 'Raphael' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Teclado', exact: true })).toHaveCount(0);
-    // Registra o buraco que a regra antiga fabricava (oito colunas de meia largura, a segunda fileira de três no meio)
-    // para comparar a correção no mesmo aparelho.
-    // (Folha de estilo construída pelo script: a política de segurança da página não deixa injetar `<style>`.)
-    await page.evaluate(() => {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`
-        .round-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-        .round-grid > .round:nth-child(n+8) { display: none; }
-        .round-grid > .round { grid-column: span 2; }
-        .round-grid > .round:nth-child(5) { grid-column: 2 / span 2; }
-      `);
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-      (window as unknown as { oldSheet: CSSStyleSheet }).oldSheet = sheet;
-    });
-    await screenshot(page, join(SHOTS, 'tv-samsung-before', `${info.project.name}.png`));
-    await page.evaluate(() => {
-      const holder = window as unknown as { oldSheet: CSSStyleSheet };
-      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-        (sheet) => sheet !== holder.oldSheet,
-      );
-    });
-
-    // Sete botões fixos mais as Entradas: duas fileiras de quatro, sem célula vazia.
-    await expect(page.locator('.round-grid .round')).toHaveCount(8);
-    await expect(page.getByRole('button', { name: 'Entradas', exact: true })).toBeVisible();
+    // Seis botões redondos em duas fileiras de três, sem célula vazia; nenhum extra entra sozinho.
+    await expect(page.locator('.round-grid .round')).toHaveCount(6);
+    await expect(
+      page.locator('.round-grid').getByRole('button', { name: 'Entradas', exact: true }),
+    ).toHaveCount(0);
     await expect(page.getByRole('img', { name: 'Volume 7' })).toBeVisible();
     const rows = await page.locator('.round-grid .round').evaluateAll((buttons) => {
       const byTop = new Map<number, number[]>();
@@ -449,7 +429,7 @@ test.describe('capacidades da TV', () => {
       }
       return [...byTop.values()].map((row) => row.sort((a, b) => a - b));
     });
-    expect(rows.map((row) => row.length)).toEqual([4, 4]);
+    expect(rows.map((row) => row.length)).toEqual([3, 3]);
     expect(rows[1]).toEqual(rows[0]);
     await expectNoHorizontalScroll(page);
     await screenshot(page, join(SHOTS, 'tv-samsung-after', `${info.project.name}.png`));
@@ -471,43 +451,34 @@ test.describe('capacidades da TV', () => {
     serve(withHome(ALONE));
     await openTv(page, 'Raphael');
     const grid = page.locator('.round-grid .round');
-    await expect(grid).toHaveCount(8);
+    await expect(grid).toHaveCount(6);
 
     await menuDialogOpen(page);
     await menuDialog(page).getByRole('button', { name: 'Personalizar', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
     await expect(sheet).toBeVisible();
     const chips = sheet.getByRole('group', { name: 'Botões extras' });
-    await expect(chips.getByRole('button', { name: 'Entradas', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect(chips.getByRole('button', { name: 'Guia', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
+    for (const name of ['Entradas', 'Guia']) {
+      await expect(chips.getByRole('button', { name, exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+    }
     await chips.scrollIntoViewIfNeeded();
     await screenshot(page, join(SHOTS, 'tv-samsung-personalizar', `${info.project.name}.png`));
 
-    // Escolher o Guia o põe na tela principal, no lugar que as Entradas preenchiam sozinhas.
+    // Escolher o Guia o põe na tela principal; a fileira se completa com os extras mais importantes.
     await chips.getByRole('button', { name: 'Guia', exact: true }).click();
     await expect(chips.getByRole('button', { name: 'Guia', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await expect(chips.getByRole('button', { name: 'Entradas', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
     await sheet.getByRole('button', { name: 'Concluir' }).click();
     await expect(sheet).toBeHidden();
-    await expect(grid).toHaveCount(8);
+    await expect(grid).toHaveCount(9);
     await expect(
       page.locator('.round-grid').getByRole('button', { name: 'Guia', exact: true }),
     ).toBeVisible();
-    await expect(
-      page.locator('.round-grid').getByRole('button', { name: 'Entradas', exact: true }),
-    ).toHaveCount(0);
 
     // Tocar no botão manda a tecla.
     await page.locator('.round-grid').getByRole('button', { name: 'Guia', exact: true }).click();
@@ -518,7 +489,6 @@ test.describe('capacidades da TV', () => {
     await menuDialog(page).getByRole('button', { name: 'Mais botões', exact: true }).click();
     const more = page.getByRole('dialog', { name: 'Mais botões' });
     await expect(more).toBeVisible();
-    await expect(more.getByRole('button', { name: 'Entradas', exact: true })).toBeVisible();
     await expect(more.getByRole('button', { name: 'Vermelho', exact: true })).toBeVisible();
     await expect(more.getByRole('button', { name: 'Guia', exact: true })).toHaveCount(0);
     await settle(page);
@@ -592,7 +562,7 @@ test.describe('capacidades da TV', () => {
       ),
     );
     await openTv(page, 'Raphael');
-    for (const name of ['Entradas', 'Menu', 'Próximo canal', 'Canal anterior', 'Reproduzir']) {
+    for (const name of ['Configurações da TV', 'Próximo canal', 'Canal anterior', 'Pausar']) {
       await expect(page.getByRole('button', { name, exact: true }).first()).toBeVisible();
     }
   });

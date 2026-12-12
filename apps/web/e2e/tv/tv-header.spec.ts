@@ -119,7 +119,7 @@ const titleButton = (page: Page) => header(page).getByRole('button', { name: /, 
 const statusDot = (page: Page) =>
   header(page).getByRole('button', { name: /^Estado do controle:/ });
 const customizeDialog = (page: Page) => page.getByRole('dialog', { name: 'Personalizar' });
-const powerDialog = (page: Page) => page.getByRole('dialog', { name: 'Desligar a TV?' });
+const powerDialog = (page: Page) => page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
 const keyButton = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 async function box(locator: Locator) {
@@ -255,23 +255,21 @@ test.describe('cabeçalho: voltar, energia, nome e menu', () => {
     await expect(back).toHaveAttribute('href', '/');
     await expect(back).toHaveText('');
 
-    // O desenho é exatamente o que a casca do app usa, para os dois ficarem iguais.
+    // A seta é a do conjunto de ícones do controle: mesmo traço (2) e mesma grade de 24 dos outros ícones.
     const svg = await back.locator('svg').evaluate((el) => ({
       attributes: Object.fromEntries([...el.attributes].map((a) => [a.name, a.value])),
       paths: [...el.querySelectorAll('path')].map((p) => p.getAttribute('d')),
     }));
     expect(svg.attributes).toMatchObject({
       viewBox: '0 0 24 24',
-      width: '22',
-      height: '22',
       fill: 'none',
       stroke: 'currentColor',
-      'stroke-width': '2.2',
+      'stroke-width': '2',
       'stroke-linecap': 'round',
       'stroke-linejoin': 'round',
       'aria-hidden': 'true',
     });
-    expect(svg.paths).toEqual(['M19 12H5', 'M11 18l-6-6 6-6']);
+    expect(svg.paths).toEqual(['M19 12H5 M11 6l-6 6 6 6']);
 
     for (const target of [back, menuButton(page), powerButton(page)]) {
       const size = await box(target);
@@ -331,11 +329,12 @@ test.describe('cabeçalho: voltar, energia, nome e menu', () => {
     await openTv(page);
     const dot = await box(statusDot(page));
     const power = await box(powerButton(page));
-    // O alvo do ponto tem 44 px e o desenho 24: a folga vista entre o desenho e o desligar é de uns 7 px (era 14).
+    // O alvo do ponto tem 44 px e o desenho 24 (o disco tem 4 px de margem dentro dele): da caixa do desenho ao desligar
+    // são 12 px, ou seja, 16 px do disco ao círculo, a mesma folga do lado esquerdo (ver `headerGaps`).
     const drawn = await box(statusDot(page).locator('app-status-dot'));
     const gap = power.x - (drawn.x + drawn.width);
-    expect(gap, 'folga vista entre o ponto e o desligar').toBeGreaterThanOrEqual(5);
-    expect(gap, 'mais perto do que os 14 px de antes').toBeLessThanOrEqual(9);
+    expect(gap, 'folga vista entre o ponto e o desligar').toBeGreaterThanOrEqual(11);
+    expect(gap, 'mais perto do que na prévia (24 px do disco)').toBeLessThanOrEqual(13);
     expect(dot.width, 'o alvo do ponto segue com 44 px').toBeGreaterThanOrEqual(44);
     expect(power.x - (dot.x + dot.width), 'os alvos não se sobrepõem').toBeGreaterThanOrEqual(-0.5);
     await expectTitleCentered(page);
@@ -545,7 +544,8 @@ test.describe('cabeçalho: voltar, energia, nome e menu', () => {
       await settle(page);
       await expectNoA11yViolations(page);
       await screenshot(page, `test-results/tv-header-power-${scheme}-${info.project.name}.png`);
-      await powerDialog(page).getByRole('button', { name: 'Cancelar' }).click();
+      // Sem botão Cancelar: a folha fecha pelo Esc ou pelo fundo.
+      await page.keyboard.press('Escape');
       await expect(powerDialog(page)).toHaveCount(0);
     }
   });
@@ -614,9 +614,11 @@ test.describe('Personalizar', () => {
     await sheet.getByRole('switch', { name: 'Teclas de mídia' }).uncheck();
     await sheet.getByRole('switch', { name: 'Canal' }).uncheck();
     await closeCustomize(page);
-    for (const name of ['Mudo', 'Anterior', 'Reproduzir', 'Próxima', 'Próximo canal']) {
+    for (const name of ['Anterior', 'Pausar', 'Próxima', 'Próximo canal']) {
       await expect(keyButton(page, name)).toHaveCount(0);
     }
+    // O mudo acompanha o volume, não a mídia: fica.
+    await expect(keyButton(page, 'Mudo')).toBeVisible();
     await expect(keyButton(page, 'Teclado')).toBeVisible();
     await expect(page.getByRole('group', { name: 'Volume' })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Canal' })).toHaveCount(0);
@@ -628,37 +630,48 @@ test.describe('Personalizar', () => {
     await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
     await emitSse(page, 'tv.state', tv.state);
     await expect(keyButton(page, 'Voltar')).toBeVisible();
-    await expect(keyButton(page, 'Mudo')).toHaveCount(0);
+    await expect(keyButton(page, 'Anterior')).toHaveCount(0);
     await expect(page.getByRole('group', { name: 'Canal' })).toHaveCount(0);
   });
 
   test('a página inicial do palco escolhida vale ao abrir, e "última usada" lembra a da aba', async ({
     page,
   }) => {
-    const current = () =>
-      page.locator('app-page-dots .dot[aria-current="true"]').getAttribute('aria-label');
+    // Números e touchpad são opcionais (Personalizar); ligados, o palco tem três páginas e nenhum ponto de página.
+    const current = () => page.locator('.pager .panel:not([inert])').getAttribute('data-page');
+    const turnLeft = async () => {
+      await page.locator('.pager').focus();
+      await page.keyboard.press('ArrowLeft');
+    };
 
-    await openTv(page, { startPage: 'touchpad' });
-    await expect(page.locator('app-page-dots .dot[aria-current="true"]')).toHaveAttribute(
-      'aria-label',
-      'Página 3 de 3',
-    );
+    await openTv(page, { startPage: 'touchpad', showNumbers: true, showTouchpad: true });
+    await expect.poll(current).toBe('touchpad');
+    await expect(page.locator('app-page-dots')).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Página 2 de 3' }).click();
-    await expect.poll(current).toBe('Página 2 de 3');
+    await turnLeft();
+    await expect.poll(current).toBe('numbers');
     await page.reload();
     await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
     // Escolhida a página fixa, a que a aba lembra não manda.
-    await expect.poll(current).toBe('Página 3 de 3');
+    await expect.poll(current).toBe('touchpad');
 
     await titleButton(page).click();
     await choose(page, 'Última usada');
     await closeCustomize(page);
-    await page.getByRole('button', { name: 'Página 2 de 3' }).click();
-    await expect.poll(current).toBe('Página 2 de 3');
+    await turnLeft();
+    await expect.poll(current).toBe('numbers');
     await page.reload();
     await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
-    await expect.poll(current).toBe('Página 2 de 3');
+    await expect.poll(current).toBe('numbers');
+  });
+
+  test('por padrão o palco é só o direcional: números e touchpad só aparecem ligados em Personalizar', async ({
+    page,
+  }) => {
+    await openTv(page);
+    await expect(page.locator('.pager .panel')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Número 1', exact: true })).toHaveCount(0);
+    await expect(page.locator('app-page-dots')).toHaveCount(0);
   });
 });
 
@@ -1145,18 +1158,32 @@ test.describe('disposição das pílulas de volume e canal', () => {
 });
 
 test.describe('folha de desligar', () => {
-  test('explica quando o agente ainda não oferece agendamento seguro', async ({ page }) => {
+  test('é uma janela no centro com Desligar em destaque; sem agendamento seguro não há a opção de agendar', async ({
+    page,
+  }) => {
     await openTv(page);
     await powerButton(page).click();
     const sheet = powerDialog(page);
     await expect(sheet).toBeVisible();
 
-    // O desligar imediato continua disponível, mesmo quando o agente não oferece a operação segura.
-    await expect(sheet.getByRole('button')).toHaveText([/^Modo Dormir/, 'Desligar', 'Cancelar']);
-    const row = sheet.getByRole('region', { name: 'Agendar' });
-    await expect(row).toBeVisible();
-    await expect(row).toContainText('O agendamento precisa da TV configurada');
-    await expect(row.locator('button, input')).toHaveCount(0);
+    // Opções do mesmo formato, cada uma com título; sem título da janela, sem textos de apoio e sem Cancelar.
+    await expect(sheet.getByRole('button')).toHaveText(['Desligar', /^Modo dormir/]);
+    await expect(sheet.locator('.opt.danger')).toHaveCount(1);
+    await expect(sheet.getByRole('heading')).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: /Agendar/ })).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: 'Cancelar', exact: true })).toHaveCount(0);
+
+    // No centro da tela, nas duas direções.
+    await expect
+      .poll(async () => {
+        const box = (await sheet.boundingBox())!;
+        const view = page.viewportSize()!;
+        return [
+          Math.round(Math.abs(box.x + box.width / 2 - view.width / 2)),
+          Math.round(Math.abs(box.y + box.height / 2 - view.height / 2)),
+        ];
+      })
+      .toEqual([0, 0]);
     expect(tv.count('/power/off')).toBe(0);
   });
 
@@ -1184,13 +1211,14 @@ test.describe('folha de desligar', () => {
     await powerButton(page).click();
     const sheet = powerDialog(page);
     await expect(sheet).toBeVisible();
-    // Os tempos prontos são chips, na ordem do pedido; "Personalizar" abre o horário do dia.
+    await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
+    // Os tempos prontos são chips, na ordem do pedido; "Escolher horário" abre o horário do dia.
     await expect(sheet.locator('.chip')).toHaveText([
       '15 min',
       '30 min',
       '1 h',
       '2 h',
-      'Personalizar',
+      'Escolher horário',
     ]);
     await expect(powerButton(page).locator('.scheduled')).toHaveCount(0);
     await sheet.getByRole('button', { name: '30 min' }).click();
@@ -1215,7 +1243,7 @@ test.describe('folha de desligar', () => {
           ).length,
       )
       .toBe(2);
-    await sheet.getByRole('button', { name: 'Cancelar Agendamento' }).click();
+    await sheet.getByRole('button', { name: 'Cancelar agendamento' }).click();
     await expect(sheet).not.toContainText('Desliga às');
     await expect(powerButton(page).locator('.scheduled')).toHaveCount(0);
     expect(tv.count('/power/off')).toBe(0);
@@ -1235,12 +1263,13 @@ test.describe('folha de desligar', () => {
     await powerButton(page).click();
     const sheet = powerDialog(page);
     await expect(sheet).toBeVisible();
+    await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
     await sheet.getByRole('button', { name: '30 min' }).click();
     await sheet.getByRole('button', { name: /^Agendar para / }).click();
     const active = sheet.locator('.schedule-active');
     await expect(active.locator('> span').first()).toHaveText(/^Desliga às 08\/11\/2026, 00:20$/);
     await expect(active.locator('.left')).toHaveText('em 30 min');
-    await sheet.getByRole('button', { name: 'Cancelar Agendamento' }).click();
+    await sheet.getByRole('button', { name: 'Cancelar agendamento' }).click();
     await expect(sheet).not.toContainText('Desliga às');
     expect(tv.count('/power/off')).toBe(0);
   });
@@ -1263,7 +1292,8 @@ test.describe('folha de desligar', () => {
     await powerButton(page).click();
     const sheet = powerDialog(page);
     await expect(sheet).toBeVisible();
-    // O estado mais alto da folha: atalho escolhido, com a confirmação do horário na tela.
+    await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
+    // O estado mais alto da janela: atalho escolhido, com a confirmação do horário na tela.
     await sheet.getByRole('button', { name: '30 min' }).click();
     await expect(sheet.getByRole('button', { name: /^Agendar para/ })).toBeAttached();
     const off = sheet.getByRole('button', { name: 'Desligar', exact: true });
@@ -1312,7 +1342,10 @@ test.describe('folha de desligar', () => {
 
     // A saída: o pedido marca a folha como saindo no mesmo instante, e só então ela some (o teto é de segurança).
     const leaving = await page.evaluate(async () => {
-      document.querySelector<HTMLElement>('app-power-sheet dialog .close')!.click();
+      // Sem botão de fechar: o mesmo `cancel` que o navegador dispara no Esc ou no toque fora.
+      document
+        .querySelector('app-power-sheet dialog')!
+        .dispatchEvent(new Event('cancel', { cancelable: true }));
       let markedClosing = false;
       const start = performance.now();
       while (performance.now() - start < 3000) {
@@ -1344,7 +1377,10 @@ test.describe('folha de desligar', () => {
 
     // Sem saída animada: a folha nunca é marcada como saindo, e vai embora.
     const leaving = await page.evaluate(async () => {
-      document.querySelector<HTMLElement>('app-power-sheet dialog .close')!.click();
+      // Sem botão de fechar: o mesmo `cancel` que o navegador dispara no Esc ou no toque fora.
+      document
+        .querySelector('app-power-sheet dialog')!
+        .dispatchEvent(new Event('cancel', { cancelable: true }));
       let markedClosing = false;
       const start = performance.now();
       while (performance.now() - start < 3000) {
@@ -1835,6 +1871,8 @@ for (const size of [
       await openTv(page);
       const gaps = await headerGaps(page);
       expect(Math.abs(gaps.left - gaps.right)).toBeLessThanOrEqual(1);
+      // O ponto fica mais perto do desligar que na prévia (24 px): 16 px desenhados, e o lado esquerdo igual.
+      expect(Math.abs(gaps.right - 16), `ponto a ${gaps.right} px do desligar`).toBeLessThanOrEqual(1);
     });
   }
 }
