@@ -104,8 +104,10 @@ describe('TvMenu', () => {
     mount();
     // Uma Android com a grade cheia e só as Entradas declaradas: ainda cabem em Mais botões.
     expect(rows()).toContain('Mais botões');
-    // Uma Samsung de agente antigo só tem as Entradas, e elas já fecham a fileira da tela principal.
-    useTv(['tv.remote', 'tv.kind.samsung'], { kind: 'samsung' });
+    // As três teclas da TV escolhidas para a tela principal fecham uma fileira nova: nada sobra para Mais botões.
+    useTv(['tv.remote', 'tv.kind.android', 'tv.key.v3', 'tv.key.GUIDE', 'tv.key.INFO']);
+    TestBed.inject(TvPrefs).set({ extraKeys: ['INPUT', 'GUIDE', 'INFO'] });
+    fixture.detectChanges();
     expect(rows()).not.toContain('Mais botões');
   });
 

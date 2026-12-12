@@ -37,14 +37,15 @@ describe('MoreKeysPanel', () => {
   });
 
   it('lists the keys the TV has that the main screen does not show, by name', () => {
-    expect(names()).toEqual(['Guia', 'Reproduzir', 'Vermelho']);
-    expect(buttons()[2]!.querySelector('.swatch')?.getAttribute('data-color')).toBe('red');
-    expect(buttons()[1]!.querySelector('app-tv-icon')).not.toBeNull();
-    expect(buttons()[0]!.querySelector('.word')?.textContent).toBe('Guia');
+    // A grade de seis botões já fecha: nenhum extra vai para a tela principal, então a Fonte também fica aqui.
+    expect(names()).toEqual(['Entradas', 'Guia', 'Reproduzir', 'Vermelho']);
+    expect(buttons()[3]!.querySelector('.swatch')?.getAttribute('data-color')).toBe('red');
+    expect(buttons()[2]!.querySelector('app-tv-icon')).not.toBeNull();
+    expect(buttons()[1]!.querySelector('.word')?.textContent).toBe('Guia');
   });
 
   it('sends the key of the button that was tapped', () => {
-    buttons()[0]!.click();
+    buttons()[1]!.click();
     expect(store.sendKey).toHaveBeenCalledWith('GUIDE');
   });
 });

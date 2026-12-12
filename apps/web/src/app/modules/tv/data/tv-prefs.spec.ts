@@ -68,6 +68,8 @@ describe('TvPrefs', () => {
       showMedia: false,
       showChannel: false,
       vibration: false,
+      showNumbers: false,
+      showTouchpad: false,
       startPage: 'numbers',
       padSpeed: 'fast',
       pillLayout: 'row',
