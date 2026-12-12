@@ -54,14 +54,17 @@ export class BottomKeys {
 
   constructor() {
     let app: string | null | undefined;
+    let tvId: string | null | undefined;
     effect(() => {
       const current = this.store.state()?.app ?? null;
+      const currentTv = this.store.selectedTv()?.id ?? null;
       untracked(() => {
-        if (app !== undefined && current !== app) {
+        if ((app !== undefined && current !== app) || (tvId !== undefined && currentTv !== tvId)) {
           this.playing.set(true);
           this.muted.set(false);
         }
         app = current;
+        tvId = currentTv;
       });
     });
   }
