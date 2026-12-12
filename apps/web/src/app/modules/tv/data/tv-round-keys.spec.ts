@@ -27,27 +27,27 @@ describe('TvRoundKeys', () => {
     localStorage.clear();
   });
 
-  it('counts the fixed buttons: three, plus the Keyboard when the TV types, plus the four media keys', () => {
+  it('counts the fixed buttons: back, home and gear, plus the three media keys, on every TV', () => {
     useTv('android');
-    expect(keys().base()).toBe(8);
+    expect(keys().base()).toBe(6);
     prefs().set({ showMedia: false });
-    expect(keys().base()).toBe(4);
+    expect(keys().base()).toBe(3);
     useTv('samsung');
     expect(keys().base()).toBe(3);
     prefs().set({ showMedia: true });
-    expect(keys().base()).toBe(7);
+    expect(keys().base()).toBe(6);
   });
 
-  it('fills the single missing cell of a Samsung and leaves a full Android grid alone', () => {
+  it('leaves the six-key grid alone on both kinds of TV (mute and keyboard live above the pills)', () => {
     useTv('samsung');
-    expect(names(keys().shown())).toEqual(['INPUT']);
+    expect(keys().shown()).toEqual([]);
     useTv('android');
     expect(keys().shown()).toEqual([]);
   });
 
   it('sends what is not on the main screen to "Mais botões"', () => {
     useTv('samsung');
-    expect(names(keys().more())).toEqual(['GUIDE', 'INFO', 'TOOLS', 'RED', 'BLUE']);
+    expect(names(keys().more())).toEqual(['INPUT', 'GUIDE', 'INFO', 'TOOLS', 'RED', 'BLUE']);
     useTv('android');
     expect(names(keys().more())).toEqual(['INPUT', 'GUIDE', 'INFO', 'TOOLS', 'RED', 'BLUE']);
   });
@@ -55,11 +55,11 @@ describe('TvRoundKeys', () => {
   it('chooses an extra and lets the grid complete itself around it', () => {
     useTv('samsung');
     keys().toggle('BLUE');
-    // Sete fixos mais um escolhido já fecham a fileira: o preenchimento automático (a Fonte) sai do lugar dele.
-    expect(names(keys().shown())).toEqual(['BLUE']);
+    // Seis fixos mais um escolhido abrem uma fileira: os mais importantes da TV a fecham.
+    expect(names(keys().shown())).toEqual(['BLUE', 'INPUT', 'GUIDE']);
     expect(keys().chosen()).toEqual(['BLUE']);
     keys().toggle('RED');
-    expect(names(keys().shown())).toEqual(['BLUE', 'RED', 'INPUT', 'GUIDE', 'INFO']);
+    expect(names(keys().shown())).toEqual(['BLUE', 'RED', 'INPUT']);
     expect((keys().base() + keys().shown().length) % keys().columns()).toBe(0);
   });
 
@@ -69,7 +69,7 @@ describe('TvRoundKeys', () => {
     keys().toggle('BLUE');
     expect(keys().chosen()).toEqual([]);
     expect(prefs().extraKeys()).toBeNull();
-    expect(names(keys().shown())).toEqual(['INPUT']);
+    expect(keys().shown()).toEqual([]);
   });
 
   it('ignora escolhas de teclas que a TV atual não declara, inclusive no limite da grade', () => {
@@ -81,14 +81,9 @@ describe('TvRoundKeys', () => {
   });
 
   it('refuses a choice the grid could not complete, and one past the main screen limit', () => {
-    useTv(
-      'samsung',
-      ['INPUT', 'GUIDE', 'INFO', 'RED'].map((key) => `tv.key.${key}`),
-    );
-    // Só quatro teclas: duas escolhas (nove) pediriam mais três, e a TV tem duas.
-    keys().toggle('RED');
-    expect(keys().canToggle('GUIDE')).toBe(false);
-    expect(keys().canToggle('RED')).toBe(true);
+    useTv('samsung', ['tv.key.RED']);
+    // Só o vermelho (e a Fonte, que a Samsung sempre tem): uma escolha (sete) pediria mais duas para fechar a fileira.
+    expect(keys().canToggle('RED')).toBe(false);
 
     useTv(
       'android',
@@ -99,20 +94,20 @@ describe('TvRoundKeys', () => {
     prefs().set({
       extraKeys: ['INPUT', 'GUIDE', 'INFO', 'TOOLS', 'RED', 'BLUE', 'GREEN', 'YELLOW'],
     });
-    expect(keys().shown()).toHaveLength(MAIN_EXTRAS_MAX);
+    expect(keys().chosen()).toHaveLength(MAIN_EXTRAS_MAX);
     expect(keys().canToggle('EXIT')).toBe(false);
     expect(keys().canToggle('GUIDE')).toBe(true);
   });
 
-  it('follows the options that change the columns', () => {
+  it('keeps three columns whatever the size, the pill layout or the media keys', () => {
     useTv('android');
-    expect(keys().columns()).toBe(4);
+    expect(keys().columns()).toBe(3);
     prefs().set({ buttonSize: 'large' });
     expect(keys().columns()).toBe(3);
     prefs().set({ pillLayout: 'row' });
-    expect(keys().columns()).toBe(4);
+    expect(keys().columns()).toBe(3);
     prefs().set({ showMedia: false });
-    expect(keys().columns()).toBe(4);
+    expect(keys().columns()).toBe(3);
   });
 
   it('never leaves an empty cell, whatever the agent declares and the person picks', () => {
@@ -139,10 +134,10 @@ describe('TvRoundKeys', () => {
     }
   });
 
-  it('keeps a Samsung from an old agent complete in the large size (only the Input is known)', () => {
+  it('keeps a Samsung from an old agent complete in the large size with no extras', () => {
     useTv('samsung', []);
     prefs().set({ buttonSize: 'large' });
-    expect(names(keys().shown())).toEqual(['INPUT']);
-    expect(keys().gridColumns()).toBe(2);
+    expect(keys().shown()).toEqual([]);
+    expect(keys().gridColumns()).toBe(3);
   });
 });
