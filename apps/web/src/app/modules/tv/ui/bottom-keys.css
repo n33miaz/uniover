@@ -448,6 +448,10 @@ button:disabled,
     grid-row: 2;
     align-self: start;
   }
+  /* Deitado e baixo, a fileira do mudo e do Teclado também cabe: os redondos descem até 48 px. */
+  .bottom[data-pills='row'] {
+    --tv-round: calc(var(--key-scale) * clamp(48px, 12dvh, 84px));
+  }
 }
 
 /*
