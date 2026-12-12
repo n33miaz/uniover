@@ -394,7 +394,7 @@ export class TvStore {
         case 'tv-waking':
           return $localize`:@@tv.reason.waking:TV ligando… Os botões já funcionam e esperam a TV responder.`;
         case 'tv-unreachable':
-          return $localize`:@@tv.reason.tv-unreachable:O PC não alcança a TV. Veja se ela e o roteador estão ligados; se a TV foi para outro Wi-Fi, escolha na TV a rede do PC.`;
+          return $localize`:@@tv.reason.tv-unreachable:Não alcançamos a TV`;
         default:
           return null;
       }
