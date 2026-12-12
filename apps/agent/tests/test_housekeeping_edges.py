@@ -320,15 +320,21 @@ def test_a_root_that_cannot_be_listed_still_returns_the_folders_created(
 # ---- versões preparadas: ponteiro e variável de ambiente ----
 
 
+@pytest.mark.parametrize("kind", ["blank", "app-root", "loose-name", "staging"])
 def test_a_blank_or_unrelated_running_dir_protects_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    value = {
+        "blank": "",
+        "app-root": str(tmp_path / "app"),
+        "loose-name": "nome-solto",
+        "staging": str(tmp_path / "app.staging"),
+    }[kind]
     current = make_slot(tmp_path, NEW)
     pointer.switch_to(tmp_path, current)
     stale = make_slot(tmp_path, OLDER)
-    for value in ("", str(tmp_path / "app"), "nome-solto", str(tmp_path / "app.staging")):
-        monkeypatch.setenv("UNIOVER_APP_DIR", value)
-        housekeeping._prune_versions(tmp_path)  # não pode estourar com nenhum valor
+    monkeypatch.setenv("UNIOVER_APP_DIR", value)
+    housekeeping._prune_versions(tmp_path)  # não pode estourar com nenhum valor
     assert not stale.app.exists()
     assert current.app.exists()
 
