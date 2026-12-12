@@ -77,6 +77,29 @@ def test_frame_rejects_non_object_json() -> None:
         read_message(_reader(HEADER.pack(len(raw), 0) + raw))
 
 
+def test_frame_decodes_raw_utf8_and_ascii_escaped() -> None:
+    raw = '{"op":"state","name":"á"}'.encode()
+    header, _ = read_message(_reader(HEADER.pack(len(raw), 0) + raw))
+    assert header["name"] == "á"
+    escaped = b'{"op":"state","name":"\\u00e1"}'
+    header, _ = read_message(_reader(HEADER.pack(len(escaped), 0) + escaped))
+    assert header["name"] == "á"
+
+
+def test_frame_rejects_bad_utf8_and_deep_nesting() -> None:
+    bad = b'{"op":"\xff"}'
+    with pytest.raises(ProtocolError):
+        read_message(_reader(HEADER.pack(len(bad), 0) + bad))
+    deep = b"[" * 20_000 + b"]" * 20_000
+    with pytest.raises(ProtocolError):
+        read_message(_reader(HEADER.pack(len(deep), 0) + deep), max_json=len(deep))
+
+
+def test_hello_rejects_whitespace_secret_of_right_length() -> None:
+    with pytest.raises(ProtocolError):
+        parse_request({"op": "hello", "v": PROTOCOL_VERSION, "secret": " " * (SECRET_BYTES * 2)})
+
+
 def test_frame_truncated_is_eof() -> None:
     data = encode_message({"op": "state"})[:-1]
     with pytest.raises(EOFError):
