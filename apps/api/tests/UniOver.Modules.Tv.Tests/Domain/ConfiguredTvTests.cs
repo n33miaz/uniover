@@ -27,6 +27,72 @@ public class ConfiguredTvTests
     }
 
     [Fact]
+    public void FirstBrandKeepsAModelReportedBeforeIt_InEitherOrder()
+    {
+        var modelFirst = ConfiguredTv.CreateDefault(null, "pc-tv", Admin, Now);
+        modelFirst.SetHardware(null, "S65A", []);
+        modelFirst.SetHardware("TCL", null, []);
+        (modelFirst.Brand, modelFirst.Model, modelFirst.Name).Should().Be(("TCL", "S65A", "TCL"));
+
+        var brandFirst = ConfiguredTv.CreateDefault(null, "pc-tv", Admin, Now);
+        brandFirst.SetHardware("TCL", null, []);
+        brandFirst.SetHardware(null, "S65A", []);
+        (brandFirst.Brand, brandFirst.Model, brandFirst.Name).Should().Be(("TCL", "S65A", "TCL"));
+    }
+
+    [Fact]
+    public void ADifferentBrandForgetsTheModelOfTheFormerOne()
+    {
+        var tv = ConfiguredTv.CreateDefault(null, "pc-tv", Admin, Now);
+        tv.SetHardware("TCL", "S65A", []);
+        tv.SetHardware("Samsung", null, []);
+        (tv.Brand, tv.Model, tv.StandardName).Should().Be(("Samsung", null, "Samsung"));
+    }
+
+    [Fact]
+    public void RebindingToAnotherComputerForgetsTheObservedHardwareButKeepsTheNickname()
+    {
+        var unnamed = ConfiguredTv.CreateDefault(null, "pc-tcl", Admin, Now);
+        unnamed.SetHardware("TCL", "S65A", []);
+        unnamed.Rebind("pc-samsung", null, Admin, Now).Should().BeTrue();
+        (unnamed.Brand, unnamed.Model, unnamed.StandardName, unnamed.Name).Should().Be((null, null, ConfiguredTv.DefaultName, ConfiguredTv.DefaultName));
+        unnamed.SetHardware(null, "Q60", []);
+        (unnamed.Brand, unnamed.Model, unnamed.Name).Should().Be((null, "Q60", ConfiguredTv.DefaultName));
+
+        var named = ConfiguredTv.CreateDefault("Den", "pc-tcl", Admin, Now);
+        named.SetHardware("TCL", "S65A", []);
+        named.Rebind("pc-samsung", null, Admin, Now);
+        (named.Brand, named.Model, named.Nickname, named.Name).Should().Be((null, null, "Den", "Den"));
+    }
+
+    [Fact]
+    public void RenamingWithoutChangingTheComputerKeepsTheObservedHardware()
+    {
+        var tv = ConfiguredTv.CreateDefault(null, "pc-tcl", Admin, Now);
+        tv.SetHardware("TCL", "S65A", []);
+        tv.Rebind("pc-tcl", "Den", Admin, Now);
+        (tv.Brand, tv.Model, tv.StandardName, tv.Name).Should().Be(("TCL", "S65A", "TCL", "Den"));
+    }
+
+    [Theory]
+    [InlineData(40, true)]
+    [InlineData(41, false)]
+    public void HardwareBrandLimitCountsCodePointsLikeTheContract(int count, bool accepted)
+    {
+        var brand = string.Concat(Enumerable.Repeat("\U00020000", count));
+        ConfiguredTv.CleanHardwareLabel(brand, ConfiguredTv.BrandMax).Should().Be(accepted ? brand : null);
+    }
+
+    [Theory]
+    [InlineData(80, true)]
+    [InlineData(81, false)]
+    public void HardwareModelLimitCountsCodePointsLikeTheContract(int count, bool accepted)
+    {
+        var model = string.Concat(Enumerable.Repeat("\U00020000", count));
+        ConfiguredTv.CleanHardwareLabel(model, ConfiguredTv.ModelMax).Should().Be(accepted ? model : null);
+    }
+
+    [Fact]
     public void CreateDefault_IsTheDefaultTv_WithTheAdministratorAndTheTime()
     {
         var tv = ConfiguredTv.CreateDefault("  TV da sala  ", "pc-casa", Admin, Now);
