@@ -35,7 +35,8 @@ interface Choice<T extends string> {
 
 /**
  * Folha "Personalizar": o apelido da TV, o tamanho dos botões, a disposição das pílulas de volume e canal, que grupos
- * de teclas aparecem, os botões extras da tela principal, a volta das sugestões de atalhos dispensadas, a vibração, a página com que o palco abre e a sensibilidade do touchpad. Sobe de baixo como a de
+ * de teclas aparecem, os botões extras da tela principal, a volta das sugestões de atalhos dispensadas, a vibração, as páginas do palco (teclado numérico e touchpad, desligadas de início e só deste aparelho), a página com
+ * que o palco abre e a sensibilidade do touchpad (as duas últimas só com as páginas ligadas). Sobe de baixo como a de
  * desligar. Cada mudança vale na hora. O dono grava a base comum; a convidada guarda ajustes pessoais nesta TV.
  * Por isso não há "Aplicar", só "Concluir".
  */
@@ -78,12 +79,25 @@ export class CustomizeSheet {
     { value: 'sides', label: $localize`:@@tv.custom.layout.sides:Nas laterais` },
     { value: 'row', label: $localize`:@@tv.custom.layout.row:Em fileira, acima` },
   ];
-  protected readonly pages: readonly Choice<TvStartPage>[] = [
+  private readonly allPages: readonly Choice<TvStartPage>[] = [
     { value: 'directions', label: $localize`:@@tv.custom.page.directions:Direções` },
     { value: 'numbers', label: $localize`:@@tv.custom.page.numbers:Números` },
     { value: 'touchpad', label: $localize`:@@tv.custom.page.touchpad:Touchpad` },
     { value: 'last', label: $localize`:@@tv.custom.page.last:Última usada` },
   ];
+  /** As escolhas da página inicial: só as páginas ligadas (as direções e "última usada" sempre). */
+  protected readonly pages = computed(() =>
+    this.allPages.filter(
+      (page) =>
+        (page.value !== 'numbers' || this.prefs.showNumbers()) &&
+        (page.value !== 'touchpad' || this.prefs.showTouchpad()),
+    ),
+  );
+  /** A página inicial marcada: uma página desligada abre nas direções, e é isso que a folha mostra. */
+  protected readonly startPage = computed<TvStartPage>(() => {
+    const start = this.prefs.startPage();
+    return this.pages().some((page) => page.value === start) ? start : 'directions';
+  });
   /** Os sete níveis da sensibilidade do touchpad, do 1 (mais lento) ao 7 (mais rápido); o 4 é o de sempre. */
   protected readonly speedLevels = TV_PAD_SPEEDS.length;
   protected readonly speedLevel = computed(() => TV_PAD_SPEEDS.indexOf(this.prefs.padSpeed()) + 1);
