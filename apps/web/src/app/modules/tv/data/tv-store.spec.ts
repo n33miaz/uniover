@@ -532,7 +532,7 @@ describe('TvStore', () => {
       expect(store.status()).toBe('tv-unreachable');
       expect(store.lastKnownStatus()).toBe('tv-unreachable');
       expect(store.canSend()).toBe(true);
-      expect(store.disabledReason()).toContain('O PC não alcança a TV');
+      expect(store.disabledReason()).toBe('Não alcançamos a TV');
       emit('tv.state', hot);
       expect(store.status()).toBe('hot');
       expect(store.disabledReason()).toBeNull();
