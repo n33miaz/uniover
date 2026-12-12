@@ -4,13 +4,12 @@
     <h2 id="tv-edit-title" tabindex="-1" autofocus>{{ title() }}</h2>
 
     <div class="ui-field">
-      <label for="tv-edit-name" i18n="@@settings.system.tv.sheet.name">Nome</label>
+      <label for="tv-edit-name" i18n="@@settings.system.tv.sheet.nickname">Apelido (opcional)</label>
       <input
         class="ui-input"
         id="tv-edit-name"
         type="text"
         autocomplete="off"
-        required
         [attr.maxlength]="maxName"
         [value]="name()"
         (input)="setName($event)"

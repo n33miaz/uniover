@@ -1,0 +1,41 @@
+import { availableTv, TvSummary } from './tv-types';
+
+/** Separa a marca do que a distingue quando duas TVs disponíveis têm a mesma marca e nenhum apelido. */
+export const TV_NAME_SEPARATOR = ' · ';
+
+/**
+ * O nome curto de uma TV, o que aparece em negrito no topo e na lista de TVs: o apelido, se houver; senão a marca. Só
+ * quando outra TV disponível (sem apelido) tem a mesma marca entra um complemento curto: o modelo, ou o nome padrão
+ * (`TCL 2`) quando nem o modelo as separa. Uma API anterior aos nomes padrão (sem `standardName`) mantém o nome livre.
+ */
+export function tvShortName(tv: TvSummary, choices: readonly TvSummary[]): string {
+  const nickname = tv.nickname?.trim();
+  if (nickname) return nickname;
+  const brand = tv.brand?.trim();
+  if (tv.standardName === undefined || !brand) return tv.name.trim();
+  const twins = choices.filter(
+    (other) => other.id !== tv.id && availableTv(other) && !other.nickname?.trim() && other.brand?.trim() === brand,
+  );
+  if (twins.length === 0) return brand;
+  const model = tv.model?.trim();
+  if (model && twins.every((other) => other.model?.trim() !== model)) return `${brand}${TV_NAME_SEPARATOR}${model}`;
+  return tv.standardName;
+}
+
+/**
+ * O nome do topo do controle para a TV escolhida (vazio quando não há o que mostrar e vale o nome de fábrica). Com a
+ * API anterior aos nomes padrão, o nome livre só aparece quando há mais de uma TV, como sempre foi.
+ */
+export function tvTitle(tv: TvSummary | null, choices: readonly TvSummary[]): string {
+  if (!tv) return '';
+  if (tv.standardName === undefined) return choices.length > 1 ? tv.name.trim() : '';
+  return tvShortName(tv, choices);
+}
+
+/** Marca e modelo numa linha, para os detalhes da TV na lista (vazio quando a TV ainda não se identificou). */
+export function tvHardware(tv: TvSummary): string {
+  return [tv.brand, tv.model]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(' ');
+}

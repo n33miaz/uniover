@@ -2,6 +2,26 @@
   display: block;
 }
 
+/* "Conectar nova TV": a largura toda, logo abaixo da lista. */
+.add {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.add app-tv-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Marca e modelo em tom de texto (o estado, abaixo, fica no tom secundário de sempre). */
+.detail {
+  color: var(--a-ink);
+}
+
 /* O ponto de estado e o visto da TV em uso, à direita; o visto reserva o lugar para os pontos ficarem em coluna. */
 .end {
   display: inline-flex;

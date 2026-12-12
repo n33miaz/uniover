@@ -9,7 +9,13 @@
       >
         <span class="ui-tile"><app-tv-icon name="tv" /></span>
         <span class="ui-row-text">
-          <span class="ui-row-title">{{ tv.name }}</span>
+          <strong class="ui-row-title">{{ label(tv) }}</strong>
+          @if (hardware(tv); as details) {
+            <span class="ui-row-sub detail">{{ details }}</span>
+          }
+          @if (standardName(tv); as standard) {
+            <span class="ui-row-sub" i18n="@@tv.switcher.standard">Nome padrão: {{ standard }}</span>
+          }
           <span class="ui-row-sub">{{ stateText(tv) }}</span>
         </span>
         <span class="end">
@@ -21,3 +27,6 @@
     </li>
   }
 </ul>
+<a class="ui-btn primary add" routerLink="/conectar"
+  ><app-tv-icon name="plus" /><span i18n="@@tv.switcher.connect">Conectar nova TV</span></a
+>

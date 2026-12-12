@@ -82,6 +82,7 @@ export type TvConfigSource = 'saved' | 'none';
  * anunciou ao conectar.
  */
 export interface TvItem {
+  readonly nickname?: string | null;
   readonly id: string;
   readonly name: string;
   readonly isDefault: boolean;
@@ -282,6 +283,9 @@ function readTv(value: unknown): TvItem | null {
   return {
     id: dto['id'],
     name: dto['name'],
+    ...(typeof dto['standardName'] === 'string' && {
+      nickname: typeof dto['nickname'] === 'string' ? dto['nickname'] : null,
+    }),
     isDefault: dto['isDefault'] === true,
     agentSlug: typeof dto['agentSlug'] === 'string' ? dto['agentSlug'] : null,
     kind: dto['kind'] === 'android' || dto['kind'] === 'samsung' ? dto['kind'] : null,

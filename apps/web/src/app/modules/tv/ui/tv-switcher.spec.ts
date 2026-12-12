@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { TvSwitcher } from './tv-switcher';
@@ -10,15 +11,16 @@ describe('TvSwitcher', () => {
   let picked: string[];
 
   const CASA = makeTv('casa', { name: 'Casa', isDefault: true });
-  const AMIGO = makeTv('amigo', { name: 'Raphael', online: false, kind: 'samsung' });
+  const AMIGO = makeTv('amigo', { name: 'Quarto', kind: 'samsung' });
+  const OFFLINE = makeTv('offline', { name: 'Offline', online: false });
 
   const rows = () => [...root.querySelectorAll<HTMLButtonElement>('button.ui-row')];
   const titles = () => rows().map((row) => row.querySelector('.ui-row-title')?.textContent?.trim());
 
   const mount = () => {
     store = createFakeTvStore();
-    store.tvs.set([CASA, AMIGO]);
-    TestBed.configureTestingModule({ providers: [{ provide: TvStore, useValue: store }] });
+    store.tvs.set([CASA, AMIGO, OFFLINE]);
+    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: TvStore, useValue: store }] });
     fixture = TestBed.createComponent(TvSwitcher);
     picked = [];
     fixture.componentInstance.pick.subscribe((id) => picked.push(id));
@@ -28,7 +30,7 @@ describe('TvSwitcher', () => {
 
   it('lists the TVs the account sees and renews the list when it opens', () => {
     mount();
-    expect(titles()).toEqual(['Casa', 'Raphael']);
+    expect(titles()).toEqual(['Casa', 'Quarto']);
     expect(store.refreshTvs).toHaveBeenCalledTimes(1);
   });
 
@@ -43,7 +45,7 @@ describe('TvSwitcher', () => {
   it('says the state in words (the dot is only a drawing) and has a dot for each TV', () => {
     mount();
     const subs = rows().map((row) => row.querySelector('.ui-row-sub')?.textContent?.trim());
-    expect(subs).toEqual(['conectada', 'computador desligado']);
+    expect(subs).toEqual(['conectada', 'conectada']);
     expect(root.querySelectorAll('app-status-dot')).toHaveLength(2);
     expect(root.querySelector('app-status-dot svg')?.getAttribute('aria-hidden')).toBe('true');
   });
@@ -55,11 +57,53 @@ describe('TvSwitcher', () => {
     expect(picked).toEqual(['amigo', 'casa']);
   });
 
+  it('shows the nickname in bold, then brand and model, the standard name and the connection', () => {
+    mount();
+    store.tvs.set([
+      { ...CASA, nickname: 'Sala', brand: 'TCL', model: 'S65A', standardName: 'TCL 2', link: 'tv_standby' },
+      { ...AMIGO, link: 'tv_unresponsive' },
+    ]);
+    fixture.detectChanges();
+    expect(titles()).toEqual(['Sala']);
+    const row = rows()[0];
+    expect(row.querySelector('strong')?.textContent?.trim()).toBe('Sala');
+    for (const detail of ['TCL S65A', 'Nome padrão: TCL 2', 'TV em standby']) {
+      expect(row.textContent).toContain(detail);
+    }
+  });
+
+  it('names a TV by its brand and adds the model only while another available TV shares the brand', () => {
+    mount();
+    const samsung = { brand: 'Samsung', nickname: null, link: null };
+    store.tvs.set([
+      { ...CASA, ...samsung, model: 'QN55Q60D', standardName: 'Samsung' },
+      { ...AMIGO, ...samsung, model: 'QN43LS03D', standardName: 'Samsung 2' },
+    ]);
+    fixture.detectChanges();
+    expect(titles()).toEqual(['Samsung · QN55Q60D', 'Samsung · QN43LS03D']);
+    expect(rows()[0].textContent).not.toContain('Nome padrão');
+    expect(rows()[1].textContent).toContain('Nome padrão: Samsung 2');
+    store.tvs.set([{ ...CASA, ...samsung, model: 'QN55Q60D', standardName: 'Samsung' }]);
+    fixture.detectChanges();
+    expect(titles()).toEqual(['Samsung']);
+  });
+
+  it('keeps the TV in use in the list even while it cannot be reached', () => {
+    mount();
+    store.selectTv('offline');
+    fixture.detectChanges();
+    expect(titles()).toEqual(['Casa', 'Quarto', 'Offline']);
+    expect(rows()[2].textContent).toContain('computador desligado');
+  });
+
   it('shows nothing while the list has not arrived', () => {
     store = createFakeTvStore();
-    TestBed.configureTestingModule({ providers: [{ provide: TvStore, useValue: store }] });
+    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: TvStore, useValue: store }] });
     fixture = TestBed.createComponent(TvSwitcher);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('button.ui-row')).toHaveLength(0);
+    const link = fixture.nativeElement.querySelector('a');
+    expect(link?.textContent.trim()).toBe('Conectar nova TV');
+    expect(link?.getAttribute('href')).toBe('/conectar');
   });
 });
