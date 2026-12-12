@@ -22,6 +22,10 @@
   color: var(--a-ink);
 }
 
+.ui-row-sub {
+  overflow-wrap: anywhere;
+}
+
 /* O ponto de estado e o visto da TV em uso, à direita; o visto reserva o lugar para os pontos ficarem em coluna. */
 .end {
   display: inline-flex;

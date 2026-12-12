@@ -38,9 +38,12 @@ import {
 
 /** Tamanho máximo do nome da TV, o mesmo da API. */
 const NAME_MAX = 60;
+const LEGACY_DEFAULT_TV_NAME = 'TV';
 
 function editableNickname(tv: TvItem | null): string {
-  return tv?.nickname === undefined ? (tv?.name ?? '') : (tv.nickname ?? '');
+  if (!tv) return '';
+  if (tv.nickname !== undefined) return tv.nickname ?? '';
+  return tv.name === LEGACY_DEFAULT_TV_NAME ? '' : tv.name;
 }
 /** Anunciada pelo agente que fecha os outros apps no Modo Foco; sem ela o campo nem é enviado. */
 const FOCUS_CLOSES_CAPABILITY = 'tv.focus-closes-background.v1';
@@ -225,9 +228,17 @@ export class TvEditSheet implements OnInit {
       : $localize`:@@settings.system.tv.sheet.members-hint:Só quem estiver marcado vê esta TV.`,
   );
 
-  private readonly nameChanged = computed(
-    () => this.name().trim() !== editableNickname(this.current()),
-  );
+  private readonly nameUpdate = computed(() => {
+    const tv = this.current();
+    if (!tv) return undefined;
+    const name = this.name().trim();
+    if (tv.nickname === undefined) {
+      // The legacy API stores the display name and requires a nonblank replacement.
+      const legacyName = name || LEGACY_DEFAULT_TV_NAME;
+      return legacyName === tv.name ? undefined : legacyName;
+    }
+    return name === (tv.nickname ?? '') ? undefined : name;
+  });
   private readonly agentChanged = computed(
     () => this.agent() !== null && this.agent() !== this.current()?.agentSlug,
   );
@@ -270,7 +281,7 @@ export class TvEditSheet implements OnInit {
     if (name.length > NAME_MAX) return false;
     if (this.creating()) return this.agent() !== null;
     return (
-      this.nameChanged() ||
+      this.nameUpdate() !== undefined ||
       this.agentChanged() ||
       this.closeBackgroundChanged() ||
       this.maintenanceChanged() ||
@@ -326,7 +337,7 @@ export class TvEditSheet implements OnInit {
     }
   }
 
-  /** Escolher uma TV achada escolhe o computador que a achou e, com o nome em branco, usa o nome dela. */
+  /** Select the computer that discovered the TV. */
   protected pickNearby(row: NearbyRow): void {
     this.agent.set(row.slug);
   }
@@ -497,6 +508,7 @@ export class TvEditSheet implements OnInit {
     let step: Step = this.creating() ? 'create' : 'update';
     try {
       let tv = this.current();
+      const nameUpdate = this.nameUpdate();
       if (!tv) {
         tv = await this.api.createTv(this.agent()!, this.name().trim());
         this.dirty = true;
@@ -504,7 +516,7 @@ export class TvEditSheet implements OnInit {
         // Uma TV nova não tem ninguém: o que estiver marcado agora ainda é só rascunho.
         this.savedMembers.set([]);
       } else if (
-        this.nameChanged() ||
+        nameUpdate !== undefined ||
         this.agentChanged() ||
         this.closeBackgroundChanged() ||
         this.maintenanceChanged() ||
@@ -512,7 +524,7 @@ export class TvEditSheet implements OnInit {
         this.catalogChanged()
       ) {
         tv = await this.api.updateTv(tv.id, {
-          ...(this.nameChanged() ? { name: this.name().trim() } : {}),
+          ...(nameUpdate !== undefined ? { name: nameUpdate } : {}),
           ...(this.agentChanged() ? { agentSlug: this.agent()! } : {}),
           ...(this.closeBackgroundChanged()
             ? { allowBackgroundAppClosing: this.closeBackground() }

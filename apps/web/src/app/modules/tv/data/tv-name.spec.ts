@@ -32,6 +32,19 @@ describe('tv names', () => {
     expect(tvShortName(second, [first, second])).toBe('TCL 2');
   });
 
+  it('disambiguates brands with different casing and preserves the displayed spelling', () => {
+    const first = tcl('a');
+    const second = tcl('b', { brand: ' tcl ', model: ' C645 ', standardName: 'TCL 2' });
+    expect(tvShortName(first, [first, second])).toBe('TCL · S65A');
+    expect(tvTitle(second, [first, second])).toBe('tcl · C645');
+  });
+
+  it('uses the standard name when models differ only in casing and whitespace', () => {
+    const first = tcl('a');
+    const second = tcl('b', { model: ' s65a ', standardName: 'TCL 2' });
+    expect(tvShortName(second, [first, second])).toBe('TCL 2');
+  });
+
   it('keeps the free name of a TV that has not identified itself yet', () => {
     const tv = makeTv('a', { name: 'TV', standardName: 'TV', nickname: null });
     expect(tvShortName(tv, [tv])).toBe('TV');

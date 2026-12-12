@@ -13,12 +13,20 @@ export function tvShortName(tv: TvSummary, choices: readonly TvSummary[]): strin
   if (nickname) return nickname;
   const brand = tv.brand?.trim();
   if (tv.standardName === undefined || !brand) return tv.name.trim();
+  const brandKey = brand.toLowerCase();
   const twins = choices.filter(
-    (other) => other.id !== tv.id && availableTv(other) && !other.nickname?.trim() && other.brand?.trim() === brand,
+    (other) =>
+      other.id !== tv.id &&
+      availableTv(other) &&
+      !other.nickname?.trim() &&
+      other.brand?.trim().toLowerCase() === brandKey,
   );
   if (twins.length === 0) return brand;
   const model = tv.model?.trim();
-  if (model && twins.every((other) => other.model?.trim() !== model)) return `${brand}${TV_NAME_SEPARATOR}${model}`;
+  const modelKey = model?.toLowerCase();
+  if (model && twins.every((other) => other.model?.trim().toLowerCase() !== modelKey)) {
+    return `${brand}${TV_NAME_SEPARATOR}${model}`;
+  }
   return tv.standardName;
 }
 
