@@ -66,6 +66,12 @@ export interface TvPrefsValue {
   readonly showMedia: boolean;
   readonly showChannel: boolean;
   readonly vibration: boolean;
+  /**
+   * As páginas do palco além das direções: o teclado numérico e o touchpad. Desligadas de início; como a vibração, são
+   * da pessoa neste aparelho e nunca entram na disposição comum (a API da disposição recusa campos que não conhece).
+   */
+  readonly showNumbers: boolean;
+  readonly showTouchpad: boolean;
   readonly startPage: TvStartPage;
   readonly padSpeed: TvPadSpeed;
   /** Ausente nas escolhas guardadas antes de existir: lê-se como `sides`, a disposição que sempre foi. */
@@ -79,8 +85,12 @@ export interface TvPrefsValue {
   readonly dismissedSuggestions: readonly string[];
 }
 
-/** Documento comum; a vibração continua vinculada à pessoa e ao aparelho. */
-export type TvLayoutValue = Omit<TvPrefsValue, 'vibration'>;
+/** As escolhas que ficam com a pessoa e o aparelho, fora do documento comum da disposição. */
+export const TV_PERSONAL_KEYS = ['vibration', 'showNumbers', 'showTouchpad'] as const;
+type TvPersonalKey = (typeof TV_PERSONAL_KEYS)[number];
+
+/** Documento comum; a vibração e as páginas do palco continuam vinculadas à pessoa e ao aparelho. */
+export type TvLayoutValue = Omit<TvPrefsValue, TvPersonalKey>;
 
 export function tvLayoutCacheKey(tvId: string): string {
   return `uniover.tv.layout.v1.${encodeURIComponent(tvId)}`;
@@ -114,6 +124,8 @@ export const TV_PREFS_DEFAULTS: TvPrefsValue = {
   showMedia: true,
   showChannel: true,
   vibration: true,
+  showNumbers: false,
+  showTouchpad: false,
   // A última vista na aba é o que o controle sempre fez; quem quer outra página fixa escolhe.
   startPage: 'last',
   padSpeed: 'normal',
@@ -164,6 +176,8 @@ function parsePrefs(raw: unknown): TvPrefsValue {
     showMedia: flag(stored['showMedia'], defaults.showMedia),
     showChannel: flag(stored['showChannel'], defaults.showChannel),
     vibration: flag(stored['vibration'], defaults.vibration),
+    showNumbers: flag(stored['showNumbers'], defaults.showNumbers),
+    showTouchpad: flag(stored['showTouchpad'], defaults.showTouchpad),
     startPage: oneOf(stored['startPage'], TV_START_PAGES, defaults.startPage),
     padSpeed: oneOf(stored['padSpeed'], TV_PAD_SPEEDS, defaults.padSpeed),
     pillLayout: oneOf(stored['pillLayout'], TV_PILL_LAYOUTS, defaults.pillLayout),
@@ -238,7 +252,7 @@ export class TvPrefs {
     return parsePrefs({
       ...TV_PREFS_DEFAULTS,
       ...base,
-      ...(role === 'guest' ? personal : { vibration: personal.vibration }),
+      ...(role === 'guest' ? personal : personalOnly(personal)),
     });
   });
   private writes: Promise<void> = Promise.resolve();
@@ -276,6 +290,8 @@ export class TvPrefs {
   readonly showMedia = computed(() => this.value().showMedia);
   readonly showChannel = computed(() => this.value().showChannel);
   readonly vibration = computed(() => this.value().vibration);
+  readonly showNumbers = computed(() => this.value().showNumbers);
+  readonly showTouchpad = computed(() => this.value().showTouchpad);
   readonly startPage = computed(() => this.value().startPage);
   readonly padSpeed = computed(() => this.value().padSpeed);
   readonly pillLayout = computed(() => this.value().pillLayout);
@@ -323,8 +339,8 @@ export class TvPrefs {
     if (changed) this.revisions.set(serverId, (this.revisions.get(serverId) ?? 0) + 1);
     this.base.set(layout);
     this.writeBase(serverId, layout);
-    if (next.vibration !== current.vibration) {
-      const personal = { ...this.personal(), vibration: next.vibration };
+    if (TV_PERSONAL_KEYS.some((key) => next[key] !== current[key])) {
+      const personal = { ...this.personal(), ...personalOnly(next) };
       this.personal.set(personal);
       this.writePersonal(accountId, tvId, personal);
     }
@@ -505,10 +521,19 @@ function sameAsDefaults(value: TvPrefsValue): boolean {
     value.showMedia === defaults.showMedia &&
     value.showChannel === defaults.showChannel &&
     value.vibration === defaults.vibration &&
+    value.showNumbers === defaults.showNumbers &&
+    value.showTouchpad === defaults.showTouchpad &&
     value.startPage === defaults.startPage &&
     value.padSpeed === defaults.padSpeed &&
     value.pillLayout === defaults.pillLayout &&
     value.extraKeys === null &&
     value.dismissedSuggestions.length === 0
   );
+}
+
+/** As escolhas pessoais presentes em `value` (as ausentes seguem ausentes, e a disposição comum as completa). */
+function personalOnly(value: Partial<TvPrefsValue>): Partial<TvPrefsValue> {
+  return Object.fromEntries(
+    TV_PERSONAL_KEYS.filter((key) => value[key] !== undefined).map((key) => [key, value[key]]),
+  ) as Partial<TvPrefsValue>;
 }

@@ -33,7 +33,7 @@ export const DEFAULT_PAGER_TUNING: StagePagerTuning = {
  * Estado do carrossel do palco. A rolagem com encaixe é do navegador (gesto, inércia, cancelamento e a disputa com
  * os botões ficam por conta dele); esta classe só garante o que ele não garante:
  *
- * - o ponto de página muda **uma vez**, direto para o destino, quando a troca é pedida por ponto ou tecla (sem
+ * - a página muda **uma vez**, direto para o destino, quando a troca é pedida por tecla (sem
  *   passar pelas páginas do caminho nem voltar enquanto a animação roda);
  * - se a rolagem parar entre páginas, passados `settleMs` sem dedo e sem rolar, o pager mede o deslocamento que
  *   restou desde a página de origem. A partir de `advanceRatio` da largura, inclusive, ele segue para a vizinha
@@ -45,7 +45,8 @@ export const DEFAULT_PAGER_TUNING: StagePagerTuning = {
  *   sozinha), então a decisão espera a rolagem parar. Se o navegador já avançou por conta própria, nada é pedido;
  * - a posição acompanha o tamanho: `realign` devolve a página à vista depois de girar a tela, redimensionar ou
  *   voltar de outra aba;
- * - `progress` (0 a n-1, fracionário) alimenta o indicador durante o arrasto.
+ * - `progress` (0 a n-1, fracionário) acompanha a posição durante o arrasto;
+ * - o número de páginas pode mudar com a tela aberta (Personalizar): `goTo` e o encaixe sempre ficam dentro dele.
  */
 export class StagePager {
   /** Página escolhida ou à vista (a primeira é 0). */
@@ -62,11 +63,21 @@ export class StagePager {
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private fallbackTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** Quantas páginas há agora: o número fixo ou a conta de quem cria o carrossel (Personalizar liga e desliga páginas). */
+  private readonly countOf: () => number;
+
   constructor(
     private readonly host: PagerHost,
-    readonly count: number,
+    count: number | (() => number),
     private readonly tuning: StagePagerTuning = DEFAULT_PAGER_TUNING,
-  ) {}
+  ) {
+    this.countOf = typeof count === 'function' ? count : () => count;
+  }
+
+  /** Quantas páginas o palco tem (ao menos uma). */
+  get count(): number {
+    return Math.max(1, this.countOf());
+  }
 
   /** A rolagem andou (por gesto, inércia, encaixe ou pedido de `goTo`). */
   scrolled(): void {
@@ -75,7 +86,7 @@ export class StagePager {
     const left = this.host.left();
     this.progress.set(this.clamp(left / width));
     if (this.target !== null) {
-      // Rolagem pedida: o ponto já está no destino; só termina quando a posição chega nele.
+      // Rolagem pedida: a página já está no destino; só termina quando a posição chega nele.
       if (Math.abs(left - this.target * width) <= 1) this.finishRequested();
       return;
     }
@@ -114,7 +125,7 @@ export class StagePager {
     this.armIdle();
   }
 
-  /** Leva à página `index` (botão, ponto ou tecla). Animada, salvo `instant` ou "reduzir movimento". */
+  /** Leva à página `index` (tecla ou troca de páginas). Animada, salvo `instant` ou "reduzir movimento". */
   goTo(index: number, instant = false): void {
     const page = Math.min(this.count - 1, Math.max(0, Math.round(index)));
     this.flick = null;

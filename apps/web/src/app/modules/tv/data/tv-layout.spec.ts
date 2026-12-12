@@ -134,6 +134,31 @@ describe('base comum do controle', () => {
     });
   });
 
+  it('teclado numérico e touchpad ficam no aparelho do dono, fora da base comum', async () => {
+    layouts.set('casa', base('Sala'));
+    selection.setTvs([CASA]);
+    await settle();
+    expect(prefs.showNumbers()).toBe(false);
+    expect(prefs.showTouchpad()).toBe(false);
+    const saves = vi.mocked(api.saveLayout).mock.calls.length;
+    prefs.set({ showNumbers: true, showTouchpad: true });
+    await settle();
+    expect(prefs.showNumbers()).toBe(true);
+    expect(prefs.showTouchpad()).toBe(true);
+    expect(vi.mocked(api.saveLayout).mock.calls).toHaveLength(saves);
+    expect(layouts.get('casa')).not.toHaveProperty('showNumbers');
+    expect(layouts.get('casa')).not.toHaveProperty('showTouchpad');
+    expect(JSON.parse(localStorage.getItem(tvPrefsStorageKey('owner')) ?? '{}')).toMatchObject({
+      showNumbers: true,
+      showTouchpad: true,
+    });
+    // Uma mudança da base depois não leva as duas chaves junto.
+    prefs.set({ buttonSize: 'compact' });
+    await settle();
+    expect(layouts.get('casa')).not.toHaveProperty('showNumbers');
+    expect(prefs.showTouchpad()).toBe(true);
+  });
+
   it('voltar ao padrão limpa o ajuste da convidada e revela a base atual', async () => {
     layouts.set('casa', base('Sala'));
     TestBed.inject(SessionState).setUser({

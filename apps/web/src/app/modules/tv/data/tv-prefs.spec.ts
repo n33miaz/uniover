@@ -306,6 +306,23 @@ describe('TvPrefs', () => {
     expect(fresh().title()).toBe('TV');
   });
 
+  it('starts with the number pad and the touchpad pages off, and keeps them once turned on', () => {
+    const prefs = fresh();
+    expect(prefs.showNumbers()).toBe(false);
+    expect(prefs.showTouchpad()).toBe(false);
+    expect(prefs.customized()).toBe(false);
+    prefs.set({ showNumbers: true });
+    expect(prefs.showNumbers()).toBe(true);
+    expect(prefs.customized()).toBe(true);
+    prefs.set({ showTouchpad: true });
+    const again = fresh();
+    expect(again.showNumbers()).toBe(true);
+    expect(again.showTouchpad()).toBe(true);
+    again.reset();
+    expect(again.showNumbers()).toBe(false);
+    expect(again.showTouchpad()).toBe(false);
+  });
+
   it('switches the vibration choice synchronously with the active account', () => {
     const prefs = fresh();
     expect(prefs.vibration()).toBe(true);

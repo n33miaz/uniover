@@ -1,7 +1,7 @@
 /*
  * O controle ocupa a altura útil que a casca do módulo (`tv-page`) reserva. De cima para baixo: o chip Apps e os
- * atalhos, o palco, os pontos de página e a fileira de baixo. O palco é o que sobra de altura; só ele troca de
- * página (direções com o OK, números e touchpad). Atalhos, pílulas e botões redondos não saem do lugar.
+ * atalhos, o palco e a fileira de baixo. O palco é o que sobra de altura; só ele troca de página (direções com o
+ * OK e, se ligados em Personalizar, números e touchpad). Atalhos, pílulas e botões redondos não saem do lugar.
  */
 :host {
   display: flex;
@@ -19,7 +19,7 @@
    * possível; o teto `--tv-round` só vale em tela larga.
    */
   --key-scale: 1;
-  --tv-round: calc(var(--key-scale) * clamp(60px, 8.2dvh, 84px));
+  --tv-round: calc(var(--key-scale) * clamp(64px, 8.2dvh, 84px));
   --tv-pill: calc(var(--key-scale) * var(--key));
   /* Lado do azulejo dos atalhos (a fileira de cima): 60 px, o mesmo do ícone grande do painel Apps. */
   --tv-top: var(--key-tile);
@@ -51,7 +51,7 @@
   container-type: size;
 }
 
-/* Carrossel das três páginas do palco: a rolagem horizontal fica só aqui dentro, com encaixe. */
+/* Carrossel das páginas do palco: a rolagem horizontal fica só aqui dentro, com encaixe. */
 .pager {
   position: absolute;
   inset: 0;
@@ -82,12 +82,12 @@
   --tv-ring: clamp(150px, 38dvh, 300px);
 }
 /* O touchpad (última página) deixa uma margem nas laterais: o deslize dentro dele manda setas, então para voltar por
-   gesto o dedo começa na margem esquerda; pelos pontos e pelo teclado a volta é sempre possível. */
+   gesto o dedo começa na margem esquerda; pelo teclado a volta é sempre possível. */
 .panel.touch {
   position: relative;
   padding-inline: 28px;
 }
-/* Marca na margem esquerda do touchpad: ali o deslize volta ao teclado numérico (o resto da superfície manda setas). */
+/* Marca na margem esquerda do touchpad: ali o deslize volta à página anterior (o resto da superfície manda setas). */
 .edge {
   position: absolute;
   top: 50%;

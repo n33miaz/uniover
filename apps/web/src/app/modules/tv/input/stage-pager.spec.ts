@@ -33,7 +33,7 @@ describe('StagePager', () => {
     vi.useRealTimers();
   });
 
-  describe('a page asked for by a dot or a key', () => {
+  describe('a page asked for by a key', () => {
     it('marks the destination at once and never passes through the pages on the way', () => {
       const seen: number[] = [];
       const record = () => {
@@ -276,6 +276,31 @@ describe('StagePager', () => {
       pager.restore(2);
       expect(scrollTo).toHaveBeenCalledWith(600, false);
       expect(pager.page()).toBe(2);
+    });
+  });
+  describe('a page count that changes while the stage is open', () => {
+    it('follows the count it is given and keeps every page request inside it', () => {
+      let pages = 1;
+      pager.destroy();
+      pager = new StagePager(host, () => pages);
+      expect(pager.count).toBe(1);
+      pager.goTo(2);
+      expect(pager.page()).toBe(0);
+      expect(scrollTo).not.toHaveBeenCalled();
+
+      pages = 3;
+      expect(pager.count).toBe(3);
+      pager.goTo(2);
+      expect(pager.page()).toBe(2);
+      expect(scrollTo).toHaveBeenCalledWith(600, true);
+    });
+
+    it('never counts fewer than one page', () => {
+      pager.destroy();
+      pager = new StagePager(host, () => 0);
+      expect(pager.count).toBe(1);
+      pager.goTo(5);
+      expect(pager.page()).toBe(0);
     });
   });
 });
