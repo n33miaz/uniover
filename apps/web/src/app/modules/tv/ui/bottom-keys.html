@@ -8,6 +8,40 @@
   [class.no-channel]="!prefs.showChannel()"
   [attr.data-pills]="prefs.pillLayout()"
 >
+  <!--
+    Acima das pílulas, dois botões menores: o mudo sobre o volume e o Teclado sobre o canal. O mudo acompanha o volume e
+    sempre existe; o Teclado só onde a TV recebe texto (a Samsung não tem: o lugar fica vazio).
+  -->
+  <div class="aux-row">
+    <button
+      type="button"
+      class="aux mute"
+      appPressFx="mute"
+      [class.active]="muted()"
+      [attr.aria-pressed]="muted()"
+      [appKey]="'MUTE'"
+      aria-label="Mudo"
+      i18n-aria-label="@@tv.key.mute"
+      (keySent)="muteSent($event)"
+    >
+      <app-tv-icon class="state off" name="speaker" />
+      <app-tv-icon class="state on" name="mute" />
+    </button>
+    @if (access.text()) {
+      <button
+        type="button"
+        class="aux keyboard"
+        appPressFx="keyboard"
+        [attr.aria-haspopup]="'dialog'"
+        aria-label="Teclado"
+        i18n-aria-label="@@tv.key.keyboard"
+        [class.off]="!store.canSend()"
+        (click)="askKeyboard($event)"
+      >
+        <app-tv-icon name="keyboard" />
+      </button>
+    }
+  </div>
   @if (rowPills()) {
     <ng-container [ngTemplateOutlet]="volumePill" />
     @if (prefs.showChannel()) {
@@ -30,10 +64,11 @@
 <ng-template #volumePill>
   <div
     class="pill volume"
+    [class.muted]="muted()"
     role="group"
     aria-label="Volume"
     i18n-aria-label="@@tv.volume.label"
-    [style.--level]="volumePercent() + '%'"
+    [style.--level]="volumePercent() / 100"
   >
     @for (part of pillParts(); track part) {
       @switch (part) {
@@ -41,8 +76,10 @@
           <button
             type="button"
             class="pill-btn"
+            appPressFx="plus"
             [appKey]="'VOLUME_UP'"
             [repeat]="true"
+            (keySent)="volumeSent($event)"
             aria-label="Aumentar o volume"
             i18n-aria-label="@@tv.key.volume-up"
           >
@@ -50,7 +87,12 @@
           </button>
         }
         @case ('level') {
-          <span class="level" role="img" [attr.aria-label]="volumeLabel()">
+          <span
+            class="level"
+            role="img"
+            [class.known]="volumeKnown()"
+            [attr.aria-label]="volumeLabel()"
+          >
             <span class="cap" aria-hidden="true" i18n="@@tv.volume.cap">VOL</span>
             @if (volumeText() !== '') {
               <strong aria-hidden="true" [class.nudge]="!volumeKnown()">{{ volumeText() }}</strong>
@@ -66,8 +108,10 @@
           <button
             type="button"
             class="pill-btn"
+            appPressFx="minus"
             [appKey]="'VOLUME_DOWN'"
             [repeat]="true"
+            (keySent)="volumeSent($event)"
             aria-label="Diminuir o volume"
             i18n-aria-label="@@tv.key.volume-down"
           >
@@ -87,6 +131,7 @@
           <button
             type="button"
             class="pill-btn"
+            appPressFx="up"
             [appKey]="'CHANNEL_UP'"
             aria-label="Próximo canal"
             i18n-aria-label="@@tv.key.channel-up"
@@ -103,6 +148,7 @@
           <button
             type="button"
             class="pill-btn"
+            appPressFx="down"
             [appKey]="'CHANNEL_DOWN'"
             aria-label="Canal anterior"
             i18n-aria-label="@@tv.key.channel-down"
@@ -124,6 +170,7 @@
     <button
       type="button"
       class="round"
+      appPressFx="back"
       [appKey]="'BACK'"
       aria-label="Voltar"
       i18n-aria-label="@@tv.key.back"
@@ -133,49 +180,57 @@
     <button
       type="button"
       class="round"
+      appPressFx="home"
       [appKey]="'HOME'"
       aria-label="Início da TV"
       i18n-aria-label="@@tv.key.home"
     >
       <app-tv-icon name="home" />
     </button>
-    <button
-      type="button"
-      class="round"
-      [appKey]="'MENU'"
-      aria-label="Menu"
-      i18n-aria-label="@@tv.key.menu"
-    >
-      <app-tv-icon name="menu" />
-    </button>
-    <!-- A TV que não recebe texto (Samsung) não tem o que digitar: o botão do Teclado nem existe. -->
-    @if (access.text()) {
+    <!--
+      A engrenagem abre as configurações da própria TV (o mesmo que "Configurações da TV" no menu). Onde a TV não as abre
+      (Samsung), a tecla Menu de antes continua.
+    -->
+    @if (access.settings()) {
+      <button
+        type="button"
+        class="round settings"
+        appPressFx="gear"
+        aria-label="Configurações da TV"
+        i18n-aria-label="@@tv.key.settings"
+        [class.off]="!store.canSend()"
+        (click)="openSettings()"
+      >
+        <app-tv-icon name="settings" />
+      </button>
+    } @else {
       <button
         type="button"
         class="round"
-        [attr.aria-haspopup]="'dialog'"
-        aria-label="Teclado"
-        i18n-aria-label="@@tv.key.keyboard"
-        [class.off]="!store.canSend()"
-        (click)="askKeyboard($event)"
+        appPressFx="pop"
+        [appKey]="'MENU'"
+        aria-label="Menu"
+        i18n-aria-label="@@tv.key.menu"
       >
-        <app-tv-icon name="keyboard" />
+        <app-tv-icon name="menu" />
       </button>
     }
     @if (prefs.showMedia()) {
       <button
         type="button"
         class="round media"
+        appPressFx="back"
         [appKey]="'MEDIA_PREVIOUS'"
         aria-label="Anterior"
         i18n-aria-label="@@tv.key.previous"
       >
         <app-tv-icon name="media-previous" />
       </button>
-      <!-- Dois estados, como no YouTube: ▶ parado, ❚❚ tocando; os dois desenhos se cruzam na troca. -->
+      <!-- Dois estados: começa mostrando pausar (❚❚, a mídia tocando); depois do toque mostra tocar (▶). -->
       <button
         type="button"
         class="round media play-pause"
+        appPressFx="pop"
         [class.playing]="playing()"
         [appKey]="'PLAY_PAUSE'"
         [attr.aria-label]="playPauseLabel()"
@@ -187,25 +242,23 @@
       <button
         type="button"
         class="round media"
+        appPressFx="next"
         [appKey]="'MEDIA_NEXT'"
         aria-label="Próxima"
         i18n-aria-label="@@tv.key.next"
       >
         <app-tv-icon name="media-next" />
       </button>
-      <button
-        type="button"
-        class="round"
-        [appKey]="'MUTE'"
-        aria-label="Mudo"
-        i18n-aria-label="@@tv.key.mute"
-      >
-        <app-tv-icon name="mute" />
-      </button>
     }
     <!-- Os extras que a TV tem fecham a última fileira: a grade nunca fica com um espaço vazio. -->
     @for (extra of roundKeys.shown(); track extra.key) {
-      <button type="button" class="round" [appKey]="extra.key" [attr.aria-label]="extra.label">
+      <button
+        type="button"
+        class="round"
+        appPressFx="pop"
+        [appKey]="extra.key"
+        [attr.aria-label]="extra.label"
+      >
         @if (extra.icon) {
           <app-tv-icon [name]="extra.icon" />
         } @else if (extra.color) {
