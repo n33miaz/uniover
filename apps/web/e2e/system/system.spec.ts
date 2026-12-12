@@ -404,7 +404,7 @@ test.describe('Configurações > Sistema > TVs', () => {
 
     // Só o nome muda: o computador não vai no corpo.
     await row(page, 'Casa').click();
-    await sheet(page).getByLabel('Nome').fill('Sala');
+    await sheet(page).getByLabel('Apelido (opcional)').fill('Sala');
     await sheet(page).getByRole('button', { name: 'Salvar' }).click();
     if (browserName === 'chromium') {
       await page

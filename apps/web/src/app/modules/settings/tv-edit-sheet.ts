@@ -510,7 +510,7 @@ export class TvEditSheet implements OnInit {
       let tv = this.current();
       const nameUpdate = this.nameUpdate();
       if (!tv) {
-        tv = await this.api.createTv(this.agent()!, this.name().trim());
+        tv = await this.api.createTv(this.agent()!, this.name().trim() || LEGACY_DEFAULT_TV_NAME);
         this.dirty = true;
         this.current.set(tv);
         // Uma TV nova não tem ninguém: o que estiver marcado agora ainda é só rascunho.

@@ -299,13 +299,13 @@ test.describe('Configurações da TV (administrador)', () => {
       await screenshot(page, join(SHOTS, 'tv-nearby-list-iphone-12-light.png'));
     }
 
-    // Escolher a TV achada escolhe o computador que a achou e usa o nome dela.
+    // Escolher a TV achada escolhe o computador que a achou e deixa o apelido vazio.
     await rows.first().click();
-    await expect(nova.locator('#tv-edit-name')).toHaveValue('Samsung Sala');
+    await expect(nova.locator('#tv-edit-name')).toHaveValue('');
     await nova.getByRole('button', { name: 'Salvar' }).click();
     await expect(nova).toBeHidden();
     const created = tv.requests.find((r) => r.method === 'POST' && r.path === '/tvs');
-    expect(created?.body).toEqual({ agentSlug: 'notebook', name: 'Samsung Sala' });
+    expect(created?.body).toEqual({ agentSlug: 'notebook', name: 'TV' });
   });
 
   test('enquanto o computador procura, a folha avisa e já deixa escolher', async ({ page }) => {

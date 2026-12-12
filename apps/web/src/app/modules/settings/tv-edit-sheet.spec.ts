@@ -1064,7 +1064,7 @@ describe('TvEditSheet', () => {
       await pick('Samsung Sala');
       expect(name().value).toBe('');
       await save();
-      expect(api.createTv).toHaveBeenCalledWith('pc-livre', '');
+      expect(api.createTv).toHaveBeenCalledWith('pc-livre', 'TV');
     });
 
     it('keeps the name the person already typed', async () => {
