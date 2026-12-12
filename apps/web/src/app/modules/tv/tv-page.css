@@ -220,15 +220,6 @@ h1 {
     font-size: 1.35rem;
   }
 }
-/* Dos 6 px de vão da coluna, ficam 2 px de cada lado da linha para preservar a altura do palco. */
-.link-state {
-  flex: none;
-  margin: -4px 0;
-  color: var(--a-ink2);
-  font-size: 0.8rem;
-  line-height: 1rem;
-  text-align: center;
-}
 
 /*
  * A linha do motivo entra no fluxo: o palco do controle encolhe o que ela ocupa. É um aviso de estado (cartão com a

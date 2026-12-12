@@ -198,56 +198,32 @@ describe('TvPage', () => {
   });
 
   describe('link state', () => {
-    const line = () => root.querySelector<HTMLElement>('.link-state');
-
     it.each([
-      ['pc_offline', 'PC desligado ou sem conexão'],
-      ['tv_off', 'TV desligada'],
-      ['tv_standby', 'TV em standby'],
-      ['tv_sleep', 'TV no Modo Dormir'],
-      ['tv_unresponsive', 'A TV não responde ao PC'],
-      ['ready', 'Tudo pronto'],
-      ['unknown', 'Estado da TV sem confirmação'],
-      [null, 'Estado da TV sem confirmação'],
-    ] as const)('says in plain words what the link "%s" means', async (state, text) => {
+      'pc_offline',
+      'tv_off',
+      'tv_standby',
+      'tv_sleep',
+      'tv_unresponsive',
+      'ready',
+      'unknown',
+      null,
+    ] as const)('shows no sentence under the header for the link "%s"', async (state) => {
       store.linkState.set(state);
       await render();
-      expect(line()?.textContent?.trim()).toBe(text);
-      expect(line()?.getAttribute('role')).toBe('status');
-    });
-
-    it('follows the store as the link changes', async () => {
-      expect(line()?.textContent?.trim()).toBe('Tudo pronto');
-      store.linkState.set('tv_off');
-      await render();
-      expect(line()?.textContent?.trim()).toBe('TV desligada');
-    });
-
-    it('stays on screen with the PC off, next to the seal', async () => {
-      store.status.set('pc-off');
-      store.pcOff.set(true);
-      store.linkState.set('pc_offline');
-      await render();
-      expect(root.querySelector('.seal')).not.toBeNull();
-      expect(line()?.textContent?.trim()).toBe('PC desligado ou sem conexão');
-    });
-
-    it('has no line without a configured TV or without access to it', async () => {
-      store.status.set('unconfigured');
-      await render();
-      expect(line()).toBeNull();
-      store.status.set('hot');
-      await render();
-      expect(line()).not.toBeNull();
-      TestBed.inject(SessionState).setUser({
-        id: 'g',
-        email: 'g@example.com',
-        displayName: 'Gi',
-        role: 'guest',
-        permissions: [],
-      });
-      await render();
-      expect(line()).toBeNull();
+      expect(root.querySelector('.link-state')).toBeNull();
+      for (const text of [
+        'PC desligado ou sem conexão',
+        'TV desligada',
+        'TV em standby',
+        'TV no Modo Dormir',
+        'A TV não responde ao PC',
+        'Tudo pronto',
+        'Estado da TV sem confirmação',
+      ]) {
+        expect(root.textContent).not.toContain(text);
+      }
+      // The status dot next to power keeps telling the state.
+      expect(root.querySelector('.actions app-status-indicator')).not.toBeNull();
     });
 
     it('puts no label under the name of the TV', () => {
@@ -380,7 +356,6 @@ describe('TvPage', () => {
 
       expect(root.querySelector('.empty')).toBeNull();
       expect(root.querySelector('app-tv-control')).not.toBeNull();
-      expect(root.querySelector('.link-state')).not.toBeNull();
     });
 
     it('offers PC connection when the API reports no TV configuration and no paired PC', async () => {
