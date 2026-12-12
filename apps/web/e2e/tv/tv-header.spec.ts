@@ -1455,7 +1455,7 @@ test.describe('aviso passageiro', () => {
     expect(leaving.removed, 'e depois saiu').toBe(true);
   });
 
-  test('fica logo abaixo do estado da TV e, com a linha do motivo, abaixo dela (sem tapar o "Tentar de Novo")', async ({
+  test('fica logo abaixo do cabeçalho e, com a linha do motivo, abaixo dela (sem tapar o "Tentar de Novo")', async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1464,7 +1464,7 @@ test.describe('aviso passageiro', () => {
     await keyButton(page, 'Mudo').click();
     const toast = page.locator('.toast');
     await expect(toast).toBeVisible();
-    const state = (await page.locator('.link-state').boundingBox())!;
+    const state = (await page.locator('.head').boundingBox())!;
     const alone = (await toast.boundingBox())!;
     expect(alone.y).toBeGreaterThanOrEqual(state.y + state.height);
     expect(alone.y - (state.y + state.height)).toBeLessThanOrEqual(16);

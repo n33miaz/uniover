@@ -21,7 +21,6 @@ import { TvAccess } from './data/tv-access';
 import { TvHelpGuides } from './data/tv-help-guides';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
-import { linkLabel } from './data/tv-status';
 import { TvStore } from './data/tv-store';
 import { AppsPanel } from './panels/apps-panel';
 import { AdbPermissionNotice } from './ui/adb-permission';
@@ -158,7 +157,6 @@ export class TvPage {
       !this.noPcEver() &&
       (this.access.apps() || this.access.control() || this.isOwner()),
   );
-  protected readonly linkText = computed(() => linkLabel(this.store.linkState()));
   private readonly tvListEmpty = computed(() => this.store.tvs()?.length === 0);
   protected readonly unconfigured = computed(
     () =>
