@@ -12,6 +12,8 @@ import { listZipEntries, readZipEntry, type ZipEntry, ZipFormatError } from './z
 export const MAX_EXPORT_ENTRY_BYTES = 64 * 1024 * 1024;
 
 const MESSAGE_FILE = /(?:^|\/)messages\/([^/]+)\/([^/]+)\/message_(\d+)\.json$/;
+const OWNER_FILE =
+  /(?:^|\/)personal_information\/(?:personal_information\/)?personal_information\.json$/;
 const IGNORED_BOXES = new Set(['message_requests', 'filtered_threads']);
 const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/gi;
 const TRAILING = /[.,;:!?)\]}>"']+$/;
@@ -40,13 +42,7 @@ const isRecord = (v: unknown): v is Json =>
 const text = (v: unknown): string => (typeof v === 'string' ? fixMojibake(v).trim() : '');
 
 async function readJson(file: Blob, entry: ZipEntry): Promise<unknown> {
-  let bytes: Uint8Array;
-  try {
-    bytes = await readZipEntry(file, entry, MAX_EXPORT_ENTRY_BYTES);
-  } catch (error) {
-    if (error instanceof ZipFormatError) throw new InstagramImportError('unknown_schema');
-    throw error;
-  }
+  const bytes = await readZipEntry(file, entry, MAX_EXPORT_ENTRY_BYTES);
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
@@ -57,7 +53,14 @@ async function readJson(file: Blob, entry: ZipEntry): Promise<unknown> {
 /** Nome e usuário do dono, de `personal_information.json`. */
 async function ownerNames(file: Blob, entries: readonly ZipEntry[]): Promise<Set<string>> {
   const names = new Set<string>();
-  for (const entry of entries.filter((e) => e.name.endsWith('personal_information.json'))) {
+  for (const entry of entries) {
+    const { name } = entry;
+    if (name !== 'personal_information.json' && !OWNER_FILE.test(name)) continue;
+    if (
+      name.includes('\\') ||
+      name.split('/').some((part) => !part || part === '.' || part === '..')
+    )
+      continue;
     const doc = await readJson(file, entry);
     const users = isRecord(doc) && Array.isArray(doc['profile_user']) ? doc['profile_user'] : [];
     for (const user of users) {

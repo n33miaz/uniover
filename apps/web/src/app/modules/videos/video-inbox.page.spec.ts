@@ -18,6 +18,7 @@ import { VideoInboxPage } from './video-inbox.page';
 import { VideoInboxService } from './video-inbox.service';
 import { instagramLinksFixture, POST_B, REEL_A } from './testing/instagram-links.fixture';
 import { exportZip } from './testing/instagram-export.fixture';
+import { buildZip } from './testing/zip-builder';
 
 describe('VideoInboxPage', () => {
   let fakeIdb: IDBFactory;
@@ -409,9 +410,9 @@ describe('VideoInboxPage', () => {
   });
 
   describe('import from the Instagram export', () => {
-    function chooseFile(el: HTMLElement, file: File): void {
+    function chooseFile(el: HTMLElement, ...files: File[]): void {
       const input = el.querySelector<HTMLInputElement>('.import-btn input[type=file]')!;
-      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      Object.defineProperty(input, 'files', { configurable: true, value: files });
       input.dispatchEvent(new Event('change'));
     }
 
@@ -447,6 +448,52 @@ describe('VideoInboxPage', () => {
       });
       expect(el.querySelector('.notice')?.textContent).toContain('2 novos, 1 já estavam');
       expect(el.textContent).toContain('Treino é top');
+    });
+
+    it('names the skipped files when the remaining export files import successfully', async () => {
+      const { harness, el } = await open();
+      const noSelf = await buildZip([
+        {
+          name: 'messages/inbox/chat/message_1.json',
+          content: JSON.stringify({ participants: [{ name: 'A' }, { name: 'B' }], messages: [] }),
+        },
+      ]);
+      chooseFile(
+        el,
+        new File([noSelf], 'part-1.zip'),
+        new File([await exportZip()], 'part-2.zip'),
+        new File([noSelf], 'part-3.zip'),
+      );
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelectorAll('.item-card')).toHaveLength(2);
+      });
+      const notice = el.querySelector('.notice')?.textContent;
+      expect(notice).toContain('2 novos, 1 já estavam');
+      expect(notice).toContain(
+        'Arquivos ignorados por falta da conversa com você mesmo: part-1.zip, part-3.zip.',
+      );
+    });
+
+    it.each([
+      ['too large', 'O arquivo é grande demais para importar.'],
+      ['unsupported compression', 'O ZIP usa um método de compactação incompatível.'],
+      ['invalid entry', 'O ZIP tem uma entrada inválida. Baixe a exportação novamente.'],
+    ])('explains when a ZIP entry is %s', async (problem, message) => {
+      const { harness, el } = await open();
+      const zip = await buildZip([{ name: 'messages/inbox/self/message_1.json', content: '{}' }]);
+      const bytes = new Uint8Array(await zip.arrayBuffer());
+      const view = new DataView(bytes.buffer);
+      const directory = view.getUint32(bytes.byteLength - 22 + 16, true);
+      if (problem === 'too large') view.setUint32(directory + 24, 64 * 1024 * 1024 + 1, true);
+      if (problem === 'unsupported compression') view.setUint16(directory + 10, 99, true);
+      if (problem === 'invalid entry') bytes[2] = 0;
+      chooseFile(el, new File([bytes], 'instagram-export.zip'));
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice')?.textContent).toContain(message);
+      });
+      expect(await inboxService.list()).toHaveLength(0);
     });
 
     it('explains when the file is not an export links list', async () => {

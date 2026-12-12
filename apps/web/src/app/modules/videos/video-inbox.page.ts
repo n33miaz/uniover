@@ -14,6 +14,7 @@ import { clearPendingShare, interruptedShareId } from './pending-share-storage';
 import { type ImportSummary, VideoInboxService } from './video-inbox.service';
 import { IMPORT_ACCEPT, InstagramImportError, MAX_IMPORT_LINKS } from './instagram-export-import';
 import { readInstagramExportFile } from './instagram-export-zip';
+import { ZipFormatError } from './zip-reader';
 import { isHttpUrl } from './video-url-normalizer';
 import {
   type VideoInboxItem,
@@ -179,27 +180,34 @@ export class VideoInboxPage implements OnInit {
     try {
       // A exportação grande vem em várias partes: todas entram num lote só.
       const links: Awaited<ReturnType<typeof readInstagramExportFile>> = [];
-      let noSelf: unknown = null;
-      let readable = 0;
+      const skippedFiles: string[] = [];
       for (const file of files) {
         try {
           for (const link of await readInstagramExportFile(file)) {
             if (links.length >= MAX_IMPORT_LINKS) break;
             links.push(link);
           }
-          readable++;
         } catch (error) {
           // Uma parte sem a conversa consigo mesmo não invalida as demais.
           if (error instanceof InstagramImportError && error.reason === 'no_self_conversation') {
-            noSelf = error;
+            skippedFiles.push(file.name);
           } else throw error;
         }
       }
-      if (readable === 0 && noSelf) throw noSelf;
+      if (skippedFiles.length === files.length)
+        throw new InstagramImportError('no_self_conversation');
       if (this.activeAccountId() !== accountId) return;
       const summary = await this.inboxService.importLinks(links);
       if (this.activeAccountId() !== accountId) return;
-      this.showFeedback(this.importSummaryLabel(summary));
+      const label = this.importSummaryLabel(summary);
+      const skipped = skippedFiles.join(', ');
+      this.showFeedback(
+        skippedFiles.length
+          ? label +
+              ' ' +
+              $localize`:@@videos.inbox.import.skipped-files:Arquivos ignorados por falta da conversa com você mesmo: ${skipped}:files:.`
+          : label,
+      );
       await this.loadItems();
     } catch (error) {
       if (this.activeAccountId() !== accountId) return;
@@ -217,10 +225,17 @@ export class VideoInboxPage implements OnInit {
   }
 
   private importErrorLabel(error: unknown): string {
-    const reason = error instanceof InstagramImportError ? error.reason : null;
+    const reason =
+      error instanceof InstagramImportError || error instanceof ZipFormatError
+        ? error.reason
+        : null;
     switch (reason) {
       case 'too_large':
         return $localize`:@@videos.inbox.import.too-large:O arquivo é grande demais para importar.`;
+      case 'unsupported_compression':
+        return $localize`:@@videos.inbox.import.unsupported-compression:O ZIP usa um método de compactação incompatível.`;
+      case 'invalid_zip_entry':
+        return $localize`:@@videos.inbox.import.invalid-zip-entry:O ZIP tem uma entrada inválida. Baixe a exportação novamente.`;
       case 'no_self_conversation':
         return $localize`:@@videos.inbox.import.no-self:A exportação não tem a conversa com você mesmo. Exporte as mensagens em formato JSON.`;
       case 'not_json':

@@ -49,6 +49,29 @@ describe('readInstagramExportZip', () => {
     expect(links).toHaveLength(3);
   });
 
+  it.each([
+    '../../personal_information.json',
+    'unrelated/personal_information.json',
+    'not_personal_information.json',
+  ])('ignores an owner file at an unexpected path (%s)', async (name) => {
+    const zip = await buildZip([
+      {
+        name,
+        content: JSON.stringify({
+          profile_user: [{ string_map_data: { Name: { value: 'Other' } } }],
+        }),
+      },
+      {
+        name: 'messages/inbox/self/message_1.json',
+        content: JSON.stringify({
+          participants: [{ name: 'Owner' }],
+          messages: [{ timestamp_ms: 1763650000000, content: REEL_A.url }],
+        }),
+      },
+    ]);
+    expect((await readInstagramExportZip(zip)).map(({ url }) => url)).toEqual([REEL_A.url]);
+  });
+
   it('explains when there is no conversation with oneself', async () => {
     const zip = await buildZip([
       {
@@ -75,13 +98,14 @@ describe('readInstagramExportZip hardening', () => {
     content,
   });
 
-  it('maps an unreadable entry to unknown_schema', async () => {
+  it('preserves the diagnostic for an invalid local header', async () => {
     const zip = await buildZip([part(1, selfDoc([]))]);
     const bytes = new Uint8Array(await zip.arrayBuffer());
     // Corrompe a assinatura do cabeçalho local da única entrada.
     bytes[0] = 0;
     await expect(readInstagramExportZip(new Blob([bytes]))).rejects.toMatchObject({
-      reason: 'unknown_schema',
+      name: 'ZipFormatError',
+      message: 'cabeçalho local inválido',
     });
   });
 
