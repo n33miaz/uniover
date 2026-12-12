@@ -49,3 +49,4 @@ que o código é como é, sem precisar adivinhar.
 | [0030](0030-reinstalacao-do-agente-no-mesmo-pc.md) | Reinstalação do agente no mesmo PC assume as TVs do antigo | Aceito (fatia da API implementada na `develop`, com a fatia do agente e da web ainda pendente) |
 | [0032](0032-internet-da-tv-pelo-hotspot-do-pc.md) | Internet da TV pelo hotspot móvel do PC | Proposto |
 | [0033](0033-faixa-de-vpn-invalida-impede-o-agente-de-iniciar.md) | Faixa de VPN inválida impede o agente de iniciar | Aceito |
+| [0034](0034-ver-o-pc-fora-de-casa-pelo-tailscale.md) | Ver o PC fora de casa pelo Tailscale | Aceito |
