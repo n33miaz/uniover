@@ -15,7 +15,15 @@ describe('ControlPage', () => {
   const render = () => fixture.detectChanges();
   const byLabel = (label: string, scope: ParentNode = root) =>
     scope.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
-  const panels = () => root.querySelectorAll<HTMLElement>('.panel');
+  const panels = (host: ParentNode = root) => host.querySelectorAll<HTMLElement>('.panel');
+  /** A página à vista: a única que não está inerte. */
+  const current = (host: ParentNode = root) =>
+    [...panels(host)].map((panel) => (panel.hasAttribute('inert') ? null : 'true'));
+  /** Liga em Personalizar as duas páginas opcionais do palco (números e touchpad). */
+  const enablePages = () => {
+    TestBed.inject(TvPrefs).set({ showNumbers: true, showTouchpad: true });
+    render();
+  };
   /** O atalho é o ícone do app: o nome está no nome acessível do botão. */
   const shortcutNames = () =>
     [...root.querySelectorAll('.shortcut')].map((el) => el.getAttribute('aria-label'));
@@ -170,31 +178,40 @@ describe('ControlPage', () => {
   });
 
   describe('fixed parts', () => {
-    it('has both pills and the eight round buttons', () => {
+    it('has both pills and the six round buttons in three columns, with mute and keyboard above the pills', () => {
       expect(root.querySelectorAll('.pill')).toHaveLength(2);
       const round = root.querySelectorAll('.round-grid .round');
-      expect(round).toHaveLength(8);
+      expect(round).toHaveLength(6);
       expect([...round].map((el) => el.getAttribute('aria-label'))).toEqual([
         'Voltar',
         'Início da TV',
-        'Menu',
-        'Teclado',
+        'Configurações da TV',
         'Anterior',
-        'Reproduzir',
+        'Pausar',
         'Próxima',
-        'Mudo',
       ]);
+      expect(root.querySelector('.round-grid')!.getAttribute('data-cols')).toBe('3');
+      // Mudo e Teclado saíram da grade: ficam na fileira menor de cima, sobre o volume e o canal.
+      const aux = [...root.querySelectorAll('.aux-row .aux')].map((el) =>
+        el.getAttribute('aria-label'),
+      );
+      expect(aux).toEqual(['Mudo', 'Teclado']);
+      expect(root.querySelector('.round-grid [aria-label="Mudo"]')).toBeNull();
+      expect(root.querySelector('.round-grid [aria-label="Teclado"]')).toBeNull();
+      // Nenhuma tecla Menu (hambúrguer) sobra em lugar nenhum.
+      expect(byLabel('Menu')).toBeNull();
+    });
+
+    it('has no page dots, with or without the optional pages', () => {
+      expect(root.querySelector('app-page-dots, .dot')).toBeNull();
+      enablePages();
+      expect(panels()).toHaveLength(3);
+      expect(root.querySelector('app-page-dots, .dot')).toBeNull();
     });
 
     it('keeps everything that is not directions, touchpad or numbers outside the part that slides', () => {
-      const fixed = [
-        '.top',
-        '.shortcuts',
-        '.pill.volume',
-        '.round-grid',
-        'app-page-dots',
-        '.stage app-page-dots',
-      ];
+      enablePages();
+      const fixed = ['.top', '.shortcuts', '.pill.volume', '.round-grid', '.aux-row'];
       for (const selector of fixed) {
         const element = root.querySelector(selector);
         expect(element, selector).not.toBeNull();
@@ -227,9 +244,8 @@ describe('ControlPage', () => {
       ['Canal anterior', 'CHANNEL_DOWN'],
       ['Voltar', 'BACK'],
       ['Início da TV', 'HOME'],
-      ['Menu', 'MENU'],
       ['Mudo', 'MUTE'],
-      ['Reproduzir', 'PLAY_PAUSE'],
+      ['Pausar', 'PLAY_PAUSE'],
       ['Anterior', 'MEDIA_PREVIOUS'],
       ['Próxima', 'MEDIA_NEXT'],
     ])('%s sends %s', async (label, key) => {
@@ -238,30 +254,52 @@ describe('ControlPage', () => {
       expect(store.sendKey).toHaveBeenCalledWith(key);
     });
 
-    it('play/pause has two states like YouTube: it swaps after the TV takes the key, and goes back on another app', async () => {
+    it('play/pause starts on pause (media playing), swaps after the TV takes the key, and goes back on another app', async () => {
       const playPause = () => root.querySelector<HTMLButtonElement>('.play-pause')!;
-      expect(playPause().getAttribute('aria-label')).toBe('Reproduzir');
-      expect(playPause().classList.contains('playing')).toBe(false);
+      expect(playPause().getAttribute('aria-label')).toBe('Pausar');
+      expect(playPause().classList.contains('playing')).toBe(true);
 
       store.sendKey.mockResolvedValue(true);
       playPause().click();
       await fixture.whenStable();
       render();
       expect(store.sendKey).toHaveBeenCalledWith('PLAY_PAUSE');
-      expect(playPause().getAttribute('aria-label')).toBe('Pausar');
-      expect(playPause().classList.contains('playing')).toBe(true);
+      expect(playPause().getAttribute('aria-label')).toBe('Reproduzir');
+      expect(playPause().classList.contains('playing')).toBe(false);
 
       // A TV recusou: o desenho fica como estava.
       store.sendKey.mockResolvedValue(false);
       playPause().click();
       await fixture.whenStable();
       render();
-      expect(playPause().getAttribute('aria-label')).toBe('Pausar');
+      expect(playPause().getAttribute('aria-label')).toBe('Reproduzir');
 
-      // Outro app na TV: a mídia do anterior não vale mais, volta ao ▶.
+      // Outro app na TV: a mídia do anterior não vale mais, volta ao pausar (tocando).
       store.state.set({ ...HOT, app: 'com.outro.app' });
       render();
-      expect(playPause().getAttribute('aria-label')).toBe('Reproduzir');
+      expect(playPause().getAttribute('aria-label')).toBe('Pausar');
+    });
+
+    it('mute shows its state after the TV takes the key: pressed, highlighted and the volume pill greyed', async () => {
+      const mute = () => byLabel('Mudo');
+      const pill = () => root.querySelector('.pill.volume')!;
+      expect(mute().getAttribute('aria-pressed')).toBe('false');
+      expect(pill().classList.contains('muted')).toBe(false);
+
+      store.sendKey.mockResolvedValue(true);
+      mute().click();
+      await fixture.whenStable();
+      render();
+      expect(mute().getAttribute('aria-pressed')).toBe('true');
+      expect(mute().classList.contains('active')).toBe(true);
+      expect(pill().classList.contains('muted')).toBe(true);
+
+      // Mexer no volume tira o mudo na TV: o desenho acompanha.
+      byLabel('Aumentar o volume').click();
+      await fixture.whenStable();
+      render();
+      expect(mute().getAttribute('aria-pressed')).toBe('false');
+      expect(pill().classList.contains('muted')).toBe(false);
     });
 
     it('shows the volume from the state, and never a bare dash when there is no reading', () => {
@@ -309,7 +347,36 @@ describe('ControlPage', () => {
     });
   });
 
-  describe('the three pages of the central block', () => {
+  describe('the pages of the central block by default', () => {
+    it('is only the directions with OK: the numbers and the touchpad are opt-in, so nothing slides', () => {
+      expect(panels()).toHaveLength(1);
+      expect(panels()[0].querySelector('app-directional-ring .ok')).not.toBeNull();
+      expect(root.querySelector('app-number-pad, app-touchpad-surface')).toBeNull();
+      const pager = root.querySelector('.pager')!;
+      expect(pager.getAttribute('data-pages')).toBe('1');
+      expect(pager.hasAttribute('tabindex')).toBe(false);
+      expect(panels()[0].hasAttribute('aria-label')).toBe(false);
+    });
+
+    it('adds only the page the person turns on, in its place', () => {
+      TestBed.inject(TvPrefs).set({ showTouchpad: true });
+      render();
+      expect([...panels()].map((el) => el.getAttribute('data-page'))).toEqual([
+        'directions',
+        'touchpad',
+      ]);
+      TestBed.inject(TvPrefs).set({ showNumbers: true, showTouchpad: false });
+      render();
+      expect([...panels()].map((el) => el.getAttribute('data-page'))).toEqual([
+        'directions',
+        'numbers',
+      ]);
+    });
+  });
+
+  describe('the three pages of the central block, all turned on', () => {
+    beforeEach(enablePages);
+
     it('are the directions with OK, the numbers and, last, the touchpad, in that order', () => {
       expect(panels()).toHaveLength(3);
       expect(panels()[0].querySelector('app-directional-ring')).not.toBeNull();
@@ -319,7 +386,7 @@ describe('ControlPage', () => {
     });
 
     it('no longer has a mode switch: no "Botões | Touchpad" chips and no swap of the ring', () => {
-      expect(root.querySelector('.chip, [aria-pressed]')).toBeNull();
+      expect(root.querySelector('.chip, .stage [aria-pressed]')).toBeNull();
       expect(root.querySelector('app-directional-ring')).not.toBeNull();
       expect(root.querySelector('app-touchpad-surface')).not.toBeNull();
     });
@@ -356,60 +423,21 @@ describe('ControlPage', () => {
   });
 
   describe('paging', () => {
-    /** Um grupo de pontos só, parado embaixo do palco. */
-    const dots = () => [...root.querySelectorAll<HTMLButtonElement>('app-page-dots .dot')];
-    const current = () => dots().map((d) => d.getAttribute('aria-current'));
+    beforeEach(enablePages);
 
-    it('has one labelled dot per page (three), the first current', () => {
-      expect(dots().map((d) => d.getAttribute('aria-label'))).toEqual([
-        'Página 1 de 3',
-        'Página 2 de 3',
-        'Página 3 de 3',
-      ]);
+    it('starts on the first page, with the others inert', () => {
       expect(current()).toEqual(['true', null, null]);
     });
 
-    it('names the pages for the screen reader too', () => {
+    it('names the pages and the stage for the screen reader', () => {
       expect([...panels()].map((el) => el.getAttribute('aria-label'))).toEqual([
         'Página 1 de 3',
         'Página 2 de 3',
         'Página 3 de 3',
       ]);
-    });
-
-    it('tapping a dot scrolls the carousel to that page and marks it', () => {
-      Object.defineProperty(root.querySelector('.pager'), 'clientWidth', { value: 300 });
-      dots()[1].click();
-      render();
-      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ left: 300 }));
-      expect(current()).toEqual([null, 'true', null]);
-      dots()[2].click();
-      render();
-      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ left: 600 }));
-      expect(current()).toEqual([null, null, 'true']);
-    });
-
-    it('there is a single group of dots, outside the pages', () => {
-      expect(root.querySelectorAll('app-page-dots')).toHaveLength(1);
-      expect(root.querySelector('.pager app-page-dots')).toBeNull();
-    });
-
-    it('the arrow keys on the dots turn the page too, through the three pages and stopping at the ends', () => {
-      Object.defineProperty(root.querySelector('.pager'), 'clientWidth', { value: 300 });
-      const group = root.querySelector('app-page-dots [role="group"]')!;
-      const press = (key: string) => {
-        group.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
-        render();
-      };
-      press('ArrowRight');
-      expect(current()).toEqual([null, 'true', null]);
-      press('ArrowRight');
-      expect(current()).toEqual([null, null, 'true']);
-      press('ArrowRight');
-      expect(current()).toEqual([null, null, 'true']);
-      press('ArrowLeft');
-      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ left: 300 }));
-      expect(current()).toEqual([null, 'true', null]);
+      const pager = root.querySelector('.pager')!;
+      expect(pager.getAttribute('tabindex')).toBe('0');
+      expect(pager.getAttribute('aria-label')).toBe('Direções, Números e Touchpad');
     });
 
     it('the arrow keys, Home and End on the stage itself turn the page; on a button inside they do not', () => {
@@ -423,6 +451,7 @@ describe('ControlPage', () => {
       };
       expect(press('ArrowRight')).toBe(true);
       expect(current()).toEqual([null, 'true', null]);
+      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ left: 300 }));
       expect(press('End')).toBe(true);
       expect(current()).toEqual([null, null, 'true']);
       expect(press('ArrowRight')).toBe(true);
@@ -436,24 +465,12 @@ describe('ControlPage', () => {
       expect(press('a')).toBe(false);
     });
 
-    it('hands the dots the fractional scroll position to follow the finger', () => {
-      const pager = root.querySelector<HTMLElement>('.pager')!;
-      Object.defineProperty(pager, 'clientWidth', { value: 300 });
-      Object.defineProperty(pager, 'scrollLeft', { value: 150, configurable: true });
-      pager.dispatchEvent(new Event('scroll'));
-      render();
-      const thumb = root.querySelector<HTMLElement>('app-page-dots .thumb')!;
-      // Meio caminho entre o primeiro e o segundo ponto: centro em 22 + 44 * 0,5 e o destaque alongado.
-      expect(thumb.style.getPropertyValue('--w')).toBe('34px');
-      expect(thumb.style.getPropertyValue('--x')).toBe('27px');
-    });
-
     it('puts the chosen page back in view when the tab comes back or the size changes', () => {
       const pager = root.querySelector<HTMLElement>('.pager')!;
       Object.defineProperty(pager, 'clientWidth', { value: 300 });
       let left = 0;
       Object.defineProperty(pager, 'scrollLeft', { get: () => left, configurable: true });
-      dots()[1].click();
+      pager.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       render();
       left = 300;
       pager.dispatchEvent(new Event('scroll'));
@@ -476,27 +493,23 @@ describe('ControlPage', () => {
       expect(scrollTo).not.toHaveBeenCalled();
     });
 
-    it('remembers the page for the life of the tab and opens on it after a reload', async () => {
-      dots()[2].click();
+    it('remembers the page by name for the life of the tab and opens on it after a reload', async () => {
+      const pager = root.querySelector<HTMLElement>('.pager')!;
+      pager.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
       render();
       await fixture.whenStable();
-      expect(sessionStorage.getItem('uniover.tv.stage-page')).toBe('2');
+      expect(sessionStorage.getItem('uniover.tv.stage-page')).toBe('touchpad');
 
       const again = TestBed.createComponent(ControlPage);
       again.detectChanges();
-      const marks = [...again.nativeElement.querySelectorAll('app-page-dots .dot')].map((d) =>
-        (d as HTMLElement).getAttribute('aria-current'),
-      );
-      expect(marks).toEqual([null, null, 'true']);
+      expect(current(again.nativeElement)).toEqual([null, null, 'true']);
     });
 
     it('works without storage (private mode) and ignores a nonsense saved value', () => {
       sessionStorage.setItem('uniover.tv.stage-page', '9');
       const again = TestBed.createComponent(ControlPage);
       expect(() => again.detectChanges()).not.toThrow();
-      expect(
-        again.nativeElement.querySelector('app-page-dots .dot').getAttribute('aria-current'),
-      ).toBe('true');
+      expect(current(again.nativeElement)).toEqual(['true', null, null]);
       const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
         throw new Error('blocked');
       });
@@ -507,27 +520,39 @@ describe('ControlPage', () => {
 
     it('follows the scroll position and keeps the pages out of sight inert', () => {
       const pager = root.querySelector<HTMLElement>('.pager')!;
-      const inert = () => [...panels()].map((panel) => panel.hasAttribute('inert'));
-      expect(inert()).toEqual([false, true, true]);
+      expect(current()).toEqual(['true', null, null]);
 
       Object.defineProperty(pager, 'clientWidth', { value: 300 });
       Object.defineProperty(pager, 'scrollLeft', { value: 290, configurable: true });
       pager.dispatchEvent(new Event('scroll'));
       render();
       expect(current()).toEqual([null, 'true', null]);
-      expect(inert()).toEqual([true, false, true]);
 
       Object.defineProperty(pager, 'scrollLeft', { value: 600, configurable: true });
       pager.dispatchEvent(new Event('scroll'));
       render();
-      expect(inert()).toEqual([true, true, false]);
+      expect(current()).toEqual([null, null, 'true']);
+    });
+
+    it('goes back to the directions when the page in view is turned off', () => {
+      const pager = root.querySelector<HTMLElement>('.pager')!;
+      pager.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      render();
+      expect(current()).toEqual([null, null, 'true']);
+      TestBed.inject(TvPrefs).set({ showTouchpad: false });
+      render();
+      expect(panels()).toHaveLength(2);
+      expect(current()).toEqual(['true', null]);
     });
   });
 
   it('every key button is disabled when the remote cannot send', () => {
+    enablePages();
     store.canSend.set(false);
     render();
-    const keyButtons = root.querySelectorAll('.pill-btn, .round-grid button.round, .num, .source');
+    const keyButtons = root.querySelectorAll(
+      '.pill-btn, .round-grid button.round, .aux, .num, .source',
+    );
     expect(keyButtons.length).toBeGreaterThan(20);
     // Teclado é a exceção: abrir o painel não manda nada à TV (ver abaixo).
     const sending = [...keyButtons].filter(
@@ -567,48 +592,46 @@ describe('ControlPage', () => {
       expect(remote().style.getPropertyValue('--key-scale')).toBe('1.15');
     });
 
-    it('lays the round keys out in four columns, three for the large size and two without the media keys', () => {
+    it('lays the round keys out in three columns whatever the size or the media keys', () => {
       const cols = () => root.querySelector('.round-grid')!.getAttribute('data-cols');
-      expect(cols()).toBe('4');
+      expect(cols()).toBe('3');
       prefs().set({ buttonSize: 'large' });
       render();
       expect(cols()).toBe('3');
       prefs().set({ showMedia: false });
       render();
-      expect(cols()).toBe('2');
-      prefs().set({ buttonSize: 'comfortable' });
+      expect(cols()).toBe('3');
+      prefs().set({ buttonSize: 'compact' });
       render();
-      expect(cols()).toBe('2');
+      expect(cols()).toBe('3');
     });
 
     it('counts the rows of round keys, which the alignment with the pills depends on', () => {
       const rows = () => root.querySelector('.round-grid')!.getAttribute('data-rows');
-      // Oito botões em quatro colunas: duas fileiras, e é a elas que o CSS dá a altura das pílulas.
+      // Seis botões em três colunas: duas fileiras, e é a elas que o CSS dá a altura das pílulas.
       expect(rows()).toBe('2');
       prefs().set({ buttonSize: 'large' });
       render();
-      expect(rows()).toBe('3');
-      // Sem a mídia sobram quatro botões em duas colunas (o Teclado conta): ainda duas fileiras.
-      prefs().set({ buttonSize: 'comfortable', showMedia: false });
-      render();
       expect(rows()).toBe('2');
-      // Uma fileira só (pílulas em fileira, sem mídia): nada a alinhar com a altura das pílulas.
-      prefs().set({ pillLayout: 'row' });
+      // Sem a mídia sobram três botões: uma fileira só, nada a alinhar com a altura das pílulas.
+      prefs().set({ buttonSize: 'comfortable', showMedia: false });
       render();
       expect(rows()).toBeNull();
     });
 
-    it('hides the four media keys, keeping the first four, and brings them back', () => {
+    it('hides the three media keys, keeping back, home and gear, and brings them back', () => {
       prefs().set({ showMedia: false });
       render();
-      expect(roundLabels()).toEqual(['Voltar', 'Início da TV', 'Menu', 'Teclado']);
-      for (const label of ['Anterior', 'Reproduzir', 'Próxima', 'Mudo']) {
+      expect(roundLabels()).toEqual(['Voltar', 'Início da TV', 'Configurações da TV']);
+      for (const label of ['Anterior', 'Pausar', 'Próxima']) {
         expect(byLabel(label)).toBeNull();
       }
+      // O mudo acompanha o volume, não a mídia.
+      expect(byLabel('Mudo')).not.toBeNull();
 
       prefs().set({ showMedia: true });
       render();
-      expect(roundLabels()).toHaveLength(8);
+      expect(roundLabels()).toHaveLength(6);
     });
 
     it('hides the channel pill, and the volume pill stays', () => {
@@ -631,7 +654,11 @@ describe('ControlPage', () => {
       /** As peças do bloco de baixo na ordem do documento, que tem de ser a da tela. */
       const bottomOrder = () =>
         [...bottom().children].map((el) =>
-          el.matches('.round-grid') ? 'round' : (el.getAttribute('aria-label') ?? el.tagName),
+          el.matches('.round-grid')
+            ? 'round'
+            : el.matches('.aux-row')
+              ? 'aux'
+              : (el.getAttribute('aria-label') ?? el.tagName),
         );
       const pillLabels = (name: string) =>
         [...root.querySelectorAll(`[aria-label="${name}"] > *`)].map((el) =>
@@ -640,7 +667,7 @@ describe('ControlPage', () => {
 
       it('has the pills on the sides by default: volume, round keys and channel, in that order', () => {
         expect(bottom().getAttribute('data-pills')).toBe('sides');
-        expect(bottomOrder()).toEqual(['Volume', 'round', 'Canal']);
+        expect(bottomOrder()).toEqual(['aux', 'Volume', 'round', 'Canal']);
         expect(pillLabels('Volume')).toEqual(['Aumentar o volume', 'level', 'Diminuir o volume']);
         expect(pillLabels('Canal')).toEqual(['Próximo canal', 'level', 'Canal anterior']);
       });
@@ -649,7 +676,7 @@ describe('ControlPage', () => {
         prefs().set({ pillLayout: 'row' });
         render();
         expect(bottom().getAttribute('data-pills')).toBe('row');
-        expect(bottomOrder()).toEqual(['Volume', 'Canal', 'round']);
+        expect(bottomOrder()).toEqual(['aux', 'Volume', 'Canal', 'round']);
         // Deitada a pílula lê-se da esquerda para a direita: menos, o nível, mais.
         expect(pillLabels('Volume')).toEqual(['Diminuir o volume', 'level', 'Aumentar o volume']);
         expect(pillLabels('Canal')).toEqual(['Canal anterior', 'level', 'Próximo canal']);
@@ -697,34 +724,34 @@ describe('ControlPage', () => {
         expect(level.textContent).toContain('22');
         expect(
           root.querySelector<HTMLElement>('.pill.volume')!.style.getPropertyValue('--level'),
-        ).toBe('22%');
+        ).toBe('0.22');
       });
 
-      it('lays the round keys out in four columns whatever the size or the media keys, since they have the whole width', () => {
+      it('keeps the round keys in three columns in the row layout too, whatever the size or the media keys', () => {
         prefs().set({ pillLayout: 'row' });
         const cols = () => root.querySelector('.round-grid')!.getAttribute('data-cols');
         render();
-        expect(cols()).toBe('4');
+        expect(cols()).toBe('3');
         prefs().set({ buttonSize: 'large' });
         render();
-        expect(cols()).toBe('4');
+        expect(cols()).toBe('3');
         prefs().set({ showMedia: false });
         render();
-        expect(cols()).toBe('4');
-        expect(roundLabels()).toEqual(['Voltar', 'Início da TV', 'Menu', 'Teclado']);
+        expect(cols()).toBe('3');
+        expect(roundLabels()).toEqual(['Voltar', 'Início da TV', 'Configurações da TV']);
       });
 
       it('with the channel hidden the volume pill stays alone above the round keys, in the row layout', () => {
         prefs().set({ pillLayout: 'row', showChannel: false });
         render();
-        expect(bottomOrder()).toEqual(['Volume', 'round']);
+        expect(bottomOrder()).toEqual(['aux', 'Volume', 'round']);
         expect(root.querySelectorAll('.pill')).toHaveLength(1);
         expect(bottom().classList.contains('no-channel')).toBe(true);
         expect(byLabel('Próximo canal')).toBeNull();
         // E o canal volta no lugar certo da fileira.
         prefs().set({ showChannel: true });
         render();
-        expect(bottomOrder()).toEqual(['Volume', 'Canal', 'round']);
+        expect(bottomOrder()).toEqual(['aux', 'Volume', 'Canal', 'round']);
       });
 
       it('switches back to the sides at once, with the same elements and no leftovers', () => {
@@ -733,49 +760,63 @@ describe('ControlPage', () => {
         prefs().set({ pillLayout: 'sides' });
         render();
         expect(bottom().getAttribute('data-pills')).toBe('sides');
-        expect(bottomOrder()).toEqual(['Volume', 'round', 'Canal']);
+        expect(bottomOrder()).toEqual(['aux', 'Volume', 'round', 'Canal']);
         expect(root.querySelectorAll('.pill')).toHaveLength(2);
-        expect(root.querySelectorAll('.round-grid .round')).toHaveLength(8);
+        expect(root.querySelectorAll('.round-grid .round')).toHaveLength(6);
       });
     });
 
-    it('keeps the ring, the numbers, the touchpad and the dots whatever is hidden', () => {
-      prefs().set({ showMedia: false, showChannel: false, buttonSize: 'large' });
+    it('keeps the ring and the pages turned on whatever else is hidden', () => {
+      prefs().set({
+        showMedia: false,
+        showChannel: false,
+        buttonSize: 'large',
+        showNumbers: true,
+        showTouchpad: true,
+      });
       render();
       expect(panels()).toHaveLength(3);
-      expect(root.querySelectorAll('app-page-dots .dot')).toHaveLength(3);
+      expect(root.querySelector('app-page-dots, .dot')).toBeNull();
       expect(root.querySelector('.ok')).not.toBeNull();
     });
 
     describe('page the stage opens on', () => {
-      const marks = (host: HTMLElement) =>
-        [...host.querySelectorAll('app-page-dots .dot')].map((d) => d.getAttribute('aria-current'));
       const reopen = () => {
         const again = TestBed.createComponent(ControlPage);
         again.detectChanges();
         return again.nativeElement as HTMLElement;
       };
 
+      beforeEach(enablePages);
+
       it.each([
         ['directions', [true, false, false]],
         ['numbers', [false, true, false]],
         ['touchpad', [false, false, true]],
       ] as const)('"%s" opens on that page, whatever the tab remembers', (startPage, expected) => {
-        sessionStorage.setItem('uniover.tv.stage-page', '2');
+        sessionStorage.setItem('uniover.tv.stage-page', 'touchpad');
         prefs().set({ startPage });
-        expect(marks(reopen())).toEqual(expected.map((on) => (on ? 'true' : null)));
+        expect(current(reopen())).toEqual(expected.map((on) => (on ? 'true' : null)));
       });
 
       it('"last" opens on the page the tab remembers, and on the first one when it remembers none', () => {
         prefs().set({ startPage: 'last' });
-        expect(marks(reopen())).toEqual(['true', null, null]);
-        sessionStorage.setItem('uniover.tv.stage-page', '1');
-        expect(marks(reopen())).toEqual([null, 'true', null]);
+        sessionStorage.removeItem('uniover.tv.stage-page');
+        expect(current(reopen())).toEqual(['true', null, null]);
+        sessionStorage.setItem('uniover.tv.stage-page', 'numbers');
+        expect(current(reopen())).toEqual([null, 'true', null]);
       });
 
       it('is the last used page by default, as the control always did', () => {
-        sessionStorage.setItem('uniover.tv.stage-page', '2');
-        expect(marks(reopen())).toEqual([null, null, 'true']);
+        sessionStorage.setItem('uniover.tv.stage-page', 'touchpad');
+        expect(current(reopen())).toEqual([null, null, 'true']);
+      });
+
+      it('opens on the directions when the chosen page is turned off', () => {
+        prefs().set({ startPage: 'numbers', showNumbers: false });
+        const host = reopen();
+        expect(panels(host)).toHaveLength(2);
+        expect(current(host)).toEqual(['true', null]);
       });
     });
   });
@@ -794,41 +835,65 @@ describe('ControlPage', () => {
 
     afterEach(() => localStorage.clear());
 
-    it('has no Keyboard button on a TV that does not take text, and no empty cell where it was', () => {
+    it('has no Keyboard button on a TV that does not take text, and the round grid stays whole', () => {
       useTv(SAMSUNG);
       expect(byLabel('Teclado')).toBeNull();
-      // Sete botões fixos em quatro colunas deixariam uma célula vazia: as Entradas, que toda TV tem, a fecha.
+      // O mudo segue sobre o volume; o lugar do Teclado, sobre o canal, fica vazio.
+      expect(root.querySelectorAll('.aux-row .aux')).toHaveLength(1);
       expect(roundLabels()).toEqual([
         'Voltar',
         'Início da TV',
-        'Menu',
+        'Configurações da TV',
         'Anterior',
-        'Reproduzir',
+        'Pausar',
         'Próxima',
-        'Mudo',
-        'Entradas',
       ]);
-      expect(cols()).toBe('4');
-      expect(root.querySelector('.round-grid')!.hasAttribute('data-short')).toBe(false);
+      expect(cols()).toBe('3');
     });
 
     it('keeps the Keyboard on an Android, whatever else it lacks, and adds nothing to a full grid', () => {
       useTv({ capabilities: ['tv.remote', 'tv.kind.android', 'tv.key.v3', 'tv.key.INPUT'] });
       expect(byLabel('Teclado')).not.toBeNull();
-      expect(roundLabels()).toHaveLength(8);
-      expect(root.querySelector('.round-grid')!.hasAttribute('data-short')).toBe(false);
+      expect(roundLabels()).toHaveLength(6);
     });
 
-    it('re-counts the columns without the Keyboard: three without the media keys, three in a row', () => {
+    it('without the media keys the grid is one row of three, on a Samsung too', () => {
       useTv(SAMSUNG);
       prefs().set({ showMedia: false });
       render();
-      expect(roundLabels()).toEqual(['Voltar', 'Início da TV', 'Menu']);
+      expect(roundLabels()).toEqual(['Voltar', 'Início da TV', 'Configurações da TV']);
       expect(cols()).toBe('3');
-      expect(root.querySelector('.round-grid')!.hasAttribute('data-short')).toBe(false);
       prefs().set({ pillLayout: 'row' });
       render();
       expect(cols()).toBe('3');
+    });
+
+    describe('the gear', () => {
+      it('opens the TV settings screen where the agent can (Android TV)', async () => {
+        useTv({ capabilities: ['tv.remote', 'tv.kind.android', 'tv.adb', 'tv.settings.open.v1'] });
+        byLabel('Configurações da TV').click();
+        await fixture.whenStable();
+        expect(store.openSettings).toHaveBeenCalledExactlyOnceWith('SETTINGS');
+        expect(store.sendKey).not.toHaveBeenCalled();
+      });
+
+      it('sends the key that opens the settings menu on a Samsung', async () => {
+        useTv(SAMSUNG);
+        byLabel('Configurações da TV').click();
+        await fixture.whenStable();
+        expect(store.sendKey).toHaveBeenCalledExactlyOnceWith('MENU');
+        expect(store.openSettings).not.toHaveBeenCalled();
+      });
+
+      it('sends nothing while the remote cannot send', async () => {
+        useTv({ capabilities: ['tv.remote', 'tv.kind.android', 'tv.adb', 'tv.settings.open.v1'] });
+        store.canSend.set(false);
+        render();
+        byLabel('Configurações da TV').click();
+        await fixture.whenStable();
+        expect(store.openSettings).not.toHaveBeenCalled();
+        expect(byLabel('Configurações da TV').classList.contains('off')).toBe(true);
+      });
     });
 
     describe('extra buttons', () => {
@@ -843,30 +908,30 @@ describe('ControlPage', () => {
           ),
         ],
       } as const;
-      const extras = () => roundLabels().slice(7);
+      const extras = () => roundLabels().slice(6);
 
-      it('completes the last row of a Samsung with the most important key it declares', () => {
+      it('adds no extra key to the full grid of a Samsung by default', () => {
         useTv(FULL_SAMSUNG);
-        expect(extras()).toEqual(['Entradas']);
-        expect(root.querySelectorAll('.round-grid .round')).toHaveLength(8);
+        expect(extras()).toEqual([]);
+        expect(root.querySelectorAll('.round-grid .round')).toHaveLength(6);
       });
 
       it('shows the keys the person chose, in the grid and by their names, with the row completed', () => {
         useTv(FULL_SAMSUNG);
         prefs().set({ extraKeys: ['GUIDE'] });
         render();
-        expect(extras()).toEqual(['Guia']);
+        expect(extras()).toEqual(['Guia', 'Entradas', 'Informações']);
         prefs().set({ extraKeys: ['RED', 'BLUE'] });
         render();
-        expect(extras()).toEqual(['Vermelho', 'Azul', 'Entradas', 'Guia', 'Informações']);
-        expect(roundLabels().length % 4).toBe(0);
+        expect(extras()).toEqual(['Vermelho', 'Azul', 'Entradas']);
+        expect(roundLabels().length % 3).toBe(0);
       });
 
       it('draws a colour key as a coloured disc, an icon key as its icon and the others as a short word', () => {
         useTv(FULL_SAMSUNG);
         prefs().set({ extraKeys: ['RED', 'PLAY', 'TOOLS'] });
         render();
-        const faces = [...root.querySelectorAll('.round-grid .round')].slice(7);
+        const faces = [...root.querySelectorAll('.round-grid .round')].slice(6);
         expect(faces[0]!.querySelector('.swatch')?.getAttribute('data-color')).toBe('red');
         expect(faces[1]!.querySelector('app-tv-icon')).not.toBeNull();
         expect(faces[2]!.querySelector('.word')?.textContent).toBe('Ferram.');
