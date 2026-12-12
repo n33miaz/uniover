@@ -760,9 +760,17 @@ test.describe('botões de baixo e o tamanho escolhido', () => {
       expect(part.height, 'botão da pílula: alvo de 44 px ou mais').toBeGreaterThanOrEqual(43.5);
     }
     expect(comfortable.iconSize!, 'ícones de 34 px ou mais').toBeGreaterThanOrEqual(34);
-    // Com a fileira do mudo e do Teclado (44 px) acima das pílulas, o bloco de baixo mede 184 px no 390x664.
-    expect(comfortable.bottom!.height, 'bloco de baixo com no máximo 186 px').toBeLessThanOrEqual(
-      186.5,
+    // Com a fileira do mudo e do Teclado (44 px) acima das pílulas, o bloco de baixo mede 184 px no 390x664. O círculo
+    // segue `--tv-round` (8,6dvh, 64 a 84 px): no 411x800 ele tem 68,8 px e o bloco 193,6 px, e o anel continua com a
+    // largura toda (o teste abaixo confere que nada rola).
+    expect(comfortable.bottom!.height, 'bloco de baixo dentro do previsto').toBeLessThanOrEqual(
+      narrow ? 186.5 : 194.5,
+    );
+    // Pílula, fileira de baixo e mudo/Teclado: 44 px + 6 px de folga + duas fileiras de círculos com 6 px entre elas.
+    const round = comfortable.rounds[0];
+    expect(comfortable.bottom!.height, 'o bloco é só a fileira de cima e a grade').toBeCloseTo(
+      44 + 6 + round.height * 2 + 6,
+      0,
     );
     if (narrow) {
       // Os atalhos de cima passaram de 52 para 60 px (pedido do dono): os 8 px a mais saem da altura do anel, que ficou
