@@ -37,7 +37,6 @@ button:disabled,
   .pill-btn app-tv-icon {
     transition: transform 90ms ease-out;
   }
-  .round.pressed,
   .pill-btn.pressed app-tv-icon {
     transform: scale(0.93);
   }
@@ -82,11 +81,14 @@ button:disabled,
 @media (hover: hover) {
   .round:not(:disabled, .off):hover {
     border-color: var(--a-accent);
-    background: color-mix(in srgb, var(--a-accent) 8%, var(--a-surface));
+    color: var(--a-ink);
   }
   .pill-btn:not(:disabled):hover {
-    background: color-mix(in srgb, var(--a-accent) 11%, transparent);
     color: var(--a-accent-ink);
+  }
+  .bottom .pill-btn:not(:disabled):hover::before {
+    opacity: 1;
+    transform: none;
   }
   .aux:not(:disabled, .off):hover {
     border-color: var(--a-accent);
@@ -250,6 +252,35 @@ button:disabled,
   position: relative;
   z-index: 1;
 }
+/*
+ * Realce ao passar o mouse na pílula: cresce do meio dela para a ponta do botão (+ para cima, − para baixo; deitada, para
+ * os lados), transparente perto do meio e mais forte na ponta.
+ */
+.pill-btn::before {
+  --hl:
+    transparent 0, color-mix(in srgb, var(--a-accent) 12%, transparent) 45%,
+    color-mix(in srgb, var(--a-accent) 34%, transparent) 100%;
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  background: linear-gradient(to top, var(--hl));
+  pointer-events: none;
+}
+:is([data-fx='minus'], [data-fx='down']).pill-btn::before {
+  transform-origin: 50% 0;
+  background: linear-gradient(to bottom, var(--hl));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pill-btn::before {
+    transition:
+      transform 220ms var(--ease-out),
+      opacity 160ms ease-out;
+  }
+}
 .pill.volume.muted .level strong {
   color: var(--a-ink3);
   text-decoration: line-through;
@@ -259,6 +290,13 @@ button:disabled,
 .round {
   font-size: calc(1.5rem * var(--key-scale));
   padding: 0;
+  color: var(--a-ink);
+}
+/* Os redondos do meio têm a cor do mudo e do Teclado; ao passar o mouse e pressionados ficam com a tinta cheia. */
+.round {
+  color: var(--a-ink2);
+}
+.round.pressed {
   color: var(--a-ink);
 }
 /*
@@ -390,6 +428,16 @@ button:disabled,
   right: auto;
   width: calc(var(--level, 0) * 100%);
   height: auto;
+}
+/* Deitada, o + fica à direita e o − à esquerda: o realce cresce para os lados. */
+.bottom[data-pills='row'] .pill-btn::before {
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  background: linear-gradient(to right, var(--hl));
+}
+.bottom[data-pills='row'] :is([data-fx='minus'], [data-fx='down']).pill-btn::before {
+  transform-origin: 100% 50%;
+  background: linear-gradient(to left, var(--hl));
 }
 
 /* Paisagem: no controle de duas colunas, esta fileira é o segundo bloco da direita (o host não tem caixa, então ela é item da grade da página). */
