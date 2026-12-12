@@ -109,6 +109,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     /// <summary>Rotas autenticadas pelo dispositivo ou pelo serviço de presença, com o esquema exclusivo de cada uma.</summary>
     private static readonly Dictionary<string, string> DeviceRouteSchemes = new(StringComparer.Ordinal)
     {
+        ["GET /api/v1/devices/agents/{agentId}/token"] = DeviceAuth.Scheme,
         ["GET /api/v1/devices/agents/{agentId}/ws"] = DeviceAuth.Scheme,
         ["GET /api/v1/devices/agents/{agentId}/ws/handover"] = DeviceAuth.Scheme,
         ["GET /api/v1/devices/agents/{agentId}/presence"] = DeviceAuth.PresenceScheme,
