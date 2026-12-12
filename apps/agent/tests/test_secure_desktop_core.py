@@ -1,0 +1,174 @@
+"""Ponte do desktop seguro: quadros, pedidos, limites e a contagem da auditoria."""
+
+import io
+import json
+from collections.abc import Callable
+
+import pytest
+
+from uniover_agent.core.pc.secure_desktop import (
+    HEADER,
+    MAX_EVENTS,
+    PROTOCOL_VERSION,
+    SECRET_BYTES,
+    AuditCounters,
+    CaptureRequest,
+    Hello,
+    InputEvent,
+    InputRequest,
+    ProtocolError,
+    RateLimiter,
+    capture_message,
+    encode_message,
+    hello_message,
+    input_message,
+    parse_request,
+    read_message,
+)
+
+SECRET = bytes(range(SECRET_BYTES))
+
+
+def _reader(data: bytes) -> Callable[[int], bytes]:
+    stream = io.BytesIO(data)
+
+    def read_exact(size: int) -> bytes:
+        chunk = stream.read(size)
+        if len(chunk) != size:
+            raise EOFError
+        return chunk
+
+    return read_exact
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+# --- quadros ----------------------------------------------------------------------------------
+
+
+def test_frame_round_trip_with_body() -> None:
+    data = encode_message({"op": "state"}, b"abc")
+    header, body = read_message(_reader(data))
+    assert header == {"op": "state"}
+    assert body == b"abc"
+
+
+def test_frame_rejects_oversized_json_before_reading_it() -> None:
+    data = HEADER.pack(10_000_000, 0)
+    with pytest.raises(ProtocolError):
+        read_message(_reader(data))
+
+
+def test_frame_rejects_oversized_body() -> None:
+    data = HEADER.pack(2, 10) + b"{}"
+    with pytest.raises(ProtocolError):
+        read_message(_reader(data), max_body=5)
+
+
+def test_frame_rejects_non_object_json() -> None:
+    raw = json.dumps([1]).encode()
+    with pytest.raises(ProtocolError):
+        read_message(_reader(HEADER.pack(len(raw), 0) + raw))
+
+
+def test_frame_truncated_is_eof() -> None:
+    data = encode_message({"op": "state"})[:-1]
+    with pytest.raises(EOFError):
+        read_message(_reader(data))
+
+
+# --- pedidos ----------------------------------------------------------------------------------
+
+
+def test_input_message_round_trip() -> None:
+    events = [InputEvent("mouse", 0x8001 | 0x4000, 100, 200), InputEvent("keyboard", 0x2, vk=0x0D)]
+    request = parse_request(input_message(events))
+    assert request == InputRequest(tuple(events))
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        ["mouse", 0x10000, 0, 0, 0, 0, 0],  # flag fora do conjunto
+        ["keyboard", 0x10, 0, 0, 0, 0x41, 0],  # flag de teclado desconhecida
+        ["keyboard", 0, 5, 0, 0, 0x41, 0],  # teclado com deslocamento
+        ["mouse", 0, 0, 0, 0, 0x41, 0],  # mouse com tecla
+        ["mouse", 0, True, 0, 0, 0, 0],  # booleano não é número
+        ["mouse", 0, 0, 0, 0, 0],  # campos de menos
+        ["pen", 0, 0, 0, 0, 0, 0],
+    ],
+)
+def test_input_rejects_malformed_events(event: list[object]) -> None:
+    with pytest.raises(ProtocolError):
+        parse_request({"op": "input", "events": [event]})
+
+
+def test_input_rejects_oversized_batch() -> None:
+    events = [["keyboard", 0, 0, 0, 0, 0x41, 0]] * (MAX_EVENTS + 1)
+    with pytest.raises(ProtocolError):
+        parse_request({"op": "input", "events": events})
+
+
+@pytest.mark.parametrize(
+    "bbox",
+    [[0, 0, 0, 10], [10, 0, 0, 10], [0, 0, 20000, 10], [0, 0, 1], [0, 0, 16384, 16384]],
+)
+def test_capture_rejects_bad_bbox(bbox: list[int]) -> None:
+    with pytest.raises(ProtocolError):
+        parse_request({"op": "capture", "bbox": bbox})
+
+
+def test_hello_requires_hex_secret_of_right_size() -> None:
+    with pytest.raises(ProtocolError):
+        parse_request({"op": "hello", "v": 1, "secret": "ab"})
+    with pytest.raises(ProtocolError):
+        parse_request({"op": "hello", "v": 1, "secret": "zz" * SECRET_BYTES})
+
+
+def test_unknown_op_is_rejected() -> None:
+    with pytest.raises(ProtocolError):
+        parse_request({"op": "exec", "cmd": "calc"})
+
+
+def test_hello_and_capture_messages_round_trip() -> None:
+    assert parse_request(hello_message(SECRET)) == Hello(PROTOCOL_VERSION, SECRET)
+    assert parse_request(capture_message((-10, 0, 90, 50))) == CaptureRequest(-10, 0, 90, 50)
+
+
+# --- limites e auditoria ----------------------------------------------------------------------
+
+
+def test_rate_limiter_refills_up_to_burst() -> None:
+    clock = Clock()
+    limiter = RateLimiter(rate=2.0, burst=3.0, monotonic=clock)
+    assert limiter.take(3.0)
+    assert not limiter.take()
+    clock.now = 0.5
+    assert limiter.take()
+    assert not limiter.take()
+    clock.now = 100.0
+    assert limiter.take(3.0)
+    assert not limiter.take()
+
+
+def test_audit_counters_summary_and_reset() -> None:
+    audit = AuditCounters()
+    assert not audit.busy()
+    audit.connections = 1
+    audit.input_events = 2
+    audit.reject("rate")
+    audit.reject("rate")
+    audit.desktops.add("Winlogon")
+    assert audit.busy()
+    assert audit.summary() == (
+        "conexões=1 recusadas=0 lotes=0 eventos=2 capturas=0 rejeitados=[rate=2] desktops=Winlogon"
+    )
+    audit.reset()
+    assert not audit.busy()
+    assert audit.summary().endswith("rejeitados=[] desktops=-")
