@@ -51,13 +51,63 @@ button:disabled,
       transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .pill.volume .level.known::after {
+    transition:
+      width 240ms var(--ease-out),
+      background-color 200ms ease-out;
+  }
+  .aux,
+  .aux .state {
+    transition:
+      transform 110ms var(--ease-out),
+      opacity 150ms ease-out,
+      background-color 160ms ease-out,
+      border-color 160ms ease-out,
+      color 160ms ease-out;
+  }
+}
+/*
+ * Estados das teclas: repouso (fio e sombra curta), passar o mouse (realce do acento), foco do teclado (anel do acento,
+ * por dentro na pílula), pressionado (fundo suave do acento) e desativado (apagado, sem a mão do cursor).
+ */
+.round,
+.pill,
+.aux {
+  box-shadow:
+    var(--shadow-1),
+    inset 0 1px 0 var(--a-highlight);
+}
 @media (hover: hover) {
-  .round:not(:disabled):hover {
+  .round:not(:disabled, .off):hover {
     border-color: var(--a-accent);
+    background: color-mix(in srgb, var(--a-accent) 8%, var(--a-surface));
   }
   .pill-btn:not(:disabled):hover {
-    background: color-mix(in srgb, var(--a-accent) 12%, transparent);
+    background: color-mix(in srgb, var(--a-accent) 11%, transparent);
+    color: var(--a-accent-ink);
   }
+  .aux:not(:disabled, .off):hover {
+    border-color: var(--a-accent);
+  }
+}
+.round:focus-visible,
+.aux:focus-visible {
+  outline: none;
+  border-color: var(--a-accent);
+  box-shadow: var(--a-ring);
+}
+.pill-btn:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--a-accent) 14%, transparent);
+  box-shadow: inset 0 0 0 2px var(--a-accent);
+}
+.pill:focus-within {
+  border-color: color-mix(in srgb, var(--a-accent) 60%, var(--a-line));
+}
+.pill-btn:disabled {
+  opacity: 0.38;
+  background: transparent;
 }
 
 .round,
@@ -82,6 +132,60 @@ button:disabled,
   gap: 4px;
   align-items: stretch;
 }
+/* A fileira do mudo e do Teclado: as mesmas colunas de baixo, cada botão centrado sobre a sua pílula. */
+.aux-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: var(--tv-pill) minmax(0, 1fr) var(--tv-pill);
+  align-items: center;
+  min-height: 44px;
+}
+.aux.mute {
+  grid-column: 1;
+}
+.aux.keyboard {
+  grid-column: 3;
+}
+/* Mudo e Teclado: círculos de 44 px (o alvo de toque), menores que os redondos de baixo. */
+.aux {
+  display: inline-grid;
+  place-items: center;
+  justify-self: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--a-line);
+  border-radius: 50%;
+  background: var(--a-surface);
+  color: var(--a-ink2);
+  font-size: 1.15rem;
+}
+.aux.pressed {
+  transform: scale(0.92);
+  background: var(--a-accent-soft);
+  border-color: var(--a-accent);
+}
+.aux.off {
+  opacity: 0.4;
+  cursor: default;
+}
+/* Mudo ativo: o alto-falante cortado sobre o acento cheio. */
+.aux.active {
+  background: var(--a-accent);
+  border-color: var(--a-accent);
+  color: var(--a-on-accent);
+}
+.aux.active.pressed {
+  background: color-mix(in srgb, var(--a-accent) 82%, var(--a-ink));
+}
+.aux .state {
+  grid-area: 1 / 1;
+}
+.aux:not(.active) .state.on,
+.aux.active .state.off {
+  opacity: 0;
+  transform: scale(0.6) rotate(-30deg);
+}
 /* Sem o canal (Personalizar), os botões redondos ficam com o lugar da segunda pílula e podem crescer (até 67 px). */
 .bottom.no-channel {
   --tv-round: min(calc(var(--key-scale) * 67px), 70px);
@@ -89,8 +193,8 @@ button:disabled,
 }
 .round-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px 3px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 6px;
   align-content: center;
   justify-items: center;
 }
@@ -102,18 +206,10 @@ button:disabled,
 .round-grid[data-rows] {
   align-content: space-between;
 }
-/* Sem as teclas de mídia sobram quatro botões: duas colunas, em vez de uma fileira solta entre as pílulas. */
+/* Com menos de três botões numa fileira (uma TV que não fecha a grade), eles ficam no meio. */
+.round-grid[data-cols='1'],
 .round-grid[data-cols='2'] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-/*
- * Tamanho grande: os botões não cabem mais quatro por fileira numa tela estreita, então quebram em três e a última
- * fileira (dois botões) fica no meio, e não encostada à esquerda.
- */
-.round-grid[data-cols='3'] {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
 }
 .pill,
 .level {
@@ -124,13 +220,36 @@ button:disabled,
   border-radius: calc(var(--tv-pill) / 2);
   overflow: hidden;
 }
-/* O nível enche a pílula de baixo para cima, ou da esquerda para a direita em fileira. */
-.pill.volume {
-  background: linear-gradient(
-    var(--fill-direction, to top),
-    color-mix(in srgb, var(--a-accent) 40%, var(--a-elev)) var(--level, 0%),
-    var(--a-surface) var(--level, 0%)
-  );
+/*
+ * O nível do volume é uma barra fina no pé do miolo da pílula: o trilho em tom neutro e a parte cheia no acento, que
+ * anda com transição curta. Com o mudo ativo a barra fica cinza e o número riscado.
+ */
+.pill.volume .level {
+  position: relative;
+}
+.pill.volume .level.known::before,
+.pill.volume .level.known::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  bottom: 4px;
+  height: 4px;
+  border-radius: 2px;
+}
+.pill.volume .level.known::before {
+  right: 8px;
+  background: var(--a-elev);
+}
+.pill.volume .level.known::after {
+  width: calc((100% - 16px) * var(--level, 0));
+  background: var(--a-accent);
+}
+.pill.volume.muted .level::after {
+  background: var(--a-ink3);
+}
+.pill.volume.muted .level strong {
+  color: var(--a-ink3);
+  text-decoration: line-through;
 }
 /* Os ícones medem 1,5em: crescem com a fonte, e esta cresce com o tamanho escolhido (20% a mais que antes). */
 .pill-btn,
@@ -237,6 +356,12 @@ button:disabled,
 .bottom[data-pills='row'].no-channel {
   grid-template-columns: minmax(0, 1fr);
 }
+.bottom[data-pills='row'] .aux-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bottom[data-pills='row'] .aux.keyboard {
+  grid-column: 2;
+}
 .bottom[data-pills='row'] .round-grid {
   grid-column: 1 / -1;
   gap: 8px 6px;
@@ -287,4 +412,10 @@ button:disabled,
 .play-pause.playing .pause {
   opacity: 1;
   transform: none;
+}
+.play-pause.playing .play {
+  transform: scale(0.6) rotate(-90deg);
+}
+.play-pause:not(.playing) .pause {
+  transform: scale(0.6) rotate(90deg);
 }

@@ -4,7 +4,8 @@ import { TvAccess } from '../data/tv-access';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvRoundKeys } from '../data/tv-round-keys';
 import { TvStore } from '../data/tv-store';
-import { KeyButton } from '../input/key-button';
+import { KeyButton, vibrate } from '../input/key-button';
+import { PressFx } from './press-fx';
 import { TvIcon } from './tv-icon';
 
 /** As partes de uma pílula: o botão que aumenta, o nível (ou o rótulo) e o botão que diminui. */
@@ -18,7 +19,7 @@ type PillPart = 'more' | 'level' | 'less';
  */
 @Component({
   selector: 'app-tv-bottom-keys',
-  imports: [NgTemplateOutlet, KeyButton, TvIcon],
+  imports: [NgTemplateOutlet, KeyButton, PressFx, TvIcon],
   templateUrl: './bottom-keys.html',
   styleUrl: './bottom-keys.css',
 })
@@ -37,11 +38,16 @@ export class BottomKeys {
   );
 
   /**
-   * O que o play/pause mostra, como no YouTube: ▶ com a mídia parada, ❚❚ tocando. O agente não informa se a TV está
-   * tocando, então o desenho troca a cada toque que a TV aceitou e volta ao ▶ quando o app em foco na TV muda (a mídia do
-   * app anterior não vale mais). É um palpite assumido: a tecla enviada é sempre a mesma (`PLAY_PAUSE`).
+   * O que o play/pause mostra: ❚❚ (pausar) com a mídia tocando, ▶ (tocar) parada. O agente não informa se a TV está
+   * tocando, então o palpite parte de "tocando" (o desenho começa no pausar), troca a cada toque que a TV aceitou e volta
+   * ao começo quando o app em foco na TV muda. A tecla enviada é sempre a mesma (`PLAY_PAUSE`).
    */
-  protected readonly playing = signal(false);
+  protected readonly playing = signal(true);
+  /**
+   * O mudo ativo, guardado aqui: a TV não informa se está muda. Troca a cada toque aceito, sai quando o volume muda (a TV
+   * tira o mudo ao mexer no volume) e quando o app em foco na TV muda.
+   */
+  protected readonly muted = signal(false);
   protected readonly playPauseLabel = computed(() =>
     this.playing() ? $localize`:@@tv.key.pause:Pausar` : $localize`:@@tv.key.play:Reproduzir`,
   );
@@ -51,7 +57,10 @@ export class BottomKeys {
     effect(() => {
       const current = this.store.state()?.app ?? null;
       untracked(() => {
-        if (app !== undefined && current !== app) this.playing.set(false);
+        if (app !== undefined && current !== app) {
+          this.playing.set(true);
+          this.muted.set(false);
+        }
         app = current;
       });
     });
@@ -59,6 +68,21 @@ export class BottomKeys {
 
   protected playPauseSent(ok: boolean): void {
     if (ok) this.playing.update((value) => !value);
+  }
+
+  protected muteSent(ok: boolean): void {
+    if (ok) this.muted.update((value) => !value);
+  }
+
+  protected volumeSent(ok: boolean): void {
+    if (ok) this.muted.set(false);
+  }
+
+  /** A engrenagem: abre as configurações da própria TV (o aviso de aberto ou da falha vem do store). */
+  protected openSettings(): void {
+    if (!this.store.canSend()) return;
+    vibrate(this.prefs.vibration());
+    void this.store.openSettings('SETTINGS');
   }
 
   /** Leva o botão tocado: o painel devolve o foco a ele ao fechar (o Safari não foca botão ao toque). */
@@ -89,7 +113,7 @@ export class BottomKeys {
     if (steps === 0) return '';
     return `${steps > 0 ? '+' : '−'}${Math.abs(steps)}`;
   });
-  /** Quanto da pílula de volume se enche (0 a 100); sem nível conhecido fica vazia. */
+  /** Quanto da barra de nível do volume se enche (0 a 100); sem nível conhecido fica vazia. */
   protected readonly volumePercent = computed(() => {
     const volume = this.volumeRead();
     return volume === null ? 0 : Math.min(100, Math.max(0, volume));

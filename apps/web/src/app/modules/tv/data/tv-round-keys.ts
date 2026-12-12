@@ -1,49 +1,38 @@
 import { Injectable, computed, inject } from '@angular/core';
-import { TvAccess } from './tv-access';
 import { MAIN_EXTRAS_MAX, TvExtraKey, fitColumns, mainExtras, supportedExtras } from './tv-extras';
 import { TvPrefs } from './tv-prefs';
 import { TvSelection } from './tv-selection';
 import { TvKey } from './tv-types';
 
-/** Quantos botões redondos fixos existem além do teclado e das teclas de mídia: voltar, início e menu. */
+/**
+ * Quantos botões redondos fixos existem além das teclas de mídia: voltar, início e a engrenagem (ou o Menu). O mudo e o
+ * Teclado não moram na grade: ficam menores, acima das pílulas de volume e de canal.
+ */
 const FIXED_ROUND_KEYS = 3;
-/** As teclas de mídia: anterior, tocar ou pausar, próxima e mudo. */
-const MEDIA_ROUND_KEYS = 4;
+/** As teclas de mídia: anterior, tocar ou pausar e próxima. */
+const MEDIA_ROUND_KEYS = 3;
+/** Três botões por fileira, em qualquer disposição: seis com as teclas de mídia, em duas fileiras. */
+const ROUND_COLUMNS = 3;
 
 /**
  * Os botões redondos da tela principal e os extras que os completam. O controle, o painel "Mais botões" e Personalizar
  * leem daqui, para os três concordarem sobre o que está na tela, quantas colunas a grade tem e o que sobrou.
  *
  * A grade nunca tem um espaço vazio: os extras que a TV declara (e que a pessoa escolheu, ou os mais importantes) entram
- * até a última fileira fechar. Colunas e contagem dependem do que a TV faz (a Samsung não tem teclado) e do que a pessoa
- * liga ou desliga (mídia, tamanho dos botões, disposição das pílulas).
+ * até a última fileira fechar. A contagem depende do que a pessoa liga ou desliga (as teclas de mídia).
  */
 @Injectable({ providedIn: 'root' })
 export class TvRoundKeys {
-  private readonly access = inject(TvAccess);
   private readonly prefs = inject(TvPrefs);
   private readonly selection = inject(TvSelection);
 
   /** Botões redondos fixos (sem os extras). */
   readonly base = computed(
-    () =>
-      FIXED_ROUND_KEYS +
-      (this.access.text() ? 1 : 0) +
-      (this.prefs.showMedia() ? MEDIA_ROUND_KEYS : 0),
+    () => FIXED_ROUND_KEYS + (this.prefs.showMedia() ? MEDIA_ROUND_KEYS : 0),
   );
 
-  /**
-   * Colunas dos botões redondos. Com as pílulas nas laterais: quatro por fileira; no tamanho grande, quebra em três (não
-   * cabem mais quatro entre as pílulas numa tela estreita); sem as teclas de mídia sobram poucos, em duas colunas. Com as
-   * pílulas em fileira os botões têm a largura toda: sempre quatro (até no tamanho grande). Sem o Teclado (a TV não
-   * digita) são três botões fixos em vez de quatro, e a conta muda com eles.
-   */
-  readonly columns = computed(() => {
-    const keyboard = this.access.text();
-    if (this.prefs.pillLayout() === 'row') return keyboard || this.prefs.showMedia() ? 4 : 3;
-    if (!this.prefs.showMedia()) return keyboard ? 2 : 3;
-    return this.prefs.buttonSize() === 'large' ? 3 : 4;
-  });
+  /** Colunas dos botões redondos: sempre três (os botões crescem até 64 px entre as pílulas). */
+  readonly columns = computed(() => ROUND_COLUMNS);
 
   /**
    * As colunas de fato usadas: as de `columns`, ou menos quando a TV não tem teclas para fechar a última fileira (um
