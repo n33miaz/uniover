@@ -22,7 +22,8 @@ internal sealed record TvSummary(
     Guid Id, string Name, bool IsDefault, string? AgentSlug, string? Kind, bool Online, IReadOnlyList<string> Capabilities,
     bool AllowBackgroundAppClosing = false, bool FocusModeEnabled = false, bool ShortAnimationsEnabled = false,
     IReadOnlyList<string>? RestrictedBackgroundPackages = null, bool FocusClosesBackground = false,
-    bool PermissionNeeded = false, bool AutoMaintenanceEnabled = true);
+    bool PermissionNeeded = false, bool AutoMaintenanceEnabled = true,
+    string? Brand = null, string? Model = null, string? StandardName = null, string? Nickname = null, TvLink? Link = null);
 internal sealed record TvListResponse(IReadOnlyList<TvSummary> Items);
 internal sealed record CreateTvRequest(string? AgentSlug, string? Name);
 internal sealed record UpdateTvRequest(string? AgentSlug, string? Name, bool? AllowBackgroundAppClosing = null,
@@ -98,6 +99,10 @@ internal sealed class ManageTvsHandler(
     {
         var userId = origin.UserId;
         var errors = Validate(request.AgentSlug, request.Name, requireAgent: false, out var name);
+        if (request.Name is not null && name is null && errors.Count == 0)
+        {
+            name = string.Empty;
+        }
         if (!ConfiguredTv.IsValidRestrictedPackages(request.RestrictedBackgroundPackages))
         {
             return (null, "invalid-packages");
@@ -430,7 +435,8 @@ internal sealed class ManageTvsHandler(
             : null;
         return new TvSummary(tv.Id, tv.Name, tv.IsDefault, tv.AgentSlug, kind, info?.Connected == true, capabilities,
             tv.AllowBackgroundAppClosing, tv.FocusModeEnabled, tv.ShortAnimationsEnabled, tv.BackgroundPackages(), tv.FocusClosesBackground,
-            tv.PermissionNeeded, tv.AutoMaintenanceEnabled);
+            tv.PermissionNeeded, tv.AutoMaintenanceEnabled, tv.Brand, tv.Model, tv.StandardName, tv.Nickname,
+            watcher.ReadState(tv.AgentSlug).Link);
     }
 
     private static string AuditDetail(string kind, string agentSlug) => $"kind={kind} agent={agentSlug}";

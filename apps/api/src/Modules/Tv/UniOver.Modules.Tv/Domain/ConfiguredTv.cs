@@ -24,6 +24,29 @@ public sealed class ConfiguredTv
     public Guid Id { get; private set; }
 
     public string Name { get; private set; } = string.Empty;
+    public string? Nickname { get; private set; }
+    public string? Brand { get; private set; }
+    public string? Model { get; private set; }
+    public string StandardName { get; private set; } = DefaultName;
+
+    public void SetHardware(string? brand, string? model, IReadOnlyCollection<string> usedNames)
+    {
+        if (brand is not null && !string.Equals(Brand, brand, StringComparison.OrdinalIgnoreCase))
+        {
+            Brand = brand;
+            Model = null;
+            var candidate = brand;
+            for (var suffix = 2; usedNames.Contains(candidate, StringComparer.OrdinalIgnoreCase); suffix++)
+            {
+                candidate = $"{brand} {suffix}";
+            }
+
+            StandardName = candidate;
+        }
+
+        Model = model ?? Model;
+        Name = Nickname ?? StandardName;
+    }
 
     /// <summary>
     /// O <c>agentId</c> do computador que controla esta TV. Sem chave estrangeira: o agente é do Devices e a validação
@@ -92,6 +115,7 @@ public sealed class ConfiguredTv
         {
             Id = IdGenerator.NewId(),
             Name = cleanName.Length == 0 ? DefaultName : cleanName,
+            Nickname = cleanName.Length == 0 ? null : cleanName,
             AgentSlug = agentSlug,
             IsDefault = isDefault,
             CreatedAt = now,
@@ -109,14 +133,15 @@ public sealed class ConfiguredTv
         ArgumentException.ThrowIfNullOrWhiteSpace(agentSlug);
 
         var cleanName = NormalizeName(name);
-        var newName = cleanName.Length == 0 ? Name : cleanName;
-        if (string.Equals(AgentSlug, agentSlug, StringComparison.Ordinal) && string.Equals(Name, newName, StringComparison.Ordinal))
+        var nickname = name is null ? Nickname : cleanName.Length == 0 ? null : cleanName;
+        if (string.Equals(AgentSlug, agentSlug, StringComparison.Ordinal) && string.Equals(Nickname, nickname, StringComparison.Ordinal))
         {
             return false;
         }
 
         AgentSlug = agentSlug;
-        Name = newName;
+        Nickname = nickname;
+        Name = nickname ?? StandardName;
         UpdatedAt = now;
         UpdatedBy = updatedBy;
         return true;

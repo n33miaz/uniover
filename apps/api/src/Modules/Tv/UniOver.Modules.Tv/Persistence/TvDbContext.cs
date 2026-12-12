@@ -112,6 +112,11 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.Name).HasMaxLength(ConfiguredTv.NameMax).IsRequired();
+            e.Property(x => x.Nickname).HasMaxLength(ConfiguredTv.NameMax);
+            e.Property(x => x.Brand).HasMaxLength(40);
+            e.Property(x => x.Model).HasMaxLength(80);
+            e.Property(x => x.StandardName).HasMaxLength(ConfiguredTv.NameMax).HasDefaultValue(ConfiguredTv.DefaultName);
+            e.HasIndex(x => x.StandardName).IsUnique().HasFilter("brand IS NOT NULL");
 
             // Sem FK de propósito: o agente é do Devices e a conta que salvou é do Identity (só os valores).
             e.Property(x => x.AgentSlug).HasMaxLength(ConfiguredTv.AgentSlugMax).IsRequired();

@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using UniOver.IntegrationTests.Devices.Transport;
@@ -71,6 +73,60 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
     {
         await using var identity = app.Identity();
         return await identity.Users.Where(user => user.Email == app.OwnerEmail).Select(user => user.Id).SingleAsync(Ct);
+    }
+
+    [Fact]
+    public async Task HardwareReportsAllocateDistinctNamesAndPreserveTheNickname()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        using var owner = await ConfirmedOwnerAsync(app);
+        var first = await BindDefaultAsync(app);
+        var paired = await app.PairAsync("Second computer");
+        var second = await CreateTvAsync(app, paired.Slug, "Den");
+        await using var left = await app.ConnectAndWaitAsync();
+        await using var right = await app.ConnectAsync(paired);
+        await right.SendHelloAsync("2.0.0", "tv.remote", "tv.kind.android");
+        var report = TvApp.StateBody();
+        report["brand"] = "TCL";
+        report["model"] = "S65A";
+        await Task.WhenAll(left.SendTextAsync(left.Envelope("tv.state.v1", report.DeepClone().AsObject())),
+            right.SendTextAsync(right.Envelope("tv.state.v1", report)));
+        await TvApp.WaitUntilAsync(async () =>
+        {
+            await using var read = app.Db();
+            return await read.Tvs.CountAsync(t => t.Brand == "TCL", Ct) == 2;
+        }, "both TVs identified");
+        using var response = await app.GetAsync("/api/v1/tv/tvs");
+        var items = (await TvApp.JsonAsync(response)).GetProperty("items").EnumerateArray().ToArray();
+        items.Select(t => t.GetProperty("standardName").GetString()).Should().BeEquivalentTo(["TCL", "TCL 2"]);
+        var named = items.Single(t => t.GetProperty("id").GetGuid() == second);
+        named.GetProperty("nickname").GetString().Should().Be("Den");
+        named.GetProperty("name").GetString().Should().Be("Den");
+        var unnamed = items.Single(t => t.GetProperty("id").GetGuid() == first);
+        unnamed.GetProperty("name").GetString().Should().Be(unnamed.GetProperty("standardName").GetString());
+        unnamed.GetProperty("model").GetString().Should().Be("S65A");
+    }
+
+    [Theory]
+    [InlineData("Den", "Den", "Den")]
+    [InlineData("TV", null, "Samsung")]
+    public async Task NameMigrationUsesStoredSamsungInfoAndPreservesExistingNames(string stored, string? nickname, string shown)
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        using var owner = await ConfirmedOwnerAsync(app);
+        var id = await BindDefaultAsync(app);
+        await using var db = app.Db();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261204041755_AddInbox", Ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE tv.tvs SET name = {stored} WHERE id = {id}", Ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO devices.agent_presence_snapshots (agent_id, tv_kind, rolled_back)
+            SELECT id, 'samsung', false FROM devices.agents WHERE slug = {app.Agent.Slug}
+            ON CONFLICT (agent_id) DO UPDATE SET tv_kind = 'samsung'
+            """, Ct);
+        await migrator.MigrateAsync(null, Ct);
+        var tv = await db.Tvs.AsNoTracking().SingleAsync(t => t.Id == id, Ct);
+        (tv.Brand, tv.StandardName, tv.Nickname, tv.Name).Should().Be(("Samsung", "Samsung", nickname, shown));
     }
 
     [Fact]

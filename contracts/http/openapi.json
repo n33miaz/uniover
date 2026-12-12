@@ -675,6 +675,17 @@
         ],
         "type": "object"
       },
+      "AgentTokenCheckResponse": {
+        "properties": {
+          "agentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agentId"
+        ],
+        "type": "object"
+      },
       "AgentUpdateSummary": {
         "properties": {
           "blockedSha": {
@@ -8527,6 +8538,12 @@
             "default": true,
             "type": "boolean"
           },
+          "brand": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "capabilities": {
             "items": {
               "type": "string"
@@ -8554,8 +8571,30 @@
               "string"
             ]
           },
+          "link": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TvLink"
+              }
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "name": {
             "type": "string"
+          },
+          "nickname": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "online": {
             "type": "boolean"
@@ -8576,6 +8615,12 @@
           "shortAnimationsEnabled": {
             "default": false,
             "type": "boolean"
+          },
+          "standardName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -10088,6 +10133,55 @@
         },
         "tags": [
           "PresenceTokenEndpoints"
+        ]
+      }
+    },
+    "/api/v1/devices/agents/{agentId}/token": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTokenCheckResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "UniOver.Host"
         ]
       }
     },
