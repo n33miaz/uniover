@@ -184,7 +184,7 @@ public static class PwaExtensions
         // com 200 e quebrar a importação por tipo MIME. Só rotas do app (sem extensão) viram o index.html. O teste
         // `PwaStaticAssetsTests` trava essa regra.
         // Só GET/HEAD navegam: um POST em rota desconhecida não deve receber HTML com 200.
-        endpoints.MapFallback(ServeIndex).AllowAnonymous().WithMetadata(new HttpMethodMetadata(["GET", "HEAD"]));
+        endpoints.MapFallback(ServeIndex).AllowAnonymous().ExcludeFromDescription().WithMetadata(new HttpMethodMetadata(["GET", "HEAD"]));
         return endpoints;
     }
 
