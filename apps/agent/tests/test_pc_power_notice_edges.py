@@ -212,7 +212,7 @@ def test_a_second_show_dismisses_the_first_and_its_cancel_never_fires() -> None:
     assert box.opened.wait(5)
     first_title = box.shown[0][1]
     notice.show("dois", "RESTART", 30, lambda: second_cancelled.append(True))
-    # A primeira janela foi fechada pelo agente; só então a segunda existe de fato.
+    # A thread da segunda janela já foi iniciada; o fechamento da primeira corre em paralelo.
     _wait_threads("uniover-power-notice-close")
     ticks = threading.Event()
     for _ in range(500):  # no máximo 5 s à espera da thread da segunda janela abrir a caixa
@@ -393,6 +393,17 @@ def test_show_without_a_box_does_not_touch_the_current_notice(
 ) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     notice = WindowsPowerNotice()
-    notice.show("cid", "SHUTDOWN", 30, lambda: None)
-    assert notice._current is None
-    notice.close("cid")
+    release = threading.Event()
+    thread = threading.Thread(target=release.wait, args=(5,), daemon=True)
+    thread.start()
+    active = pc_power_notice._Window("titulo", "cid")
+    active.thread = thread
+    notice._current = active
+    try:
+        notice.show("cid", "SHUTDOWN", 30, lambda: None)
+        assert notice._current is active
+        assert active.dismissed is False
+    finally:
+        release.set()
+        thread.join(5)
+        notice.close("cid")
