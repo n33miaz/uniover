@@ -866,6 +866,147 @@ html:has(> body > #boot-skeleton) {
  * com --ease-out, sem rebote, e cada regra tem a sua saída em prefers-reduced-motion logo abaixo.
  */
 
+/*
+ * Animação de toque das teclas (diretiva `appPressFx` da TV): o ícone faz um movimento curto e próprio a cada toque. Quem
+ * pediu menos movimento não vê nenhum; a cor do estado pressionado continua.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  [data-fx].fx app-tv-icon {
+    animation: fx-pop 320ms var(--ease-out);
+  }
+  [data-fx='gear'].fx app-tv-icon,
+  [data-fx='more'].fx app-tv-icon {
+    animation: fx-turn 480ms var(--ease-out);
+  }
+  [data-fx='home'].fx app-tv-icon {
+    animation: fx-home 380ms var(--ease-out);
+  }
+  [data-fx='back'].fx app-tv-icon {
+    animation: fx-left 320ms var(--ease-out);
+  }
+  [data-fx='next'].fx app-tv-icon {
+    animation: fx-right 320ms var(--ease-out);
+  }
+  [data-fx='up'].fx app-tv-icon {
+    animation: fx-up 300ms var(--ease-out);
+  }
+  [data-fx='down'].fx app-tv-icon {
+    animation: fx-down 300ms var(--ease-out);
+  }
+  [data-fx='power'].fx app-tv-icon {
+    animation: fx-power 460ms var(--ease-out);
+  }
+  [data-fx='keyboard'].fx app-tv-icon {
+    animation: fx-key 360ms var(--ease-out);
+  }
+  [data-fx='plus'].fx app-tv-icon {
+    animation: fx-plus 360ms var(--ease-out);
+  }
+  [data-fx='minus'].fx app-tv-icon {
+    animation: fx-minus 300ms var(--ease-out);
+  }
+  [data-fx='mute'].fx app-tv-icon {
+    animation: fx-shake 360ms var(--ease-out);
+  }
+  [data-fx='moon'].fx app-tv-icon {
+    animation: fx-moon 520ms var(--ease-out);
+  }
+  [data-fx='clock'].fx app-tv-icon {
+    animation: fx-clock 520ms var(--ease-out);
+  }
+}
+@keyframes fx-pop {
+  0% {
+    transform: scale(0.8);
+  }
+  55% {
+    transform: scale(1.14);
+  }
+}
+@keyframes fx-turn {
+  from {
+    transform: rotate(0);
+  }
+  to {
+    transform: rotate(90deg);
+  }
+}
+@keyframes fx-home {
+  35% {
+    transform: translateY(-3px) scale(1.06);
+  }
+  70% {
+    transform: translateY(0.5px);
+  }
+}
+@keyframes fx-left {
+  40% {
+    transform: translateX(-3px);
+  }
+}
+@keyframes fx-right {
+  40% {
+    transform: translateX(3px);
+  }
+}
+@keyframes fx-up {
+  40% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes fx-down {
+  40% {
+    transform: translateY(3px);
+  }
+}
+@keyframes fx-power {
+  30% {
+    transform: scale(0.82);
+  }
+  65% {
+    transform: scale(1.12);
+  }
+}
+@keyframes fx-key {
+  35% {
+    transform: translateY(1.5px) scaleY(0.9);
+  }
+}
+@keyframes fx-plus {
+  from {
+    transform: rotate(0) scale(0.85);
+  }
+  to {
+    transform: rotate(90deg);
+  }
+}
+@keyframes fx-minus {
+  0% {
+    transform: scaleX(0.7);
+  }
+  60% {
+    transform: scaleX(1.12);
+  }
+}
+@keyframes fx-shake {
+  25% {
+    transform: translateX(-2px);
+  }
+  75% {
+    transform: translateX(2px);
+  }
+}
+@keyframes fx-moon {
+  50% {
+    transform: rotate(-24deg) scale(1.08);
+  }
+}
+@keyframes fx-clock {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Resposta ao toque para controles pequenos (o ui-press é para cartões). */
 .ui-tap {
   transition:
