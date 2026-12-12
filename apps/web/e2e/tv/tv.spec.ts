@@ -375,7 +375,8 @@ test.describe('controle: tela única, sem abas', () => {
     await openTv(page);
     // No 390 (358 úteis) cabem círculos de 59,25 px ou mais; no 411 (379 úteis), 64,5 px. As pílulas têm 60 px (pedido
     // do dono) e a altura das duas fileiras de redondos.
-    const minRound = info.project.name === 'iphone-12' ? 59 : 62;
+    const narrow = info.project.name === 'iphone-12';
+    const minRound = narrow ? 59 : 62;
     const round = (await button(page, 'Voltar').boundingBox())!;
     const pill = (await page.getByRole('group', { name: 'Volume' }).boundingBox())!;
     const channel = (await page.getByRole('group', { name: 'Canal' }).boundingBox())!;
@@ -384,7 +385,12 @@ test.describe('controle: tela única, sem abas', () => {
     expect(pill.width, 'pílula de volume de 60 px').toBeCloseTo(60, 0);
     expect(channel.width, 'pílula de canal de 60 px').toBeCloseTo(60, 0);
     expect(pill.height, 'pílula de volume não ficou mais baixa').toBeGreaterThanOrEqual(127);
-    expect(pill.height, 'e o bloco de baixo não passa de 142 px').toBeLessThanOrEqual(142.5);
+    // A pílula tem a altura das duas fileiras (2 círculos + folga de 6 px). O círculo segue `--tv-round`
+    // (8,6dvh, 64 a 84 px): 64 px no 390x664 (pílula de 134 px) e 68,8 px no 411x800 (pílula de 143,6 px).
+    expect(pill.height, 'pílula alinhada com as duas fileiras').toBeCloseTo(round.height * 2 + 6, 0);
+    expect(pill.height, 'e o bloco de baixo não passa do previsto').toBeLessThanOrEqual(
+      narrow ? 142.5 : 144.5,
+    );
     // Cada botão da pílula é um alvo confortável para o polegar: 50 px de largura e o alvo de 44 px de altura.
     for (const name of [
       'Aumentar o volume',
@@ -2931,7 +2937,7 @@ test.describe('carrossel do palco: gestos de dedo (toque sintético, só Chromiu
     expect(left, 'um deslize só passa uma página').toBeLessThanOrEqual(2.01);
   });
 
-  test('o dedo para a meio caminho: o indicador acompanha o arrasto e solta junto com a página', async ({
+  test('o dedo para a meio caminho: o palco fica sob o dedo e só encaixa quando ele solta', async ({
     page,
   }) => {
     await openTv(page);
@@ -2944,22 +2950,18 @@ test.describe('carrossel do palco: gestos de dedo (toque sintético, só Chromiu
       { x: box.x + box.width * 0.2, y },
       { steps: 12, stepMs: 20, release: false },
     );
-    const progress = await page.locator('.pager').evaluate((el) => el.scrollLeft / el.clientWidth);
-    expect(progress).toBeGreaterThan(0.5);
-    expect(progress).toBeLessThan(0.8);
-    const thumb = page.locator('app-page-dots .thumb');
-    await expect(thumb).toHaveCount(1);
-    const dots = page.locator('app-page-dots .dot');
-    const first = (await dots.nth(0).boundingBox())!;
-    const second = (await dots.nth(1).boundingBox())!;
-    const t = (await thumb.boundingBox())!;
-    const centre = t.x + t.width / 2;
-    expect(centre, 'o indicador saiu do primeiro ponto').toBeGreaterThan(
-      first.x + first.width / 2 + 4,
-    );
-    expect(centre, 'o indicador ainda não chegou ao segundo').toBeLessThan(
-      second.x + second.width / 2,
-    );
+    // Sem pontos de página (redesenho), o que se vê é o próprio palco: enquanto o dedo está parado ele não encaixa
+    // sozinho em nenhuma página. Mede agora e de novo 300 ms depois, dentro da página (sem pausa fixa no teste).
+    const progress = await page.locator('.pager').evaluate(async (el) => {
+      const at = () => el.scrollLeft / el.clientWidth;
+      const first = at();
+      await new Promise((done) => setTimeout(done, 300));
+      return [first, at()];
+    });
+    for (const p of progress) {
+      expect(p, 'o palco segue o dedo: passou da metade').toBeGreaterThan(0.5);
+      expect(p, 'e não encaixou com o dedo parado').toBeLessThan(0.8);
+    }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await settlePage(page, 1);
     await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
