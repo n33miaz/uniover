@@ -9,6 +9,30 @@ export const TV_NAME_SEPARATOR = ' · ';
  * (`TCL 2`) quando nem o modelo as separa. Uma API anterior aos nomes padrão (sem `standardName`) mantém o nome livre.
  */
 export function tvShortName(tv: TvSummary, choices: readonly TvSummary[]): string {
+  if (tv.nickname?.trim()) return tv.nickname.trim();
+  const base = baseName(tv, choices);
+  const key = base.toLowerCase();
+  const same = choices
+    .filter((other) => other.id !== tv.id && availableTv(other) && !other.nickname?.trim())
+    .filter((other) => baseName(other, choices).toLowerCase() === key);
+  if (same.length === 0) return base;
+  const group = [tv, ...same].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const taken = new Set(
+    choices.filter((other) => other.id !== tv.id).map((other) => baseName(other, choices).toLowerCase()),
+  );
+  const position = group.findIndex((other) => other.id === tv.id);
+  if (position === 0) return base;
+  let name = base;
+  let count = 1;
+  for (let seen = 0; seen < position; ) {
+    count += 1;
+    name = `${base} ${count}`;
+    if (!taken.has(name.toLowerCase())) seen += 1;
+  }
+  return name;
+}
+
+function baseName(tv: TvSummary, choices: readonly TvSummary[]): string {
   const nickname = tv.nickname?.trim();
   if (nickname) return nickname;
   const brand = tv.brand?.trim();
