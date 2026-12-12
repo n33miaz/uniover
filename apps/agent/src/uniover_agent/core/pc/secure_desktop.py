@@ -78,8 +78,8 @@ def read_message(
     if json_len == 0 or json_len > max_json or body_len > max_body:
         raise ProtocolError("tamanho fora do limite")
     try:
-        header = json.loads(_exact(read_exact, json_len).decode("ascii"))
-    except (UnicodeDecodeError, ValueError) as exc:
+        header = json.loads(_exact(read_exact, json_len).decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise ProtocolError("JSON inválido") from exc
     if not isinstance(header, dict):
         raise ProtocolError("JSON precisa ser um objeto")
@@ -201,9 +201,12 @@ def parse_request(header: Mapping[str, Any]) -> Request:
         if not isinstance(secret, str) or len(secret) != SECRET_BYTES * 2:
             raise ProtocolError("segredo fora do formato")
         try:
-            return Hello(version, bytes.fromhex(secret))
+            decoded = bytes.fromhex(secret)
         except ValueError as exc:
             raise ProtocolError("segredo fora do formato") from exc
+        if len(decoded) != SECRET_BYTES:
+            raise ProtocolError("segredo fora do formato")
+        return Hello(version, decoded)
     if op == "state":
         return StateRequest()
     if op == "input":
