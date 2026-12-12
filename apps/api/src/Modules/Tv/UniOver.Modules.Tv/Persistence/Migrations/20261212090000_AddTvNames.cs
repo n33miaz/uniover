@@ -18,20 +18,30 @@ public partial class AddTvNames : Migration
             -- Current names become nicknames; the default name was never chosen by anyone.
             UPDATE tv.tvs SET nickname = NULLIF(name, 'TV');
 
-            -- Module databases can be migrated independently.
+            -- Module databases can be migrated independently. The kind the current agent declared wins over
+            -- shortcuts, which may still be those of a former TV.
             DO $$
             BEGIN
                 IF to_regclass('devices.agent_presence_snapshots') IS NOT NULL THEN
                     UPDATE tv.tvs t SET brand = 'Samsung'
                     FROM devices.agents a JOIN devices.agent_presence_snapshots s ON s.agent_id = a.id
                     WHERE a.slug = t.agent_slug AND s.tv_kind = 'samsung';
+                    UPDATE tv.tvs t SET brand = 'Samsung'
+                    WHERE brand IS NULL AND EXISTS
+                        (SELECT FROM tv.shortcuts s WHERE s.tv_id = t.id AND s.package LIKE 'samsung.app.%')
+                        AND NOT EXISTS
+                        (SELECT FROM tv.shortcuts s WHERE s.tv_id = t.id AND s.package NOT LIKE 'samsung.app.%')
+                        AND NOT EXISTS
+                        (SELECT FROM devices.agents a JOIN devices.agent_presence_snapshots s ON s.agent_id = a.id
+                         WHERE a.slug = t.agent_slug AND s.tv_kind IS NOT NULL);
+                ELSE
+                    UPDATE tv.tvs t SET brand = 'Samsung'
+                    WHERE brand IS NULL AND EXISTS
+                        (SELECT FROM tv.shortcuts s WHERE s.tv_id = t.id AND s.package LIKE 'samsung.app.%')
+                        AND NOT EXISTS
+                        (SELECT FROM tv.shortcuts s WHERE s.tv_id = t.id AND s.package NOT LIKE 'samsung.app.%');
                 END IF;
             END $$;
-            UPDATE tv.tvs t SET brand = 'Samsung'
-            WHERE brand IS NULL AND EXISTS
-                (SELECT FROM tv.shortcuts s WHERE s.tv_id = t.id AND s.package LIKE 'samsung.app.%')
-                AND NOT EXISTS
-                (SELECT FROM tv.shortcuts s WHERE s.tv_id = t.id AND s.package NOT LIKE 'samsung.app.%');
             WITH ranked AS (
                 SELECT id, brand, row_number() OVER (PARTITION BY brand ORDER BY created_at, id) AS n
                 FROM tv.tvs WHERE brand IS NOT NULL
@@ -47,6 +57,8 @@ public partial class AddTvNames : Migration
     {
         migrationBuilder.Sql("""
             DROP INDEX IF EXISTS tv.ix_tvs_standard_name;
+            -- Only a chosen nickname survives as a stored name; the brand name was never chosen by anyone.
+            UPDATE tv.tvs SET name = COALESCE(nickname, 'TV');
             ALTER TABLE tv.tvs DROP COLUMN nickname, DROP COLUMN brand, DROP COLUMN model, DROP COLUMN standard_name;
             """);
     }

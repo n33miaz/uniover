@@ -29,12 +29,27 @@ public sealed class ConfiguredTv
     public string? Model { get; private set; }
     public string StandardName { get; private set; } = DefaultName;
 
+    public const int BrandMax = 40;
+    public const int ModelMax = 80;
+
+    /// <summary>The agent contract limits brand and model in code points (JSON Schema), not UTF-16 units.</summary>
+    public static string? CleanHardwareLabel(string? raw, int maxLength)
+    {
+        var text = LabelText.Normalize(raw);
+        return text.IsValid && text.Value.Length > 0 && text.Value.EnumerateRunes().Count() <= maxLength ? text.Value : null;
+    }
+
     public void SetHardware(string? brand, string? model, IReadOnlyCollection<string> usedNames)
     {
         if (brand is not null && !string.Equals(Brand, brand, StringComparison.OrdinalIgnoreCase))
         {
+            // Another brand is another TV; the first brand only completes a model the agent already reported.
+            if (Brand is not null)
+            {
+                Model = null;
+            }
+
             Brand = brand;
-            Model = null;
             var candidate = brand;
             for (var suffix = 2; usedNames.Contains(candidate, StringComparer.OrdinalIgnoreCase); suffix++)
             {
@@ -137,6 +152,14 @@ public sealed class ConfiguredTv
         if (string.Equals(AgentSlug, agentSlug, StringComparison.Ordinal) && string.Equals(Nickname, nickname, StringComparison.Ordinal))
         {
             return false;
+        }
+
+        if (!string.Equals(AgentSlug, agentSlug, StringComparison.Ordinal))
+        {
+            // Brand and model are what the former computer observed; the new one reports its own TV.
+            Brand = null;
+            Model = null;
+            StandardName = DefaultName;
         }
 
         AgentSlug = agentSlug;

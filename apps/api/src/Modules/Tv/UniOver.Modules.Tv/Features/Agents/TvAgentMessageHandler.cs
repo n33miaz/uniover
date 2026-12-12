@@ -92,8 +92,8 @@ internal sealed partial class TvAgentMessageHandler(
 
     private async Task UpdateHardwareAsync(ConfiguredTv observed, InboundMessage message, CancellationToken cancellationToken)
     {
-        var brand = ReadLabel(message.Body, "brand", 40);
-        var model = ReadLabel(message.Body, "model", 80);
+        var brand = ReadLabel(message.Body, "brand", ConfiguredTv.BrandMax);
+        var model = ReadLabel(message.Body, "model", ConfiguredTv.ModelMax);
         if ((brand is null || string.Equals(brand, observed.Brand, StringComparison.OrdinalIgnoreCase))
             && (model is null || model == observed.Model))
         {
@@ -111,25 +111,26 @@ internal sealed partial class TvAgentMessageHandler(
 
         var names = await db.Tvs.Where(t => t.Id != tv.Id && t.Brand != null)
             .Select(t => t.StandardName).ToListAsync(cancellationToken);
+        var shown = tv.Name;
         tv.SetHardware(brand, model, names);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        if (tv.IsDefault && !string.Equals(shown, tv.Name, StringComparison.Ordinal))
+        {
+            // After the commit, so a concurrent reload cannot cache the former name again.
+            agents.Invalidate();
+        }
+
         LogTvIdentified(tv.Id, tv.StandardName, tv.Nickname);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "TV {TvId} identified as {StandardName} (nickname {Nickname}).")]
     private partial void LogTvIdentified(Guid tvId, string standardName, string? nickname);
 
-    private static string? ReadLabel(JsonElement body, string field, int maxLength)
-    {
-        if (!body.TryGetProperty(field, out var property) || property.ValueKind != JsonValueKind.String)
-        {
-            return null;
-        }
-
-        var text = LabelText.Normalize(property.GetString());
-        return text.IsValid && text.Value.Length > 0 && text.Value.Length <= maxLength ? text.Value : null;
-    }
+    private static string? ReadLabel(JsonElement body, string field, int maxLength) =>
+        body.TryGetProperty(field, out var property) && property.ValueKind == JsonValueKind.String
+            ? ConfiguredTv.CleanHardwareLabel(property.GetString(), maxLength)
+            : null;
 
     /// <summary>Os tipos que gravam linhas com <c>tv_id</c> (atalhos, ícones, relatórios, TV Livre) ou a própria TV.</summary>
     private static bool WritesTvRows(string type) =>
