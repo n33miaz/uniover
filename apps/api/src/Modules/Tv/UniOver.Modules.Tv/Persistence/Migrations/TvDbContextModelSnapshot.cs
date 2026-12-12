@@ -333,6 +333,29 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_default");
 
+                    b.Property<string>("Brand")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("brand");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("model");
+
+                    b.Property<string>("Nickname")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("nickname");
+
+                    b.Property<string>("StandardName")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasDefaultValue("TV")
+                        .HasColumnName("standard_name");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -377,6 +400,11 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                     b.HasIndex("AgentSlug")
                         .IsUnique()
                         .HasDatabaseName("ix_tvs_agent_slug");
+
+                    b.HasIndex("StandardName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tvs_standard_name")
+                        .HasFilter("brand IS NOT NULL");
 
                     b.HasIndex("IsDefault")
                         .IsUnique()

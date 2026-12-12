@@ -254,7 +254,7 @@ internal sealed partial class TvLinkWatcher(
 #pragma warning restore CA1031
     }
 
-    private TvState ReadState(string agentSlug) =>
+    internal TvState ReadState(string agentSlug) =>
         TvState.From(state.Last(agentSlug), presence.IsOnline(agentSlug), offlineSince: presence.OfflineSince(agentSlug),
             reportFresh: presence.HasRecentReport(agentSlug, options.Value.LinkStale));
 

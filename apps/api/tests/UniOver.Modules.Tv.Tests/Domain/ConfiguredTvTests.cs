@@ -9,6 +9,24 @@ public class ConfiguredTvTests
     private static readonly Guid Admin = Guid.NewGuid();
 
     [Fact]
+    public void DetectedBrandNamesTheTvAndTheNicknameOnlyChangesItsDisplay()
+    {
+        var tv = ConfiguredTv.CreateDefault(null, "pc-tv", Admin, Now);
+        tv.SetHardware("TCL", "S65A", []);
+        tv.Name.Should().Be("TCL");
+        tv.Nickname.Should().BeNull();
+        tv.Rebind(tv.AgentSlug, "Den", Admin, Now);
+        tv.Name.Should().Be("Den");
+        tv.StandardName.Should().Be("TCL");
+        tv.Model.Should().Be("S65A");
+        tv.Rebind(tv.AgentSlug, "", Admin, Now);
+        tv.Name.Should().Be("TCL");
+        var other = ConfiguredTv.Create(null, "pc-other", false, Admin, Now);
+        other.SetHardware("TCL", "S65A", [tv.StandardName]);
+        other.StandardName.Should().Be("TCL 2");
+    }
+
+    [Fact]
     public void CreateDefault_IsTheDefaultTv_WithTheAdministratorAndTheTime()
     {
         var tv = ConfiguredTv.CreateDefault("  TV da sala  ", "pc-casa", Admin, Now);
