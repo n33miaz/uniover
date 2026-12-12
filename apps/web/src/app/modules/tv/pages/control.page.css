@@ -13,14 +13,13 @@
 .remote {
   /*
    * Tamanho dos botões de baixo. `--key-scale` vem da escolha em Personalizar (0,9 compacto, 1 confortável, 1,15
-   * grande; a página o põe no estilo desta caixa). A conta da largura, no 390 (358 úteis) e no confortável: 4 círculos
-   * + 2 pílulas de 52 px + 2 folgas de 4 px (pílula e círculo) + 3 folgas de 3 px (entre círculos) = 358, o que deixa
-   * 59,25 px por círculo; no 411 sobram 64,5. A pílula fica estreita (50 px de toque) para o círculo ser o maior
-   * possível; o teto `--tv-round` só vale em tela larga.
+   * grande; a página o põe no estilo desta caixa). A conta da largura, no 390 (366 úteis) e no confortável: 3 círculos
+   * + 2 pílulas de 60 px + 2 folgas de 6 px (pílula e círculo) + 2 folgas de 6 px (entre círculos) = 366, o que deixa
+   * 74 px por coluna; o círculo fica com o menor entre a coluna e `--tv-round` (72 px no 390x844).
    */
   --key-scale: 1;
-  --tv-round: calc(var(--key-scale) * clamp(64px, 8.2dvh, 84px));
-  --tv-pill: calc(var(--key-scale) * var(--key));
+  --tv-round: calc(var(--key-scale) * clamp(64px, 8.6dvh, 84px));
+  --tv-pill: calc(var(--key-scale) * 60px);
   /* Lado do azulejo dos atalhos (a fileira de cima): 60 px, o mesmo do ícone grande do painel Apps. */
   --tv-top: var(--key-tile);
   display: flex;

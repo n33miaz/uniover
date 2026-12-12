@@ -113,7 +113,7 @@ export class BottomKeys {
     if (steps === 0) return '';
     return `${steps > 0 ? '+' : '−'}${Math.abs(steps)}`;
   });
-  /** Quanto da barra de nível do volume se enche (0 a 100); sem nível conhecido fica vazia. */
+  /** Quanto da pílula de volume se enche (0 a 100); sem nível conhecido fica vazia. */
   protected readonly volumePercent = computed(() => {
     const volume = this.volumeRead();
     return volume === null ? 0 : Math.min(100, Math.max(0, volume));
