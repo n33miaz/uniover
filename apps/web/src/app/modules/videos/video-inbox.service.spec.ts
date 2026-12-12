@@ -265,6 +265,15 @@ describe('VideoInboxService', () => {
       author: null,
     };
 
+    it('refuses a link longer than the share parameter limit', async () => {
+      const long = {
+        ...post,
+        url: 'https://example.com/' + 'a'.repeat(5000),
+      };
+      expect(await service.importLinks([long])).toEqual({ added: 0, existing: 0, invalid: 1 });
+      expect(await service.list()).toHaveLength(0);
+    });
+
     it('saves export links with date, caption, author and source key', async () => {
       const summary = await service.importLinks([reel, post]);
       expect(summary).toEqual({ added: 2, existing: 0, invalid: 0 });
