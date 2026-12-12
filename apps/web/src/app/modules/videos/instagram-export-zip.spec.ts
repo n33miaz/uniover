@@ -72,6 +72,35 @@ describe('readInstagramExportZip', () => {
     expect((await readInstagramExportZip(zip)).map(({ url }) => url)).toEqual([REEL_A.url]);
   });
 
+  it.each([true, false])(
+    'ignores a one-to-one chat whose other person has the owner name (owner file: %s)',
+    async (withOwnerFile) => {
+      const owner = 'Dono Exemplo';
+      const zip = await buildZip([
+        ...(withOwnerFile
+          ? [
+              {
+                name: 'personal_information.json',
+                content: JSON.stringify({
+                  profile_user: [{ string_map_data: { Name: { value: owner } } }],
+                }),
+              },
+            ]
+          : []),
+        {
+          name: 'messages/inbox/homonimo_1/message_1.json',
+          content: JSON.stringify({
+            participants: [{ name: owner }, { name: owner }],
+            messages: [{ timestamp_ms: 1763650000000, content: REEL_A.url }],
+          }),
+        },
+      ]);
+      await expect(readInstagramExportZip(zip)).rejects.toMatchObject({
+        reason: 'no_self_conversation',
+      });
+    },
+  );
+
   it('explains when there is no conversation with oneself', async () => {
     const zip = await buildZip([
       {

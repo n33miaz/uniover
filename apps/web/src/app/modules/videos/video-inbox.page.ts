@@ -181,6 +181,7 @@ export class VideoInboxPage implements OnInit {
       // A exportação grande vem em várias partes: todas entram num lote só.
       const links: Awaited<ReturnType<typeof readInstagramExportFile>> = [];
       const skippedFiles: string[] = [];
+      let firstSkip: InstagramImportError | null = null;
       for (const file of files) {
         try {
           for (const link of await readInstagramExportFile(file)) {
@@ -189,13 +190,17 @@ export class VideoInboxPage implements OnInit {
           }
         } catch (error) {
           // Uma parte sem a conversa consigo mesmo não invalida as demais.
-          if (error instanceof InstagramImportError && error.reason === 'no_self_conversation') {
-            skippedFiles.push(file.name);
-          } else throw error;
+          // Parte só de mídia (sem mensagens) também é ignorada, se for um .zip.
+          const skippable =
+            error instanceof InstagramImportError &&
+            (error.reason === 'no_self_conversation' ||
+              (error.reason === 'unknown_schema' && /\.zip$/i.test(file.name)));
+          if (!skippable) throw error;
+          firstSkip ??= error;
+          skippedFiles.push(file.name);
         }
       }
-      if (skippedFiles.length === files.length)
-        throw new InstagramImportError('no_self_conversation');
+      if (skippedFiles.length === files.length && firstSkip) throw firstSkip;
       if (this.activeAccountId() !== accountId) return;
       const summary = await this.inboxService.importLinks(links);
       if (this.activeAccountId() !== accountId) return;

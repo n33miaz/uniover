@@ -475,6 +475,21 @@ describe('VideoInboxPage', () => {
       );
     });
 
+    it('imports the threads part when another part only holds media', async () => {
+      const { harness, el } = await open();
+      const mediaOnly = await buildZip([{ name: 'media/photo.jpg', content: 'x' }]);
+      chooseFile(
+        el,
+        new File([await exportZip()], 'part-1.zip'),
+        new File([mediaOnly], 'part-2.zip'),
+      );
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelectorAll('.item-card')).toHaveLength(2);
+      });
+      expect(el.querySelector('.notice')?.textContent).toContain('part-2.zip');
+    });
+
     it.each([
       ['too large', 'O arquivo é grande demais para importar.'],
       ['unsupported compression', 'O ZIP usa um método de compactação incompatível.'],
