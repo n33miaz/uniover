@@ -151,29 +151,21 @@ for (const screen of SCREENS) {
   test.describe(`controle em ${screen.name}`, () => {
     test.use({ viewport: { width: screen.width, height: screen.height } });
 
-    test('cabe sem rolagem, o direcional ocupa mais e os pontos continuam com alvo de 44 px', async ({
+    test('cabe sem rolagem, o direcional ocupa mais e não há pontos de página', async ({
       page,
     }, info) => {
       await openTv(page);
       await expectNoVerticalScroll(page);
       await expectNoHorizontalScroll(page);
 
-      const dots = await box(page.locator('app-page-dots .dot').first());
-      expect(dots.height, 'alvo do ponto').toBeGreaterThanOrEqual(44);
-      // O bloco dos pontos ocupa menos do que os 44 px do alvo: a sobra de altura é do anel.
-      const block = await box(page.locator('app-page-dots'));
-      expect(block.height, 'altura que o bloco dos pontos ocupa no fluxo').toBeLessThanOrEqual(44);
+      // Os pontos de página saíram (o palco troca de página pelo arraste e pelo Personalizar): a altura é do anel.
+      await expect(page.locator('app-page-dots')).toHaveCount(0);
       const ring = await box(page.locator('div.ring'));
       const bottom = await box(page.locator('.bottom'));
-      // Anel, pontos e botões de baixo não se sobrepõem em nada que se toque: o alvo do ponto termina onde o bloco de baixo começa.
-      expect(dots.y + dots.height, 'o ponto não passa para cima dos botões').toBeLessThanOrEqual(
-        bottom.y + 0.5,
-      );
       expect(ring.width).toBeGreaterThanOrEqual(300);
-      // O alvo do ponto não invade a janela do palco: não toma o toque da borda do anel.
-      const stage = await box(page.locator('.viewport'));
-      expect(dots.y, 'o alvo do ponto começa onde o palco termina').toBeGreaterThanOrEqual(
-        stage.y + stage.height - 0.5,
+      // O anel não passa para cima dos botões de baixo.
+      expect(ring.y + ring.height, 'o anel termina antes dos botões').toBeLessThanOrEqual(
+        bottom.y + 0.5,
       );
       // Os números ficam ao lado dos prints, para o revisor ler (o direcional media 318 px antes, em 390x664).
       writeFileSync(
@@ -183,8 +175,6 @@ for (const screen of SCREENS) {
             tela: screen,
             anel: ring,
             janelaDoPalco: await box(page.locator('.viewport')),
-            pontosBloco: block,
-            pontosAlvo: dots,
             fileiraDeBaixo: bottom,
             atalhos: await box(page.locator('app-tv-shortcut-row .top')),
           },
