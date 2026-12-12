@@ -2,11 +2,13 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   afterNextRender,
   computed,
   effect,
   inject,
   output,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
@@ -19,11 +21,10 @@ import { TouchpadSurface } from '../input/touchpad-surface';
 import { BottomKeys } from '../ui/bottom-keys';
 import { DirectionalRing } from '../ui/directional-ring';
 import { NumberPad } from '../ui/number-pad';
-import { PageDots } from '../ui/page-dots';
 import { ShortcutRow, TvPickRequest, TvSuggestionRequest } from '../ui/shortcut-row';
 
-/** Páginas do palco central, nesta ordem: direções com o OK, números e, por último, o touchpad. */
-const PAGE_COUNT = 3;
+/** Uma página do palco central. */
+export type StagePage = 'directions' | 'numbers' | 'touchpad';
 
 /** Onde a página do palco fica guardada enquanto a aba do navegador existir (recarregar não volta ao começo). */
 const PAGE_KEY = 'uniover.tv.stage-page';
@@ -33,11 +34,11 @@ const DRAG_SLOP_PX = 6;
 
 /**
  * Controle principal (a tela única do módulo). Em cima, os atalhos favoritos da TV (azulejos quadrados que abrem o
- * app ao toque; o botão Apps fica no cabeçalho da tela); embaixo, as pílulas de volume e canal e os botões redondos. No meio fica o palco, e só ele
- * troca de página, deslizando, pelos pontos ou pelas setas do teclado: direções com o OK no centro, teclado numérico
- * e, por último, o touchpad (que engole o deslize dentro dele, então a volta é pela margem, pelos pontos ou pelo
- * teclado). O palco é um carrossel de rolagem com encaixe: o gesto é do próprio navegador e a `StagePager` cuida do
- * que ele não garante (indicador, página presa no meio, tamanho, abas, recarga). A rolagem horizontal da tela nunca
+ * app ao toque; o botão Apps fica no cabeçalho da tela); embaixo, as pílulas de volume e canal e os botões redondos. No meio fica o palco: direções com o OK
+ * no centro e, se a pessoa ligou em Personalizar, o teclado numérico e o touchpad (que engole o deslize dentro dele,
+ * então a volta é pela margem ou pelo teclado). Com mais de uma página o palco troca deslizando ou pelas setas do
+ * teclado, sem pontos de página. O palco é um carrossel de rolagem com encaixe: o gesto é do próprio navegador e a
+ * `StagePager` cuida do que ele não garante (página presa no meio, tamanho, abas, recarga). A rolagem horizontal da tela nunca
  * aparece. O Teclado não é tela: esta tela só avisa a página (`openKeyboard`) para abrir o painel flutuante. O que
  * Personalizar escolhe chega daqui: o tamanho dos botões de baixo (`--key-scale`), onde ficam as pílulas de volume e
  * canal (uma de cada lado dos botões redondos ou numa fileira acima deles), se as teclas de mídia e o canal aparecem
@@ -45,7 +46,7 @@ const DRAG_SLOP_PX = 6;
  */
 @Component({
   selector: 'app-tv-control',
-  imports: [TouchpadSurface, DirectionalRing, NumberPad, PageDots, ShortcutRow, BottomKeys],
+  imports: [TouchpadSurface, DirectionalRing, NumberPad, ShortcutRow, BottomKeys],
   templateUrl: './control.page.html',
   styleUrl: './control.page.css',
 })
@@ -64,7 +65,24 @@ export class ControlPage {
   /** Pediu o seletor de apps (o azulejo de escolher apps da fileira). */
   readonly pick = output<TvPickRequest>();
 
-  protected readonly pageCount = PAGE_COUNT;
+  /**
+   * As páginas do palco, nesta ordem: direções com o OK, números e, por último, o touchpad. As duas últimas só existem
+   * quando a pessoa as liga em Personalizar; sem elas o palco é só o direcional e não há o que deslizar.
+   */
+  protected readonly pages = computed<readonly StagePage[]>(() => [
+    'directions',
+    ...(this.prefs.showNumbers() ? (['numbers'] as const) : []),
+    ...(this.prefs.showTouchpad() ? (['touchpad'] as const) : []),
+  ]);
+  /** O nome do palco para o leitor de tela: só as páginas que existem. */
+  protected readonly stageLabel = computed(() => {
+    const names = this.pages().map((page) => PAGE_NAMES[page]());
+    if (names.length === 1) return names[0];
+    const last = names[names.length - 1];
+    const rest = names.slice(0, -1).join(', ');
+    return $localize`:@@tv.stage.label-list:${rest}:rest: e ${last}:last:`;
+  });
+  private readonly injector = inject(Injector);
   private readonly stage = new StagePager(
     {
       width: () => this.pager().nativeElement.clientWidth,
@@ -73,7 +91,7 @@ export class ControlPage {
         this.pager().nativeElement.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' }),
       reducedMotion: () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
     },
-    PAGE_COUNT,
+    () => this.pages().length,
   );
   protected readonly page = this.stage.page;
   protected readonly progress = this.stage.progress;
@@ -91,11 +109,11 @@ export class ControlPage {
 
   protected pageLabel(index: number): string {
     const number = index + 1;
-    const total = PAGE_COUNT;
+    const total = this.pages().length;
     return $localize`:@@tv.pager.page:Página ${number}:number: de ${total}:total:`;
   }
 
-  /** Acompanha a rolagem (gesto, inércia, encaixe ou pedido) para o ponto e o indicador. */
+  /** Acompanha a rolagem (gesto, inércia, encaixe ou pedido) para saber a página à vista. */
   protected onScroll(): void {
     this.stage.scrolled();
   }
@@ -116,7 +134,7 @@ export class ControlPage {
           : event.key === 'Home'
             ? 0
             : event.key === 'End'
-              ? PAGE_COUNT - 1
+              ? this.pages().length - 1
               : null;
     if (target === null) return;
     event.preventDefault();
@@ -125,7 +143,22 @@ export class ControlPage {
 
   constructor() {
     const restored = this.startPage();
-    effect(() => writeSavedPage(this.page()));
+    effect(() => writeSavedPage(this.pages()[this.page()] ?? 'directions'));
+
+    // Personalizar ligou ou desligou uma página com o controle aberto: a página à vista continua à vista se ainda
+    // existe; se saiu, o palco volta às direções. A posição só é posta depois que as páginas novas estão no DOM.
+    let shown: readonly StagePage[] | null = null;
+    effect(() => {
+      const pages = this.pages();
+      untracked(() => {
+        const before = shown;
+        shown = pages;
+        if (!before || before.join() === pages.join()) return;
+        const current = before[this.page()] ?? 'directions';
+        const index = Math.max(0, pages.indexOf(current));
+        afterNextRender(() => this.stage.goTo(index, true), { injector: this.injector });
+      });
+    });
 
     afterNextRender(() => {
       const element = this.pager().nativeElement;
@@ -177,33 +210,36 @@ export class ControlPage {
 
   private cleanup: () => void = () => undefined;
 
-  /** A página com que o palco abre: a escolhida em Personalizar ou, em "última usada", a que ficou nesta aba. */
+  /**
+   * A página com que o palco abre: a escolhida em Personalizar ou, em "última usada", a que ficou nesta aba. Uma página
+   * desligada em Personalizar não abre: o palco fica nas direções.
+   */
   private startPage(): number {
-    switch (this.prefs.startPage()) {
-      case 'directions':
-        return 0;
-      case 'numbers':
-        return 1;
-      case 'touchpad':
-        return 2;
-      case 'last':
-        return readSavedPage();
-    }
+    const start = this.prefs.startPage();
+    const page = start === 'last' ? readSavedPage() : start;
+    return Math.max(0, this.pages().indexOf(page));
   }
 }
 
-function readSavedPage(): number {
+const PAGE_NAMES: Readonly<Record<StagePage, () => string>> = {
+  directions: () => $localize`:@@tv.stage.directions:Direções`,
+  numbers: () => $localize`:@@tv.stage.numbers:Números`,
+  touchpad: () => $localize`:@@tv.stage.touchpad:Touchpad`,
+};
+
+/** A página guardada nesta aba, pelo nome (o índice muda conforme as páginas ligadas). */
+function readSavedPage(): StagePage {
   try {
-    const saved = Number(sessionStorage.getItem(PAGE_KEY));
-    return Number.isInteger(saved) && saved > 0 && saved < PAGE_COUNT ? saved : 0;
+    const saved = sessionStorage.getItem(PAGE_KEY);
+    return saved === 'numbers' || saved === 'touchpad' ? saved : 'directions';
   } catch {
-    return 0;
+    return 'directions';
   }
 }
 
-function writeSavedPage(page: number): void {
+function writeSavedPage(page: StagePage): void {
   try {
-    sessionStorage.setItem(PAGE_KEY, String(page));
+    sessionStorage.setItem(PAGE_KEY, page);
   } catch {
     // sem armazenamento (modo privado, bloqueado): a página só não é lembrada
   }

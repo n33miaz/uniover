@@ -9,57 +9,46 @@
   />
 
   <!--
-    Só este bloco troca de página: as direções com o OK, os números e, por último, o touchpad. Tudo o mais (atalhos, pílulas,
-    botões redondos) fica parado, dentro e fora do gesto.
+    Só este bloco troca de página: as direções com o OK e, se ligados em Personalizar, os números e o touchpad. Tudo o
+    mais (atalhos, pílulas, botões redondos) fica parado, dentro e fora do gesto. Não há pontos de página.
   -->
   <div class="stage">
     <div class="viewport">
       <div
         #pager
         class="pager"
-        tabindex="0"
         role="group"
-        aria-label="Direções, números e touchpad"
-        i18n-aria-label="@@tv.stage.label"
+        [attr.tabindex]="pages().length > 1 ? 0 : null"
+        [attr.aria-label]="stageLabel()"
+        [attr.data-pages]="pages().length"
         (scroll)="onScroll()"
         (keydown)="onKey($event)"
       >
-        <div
-          class="panel"
-          role="group"
-          [attr.aria-label]="pageLabel(0)"
-          [attr.inert]="page() === 0 ? null : ''"
-        >
-          <app-directional-ring />
-        </div>
-
-        <div
-          class="panel"
-          role="group"
-          [attr.aria-label]="pageLabel(1)"
-          [attr.inert]="page() === 1 ? null : ''"
-        >
-          <app-number-pad />
-        </div>
-
-        <div
-          class="panel touch"
-          role="group"
-          [attr.aria-label]="pageLabel(2)"
-          [attr.inert]="page() === 2 ? null : ''"
-        >
-          <span class="edge" aria-hidden="true"></span>
-          <app-touchpad-surface />
-        </div>
+        @for (name of pages(); track name; let index = $index) {
+          <div
+            class="panel"
+            [class.touch]="name === 'touchpad'"
+            role="group"
+            [attr.data-page]="name"
+            [attr.aria-label]="pages().length > 1 ? pageLabel(index) : null"
+            [attr.inert]="page() === index ? null : ''"
+          >
+            @switch (name) {
+              @case ('directions') {
+                <app-directional-ring />
+              }
+              @case ('numbers') {
+                <app-number-pad />
+              }
+              @case ('touchpad') {
+                <span class="edge" aria-hidden="true"></span>
+                <app-touchpad-surface />
+              }
+            }
+          </div>
+        }
       </div>
     </div>
-
-    <app-page-dots
-      [current]="page()"
-      [progress]="progress()"
-      [count]="pageCount"
-      (choose)="goTo($event)"
-    />
   </div>
 
   <app-tv-bottom-keys (openKeyboard)="openKeyboard.emit($event)" />

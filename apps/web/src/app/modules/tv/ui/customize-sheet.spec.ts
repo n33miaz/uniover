@@ -44,6 +44,11 @@ describe('CustomizeSheet', () => {
   };
   const toggle = (id: string) =>
     root.querySelector<HTMLInputElement>(`input[aria-labelledby="${id}"]`)!;
+  /** Liga as duas páginas do palco, que nascem desligadas (a página inicial e a sensibilidade dependem delas). */
+  const enableStagePages = () => {
+    prefs().set({ showNumbers: true, showTouchpad: true });
+    fixture.detectChanges();
+  };
   const type = (text: string) => {
     field().value = text;
     field().dispatchEvent(new Event('input', { bubbles: true }));
@@ -92,18 +97,28 @@ describe('CustomizeSheet', () => {
       expect(field().type).toBe('text');
     });
 
-    it('shows the defaults: comfortable, pills on the sides, media and channel on, vibration on, last used page, normal speed', () => {
+    it('shows the defaults: comfortable, pills on the sides, media and channel on, vibration on, number pad and touchpad off', () => {
       expect(pressed('tv-custom-size-label')).toEqual(['Confortável']);
       expect(pressed('tv-custom-layout-label')).toEqual(['Nas laterais']);
       expect(toggle('tv-custom-media').checked).toBe(true);
       expect(toggle('tv-custom-channel').checked).toBe(true);
       expect(toggle('tv-custom-vibration').checked).toBe(true);
+      expect(toggle('tv-custom-numbers').checked).toBe(false);
+      expect(toggle('tv-custom-touchpad').checked).toBe(false);
+      // Só as direções: não há página inicial a escolher nem touchpad a ajustar.
+      expect(root.querySelector('#tv-custom-page-label')).toBeNull();
+      expect(root.querySelector('#tv-custom-speed')).toBeNull();
+    });
+
+    it('with the stage pages on, starts on the last used page at the normal speed', () => {
+      enableStagePages();
       expect(pressed('tv-custom-page-label')).toEqual(['Última usada']);
       expect(speed().value).toBe('4');
       expect(speed().getAttribute('aria-valuetext')).toContain('o normal');
     });
 
     it('offers every option, each one a button of at least the tap size (44 px by CSS) with its own state', () => {
+      enableStagePages();
       expect(choices('tv-custom-size-label').map((b) => b.textContent?.trim())).toEqual([
         'Compacto',
         'Confortável',
@@ -131,7 +146,13 @@ describe('CustomizeSheet', () => {
     });
 
     it('names every switch by its title and describes it by its sub-line', () => {
-      for (const id of ['tv-custom-media', 'tv-custom-channel', 'tv-custom-vibration']) {
+      for (const id of [
+        'tv-custom-media',
+        'tv-custom-channel',
+        'tv-custom-vibration',
+        'tv-custom-numbers',
+        'tv-custom-touchpad',
+      ]) {
         const input = toggle(id);
         expect(input.getAttribute('role')).toBe('switch');
         expect(root.querySelector(`#${id}`)?.textContent?.trim()).toBeTruthy();
@@ -237,6 +258,7 @@ describe('CustomizeSheet', () => {
     });
 
     it('applies the size, the page and the speed, marking only the chosen one', () => {
+      enableStagePages();
       choices('tv-custom-size-label')[2].click();
       fixture.detectChanges();
       expect(prefs().buttonSize()).toBe('large');
@@ -251,6 +273,7 @@ describe('CustomizeSheet', () => {
     });
 
     it('walks the seven speeds from the slowest to the fastest, the middle three being the ones that always existed', () => {
+      enableStagePages();
       const seen: string[] = [];
       for (let level = 1; level <= 7; level++) {
         slide(level);
@@ -313,6 +336,46 @@ describe('CustomizeSheet', () => {
         expect(read(), `${id} on`).toBe(true);
       }
     });
+
+    it('turns the number pad and the touchpad pages on, offering only the enabled pages as start page', () => {
+      const numbers = toggle('tv-custom-numbers');
+      expect(numbers.closest('[role="group"]')?.getAttribute('aria-labelledby')).toBe(
+        'tv-custom-stage-label',
+      );
+      numbers.checked = true;
+      numbers.dispatchEvent(new Event('change', { bubbles: true }));
+      fixture.detectChanges();
+      expect(prefs().showNumbers()).toBe(true);
+      expect(choices('tv-custom-page-label').map((b) => b.textContent?.trim())).toEqual([
+        'Direções',
+        'Números',
+        'Última usada',
+      ]);
+      expect(root.querySelector('#tv-custom-speed')).toBeNull();
+
+      const touchpad = toggle('tv-custom-touchpad');
+      touchpad.checked = true;
+      touchpad.dispatchEvent(new Event('change', { bubbles: true }));
+      fixture.detectChanges();
+      expect(prefs().showTouchpad()).toBe(true);
+      expect(choices('tv-custom-page-label').map((b) => b.textContent?.trim())).toEqual([
+        'Direções',
+        'Números',
+        'Touchpad',
+        'Última usada',
+      ]);
+      expect(speed()).not.toBeNull();
+    });
+
+    it('marks Direções as the start page when the saved one was turned off', () => {
+      enableStagePages();
+      choices('tv-custom-page-label')[2].click();
+      fixture.detectChanges();
+      expect(pressed('tv-custom-page-label')).toEqual(['Touchpad']);
+      prefs().set({ showTouchpad: false });
+      fixture.detectChanges();
+      expect(pressed('tv-custom-page-label')).toEqual(['Direções']);
+    });
   });
 
   describe('the removed shortcut suggestions', () => {
@@ -338,6 +401,7 @@ describe('CustomizeSheet', () => {
     beforeEach(open);
 
     it('puts every choice back, empties the field and leaves the focus on Concluir', () => {
+      enableStagePages();
       type('Sala');
       choices('tv-custom-size-label')[0].click();
       choices('tv-custom-layout-label')[1].click();
@@ -352,7 +416,9 @@ describe('CustomizeSheet', () => {
       expect(prefs().buttonSize()).toBe('comfortable');
       expect(prefs().showMedia()).toBe(true);
       expect(prefs().padSpeed()).toBe('normal');
-      expect(speed().value).toBe('4');
+      expect(prefs().showNumbers()).toBe(false);
+      expect(prefs().showTouchpad()).toBe(false);
+      expect(root.querySelector('#tv-custom-speed')).toBeNull();
       expect(prefs().pillLayout()).toBe('sides');
       expect(pressed('tv-custom-size-label')).toEqual(['Confortável']);
       expect(pressed('tv-custom-layout-label')).toEqual(['Nas laterais']);

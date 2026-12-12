@@ -75,7 +75,7 @@
           >Teclas de mídia</span
         >
         <span id="tv-custom-media-sub" class="ui-row-sub" i18n="@@tv.custom.media-sub"
-          >Anterior, tocar ou pausar, próxima e mudo</span
+          >Anterior, tocar ou pausar e próxima</span
         >
       </span>
       <input
@@ -147,46 +147,99 @@
     </p>
   </div>
 
+  <!-- As páginas do palco além das direções: desligadas de início, valem só para esta pessoa neste aparelho. -->
   <div class="block">
-    <span id="tv-custom-page-label" class="label" i18n="@@tv.custom.page"
-      >Página inicial do palco</span
-    >
-    <div class="choices two" role="group" aria-labelledby="tv-custom-page-label">
-      @for (page of pages; track page.value) {
-        <button
-          type="button"
-          class="choice"
-          [attr.aria-pressed]="prefs.startPage() === page.value"
-          (click)="change({ startPage: page.value })"
-        >
-          {{ page.label }}
-        </button>
-      }
+    <span id="tv-custom-stage-label" class="label" i18n="@@tv.custom.stage">Páginas do palco</span>
+    <div class="ui-group" role="group" aria-labelledby="tv-custom-stage-label">
+      <label class="ui-row">
+        <span class="ui-row-text">
+          <span id="tv-custom-numbers" class="ui-row-title" i18n="@@tv.custom.numbers"
+            >Habilitar teclado numérico</span
+          >
+          <span id="tv-custom-numbers-sub" class="ui-row-sub" i18n="@@tv.custom.numbers-sub"
+            >Adiciona a página de números ao lado das direções</span
+          >
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          class="ui-switch"
+          data-stage="numbers"
+          aria-labelledby="tv-custom-numbers"
+          aria-describedby="tv-custom-numbers-sub"
+          [checked]="prefs.showNumbers()"
+          (change)="change({ showNumbers: $any($event.target).checked })"
+        />
+      </label>
+      <label class="ui-row">
+        <span class="ui-row-text">
+          <span id="tv-custom-touchpad" class="ui-row-title" i18n="@@tv.custom.touchpad"
+            >Habilitar touchpad</span
+          >
+          <span id="tv-custom-touchpad-sub" class="ui-row-sub" i18n="@@tv.custom.touchpad-sub"
+            >Adiciona a página do touchpad; deslize o palco para trocar</span
+          >
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          class="ui-switch"
+          data-stage="touchpad"
+          aria-labelledby="tv-custom-touchpad"
+          aria-describedby="tv-custom-touchpad-sub"
+          [checked]="prefs.showTouchpad()"
+          (change)="change({ showTouchpad: $any($event.target).checked })"
+        />
+      </label>
     </div>
-    <p class="note" i18n="@@tv.custom.page-note">Vale na próxima vez que o controle abrir.</p>
+    <p class="note" i18n="@@tv.custom.stage-note">Valem só para você neste aparelho.</p>
   </div>
 
-  <div class="block">
-    <label for="tv-custom-speed" class="label speed-label">
-      <span i18n="@@tv.custom.speed">Sensibilidade do touchpad</span>
-      <output for="tv-custom-speed">{{ speedLevel() }}</output>
-    </label>
-    <input
-      id="tv-custom-speed"
-      class="speed"
-      type="range"
-      min="1"
-      [max]="speedLevels"
-      step="1"
-      [value]="speedLevel()"
-      [attr.aria-valuetext]="speedText()"
-      (input)="setSpeed($event)"
-    />
-    <div class="speed-scale" aria-hidden="true">
-      <span i18n="@@tv.custom.speed.slow-end">Lenta</span>
-      <span i18n="@@tv.custom.speed.fast-end">Rápida</span>
+  <!-- Com uma página só não há o que escolher: a página inicial só aparece com números ou touchpad ligados. -->
+  @if (pages().length > 2) {
+    <div class="block">
+      <span id="tv-custom-page-label" class="label" i18n="@@tv.custom.page"
+        >Página inicial do palco</span
+      >
+      <div class="choices two" role="group" aria-labelledby="tv-custom-page-label">
+        @for (page of pages(); track page.value) {
+          <button
+            type="button"
+            class="choice"
+            [attr.aria-pressed]="startPage() === page.value"
+            (click)="change({ startPage: page.value })"
+          >
+            {{ page.label }}
+          </button>
+        }
+      </div>
+      <p class="note" i18n="@@tv.custom.page-note">Vale na próxima vez que o controle abrir.</p>
     </div>
-  </div>
+  }
+
+  @if (prefs.showTouchpad()) {
+    <div class="block">
+      <label for="tv-custom-speed" class="label speed-label">
+        <span i18n="@@tv.custom.speed">Sensibilidade do touchpad</span>
+        <output for="tv-custom-speed">{{ speedLevel() }}</output>
+      </label>
+      <input
+        id="tv-custom-speed"
+        class="speed"
+        type="range"
+        min="1"
+        [max]="speedLevels"
+        step="1"
+        [value]="speedLevel()"
+        [attr.aria-valuetext]="speedText()"
+        (input)="setSpeed($event)"
+      />
+      <div class="speed-scale" aria-hidden="true">
+        <span i18n="@@tv.custom.speed.slow-end">Lenta</span>
+        <span i18n="@@tv.custom.speed.fast-end">Rápida</span>
+      </div>
+    </div>
+  }
 
   <!-- As sugestões de atalhos que a pessoa dispensou voltam por aqui; sem nenhuma dispensada a linha nem existe. -->
   @if (canRestoreSuggestions()) {
