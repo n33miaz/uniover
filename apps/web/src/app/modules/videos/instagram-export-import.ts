@@ -12,7 +12,7 @@ export const MAX_IMPORT_LINKS = 10_000;
 export const MAX_AUTHOR_LENGTH = 256;
 
 export type InstagramImportFailure =
-  'too_large' | 'not_json' | 'unknown_schema' | 'no_self_conversation';
+  'too_large' | 'not_json' | 'unknown_schema' | 'no_messages' | 'no_self_conversation';
 
 export class InstagramImportError extends Error {
   constructor(readonly reason: InstagramImportFailure) {

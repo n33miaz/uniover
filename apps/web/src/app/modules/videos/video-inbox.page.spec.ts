@@ -490,6 +490,54 @@ describe('VideoInboxPage', () => {
       expect(el.querySelector('.notice')?.textContent).toContain('part-2.zip');
     });
 
+    it('imports the threads part when a media-only part has no zip extension', async () => {
+      const { harness, el } = await open();
+      const mediaOnly = await buildZip([{ name: 'media/photo.jpg', content: 'x' }]);
+      chooseFile(
+        el,
+        new File([await exportZip()], 'part-1.zip'),
+        new File([mediaOnly], 'part-2.bin'),
+      );
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelectorAll('.item-card')).toHaveLength(2);
+      });
+      expect(el.querySelector('.notice')?.textContent).toContain('part-2.bin');
+    });
+
+    it('fails the whole import when a part is a corrupt zip', async () => {
+      const { harness, el } = await open();
+      const corrupt = new Uint8Array(200).fill(7);
+      corrupt[0] = 0x50;
+      corrupt[1] = 0x4b;
+      chooseFile(
+        el,
+        new File([await exportZip()], 'part-1.zip'),
+        new File([corrupt], 'part-2.zip'),
+      );
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice')?.textContent).toContain('entrada inválida');
+      });
+      expect(await inboxService.list()).toHaveLength(0);
+    });
+
+    it('reports the missing self conversation when every part is skipped', async () => {
+      const { harness, el } = await open();
+      const mediaOnly = await buildZip([{ name: 'media/photo.jpg', content: 'x' }]);
+      const noSelf = await buildZip([
+        {
+          name: 'messages/inbox/x_1/message_1.json',
+          content: JSON.stringify({ participants: [{ name: 'A' }, { name: 'B' }], messages: [] }),
+        },
+      ]);
+      chooseFile(el, new File([mediaOnly], 'part-1.zip'), new File([noSelf], 'part-2.zip'));
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('.notice')?.textContent).toContain('não tem a conversa');
+      });
+    });
+
     it.each([
       ['too large', 'O arquivo é grande demais para importar.'],
       ['unsupported compression', 'O ZIP usa um método de compactação incompatível.'],

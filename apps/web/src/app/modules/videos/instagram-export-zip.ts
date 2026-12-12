@@ -5,8 +5,8 @@ import {
   MAX_IMPORT_LINKS,
   readInstagramLinksFile,
 } from './instagram-export-import';
-import { clampShareParam } from './share-input-limits';
-import { listZipEntries, readZipEntry, type ZipEntry, ZipFormatError } from './zip-reader';
+import { clampShareParam, MAX_SHARE_PARAM_LENGTH } from './share-input-limits';
+import { listZipEntries, readZipEntry, type ZipEntry } from './zip-reader';
 
 /** Maior `message_N.json` (ou ficha pessoal) descompactado aceito, em bytes. */
 export const MAX_EXPORT_ENTRY_BYTES = 64 * 1024 * 1024;
@@ -16,7 +16,7 @@ const OWNER_FILE =
   /(?:^|\/)personal_information\/(?:personal_information\/)?personal_information\.json$/;
 const IGNORED_BOXES = new Set(['message_requests', 'filtered_threads']);
 const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/gi;
-const TRAILING = /[.,;:!?)\]}>"']+$/;
+const TRAILING_CHARS = new Set(['.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', "'"]);
 
 /** Desfaz o UTF-8 gravado como Latin-1 pela Meta ("Ã©" vira "é"). Texto já certo fica como está. */
 export function fixMojibake(value: string): string {
@@ -87,6 +87,13 @@ function isSelfConversation(people: string[], owners: Set<string>): boolean {
   return owners.size === 0 || owners.has(people[0]);
 }
 
+/** Tira a pontuação do fim sem regex, para não travar em sequências longas. */
+function trimTrailing(url: string): string {
+  let end = url.length;
+  while (end > 0 && TRAILING_CHARS.has(url[end - 1])) end--;
+  return url.slice(0, end);
+}
+
 function linksOf(message: Json, limit: number): ExportedLink[] {
   const timestamp = Number(message['timestamp_ms'] ?? message['timestamp']);
   const date = new Date(timestamp);
@@ -96,16 +103,17 @@ function linksOf(message: Json, limit: number): ExportedLink[] {
   const seen = new Set<string>();
   const share = isRecord(message['share']) ? message['share'] : null;
   const link = share ? text(share['link']) : '';
-  if (share && link) {
+  if (share && link && link.length <= MAX_SHARE_PARAM_LENGTH) {
     const author = text(share['original_content_owner']).slice(0, MAX_AUTHOR_LENGTH);
     const caption = clampShareParam(text(share['share_text']));
     links.push({ url: link, captured_at, title: caption || null, author: author || null });
-    seen.add(link.replace(TRAILING, ''));
+    seen.add(trimTrailing(link));
   }
   const content = text(message['content'] ?? message['text']);
   for (const match of content.matchAll(URL_IN_TEXT)) {
     if (links.length >= limit) break;
-    const url = match[0].replace(TRAILING, '');
+    if (match[0].length > MAX_SHARE_PARAM_LENGTH) continue;
+    const url = trimTrailing(match[0]);
     if (seen.has(url)) continue;
     seen.add(url);
     links.push({ url, captured_at, title: clampShareParam(content), author: null });
@@ -118,13 +126,7 @@ function linksOf(message: Json, limit: number): ExportedLink[] {
  * consigo mesmo. As demais conversas só têm os participantes lidos, para achar essa conversa.
  */
 export async function readInstagramExportZip(file: Blob): Promise<ExportedLink[]> {
-  let entries: ZipEntry[];
-  try {
-    entries = await listZipEntries(file);
-  } catch (error) {
-    if (error instanceof ZipFormatError) throw new InstagramImportError('unknown_schema');
-    throw error;
-  }
+  const entries = await listZipEntries(file);
   const threads = new Map<string, ZipEntry[]>();
   for (const entry of entries) {
     const match = MESSAGE_FILE.exec(entry.name);
@@ -134,7 +136,7 @@ export async function readInstagramExportZip(file: Blob): Promise<ExportedLink[]
     if (list) list.push(entry);
     else threads.set(key, [entry]);
   }
-  if (threads.size === 0) throw new InstagramImportError('unknown_schema');
+  if (threads.size === 0) throw new InstagramImportError('no_messages');
 
   const owners = await ownerNames(file, entries);
   const links: ExportedLink[] = [];

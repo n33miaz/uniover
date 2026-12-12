@@ -190,13 +190,13 @@ export class VideoInboxPage implements OnInit {
           }
         } catch (error) {
           // Uma parte sem a conversa consigo mesmo não invalida as demais.
-          // Parte só de mídia (sem mensagens) também é ignorada, se for um .zip.
+          // Parte só de mídia (ZIP sem mensagens) também é ignorada.
           const skippable =
             error instanceof InstagramImportError &&
-            (error.reason === 'no_self_conversation' ||
-              (error.reason === 'unknown_schema' && /\.zip$/i.test(file.name)));
+            (error.reason === 'no_self_conversation' || error.reason === 'no_messages');
           if (!skippable) throw error;
-          firstSkip ??= error;
+          // A causa mais útil: "sem conversa consigo mesmo" vale mais que "sem mensagens".
+          if (firstSkip?.reason !== 'no_self_conversation') firstSkip = error;
           skippedFiles.push(file.name);
         }
       }
@@ -243,6 +243,8 @@ export class VideoInboxPage implements OnInit {
         return $localize`:@@videos.inbox.import.invalid-zip-entry:O ZIP tem uma entrada inválida. Baixe a exportação novamente.`;
       case 'no_self_conversation':
         return $localize`:@@videos.inbox.import.no-self:A exportação não tem a conversa com você mesmo. Exporte as mensagens em formato JSON.`;
+      case 'no_messages':
+        return $localize`:@@videos.inbox.import.no-messages:O ZIP não tem mensagens. Exporte as mensagens em formato JSON.`;
       case 'not_json':
       case 'unknown_schema':
         return $localize`:@@videos.inbox.import.unknown:O arquivo não é uma lista de links da exportação do Instagram.`;

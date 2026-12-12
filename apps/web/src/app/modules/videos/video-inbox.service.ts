@@ -3,7 +3,7 @@ import { SessionState } from '../../core/session/session-state';
 import { VIDEO_INBOX_DB_FACTORY, VideoInboxDb } from './video-inbox-db';
 import type { RawSharePayload, VideoInboxItem } from './video-inbox.model';
 import { extractVideoUrl } from './video-url-extractor';
-import { clampShareParam, clampSharePayload } from './share-input-limits';
+import { clampShareParam, clampSharePayload, MAX_SHARE_PARAM_LENGTH } from './share-input-limits';
 import { isHttpUrl, normalizeVideoUrl, videoSourceKey } from './video-url-normalizer';
 import { clearPendingShare, peekPendingShare } from './pending-share-storage';
 import type { ExportedLink } from './instagram-export-import';
@@ -117,6 +117,9 @@ export class VideoInboxService {
   /** Aplica os limites de texto e recusa o que não for link http/https de vídeo. */
   private validated(item: VideoInboxItem): VideoInboxItem {
     const raw_text = clampShareParam(item.raw_text) ?? '';
+    if (item.canonical_url.length > MAX_SHARE_PARAM_LENGTH) {
+      throw new Error('URL de vídeo longa demais.');
+    }
     const title = clampShareParam(item.title);
     if (
       !isHttpUrl(item.canonical_url) ||
@@ -124,7 +127,9 @@ export class VideoInboxService {
     ) {
       throw new Error('URL de vídeo inválida.');
     }
-    return { ...item, raw_text, title, source_key: videoSourceKey(item.canonical_url) };
+    const source_key = videoSourceKey(item.canonical_url);
+    if (source_key.length > MAX_SHARE_PARAM_LENGTH) throw new Error('Chave de vídeo longa demais.');
+    return { ...item, raw_text, title, source_key };
   }
 
   /**

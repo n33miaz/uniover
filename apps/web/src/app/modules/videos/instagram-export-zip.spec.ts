@@ -115,7 +115,16 @@ describe('readInstagramExportZip', () => {
 
   it('rejects a zip without messages', async () => {
     const zip = await buildZip([{ name: 'outro.txt', content: 'x' }]);
-    await expect(readInstagramExportZip(zip)).rejects.toMatchObject({ reason: 'unknown_schema' });
+    await expect(readInstagramExportZip(zip)).rejects.toMatchObject({ reason: 'no_messages' });
+  });
+
+  it('keeps the zip format error for a corrupt archive', async () => {
+    const bytes = new Uint8Array(200).fill(7);
+    bytes[0] = 0x50;
+    bytes[1] = 0x4b;
+    await expect(readInstagramExportZip(new Blob([bytes]))).rejects.toMatchObject({
+      name: 'ZipFormatError',
+    });
   });
 });
 
@@ -155,6 +164,28 @@ describe('readInstagramExportZip hardening', () => {
     ]);
     const links = await readInstagramExportZip(zip);
     expect(links.map((l) => l.url)).toEqual(['https://youtu.be/bbbbbbbbbbb']);
+  });
+
+  it('trims a long punctuation run quickly and drops oversized urls', async () => {
+    const zip = await buildZip([
+      part(
+        1,
+        selfDoc([
+          {
+            timestamp_ms: 1763650000000,
+            content: 'https://a.com/' + '.'.repeat(80_000) + 'x https://youtu.be/ccccccccccc...',
+          },
+          {
+            timestamp_ms: 1763650000000,
+            share: { link: 'https://example.com/' + 'a'.repeat(5000) },
+          },
+        ]),
+      ),
+    ]);
+    const started = performance.now();
+    const links = await readInstagramExportZip(zip);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(links.map((l) => l.url)).toEqual(['https://youtu.be/ccccccccccc']);
   });
 
   it('caps the links of a message-heavy export at the import limit', async () => {
