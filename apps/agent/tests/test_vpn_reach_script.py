@@ -33,7 +33,14 @@ exit $LASTEXITCODE
 """
 
 
-def run(tmp_path, *, adapter="1", category="Private", rule="1", ranges="100.64.0.0/10"):
+def run(
+    tmp_path: Path,
+    *,
+    adapter: str = "1",
+    category: str = "Private",
+    rule: str = "1",
+    ranges: str | None = "100.64.0.0/10",
+) -> subprocess.CompletedProcess[str]:
     config = tmp_path / "agent.toml"
     lines = ['secret_token = "must-not-appear"']
     if ranges is not None:
@@ -60,7 +67,7 @@ def run(tmp_path, *, adapter="1", category="Private", rule="1", ranges="100.64.0
     )
 
 
-def test_passes_when_everything_is_in_place(tmp_path):
+def test_passes_when_everything_is_in_place(tmp_path: Path) -> None:
     result = run(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "tailscale_adapter_category: Private" in result.stdout
@@ -69,28 +76,28 @@ def test_passes_when_everything_is_in_place(tmp_path):
     assert "RESULT: PASS" in result.stdout
 
 
-def test_fails_when_adapter_is_public_without_rule(tmp_path):
+def test_fails_when_adapter_is_public_without_rule(tmp_path: Path) -> None:
     result = run(tmp_path, category="Public", rule="0")
     assert result.returncode == 1
     assert "RESULT: FAIL" in result.stdout
 
 
-def test_public_adapter_is_fine_with_an_inbound_rule(tmp_path):
+def test_public_adapter_is_fine_with_an_inbound_rule(tmp_path: Path) -> None:
     assert run(tmp_path, category="Public", rule="1").returncode == 0
 
 
-def test_fails_without_the_range(tmp_path):
+def test_fails_without_the_range(tmp_path: Path) -> None:
     result = run(tmp_path, ranges=None)
     assert result.returncode == 1
     assert "pc_direct_extra_ranges: (empty)" in result.stdout
 
 
-def test_fails_without_adapter(tmp_path):
+def test_fails_without_adapter(tmp_path: Path) -> None:
     result = run(tmp_path, adapter="0")
     assert result.returncode == 1
     assert "tailscale_adapter_category: absent" in result.stdout
 
 
-def test_prints_no_secret(tmp_path):
+def test_prints_no_secret(tmp_path: Path) -> None:
     result = run(tmp_path)
     assert "must-not-appear" not in result.stdout + result.stderr
