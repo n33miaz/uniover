@@ -389,7 +389,9 @@ export interface paths {
       parameters: {
         query?: never;
         header?: never;
-        path?: never;
+        path: {
+          agentId: string;
+        };
         cookie?: never;
       };
       requestBody?: never;
