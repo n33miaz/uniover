@@ -106,6 +106,29 @@ describe('VideoInboxService', () => {
     expect(await service.list()).toMatchObject([{ id: item.id, triage: 'trash' }]);
   });
 
+  it('keeps a discarded link discarded when the same link is captured again', async () => {
+    const url = 'https://www.instagram.com/reel/Example/';
+    const first = (await service.captureShare({ url }))!;
+    await service.updateTriage(first.id, () => ({ triage: 'trash' }));
+    await service.captureShare({ url }, 'manual');
+    await service.captureShare({ url: `${url}?igsh=abc` });
+    expect(await service.list()).toMatchObject([{ id: first.id, triage: 'trash' }]);
+  });
+
+  it('keeps stored triage when restoring text that matches nothing', async () => {
+    const item = (await service.captureShare({ url: 'https://www.instagram.com/reel/Example/' }))!;
+    const triage = {
+      triage: 'keep' as const,
+      use: { video: true, text: true },
+      clips: [{ start: 1, end: 5 }],
+    };
+    await service.updateTriage(item.id, () => triage);
+    for (const text of ['LIXO (1): nonexistent', 'SEM DECISÃO (0): -']) {
+      expect(await service.restoreTriage(text)).toBeNull();
+    }
+    expect(await service.list()).toMatchObject([{ id: item.id, ...triage }]);
+  });
+
   it('restores decisions using the source when the saved item ID changes', async () => {
     const original = (await service.captureShare({
       url: 'https://www.instagram.com/reel/Example/',

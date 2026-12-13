@@ -3,7 +3,9 @@ import { type VideoInboxItem, withTriage } from './video-inbox.model';
 import {
   DEFAULT_TRIAGE_FILTERS,
   filterInbox,
+  formatClipTime,
   formatTriageText,
+  parseClips,
   restoreTriageText,
 } from './video-triage';
 
@@ -55,18 +57,18 @@ describe('video inbox triage', () => {
   });
 
   it('sorts by date, author and known duration', () => {
-    const oldest = withTriage({ ...legacy, author: 'bravo', duration_seconds: 5 });
+    const oldest = withTriage({ ...legacy, author: 'alpha', duration_seconds: 5 });
     const newest = withTriage({
       ...legacy,
       id: 'new',
-      author: 'alpha',
+      author: 'bravo',
       captured_at: '2026-02-01T00:00:00.000Z',
     });
     const items = [oldest, newest];
     expect(filterInbox(items, DEFAULT_TRIAGE_FILTERS, 'pt-BR')).toEqual([newest, oldest]);
     expect(filterInbox(items, { ...DEFAULT_TRIAGE_FILTERS, sort: 'author' }, 'pt-BR')).toEqual([
-      newest,
       oldest,
+      newest,
     ]);
     expect(filterInbox(items, { ...DEFAULT_TRIAGE_FILTERS, sort: 'duration' }, 'pt-BR')).toEqual(
       items,
@@ -94,7 +96,7 @@ describe('video inbox triage', () => {
 
     const blank = [pending, { ...marked, triage: 'pending' as const, use: pending.use, clips: [] }];
     const restored = restoreTriageText(blank, text.replaceAll('\n', '\r\n'))!;
-    expect(restored).toMatchObject({ matched: 1, unknown: 0 });
+    expect(restored).toMatchObject({ matched: 2, unknown: 0 });
     expect(restored.changed).toEqual([
       { ...marked, clips: [{ start: 0, end: 60 }, marked.clips[1]] },
     ]);
@@ -111,9 +113,102 @@ describe('video inbox triage', () => {
     expect(restored).toMatchObject({ matched: 1, unknown: 1 });
   });
 
-  it('rejects unrelated text and skips invalid clip ranges', () => {
+  it('filters by each use independently and searches the stored caption', () => {
+    const video = withTriage({ ...legacy, id: 'v', use: { video: true, text: false } });
+    const text = withTriage({
+      ...legacy,
+      id: 't',
+      use: { video: false, text: true },
+      title: 'Receita de brigadeiro',
+      raw_text: 'https://www.instagram.com/reel/Example/',
+    });
+    const run = (filters: Partial<typeof DEFAULT_TRIAGE_FILTERS>) =>
+      filterInbox([video, text], { ...DEFAULT_TRIAGE_FILTERS, ...filters }, 'pt-BR');
+    expect(run({ use: 'video' })).toEqual([video]);
+    expect(run({ use: 'text' })).toEqual([text]);
+    expect(run({ search: 'BRIGADEIRO' })).toEqual([text]);
+  });
+
+  it('never wipes stored triage when the text matches nothing or is malformed', () => {
+    const item = withTriage({
+      ...legacy,
+      triage: 'transcribe',
+      use: { video: true, text: true },
+      clips: [{ start: 1, end: 5 }],
+    });
+    for (const text of [
+      'LIXO (1): nonexistent',
+      'SEM DECISÃO (0): -',
+      'TRANSCREVER (0): -',
+      'TRECHOS (1): Example 0:20.0-0:10.0',
+      'USAR O VÍDEO (1): Other',
+    ]) {
+      expect(restoreTriageText([item], text), text).toBeNull();
+    }
+  });
+
+  it('replaces only the use and clip lines that carry valid data', () => {
+    const item = withTriage({
+      ...legacy,
+      triage: 'transcribe',
+      use: { video: true, text: true },
+      clips: [{ start: 1, end: 5 }],
+    });
+    expect(
+      restoreTriageText([item], 'TRANSCREVER (1): Example\nUSAR O VÍDEO (1): Example')!.changed,
+    ).toEqual([]);
+    expect(
+      restoreTriageText([item], 'TRANSCREVER (1): Example\nTRECHOS (1): Example 0:20.0-0:10.0')!
+        .changed,
+    ).toEqual([]);
+    expect(
+      restoreTriageText([item], 'TRANSCREVER (1): Example\nUSAR O TEXTO (1): -')!.changed,
+    ).toEqual([{ ...item, use: { video: true, text: false } }]);
+  });
+
+  it('keeps valid sibling clips and drops overflowing or malformed ranges', () => {
     const item = withTriage(legacy);
-    expect(restoreTriageText([item], 'hello')).toBeNull();
-    expect(restoreTriageText([item], 'TRECHOS (1): Example 0:20.0-0:10.0')!.changed).toEqual([]);
+    const restore = (ranges: string) =>
+      restoreTriageText([item], `TRANSCREVER (1): Example\nTRECHOS (1): Example ${ranges}`)!
+        .changed[0].clips;
+    expect(restore('0:01.0-0:05.0-0:09.0, 0:10.0-0:20.0')).toEqual([{ start: 10, end: 20 }]);
+    expect(restore(`0:00.0-${'9'.repeat(310)}:00, 0:10.0-0:20.0`)).toEqual([
+      { start: 10, end: 20 },
+    ]);
+    expect(restore('0:10.0-0:20.0, ')).toEqual([{ start: 10, end: 20 }]);
+  });
+
+  it('parses clips with finite, round-trippable ranges only', () => {
+    expect(parseClips('')).toEqual([]);
+    expect(parseClips('0-12.5, 20-30')).toEqual([
+      { start: 0, end: 12.5 },
+      { start: 20, end: 30 },
+    ]);
+    for (const bad of ['0-1e308', '0-1e25', '0-0.04, 10-20', '5-5', '3-1', 'a-b', '1-2-3']) {
+      expect(parseClips(bad), bad).toBeNull();
+    }
+    const clips = parseClips('0-59.96, 70-80.5')!;
+    const text = formatTriageText([withTriage({ ...legacy, clips })]);
+    expect(text).not.toMatch(/Infinity|NaN|e\+/);
+    expect(formatClipTime(0)).toBe('0:00.0');
+  });
+
+  it('round-trips links with commas and semicolons', () => {
+    const odd = withTriage({
+      ...legacy,
+      id: 'odd',
+      canonical_url: 'https://example.com/v?a=1,2;b=3',
+      platform: 'other',
+      triage: 'keep',
+      clips: [{ start: 1, end: 5 }],
+    });
+    const blank = { ...odd, triage: 'pending' as const, clips: [] };
+    const restored = restoreTriageText([blank], formatTriageText([odd]))!;
+    expect(restored).toMatchObject({ matched: 1, unknown: 0 });
+    expect(restored.changed).toEqual([odd]);
+  });
+
+  it('rejects unrelated text', () => {
+    expect(restoreTriageText([withTriage(legacy)], 'hello')).toBeNull();
   });
 });

@@ -350,6 +350,50 @@ describe('VideoInboxPage', () => {
     ]);
   });
 
+  it('moves the active item to its neighbour when a decision removes it from the list', async () => {
+    for (const [id, timestamp] of [
+      ['a', 3],
+      ['b', 2],
+      ['c', 1],
+    ] as const) {
+      await inboxService.captureShare({ url: `https://youtu.be/${id}`, timestamp }, 'manual', id);
+    }
+    const { harness, el } = await open();
+    const press = (element: Element, key: string) =>
+      element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    const cards = () => [...el.querySelectorAll<HTMLElement>('.item-card')];
+
+    cards()[1].focus();
+    press(cards()[1], 'l');
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(cards()).toHaveLength(2);
+    });
+    await vi.waitFor(() => expect(document.activeElement).toBe(cards()[1]));
+    press(document.activeElement!, 't');
+    await vi.waitFor(async () => {
+      expect(await inboxService.list()).toMatchObject([
+        { id: 'a', triage: 'pending' },
+        { id: 'b', triage: 'trash' },
+        { id: 'c', triage: 'transcribe' },
+      ]);
+    });
+  });
+
+  it('shows the stored decision again when saving it fails', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    const { harness, el } = await open();
+    vi.spyOn(inboxService, 'updateTriage').mockRejectedValue(new Error('disk full'));
+    const decision = el.querySelector<HTMLSelectElement>('select[aria-label="Decisão do item"]')!;
+    decision.value = 'transcribe';
+    decision.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('.notice')).not.toBeNull();
+      expect(decision.value).toBe('pending');
+    });
+  });
+
   it('copies link to clipboard when clicking copy link button', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {

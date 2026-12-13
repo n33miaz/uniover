@@ -1,5 +1,7 @@
 import {
   Component,
+  Injector,
+  afterNextRender,
   ElementRef,
   LOCALE_ID,
   OnInit,
@@ -126,6 +128,7 @@ export class VideoInboxPage implements OnInit {
     () =>
       this.visibleItems().find((item) => item.id === this.selectedId()) ?? this.visibleItems()[0],
   );
+  private readonly injector = inject(Injector);
   private readonly cards = viewChildren<ElementRef<HTMLLIElement>>('inboxCard');
   protected readonly formatClips = formatClips;
   protected readonly loading = signal(true);
@@ -366,6 +369,13 @@ export class VideoInboxPage implements OnInit {
     return this.saveTriage(id, () => ({ triage }));
   }
 
+  /** Saves the chosen decision and shows the stored one again when the save does not go through. */
+  protected async decideFromSelect(id: string, select: HTMLSelectElement): Promise<void> {
+    await this.decide(id, select.value as TriageDecision);
+    const stored = this.items().find((item) => item.id === id);
+    if (stored && select.value !== stored.triage) select.value = stored.triage;
+  }
+
   protected toggleUse(id: string, key: keyof VideoTriage['use']): Promise<void> {
     return this.saveTriage(id, ({ use }) => ({ use: { ...use, [key]: !use[key] } }));
   }
@@ -443,6 +453,20 @@ export class VideoInboxPage implements OnInit {
     }
   }
 
+  /** The card that left the list hands the selection and focus to the one now at its position. */
+  private advanceFrom(index: number, remaining: readonly TriagedVideoInboxItem[]): void {
+    const next = remaining[Math.min(index, remaining.length - 1)];
+    this.selectedId.set(next?.id ?? null);
+    if (!next) return;
+    afterNextRender(
+      () =>
+        this.cards()
+          .find((card) => card.nativeElement.dataset['id'] === next.id)
+          ?.nativeElement.focus(),
+      { injector: this.injector },
+    );
+  }
+
   private async saveTriage(
     id: string,
     update: (triage: VideoTriage) => Partial<VideoTriage>,
@@ -452,7 +476,13 @@ export class VideoInboxPage implements OnInit {
     try {
       const updated = await this.inboxService.updateTriage(id, update);
       if (updated && this.activeAccountId() === accountId) {
+        const wasActive = this.activeItem()?.id === id;
+        const index = this.visibleItems().findIndex((item) => item.id === id);
         this.items.update((items) => items.map((item) => (item.id === id ? updated : item)));
+        const remaining = this.visibleItems();
+        if (wasActive && index >= 0 && !remaining.some((item) => item.id === id)) {
+          this.advanceFrom(index, remaining);
+        }
       }
     } catch {
       if (this.activeAccountId() !== accountId) return;
