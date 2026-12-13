@@ -1,4 +1,5 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { failureHelpFor, type FailureHelp, type FailureHelpKind } from './failure-help';
 
 /** O pedido de ajuda de uma ação que falhou: a causa, o texto exato (se houver) e como repetir a ação. */
@@ -24,35 +25,54 @@ export interface FailureHelpView {
  */
 @Injectable({ providedIn: 'root' })
 export class FailureHelpService {
-  private readonly request = signal<FailureHelpRequest | null>(null);
+  private readonly doc = inject(DOCUMENT);
+  /** A falha em exibição e a chave dela, juntas: uma só escrita troca as duas e nada fica pela metade. */
+  private readonly current = signal<{ key: number; request: FailureHelpRequest } | null>(null);
   private opened = 0;
-  private key = 0;
+
+  /**
+   * Quem tinha o foco quando a primeira folha da sequência abriu. Uma falha que substitui a folha aberta não o troca
+   * (o foco que a folha antiga tirou do DOM não é de ninguém); ele só se renova quando a folha sai de vez.
+   */
+  private _opener: Element | null = null;
+  get opener(): Element | null {
+    return this._opener;
+  }
 
   readonly view = computed<FailureHelpView | null>(() => {
-    const request = this.request();
-    if (!request) return null;
+    const current = this.current();
+    if (!current) return null;
     return {
-      key: this.key,
-      help: failureHelpFor(request.kind, request.detail),
-      canRetry: typeof request.retry === 'function',
+      key: current.key,
+      help: failureHelpFor(current.request.kind, current.request.detail),
+      canRetry: typeof current.request.retry === 'function',
     };
   });
 
-  /** Abre a folha para uma ação que falhou. */
+  /** Abre a folha para uma ação que falhou. Sempre vale como falha nova, mesmo com o mesmo objeto de pedido. */
   open(request: FailureHelpRequest): void {
-    this.key = ++this.opened;
-    this.request.set(request);
+    if (!this.current()) this._opener = this.doc.activeElement;
+    this.current.set({ key: ++this.opened, request });
   }
 
-  /** A folha saiu sem repetir nada. */
-  close(): void {
-    this.request.set(null);
+  /**
+   * A folha saiu sem repetir nada. Com `key`, só vale se a falha em exibição ainda é aquela: uma folha que termina de
+   * descer depois de outra falha ter chegado não apaga a nova.
+   */
+  close(key?: number): void {
+    const current = this.current();
+    if (!current || (key !== undefined && key !== current.key)) return;
+    this.current.set(null);
   }
 
-  /** A pessoa pediu para repetir: a folha sai antes, para a nova falha (se houver) abri-la de novo. */
-  retry(): void {
-    const request = this.request();
-    this.request.set(null);
-    request?.retry?.();
+  /**
+   * A pessoa pediu para repetir: a folha sai antes, para a nova falha (se houver) abri-la de novo. Com `key`, só repete
+   * a ação da falha que a pessoa viu.
+   */
+  retry(key?: number): void {
+    const current = this.current();
+    if (!current || (key !== undefined && key !== current.key)) return;
+    this.current.set(null);
+    current.request.retry?.();
   }
 }

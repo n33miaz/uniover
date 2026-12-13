@@ -1,6 +1,8 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
+  inject,
   afterNextRender,
   input,
   output,
@@ -25,10 +27,14 @@ import type { FailureHelp } from './failure-help';
 })
 export class HelpSheet {
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
-  private opener: Element | null = null;
+  private readonly destroyRef = inject(DestroyRef);
+  private destroyed = false;
+  private returnFocusTo: Element | null = null;
 
   /** O que aconteceu e o que fazer (ver `failure-help.ts`). */
   readonly help = input.required<FailureHelp>();
+  /** Quem tinha o foco antes da folha abrir (o hospedeiro o guarda quando uma folha substitui outra). */
+  readonly opener = input<Element | null>(null);
   /** Há uma ação para repetir: sem ela, a folha só explica e fecha. */
   readonly canRetry = input(false);
   /** A pessoa pediu para repetir a ação que falhou. */
@@ -40,10 +46,11 @@ export class HelpSheet {
   protected readonly leaving = signal(false);
 
   constructor() {
+    this.destroyRef.onDestroy(() => (this.destroyed = true));
     afterNextRender(() => {
       const dialog = this.dialog().nativeElement;
       // showModal prende o foco na folha, deixa o resto da tela inerte e trata o Esc.
-      this.opener = document.activeElement;
+      this.returnFocusTo = this.opener() ?? document.activeElement;
       dialog.showModal();
       // O fundo escurecido é o próprio <dialog>; só fecha se o toque começou e terminou fora da folha.
       onDialogBackdropClick(dialog, () => this.close());
@@ -70,8 +77,10 @@ export class HelpSheet {
     this.leaving.set(true);
     const dialog = this.dialog().nativeElement;
     leaveDialog(dialog, () => {
+      // A folha já saiu do DOM (outra falha a substituiu durante a descida): quem a hospeda não deve ouvir mais nada dela.
+      if (this.destroyed) return;
       dialog.close();
-      restoreDialogFocus(this.opener);
+      restoreDialogFocus(this.returnFocusTo);
       done();
     });
   }

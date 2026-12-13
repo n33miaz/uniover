@@ -28,11 +28,13 @@ describe('HelpSheet', () => {
     expect(dialog.hasAttribute('open')).toBe(true);
     expect(dialog.classList.contains('sheet')).toBe(true);
     expect(dialog.getAttribute('aria-labelledby')).toBe('help-title');
-    expect(dialog.getAttribute('aria-describedby')).toBe('help-text');
+    expect(dialog.getAttribute('aria-describedby')).toBe('help-fix');
     expect(el.querySelector('h2')?.textContent?.trim()).toBe('TV Fora do Ar');
     expect(el.querySelector('#help-text')?.textContent?.trim()).toBe('A TV não respondeu.');
+    // A frase é anunciada pelo alert e o passo, pelo aria-describedby: nenhum dos dois repete o outro.
     expect(el.querySelector('#help-text')?.getAttribute('role')).toBe('alert');
-    expect(el.querySelector('.fix')?.textContent?.trim()).toBe(
+    expect(dialog.getAttribute('aria-describedby')).not.toContain('help-text');
+    expect(el.querySelector('#help-fix')?.textContent?.trim()).toBe(
       'Confira se a TV está ligada e na mesma rede do PC.',
     );
   });
@@ -76,5 +78,50 @@ describe('HelpSheet', () => {
     button('Tentar de Novo')!.click();
     expect(closed).toHaveLength(1);
     expect(retried).toHaveLength(0);
+  });
+
+  it('returns the focus to the opener that was handed in, not to the body', async () => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    const fixture = TestBed.createComponent(HelpSheet);
+    fixture.componentRef.setInput('help', FAILURE_HELP.timeout);
+    fixture.componentRef.setInput('opener', opener);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    el.querySelector<HTMLButtonElement>('button')!.click();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it('says nothing after it was destroyed in the middle of its exit', async () => {
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    const original = HTMLDialogElement.prototype.getAnimations;
+    HTMLDialogElement.prototype.getAnimations = () =>
+      [{ finished, effect: { getComputedTiming: () => ({ iterations: 1 }) } }] as never;
+    try {
+      const opener = document.createElement('button');
+      document.body.appendChild(opener);
+      const { fixture, button, retried, closed } = await render({ canRetry: true });
+      (fixture.componentInstance as unknown as { returnFocusTo: Element }).returnFocusTo = opener;
+      button('Tentar de Novo')!.click();
+      fixture.destroy();
+      finish();
+      await finished;
+      await Promise.resolve();
+      expect(retried).toHaveLength(0);
+      expect(closed).toHaveLength(0);
+      // Uma folha que já saiu do DOM não puxa o foco de volta para quem abriu a anterior.
+      expect(document.activeElement).not.toBe(opener);
+      opener.remove();
+    } finally {
+      HTMLDialogElement.prototype.getAnimations = original;
+    }
+  });
+
+  it('the dialog carries ui-dialog, which owns the motion and the reduced-motion rule', async () => {
+    const { el } = await render();
+    expect(el.querySelector('dialog')!.classList.contains('ui-dialog')).toBe(true);
   });
 });

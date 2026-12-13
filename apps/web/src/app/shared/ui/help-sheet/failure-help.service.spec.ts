@@ -37,6 +37,41 @@ describe('FailureHelpService', () => {
     expect(help.view()?.help).toEqual(FAILURE_HELP.forbidden);
   });
 
+  it('opening the very same request again counts as a new failure', () => {
+    const request = { kind: 'timeout' as const, retry: () => undefined };
+    help.open(request);
+    const first = help.view()?.key;
+    help.open(request);
+    expect(help.view()?.key).not.toBe(first);
+  });
+
+  it('a close or retry that carries an old key does not touch the new failure', () => {
+    const retryOld = vi.fn();
+    const retryNew = vi.fn();
+    help.open({ kind: 'timeout', retry: retryOld });
+    const old = help.view()!.key;
+    help.open({ kind: 'network', retry: retryNew });
+    help.close(old);
+    help.retry(old);
+    expect(help.view()?.help).toEqual(FAILURE_HELP.network);
+    expect(retryOld).not.toHaveBeenCalled();
+    expect(retryNew).not.toHaveBeenCalled();
+    help.retry(help.view()!.key);
+    expect(retryNew).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the first opener while a new failure replaces the sheet on screen', () => {
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+    button.focus();
+    help.open({ kind: 'network' });
+    expect(help.opener).toBe(button);
+    document.body.focus();
+    help.open({ kind: 'forbidden' });
+    expect(help.opener).toBe(button);
+    button.remove();
+  });
+
   it('closing forgets the failure and repeats nothing', () => {
     const retry = vi.fn();
     help.open({ kind: 'timeout', retry });

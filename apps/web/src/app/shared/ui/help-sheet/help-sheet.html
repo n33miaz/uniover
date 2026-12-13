@@ -2,7 +2,7 @@
   #dialog
   class="sheet ui-dialog"
   aria-labelledby="help-title"
-  aria-describedby="help-text"
+  aria-describedby="help-fix"
   (cancel)="close($event)"
 >
   <span class="grabber" aria-hidden="true"></span>
@@ -10,7 +10,7 @@
   <div class="content">
     <h2 id="help-title">{{ help().title }}</h2>
     <p id="help-text" class="text" role="alert">{{ help().message }}</p>
-    <p class="fix">{{ help().fix }}</p>
+    <p id="help-fix" class="fix">{{ help().fix }}</p>
   </div>
 
   <div class="footer">

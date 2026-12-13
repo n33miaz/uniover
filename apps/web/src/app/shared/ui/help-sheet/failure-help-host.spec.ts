@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 import { FailureHelpHost } from './failure-help-host';
 import { FailureHelpService } from './failure-help.service';
 
@@ -64,5 +65,91 @@ describe('FailureHelpHost', () => {
     await settle();
     expect(retry).toHaveBeenCalledTimes(1);
     expect(el.querySelector('dialog')?.hasAttribute('open')).toBe(true);
+  });
+
+  it('leaves the sheet behind when the person navigates elsewhere', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: 'outra', children: [] }])],
+    });
+    const { el, settle, help } = await render();
+    const retry = vi.fn();
+    help.open({ kind: 'timeout', retry });
+    await settle();
+    expect(el.querySelector('dialog')).not.toBeNull();
+    await TestBed.inject(Router).navigateByUrl('/outra');
+    await settle();
+    expect(el.querySelector('dialog')).toBeNull();
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  describe('a new failure while the sheet is still going down', () => {
+    let finish!: () => void;
+    let finished!: Promise<void>;
+    const original = HTMLDialogElement.prototype.getAnimations;
+
+    beforeEach(() => {
+      finished = new Promise<void>((resolve) => (finish = resolve));
+      HTMLDialogElement.prototype.getAnimations = () =>
+        [{ finished, effect: { getComputedTiming: () => ({ iterations: 1 }) } }] as never;
+    });
+    afterEach(() => {
+      HTMLDialogElement.prototype.getAnimations = original;
+    });
+
+    it('"Fechar" of the old sheet does not wipe the new failure', async () => {
+      const { el, settle, button, help } = await render();
+      help.open({ kind: 'timeout' });
+      await settle();
+      button('Fechar')!.click();
+      help.open({ kind: 'forbidden' });
+      await settle();
+      finish();
+      await finished;
+      await settle();
+      expect(help.view()?.help.title).toBe('Sem Permissão');
+      expect(el.querySelector('h2')?.textContent?.trim()).toBe('Sem Permissão');
+    });
+
+    it('"Tentar de Novo" of the old sheet never repeats the action of the new failure', async () => {
+      const { settle, button, help } = await render();
+      const retryOld = vi.fn();
+      const retryNew = vi.fn();
+      help.open({ kind: 'timeout', retry: retryOld });
+      await settle();
+      button('Tentar de Novo')!.click();
+      help.open({ kind: 'network', retry: retryNew });
+      await settle();
+      finish();
+      await finished;
+      await settle();
+      expect(retryNew).not.toHaveBeenCalled();
+      expect(help.view()?.help.title).toBe('Sem Internet');
+    });
+  });
+
+  it('opening the same request twice draws a fresh sheet', async () => {
+    const { el, settle, help } = await render();
+    const request = { kind: 'timeout' as const };
+    help.open(request);
+    await settle();
+    const first = el.querySelector('dialog');
+    help.open(request);
+    await settle();
+    expect(el.querySelector('dialog')).not.toBe(first);
+  });
+
+  it('a replacement sheet returns the focus to the first opener', async () => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    trigger.focus();
+    const { settle, button, help } = await render();
+    help.open({ kind: 'timeout' });
+    await settle();
+    help.open({ kind: 'forbidden' });
+    await settle();
+    button('Fechar')!.click();
+    await settle();
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
   });
 });
