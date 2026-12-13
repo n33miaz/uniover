@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.86.0](https://github.com/n33miaz/uniover/compare/v0.85.0...v0.86.0) (2026-12-13)
+
+
+### TV 0.60.0
+
+#### Features
+
+* **tv:** add the connect new tv flow state
+* **web:** soften tv remote key presses
+
+#### Bug Fixes
+
+* **tv:** harden the connect new tv flow
+* **tv:** let the person confirm samsung allow
+* **tv:** send one add-tv request at a time
+* **web:** dim tv key when press ends without click
+
+
+### Web 0.80.0
+
+#### Features
+
+* **web:** soften tv remote key presses
+
+#### Bug Fixes
+
+* **web:** keep installed app in standalone scope
+* **web:** keep reload inside installed app scope
+
 ## [0.85.0](https://github.com/n33miaz/uniover/compare/v0.84.0...v0.85.0) (2026-12-13)
 
 
