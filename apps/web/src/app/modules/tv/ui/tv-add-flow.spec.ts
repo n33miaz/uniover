@@ -1,0 +1,394 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
+import { AddFoundTv, TvAddApi } from '../data/tv-add-api';
+import { TvPrefs } from '../data/tv-prefs';
+import { TvStore } from '../data/tv-store';
+import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
+import { TvAddFlow } from './tv-add-flow';
+
+describe('TvAddFlow', () => {
+  const SAMSUNG: AddFoundTv = { id: 'n1', kind: 'samsung', name: 'Samsung UN50', controlled: true };
+  const OTHER: AddFoundTv = { id: 'n2', kind: 'android', name: 'TCL S65', controlled: false };
+  const ANDROID: AddFoundTv = { id: 'n3', kind: 'android', name: 'TCL C7', controlled: true };
+  const CONFIRM = 'Já apertei Permitir';
+
+  let api: {
+    pcs: ReturnType<typeof vi.fn>;
+    scan: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+    pair: ReturnType<typeof vi.fn>;
+    cancelPair: ReturnType<typeof vi.fn>;
+    permissionNeeded: ReturnType<typeof vi.fn>;
+  };
+  let permission: {
+    ask: ReturnType<typeof vi.fn>;
+    stillPending: ReturnType<typeof vi.fn>;
+    waitForGrant: ReturnType<typeof vi.fn>;
+  };
+  let prefs: { set: ReturnType<typeof vi.fn> };
+  let store: FakeTvStore;
+  let fixture: ReturnType<typeof TestBed.createComponent<TvAddFlow>>;
+  let root: HTMLElement;
+  let finished: number;
+
+  const settle = async () => {
+    for (let i = 0; i < 40; i++) await Promise.resolve();
+    fixture.detectChanges();
+  };
+  const text = () => root.textContent?.replace(/\s+/g, ' ') ?? '';
+  const button = (label: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>('button')].find(
+      (item) => item.textContent?.trim() === label,
+    );
+
+  beforeEach(() => {
+    api = {
+      pcs: vi.fn().mockResolvedValue([
+        { slug: 'pc-off', name: 'pc-do-escritorio', online: false },
+        { slug: 'pc-casa', name: 'pc-de-casa-2', online: true },
+        { slug: 'agente-casa', name: 'pc-da-sala', online: true },
+      ]),
+      scan: vi.fn().mockResolvedValue({ status: 'ok', items: [SAMSUNG, OTHER] }),
+      create: vi.fn().mockResolvedValue({ id: 'nova' }),
+      pair: vi.fn().mockResolvedValue(undefined),
+      cancelPair: vi.fn().mockResolvedValue(undefined),
+      permissionNeeded: vi.fn().mockResolvedValue(true),
+    };
+    permission = {
+      ask: vi.fn().mockResolvedValue('asked'),
+      stillPending: vi.fn().mockResolvedValue(true),
+      waitForGrant: vi.fn().mockReturnValue(new Promise(() => undefined)),
+    };
+    prefs = { set: vi.fn() };
+    store = createFakeTvStore();
+    store.tvs.set([makeTv('casa', { isDefault: true })]);
+  });
+
+  const mount = async (found?: AddFoundTv[], allowSeconds?: number) => {
+    if (found) api.scan.mockResolvedValue({ status: 'ok', items: found });
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: TvAddApi, useValue: api },
+        { provide: TvPermissionService, useValue: permission },
+        { provide: TvPrefs, useValue: prefs },
+        { provide: TvStore, useValue: store },
+      ],
+    });
+    fixture = TestBed.createComponent(TvAddFlow);
+    if (allowSeconds !== undefined) fixture.componentRef.setInput('allowSeconds', allowSeconds);
+    finished = 0;
+    fixture.componentInstance.finished.subscribe(() => finished++);
+    fixture.detectChanges();
+    root = fixture.nativeElement;
+    await settle();
+  };
+
+  const toAccept = async () => {
+    button('Procurar TVs')?.click();
+    await settle();
+    button('Conectar esta TV')?.click();
+    await settle();
+  };
+
+  /** A espera como a do serviço, em poucas leituras: aceita quando a TV deixa de pedir o "Permitir". */
+  const pollTimes = (times: number) =>
+    permission.waitForGrant.mockImplementation(async (stillNeeded: () => Promise<boolean>) => {
+      for (let i = 0; i < times; i++) if (!(await stillNeeded())) return true;
+      return false;
+    });
+
+  /** A releitura da lista traz a TV nova. */
+  const listNewTv = () =>
+    store.refreshTvs.mockImplementation(async () => {
+      store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('nova')]);
+    });
+
+  const toDone = async () => {
+    await toAccept();
+    button(CONFIRM)?.click();
+    await settle();
+  };
+
+  it('starts on the PC step: only a PC that is on and has no TV can be chosen', async () => {
+    await mount();
+    expect(text()).toContain('Passo 1 de 5');
+    expect(root.querySelector('button.back')).toBeNull();
+    const radios = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(
+      radios.map((item) => [
+        item.querySelector('.ui-row-title')?.textContent?.trim(),
+        item.querySelector('.ui-chip')?.textContent?.trim(),
+      ]),
+    ).toEqual([
+      ['pc-do-escritorio', 'Desligado'],
+      ['pc-de-casa-2', 'Ligado'],
+      ['pc-da-sala', 'Já tem TV'],
+    ]);
+    expect(radios.map((item) => item.disabled)).toEqual([true, false, true]);
+    expect(radios[1].getAttribute('aria-checked')).toBe('true');
+    expect(root.querySelector('a')?.getAttribute('href')).toBe('/conectar');
+  });
+
+  it('offers to read the PCs again when the list fails', async () => {
+    api.pcs.mockRejectedValueOnce(new Error('offline'));
+    await mount();
+    expect(text()).toContain('Não deu para ler os PCs agora.');
+    expect(button('Procurar TVs')?.disabled).toBe(true);
+    button('Tentar de novo')?.click();
+    await settle();
+    expect(api.pcs).toHaveBeenCalledTimes(2);
+    expect(root.querySelectorAll('[role="radio"]')).toHaveLength(3);
+  });
+
+  it('scans with the chosen PC and offers only the TV its connector controls', async () => {
+    await mount();
+    let resolve!: (value: unknown) => void;
+    api.scan.mockReturnValue(new Promise((done) => (resolve = done)));
+    button('Procurar TVs')?.click();
+    await settle();
+    expect(api.scan).toHaveBeenCalledWith('pc-casa');
+    expect(root.querySelector('.radar')).not.toBeNull();
+    expect(text()).toContain('pc-de-casa-2 está procurando');
+
+    resolve({ status: 'ok', items: [SAMSUNG, OTHER] });
+    await settle();
+    expect(text()).toContain('Passo 3 de 5');
+    const radios = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(radios.map((item) => item.disabled)).toEqual([false, true]);
+    expect(radios[0].getAttribute('aria-checked')).toBe('true');
+    expect(button('Conectar esta TV')?.disabled).toBe(false);
+  });
+
+  it('explains a scan that did not work and offers to scan again', async () => {
+    await mount();
+    api.scan.mockResolvedValue({ status: 'offline', items: [] });
+    button('Procurar TVs')?.click();
+    await settle();
+    expect(text()).toContain('O PC ficou sem conexão');
+    api.scan.mockResolvedValue({ status: 'ok', items: [SAMSUNG] });
+    button('Procurar de novo')?.click();
+    await settle();
+    expect(text()).toContain('TVs encontradas');
+  });
+
+  it('blocks the connect button when the PC controls none of the TVs found', async () => {
+    await mount([OTHER]);
+    button('Procurar TVs')?.click();
+    await settle();
+    expect(text()).toContain('ainda não controla nenhuma destas TVs');
+    expect(button('Conectar esta TV')?.disabled).toBe(true);
+  });
+
+  it('moves the focus to the title of each new step, not on the first one', async () => {
+    await mount();
+    document.body.appendChild(root);
+    try {
+      expect(document.activeElement?.classList.contains('step-title')).toBe(false);
+      button('Procurar TVs')?.click();
+      await settle();
+      await fixture.whenStable();
+      expect(document.activeElement?.textContent?.trim()).toBe('TVs encontradas');
+    } finally {
+      root.remove();
+    }
+  });
+
+  it('creates the TV and waits for "Allow" on a Samsung with a 60 s countdown', async () => {
+    await mount();
+    await toAccept();
+    expect(api.create).toHaveBeenCalledWith('pc-casa', 'Samsung UN50');
+    expect(permission.ask).toHaveBeenCalledWith('nova');
+    expect(permission.waitForGrant).toHaveBeenCalledWith(expect.any(Function), {
+      timeoutMs: 60_000,
+    });
+    expect(text()).toContain('Aceite o aviso na TV');
+    expect(root.querySelector('.ring')?.textContent?.trim()).toBe('60');
+  });
+
+  it('waits as long as the allowSeconds input says', async () => {
+    await mount([SAMSUNG], 5);
+    await toAccept();
+    expect(permission.waitForGrant).toHaveBeenCalledWith(expect.any(Function), {
+      timeoutMs: 5000,
+    });
+    expect(root.querySelector('.ring')?.textContent?.trim()).toBe('5');
+  });
+
+  it('counts the seconds down while it waits', async () => {
+    vi.useFakeTimers();
+    try {
+      await mount();
+      await toAccept();
+      vi.advanceTimersByTime(3000);
+      fixture.detectChanges();
+      expect(root.querySelector('.ring')?.textContent?.trim()).toBe('57');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets the person confirm "Allow" during the countdown and stops waiting', async () => {
+    await mount();
+    await toAccept();
+    const confirm = button(CONFIRM);
+    expect(confirm).toBeDefined();
+    confirm?.click();
+    await settle();
+    expect(text()).toContain('TV conectada');
+    expect(text()).toContain('Passo 5 de 5');
+    expect(root.querySelector('.ring')).toBeNull();
+  });
+
+  it('hides the confirmation once the API shows the prompt as pending', async () => {
+    await mount();
+    permission.waitForGrant.mockImplementation(async (stillNeeded: () => Promise<boolean>) => {
+      await stillNeeded();
+      return new Promise(() => undefined);
+    });
+    await toAccept();
+    expect(api.permissionNeeded).toHaveBeenCalledWith('nova');
+    expect(root.querySelector('.ring')).not.toBeNull();
+    expect(button(CONFIRM)).toBeUndefined();
+  });
+
+  it('asks the person to confirm when the prompt ended and the API never showed it', async () => {
+    await mount();
+    api.permissionNeeded.mockResolvedValue(false);
+    pollTimes(2);
+    await toAccept();
+    expect(text()).toContain('O aviso sumiu da TV');
+    expect(text()).not.toContain('O aviso expirou');
+    button('Mostrar o aviso de novo')?.click();
+    await settle();
+    expect(permission.ask).toHaveBeenCalledTimes(2);
+    expect(api.create).toHaveBeenCalledTimes(1);
+    button(CONFIRM)?.click();
+    await settle();
+    expect(text()).toContain('TV conectada');
+  });
+
+  it('finishes on its own when the API shows the prompt and then no longer does', async () => {
+    await mount();
+    api.permissionNeeded.mockResolvedValueOnce(true).mockResolvedValue(false);
+    pollTimes(3);
+    await toAccept();
+    expect(text()).toContain('TV conectada');
+  });
+
+  it('says the prompt expired while the API still shows it and asks again on retry', async () => {
+    await mount();
+    pollTimes(2);
+    await toAccept();
+    expect(text()).toContain('O aviso expirou');
+    expect(button(CONFIRM)).toBeUndefined();
+    api.permissionNeeded.mockResolvedValueOnce(true).mockResolvedValue(false);
+    pollTimes(3);
+    button('Tentar de novo')?.click();
+    await settle();
+    expect(permission.ask).toHaveBeenCalledTimes(2);
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(text()).toContain('TV conectada');
+  });
+
+  it('pairs an Android TV with the code shown on it', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    expect(text()).toContain('Digite o código da TV');
+    expect(permission.ask).not.toHaveBeenCalled();
+    button('Mostrar o código na TV')?.click();
+    await settle();
+    expect(api.pair).toHaveBeenCalledWith('nova', undefined);
+    const field = root.querySelector<HTMLInputElement>('#tv-add-code')!;
+    expect(button('Conectar')?.disabled).toBe(true);
+    field.value = 'a3-f0 9c';
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(field.value).toBe('A3F09C');
+    button('Conectar')?.click();
+    await settle();
+    expect(api.pair).toHaveBeenLastCalledWith('nova', 'A3F09C');
+    expect(text()).toContain('TV conectada');
+  });
+
+  it('drops the pending pairing when the person goes back from the code', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    button('Mostrar o código na TV')?.click();
+    await settle();
+    root.querySelector<HTMLButtonElement>('button.back')?.click();
+    await settle();
+    expect(api.cancelPair).toHaveBeenCalledWith('nova');
+    expect(text()).toContain('TVs encontradas');
+  });
+
+  it('says when the PC already has a TV', async () => {
+    await mount();
+    api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
+    await toAccept();
+    expect(text()).toContain('Este PC já tem uma TV');
+  });
+
+  it('says when the TV does not answer the PC and asks again on retry', async () => {
+    await mount();
+    permission.ask.mockResolvedValueOnce('unreachable');
+    await toAccept();
+    expect(text()).toContain('A TV não respondeu ao PC');
+    button('Tentar de novo')?.click();
+    await settle();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(permission.ask).toHaveBeenCalledTimes(2);
+    expect(root.querySelector('.ring')).not.toBeNull();
+  });
+
+  it('switches the remote to the new TV and keeps the nickname on finish', async () => {
+    await mount();
+    listNewTv();
+    await toDone();
+    const nick = root.querySelector<HTMLInputElement>('#tv-add-nick')!;
+    expect(nick.maxLength).toBe(20);
+    nick.value = ' Sala ';
+    nick.dispatchEvent(new Event('input'));
+    button('Concluir')?.click();
+    await settle();
+    expect(store.refreshTvs).toHaveBeenCalled();
+    expect(store.selectTv).toHaveBeenCalledWith('nova');
+    expect(prefs.set).toHaveBeenCalledWith({ name: 'Sala' });
+    expect(finished).toBe(1);
+  });
+
+  it('keeps the brand name when no nickname is typed', async () => {
+    await mount();
+    listNewTv();
+    await toDone();
+    expect(text()).toContain('Samsung UN50');
+    button('Concluir')?.click();
+    await settle();
+    expect(prefs.set).not.toHaveBeenCalled();
+    expect(finished).toBe(1);
+  });
+
+  it('finishes once for a double tap on "Concluir"', async () => {
+    await mount();
+    let release!: () => void;
+    store.refreshTvs.mockReturnValue(new Promise<void>((done) => (release = done)));
+    await toDone();
+    button('Concluir')?.click();
+    button('Concluir')?.click();
+    release();
+    await settle();
+    expect(store.refreshTvs).toHaveBeenCalledTimes(1);
+    expect(finished).toBe(1);
+  });
+
+  it('still closes when the list cannot be read on finish', async () => {
+    await mount();
+    store.refreshTvs.mockRejectedValue(new Error('offline'));
+    await toDone();
+    button('Concluir')?.click();
+    await settle();
+    expect(finished).toBe(1);
+  });
+});

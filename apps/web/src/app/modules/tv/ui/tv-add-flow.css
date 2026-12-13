@@ -1,0 +1,223 @@
+:host {
+  display: block;
+}
+
+.top {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.back {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--a-surface-2);
+  color: var(--a-ink);
+  cursor: pointer;
+}
+
+.back app-tv-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.count {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+/* A barra de progresso: um traço por passo, os feitos no tom do acento. */
+.prog {
+  display: flex;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.prog i {
+  height: 4px;
+  flex: 1;
+  border-radius: var(--radius-pill);
+  background: var(--a-line);
+  transition: background-color var(--dur-base) var(--ease-out);
+}
+
+.prog i.on {
+  background: var(--a-accent);
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.step p {
+  margin: 0;
+}
+
+.step-title {
+  margin: 0;
+  font-size: var(--fs-title);
+}
+
+.step-title:focus {
+  outline: none;
+}
+
+.center {
+  text-align: center;
+}
+
+.note {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+/* O link para instalar o conector: alvo de toque de 44px, como os botões. */
+.note a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+
+.bad {
+  color: var(--a-bad-ink);
+}
+
+.wait {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.opts [aria-checked='true'] {
+  background: var(--a-accent-soft);
+}
+
+.opts button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.code {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+
+/* Radar da procura: três ondas saem do PC; com "reduzir movimento" ficam paradas, em anéis. */
+.radar {
+  position: relative;
+  display: grid;
+  width: 160px;
+  height: 160px;
+  place-items: center;
+  margin: var(--space-2) auto;
+  color: var(--a-accent);
+}
+
+.radar i {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--a-accent);
+  border-radius: 50%;
+  opacity: 0.3;
+}
+
+.radar i:nth-child(2) {
+  inset: 25px;
+}
+
+.radar i:nth-child(3) {
+  inset: 50px;
+}
+
+.radar app-tv-icon {
+  width: 2rem;
+  height: 2rem;
+}
+
+/* A contagem do "Permitir": o anel esvazia conforme os segundos passam (--p vai de 1 a 0). */
+.ring {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(var(--a-accent) calc(var(--p, 1) * 360deg), var(--a-line) 0);
+}
+
+.ring b {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--a-surface);
+}
+
+.ok {
+  width: 88px;
+  height: 88px;
+  margin: 0 auto;
+  fill: none;
+  stroke: var(--a-accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 6;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .radar i {
+    animation: radar 1.8s var(--ease-out) infinite;
+  }
+
+  .radar i:nth-child(2) {
+    animation-delay: 0.6s;
+  }
+
+  .radar i:nth-child(3) {
+    animation-delay: 1.2s;
+  }
+
+  .ok circle,
+  .ok path {
+    stroke-dasharray: 300;
+    animation: draw 0.7s var(--ease-out) backwards;
+  }
+
+  .ok path {
+    animation-delay: 0.3s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prog i {
+    transition: none;
+  }
+}
+
+@keyframes radar {
+  from {
+    transform: scale(0.3);
+    opacity: 0.8;
+  }
+
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 300;
+  }
+}
