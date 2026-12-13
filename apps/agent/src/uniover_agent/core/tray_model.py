@@ -1,6 +1,6 @@
 """O que o ícone da bandeja mostra: estado, selo de atenção, texto e menu. Lógica pura, sem Windows.
 
-A cor do disco diz como o agente está (conectado, reconectando, com erro, atualizando); o selo de
+A cor do selo diz como o agente está (conectado, reconectando, com erro, atualizando); o aviso de
 atenção é independente da cor e só aparece quando algo pede olhar (hoje, uma atualização que
 falhou). Assim um agente conectado que não conseguiu se atualizar continua verde, mas com o selo.
 Enquanto um aparelho vê a tela do PC, o estado "vendo" passa à frente de todos os outros.
