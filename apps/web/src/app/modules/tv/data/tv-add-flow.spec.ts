@@ -1,0 +1,333 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
+import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
+import { AddFoundTv, TvAddApi } from './tv-add-api';
+import { ALLOW_SECONDS, TvAddFlowState } from './tv-add-flow';
+import { TvPrefs } from './tv-prefs';
+import { TvStore } from './tv-store';
+
+describe('TvAddFlowState', () => {
+  const SAMSUNG: AddFoundTv = { id: 'n1', kind: 'samsung', name: 'Samsung UN50', controlled: true };
+  const OTHER: AddFoundTv = { id: 'n2', kind: 'android', name: 'TCL S65', controlled: false };
+  const ANDROID: AddFoundTv = { id: 'n3', kind: 'android', name: 'TCL C7', controlled: true };
+
+  let api: {
+    pcs: ReturnType<typeof vi.fn>;
+    scan: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+    pair: ReturnType<typeof vi.fn>;
+    cancelPair: ReturnType<typeof vi.fn>;
+  };
+  let permission: {
+    ask: ReturnType<typeof vi.fn>;
+    stillPending: ReturnType<typeof vi.fn>;
+    waitForGrant: ReturnType<typeof vi.fn>;
+  };
+  let prefs: { set: ReturnType<typeof vi.fn> };
+  let store: FakeTvStore;
+  let flow: TvAddFlowState;
+
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  };
+
+  const mount = async (found: AddFoundTv[] = [SAMSUNG, OTHER]) => {
+    api = {
+      pcs: vi.fn().mockResolvedValue([
+        { slug: 'pc-off', name: 'pc-do-escritorio', online: false },
+        { slug: 'pc-casa', name: 'pc-de-casa-2', online: true },
+        { slug: 'agente-casa', name: 'pc-da-sala', online: true },
+      ]),
+      scan: vi.fn().mockResolvedValue({ status: 'ok', items: found }),
+      create: vi.fn().mockResolvedValue({ id: 'nova', permissionNeeded: true }),
+      pair: vi.fn().mockResolvedValue(undefined),
+      cancelPair: vi.fn().mockResolvedValue(undefined),
+    };
+    permission = {
+      ask: vi.fn().mockResolvedValue('asked'),
+      stillPending: vi.fn().mockResolvedValue(true),
+      waitForGrant: vi.fn().mockResolvedValue(true),
+    };
+    prefs = { set: vi.fn() };
+    store = createFakeTvStore();
+    store.tvs.set([makeTv('casa', { isDefault: true })]);
+    TestBed.configureTestingModule({
+      providers: [
+        TvAddFlowState,
+        { provide: TvAddApi, useValue: api },
+        { provide: TvPermissionService, useValue: permission },
+        { provide: TvPrefs, useValue: prefs },
+        { provide: TvStore, useValue: store },
+      ],
+    });
+    flow = TestBed.inject(TvAddFlowState);
+    await flow.loadPcs();
+  };
+
+  /** Procura com o PC marcado e pede o aceite da TV que o conector controla. */
+  const toAccept = async () => {
+    await flow.scan();
+    void flow.accept();
+    await settle();
+  };
+
+  it('starts on step 1 of 5 and picks the first PC that is on and has no TV', async () => {
+    await mount();
+    expect(flow.step()).toBe('pc');
+    expect(flow.stepNumber()).toBe(1);
+    expect(flow.pcs()?.map((pc) => flow.pcState(pc))).toEqual(['off', 'ready', 'taken']);
+    expect(flow.pc()?.slug).toBe('pc-casa');
+  });
+
+  it('flags the PC list when it does not load and loads again on retry', async () => {
+    await mount();
+    api.pcs.mockRejectedValueOnce(new Error('rede'));
+    await flow.loadPcs();
+    expect(flow.pcsFailed()).toBe(true);
+    await flow.loadPcs();
+    expect(flow.pcsFailed()).toBe(false);
+    expect(flow.pcs()).toHaveLength(3);
+  });
+
+  it('scans with the chosen PC and marks only the TV its connector controls', async () => {
+    await mount();
+    let resolve!: (value: unknown) => void;
+    api.scan.mockReturnValue(new Promise((done) => (resolve = done)));
+    const scanning = flow.scan();
+    expect(api.scan).toHaveBeenCalledWith('pc-casa');
+    expect(flow.step()).toBe('scan');
+    expect(flow.scanStatus()).toBeNull();
+
+    resolve({ status: 'ok', items: [SAMSUNG, OTHER] });
+    await scanning;
+    expect(flow.step()).toBe('found');
+    expect(flow.stepNumber()).toBe(3);
+    expect(flow.found()).toEqual([SAMSUNG, OTHER]);
+    expect(flow.tv()).toEqual(SAMSUNG);
+  });
+
+  it('stays on the scan step with the reason when the scan did not work', async () => {
+    await mount();
+    api.scan.mockResolvedValue({ status: 'offline', items: [] });
+    await flow.scan();
+    expect(flow.step()).toBe('scan');
+    expect(flow.scanStatus()).toBe('offline');
+
+    api.scan.mockRejectedValue(new Error('rede'));
+    await flow.scan();
+    expect(flow.scanStatus()).toBe('failed');
+
+    api.scan.mockResolvedValue({ status: 'ok', items: [SAMSUNG] });
+    await flow.scan();
+    expect(flow.step()).toBe('found');
+  });
+
+  it('marks no TV when the PC controls none of the TVs found, and accept does nothing', async () => {
+    await mount([OTHER]);
+    await flow.scan();
+    expect(flow.tv()).toBeNull();
+    await flow.accept();
+    expect(api.create).not.toHaveBeenCalled();
+    expect(flow.step()).toBe('found');
+  });
+
+  it('ignores a scan answer that arrives after the person went back', async () => {
+    await mount();
+    let resolve!: (value: unknown) => void;
+    api.scan.mockReturnValue(new Promise((done) => (resolve = done)));
+    const scanning = flow.scan();
+    flow.back();
+    resolve({ status: 'ok', items: [SAMSUNG] });
+    await scanning;
+    expect(flow.step()).toBe('pc');
+    expect(flow.found()).toEqual([]);
+  });
+
+  it('creates the TV and waits for "Allow" on a Samsung with a 60 s countdown', async () => {
+    await mount();
+    permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+    await toAccept();
+    expect(api.create).toHaveBeenCalledWith('pc-casa', 'Samsung UN50');
+    expect(permission.ask).toHaveBeenCalledWith('nova');
+    expect(permission.waitForGrant).toHaveBeenCalledWith(expect.any(Function), {
+      timeoutMs: ALLOW_SECONDS * 1000,
+    });
+    expect(flow.step()).toBe('accept');
+    expect(flow.phase()).toBe('waiting');
+    expect(flow.left()).toBe(60);
+    flow.ngOnDestroy();
+  });
+
+  it('polls the pending prompt of the new TV while it waits', async () => {
+    await mount();
+    permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+    await toAccept();
+    const stillPending = permission.waitForGrant.mock.calls[0][0] as () => Promise<boolean>;
+    await stillPending();
+    expect(permission.stillPending).toHaveBeenCalledWith('nova');
+    flow.ngOnDestroy();
+  });
+
+  it('counts the seconds down while it waits and stops when it leaves', async () => {
+    vi.useFakeTimers();
+    try {
+      await mount();
+      permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+      await toAccept();
+      vi.advanceTimersByTime(3000);
+      expect(flow.left()).toBe(57);
+      flow.ngOnDestroy();
+      vi.advanceTimersByTime(3000);
+      expect(flow.left()).toBe(57);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says the prompt expired and asks again on retry without creating the TV twice', async () => {
+    await mount();
+    permission.waitForGrant.mockResolvedValue(false);
+    await toAccept();
+    expect(flow.phase()).toBe('expired');
+    permission.waitForGrant.mockResolvedValue(true);
+    await flow.askAllow();
+    expect(permission.ask).toHaveBeenCalledTimes(2);
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(flow.step()).toBe('done');
+  });
+
+  it('goes straight to success when the Samsung already trusts the app', async () => {
+    await mount();
+    api.create.mockResolvedValue({ id: 'nova', permissionNeeded: false });
+    await toAccept();
+    expect(permission.ask).not.toHaveBeenCalled();
+    expect(flow.step()).toBe('done');
+    expect(flow.stepNumber()).toBe(5);
+  });
+
+  it('keeps the created TV when the person goes back and accepts again on the same PC', async () => {
+    await mount();
+    permission.waitForGrant.mockResolvedValue(false);
+    await toAccept();
+    flow.back();
+    expect(flow.step()).toBe('found');
+    await flow.accept();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(flow.pcState(flow.pc()!)).toBe('ready');
+  });
+
+  it('pairs an Android TV with the code shown on it', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    expect(flow.phase()).toBe('show-code');
+    await flow.pair(false);
+    expect(api.pair).toHaveBeenCalledWith('nova', undefined);
+    expect(flow.phase()).toBe('code');
+    expect(flow.typeCode('a3-f0 9c')).toBe('A3F09C');
+    expect(flow.codeOk()).toBe(true);
+    await flow.pair(true);
+    expect(api.pair).toHaveBeenLastCalledWith('nova', 'A3F09C');
+    expect(flow.step()).toBe('done');
+  });
+
+  it('does not send an incomplete code', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    await flow.pair(false);
+    flow.typeCode('a3');
+    await flow.pair(true);
+    expect(api.pair).toHaveBeenCalledTimes(1);
+    expect(flow.phase()).toBe('code');
+  });
+
+  it.each([
+    [{ status: 502, error: { agentError: 'invalid_code' } }, 'code', 'O código não serviu'],
+    [{ status: 403 }, 'failed', 'Não deu para conectar agora'],
+  ] as const)('maps a pairing error %o to the failure %s', async (init, failure, text) => {
+    await mount([ANDROID]);
+    await toAccept();
+    await flow.pair(false);
+    flow.typeCode('A3F09C');
+    api.pair.mockRejectedValue(new HttpErrorResponse(init));
+    await flow.pair(true);
+    expect(flow.phase()).toBe('failed');
+    expect(flow.failure()).toBe(failure);
+    expect(flow.failureText()).toContain(text);
+  });
+
+  it('drops the pending pairing when the person goes back from the code', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    await flow.pair(false);
+    flow.back();
+    expect(api.cancelPair).toHaveBeenCalledWith('nova');
+    expect(flow.step()).toBe('found');
+  });
+
+  it('drops the pending pairing when the flow is closed on the code', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    await flow.pair(false);
+    flow.ngOnDestroy();
+    expect(api.cancelPair).toHaveBeenCalledWith('nova');
+  });
+
+  it('says when the PC already has a TV', async () => {
+    await mount();
+    api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
+    await toAccept();
+    expect(flow.phase()).toBe('failed');
+    expect(flow.failure()).toBe('taken');
+    expect(flow.failureText()).toContain('Este PC já tem uma TV');
+  });
+
+  it('reports a generic failure when creating the TV fails otherwise', async () => {
+    await mount();
+    api.create.mockRejectedValue(new HttpErrorResponse({ status: 500 }));
+    await toAccept();
+    expect(flow.failure()).toBe('failed');
+    expect(flow.failureText()).toContain('Não deu para conectar agora');
+  });
+
+  it.each([
+    ['unreachable', 'unreachable', 'A TV não respondeu ao PC'],
+    ['unsupported', 'unsupported', 'O conector deste PC é antigo'],
+    ['failed', 'failed', 'Não deu para conectar agora'],
+  ] as const)('maps the prompt outcome %s to the failure %s', async (outcome, failure, text) => {
+    await mount();
+    permission.ask.mockResolvedValue(outcome);
+    await toAccept();
+    expect(flow.phase()).toBe('failed');
+    expect(flow.failure()).toBe(failure);
+    expect(flow.failureText()).toContain(text);
+  });
+
+  it('switches the remote to the new TV and keeps the trimmed nickname on finish', async () => {
+    await mount();
+    api.create.mockResolvedValue({ id: 'nova', permissionNeeded: false });
+    await toAccept();
+    expect(flow.nameMax).toBe(20);
+    flow.nickname.set(' Sala ');
+    await flow.finish();
+    expect(store.refreshTvs).toHaveBeenCalled();
+    expect(store.selectTv).toHaveBeenCalledWith('nova');
+    expect(prefs.set).toHaveBeenCalledWith({ name: 'Sala' });
+  });
+
+  it('keeps the brand name when no nickname is typed', async () => {
+    await mount();
+    api.create.mockResolvedValue({ id: 'nova', permissionNeeded: false });
+    await toAccept();
+    await flow.finish();
+    expect(store.selectTv).toHaveBeenCalledWith('nova');
+    expect(prefs.set).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing on finish when no TV was created', async () => {
+    await mount();
+    await flow.finish();
+    expect(store.refreshTvs).not.toHaveBeenCalled();
+    expect(store.selectTv).not.toHaveBeenCalled();
+  });
+});

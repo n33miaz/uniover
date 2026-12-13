@@ -1,0 +1,94 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { APP_CONFIG } from '../../../core/config/app-config';
+
+const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
+
+/** Um PC pareado que pode controlar uma TV (o `TvAgentChoice` da API). */
+export interface AddPc {
+  readonly slug: string;
+  readonly name: string;
+  readonly online: boolean;
+}
+
+/** Uma TV que o PC achou na rede dele; `controlled` é a TV que o conector desse PC controla. Nunca há IP nem MAC. */
+export interface AddFoundTv {
+  readonly id: string;
+  readonly kind: 'android' | 'samsung';
+  readonly name: string | null;
+  readonly controlled: boolean;
+}
+
+export type AddScanStatus = 'ok' | 'offline' | 'unsupported' | 'busy' | 'failed';
+
+/** A TV recém-criada: o id e se a Samsung ainda precisa do "Permitir" na tela. */
+export interface AddCreated {
+  readonly id: string;
+  readonly permissionNeeded: boolean;
+}
+
+/**
+ * As rotas do passo a passo "Conectar nova TV" (só do administrador; a API recusa as outras contas): os PCs, as TVs que
+ * um PC acha na rede (`tv.discover.v1`), criar a TV ligada ao PC (pede a passkey) e parear a Android TV (`tv.pair.v1`).
+ */
+@Injectable({ providedIn: 'root' })
+export class TvAddApi {
+  private readonly http = inject(HttpClient);
+
+  async pcs(): Promise<AddPc[]> {
+    const dto = await firstValueFrom(this.http.get<{ agents?: unknown }>(`${BASE}/config`));
+    const agents = Array.isArray(dto?.agents) ? (dto.agents as Record<string, unknown>[]) : [];
+    return agents
+      .filter((pc) => typeof pc?.['slug'] === 'string')
+      .map((pc) => ({
+        slug: pc['slug'] as string,
+        name: typeof pc['name'] === 'string' ? pc['name'] : (pc['slug'] as string),
+        online: pc['online'] === true,
+      }));
+  }
+
+  async scan(slug: string): Promise<{ status: AddScanStatus; items: AddFoundTv[] }> {
+    const dto = await firstValueFrom(
+      this.http.get<{ status?: unknown; items?: unknown }>(`${BASE}/tvs/nearby`, {
+        params: { agent: slug },
+      }),
+    );
+    const known = ['ok', 'offline', 'unsupported', 'busy'] as const;
+    const status = known.find((value) => value === dto?.status) ?? 'failed';
+    const items = (
+      Array.isArray(dto?.items) ? (dto.items as Record<string, unknown>[]) : []
+    ).flatMap((tv): AddFoundTv[] =>
+      typeof tv?.['id'] === 'string' && (tv['kind'] === 'android' || tv['kind'] === 'samsung')
+        ? [
+            {
+              id: tv['id'],
+              kind: tv['kind'],
+              name: typeof tv['name'] === 'string' ? tv['name'] : null,
+              controlled: tv['controlled'] === true,
+            },
+          ]
+        : [],
+    );
+    return { status, items };
+  }
+
+  async create(slug: string, name: string): Promise<AddCreated> {
+    const dto = await firstValueFrom(
+      this.http.post<Record<string, unknown>>(`${BASE}/tvs`, { agentSlug: slug, name }),
+    );
+    if (typeof dto?.['id'] !== 'string') throw new Error('TV em formato inesperado.');
+    return { id: dto['id'], permissionNeeded: dto['permissionNeeded'] === true };
+  }
+
+  /** Sem `code` a Android TV mostra o código na tela; com ele o pareamento termina. O código vai só no corpo. */
+  async pair(tvId: string, code?: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post(`${BASE}/pair`, code === undefined ? {} : { code }, { params: { tvId } }),
+    );
+  }
+
+  async cancelPair(tvId: string): Promise<void> {
+    await firstValueFrom(this.http.post(`${BASE}/pair`, { cancel: true }, { params: { tvId } }));
+  }
+}

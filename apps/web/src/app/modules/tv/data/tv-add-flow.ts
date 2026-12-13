@@ -1,0 +1,233 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
+import { AddFoundTv, AddPc, AddScanStatus, TvAddApi } from './tv-add-api';
+import { cleanPairCode, isPairCode, pairFailureOf } from './tv-pair';
+import { TV_NAME_MAX, TvPrefs } from './tv-prefs';
+import { TvStore } from './tv-store';
+
+export type AddStep = 'pc' | 'scan' | 'found' | 'accept' | 'done';
+export const ADD_STEPS: readonly AddStep[] = ['pc', 'scan', 'found', 'accept', 'done'];
+
+/** O aceite: criando a TV, pedindo, esperando o "Permitir" (Samsung), aviso vencido, código (Android) ou falha. */
+export type AcceptPhase =
+  'creating' | 'asking' | 'waiting' | 'expired' | 'show-code' | 'code' | 'failed';
+export type AddFailure = 'taken' | 'unreachable' | 'unsupported' | 'code' | 'wait' | 'failed';
+
+/** Quanto o aviso "Permitir" fica na TV Samsung: o agente espera até 60 s (`SAMSUNG_PERMISSION_TIMEOUT_SECONDS`). */
+export const ALLOW_SECONDS = 60;
+
+/**
+ * O estado do passo a passo "Conectar nova TV" (só o administrador), sem tela: vai nos `providers` do componente que o
+ * mostra. Segue o caminho real do conector: escolher o PC ligado que ainda não tem TV, o PC procura as TVs da rede
+ * (`tv.discover.v1`), escolher a TV que o conector desse PC controla, criar a TV (passkey) e aceitar nela: o "Permitir"
+ * da Samsung com contagem e "tentar de novo" quando vence, ou o código da Android TV (`tv.pair.v1`). No fim, o apelido
+ * opcional; `finish` passa o controle para a TV nova.
+ */
+@Injectable()
+export class TvAddFlowState implements OnDestroy {
+  private readonly api = inject(TvAddApi);
+  private readonly permission = inject(TvPermissionService);
+  private readonly store = inject(TvStore);
+  private readonly prefs = inject(TvPrefs);
+
+  /** Quantos segundos a contagem do "Permitir" mostra e espera. */
+  allowSeconds = ALLOW_SECONDS;
+
+  readonly step = signal<AddStep>('pc');
+  readonly stepNumber = computed(() => ADD_STEPS.indexOf(this.step()) + 1);
+  readonly pcs = signal<AddPc[] | null>(null);
+  readonly pcsFailed = signal(false);
+  readonly pc = signal<AddPc | null>(null);
+  readonly scanStatus = signal<AddScanStatus | null>(null);
+  readonly found = signal<AddFoundTv[]>([]);
+  readonly tv = signal<AddFoundTv | null>(null);
+  readonly phase = signal<AcceptPhase>('creating');
+  readonly failure = signal<AddFailure>('failed');
+  readonly left = signal(0);
+  readonly code = signal('');
+  readonly nickname = signal('');
+  readonly nameMax = TV_NAME_MAX;
+  readonly codeOk = computed(() => isPairCode(this.code()));
+  private readonly taken = computed(
+    () => new Set((this.store.tvs() ?? []).map((tv) => tv.agentSlug)),
+  );
+  private created: { slug: string; id: string; permissionNeeded: boolean } | null = null;
+  /** Cada pedido leva o número da vez; voltar ou sair invalida o que ainda estava a caminho. */
+  private run = 0;
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  ngOnDestroy(): void {
+    this.run++;
+    this.stopTimer();
+    this.dropPair();
+  }
+
+  pcState(pc: AddPc): 'ready' | 'off' | 'taken' {
+    if (this.taken().has(pc.slug) && this.created?.slug !== pc.slug) return 'taken';
+    return pc.online ? 'ready' : 'off';
+  }
+
+  tvName(tv: AddFoundTv): string {
+    return tv.name ?? (tv.kind === 'samsung' ? 'Samsung' : 'Android TV');
+  }
+
+  /** Lê os PCs e já marca o primeiro que está ligado e ainda não tem TV. */
+  async loadPcs(): Promise<void> {
+    this.pcsFailed.set(false);
+    try {
+      const list = await this.api.pcs();
+      this.pcs.set(list);
+      this.pc.set(list.find((pc) => this.pcState(pc) === 'ready') ?? null);
+    } catch {
+      this.pcsFailed.set(true);
+    }
+  }
+
+  async scan(): Promise<void> {
+    const pc = this.pc();
+    if (!pc) return;
+    const run = ++this.run;
+    this.scanStatus.set(null);
+    this.step.set('scan');
+    const result = await this.api
+      .scan(pc.slug)
+      .catch(() => ({ status: 'failed' as const, items: [] }));
+    if (run !== this.run) return;
+    this.scanStatus.set(result.status);
+    this.found.set(result.items);
+    this.tv.set(result.items.find((tv) => tv.controlled) ?? null);
+    if (result.status === 'ok') this.step.set('found');
+  }
+
+  /** Cria a TV (uma vez por PC) e pede o aceite: a Samsung mostra "Permitir"; a Android TV, um código. */
+  async accept(): Promise<void> {
+    const pc = this.pc();
+    const tv = this.tv();
+    if (!pc || !tv) return;
+    const run = ++this.run;
+    this.phase.set('creating');
+    this.step.set('accept');
+    try {
+      if (this.created?.slug !== pc.slug)
+        this.created = { slug: pc.slug, ...(await this.api.create(pc.slug, this.tvName(tv))) };
+    } catch (error) {
+      if (run === this.run)
+        this.fail(error instanceof HttpErrorResponse && error.status === 409 ? 'taken' : 'failed');
+      return;
+    }
+    if (run !== this.run) return;
+    if (tv.kind === 'android') this.phase.set('show-code');
+    else if (!this.created.permissionNeeded) this.step.set('done');
+    else await this.askAllow();
+  }
+
+  async askAllow(): Promise<void> {
+    const id = this.created?.id;
+    if (!id) return;
+    const run = ++this.run;
+    this.phase.set('asking');
+    const outcome = await this.permission.ask(id);
+    if (run !== this.run) return;
+    if (outcome !== 'asked' && outcome !== 'busy') {
+      this.fail(outcome === 'unreachable' || outcome === 'unsupported' ? outcome : 'failed');
+      return;
+    }
+    this.phase.set('waiting');
+    this.startTimer();
+    const granted = await this.permission.waitForGrant(() => this.permission.stillPending(id), {
+      timeoutMs: this.allowSeconds * 1000,
+    });
+    if (run !== this.run) return;
+    this.stopTimer();
+    if (granted) this.step.set('done');
+    else this.phase.set('expired');
+  }
+
+  /** Android TV: sem código a TV mostra um na tela; com ele o pareamento termina. */
+  async pair(withCode: boolean): Promise<void> {
+    const id = this.created?.id;
+    if (!id || (withCode && !this.codeOk())) return;
+    const run = ++this.run;
+    this.phase.set('asking');
+    try {
+      await this.api.pair(id, withCode ? this.code() : undefined);
+    } catch (error) {
+      if (run !== this.run) return;
+      const why = pairFailureOf(error);
+      this.fail(why === 'forbidden' ? 'failed' : why);
+      return;
+    }
+    if (run !== this.run) return;
+    if (withCode) this.step.set('done');
+    else {
+      this.code.set('');
+      this.phase.set('code');
+    }
+  }
+
+  /** Guarda o código digitado já limpo e devolve o texto que o campo deve mostrar. */
+  typeCode(raw: string): string {
+    const clean = cleanPairCode(raw);
+    this.code.set(clean);
+    return clean;
+  }
+
+  back(): void {
+    this.run++;
+    this.stopTimer();
+    this.dropPair();
+    this.step.set(this.step() === 'accept' ? 'found' : 'pc');
+  }
+
+  /** "Concluir": a lista é relida, a TV nova passa a ser a do controle e o apelido (se houver) fica nela. */
+  async finish(): Promise<void> {
+    const id = this.created?.id;
+    if (!id) return;
+    await this.store.refreshTvs();
+    this.store.selectTv(id);
+    const name = this.nickname().trim();
+    if (name) this.prefs.set({ name });
+  }
+
+  failureText(): string {
+    switch (this.failure()) {
+      case 'taken':
+        return $localize`:@@tv.add.fail.taken:Este PC já tem uma TV. Escolha outro PC.`;
+      case 'unreachable':
+        return $localize`:@@tv.add.fail.unreachable:A TV não respondeu ao PC. Confira se ela está ligada e na mesma rede.`;
+      case 'unsupported':
+        return $localize`:@@tv.add.fail.unsupported:O conector deste PC é antigo. Atualize-o e tente de novo.`;
+      case 'code':
+        return $localize`:@@tv.add.fail.code:O código não serviu ou venceu. Peça outro.`;
+      case 'wait':
+        return $localize`:@@tv.add.fail.wait:Espere alguns segundos e tente de novo.`;
+      default:
+        return $localize`:@@tv.add.fail.generic:Não deu para conectar agora. Tente de novo.`;
+    }
+  }
+
+  private fail(why: AddFailure): void {
+    this.stopTimer();
+    this.failure.set(why);
+    this.phase.set('failed');
+  }
+
+  private startTimer(): void {
+    this.stopTimer();
+    this.left.set(this.allowSeconds);
+    this.timer = setInterval(() => this.left.update((value) => Math.max(0, value - 1)), 1000);
+  }
+
+  private stopTimer(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** Saiu com a Android TV mostrando o código: o PC larga o pareamento que esperava. */
+  private dropPair(): void {
+    if (this.step() === 'accept' && this.phase() === 'code' && this.created) {
+      this.api.cancelPair(this.created.id).catch(() => undefined);
+    }
+  }
+}
