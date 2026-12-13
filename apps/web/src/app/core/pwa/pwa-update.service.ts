@@ -16,6 +16,7 @@ import {
   OTHER_TABS_ANSWER_TIMEOUT_MS,
   answerTabBusyQueries,
   askOtherTabs,
+  askOtherTabsInUse,
   askOtherTabsStrict,
 } from './tab-busy';
 import { UnsavedWork } from './unsaved-work';
@@ -54,6 +55,49 @@ export const AUTO_APPLY_RETRY_MS = 3_000;
 export const AUTO_APPLY_HOME_ONLY = new InjectionToken<boolean>('AUTO_APPLY_HOME_ONLY', {
   providedIn: 'root',
   factory: () => false,
+});
+/**
+ * Chave do `localStorage` que devolve, neste aparelho, a regra antiga do aviso: a faixa "Nova versão disponível" com o botão,
+ * a troca automática só com uma janela e sem trocar na chegada. Serve para diagnóstico e para os testes do caminho do toque;
+ * ninguém a liga pelo app.
+ */
+export const UPDATE_TAP_NOTICE_KEY = 'uniover.update.tap-notice';
+
+function tapNoticeRequested(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(UPDATE_TAP_NOTICE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ligada, a troca automática só acontece com o app aberto numa janela só (a regra antiga). Desligada por padrão: no celular
+ * cada app instalado do UniOver (o principal, o da TV, o do Treino) é uma janela que fica viva em segundo plano, e a regra
+ * antiga deixava a versão nova esperando para sempre. Desligada, a troca pergunta às outras janelas se alguma tem trabalho em
+ * curso: qualquer "ocupada" segura a troca; o silêncio (janela congelada em segundo plano) conta como livre, e essa janela,
+ * ao voltar, recarrega sozinha com a tela limpa ou espera um momento seguro (`onControllerChange`).
+ */
+export const AUTO_APPLY_SINGLE_WINDOW_ONLY = new InjectionToken<boolean>(
+  'AUTO_APPLY_SINGLE_WINDOW_ONLY',
+  { providedIn: 'root', factory: () => tapNoticeRequested() },
+);
+/**
+ * Ligada (padrão), o worker novo troca no instante em que chega, se o momento é seguro, com a aba à vista ou não: o mais
+ * rápido possível. Desligada (a regra antiga), com a aba à vista a primeira conferência espera `AUTO_APPLY_RETRY_MS`.
+ */
+export const AUTO_APPLY_ON_ARRIVAL = new InjectionToken<boolean>('AUTO_APPLY_ON_ARRIVAL', {
+  providedIn: 'root',
+  factory: () => !tapNoticeRequested(),
+});
+/**
+ * Ligada, a faixa de versão nova aparece (com o botão "Atualizar") enquanto a troca espera. Desligada por padrão: a
+ * atualização é totalmente automática e nunca aparece aviso nem diálogo de atualização. A única exceção é uma navegação
+ * que não pôde acontecer porque a casca é velha e a tela tem algo a salvar: aí a faixa diz por que a tela não abriu.
+ */
+export const SHOW_UPDATE_NOTICE = new InjectionToken<boolean>('SHOW_UPDATE_NOTICE', {
+  providedIn: 'root',
+  factory: () => tapNoticeRequested(),
 });
 /**
  * Depois de uma atualização, quanto a casca nova tem para mostrar o primeiro conteúdo antes de recarregar de novo. Fica bem
@@ -146,6 +190,9 @@ export class PwaUpdateService {
   private readonly unsaved = inject(UnsavedWork);
   private readonly autoApply = inject(AUTO_APPLY_UPDATES);
   private readonly homeOnly = inject(AUTO_APPLY_HOME_ONLY);
+  private readonly singleWindowOnly = inject(AUTO_APPLY_SINGLE_WINDOW_ONLY);
+  private readonly showNotice = inject(SHOW_UPDATE_NOTICE);
+  private readonly onArrival = inject(AUTO_APPLY_ON_ARRIVAL);
   private autoApplyTimer: number | undefined;
   private readonly destroyRef = inject(DestroyRef);
   private registration: ServiceWorkerRegistration | undefined;
@@ -224,6 +271,14 @@ export class PwaUpdateService {
    * recomeça o app, então a marca atravessa a recarga pelo `sessionStorage`).
    */
   readonly showSkeleton = computed(() => this.applyingUpdate() || this.bootRefreshing());
+  /**
+   * A faixa de atualização está à vista. Com o aviso desligado (`SHOW_UPDATE_NOTICE`, o padrão) só aparece quando uma
+   * navegação não aconteceu por causa da casca velha (a pessoa precisa saber por que a tela não abriu).
+   */
+  readonly noticeVisible = computed(
+    () =>
+      this.updateReady() && (this.showNotice || this.navigationBlocked() || this.navigationHeld()),
+  );
 
   constructor() {
     const win = this.win;
@@ -400,15 +455,28 @@ export class PwaUpdateService {
       // ativado (a lista autoritativa: enxerga até a janela de uma versão anterior, que não segura o bloqueio de abas); o
       // bloqueio só soma, nunca reduz. Sem a lista (worker que não responde, sem MessageChannel), sem canal, com silêncio de
       // alguma janela ou com "ocupada", não troca sozinho; o aviso fica à vista para o toque.
-      const windows = registration.waiting
-        ? await askWorkerForOtherWindows(win, registration.waiting)
-        : null;
-      if (windows === null) return;
-      const locks = await this.otherTabCount();
-      // Só troca sozinho com o app aberto numa janela só: uma outra janela que respondeu "livre" pode começar um treino ou uma
-      // edição entre a resposta e a ativação, e o worker novo a tomaria no meio. Com mais de uma janela fica o aviso para o toque.
-      if (Math.max(windows, locks ?? 0) > 0) return;
-      if (await askOtherTabsStrict(win, 0)) return;
+      if (this.singleWindowOnly) {
+        const windows = registration.waiting
+          ? await askWorkerForOtherWindows(win, registration.waiting)
+          : null;
+        if (windows === null) return;
+        const locks = await this.otherTabCount();
+        // Só troca sozinho com o app aberto numa janela só: uma outra janela que respondeu "livre" pode começar um treino ou
+        // uma edição entre a resposta e a ativação, e o worker novo a tomaria no meio.
+        if (Math.max(windows, locks ?? 0) > 0) return;
+        if (await askOtherTabsStrict(win, 0)) return;
+      } else {
+        // Com outras janelas: qualquer uma com trabalho em curso segura a troca; quantas há serve só para não esperar o
+        // prazo inteiro quando todas já disseram "livre".
+        const windows = registration.waiting
+          ? await askWorkerForOtherWindows(win, registration.waiting)
+          : null;
+        const locks = await this.otherTabCount();
+        const expected = Math.max(windows ?? 0, locks ?? 0);
+        // Com a conta certa de que não há outra janela, não há a quem perguntar (nem prazo a esperar).
+        const alone = (windows !== null || locks !== null) && expected === 0;
+        if (!alone && (await askOtherTabsInUse(win, expected))) return;
+      }
       // A página seguiu usável durante a consulta: confere de novo logo antes de trocar.
       if (!this.canApplyAutomatically(win, registration)) return;
       writeStamp(win, AUTO_APPLY_KEY);
@@ -426,8 +494,9 @@ export class PwaUpdateService {
   private canApplyAutomatically(win: Window, registration: ServiceWorkerRegistration): boolean {
     if (this.applying || this.deciding || this.reloading || this.checking) return false;
     if (this.bootRefreshing() || this.confirmingUpdate() !== null) return false;
-    // Uma troca que já falhou nesta página só se repete pelo toque em "Tentar de Novo".
-    if (this.updateError()) return false;
+    // Com o aviso à vista, uma troca que já falhou nesta página só se repete pelo toque em "Tentar de Novo"; sem aviso não há
+    // toque, então ela se repete sozinha passada a janela de guarda (`AUTO_APPLY_GUARD_MS`).
+    if (this.updateError() && this.showNotice) return false;
     const waiting = registration.waiting;
     const controller = win.navigator.serviceWorker?.controller ?? null;
     // Sem worker no comando é a primeira instalação; com o próprio worker esperando no comando, ele é a versão atual.
@@ -735,9 +804,10 @@ export class PwaUpdateService {
   private raiseForNewWorker(): void {
     this.noticeFromDeferral = false;
     this.updateReady.set(true);
-    // Um worker que chega com a aba em segundo plano troca já; com a aba à vista, no primeiro momento seguro (sem esperar
-    // uma navegação): a conferência se repete a cada `AUTO_APPLY_RETRY_MS` enquanto o worker espera.
-    if (this.win?.document.visibilityState === 'hidden') void this.applyWhenIdle();
+    // O worker novo troca já, se o momento é seguro (o mais rápido possível, com a aba à vista ou não); senão a conferência
+    // se repete a cada `AUTO_APPLY_RETRY_MS` enquanto ele espera. Pela regra antiga, só a aba em segundo plano troca na hora.
+    if (this.onArrival || this.win?.document.visibilityState === 'hidden')
+      void this.applyWhenIdle();
     this.scheduleAutoApply();
   }
 
@@ -747,8 +817,10 @@ export class PwaUpdateService {
     this.autoApplyTimer = win.setTimeout(() => {
       this.autoApplyTimer = undefined;
       const waiting = this.registration?.waiting;
-      // Sem worker esperando, com a página saindo, recarregando ou com a troca já falha (só o toque tenta de novo): para.
-      if (!waiting || this.leaving || this.reloading || this.updateError()) return;
+      // Sem worker esperando, com a página saindo ou recarregando: para. Com o aviso à vista, uma troca já falha também para
+      // (só o toque tenta de novo); sem aviso segue conferindo, e a janela de guarda espaça as tentativas.
+      if (!waiting || this.leaving || this.reloading) return;
+      if (this.updateError() && this.showNotice) return;
       void this.applyWhenIdle().finally(() => this.scheduleAutoApply());
     }, AUTO_APPLY_RETRY_MS);
     this.destroyRef.onDestroy(() => win.clearTimeout(this.autoApplyTimer));

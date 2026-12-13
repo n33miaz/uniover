@@ -1,0 +1,165 @@
+import { ChildProcess, spawn } from 'node:child_process';
+import { rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { Page } from '@playwright/test';
+import { expect, test, waitForServiceWorkerControl } from '../fixtures';
+
+/**
+ * Atualização totalmente automática: com a versão `a` aberta, um deploy (`b`) chega e o app passa sozinho para a versão
+ * nova, sem toque e sem nunca mostrar o aviso de versão nova. Cobre os dois jeitos de a pessoa "entrar": voltar ao app que
+ * já estava aberto (a aba volta a ficar à vista) e abrir o app de novo com o worker antigo ainda no comando.
+ *
+ * Usa o mesmo servidor de duas versões do e2e de atualização (`e2e/server/two-versions-server.mjs`): `b` é uma cópia do
+ * build com outro hash em todos os arquivos.
+ */
+const DIST = resolve(process.env['UPDATE_E2E_DIST'] ?? 'dist/web/browser');
+// O worker novo instala o precache inteiro (mais de cem arquivos) antes de poder assumir: numa máquina disputada isso
+// passa de alguns segundos.
+const SWITCH_TIMEOUT_MS = 45_000;
+const BANNER_SEEN_KEY = 'e2e.update-banner-seen';
+
+let child: ChildProcess;
+let origin = '';
+let control = '';
+let nextVersionDir = '';
+
+async function setControl(path: string): Promise<void> {
+  await fetch(`${control}${path}`);
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+  child = spawn(process.execPath, ['e2e/server/two-versions-server.mjs', DIST], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  await new Promise<void>((done, fail) => {
+    let buffer = '';
+    child.on('error', fail);
+    child.on('exit', (code) => fail(new Error(`servidor de versões saiu com ${code}`)));
+    child.stdout!.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString();
+      for (const line of buffer.split('\n')) {
+        if (!line.trim().startsWith('{')) continue;
+        const info = JSON.parse(line) as { port?: number; tmp?: string; control?: number };
+        if (info.port) {
+          origin = `http://localhost:${info.port}`;
+          nextVersionDir = info.tmp!;
+        }
+        if (info.control) control = `http://localhost:${info.control}`;
+      }
+      if (origin && control) done();
+    });
+  });
+});
+
+test.afterAll(async () => {
+  child?.removeAllListeners('exit');
+  child?.kill();
+  if (nextVersionDir) await rm(nextVersionDir, { recursive: true, force: true });
+});
+
+test.beforeEach(async ({ context }) => {
+  await setControl('/use?v=a');
+  await setControl('/sw-delay?ms=0');
+  await setControl('/api-delay?ms=0');
+  await setControl('/me-delay?ms=0');
+  await setControl('/owner?on=0');
+  // Marca, para a aba inteira (atravessa recargas), se a faixa de versão nova chegou a existir em algum momento.
+  await context.addInitScript((key) => {
+    const check = () => {
+      if (document.querySelector('app-update-banner .banner, app-update-banner [role="alertdialog"]'))
+        sessionStorage.setItem(key, '1');
+    };
+    new MutationObserver(check).observe(document, { childList: true, subtree: true });
+  }, BANNER_SEEN_KEY);
+});
+
+const homeCards = (page: Page) => page.locator('article.card');
+const mainScript = (page: Page) =>
+  page
+    .evaluate(() => document.querySelector('script[src^="main-"]')?.getAttribute('src') ?? '')
+    .catch(() => '');
+const bannerSeen = (page: Page) =>
+  page.evaluate((key) => sessionStorage.getItem(key) === '1', BANNER_SEEN_KEY);
+
+async function openVersionA(page: Page): Promise<string> {
+  await page.goto(`${origin}/`);
+  await waitForServiceWorkerControl(page);
+  await expect(homeCards(page).first()).toBeVisible();
+  return mainScript(page);
+}
+
+test.describe('atualização automática', () => {
+  // Duas versões, instalação do precache inteiro e uma recarga por janela.
+  test.setTimeout(120_000);
+
+  test('ao voltar ao app aberto, a versão nova entra sozinha e o aviso nunca aparece', async ({
+    page,
+  }) => {
+    const before = await openVersionA(page);
+    await setControl('/use?v=b');
+
+    // A pessoa volta ao app: a aba fica à vista de novo (o que o app usa para procurar versão nova).
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+    await expect
+      .poll(() => mainScript(page), {
+        message: 'a versão nova assumiu sem toque',
+        timeout: SWITCH_TIMEOUT_MS,
+      })
+      .not.toBe(before);
+    await expect(homeCards(page).first()).toBeVisible({ timeout: 20_000 });
+    expect(await bannerSeen(page)).toBe(false);
+  });
+
+  test('ao abrir o app com o worker antigo no comando, a versão nova entra sozinha e sem aviso', async ({
+    page,
+  }) => {
+    const before = await openVersionA(page);
+    await setControl('/use?v=b');
+
+    // A pessoa fecha e abre o app de novo: a casca antiga vem do precache do worker antigo.
+    await page.goto(`${origin}/`);
+    await expect
+      .poll(() => mainScript(page), {
+        message: 'a versão nova assumiu sem toque',
+        timeout: SWITCH_TIMEOUT_MS,
+      })
+      .not.toBe(before);
+    await expect(homeCards(page).first()).toBeVisible({ timeout: 20_000 });
+    expect(await bannerSeen(page)).toBe(false);
+  });
+
+  /**
+   * O caso do dono: no celular, cada app instalado do UniOver (o principal, o da TV, o do Treino) é uma janela que fica viva
+   * em segundo plano. A troca automática só acontecia com uma janela só, então com outro app aberto a versão nova ficava
+   * esperando para sempre e o aviso pedia um toque.
+   */
+  test('com outro app do UniOver aberto em segundo plano, as duas janelas passam sozinhas para a versão nova', async ({
+    page,
+    context,
+  }) => {
+    const before = await openVersionA(page);
+    const other = await context.newPage();
+    await other.goto(`${origin}/tv/`);
+    await waitForServiceWorkerControl(other);
+    expect(await mainScript(other)).toBe(before);
+    await setControl('/use?v=b');
+
+    await page.bringToFront();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+    for (const each of [page, other]) {
+      await expect
+        .poll(() => mainScript(each), {
+          message: 'a versão nova assumiu sem toque',
+          timeout: SWITCH_TIMEOUT_MS,
+        })
+        .not.toBe(before);
+    }
+    await expect(homeCards(page).first()).toBeVisible({ timeout: 20_000 });
+    expect(await bannerSeen(page)).toBe(false);
+    expect(await bannerSeen(other)).toBe(false);
+  });
+});

@@ -516,6 +516,8 @@ test.describe('casca offline e service worker', () => {
     context,
     baseURL,
   }) => {
+    // O aviso só aparece com a regra antiga ligada (o padrão é atualizar sozinho, sem aviso).
+    await context.addInitScript(() => localStorage.setItem('uniover.update.tap-notice', '1'));
     await page.goto('/');
     await waitForServiceWorkerControl(page);
     const banner = status(page, 'Nova versão disponível');

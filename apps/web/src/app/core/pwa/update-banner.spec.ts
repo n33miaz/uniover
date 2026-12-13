@@ -1,8 +1,15 @@
 import { TestBed } from '@angular/core/testing';
-import { PwaUpdateService } from './pwa-update.service';
+import { PwaUpdateService, SHOW_UPDATE_NOTICE, UPDATE_TAP_NOTICE_KEY } from './pwa-update.service';
 import { UpdateBanner } from './update-banner';
 
 describe('UpdateBanner', () => {
+  // A faixa com o botão só existe com o aviso ligado (desligado por padrão, ver o bloco seguinte).
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: SHOW_UPDATE_NOTICE, useValue: true }],
+    });
+  });
+
   function mount() {
     const service = TestBed.inject(PwaUpdateService);
     const fixture = TestBed.createComponent(UpdateBanner);
@@ -268,5 +275,52 @@ describe('UpdateBanner', () => {
       stray.remove();
       expect(go).toBeTruthy();
     });
+  });
+});
+
+describe('UpdateBanner com o padrão (atualização automática, sem aviso)', () => {
+  function mount() {
+    const service = TestBed.inject(PwaUpdateService);
+    const fixture = TestBed.createComponent(UpdateBanner);
+    return { service, fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  it('never shows the notice for a new version, a deferred reload or an update that did not finish', async () => {
+    const { service, fixture, el } = mount();
+    service.updateReady.set(true);
+    await fixture.whenStable();
+    expect(el.querySelector('.banner')).toBeNull();
+
+    service.mandatoryReload.set(true);
+    service.reloadHeldByTabs.set(true);
+    await fixture.whenStable();
+    expect(el.querySelector('.banner')).toBeNull();
+
+    service.updateError.set(true);
+    service.updateHeldByTabs.set(true);
+    await fixture.whenStable();
+    expect(el.querySelector('.banner')).toBeNull();
+    expect(el.textContent).not.toContain('Atualizar');
+  });
+
+  it('brings the old notice back only on a device that opted in (diagnosis and the tap tests)', async () => {
+    localStorage.setItem(UPDATE_TAP_NOTICE_KEY, '1');
+    try {
+      const { service, fixture, el } = mount();
+      service.updateReady.set(true);
+      await fixture.whenStable();
+      expect(el.textContent).toContain('Nova versão disponível');
+    } finally {
+      localStorage.removeItem(UPDATE_TAP_NOTICE_KEY);
+    }
+  });
+
+  it('still says why a navigation did not happen, since the screen did not open', async () => {
+    const { service, fixture, el } = mount();
+    service.updateReady.set(true);
+    service.mandatoryReload.set(true);
+    service.navigationBlocked.set(true);
+    await fixture.whenStable();
+    expect(el.textContent).toContain('Atualização necessária: salve ou descarte para continuar');
   });
 });

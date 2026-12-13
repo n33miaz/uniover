@@ -12,14 +12,15 @@ import {
 import { PwaUpdateService } from './pwa-update.service';
 
 /**
- * Aviso de versão nova: o usuário escolhe quando atualizar, para não perder o que está fazendo. A faixa abre e fecha
- * empurrando a tela (ver `ui-collapse` em styles.css), sem salto.
+ * Aviso de versão nova. Por padrão a atualização é automática e a faixa não aparece (`SHOW_UPDATE_NOTICE`): só uma navegação
+ * que não pôde acontecer pela casca velha a acende, para dizer por quê. A faixa abre e fecha empurrando a tela (ver
+ * `ui-collapse` em styles.css), sem salto.
  */
 @Component({
   selector: 'app-update-banner',
   template: `
     <div role="status">
-      @if (pwa.updateReady()) {
+      @if (pwa.noticeVisible()) {
         <div class="ui-collapse" [animate.leave]="'leaving'">
           <div class="ui-collapse-inner">
             <div class="banner">
