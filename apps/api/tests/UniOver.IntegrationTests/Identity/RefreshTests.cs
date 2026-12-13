@@ -19,7 +19,7 @@ public sealed class RefreshTests(PostgresFixture postgres)
     [Fact]
     public async Task Refresh_RotatesTheTokenInsideTheSameFamily_AndIssuesANewJwt()
     {
-        await using var app = await IdentityApp.StartAsync(postgres);
+        await using var app = await IdentityApp.StartAsync(postgres, SessionLifetimes.Pinned());
         var login = await app.LoginAsync();
         app.Time.Advance(TimeSpan.FromMinutes(1));
 
@@ -209,7 +209,7 @@ public sealed class RefreshTests(PostgresFixture postgres)
     [Fact]
     public async Task Refresh_WindowSlidesFor14Days_ButTheFamilyDiesAt90()
     {
-        await using var app = await IdentityApp.StartAsync(postgres);
+        await using var app = await IdentityApp.StartAsync(postgres, SessionLifetimes.Pinned());
         var login = await app.LoginAsync();
         var secret = login.RefreshSecret;
 
@@ -237,7 +237,7 @@ public sealed class RefreshTests(PostgresFixture postgres)
     [Fact]
     public async Task Refresh_AfterTheSlidingWindowWithoutUse_Returns401()
     {
-        await using var app = await IdentityApp.StartAsync(postgres);
+        await using var app = await IdentityApp.StartAsync(postgres, SessionLifetimes.Pinned());
         var login = await app.LoginAsync();
 
         app.Time.Advance(TimeSpan.FromDays(14).Add(TimeSpan.FromSeconds(1)));
