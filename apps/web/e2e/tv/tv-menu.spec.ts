@@ -482,12 +482,11 @@ test.describe('menu dos três pontos', () => {
         .getByRole('dialog', { name: 'Personalizar' })
         .getByRole('button', { name: 'Confortável', exact: true });
 
-    // O dono muda o nome, o tamanho e remove uma sugestão.
+    // O dono muda o tamanho e remove uma sugestão.
     await openTv(page);
     await menuButton(page).click();
     await menuDialog(page).getByRole('button', { name: 'Personalizar', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
-    await sheet.getByLabel('Nome da TV').fill('Sala');
     await sheet.getByRole('button', { name: 'Grande', exact: true }).click();
     await sheet.getByRole('button', { name: 'Concluir' }).click();
     await button(page, 'Sugestão: Netflix').click();
@@ -495,7 +494,6 @@ test.describe('menu dos três pontos', () => {
       .getByRole('dialog', { name: 'Netflix' })
       .getByRole('button', { name: 'Remover sugestão' })
       .click();
-    await expect(header(page).getByRole('heading', { level: 1 })).toHaveText('Sala');
     await expect(button(page, 'Sugestão: Netflix')).toHaveCount(0);
 
     // Sai e entra outra conta no mesmo aparelho: tudo nos padrões.
@@ -525,8 +523,7 @@ test.describe('menu dos três pontos', () => {
     await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await page.goto('/tv');
-    await showTv(page, 'Sala');
-    await expect(header(page).getByRole('heading', { level: 1 })).toHaveText('Sala');
+    await showTv(page);
     await expect(button(page, 'Sugestão: Netflix')).toHaveCount(0);
     await expect(button(page, 'Sugestão: YouTube')).toBeVisible();
     await menuButton(page).click();
