@@ -16,6 +16,8 @@ describe('App', () => {
     expect(el.querySelector('app-connectivity-banner')).not.toBeNull();
     expect(el.querySelector('app-session-notice')).not.toBeNull();
     expect(el.querySelector('app-update-skeleton')).not.toBeNull();
+    // A folha de ajuda de uma ação que falha é uma só no app: mora na raiz, para valer em qualquer tela.
+    expect(el.querySelector('app-failure-help')).not.toBeNull();
   });
 
   it('applies the saved theme preference from the first frame', async () => {

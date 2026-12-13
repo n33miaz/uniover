@@ -12,9 +12,10 @@ import { AppearanceService } from './core/session/appearance.service';
 import { SessionNotice } from './core/session/session-notice';
 import { UpdateSkeleton } from './core/pwa/update-skeleton';
 import { ThemeService } from './core/theme/theme.service';
+import { FailureHelpHost } from './shared/ui/help-sheet/failure-help-host';
 
 @Component({
-  imports: [RouterOutlet, UpdateSkeleton, ConnectivityBanner, SessionNotice],
+  imports: [RouterOutlet, UpdateSkeleton, ConnectivityBanner, SessionNotice, FailureHelpHost],
   selector: 'app-root',
   template: `
     <ng-container #updateBanner></ng-container>
@@ -22,6 +23,8 @@ import { ThemeService } from './core/theme/theme.service';
     <app-session-notice />
     <router-outlet />
     <app-update-skeleton />
+    <!-- Uma ação que falha abre esta folha em qualquer tela: ela explica o que houve e o que fazer. -->
+    <app-failure-help />
   `,
 })
 export class App {
