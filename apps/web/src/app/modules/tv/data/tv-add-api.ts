@@ -81,6 +81,17 @@ export class TvAddApi {
     return { id: dto['id'], permissionNeeded: dto['permissionNeeded'] === true };
   }
 
+  /** O "Permitir" desta TV ainda é pedido? Lê a lista do administrador; TV que não está nela conta como não. */
+  async permissionNeeded(tvId: string): Promise<boolean> {
+    const dto = await firstValueFrom(this.http.get<{ items?: unknown }>(`${BASE}/tvs`));
+    if (!Array.isArray(dto?.items)) throw new Error('Lista de TVs em formato inesperado.');
+    const item = dto.items.find(
+      (entry: unknown) =>
+        !!entry && typeof entry === 'object' && (entry as Record<string, unknown>)['id'] === tvId,
+    ) as Record<string, unknown> | undefined;
+    return item?.['permissionNeeded'] === true;
+  }
+
   /** Sem `code` a Android TV mostra o código na tela; com ele o pareamento termina. O código vai só no corpo. */
   async pair(tvId: string, code?: string): Promise<void> {
     await firstValueFrom(

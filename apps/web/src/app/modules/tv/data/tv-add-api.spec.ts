@@ -81,6 +81,25 @@ describe('TvAddApi', () => {
     await expect(result).rejects.toThrow();
   });
 
+  it('reads whether the new TV still needs "Allow" from the admin list', async () => {
+    const needed = api.permissionNeeded('nova');
+    http.expectOne('/api/v1/tv/tvs').flush({
+      items: [
+        { id: 'casa', permissionNeeded: false },
+        { id: 'nova', permissionNeeded: true },
+      ],
+    });
+    expect(await needed).toBe(true);
+
+    const gone = api.permissionNeeded('outra');
+    http.expectOne('/api/v1/tv/tvs').flush({ items: [{ id: 'casa' }] });
+    expect(await gone).toBe(false);
+
+    const bad = api.permissionNeeded('nova');
+    http.expectOne('/api/v1/tv/tvs').flush({});
+    await expect(bad).rejects.toThrow();
+  });
+
   it('asks the TV to show a code with an empty body and sends the code only in the body', async () => {
     const show = api.pair('nova');
     const first = http.expectOne((req) => req.url === '/api/v1/tv/pair');

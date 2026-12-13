@@ -18,6 +18,7 @@ describe('TvAddFlowState', () => {
     create: ReturnType<typeof vi.fn>;
     pair: ReturnType<typeof vi.fn>;
     cancelPair: ReturnType<typeof vi.fn>;
+    permissionNeeded: ReturnType<typeof vi.fn>;
   };
   let permission: {
     ask: ReturnType<typeof vi.fn>;
@@ -43,6 +44,7 @@ describe('TvAddFlowState', () => {
       create: vi.fn().mockResolvedValue({ id: 'nova', permissionNeeded: true }),
       pair: vi.fn().mockResolvedValue(undefined),
       cancelPair: vi.fn().mockResolvedValue(undefined),
+      permissionNeeded: vi.fn().mockResolvedValue(true),
     };
     permission = {
       ask: vi.fn().mockResolvedValue('asked'),
@@ -64,6 +66,12 @@ describe('TvAddFlowState', () => {
     flow = TestBed.inject(TvAddFlowState);
     await flow.loadPcs();
   };
+
+  /** A releitura da lista traz a TV nova. */
+  const listNewTv = () =>
+    store.refreshTvs.mockImplementation(async () => {
+      store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('nova')]);
+    });
 
   /** Procura com o PC marcado e pede o aceite da TV que o conector controla. */
   const toAccept = async () => {
@@ -159,14 +167,50 @@ describe('TvAddFlowState', () => {
     flow.ngOnDestroy();
   });
 
-  it('polls the pending prompt of the new TV while it waits', async () => {
+  it('polls the admin list for the new TV, not the owner-only pending list', async () => {
     await mount();
     permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
     await toAccept();
-    const stillPending = permission.waitForGrant.mock.calls[0][0] as () => Promise<boolean>;
-    await stillPending();
-    expect(permission.stillPending).toHaveBeenCalledWith('nova');
+    const stillNeeded = permission.waitForGrant.mock.calls[0][0] as () => Promise<boolean>;
+    expect(await stillNeeded()).toBe(true);
+    expect(api.permissionNeeded).toHaveBeenCalledWith('nova');
+    expect(permission.stillPending).not.toHaveBeenCalled();
     flow.ngOnDestroy();
+  });
+
+  it('does not take the first poll before the prompt shows as the grant', async () => {
+    await mount();
+    permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+    await toAccept();
+    const stillNeeded = permission.waitForGrant.mock.calls[0][0] as () => Promise<boolean>;
+    api.permissionNeeded.mockResolvedValue(false);
+    expect(await stillNeeded()).toBe(true);
+    api.permissionNeeded.mockResolvedValue(true);
+    expect(await stillNeeded()).toBe(true);
+    api.permissionNeeded.mockResolvedValue(false);
+    expect(await stillNeeded()).toBe(false);
+    flow.ngOnDestroy();
+  });
+
+  it('keeps waiting when the poll cannot read the list', async () => {
+    await mount();
+    permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+    await toAccept();
+    const stillNeeded = permission.waitForGrant.mock.calls[0][0] as () => Promise<boolean>;
+    api.permissionNeeded.mockRejectedValue(new Error('rede'));
+    expect(await stillNeeded()).toBe(true);
+    flow.ngOnDestroy();
+  });
+
+  it('stops the poll when the person goes back or leaves', async () => {
+    await mount();
+    permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+    await toAccept();
+    const stillNeeded = permission.waitForGrant.mock.calls[0][0] as () => Promise<boolean>;
+    flow.back();
+    api.permissionNeeded.mockClear();
+    expect(await stillNeeded()).toBe(false);
+    expect(api.permissionNeeded).not.toHaveBeenCalled();
   });
 
   it('counts the seconds down while it waits and stops when it leaves', async () => {
@@ -197,13 +241,12 @@ describe('TvAddFlowState', () => {
     expect(flow.step()).toBe('done');
   });
 
-  it('goes straight to success when the Samsung already trusts the app', async () => {
+  it('asks "Allow" on a Samsung even though the new TV reports no pending permission', async () => {
     await mount();
     api.create.mockResolvedValue({ id: 'nova', permissionNeeded: false });
     await toAccept();
-    expect(permission.ask).not.toHaveBeenCalled();
+    expect(permission.ask).toHaveBeenCalledWith('nova');
     expect(flow.step()).toBe('done');
-    expect(flow.stepNumber()).toBe(5);
   });
 
   it('keeps the created TV when the person goes back and accepts again on the same PC', async () => {
@@ -305,8 +348,8 @@ describe('TvAddFlowState', () => {
 
   it('switches the remote to the new TV and keeps the trimmed nickname on finish', async () => {
     await mount();
-    api.create.mockResolvedValue({ id: 'nova', permissionNeeded: false });
     await toAccept();
+    listNewTv();
     expect(flow.nameMax).toBe(20);
     flow.nickname.set(' Sala ');
     await flow.finish();
@@ -317,8 +360,8 @@ describe('TvAddFlowState', () => {
 
   it('keeps the brand name when no nickname is typed', async () => {
     await mount();
-    api.create.mockResolvedValue({ id: 'nova', permissionNeeded: false });
     await toAccept();
+    listNewTv();
     await flow.finish();
     expect(store.selectTv).toHaveBeenCalledWith('nova');
     expect(prefs.set).not.toHaveBeenCalled();
@@ -329,5 +372,78 @@ describe('TvAddFlowState', () => {
     await flow.finish();
     expect(store.refreshTvs).not.toHaveBeenCalled();
     expect(store.selectTv).not.toHaveBeenCalled();
+  });
+
+  it('does not rename the previous TV when the list did not bring the new one', async () => {
+    await mount();
+    await toAccept();
+    flow.nickname.set('Quarto');
+    await flow.finish();
+    expect(prefs.set).not.toHaveBeenCalled();
+  });
+
+  it('sends one create for a double tap and keeps the TV on screen', async () => {
+    await mount();
+    await flow.scan();
+    let resolve!: (value: unknown) => void;
+    api.create.mockReturnValue(new Promise((done) => (resolve = done)));
+    void flow.accept();
+    void flow.accept();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    resolve({ id: 'nova', permissionNeeded: false });
+    await settle();
+    expect(flow.phase()).not.toBe('failed');
+  });
+
+  it('ignores a create that answers after the person went back and chose another PC', async () => {
+    await mount();
+    await flow.scan();
+    let resolve!: (value: unknown) => void;
+    api.create.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+    void flow.accept();
+    flow.back();
+    flow.back();
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    await flow.scan();
+    api.create.mockResolvedValue({ id: 'outra', permissionNeeded: false });
+    void flow.accept();
+    await settle();
+    resolve({ id: 'antiga', permissionNeeded: false });
+    await settle();
+    store.refreshTvs.mockImplementation(async () => {
+      store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('outra')]);
+    });
+    await flow.finish();
+    expect(store.selectTv).toHaveBeenCalledWith('outra');
+  });
+
+  it('cancels an Android code request that is still on its way when the person goes back', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    api.pair.mockReturnValue(new Promise(() => undefined));
+    void flow.pair(false);
+    flow.back();
+    expect(api.cancelPair).toHaveBeenCalledWith('nova');
+  });
+
+  it('clears the typed code when the person goes back or leaves', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    flow.typeCode('A3F09C');
+    flow.back();
+    expect(flow.code()).toBe('');
+  });
+
+  it('says the passkey was not confirmed when creating the TV needs it', async () => {
+    await mount();
+    api.create.mockRejectedValue(
+      new HttpErrorResponse({
+        status: 403,
+        error: { type: 'https://uniover.app/problems/step-up-required', code: 'step_up_required' },
+      }),
+    );
+    await toAccept();
+    expect(flow.failure()).toBe('stepup');
+    expect(flow.failureText()).toContain('passkey');
   });
 });

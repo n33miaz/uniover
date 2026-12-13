@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { isStepUpRequired, problemOf } from '../../../core/auth/api-problem';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { AddFoundTv, AddPc, AddScanStatus, TvAddApi } from './tv-add-api';
 import { cleanPairCode, isPairCode, pairFailureOf } from './tv-pair';
@@ -12,7 +13,8 @@ export const ADD_STEPS: readonly AddStep[] = ['pc', 'scan', 'found', 'accept', '
 /** O aceite: criando a TV, pedindo, esperando o "Permitir" (Samsung), aviso vencido, código (Android) ou falha. */
 export type AcceptPhase =
   'creating' | 'asking' | 'waiting' | 'expired' | 'show-code' | 'code' | 'failed';
-export type AddFailure = 'taken' | 'unreachable' | 'unsupported' | 'code' | 'wait' | 'failed';
+export type AddFailure =
+  'taken' | 'unreachable' | 'unsupported' | 'code' | 'wait' | 'stepup' | 'failed';
 
 /** Quanto o aviso "Permitir" fica na TV Samsung: o agente espera até 60 s (`SAMSUNG_PERMISSION_TIMEOUT_SECONDS`). */
 export const ALLOW_SECONDS = 60;
@@ -55,12 +57,17 @@ export class TvAddFlowState implements OnDestroy {
   private created: { slug: string; id: string; permissionNeeded: boolean } | null = null;
   /** Cada pedido leva o número da vez; voltar ou sair invalida o que ainda estava a caminho. */
   private run = 0;
+  /** Um `create` a caminho: o segundo toque no mesmo botão não manda outro. */
+  private creating = false;
+  /** O pedido de código da Android TV (`pair(false)`) ainda sem resposta. */
+  private requestingCode = false;
   private timer: ReturnType<typeof setInterval> | null = null;
 
   ngOnDestroy(): void {
     this.run++;
     this.stopTimer();
     this.dropPair();
+    this.code.set('');
   }
 
   pcState(pc: AddPc): 'ready' | 'off' | 'taken' {
@@ -105,20 +112,26 @@ export class TvAddFlowState implements OnDestroy {
     const pc = this.pc();
     const tv = this.tv();
     if (!pc || !tv) return;
+    if (this.creating) return;
     const run = ++this.run;
     this.phase.set('creating');
     this.step.set('accept');
-    try {
-      if (this.created?.slug !== pc.slug)
-        this.created = { slug: pc.slug, ...(await this.api.create(pc.slug, this.tvName(tv))) };
-    } catch (error) {
-      if (run === this.run)
-        this.fail(error instanceof HttpErrorResponse && error.status === 409 ? 'taken' : 'failed');
-      return;
+    if (this.created?.slug !== pc.slug) {
+      this.creating = true;
+      try {
+        const made = await this.api.create(pc.slug, this.tvName(tv));
+        if (run !== this.run) return;
+        this.created = { slug: pc.slug, ...made };
+      } catch (error) {
+        if (run === this.run) this.fail(this.createFailure(error));
+        return;
+      } finally {
+        if (run === this.run) this.creating = false;
+      }
     }
     if (run !== this.run) return;
+    // A API sempre cria a TV com "permissão não pedida": o aviso da Samsung sempre é pedido aqui.
     if (tv.kind === 'android') this.phase.set('show-code');
-    else if (!this.created.permissionNeeded) this.step.set('done');
     else await this.askAllow();
   }
 
@@ -135,7 +148,7 @@ export class TvAddFlowState implements OnDestroy {
     }
     this.phase.set('waiting');
     this.startTimer();
-    const granted = await this.permission.waitForGrant(() => this.permission.stillPending(id), {
+    const granted = await this.permission.waitForGrant(this.stillNeeded(id, run), {
       timeoutMs: this.allowSeconds * 1000,
     });
     if (run !== this.run) return;
@@ -150,6 +163,7 @@ export class TvAddFlowState implements OnDestroy {
     if (!id || (withCode && !this.codeOk())) return;
     const run = ++this.run;
     this.phase.set('asking');
+    this.requestingCode = !withCode;
     try {
       await this.api.pair(id, withCode ? this.code() : undefined);
     } catch (error) {
@@ -157,13 +171,13 @@ export class TvAddFlowState implements OnDestroy {
       const why = pairFailureOf(error);
       this.fail(why === 'forbidden' ? 'failed' : why);
       return;
+    } finally {
+      if (run === this.run) this.requestingCode = false;
+      this.code.set('');
     }
     if (run !== this.run) return;
     if (withCode) this.step.set('done');
-    else {
-      this.code.set('');
-      this.phase.set('code');
-    }
+    else this.phase.set('code');
   }
 
   /** Guarda o código digitado já limpo e devolve o texto que o campo deve mostrar. */
@@ -175,8 +189,10 @@ export class TvAddFlowState implements OnDestroy {
 
   back(): void {
     this.run++;
+    this.creating = false;
     this.stopTimer();
     this.dropPair();
+    this.code.set('');
     this.step.set(this.step() === 'accept' ? 'found' : 'pc');
   }
 
@@ -186,6 +202,7 @@ export class TvAddFlowState implements OnDestroy {
     if (!id) return;
     await this.store.refreshTvs();
     this.store.selectTv(id);
+    if (this.store.selectedTv()?.id !== id) return;
     const name = this.nickname().trim();
     if (name) this.prefs.set({ name });
   }
@@ -200,11 +217,38 @@ export class TvAddFlowState implements OnDestroy {
         return $localize`:@@tv.add.fail.unsupported:O conector deste PC é antigo. Atualize-o e tente de novo.`;
       case 'code':
         return $localize`:@@tv.add.fail.code:O código não serviu ou venceu. Peça outro.`;
+      case 'stepup':
+        return $localize`:@@tv.add.fail.stepup:A passkey não foi confirmada. Nada foi conectado.`;
       case 'wait':
         return $localize`:@@tv.add.fail.wait:Espere alguns segundos e tente de novo.`;
       default:
         return $localize`:@@tv.add.fail.generic:Não deu para conectar agora. Tente de novo.`;
     }
+  }
+
+  private createFailure(error: unknown): AddFailure {
+    const problem = problemOf(error);
+    if (problem && isStepUpRequired(problem)) return 'stepup';
+    return error instanceof HttpErrorResponse && error.status === 409 ? 'taken' : 'failed';
+  }
+
+  /**
+   * A TV ainda espera o "Permitir"? Lê a lista do administrador (a lista de pendentes da conta só traz as TVs da
+   * própria conta). Só vale como aceite depois de ver o pedido aberto; erro de leitura segue esperando; outra
+   * vez na tela (voltar, sair, novo pedido) larga a espera.
+   */
+  private stillNeeded(id: string, run: number): () => Promise<boolean> {
+    let seen = false;
+    return async () => {
+      if (run !== this.run) return false;
+      try {
+        if (await this.api.permissionNeeded(id)) seen = true;
+        else if (seen) return false;
+      } catch {
+        // sem leitura: segue esperando
+      }
+      return true;
+    };
   }
 
   private fail(why: AddFailure): void {
@@ -226,7 +270,9 @@ export class TvAddFlowState implements OnDestroy {
 
   /** Saiu com a Android TV mostrando o código: o PC larga o pareamento que esperava. */
   private dropPair(): void {
-    if (this.step() === 'accept' && this.phase() === 'code' && this.created) {
+    const asked = this.phase() === 'code' || (this.phase() === 'asking' && this.requestingCode);
+    this.requestingCode = false;
+    if (this.step() === 'accept' && asked && this.created) {
       this.api.cancelPair(this.created.id).catch(() => undefined);
     }
   }
