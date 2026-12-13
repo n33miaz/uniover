@@ -822,6 +822,30 @@ def test_active_console_session_is_the_console_one() -> None:
     assert win.active_console_session() == ctypes.windll.kernel32.WTSGetActiveConsoleSessionId()
 
 
+@windows_only
+def test_stopped_helper_is_not_alive_and_stop_closes_handles_once() -> None:
+    python = getattr(sys, "_base_executable", sys.executable)
+    child = subprocess.Popen(  # noqa: S603 - código fixo, o mesmo Python
+        [python, "-c", "import time; time.sleep(60)"]
+    )
+    job = win._kill_on_close_job()
+    process = win._kernel32.OpenProcess(0x00100000 | 0x1000 | 0x0100 | 0x0001, False, child.pid)
+    helper = win.HelperProcess(int(process), child.pid, job)
+    try:
+        assert win._kernel32.AssignProcessToJobObject(job, process)
+        assert helper.alive()
+        helper.stop()
+        child.wait(timeout=10)
+        assert helper.process == 0
+        assert helper.job == 0
+        assert not helper.alive()
+        helper.stop()  # idempotente: não fecha de novo um valor de handle já reciclado
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=10)
+
+
 _CHILD = """
 import subprocess, sys
 sys.stdin.readline()
