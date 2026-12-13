@@ -637,6 +637,43 @@ describe('TvStore', () => {
       expect(store.sentCount()).toBe(2);
     });
 
+    describe('keys the TV cannot do', () => {
+      const unsupported = () =>
+        new HttpErrorResponse({
+          status: 502,
+          error: { type: PROBLEM + 'command-failed', status: 502, agentError: 'unsupported' },
+        });
+
+      it('say in plain words that this device does not change the TV volume', async () => {
+        await started();
+        api.sendKey.mockRejectedValue(unsupported());
+        await expect(store.sendKey('VOLUME_UP')).resolves.toBe(false);
+        expect(store.notice()).toEqual({
+          kind: 'error',
+          text: 'Este aparelho não muda o volume da TV. Use o controle da TV.',
+        });
+        await store.sendKey('MUTE');
+        expect(store.notice()?.text).toBe('Este aparelho não muda o volume da TV. Use o controle da TV.');
+      });
+
+      it('say in plain words that this TV does not change channels from the app', async () => {
+        await started();
+        api.sendKey.mockRejectedValue(unsupported());
+        await store.sendKey('CHANNEL_DOWN');
+        expect(store.notice()).toEqual({
+          kind: 'error',
+          text: 'Esta TV não troca de canal pelo app.',
+        });
+      });
+
+      it('never show a code for other keys either', async () => {
+        await started();
+        api.sendKey.mockRejectedValue(unsupported());
+        await store.sendKey('RED');
+        expect(store.notice()).toEqual({ kind: 'error', text: 'Esta TV não tem essa tecla.' });
+      });
+    });
+
     describe('keys the PC dropped for arriving late', () => {
       const expired = () =>
         new HttpErrorResponse({

@@ -1,4 +1,5 @@
 import { DOCUMENT } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
@@ -95,6 +96,27 @@ const EXPIRED_KEYS_TO_WARN = 3;
 const EXPIRED_KEYS_WINDOW_MS = 5000;
 // O vigia do agente tem 4 min para religar o controle; o aviso dura um pouco mais que isso.
 const REPAIR_NOTE_MAX_MS = 5 * 60_000;
+/** O código com que o agente recusa uma tecla que a TV (ou o aparelho ligado a ela) não tem. */
+const UNSUPPORTED_KEY_CODE = 'unsupported';
+const VOLUME_KEYS: ReadonlySet<TvKey> = new Set<TvKey>(['VOLUME_UP', 'VOLUME_DOWN', 'MUTE']);
+const CHANNEL_KEYS: ReadonlySet<TvKey> = new Set<TvKey>(['CHANNEL_UP', 'CHANNEL_DOWN']);
+
+/** A tecla voltou recusada porque a TV não a tem (um Roku sem volume pelo HDMI, por exemplo)? */
+function isUnsupportedKey(error: unknown): boolean {
+  if (!(error instanceof HttpErrorResponse) || !error.error || typeof error.error !== 'object') return false;
+  return (error.error as { agentError?: unknown }).agentError === UNSUPPORTED_KEY_CODE;
+}
+
+/** O aviso curto da tecla que a TV não tem: diz o que fazer, nunca o código. */
+export function unsupportedKeyMessage(key: TvKey): string {
+  if (VOLUME_KEYS.has(key)) {
+    return $localize`:@@tv.key.unsupported.volume:Este aparelho não muda o volume da TV. Use o controle da TV.`;
+  }
+  if (CHANNEL_KEYS.has(key)) {
+    return $localize`:@@tv.key.unsupported.channel:Esta TV não troca de canal pelo app.`;
+  }
+  return $localize`:@@tv.key.unsupported:Esta TV não tem essa tecla.`;
+}
 const CACHE_KEY = 'uniover.tv.last-state';
 /**
  * Os ícones dos apps ficam numa chave só deles (também por conta, `tvIconsCacheKey`; a de antes só se descarta): cada um
@@ -771,6 +793,7 @@ export class TvStore {
     } catch (error) {
       if (this.live(epoch)) {
         if (isExpiredInput(error)) this.noteExpiredKey();
+        else if (isUnsupportedKey(error)) this.refuseKey(key);
         else this.fail(error, asked);
       }
       return false;
@@ -1466,6 +1489,12 @@ export class TvStore {
         ...(state.link && state.link !== 'pc_offline' ? { link: null } : {}),
       });
     }
+  }
+
+  /** A TV não tem a tecla: nada muda no que se sabe do agente, só o aviso do que fazer. */
+  private refuseKey(key: TvKey): void {
+    this.telemetry.record({ kind: 'command-failure', module: 'tv', code: 'unsupported' });
+    this.showNotice('error', unsupportedKeyMessage(key));
   }
 
   private fail(error: unknown, asked: number, context?: TvFailureContext): TvFailure {
