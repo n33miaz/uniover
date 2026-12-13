@@ -8,6 +8,7 @@ import pytest
 
 from uniover_agent.core.pc.secure_desktop import (
     HEADER,
+    MAX_BODY_BYTES,
     MAX_EVENTS,
     PROTOCOL_VERSION,
     SECRET_BYTES,
@@ -54,7 +55,7 @@ class Clock:
 
 def test_frame_round_trip_with_body() -> None:
     data = encode_message({"op": "state"}, b"abc")
-    header, body = read_message(_reader(data))
+    header, body = read_message(_reader(data), max_body=MAX_BODY_BYTES)
     assert header == {"op": "state"}
     assert body == b"abc"
 
@@ -195,3 +196,47 @@ def test_audit_counters_summary_and_reset() -> None:
     audit.reset()
     assert not audit.busy()
     assert audit.summary().endswith("rejeitados=[] desktops=-")
+
+
+@pytest.mark.parametrize(
+    "field_name, value",
+    [
+        ("connections", 1),
+        ("refused", 1),
+        ("input_batches", 1),
+        ("input_events", 1),
+        ("captures", 1),
+        ("rejected", {"rate": 1}),
+        ("desktops", {"Winlogon"}),
+    ],
+)
+def test_audit_busy_covers_every_field(field_name: str, value: object) -> None:
+    audit = AuditCounters()
+    assert not audit.busy()
+    setattr(audit, field_name, value)
+    assert audit.busy()
+
+
+def test_read_message_rejects_body_by_default() -> None:
+    data = HEADER.pack(2, 1) + b"{}" + b"x"
+    with pytest.raises(ProtocolError):
+        read_message(_reader(data))
+    _, body = read_message(_reader(data), max_body=MAX_BODY_BYTES)
+    assert body == b"x"
+
+
+def test_rate_limiter_ignores_backward_clock_step() -> None:
+    clock = Clock()
+    clock.now = 10.0
+    limiter = RateLimiter(rate=1.0, burst=2.0, monotonic=clock)
+    assert limiter.take(1.0)
+    clock.now = 5.0
+    assert limiter.take(1.0)
+    assert not limiter.take(1.0)
+
+
+@pytest.mark.parametrize("amount", [0.0, -1.0, float("nan"), float("inf")])
+def test_rate_limiter_rejects_invalid_amount(amount: float) -> None:
+    limiter = RateLimiter(rate=1.0, burst=3.0, monotonic=Clock())
+    assert not limiter.take(amount)
+    assert limiter.take(3.0)

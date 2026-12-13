@@ -14,6 +14,7 @@ de bloqueio, UAC, Ctrl+Alt+Del). Aqui ficam as partes testáveis sem Windows:
 """
 
 import json
+import math
 import struct
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -71,9 +72,12 @@ def read_message(
     read_exact: Callable[[int], bytes],
     *,
     max_json: int = MAX_JSON_BYTES,
-    max_body: int = MAX_BODY_BYTES,
+    max_body: int = 0,
 ) -> tuple[dict[str, Any], bytes]:
-    """Lê um quadro. `read_exact(n)` devolve exatamente `n` bytes ou levanta `EOFError`."""
+    """Lê um quadro. `read_exact(n)` devolve exatamente `n` bytes ou levanta `EOFError`.
+
+    O corpo binário é recusado por padrão; quem espera um corpo passa `MAX_BODY_BYTES`.
+    """
     json_len, body_len = HEADER.unpack(_exact(read_exact, HEADER.size))
     if json_len == 0 or json_len > max_json or body_len > max_body:
         raise ProtocolError("tamanho fora do limite")
@@ -249,8 +253,11 @@ class RateLimiter:
         self._stamp = self.monotonic()
 
     def take(self, amount: float = 1.0) -> bool:
+        if not math.isfinite(amount) or amount <= 0:
+            return False
         now = self.monotonic()
-        self._tokens = min(self.burst, self._tokens + (now - self._stamp) * self.rate)
+        elapsed = max(0.0, now - self._stamp)
+        self._tokens = min(self.burst, self._tokens + elapsed * self.rate)
         self._stamp = now
         if amount > self._tokens:
             return False
@@ -275,7 +282,13 @@ class AuditCounters:
 
     def busy(self) -> bool:
         return bool(
-            self.connections or self.refused or self.input_batches or self.captures or self.rejected
+            self.connections
+            or self.refused
+            or self.input_batches
+            or self.input_events
+            or self.captures
+            or self.rejected
+            or self.desktops
         )
 
     def summary(self) -> str:
