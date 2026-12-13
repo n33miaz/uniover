@@ -1,5 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, DestroyRef, ElementRef, computed, inject, input, signal } from '@angular/core';
+import { BRAND_MARK } from '../brand/brand-mark';
 
 /** Abaixo disto a diferença entre a janela e a área visível é barra de endereço, não teclado. */
 const KEYBOARD_MIN_PX = 80;
@@ -47,9 +48,8 @@ export class AuthLayout {
    */
   readonly aside = input(false);
 
-  /** As duas ondas do símbolo (mesma geometria do favicon). */
-  protected readonly rightWave = 'M362.1 149.9A150 150 0 0 1 362.1 362.1';
-  protected readonly leftWave = 'M149.9 149.9A150 150 0 0 0 149.9 362.1';
+  /** A marca oficial (a geometria de `core/brand`, a mesma do favicon e dos ícones do app). */
+  protected readonly mark = BRAND_MARK;
 
   /** Pixels da janela cobertos pelo teclado virtual (0 quando não há). */
   readonly keyboardInset = signal(0);

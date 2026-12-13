@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { BRAND_MARK } from '../brand/brand-mark';
 import { AuthLayout } from './auth-layout';
 
 @Component({
@@ -90,6 +91,17 @@ describe('AuthLayout', () => {
     expect(root.querySelector('.brand svg')?.getAttribute('aria-hidden')).toBe('true');
     // A marca não é um título: só o conteúdo projetado tem `h1`.
     expect(root.querySelectorAll('h1, h2')).toHaveLength(1);
+  });
+
+  it('draws the official mark: the rounded badge and one wave per side', () => {
+    const { root } = setup();
+    const svg = root.querySelector<SVGElement>('.brand svg')!;
+    expect(svg.getAttribute('viewBox')).toBe('0 0 512 512');
+    expect(svg.querySelector('rect')?.getAttribute('rx')).toBe(String(BRAND_MARK.corner));
+    expect(svg.querySelector('circle')?.getAttribute('r')).toBe(String(BRAND_MARK.dot));
+    expect(svg.querySelector('g')?.getAttribute('stroke-width')).toBe(String(BRAND_MARK.stroke));
+    const waves = [...svg.querySelectorAll('path')].map((path) => path.getAttribute('d'));
+    expect(waves).toEqual([BRAND_MARK.rightWave, BRAND_MARK.leftWave]);
   });
 
   it('leaves room at the bottom for the virtual keyboard, and none for small differences', () => {
