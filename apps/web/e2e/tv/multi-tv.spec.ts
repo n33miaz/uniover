@@ -706,7 +706,9 @@ test.describe('capacidades da TV', () => {
     serve(withHome({ ...ALONE, state: { ...ALONE.state!, volume: null } }));
     await openTv(page, 'Raphael');
     await expect(page.getByRole('img', { name: 'Volume sem leitura' })).toBeVisible();
-    await expect(page.locator('.pill.volume .level strong')).toHaveCount(0);
+    // Sem leitura não há número: só os traços no lugar dos algarismos.
+    await expect(page.locator('.pill.volume .level strong:not(.unread)')).toHaveCount(0);
+    await expect(page.locator('.pill.volume .level strong.unread')).toHaveText(/^–+$/);
   });
 
   test('com o computador desligado a TV não perde botões (a API não sabe o que ele faz)', async ({
