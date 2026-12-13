@@ -15,6 +15,7 @@ de bloqueio, UAC, Ctrl+Alt+Del). Aqui ficam as partes testáveis sem Windows:
 
 import json
 import math
+import re
 import struct
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -265,6 +266,14 @@ class RateLimiter:
         return True
 
 
+_UNSAFE_LOG_CHARS: Final = re.compile(r"[^A-Za-z0-9_.-]")
+
+
+def _log_safe(name: str) -> str:
+    """Nome de desktop em uma linha de log: sem controle, espaço nem delimitador."""
+    return _UNSAFE_LOG_CHARS.sub("?", name)[:64]
+
+
 @dataclass
 class AuditCounters:
     """O que o log de auditoria registra: só contagens e nomes de desktop, nunca teclas."""
@@ -293,7 +302,7 @@ class AuditCounters:
 
     def summary(self) -> str:
         rejected = ",".join(f"{key}={value}" for key, value in sorted(self.rejected.items()))
-        desktops = ",".join(sorted(self.desktops)) or "-"
+        desktops = ",".join(sorted(_log_safe(name) for name in self.desktops)) or "-"
         return (
             f"conexões={self.connections} recusadas={self.refused} lotes={self.input_batches} "
             f"eventos={self.input_events} capturas={self.captures} rejeitados=[{rejected}] "
