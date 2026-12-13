@@ -17,6 +17,7 @@ from uniover_agent.adapters.tv_roku import (
     roku_call,
     roku_identity,
 )
+from uniover_agent.core.tv.locator import TvIdentity
 from uniover_agent.core.tv.session import TvSessionError
 from uniover_agent.ports import TvNotPaired, TvUnreachable
 
@@ -92,7 +93,7 @@ def ecp() -> Iterator[FakeEcp]:
 
 
 async def test_connect_reads_identity_model_and_active_app(ecp: FakeEcp) -> None:
-    identities = []
+    identities: list[TvIdentity] = []
     apps: list[str] = []
     driver = ecp.driver(on_identity=identities.append)
     driver.on_app(apps.append)
