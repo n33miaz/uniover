@@ -4,13 +4,11 @@ name: Deploy
 # - Só publica o merge de release: o push segue apenas quando o assunto do commit de head é exatamente
 #   `chore: release x.y.z` (job gate, regra em .github/scripts/release-gate.sh, testada no CI do PR). Os outros merges
 #   param no gate, com a execução verde, sem migrar nem notificar. O workflow_dispatch passa sempre pelo gate.
-# - O modo vem da variável de repositório DEPLOY_MODE (padrão `release`, o comportamento acima). Em `continuous`,
-#   todo push na branch de produção publica a web e a API como pré-versão `X.Y.Z-dev.<número da execução>`: o job
-#   version espera o check ci-ok do commit terminar verde (.github/scripts/wait-for-ci.sh), migrate e deploy o
-#   conferem de novo logo antes de mexer na produção (uma reexecução parcial reaproveita a saída de version), as
-#   migrations continuam antes do código novo e a fila da produção é a mesma (nunca cancela). Release, launcher, manifesto assinado do
-#   agente, publish e web-assets seguem exclusivos do commit de release (ou da execução manual com versão nova):
-#   a atualização dos agentes e o "latest" só mudam em releases.
+# - O modo vem da variável de repositório DEPLOY_MODE (padrão `release`, o comportamento acima). Em `continuous`, todo push
+#   na branch de produção publica a web e a API como pré-versão `X.Y.Z-dev.<execução>`: version espera o ci-ok do commit
+#   (.github/scripts/wait-for-ci.sh), migrate e deploy o reconferem antes de mexer na produção, as migrations seguem antes do
+#   código novo e a fila é a mesma (nunca cancela). Release, launcher, manifesto do agente, publish e web-assets seguem
+#   exclusivos do commit de release (ou da execução manual com versão nova): agentes e "latest" só mudam em releases.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
 #   renomear coluna só em duas etapas, depois que nenhum código a usa.
@@ -70,11 +68,9 @@ env:
   APP_URL: ${{ vars.APP_URL || 'https://uniover.onrender.com' }}
 
 jobs:
-  # Primeiro job: o push só segue se o commit de head é um release (`chore: release x.y.z`) ou se o modo de deploy é
-  # `continuous`; o workflow_dispatch segue sempre. Todo o resto depende dele pelo channel. A mensagem do commit entra
-  # por variável de ambiente, nunca interpolada no script. Não decide versão: isso continua no job version, a segunda
-  # rede. A saída release_commit separa a publicação de release (assunto exato ou execução manual) da pré-versão dev
-  # do modo contínuo.
+  # Primeiro job: o push só segue se o head é um release (`chore: release x.y.z`) ou se o modo é `continuous`; o
+  # workflow_dispatch segue sempre. A mensagem entra por variável de ambiente, nunca interpolada. Não decide versão (job
+  # version, a segunda rede); release_commit separa a publicação de release da pré-versão dev do modo contínuo.
   gate:
     name: gate
     runs-on: ubuntu-latest
@@ -120,9 +116,8 @@ jobs:
   # aponta para este mesmo commit: redeploy) e igual ao que o package.json, o lock, o agente e a API repetem. Roda antes
   # das migrations: um deploy barrado aqui não mexe no banco. A versão é preparada no PR com
   # `node scripts/release-version.mjs --prepare patch|minor|major`.
-  # No modo contínuo, um push comum (release_commit=false) não exige versão nova: ele publica como pré-versão
-  # `X.Y.Z-dev.<número da execução>`, depois que o check ci-ok do commit termina verde (wait-for-ci.sh); vermelho ou
-  # fora do prazo, a execução falha e o notify avisa. Um push de release segue o caminho normal, com --verify.
+  # No modo contínuo, um push comum (release_commit=false) publica como `X.Y.Z-dev.<execução>` depois do ci-ok verde
+  # (wait-for-ci.sh; vermelho ou fora do prazo, falha e o notify avisa). Um push de release segue com --verify.
   version:
     name: version
     needs: [channel, gate]
@@ -137,6 +132,8 @@ jobs:
       publish: ${{ steps.new.outputs.publish }}
       version: ${{ steps.new.outputs.version }}
       kind: ${{ steps.new.outputs.kind }}
+      # Whether this push waited for a green CI. A partial re-run reuses it, so the re-checks follow it, not the mode now.
+      ci_required: ${{ steps.ci.conclusion == 'success' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -192,12 +189,11 @@ jobs:
       - name: Conferir a versão da publicação
         if: steps.new.outputs.publish == 'true' && steps.new.outputs.kind == 'release'
         run: node scripts/release-version.mjs --verify
-      # Deploy contínuo: nada de migrar ou publicar com o CI vermelho, em qualquer caminho que publica (push comum, commit
-      # `chore: release` ou execução manual). O push dispara o CI e o Deploy ao mesmo tempo; este passo só deixa o job
-      # terminar quando o ci-ok da execução de push do ci.yml, nesta branch e neste commit, termina verde: um ci-ok de
-      # pull request no mesmo commit não vale. Como `migrate` depende deste job, nada mexe no banco antes. No modo release
-      # o passo é pulado e o fluxo segue como sempre.
+      # Deploy contínuo: nada migra nem publica com o CI vermelho, em qualquer caminho (push comum, release ou manual). O
+      # passo espera o ci-ok da execução de push do ci.yml neste commit (um ci-ok de pull request não vale); migrate
+      # depende deste job. No modo release o passo é pulado e o fluxo segue como sempre.
       - name: Esperar o ci-ok do commit (deploy contínuo)
+        id: ci
         if: steps.new.outputs.publish == 'true' && (vars.DEPLOY_MODE || 'release') == 'continuous'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -247,10 +243,10 @@ jobs:
       - name: Gerar os bundles de migration
         working-directory: apps/api
         run: bash scripts/build-bundles.sh
-      # "Re-run failed jobs" reuses the outputs of the version job, and with them its CI approval, even after a newer CI
-      # attempt on this commit turned red. So the step right before the database changes asks again (continuous mode only).
+      # "Re-run failed jobs" reuses the CI approval of version even if a newer CI attempt turned red, so this asks again
+      # when this push required CI (ci_required, recorded by version, whatever DEPLOY_MODE says now) or in continuous mode.
       - name: Reconferir o ci-ok do commit antes de migrar (deploy contínuo)
-        if: (vars.DEPLOY_MODE || 'release') == 'continuous'
+        if: needs.version.outputs.ci_required == 'true' || (vars.DEPLOY_MODE || 'release') == 'continuous'
         env:
           GH_TOKEN: ${{ github.token }}
           TIMEOUT_MINUTES: 10
@@ -411,7 +407,7 @@ jobs:
 
   deploy:
     name: deploy
-    needs: migrate
+    needs: [migrate, version]
     runs-on: ubuntu-latest
     # Continuous mode checks the CI again before the hook (up to 10 min): 30 min of work plus that wait.
     timeout-minutes: 40
@@ -424,12 +420,12 @@ jobs:
     steps:
       # Same as in migrate: a re-run of this job alone must not publish a commit whose latest CI attempt is red.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: (vars.DEPLOY_MODE || 'release') == 'continuous'
+        if: needs.version.outputs.ci_required == 'true' || (vars.DEPLOY_MODE || 'release') == 'continuous'
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
       - name: Reconferir o ci-ok do commit antes do hook (deploy contínuo)
-        if: (vars.DEPLOY_MODE || 'release') == 'continuous'
+        if: needs.version.outputs.ci_required == 'true' || (vars.DEPLOY_MODE || 'release') == 'continuous'
         env:
           GH_TOKEN: ${{ github.token }}
           TIMEOUT_MINUTES: 10
@@ -794,11 +790,10 @@ jobs:
   # A failure of gate, version, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher or web-assets opens
   # the issue (or comments on the one already open, without duplicating it); the first publication in which all of them
   # succeed comments on it and closes it. Runs cancelled or skipped for another reason leave the issue alone. It runs only
-  # on the production branch (the channel one) and, as it depends on channel, only when the gate let the run proceed; in
-  # release mode a common merge never gets here, and in continuous mode its dev deploy closes the issue once
-  # version/migrate/deploy/dast succeed (the release chain is skipped on purpose and does not count). It is the only job
-  # with permission on issues: no checkout, no secrets and no third-party action; the issue text carries only job names,
-  # the commit, the deployed version and the run link.
+  # on the production branch (the channel one) and, as it depends on channel, only when the gate let the run proceed; a
+  # common merge never gets here in release mode, and a continuous deploy closes it once version/migrate/deploy/dast
+  # succeed. It is the only job with permission on issues: no checkout, no secrets and no third-party action; the issue
+  # text carries only job names, the commit, the deployed version and the run link.
   # Every opening and every failure comment mentions the owner (repository variable ALERT_MENTION or, without it, the
   # repository owner): the mention is what makes GitHub send a notification and an e-mail. A failure of gate or channel
   # itself also notifies.
@@ -857,9 +852,8 @@ jobs:
             [ "$result" = "success" ] && succeeded=$((succeeded + 1))
           done
           # alert-clearable:begin
-          # A issue lista os jobs que falharam ("failed in job(s): a b."). Só pode ser fechada quando cada um deles
-          # terminou com success nesta execução: um deploy contínuo, que nem roda a assinatura do manifesto, não prova
-          # que o problema que a abriu acabou. Sem lista (título antigo), vale a regra de antes.
+          # A issue lista os jobs que falharam ("failed in job(s): a b."); fecha só quando cada um terminou com success
+          # nesta execução (um deploy contínuo nem assina o manifesto). Sem lista (título antigo), vale a regra de antes.
           alert_clearable() {
             local text="$1" pending="" job pair
             shift
@@ -876,9 +870,8 @@ jobs:
               return 1
             fi
           }
-          # Reads the issue and decides. A failed read or an unreadable answer keeps the alert open (fail closed). Only the
-          # body and comments written by this workflow (github-actions) count as failure records: a person quoting an
-          # old record must not keep the issue open forever.
+          # A failed read or an unreadable answer keeps the alert open (fail closed). Only the body and comments written by
+          # this workflow (github-actions) count as failure records: a person quoting an old record cannot block closing.
           alert_can_close() {
             local number="$1" issue text
             shift

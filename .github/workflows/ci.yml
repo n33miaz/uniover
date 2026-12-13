@@ -151,8 +151,8 @@ jobs:
         run: bash .github/scripts/alert-clearable.test.sh
       - name: Testar a versão da publicação
         run: bash .github/scripts/deploy-version.test.sh
-      - name: Testar a retenção do build no ar
-        run: node --test .github/scripts/retain-live-assets.test.mjs
+      - name: Testar a retenção do build no ar e a reconferência do CI
+        run: node --test .github/scripts/retain-live-assets.test.mjs .github/scripts/deploy-workflow.test.mjs
       - name: Testar a publicação do Release
         run: bash .github/scripts/release-publish.test.sh
       - name: Testar a seleção de partes da API
