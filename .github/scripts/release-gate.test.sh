@@ -26,17 +26,18 @@ queue_of() {
 # The mode goes to the gate as given: '' sets DEPLOY_MODE empty and <unset> removes it, so the gate's own fallback is tested.
 check() {
   local expected="$1" expected_commit="$2" event="$3" message="$4" label="$5" mode="${6-release}" output actual actual_commit
-  local mode_env=(DEPLOY_MODE="$mode")
+  local mode_env=(DEPLOY_MODE="$mode") status=0
   [ "$mode" = '<unset>' ] && mode_env=(-u DEPLOY_MODE)
   total=$((total + 1))
   output="$(env -u GITHUB_OUTPUT "${mode_env[@]}" EVENT_NAME="$event" HEAD_MESSAGE="$message" \
-    PRODUCTION_QUEUE="$(queue_of "$message" "${mode/<unset>/}")" bash "$gate" 2> /dev/null)" || true
+    PRODUCTION_QUEUE="$(queue_of "$message" "${mode/<unset>/}")" bash "$gate" 2> /dev/null)" || status=$?
   actual="$(printf '%s\n' "$output" | sed -n 's/^publish=//p' | tail -n1)"
   actual_commit="$(printf '%s\n' "$output" | sed -n 's/^release_commit=//p' | tail -n1)"
-  if [ "$actual" = "$expected" ] && [ "$actual_commit" = "$expected_commit" ]; then
+  # The workflow fails the job on a non-zero exit, so a right answer with an error is still a failure.
+  if [ "$status" -eq 0 ] && [ "$actual" = "$expected" ] && [ "$actual_commit" = "$expected_commit" ]; then
     echo "ok   - $label"
   else
-    echo "FAIL - $label: esperado publish=$expected release_commit=$expected_commit, veio publish=${actual:-<vazio>} release_commit=${actual_commit:-<vazio>}"
+    echo "FAIL - $label: esperado publish=$expected release_commit=$expected_commit, veio publish=${actual:-<vazio>} release_commit=${actual_commit:-<vazio>} (exit $status)"
     failures=$((failures + 1))
   fi
 }
