@@ -327,6 +327,12 @@ class BrokerLimits:
     captures_burst: float = 30.0
 
 
+# Onde o ajudante age (tela de bloqueio, UAC, Ctrl+Alt+Del); qualquer outro desktop é recusado.
+SECURE_DESKTOPS: Final = frozenset({"winlogon"})
+ERROR_OTHER_DESKTOP: Final = "other_desktop"
+MAX_AUDIT_DESKTOPS: Final = 16
+
+
 # ---------------------------------------------------------------------------------------------
 # O ajudante: um pedido de cada vez, por conexão
 # ---------------------------------------------------------------------------------------------
@@ -356,12 +362,13 @@ class BrokerSession:
     `capture` só agem quando o desktop de entrada não é o do usuário (no desktop do usuário o agente
     dele envia e captura sozinho; o ajudante, como SYSTEM, nunca age ali)."""
 
-    secret: bytes
+    secret: bytes = field(repr=False)
     desktop: DesktopPort
     audit: AuditCounters
     events: RateLimiter
     captures: RateLimiter
     authenticated: bool = False
+    secure_desktops: frozenset[str] = SECURE_DESKTOPS
 
     def handle(  # noqa: PLR0911 - uma resposta por pedido
         self, header: Mapping[str, Any]
@@ -370,73 +377,71 @@ class BrokerSession:
         try:
             request = parse_request(header)
         except ProtocolError:
-            self.audit.reject(ERROR_PROTOCOL)
-            return {"ok": False, "error": ERROR_PROTOCOL}, b"", False
+            return self._refuse(ERROR_PROTOCOL, keep=False)
         if not self.authenticated:
             return self._hello(request)
         if isinstance(request, Hello):
-            self.audit.reject(ERROR_PROTOCOL)
-            return {"ok": False, "error": ERROR_PROTOCOL}, b"", False
-        name = self.desktop.current()
-        if name is None:
-            self.audit.reject(ERROR_NO_DESKTOP)
-            return {"ok": False, "error": ERROR_NO_DESKTOP}, b"", True
-        self.audit.desktops.add(name.lower())
+            return self._refuse(ERROR_PROTOCOL, keep=False)
+        try:
+            name = self.desktop.current()
+        except Exception:
+            return self._refuse(ERROR_FAILED)
+        if not name:
+            return self._refuse(ERROR_NO_DESKTOP)
+        desktop = name.lower()
+        if len(self.audit.desktops) < MAX_AUDIT_DESKTOPS:
+            self.audit.desktops.add(desktop)
         if isinstance(request, StateRequest):
-            return {"ok": True, "desktop": name.lower()}, b"", True
-        if name.lower() == USER_DESKTOP:
-            self.audit.reject(ERROR_USER_DESKTOP)
-            return {"ok": False, "error": ERROR_USER_DESKTOP}, b"", True
+            return {"ok": True, "desktop": desktop}, b"", True
+        if desktop not in self.secure_desktops:  # lista de permitidos: nunca age em outro
+            refusal = ERROR_USER_DESKTOP if desktop == USER_DESKTOP else ERROR_OTHER_DESKTOP
+            return self._refuse(refusal)
         if isinstance(request, InputRequest):
             return self._input(request)
         if isinstance(request, CaptureRequest):
             return self._capture(request)
         return {"ok": False, "error": ERROR_PROTOCOL}, b"", False
 
+    def _refuse(self, error: str, *, keep: bool = True) -> tuple[dict[str, Any], bytes, bool]:
+        self.audit.reject(error)
+        return {"ok": False, "error": error}, b"", keep
+
     def _hello(self, request: Request) -> tuple[dict[str, Any], bytes, bool]:
         if not isinstance(request, Hello):
-            self.audit.reject(ERROR_AUTH)
-            return {"ok": False, "error": ERROR_AUTH}, b"", False
+            return self._refuse(ERROR_AUTH, keep=False)
         if request.version != PROTOCOL_VERSION:
             self.audit.reject(ERROR_VERSION)
             return {"ok": False, "error": ERROR_VERSION, "v": PROTOCOL_VERSION}, b"", False
         if not hmac.compare_digest(request.secret, self.secret):
-            self.audit.reject(ERROR_AUTH)
-            return {"ok": False, "error": ERROR_AUTH}, b"", False
+            return self._refuse(ERROR_AUTH, keep=False)
         self.authenticated = True
         return {"ok": True, "v": PROTOCOL_VERSION}, b"", True
 
     def _input(self, request: InputRequest) -> tuple[dict[str, Any], bytes, bool]:
         if not self.events.take(len(request.events)):
-            self.audit.reject(ERROR_RATE)
-            return {"ok": False, "error": ERROR_RATE}, b"", True
+            return self._refuse(ERROR_RATE)
         try:
             sent = self.desktop.send(request.events)
         except UserDesktopError:
-            self.audit.reject(ERROR_USER_DESKTOP)
-            return {"ok": False, "error": ERROR_USER_DESKTOP}, b"", True
+            return self._refuse(ERROR_USER_DESKTOP)
         except Exception:
-            self.audit.reject(ERROR_FAILED)
-            return {"ok": False, "error": ERROR_FAILED}, b"", True
+            return self._refuse(ERROR_FAILED)
         self.audit.input_batches += 1
         self.audit.input_events += sent
         return {"ok": True, "sent": sent}, b"", True
 
     def _capture(self, request: CaptureRequest) -> tuple[dict[str, Any], bytes, bool]:
         if not self.captures.take():
-            self.audit.reject(ERROR_RATE)
-            return {"ok": False, "error": ERROR_RATE}, b"", True
+            return self._refuse(ERROR_RATE)
         try:
             width, height, pixels = self.desktop.grab(request)
         except UserDesktopError:
-            self.audit.reject(ERROR_USER_DESKTOP)
-            return {"ok": False, "error": ERROR_USER_DESKTOP}, b"", True
+            return self._refuse(ERROR_USER_DESKTOP)
         except Exception:
-            self.audit.reject(ERROR_FAILED)
-            return {"ok": False, "error": ERROR_FAILED}, b"", True
-        if len(pixels) != width * height * 3 or len(pixels) > MAX_BODY_BYTES:
-            self.audit.reject(ERROR_FAILED)
-            return {"ok": False, "error": ERROR_FAILED}, b"", True
+            return self._refuse(ERROR_FAILED)
+        sides_ok = 0 < width <= MAX_CAPTURE_SIDE and 0 < height <= MAX_CAPTURE_SIDE
+        if not sides_ok or len(pixels) != width * height * 3 or len(pixels) > MAX_BODY_BYTES:
+            return self._refuse(ERROR_FAILED)
         self.audit.captures += 1
         return {"ok": True, "w": width, "h": height}, pixels, True
 
@@ -475,26 +480,29 @@ class DesktopTracker:
         handle = self.api.open_input()
         if handle is None:
             return None
-        name = self.api.name(handle)
-        if name is None:
-            self.api.close(handle)
-            return None
-        if self._handle is not None and name == self._name:
-            self.api.close(handle)
-            return name
-        if not self.api.set_thread(handle):
-            self.api.close(handle)
-            return None
-        if self._handle is not None:
-            self.api.close(self._handle)
-        self._handle, self._name = handle, name
-        self.switches += 1
+        previous = self._handle
+        try:
+            name = self.api.name(handle)
+            if not name:
+                return None
+            if previous is not None and name == self._name:
+                return name
+            if not self.api.set_thread(handle):
+                return None
+            # A thread já está no novo desktop: o estado passa a ele antes de fechar o antigo.
+            self._handle, self._name, handle = handle, name, None
+            self.switches += 1
+        finally:
+            if handle is not None:
+                self.api.close(handle)
+        if previous is not None:
+            self.api.close(previous)
         return name
 
     def release(self) -> None:
-        if self._handle is not None:
-            self.api.close(self._handle)
-            self._handle, self._name = None, None
+        handle, self._handle, self._name = self._handle, None, None
+        if handle is not None:
+            self.api.close(handle)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -595,9 +603,9 @@ def peer_refusal(
     A ACL do pipe já barra outros usuários; aqui o ajudante confere de novo pelo processo do outro
     lado: o mesmo usuário, a mesma sessão e integridade média ou acima (um processo de integridade
     baixa ou de AppContainer do mesmo usuário não usa a ponte)."""
-    if client_session != session:
+    if session == NO_SESSION or client_session != session:
         return "outra sessão"
-    if client_sid is None or client_sid != user_sid:
+    if not user_sid or client_sid != user_sid:
         return "outro usuário"
     if client_integrity is None or client_integrity < INTEGRITY_MEDIUM:
         return "integridade baixa"
