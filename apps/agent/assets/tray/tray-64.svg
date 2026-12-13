@@ -1,22 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
 <!-- Desenho mestre (32 px ou mais): o selo oficial do UniOver — quadrado arredondado na cor do estado com a marca em
-     branco (ponto e uma onda por lado) e o selo de atenção no canto inferior direito. É a mesma geometria de
-     core-small.svg do app web na escala de 1/8 (512 -> 64, canto 112 -> 14), sem o disco redondo de antes: o ícone da
-     bandeja é igual ao da tela de entrar. A cor do fundo (#1F8A4C, "conectado") e o grupo "attention" são trocados por
-     tools/build_tray_icons.mjs. -->
+     branco (ponto e uma onda por lado). É a mesma geometria de core-small.svg do app web na escala de 1/8 (512 -> 64,
+     canto 112 -> 14): o ícone da bandeja é igual ao da tela de entrar.
+     A cor do fundo (#1F8A4C, "conectado") é trocada por tools/build_tray_icons.mjs, que também abre o recorte e
+     desenha as setas de "atualizando". -->
   <rect width="64" height="64" rx="14" fill="#1F8A4C"/>
   <g fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round">
     <circle cx="32" cy="32" r="8.75" fill="#FFFFFF" stroke="none"/>
     <path d="M45.26 18.74A18.75 18.75 0 0 1 45.26 45.26"/>
     <path d="M18.74 18.74A18.75 18.75 0 0 0 18.74 45.26"/>
-  </g>
-<!-- O anel do selo tem a cor do fundo e é cortado por ele (clipPath): sobre a marca abre um vão, como um recorte, em vez
-     de um anel branco que se juntaria à onda e viraria um gancho; fora do selo não há anel. -->
-  <clipPath id="badge"><rect width="64" height="64" rx="14"/></clipPath>
-  <g id="attention">
-    <circle cx="47" cy="47" r="12" fill="#1F8A4C" clip-path="url(#badge)"/>
-    <circle cx="47" cy="47" r="9.6" fill="#FF5C45"/>
-    <rect x="45.3" y="39.6" width="3.4" height="9" rx="1.7" fill="#FFFFFF"/>
-    <circle cx="47" cy="52.6" r="1.9" fill="#FFFFFF"/>
   </g>
 </svg>

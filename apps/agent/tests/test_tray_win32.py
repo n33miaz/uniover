@@ -64,7 +64,7 @@ def test_the_icon_takes_the_exact_size_instead_of_the_default_32() -> None:
     from uniover_agent.adapters.tray import SharpIcon  # noqa: PLC0415
 
     icon = SharpIcon("teste", Image.new("RGBA", (16, 16)))
-    icon.ico_file = assets_dir() / "error-attention.ico"
+    icon.ico_file = assets_dir() / "error.ico"
     icon.icon_size = 24
 
     icon._assert_icon_handle()

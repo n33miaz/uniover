@@ -1,6 +1,5 @@
-"""Os `.ico` da bandeja: oito tamanhos por estado e quadros próprios para 16, 20 e 24 px."""
+"""Os `.ico` da bandeja: duas cores, as voltas de "atualizando" e quadros próprios em 16, 20, 24."""
 
-import math
 import struct
 import sys
 from datetime import UTC, datetime, timedelta
@@ -11,17 +10,19 @@ import pytest
 from PIL import Image
 
 from uniover_agent.adapters.tray_assets import assets_dir, frame
-from uniover_agent.core.tray_model import TrayInputs, view_of
+from uniover_agent.core.tray_model import (
+    TrayInputs,
+    fade_in_files,
+    fade_out_files,
+    spin_files,
+    view_of,
+)
 
 SIZES = {16, 20, 24, 32, 40, 48, 64, 256}
 STATES = {
     "connected": (0x1F, 0x8A, 0x4C),
-    "reconnecting": (0xC2, 0x6A, 0x00),
     "error": (0xB7, 0x1C, 0x1C),
-    "updating": (0x1F, 0x6F, 0xD1),
-    "viewing": (0x7B, 0x2F, 0xBE),
 }
-SEAL = (0xFF, 0x5C, 0x45)
 WHITE = (255, 255, 255)
 
 
@@ -56,12 +57,20 @@ def alpha(image: Image.Image, x: int, y: int) -> int:
     return pixel[3]
 
 
-@pytest.mark.parametrize("state", STATES)
-@pytest.mark.parametrize("seal", [False, True])
-def test_every_state_has_all_eight_sizes(state: str, seal: bool) -> None:
-    name = f"{state}-attention" if seal else state
+SPIN = [f"updating-{step:02d}" for step in range(12)]
+FADE = [f"updating-fade-{step}" for step in (1, 2, 3)]
 
+
+@pytest.mark.parametrize("name", [*STATES, *SPIN, *FADE])
+def test_every_icon_has_all_eight_sizes(name: str) -> None:
     assert set(frames(assets_dir() / f"{name}.ico")) == SIZES
+
+
+def test_the_retired_states_and_the_seal_have_no_icon_left() -> None:
+    names = {path.name for path in assets_dir().glob("*.ico")}
+
+    assert not {n for n in names if "attention" in n or n.startswith(("viewing", "reconnecting"))}
+    assert names == {f"{n}.ico" for n in [*STATES, *SPIN, *FADE]}
 
 
 @pytest.mark.parametrize("state", STATES)
@@ -106,27 +115,51 @@ def test_the_small_frames_are_drawn_on_the_pixel_grid() -> None:
             assert rgb(connected[size], column, size // 2) == WHITE, (size, column)
 
 
-def test_the_seal_sits_in_the_lower_right_corner_and_overlaps_the_disc() -> None:
-    plain = frames(assets_dir() / "connected.ico")
-    sealed = frames(assets_dir() / "connected-attention.ico")
+def hole(image: Image.Image) -> tuple[int, int]:
+    """Centro do recorte: o pixel do canto inferior esquerdo que ficou transparente."""
+    side = image.size[0]
+    return (round(side * 0.27), round(side * 0.73))
 
-    for size in (16, 20, 24):
-        # Centro do selo: perto do canto inferior direito, mas dentro do quadro.
-        x = y = round(size * 0.78)
-        assert rgb(sealed[size], x, y) == SEAL, size
-        assert rgb(plain[size], x, y) != SEAL, size
-        # O selo avança sobre a borda do disco (mais da metade dele, em 16 px, ainda é disco):
-        # o ponto mais afastado do centro do disco passa do raio.
-        lower_right = max(
-            (x, y)
-            for x in range(size)
-            for y in range(size)
-            if rgb(sealed[size], x, y) == SEAL and alpha(sealed[size], x, y) == 255
-        )
-        reach = math.hypot(lower_right[0] + 0.5 - size / 2, lower_right[1] + 0.5 - size / 2)
-        assert reach > size / 2 - 1.5, size
-        # E não está colado: o lado esquerdo do disco continua só com a cor do estado.
-        assert rgb(sealed[size], size // 12 + 1, size // 2) == STATES["connected"], size
+
+@pytest.mark.parametrize("name", SPIN)
+def test_while_updating_a_hole_shows_the_background_at_the_lower_left(name: str) -> None:
+    for size, image in frames(assets_dir() / f"{name}.ico").items():
+        # A caixa do recorte (25/64 do lado) fica boa parte vazia: o fundo aparece entre as setas.
+        left, top = round(size * 4.5 / 64), round(size * 34.5 / 64)
+        edge = round(size * 29.5 / 64)
+        box = [(x, y) for x in range(left, edge) for y in range(top, edge)]
+        empty = sum(1 for x, y in box if alpha(image, x, y) < 64)
+        assert empty >= 0.25 * len(box), (name, size, empty, len(box))
+        # O canto oposto continua selo cheio e verde.
+        assert alpha(image, size - size // 6, size - size // 6) == 255, (name, size)
+        assert rgb(image, size - size // 6, size - size // 6) == STATES["connected"], (name, size)
+
+
+@pytest.mark.parametrize("name", ["connected", "error"])
+def test_the_resting_icons_have_no_hole(name: str) -> None:
+    for size, image in frames(assets_dir() / f"{name}.ico").items():
+        x, y = hole(image)
+        assert alpha(image, x, y) == 255, (name, size)
+
+
+def test_the_two_arrows_turn_between_frames() -> None:
+    first = frames(assets_dir() / "updating-00.ico")[256].tobytes()
+    quarter = frames(assets_dir() / "updating-03.ico")[256].tobytes()
+    half = frames(assets_dir() / "updating-06.ico")[256].tobytes()
+
+    assert first != quarter != half
+    # Meia volta não repete o quadro inicial: as pontas das setas mudam de lugar na grade.
+    assert first != half
+
+
+def test_the_cutout_opens_gradually() -> None:
+    def transparent(name: str) -> int:
+        histogram = frames(assets_dir() / f"{name}.ico")[256].getchannel("A").histogram()
+        return histogram[0]
+
+    counts = [transparent(n) for n in ("connected", *FADE, "updating-00")]
+    assert counts == sorted(counts)
+    assert len(set(counts)) == len(counts)
 
 
 def test_every_icon_the_tray_can_ask_for_exists() -> None:
@@ -149,8 +182,9 @@ def test_every_icon_the_tray_can_ask_for_exists() -> None:
         view_of(TrayInputs(now=now, screen_session="a" * 32, update_outcome=outcome)).icon_file
         for outcome in ("not_checked", "failed")
     }
+    names |= {*spin_files(), *fade_in_files(), *fade_out_files()}
 
-    assert {"viewing.ico", "viewing-attention.ico"} <= names
+    assert {"connected.ico", "error.ico", "updating-00.ico"} <= names
     assert all((assets_dir() / name).is_file() for name in names), names
 
 
@@ -180,4 +214,4 @@ def test_the_image_handed_to_pystray_is_the_frame_closest_to_the_tray_size() -> 
     assert frame(folder / "connected.ico", 16).size == (16, 16)
     assert frame(folder / "connected.ico", 24).size == (24, 24)
     assert frame(folder / "connected.ico", 22).size in {(20, 20), (24, 24)}
-    assert frame(folder / "error-attention.ico", 1000).size == (256, 256)
+    assert frame(folder / "error.ico", 1000).size == (256, 256)

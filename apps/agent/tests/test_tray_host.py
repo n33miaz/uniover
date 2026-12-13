@@ -49,7 +49,7 @@ def test_host_state_keeps_the_menu_model_and_attention(tmp_path: Path) -> None:
     data = json.loads(state.read_text(encoding="utf-8"))
     assert data["status"] == "Sem conexão · Atenção"
     assert data["code"] == "error"
-    assert data["icon"].endswith("error-attention.ico")
+    assert data["icon"].endswith("error.ico")
     # Ninguém vendo a tela: o host esconde o item de parar.
     assert data["viewing"] is None
     assert [item["action"] for item in data["menu"] if item] == [
@@ -125,7 +125,7 @@ def test_host_state_tells_the_script_which_viewing_the_stop_item_ends(tmp_path: 
     data = json.loads(state.read_text(encoding="utf-8"))
     assert (data["code"], data["status"]) == ("viewing", "Tela sendo vista")
     assert data["viewing"] == "a" * 32
-    assert data["icon"].endswith("viewing.ico")
+    assert data["icon"].endswith("connected.ico")
     assert data["menu"][0] == {"action": "stop_screen", "label": "Parar de mostrar a tela"}
 
 

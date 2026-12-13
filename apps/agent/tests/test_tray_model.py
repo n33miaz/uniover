@@ -1,4 +1,4 @@
-"""O que o ícone da bandeja mostra: a cor segue a conexão, o selo segue a atualização."""
+"""O que o ícone da bandeja mostra: verde ou vermelho pela conexão, setas girando ao atualizar."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -11,11 +11,15 @@ from uniover_agent.core.tray_model import (
     MENU,
     NET_PROBLEM_AFTER,
     RECONNECT_GRACE,
+    SPIN_FRAMES,
     TrayInputs,
     decide_state,
+    fade_in_files,
+    fade_out_files,
     menu_for,
     needs_attention,
     should_notify_update_failure,
+    spin_files,
     status_summary,
     view_of,
 )
@@ -43,7 +47,7 @@ def test_viewing_the_screen_has_its_own_state_icon_and_tooltip() -> None:
     view = view_of(current)
 
     assert (view.state, view.attention, view.screen_session) == ("viewing", False, VIEWING)
-    assert view.icon_file == "viewing.ico"
+    assert view.icon_file == "connected.ico"
     assert view.status_text == "Tela sendo vista"
     assert view.title == "UniOver: um aparelho está vendo a tela"
     assert len(view.title) <= 63  # o host corta a legenda em 63 caracteres
@@ -160,13 +164,13 @@ def test_nothing_hides_that_the_screen_is_being_seen(changes: dict[str, object])
     view = view_of(inputs(screen_session=VIEWING, **changes))
 
     assert (view.state, view.problem, view.hint) == ("viewing", None, "")
-    assert view.icon_file == "viewing.ico"
+    assert view.icon_file == "connected.ico"
 
 
-def test_viewing_with_a_failed_update_keeps_the_seal() -> None:
+def test_viewing_with_a_failed_update_draws_no_seal() -> None:
     view = view_of(inputs(screen_session=VIEWING, update_outcome="failed", update_checked_at=NOW))
 
-    assert view.icon_file == "viewing-attention.ico"
+    assert view.icon_file == "connected.ico"
     assert view.title == "UniOver: um aparelho está vendo a tela"
 
 
@@ -225,11 +229,11 @@ def test_the_seal_follows_the_update_outcome(outcome: str, attention: bool) -> N
     assert needs_attention(inputs(update_outcome=outcome)) is attention
 
 
-def test_a_connected_agent_with_a_failed_update_stays_green_with_the_seal() -> None:
+def test_a_connected_agent_with_a_failed_update_stays_green_and_says_so_in_the_tooltip() -> None:
     view = view_of(inputs(update_outcome="failed", update_checked_at=NOW))
 
     assert (view.state, view.attention) == ("connected", True)
-    assert view.icon_file == "connected-attention.ico"
+    assert view.icon_file == "connected.ico"
     assert "atenção" in view.title
     assert len(view.title) <= 127
 
@@ -242,15 +246,31 @@ def test_every_combination_names_an_icon_file() -> None:
         for o in ("not_checked", "failed", "updating")
     }
 
-    assert names == {
+    assert names == {"connected.ico", "error.ico", "updating-00.ico"}
+
+
+def test_reconnecting_is_drawn_red_like_an_error() -> None:
+    view = view_of(inputs(connected=False, since=NOW))
+
+    assert (view.state, view.icon_file) == ("reconnecting", "error.ico")
+
+
+def test_only_the_updating_state_spins() -> None:
+    assert view_of(inputs(update_outcome="updating", update_checked_at=NOW)).spinning
+    assert not view_of(inputs()).spinning
+    assert not view_of(inputs(connected=False, since=NOW)).spinning
+
+
+def test_the_spin_runs_a_full_turn_and_the_fade_closes_back_to_green() -> None:
+    assert len(spin_files()) == SPIN_FRAMES == 12
+    assert len(set(spin_files())) == SPIN_FRAMES
+    assert fade_out_files() == (
+        "updating-fade-3.ico",
+        "updating-fade-2.ico",
+        "updating-fade-1.ico",
         "connected.ico",
-        "connected-attention.ico",
-        "reconnecting.ico",
-        "reconnecting-attention.ico",
-        "error.ico",
-        "error-attention.ico",
-        "updating.ico",
-    }
+    )
+    assert fade_in_files()[0] == "updating-fade-1.ico"
 
 
 def test_the_menu_has_the_five_items_plus_update_now_in_order() -> None:
