@@ -1,0 +1,96 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  afterNextRender,
+  input,
+  output,
+  viewChild,
+} from '@angular/core';
+import {
+  closeDialog,
+  onDialogBackdropClick,
+  restoreDialogFocus,
+} from '../../../shared/ui/dialog-motion';
+import type { ScreenTip, ScreenTipIcon } from '../data/screen-tips';
+
+/** One drawing per gesture, in the same 24x24 stroke style as the other PC sheets. */
+export const SCREEN_TIP_ICONS: Readonly<Record<ScreenTipIcon, string>> = {
+  tap: 'M12 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M12 4v2M12 18v2M4 12h2M18 12h2',
+  double:
+    'M12 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M12 12m-6.5 0a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0',
+  hold: 'M12 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M12 4v3M8.5 5.5l1 1.5M15.5 5.5l-1 1.5',
+  drag: 'M7 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M11 12h9M16 8l4 4-4 4',
+  pinch: 'M4 4l6 6M4 4h4M4 4v4M20 20l-6-6M20 20h-4M20 20v-4',
+  scroll: 'M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4',
+  move: 'M5 3l14 8-6 2-3 6z',
+  keyboard: 'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',
+  full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+};
+
+/**
+ * The gestures sheet of the PC screen: rises from the bottom and lists, for the touch mode in use, what each finger
+ * gesture does on the PC. Read only: closes by the X, Esc or a tap outside.
+ */
+@Component({
+  selector: 'app-pc-screen-tips-sheet',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <dialog #dialog class="sheet" aria-labelledby="pc-screen-tips-title" (cancel)="dismiss($event)">
+      <header class="head">
+        <h2 id="pc-screen-tips-title" tabindex="-1" i18n="@@pc.screen.tips.title">Gestos</h2>
+        <button
+          type="button"
+          class="icon"
+          aria-label="Fechar"
+          i18n-aria-label="@@pc.screen.tips.close"
+          (click)="dismiss()"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path [attr.d]="'M6 6l12 12M18 6 6 18'" />
+          </svg>
+        </button>
+      </header>
+      <ul class="tips">
+        @for (tip of tips(); track tip.icon + tip.gesture; let index = $index) {
+          <li class="tip" [style.--i]="index">
+            <span class="glyph" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path [attr.d]="icons[tip.icon]" />
+              </svg>
+            </span>
+            <span class="gesture">{{ tip.gesture }}</span>
+            <span class="result">{{ tip.result }}</span>
+          </li>
+        }
+      </ul>
+    </dialog>
+  `,
+  styleUrls: ['./confirm-sheet.css', './shortcut-sheet.css', './screen-tips-sheet.css'],
+})
+export class ScreenTipsSheet {
+  readonly tips = input.required<readonly ScreenTip[]>();
+  readonly closed = output<void>();
+  protected readonly icons = SCREEN_TIP_ICONS;
+
+  private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private opener: Element | null = null;
+
+  constructor() {
+    afterNextRender(() => {
+      const dialog = this.dialog().nativeElement;
+      this.opener = document.activeElement;
+      dialog.showModal();
+      onDialogBackdropClick(dialog, () => this.dismiss());
+      dialog.querySelector<HTMLElement>('h2')?.focus();
+    });
+  }
+
+  /** Closes the sheet (Esc lands here too; the page takes it out of the DOM). */
+  protected dismiss(event?: Event): void {
+    event?.preventDefault();
+    closeDialog(this.dialog().nativeElement);
+    restoreDialogFocus(this.opener);
+    this.closed.emit();
+  }
+}

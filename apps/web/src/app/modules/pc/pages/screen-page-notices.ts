@@ -9,6 +9,15 @@ import {
 import type { ScreenViewState } from '../data/screen-viewer';
 import { refusalText } from './screen-page-helpers';
 
+/**
+ * The causes where the phone never reached the PC (no route between them): away from home this is what happens, so the
+ * notice says where the screen works.
+ */
+export const UNREACHABLE_CAUSES: ReadonlySet<DirectOpenCause> = new Set<DirectOpenCause>([
+  'open-timeout',
+  'connection-failed',
+]);
+
 /** Estado de que os avisos da tela dependem; cada item é lido na hora, sem cópia. */
 export interface ScreenNoticeSources {
   readonly phase: Signal<ScreenPhase>;
@@ -89,7 +98,10 @@ export class ScreenPageNotices {
       return null;
     }
     const headline = $localize`:@@pc.screen.direct-failed:Não foi possível abrir o canal direto com o PC.`;
-    return `${headline} ${directOpenDetail(cause)}`;
+    const text = `${headline} ${directOpenDetail(cause)}`;
+    return UNREACHABLE_CAUSES.has(cause)
+      ? `${text} ${$localize`:@@pc.screen.same-network:A tela só abre com o celular na mesma rede do PC.`}`
+      : text;
   }
 
   private failureText(cause: ScreenFailureCause | null): string {

@@ -172,7 +172,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     const tour = page.getByRole('complementary', { name: 'Como usar a tela do PC' });
     await expect(tour).toContainText('Seu computador já está conectado');
     await tour.getByRole('button', { name: 'Próximo' }).click();
-    await expect(tour).toContainText('Toque direto');
+    await expect(tour).toContainText('Em Gestos');
     await tour.getByRole('button', { name: 'Próximo' }).click();
     await expect(tour).toContainText('Cada conta e cada aparelho têm autorização própria');
     await tour.getByRole('button', { name: 'Entendi' }).click();
@@ -307,6 +307,33 @@ test.describe('tela do PC (/pc/tela)', () => {
       expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(true);
     });
   }
+
+  test('mostra os gestos da tela no modo em uso e tira a marca depois de vistos', async ({
+    page,
+  }) => {
+    await openPcScreen(page);
+    const tips = page.getByRole('button', { name: 'Gestos' });
+    await expect(tips).toHaveClass(/fresh/);
+
+    await tips.click();
+    const sheet = page.getByRole('dialog', { name: 'Gestos' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText('Dois toques')).toBeVisible();
+    await expect(sheet.getByText('Zoom e mover a imagem')).toBeVisible();
+    const axe = await new AxeBuilder({ page }).include('app-pc-screen-tips-sheet').analyze();
+    expect(criticalViolations(axe.violations)).toEqual([]);
+    await sheet.getByRole('button', { name: 'Fechar' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(tips).not.toHaveClass(/fresh/);
+
+    // No touchpad a folha troca para os gestos de touchpad.
+    await page.getByRole('button', { name: 'Toque direto' }).click();
+    await tips.click();
+    await expect(sheet.getByText('Arrastar um dedo')).toBeVisible();
+    await expect(sheet.getByText('Dois toques')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+  });
 
   test('abre a rota, injeta dois monitores e um quadro e exibe os controles', async ({ page }) => {
     await openPcScreen(page);
