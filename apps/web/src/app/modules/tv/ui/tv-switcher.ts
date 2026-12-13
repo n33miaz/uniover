@@ -8,9 +8,8 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { SessionState } from '../../../core/session/session-state';
-import { hiddenInfo, TV_CONNECT_ROUTE, TvHiddenInfo } from '../data/tv-hidden';
+import { controllableTv, hiddenInfo, TvHiddenInfo } from '../data/tv-hidden';
 import { tvHardware, tvShortName } from '../data/tv-name';
 import {
   deriveIndicator,
@@ -20,7 +19,8 @@ import {
   TvPhase,
 } from '../data/tv-status';
 import { TvStatus, TvStore } from '../data/tv-store';
-import { availableTv, TvLinkState, TvSummary } from '../data/tv-types';
+import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
+import { TvLinkState, TvSummary } from '../data/tv-types';
 import { StatusDot } from './status-dot';
 import { TvIcon } from './tv-icon';
 
@@ -41,13 +41,13 @@ const LINK_STATUS: Record<TvLinkState, TvStatus> = {
  * linha por TV disponível que a conta vê (a que está em uso fica sempre), com o nome curto em negrito, marca e modelo, o
  * nome padrão quando ele diz algo a mais e o estado; a que está em uso traz o visto e `aria-current`. As indisponíveis
  * não somem: ficam na seção recolhida "Ocultas (N)", cada uma com o motivo e o que fazer, e também podem ser escolhidas
- * (o controle mostra o estado dela). Escolher a mesma TV só fecha a folha. No fim, "Conectar nova TV": o administrador
- * abre o passo a passo (`add`); as outras contas vão ao guia de conectar. Ao abrir, a lista é renovada para os pontos
+ * (o controle mostra o estado dela). No fim, "Conectar nova TV": o administrador
+ * abre o passo a passo (`add`); as outras contas não veem o botão. Tocar na TV em uso abre o apelido dela. Ao abrir, a lista é renovada para os pontos
  * refletirem o agora.
  */
 @Component({
   selector: 'app-tv-switcher',
-  imports: [StatusDot, TvIcon, RouterLink],
+  imports: [StatusDot, TvIcon],
   host: { '(focusout)': 'onFocusOut($event)' },
   templateUrl: './tv-switcher.html',
   styleUrl: './tv-switcher.css',
@@ -56,19 +56,22 @@ export class TvSwitcher {
   private readonly store = inject(TvStore);
   private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly session = inject(SessionState);
+  protected readonly prefs = inject(TvPrefs);
+  protected readonly nameMax = TV_NAME_MAX;
+  /** O campo do apelido da TV em uso está aberto. */
+  protected readonly renaming = signal(false);
   private destroyed = false;
   protected readonly currentId = computed(() => this.store.selectedTv()?.id ?? null);
   protected readonly tvs = computed(() =>
-    (this.store.tvs() ?? []).filter((tv) => availableTv(tv) || tv.id === this.currentId()),
+    (this.store.tvs() ?? []).filter((tv) => controllableTv(tv) || tv.id === this.currentId()),
   );
   /** As TVs indisponíveis (menos a que está em uso, que fica na lista de cima). */
   protected readonly hidden = computed(() =>
-    (this.store.tvs() ?? []).filter((tv) => !availableTv(tv) && tv.id !== this.currentId()),
+    (this.store.tvs() ?? []).filter((tv) => !controllableTv(tv) && tv.id !== this.currentId()),
   );
   protected readonly hiddenOpen = signal(false);
   protected readonly hardware = tvHardware;
   protected readonly hiddenInfo = hiddenInfo;
-  protected readonly connectRoute = TV_CONNECT_ROUTE;
   /** O administrador conecta a TV nova sem sair do controle. */
   protected readonly owner = computed(() => this.session.role() === 'owner');
 
@@ -156,7 +159,7 @@ export class TvSwitcher {
     }
 
     // A seção sumiu (por exemplo, a última TV oculta voltou): vai para um controle que ficou.
-    (element ?? find('.ui-btn.add'))?.focus();
+    (element ?? find('.ui-btn.add') ?? find('button.ui-row'))?.focus();
   }
 
   protected label(tv: TvSummary): string {
@@ -178,17 +181,27 @@ export class TvSwitcher {
 
   /** O que aconteceu e o que fazer, para a TV em uso que não está disponível (nulo quando está tudo certo). */
   protected problem(tv: TvSummary): TvHiddenInfo | null {
-    return availableTv(tv) ? null : hiddenInfo(tv);
+    return controllableTv(tv) ? null : hiddenInfo(tv);
   }
 
-  /** Há TV com problema à vista (em uso ou oculta): as ações de corrigir aparecem. */
-  protected readonly needsFix = computed(
-    () => this.hidden().length > 0 || this.tvs().some((tv) => !availableTv(tv)),
-  );
+  /** Tocar na TV em uso abre o apelido logo abaixo dela; tocar em outra troca para ela. */
+  protected tap(tv: TvSummary): void {
+    if (tv.id !== this.currentId()) {
+      this.pick.emit(tv.id);
+      return;
+    }
+    this.renaming.update((open) => !open);
+  }
 
-  /** Renova a lista (o "Tentar de novo" ao lado do problema). */
-  protected retry(): void {
-    void this.store.refreshTvs();
+  /** Guarda o apelido (a conta só muda o dela; vazio volta ao nome padrão). */
+  protected rename(text: string): void {
+    this.prefs.set({ name: text });
+  }
+
+  protected resetName(field: HTMLInputElement): void {
+    this.prefs.set({ name: '' });
+    field.value = '';
+    field.focus();
   }
 
   /** O nome padrão só aparece quando acrescenta algo ao nome curto e à marca (`TCL 2`, ou a TV tem apelido). */

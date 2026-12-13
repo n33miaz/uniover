@@ -1,8 +1,8 @@
-import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SessionState } from '../../../core/session/session-state';
 import { hiddenInfo } from '../data/tv-hidden';
+import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
 import { linkLabel } from '../data/tv-status';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
@@ -56,11 +56,42 @@ describe('TvSwitcher', () => {
     expect(root.querySelector('app-status-dot svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('asks to switch to the TV that was touched, including the one already in use', () => {
+  it('asks to switch to the TV that was touched, and opens the nickname for the one in use', () => {
     mount();
     rows()[1].click();
     rows()[0].click();
-    expect(picked).toEqual(['amigo', 'casa']);
+    expect(picked).toEqual(['amigo']);
+    fixture.detectChanges();
+    expect(rows()[0].getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('#tv-switcher-name')).not.toBeNull();
+    rows()[0].click();
+    fixture.detectChanges();
+    expect(root.querySelector('#tv-switcher-name')).toBeNull();
+  });
+
+  it('saves the nickname typed under the TV in use and clears it back to the standard name', () => {
+    mount();
+    const prefs = TestBed.inject(TvPrefs);
+    rows()[0].click();
+    fixture.detectChanges();
+    const field = root.querySelector<HTMLInputElement>('#tv-switcher-name');
+    expect(field?.maxLength).toBe(TV_NAME_MAX);
+    field!.value = 'Sala';
+    field!.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(prefs.name()).toBe('Sala');
+    root.querySelector<HTMLButtonElement>('.rename-line button')?.click();
+    fixture.detectChanges();
+    expect(prefs.name()).toBe('');
+    expect(root.querySelector('.rename-line button')).toBeNull();
+  });
+
+  it('keeps an unavailable-looking TV in the main list when the link says the PC answered', () => {
+    mount();
+    store.tvs.set([CASA, { ...AMIGO, online: false, link: 'tv_off' }]);
+    fixture.detectChanges();
+    expect(titles()).toEqual(['Casa', 'Quarto']);
+    expect(root.querySelector('button.hid-toggle')).toBeNull();
   });
 
   it.each([
@@ -329,7 +360,7 @@ describe('TvSwitcher', () => {
       held.mockRestore();
       expect(toggle?.isConnected).toBe(true);
       expect(document.activeElement).not.toBe(toggle);
-      expect(document.activeElement?.matches('a.add')).toBe(true);
+      expect(document.activeElement?.matches('button.ui-row')).toBe(true);
     });
   });
 
@@ -367,9 +398,7 @@ describe('TvSwitcher', () => {
     fixture = TestBed.createComponent(TvSwitcher);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('button.ui-row')).toHaveLength(0);
-    const link = fixture.nativeElement.querySelector('a');
-    expect(link?.textContent.trim()).toBe('Conectar nova TV');
-    expect(link?.getAttribute('href')).toBe('/tv/configurar');
+    expect(fixture.nativeElement.querySelector('a')).toBeNull();
   });
 
   describe('"Conectar nova TV" by account', () => {
@@ -377,12 +406,17 @@ describe('TvSwitcher', () => {
       store = createFakeTvStore();
       store.tvs.set([CASA, AMIGO, OFFLINE]);
       TestBed.configureTestingModule({
-        providers: [
-          provideRouter([]),
-          { provide: TvStore, useValue: store },
-          { provide: SessionState, useValue: { role: signal(role) } },
-        ],
+        providers: [provideRouter([]), { provide: TvStore, useValue: store }],
       });
+      if (role) {
+        TestBed.inject(SessionState).setUser({
+          id: 'u',
+          email: 'u@example.com',
+          displayName: 'Ana',
+          role: role === 'guest' ? 'guest' : 'owner',
+          permissions: [],
+        });
+      }
       fixture = TestBed.createComponent(TvSwitcher);
       fixture.detectChanges();
       root = fixture.nativeElement;
@@ -400,10 +434,10 @@ describe('TvSwitcher', () => {
       expect(added).toBe(1);
     });
 
-    it.each(['guest', null] as const)('keeps the link to the setup guide for role %s', (role) => {
+    it.each(['guest', null] as const)('offers no way to connect a TV for role %s', (role) => {
       mountAs(role);
-      expect(root.querySelector('button.add')).toBeNull();
-      expect(root.querySelector('a.add')?.getAttribute('href')).toBe('/tv/configurar');
+      expect(root.querySelector('.add')).toBeNull();
+      expect(root.textContent).not.toContain('Conectar nova TV');
     });
 
     it('sends the owner focus to the add button when the hidden section disappears', async () => {
@@ -453,16 +487,20 @@ describe('TvSwitcher', () => {
       expect(rows()[0].querySelector('.detail')?.textContent?.trim()).toBe('S65A');
     });
 
-    it('offers the fix next to an unavailable TV: retry and the connection guide', () => {
+    it('has neither "Tentar de novo" nor "Como conectar" next to an unavailable TV', () => {
       mount();
       store.tvs.set([CASA, { ...OFFLINE, online: false, link: 'pc_offline' }]);
       fixture.detectChanges();
       root.querySelector<HTMLButtonElement>('button.hid-toggle')?.click();
       fixture.detectChanges();
-      const guide = root.querySelector('a.fix-guide');
-      expect(guide?.getAttribute('href')).toBe('/tv/configurar');
-      root.querySelector<HTMLButtonElement>('button.fix-retry')?.click();
-      expect(store.refreshTvs).toHaveBeenCalledTimes(2);
+      expect(root.textContent).not.toContain('Tentar de novo');
+      expect(root.textContent).not.toContain('Como conectar');
+      expect(root.querySelector('a')).toBeNull();
+    });
+
+    it('says the PC is off only when nothing says it answered', () => {
+      expect(hiddenInfo({ ...OFFLINE, online: false, link: 'unknown' }).reason).toBe('pc-off');
+      expect(hiddenInfo({ ...OFFLINE, online: false, link: null }).reason).toBe('pc-off');
     });
 
     it('says what happened and what to do for the TV in use when it is unavailable', () => {
@@ -472,7 +510,6 @@ describe('TvSwitcher', () => {
       const problem = root.querySelector('.problem');
       expect(rows()[0].textContent).toContain('A TV não responde ao PC');
       expect(problem?.textContent).toContain('tomada');
-      expect(root.querySelector('a.fix-guide')?.getAttribute('href')).toBe('/tv/configurar');
     });
   });
 });

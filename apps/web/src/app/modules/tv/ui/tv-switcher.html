@@ -6,7 +6,8 @@
         class="ui-row"
         [attr.aria-current]="tv.id === currentId() ? 'true' : null"
         [attr.data-tv-id]="tv.id"
-        (click)="pick.emit(tv.id)"
+        [attr.aria-expanded]="tv.id === currentId() ? renaming() : null"
+        (click)="tap(tv)"
         (focus)="onFocus({ type: 'tv', id: tv.id })"
       >
         <span class="ui-tile"><app-tv-icon name="tv" /></span>
@@ -31,25 +32,41 @@
           <app-tv-icon class="check" [class.on]="tv.id === currentId()" name="check" />
         </span>
       </button>
+      @if (tv.id === currentId() && renaming()) {
+        <div class="rename ui-rise">
+          <label for="tv-switcher-name" i18n="@@tv.switcher.rename.label">Apelido desta TV</label>
+          <div class="rename-line">
+            <input
+              #nameField
+              id="tv-switcher-name"
+              class="ui-input"
+              autocomplete="off"
+              i18n-placeholder="@@tv.switcher.rename.example"
+              placeholder="Ex.: Sala"
+              [attr.maxlength]="nameMax"
+              [value]="prefs.name()"
+              (input)="rename($any($event.target).value)"
+              (keydown.enter)="renaming.set(false)"
+            />
+            @if (prefs.name()) {
+              <button
+                type="button"
+                class="ui-btn secondary"
+                (click)="resetName(nameField)"
+                i18n="@@tv.switcher.rename.reset"
+              >
+                Limpar
+              </button>
+            }
+          </div>
+          <small i18n="@@tv.switcher.rename.hint"
+            >Só você vê. Aparece no topo do controle. Vazio volta ao nome padrão.</small
+          >
+        </div>
+      }
     </li>
   }
 </ul>
-
-@if (needsFix()) {
-  <div class="fix-actions ui-rise">
-    <button
-      type="button"
-      class="ui-btn secondary fix-retry"
-      (click)="retry()"
-      i18n="@@tv.switcher.retry"
-    >
-      Tentar de novo
-    </button>
-    <a class="ui-btn secondary fix-guide" [routerLink]="connectRoute" i18n="@@tv.switcher.guide"
-      >Como conectar</a
-    >
-  </div>
-}
 
 @if (hidden().length > 0) {
   <div class="hid ui-rise">
@@ -135,8 +152,4 @@
   >
     <app-tv-icon name="plus" /><span i18n="@@tv.switcher.connect">Conectar nova TV</span>
   </button>
-} @else {
-  <a class="ui-btn primary add" [routerLink]="connectRoute" (focus)="onFocus({ type: 'connect' })"
-    ><app-tv-icon name="plus" /><span i18n="@@tv.switcher.connect">Conectar nova TV</span></a
-  >
 }

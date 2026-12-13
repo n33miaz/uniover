@@ -3,6 +3,7 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { collectShellData } from '../../core/layout/route-data';
 import { SessionState } from '../../core/session/session-state';
+import { TvAddApi } from './data/tv-add-api';
 import { TvApi } from './data/tv-api';
 import { TvPrefs, tvPrefsStorageKey } from './data/tv-prefs';
 import { TvSelection } from './data/tv-selection';
@@ -72,6 +73,8 @@ describe('TvPage', () => {
         provideRouter([]),
         { provide: TvStore, useValue: store },
         { provide: TvApi, useValue: pairApi },
+        // O passo a passo "Conectar nova TV" lê os PCs ao abrir; aqui só importa que ele abre e fecha.
+        { provide: TvAddApi, useValue: { pcs: vi.fn().mockResolvedValue([]) } },
       ],
     });
     TestBed.inject(SessionState).setUser({
@@ -1082,6 +1085,28 @@ describe('TvPage', () => {
       await render();
     };
 
+    it('shows "Para todos" and "Gerenciar TVs" to the owner only, never to a guest', async () => {
+      await openMenu();
+      expect(root.querySelector('app-tv-menu')?.textContent).toContain('Para todos');
+      expect(root.querySelector('app-tv-menu')?.textContent).toContain('Gerenciar TVs');
+      const user = TestBed.inject(SessionState).user()!;
+      TestBed.inject(SessionState).setUser({
+        ...user,
+        role: 'guest',
+        permissions: ['module:tv', 'tv:control', 'tv:launch'],
+      });
+      await render();
+      const menu = root.querySelector('app-tv-menu');
+      if (!menu) {
+        menuButton().click();
+        await render();
+      }
+      const text = root.querySelector('app-tv-menu')?.textContent ?? '';
+      expect(root.querySelector('app-tv-menu')).not.toBeNull();
+      expect(text).not.toContain('Para todos');
+      expect(text).not.toContain('Gerenciar TVs');
+    });
+
     it('offers TV Livre only to the owner when the selected TV declares the capability', async () => {
       const selection = TestBed.inject(TvSelection);
       selection.setTvs([
@@ -1476,6 +1501,101 @@ describe('TvPage', () => {
       await showTvs([CASA]);
       expect(switchSheet()).toBeNull();
       expect(root.querySelector('h1 .chevron')).toBeNull();
+    });
+
+    describe('connecting a new TV', () => {
+      const addFlow = () => root.querySelector<HTMLElement>('app-tv-add-flow');
+      const addButton = () =>
+        root.querySelector<HTMLButtonElement>('app-tv-switcher button.ui-btn.add')!;
+      const openAddFlow = async () => {
+        await showTvs();
+        titleButton().click();
+        await render();
+        addButton().click();
+        await render();
+        await render();
+      };
+      const becomeGuest = () => {
+        const user = TestBed.inject(SessionState).user()!;
+        TestBed.inject(SessionState).setUser({ ...user, role: 'guest' });
+      };
+
+      it('replaces the TV sheet with the add flow', async () => {
+        await openAddFlow();
+        expect(switchSheet()).toBeNull();
+        expect(addFlow()).not.toBeNull();
+        expect(dialogs()).toHaveLength(1);
+        expect(root.querySelector('app-tv-panel h2')?.textContent?.trim()).toBe('Conectar nova TV');
+      });
+
+      it('hides its own toast while the add flow is open', async () => {
+        await openAddFlow();
+        store.notice.set({ kind: 'error', text: 'A TV não respondeu a tempo.' });
+        await render();
+        expect(root.querySelector('.toast')).toBeNull();
+        expect(root.querySelector('app-tv-panel .notice[role="alert"]')?.textContent).toBe(
+          'A TV não respondeu a tempo.',
+        );
+      });
+
+      it('closes the add flow when the account stops being the owner', async () => {
+        await openAddFlow();
+        becomeGuest();
+        await render();
+        expect(addFlow()).toBeNull();
+        expect(dialogs()).toHaveLength(0);
+      });
+
+      describe('with the exit animation on', () => {
+        const tick = async (ms = 0) => {
+          fixture.detectChanges();
+          await vi.advanceTimersByTimeAsync(ms);
+          fixture.detectChanges();
+        };
+
+        beforeEach(() => {
+          Object.defineProperty(window, 'matchMedia', {
+            value: () => ({ matches: false }),
+            configurable: true,
+          });
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        });
+
+        afterEach(() => {
+          vi.useRealTimers();
+          Reflect.deleteProperty(window, 'matchMedia');
+        });
+
+        it('opens the add flow only after the TV sheet has left: one modal at a time', async () => {
+          await showTvs();
+          titleButton().click();
+          await tick();
+          addButton().click();
+          await tick();
+          expect(dialogs()).toHaveLength(1);
+          expect(dialogs()[0].classList.contains('leaving')).toBe(true);
+          expect(addFlow()).toBeNull();
+
+          await tick(300);
+          await tick();
+          expect(switchSheet()).toBeNull();
+          expect(dialogs()).toHaveLength(1);
+          expect(addFlow()).not.toBeNull();
+        });
+
+        it('does not open the add flow if the account stopped being the owner during the exit', async () => {
+          await showTvs();
+          titleButton().click();
+          await tick();
+          addButton().click();
+          await tick();
+          becomeGuest();
+          await tick(300);
+          await tick();
+          expect(addFlow()).toBeNull();
+          expect(dialogs()).toHaveLength(0);
+        });
+      });
     });
   });
 });
