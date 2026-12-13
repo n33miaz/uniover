@@ -18,6 +18,9 @@ public class StartupTests
         await using var factory = new EdgeFactory("Production", settings, withTestModule: true);
         using var client = factory.CreateClient();
 
+        // Warm-up: the first request pays JIT and pipeline setup, which varies on a cold runner.
+        (await client.GetAsync("/health/live", TestContext.Current.CancellationToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+
         var clock = Stopwatch.StartNew();
         var response = await client.GetAsync("/health/live", TestContext.Current.CancellationToken);
         clock.Stop();
