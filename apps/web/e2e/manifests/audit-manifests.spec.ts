@@ -52,6 +52,7 @@ function manifestFor(id: string, prefix = ''): Record<string, unknown> {
     start_url: id,
     scope: id,
     display: 'standalone',
+    display_override: ['standalone'],
     lang: 'pt-BR',
     dir: 'ltr',
     background_color: '#F2F5F1',
@@ -144,6 +145,21 @@ test.describe('auditoria dos manifests', () => {
     expect(auditManifests(fixture)).toEqual([
       '/tv/manifest.webmanifest: campo proibido presente: theme_color',
     ]);
+  });
+
+  test('display_override ausente ou diferente de standalone falha', () => {
+    editManifest(fixture, 'tv', (m) => {
+      delete m['display_override'];
+    });
+    expect(auditManifests(fixture).join('\n')).toContain(
+      'display_override deve ser ["standalone"]',
+    );
+    editManifest(fixture, 'tv', (m) => {
+      m['display_override'] = ['minimal-ui', 'standalone'];
+    });
+    expect(auditManifests(fixture).join('\n')).toContain(
+      'display_override deve ser ["standalone"]',
+    );
   });
 
   test('id sem barra inicial falha', () => {

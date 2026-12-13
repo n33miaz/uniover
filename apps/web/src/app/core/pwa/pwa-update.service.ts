@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { registerServiceWorker } from './register-sw';
+import { withScopeSlash } from './scope-location.strategy';
 import { askWorkerForOtherWindows } from './ask-worker-windows';
 import {
   OTHER_TABS_ANSWER_TIMEOUT_MS,
@@ -586,7 +587,8 @@ export class PwaUpdateService {
     if (this.deferred === undefined && guardActive(win, CHUNK_RECOVERY_KEY, AUTO_RECOVERY_GUARD_MS))
       return false;
     // Só caminhos do próprio app: nada de `//host` nem de esquema.
-    if (target && target.startsWith('/') && !target.startsWith('//')) this.resumeUrl = target;
+    if (target && target.startsWith('/') && !target.startsWith('//'))
+      this.resumeUrl = withScopeSlash(target);
     if (this.deferred !== undefined) {
       // Outra tentativa de navegar, vinda da pessoa: é um momento seguro para conferir. Se ainda assim há trabalho, a
       // navegação não vai acontecer e o aviso diz por quê.

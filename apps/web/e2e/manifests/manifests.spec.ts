@@ -52,6 +52,23 @@ test.describe('manifest por módulo', () => {
     });
   }
 
+  // Sem estas metas e sem `display_override`, o app da Tela de Início pode abrir com a barra do navegador.
+  for (const scope of SCOPES) {
+    test(`${scope.page} abre como app: metas de captura e display_override standalone`, async ({
+      request,
+    }) => {
+      const html = await (await request.get(scope.page)).text();
+      expect(html).toMatch(/<meta\s+name="mobile-web-app-capable"\s+content="yes"\s*\/>/);
+      expect(html).toMatch(/<meta\s+name="apple-mobile-web-app-capable"\s+content="yes"\s*\/>/);
+      const manifest = (await (await request.get(scope.manifest)).json()) as {
+        display: string;
+        display_override: string[];
+      };
+      expect(manifest.display).toBe('standalone');
+      expect(manifest.display_override).toEqual(['standalone']);
+    });
+  }
+
   test('favicon do Início responde 200', async ({ request }) => {
     for (const url of ['/favicon.svg', '/favicon-32.png']) {
       expect((await request.get(url)).status(), url).toBe(200);

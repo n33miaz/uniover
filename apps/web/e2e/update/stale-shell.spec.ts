@@ -296,6 +296,59 @@ test.describe('atualização com a casca antiga já aberta', () => {
       await page.evaluate(() => sessionStorage.getItem('uniover.update.chunk-recovery')),
     ).not.toBeNull();
   });
+
+  // App instalado de um módulo (escopo `/treino/`): a recarga de recuperação não pode pedir `/treino` (sem a barra
+  // final), que está fora do escopo e faz o navegador mostrar a barra de endereço por cima do app.
+  test('instalado em modo standalone, a recarga de recuperação continua dentro do escopo do módulo', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (query: string) =>
+        /display-mode:\s*standalone/.test(query)
+          ? Object.assign(real('all'), { matches: true, media: query })
+          : real(query);
+    });
+    await openVersionA(page);
+    await page.evaluate(() =>
+      sessionStorage.setItem('uniover.update.controller-change', String(Date.now())),
+    );
+    await setControl('/use?v=b');
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      await registration?.update();
+      const worker = registration?.waiting ?? registration?.installing;
+      if (!worker) throw new Error('sem worker novo');
+      await new Promise<void>((done) => {
+        navigator.serviceWorker.addEventListener('controllerchange', () => done(), { once: true });
+        const post = () => worker.postMessage({ type: 'SKIP_WAITING' });
+        if (worker.state === 'installed') post();
+        else
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed') post();
+          });
+      });
+    });
+
+    const documents: string[] = [];
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) documents.push(new URL(request.url()).pathname);
+    });
+    const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+    await page.evaluate(() => {
+      history.pushState({}, '', '/treino/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect
+      .poll(() => page.evaluate(() => performance.timeOrigin).catch(() => timeOrigin), {
+        message: 'a página se recarregou sozinha',
+        timeout: 20_000,
+      })
+      .not.toBe(timeOrigin);
+    await page.waitForLoadState('load');
+    expect(documents.length).toBeGreaterThan(0);
+    expect(documents.filter((path) => path === '/treino')).toEqual([]);
+  });
 });
 
 /**
