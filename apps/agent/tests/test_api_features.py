@@ -476,11 +476,7 @@ async def test_an_api_that_closes_for_refusals_gets_the_next_connection_without_
 ) -> None:
     # A consulta HTTP caiu na instância nova (lista o campo), mas o canal está na antiga, que recusa
     # o batimento com o campo e fecha por política (1008). A conexão seguinte não o manda.
-    class FastBeats(ConnectionSupervisor):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **{**kwargs, "keepalive_interval": 0.05})
-
-    monkeypatch.setattr(connection_module, "ConnectionSupervisor", FastBeats)
+    ticker = _lockstep_beats(monkeypatch)
 
     async def api_features(base_url: str, wait_seconds: float = 10.0) -> frozenset[str] | None:
         return frozenset({KEEPALIVE_LOOP_LAG_FEATURE})
@@ -493,20 +489,18 @@ async def test_an_api_that_closes_for_refusals_gets_the_next_connection_without_
         nonlocal connection_count
         connection_count += 1
         current = connection_count
-        try:
-            async with asyncio.timeout(3.0):
-                async for raw in connection:
-                    message = json.loads(raw)
-                    if message["type"] != "agent.keepalive.v1":
-                        continue
-                    beats.append((current, message["body"]))
-                    if current == 1 and "loopLagMs" in message["body"]:
-                        await connection.close(1008, "policy")
-                        return
-                    if current == 2 and len([b for c, b in beats if c == 2]) >= 5:
-                        break
-        except TimeoutError:
-            pass
+        # Cada mensagem lida libera o próximo batimento: o ritmo vem da API, nunca do relógio.
+        async for raw in connection:
+            ticker.tick()
+            message = json.loads(raw)
+            if message["type"] != "agent.keepalive.v1":
+                continue
+            beats.append((current, message["body"]))
+            if current == 1 and "loopLagMs" in message["body"]:
+                await connection.close(1008, "policy")
+                return
+            if current == 2 and len([b for c, b in beats if c == 2]) >= 5:
+                break
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
