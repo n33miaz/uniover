@@ -10,6 +10,7 @@ import {
 import { VIDEO_INBOX_DB_FACTORY, VideoInboxDb } from './video-inbox-db';
 import type { VideoInboxItem } from './video-inbox.model';
 import { VideoInboxService } from './video-inbox.service';
+import { formatTriageText } from './video-triage';
 
 describe('VideoInboxService', () => {
   let service: VideoInboxService;
@@ -74,6 +75,21 @@ describe('VideoInboxService', () => {
   it('deletes an item by id', async () => {
     const item: VideoInboxItem = {
       id: 'item-to-delete',
+      canonical_url: 'https://www.instagram.com/reel/456/',
+      platform: 'instagram',
+      captured_at: new Date().toISOString(),
+      raw_text: 'Reel',
+      captured_via: 'share_target',
+      status: 'link_only',
+    };
+    await service.add(item);
+    await service.delete(item.id);
+    expect(await service.list()).toHaveLength(0);
+  });
+
+  it('keeps discarded items through a capture retry', async () => {
+    const item: VideoInboxItem = {
+      id: 'item-to-delete',
       canonical_url: 'https://www.instagram.com/reel/123/',
       platform: 'instagram',
       captured_at: new Date().toISOString(),
@@ -85,8 +101,29 @@ describe('VideoInboxService', () => {
     await service.add(item);
     expect(await service.list()).toHaveLength(1);
 
-    await service.delete('item-to-delete');
-    expect(await service.list()).toHaveLength(0);
+    await service.updateTriage(item.id, () => ({ triage: 'trash' }));
+    await service.captureShare({ url: item.canonical_url }, 'share_target', item.id);
+    expect(await service.list()).toMatchObject([{ id: item.id, triage: 'trash' }]);
+  });
+
+  it('restores decisions using the source when the saved item ID changes', async () => {
+    const original = (await service.captureShare({
+      url: 'https://www.instagram.com/reel/Example/',
+    }))!;
+    const triage = {
+      triage: 'keep' as const,
+      use: { video: true, text: false },
+      clips: [{ start: 1.5, end: 4 }],
+    };
+    await service.updateTriage(original.id, () => triage);
+    const text = formatTriageText(await service.list());
+
+    fakeSession.accountId = () => 'new-account';
+    const replacement = await service.captureShare({ url: 'https://www.instagram.com/p/Example/' });
+    const summary = await service.restoreTriage(`${text}\nLIXO (1): unknown`);
+    expect(summary).toEqual({ restored: 1, skipped: 1 });
+    expect(await service.restoreTriage('hello')).toBeNull();
+    expect(await service.list()).toMatchObject([{ ...triage, id: replacement?.id }]);
   });
 
   it('captures share payload and stores normalized item', async () => {
