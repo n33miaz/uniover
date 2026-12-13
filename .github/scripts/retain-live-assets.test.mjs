@@ -30,6 +30,14 @@ describe('image', () => {
     assert.match(retained, /^COPY \.github\/scripts\/retain-live-assets\.mjs \.\/retain-live-assets\.mjs$/m);
     const run = retained.slice(retained.indexOf('\nRUN '));
     assert.match(run, /node retain-live-assets\.mjs --url "\$RETAIN_LIVE_URL" --out \/retained --rules \.\/retained-assets\.mjs/);
+    assert.match(run, /--seconds "\$RETAIN_LIVE_SECONDS"/, 'the total time budget is a build parameter');
+  });
+
+  test('redoes the retention for every commit, not only for a new sw.js', () => {
+    // A frontend revert brings back an sw.js identical to an older build: keyed on it alone, the layer cache would reuse
+    // the retention made while another build was live. Render passes its variables (RENDER_GIT_COMMIT) as build args.
+    const arg = retained.search(/^ARG RENDER_GIT_COMMIT$/m);
+    assert.ok(arg >= 0 && arg < retained.indexOf('\nRUN '), 'the commit is part of the cache key of the RUN that fetches');
   });
 
   test('refreshes the retained stage whenever the new build differs', () => {
@@ -61,6 +69,17 @@ describe('liveHashedNames', () => {
     ]);
   });
 });
+
+/** A fake live site: fixed answers ([type, body, status]) and, for any other path, the fallback handler (404 by default). */
+async function serve(files, fallback = (request, response) => response.writeHead(404, { 'content-type': 'application/problem+json' }).end('{}')) {
+  const server = createServer((request, response) => {
+    const file = files[request.url];
+    if (!file) return fallback(request, response);
+    response.writeHead(file[2] ?? 200, { 'content-type': file[0] }).end(file[1]);
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  return { url: `http://127.0.0.1:${server.address().port}`, close: () => (server.closeAllConnections(), server.close()) };
+}
 
 describe('retainLive', () => {
   const files = {
@@ -110,6 +129,67 @@ describe('retainLive', () => {
     });
     assert.equal(code, 0);
     assert.ok(logs.some((line) => line.startsWith('AVISO')));
+  });
+
+  test('refuses partial, empty and mistyped answers', async () => {
+    const site = await serve({
+      '/sw.js': ['text/javascript', '["chunk-EEEEEEEE.js","chunk-FFFFFFFF.js","chunk-GGGGGGGG.js","chunk-IIIIIIII.js","styles-HHHHHHHH.css"]'],
+      '/chunk-EEEEEEEE.js': ['application/javascript', 'export const e =', 206],
+      '/chunk-FFFFFFFF.js': ['application/javascript', '', 204],
+      '/chunk-GGGGGGGG.js': ['text/plain', 'export const g = 1;'],
+      '/chunk-IIIIIIII.js': ['text/javascript', ''],
+      '/styles-HHHHHHHH.css': ['text/css; charset=utf-8', 'a{}'],
+    });
+    const out = join(work, 'strict');
+    const logs = [];
+    const result = await retainLive({ url: site.url, outDir: out, rules, log: (line) => logs.push(line) }).finally(site.close);
+    assert.deepEqual(readdirSync(out), ['styles-HHHHHHHH.css'], 'an immutable url must never serve a cut or empty file');
+    assert.equal(result.files, 1);
+    for (const name of ['EEEEEEEE', 'FFFFFFFF', 'GGGGGGGG', 'IIIIIIII']) {
+      assert.ok(logs.some((line) => line.startsWith('AVISO') && line.includes(`chunk-${name}.js`)), name);
+    }
+  });
+
+  test('does not keep a body cut before its Content-Length', async () => {
+    const site = await serve({ '/sw.js': ['text/javascript', '["chunk-AAAAAAAA.js"]'] }, (request, response) => {
+      response.writeHead(200, { 'content-type': 'text/javascript', 'content-length': '100' });
+      response.write('export const a =');
+      setTimeout(() => response.destroy(), 20);
+    });
+    const out = join(work, 'cut');
+    const result = await retainLive({ url: site.url, outDir: out, rules, log: () => {} }).finally(site.close);
+    assert.equal(result.files, 0);
+    assert.deepEqual(readdirSync(out), []);
+  });
+
+  test('stops reading an answer as soon as it passes the byte ceiling', async () => {
+    let sent = 0;
+    const site = await serve({ '/sw.js': ['text/javascript', '["chunk-AAAAAAAA.js"]'] }, (request, response) => {
+      // No Content-Length: the ceiling has to hold while the body streams in.
+      response.writeHead(200, { 'content-type': 'text/javascript' });
+      const timer = setInterval(() => {
+        if (response.destroyed || sent >= 100 * 1024) return clearInterval(timer), response.end();
+        response.write('x'.repeat(1024));
+        sent += 1024;
+      }, 5);
+      response.on('close', () => clearInterval(timer));
+    });
+    const out = join(work, 'ceiling');
+    const result = await retainLive({ url: site.url, outDir: out, rules: { ...rules, MAX_ARCHIVE_BYTES: 4096 }, log: () => {} }).finally(site.close);
+    assert.equal(result.files, 0);
+    assert.ok(sent < 50 * 1024, `stopped reading early (${sent} bytes sent)`);
+  });
+
+  test('gives up when the total time budget is spent', { timeout: 10_000 }, async () => {
+    const names = ['AAAAAAAA', 'BBBBBBBB', 'CCCCCCCC', 'DDDDDDDD'].map((name) => `chunk-${name}.js`);
+    // The live site serves the manifest, then stops answering.
+    const site = await serve({ '/sw.js': ['text/javascript', JSON.stringify(names)] }, () => {});
+    const logs = [];
+    const started = Date.now();
+    const result = await retainLive({ url: site.url, outDir: join(work, 'stalled'), rules, budgetMs: 1000, log: (line) => logs.push(line) }).finally(site.close);
+    assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+    assert.equal(result.files, 0);
+    assert.ok(logs.some((line) => line.startsWith('AVISO') && /time budget/.test(line)));
   });
 
   test('an empty url turns it off', async () => {
