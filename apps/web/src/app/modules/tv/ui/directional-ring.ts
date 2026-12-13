@@ -22,6 +22,8 @@ import { TvIcon } from './tv-icon';
   host: {
     '[style.--ring-sweep-ms]': 'sweepMs() + "ms"',
     '[style.--ring-fade-ms]': 'sweepFadeMs() + "ms"',
+    '[style.--ring-sweep-end]': 'sweepEndDeg() + "deg"',
+    '[style.--ring-glow-tail]': 'glowTailDeg() + "deg"',
   },
 })
 export class DirectionalRing {
@@ -29,7 +31,11 @@ export class DirectionalRing {
   /** Duração da volta do brilho na borda. */
   readonly sweepMs = input(950);
   /** Duração do esmaecer do brilho depois da volta (ele continua deslizando enquanto some). */
-  readonly sweepFadeMs = input(800);
+  readonly sweepFadeMs = input(1100);
+  /** Ângulo em que a volta termina e a luz some: 320 graus deixa a ponta no canto superior esquerdo. */
+  readonly sweepEndDeg = input(320);
+  /** Comprimento da cauda da luz, em graus do anel: maior, a luz ocupa mais da borda. */
+  readonly glowTailDeg = input(190);
   protected readonly sweeping = signal(false);
 
   constructor() {
