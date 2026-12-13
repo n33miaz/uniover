@@ -10,9 +10,10 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel
 
 
-class TvDiscoveryV1BodyTvsItemKind(RootModel[Literal['android', 'samsung']]):
+class TvDiscoveryV1BodyTvsItemKind(RootModel[Literal['android', 'samsung', 'roku']]):
     root: Annotated[
-        Literal['android', 'samsung'], Field(title='TvDiscoveryV1BodyTvsItemKind')
+        Literal['android', 'samsung', 'roku'],
+        Field(title='TvDiscoveryV1BodyTvsItemKind'),
     ]
 
 

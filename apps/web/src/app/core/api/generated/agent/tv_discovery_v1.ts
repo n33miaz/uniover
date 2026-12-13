@@ -1,6 +1,6 @@
 /* GERADO por `npm --prefix contracts run generate` — não editar. */
 
-export type TvDiscoveryV1BodyTvsItemKind = 'android' | 'samsung';
+export type TvDiscoveryV1BodyTvsItemKind = 'android' | 'samsung' | 'roku';
 
 /**
  * Agente para API: as TVs compatíveis que o agente achou na rede local dele. Sai antes do command.result.v1 de tv.discover.v1 (correlationId = id do comando) e repete o requestId. Nunca leva endereço IP nem MAC: 'id' é opaco e estável (derivado do identificador da TV) e 'controlled' diz se é a TV que este agente já controla.
