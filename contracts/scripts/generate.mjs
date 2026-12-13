@@ -66,9 +66,9 @@ export function loadSchemas() {
   const messages = readSchemaDir(join(AGENT_SCHEMAS, "messages"));
   // Canal `screen`: o esquema descreve o objeto inteiro que trafega, sem envelope.
   const screen = readSchemaDir(join(AGENT_SCHEMAS, "screen", "messages"));
-  // `secure-desktop/` fica de fora: o pipe liga o agente ao próprio ajudante, os dois lados leem com
-  // `parse_request` e um teste de paridade prende o parser ao esquema. Modelos gerados ficariam sem uso e
-  // recusariam campos a mais, que o broker ignora.
+  // `secure-desktop/` fica de fora: o pipe liga o agente ao próprio ajudante; os quatro esquemas
+  // descrevem os pedidos que o broker lê com `parse_request`, e um teste de paridade prende o parser a
+  // eles. Modelos gerados ficariam sem uso e recusariam campos a mais, que o broker ignora.
   return { envelope, messages, screen };
 }
 
