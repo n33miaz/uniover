@@ -3,6 +3,7 @@
 import re
 import sys
 import threading
+import types
 from collections.abc import Callable
 from datetime import datetime
 
@@ -23,30 +24,81 @@ def _recorder(sink: list[str], result: bool) -> Callable[[str], bool]:
     return close
 
 
-class ScriptedBox:
-    """Uma caixa por título: cada janela espera a sua resposta, dada pelo teste ou pelo fechador."""
+def _fixed_suffixes(monkeypatch: pytest.MonkeyPatch, *suffixes: str) -> None:
+    """Troca o sorteio do sufixo por valores conhecidos: os títulos deixam de depender da sorte."""
+    draws = iter(suffixes)
+    stub = types.SimpleNamespace(token_hex=lambda *args: next(draws))
+    monkeypatch.setattr(pc_power_notice, "secrets", stub)
 
-    def __init__(self) -> None:
+
+class ScriptedBox:
+    """Uma caixa por janela: cada uma espera a resposta que o teste ou o fechador lhe der.
+
+    `hold` segura a caixa depois da resposta, para o teste decidir quando a janela termina (uma
+    janela de verdade demora a voltar depois do clique)."""
+
+    def __init__(self, hold: threading.Event | None = None) -> None:
         self.shown: list[tuple[str, str, int]] = []
-        self._events: dict[str, threading.Event] = {}
-        self._answers: dict[str, int] = {}
-        self._lock = threading.Lock()
+        self.returned: list[str] = []
+        self._events: list[threading.Event] = []
+        self._answers: list[int | None] = []
+        self._threads: list[threading.Thread] = []
+        self._cond = threading.Condition()
+        self._hold = hold
         self.opened = threading.Event()
 
-    def _event(self, title: str) -> threading.Event:
-        with self._lock:
-            return self._events.setdefault(title, threading.Event())
-
     def __call__(self, text: str, title: str, flags: int) -> int:
-        event = self._event(title)
-        self.shown.append((text, title, flags))
+        with self._cond:
+            index = len(self.shown)
+            self.shown.append((text, title, flags))
+            self._events.append(threading.Event())
+            self._answers.append(None)
+            self._threads.append(threading.current_thread())
+            self._cond.notify_all()
         self.opened.set()
-        assert event.wait(5), "ninguém respondeu à caixa"
-        return self._answers[title]
+        assert self._events[index].wait(5), "ninguém respondeu à caixa"
+        if self._hold is not None:
+            assert self._hold.wait(5), "o teste não liberou a caixa"
+        with self._cond:
+            self.returned.append(title)
+        answer = self._answers[index]
+        assert answer is not None, "a caixa voltou sem resposta"
+        return answer
+
+    def wait_shown(self, count: int) -> None:
+        with self._cond:
+            assert self._cond.wait_for(lambda: len(self.shown) >= count, 5), (
+                f"esperava {count} caixas, vi {len(self.shown)}"
+            )
+
+    def _indexes(self, title: str) -> list[int]:
+        with self._cond:
+            return [i for i, (_, shown, _) in enumerate(self.shown) if shown == title]
+
+    def respond_at(self, index: int, answer: int) -> None:
+        with self._cond:
+            self._answers[index] = answer
+            self._events[index].set()
 
     def respond(self, title: str, answer: int) -> None:
-        self._answers[title] = answer
-        self._event(title).set()
+        indexes = self._indexes(title)
+        assert indexes, f"nenhuma caixa com o título {title!r}"
+        for index in indexes:
+            self.respond_at(index, answer)
+
+    def join_window(self, index: int) -> None:
+        with self._cond:
+            thread = self._threads[index]
+        assert thread is not threading.current_thread(), "a caixa não pode esperar por si mesma"
+        thread.join(5)
+        assert not thread.is_alive(), "a janela não terminou"
+
+    def answer_and_finish(self, title: str, answer: int) -> None:
+        """Responde a caixa e só volta depois que a janela terminou de verdade."""
+        indexes = self._indexes(title)
+        assert indexes, f"nenhuma caixa com o título {title!r}"
+        self.respond_at(indexes[0], answer)
+        self.join_window(indexes[0])
 
 
 def _wait_threads(name: str) -> None:
@@ -209,30 +261,33 @@ def test_zero_seconds_still_shows_a_notice() -> None:
     _wait_all()
 
 
-def test_a_second_show_dismisses_the_first_and_its_cancel_never_fires() -> None:
+def test_a_second_show_dismisses_the_first_and_its_cancel_never_fires(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fixed_suffixes(monkeypatch, "aa" * 32, "bb" * 32)
     box = ScriptedBox()
     first_cancelled: list[bool] = []
     second_cancelled: list[bool] = []
+    closed: list[str] = []
 
     def closer(title: str) -> bool:
-        box.respond(title, 2)  # a caixa devolve "Cancelar", mas quem fechou foi o agente
+        closed.append(title)
+        box.answer_and_finish(title, 2)  # a caixa devolve "Cancelar", mas quem fechou foi o agente
         return True
 
     notice = WindowsPowerNotice(box, closer, now=lambda: _NOW)
     notice.show("um", "SHUTDOWN", 30, lambda: first_cancelled.append(True))
     assert box.opened.wait(5)
     first_title = box.shown[0][1]
+    assert first_title == f"UniOver ({'aa' * 32})"
     notice.show("dois", "RESTART", 30, lambda: second_cancelled.append(True))
-    # A thread da segunda janela já foi iniciada; o fechamento da primeira corre em paralelo.
+    # Sincroniza com a thread que fecha a primeira janela; sem ela, o fechamento não aconteceu.
     _wait_threads("uniover-power-notice-close")
-    ticks = threading.Event()
-    for _ in range(500):  # no máximo 5 s à espera da thread da segunda janela abrir a caixa
-        if len(box.shown) == 2:
-            break
-        ticks.wait(0.01)
-    assert len(box.shown) == 2
-    assert box.shown[0][1] == first_title
+    assert closed == [first_title]
+    assert box.returned == [first_title]  # a primeira caixa recebeu a resposta e voltou
+    box.wait_shown(2)
     second_title = box.shown[1][1]
+    assert second_title == f"UniOver ({'bb' * 32})"
     assert second_title != first_title
     box.respond(second_title, 1)
     _wait_all()
@@ -240,9 +295,44 @@ def test_a_second_show_dismisses_the_first_and_its_cancel_never_fires() -> None:
     assert second_cancelled == []
 
 
-def test_closing_twice_only_closes_once() -> None:
+def test_two_notices_with_the_same_title_are_still_told_apart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O sufixo é sorteado, não garantido único: se dois avisos saírem com o mesmo título, o
+    fechamento continua sendo por janela, e o "Cancelar" da primeira não passa."""
+    _fixed_suffixes(monkeypatch, "ab" * 32, "ab" * 32)
     box = ScriptedBox()
+    first_cancelled: list[bool] = []
+    second_cancelled: list[bool] = []
     closed: list[str] = []
+
+    def closer(title: str) -> bool:
+        closed.append(title)
+        box.respond_at(0, 2)  # a primeira caixa devolve "Cancelar", mas quem fechou foi o agente
+        box.join_window(0)
+        return True
+
+    notice = WindowsPowerNotice(box, closer, now=lambda: _NOW)
+    notice.show("um", "SHUTDOWN", 30, lambda: first_cancelled.append(True))
+    assert box.opened.wait(5)
+    notice.show("dois", "RESTART", 30, lambda: second_cancelled.append(True))
+    box.wait_shown(2)
+    assert box.shown[1][1] == box.shown[0][1]  # a colisão forçada
+    _wait_threads("uniover-power-notice-close")
+    assert closed == [box.shown[0][1]]
+    assert box.returned == [box.shown[0][1]]
+    box.respond_at(1, 1)
+    _wait_all()
+    assert first_cancelled == []
+    assert second_cancelled == []
+    assert notice._current is None
+
+
+def test_closing_twice_only_closes_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    hold = threading.Event()
+    box = ScriptedBox(hold=hold)
+    closed: list[str] = []
+    dismissals: list[str] = []
 
     def closer(title: str) -> bool:
         closed.append(title)
@@ -252,10 +342,24 @@ def test_closing_twice_only_closes_once() -> None:
     notice = WindowsPowerNotice(box, closer, now=lambda: _NOW)
     notice.show("cid", "SHUTDOWN", 30, lambda: None)
     assert box.opened.wait(5)
+    started = notice._dismiss_in_background
+
+    def counting(window: pc_power_notice._Window) -> None:
+        dismissals.append(window.title)
+        started(window)
+
+    monkeypatch.setattr(notice, "_dismiss_in_background", counting)
     notice.close("cid")
     notice.close("cid")
+    # Conta os fechamentos iniciados, não as chamadas ao fechador: o adaptador pode repetir a
+    # chamada enquanto a janela demora a terminar, e isso não é um segundo fechamento.
+    assert dismissals == [box.shown[0][1]]
+    hold.set()
     _wait_all()
-    assert closed == [box.shown[0][1]]
+    assert set(closed) == {box.shown[0][1]}
+    assert box.returned == [box.shown[0][1]]
+    assert len(box.shown) == 1
+    assert notice._current is None
 
 
 def test_an_empty_countdown_id_is_matched_like_any_other() -> None:
@@ -264,17 +368,24 @@ def test_an_empty_countdown_id_is_matched_like_any_other() -> None:
 
     def closer(title: str) -> bool:
         closed.append(title)
-        box.respond(title, 1)
+        box.answer_and_finish(title, 1)
         return True
 
     notice = WindowsPowerNotice(box, closer, now=lambda: _NOW)
     notice.show("", "SHUTDOWN", 30, lambda: None)
     assert box.opened.wait(5)
+    window = notice._current
+    assert window is not None
     notice.close("x")
+    _wait_threads("uniover-power-notice-close")
+    # O aviso da contagem "" continua no lugar: a chamada de outra contagem não o fechou.
+    assert notice._current is window
     assert closed == []
     notice.close("")
     _wait_all()
     assert closed == [box.shown[0][1]]
+    assert box.returned == [box.shown[0][1]]
+    assert notice._current is None
 
 
 # ---- dismiss -----------------------------------------------------------------------------------
@@ -288,7 +399,7 @@ def test_a_closer_that_raises_never_propagates_and_is_retried() -> None:
         calls.append(title)
         if len(calls) < 3:
             raise OSError("janela ainda não existe")
-        box.respond(title, 1)
+        box.answer_and_finish(title, 1)
         return True
 
     notice = WindowsPowerNotice(box, closer, now=lambda: _NOW)
@@ -298,6 +409,7 @@ def test_a_closer_that_raises_never_propagates_and_is_retried() -> None:
     _wait_all()
     assert len(calls) == 3
     assert set(calls) == {box.shown[0][1]}
+    assert box.returned == [box.shown[0][1]]
 
 
 def test_a_closer_that_does_not_find_the_window_yet_is_retried_until_it_does() -> None:
@@ -308,7 +420,7 @@ def test_a_closer_that_does_not_find_the_window_yet_is_retried_until_it_does() -
         calls.append(title)
         if len(calls) < 4:
             return False
-        box.respond(title, 1)
+        box.answer_and_finish(title, 1)
         return True
 
     notice = WindowsPowerNotice(box, closer, now=lambda: _NOW)
@@ -317,6 +429,7 @@ def test_a_closer_that_does_not_find_the_window_yet_is_retried_until_it_does() -
     notice.close("cid")
     _wait_all()
     assert len(calls) == 4
+    assert box.returned == [box.shown[0][1]]
 
 
 def test_a_zero_wait_never_calls_the_closer(monkeypatch: pytest.MonkeyPatch) -> None:
