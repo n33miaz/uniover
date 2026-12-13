@@ -1,15 +1,19 @@
 """Lista e abertura de apps Samsung pelo mesmo canal do controle remoto."""
 
 import base64
+import logging
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable
 from typing import Any, Protocol
 
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.tv.apps import AppEntry
 from uniover_agent.core.tv.icons import validate_icon
-from uniover_agent.core.tv.session import TvSessionError
-from uniover_agent.ports import AppIcon, Transport
+from uniover_agent.core.tv.session import TV_NOT_PAIRED, TV_UNREACHABLE, TvSessionError
+from uniover_agent.ports import AppIcon, Transport, TvChannelError, TvNotPaired, TvSendUncertain
+
+_log = logging.getLogger(__name__)
+SAMSUNG_APP_PREFIX = "samsung.app.id"
 
 
 class SamsungAppsDriver(Protocol):
@@ -28,18 +32,20 @@ _PACKAGE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*
 class SamsungTvApps:
     """Adapta a lista Tizen (ou do Roku) ao contrato de apps, guardando o `appId` original."""
 
-    def __init__(  # noqa: PLR0913 - o alias e o nome do aparelho são opcionais, com padrão
+    def __init__(  # noqa: PLR0913 - o prefixo e o nome do aparelho são opcionais, com padrão
         self,
         tv: Wakeable,
         driver: SamsungAppsDriver,
         transport: Transport,
         envelopes: EnvelopeFactory,
         *,
-        alias: Callable[[str], str] | None = None,
+        prefix: str = SAMSUNG_APP_PREFIX,
+        always_prefix: bool = False,
         vendor: str = "a TV Samsung",
     ) -> None:
         self._tv = tv
-        self._alias = alias or app_alias
+        self._prefix = prefix
+        self._always_prefix = always_prefix
         self._vendor = vendor
         self._driver = driver
         self._transport = transport
@@ -56,7 +62,7 @@ class SamsungTvApps:
 
     async def refresh(self) -> list[AppEntry]:
         await self._tv.wake()
-        listed = await self._driver.app_list()
+        listed = await _driven(self._driver.app_list())
         if listed is None:
             raise TvSessionError("unsupported", f"{self._vendor} não informa a lista de apps")
         self._ids.clear()
@@ -68,7 +74,7 @@ class SamsungTvApps:
                 continue
             # O contrato chama esse campo de pacote e exige segmentos que começam por letra; o
             # id Tizen pode ser só numérico, então o alias fica válido sem perder o id original.
-            alias = self._alias(app_id)
+            alias = app_alias(app_id, self._prefix, always=self._always_prefix)
             self._ids[alias] = app_id
             icon = _icon(item.get("imageBase64"))
             if icon is not None:
@@ -98,15 +104,41 @@ class SamsungTvApps:
         # O app pode ter sido salvo antes da última lista: se vier um `appId` direto, a TV ainda
         # recebe esse valor; se vier o alias atual, recuperamos o identificador Tizen exato.
         await self._tv.wake()
-        app_id = self._ids.get(package, package)
-        await self._driver.run_app(app_id)
+        app_id = self._ids.get(package)
+        if app_id is None and package.startswith(self._prefix):
+            app_id = await self._resolve(package)
+        app_id = app_id or package
+        await _driven(self._driver.run_app(app_id))
         self._last_opened_app_id = app_id
 
+    async def _resolve(self, alias: str) -> str:
+        """Um atalho salvo antes de o agente reiniciar: relê a lista; sem ela, tira o prefixo."""
+        try:
+            await self.refresh()
+        except TvSessionError as exc:
+            _log.info("sem a lista de apps para abrir %s (%s)", alias, exc.code)
+        return self._ids.get(alias) or alias.removeprefix(self._prefix)
 
-def app_alias(app_id: str, prefix: str = "samsung.app.id") -> str:
-    """Alias válido no contrato para um `appId` (Tizen, Roku) que pode conter só dígitos."""
+
+async def _driven[T](action: Awaitable[T]) -> T:
+    """Falha do canal vira o erro estruturado que os comandos e as novas tentativas esperam."""
+    try:
+        return await action
+    except TvNotPaired as exc:
+        raise TvSessionError(TV_NOT_PAIRED, str(exc)) from None
+    except TvChannelError as exc:
+        sent = isinstance(exc, TvSendUncertain)
+        raise TvSessionError(TV_UNREACHABLE, str(exc), may_have_sent=sent) from None
+
+
+def app_alias(app_id: str, prefix: str = SAMSUNG_APP_PREFIX, *, always: bool = False) -> str:
+    """Alias válido no contrato para um `appId` (Tizen, Roku) que pode conter só dígitos.
+
+    `always`: prefixa também ids com pontos (canais do Roku como `tvinput.hdmi1`), para a API não
+    os tomar por pacotes Android.
+    """
     if _PACKAGE_PATTERN.fullmatch(app_id):
-        return app_id
+        return prefix + app_id if always else app_id
     normalized = "".join(char if char.isalnum() or char == "_" else "_" for char in app_id)
     return f"{prefix}{normalized or 'unknown'}"
 

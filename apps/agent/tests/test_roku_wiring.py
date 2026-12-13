@@ -1,8 +1,11 @@
 """Roku wiring: tv-find, relocation by serial, tv-pair and the agent session composition."""
 
 import tomllib
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
+import httpx
 import pytest
 
 from uniover_agent.adapters import tv_locate
@@ -15,10 +18,10 @@ from uniover_agent.adapters.tv_discovery import (
     scan_hosts,
 )
 from uniover_agent.adapters.tv_nearby import is_controlled
-from uniover_agent.adapters.tv_roku import ROKU_PORT
+from uniover_agent.adapters.tv_roku import ROKU_PORT, RokuDriver
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
-from uniover_agent.composition.tv import build_tv, tv_find, tv_pair
+from uniover_agent.composition.tv import TvSetup, build_tv, tv_find, tv_pair
 from uniover_agent.config import Settings
 from uniover_agent.core import Command, EnvelopeFactory, EnvelopeGate, ResultStatus
 from uniover_agent.core.tv.locator import TvKnown
@@ -159,3 +162,96 @@ async def test_session_declares_roku_keys_without_power_off_or_wake_on_lan() -> 
     assert setup.known.hint is None
     assert app_alias("12", "roku.app.id") == "roku.app.id12"
     assert app_alias("tvinput.hdmi1", "roku.app.id") == "tvinput.hdmi1"
+
+
+DEVICE_INFO = (
+    b"<device-info><serial-number>X00400FY4JAY</serial-number>"
+    b"<power-mode>PowerOn</power-mode><ecp-setting-mode>permissive</ecp-setting-mode>"
+    b"</device-info>"
+)
+APPS = b'<apps><app id="12">Netflix</app><app id="tvinput.hdmi1">HDMI 1</app></apps>'
+
+
+def roku_setup(
+    monkeypatch: pytest.MonkeyPatch, answer: Callable[[httpx.Request], httpx.Response]
+) -> TvSetup:
+    """The real Roku composition talking to a fake ECP through an in-memory transport."""
+    driver = partial(RokuDriver, transport=httpx.MockTransport(answer), connect_retries=0)
+    monkeypatch.setattr(tv_module, "RokuDriver", driver)
+    clock = FakeClock()
+    envelopes = EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), clock)
+    setup = build_tv(
+        Settings(tv_kind="roku", tv_host="192.168.18.3"), clock, FakeTransport(), envelopes
+    )
+    assert setup is not None
+    return setup
+
+
+def fake_ecp(
+    posts: list[str], *, launch_status: int = 200
+) -> Callable[[httpx.Request], httpx.Response]:
+    def answer(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST":
+            posts.append(path)
+            return httpx.Response(launch_status if path.startswith("/launch/") else 200)
+        bodies = {"/query/device-info": DEVICE_INFO, "/query/apps": APPS}
+        return httpx.Response(200, content=bodies.get(path, b"<active-app/>"))
+
+    return answer
+
+
+async def test_text_keeps_working_after_the_session_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    posts: list[str] = []
+    setup = roku_setup(monkeypatch, fake_ecp(posts))
+    text = setup.handlers["tv.text.v1"]
+    assert (await text(Command("t1", "tv.text.v1", {"text": "hi"}))).status is ResultStatus.OK
+    await setup.manager.aclose()
+    for index, word in enumerate(("bye", "again")):
+        result = await text(Command(f"t{index + 2}", "tv.text.v1", {"text": word}))
+        assert result.status is ResultStatus.OK, result
+    assert posts[-5:] == [f"/keypress/Lit_{char}" for char in "again"]
+
+
+async def test_a_saved_roku_shortcut_opens_before_the_app_list_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    posts: list[str] = []
+    setup = roku_setup(monkeypatch, fake_ecp(posts))
+    launch = setup.handlers["tv.app.launch.v1"]
+    for package in ("roku.app.id12", "roku.app.idtvinput.hdmi1"):
+        body = {"target": {"kind": "package", "value": package}}
+        result = await launch(Command("l1", "tv.app.launch.v1", body))
+        assert result.status is ResultStatus.OK, result
+    assert posts == ["/launch/12", "/launch/tvinput.hdmi1"]
+
+
+async def test_a_refused_roku_launch_is_a_structured_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    setup = roku_setup(monkeypatch, fake_ecp([], launch_status=404))
+    body = {"target": {"kind": "package", "value": "roku.app.id12"}}
+    result = await setup.handlers["tv.app.launch.v1"](Command("l1", "tv.app.launch.v1", body))
+    assert result.status is ResultStatus.FAILED
+    assert result.code == "tv_unreachable"
+
+
+def test_every_roku_channel_gets_the_roku_prefix() -> None:
+    assert app_alias("12", "roku.app.id", always=True) == "roku.app.id12"
+    assert app_alias("tvinput.hdmi1", "roku.app.id", always=True) == "roku.app.idtvinput.hdmi1"
+    assert app_alias("tvinput.1", "roku.app.id", always=True) == "roku.app.idtvinput_1"
+    assert app_alias("org.tizen.browser") == "org.tizen.browser"
+
+
+async def test_tv_volume_explains_that_a_roku_reports_no_volume(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def no_adb(_path: object) -> None:
+        raise AssertionError("a Roku is never reached over adb")
+
+    monkeypatch.setattr(tv_module, "locate_adb", no_adb)
+    settings = Settings(tv_kind="roku", tv_host="192.168.18.3")
+    assert await tv_module.tv_volume(settings) == EXIT_FAILURE
+    assert "O Roku não informa o volume" in capsys.readouterr().out
