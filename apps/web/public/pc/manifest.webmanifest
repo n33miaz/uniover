@@ -4,12 +4,13 @@
   "short_name": "UniOver PC",
   "description": "Controle do computador pelo UniOver.",
   "start_url": "/pc/?uniover_app=pc",
-  "scope": "/pc/",
+  "scope": "/",
   "related_applications": [
     { "platform": "webapp", "url": "/pc/manifest.webmanifest", "id": "/pc/" }
   ],
   "display": "standalone",
   "display_override": ["standalone"],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "lang": "pt-BR",
   "dir": "ltr",
   "background_color": "#F2F5F1",

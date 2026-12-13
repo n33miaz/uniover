@@ -5,14 +5,14 @@
   },
   "/tv/manifest.webmanifest": {
     "id": "/tv/",
-    "scope": "/tv/"
+    "scope": "/"
   },
   "/treino/manifest.webmanifest": {
     "id": "/treino/",
-    "scope": "/treino/"
+    "scope": "/"
   },
   "/pc/manifest.webmanifest": {
     "id": "/pc/",
-    "scope": "/pc/"
+    "scope": "/"
   }
 }

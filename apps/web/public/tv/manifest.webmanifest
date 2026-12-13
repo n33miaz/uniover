@@ -4,12 +4,13 @@
   "short_name": "UniOver TV",
   "description": "Controle da TV de casa pelo UniOver.",
   "start_url": "/tv/?uniover_app=tv",
-  "scope": "/tv/",
+  "scope": "/",
   "related_applications": [
     { "platform": "webapp", "url": "/tv/manifest.webmanifest", "id": "/tv/" }
   ],
   "display": "standalone",
   "display_override": ["standalone"],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "lang": "pt-BR",
   "dir": "ltr",
   "background_color": "#F2F5F1",

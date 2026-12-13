@@ -4,12 +4,13 @@
   "short_name": "UniOver Treino",
   "description": "Seu treino do dia no UniOver.",
   "start_url": "/treino/?uniover_app=treino",
-  "scope": "/treino/",
+  "scope": "/",
   "related_applications": [
     { "platform": "webapp", "url": "/treino/manifest.webmanifest", "id": "/treino/" }
   ],
   "display": "standalone",
   "display_override": ["standalone"],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "lang": "pt-BR",
   "dir": "ltr",
   "background_color": "#F2F5F1",
