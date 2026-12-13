@@ -5,6 +5,7 @@ import asyncio
 import logging
 import os
 import sys
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -184,6 +185,9 @@ def _load_settings() -> Settings:
         raise InvalidSettingsError(
             f"configuração inválida ({fields})", fields.split(", ")
         ) from None
+    except tomllib.TOMLDecodeError, UnicodeDecodeError:
+        # O erro de sintaxe cita trecho do arquivo, que pode ter segredo: nada dele segue adiante.
+        raise ConfigError("agent.toml ilegível (sintaxe ou codificação inválida)") from None
 
 
 def _run_tray() -> int:
@@ -251,24 +255,28 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         migrate_layout()
         if legacy and not os.environ.get("UNIOVER_LEGACY_TAKEOVER") and _other_instance_owns():
             return EXIT_ALREADY_RUNNING
+        settings: Settings | None = None
         try:
             settings = _load_settings()
         except ConfigError as exc:
             if command == "tray":
                 # A bandeja é o ícone que mostra o problema: uma configuração recusada não pode
-                # apagá-la (o `tray._show` já usa o site padrão e o ícone de aviso). O registro sai
-                # dos padrões, porque o arquivo recusado não é lido.
+                # apagá-la (o `tray._show` já usa o site padrão e o ícone de aviso). O nível sai
+                # do padrão (o arquivo recusado não é lido); o destino do registro vem do ambiente.
                 print(f"Aviso: {exc}", file=sys.stderr)
-                system.configure_logging(_TRAY_LOG_LEVEL)
-                return _run_tray()
-            if not (command == "presence" and args.action == "uninstall"):
-                raise
-            # Tirar o serviço de presença é um passo local: a configuração recusada só impede
-            # tirar o token na API, que fica para depois.
-            print(f"Aviso: {exc}", file=sys.stderr)
-            from uniover_agent.composition import presence  # noqa: PLC0415
+                system.configure_logging(_TRAY_LOG_LEVEL, os.environ.get("UNIOVER_LOG_FILE"))
+            elif command == "presence" and args.action == "uninstall":
+                # Tirar o serviço de presença é um passo local: a configuração recusada só impede
+                # tirar o token na API, que fica para depois.
+                print(f"Aviso: {exc}", file=sys.stderr)
+                from uniover_agent.composition import presence  # noqa: PLC0415
 
-            return asyncio.run(presence.uninstall(None, None))
+                return asyncio.run(presence.uninstall(None, None))
+            else:
+                raise
+        if settings is None:
+            # Fora do `except`: a bandeja vive por horas e não deve carregar o erro como contexto.
+            return _run_tray()
         system.configure_logging(settings.log_level, settings.log_file)
         kit: DiagnosticsKit | None = None
         if command in {"run", "self-update"} and settings.self_care:
