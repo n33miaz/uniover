@@ -243,6 +243,7 @@ if sys.platform == "win32":
     _SE_PRIVILEGE_REMOVED: Final = 0x4
     _RESUME_FAILED: Final = 0xFFFFFFFF
     _WAIT_OBJECT_0: Final = 0
+    _WAIT_TIMEOUT: Final = 0x102
 
     def _check(ok: object, what: str) -> None:
         if not ok:
@@ -484,12 +485,21 @@ if sys.platform == "win32":
         job: int
 
         def alive(self) -> bool:
-            return bool(_kernel32.WaitForSingleObject(self.process, 0) != _WAIT_OBJECT_0)
+            if not self.process:
+                return False
+            return bool(_kernel32.WaitForSingleObject(self.process, 0) == _WAIT_TIMEOUT)
 
         def stop(self) -> None:
-            _kernel32.CloseHandle(self.job)
-            _kernel32.WaitForSingleObject(self.process, 5000)
-            _kernel32.CloseHandle(self.process)
+            job, self.job = self.job, 0
+            process, self.process = self.process, 0
+            try:
+                if job:
+                    _kernel32.CloseHandle(job)
+                if process:
+                    _kernel32.WaitForSingleObject(process, 5000)
+            finally:
+                if process:
+                    _kernel32.CloseHandle(process)
 
     def launch_helper(
         session: int, command: str, environ: Mapping[str, str] | None = None
