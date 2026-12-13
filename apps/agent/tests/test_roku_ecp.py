@@ -1,0 +1,240 @@
+"""Roku ECP adapter against a fake ECP HTTP server on localhost (no real device)."""
+
+import asyncio
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import httpx
+import pytest
+
+from uniover_agent.adapters.tv_roku import (
+    ROKU_BLOCKED_MESSAGE,
+    RokuDriver,
+    fetch_roku_info,
+    parse_xml,
+    roku_blocked,
+    roku_call,
+    roku_identity,
+)
+from uniover_agent.core.tv.session import TvSessionError
+from uniover_agent.ports import TvNotPaired, TvUnreachable
+
+DEVICE_INFO = b"""<?xml version="1.0" encoding="UTF-8" ?>
+<device-info>
+\t<serial-number>X00400FY4JAY</serial-number>
+\t<model-name>Roku Express</model-name>
+\t<wifi-mac>20:ef:bd:f6:8f:1d</wifi-mac>
+\t<is-tv>false</is-tv>
+\t<power-mode>PowerOn</power-mode>
+\t<ecp-setting-mode>permissive</ecp-setting-mode>
+</device-info>"""
+APPS = b"""<?xml version="1.0" encoding="UTF-8" ?>
+<apps>
+\t<app id="12" type="appl" version="5.1">Netflix</app>
+\t<app id="837" type="appl" version="2.23">YouTube</app>
+</apps>"""
+ACTIVE = b'<active-app><app id="837" type="appl">YouTube</app></active-app>'
+
+
+class FakeEcp:
+    """Answers like a Roku; records every POST path."""
+
+    def __init__(self) -> None:
+        self.posts: list[str] = []
+        self.device_info = DEVICE_INFO
+        self.status = 200
+        self.delay = 0.0
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args: object) -> None:
+                return
+
+            def _reply(self, body: bytes) -> None:
+                if outer.delay:
+                    threading.Event().wait(outer.delay)
+                self.send_response(outer.status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self) -> None:
+                pages = {
+                    "/query/device-info": outer.device_info,
+                    "/query/apps": APPS,
+                    "/query/active-app": ACTIVE,
+                }
+                self._reply(pages.get(self.path, b""))
+
+            def do_POST(self) -> None:
+                outer.posts.append(self.path)
+                self._reply(b"")
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.handle_error = lambda *_args: None  # type: ignore[method-assign]
+        self.port = self.server.server_address[1]
+
+    def driver(self, **kwargs: object) -> RokuDriver:
+        return RokuDriver("127.0.0.1", port=self.port, **kwargs)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def ecp() -> Iterator[FakeEcp]:
+    fake = FakeEcp()
+    thread = threading.Thread(target=fake.server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield fake
+    finally:
+        fake.server.shutdown()
+        fake.server.server_close()
+
+
+async def test_connect_reads_identity_model_and_active_app(ecp: FakeEcp) -> None:
+    identities = []
+    apps: list[str] = []
+    driver = ecp.driver(on_identity=identities.append)
+    driver.on_app(apps.append)
+    await driver.connect()
+    assert driver.connected
+    assert driver.hardware == ("Roku", "Roku Express")
+    assert identities[0].ids == ("X00400FY4JAY", "20:EF:BD:F6:8F:1D")
+    assert identities[0].mac == "20:EF:BD:F6:8F:1D"
+    assert apps == ["837"]
+
+
+async def test_keys_map_to_ecp_names_and_long_press_uses_down_and_up(ecp: FakeEcp) -> None:
+    driver = ecp.driver()
+    for key in ("UP", "OK", "BACK", "HOME", "PLAY_PAUSE", "REWIND", "FAST_FORWARD", "INFO"):
+        await driver.send_key(key)
+    await driver.send_key("RIGHT", "START_LONG")
+    await driver.send_key("RIGHT", "END_LONG")
+    assert ecp.posts == [
+        "/keypress/Up",
+        "/keypress/Select",
+        "/keypress/Back",
+        "/keypress/Home",
+        "/keypress/Play",
+        "/keypress/Rev",
+        "/keypress/Fwd",
+        "/keypress/Info",
+        "/keydown/Right",
+        "/keyup/Right",
+    ]
+
+
+async def test_unknown_keys_are_reported_unsupported_and_nothing_is_sent(ecp: FakeEcp) -> None:
+    driver = ecp.driver()
+    for key in ("CHANNEL_UP", "NUM_1", "RED", "INPUT"):
+        with pytest.raises(TvSessionError) as caught:
+            await driver.send_key(key)
+        assert caught.value.code == "unsupported"
+    assert ecp.posts == []
+
+
+async def test_power_follows_the_roku_power_mode(ecp: FakeEcp) -> None:
+    driver = ecp.driver()
+    await driver.send_key("POWER")
+    ecp.device_info = DEVICE_INFO.replace(b"PowerOn", b"DisplayOff")
+    await driver.send_key("POWER")
+    assert ecp.posts == ["/keypress/PowerOff", "/keypress/PowerOn"]
+
+
+async def test_volume_and_power_are_best_effort_when_cec_fails(ecp: FakeEcp) -> None:
+    driver = ecp.driver()
+    ecp.status = 500
+    await driver.send_key("VOLUME_UP")
+    await driver.send_key("MUTE")
+    with pytest.raises(TvUnreachable):
+        await driver.send_key("HOME")
+    assert ecp.posts == ["/keypress/VolumeUp", "/keypress/VolumeMute", "/keypress/Home"]
+
+
+async def test_text_is_sent_letter_by_letter_url_encoded(ecp: FakeEcp) -> None:
+    driver = ecp.driver()
+    checked: list[bool] = []
+    await driver.send_text("a ç/", before_send=lambda: checked.append(True))
+    assert checked == [True]
+    assert ecp.posts == [
+        "/keypress/Lit_a",
+        "/keypress/Lit_%20",
+        "/keypress/Lit_%C3%A7",
+        "/keypress/Lit_%2F",
+    ]
+    await driver.send_key("DEL")
+    assert ecp.posts[-1] == "/keypress/Backspace"
+    with pytest.raises(ValueError, match="texto vazio"):
+        await driver.send_text("")
+
+
+async def test_apps_are_listed_and_launched_by_id(ecp: FakeEcp) -> None:
+    driver = ecp.driver()
+    assert await driver.app_list() == [
+        {"appId": "12", "name": "Netflix"},
+        {"appId": "837", "name": "YouTube"},
+    ]
+    await driver.run_app("12")
+    assert ecp.posts == ["/launch/12"]
+    with pytest.raises(ValueError, match="links"):
+        await driver.launch_link("https://example.com")
+
+
+@pytest.mark.parametrize("mode", [b"limited", b"disabled"])
+async def test_limited_or_disabled_mode_fails_with_the_settings_path(
+    ecp: FakeEcp, mode: bytes
+) -> None:
+    ecp.device_info = DEVICE_INFO.replace(b"permissive", mode)
+    driver = ecp.driver()
+    with pytest.raises(TvNotPaired, match="Controle por aplicativos móveis"):
+        await driver.connect()
+    assert not driver.connected
+    info = await fetch_roku_info("127.0.0.1", port=ecp.port)
+    assert info is not None
+    assert roku_blocked(info)
+
+
+async def test_forbidden_answer_counts_as_limited_mode(ecp: FakeEcp) -> None:
+    ecp.status = 403
+    assert await fetch_roku_info("127.0.0.1", port=ecp.port) == {"ecp-setting-mode": "limited"}
+    with pytest.raises(TvNotPaired) as caught:
+        await ecp.driver().send_key("HOME")
+    assert str(caught.value) == ROKU_BLOCKED_MESSAGE
+
+
+async def test_timeout_is_unreachable_and_marks_the_channel_lost(ecp: FakeEcp) -> None:
+    driver = ecp.driver(timeout_seconds=0.2)
+    await driver.connect()
+    lost: list[bool] = []
+    driver.on_available(lost.append)
+    ecp.delay = 0.6
+    with pytest.raises(TvUnreachable):
+        await driver.send_key("HOME")
+    assert lost == [False]
+    assert not driver.connected
+
+
+async def test_connect_error_is_retried_then_reported() -> None:
+    calls: list[str] = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        raise httpx.ConnectError("recusado", request=request)
+
+    with pytest.raises(TvUnreachable):
+        await roku_call(
+            "http://roku/keypress/Home",
+            "POST",
+            connect_retries=2,
+            transport=httpx.MockTransport(refuse),
+        )
+    assert calls == ["/keypress/Home"] * 3
+    assert await fetch_roku_info("roku", call=lambda _url: asyncio.sleep(0, (500, b""))) is None
+
+
+def test_xml_with_entities_or_wrong_root_is_refused() -> None:
+    assert parse_xml(b"<!DOCTYPE x [<!ENTITY a 'b'>]><apps/>", "apps") is None
+    assert parse_xml(b"<apps/>", "device-info") is None
+    assert parse_xml(b"not xml", "apps") is None
+    assert roku_identity({"model-name": "Roku Express"}) is None
+    assert roku_identity({"serial-number": "S1"}) is not None
