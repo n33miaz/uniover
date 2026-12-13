@@ -1,14 +1,24 @@
 // Tests for retain-live-assets.mjs and for the image stage that runs it.
 // Usage: node --test .github/scripts/retain-live-assets.test.mjs
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as rules from '../../apps/web/scripts/retained-assets.mjs';
-import { liveHashedNames, main, retainLive } from './retain-live-assets.mjs';
+// A namespace import, so a test of a missing export fails alone instead of the whole file.
+import * as live from './retain-live-assets.mjs';
+
+const { main, retainLive } = live;
+const md5 = (text) => createHash('md5').update(text).digest('hex');
+/** An sw.js the way Workbox injects its precache list: each entry with the md5 of the file (null when not given). */
+const manifest = (entries) =>
+  `self.__WB_MANIFEST;precacheAndRoute(${JSON.stringify(
+    Object.entries(entries).map(([url, body]) => ({ revision: typeof body === 'string' ? md5(body) : null, url })),
+  )});`;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -56,19 +66,45 @@ describe('image', () => {
   });
 });
 
-describe('liveHashedNames', () => {
-  test('reads the precache list and keeps only root hashed files', () => {
+describe('liveManifest', () => {
+  test('reads the precache list with its revisions and keeps only root hashed files', () => {
+    const a = md5('a');
     const sw =
-      'self.__WB_MANIFEST=[{"revision":null,"url":"chunk-AbC_12-z.js"},{"revision":"1","url":"main-ABCD1234.js"},' +
-      '{"revision":"2","url":"styles-ZZZZ9999.css"},{"url":"compras/chunk-AAAAAAAA.js"},{"url":"index.html"},' +
-      '{"url":"icons/x.png"},{"url":"chunk-short.js"},{"url":"main-abcd1234.js"},{"url":"chunk-AbC_12-z.js"}]';
-    assert.deepEqual(liveHashedNames(sw, rules.HASHED_ASSET), [
-      'chunk-AbC_12-z.js',
-      'main-ABCD1234.js',
-      'styles-ZZZZ9999.css',
+      `self.__WB_MANIFEST=[{"revision":null,"url":"chunk-AbC_12-z.js"},{"revision":"${a}","url":"main-ABCD1234.js"},` +
+      `{"url":"styles-ZZZZ9999.css","revision":"${a}"},{"revision":"1","url":"polyfills-ABCD1234.js"},` +
+      `{"url":"compras/chunk-AAAAAAAA.js"},{"url":"index.html"},{"url":"icons/x.png"},{"url":"chunk-short.js"},` +
+      `{"url":"main-abcd1234.js"},{"revision":"${a}","url":"chunk-AbC_12-z.js"}]`;
+    assert.deepEqual(live.liveManifest(sw, rules.HASHED_ASSET, 10), [
+      { name: 'chunk-AbC_12-z.js', revision: null },
+      { name: 'main-ABCD1234.js', revision: a },
+      { name: 'styles-ZZZZ9999.css', revision: a },
+      { name: 'polyfills-ABCD1234.js', revision: null },
     ]);
   });
+
+  test('stops extracting names once the file cap is reached', () => {
+    // A manifest within the byte ceiling can still list far more names than the cap; none past it is even looked at.
+    const entries = Object.fromEntries(
+      Array.from({ length: 8000 }, (_, i) => [`chunk-${String(i).padStart(8, '0')}.js`, `export const n = ${i};`]),
+    );
+    let looked = 0;
+    const counting = { test: (name) => (looked++, rules.HASHED_ASSET.test(name)) };
+    const names = live.liveManifest(manifest(entries), counting, rules.MAX_FILES);
+    assert.equal(names.length, rules.MAX_FILES);
+    assert.ok(looked <= rules.MAX_FILES, `${looked} names checked for a cap of ${rules.MAX_FILES}`);
+  });
 });
+
+/** A fetch in memory: path -> Response factory; 404 for anything else. Records every body it handed out. */
+function memoryFetch(routes) {
+  const impl = async (url) => {
+    const make = routes[new URL(url).pathname];
+    return make ? make() : new Response('{}', { status: 404, headers: { 'content-type': 'application/problem+json' } });
+  };
+  return impl;
+}
+const js = (body, init = {}) => () =>
+  new Response(body, { status: 200, ...init, headers: { 'content-type': 'text/javascript', ...init.headers } });
 
 /** A fake live site: fixed answers ([type, body, status]) and, for any other path, the fallback handler (404 by default). */
 async function serve(files, fallback = (request, response) => response.writeHead(404, { 'content-type': 'application/problem+json' }).end('{}')) {
@@ -83,7 +119,7 @@ async function serve(files, fallback = (request, response) => response.writeHead
 
 describe('retainLive', () => {
   const files = {
-    '/sw.js': ['application/javascript', '["chunk-AAAAAAAA.js","chunk-BBBBBBBB.js","chunk-CCCCCCCC.js","main-DDDDDDDD.js"]'],
+    '/sw.js': ['application/javascript', manifest({ 'chunk-AAAAAAAA.js': 'export const a = 1;', 'chunk-BBBBBBBB.js': 'b', 'chunk-CCCCCCCC.js': 'c', 'main-DDDDDDDD.js': 'console.log(1);' })],
     '/chunk-AAAAAAAA.js': ['application/javascript', 'export const a = 1;'],
     '/chunk-BBBBBBBB.js': ['text/html', '<!doctype html><app-root></app-root>'],
     '/main-DDDDDDDD.js': ['text/javascript', 'console.log(1);'],
@@ -133,7 +169,7 @@ describe('retainLive', () => {
 
   test('refuses partial, empty and mistyped answers', async () => {
     const site = await serve({
-      '/sw.js': ['text/javascript', '["chunk-EEEEEEEE.js","chunk-FFFFFFFF.js","chunk-GGGGGGGG.js","chunk-IIIIIIII.js","styles-HHHHHHHH.css"]'],
+      '/sw.js': ['text/javascript', manifest({ 'chunk-EEEEEEEE.js': 'export const e = 1;', 'chunk-FFFFFFFF.js': 'f', 'chunk-GGGGGGGG.js': 'export const g = 1;', 'chunk-IIIIIIII.js': '', 'styles-HHHHHHHH.css': 'a{}' })],
       '/chunk-EEEEEEEE.js': ['application/javascript', 'export const e =', 206],
       '/chunk-FFFFFFFF.js': ['application/javascript', '', 204],
       '/chunk-GGGGGGGG.js': ['text/plain', 'export const g = 1;'],
@@ -151,7 +187,7 @@ describe('retainLive', () => {
   });
 
   test('does not keep a body cut before its Content-Length', async () => {
-    const site = await serve({ '/sw.js': ['text/javascript', '["chunk-AAAAAAAA.js"]'] }, (request, response) => {
+    const site = await serve({ '/sw.js': ['text/javascript', manifest({ 'chunk-AAAAAAAA.js': 'export const a = 1;' })] }, (request, response) => {
       response.writeHead(200, { 'content-type': 'text/javascript', 'content-length': '100' });
       response.write('export const a =');
       setTimeout(() => response.destroy(), 20);
@@ -164,7 +200,7 @@ describe('retainLive', () => {
 
   test('stops reading an answer as soon as it passes the byte ceiling', async () => {
     let sent = 0;
-    const site = await serve({ '/sw.js': ['text/javascript', '["chunk-AAAAAAAA.js"]'] }, (request, response) => {
+    const site = await serve({ '/sw.js': ['text/javascript', manifest({ 'chunk-AAAAAAAA.js': 'x'.repeat(100 * 1024) })] }, (request, response) => {
       // No Content-Length: the ceiling has to hold while the body streams in.
       response.writeHead(200, { 'content-type': 'text/javascript' });
       const timer = setInterval(() => {
@@ -183,13 +219,67 @@ describe('retainLive', () => {
   test('gives up when the total time budget is spent', { timeout: 10_000 }, async () => {
     const names = ['AAAAAAAA', 'BBBBBBBB', 'CCCCCCCC', 'DDDDDDDD'].map((name) => `chunk-${name}.js`);
     // The live site serves the manifest, then stops answering.
-    const site = await serve({ '/sw.js': ['text/javascript', JSON.stringify(names)] }, () => {});
+    const site = await serve({ '/sw.js': ['text/javascript', manifest(Object.fromEntries(names.map((name) => [name, name])))] }, () => {});
     const logs = [];
     const started = Date.now();
     const result = await retainLive({ url: site.url, outDir: join(work, 'stalled'), rules, budgetMs: 1000, log: (line) => logs.push(line) }).finally(site.close);
     assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
     assert.equal(result.files, 0);
     assert.ok(logs.some((line) => line.startsWith('AVISO') && /time budget/.test(line)));
+  });
+
+  test('refuses a complete 200 answer that does not match its manifest revision', async () => {
+    // A body cut short without Content-Length ends normally: only the revision tells it apart from the real module.
+    const module = 'export const a = 1;\nx;\n';
+    const fetched = [];
+    const fetchImpl = async (url) => (fetched.push(new URL(url).pathname), memoryFetch(routes)(url));
+    const routes = {
+      '/sw.js': js(manifest({ 'chunk-AAAAAAAA.js': module, 'chunk-BBBBBBBB.js': null, 'chunk-CCCCCCCC.js': 'a{}' })),
+      '/chunk-AAAAAAAA.js': js(module.slice(0, 17)),
+      '/chunk-BBBBBBBB.js': js('export const b = 1;'),
+      '/chunk-CCCCCCCC.js': js('a{}'),
+    };
+    const out = join(work, 'revision');
+    const logs = [];
+    const result = await retainLive({ url: 'https://live.test', outDir: out, rules, fetchImpl, log: (line) => logs.push(line) });
+    assert.deepEqual(readdirSync(out), ['chunk-CCCCCCCC.js'], 'only the file that matches its revision is kept');
+    assert.equal(result.files, 1);
+    assert.ok(logs.some((line) => line.startsWith('AVISO') && line.includes('chunk-AAAAAAAA.js') && /revision/.test(line)));
+    assert.ok(!fetched.includes('/chunk-BBBBBBBB.js'), 'a file the manifest gives no revision for is not even fetched');
+    assert.ok(logs.some((line) => line.startsWith('AVISO') && /without a revision/.test(line)));
+  });
+
+  test('leaves nothing at the final path when the disk write fails', async () => {
+    const module = 'export const a = 1;\nx;\n';
+    const fetchImpl = memoryFetch({ '/sw.js': js(manifest({ 'chunk-AAAAAAAA.js': module })), '/chunk-AAAAAAAA.js': js(module) });
+    let writes = 0;
+    // The disk takes 5 of the 23 bytes, then fills up.
+    const writeFile = (path, data, options) => {
+      writes++;
+      writeFileSync(path, data.subarray(0, 5), options);
+      throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    };
+    const out = join(work, 'enospc');
+    const result = await retainLive({ url: 'https://live.test', outDir: out, rules, fetchImpl, writeFile, log: () => {} });
+    assert.equal(writes, 1, 'the write went through the given writer');
+    assert.equal(result.files, 0);
+    assert.deepEqual(readdirSync(out), [], 'no partial file, final or temporary, reaches the image');
+  });
+
+  test('cancels every body it refuses on headers', async () => {
+    let cancelled = 0;
+    const open = (status, type) => () =>
+      new Response(new ReadableStream({ pull() {}, cancel() { cancelled++; } }), { status, headers: { 'content-type': type } });
+    const names = { 'chunk-AAAAAAAA.js': 'a', 'chunk-BBBBBBBB.js': 'b', 'chunk-CCCCCCCC.js': 'c' };
+    const fetchImpl = memoryFetch({
+      '/sw.js': js(manifest(names)),
+      '/chunk-AAAAAAAA.js': open(404, 'application/problem+json'),
+      '/chunk-BBBBBBBB.js': open(200, 'text/html'),
+      '/chunk-CCCCCCCC.js': open(200, 'text/html'),
+    });
+    const result = await retainLive({ url: 'https://live.test', outDir: join(work, 'cancel'), rules, fetchImpl, log: () => {} });
+    assert.equal(result.files, 0);
+    assert.equal(cancelled, 3, 'no refused answer keeps its connection busy');
   });
 
   test('an empty url turns it off', async () => {
