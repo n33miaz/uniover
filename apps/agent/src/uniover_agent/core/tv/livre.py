@@ -4,7 +4,8 @@ Tudo é opt-in e reversível, e a ordem dos passos é o que impede a TV de ficar
 (`apps/tv-launcher/README.md` tem a mesma sequência, com os comandos):
 
 - **Instalar** identifica e guarda o launcher de fábrica por leitura, sem trocar a Home; só então
-  instala e abre o app uma vez.
+  instala e abre o app uma vez. Atualizar por cima (a Home já é o TV Livre) não tem original a
+  capturar e nunca para num erro do launcher de fábrica.
 - **Definir como padrão** só vale depois de verificar que a home nova virou o padrão; qualquer
   falha devolve o original. O launcher de fábrica só é desativado (opcional) depois da conferência.
 - **Voltar ao original** é o caminho inverso: reabilita, define o original, verifica, e só então
@@ -631,10 +632,12 @@ class TvLivre:
 
     async def _install(self) -> None:
         # Atualizar por cima não troca a tela inicial, e com o TV Livre já como Home não há original
-        # a capturar. "Usar Como Tela Inicial" captura o seu antes de trocar.
-        if not await self._is_installed():
-            await self._capture_original()
+        # a capturar. Quem responde isso é a Home lida da TV, e não a pergunta "está instalado?":
+        # uma leitura que falhe na TV faria a atualização parar num erro do launcher de fábrica, que
+        # não tem nada a ver com ela. "Usar Como Tela Inicial" captura o seu antes de trocar.
         was_home = await self._resolved_home_package() == PACKAGE
+        if not was_home and not await self._is_installed():
+            await self._capture_original()
         # Antes de instalar: é melhor esforço e o aviso não pode se perder se a instalação falhar.
         await self._ensure_tcl_tv_package()
         apk = await self._apk.fetch()
