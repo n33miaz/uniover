@@ -20,6 +20,7 @@ import { watchKeyboardInset } from './core/layout/keyboard-inset';
 import { ChunkAwareErrorHandler, recoverFromChunkNavigationError } from './core/pwa/chunk-error';
 import { InstallPromptCapture } from './core/pwa/install-prompt-capture';
 import { ModuleHeadService } from './core/pwa/module-head.service';
+import { ModuleLaunchHome } from './core/pwa/module-launch-home';
 import { PwaUpdateService } from './core/pwa/pwa-update.service';
 import { ScopePathLocationStrategy } from './core/pwa/scope-location.strategy';
 import { unsavedWorkInterceptor } from './core/pwa/unsaved-work';
@@ -70,6 +71,8 @@ export const appConfig: ApplicationConfig = {
     }),
     // Acerta manifest, ícone e nome do <head> pelo módulo aberto (o servidor só os escolhe ao entregar a página).
     provideAppInitializer(() => inject(ModuleHeadService).start()),
+    // No app instalado de um módulo, o toque no ícone leva sempre à tela inicial do módulo.
+    provideAppInitializer(() => inject(ModuleLaunchHome).start()),
     // Confirma a sessão pelo cookie de refresh sem segurar a primeira tela (o guarda espera, com limite de tempo).
     provideAppInitializer(() => {
       void inject(AuthService).init();
