@@ -257,30 +257,12 @@ def test_a_file_that_vanishes_between_stat_and_read_is_empty_without_a_warning(
 # --- load: defeitos reais (a lista vazia prometida no módulo não vale nestes casos) ---------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "load() levanta OverflowError: um carimbo inteiro enorme (10**400) passa por "
-        "math.isfinite, que converte para float; OverflowError não é capturado, ao contrário "
-        "do que o módulo promete (nada levanta erro)"
-    ),
-    raises=OverflowError,
-)
 def test_a_huge_integer_stamp_is_dropped_without_raising(tmp_path: Path) -> None:
     write(tmp_path, '{"ids": {"bad": 1' + "0" * 400 + ', "good": 1}}')
 
     assert PowerIdFile(tmp_path).load() == {"good": 1.0}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "load() levanta RecursionError: JSON aninhado fundo dentro do limite de 256 KB estoura "
-        "a pilha em json.loads; RecursionError não é capturado, ao contrário do que o módulo "
-        "promete (nada levanta erro)"
-    ),
-    raises=RecursionError,
-)
 def test_a_deeply_nested_file_is_empty_without_raising(tmp_path: Path) -> None:
     write(tmp_path, "[" * MAX_BYTES)
 
