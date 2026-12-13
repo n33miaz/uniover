@@ -24,8 +24,8 @@
       i18n-aria-label="@@tv.key.mute"
       (keySent)="muteSent($event)"
     >
-      <app-tv-icon class="state off" name="speaker" />
-      <app-tv-icon class="state on" name="mute" />
+      <app-tv-icon class="state off" name="speaker" [fillWhenLit]="true" />
+      <app-tv-icon class="state on" name="mute" [fillWhenLit]="true" />
     </button>
     @if (access.text()) {
       <button
@@ -33,6 +33,8 @@
         class="aux keyboard"
         appPressFx="keyboard"
         [attr.aria-haspopup]="'dialog'"
+        [attr.aria-expanded]="keyboardOpen()"
+        [class.open]="keyboardOpen()"
         aria-label="Teclado"
         i18n-aria-label="@@tv.key.keyboard"
         [class.off]="!store.canSend()"
@@ -77,8 +79,8 @@
         @case ('more') {
           <button
             type="button"
-            class="pill-btn"
-            appPressFx="plus"
+            class="pill-btn more"
+            [appPressFx]="volumeFx.more"
             [appKey]="'VOLUME_UP'"
             [repeat]="true"
             (keySent)="volumeSent($event)"
@@ -99,12 +101,7 @@
             @if (volumeText() !== '') {
               <!-- Cada número novo é um elemento novo: a entrada (de baixo ao subir, de cima ao descer) toca a cada troca. -->
               @for (text of [volumeText()]; track text) {
-                <strong
-                  aria-hidden="true"
-                  [class.nudge]="!volumeKnown()"
-                  [attr.data-move]="volumeKnown() ? volumeMove() : null"
-                  >{{ text }}</strong
-                >
+                <strong aria-hidden="true" [attr.data-move]="volumeMove()">{{ text }}</strong>
               }
             } @else if (store.stateLoading()) {
               <!--
@@ -121,8 +118,8 @@
         @case ('less') {
           <button
             type="button"
-            class="pill-btn"
-            appPressFx="minus"
+            class="pill-btn less"
+            [appPressFx]="volumeFx.less"
             [appKey]="'VOLUME_DOWN'"
             [repeat]="true"
             (keySent)="volumeSent($event)"
@@ -146,7 +143,7 @@
         @case ('more') {
           <button
             type="button"
-            class="pill-btn"
+            class="pill-btn more"
             appPressFx="up"
             [appKey]="'CHANNEL_UP'"
             aria-label="Próximo canal"
@@ -163,7 +160,7 @@
         @case ('less') {
           <button
             type="button"
-            class="pill-btn"
+            class="pill-btn less"
             appPressFx="down"
             [appKey]="'CHANNEL_DOWN'"
             aria-label="Canal anterior"
@@ -191,7 +188,8 @@
       aria-label="Voltar"
       i18n-aria-label="@@tv.key.back"
     >
-      <app-tv-icon name="back" />
+      <!-- O voltar do controle mexe o próprio ícone de um lado para o outro (o voltar que sai do módulo não). -->
+      <app-tv-icon class="wiggle" name="back" />
     </button>
     <button
       type="button"
@@ -201,11 +199,12 @@
       aria-label="Início da TV"
       i18n-aria-label="@@tv.key.home"
     >
-      <app-tv-icon name="home" />
+      <app-tv-icon name="home" [fillWhenLit]="true" />
     </button>
     <!--
-      A engrenagem abre as configurações da própria TV, em toda TV. Onde o agente as abre (Android TV) é o mesmo que
-      "Configurações da TV" no menu; nas outras (Samsung) vai a tecla Menu, que na Samsung abre o menu de configurações.
+      A engrenagem abre as configurações da própria TV. Onde o agente as abre (Android TV) é o mesmo que "Configurações
+      da TV" no menu; nas outras vai a tecla Menu só onde ela abre as configurações (Samsung). No Roku a tecla Menu é a de
+      opções (*), que abre outra coisa: ali a engrenagem fica apagada até o agente saber abrir as configurações.
     -->
     @if (access.settings()) {
       <button
@@ -218,9 +217,9 @@
         [disabled]="!store.canSend()"
         (click)="openSettings()"
       >
-        <app-tv-icon name="gear" />
+        <app-tv-icon name="gear" [fillWhenLit]="true" />
       </button>
-    } @else {
+    } @else if (gearSendsMenu()) {
       <button
         type="button"
         class="round settings"
@@ -228,6 +227,16 @@
         [appKey]="'MENU'"
         aria-label="Configurações da TV"
         i18n-aria-label="@@tv.key.settings"
+      >
+        <app-tv-icon name="gear" [fillWhenLit]="true" />
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="round settings off"
+        aria-label="Configurações da TV"
+        i18n-aria-label="@@tv.key.settings"
+        disabled
       >
         <app-tv-icon name="gear" />
       </button>

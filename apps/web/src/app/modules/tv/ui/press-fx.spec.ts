@@ -1,15 +1,16 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PressFx, TV_PRESS_LIGHT } from './press-fx';
+import { TvIcon } from './tv-icon';
 
 @Component({
-  imports: [PressFx],
-  template: `<button
-    type="button"
-    appPressFx="up"
-    aria-label="Up"
-    i18n-aria-label="@@test.press-fx.up"
-  ></button>`,
+  imports: [PressFx, TvIcon],
+  template: `<button type="button" appPressFx="up" aria-label="Up" i18n-aria-label="@@test.press-fx.up">
+      <app-tv-icon name="up" />
+    </button>
+    <button type="button" appPressFx="more" aria-label="More" i18n-aria-label="@@test.press-fx.more">
+      <app-tv-icon name="more" />
+    </button>`,
 })
 class Host {}
 
@@ -88,5 +89,34 @@ describe('PressFx', () => {
 
   it('marks the kind of icon animation', () => {
     expect(button.getAttribute('data-fx')).toBe('up');
+  });
+
+  it('plays the icon animation on click, also on the icon inside', () => {
+    button.click();
+    vi.advanceTimersByTime(20);
+    fixture.detectChanges();
+    expect(button.classList).toContain('fx');
+    expect(button.querySelector('app-tv-icon')!.classList).toContain('fx');
+  });
+
+  it('never plays an icon animation on the menu dots, which only sink', () => {
+    const more = fixture.nativeElement.querySelector('button[aria-label="More"]') as HTMLElement;
+    more.click();
+    vi.advanceTimersByTime(20);
+    fixture.detectChanges();
+    expect(more.classList).not.toContain('fx');
+    expect(more.querySelector('app-tv-icon')!.classList).not.toContain('fx');
+  });
+
+  it('passes the light to the icon inside so it can fill while the key is lit', () => {
+    const icon = button.querySelector('app-tv-icon')!;
+    button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button: 0 }));
+    fixture.detectChanges();
+    expect(icon.classList).toContain('lit');
+
+    button.click();
+    vi.advanceTimersByTime(1000);
+    fixture.detectChanges();
+    expect(icon.classList).not.toContain('lit');
   });
 });
