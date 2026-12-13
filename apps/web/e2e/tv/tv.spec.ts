@@ -461,6 +461,19 @@ test.describe('controle: tela única, sem abas', () => {
     expect(tv.keysSent()).toEqual(['BACK', 'UP']);
   });
 
+  test('o brilho do anel dá uma volta só: novas leituras da mesma TV não o repetem', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await openTv(page);
+    const ring = page.locator('app-directional-ring .ring');
+    await page.clock.runFor(3000);
+    await expect(ring).not.toHaveClass(/\bsweep\b/);
+    await emitSse(page, 'tv.state', tv.state);
+    await page.clock.runFor(100);
+    await expect(ring).not.toHaveClass(/\bsweep\b/);
+  });
+
   test('segurar volume e setas repete cerca de 4 por segundo e para ao soltar', async ({
     page,
   }) => {
@@ -959,7 +972,7 @@ test.describe('ponto de estado clicável', () => {
     expect(new Set(colors.values()).size, 'tons por fase').toBeGreaterThanOrEqual(3);
   });
 
-  test('"conectando" pulsa só para quem não pediu menos movimento', async ({ page }) => {
+  test('"conectando" gira só para quem não pediu menos movimento', async ({ page }) => {
     let release!: () => void;
     tv.stateGate = new Promise<void>((resolve) => (release = resolve));
     await signIn(page);
@@ -967,8 +980,8 @@ test.describe('ponto de estado clicável', () => {
     await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
     const trigger = statusDot(page, 'Reconectando…');
     await expect(trigger).toHaveAttribute('data-phase', 'connecting');
-    const pulse = trigger.locator('.pulse');
-    const animation = () => pulse.evaluate((el) => getComputedStyle(el).animationName);
+    const spin = trigger.locator('.spin');
+    const animation = () => spin.evaluate((el) => getComputedStyle(el).animationName);
     expect(await animation()).not.toBe('none');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect.poll(animation).toBe('none');
@@ -3741,6 +3754,14 @@ test.describe('verde primeiro e por último', () => {
     await openWithoutReads(page);
     await expect(page.locator('.top .waiting .ui-skeleton')).toHaveCount(4);
     await expect(page.locator('.level-skeleton')).toBeVisible();
+    // Parado enquanto carrega: as formas não brilham; só o arco do ponto de estado gira.
+    const still = (selector: string) =>
+      page
+        .locator(selector)
+        .evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName));
+    expect(new Set(await still('.top .waiting .ui-skeleton'))).toEqual(new Set(['none']));
+    expect(await still('.level-skeleton')).toEqual(['none']);
+    expect(await still('app-status-dot .spin')).not.toEqual(['none']);
     // Só o que depende de dados: o anel direcional e os botões já são os de verdade, e o toque no OK sai.
     await expect(page.locator('app-directional-ring')).toBeVisible();
     await expect(page.locator('app-directional-ring .ui-skeleton')).toHaveCount(0);

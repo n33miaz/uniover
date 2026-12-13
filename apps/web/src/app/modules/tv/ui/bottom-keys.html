@@ -95,12 +95,24 @@
           >
             <span class="cap" aria-hidden="true" i18n="@@tv.volume.cap">VOL</span>
             @if (volumeText() !== '') {
-              <strong aria-hidden="true" [class.nudge]="!volumeKnown()">{{ volumeText() }}</strong>
+              <!-- Cada número novo é um elemento novo: a entrada (de baixo ao subir, de cima ao descer) toca a cada troca. -->
+              @for (text of [volumeText()]; track text) {
+                <strong
+                  aria-hidden="true"
+                  [class.nudge]="!volumeKnown()"
+                  [attr.data-move]="volumeKnown() ? volumeMove() : null"
+                  >{{ text }}</strong
+                >
+              }
             } @else if (store.stateLoading()) {
-              <!-- O nível ainda não chegou: só este miolo tem forma de espera; as teclas de mais e menos já funcionam. -->
-              <span class="level-skeleton ui-skeleton" aria-hidden="true"></span>
+              <!--
+                O nível ainda não chegou: só este miolo tem forma de espera, parada (o controle não brilha enquanto carrega);
+                as teclas de mais e menos já funcionam.
+              -->
+              <span class="level-skeleton" aria-hidden="true"></span>
             } @else {
-              <app-tv-icon class="unread" name="speaker" />
+              <!-- Sem leitura: traços no lugar do número, um por algarismo, para mostrar que ali haveria um nível. -->
+              <strong class="unread" aria-hidden="true">{{ volumeDashes() }}</strong>
             }
           </span>
         }

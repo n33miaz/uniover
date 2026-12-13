@@ -1,4 +1,4 @@
-import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { TvStore } from '../data/tv-store';
 import { KeyButton } from '../input/key-button';
 import { PressFx } from './press-fx';
@@ -9,41 +9,67 @@ import { TvIcon } from './tv-icon';
  * redondo no centro. A borda é um degradê da cor de destaque da paleta ativa. Os setores são botões de verdade,
  * então teclado e leitor de tela os alcançam; segurar uma seta repete a tecla.
  *
- * Ao entrar no controle e a cada troca de TV, um brilho dá uma volta rápida pela borda (`sweepMs`, classe `sweep`);
- * quem pediu menos movimento não vê o brilho (a regra só existe com `prefers-reduced-motion: no-preference`).
+ * Ao entrar no controle e a cada troca de TV, um brilho dá **uma** volta pela borda (`sweepMs`, classe `sweep`) e, sem
+ * parar de deslizar, esmaece devagar (`sweepFadeMs`) em vez de apagar de uma vez. A chegada da lista de TVs e cada
+ * atualização dela (a mesma TV num objeto novo) fazem parte da mesma visita: não recomeçam a volta. Quem pediu menos
+ * movimento não vê o brilho (a regra só existe com `prefers-reduced-motion: no-preference`).
  */
 @Component({
   selector: 'app-directional-ring',
   imports: [KeyButton, PressFx, TvIcon],
   templateUrl: './directional-ring.html',
   styleUrl: './directional-ring.css',
-  host: { '[style.--ring-sweep-ms]': 'sweepMs() + "ms"' },
+  host: {
+    '[style.--ring-sweep-ms]': 'sweepMs() + "ms"',
+    '[style.--ring-fade-ms]': 'sweepFadeMs() + "ms"',
+  },
 })
 export class DirectionalRing {
   private readonly store = inject(TvStore);
   /** Duração da volta do brilho na borda. */
   readonly sweepMs = input(950);
+  /** Duração do esmaecer do brilho depois da volta (ele continua deslizando enquanto some). */
+  readonly sweepFadeMs = input(800);
   protected readonly sweeping = signal(false);
 
   constructor() {
+    // Só a troca de uma TV conhecida por outra recomeça a volta; a primeira volta sai ao entrar, venha a lista quando vier.
+    const tvId = computed(() => this.store.selectedTv()?.id ?? null);
     effect(() => {
-      // Cada TV nova (e a primeira, ao entrar) recomeça a volta: tirar a classe e repor no quadro seguinte.
-      const tvId = this.store.selectedTv()?.id ?? null;
-      untracked(() => this.sweep(tvId));
+      const id = tvId();
+      untracked(() => {
+        if (this.entered && (id === null || id === this.sweptFor)) return;
+        if (this.entered && this.sweptFor === null) {
+          this.sweptFor = id;
+          return;
+        }
+        this.entered = true;
+        this.sweptFor = id;
+        this.sweep();
+      });
     });
   }
 
-  /** A TV da última volta (nula antes da lista chegar). */
-  protected sweptFor: string | null = null;
+  private entered = false;
+  /** A TV da última volta (nula enquanto a lista não chegou). */
+  private sweptFor: string | null = null;
 
-  private sweep(tvId: string | null): void {
-    this.sweptFor = tvId;
+  private sweep(): void {
     this.sweeping.set(false);
     requestAnimationFrame(() => this.sweeping.set(true));
   }
 
-  /** Só o fim da volta do próprio anel desliga o brilho; as animações de toque dos ícones também sobem até aqui. */
+  /**
+   * Só o fim do esmaecer do próprio anel desliga o brilho: a entrada termina antes, e as animações de toque dos ícones
+   * também sobem até aqui.
+   */
   protected sweepEnd(event: AnimationEvent): void {
-    if (event.target === event.currentTarget) this.sweeping.set(false);
+    // O Angular prefixa os nomes das animações do componente (`_ngcontent-..._ring-sweep-out`): vale o fim do nome.
+    if (event.target === event.currentTarget && event.animationName.endsWith(RING_SWEEP_OUT)) {
+      this.sweeping.set(false);
+    }
   }
 }
+
+/** O nome do esmaecer do brilho em `directional-ring.css`: o último a terminar. */
+const RING_SWEEP_OUT = 'ring-sweep-out';

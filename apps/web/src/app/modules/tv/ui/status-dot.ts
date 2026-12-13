@@ -4,7 +4,7 @@ import { PcOffIcon } from './pc-off-icon';
 
 /**
  * Ponto de estado do controle. Cada fase tem cor **e** forma próprias, para a cor não ser a única pista:
- * conectada (cheio, verde), dormindo (anel, azul-acinzentado), conectando (alvo que pulsa, VERDE: ainda sem certeza não
+ * conectada (cheio, verde), dormindo (anel, azul-acinzentado), conectando (alvo com um arco que gira, VERDE: ainda sem certeza não
  * é falha), sem resposta (cheio com exclamação, âmbar), agente desligado (círculo com traço, cinza), PC desligado (monitor
  * dormindo, cinza), sem rede (círculo cortado, vermelho) e atenção (ponto de exclamação, vermelho). É decorativo: o nome
  * do estado vem do botão ou do painel que o usa.
@@ -31,7 +31,8 @@ import { PcOffIcon } from './pc-off-icon';
             <circle cx="12" cy="12" r="7" class="ring" />
           }
           @case ('connecting') {
-            <circle cx="12" cy="12" r="9" class="ring pulse" />
+            <circle cx="12" cy="12" r="9" class="ring track" />
+            <path [attr.d]="'M12 3a9 9 0 0 1 9 9'" class="ring spin" />
             <circle cx="12" cy="12" r="4.5" class="fill" />
           }
           @case ('no-reply') {

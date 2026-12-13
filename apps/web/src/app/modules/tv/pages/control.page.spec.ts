@@ -302,7 +302,7 @@ describe('ControlPage', () => {
       expect(pill().classList.contains('muted')).toBe(false);
     });
 
-    it('shows the volume from the state, and never a bare dash when there is no reading', () => {
+    it('shows the volume from the state, and one dash per digit where the number would be without a reading', () => {
       const level = () => root.querySelector('.level[role="img"]')!;
       expect(level().getAttribute('aria-label')).toBe('Volume 22');
       expect(level().textContent).toContain('22');
@@ -311,8 +311,14 @@ describe('ControlPage', () => {
       store.state.set({ ...HOT, volume: null });
       render();
       expect(level().getAttribute('aria-label')).toBe('Volume sem leitura');
-      expect(level().textContent).not.toContain('–');
-      expect(level().querySelector('.unread')).not.toBeNull();
+      // The last reading of this TV had two digits: two dashes keep the place of the number.
+      expect(level().querySelector('.unread')?.textContent?.trim()).toBe('––');
+
+      store.state.set({ ...HOT, volume: 7 });
+      render();
+      store.state.set({ ...HOT, volume: null });
+      render();
+      expect(level().querySelector('.unread')?.textContent?.trim()).toBe('–');
 
       store.state.set(null);
       render();

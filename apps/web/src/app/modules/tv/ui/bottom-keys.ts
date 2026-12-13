@@ -1,15 +1,43 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, output, signal, untracked } from '@angular/core';
+import {
+  Component,
+  InjectionToken,
+  computed,
+  effect,
+  inject,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
 import { TvAccess } from '../data/tv-access';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvRoundKeys } from '../data/tv-round-keys';
 import { TvStore } from '../data/tv-store';
+import { TvKind } from '../data/tv-types';
 import { KeyButton, vibrate } from '../input/key-button';
 import { PressFx } from './press-fx';
 import { TvIcon } from './tv-icon';
 
 /** As partes de uma pílula: o botão que aumenta, o nível (ou o rótulo) e o botão que diminui. */
 type PillPart = 'more' | 'level' | 'less';
+
+/**
+ * Quantos traços ocupam o lugar do número quando o volume não tem leitura: um por algarismo que a TV mostraria. Vale o
+ * número de algarismos do último nível lido desta TV nesta visita; sem leitura nenhuma, o do tipo de TV (`byKind`) ou,
+ * sem tipo conhecido, `fallback`.
+ */
+export interface TvVolumeDashes {
+  readonly byKind: Partial<Record<TvKind, number>>;
+  readonly fallback: number;
+}
+
+export const TV_VOLUME_DASHES = new InjectionToken<TvVolumeDashes>('TV_VOLUME_DASHES', {
+  providedIn: 'root',
+  factory: () => ({ byKind: { android: 2, samsung: 2 }, fallback: 2 }),
+});
+
+/** O traço do lugar do número (meia-risca, da largura de um algarismo). */
+const VOLUME_DASH = '–';
 
 /**
  * Por baixo do controle: as pílulas de volume e de canal e os botões redondos. Onde ficam as pílulas (uma de cada lado dos
@@ -53,6 +81,27 @@ export class BottomKeys {
   );
 
   constructor() {
+    let lastVolume: number | null = null;
+    let lastTv: string | null = null;
+    effect(() => {
+      const volume = this.volumeRead();
+      const tvId = this.store.selectedTv()?.id ?? null;
+      untracked(() => {
+        if (tvId !== lastTv) lastVolume = null;
+        if (volume !== null && lastVolume !== null && volume !== lastVolume) {
+          this.volumeMove.set(volume > lastVolume ? 'up' : 'down');
+        }
+        if (volume !== null) {
+          const key = tvId ?? '';
+          const digits = String(Math.abs(Math.trunc(volume))).length;
+          if (this.digitsSeen().get(key) !== digits) {
+            this.digitsSeen.update((seen) => new Map(seen).set(key, digits));
+          }
+        }
+        lastVolume = volume;
+        lastTv = tvId;
+      });
+    });
     let app: string | null | undefined;
     let tvId: string | null | undefined;
     effect(() => {
@@ -116,6 +165,19 @@ export class BottomKeys {
     if (steps === 0) return '';
     return `${steps > 0 ? '+' : '−'}${Math.abs(steps)}`;
   });
+  private readonly dashes = inject(TV_VOLUME_DASHES);
+  /** Algarismos do último nível lido, por TV (só nesta visita): o volume que some deixa o mesmo número de traços. */
+  private readonly digitsSeen = signal<ReadonlyMap<string, number>>(new Map());
+  /** Sem leitura nem toque a mostrar: um traço por algarismo que a TV mostraria. */
+  protected readonly volumeDashes = computed(() => {
+    const tv = this.store.selectedTv();
+    const seen = this.digitsSeen().get(tv?.id ?? '');
+    const count =
+      seen ?? (tv?.kind ? this.dashes.byKind[tv.kind] : undefined) ?? this.dashes.fallback;
+    return VOLUME_DASH.repeat(Math.max(1, count));
+  });
+  /** Para que lado o número andou no último toque: o novo entra vindo de baixo (subiu) ou de cima (desceu). */
+  protected readonly volumeMove = signal<'up' | 'down' | null>(null);
   /** Quanto da pílula de volume se enche (0 a 100); sem nível conhecido fica vazia. */
   protected readonly volumePercent = computed(() => {
     const volume = this.volumeRead();

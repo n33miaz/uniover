@@ -40,9 +40,12 @@ button:disabled,
   .pill-btn.pressed app-tv-icon {
     transform: scale(0.93);
   }
-  /* Retorno de volume sem leitura e troca dos ícones de reprodução. */
+  /* Retorno de volume sem leitura, número novo do volume e troca dos ícones de reprodução. */
   .level strong.nudge {
     animation: nudge-in var(--dur-fast, 120ms) var(--ease-out, ease-out);
+  }
+  .level strong[data-move] {
+    animation: level-in var(--dur-base, 200ms) var(--ease-out, ease-out);
   }
   .play-pause .state {
     transition:
@@ -326,20 +329,26 @@ button:disabled,
   font-weight: 700;
   letter-spacing: 0.08em;
 }
-/* Sem nível a mostrar o ícone ocupa o lugar do número, no mesmo tamanho, para a pílula não mudar de altura. */
-.level strong,
-.level .unread {
-  font-size: calc(1.15rem * var(--key-scale));
-}
+/* Sem nível a mostrar os traços ocupam o lugar do número, no mesmo tamanho, para a pílula não mudar de altura. */
 .level strong {
+  font-size: calc(1.15rem * var(--key-scale));
+  font-variant-numeric: tabular-nums;
   color: var(--a-ink);
 }
-/* Esqueleto do nível: a altura do número, para a pílula não mudar de tamanho quando a leitura chegar. */
+.level strong.unread {
+  color: var(--a-ink3);
+  letter-spacing: 0.08em;
+}
+/*
+ * Esqueleto do nível: a altura do número, para a pílula não mudar de tamanho quando a leitura chegar. Parado, sem brilho:
+ * enquanto o controle carrega só o ponto de estado se move.
+ */
 .level-skeleton {
   width: calc(1.6rem * var(--key-scale));
   height: calc(1.15rem * var(--key-scale));
   margin-top: 2px;
   border-radius: 6px;
+  background: var(--a-elev);
 }
 /* O "+1" / "−1" é o retorno do toque quando a TV não informa o volume: entra rápido e some sozinho. */
 .level strong.nudge {
@@ -349,6 +358,16 @@ button:disabled,
   from {
     opacity: 0.4;
     translate: 0 4px;
+  }
+}
+/* O número novo do volume entra do lado de onde veio: de baixo ao subir, de cima ao descer. */
+.level strong[data-move='down'] {
+  --from: -6px;
+}
+@keyframes level-in {
+  from {
+    opacity: 0.3;
+    translate: 0 var(--from, 6px);
   }
 }
 

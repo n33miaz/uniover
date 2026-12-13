@@ -39,8 +39,8 @@ describe('StatusDot', () => {
     const connecting = render('connecting').querySelector('svg.dot')!;
     const noReply = render('no-reply').querySelector('svg.dot')!;
 
-    expect(connecting.querySelector('.pulse')).not.toBeNull();
-    expect(noReply.querySelector('.pulse')).toBeNull();
+    expect(connecting.querySelector('.spin')).not.toBeNull();
+    expect(noReply.querySelector('.spin')).toBeNull();
     expect(noReply.querySelectorAll('.glyph')).toHaveLength(2);
   });
 });
