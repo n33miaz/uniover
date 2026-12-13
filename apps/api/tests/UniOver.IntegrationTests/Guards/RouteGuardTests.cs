@@ -63,6 +63,9 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("GET", "/api/v1/devices/agents/{agentId}/ws", RateLimitPolicies.Pairing),
         ("GET", "/api/v1/devices/agents/{agentId}/ws/handover", RateLimitPolicies.Pairing),
 
+        // Conferência do token do agente já pareado: balde próprio, para não gastar a cota do pareamento (e nem o contrário).
+        ("GET", "/api/v1/devices/agents/{agentId}/token", RateLimitPolicies.AgentToken),
+
         // Manutenção remota de um agente (ver o registro, atualizar, reiniciar): limite por conta, baixo.
         ("POST", "/api/v1/devices/agents/{id:guid}/logs", RateLimitPolicies.Maintenance),
         ("POST", "/api/v1/devices/agents/{id:guid}/maintenance", RateLimitPolicies.Maintenance),

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Guards;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices;
@@ -114,7 +115,7 @@ public sealed class AuditAndSafetyTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task EveryPairingRoute_SharesThePairingRateLimit_IncludingTheAuthenticatedOnes()
+    public async Task EveryPairingRoute_SharesThePairingRateLimit_IncludingTheAuthenticatedOnes_ButTheAgentTokenCheckDoesNot()
     {
         await using var app = await DevicesApp.StartAsync(postgres, new DevicesAppOptions { RequireStepUp = false, PairingPermitted = 2 });
         var login = await app.LoginAsync();
@@ -125,6 +126,12 @@ public sealed class AuditAndSafetyTests(PostgresFixture postgres)
         using var third = await app.DenyRawAsync(login, "BCDF-GHJK");
 
         third.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+
+        // A conferência do token do agente não entra nessa cota: tem o balde próprio agent-token, para o PC já pareado não gastar
+        // o pareamento do PC novo. O comportamento dos dois baldes fica em AgentTokenCheckTests.
+        var tokenCheck = app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Single(r => RouteInspector.Pattern(r) == "/api/v1/devices/agents/{agentId}/token");
+        RouteInspector.RateLimitPolicy(tokenCheck).Should().Be(RateLimitPolicies.AgentToken);
     }
 
     [Fact]
