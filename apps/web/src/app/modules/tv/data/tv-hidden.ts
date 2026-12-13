@@ -1,3 +1,4 @@
+import { linkLabel } from './tv-status';
 import { TvSummary } from './tv-types';
 
 /**
@@ -17,15 +18,15 @@ export function hiddenInfo(tv: TvSummary): TvHiddenInfo {
   if (tv.link === 'pc_offline') {
     return {
       reason: 'pc-off',
-      title: $localize`:@@tv.switcher.hidden.pc-silent:PC desligado ou sem conexão`,
-      fix: $localize`:@@tv.switcher.hidden.pc-silent-fix:Ligue o PC e deixe o conector do UniOver aberto.`,
+      title: linkLabel('pc_offline'),
+      fix: $localize`:@@tv.switcher.hidden.pc-silent-fix:Confira se o PC está ligado e com internet, e deixe o conector do UniOver aberto.`,
     };
   }
   if (!tv.online) {
     return {
       reason: 'pc-off',
       title: $localize`:@@tv.switcher.hidden.pc-off:O PC desta TV está desligado`,
-      fix: $localize`:@@tv.switcher.hidden.pc-silent-fix:Ligue o PC e deixe o conector do UniOver aberto.`,
+      fix: $localize`:@@tv.switcher.hidden.pc-off-fix:Ligue o PC e deixe o conector do UniOver aberto.`,
     };
   }
   return {
