@@ -91,7 +91,7 @@ public partial class DeployWorkflowTests
     }
 
     [Fact]
-    public void ACommonPush_NeverEntersTheProductionQueue()
+    public void ACommonPush_EntersTheProductionQueueOnlyInContinuousMode()
     {
         var text = Workflow();
         var start = text.IndexOf("\nconcurrency:\n", StringComparison.Ordinal);
@@ -99,11 +99,11 @@ public partial class DeployWorkflowTests
         var concurrency = text[start..text.IndexOf("\njobs:\n", StringComparison.Ordinal)];
 
         concurrency.Should().Contain(
-            $"github.event_name == 'push' && !{QueueTriage} && format('deploy-skip-{{0}}', github.run_id)",
-            "cada push sem o prefixo de release recebe seu próprio grupo");
+            $"github.event_name == 'push' && !{QueueTriage} && {ContinuousOff} && format('deploy-skip-{{0}}', github.run_id)",
+            "no modo release, cada push sem o prefixo de release recebe seu próprio grupo; no modo contínuo todo push entra na fila da produção");
         concurrency.Should().Contain("\n  cancel-in-progress: false\n").And.Contain("\n  queue: max\n",
             "as publicações devem esperar a vez sem substituir execuções em andamento ou pendentes");
-        Job("gate").Should().Contain($"PRODUCTION_QUEUE: \"${{{{ {QueueTriage} }}}}\"",
+        Job("gate").Should().Contain($"PRODUCTION_QUEUE: \"${{{{ {QueueTriage} || {ContinuousOn} }}}}\"",
             "o gate recebe a mesma triagem do grupo para impedir a publicação fora da fila");
     }
 
@@ -111,25 +111,33 @@ public partial class DeployWorkflowTests
     private const string QueueTriage =
         "startsWith(github.event.head_commit.message, 'chore: release ')";
 
+    /// <summary>A condição do modo contínuo (a variável DEPLOY_MODE): o grupo só pula no modo release, o gate só enfileira tudo no modo contínuo.</summary>
+    private const string ContinuousOff = "(vars.DEPLOY_MODE || 'release') != 'continuous'";
+    private const string ContinuousOn = "(vars.DEPLOY_MODE || 'release') == 'continuous'";
+
     /// <summary>
-    /// Espelho em C# do startsWith do GitHub, que ignora maiúsculas e minúsculas. O gate valida o assunto depois da triagem.
+    /// Espelho em C# do startsWith do GitHub, que ignora maiúsculas e minúsculas, mais a condição do modo contínuo.
+    /// O gate valida o assunto depois da triagem.
     /// </summary>
     [Theory]
-    [InlineData("chore: release 0.78.4", true)]
-    [InlineData("chore: release 10.20.300", true)]
-    [InlineData("chore: release 0.79.0\n\nCorpo qualquer.", true)]
-    [InlineData("chore: release 0.79.0\n\nreviewed-by: someone", true)]
-    [InlineData("chore: release 0.79.0\r\n\r\nCorpo com CRLF e versão 0.79.0+build.7.", true)]
-    [InlineData("Chore: Release 0.78.4", true)]
-    [InlineData("chore: release 0.78.4-rc.1", true)]
-    [InlineData("CHORE: RELEASE 0.78.4-RC.1", true)]
-    [InlineData("chore: release 0.78.4+build.7", true)]
-    [InlineData("fix(web): stabilize browser scenarios", false)]
-    [InlineData("fix(web): stabilize browser scenarios\n\nchore: release 0.79.0", false)]
-    [InlineData("chore: releases 0.78.4", false)]
-    public void OnlyMessagesWithTheReleaseSubjectPrefix_EnterTheProductionQueue(string message, bool production)
+    [InlineData("chore: release 0.78.4", "release", true)]
+    [InlineData("chore: release 10.20.300", "release", true)]
+    [InlineData("chore: release 0.79.0\n\nCorpo qualquer.", "release", true)]
+    [InlineData("chore: release 0.79.0\n\nreviewed-by: someone", "release", true)]
+    [InlineData("chore: release 0.79.0\r\n\r\nCorpo com CRLF e versão 0.79.0+build.7.", "release", true)]
+    [InlineData("Chore: Release 0.78.4", "release", true)]
+    [InlineData("chore: release 0.78.4-rc.1", "release", true)]
+    [InlineData("CHORE: RELEASE 0.78.4-RC.1", "release", true)]
+    [InlineData("chore: release 0.78.4+build.7", "release", true)]
+    [InlineData("fix(web): stabilize browser scenarios", "release", false)]
+    [InlineData("fix(web): stabilize browser scenarios\n\nchore: release 0.79.0", "release", false)]
+    [InlineData("chore: releases 0.78.4", "release", false)]
+    [InlineData("fix(web): stabilize browser scenarios", "continuous", true)]
+    [InlineData("chore: releases 0.78.4", "continuous", true)]
+    [InlineData("chore: release 0.78.4", "continuous", true)]
+    public void OnlyReleasePrefixOrContinuousMode_EnterTheProductionQueue(string message, string mode, bool production)
     {
-        var triage = message.StartsWith("chore: release ", StringComparison.OrdinalIgnoreCase);
+        var triage = message.StartsWith("chore: release ", StringComparison.OrdinalIgnoreCase) || mode == "continuous";
 
         triage.Should().Be(production);
     }
@@ -158,10 +166,12 @@ public partial class DeployWorkflowTests
         var release = Job("release");
         var launcher = Job("launcher");
 
-        launcher.Should().Contain("needs: deploy").And.Contain("needs.deploy.outputs.deployed == 'true'");
+        launcher.Should().Contain("needs: [deploy, version]").And.Contain("needs.deploy.outputs.deployed == 'true'")
+            .And.Contain("needs.version.outputs.kind == 'release'", "o launcher só existe em publicação de release");
         launcher.Should().Contain("actions/upload-artifact@").And.Contain("name: launcher-assets");
-        release.Should().Contain("needs: [deploy, launcher]").And.Contain("actions/download-artifact@")
-            .And.Contain("name: launcher-assets");
+        release.Should().Contain("needs: [deploy, launcher, version]").And.Contain("actions/download-artifact@")
+            .And.Contain("name: launcher-assets")
+            .And.Contain("needs.version.outputs.kind == 'release'", "o Release só existe em publicação de release");
         string[] commands =
         [
             "sha256sum --check --strict uniover-launcher.apk.sha256",
@@ -233,7 +243,14 @@ public partial class DeployWorkflowTests
         string[] jobs = ["version", "migrate", "deploy", "dast", "release", "sign-agent-manifest", "publish", "launcher", "web-assets"];
         var expected = jobs.Select(job => $"\"{job}:${job.Replace('-', '_').ToUpperInvariant()}_RESULT\"");
         line.Split(' ').Should().Equal(expected);
-        notify.Should().Contain($"[ \"$succeeded\" -eq {jobs.Length} ]", "a issue só fecha com todos os jobs da lista em sucesso");
+        notify.Should().Contain($"required={jobs.Length}");
+        notify.Should().Contain("""
+            if [ "$KIND" = continuous ]; then
+              required=4
+            fi
+            """.Replace("\n", "\n          ", StringComparison.Ordinal),
+            "no deploy contínuo a cadeia do Release é pulada de propósito: só a cadeia principal conta");
+        notify.Should().Contain("[ \"$succeeded\" -eq \"$required\" ]", "a issue só fecha com todos os jobs da cadeia do modo em sucesso");
     }
 
     [Fact]
