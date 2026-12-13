@@ -1,8 +1,9 @@
 """Ícone da bandeja do Windows, isolado do processo que controla a TV.
 
-O desenho (um disco redondo cuja cor segue o estado, com um selo quando algo pede atenção) vem de
-`.ico` prontos em `assets/tray`, um por estado. Duas coisas do pystray são trocadas para o ícone
-sair nítido e estável:
+O desenho (o selo oficial do app — quadrado arredondado cuja cor segue o estado, com a marca em
+branco e um aviso quando algo pede atenção, o mesmo da tela de entrar) vem de `.ico` prontos em
+`assets/tray`, um por estado. Duas coisas do pystray são trocadas para o ícone sair nítido e
+estável:
 
 - O pystray reserializa a imagem e a carrega com o tamanho padrão do Windows (32 px), que depois é
   encolhido para 16, 20 ou 24 e borra. Aqui o `.ico` é carregado direto, no tamanho exato da bandeja

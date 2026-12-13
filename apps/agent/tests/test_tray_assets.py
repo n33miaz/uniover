@@ -65,13 +65,27 @@ def test_every_state_has_all_eight_sizes(state: str, seal: bool) -> None:
 
 
 @pytest.mark.parametrize("state", STATES)
-def test_the_disc_takes_the_color_of_the_state_at_every_size(state: str) -> None:
+def test_the_badge_takes_the_color_of_the_state_at_every_size(state: str) -> None:
     for size, image in frames(assets_dir() / f"{state}.ico").items():
-        # Um pixel no meio da borda esquerda do disco, longe da marca.
+        # Um pixel no meio da borda esquerda do selo, longe da marca.
         assert rgb(image, size // 12 + 1, size // 2) == STATES[state], size
-        # Os cantos ficam transparentes: o disco é redondo.
+        # Os cantos ficam transparentes: o selo é um quadrado arredondado.
         assert alpha(image, 0, 0) == 0, size
         assert alpha(image, size - 1, 0) == 0, size
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_the_badge_is_a_rounded_square_and_not_a_disc(state: str) -> None:
+    """O selo da bandeja é o da tela de entrar (quadrado arredondado), não um disco redondo."""
+    for size, image in frames(assets_dir() / f"{state}.ico").items():
+        # Soma do alfa de todos os pixels: um disco cobriria ~78,5% do quadro; o quadrado
+        # arredondado oficial (canto de 21,875% do lado) cobre ~96%.
+        histogram = image.getchannel("A").histogram()
+        covered = sum(value * index for index, value in enumerate(histogram))
+        assert covered > 0.88 * 255 * size * size, (state, size, covered / (255 * size * size))
+        # Perto do canto, mas dentro do arredondado: um disco deixaria este pixel vazio.
+        edge = max(1, round(size * 0.09))
+        assert alpha(image, edge, edge) > 128, (state, size)
 
 
 def test_the_small_frames_are_drawn_on_the_pixel_grid() -> None:
