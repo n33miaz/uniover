@@ -331,3 +331,83 @@ def test_zeroed_mac_is_skipped_for_the_ethernet_mac() -> None:
     bad = roku_identity({"serial-number": "A", "wifi-mac": "00:00:00:00:00:00"})
     assert bad == TvIdentity(("A",), None)
     assert roku_identity({"serial-number": "A", "wifi-mac": "nope"}) == TvIdentity(("A",), None)
+
+
+async def test_a_hung_connect_is_unreachable_not_uncertain() -> None:
+    """Like httpcore: the handshake gives up after the connect timeout with ConnectTimeout."""
+
+    async def hung(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(request.extensions["timeout"]["connect"])
+        raise httpx.ConnectTimeout("sem resposta", request=request)
+
+    with pytest.raises(TvUnreachable) as caught:
+        await roku_call(
+            "http://roku/keypress/Home",
+            "POST",
+            timeout_seconds=0.2,
+            connect_retries=0,
+            transport=httpx.MockTransport(hung),
+        )
+    assert not isinstance(caught.value, TvSendUncertain)
+
+
+@pytest.mark.parametrize("encoding", ["SHIFT_JIS", "UTF-16-LE", "GBK"])
+def test_multi_byte_encoding_declarations_are_refused(encoding: str) -> None:
+    xml = f'<?xml version="1.0" encoding="{encoding}"?><device-info/>'
+    raw = xml.encode("utf-16-le") if encoding == "UTF-16-LE" else xml.encode()
+    assert parse_xml(raw, "device-info") is None
+
+
+async def test_connect_with_a_multi_byte_answer_is_unreachable() -> None:
+    body = b'<?xml version="1.0" encoding="SHIFT_JIS"?><device-info/>'
+    transport = httpx.MockTransport(lambda _r: httpx.Response(200, content=body))
+    with pytest.raises(TvUnreachable):
+        await RokuDriver("roku", transport=transport).connect()
+
+
+async def test_power_without_device_info_sends_nothing() -> None:
+    posts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posts.append(request.url.path)
+        return httpx.Response(500 if request.method == "GET" else 200)
+
+    driver = RokuDriver("roku", transport=httpx.MockTransport(handler))
+    with pytest.raises(TvUnreachable):
+        await driver.send_key("POWER")
+    assert posts == []
+
+
+async def test_connect_survives_identity_errors_and_a_missing_active_app() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/query/active-app":
+            raise httpx.ReadTimeout("lento", request=request)
+        return httpx.Response(200, content=DEVICE_INFO)
+
+    def broken(_identity: TvIdentity) -> None:
+        raise OSError("disco cheio")
+
+    lost: list[bool] = []
+    driver = RokuDriver("roku", transport=httpx.MockTransport(handler), on_identity=broken)
+    driver.on_available(lost.append)
+    await driver.connect()
+    assert driver.connected
+    assert lost == []
+
+
+async def test_forbidden_command_drops_the_connection() -> None:
+    status = {"code": 200}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(status["code"])
+        body = DEVICE_INFO if request.url.path == "/query/device-info" else ACTIVE
+        return httpx.Response(200, content=body)
+
+    driver = RokuDriver("roku", transport=httpx.MockTransport(handler))
+    await driver.connect()
+    status["code"] = 403
+    with pytest.raises(TvNotPaired):
+        await driver.send_key("HOME")
+    assert not driver.connected
