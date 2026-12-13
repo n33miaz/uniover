@@ -50,7 +50,8 @@ internal sealed record TvAppsResponse(IReadOnlyList<TvAppOption> Items);
 
 /// <summary>
 /// Administração das TVs e das filiações. O tipo vem da capacidade anunciada pelo agente conectado em vez de uma
-/// configuração duplicada: <c>tv.kind.android</c> e <c>tv.kind.samsung</c> são declarações que o agente já envia à API.
+/// configuração duplicada: <c>tv.kind.android</c>, <c>tv.kind.samsung</c> e <c>tv.kind.roku</c> são declarações que o agente já
+/// envia à API.
 /// </summary>
 internal sealed class ManageTvsHandler(
     TvDbContext db, IAgentDirectory agents, IAgentPresenceReader presence, TimeProvider time, ITvCommandAudit audit,
@@ -430,9 +431,7 @@ internal sealed class ManageTvsHandler(
     {
         var info = presence.Get(tv.AgentSlug);
         var capabilities = info?.Capabilities ?? [];
-        var kind = capabilities.Contains("tv.kind.android", StringComparer.Ordinal) ? "android"
-            : capabilities.Contains("tv.kind.samsung", StringComparer.Ordinal) ? "samsung"
-            : null;
+        var kind = ShortcutFamily.KindOf(capabilities);
         return new TvSummary(tv.Id, tv.Name, tv.IsDefault, tv.AgentSlug, kind, info?.Connected == true, capabilities,
             tv.AllowBackgroundAppClosing, tv.FocusModeEnabled, tv.ShortAnimationsEnabled, tv.BackgroundPackages(), tv.FocusClosesBackground,
             tv.PermissionNeeded, tv.AutoMaintenanceEnabled, tv.Brand, tv.Model, tv.StandardName, tv.Nickname,
@@ -444,20 +443,17 @@ internal sealed class ManageTvsHandler(
     private string? KindFromPresence(string agentSlug)
     {
         var info = presence.Get(agentSlug);
-        if (info?.Host?.TvKind is "android" or "samsung")
+        if (info?.Host?.TvKind is { } kind && ShortcutFamily.Kinds.Contains(kind))
         {
-            return info.Host.TvKind;
+            return kind;
         }
 
-        var capabilities = info?.Capabilities;
-        return capabilities?.Contains("tv.kind.android", StringComparer.Ordinal) == true ? "android"
-            : capabilities?.Contains("tv.kind.samsung", StringComparer.Ordinal) == true ? "samsung"
-            : null;
+        return ShortcutFamily.KindOf(info?.Capabilities);
     }
 
     /// <summary>
     /// O tipo da TV para a trilha: o que o agente declara; com o agente fora do ar, o que os atalhos da própria TV
-    /// indicam (pacote <c>samsung.app.*</c> só existe na Samsung); sem nenhuma pista, <c>unknown</c>.
+    /// indicam (pacote <c>samsung.app.*</c> só existe na Samsung, <c>roku.app.*</c> só no Roku); sem nenhuma pista, <c>unknown</c>.
     /// </summary>
     private async Task<string> ResolveKindAsync(ConfiguredTv tv, CancellationToken cancellationToken)
     {
@@ -472,8 +468,8 @@ internal sealed class ManageTvsHandler(
             return "unknown";
         }
 
-        var samsung = packages.Count(p => p.StartsWith("samsung.app.", StringComparison.Ordinal));
-        return samsung == packages.Count ? "samsung" : samsung == 0 ? "android" : "unknown";
+        var families = packages.Select(ShortcutFamily.KindOfPackage).Distinct().ToList();
+        return families.Count == 1 ? families[0] : "unknown";
     }
 
     private static Dictionary<string, string[]> Validate(string? agentSlug, string? name, bool requireAgent, out string? normalizedName)
