@@ -143,6 +143,54 @@ public partial class DeployWorkflowTests
     }
 
     [Fact]
+    public void TheContinuousCiGuard_CoversEveryPublishingPath_BeforeMigrate()
+    {
+        var version = Job("version");
+
+        var verify = version.IndexOf("- name: Conferir a versão da publicação", StringComparison.Ordinal);
+        var wait = version.IndexOf("- name: Esperar o ci-ok do commit", StringComparison.Ordinal);
+        wait.Should().BeGreaterThan(verify, "o guarda vem depois de decidir se há publicação e de conferir a versão");
+        var step = version[wait..];
+        step.Should().Contain("steps.new.outputs.publish == 'true'", "push comum, release e execução manual publicam por aqui");
+        step.Should().Contain("(vars.DEPLOY_MODE || 'release') == 'continuous'", "no modo release o comportamento não muda");
+        step.Should().NotContain("release_commit", "um assunto `chore: release` não dispensa o CI verde");
+        step.Should().Contain("bash .github/scripts/wait-for-ci.sh");
+        Job("migrate").Should().Contain("needs: version").And.Contain("needs.version.outputs.publish == 'true'");
+    }
+
+    [Fact]
+    public void TheCiQuery_UsesTheActionsReadPermission_NotChecksRead()
+    {
+        var version = Job("version");
+
+        version.Should().Contain("actions: read", "a consulta lê as execuções e os jobs do ci.yml");
+        version.Should().NotContain("checks: read", "o ci-ok é lido da execução de push do ci.yml, não da API de check-runs do commit");
+    }
+
+    [Fact]
+    public void TheFailureNotice_ClosesTheIssueOnlyWhenTheJobsThatOpenedItSucceeded()
+    {
+        var notify = Job("notify");
+
+        notify.Should().Contain("# alert-clearable:begin").And.Contain("# alert-clearable:end");
+        notify.Should().Contain("alert_clearable \"$(gh issue view \"$number\" --json body,comments", "o fechamento consulta a lista de jobs da issue");
+        notify.Should().Contain("\"${pairs[@]}\" \"gate:$GATE_RESULT\" \"channel:$CHANNEL_RESULT\"");
+    }
+
+    [Fact]
+    public void EveryProductionRefTheWorkflowAccepts_HasAPushTriggeredCi()
+    {
+        var channelRefs = Regex.Match(Job("channel"), @"case ""\$ref"" in (?<refs>[a-z|]+\))", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Groups["refs"].Value.TrimEnd(')').Split('|');
+        channelRefs.Should().NotBeEmpty();
+        var ci = File.ReadAllText(Path.GetFullPath(Path.Combine(ModuleDiscovery.ApiRoot, "..", "..", ".github", "workflows", "ci.yml")));
+        var push = ci[ci.IndexOf("\n  push:\n", StringComparison.Ordinal)..];
+        var pushBranches = Regex.Match(push, @"branches: \[(?<b>[^\]]*)\]", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Groups["b"].Value
+            .Split(',', StringSplitOptions.TrimEntries);
+
+        pushBranches.Should().Contain(channelRefs, "o deploy contínuo espera o ci-ok do push na branch de produção: sem push de CI nela a espera estoura o prazo");
+    }
+
+    [Fact]
     public void OnlyTheNoticeJobWritesToIssues_AndOnlyReleaseJobsWriteToContents()
     {
         var text = Workflow();
@@ -235,9 +283,9 @@ public partial class DeployWorkflowTests
     public void TheFailureNotice_CountsEachPublishingJobAsItsOwnItem()
     {
         var notify = Job("notify");
-        var start = notify.IndexOf("for pair in ", StringComparison.Ordinal);
+        var start = notify.IndexOf("pairs=(", StringComparison.Ordinal);
         start.Should().BeGreaterThan(0);
-        var line = notify[start..notify.IndexOf("; do", start, StringComparison.Ordinal)]["for pair in ".Length..];
+        var line = notify[start..notify.IndexOf(")\n", start, StringComparison.Ordinal)]["pairs=(".Length..];
 
         // Cada item é "job:$RESULTADO" entre aspas, separado por espaço: dois itens colados viram um só no shell.
         string[] jobs = ["version", "migrate", "deploy", "dast", "release", "sign-agent-manifest", "publish", "launcher", "web-assets"];
