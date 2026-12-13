@@ -1,5 +1,6 @@
 import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { ConnectivityService, type ServerState } from './connectivity.service';
+import { FULL_WIDTH_NOTICES } from './full-width-notices';
 
 /**
  * Quanto o estado "iniciando" precisa durar para a faixa aparecer. Ao abrir o app, dois pedidos que caem juntos já o
@@ -16,7 +17,7 @@ export const WAKING_NOTICE_DELAY_MS = 2_000;
   selector: 'app-connectivity-banner',
   template: `
     <div class="slot" role="status">
-      @switch (shown()) {
+      @switch (visible() ? shown() : 'ok') {
         @case ('waking') {
           <div class="ui-collapse" [animate.leave]="'leaving'">
             <div class="ui-collapse-inner">
@@ -96,6 +97,8 @@ export const WAKING_NOTICE_DELAY_MS = 2_000;
 })
 export class ConnectivityBanner {
   protected readonly connectivity = inject(ConnectivityService);
+  /** `false` retira a faixa do app todo (ver `FULL_WIDTH_NOTICES`); a região de leitura de tela continua. */
+  protected readonly visible = signal(inject(FULL_WIDTH_NOTICES).connectivityBanner);
   /** O estado que a faixa mostra: o do serviço, com o "iniciando" segurado até durar o bastante. */
   protected readonly shown = signal<ServerState>('ok');
   private timer: ReturnType<typeof setTimeout> | undefined;

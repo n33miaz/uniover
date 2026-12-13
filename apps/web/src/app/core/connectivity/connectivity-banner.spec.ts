@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ConnectivityBanner, WAKING_NOTICE_DELAY_MS } from './connectivity-banner';
 import { ConnectivityService } from './connectivity.service';
+import { DEFAULT_FULL_WIDTH_NOTICES, FULL_WIDTH_NOTICES } from './full-width-notices';
 
 describe('ConnectivityBanner', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -98,5 +99,25 @@ describe('ConnectivityBanner', () => {
     service.serverState.set('offline');
     service.windowExpired.set(true);
     expect(text(await render())).toContain('não respondeu');
+  });
+
+  it('shows the banner by default (today behaviour)', async () => {
+    expect(TestBed.inject(FULL_WIDTH_NOTICES).connectivityBanner).toBe(true);
+    TestBed.inject(ConnectivityService).serverState.set('offline');
+    const fixture = await render();
+    expect(text(fixture)).toContain('Sem conexão');
+  });
+
+  it('shows nothing, offline or waking, when the switch removes the banner', async () => {
+    TestBed.overrideProvider(FULL_WIDTH_NOTICES, {
+      useValue: { ...DEFAULT_FULL_WIDTH_NOTICES, connectivityBanner: false },
+    });
+    const service = TestBed.inject(ConnectivityService);
+    service.serverState.set('offline');
+    const offline = await render();
+    expect(text(offline).trim()).toBe('');
+    service.serverState.set('waking');
+    const waking = await render();
+    expect(text(waking).trim()).toBe('');
   });
 });
