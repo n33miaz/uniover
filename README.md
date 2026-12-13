@@ -105,8 +105,9 @@ A variável de repositório `DEPLOY_MODE` (Settings → Secrets and variables �
 modo do [Deploy](.github/workflows/deploy.yml): `release` (padrão) publica só no merge de versão, como no
 ADR 0019; `continuous` publica a web e a API em todo push verde na branch de produção, como pré-versão
 `X.Y.Z-dev.<execução>`, com as migrations antes do código novo. Nos dois modos o Release, o manifesto
-assinado e a atualização dos agentes continuam exclusivos das versões. Veja o
-[ADR 0035](adr/0035-deploy-continuo-opcional.md).
+assinado e a atualização dos agentes continuam exclusivos das versões. O CI verde é conferido de novo
+logo antes de migrar e do deploy hook, e a imagem guarda os arquivos com hash do build que está no ar
+(`RETAIN_LIVE_URL`). Veja o [ADR 0035](adr/0035-deploy-continuo-opcional.md).
 
 ## Segurança
 

@@ -19,7 +19,16 @@ PWA do telefone, porque o aviso de atualização só aparece depois de um deploy
   `X.Y.Z-dev.<número da execução>`, em que `X.Y.Z` é o `VERSION` do commit. O job `version` espera o
   check `ci-ok` do próprio commit terminar verde
   ([wait-for-ci.sh](../.github/scripts/wait-for-ci.sh)) antes de migrar; com o CI vermelho ou fora do
-  prazo a execução falha e o `notify` abre a issue de deploy.
+  prazo a execução falha e o `notify` abre a issue de deploy. A mesma conferência se repete logo antes
+  de migrar e logo antes do deploy hook: "Re-run failed jobs" reaproveita a aprovação do `version`, e uma
+  tentativa nova do CI no mesmo commit pode ter terminado vermelha.
+- A pré-versão usa o mesmo validador SemVer do release (`readVersion` em
+  [release-version.mjs](../scripts/release-version.mjs)) para o `VERSION` base.
+- A imagem guarda também os arquivos com hash do build que está no ar, lidos do `sw.js` dele
+  ([retain-live-assets.mjs](../.github/scripts/retain-live-assets.mjs)). O push contínuo mantém o
+  `VERSION` da última release, e a retenção por Release pula justamente essa versão; sem isso uma aba
+  aberta perderia os pedaços de rota carregados sob demanda depois de um deploy contínuo. É de melhor
+  esforço, como a retenção por Release; `RETAIN_LIVE_URL` vazio desliga.
 - As migrations continuam rodando antes do código novo, e a fila de produção continua processando uma
   execução por vez, sem cancelar nenhuma (`cancel-in-progress: false`).
 - Release, launcher, assinatura do manifesto do agente, `publish` e web-assets continuam exclusivos da
@@ -38,6 +47,11 @@ PWA do telefone, porque o aviso de atualização só aparece depois de um deploy
   vermelho falham a execução de deploy e abrem a issue de aviso.
 - Trocar o modo não exige mudança de código nem novo deploy: a variável vale a partir da execução
   seguinte.
+- A retenção do build no ar cobre um deploy para trás (mais as últimas versões publicadas): uma aba
+  aberta antes de dois deploys contínuos seguidos, sem service worker ativo, ainda pode perder um pedaço
+  de rota. O service worker guarda a casca inteira e cobre o caso comum.
+- O `notify` só fecha a issue com uma leitura dela que deu certo, e só conta os registros de falha que o
+  próprio workflow escreveu: um comentário de pessoa não segura a issue aberta.
 
 ## Alternativas consideradas
 
