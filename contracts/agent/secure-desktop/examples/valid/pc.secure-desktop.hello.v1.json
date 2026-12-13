@@ -1,0 +1,5 @@
+{
+  "op": "hello",
+  "v": 1,
+  "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+}

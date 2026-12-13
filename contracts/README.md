@@ -11,6 +11,9 @@ editados à mão.
 - `agent/messages/*.schema.json`: um esquema por `type`; fixa o `type` e o `body`.
 - `agent/screen/messages/*.schema.json`: os objetos JSON do canal de dados WebRTC `screen`, entre o app e o PC. Vão **sem
   envelope**: o esquema descreve o objeto inteiro, identificado por `k`. Os exemplos ficam em `agent/screen/examples/`.
+- `agent/secure-desktop/messages/*.schema.json`: os quadros do pipe entre o agente e o ajudante do desktop seguro, **sem
+  envelope** e identificados por `op`. Não geram tipos: o broker lê com `parse_request`, e
+  `apps/agent/tests/test_secure_desktop_contract.py` prende o parser ao esquema. Os exemplos ficam em `agent/secure-desktop/examples/`.
 - `agent/asyncapi.yaml`: AsyncAPI 3.0; WebSocket hoje, MQTT declarado como futuro (mesmo envelope). O canal `screen` (`pcScreenData`) é a exceção, sem envelope.
 - `agent/examples/valid` e `invalid`: exemplos usados pela validação (válido deve passar, inválido deve falhar).
 - `http/`: `openapi.json` gerado pela API; não editar à mão.

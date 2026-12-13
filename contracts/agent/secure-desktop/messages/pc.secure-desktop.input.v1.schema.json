@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/secure-desktop/messages/pc.secure-desktop.input.v1.schema.json",
+  "title": "pc.secure-desktop.input.v1",
+  "description": "Agente para ajudante, no pipe do broker do desktop seguro: lote de 1 a 256 eventos de SendInput. Cada evento é [tipo, flags, dx, dy, data, vk, scan]; o mouse só usa flags conhecidas e vk = scan = 0, o teclado só usa flags 0 a 15 e dx = dy = data = 0 (mesmas regras de parse_event em core/pc/secure_desktop.py). Campos a mais no objeto são ignorados pelo broker.",
+  "type": "object",
+  "required": ["op", "events"],
+  "properties": {
+    "op": { "const": "input" },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "type": "array",
+        "minItems": 7,
+        "maxItems": 7,
+        "prefixItems": [
+          { "enum": ["mouse", "keyboard"] },
+          { "type": "integer", "minimum": 0, "maximum": 65535 },
+          { "type": "integer", "minimum": -1048576, "maximum": 1048576 },
+          { "type": "integer", "minimum": -1048576, "maximum": 1048576 },
+          { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 },
+          { "type": "integer", "minimum": 0, "maximum": 254 },
+          { "type": "integer", "minimum": 0, "maximum": 65535 }
+        ],
+        "items": false,
+        "if": {
+          "minItems": 7,
+          "maxItems": 7,
+          "prefixItems": [{ "const": "mouse" }, true, true, true, true, true, true],
+          "items": false
+        },
+        "then": {
+          "$comment": "Flags de mouse: qualquer combinação de MOUSE_FLAGS_ALL (0xF9FF), ou seja, os bits 0x0200 e 0x0400 desligados.",
+          "minItems": 7,
+          "maxItems": 7,
+          "prefixItems": [
+            true,
+            {
+              "type": "integer",
+              "anyOf": [
+                { "minimum": 0, "maximum": 511 }, { "minimum": 2048, "maximum": 2559 },
+                { "minimum": 4096, "maximum": 4607 }, { "minimum": 6144, "maximum": 6655 },
+                { "minimum": 8192, "maximum": 8703 }, { "minimum": 10240, "maximum": 10751 },
+                { "minimum": 12288, "maximum": 12799 }, { "minimum": 14336, "maximum": 14847 },
+                { "minimum": 16384, "maximum": 16895 }, { "minimum": 18432, "maximum": 18943 },
+                { "minimum": 20480, "maximum": 20991 }, { "minimum": 22528, "maximum": 23039 },
+                { "minimum": 24576, "maximum": 25087 }, { "minimum": 26624, "maximum": 27135 },
+                { "minimum": 28672, "maximum": 29183 }, { "minimum": 30720, "maximum": 31231 },
+                { "minimum": 32768, "maximum": 33279 }, { "minimum": 34816, "maximum": 35327 },
+                { "minimum": 36864, "maximum": 37375 }, { "minimum": 38912, "maximum": 39423 },
+                { "minimum": 40960, "maximum": 41471 }, { "minimum": 43008, "maximum": 43519 },
+                { "minimum": 45056, "maximum": 45567 }, { "minimum": 47104, "maximum": 47615 },
+                { "minimum": 49152, "maximum": 49663 }, { "minimum": 51200, "maximum": 51711 },
+                { "minimum": 53248, "maximum": 53759 }, { "minimum": 55296, "maximum": 55807 },
+                { "minimum": 57344, "maximum": 57855 }, { "minimum": 59392, "maximum": 59903 },
+                { "minimum": 61440, "maximum": 61951 }, { "minimum": 63488, "maximum": 63999 }
+              ]
+            },
+            true,
+            true,
+            true,
+            { "const": 0 },
+            { "const": 0 }
+          ],
+          "items": false
+        },
+        "else": {
+          "$comment": "Teclado: flags só de KEYBOARD_FLAGS (0x000F) e sem deslocamento nem data.",
+          "minItems": 7,
+          "maxItems": 7,
+          "prefixItems": [
+            true,
+            { "type": "integer", "maximum": 15 },
+            { "const": 0 },
+            { "const": 0 },
+            { "const": 0 },
+            true,
+            true
+          ],
+          "items": false
+        }
+      }
+    }
+  }
+}

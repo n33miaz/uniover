@@ -64,7 +64,10 @@ reviews:
         Runs on household Windows PCs. Flag file deletion outside the agent directory, shutdown with /f,
         secrets or tokens in logs, messages executed without JSON Schema validation, and inbound listening
         ports. The agent initiates outbound connections only. Files in contracts/ are generated and must
-        not be edited by hand.
+        not be edited by hand. Exception: the secure desktop broker pipe is internal IPC between the
+        agent and its own helper; its frames are schematized under contracts/agent/secure-desktop/ and
+        parse_request validates them by hand, with apps/agent/tests/test_secure_desktop_contract.py
+        pinning the parser to the schemas. Hand validation there is accepted.
     - path: "apps/web/**"
       instructions: >-
         Use $localize for all UI text. Avoid hardcoded strings in templates and code. Use generated

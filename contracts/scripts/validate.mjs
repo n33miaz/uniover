@@ -1,6 +1,7 @@
 // Compila os esquemas (JSON Schema 2020-12), exige que todo exemplo válido passe
 // e todo inválido falhe, e que o AsyncAPI cite todos os tipos. Vale para as mensagens com envelope
-// (messages/) e para os objetos do canal de dados `screen` (screen/), que vão sem envelope.
+// (messages/), para os objetos do canal de dados `screen` (screen/) e para os quadros do broker do desktop
+// seguro (secure-desktop/), os dois últimos sem envelope.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,6 +94,33 @@ for (const f of screenInvalid) {
   else if (entry.validate(doc)) fail(`screen: exemplo inválido aceito (${f})`);
 }
 
+// Broker do desktop seguro (secure-desktop/): o esquema vale sobre o objeto inteiro, identificado pelo campo `op`.
+const byOp = new Map();
+for (const f of list("secure-desktop/messages")) {
+  const schema = read(join(root, "secure-desktop/messages", f));
+  const op = schema.properties?.op?.const;
+  if (!op || byOp.has(op)) fail(`secure-desktop: \`op\` ausente ou repetido (${f})`);
+  byOp.set(op, { type: f.replace(/\.schema\.json$/, ""), validate: ajv.compile(schema) });
+}
+for (const f of list("secure-desktop/examples/valid")) {
+  const doc = read(join(root, "secure-desktop/examples/valid", f));
+  const entry = byOp.get(doc.op);
+  if (!entry) { fail(`secure-desktop: exemplo válido com \`op\` desconhecido (${f})`); continue; }
+  if (!entry.validate(doc)) fail(`secure-desktop: exemplo válido rejeitado (${f}): ${ajv.errorsText(entry.validate.errors)}`);
+  if (f !== `${entry.type}.json`) fail(`secure-desktop: nome do exemplo deve ser <esquema>.json (${f})`);
+}
+for (const { type } of byOp.values()) {
+  if (!list("secure-desktop/examples/valid").includes(`${type}.json`)) fail(`secure-desktop: falta exemplo válido para ${type}`);
+}
+const secureDesktopInvalid = list("secure-desktop/examples/invalid");
+if (secureDesktopInvalid.length < 4) fail("secure-desktop: são necessários ao menos 4 exemplos inválidos");
+for (const f of secureDesktopInvalid) {
+  const doc = read(join(root, "secure-desktop/examples/invalid", f));
+  const entry = byOp.get(doc.op);
+  if (!entry) fail(`secure-desktop: exemplo inválido com \`op\` desconhecido (${f})`);
+  else if (entry.validate(doc)) fail(`secure-desktop: exemplo inválido aceito (${f})`);
+}
+
 // Configuração do launcher da TV (tv-launcher/): um esquema só, fora do envelope do agente. Todo exemplo válido
 // passa e todo inválido falha; o APK lê os mesmos arquivos nos seus testes (apps/tv-launcher).
 const launcherRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "tv-launcher");
@@ -112,4 +140,5 @@ for (const f of launcherInvalid) {
 if (failures) { console.error(`${failures} problema(s)`); process.exit(1); }
 console.log(`ok: ${byType.size} esquemas, ${list("examples/valid").length} válidos, ${invalid.length} inválidos`);
 console.log(`ok: screen, ${byKind.size} esquemas, ${list("screen/examples/valid").length} válidos, ${screenInvalid.length} inválidos`);
+console.log(`ok: secure-desktop, ${byOp.size} esquemas, ${list("secure-desktop/examples/valid").length} válidos, ${secureDesktopInvalid.length} inválidos`);
 console.log(`ok: tv-launcher config.v1, ${launcherList("valid").length} válidos, ${launcherInvalid.length} inválidos`);
