@@ -76,7 +76,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         public string? Name { get; set; }
     }
 
-    public enum TvDiscoveryV1BodyTvsItemKind { Android, Samsung };
+    public enum TvDiscoveryV1BodyTvsItemKind { Android, Roku, Samsung };
 
     public partial class TvDiscoveryV1Message
     {
@@ -111,6 +111,8 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
             {
                 case "android":
                     return TvDiscoveryV1BodyTvsItemKind.Android;
+                case "roku":
+                    return TvDiscoveryV1BodyTvsItemKind.Roku;
                 case "samsung":
                     return TvDiscoveryV1BodyTvsItemKind.Samsung;
             }
@@ -123,6 +125,9 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
             {
                 case TvDiscoveryV1BodyTvsItemKind.Android:
                     JsonSerializer.Serialize(writer, "android", options);
+                    return;
+                case TvDiscoveryV1BodyTvsItemKind.Roku:
+                    JsonSerializer.Serialize(writer, "roku", options);
                     return;
                 case TvDiscoveryV1BodyTvsItemKind.Samsung:
                     JsonSerializer.Serialize(writer, "samsung", options);

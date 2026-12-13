@@ -16,6 +16,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'tv.adb'
   | 'tv.kind.android'
   | 'tv.kind.samsung'
+  | 'tv.kind.roku'
   | 'tv.key.v3'
   | 'tv.power.off.v1'
   | 'tv.livre.v1'
@@ -71,7 +72,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'pc.target.v1'
   | 'pc.mouse.v1'
   | 'net.wake.v1';
-export type AgentHelloV1BodyTvKind = 'android' | 'samsung';
+export type AgentHelloV1BodyTvKind = 'android' | 'samsung' | 'roku';
 export type AgentHelloV1BodyUpdateOutcome =
   'not_checked' | 'updating' | 'updated' | 'up_to_date' | 'failed' | 'blocked' | 'rolled_back';
 

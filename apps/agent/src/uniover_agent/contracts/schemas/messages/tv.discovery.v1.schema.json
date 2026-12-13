@@ -69,7 +69,8 @@
               "kind": {
                 "enum": [
                   "android",
-                  "samsung"
+                  "samsung",
+                  "roku"
                 ]
               },
               "name": {
