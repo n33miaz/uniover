@@ -7,6 +7,7 @@ const KINDS: readonly FailureHelpKind[] = [
   'pc-off',
   'tv-off',
   'timeout',
+  'rate-limited',
   'unknown',
 ];
 
@@ -24,7 +25,7 @@ describe('FAILURE_HELP', () => {
     expect(FAILURE_HELP.network).toEqual({
       title: 'Sem Internet',
       message: 'O celular não está conseguindo falar com o servidor.',
-      fix: 'Confira a internet do celular e toque em Tentar de Novo.',
+      fix: 'Confira a internet do celular.',
     });
     expect(FAILURE_HELP.session).toEqual({
       title: 'Sessão Expirada',
@@ -49,12 +50,12 @@ describe('FAILURE_HELP', () => {
     expect(FAILURE_HELP.timeout).toEqual({
       title: 'Sem Resposta',
       message: 'O pedido não voltou a tempo.',
-      fix: 'Espere alguns segundos e toque em Tentar de Novo.',
+      fix: 'Espere alguns segundos.',
     });
     expect(FAILURE_HELP.unknown).toEqual({
       title: 'Não Deu Certo',
       message: 'O pedido não foi concluído.',
-      fix: 'Toque em Tentar de Novo.',
+      fix: 'Tente de novo daqui a pouco.',
     });
   });
 
@@ -93,5 +94,17 @@ describe('failureHelpFor', () => {
   it('ignores an empty detail', () => {
     expect(failureHelpFor('unknown', '')).toEqual(FAILURE_HELP.unknown);
     expect(failureHelpFor('unknown', null)).toEqual(FAILURE_HELP.unknown);
+  });
+});
+
+describe('the text of the help sheet and its buttons', () => {
+  it('never tells the person to tap a button that may not be there', () => {
+    for (const help of Object.values(FAILURE_HELP)) {
+      expect(help.fix).not.toContain('Tentar de Novo');
+    }
+  });
+
+  it('has its own cause for too many commands', () => {
+    expect(FAILURE_HELP['rate-limited'].title).toBe('Muitos Pedidos');
   });
 });

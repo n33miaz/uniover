@@ -387,7 +387,10 @@ test.describe('controle: tela única, sem abas', () => {
     expect(pill.height, 'pílula de volume não ficou mais baixa').toBeGreaterThanOrEqual(127);
     // A pílula tem a altura das duas fileiras (2 círculos + folga de 6 px). O círculo segue `--tv-round`
     // (8,6dvh, 64 a 84 px): 64 px no 390x664 (pílula de 134 px) e 68,8 px no 411x800 (pílula de 143,6 px).
-    expect(pill.height, 'pílula alinhada com as duas fileiras').toBeCloseTo(round.height * 2 + 6, 0);
+    expect(pill.height, 'pílula alinhada com as duas fileiras').toBeCloseTo(
+      round.height * 2 + 6,
+      0,
+    );
     expect(pill.height, 'e o bloco de baixo não passa do previsto').toBeLessThanOrEqual(
       narrow ? 142.5 : 144.5,
     );
@@ -1246,6 +1249,18 @@ test.describe('erros de comando', () => {
     expect(tv.keysSent()).toEqual(['OK']);
   });
 
+  test('"Tentar de Novo" repete a tecla que falhou e some a folha', async ({ page }) => {
+    await openTv(page);
+    tv.commandFailure = { status: 504, kind: 'agent-timeout' };
+    await button(page, 'OK').click();
+    const help = helpSheet(page, 'Sem Resposta');
+    await expect(help).toBeVisible();
+    tv.commandFailure = null;
+    await help.getByRole('button', { name: 'Tentar de Novo' }).click();
+    await expect(help).toHaveCount(0);
+    await expect.poll(() => tv.keysSent()).toEqual(['OK', 'OK']);
+  });
+
   test('503 do agente abre "PC Desligado" e, ao fechar, os botões estão travados', async ({
     page,
   }) => {
@@ -1263,7 +1278,7 @@ test.describe('erros de comando', () => {
     expect(tv.keysSent()).toEqual(['OK']);
   });
 
-  test('502 abre "TV Fora do Ar" e 429 abre "Sem Resposta", sem número no texto', async ({
+  test('502 abre "TV Fora do Ar" e 429 abre "Muitos Pedidos", sem número no texto', async ({
     page,
   }) => {
     await openTv(page);
@@ -1284,10 +1299,10 @@ test.describe('erros de comando', () => {
       headers: { 'retry-after': '7' },
     };
     await button(page, 'Voltar').click();
-    await expect(helpSheet(page, 'Sem Resposta').getByRole('alert')).toHaveText(
+    await expect(helpSheet(page, 'Muitos Pedidos').getByRole('alert')).toHaveText(
       'Comandos demais em pouco tempo. Aguarde um pouco.',
     );
-    await closeHelp(page, 'Sem Resposta');
+    await closeHelp(page, 'Muitos Pedidos');
     expect(tv.keysSent()).toEqual(['BACK', 'BACK']);
   });
 
@@ -1328,9 +1343,7 @@ test.describe('desligar', () => {
     await button(page, 'Desligar a TV').click();
     await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheet).toHaveCount(0);
-    await expect(
-      page.getByText('Pedido enviado. Só o controle original a liga.'),
-    ).toBeVisible();
+    await expect(page.getByText('Pedido enviado. Só o controle original a liga.')).toBeVisible();
     expect(tv.count('/power/off')).toBe(1);
     expect(tv.keysSent()).not.toContain('POWER');
     expect(identity.requests.some((r) => r.path.startsWith('/step-up'))).toBe(false);
@@ -1394,9 +1407,7 @@ test.describe('desligar com leitura', () => {
     await expectNoSeriousViolations(page);
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheetOf(page)).toHaveCount(0);
-    await expect(
-      page.getByText('TV desligada. Só o controle original a liga.'),
-    ).toBeVisible();
+    await expect(page.getByText('TV desligada. Só o controle original a liga.')).toBeVisible();
     expect(tv.powerOffModes()).toEqual(['safe']);
     expect(tv.keysSent()).not.toContain('POWER');
   });
@@ -1409,9 +1420,7 @@ test.describe('desligar com leitura', () => {
     await openTv(page);
     await turnOff(page);
     await expect(sheetOf(page)).toHaveCount(0);
-    await expect(
-      page.getByText('A TV já estava desligada.'),
-    ).toBeVisible();
+    await expect(page.getByText('A TV já estava desligada.')).toBeVisible();
   });
 
   test('sem confirmação do agente a folha continua aberta e diz que a tecla não foi repetida', async ({
@@ -1438,9 +1447,7 @@ test.describe('desligar com leitura', () => {
     await button(page, 'Desligar a TV').click();
     await expect(sheetOf(page)).not.toContainText('O app só desliga se a TV estiver ligada');
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
-    await expect(
-      page.getByText('Pedido enviado. Só o controle original a liga.'),
-    ).toBeVisible();
+    await expect(page.getByText('Pedido enviado. Só o controle original a liga.')).toBeVisible();
     expect(tv.powerOffModes()).toEqual([null]);
   });
 });
@@ -1620,10 +1627,10 @@ test.describe('limpar a TV', () => {
 
     tv.commandFailure = { status: 429, kind: 'rate-limited', headers: { 'Retry-After': '5' } };
     await clean(page);
-    await expect(help('Sem Resposta').getByRole('alert')).toHaveText(
+    await expect(help('Muitos Pedidos').getByRole('alert')).toHaveText(
       'Comandos demais em pouco tempo. Aguarde um pouco.',
     );
-    await closeHelp('Sem Resposta');
+    await closeHelp('Muitos Pedidos');
     expect(tv.count('/cleanup')).toBe(4);
 
     // Depois do erro dá para pedir de novo.
@@ -3870,7 +3877,9 @@ test.describe('verde primeiro e por último', () => {
     tv.commandFailure = { status: 503, kind: 'agent-offline', extra: { reconnecting: true } };
     await button(page, 'Aumentar o volume').click();
     await expect(
-      page.getByRole('dialog', { name: 'PC Desligado' }).getByText('O PC que controla a TV está reconectando.'),
+      page
+        .getByRole('dialog', { name: 'Sem Resposta' })
+        .getByText('O PC que controla a TV está reconectando.'),
     ).toBeVisible();
     await expect(statusDot(page, 'Conectada')).toBeVisible();
     await expect(page.locator('.seal')).toHaveCount(0);

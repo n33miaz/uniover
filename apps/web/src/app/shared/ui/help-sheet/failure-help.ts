@@ -13,6 +13,7 @@ export type FailureHelpKind =
   | 'pc-off'
   | 'tv-off'
   | 'timeout'
+  | 'rate-limited'
   | 'unknown';
 
 export interface FailureHelp {
@@ -24,12 +25,12 @@ export interface FailureHelp {
   readonly fix: string;
 }
 
-/** O texto de cada causa conhecida. Título em Title Case; frase e passo em caixa de frase. */
+/** O texto de cada causa conhecida. O "como resolver" não cita o botão "Tentar de Novo": ele só existe quando a ação pode ser repetida. Título em Title Case; frase e passo em caixa de frase. */
 export const FAILURE_HELP: Readonly<Record<FailureHelpKind, FailureHelp>> = {
   network: {
     title: $localize`:@@help.network.title:Sem Internet`,
     message: $localize`:@@help.network.message:O celular não está conseguindo falar com o servidor.`,
-    fix: $localize`:@@help.network.fix:Confira a internet do celular e toque em Tentar de Novo.`,
+    fix: $localize`:@@help.network.fix:Confira a internet do celular.`,
   },
   session: {
     title: $localize`:@@help.session.title:Sessão Expirada`,
@@ -54,12 +55,17 @@ export const FAILURE_HELP: Readonly<Record<FailureHelpKind, FailureHelp>> = {
   timeout: {
     title: $localize`:@@help.timeout.title:Sem Resposta`,
     message: $localize`:@@help.timeout.message:O pedido não voltou a tempo.`,
-    fix: $localize`:@@help.timeout.fix:Espere alguns segundos e toque em Tentar de Novo.`,
+    fix: $localize`:@@help.timeout.fix:Espere alguns segundos.`,
+  },
+  'rate-limited': {
+    title: $localize`:@@help.rate-limited.title:Muitos Pedidos`,
+    message: $localize`:@@help.rate-limited.message:Houve comandos demais em pouco tempo.`,
+    fix: $localize`:@@help.rate-limited.fix:Espere um pouco antes de pedir de novo.`,
   },
   unknown: {
     title: $localize`:@@help.unknown.title:Não Deu Certo`,
     message: $localize`:@@help.unknown.message:O pedido não foi concluído.`,
-    fix: $localize`:@@help.unknown.fix:Toque em Tentar de Novo.`,
+    fix: $localize`:@@help.unknown.fix:Tente de novo daqui a pouco.`,
   },
 };
 

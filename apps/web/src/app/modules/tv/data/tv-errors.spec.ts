@@ -76,9 +76,7 @@ describe('describeFailure', () => {
     const failure = describeFailure(http(504, 'agent-timeout'), 'power-off');
     expect(failure.kind).toBe('timeout');
     expect(failure.message).toBe('O desligamento demorou e a TV pode ter desligado. Olhe a TV.');
-    expect(describeFailure(http(504, 'agent-timeout')).message).toBe(
-      'A TV não respondeu a tempo.',
-    );
+    expect(describeFailure(http(504, 'agent-timeout')).message).toBe('A TV não respondeu a tempo.');
   });
 
   it('maps the ADB codes of the agent to one clear message', () => {
@@ -105,21 +103,23 @@ describe('describeFailure', () => {
     expect(idle.message).toBe('A ligação com a TV estava em descanso. Toque de novo.');
     expect(idle.message).not.toContain('ainda não deu a permissão');
     const identity = describeFailure(http(502, 'command-failed', { agentError: 'adb_identity' }));
-    expect(identity.message).toBe('Não deu para confirmar qual aparelho da rede é a TV.');
+    expect(identity.message).toBe(
+      'Não deu para confirmar qual aparelho da rede é a TV. Toque em Atualizar lista.',
+    );
     expect(identity.message).not.toContain('estava em descanso');
     const missing = describeFailure(
       http(502, 'command-failed', { agentError: 'cleanup_report_missing' }),
     );
-    expect(missing.message).toBe('A TV recebeu o pedido, mas não confirmou o que foi limpo.');
+    expect(missing.message).toBe(
+      'A TV recebeu o pedido, mas não confirmou o que foi limpo. Confira a TV.',
+    );
   });
 
   it('a timeout while cleaning admits the TV may have finished', () => {
     const failure = describeFailure(http(504, 'agent-timeout'), 'cleanup');
     expect(failure.kind).toBe('timeout');
     expect(failure.message).toBe('A limpeza demorou e a TV pode ter terminado. Confira a TV.');
-    expect(describeFailure(http(504, 'agent-timeout')).message).toBe(
-      'A TV não respondeu a tempo.',
-    );
+    expect(describeFailure(http(504, 'agent-timeout')).message).toBe('A TV não respondeu a tempo.');
   });
 
   it('tells a cleanup already running (409) from an app that left the TV (409)', () => {
@@ -180,7 +180,7 @@ describe('describeFailure while the PC is reconnecting', () => {
     const failure = describeFailure(http(503, 'agent-offline', { reconnecting: true }));
     expect(failure.kind).toBe('agent-reconnecting');
     expect(failure.message).toBe('O PC que controla a TV está reconectando.');
-    expect(failure.help).toBe('pc-off');
+    expect(failure.help).toBe('timeout');
   });
 
   it('says a connected PC that stopped answering is slow, without marking it off', () => {
@@ -189,6 +189,30 @@ describe('describeFailure while the PC is reconnecting', () => {
     );
     expect(failure.kind).toBe('agent-reconnecting');
     expect(failure.message).toBe('O PC que controla a TV está lento e não respondeu.');
-    expect(failure.help).toBe('pc-off');
+    expect(failure.help).toBe('timeout');
+  });
+});
+
+describe('describeFailure and the cause shown on the help sheet', () => {
+  it.each([
+    ['PC reconnecting', http(503, 'agent-offline', { reconnecting: true }), 'timeout'],
+    ['PC stalled', http(503, 'agent-offline', { stalled: true }), 'timeout'],
+    ['too many commands', http(429, 'rate-limited'), 'rate-limited'],
+    ['PC offline', http(503, 'agent-offline'), 'pc-off'],
+    ['no network', new HttpErrorResponse({ status: 0 }), 'network'],
+  ])(
+    '%s picks the matching cause, never "PC Desligado" for a PC that is only slow',
+    (_n, error, help) => {
+      expect(describeFailure(error).help).toBe(help);
+    },
+  );
+
+  it('keeps the next step in the messages that tell the person what to tap', () => {
+    const identity = describeFailure(http(502, 'command-failed', { agentError: 'adb_identity' }));
+    expect(identity.message).toContain('Toque em Atualizar lista.');
+    const missing = describeFailure(
+      http(502, 'command-failed', { agentError: 'cleanup_report_missing' }),
+    );
+    expect(missing.message).toContain('Confira a TV.');
   });
 });

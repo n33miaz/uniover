@@ -133,13 +133,13 @@ function commandFailedMessage(
   }
   if (code === 'adb_identity') {
     return {
-      message: $localize`:@@tv.error.adb-identity:Não deu para confirmar qual aparelho da rede é a TV.`,
+      message: $localize`:@@tv.error.adb-identity:Não deu para confirmar qual aparelho da rede é a TV. Toque em Atualizar lista.`,
       help: 'unknown',
     };
   }
   if (code === 'cleanup_report_missing') {
     return {
-      message: $localize`:@@tv.error.cleanup-report-missing:A TV recebeu o pedido, mas não confirmou o que foi limpo.`,
+      message: $localize`:@@tv.error.cleanup-report-missing:A TV recebeu o pedido, mas não confirmou o que foi limpo. Confira a TV.`,
       help: 'unknown',
     };
   }
@@ -236,7 +236,7 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
         'rate-limited',
         $localize`:@@tv.error.rate-limited:Comandos demais em pouco tempo. Aguarde um pouco.`,
         seconds,
-        'timeout',
+        'rate-limited',
       );
     }
     case 502: {
@@ -260,14 +260,14 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
               'agent-reconnecting',
               $localize`:@@tv.error.agent-stalled:O PC que controla a TV está lento e não respondeu.`,
               null,
-              'pc-off',
+              'timeout',
             )
           : isReconnecting(error)
             ? make(
                 'agent-reconnecting',
                 $localize`:@@tv.error.agent-reconnecting:O PC que controla a TV está reconectando.`,
                 null,
-                'pc-off',
+                'timeout',
               )
             : make(
                 'agent-offline',

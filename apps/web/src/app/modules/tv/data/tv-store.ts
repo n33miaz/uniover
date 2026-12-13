@@ -18,6 +18,7 @@ import { TvAdbPermission } from './tv-adb-permission';
 import {
   TvFailure,
   TvFailureContext,
+  TvFailureKind,
   adbNoPromptMessage,
   describeFailure,
   forbiddenMessage,
@@ -66,6 +67,16 @@ export type TvStatus =
 
 export type TvLink = 'ok' | 'waking' | 'offline';
 export type TvStreamStatus = 'connecting' | 'live' | 'reconnecting';
+
+/** As falhas em que repetir o mesmo pedido pode dar certo (o resto precisa de outra ação antes). */
+const RETRYABLE_FAILURES: ReadonlySet<TvFailureKind> = new Set<TvFailureKind>([
+  'network',
+  'timeout',
+  'agent-reconnecting',
+  'command-failed',
+  'rate-limited',
+  'unknown',
+]);
 
 export interface TvNotice {
   readonly kind: 'error' | 'info';
@@ -564,6 +575,8 @@ export class TvStore {
     // Ao sair, o erro de uma leitura sem resposta não fica para a próxima vez que a tela abrir.
     this.stateWatch.done();
     this.shortcutsWatch.done();
+    // A folha de ajuda é da tela que falhou: sair do controle a leva junto (o "Tentar de Novo" dela agiria de fora).
+    this.help.close();
   }
 
   /**
@@ -1027,7 +1040,16 @@ export class TvStore {
           result: 'completed',
           reason: null,
         });
-        this.showNotice('info', $localize`:@@tv.cleanup.done:TV limpa.`);
+        if ((result.failedSteps?.length ?? 0) > 0) {
+          // Etapas que não deram certo: dizer "TV limpa." seria mais do que foi feito.
+          this.help.open({
+            kind: 'unknown',
+            detail: $localize`:@@tv.cleanup.some-failed:A limpeza terminou, mas algumas etapas não deram certo. Confira a TV.`,
+            retry: this.guardRetry(() => void this.cleanup()),
+          });
+        } else {
+          this.showNotice('info', $localize`:@@tv.cleanup.done:TV limpa.`);
+        }
       }
       return true;
     } catch (error) {
@@ -1064,12 +1086,15 @@ export class TvStore {
         return false;
       }
       // Atualizar lista é o pedido da pessoa que faz a TV mostrar o aviso: aceitar lá é o próximo passo.
-      const unconfirmed = () =>
+      const unconfirmed = () => {
+        // O aviso chega uns segundos depois do toque: a TV ou a conta podem ter mudado nesse meio-tempo.
+        if (!this.live(epoch)) return;
         this.help.open({
           kind: 'unknown',
           detail: adbNoPromptMessage(),
-          retry: () => void this.refreshShortcuts(),
+          retry: this.guardRetry(() => void this.refreshShortcuts()),
         });
+      };
       if (
         describeFailure(error).kind !== 'adb-permission' ||
         !this.adbPermission.prompted(unconfirmed)
@@ -1383,6 +1408,8 @@ export class TvStore {
     this.reorderRun = null;
     this.heldShortcuts = null;
     this.clearNotice();
+    // Uma falha da TV ou da conta anterior não fica aberta por cima da nova, nem repete o pedido nela.
+    this.help.close();
   }
 
   /**
@@ -1501,7 +1528,15 @@ export class TvStore {
       (failure.kind === 'adb-permission' && this.adbPermission.denied()) ||
       (failure.kind === 'adb-device-changed' && this.adbPermission.deviceChanged());
     if (!handled) {
-      this.help.open({ kind: failure.help, detail: failure.message, retry });
+      // O botão só aparece quando repetir o mesmo pedido pode dar certo: sem envio possível ou com a causa na conta
+      // (sessão, permissão, atalho que não existe mais), ele não faria nada ou repetiria o que não pode funcionar.
+      const offer =
+        retry && RETRYABLE_FAILURES.has(failure.kind) && this.canSend() ? retry : undefined;
+      this.help.open({
+        kind: failure.help,
+        detail: failure.message,
+        retry: offer ? this.guardRetry(offer) : undefined,
+      });
     }
     return failure;
   }
@@ -1517,10 +1552,7 @@ export class TvStore {
     this.expiredKeys.push(now);
     if (this.expiredKeys.length < EXPIRED_KEYS_TO_WARN || this.expiredWarned) return;
     this.expiredWarned = true;
-    this.showNotice(
-      'error',
-      $localize`:@@tv.error.keys-expired:Algumas teclas foram ignoradas.`,
-    );
+    this.showNotice('error', $localize`:@@tv.error.keys-expired:Algumas teclas foram ignoradas.`);
   }
 
   private showNotice(kind: TvNotice['kind'], text: string): void {
@@ -1539,7 +1571,19 @@ export class TvStore {
 
   /** A ação não saiu porque a TV não está pronta: a folha de ajuda diz o motivo, com o mesmo "Tentar de Novo". */
   private blocked(retry?: () => void): void {
-    this.help.open({ kind: 'unknown', detail: this.blockedText(), retry });
+    this.help.open({
+      kind: this.link() === 'offline' ? 'network' : 'unknown',
+      detail: this.blockedText(),
+      retry: retry ? this.guardRetry(retry) : undefined,
+    });
+  }
+
+  /** Repete só se a TV e a conta ainda são as do pedido que falhou e o controle segue aberto. */
+  private guardRetry(retry: () => void): () => void {
+    const epoch = this.begin();
+    return () => {
+      if (this.started && this.live(epoch)) retry();
+    };
   }
 
   private visible(): boolean {
