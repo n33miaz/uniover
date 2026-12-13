@@ -32,6 +32,7 @@ import { CustomizeSheet } from './ui/customize-sheet';
 import { SuggestionSheet } from './ui/suggestion-sheet';
 import { TvHelp } from './ui/tv-help';
 import { TvMenu, TvMenuChoice } from './ui/tv-menu';
+import { TvAddFlow } from './ui/tv-add-flow';
 import { TvSwitcher } from './ui/tv-switcher';
 import { PowerSheet, showsSleep } from './ui/power-sheet';
 import { PairSheet } from './ui/pair-sheet';
@@ -93,6 +94,7 @@ const TITLE_MEDIUM_MAX = 12;
     TvMenu,
     TvHelp,
     TvSwitcher,
+    TvAddFlow,
     SuggestionSheet,
     AppsPanel,
     KeyboardPanel,
@@ -124,6 +126,8 @@ export class TvPage {
   /** A folha que troca de TV, e o título que a abriu (o foco volta a ele). */
   protected readonly switchOpen = signal(false);
   protected readonly switchOpener = signal<HTMLElement | null>(null);
+  /** O passo a passo "Conectar nova TV", aberto pela folha de trocar de TV (só o administrador). */
+  protected readonly addOpen = signal(false);
   /** O botão dos três pontos: o menu devolve o foco a ele, e os painéis que abrem pelo menu também. */
   protected readonly menuOpener = signal<HTMLElement | null>(null);
   /** A linha do menu escolhida: o painel dela só abre depois que o menu terminar de sair. */
@@ -149,6 +153,7 @@ export class TvPage {
   protected readonly keysTitle = $localize`:@@tv.keys.title:Mais botões`;
   protected readonly menuTitle = $localize`:@@tv.menu.title:Mais opções`;
   protected readonly switchTitle = $localize`:@@tv.switch.title:Escolher a TV`;
+  protected readonly addTitle = $localize`:@@tv.add.title:Conectar nova TV`;
 
   /** A conta dona (a que administra) é a única que troca o computador da TV. */
   protected readonly isOwner = computed(() => !this.isGuest());
@@ -242,6 +247,7 @@ export class TvPage {
       !this.helpOpen() &&
       !this.menuOpen() &&
       !this.switchOpen() &&
+      !this.addOpen() &&
       this.suggestion() === null &&
       this.picker() === null,
   );
@@ -302,6 +308,7 @@ export class TvPage {
         this.pendingChoice = null;
       }
       if (!this.store.multiple()) this.switchOpen.set(false);
+      if (!this.isOwner()) this.addOpen.set(false);
       if (!this.access.editShortcuts()) {
         this.suggestion.set(null);
         this.picker.set(null);
@@ -349,6 +356,12 @@ export class TvPage {
   protected pickTv(id: string, sheet: TvPanel): void {
     this.store.selectTv(id);
     sheet.close();
+  }
+
+  /** "Conectar nova TV": a folha de trocar sai e o passo a passo entra no lugar dela. */
+  protected openAdd(sheet: TvPanel): void {
+    sheet.close();
+    this.addOpen.set(true);
   }
 
   protected openMenu(opener: HTMLElement): void {

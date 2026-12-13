@@ -9,6 +9,7 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { SessionState } from '../../../core/session/session-state';
 import { hiddenInfo, TV_CONNECT_ROUTE, TvHiddenInfo } from '../data/tv-hidden';
 import { tvHardware, tvShortName } from '../data/tv-name';
 import {
@@ -40,8 +41,9 @@ const LINK_STATUS: Record<TvLinkState, TvStatus> = {
  * linha por TV disponível que a conta vê (a que está em uso fica sempre), com o nome curto em negrito, marca e modelo, o
  * nome padrão quando ele diz algo a mais e o estado; a que está em uso traz o visto e `aria-current`. As indisponíveis
  * não somem: ficam na seção recolhida "Ocultas (N)", cada uma com o motivo e o que fazer, e também podem ser escolhidas
- * (o controle mostra o estado dela). Escolher a mesma TV só fecha a folha. No fim, "Conectar nova TV" leva ao guia de
- * conectar (`/conectar`). Ao abrir, a lista é renovada para os pontos refletirem o agora.
+ * (o controle mostra o estado dela). Escolher a mesma TV só fecha a folha. No fim, "Conectar nova TV": o administrador
+ * abre o passo a passo (`add`); as outras contas vão ao guia de conectar. Ao abrir, a lista é renovada para os pontos
+ * refletirem o agora.
  */
 @Component({
   selector: 'app-tv-switcher',
@@ -53,6 +55,7 @@ const LINK_STATUS: Record<TvLinkState, TvStatus> = {
 export class TvSwitcher {
   private readonly store = inject(TvStore);
   private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly session = inject(SessionState);
   private destroyed = false;
   protected readonly currentId = computed(() => this.store.selectedTv()?.id ?? null);
   protected readonly tvs = computed(() =>
@@ -66,12 +69,16 @@ export class TvSwitcher {
   protected readonly hardware = tvHardware;
   protected readonly hiddenInfo = hiddenInfo;
   protected readonly connectRoute = TV_CONNECT_ROUTE;
+  /** O administrador conecta a TV nova sem sair do controle. */
+  protected readonly owner = computed(() => this.session.role() === 'owner');
 
   /** Rastreia qual elemento tinha foco antes da atualização da lista. */
   private readonly lastFocused = signal<FocusTarget | null>(null);
 
   /** A pessoa escolheu uma TV (a página troca e fecha a folha). */
   readonly pick = output<string>();
+  /** O administrador quer conectar uma TV nova (a página abre o passo a passo). */
+  readonly add = output<void>();
 
   constructor() {
     void this.store.refreshTvs();
@@ -144,12 +151,12 @@ export class TvSwitcher {
         element = this.hidden().length > 0 ? find('button.hid-toggle') : null;
         break;
       case 'connect':
-        element = find('a.ui-btn.add');
+        element = find('.ui-btn.add');
         break;
     }
 
     // A seção sumiu (por exemplo, a última TV oculta voltou): vai para um controle que ficou.
-    (element ?? find('a.ui-btn.add'))?.focus();
+    (element ?? find('.ui-btn.add'))?.focus();
   }
 
   protected label(tv: TvSummary): string {
@@ -164,8 +171,7 @@ export class TvSwitcher {
     const label = this.label(tv).trim().toLowerCase();
     const brand = tv.brand?.trim() ?? '';
     const model = tv.model?.trim() ?? '';
-    const shown =
-      brand && label.includes(brand.toLowerCase()) && model ? model : this.hardware(tv);
+    const shown = brand && label.includes(brand.toLowerCase()) && model ? model : this.hardware(tv);
     if (!shown || shown.toLowerCase() === label || label.includes(shown.toLowerCase())) return null;
     return shown;
   }
