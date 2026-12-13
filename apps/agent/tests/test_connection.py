@@ -482,6 +482,7 @@ async def test_keepalive_send_failure_closes_the_channel_so_the_loop_reconnects(
 
     transport = BrokenKeepalive()
     clock = FakeClock()
+    ticker = BeatTicker()
     supervisor = ConnectionSupervisor(
         transport,
         lambda raw: asyncio.sleep(0),
@@ -490,13 +491,12 @@ async def test_keepalive_send_failure_closes_the_channel_so_the_loop_reconnects(
         middle,
         agent_version="0.1.0",
         capabilities=[],
-        keepalive_interval=0.01,
+        keepalive_sleep=ticker.sleep,
     )
     task = asyncio.create_task(supervisor.run())
-    for _ in range(300):
-        if transport.connects >= 2:
-            break
-        await asyncio.sleep(0.01)
+    assert await settle(lambda: bool(ticker.requested)), "o laço não pediu a espera"
+    ticker.tick()  # o primeiro batimento falha e o laço fecha o canal e reconecta
+    assert await settle(lambda: transport.connects >= 2)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

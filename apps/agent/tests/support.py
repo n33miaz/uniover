@@ -61,6 +61,11 @@ def dump(data: dict[str, Any]) -> str:
 Script = Callable[[ServerConnection], Awaitable[None]]
 
 
+async def beat_now(seconds: float) -> None:
+    """Espera do batimento que só cede a vez ao laço: o batimento sai sem esperar o relógio."""
+    await asyncio.sleep(0)
+
+
 class BeatTicker:
     """Espera do batimento controlada pelo teste: cada `tick()` libera uma volta do laço.
 

@@ -54,7 +54,7 @@ from uniover_agent.main import main
 from uniover_agent.ports import TransportError
 from uniover_agent.ports.remote_care import UpdateStatus
 
-from .support import AGENT_ID
+from .support import AGENT_ID, beat_now
 
 
 def fixture_manifest(_: bytes, sha: str) -> SignedManifest:
@@ -341,7 +341,7 @@ async def test_a_reader_that_blows_up_never_keeps_the_agent_from_saying_hello() 
 
 async def test_the_hello_is_sent_again_while_connected() -> None:
     harness = Harness(lambda: {"outcome": "updated"}, rehello=0.0)
-    harness.supervisor._keepalive_interval = 0.0
+    harness.supervisor._keepalive_sleep = beat_now
     task = asyncio.create_task(harness.supervisor.run())
     hellos = 0
     for _ in range(500):

@@ -32,7 +32,7 @@ from uniover_agent.ports import (
     TransportError,
 )
 
-from .support import AGENT_ID, TOKEN, FakeApi, dump, tv_key
+from .support import AGENT_ID, TOKEN, FakeApi, beat_now, dump, tv_key
 
 
 def transport_for(api: FakeApi, token: str | None = TOKEN) -> WebSocketTransport:
@@ -255,7 +255,7 @@ async def test_sends_an_application_keepalive_while_the_channel_is_idle() -> Non
             lambda: 0.5,
             agent_version="0.1.0",
             capabilities=("transport.keepalive.v1",),
-            keepalive_interval=0.01,
+            keepalive_sleep=beat_now,
         )
 
         await asyncio.wait_for(supervisor.run(), timeout=5)

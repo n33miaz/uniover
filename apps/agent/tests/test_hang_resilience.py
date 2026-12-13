@@ -32,7 +32,7 @@ from uniover_agent.core.diagnostics import DiagnosticsRecorder
 from uniover_agent.core.self_care import Check, CheckResult, SelfCare
 from uniover_agent.ports import TransportError
 
-from .support import AGENT_ID, read_pid
+from .support import AGENT_ID, beat_now, read_pid
 
 NEW = "b" * 40
 OLD = "a" * 40
@@ -163,7 +163,7 @@ async def test_a_dead_channel_whose_close_also_hangs_still_reconnects() -> None:
     # O batimento estoura o prazo e o fechamento do canal também nunca volta: antes, a tarefa do
     # batimento ficava presa nesse fechamento e a leitura esperava para sempre.
     transport = DeadChannel()
-    supervisor = build(transport, keepalive_interval=0.01)
+    supervisor = build(transport, keepalive_sleep=beat_now)
     await run_until(supervisor, lambda: transport.connects >= 2)
     assert transport.connects >= 2, "o laço ficou preso num canal que não fecha"
     assert transport.close_calls >= 1
@@ -372,7 +372,7 @@ async def test_a_task_abandoned_by_a_session_never_touches_the_next_session() ->
         agent_version="0.1.0",
         capabilities=[],
         policy=FAST,
-        keepalive_interval=0.01,
+        keepalive_sleep=beat_now,
     )
     task = asyncio.create_task(supervisor.run())
     async with asyncio.timeout(15):
