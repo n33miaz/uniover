@@ -8,7 +8,7 @@ folga permitida é o esquema aceitar o que o parser recusa nas regras que o JSON
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -21,6 +21,7 @@ from uniover_agent.core.pc.secure_desktop import (
     PROTOCOL_VERSION,
     SECRET_BYTES,
     InputEvent,
+    Op,
     ProtocolError,
     capture_message,
     hello_message,
@@ -150,6 +151,9 @@ AGREED: list[Any] = [
     pytest.param(events(["mouse", 1, COORD_LIMIT + 1, 0, 0, 0, 0]), False, id="mouse-dx-over"),
     pytest.param(events(["mouse", 1, 0, -COORD_LIMIT - 1, 0, 0, 0]), False, id="mouse-dy-under"),
     pytest.param(events(["mouse", 0x800, 0, 0, 1 << 31, 0, 0]), False, id="mouse-data-over"),
+    pytest.param(
+        events(["mouse", 0x800, 0, 0, -(1 << 31) - 1, 0, 0]), False, id="mouse-data-under"
+    ),
     pytest.param(events(["mouse", 1, 0, 0, 0, 65, 0]), False, id="mouse-with-vk"),
     pytest.param(events(["mouse", 1, 0, 0, 0, 0, 30]), False, id="mouse-with-scan"),
     pytest.param(events(["mouse", 1, True, 0, 0, 0, 0]), False, id="mouse-dx-bool"),
@@ -164,6 +168,8 @@ AGREED: list[Any] = [
     pytest.param(events(["keyboard", 0, 0, 0, 0, 0xFF, 0]), False, id="key-vk-255"),
     pytest.param(events(["keyboard", 0, 0, 0, 0, 65, 0x10000]), False, id="key-scan-over"),
     pytest.param(events(["keyboard", 0, 0, 0, 0, None, 0]), False, id="key-vk-null"),
+    pytest.param(events(["keyboard", 0, 0, 0, 0, -1, 0]), False, id="key-vk-negative"),
+    pytest.param(events(["keyboard", 0, 0, 0, 0, 65, -1]), False, id="key-scan-negative"),
     # capture: forma e alcance de cada lado
     pytest.param(capture(-10, 0, 90, 50), True, id="capture"),
     pytest.param(capture(0, 0, 640, 480) | {"extra": 1}, True, id="capture-extra-field"),
@@ -194,13 +200,30 @@ SCHEMA_ONLY_GAPS: list[Any] = [
 ]
 
 
+def test_every_parser_operation_has_a_schema() -> None:
+    """O conjunto de operações vem do tipo `Op` do parser, não de uma lista deste teste."""
+    parser_ops = set(get_args(Op))
+    assert parser_ops
+    assert set(SCHEMAS) == parser_ops
+    assert {document["op"] for _, document in load("valid")} == parser_ops
+
+
 def test_every_schema_is_keyed_by_op_and_stays_bare() -> None:
-    assert set(SCHEMAS) == {"hello", "state", "input", "capture"}
-    for name, schema in SCHEMAS.values():
+    for op, (name, schema) in SCHEMAS.items():
         Draft202012Validator.check_schema(schema)
         assert schema["title"] == name
-        assert "envelope" not in json.dumps(schema)
-    assert {document["op"] for _, document in load("valid")} == set(SCHEMAS)
+        document = next(d for _, d in load("valid") if d["op"] == op)
+        assert VALIDATORS[op].is_valid(document)
+        assert not VALIDATORS[op].is_valid({"payload": document})
+
+
+@pytest.mark.parametrize("op", sorted(SCHEMAS))
+def test_each_schema_refuses_a_frame_without_op(op: str) -> None:
+    """Julgado pelo próprio esquema, sem o seletor de `schema_accepts` (que já recusa sem `op`)."""
+    document = next(d for _, d in load("valid") if d["op"] == op)
+    bare = {key: value for key, value in document.items() if key != "op"}
+    assert not VALIDATORS[op].is_valid(bare)
+    assert not VALIDATORS[op].is_valid({})
 
 
 @pytest.mark.parametrize(
