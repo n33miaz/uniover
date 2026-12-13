@@ -9,7 +9,7 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { hiddenInfo } from '../data/tv-hidden';
+import { hiddenInfo, TV_CONNECT_ROUTE, TvHiddenInfo } from '../data/tv-hidden';
 import { tvHardware, tvShortName } from '../data/tv-name';
 import {
   deriveIndicator,
@@ -65,6 +65,7 @@ export class TvSwitcher {
   protected readonly hiddenOpen = signal(false);
   protected readonly hardware = tvHardware;
   protected readonly hiddenInfo = hiddenInfo;
+  protected readonly connectRoute = TV_CONNECT_ROUTE;
 
   /** Rastreia qual elemento tinha foco antes da atualização da lista. */
   private readonly lastFocused = signal<FocusTarget | null>(null);
@@ -153,6 +154,35 @@ export class TvSwitcher {
 
   protected label(tv: TvSummary): string {
     return tvShortName(tv, this.store.tvs() ?? []);
+  }
+
+  /**
+   * A linha de detalhe da TV: marca e modelo, sem repetir o que o nome já diz (só o modelo quando o nome já traz a marca;
+   * nada quando não sobra nada além do nome).
+   */
+  protected detail(tv: TvSummary): string | null {
+    const label = this.label(tv).trim().toLowerCase();
+    const brand = tv.brand?.trim() ?? '';
+    const model = tv.model?.trim() ?? '';
+    const shown =
+      brand && label.includes(brand.toLowerCase()) && model ? model : this.hardware(tv);
+    if (!shown || shown.toLowerCase() === label || label.includes(shown.toLowerCase())) return null;
+    return shown;
+  }
+
+  /** O que aconteceu e o que fazer, para a TV em uso que não está disponível (nulo quando está tudo certo). */
+  protected problem(tv: TvSummary): TvHiddenInfo | null {
+    return availableTv(tv) ? null : hiddenInfo(tv);
+  }
+
+  /** Há TV com problema à vista (em uso ou oculta): as ações de corrigir aparecem. */
+  protected readonly needsFix = computed(
+    () => this.hidden().length > 0 || this.tvs().some((tv) => !availableTv(tv)),
+  );
+
+  /** Renova a lista (o "Tentar de novo" ao lado do problema). */
+  protected retry(): void {
+    void this.store.refreshTvs();
   }
 
   /** O nome padrão só aparece quando acrescenta algo ao nome curto e à marca (`TCL 2`, ou a TV tem apelido). */

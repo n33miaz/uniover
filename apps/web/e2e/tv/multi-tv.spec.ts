@@ -236,6 +236,10 @@ test.describe('duas TVs', () => {
     const hidden = dialog.getByRole('button', { name: /Raphael/ });
     await expect(hidden).toBeVisible();
     await expect(hidden).toContainText('O PC desta TV está desligado');
+    await expect(dialog.getByRole('link', { name: 'Como conectar' })).toHaveAttribute(
+      'href',
+      '/tv/configurar',
+    );
     await settle(page);
     await expectSound(page);
     await shoot(page, 'seletor-ocultas', info.project.name);

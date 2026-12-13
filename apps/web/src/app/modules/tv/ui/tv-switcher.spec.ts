@@ -363,6 +363,60 @@ describe('TvSwitcher', () => {
     expect(fixture.nativeElement.querySelectorAll('button.ui-row')).toHaveLength(0);
     const link = fixture.nativeElement.querySelector('a');
     expect(link?.textContent.trim()).toBe('Conectar nova TV');
-    expect(link?.getAttribute('href')).toBe('/conectar');
+    expect(link?.getAttribute('href')).toBe('/tv/configurar');
+  });
+  describe('what the owner saw on 0.83.0', () => {
+    it('does not say the PC is off while the link says the PC answers and the TV does not', () => {
+      const info = hiddenInfo({ ...OFFLINE, online: false, link: 'tv_unresponsive' });
+      expect(info.reason).toBe('tv-unreachable');
+      expect(info.title).toBe(linkLabel('tv_unresponsive'));
+    });
+
+    it('does not say the PC is off for a TV whose link shows it is on (TV off, standby, ready)', () => {
+      for (const link of ['tv_off', 'tv_standby', 'tv_sleep', 'ready'] as const) {
+        expect(hiddenInfo({ ...OFFLINE, online: false, link }).reason).toBe('tv-unreachable');
+      }
+    });
+
+    it('never repeats the name as the subtitle', () => {
+      mount();
+      store.tvs.set([
+        { ...CASA, brand: 'Samsung', model: '', standardName: 'Samsung', link: 'ready' },
+        { ...AMIGO, nickname: 'Sala', brand: 'Samsung', model: 'Q60D', link: 'ready' },
+      ]);
+      fixture.detectChanges();
+      expect(rows()[0].querySelector('.detail')).toBeNull();
+      expect(rows()[0].textContent?.match(/Samsung/g)).toHaveLength(1);
+      expect(rows()[1].querySelector('.detail')?.textContent?.trim()).toBe('Samsung Q60D');
+    });
+
+    it('shows only the model under a label that already carries the brand', () => {
+      mount();
+      store.tvs.set([{ ...CASA, brand: 'TCL', model: 'S65A', standardName: 'TCL', link: 'ready' }]);
+      fixture.detectChanges();
+      expect(rows()[0].querySelector('.detail')?.textContent?.trim()).toBe('S65A');
+    });
+
+    it('offers the fix next to an unavailable TV: retry and the connection guide', () => {
+      mount();
+      store.tvs.set([CASA, { ...OFFLINE, online: false, link: 'pc_offline' }]);
+      fixture.detectChanges();
+      root.querySelector<HTMLButtonElement>('button.hid-toggle')?.click();
+      fixture.detectChanges();
+      const guide = root.querySelector('a.fix-guide');
+      expect(guide?.getAttribute('href')).toBe('/tv/configurar');
+      root.querySelector<HTMLButtonElement>('button.fix-retry')?.click();
+      expect(store.refreshTvs).toHaveBeenCalledTimes(2);
+    });
+
+    it('says what happened and what to do for the TV in use when it is unavailable', () => {
+      mount();
+      store.tvs.set([{ ...CASA, online: true, link: 'tv_unresponsive' }]);
+      fixture.detectChanges();
+      const problem = root.querySelector('.problem');
+      expect(rows()[0].textContent).toContain('A TV não responde ao PC');
+      expect(problem?.textContent).toContain('tomada');
+      expect(root.querySelector('a.fix-guide')?.getAttribute('href')).toBe('/tv/configurar');
+    });
   });
 });
