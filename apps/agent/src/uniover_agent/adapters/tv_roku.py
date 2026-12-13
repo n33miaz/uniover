@@ -5,19 +5,24 @@ rede local sem aceite na tela. Um Roku que não é TV (Express, Stick) só leva 
 pelo HDMI-CEC: esses comandos valem como melhor esforço e nunca viram erro.
 """
 
+import asyncio
 import logging
+import re
+import ssl
 import xml.etree.ElementTree as ET
 from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any
 from urllib.parse import quote
+from xml.parsers import expat
 
 import httpx
 
+from uniover_agent.adapters.ssl_contexts import ssl_contexts
 from uniover_agent.core.tv.handlers import UNSUPPORTED
 from uniover_agent.core.tv.locator import TvIdentity, normalize_mac
 from uniover_agent.core.tv.session import TvSessionError
-from uniover_agent.ports import TvNotPaired, TvUnreachable
+from uniover_agent.ports import TvNotPaired, TvSendUncertain, TvUnreachable
 
 _log = logging.getLogger(__name__)
 
@@ -48,13 +53,19 @@ _ACTIONS = {"SHORT": "keypress", "START_LONG": "keydown", "END_LONG": "keyup"}
 RokuCall = Callable[..., Awaitable[tuple[int, bytes]]]
 
 
+def _refuse_doctype(*_args: object) -> None:
+    raise ET.ParseError("DTD recusado")
+
+
 def parse_xml(body: bytes, root: str) -> ET.Element | None:
-    """O XML do ECP com a raiz esperada; sem DTD (entidades nunca são expandidas)."""
-    if b"<!DOCTYPE" in body or b"<!ENTITY" in body:
-        return None
+    """O XML do ECP com a raiz esperada; sem DTD em qualquer codificação (UTF-8/16/32)."""
+    guard = expat.ParserCreate()
+    guard.StartDoctypeDeclHandler = _refuse_doctype
+    guard.EntityDeclHandler = _refuse_doctype
     try:
-        element = ET.fromstring(body)  # noqa: S314 - sem DTD, conferido acima
-    except ET.ParseError:
+        guard.Parse(body, True)
+        element = ET.fromstring(body)  # noqa: S314 - sem DTD, conferido pelo expat acima
+    except ET.ParseError, expat.ExpatError:
         return None
     return element if element.tag == root else None
 
@@ -67,25 +78,45 @@ async def roku_call(
     connect_retries: int = ROKU_CONNECT_RETRIES,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> tuple[int, bytes]:
-    """Um pedido ao ECP com prazo e corpo limitado; `TvUnreachable` se o Roku não respondeu."""
+    """Um pedido ao ECP com prazo total e corpo limitado; `TvUnreachable` se não respondeu.
+
+    Falha de um POST depois de conectar vira `TvSendUncertain`: a tecla pode ter chegado.
+    """
+    verify = True if transport is not None else await ssl_contexts.verified()
     for attempt in range(connect_retries + 1):
         try:
-            async with (
-                httpx.AsyncClient(transport=transport, timeout=timeout_seconds) as client,
-                client.stream(method, url) as response,
-            ):
-                body = bytearray()
-                async for chunk in response.aiter_bytes():
-                    body += chunk
-                    if len(body) > ROKU_MAX_BYTES:
-                        break
-                return response.status_code, bytes(body)
+            async with asyncio.timeout(timeout_seconds):
+                return await _fetch(url, method, timeout_seconds, transport, verify)
         except httpx.ConnectError:
             if attempt == connect_retries:
                 break
-        except httpx.HTTPError:
+        except (httpx.HTTPError, TimeoutError) as exc:
+            connecting = isinstance(exc, httpx.ConnectTimeout)
+            if method != "GET" and not connecting:
+                raise TvSendUncertain("o Roku não confirmou o comando") from exc
             break
     raise TvUnreachable("o Roku não respondeu")
+
+
+async def _fetch(
+    url: str,
+    method: str,
+    timeout_seconds: float,
+    transport: httpx.AsyncBaseTransport | None,
+    verify: ssl.SSLContext | bool,
+) -> tuple[int, bytes]:
+    async with (
+        httpx.AsyncClient(transport=transport, timeout=timeout_seconds, verify=verify) as client,
+        client.stream(method, url, headers={"Accept-Encoding": "identity"}) as response,
+    ):
+        if response.headers.get("Content-Encoding", "identity").casefold() != "identity":
+            raise TvUnreachable("o Roku respondeu comprimido")
+        body = bytearray()
+        async for chunk in response.aiter_bytes():
+            body += chunk
+            if len(body) > ROKU_MAX_BYTES:
+                raise TvUnreachable("a resposta do Roku é grande demais")
+        return response.status_code, bytes(body)
 
 
 async def fetch_roku_info(
@@ -106,11 +137,19 @@ def roku_blocked(info: dict[str, str]) -> bool:
     return info.get("ecp-setting-mode", "").casefold() in ROKU_BLOCKED_MODES
 
 
+_MAC = re.compile(r"([0-9A-F]{2}:){5}[0-9A-F]{2}")
+
+
+def _usable_mac(mac: str) -> bool:
+    """Um MAC bem formado que não seja o zerado nem o de difusão (placa ausente)."""
+    return bool(_MAC.fullmatch(mac)) and mac not in {"00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"}
+
+
 def roku_identity(info: dict[str, str] | None) -> TvIdentity | None:
     """O número de série (estável, reencontra o Roku se o IP mudar) e o MAC da placa em uso."""
     info = info or {}
-    raw = info.get("wifi-mac") or info.get("ethernet-mac")
-    mac = normalize_mac(raw) if raw else None
+    macs = (normalize_mac(info.get(key, "")) for key in ("wifi-mac", "ethernet-mac"))
+    mac = next((item for item in macs if _usable_mac(item)), None)
     serial = info.get("serial-number")
     return TvIdentity((serial, mac) if mac else (serial,), mac) if serial else None
 
@@ -187,8 +226,15 @@ class RokuDriver:
             raise ValueError("texto vazio")
         if before_send is not None:
             before_send()
-        for char in text:
-            await self._post("/keypress/Lit_" + quote(char, safe=""))
+        for index, char in enumerate(text):
+            try:
+                await self._post("/keypress/Lit_" + quote(char, safe=""))
+            except TvSendUncertain:
+                raise
+            except TvUnreachable as exc:
+                if index:  # letras anteriores já chegaram: repetir duplicaria o texto
+                    raise TvSendUncertain("o texto chegou pela metade") from exc
+                raise
 
     async def launch_link(self, link: str) -> None:
         raise ValueError("links não são suportados pelo Roku")

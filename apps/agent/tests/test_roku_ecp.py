@@ -1,8 +1,10 @@
 """Roku ECP adapter against a fake ECP HTTP server on localhost (no real device)."""
 
 import asyncio
+import gzip
+import ssl
 import threading
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -19,7 +21,7 @@ from uniover_agent.adapters.tv_roku import (
 )
 from uniover_agent.core.tv.locator import TvIdentity
 from uniover_agent.core.tv.session import TvSessionError
-from uniover_agent.ports import TvNotPaired, TvUnreachable
+from uniover_agent.ports import TvNotPaired, TvSendUncertain, TvUnreachable
 
 DEVICE_INFO = b"""<?xml version="1.0" encoding="UTF-8" ?>
 <device-info>
@@ -239,3 +241,93 @@ def test_xml_with_entities_or_wrong_root_is_refused() -> None:
     assert parse_xml(b"not xml", "apps") is None
     assert roku_identity({"model-name": "Roku Express"}) is None
     assert roku_identity({"serial-number": "S1"}) is not None
+
+
+def test_xml_dtd_is_refused_in_any_encoding() -> None:
+    xml = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x [<!ENTITY a "E">]><apps>&a;</apps>'
+    assert parse_xml(xml.encode("utf-16"), "apps") is None
+    assert parse_xml(xml.encode("utf-16-be"), "apps") is None
+    assert parse_xml(b"<apps/>", "apps") is not None
+
+
+async def test_compressed_or_oversized_answers_are_refused() -> None:
+    packed = gzip.compress(b"a" * 5_000_000)
+
+    def gz(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=packed, headers={"Content-Encoding": "gzip"})
+
+    def big(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"a" * 300_000)
+
+    for handler in (gz, big):
+        with pytest.raises(TvUnreachable):
+            await roku_call("http://roku/query/apps", transport=httpx.MockTransport(handler))
+
+
+async def test_a_slow_trickle_hits_the_total_deadline() -> None:
+    class Slow(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            for _ in range(20):
+                await asyncio.sleep(0.1)
+                yield b"x"
+
+    def slow(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=Slow())
+
+    with pytest.raises(TvUnreachable):
+        await roku_call(
+            "http://roku/query/apps", timeout_seconds=0.3, transport=httpx.MockTransport(slow)
+        )
+
+
+async def test_client_uses_the_shared_ssl_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
+    real = httpx.AsyncClient
+
+    def spy(*args: object, **kwargs: object) -> httpx.AsyncClient:
+        seen.append(kwargs.get("verify"))
+        kwargs["transport"] = httpx.MockTransport(lambda _r: httpx.Response(200))
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr("uniover_agent.adapters.tv_roku.httpx.AsyncClient", spy)
+    await roku_call("http://roku/query/apps")
+    assert isinstance(seen[0], ssl.SSLContext)
+
+
+async def test_post_failure_after_connecting_is_uncertain_and_text_is_not_resent(
+    ecp: FakeEcp,
+) -> None:
+    def timeout(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("lento", request=request)
+
+    with pytest.raises(TvSendUncertain):
+        await roku_call("http://roku/keypress/Home", "POST", transport=httpx.MockTransport(timeout))
+    with pytest.raises(TvUnreachable) as plain:
+        await roku_call("http://roku/query/apps", transport=httpx.MockTransport(timeout))
+    assert not isinstance(plain.value, TvSendUncertain)
+
+    calls: list[str] = []
+
+    def second_char_fails(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if len(calls) == 2:
+            raise httpx.ConnectError("recusado", request=request)
+        return httpx.Response(200)
+
+    driver = RokuDriver("roku", transport=httpx.MockTransport(second_char_fails), connect_retries=0)
+    with pytest.raises(TvSendUncertain):
+        await driver.send_text("ab")
+
+
+def test_zeroed_mac_is_skipped_for_the_ethernet_mac() -> None:
+    info = {
+        "serial-number": "A",
+        "wifi-mac": "00:00:00:00:00:00",
+        "ethernet-mac": "aa:bb:cc:dd:ee:01",
+    }
+    identity = roku_identity(info)
+    assert identity is not None
+    assert identity.mac == "AA:BB:CC:DD:EE:01"
+    bad = roku_identity({"serial-number": "A", "wifi-mac": "00:00:00:00:00:00"})
+    assert bad == TvIdentity(("A",), None)
+    assert roku_identity({"serial-number": "A", "wifi-mac": "nope"}) == TvIdentity(("A",), None)

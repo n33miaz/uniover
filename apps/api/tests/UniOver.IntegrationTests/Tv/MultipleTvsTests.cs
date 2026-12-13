@@ -1025,8 +1025,10 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
         (await db.Tvs.AsNoTracking().SingleAsync(t => t.Id == tvId, Ct)).BackgroundPackages().Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task LightSettings_AreRefusedForASamsungTv_ButTurningThemOffIsAccepted()
+    [Theory]
+    [InlineData("tv.kind.samsung")]
+    [InlineData("tv.kind.roku")]
+    public async Task LightSettings_AreRefusedForANonAndroidTv_ButTurningThemOffIsAccepted(string kind)
     {
         await using var app = await TvApp.StartAsync(postgres);
         using var authenticator = await ConfirmedOwnerAsync(app);
@@ -1035,10 +1037,10 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
         var tvId = await CreateTvAsync(app, agent.Slug, "TV Raphael");
 
         await using var connection = await app.ConnectAsync(agent);
-        await connection.SendHelloAsync("2.0.0", "tv.remote", "tv.kind.samsung");
+        await connection.SendHelloAsync("2.0.0", "tv.remote", kind);
         await TvApp.WaitUntilAsync(
-            () => app.Presence.Get(agent.Slug)?.Capabilities.Contains("tv.kind.samsung", StringComparer.Ordinal) == true,
-            "capacidade da Samsung anunciada");
+            () => app.Presence.Get(agent.Slug)?.Capabilities.Contains(kind, StringComparer.Ordinal) == true,
+            "capacidade do tipo anunciada");
 
         using (var on = await app.SendAsync(HttpMethod.Patch, $"/api/v1/tv/tvs/{tvId}", new { shortAnimationsEnabled = true }))
         {
