@@ -688,6 +688,45 @@ describe('PcStore asking the computer again to approve this phone', () => {
     expect(new Set(api.power.mock.calls.slice(1).map((call) => call[2])).size).toBe(3);
   });
 
+  it('after power approval succeeds, a later control retry asks for control again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { store, api } = setup();
+    api.power.mockRejectedValueOnce(pending());
+    await store.startCountdown('SHUTDOWN');
+    const gone = new HttpErrorResponse({
+      status: 409,
+      error: { type: 'https://uniover.dev/problems/pc-power-countdown-gone', title: 'x' },
+    });
+    api.power.mockRejectedValueOnce(gone).mockRejectedValueOnce(gone);
+    const approved = store.requestApproval();
+    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
+    expect(await approved).toBeNull();
+
+    api.pointer.mockRejectedValueOnce(pending());
+    const retry = store.requestApproval();
+    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
+    await retry;
+    expect(api.pointer).toHaveBeenCalledWith(0, 0);
+    expect(api.power).toHaveBeenCalledTimes(3);
+  });
+
+  it('a power wait does not leak into the next account', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { store, api } = setup();
+    signIn('conta-a');
+    TestBed.tick();
+    api.power.mockRejectedValueOnce(pending());
+    await store.startCountdown('SHUTDOWN');
+    signIn('conta-b');
+    TestBed.tick();
+    api.pointer.mockRejectedValueOnce(pending());
+    const asked = store.requestApproval();
+    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
+    await asked;
+    expect(api.pointer).toHaveBeenCalledWith(0, 0);
+    expect(api.power).toHaveBeenCalledTimes(1);
+  });
+
   it('cancels the approval probe if the account changes before the second check', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { store, api } = setup();

@@ -418,6 +418,7 @@ export class PcStore {
     if (this.session.accountId() !== account) return CANCELLED;
     const second = await probe();
     if (second === null && this.session.accountId() === account) {
+      this.approvalScope = 'control';
       if (this.stickyNotice === null) this.notice.set(null);
       this.direct.retryNow();
     }
@@ -1136,6 +1137,7 @@ export class PcStore {
     if (this.heldKeys().length > 0) this.keysOfOtherAccount = true;
     this.dropHeldKeys();
     this.notice.set(null);
+    this.approvalScope = 'control';
   }
 
   /** Marca o botão como apertado (ou solto) na tela e liga (ou desliga) o sinal de vida que o mantém. */
