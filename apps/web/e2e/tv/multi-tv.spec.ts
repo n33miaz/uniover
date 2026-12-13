@@ -209,6 +209,34 @@ test.describe('duas TVs', () => {
     await expectSound(page);
   });
 
+  test('a TV indisponível fica em "Ocultas", com o motivo, e dá para escolhê-la', async ({
+    page,
+  }, info) => {
+    serve([CASA, { ...RAPHAEL, online: false }]);
+    await openTv(page, 'Casa');
+    await switcherButton(page).click();
+    const dialog = switchDialog(page);
+    const toggle = dialog.getByRole('button', { name: /Ocultas \(1\)/ });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const hidden = dialog.getByRole('button', { name: /Raphael/ });
+    await expect(hidden).toBeVisible();
+    await expect(hidden).toContainText('O PC desta TV está desligado');
+    await settle(page);
+    await expectSound(page);
+    await shoot(page, 'seletor-ocultas', info.project.name);
+    if (info.project.name === 'iphone-12') {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await shoot(page, 'seletor-ocultas', '1280');
+      await page.setViewportSize({ width: 390, height: 664 });
+    }
+
+    await hidden.click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('heading', { level: 1, name: 'Raphael' })).toBeVisible();
+  });
+
   test('a TV em uso continua na lista mesmo desligada', async ({ page }) => {
     serve([{ ...CASA, online: false }, RAPHAEL]);
     await openTv(page, 'Casa');
