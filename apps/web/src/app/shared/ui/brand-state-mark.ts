@@ -1,0 +1,135 @@
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import {
+  BRAND_CUTOUT,
+  BRAND_HEADER_ICON_SIZE,
+  BRAND_MARK_PATHS,
+  BRAND_STATE_COLORS,
+  BRAND_STATE_MOTION,
+  BrandState,
+  updateArrowPaths,
+} from '../../core/brand/brand-state';
+import { BRAND_MARK } from '../../core/brand/brand-mark';
+
+/**
+ * O ícone oficial do UniOver com o estado do agente: o mesmo selo da bandeja do PC (verde, vermelho e, atualizando, o
+ * recorte com as duas setas girando; o recorte abre e fecha suave). Tem o tamanho de `--brand-icon-size` (24 px) e a
+ * altura da linha do título quando posto numa grade com `align-items: center`.
+ */
+@Component({
+  selector: 'app-brand-state-mark',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    role: 'img',
+    '[attr.aria-label]': 'label()',
+    '[attr.title]': 'label()',
+    '[attr.data-state]': 'state()',
+    '[style.--brand-fade-ms]': 'motion.fadeMs + "ms"',
+    '[style.--brand-spin-ms]': 'motion.spinMs + "ms"',
+    '[class.open]': 'state() === "updating"',
+  },
+  template: `
+    <svg class="badge" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+      <rect width="512" height="512" [attr.rx]="mark.corner" [attr.fill]="color()" />
+      <circle cx="256" cy="256" [attr.r]="mark.dot" fill="#fff" />
+      @for (wave of waves; track wave) {
+        <path
+          [attr.d]="wave"
+          fill="none"
+          stroke="#fff"
+          [attr.stroke-width]="mark.stroke"
+          stroke-linecap="round"
+        />
+      }
+    </svg>
+    <svg class="arrows" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+      <g class="spin">
+        @for (path of arrows; track path) {
+          <path
+            [attr.d]="path"
+            [attr.fill]="color()"
+            [attr.stroke]="color()"
+            [attr.stroke-width]="cutout.arrowStroke"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        }
+      </g>
+    </svg>
+  `,
+  styles: `
+    /* O quanto o recorte já abriu (0 a 1). Registrada, a transição interpola o número e o recorte abre e fecha suave. */
+    @property --brand-open {
+      syntax: '<number>';
+      inherits: true;
+      initial-value: 0;
+    }
+    :host {
+      --brand-open: 0;
+      position: relative;
+      display: inline-block;
+      width: var(--brand-icon-size, ${BRAND_HEADER_ICON_SIZE});
+      height: var(--brand-icon-size, ${BRAND_HEADER_ICON_SIZE});
+      flex: none;
+      line-height: 0;
+    }
+    :host(.open) {
+      --brand-open: 1;
+    }
+    svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    /* O recorte de verdade: o selo some dentro do círculo e deixa ver o fundo da barra. */
+    .badge {
+      --hole: calc(
+        var(--brand-icon-size, ${BRAND_HEADER_ICON_SIZE}) * ${BRAND_CUTOUT.radius / 512} *
+          var(--brand-open)
+      );
+      --hole-x: ${(BRAND_CUTOUT.x / 512) * 100}%;
+      --hole-y: ${(BRAND_CUTOUT.y / 512) * 100}%;
+      mask-image: radial-gradient(
+        circle at var(--hole-x) var(--hole-y),
+        transparent var(--hole),
+        #000 calc(var(--hole) + 0.5px)
+      );
+    }
+    .arrows {
+      opacity: var(--brand-open);
+      transform-origin: ${(BRAND_CUTOUT.x / 512) * 100}% ${(BRAND_CUTOUT.y / 512) * 100}%;
+      transform: scale(var(--brand-open));
+    }
+    .spin {
+      transform-box: view-box;
+      transform-origin: ${BRAND_CUTOUT.x}px ${BRAND_CUTOUT.y}px;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      :host {
+        transition: --brand-open var(--brand-fade-ms, 320ms) var(--ease-out, ease-out);
+      }
+      :host(.open) .spin {
+        animation: brand-spin var(--brand-spin-ms, 960ms) linear infinite;
+      }
+      @keyframes brand-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    }
+  `,
+})
+export class BrandStateMark {
+  protected readonly motion = inject(BRAND_STATE_MOTION);
+  protected readonly cutout = BRAND_CUTOUT;
+  protected readonly mark = BRAND_MARK;
+  protected readonly waves = BRAND_MARK_PATHS;
+  protected readonly arrows = updateArrowPaths();
+
+  readonly state = input<BrandState>('unknown');
+  /** O nome do estado para quem usa leitor de tela (e a dica ao parar o ponteiro). */
+  readonly label = input<string>('');
+
+  protected readonly color = computed(() => BRAND_STATE_COLORS[this.state()]);
+}
