@@ -226,7 +226,18 @@
     [opener]="switchOpener()"
     (closed)="switchOpen.set(false)"
   >
-    <app-tv-switcher (pick)="pickTv($event, switchPanel)" />
+    <app-tv-switcher (pick)="pickTv($event, switchPanel)" (add)="openAdd(switchPanel)" />
+  </app-tv-panel>
+}
+
+@if (addOpen()) {
+  <app-tv-panel
+    #addPanel
+    [heading]="addTitle"
+    [opener]="switchOpener()"
+    (closed)="addOpen.set(false)"
+  >
+    <app-tv-add-flow (finished)="addPanel.close()" />
   </app-tv-panel>
 }
 

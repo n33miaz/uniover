@@ -37,10 +37,17 @@
 
 @if (needsFix()) {
   <div class="fix-actions ui-rise">
-    <button type="button" class="ui-btn secondary fix-retry" (click)="retry()" i18n="@@tv.switcher.retry">
+    <button
+      type="button"
+      class="ui-btn secondary fix-retry"
+      (click)="retry()"
+      i18n="@@tv.switcher.retry"
+    >
       Tentar de novo
     </button>
-    <a class="ui-btn secondary fix-guide" [routerLink]="connectRoute" i18n="@@tv.switcher.guide">Como conectar</a>
+    <a class="ui-btn secondary fix-guide" [routerLink]="connectRoute" i18n="@@tv.switcher.guide"
+      >Como conectar</a
+    >
   </div>
 }
 
@@ -59,9 +66,13 @@
           >Ocultas ({{ hidden().length }})</strong
         >
         @if (hiddenOpen()) {
-          <span class="ui-row-sub" i18n="@@tv.switcher.hidden.sub.expanded">Ocultar TVs indisponíveis</span>
+          <span class="ui-row-sub" i18n="@@tv.switcher.hidden.sub.expanded"
+            >Ocultar TVs indisponíveis</span
+          >
         } @else {
-          <span class="ui-row-sub" i18n="@@tv.switcher.hidden.sub.collapsed">Mostrar TVs indisponíveis</span>
+          <span class="ui-row-sub" i18n="@@tv.switcher.hidden.sub.collapsed"
+            >Mostrar TVs indisponíveis</span
+          >
         }
       </span>
       <app-tv-icon class="chev" name="down" />
@@ -114,9 +125,18 @@
   </div>
 }
 
-<a
-  class="ui-btn primary add"
-  [routerLink]="connectRoute"
-  (focus)="onFocus({ type: 'connect' })"
-  ><app-tv-icon name="plus" /><span i18n="@@tv.switcher.connect">Conectar nova TV</span></a
->
+@if (owner()) {
+  <button
+    type="button"
+    class="ui-btn primary add"
+    [attr.aria-haspopup]="'dialog'"
+    (click)="add.emit()"
+    (focus)="onFocus({ type: 'connect' })"
+  >
+    <app-tv-icon name="plus" /><span i18n="@@tv.switcher.connect">Conectar nova TV</span>
+  </button>
+} @else {
+  <a class="ui-btn primary add" [routerLink]="connectRoute" (focus)="onFocus({ type: 'connect' })"
+    ><app-tv-icon name="plus" /><span i18n="@@tv.switcher.connect">Conectar nova TV</span></a
+  >
+}

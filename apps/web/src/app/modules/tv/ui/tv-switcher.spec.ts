@@ -1,5 +1,7 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { SessionState } from '../../../core/session/session-state';
 import { hiddenInfo } from '../data/tv-hidden';
 import { linkLabel } from '../data/tv-status';
 import { TvStore } from '../data/tv-store';
@@ -282,7 +284,9 @@ describe('TvSwitcher', () => {
       button?.focus();
       // jsdom has no CSS animations: hold the collapse node in the page the way `animate.leave` does.
       const remove = Element.prototype.remove;
-      const held = vi.spyOn(Element.prototype, 'remove').mockImplementation(function (this: Element) {
+      const held = vi.spyOn(Element.prototype, 'remove').mockImplementation(function (
+        this: Element,
+      ) {
         if (!this.querySelector('.ui-collapse')) remove.call(this);
       });
       store.tvs.set([CASA, AMIGO, { ...OFFLINE, online: true }]);
@@ -314,7 +318,9 @@ describe('TvSwitcher', () => {
       const toggle = root.querySelector<HTMLButtonElement>('button.hid-toggle');
       toggle?.focus();
       const remove = Element.prototype.remove;
-      const held = vi.spyOn(Element.prototype, 'remove').mockImplementation(function (this: Element) {
+      const held = vi.spyOn(Element.prototype, 'remove').mockImplementation(function (
+        this: Element,
+      ) {
         if (!this.querySelector('.ui-collapse')) remove.call(this);
       });
       store.tvs.set([CASA, AMIGO]);
@@ -365,6 +371,56 @@ describe('TvSwitcher', () => {
     expect(link?.textContent.trim()).toBe('Conectar nova TV');
     expect(link?.getAttribute('href')).toBe('/tv/configurar');
   });
+
+  describe('"Conectar nova TV" by account', () => {
+    const mountAs = (role: 'owner' | 'guest' | null) => {
+      store = createFakeTvStore();
+      store.tvs.set([CASA, AMIGO, OFFLINE]);
+      TestBed.configureTestingModule({
+        providers: [
+          provideRouter([]),
+          { provide: TvStore, useValue: store },
+          { provide: SessionState, useValue: { role: signal(role) } },
+        ],
+      });
+      fixture = TestBed.createComponent(TvSwitcher);
+      fixture.detectChanges();
+      root = fixture.nativeElement;
+    };
+
+    it('opens the add flow for the owner instead of leaving the remote', () => {
+      mountAs('owner');
+      let added = 0;
+      fixture.componentInstance.add.subscribe(() => added++);
+      const button = root.querySelector<HTMLButtonElement>('button.add');
+      expect(button?.textContent?.trim()).toBe('Conectar nova TV');
+      expect(button?.getAttribute('aria-haspopup')).toBe('dialog');
+      expect(root.querySelector('a.add')).toBeNull();
+      button?.click();
+      expect(added).toBe(1);
+    });
+
+    it.each(['guest', null] as const)('keeps the link to the setup guide for role %s', (role) => {
+      mountAs(role);
+      expect(root.querySelector('button.add')).toBeNull();
+      expect(root.querySelector('a.add')?.getAttribute('href')).toBe('/tv/configurar');
+    });
+
+    it('sends the owner focus to the add button when the hidden section disappears', async () => {
+      mountAs('owner');
+      document.body.appendChild(root);
+      try {
+        root.querySelector<HTMLButtonElement>('button.hid-toggle')?.focus();
+        store.tvs.set([CASA, AMIGO]);
+        fixture.detectChanges();
+        await new Promise<void>((resolve) => setTimeout(resolve));
+        expect(document.activeElement?.matches('button.add')).toBe(true);
+      } finally {
+        root.remove();
+      }
+    });
+  });
+
   describe('what the owner saw on 0.83.0', () => {
     it('does not say the PC is off while the link says the PC answers and the TV does not', () => {
       const info = hiddenInfo({ ...OFFLINE, online: false, link: 'tv_unresponsive' });

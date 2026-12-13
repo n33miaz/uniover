@@ -343,7 +343,7 @@ test.describe('duas TVs', () => {
       release();
       await expect(dialog.locator('button.ui-row[data-tv-id]')).toHaveCount(2);
       await expect(dialog.locator('.hid')).toHaveCount(0);
-      await expect(dialog.locator('a.add')).toBeFocused();
+      await expect(dialog.locator('.ui-btn.add')).toBeFocused();
     });
   });
 
