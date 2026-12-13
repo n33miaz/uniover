@@ -411,3 +411,37 @@ async def test_forbidden_command_drops_the_connection() -> None:
     with pytest.raises(TvNotPaired):
         await driver.send_key("HOME")
     assert not driver.connected
+
+
+def test_an_ethernet_roku_is_identified_by_its_ethernet_mac() -> None:
+    info = {
+        "serial-number": "S1",
+        "network-type": "ethernet",
+        "wifi-mac": "11:22:33:44:55:66",
+        "ethernet-mac": "aa:bb:cc:dd:ee:ff",
+    }
+    identity = roku_identity(info)
+    assert identity is not None
+    assert identity.mac == "AA:BB:CC:DD:EE:FF"
+    wifi = roku_identity({**info, "network-type": "wifi"})
+    assert wifi is not None
+    assert wifi.mac == "11:22:33:44:55:66"
+
+
+async def test_a_long_power_press_releases_the_key_it_pressed() -> None:
+    posts: list[str] = []
+    mode = {"power": b"PowerOn"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posts.append(request.url.path)
+            return httpx.Response(200)
+        return httpx.Response(
+            200, content=b"<device-info><power-mode>%s</power-mode></device-info>" % mode["power"]
+        )
+
+    driver = RokuDriver("roku", transport=httpx.MockTransport(handler))
+    await driver.send_key("POWER", "START_LONG")
+    mode["power"] = b"DisplayOff"
+    await driver.send_key("POWER", "END_LONG")
+    assert posts == ["/keydown/PowerOff", "/keyup/PowerOff"]
