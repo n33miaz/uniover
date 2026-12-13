@@ -203,7 +203,8 @@ export class PwaUpdateService {
   private lastUpdateCheckAt: number | null = null;
   private watchdogTimer: number | undefined;
   /** Recarga automática adiada por trabalho não salvo (`undefined`: nada adiado); a guarda de laço só é gravada quando ela acontece. */
-  private deferred: { key: string; escalate: boolean } | undefined;
+  private deferred: { key: string; escalate: boolean; afterGuard?: boolean } | undefined;
+  private guardRetryTimer: number | undefined;
   /** O aviso de versão nova foi aceso só por um adiamento (nenhum worker novo o pediu). */
   private noticeFromDeferral = false;
   /** Já há uma espera pelo fim das escritas para tentar a recarga adiada de novo. */
@@ -401,6 +402,10 @@ export class PwaUpdateService {
     if (this.started || !win || !this.enabled) return;
     this.started = true;
     this.holdTabLock(win);
+    this.destroyRef.onDestroy(() => {
+      win.clearTimeout(this.autoApplyTimer);
+      win.clearTimeout(this.guardRetryTimer);
+    });
     // As outras abas perguntam, antes de um toque delas, se esta tem trabalho não salvo.
     // A pergunta do toque só conta o que pede confirmação; a da troca automática (`strict`) conta qualquer trabalho em curso.
     this.destroyRef.onDestroy(
@@ -653,12 +658,17 @@ export class PwaUpdateService {
     if (this.applying || this.checking || this.reloading) return true;
     const win = this.win;
     if (!win) return false;
-    if (this.deferred === undefined && guardActive(win, CHUNK_RECOVERY_KEY, AUTO_RECOVERY_GUARD_MS))
+    // Uma recarga que só espera a guarda do deploy não adia a recuperação: o pedaço ausente já falhou e tem guarda própria.
+    const waitingGuardOnly = this.deferred?.afterGuard === true;
+    if (
+      (this.deferred === undefined || waitingGuardOnly) &&
+      guardActive(win, CHUNK_RECOVERY_KEY, AUTO_RECOVERY_GUARD_MS)
+    )
       return false;
     // Só caminhos do próprio app: nada de `//host` nem de esquema.
     if (target && target.startsWith('/') && !target.startsWith('//'))
       this.resumeUrl = withScopeSlash(target);
-    if (this.deferred !== undefined) {
+    if (this.deferred !== undefined && !waitingGuardOnly) {
       // Outra tentativa de navegar, vinda da pessoa: é um momento seguro para conferir. Se ainda assim há trabalho, a
       // navegação não vai acontecer e o aviso diz por quê.
       void this.runDeferred().then(() => {
@@ -725,8 +735,15 @@ export class PwaUpdateService {
     this.controlled = win.navigator.serviceWorker.controller !== null;
     if (!wasControlled || this.applying || this.reloading) return;
     if (guardActive(win, CONTROLLER_CHANGE_KEY, AUTO_RECOVERY_GUARD_MS)) {
-      // Dois deploys seguidos: não recarrega de novo dentro da janela, mas a aba está com a casca velha, então avisa.
+      // Dois deploys seguidos: não recarrega de novo dentro da janela (nada de laço), mas a aba está com a casca velha e o
+      // worker novo já está no comando (nada esperando para trocar): a recarga fica adiada e roda quando a guarda vence, num
+      // momento seguro (tela limpa), sem depender do aviso.
       this.raiseForNewWorker();
+      // Uma recarga já adiada por outro motivo (pedaço ausente, trabalho em curso) segue como está: ela não espera a guarda.
+      const alreadyDeferred = this.deferred !== undefined;
+      this.deferReload(win, CONTROLLER_CHANGE_KEY, false);
+      if (!alreadyDeferred && this.deferred) this.deferred.afterGuard = true;
+      this.scheduleGuardRetry(win);
       return;
     }
     void this.reloadAutomatically(CONTROLLER_CHANGE_KEY, false);
@@ -796,8 +813,26 @@ export class PwaUpdateService {
     const deferred = this.deferred;
     if (!deferred || this.applying || this.checking || this.reloading) return;
     if (this.unsaved.hasUnsaved()) return;
+    // Adiada por causa da guarda de laço: só roda depois que ela vence (o relógio de `scheduleGuardRetry` ou a próxima volta).
+    if (
+      deferred.afterGuard &&
+      this.win &&
+      guardActive(this.win, deferred.key, AUTO_RECOVERY_GUARD_MS)
+    )
+      return;
     this.deferred = undefined;
     await this.reloadAutomatically(deferred.key, deferred.escalate);
+  }
+
+  /** Tenta a recarga adiada de novo quando a janela da guarda de laço acaba (uma só vez em espera). */
+  private scheduleGuardRetry(win: Window): void {
+    if (this.guardRetryTimer !== undefined) return;
+    const at = readStamp(win, CONTROLLER_CHANGE_KEY) ?? Date.now();
+    const wait = Math.max(0, at + AUTO_RECOVERY_GUARD_MS - Date.now()) + 50;
+    this.guardRetryTimer = win.setTimeout(() => {
+      this.guardRetryTimer = undefined;
+      void this.runDeferred();
+    }, wait);
   }
 
   /** Um worker novo (ou uma troca de worker) acendeu o aviso: ele não depende mais de nenhum adiamento. */
@@ -823,7 +858,6 @@ export class PwaUpdateService {
       if (this.updateError() && this.showNotice) return;
       void this.applyWhenIdle().finally(() => this.scheduleAutoApply());
     }, AUTO_APPLY_RETRY_MS);
-    this.destroyRef.onDestroy(() => win.clearTimeout(this.autoApplyTimer));
   }
 
   /**

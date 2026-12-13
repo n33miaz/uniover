@@ -1,3 +1,4 @@
+import { DestroyRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, Router } from '@angular/router';
 import { Subject } from 'rxjs';
@@ -9,6 +10,8 @@ import {
   AUTO_APPLY_ON_ARRIVAL,
   AUTO_APPLY_SINGLE_WINDOW_ONLY,
   AUTO_APPLY_UPDATES,
+  AUTO_RECOVERY_GUARD_MS,
+  CONTROLLER_CHANGE_KEY,
   PWA_ENABLED,
   PwaUpdateService,
   SHOW_UPDATE_NOTICE,
@@ -604,6 +607,63 @@ describe('PwaUpdateService: troca automática do worker', () => {
     });
   });
 
+  describe('o segundo deploy dentro da guarda de laço (sem aviso)', () => {
+    /** A janela acabou de recarregar por um deploy anterior (a marca da guarda vive no `sessionStorage`, que atravessa a recarga). */
+    async function afterFirstReload() {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      sessionStorage.setItem(CONTROLLER_CHANGE_KEY, String(Date.now()));
+      const made = setup({ legacy: false, waiting: false });
+      await vi.advanceTimersByTimeAsync(0);
+      const reload = stubReload();
+      return { ...made, reload };
+    }
+
+    it('reloads the window the guard held once the guard window has passed', async () => {
+      const { container, reload, service } = await afterFirstReload();
+      container.dispatchEvent(new Event('controllerchange'));
+      await vi.advanceTimersByTimeAsync(0);
+      // Dentro da janela: nada de laço, e sem aviso à vista.
+      expect(reload).not.toHaveBeenCalled();
+      expect(service.noticeVisible()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(AUTO_RECOVERY_GUARD_MS + 1_000);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not reload on a navigation inside the guard window', async () => {
+      const { container, reload } = await afterFirstReload();
+      container.dispatchEvent(new Event('controllerchange'));
+      await vi.advanceTimersByTimeAsync(0);
+      navigate();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('still recovers at once from a missing screen chunk while it waits for the guard', async () => {
+      const { container, reload, service } = await afterFirstReload();
+      container.dispatchEvent(new Event('controllerchange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reload).not.toHaveBeenCalled();
+
+      expect(service.recoverFromStaleShell()).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps waiting after the guard while the page has work in progress', async () => {
+      const { container, reload, unsaved } = await afterFirstReload();
+      let working = true;
+      unsaved.register(() => working, 'secret');
+      container.dispatchEvent(new Event('controllerchange'));
+      await vi.advanceTimersByTimeAsync(AUTO_RECOVERY_GUARD_MS + 1_000);
+      expect(reload).not.toHaveBeenCalled();
+      working = false;
+      navigate();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('a busca de versão nova', () => {
     /** Os temporizadores falsos entram antes do serviço: é ele quem arma o intervalo. */
     async function pollingSetup() {
@@ -699,7 +759,10 @@ describe('PwaUpdateService: troca automática com a aba à vista', () => {
       controller: {},
       register: vi.fn().mockResolvedValue(registration),
     });
-    Object.defineProperty(window.navigator, 'serviceWorker', { value: container, configurable: true });
+    Object.defineProperty(window.navigator, 'serviceWorker', {
+      value: container,
+      configurable: true,
+    });
     Object.defineProperty(window.navigator, 'locks', {
       value: {
         request: vi.fn().mockResolvedValue(undefined),
@@ -737,6 +800,16 @@ describe('PwaUpdateService: troca automática com a aba à vista', () => {
     dirty = false;
     await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
     expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+  });
+
+  it('does not pile up a teardown per retry while a held worker waits', async () => {
+    const { unsaved } = boot();
+    unsaved.register(() => true);
+    const teardowns = vi.spyOn(TestBed.inject(DestroyRef), 'onDestroy');
+    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS);
+    const afterFirst = teardowns.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 20);
+    expect(teardowns.mock.calls.length).toBe(afterFirst);
   });
 
   it('with the home-only option, holds the swap away from the home screen', async () => {
