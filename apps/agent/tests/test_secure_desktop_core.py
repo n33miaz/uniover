@@ -2,7 +2,9 @@
 
 import io
 import json
+import threading
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 import pytest
 
@@ -23,8 +25,10 @@ from uniover_agent.core.pc.secure_desktop import (
     MAX_EVENTS,
     NO_SESSION,
     PROTOCOL_VERSION,
+    REFUSED_BUSY,
     SECRET_BYTES,
     AuditCounters,
+    BrokerLimits,
     BrokerSession,
     CaptureRequest,
     DesktopTracker,
@@ -33,12 +37,14 @@ from uniover_agent.core.pc.secure_desktop import (
     InputEvent,
     InputRequest,
     Launch,
+    PeerFacts,
     ProtocolError,
     RateLimiter,
     Stop,
     SupervisorTimings,
     UserDesktopError,
     Wait,
+    admit_peer,
     capture_message,
     encode_message,
     hello_message,
@@ -101,6 +107,7 @@ def _session(desktop: FakeDesktop, clock: Clock | None = None) -> BrokerSession:
         audit=AuditCounters(),
         events=RateLimiter(100, 100, tick),
         captures=RateLimiter(2, 2, tick),
+        states=RateLimiter(100, 100, tick),
     )
 
 
@@ -767,6 +774,122 @@ def test_session_repr_hides_the_secret() -> None:
     text = repr(_session(FakeDesktop()))
     assert repr(SECRET) not in text
     assert SECRET.hex() not in text
+
+
+def test_hello_repr_hides_the_secret() -> None:
+    text = repr(parse_request(hello_message(SECRET)))
+    assert repr(SECRET) not in text
+    assert SECRET.hex() not in text
+    assert str(PROTOCOL_VERSION) in text
+
+
+class CountingDesktop(FakeDesktop):
+    def __init__(self) -> None:
+        super().__init__()
+        self.queries = 0
+
+    def current(self) -> str | None:
+        self.queries += 1
+        return super().current()
+
+
+def test_state_requests_are_rate_limited_before_the_desktop_is_queried() -> None:
+    clock = Clock()
+    desktop = CountingDesktop()
+    session = _ready(desktop)
+    session.states = RateLimiter(2, 2, clock)
+    assert session.handle({"op": "state"})[0]["ok"] is True
+    assert session.handle({"op": "state"})[0]["ok"] is True
+    queried = desktop.queries
+    assert session.handle({"op": "state"}) == ({"ok": False, "error": ERROR_RATE}, b"", True)
+    assert desktop.queries == queried
+    assert session.audit.rejected == {ERROR_RATE: 1}
+    clock.now += 0.5
+    assert session.handle({"op": "state"})[0]["ok"] is True
+
+
+def test_state_limit_has_a_default() -> None:
+    limits = BrokerLimits()
+    assert limits.states_per_second > 0
+    assert limits.states_burst >= 1
+
+
+# --- uma conexão do pipe: admitida ou recusada sem ler ------------------------------------------
+
+
+class FakeChannel:
+    def __init__(self, data: bytes = b"") -> None:
+        self.stream = io.BytesIO(data)
+        self.reads = 0
+        self.closed = False
+
+    def read_exact(self, size: int) -> bytes:
+        self.reads += 1
+        return self.stream.read(size)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+GOOD_PEER = PeerFacts(pid=4242, session=1, user_sid=SID, integrity=INTEGRITY_MEDIUM)
+
+
+def _admit(
+    channel: FakeChannel, facts: PeerFacts, slots: threading.BoundedSemaphore, audit: AuditCounters
+) -> str | None:
+    return admit_peer(
+        channel,
+        facts,
+        session=1,
+        user_sid=SID,
+        slots=slots,
+        audit=audit,
+        shared=threading.Lock(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("facts", "reason"),
+    [
+        (replace(GOOD_PEER, session=2), "outra sessão"),
+        (replace(GOOD_PEER, session=NO_SESSION), "outra sessão"),
+        (replace(GOOD_PEER, user_sid="S-1-5-21-9"), "outro usuário"),
+        (replace(GOOD_PEER, user_sid=None), "outro usuário"),
+        (replace(GOOD_PEER, integrity=INTEGRITY_MEDIUM - 1), "integridade baixa"),
+        (replace(GOOD_PEER, integrity=None), "integridade baixa"),
+    ],
+)
+def test_refused_peer_is_closed_before_any_frame_is_read(facts: PeerFacts, reason: str) -> None:
+    channel = FakeChannel(encode_message(hello_message(SECRET)))
+    slots = threading.BoundedSemaphore(1)
+    audit = AuditCounters()
+    assert _admit(channel, facts, slots, audit) == reason
+    assert channel.closed is True
+    assert channel.reads == 0
+    assert (audit.refused, audit.connections) == (1, 0)
+    assert slots.acquire(blocking=False) is True  # a vaga não foi tomada
+
+
+def test_peer_is_refused_when_every_slot_is_taken() -> None:
+    channel = FakeChannel(encode_message(hello_message(SECRET)))
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+    audit = AuditCounters()
+    assert _admit(channel, GOOD_PEER, slots, audit) == REFUSED_BUSY
+    assert channel.closed is True
+    assert channel.reads == 0
+    assert audit.refused == 1
+
+
+def test_accepted_peer_takes_a_slot_and_nothing_is_read_yet() -> None:
+    channel = FakeChannel(encode_message(hello_message(SECRET)))
+    slots = threading.BoundedSemaphore(1)
+    audit = AuditCounters()
+    assert _admit(channel, GOOD_PEER, slots, audit) is None
+    assert channel.closed is False
+    assert channel.reads == 0
+    assert (audit.refused, audit.connections) == (0, 1)
+    assert slots.acquire(blocking=False) is False
 
 
 # --- o ajudante: a captura devolvida pelo Windows ---------------------------------------------
