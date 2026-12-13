@@ -509,6 +509,7 @@ async def test_run_serves_the_pc_commands_without_any_tv(
         partial(build_pc, platform="win32", pc_input=pc_input, power=power, launcher=launcher),
     )
     ids = [f"0192f1e4-0000-7000-8000-0000000000b{n}" for n in range(8)]
+    received: list[dict[str, Any]] = []
 
     async def script(connection: ServerConnection) -> None:
         # A API monta o `ts` agora; o agente recusa comando do PC velho demais.
@@ -527,7 +528,11 @@ async def test_run_serves_the_pc_commands_without_any_tv(
         )
         # Fora do contrato (botão que não existe): o envelope recusa antes do handler.
         await connection.send(dump(envelope("pc.click.v1", {"button": "BACK"}, ts=now, id=ids[6])))
-        await asyncio.sleep(0.4)
+        # Espera os 6 resultados (o movimento do mouse não responde) em vez de dormir no relógio
+        # de parede, que falha sob carga.
+        async with asyncio.timeout(10):
+            while len([m for m in received if m["type"] == "command.result.v1"]) < 6:
+                received.append(json.loads(await connection.recv()))
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -543,7 +548,7 @@ async def test_run_serves_the_pc_commands_without_any_tv(
         )
         assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
 
-    hello = api.received[0]
+    hello = received[0]
     assert hello["body"]["capabilities"] == [
         "transport.keepalive.v1",
         "agent.logs.v1",
@@ -551,12 +556,10 @@ async def test_run_serves_the_pc_commands_without_any_tv(
         "agent.diagnostics.v1",
         "pc.control.v1",
     ]
-    announced = next(m for m in api.received if m["type"] == "pc.apps.v1")
+    announced = next(m for m in received if m["type"] == "pc.apps.v1")
     assert announced["body"]["apps"] == [{"id": "notas", "label": "Notas"}]
 
-    results = {
-        m["correlationId"]: m["body"] for m in api.received if m["type"] == "command.result.v1"
-    }
+    results = {m["correlationId"]: m["body"] for m in received if m["type"] == "command.result.v1"}
     # O movimento do mouse é executado e não respondido: a API o manda sem esperar resposta.
     assert ids[0] not in results
     assert results[ids[1]] == {"ok": True}
@@ -950,6 +953,7 @@ async def test_a_held_modifier_is_let_go_when_the_connection_drops_and_old_keys_
         ),
     )
     ids = [f"0192f1e4-0000-7000-8000-0000000000d{n}" for n in range(4)]
+    received: list[dict[str, Any]] = []
 
     async def script(connection: ServerConnection) -> None:
         now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -959,7 +963,10 @@ async def test_a_held_modifier_is_let_go_when_the_connection_drops_and_old_keys_
         )
         await connection.send(dump(envelope("pc.key.v2", {"key": "TAB"}, ts=now, id=ids[2])))
         # A queda: o Alt segurado nunca pode ficar preso no PC.
-        await asyncio.sleep(0.3)
+        # Espera os 3 resultados em vez de dormir no relógio de parede, que falha sob carga.
+        async with asyncio.timeout(10):
+            while len([m for m in received if m["type"] == "command.result.v1"]) < 3:
+                received.append(json.loads(await connection.recv()))
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -971,9 +978,7 @@ async def test_a_held_modifier_is_let_go_when_the_connection_drops_and_old_keys_
         )
         assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
 
-    results = {
-        m["correlationId"]: m["body"] for m in api.received if m["type"] == "command.result.v1"
-    }
+    results = {m["correlationId"]: m["body"] for m in received if m["type"] == "command.result.v1"}
     assert all(results[command_id] == {"ok": True} for command_id in ids[:3])
     alt_down = RawInput("keyboard", vk=0x12)
     alt_up = RawInput("keyboard", flags=KEY_UP, vk=0x12)
