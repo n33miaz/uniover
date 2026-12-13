@@ -142,6 +142,19 @@ async def test_the_first_time_asks_the_owner_and_stays_pending_until_answered() 
     assert approvals.check(DEVICE, "iPhone (Safari)") is DeviceDecision.PENDING
 
 
+async def test_one_window_per_device_whatever_the_scope(caplog: pytest.LogCaptureFixture) -> None:
+    approvals, prompt, _, _ = make()
+    with caplog.at_level("INFO"):
+        assert approvals.check(DEVICE, "iPhone", ApprovalScope.POWER) is DeviceDecision.PENDING
+        assert approvals.check(DEVICE, "iPhone", ApprovalScope.CONTROL) is DeviceDecision.PENDING
+        assert approvals.check(DEVICE, "iPhone", ApprovalScope.SCREEN) is DeviceDecision.PENDING
+        await settle()
+
+    assert prompt.asked == ["iPhone"]
+    asked = [r.getMessage() for r in caplog.records if "pede" in r.getMessage()]
+    assert len(asked) == 1 and "pede power do PC" in asked[0]
+
+
 async def test_allowing_remembers_the_device_and_never_asks_again() -> None:
     approvals, prompt, memory, _ = make()
     approvals.check(DEVICE, "iPhone (Safari)")

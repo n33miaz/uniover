@@ -9,7 +9,7 @@ from datetime import datetime
 import pytest
 
 from uniover_agent.adapters import pc_dialog, pc_power_notice
-from uniover_agent.adapters.pc_power_notice import WindowsPowerNotice, notice_text
+from uniover_agent.adapters.pc_power_notice import WindowsPowerNotice, notice_text, power_dialog
 
 _NOW = datetime(2026, 11, 21, 21, 42, 40)
 _DEADLINE = datetime(2026, 11, 21, 21, 43, 10)
@@ -69,6 +69,17 @@ def test_unknown_or_miscased_action_falls_back_to_shutdown_wording(action: str) 
     assert "vai desligar às" in text
     assert '"Cancelar Desligamento"' in text
     assert "reiniciar" not in text
+
+
+@pytest.mark.parametrize("action", ["", "reboot", "HIBERNATE"])
+def test_the_portuguese_dialog_falls_back_to_shutdown_wording(
+    action: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pc_power_notice, "uses_portuguese", lambda: True)
+    dialog = power_dialog(action, 30, _DEADLINE)
+    assert "desligar" in dialog.text
+    assert '"Cancelar Desligamento"' in dialog.text
+    assert "reiniciar" not in dialog.text
 
 
 @pytest.mark.parametrize("seconds", [0, -5, 1, 86_400, 10**9])
