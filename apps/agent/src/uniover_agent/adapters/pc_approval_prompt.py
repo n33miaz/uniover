@@ -12,6 +12,7 @@ from getpass import getuser
 from typing import Final
 
 from uniover_agent.adapters.pc_dialog import Dialog, close_dialog, show_dialog, uses_portuguese
+from uniover_agent.adapters.pc_input_guard import GUARD, InputGuard
 from uniover_agent.core.pc.devices import clean_name
 from uniover_agent.ports.pc_devices import ApprovalScope
 
@@ -26,6 +27,9 @@ _IDNO: Final = 7
 # pode ainda não a ter criado).
 CLOSE_WAIT_SECONDS: Final = 3.0
 CLOSE_POLL_SECONDS: Final = 0.05
+# A janela que venceu o prazo continua sendo procurada por até tanto tempo: o Windows pode criá-la
+# depois dos `CLOSE_WAIT_SECONDS`, e ela não pode ficar aberta segurando a vez dos outros aparelhos.
+LATE_CLOSE_SECONDS: Final = 60.0
 # A pergunta sem resposta por tanto tempo (o dono longe, a tela bloqueada) fecha como "sem resposta"
 # e libera a vez dos outros aparelhos; o aparelho pergunta de novo depois.
 ASK_TIMEOUT_SECONDS: Final = 120.0
@@ -39,33 +43,45 @@ def question(name: str) -> str:
     """O texto da janela (o `name` já vem limpo: ver `clean_name`)."""
     return (
         f"Permitir que {name} controle este PC?\n\n"
-        "Ele poderá mover o mouse, digitar e abrir programas. Só permita se foi você."
+        "Ele poderá mover o mouse, digitar, abrir programas e usar a área de transferência. "
+        "Só permita se foi você."
     )
 
 
-def approval_dialog(name: str, scope: ApprovalScope, deadline: float) -> Dialog:
+def approval_dialog(name: str, scope: ApprovalScope, deadline: float, code: str = "") -> Dialog:
+    """`code`: o resumo curto da sessão que pede (ver `session_code`), para o dono diferenciar
+    dois aparelhos com o mesmo nome."""
     pt = uses_portuguese()
     if pt:
         heading = "Permitir acesso a este PC?"
         permission = {
-            ApprovalScope.CONTROL: "Controlar o mouse e o teclado e abrir programas.",
+            ApprovalScope.CONTROL: (
+                "Controlar o mouse e o teclado, abrir programas e usar a área de transferência "
+                "(ver e trocar o que foi copiado)."
+            ),
             ApprovalScope.SCREEN: "Ver a tela deste PC.",
             ApprovalScope.POWER: "Usar ações de energia, como suspender, desligar ou reiniciar.",
         }[scope]
-        details = f"Aparelho: {name}\nUsuário do Windows: {clean_name(getuser())}\n\n{permission}"
+        session = f"\nCódigo da sessão: {code}" if code else ""
+        details = f"Aparelho: {name}{session}\nUsuário do Windows: {clean_name(getuser())}"
         buttons = ((_IDYES, "Permitir"), (_IDNO, "Recusar"))
         remaining = "Tempo restante: {seconds} s"
     else:
         heading = "Allow access to this PC?"
         permission = {
-            ApprovalScope.CONTROL: "Control the mouse and keyboard and open apps.",
+            ApprovalScope.CONTROL: (
+                "Control the mouse and keyboard, open apps, and use the clipboard "
+                "(see and replace what was copied)."
+            ),
             ApprovalScope.SCREEN: "View the screen of this PC.",
             ApprovalScope.POWER: "Use power actions such as sleep, shut down, or restart.",
         }[scope]
-        details = f"Device: {name}\nWindows user: {clean_name(getuser())}\n\n{permission}"
+        session = f"\nSession code: {code}" if code else ""
+        details = f"Device: {name}{session}\nWindows user: {clean_name(getuser())}"
         buttons = ((_IDYES, "Allow"), (_IDNO, "Deny"))
         remaining = "Time remaining: {seconds} s"
-    return Dialog(heading, details, buttons, _IDNO, deadline, remaining, foreground=True)
+    text = f"{details}\n\n{permission}"
+    return Dialog(heading, text, buttons, _IDNO, deadline, remaining, foreground=True)
 
 
 class _Window:
@@ -75,6 +91,8 @@ class _Window:
         self.title = title
         self.thread: threading.Thread | None = None
         self.dismissed = False
+        # Entrada remota chegou à tela com a janela aberta: a resposta não vale.
+        self.touched = False
 
 
 class WindowsApprovalPrompt:
@@ -86,7 +104,9 @@ class WindowsApprovalPrompt:
         message_box: MessageBox | None = None,
         close_window: WindowCloser | None = None,
         ask_timeout_seconds: float | None = None,
+        guard: InputGuard = GUARD,
     ) -> None:
+        self._guard = guard
         self._message_box = message_box
         self._close_window = close_window
         self._ask_timeout = ask_timeout_seconds or ASK_TIMEOUT_SECONDS
@@ -97,7 +117,9 @@ class WindowsApprovalPrompt:
     def _closer(self) -> WindowCloser:
         return self._close_window or (lambda key: close_dialog(key, _IDNO))
 
-    async def ask(self, name: str, scope: ApprovalScope = ApprovalScope.CONTROL) -> bool | None:
+    async def ask(
+        self, name: str, scope: ApprovalScope = ApprovalScope.CONTROL, code: str = ""
+    ) -> bool | None:
         if self._open or (self._message_box is None and sys.platform != "win32"):
             return None
         loop = asyncio.get_running_loop()
@@ -117,10 +139,7 @@ class WindowsApprovalPrompt:
         def work() -> None:
             outcome: int | BaseException
             try:
-                if self._message_box is not None:
-                    outcome = self._message_box(question(name), window.title, _FLAGS)
-                else:
-                    outcome = show_dialog(approval_dialog(name, scope, deadline), window.title)
+                outcome = self._show(window, name, scope, deadline, code)
             except Exception as exc:
                 outcome = exc
             with contextlib.suppress(RuntimeError):  # o laço já fechou (encerrando)
@@ -141,7 +160,9 @@ class WindowsApprovalPrompt:
             window.dismissed = True
             self._dismiss_in_background(window)  # nunca prende o laço de quem cancelou
             raise
-        if window.dismissed or time.monotonic() >= deadline:
+        if window.touched:
+            _log.warning("entrada remota chegou à tela com a pergunta aberta; resposta descartada")
+        if window.dismissed or window.touched or time.monotonic() >= deadline:
             return None
         if answer == _IDYES:
             return True
@@ -150,13 +171,28 @@ class WindowsApprovalPrompt:
         _log.warning("a janela de aprovação não devolveu uma resposta (%d)", answer)
         return None
 
-    def _dismiss(self, window: _Window) -> None:
-        """Clica em "Não" na janela (tentando por um instante, até ela existir). Nunca bloqueia
-        mais que `CLOSE_WAIT_SECONDS`."""
+    def _show(
+        self, window: _Window, name: str, scope: ApprovalScope, deadline: float, code: str
+    ) -> int:
+        """Mostra a janela e espera a resposta (na thread dela). Tela e energia: só a mão de quem
+        está no PC responde, a entrada remota fica fora da tela (ver `pc_input_guard`)."""
+        mark = self._guard.hold() if scope is not ApprovalScope.CONTROL else None
+        try:
+            if self._message_box is not None:
+                return self._message_box(question(name), window.title, _FLAGS)
+            return show_dialog(approval_dialog(name, scope, deadline, code), window.title)
+        finally:
+            if mark is not None and not self._guard.release(mark):
+                window.touched = True
+
+    def _dismiss(self, window: _Window, budget: float | None = None) -> None:
+        """Clica em "Não" na janela (tentando até ela existir). Nunca bloqueia mais que `budget`
+        (padrão: `CLOSE_WAIT_SECONDS`)."""
         closer = self._closer()
         thread = window.thread
         waited = 0.0
-        while thread is not None and thread.is_alive() and waited < CLOSE_WAIT_SECONDS:
+        limit = CLOSE_WAIT_SECONDS if budget is None else budget
+        while thread is not None and thread.is_alive() and waited < limit:
             try:
                 if closer(window.title):
                     thread.join(CLOSE_POLL_SECONDS * 10)
@@ -171,7 +207,10 @@ class WindowsApprovalPrompt:
         """Fecha a janela numa thread daemon: o laço que chama não espera. O `aclose` espera."""
         self._closers = {t for t in self._closers if t.is_alive()}  # poda as que já terminaram
         closer = threading.Thread(
-            target=self._dismiss, args=(window,), name="uniover-approval-close", daemon=True
+            target=self._dismiss,
+            args=(window, LATE_CLOSE_SECONDS),
+            name="uniover-approval-close",
+            daemon=True,
         )
         self._closers.add(closer)
         closer.start()

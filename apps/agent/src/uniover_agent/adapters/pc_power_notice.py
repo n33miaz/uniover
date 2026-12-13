@@ -44,7 +44,11 @@ def notice_text(action: str, seconds: int, deadline: datetime) -> str:
     )
 
 
-def power_dialog(action: str, seconds: int, deadline: datetime) -> Dialog:
+def power_dialog(
+    action: str, seconds: int, deadline: datetime, ends_at: float | None = None
+) -> Dialog:
+    """`ends_at`: o fim da contagem no relógio monotônico, medido quando ela começou (a thread do
+    aviso pode rodar bem depois); sem ele, a partir de agora."""
     if uses_portuguese():
         heading = "Reinício do PC" if action == "RESTART" else "Desligamento do PC"
         text = f"Este PC vai {_VERB[action]} às {deadline:%H:%M:%S}.\n\n"
@@ -57,7 +61,8 @@ def power_dialog(action: str, seconds: int, deadline: datetime) -> Dialog:
         text += "To stop the countdown, select Cancel here or in the app."
         cancel, remaining = "Cancel", "Time remaining: {seconds} s"
     buttons = ((_IDOK, "OK"), (_IDCANCEL, cancel))
-    return Dialog(heading, text, buttons, _IDOK, time.monotonic() + seconds, remaining)
+    ends = time.monotonic() + seconds if ends_at is None else ends_at
+    return Dialog(heading, text, buttons, _IDOK, ends, remaining)
 
 
 def _windows_close(title: str) -> bool:
@@ -102,6 +107,7 @@ class WindowsPowerNotice:
         self._close_current()
         window = _Window(f"{TITLE} ({secrets.token_hex()})", countdown_id)
         deadline = self._now() + timedelta(seconds=seconds)
+        ends_at = time.monotonic() + seconds
 
         def work() -> None:
             try:
@@ -110,7 +116,8 @@ class WindowsPowerNotice:
                         notice_text(action, seconds, deadline), window.title, _FLAGS
                     )
                 else:
-                    answer = show_dialog(power_dialog(action, seconds, deadline), window.title)
+                    dialog = power_dialog(action, seconds, deadline, ends_at)
+                    answer = show_dialog(dialog, window.title)
             except Exception:
                 _log.warning("não consegui mostrar o aviso da contagem na tela", exc_info=True)
                 return

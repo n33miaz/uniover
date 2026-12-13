@@ -661,6 +661,33 @@ describe('PcStore asking the computer again to approve this phone', () => {
     retry.mockRestore();
   });
 
+  it('after a power action waits for approval, asking again sends a harmless power request, not a movement', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { store, api } = setup();
+    api.power.mockRejectedValueOnce(pending());
+    expect((await store.startCountdown('SHUTDOWN')).failure?.kind).toBe('device-pending');
+    const gone = new HttpErrorResponse({
+      status: 409,
+      error: { type: 'https://uniover.dev/problems/pc-power-countdown-gone', title: 'x' },
+    });
+    api.power.mockRejectedValueOnce(pending());
+    const first = store.requestApproval();
+    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
+    expect(api.pointer).not.toHaveBeenCalled();
+    expect((await first)?.kind).toBe('device-pending');
+    const probe = api.power.mock.calls[1];
+    expect(probe?.slice(0, 2)).toEqual(['CANCEL_SHUTDOWN', false]);
+    expect(probe?.[2]).toMatch(/^[0-9a-f-]{36}$/);
+    // Aprovado no PC: o cancelamento de uma contagem que não existe volta "já acabou", e isso libera.
+    api.power.mockRejectedValueOnce(gone).mockRejectedValueOnce(gone);
+    const asked = store.requestApproval();
+    await vi.advanceTimersByTimeAsync(APPROVAL_ECHO_MS);
+    expect(await asked).toBeNull();
+    expect(store.notice()).toBeNull();
+    expect(api.pointer).not.toHaveBeenCalled();
+    expect(new Set(api.power.mock.calls.slice(1).map((call) => call[2])).size).toBe(3);
+  });
+
   it('cancels the approval probe if the account changes before the second check', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { store, api } = setup();
