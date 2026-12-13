@@ -129,7 +129,7 @@ async def test_keys_map_to_ecp_names_and_long_press_uses_down_and_up(ecp: FakeEc
 
 async def test_unknown_keys_are_reported_unsupported_and_nothing_is_sent(ecp: FakeEcp) -> None:
     driver = ecp.driver()
-    for key in ("CHANNEL_UP", "NUM_1", "RED", "INPUT"):
+    for key in ("NUM_1", "RED", "INPUT"):
         with pytest.raises(TvSessionError) as caught:
             await driver.send_key(key)
         assert caught.value.code == "unsupported"

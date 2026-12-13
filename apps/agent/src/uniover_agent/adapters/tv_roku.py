@@ -47,11 +47,17 @@ ROKU_KEYS: dict[str, str] = dict(
     for pair in (
         "UP=Up DOWN=Down LEFT=Left RIGHT=Right OK=Select BACK=Back HOME=Home MENU=Info INFO=Info "
         "PLAY_PAUSE=Play REWIND=Rev FAST_FORWARD=Fwd MEDIA_PREVIOUS=InstantReplay "
-        "VOLUME_UP=VolumeUp VOLUME_DOWN=VolumeDown MUTE=VolumeMute DEL=Backspace"
+        "VOLUME_UP=VolumeUp VOLUME_DOWN=VolumeDown MUTE=VolumeMute DEL=Backspace "
+        "CHANNEL_UP=ChannelUp CHANNEL_DOWN=ChannelDown"
     ).split()
 )
 ROKU_OPTIONAL_KEYS: tuple[str, ...] = ("INFO", "REWIND", "FAST_FORWARD")
 ROKU_CEC_KEYS = frozenset({"VolumeUp", "VolumeDown", "VolumeMute", "PowerOff", "PowerOn"})
+ROKU_VOLUME_KEYS = frozenset({"VolumeUp", "VolumeDown", "VolumeMute"})
+# Um Roku que não é TV e diz não ter volume pelo HDMI-CEC aceita a tecla (200) sem mudar nada:
+# recusar deixa o app dizer isso, em vez de mostrar um toque que a TV nunca viu.
+ROKU_REFUSE_VOLUME_WITHOUT_CEC = True
+ROKU_NO_VOLUME_MESSAGE = "este Roku não muda o volume da TV (sem volume pelo HDMI-CEC)"
 _ACTIONS = {"SHORT": "keypress", "START_LONG": "keydown", "END_LONG": "keyup"}
 RokuCall = Callable[..., Awaitable[tuple[int, bytes]]]
 
@@ -143,6 +149,23 @@ def roku_blocked(info: dict[str, str]) -> bool:
     return info.get("ecp-setting-mode", "").casefold() in ROKU_BLOCKED_MODES
 
 
+def roku_reach(info: dict[str, str]) -> dict[str, bool | None]:
+    """O que o Roku alcança na TV: ser a própria TV, energia e volume pelo HDMI-CEC.
+
+    `None` quando o campo não veio (sistema antigo): nada é recusado por um palpite.
+    """
+
+    def flag(name: str) -> bool | None:
+        value = info.get(name, "").casefold()
+        return {"true": True, "false": False}.get(value)
+
+    return {
+        "is_tv": flag("is-tv"),
+        "cec_power": flag("supports-cec-power-control"),
+        "cec_volume": flag("supports-cec-audio-volume-control"),
+    }
+
+
 _MAC = re.compile(r"([0-9A-F]{2}:){5}[0-9A-F]{2}")
 
 
@@ -175,8 +198,11 @@ class RokuDriver:
         connect_retries: int = ROKU_CONNECT_RETRIES,
         transport: httpx.AsyncBaseTransport | None = None,
         on_identity: Callable[[TvIdentity], None] | None = None,
+        refuse_volume_without_cec: bool = ROKU_REFUSE_VOLUME_WITHOUT_CEC,
     ) -> None:
         self._host, self._port, self._base = host, port, f"http://{host}:{port}"
+        self._refuse_volume_without_cec = refuse_volume_without_cec
+        self.tv_reach: dict[str, bool | None] = {}
         self._http: RokuCall = partial(
             roku_call,
             timeout_seconds=timeout_seconds,
@@ -201,6 +227,10 @@ class RokuDriver:
         if roku_blocked(info):
             raise TvNotPaired(ROKU_BLOCKED_MESSAGE)
         self.hardware = ("Roku", info.get("model-name") or None)
+        reach = roku_reach(info)
+        if reach != self.tv_reach:
+            _log.info("Roku: é a TV %s, energia por CEC %s, volume por CEC %s", *reach.values())
+        self.tv_reach = reach
         identity = roku_identity(info)
         if identity is not None and self._on_identity is not None:
             try:
@@ -240,6 +270,8 @@ class RokuDriver:
             self._power_held = name if direction == "START_LONG" else None
         if name is None:
             raise TvSessionError(UNSUPPORTED, f"o Roku não tem a tecla {key}")
+        if name in ROKU_VOLUME_KEYS and not self._reaches_volume():
+            raise TvSessionError(UNSUPPORTED, ROKU_NO_VOLUME_MESSAGE)
         if before_send is not None:
             before_send()
         await self._post(f"/{action}/{name}", best_effort=name in ROKU_CEC_KEYS)
@@ -274,6 +306,12 @@ class RokuDriver:
 
     async def run_app(self, app_id: str) -> None:
         await self._post("/launch/" + quote(app_id, safe=""))
+
+    def _reaches_volume(self) -> bool:
+        """Só um "não" explícito do Roku que não é TV recusa: campo ausente segue como antes."""
+        reach = self.tv_reach
+        no_cec = reach.get("is_tv") is False and reach.get("cec_volume") is False
+        return not (self._refuse_volume_without_cec and no_cec)
 
     def on_power(self, callback: Callable[[bool], None]) -> None:
         """O ECP não informa a energia da TV (nem o volume, abaixo): nada a avisar."""
