@@ -479,6 +479,32 @@ describe('PwaUpdateService', () => {
       expect(fetchSpy).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['/tv', '/tv/'],
+      ['/treino?a=1#x', '/treino/?a=1#x'],
+      ['/pc', '/pc/'],
+    ])('reloads %s into the scoped %s when no resume url was kept', async (from, to) => {
+      const { registration, service } = setup({});
+      await flush();
+      const { assign, reload } = stubAssign();
+      const url = new URL(from, 'http://localhost');
+      vi.spyOn(window, 'location', 'get').mockReturnValue({
+        assign,
+        reload,
+        pathname: url.pathname,
+        search: url.search,
+        hash: url.hash,
+      } as unknown as Location);
+      stubFetch();
+      registration.update.mockClear();
+
+      await tap(service);
+      await flush();
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledWith(to);
+      expect(reload).not.toHaveBeenCalled();
+    });
+
     it('gives up on an install that never finishes and reloads at the deadline', async () => {
       const { registration, service } = setup({});
       await flush();

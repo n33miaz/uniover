@@ -304,10 +304,18 @@ test.describe('atualização com a casca antiga já aberta', () => {
   }) => {
     await page.addInitScript(() => {
       const real = window.matchMedia.bind(window);
-      window.matchMedia = (query: string) =>
-        /display-mode:\s*standalone/.test(query)
-          ? Object.assign(real('all'), { matches: true, media: query })
-          : real(query);
+      window.matchMedia = (query: string) => {
+        if (!/display-mode:\s*standalone/.test(query)) return real(query);
+        const target = new EventTarget();
+        // Objeto simples com o formato de um MediaQueryList: `matches` e `media` do nativo só têm getter.
+        return Object.assign(target, {
+          matches: true,
+          media: query,
+          onchange: null,
+          addListener: () => undefined,
+          removeListener: () => undefined,
+        }) as unknown as MediaQueryList;
+      };
     });
     await openVersionA(page);
     await page.evaluate(() =>
@@ -348,6 +356,7 @@ test.describe('atualização com a casca antiga já aberta', () => {
     await page.waitForLoadState('load');
     expect(documents.length).toBeGreaterThan(0);
     expect(documents.filter((path) => path === '/treino')).toEqual([]);
+    expect(documents).toContain('/treino/');
   });
 });
 
