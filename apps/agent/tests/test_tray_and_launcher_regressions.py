@@ -117,6 +117,7 @@ class _FakeTrayModule(types.ModuleType):
 
 def test_a_bad_vpn_range_does_not_stop_the_tray_command(
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Issue #1065: o supervisor roda `uniover-agent tray`; a faixa recusada não apaga o ícone.
 
@@ -137,5 +138,65 @@ def test_a_bad_vpn_range_does_not_stop_the_tray_command(
     monkeypatch.setitem(sys.modules, "uniover_agent.adapters.tray", tray)
     monkeypatch.setenv("UNIOVER_PC_DIRECT_EXTRA_RANGES", "8.8.8.0/24")
 
+    logged: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(
+        "uniover_agent.main.system.configure_logging",
+        lambda level, log_file=None: logged.append((level, log_file)),
+    )
+
     assert main(["tray"]) == 0
     assert calls == ["tray"]
+    assert logged == [("INFO", os.environ["UNIOVER_LOG_FILE"])]
+    assert str(logged[0][1]).endswith("agent.log")
+    warning = capsys.readouterr().err
+    assert "pc_direct_extra_ranges" in warning
+    assert "8.8.8.0/24" not in warning
+
+
+@pytest.mark.parametrize("content", [b"pc_direct_extra_ranges = [", b"\xff\xfe\x00bad"])
+def test_a_broken_agent_toml_does_not_stop_the_tray_command(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    content: bytes,
+) -> None:
+    """Syntax and encoding errors of agent.toml are a config error too: the tray still opens."""
+    from uniover_agent.main import main  # noqa: PLC0415
+
+    calls: list[str] = []
+
+    def fake_run_tray() -> int:
+        calls.append("tray")
+        return 0
+
+    tray = _FakeTrayModule("uniover_agent.adapters.tray")
+    tray.run_tray = fake_run_tray
+    monkeypatch.setitem(sys.modules, "uniover_agent.adapters.tray", tray)
+    config = tmp_path / "agent.toml"
+    config.write_bytes(content)
+    monkeypatch.setenv("UNIOVER_CONFIG_FILE", str(config))
+
+    assert main(["tray"]) == 0
+    assert calls == ["tray"]
+    assert "Aviso" in capsys.readouterr().err
+
+
+def test_the_tray_does_not_run_inside_the_config_error_handler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A long-lived tray must not carry the config error as its exception context."""
+    from uniover_agent.main import main  # noqa: PLC0415
+
+    active: list[BaseException | None] = []
+
+    def fake_run_tray() -> int:
+        active.append(sys.exc_info()[1])
+        return 0
+
+    tray = _FakeTrayModule("uniover_agent.adapters.tray")
+    tray.run_tray = fake_run_tray
+    monkeypatch.setitem(sys.modules, "uniover_agent.adapters.tray", tray)
+    monkeypatch.setenv("UNIOVER_PC_DIRECT_EXTRA_RANGES", "8.8.8.0/24")
+
+    assert main(["tray"]) == 0
+    assert active == [None]
