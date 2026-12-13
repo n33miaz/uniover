@@ -1,6 +1,7 @@
 import { Component } from '@angular/core';
 import { TvKey } from '../data/tv-types';
 import { KeyButton } from '../input/key-button';
+import { PressFx } from './press-fx';
 import { TvIcon } from './tv-icon';
 
 interface Digit {
@@ -11,11 +12,11 @@ interface Digit {
 /**
  * Teclado numérico do controle: 1 a 9 em três colunas e, embaixo, "Origem" (que só abre o seletor da TV) e o 0,
  * que ocupa as duas colunas restantes. Enche a janela do palco (medidas em unidades `cq*`) até um teto, para não
- * esticar em telas largas.
+ * esticar em telas largas. Como as demais teclas, a tocada fica pintada alguns instantes e esmaece devagar (`appPressFx`).
  */
 @Component({
   selector: 'app-number-pad',
-  imports: [KeyButton, TvIcon],
+  imports: [KeyButton, PressFx, TvIcon],
   templateUrl: './number-pad.html',
   styleUrl: './number-pad.css',
 })

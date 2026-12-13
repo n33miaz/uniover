@@ -867,31 +867,34 @@ html:has(> body > #boot-skeleton) {
  */
 
 /*
- * Animação de toque das teclas (diretiva `appPressFx` da TV): o ícone faz um movimento curto e próprio a cada toque. Quem
- * pediu menos movimento não vê nenhum; a cor do estado pressionado continua.
+ * Animação de toque das teclas (diretiva `appPressFx` da TV): o ícone faz um movimento curto e próprio a cada toque. As
+ * setas andam para o lado delas e voltam ao lugar (só o ícone se move, nunca o fundo). Os três pontos do menu não se
+ * mexem. Quem pediu menos movimento não vê nenhum; a cor do estado pressionado continua.
  */
 @media (prefers-reduced-motion: no-preference) {
   [data-fx].fx app-tv-icon {
     animation: fx-pop 320ms var(--ease-out);
   }
-  [data-fx='gear'].fx app-tv-icon,
-  [data-fx='more'].fx app-tv-icon {
+  [data-fx='gear'].fx app-tv-icon {
     animation: fx-turn 480ms var(--ease-out);
+  }
+  [data-fx='more'].fx app-tv-icon {
+    animation: none;
   }
   [data-fx='home'].fx app-tv-icon {
     animation: fx-home 380ms var(--ease-out);
   }
   [data-fx='back'].fx app-tv-icon {
-    animation: fx-left 320ms var(--ease-out);
+    animation: fx-left 360ms linear;
   }
   [data-fx='next'].fx app-tv-icon {
-    animation: fx-right 320ms var(--ease-out);
+    animation: fx-right 360ms linear;
   }
   [data-fx='up'].fx app-tv-icon {
-    animation: fx-up 300ms var(--ease-out);
+    animation: fx-up 360ms linear;
   }
   [data-fx='down'].fx app-tv-icon {
-    animation: fx-down 300ms var(--ease-out);
+    animation: fx-down 360ms linear;
   }
   [data-fx='power'].fx app-tv-icon {
     animation: fx-power 460ms var(--ease-out);
@@ -900,10 +903,10 @@ html:has(> body > #boot-skeleton) {
     animation: fx-key 360ms var(--ease-out);
   }
   [data-fx='plus'].fx app-tv-icon {
-    animation: fx-plus 360ms var(--ease-out);
+    animation: fx-plus 340ms linear;
   }
   [data-fx='minus'].fx app-tv-icon {
-    animation: fx-minus 300ms var(--ease-out);
+    animation: fx-minus 340ms linear;
   }
   [data-fx='mute'].fx app-tv-icon {
     animation: fx-shake 360ms var(--ease-out);
@@ -939,24 +942,57 @@ html:has(> body > #boot-skeleton) {
     transform: translateY(0.5px);
   }
 }
+/* As setas: saem rápido para o lado delas e voltam devagar ao lugar, sem passar do ponto. */
 @keyframes fx-left {
-  40% {
-    transform: translateX(-3px);
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+  35% {
+    transform: translateX(-4px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+  }
+  100% {
+    transform: none;
   }
 }
 @keyframes fx-right {
-  40% {
-    transform: translateX(3px);
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+  35% {
+    transform: translateX(4px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+  }
+  100% {
+    transform: none;
   }
 }
 @keyframes fx-up {
-  40% {
-    transform: translateY(-3px);
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+  35% {
+    transform: translateY(-4px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+  }
+  100% {
+    transform: none;
   }
 }
 @keyframes fx-down {
-  40% {
-    transform: translateY(3px);
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+  35% {
+    transform: translateY(4px);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+  }
+  100% {
+    transform: none;
   }
 }
 @keyframes fx-power {
@@ -972,20 +1008,31 @@ html:has(> body > #boot-skeleton) {
     transform: translateY(1.5px) scaleY(0.9);
   }
 }
+/* Volume: o + sobe e cresce um pouco, o − desce e encolhe; os dois voltam ao lugar sem girar nem passar do ponto. */
 @keyframes fx-plus {
-  from {
-    transform: rotate(0) scale(0.85);
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
   }
-  to {
-    transform: rotate(90deg);
+  35% {
+    transform: translateY(-3px) scale(1.14);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+  }
+  100% {
+    transform: none;
   }
 }
 @keyframes fx-minus {
   0% {
-    transform: scaleX(0.7);
+    transform: none;
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
   }
-  60% {
-    transform: scaleX(1.12);
+  35% {
+    transform: translateY(3px) scale(0.88);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+  }
+  100% {
+    transform: none;
   }
 }
 @keyframes fx-shake {
@@ -1007,18 +1054,57 @@ html:has(> body > #boot-skeleton) {
   }
 }
 
+/*
+ * Luz de toque das teclas da TV (botões redondos, mudo, Teclado, pílulas e números): a cor da paleta cresce do centro da
+ * tecla, fica alguns instantes depois do toque (`lit`, da diretiva `appPressFx`) e esmaece devagar (`--press-fade-ms`),
+ * sem apagar de repente. Ao apagar a cor esmaece no lugar; o tamanho só volta ao ponto de partida depois, já invisível.
+ * Quem pediu menos movimento vê a cor acender e apagar, sem crescer nem esmaecer. As setas do anel têm a sua (a cor
+ * nasce no ícone da seta).
+ */
+:is(app-tv-bottom-keys, app-number-pad) [data-fx] {
+  position: relative;
+  isolation: isolate;
+}
+:is(app-tv-bottom-keys, app-number-pad) [data-fx]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--a-accent-soft);
+  opacity: 0;
+  pointer-events: none;
+}
+:is(app-tv-bottom-keys, app-number-pad) [data-fx]:is(.pressed, .lit)::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(app-tv-bottom-keys, app-number-pad) [data-fx]::after {
+    transform: scale(0.2);
+    transition:
+      opacity var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0s linear var(--press-fade-ms, 900ms);
+  }
+  :is(app-tv-bottom-keys, app-number-pad) [data-fx]:is(.pressed, .lit)::after {
+    transform: none;
+    transition:
+      opacity 140ms ease-out,
+      transform 280ms var(--ease-out);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   /*
-   * Os redondos do meio do controle da TV nunca se mexem (como o mudo e o Teclado): o movimento é só do ícone, cada um com o seu ao passar o
+   * Os redondos do meio do controle da TV nunca se mexem (como o mudo e o Teclado): o movimento é só do ícone, sem rebote, cada um com o seu ao passar o
    * mouse (voltar inclina, início sobe, engrenagem gira, anterior e próxima andam, play/pause cresce). Pressionado, o
    * ícone afunda; ao soltar toca a animação de toque dele (`data-fx`). Usa `translate`/`rotate`/`scale`, que somam com a
    * animação de toque em `transform`.
    */
   app-tv-bottom-keys .round app-tv-icon {
     transition:
-      translate 240ms cubic-bezier(0.3, 1.4, 0.5, 1),
-      rotate 420ms cubic-bezier(0.3, 1.4, 0.5, 1),
-      scale 240ms cubic-bezier(0.3, 1.4, 0.5, 1);
+      translate 260ms var(--ease-out),
+      rotate 420ms var(--ease-out),
+      scale 260ms var(--ease-out);
   }
   app-tv-bottom-keys .round.pressed app-tv-icon,
   app-tv-bottom-keys .round:active app-tv-icon {

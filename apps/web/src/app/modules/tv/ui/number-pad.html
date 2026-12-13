@@ -5,12 +5,13 @@
       class="num"
       [class.zero]="item.digit === '0'"
       [appKey]="item.key"
+      appPressFx="pop"
       [attr.aria-label]="label(item.digit)"
     >
       {{ item.digit }}
     </button>
   }
-  <button type="button" class="source" [appKey]="'INPUT'">
+  <button type="button" class="source" [appKey]="'INPUT'" appPressFx="pop">
     <app-tv-icon name="input" />
     <span i18n="@@tv.key.input">Origem</span>
   </button>

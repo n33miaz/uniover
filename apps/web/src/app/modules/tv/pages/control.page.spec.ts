@@ -667,7 +667,7 @@ describe('ControlPage', () => {
               : (el.getAttribute('aria-label') ?? el.tagName),
         );
       const pillLabels = (name: string) =>
-        [...root.querySelectorAll(`[aria-label="${name}"] > *`)].map((el) =>
+        [...root.querySelectorAll(`[aria-label="${name}"] > :not(.hl)`)].map((el) =>
           el.matches('.level') ? 'level' : el.getAttribute('aria-label'),
         );
 

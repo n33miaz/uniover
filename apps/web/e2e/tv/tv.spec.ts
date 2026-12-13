@@ -474,6 +474,25 @@ test.describe('controle: tela única, sem abas', () => {
     await expect(ring).not.toHaveClass(/\bsweep\b/);
   });
 
+  test('a tecla tocada fica pintada alguns instantes e esmaece, com a cor nascendo no ícone', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await openTv(page);
+    const up = button(page, 'Para cima');
+    const box = (await up.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.14);
+    await expect.poll(() => tv.keysSent()).toEqual(['UP']);
+    await expect(up).toHaveClass(/\blit\b/);
+    // A cor cresce do centro do ícone da seta, nunca do triângulo inteiro de uma vez.
+    const origin = await up.evaluate((el) => getComputedStyle(el, '::before').transformOrigin);
+    expect(origin).not.toBe(await up.evaluate((el) => getComputedStyle(el).transformOrigin));
+    await page.clock.runFor(1200);
+    await expect(up).toHaveClass(/\blit\b/);
+    await page.clock.runFor(600);
+    await expect(up).not.toHaveClass(/\blit\b/);
+  });
+
   test('segurar volume e setas repete cerca de 4 por segundo e para ao soltar', async ({
     page,
   }) => {
