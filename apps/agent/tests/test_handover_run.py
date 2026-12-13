@@ -22,6 +22,7 @@ from websockets.asyncio.server import ServerConnection
 
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTvRemote
 from uniover_agent.adapters.installation import installation_base
+from uniover_agent.adapters.pc_device_store import JsonDeviceStore
 from uniover_agent.adapters.single_instance import EXIT_ALREADY_RUNNING
 from uniover_agent.care_setup import announce_start
 from uniover_agent.composition import connection as connection_module
@@ -36,6 +37,8 @@ from uniover_agent.composition.system import (
 from uniover_agent.composition.tv import build_tv
 from uniover_agent.config import Settings
 from uniover_agent.core.api_features import HANDOVER_FEATURE
+from uniover_agent.core.pc.devices import device_key
+from uniover_agent.ports.pc_devices import DeviceRecord
 
 from .support import AGENT_ID, TOKEN, FakeApi, dump, envelope
 from .test_pc_composition import FakeInput, FakeLauncher, FakePower
@@ -811,6 +814,46 @@ async def test_the_new_run_serves_the_pc_while_the_folder_is_tidied_in_the_backg
         release.set()
     assert code == EXIT_CREDENTIAL_REJECTED
     assert any(call[:2] == ("key", "B") for call in pc_input.calls)
+
+
+async def test_handover_keeps_an_approval_saved_by_the_outgoing_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        connection_module, "fetch_api_features", features_of(LISTED | {"pc.device.v1"})
+    )
+    monkeypatch.setattr(connection_module, "acquire", lambda base=None: True)
+    pc_input_patch(monkeypatch, FakeInput())
+    device = "11111111111111111111111111111111"
+    outcomes = []
+
+    async def script(connection: ServerConnection) -> None:
+        hello = json.loads(await connection.recv())
+        outgoing = JsonDeviceStore(runtime() / "pc-devices.json")
+        outgoing.save({device_key(device): DeviceRecord("approved", "Test phone", 1.0)})
+        await accept(connection, hello)
+        await wait_until(ready_mark_written)
+        await connection.send(
+            dump(
+                envelope(
+                    "pc.key.v1",
+                    {"key": "B"},
+                    ts=now_stamp(),
+                    deviceId=device,
+                    deviceName="Test phone",
+                )
+            )
+        )
+        result = await next_frame(connection, "command.result.v1", [])
+        outcomes.append(result["body"]["ok"])
+        await connection.close(4403, "revoked")
+
+    async with FakeApi(script) as api:
+        assert (
+            await asyncio.wait_for(run(settings_for(api), store, handover=True), 30)
+            == EXIT_CREDENTIAL_REJECTED
+        )
+    assert outcomes == [True]
 
 
 def slow_tv_prepare(

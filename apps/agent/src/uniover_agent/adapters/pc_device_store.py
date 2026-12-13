@@ -29,6 +29,7 @@ class JsonDeviceStore:
         return isinstance(data, dict) and data.get("apiSeen") is True
 
     def api_seen(self) -> bool:
+        self._seen = self._seen or self._read_seen()
         return self._seen
 
     def mark_api_seen(self) -> None:

@@ -48,6 +48,7 @@ from uniover_agent.ports import (
     DirectUnavailable,
     PeerCallbacks,
 )
+from uniover_agent.ports.pc_devices import ApprovalScope
 from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS, ScreenPeer
 
 from .support import AGENT_ID, FakeAudio, dump, envelope
@@ -2527,7 +2528,12 @@ class _Approvals:
         self.checked: list[tuple[str | None, str | None]] = []
         self.names: dict[str, str] = {}
 
-    def check(self, device_id: str | None, device_name: str | None) -> DeviceDecision:
+    def check(
+        self,
+        device_id: str | None,
+        device_name: str | None,
+        scope: ApprovalScope = ApprovalScope.CONTROL,
+    ) -> DeviceDecision:
         self.checked.append((device_id, device_name))
         return self.decision
 

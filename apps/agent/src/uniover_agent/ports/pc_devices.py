@@ -1,7 +1,14 @@
 """Portas da aprovação de aparelho novo no PC: onde as decisões ficam e como o dono é perguntado."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol
+
+
+class ApprovalScope(StrEnum):
+    CONTROL = "control"
+    SCREEN = "screen"
+    POWER = "power"
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +37,7 @@ class DeviceStore(Protocol):
 class ApprovalPrompt(Protocol):
     """Pergunta ao dono, NO PC, se o aparelho pode controlá-lo."""
 
-    async def ask(self, name: str) -> bool | None:
+    async def ask(self, name: str, scope: ApprovalScope = ApprovalScope.CONTROL) -> bool | None:
         """`True` permitiu, `False` recusou, `None` não deu para perguntar (sem janela)."""
         ...
 
