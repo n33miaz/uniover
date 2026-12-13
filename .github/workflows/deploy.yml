@@ -4,6 +4,12 @@ name: Deploy
 # - Só publica o merge de release: o push segue apenas quando o assunto do commit de head é exatamente
 #   `chore: release x.y.z` (job gate, regra em .github/scripts/release-gate.sh, testada no CI do PR). Os outros merges
 #   param no gate, com a execução verde, sem migrar nem notificar. O workflow_dispatch passa sempre pelo gate.
+# - O modo vem da variável de repositório DEPLOY_MODE (padrão `release`, o comportamento acima). Em `continuous`,
+#   todo push na branch de produção publica a web e a API como pré-versão `X.Y.Z-dev.<número da execução>`: o job
+#   version espera o check ci-ok do commit terminar verde (.github/scripts/wait-for-ci.sh), as migrations continuam
+#   antes do código novo e a fila da produção é a mesma (nunca cancela). Release, launcher, manifesto assinado do
+#   agente, publish e web-assets seguem exclusivos do commit de release (ou da execução manual com versão nova):
+#   a atualização dos agentes e o "latest" só mudam em releases.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
 #   renomear coluna só em duas etapas, depois que nenhum código a usa.
@@ -48,11 +54,12 @@ permissions:
   contents: read
 
 concurrency:
-  # A fila da produção recebe execuções manuais e pushes com o prefixo `chore: release ` no assunto. Os demais pushes
-  # usam o id da execução, e o ensaio tem grupo próprio. A fila mantém até 100 execuções pendentes por grupo.
+  # A fila da produção recebe execuções manuais, pushes com o prefixo `chore: release ` no assunto e, com
+  # DEPLOY_MODE=continuous, todo push. Os demais pushes (modo release) usam o id da execução, e o ensaio tem grupo
+  # próprio. A fila mantém até 100 execuções pendentes por grupo.
   # O gate recebe a mesma triagem em PRODUCTION_QUEUE e valida o assunto inteiro antes de liberar a publicação.
   group: >-
-    ${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore: release ') && format('deploy-skip-{0}', github.run_id)
+    ${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore: release ') && (vars.DEPLOY_MODE || 'release') != 'continuous' && format('deploy-skip-{0}', github.run_id)
     || inputs.alert_drill && 'deploy-alert-drill' || 'deploy-production' }}
   cancel-in-progress: false
   queue: max
@@ -62,15 +69,18 @@ env:
   APP_URL: ${{ vars.APP_URL || 'https://uniover.onrender.com' }}
 
 jobs:
-  # Primeiro job: o push só segue se o commit de head é um release (`chore: release x.y.z`); o workflow_dispatch segue
-  # sempre. Todo o resto depende dele pelo channel. A mensagem do commit entra por variável de ambiente, nunca
-  # interpolada no script. Não decide versão: isso continua no job version, a segunda rede.
+  # Primeiro job: o push só segue se o commit de head é um release (`chore: release x.y.z`) ou se o modo de deploy é
+  # `continuous`; o workflow_dispatch segue sempre. Todo o resto depende dele pelo channel. A mensagem do commit entra
+  # por variável de ambiente, nunca interpolada no script. Não decide versão: isso continua no job version, a segunda
+  # rede. A saída release_commit separa a publicação de release (assunto exato ou execução manual) da pré-versão dev
+  # do modo contínuo.
   gate:
     name: gate
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       publish: ${{ steps.gate.outputs.publish }}
+      release_commit: ${{ steps.gate.outputs.release_commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,7 +92,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_MESSAGE: ${{ github.event.head_commit.message }}
           # Mesma triagem do grupo de concorrência: diz se este push entrou na fila da produção.
-          PRODUCTION_QUEUE: "${{ startsWith(github.event.head_commit.message, 'chore: release ') }}"
+          PRODUCTION_QUEUE: "${{ startsWith(github.event.head_commit.message, 'chore: release ') || (vars.DEPLOY_MODE || 'release') == 'continuous' }}"
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE || 'release' }}
         run: bash .github/scripts/release-gate.sh
 
   channel:
@@ -108,14 +119,23 @@ jobs:
   # aponta para este mesmo commit: redeploy) e igual ao que o package.json, o lock, o agente e a API repetem. Roda antes
   # das migrations: um deploy barrado aqui não mexe no banco. A versão é preparada no PR com
   # `node scripts/release-version.mjs --prepare patch|minor|major`.
+  # No modo contínuo, um push comum (release_commit=false) não exige versão nova: ele publica como pré-versão
+  # `X.Y.Z-dev.<número da execução>`, depois que o check ci-ok do commit termina verde (wait-for-ci.sh); vermelho ou
+  # fora do prazo, a execução falha e o notify avisa. Um push de release segue o caminho normal, com --verify.
   version:
     name: version
-    needs: channel
+    needs: [channel, gate]
     if: needs.channel.outputs.ref == github.ref_name && !inputs.alert_drill
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # O modo contínuo espera o ci-ok do commit: o prazo da espera (50 min) mais a folga desta etapa.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      checks: read
     outputs:
       publish: ${{ steps.new.outputs.publish }}
+      version: ${{ steps.new.outputs.version }}
+      kind: ${{ steps.new.outputs.kind }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,24 +144,57 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      # Deploy contínuo: nada de migrar ou publicar com o CI vermelho. O push dispara o CI e o Deploy ao mesmo tempo;
+      # este passo só avança quando o ci-ok do próprio commit termina verde (o merge só entra com ci-ok, mas a
+      # exigência vale para todo push no modo contínuo).
+      - name: Esperar o ci-ok do commit (deploy contínuo)
+        if: needs.gate.outputs.release_commit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/wait-for-ci.sh
       # Segunda rede, depois do gate: um commit `chore: release x.y.z` que não sobe a versão (ou uma execução manual num
       # commit comum) não é publicação: a versão continua a da maior tag, que aponta para outro commit. Isso encerra a
       # execução sem nada a fazer, em vez de falhar e abrir a issue de publicação. Qualquer outro problema de versão
       # segue barrado pelo --verify abaixo.
       - name: Ver se há versão nova
         id: new
+        env:
+          RELEASE_COMMIT: ${{ needs.gate.outputs.release_commit }}
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE || 'release' }}
         run: |
           set -euo pipefail
           version=$(tr -d '[:space:]' < VERSION)
+          if [ "$RELEASE_COMMIT" != true ] && [ "$DEPLOY_MODE" = continuous ]; then
+            if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::VERSION '${version}' não é x.y.z: sem base para a pré-versão do deploy contínuo."
+              exit 1
+            fi
+            dev_version="$version-dev.$GITHUB_RUN_NUMBER"
+            echo "::notice::deploy contínuo: este push publica como ${dev_version}."
+            {
+              echo "publish=true"
+              echo "version=$dev_version"
+              echo "kind=continuous"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$RELEASE_COMMIT" != true ]; then
+            echo "::error::o gate não marcou release_commit e DEPLOY_MODE não é 'continuous': confira a ligação do workflow."
+            exit 1
+          fi
           tag=$(git tag --list 'v*' --sort=-v:refname | head -n1)
           if [ -n "$tag" ] && [ "v$version" = "$tag" ] && [ "$(git rev-parse "$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
             echo "::notice::VERSION $version já foi publicada em $tag: este push não traz versão nova e não é publicado"
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "publish=true"
+              echo "version=$version"
+              echo "kind=release"
+            } >> "$GITHUB_OUTPUT"
           fi
       - name: Conferir a versão da publicação
-        if: steps.new.outputs.publish == 'true'
+        if: steps.new.outputs.publish == 'true' && steps.new.outputs.kind == 'release'
         run: node scripts/release-version.mjs --verify
 
   migrate:
@@ -430,10 +483,11 @@ jobs:
   # Depois do deploy confirmado e do build do launcher, prepara o Release em rascunho com a entrada do CHANGELOG
   # e o par do launcher conferido. Quem publica é o job publish, depois da assinatura do manifesto; a tag
   # v<VERSION> nasce nessa publicação, no commit confirmado. Até lá o Release anterior continua em "latest".
+  # Só existe em publicação de release (kind=release): o deploy contínuo não cria nem toca em Release.
   release:
     name: release
-    needs: [deploy, launcher]
-    if: needs.deploy.outputs.deployed == 'true'
+    needs: [deploy, launcher, version]
+    if: needs.deploy.outputs.deployed == 'true' && needs.version.outputs.kind == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -621,10 +675,11 @@ jobs:
   # local, para a TV aceitar a atualização por cima) e confere o certificado contra signing-cert.sha256.
   # Sem os segredos de assinatura o job falha, pois o agente exige o certificado do projeto.
   # O keystore é apagado ao sair do passo. Só o APK e o checksum seguem para o job release.
+  # Só existe em publicação de release (kind=release): o deploy contínuo não gera assets de Release.
   launcher:
     name: launcher
-    needs: deploy
-    if: needs.deploy.outputs.deployed == 'true'
+    needs: [deploy, version]
+    if: needs.deploy.outputs.deployed == 'true' && needs.version.outputs.kind == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -705,9 +760,11 @@ jobs:
   # A failure of gate, version, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher or web-assets opens
   # the issue (or comments on the one already open, without duplicating it); the first publication in which all of them
   # succeed comments on it and closes it. Runs cancelled or skipped for another reason leave the issue alone. It runs only
-  # on the production branch (the channel one) and, as it depends on channel, only when the gate let the run proceed; a
-  # common merge never gets here. It is the only job with permission on issues: no checkout, no secrets and no
-  # third-party action; the issue text carries only job names, the commit and the run link.
+  # on the production branch (the channel one) and, as it depends on channel, only when the gate let the run proceed; in
+  # release mode a common merge never gets here, and in continuous mode its dev deploy closes the issue once
+  # version/migrate/deploy/dast succeed (the release chain is skipped on purpose and does not count). It is the only job
+  # with permission on issues: no checkout, no secrets and no third-party action; the issue text carries only job names,
+  # the commit, the deployed version and the run link.
   # Every opening and every failure comment mentions the owner (repository variable ALERT_MENTION or, without it, the
   # repository owner): the mention is what makes GitHub send a notification and an e-mail. A failure of gate or channel
   # itself also notifies.
@@ -728,6 +785,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          KIND: ${{ needs.version.outputs.kind }}
+          DEPLOY_VERSION: ${{ needs.version.outputs.version }}
           VERSION_RESULT: ${{ needs.version.result }}
           MIGRATE_RESULT: ${{ needs.migrate.result }}
           DEPLOY_RESULT: ${{ needs.deploy.result }}
@@ -764,8 +823,17 @@ jobs:
           done
           number=$(gh issue list --state open --limit 100 --json number,title \
             | jq -r --arg title "$title" --arg legacy "$legacy_title" 'map(select(.title == $title or .title == $legacy)) | first | .number // empty')
+          # No deploy contínuo a cadeia do Release é pulada de propósito: a issue fecha com a cadeia principal verde.
+          required=9
+          if [ "$KIND" = continuous ]; then
+            required=4
+          fi
+          version_note=""
+          if [ -n "$DEPLOY_VERSION" ]; then
+            version_note=" (version $DEPLOY_VERSION)"
+          fi
           if [ -n "$failed" ]; then
-            body="@$MENTION the deploy of commit ${GITHUB_SHA:0:12} on branch $GITHUB_REF_NAME failed in job(s):$failed. Run: $run_url"
+            body="@$MENTION the deploy of commit ${GITHUB_SHA:0:12}${version_note} on branch $GITHUB_REF_NAME failed in job(s):$failed. Run: $run_url"
             if [ "$DRILL" = "true" ]; then
               url=$(gh issue create --title "$title" --body "$body (drill: nothing was published)")
               gh issue close "$url" --reason "not planned"
@@ -777,8 +845,8 @@ jobs:
               gh issue create --title "$title" --body "$body"
               echo "Issue aberta."
             fi
-          elif [ "$succeeded" -eq 9 ] && [ -n "$number" ]; then
-            gh issue comment "$number" --body "Deploy of commit ${GITHUB_SHA:0:12} succeeded. Run: $run_url"
+          elif [ "$succeeded" -eq "$required" ] && [ -n "$number" ]; then
+            gh issue comment "$number" --body "Deploy of commit ${GITHUB_SHA:0:12}${version_note} succeeded. Run: $run_url"
             gh issue close "$number" --reason completed
             echo "Issue #$number fechada."
           else
