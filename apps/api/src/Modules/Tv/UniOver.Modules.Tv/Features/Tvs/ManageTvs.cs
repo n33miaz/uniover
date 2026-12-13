@@ -148,8 +148,8 @@ internal sealed class ManageTvsHandler(
             agentSlug = listing.Slug;
         }
 
-        // Samsung (Tizen) não tem esses ajustes: ligar algum é recusado de forma explícita; desligar é sempre aceito.
-        if (WantsLightSettings(request) && presence.Get(agentSlug)?.Capabilities.Contains("tv.kind.samsung", StringComparer.Ordinal) == true)
+        // Samsung (Tizen) e Roku não têm esses ajustes: ligar algum é recusado de forma explícita; desligar é sempre aceito.
+        if (WantsLightSettings(request) && ShortcutFamily.KindOf(presence.Get(agentSlug)?.Capabilities) is "samsung" or "roku")
         {
             return (null, "unsupported");
         }
