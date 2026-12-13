@@ -36,7 +36,7 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
         /// <summary>O cookie que o servidor emitiu e o aparelho nunca recebeu (só o teste o sabe, para tentar usá-lo).</summary>
         public string LostSecret { get; } = lostSecret;
 
-        public static async Task<LostResponse> StartAsync(PostgresFixture postgres, Dictionary<string, string?>? extra = null, bool withKey = true)
+        public static async Task<LostResponse> StartAsync(PostgresFixture postgres, IReadOnlyDictionary<string, string?>? extra = null, bool withKey = true)
         {
             var app = await IdentityApp.StartAsync(postgres, extra is null ? null : new IdentityAppOptions { Extra = extra });
             var device = new TestDevice();
@@ -383,7 +383,7 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
     [Fact]
     public async Task Challenge_AfterTheRecoveryWindow_RevokesTheFamily()
     {
-        await using var scene = await LostResponse.StartAsync(postgres);
+        await using var scene = await LostResponse.StartAsync(postgres, SessionLifetimes.Pinned().Extra);
         scene.App.Time.Advance(TimeSpan.FromMinutes(11));
 
         using var response = await scene.App.ChallengeRawAsync(scene.OldSecret);
@@ -396,7 +396,7 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
     [Fact]
     public async Task Recovery_JustInsideTheWindow_StillWorks()
     {
-        await using var scene = await LostResponse.StartAsync(postgres);
+        await using var scene = await LostResponse.StartAsync(postgres, SessionLifetimes.Pinned().Extra);
         scene.App.Time.Advance(TimeSpan.FromMinutes(9));
 
         using var response = await scene.App.RecoverAsync(scene.OldSecret, scene.Device);

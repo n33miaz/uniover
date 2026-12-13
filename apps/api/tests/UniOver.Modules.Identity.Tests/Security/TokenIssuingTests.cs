@@ -157,10 +157,10 @@ public class IdentityOptionsTests
         var options = new IdentityModuleOptions();
 
         options.AccessLifetime.Should().Be(TimeSpan.FromMinutes(10));
-        options.Refresh.SlidingWindow.Should().Be(TimeSpan.FromDays(14));
-        options.Refresh.AbsoluteLifetime.Should().Be(TimeSpan.FromDays(90));
+        options.Refresh.SlidingWindow.Should().Be(TimeSpan.FromDays(60));
+        options.Refresh.AbsoluteLifetime.Should().Be(TimeSpan.FromDays(365));
         options.Refresh.ReuseGrace.Should().Be(TimeSpan.FromSeconds(3));
-        options.Refresh.RecoveryWindow.Should().Be(TimeSpan.FromMinutes(10));
+        options.Refresh.RecoveryWindow.Should().Be(TimeSpan.FromDays(7));
         options.Refresh.ChallengeLifetime.Should().Be(TimeSpan.FromMinutes(2));
         options.Lockout.Threshold.Should().Be(5);
         options.Lockout.MaxDelay.Should().Be(TimeSpan.FromMinutes(15));
@@ -211,14 +211,30 @@ public class IdentityOptionsTests
 
     [Theory]
     [InlineData(-1, 120)]
-    [InlineData(3601, 120)]
+    [InlineData(14 * 86_400 + 1, 120)]
     [InlineData(600, 9)]
     [InlineData(600, 601)]
     public void IsValid_RejectsARecoveryWindowOrChallengeOutsideTheirBounds(int recoverySeconds, int challengeSeconds)
     {
-        var options = new IdentityModuleOptions { RefreshRecoverySeconds = recoverySeconds, RefreshChallengeSeconds = challengeSeconds };
+        var options = new IdentityModuleOptions
+        {
+            RefreshSlidingDays = 14,
+            RefreshRecoverySeconds = recoverySeconds,
+            RefreshChallengeSeconds = challengeSeconds,
+        };
 
         IdentityModuleOptions.IsValid(options).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(3_601)]
+    [InlineData(86_400)]
+    [InlineData(14 * 86_400)]
+    public void IsValid_AcceptsARecoveryWindowOfHoursOrDays_UpToTheSlidingWindow(int recoverySeconds)
+    {
+        var options = new IdentityModuleOptions { RefreshSlidingDays = 14, RefreshRecoverySeconds = recoverySeconds };
+
+        IdentityModuleOptions.IsValid(options).Should().BeTrue();
     }
 
     [Fact]

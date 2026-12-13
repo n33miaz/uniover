@@ -14,7 +14,8 @@ public sealed class IdentityCookieOptions
 
 /// <summary>
 /// Tudo que é ajustável do módulo, em <c>Modules:Identity</c>. Os padrões são os aprovados pelo dono: acesso de
-/// 10 min, refresh deslizante de 14 dias com teto de 90, bloqueio depois de 5 falhas, senha de 10 caracteres.
+/// 10 min, refresh deslizante de 60 dias com teto de 365 (o celular quase nunca sai sozinho), bloqueio depois de 5
+/// falhas, senha de 10 caracteres.
 /// </summary>
 public sealed class IdentityModuleOptions
 {
@@ -22,18 +23,21 @@ public sealed class IdentityModuleOptions
 
     public int AccessMinutes { get; set; } = 10;
 
-    public int RefreshSlidingDays { get; set; } = 14;
+    /// <summary>Dias sem uso até a sessão acabar (padrão 60).</summary>
+    public int RefreshSlidingDays { get; set; } = (int)RefreshPolicy.DefaultSlidingWindow.TotalDays;
 
-    public int RefreshAbsoluteDays { get; set; } = 90;
+    /// <summary>Teto da sessão mesmo com uso diário (padrão 365 dias).</summary>
+    public int RefreshAbsoluteDays { get; set; } = (int)RefreshPolicy.DefaultAbsoluteLifetime.TotalDays;
 
     public int ReuseGraceSeconds { get; set; } = 3;
 
     /// <summary>
-    /// Janela (padrão 10 min, no máximo 1 h) depois da rotação em que o mesmo aparelho, provando a chave da sessão sobre
-    /// um desafio de uso único, reapresenta o token acabado de girar (cujo sucessor ninguém usou) e recebe um sucessor
-    /// novo em vez de derrubar a sessão. Cobre o iPhone suspendendo a página no meio do refresh. 0 desliga a recuperação.
+    /// Janela (padrão 7 dias, no máximo a janela deslizante) depois da rotação em que o mesmo aparelho, provando a chave
+    /// da sessão sobre um desafio de uso único, reapresenta o token acabado de girar (cujo sucessor ninguém usou) e recebe
+    /// um sucessor novo em vez de derrubar a sessão. Cobre o iPhone suspendendo a página no meio do refresh e só voltando
+    /// horas depois. 0 desliga a recuperação.
     /// </summary>
-    public int RefreshRecoverySeconds { get; set; } = 600;
+    public int RefreshRecoverySeconds { get; set; } = (int)RefreshPolicy.DefaultRecoveryWindow.TotalSeconds;
 
     /// <summary>Validade (padrão 2 min) do desafio que o servidor emite para a prova de recuperação.</summary>
     public int RefreshChallengeSeconds { get; set; } = 120;
@@ -102,7 +106,8 @@ public sealed class IdentityModuleOptions
         && o.RefreshSlidingDays >= 1
         && o.RefreshAbsoluteDays >= o.RefreshSlidingDays
         && o.ReuseGraceSeconds >= 0
-        && o.RefreshRecoverySeconds is >= 0 and <= 3600
+        && o.RefreshRecoverySeconds >= 0
+        && o.RefreshRecoverySeconds <= (long)o.RefreshSlidingDays * 86_400
         && o.RefreshChallengeSeconds is >= 10 and <= 600
         && o.LockoutThreshold >= 1
         && o.LockoutBaseSeconds >= 1

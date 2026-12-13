@@ -38,15 +38,22 @@ public sealed record RefreshPolicy(
     /// <summary>
     /// Tempo, depois da rotação, em que o mesmo aparelho ainda pode reapresentar o token antigo, provando a chave da
     /// família, se o sucessor nunca foi usado: cobre a resposta perdida (o iPhone suspendeu a página no meio da
-    /// requisição e o cookie novo não chegou). Zero desliga a recuperação.
+    /// requisição e o cookie novo não chegou). Zero desliga a recuperação. Dias, não minutos: o celular pode ficar
+    /// bloqueado com a página suspensa por uma noite inteira, e só o aparelho com a chave recupera.
     /// </summary>
-    public static readonly TimeSpan DefaultRecoveryWindow = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan DefaultRecoveryWindow = TimeSpan.FromDays(7);
 
     /// <summary>Validade do desafio de uso único que o servidor emite para a prova.</summary>
     public static readonly TimeSpan DefaultChallengeLifetime = TimeSpan.FromMinutes(2);
 
+    /// <summary>Sem uso por este tempo, a sessão acaba (padrão 60 dias): o celular quase nunca pede a senha de novo.</summary>
+    public static readonly TimeSpan DefaultSlidingWindow = TimeSpan.FromDays(60);
+
+    /// <summary>Teto da família mesmo com uso diário (padrão 365 dias): no máximo uma entrada por ano.</summary>
+    public static readonly TimeSpan DefaultAbsoluteLifetime = TimeSpan.FromDays(365);
+
     public static RefreshPolicy Default { get; } =
-        new(TimeSpan.FromDays(14), TimeSpan.FromDays(90), TimeSpan.FromSeconds(3), DefaultRecoveryWindow, DefaultChallengeLifetime);
+        new(DefaultSlidingWindow, DefaultAbsoluteLifetime, TimeSpan.FromSeconds(3), DefaultRecoveryWindow, DefaultChallengeLifetime);
 
     /// <summary>Vencimento do próximo token: janela deslizante, mas nunca depois do teto da família.</summary>
     public DateTimeOffset ExpiryFor(DateTimeOffset now, DateTimeOffset familyStartedAt)

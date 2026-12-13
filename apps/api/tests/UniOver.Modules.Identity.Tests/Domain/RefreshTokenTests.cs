@@ -122,16 +122,51 @@ public class RefreshTokenTests
 public class RefreshPolicyTests
 {
     private static readonly DateTimeOffset Start = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-    private static readonly RefreshPolicy Policy = RefreshPolicy.Default;
+
+    /// <summary>Política fixa (14 dias deslizantes, teto de 90) para testar o mecanismo sem depender dos padrões.</summary>
+    private static readonly RefreshPolicy Policy = new(TimeSpan.FromDays(14), TimeSpan.FromDays(90), TimeSpan.FromSeconds(3));
 
     [Fact]
-    public void Default_MatchesWhatTheOwnerApproved()
+    public void Default_KeepsThePhoneSignedInAlmostForever()
     {
-        Policy.SlidingWindow.Should().Be(TimeSpan.FromDays(14));
-        Policy.AbsoluteLifetime.Should().Be(TimeSpan.FromDays(90));
-        Policy.ReuseGrace.Should().Be(TimeSpan.FromSeconds(3));
-        Policy.RecoveryWindow.Should().Be(TimeSpan.FromMinutes(10));
-        Policy.ChallengeLifetime.Should().Be(TimeSpan.FromMinutes(2));
+        var policy = RefreshPolicy.Default;
+
+        policy.SlidingWindow.Should().Be(TimeSpan.FromDays(60));
+        policy.AbsoluteLifetime.Should().Be(TimeSpan.FromDays(365));
+        policy.ReuseGrace.Should().Be(TimeSpan.FromSeconds(3));
+        policy.RecoveryWindow.Should().Be(TimeSpan.FromDays(7));
+        policy.ChallengeLifetime.Should().Be(TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
+    public void Default_APhoneLeftUnusedForAMonth_IsStillSignedIn()
+    {
+        var policy = RefreshPolicy.Default;
+        var lastUse = Start.AddDays(5);
+
+        policy.ExpiryFor(lastUse, Start).Should().BeAfter(lastUse.AddDays(30));
+    }
+
+    [Fact]
+    public void Default_SomeoneWhoOpensTheAppEveryWeek_IsStillSignedInAfterAQuarter()
+    {
+        var policy = RefreshPolicy.Default;
+
+        for (var day = 7; day <= 120; day += 7)
+        {
+            policy.FamilyExpired(Start.AddDays(day), Start).Should().BeFalse($"dia {day}");
+        }
+
+        policy.ExpiryFor(Start.AddDays(120), Start).Should().BeAfter(Start.AddDays(127));
+    }
+
+    [Fact]
+    public void Default_ALostRenewalFoundHoursLater_CanStillBeRecovered()
+    {
+        var rotated = RefreshToken.Create(Guid.NewGuid(), Guid.NewGuid(), [1], Start, Start.AddDays(60), "127.0.0.1", "iphone");
+        rotated.MarkRotated(Start, Guid.NewGuid());
+
+        rotated.Eligibility(Start.AddHours(9), RefreshPolicy.Default.RecoveryWindow).Should().Be(RecoveryEligibility.Eligible);
     }
 
     [Fact]

@@ -15,7 +15,7 @@ public sealed class LoginTests(PostgresFixture postgres)
     [Fact]
     public async Task Login_WithTheRightPassword_ReturnsShortJwtAndSecureRefreshCookie()
     {
-        await using var app = await IdentityApp.StartAsync(postgres);
+        await using var app = await IdentityApp.StartAsync(postgres, SessionLifetimes.Pinned());
 
         using var response = await app.LoginRawAsync(app.OwnerEmail, app.OwnerPassword);
 
