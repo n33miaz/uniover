@@ -131,6 +131,46 @@ test.describe('atualização automática', () => {
     expect(await bannerSeen(page)).toBe(false);
   });
 
+  test('com texto digitado na tela, a versão nova espera o campo ficar limpo e só então entra sozinha', async ({
+    page,
+  }) => {
+    const before = await openVersionA(page);
+    // Um campo qualquer editado pela pessoa (o app conta qualquer campo de texto editado, mesmo de uma tela sem registro).
+    await page.evaluate(() => {
+      const field = document.createElement('textarea');
+      field.id = 'e2e-typed';
+      document.body.append(field);
+    });
+    const field = page.locator('#e2e-typed');
+    await field.fill('texto que a recarga perderia');
+    await setControl('/use?v=b');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const registration = await navigator.serviceWorker.getRegistration();
+            return registration?.waiting !== null && registration?.waiting !== undefined;
+          }),
+        { message: 'a versão nova chegou e espera', timeout: SWITCH_TIMEOUT_MS },
+      )
+      .toBe(true);
+    // Várias rodadas da nova tentativa automática (3 s cada) passam sem recarregar por cima do texto.
+    await page.waitForTimeout(8_000);
+    expect(await mainScript(page)).toBe(before);
+    await expect(field).toHaveValue('texto que a recarga perderia');
+
+    await field.fill('');
+    await expect
+      .poll(() => mainScript(page), {
+        message: 'a versão nova assumiu sem toque',
+        timeout: SWITCH_TIMEOUT_MS,
+      })
+      .not.toBe(before);
+    expect(await bannerSeen(page)).toBe(false);
+  });
+
   /**
    * O caso do dono: no celular, cada app instalado do UniOver (o principal, o da TV, o do Treino) é uma janela que fica viva
    * em segundo plano. A troca automática só acontecia com uma janela só, então com outro app aberto a versão nova ficava
