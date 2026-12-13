@@ -20,26 +20,32 @@ describe('describeFailure', () => {
   it('maps 503 agent-offline to "computador desligado"', () => {
     const failure = describeFailure(http(503, 'agent-offline'));
     expect(failure.kind).toBe('agent-offline');
-    expect(failure.message).toContain('computador que controla a TV está desligado');
+    expect(failure.message).toBe('O computador que controla a TV está desligado ou sem internet.');
+    expect(failure.help).toBe('pc-off');
   });
 
   it('tells apart 503 agent-not-configured from agent-offline', () => {
     const failure = describeFailure(http(503, 'agent-not-configured'));
     expect(failure.kind).toBe('not-configured');
-    expect(failure.message).toContain('Nenhum computador foi configurado');
+    expect(failure.message).toBe('Nenhum computador foi configurado para controlar a TV.');
   });
 
   it('maps 504 to "a TV não respondeu"', () => {
     const failure = describeFailure(http(504, 'agent-timeout'));
     expect(failure.kind).toBe('timeout');
-    expect(failure.message).toContain('A TV não respondeu a tempo');
+    expect(failure.message).toBe('A TV não respondeu a tempo.');
+    expect(failure.help).toBe('timeout');
   });
 
   it('maps 502 to the message of the agent code', () => {
     const unreachable = http(502, 'command-failed', { agentError: 'TV_UNREACHABLE' });
-    expect(describeFailure(unreachable).message).toContain('A TV não respondeu ao controle');
+    expect(describeFailure(unreachable).message).toBe(
+      'A TV não respondeu. Confira se ela está ligada e na rede.',
+    );
+    // O código do agente não vai para a tela: ele não diz nada à pessoa.
     const other = http(502, 'command-failed', { agentError: 'OUTRO_ERRO' });
-    expect(describeFailure(other).message).toContain('OUTRO_ERRO');
+    expect(describeFailure(other).message).toBe('A TV não executou o comando.');
+    expect(describeFailure(other).message).not.toContain('OUTRO_ERRO');
     expect(describeFailure(http(502, 'command-failed')).message).toBe(
       'A TV não executou o comando.',
     );
@@ -48,31 +54,30 @@ describe('describeFailure', () => {
   it('gives the codes of the safe power off their own message, and only for that request', () => {
     const unsafe = http(502, 'command-failed', { agentError: 'power_off_unsafe' });
     expect(describeFailure(unsafe, 'power-off').message).toBe(
-      'O computador que controla a TV não consegue mais desligar com confirmação. Nada foi enviado. Atualize a TV no app antes de tentar de novo.',
+      'Atualize a TV no app antes de desligar. Nada foi enviado.',
     );
     const uncertain = http(502, 'command-failed', { agentError: 'uncertain' });
     expect(describeFailure(uncertain, 'power-off').message).toBe(
-      'Não deu para confirmar se a TV desligou, e a tecla não foi repetida. Olhe a TV antes de tentar de novo.',
+      'Não deu para confirmar se a TV desligou. Olhe a TV.',
     );
     const offline = http(502, 'command-failed', { agentError: 'offline' });
     expect(describeFailure(offline, 'power-off').message).toBe(
-      'A TV não respondeu ao controle e nada foi enviado. Ela pode já estar desligada.',
+      'A TV não respondeu e nada foi enviado. Ela pode já estar desligada.',
     );
+    expect(describeFailure(offline, 'power-off').help).toBe('tv-off');
     const failed = http(502, 'command-failed', { agentError: 'failed' });
-    expect(describeFailure(failed, 'power-off').message).toBe(
-      'Não deu para desligar a TV. Olhe a TV antes de tentar de novo.',
-    );
+    expect(describeFailure(failed, 'power-off').message).toBe('Não deu para desligar a TV.');
     // Sem o contexto, são códigos desconhecidos como quaisquer outros.
-    expect(describeFailure(uncertain).message).toContain('(código uncertain)');
-    expect(describeFailure(offline).message).toContain('(código offline)');
+    expect(describeFailure(uncertain).message).toBe('A TV não executou o comando.');
+    expect(describeFailure(offline).message).toBe('A TV não executou o comando.');
   });
 
   it('a timeout of the safe power off warns that the TV may have turned off', () => {
     const failure = describeFailure(http(504, 'agent-timeout'), 'power-off');
     expect(failure.kind).toBe('timeout');
-    expect(failure.message).toContain('a TV pode ter desligado');
+    expect(failure.message).toBe('O desligamento demorou e a TV pode ter desligado. Olhe a TV.');
     expect(describeFailure(http(504, 'agent-timeout')).message).toBe(
-      'A TV não respondeu a tempo. Tente de novo.',
+      'A TV não respondeu a tempo.',
     );
   });
 
@@ -80,7 +85,8 @@ describe('describeFailure', () => {
     for (const code of ['adb_unreachable', 'adb_unavailable', 'adb_timeout']) {
       const failure = describeFailure(http(502, 'command-failed', { agentError: code }));
       expect(failure.kind).toBe('command-failed');
-      expect(failure.message).toBe('A TV não respondeu. Veja se ela está ligada e tente de novo.');
+      expect(failure.message).toBe('A TV não respondeu. Veja se ela está ligada.');
+      expect(failure.help).toBe('tv-off');
     }
     const unauthorized = describeFailure(
       http(502, 'command-failed', { agentError: 'adb_unauthorized' }),
@@ -96,30 +102,30 @@ describe('describeFailure', () => {
     expect(swapped.kind).toBe('adb-device-changed');
     expect(swapped.message).toBe('Outro aparelho respondeu no endereço da TV.');
     const idle = describeFailure(http(502, 'command-failed', { agentError: 'adb_idle' }));
-    expect(idle.message).toContain('estava em descanso');
+    expect(idle.message).toBe('A ligação com a TV estava em descanso. Toque de novo.');
     expect(idle.message).not.toContain('ainda não deu a permissão');
     const identity = describeFailure(http(502, 'command-failed', { agentError: 'adb_identity' }));
-    expect(identity.message).toContain('qual aparelho da rede é a TV');
+    expect(identity.message).toBe('Não deu para confirmar qual aparelho da rede é a TV.');
     expect(identity.message).not.toContain('estava em descanso');
     const missing = describeFailure(
       http(502, 'command-failed', { agentError: 'cleanup_report_missing' }),
     );
-    expect(missing.message).toContain('não deu para confirmar o que foi limpo');
+    expect(missing.message).toBe('A TV recebeu o pedido, mas não confirmou o que foi limpo.');
   });
 
   it('a timeout while cleaning admits the TV may have finished', () => {
     const failure = describeFailure(http(504, 'agent-timeout'), 'cleanup');
     expect(failure.kind).toBe('timeout');
-    expect(failure.message).toContain('a TV pode ter terminado');
+    expect(failure.message).toBe('A limpeza demorou e a TV pode ter terminado. Confira a TV.');
     expect(describeFailure(http(504, 'agent-timeout')).message).toBe(
-      'A TV não respondeu a tempo. Tente de novo.',
+      'A TV não respondeu a tempo.',
     );
   });
 
   it('tells a cleanup already running (409) from an app that left the TV (409)', () => {
     const busy = describeFailure(http(409, 'cleanup-in-progress'));
     expect(busy.kind).toBe('cleanup-busy');
-    expect(busy.message).toBe('Já há uma limpeza da TV em andamento. Aguarde ela terminar.');
+    expect(busy.message).toBe('Já há uma limpeza em andamento. Aguarde ela terminar.');
     expect(describeFailure(http(409, 'shortcut-disabled')).kind).toBe('shortcut-disabled');
   });
 
@@ -129,10 +135,12 @@ describe('describeFailure', () => {
     expect(failure.message).toBe('Esta TV não abre essa tela pelo app.');
   });
 
-  it('maps 429 with the Retry-After seconds, or without them', () => {
+  it('maps 429 to one short text, keeping the Retry-After seconds for the wait', () => {
     const withWait = describeFailure(http(429, 'rate-limited', {}, { 'Retry-After': '7' }));
     expect(withWait.kind).toBe('rate-limited');
-    expect(withWait.message).toBe('Comandos demais em pouco tempo. Aguarde 7 s.');
+    // O número não entra no texto do aviso: ele só decide por quanto tempo a tela espera.
+    expect(withWait.message).toBe('Comandos demais em pouco tempo. Aguarde um pouco.');
+    expect(withWait.message).not.toContain('7');
     expect(withWait.retryAfterSeconds).toBe(7);
     const without = describeFailure(http(429, 'rate-limited'));
     expect(without.message).toBe('Comandos demais em pouco tempo. Aguarde um pouco.');
@@ -143,11 +151,13 @@ describe('describeFailure', () => {
     const failure = describeFailure(http(403, 'forbidden'));
     expect(failure.kind).toBe('forbidden');
     expect(failure.message).toBe('Você não tem permissão para fazer isso na TV.');
+    expect(failure.help).toBe('forbidden');
   });
 
   it('maps the remaining statuses', () => {
     expect(describeFailure(http(400, 'validation-failed')).kind).toBe('invalid');
     expect(describeFailure(http(401)).kind).toBe('session');
+    expect(describeFailure(http(401)).help).toBe('session');
     expect(describeFailure(http(404, 'not-found')).kind).toBe('not-found');
     expect(describeFailure(http(409, 'shortcut-disabled')).kind).toBe('shortcut-disabled');
     expect(describeFailure(http(500, 'internal-error')).kind).toBe('unknown');
@@ -156,6 +166,7 @@ describe('describeFailure', () => {
   it('maps a call without answer to a network failure', () => {
     const failure = describeFailure(new HttpErrorResponse({ status: 0 }));
     expect(failure.kind).toBe('network');
+    expect(failure.help).toBe('network');
   });
 
   it('never throws on what is not an HTTP error', () => {
@@ -168,7 +179,8 @@ describe('describeFailure while the PC is reconnecting', () => {
   it('says the PC is reconnecting instead of claiming it is off', () => {
     const failure = describeFailure(http(503, 'agent-offline', { reconnecting: true }));
     expect(failure.kind).toBe('agent-reconnecting');
-    expect(failure.message).toBe('Reconectando ao PC… Tente de novo em instantes.');
+    expect(failure.message).toBe('O PC que controla a TV está reconectando.');
+    expect(failure.help).toBe('pc-off');
   });
 
   it('says a connected PC that stopped answering is slow, without marking it off', () => {
@@ -176,8 +188,7 @@ describe('describeFailure while the PC is reconnecting', () => {
       http(503, 'agent-offline', { reconnecting: true, stalled: true }),
     );
     expect(failure.kind).toBe('agent-reconnecting');
-    expect(failure.message).toBe(
-      'O PC que controla a TV está lento e não respondeu. Tente de novo em instantes.',
-    );
+    expect(failure.message).toBe('O PC que controla a TV está lento e não respondeu.');
+    expect(failure.help).toBe('pc-off');
   });
 });

@@ -349,15 +349,16 @@ describe('PowerSheet', () => {
   it('keeps the sheet open and shows the reason inside it when the TV does not answer', async () => {
     store.powerOff.mockResolvedValueOnce({
       kind: 'timeout',
-      message: 'A TV não respondeu a tempo. Tente de novo.',
+      message: 'A TV não respondeu a tempo.',
       retryAfterSeconds: null,
+      help: 'timeout',
     });
     named('Desligar').click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(closed).not.toHaveBeenCalled();
     const alert = root.querySelector('[role="alert"]');
-    expect(alert?.textContent).toBe('A TV não respondeu a tempo. Tente de novo.');
+    expect(alert?.textContent).toBe('A TV não respondeu a tempo.');
     expect(named('Desligar').disabled).toBe(false);
   });
 
@@ -477,8 +478,9 @@ describe('PowerSheet leaving smoothly', () => {
   it('a failed power off does not start the exit: the reason shows inside the open sheet', async () => {
     store.powerOff.mockResolvedValueOnce({
       kind: 'timeout',
-      message: 'A TV não respondeu a tempo. Tente de novo.',
+      message: 'A TV não respondeu a tempo.',
       retryAfterSeconds: null,
+      help: 'timeout',
     });
     named('Desligar').click();
     await vi.advanceTimersByTimeAsync(0);

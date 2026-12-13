@@ -145,8 +145,9 @@ describe('KeyboardPanel', () => {
   it('keeps the text and shows a quiet error, then tries again on the next change', async () => {
     store.sendText.mockResolvedValueOnce({
       kind: 'timeout',
-      message: 'A TV não respondeu a tempo. Tente de novo.',
+      message: 'A TV não respondeu a tempo.',
       retryAfterSeconds: null,
+      help: 'timeout',
     });
     await type('bat');
     await pause();

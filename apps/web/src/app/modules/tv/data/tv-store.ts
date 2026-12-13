@@ -7,13 +7,13 @@ import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
 import { SessionState } from '../../../core/session/session-state';
 import { StreamEvent, StreamService } from '../../../core/sse/stream.service';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
+import { FailureHelpService } from '../../../shared/ui/help-sheet/failure-help.service';
 import { TvAccess } from './tv-access';
 import { TvApi, tvEventsPath } from './tv-api';
 import { TvDirect } from './tv-direct';
 import { TvPresence } from './tv-presence';
 import type { TvCleanupReport, TvPowerSchedule } from './tv-api';
 import { TV_CONFIG } from './tv-config';
-import { describeCleanup } from './tv-cleanup';
 import { TvAdbPermission } from './tv-adb-permission';
 import {
   TvFailure,
@@ -41,7 +41,6 @@ import {
   parseShortcuts,
   parseState,
   parseWatchdog,
-  shortcutLabel,
   tvCanPowerOffSafely,
 } from './tv-types';
 
@@ -186,6 +185,8 @@ export class TvStore {
   private readonly session = inject(SessionState);
   /** A falta de permissão do ADB abre a folha que a pede, em vez de só mostrar o erro. */
   private readonly adbPermission = inject(TvAdbPermission);
+  /** Uma ação que falha abre a folha de ajuda (o que houve e o que fazer), no lugar do aviso passageiro de erro. */
+  private readonly help = inject(FailureHelpService);
 
   private readonly _state = signal<TvState | null>(null);
   private readonly _seenAt = signal<number | null>(null);
@@ -771,7 +772,7 @@ export class TvStore {
     } catch (error) {
       if (this.live(epoch)) {
         if (isExpiredInput(error)) this.noteExpiredKey();
-        else this.fail(error, asked);
+        else this.fail(error, asked, undefined, () => void this.sendKey(key));
       }
       return false;
     } finally {
@@ -795,6 +796,7 @@ export class TvStore {
         kind: 'agent-offline',
         message: this.disabledReason() ?? '',
         retryAfterSeconds: null,
+        help: 'pc-off',
       };
     }
     if (!isValidTvText(text)) {
@@ -802,6 +804,7 @@ export class TvStore {
         kind: 'invalid',
         message: $localize`:@@tv.keyboard.invalid:Escreva até 200 caracteres, sem quebra de linha.`,
         retryAfterSeconds: null,
+        help: 'unknown',
       };
     }
     const done = this.slow.begin('tv');
@@ -835,6 +838,7 @@ export class TvStore {
         kind: 'agent-offline',
         message: this.disabledReason() ?? '',
         retryAfterSeconds: null,
+        help: 'pc-off',
       };
     }
     const safe = this.safePowerOff();
@@ -879,6 +883,7 @@ export class TvStore {
         kind: 'agent-offline',
         message: this.disabledReason() ?? '',
         retryAfterSeconds: null,
+        help: 'pc-off',
       };
     const done = this.slow.begin('tv');
     try {
@@ -938,13 +943,13 @@ export class TvStore {
       // Numerado só agora: o que o fluxo trouxe durante a espera não torna velha a falha deste pedido.
       asked = this.ticket();
       await this.api.launch(shortcut.id);
+      // Sem o nome do app no aviso: ele já está na tela (o atalho que a pessoa tocou).
       if (this.live(epoch)) {
-        const name = shortcutLabel(shortcut);
-        this.showNotice('info', $localize`:@@tv.apps.launched:${name}:name: aberto na TV.`);
+        this.showNotice('info', $localize`:@@tv.apps.launched:App aberto na TV.`);
       }
       return true;
     } catch (error) {
-      if (this.live(epoch)) this.fail(error, asked);
+      if (this.live(epoch)) this.fail(error, asked, undefined, () => void this.launch(shortcut));
       return false;
     } finally {
       done();
@@ -979,7 +984,9 @@ export class TvStore {
       }
       return true;
     } catch (error) {
-      if (this.live(epoch)) this.fail(error, asked);
+      if (this.live(epoch)) {
+        this.fail(error, asked, undefined, () => void this.openSettings(screen));
+      }
       return false;
     } finally {
       done();
@@ -1020,11 +1027,11 @@ export class TvStore {
           result: 'completed',
           reason: null,
         });
-        this.showNotice('info', describeCleanup(result));
+        this.showNotice('info', $localize`:@@tv.cleanup.done:TV limpa.`);
       }
       return true;
     } catch (error) {
-      if (this.live(epoch)) this.fail(error, asked, 'cleanup');
+      if (this.live(epoch)) this.fail(error, asked, 'cleanup', () => void this.cleanup());
       return false;
     } finally {
       done();
@@ -1057,13 +1064,18 @@ export class TvStore {
         return false;
       }
       // Atualizar lista é o pedido da pessoa que faz a TV mostrar o aviso: aceitar lá é o próximo passo.
-      const unconfirmed = () => this.showNotice('error', adbNoPromptMessage());
+      const unconfirmed = () =>
+        this.help.open({
+          kind: 'unknown',
+          detail: adbNoPromptMessage(),
+          retry: () => void this.refreshShortcuts(),
+        });
       if (
         describeFailure(error).kind !== 'adb-permission' ||
         !this.adbPermission.prompted(unconfirmed)
       ) {
         this.adbPermission.disarm();
-        this.fail(error, asked);
+        this.fail(error, asked, undefined, () => void this.refreshShortcuts());
       }
       return false;
     } finally {
@@ -1091,7 +1103,7 @@ export class TvStore {
     this.begin();
     if (!this.access.editShortcuts()) return false;
     if (this.link() !== 'ok' || this.account === null || this.listFirst()) {
-      this.showNotice('error', this.blockedText());
+      this.blocked(() => void this.reorder(ids));
       return false;
     }
     const current = this._shortcuts();
@@ -1117,7 +1129,7 @@ export class TvStore {
     const epoch = this.begin();
     if (!this.access.editShortcuts()) return false;
     if (this.link() !== 'ok' || this.account === null || this.listFirst()) {
-      this.showNotice('error', this.blockedText());
+      this.blocked(() => void this.updateShortcut(id, change));
       return false;
     }
     const done = this.slow.begin('tv');
@@ -1130,7 +1142,9 @@ export class TvStore {
       );
       return true;
     } catch (error) {
-      if (this.live(epoch)) this.fail(error, asked);
+      if (this.live(epoch)) {
+        this.fail(error, asked, undefined, () => void this.updateShortcut(id, change));
+      }
       return false;
     } finally {
       done();
@@ -1182,12 +1196,12 @@ export class TvStore {
     const failure = describeFailure(error);
     const known =
       failure.kind === 'network' || failure.kind === 'session' || failure.kind === 'rate-limited';
-    this.showNotice(
-      'error',
-      known
+    this.help.open({
+      kind: failure.help,
+      detail: known
         ? failure.message
         : $localize`:@@tv.apps.reorder-failed:Não foi possível salvar a nova ordem. Ela voltou ao que era.`,
-    );
+    });
   }
 
   private async resyncShortcuts(): Promise<void> {
@@ -1468,16 +1482,27 @@ export class TvStore {
     }
   }
 
-  private fail(error: unknown, asked: number, context?: TvFailureContext): TvFailure {
+  /**
+   * A ação falhou: a folha de ajuda abre com a causa e o que fazer, e `retry` (quando quem chamou sabe repetir a ação)
+   * vira o botão "Tentar de Novo" dela. Nada de aviso passageiro de erro: o que a pessoa precisa é do conselho.
+   */
+  private fail(
+    error: unknown,
+    asked: number,
+    context?: TvFailureContext,
+    retry?: () => void,
+  ): TvFailure {
     const failure = describeFailure(error, context);
     this.absorb(failure, asked);
     this.telemetry.record({ kind: 'command-failure', module: 'tv', code: failure.kind });
     // Falta de permissão do ADB: a folha "Liberar na TV" abre (ou o aviso já está na TV) e o erro não se repete em cima;
-    // se a pessoa disse "Agora não", fica só o aviso curto.
+    // se a pessoa disse "Agora não", a folha de ajuda explica o que fazer.
     const handled =
       (failure.kind === 'adb-permission' && this.adbPermission.denied()) ||
       (failure.kind === 'adb-device-changed' && this.adbPermission.deviceChanged());
-    if (!handled) this.showNotice('error', failure.message);
+    if (!handled) {
+      this.help.open({ kind: failure.help, detail: failure.message, retry });
+    }
     return failure;
   }
 
@@ -1494,7 +1519,7 @@ export class TvStore {
     this.expiredWarned = true;
     this.showNotice(
       'error',
-      $localize`:@@tv.error.keys-expired:O PC atrasou e algumas teclas foram ignoradas.`,
+      $localize`:@@tv.error.keys-expired:Algumas teclas foram ignoradas.`,
     );
   }
 
@@ -1510,6 +1535,11 @@ export class TvStore {
       this.disabledReason() ??
       $localize`:@@tv.reason.app-starting:O UniOver está iniciando. Tente de novo em instantes.`
     );
+  }
+
+  /** A ação não saiu porque a TV não está pronta: a folha de ajuda diz o motivo, com o mesmo "Tentar de Novo". */
+  private blocked(retry?: () => void): void {
+    this.help.open({ kind: 'unknown', detail: this.blockedText(), retry });
   }
 
   private visible(): boolean {
@@ -1613,7 +1643,12 @@ export class TvStore {
 
 /** A conta não tem a permissão do comando (a tela não o oferece; isto cobre a troca de permissões com a tela aberta). */
 function forbidden(): TvFailure {
-  return { kind: 'forbidden', message: forbiddenMessage(), retryAfterSeconds: null };
+  return {
+    kind: 'forbidden',
+    message: forbiddenMessage(),
+    retryAfterSeconds: null,
+    help: 'forbidden',
+  };
 }
 
 /** As duas listas dizem o mesmo, atalho por atalho e na mesma ordem. */

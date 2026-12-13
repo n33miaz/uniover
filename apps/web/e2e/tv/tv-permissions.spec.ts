@@ -213,7 +213,7 @@ test.describe('(a) ver e controlar, sem desligar e sem Apps', () => {
     await expect(sheet).toHaveCount(0);
     await expect.poll(() => tv.count('/cleanup')).toBe(1);
     // O resultado chega como aviso da tela, já sem o menu.
-    await expect(page.getByText('Fechou 6 apps e liberou cerca de 380 MB.')).toBeVisible();
+    await expect(page.getByText('TV limpa.')).toBeVisible();
 
     // Só o que a permissão cobre saiu: ler, aquecer, avisar a presença (o toque no painel) e limpar. Nada recusado foi chamado.
     const paths = new Set(writes().map((request) => `${request.method} ${request.path}`));

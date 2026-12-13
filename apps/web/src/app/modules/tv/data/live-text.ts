@@ -151,7 +151,7 @@ export class LiveTextSync {
     try {
       failure = await this.options.sender.send(text);
     } catch {
-      failure = { kind: 'unknown', message: '', retryAfterSeconds: null };
+      failure = { kind: 'unknown', message: '', retryAfterSeconds: null, help: 'unknown' };
     }
     this.inFlight = false;
     if (failure === null) {

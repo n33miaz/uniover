@@ -7,10 +7,10 @@ import { TvPowerOffOutcome } from './tv-types';
 export function powerOffNotice(outcome: TvPowerOffOutcome): string {
   switch (outcome) {
     case 'off':
-      return $localize`:@@tv.power.off:TV desligada. Ela só volta com o controle original.`;
+      return $localize`:@@tv.power.off:TV desligada. Só o controle original a liga.`;
     case 'already_off':
-      return $localize`:@@tv.power.already-off:A TV já estava desligada. Nenhuma tecla foi enviada.`;
+      return $localize`:@@tv.power.already-off:A TV já estava desligada.`;
     case 'sent':
-      return $localize`:@@tv.power.sent:Pedido de desligar enviado. A TV só volta com o controle original.`;
+      return $localize`:@@tv.power.sent:Pedido enviado. Só o controle original a liga.`;
   }
 }

@@ -19,7 +19,7 @@ describe('LiveTextSync', () => {
   const failure = (
     kind: TvFailure['kind'],
     retryAfterSeconds: number | null = null,
-  ): TvFailure => ({ kind, message: kind, retryAfterSeconds });
+  ): TvFailure => ({ kind, message: kind, retryAfterSeconds, help: 'unknown' });
   const sentTexts = () => calls.map((call) => call.text);
   /** Deixa o envio (por padrão o mais recente) terminar. */
   const finish = async (result: TvFailure | null = null, index = calls.length - 1) => {
