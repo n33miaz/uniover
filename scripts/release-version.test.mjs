@@ -17,9 +17,11 @@ import {
   modulesForFile,
   prepare,
   readModules,
+  releaseFiles,
   releaseNotes,
   run,
   verify,
+  versionOnlyProblems,
 } from './release-version.mjs';
 
 const GIT = ['-c', 'user.name=teste', '-c', 'user.email=teste@exemplo.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
@@ -260,6 +262,56 @@ test('prepare patch sobe todos os arquivos e escreve a entrada só com feat, fix
     git(root, 'add', '-A');
     git(root, 'commit', '-q', '-m', 'chore: release 0.4.1');
     assert.match(verify(root), /0\.4\.1/);
+  }));
+
+test('releaseFiles lista exatamente os arquivos que prepare escreve (o gate do Deploy confia nessa lista)', () =>
+  withFixture('0.4.0', (root) => {
+    git(root, 'tag', 'v0.4.0');
+    commitFiles(root, 'feat(web): mostrar a versão', 'apps/web/src/main.ts');
+    prepare(root, 'patch', '2026-10-28');
+    const changed = git(root, 'diff', '--name-only').split('\n').sort();
+    assert.deepEqual([...releaseFiles()].sort(), changed);
+    assert.equal(run(['--files'], root), releaseFiles().join('\n'));
+  }));
+
+test('versionOnlyProblems aceita o que prepare escreve e recusa qualquer mudança além da versão', () =>
+  withFixture('0.4.0', (root) => {
+    git(root, 'tag', 'v0.4.0');
+    commitFiles(root, 'feat(web): mostrar a versão', 'apps/web/src/main.ts');
+    const before = Object.fromEntries(releaseFiles().map((path) => [path, read(root, path)]));
+    prepare(root, 'patch', '2026-10-28');
+    const changes = (edit = {}) =>
+      releaseFiles().map((path) => ({ path, before: before[path], after: edit[path]?.(read(root, path)) ?? read(root, path) }));
+    assert.deepEqual(versionOnlyProblems(changes()), []);
+
+    const dependency = (text) => text.replace('"scripts": {}', '"scripts": {},\n  "dependencies": { "x": "1.0.0" }');
+    assert.match(versionOnlyProblems(changes({ 'apps/web/package.json': dependency })).join('\n'), /apps\/web\/package\.json: mudou além da versão/);
+    const lockDependency = (text) => text.replace('"dependencies": {}', '"dependencies": { "x": "1.0.0" }');
+    assert.notDeepEqual(versionOnlyProblems(changes({ 'apps/web/package-lock.json': lockDependency })), []);
+    const otherPackage = (text) => text.replace('version = "9.9.9"', 'version = "9.9.10"');
+    assert.notDeepEqual(versionOnlyProblems(changes({ 'apps/agent/uv.lock': otherPackage })), []);
+    const property = (text) => text.replace('<Version>0.4.1</Version>', '<Version>$([System.IO.File]::ReadAllText(x))</Version>');
+    assert.match(versionOnlyProblems(changes({ 'apps/api/Directory.Build.props': property })).join('\n'), /não é SemVer/);
+    const otherVersion = (text) => text.replace('0.4.1', '0.4.2');
+    assert.match(versionOnlyProblems(changes({ 'apps/agent/pyproject.toml': otherVersion })).join('\n'), /divergem/);
+    const oldEntry = (text) => text.replace('* **web:** antigo', '* **web:** reescrito');
+    assert.match(versionOnlyProblems(changes({ 'CHANGELOG.md': oldEntry })).join('\n'), /CHANGELOG\.md/);
+    const extraModule = (text) => text.replace('{\n', '{\n  "extra": "1.0.0",\n');
+    assert.match(versionOnlyProblems(changes({ 'modules.json': extraModule })).join('\n'), /modules\.json/);
+    const script = (text) => `${text}echo\n`;
+    assert.match(versionOnlyProblems(changes({ VERSION: script })).join('\n'), /VERSION/);
+    assert.match(versionOnlyProblems([{ path: 'apps/web/src/main.ts', before: '', after: '' }]).join('\n'), /não é um arquivo/);
+  }));
+
+test('--version-only lê os textos dos arquivos e falha quando algo além da versão mudou', () =>
+  withFixture('0.4.0', (root) => {
+    put(root, 'old/package.json', read(root, 'apps/web/package.json'));
+    put(root, 'new/package.json', read(root, 'apps/web/package.json').replace('0.4.0', '0.4.1'));
+    const args = ['--version-only', 'apps/web/package.json', join(root, 'old/package.json'), join(root, 'new/package.json')];
+    assert.match(run(args, root), /Só a versão mudou em apps\/web\/package\.json/);
+    put(root, 'new/package.json', read(root, 'new/package.json').replace('"scripts": {}', '"scripts": { "x": "y" }'));
+    assert.throws(() => run(args, root), /mudou além da versão/);
+    assert.throws(() => run(['--version-only', 'VERSION'], root), /uso:/);
   }));
 
 test('prepare mantém o fim de linha CRLF do CHANGELOG', () =>

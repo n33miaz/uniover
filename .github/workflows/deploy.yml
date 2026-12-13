@@ -4,6 +4,16 @@ name: Deploy
 # - Só publica o merge de release: o push segue apenas quando o assunto do commit de head é exatamente
 #   `chore: release x.y.z` (job gate, regra em .github/scripts/release-gate.sh, testada no CI do PR). Os outros merges
 #   param no gate, com a execução verde, sem migrar nem notificar. O workflow_dispatch passa sempre pelo gate.
+# - O gate também exige a Nightly verde no código publicado: a execução mais recente da Nightly que TESTOU o commit (ou o
+#   pai, se o commit só mexe nos arquivos que `scripts/release-version.mjs --prepare` escreve) precisa ter terminado com
+#   sucesso. Em execuções agendadas, o head_sha é da develop, a branch padrão. O job `tested commit <sha>` identifica
+#   o commit testado.
+#   Execução sem esse job é não verificada (ADR 0031).
+#   Ausente, vermelha, cancelada ou em andamento, o gate falha e o notify avisa. Vale para push e workflow_dispatch;
+#   o ensaio do alerta não consulta a Nightly. Usa só o GITHUB_TOKEN.
+# - Antes de declarar a Nightly vermelha, o gate roda de novo os jobs com falha dela (NIGHTLY_RETRIES, padrão 1) e espera;
+#   só o job gate pode rodar execuções de novo. Verde na nova tentativa publica e fica registrada como flaky no resumo do
+#   job. Se desde o release anterior só mudaram docs, testes ou CI (NIGHTLY_SOFT_PATHS), a Nightly não verde vira aviso.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
 #   renomear coluna só em duas etapas, depois que nenhum código a usa.
@@ -63,27 +73,47 @@ env:
 
 jobs:
   # Primeiro job: o push só segue se o commit de head é um release (`chore: release x.y.z`); o workflow_dispatch segue
-  # sempre. Todo o resto depende dele pelo channel. A mensagem do commit entra por variável de ambiente, nunca
+  # sempre. Nos dois, a publicação só segue com a Nightly verde que testou o commit (ou o pai, quando o commit só muda a versão).
+  # Todo o resto depende dele pelo channel. A mensagem do commit entra por variável de ambiente, nunca
   # interpolada no script. Não decide versão: isso continua no job version, a segunda rede.
   gate:
     name: gate
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Acima da espera pela nova tentativa da Nightly (NIGHTLY_RERUN_WAIT, padrão 90 min).
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: write
     outputs:
       publish: ${{ steps.gate.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Conferir se o commit de head é um release
+          sparse-checkout: |
+            .github/scripts
+            scripts
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Check that the head commit is a release with a green Nightly
         id: gate
         env:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_MESSAGE: ${{ github.event.head_commit.message }}
           # Mesma triagem do grupo de concorrência: diz se este push entrou na fila da produção.
           PRODUCTION_QUEUE: "${{ startsWith(github.event.head_commit.message, 'chore: release ') }}"
-        run: bash .github/scripts/release-gate.sh
+          ALERT_DRILL: ${{ inputs.alert_drill }}
+          RELEASE_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          # Variáveis do repositório; vazias, valem os padrões do release-gate.sh.
+          NIGHTLY_RETRIES: ${{ vars.NIGHTLY_RETRIES }}
+          NIGHTLY_RERUN_WAIT: ${{ vars.NIGHTLY_RERUN_WAIT }}
+          NIGHTLY_SOFT_PATHS: ${{ vars.NIGHTLY_SOFT_PATHS }}
+        run: |
+          RELEASE_FILES="$(node scripts/release-version.mjs --files)"
+          export RELEASE_FILES
+          bash .github/scripts/release-gate.sh
 
   channel:
     name: channel
