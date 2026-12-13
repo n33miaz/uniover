@@ -139,13 +139,14 @@ test.describe('head por módulo no cliente', () => {
       const manifest = JSON.parse(
         readFileSync(join(publicDir, slug, 'manifest.webmanifest'), 'utf8'),
       ) as { scope: string; start_url: string };
-      const inScope = () => new URL(page.url()).pathname.startsWith(manifest.scope);
+      const inScope = () => new URL(page.url()).pathname.startsWith(`/${slug}/`);
 
       await page.goto(manifest.start_url);
       await expect(page).toHaveTitle(scopeOf(slug).name);
       // Depois de o roteador assentar (ele reescreve o endereço ao terminar a primeira navegação).
       await page.waitForLoadState('networkidle');
-      expect(new URL(page.url()).pathname).toBe(manifest.scope);
+      // A raiz do módulo com a barra final: o `start_url` aponta para ela (o escopo do app instalado é a origem toda).
+      expect(new URL(page.url()).pathname).toBe(`/${slug}/`);
 
       // O PC só tem cartão aberto com um PC ligado (a simulação dele fica no spec do PC).
       if (slug === 'pc') return;
@@ -154,7 +155,7 @@ test.describe('head por módulo no cliente', () => {
         /Bom dia|Boa tarde|Boa noite/,
       );
       const link = page.locator(`a.card-link[href^="/${slug}"]`);
-      await expect(link).toHaveAttribute('href', manifest.scope);
+      await expect(link).toHaveAttribute('href', `/${slug}/`);
       await link.click();
       await expect(page).toHaveTitle(scopeOf(slug).name);
       await expect.poll(inScope).toBe(true);
