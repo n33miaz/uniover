@@ -158,6 +158,28 @@ public partial class DeployWorkflowTests
         Job("migrate").Should().Contain("needs: version").And.Contain("needs.version.outputs.publish == 'true'");
     }
 
+    /// <summary>
+    /// "Re-run failed jobs" reuses the outputs of the version job from the first attempt, so the CI approval it holds can be
+    /// stale: a newer CI attempt on the same commit may have turned red. Each step that changes production asks again.
+    /// </summary>
+    [Theory]
+    [InlineData("migrate", "bash scripts/migrate-all.sh")]
+    [InlineData("deploy", "id: hook")]
+    public void TheContinuousCiGuard_IsCheckedAgainRightBeforeEachStepThatChangesProduction(string name, string marker)
+    {
+        var job = Job(name);
+
+        var target = job.IndexOf(marker, StringComparison.Ordinal);
+        target.Should().BeGreaterThan(0, $"the {name} job has the step that changes production");
+        var stepStart = job.LastIndexOf("\n      - ", target, StringComparison.Ordinal);
+        var previousStart = job.LastIndexOf("\n      - ", stepStart - 1, StringComparison.Ordinal);
+        previousStart.Should().BeGreaterThan(0, "a step must come right before it");
+        var previous = job[previousStart..stepStart];
+        previous.Should().Contain("bash .github/scripts/wait-for-ci.sh", "the CI approval is checked again right before production changes");
+        previous.Should().Contain(ContinuousOn, "release mode keeps its behaviour");
+        job.Should().Contain("actions: read", "the query reads the runs and jobs of ci.yml");
+    }
+
     [Fact]
     public void TheCiQuery_UsesTheActionsReadPermission_NotChecksRead()
     {
@@ -173,8 +195,8 @@ public partial class DeployWorkflowTests
         var notify = Job("notify");
 
         notify.Should().Contain("# alert-clearable:begin").And.Contain("# alert-clearable:end");
-        notify.Should().Contain("alert_clearable \"$(gh issue view \"$number\" --json body,comments", "o fechamento consulta a lista de jobs da issue");
-        notify.Should().Contain("\"${pairs[@]}\" \"gate:$GATE_RESULT\" \"channel:$CHANNEL_RESULT\"");
+        notify.Should().Contain("if ! issue=$(gh issue view \"$number\" --json author,body,comments); then", "a failed read keeps the alert open");
+        notify.Should().Contain("alert_can_close \"$number\" \"${pairs[@]}\" \"gate:$GATE_RESULT\" \"channel:$CHANNEL_RESULT\"");
     }
 
     [Fact]

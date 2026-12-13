@@ -6,8 +6,9 @@ name: Deploy
 #   param no gate, com a execução verde, sem migrar nem notificar. O workflow_dispatch passa sempre pelo gate.
 # - O modo vem da variável de repositório DEPLOY_MODE (padrão `release`, o comportamento acima). Em `continuous`,
 #   todo push na branch de produção publica a web e a API como pré-versão `X.Y.Z-dev.<número da execução>`: o job
-#   version espera o check ci-ok do commit terminar verde (.github/scripts/wait-for-ci.sh), as migrations continuam
-#   antes do código novo e a fila da produção é a mesma (nunca cancela). Release, launcher, manifesto assinado do
+#   version espera o check ci-ok do commit terminar verde (.github/scripts/wait-for-ci.sh), migrate e deploy o
+#   conferem de novo logo antes de mexer na produção (uma reexecução parcial reaproveita a saída de version), as
+#   migrations continuam antes do código novo e a fila da produção é a mesma (nunca cancela). Release, launcher, manifesto assinado do
 #   agente, publish e web-assets seguem exclusivos do commit de release (ou da execução manual com versão nova):
 #   a atualização dos agentes e o "latest" só mudam em releases.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
@@ -154,14 +155,16 @@ jobs:
           RELEASE_COMMIT: ${{ needs.gate.outputs.release_commit }}
           DEPLOY_MODE: ${{ vars.DEPLOY_MODE || 'release' }}
         run: |
+          # deploy-version:begin
           set -euo pipefail
           version=$(tr -d '[:space:]' < VERSION)
           if [ "$RELEASE_COMMIT" != true ] && [ "$DEPLOY_MODE" = continuous ]; then
-            if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-              echo "::error::VERSION '${version}' não é x.y.z: sem base para a pré-versão do deploy contínuo."
+            # Same validator as the release path (readVersion in scripts/release-version.mjs): plain SemVer, no leading zero.
+            if ! base=$(node --input-type=module -e 'import { readVersion } from "./scripts/release-version.mjs"; process.stdout.write(readVersion(process.cwd()));'); then
+              echo "::error::VERSION '${version}' não é SemVer x.y.z: sem base para a pré-versão do deploy contínuo."
               exit 1
             fi
-            dev_version="$version-dev.$GITHUB_RUN_NUMBER"
+            dev_version="$base-dev.$GITHUB_RUN_NUMBER"
             echo "::notice::deploy contínuo: este push publica como ${dev_version}."
             {
               echo "publish=true"
@@ -185,6 +188,7 @@ jobs:
               echo "kind=release"
             } >> "$GITHUB_OUTPUT"
           fi
+          # deploy-version:end
       - name: Conferir a versão da publicação
         if: steps.new.outputs.publish == 'true' && steps.new.outputs.kind == 'release'
         run: node scripts/release-version.mjs --verify
@@ -204,8 +208,12 @@ jobs:
     needs: version
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Continuous mode checks the CI again before migrating (up to 10 min): 20 min of work plus that wait.
+    timeout-minutes: 30
     environment: production
+    permissions:
+      contents: read
+      actions: read
     steps:
       # Antes de qualquer coisa que mexa no banco: sem o hook do Render o código novo não entra no ar, e migrar assim deixaria o
       # schema à frente da API. Os dois segredos moram no ambiente production, o mesmo deste job.
@@ -239,6 +247,14 @@ jobs:
       - name: Gerar os bundles de migration
         working-directory: apps/api
         run: bash scripts/build-bundles.sh
+      # "Re-run failed jobs" reuses the outputs of the version job, and with them its CI approval, even after a newer CI
+      # attempt on this commit turned red. So the step right before the database changes asks again (continuous mode only).
+      - name: Reconferir o ci-ok do commit antes de migrar (deploy contínuo)
+        if: (vars.DEPLOY_MODE || 'release') == 'continuous'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIMEOUT_MINUTES: 10
+        run: bash .github/scripts/wait-for-ci.sh
       - name: Aplicar as migrations (conexão direta, papel dono)
         working-directory: apps/api
         env:
@@ -397,11 +413,27 @@ jobs:
     name: deploy
     needs: migrate
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Continuous mode checks the CI again before the hook (up to 10 min): 30 min of work plus that wait.
+    timeout-minutes: 40
     environment: production
+    permissions:
+      contents: read
+      actions: read
     outputs:
       deployed: ${{ steps.hook.outputs.deployed }}
     steps:
+      # Same as in migrate: a re-run of this job alone must not publish a commit whose latest CI attempt is red.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: (vars.DEPLOY_MODE || 'release') == 'continuous'
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Reconferir o ci-ok do commit antes do hook (deploy contínuo)
+        if: (vars.DEPLOY_MODE || 'release') == 'continuous'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIMEOUT_MINUTES: 10
+        run: bash .github/scripts/wait-for-ci.sh
       - name: Disparar o deploy no Render
         id: hook
         env:
@@ -844,6 +876,24 @@ jobs:
               return 1
             fi
           }
+          # Reads the issue and decides. A failed read or an unreadable answer keeps the alert open (fail closed). Only the
+          # body and comments written by this workflow (github-actions) count as failure records: a person quoting an
+          # old record must not keep the issue open forever.
+          alert_can_close() {
+            local number="$1" issue text
+            shift
+            if ! issue=$(gh issue view "$number" --json author,body,comments); then
+              echo "A issue #$number segue aberta: a leitura dela falhou."
+              return 1
+            fi
+            if ! text=$(printf '%s' "$issue" | jq -er '
+                def workflow: (.author.login // "") | test("^(app/)?github-actions(\\[bot\\])?$");
+                [(select(workflow) | .body), (.comments[] | select(workflow) | .body)] | join("\n")'); then
+              echo "A issue #$number segue aberta: a resposta da leitura não é a esperada."
+              return 1
+            fi
+            alert_clearable "$text" "$@"
+          }
           # alert-clearable:end
           number=$(gh issue list --state open --limit 100 --json number,title \
             | jq -r --arg title "$title" --arg legacy "$legacy_title" 'map(select(.title == $title or .title == $legacy)) | first | .number // empty')
@@ -869,7 +919,7 @@ jobs:
               gh issue create --title "$title" --body "$body"
               echo "Issue aberta."
             fi
-          elif [ "$succeeded" -eq "$required" ] && [ -n "$number" ] && alert_clearable "$(gh issue view "$number" --json body,comments --jq '[.body, (.comments[].body)] | join("\n")')" "${pairs[@]}" "gate:$GATE_RESULT" "channel:$CHANNEL_RESULT"; then
+          elif [ "$succeeded" -eq "$required" ] && [ -n "$number" ] && alert_can_close "$number" "${pairs[@]}" "gate:$GATE_RESULT" "channel:$CHANNEL_RESULT"; then
             gh issue comment "$number" --body "Deploy of commit ${GITHUB_SHA:0:12}${version_note} succeeded. Run: $run_url"
             gh issue close "$number" --reason completed
             echo "Issue #$number fechada."
