@@ -137,3 +137,49 @@ button:disabled {
 .retry {
   align-self: flex-start;
 }
+/* Gestos: botão discreto e sempre à mão; o ponto some depois que a conta abre a folha uma vez. */
+.tips-open {
+  position: relative;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--a-ink2);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.tips-open:active {
+  transform: scale(0.96);
+}
+.tips-open svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tips-open.fresh::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--a-accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tips-open {
+    transition: none;
+  }
+}

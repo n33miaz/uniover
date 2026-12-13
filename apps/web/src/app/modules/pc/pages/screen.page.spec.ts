@@ -257,7 +257,7 @@ describe('Tela do PC (página)', () => {
     expect(tour()).not.toContain('Conectar o PC');
     expect(tour()).toContain('Ver a tela');
     next();
-    expect(tour()).toContain('Toque direto');
+    expect(tour()).toContain('Em Gestos');
     next();
     expect(tour()).toContain('aprovar este aparelho no PC');
     next();

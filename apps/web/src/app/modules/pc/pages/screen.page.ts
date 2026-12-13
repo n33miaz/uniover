@@ -42,9 +42,11 @@ import {
   parseViewerMessage,
   type ScreenViewerFrame,
 } from '../data/screen-viewer';
+import { SCREEN_TIPS_CONFIG, screenTips, screenTipsSeenKey } from '../data/screen-tips';
 import { ScreenInput } from '../input/screen-input';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcScreenControls } from '../ui/screen-controls';
+import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
 import { ScreenPageChrome } from './screen-page-chrome';
 import { ScreenPageNotices } from './screen-page-notices';
 import {
@@ -61,7 +63,7 @@ import {
  */
 @Component({
   selector: 'app-pc-screen-page',
-  imports: [QuickTour, PcLiveKeyboard, PcScreenControls],
+  imports: [QuickTour, PcLiveKeyboard, PcScreenControls, ScreenTipsSheet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Esc fecha a cobertura em CSS (o recuo do iPhone) e a que ficou só em CSS porque o navegador não entrou na tela cheia
   // dele, como ele mesmo faz quando entrou (o Safari não dá foco ao botão tocado).
@@ -228,6 +230,24 @@ import {
             Ver a tela
           </button>
         }
+        @if (tipsConfig.enabled) {
+          <!-- Os gestos ficam sempre à mão (o aviso do tour some com os dias); o ponto marca quem ainda não os viu. -->
+          <button
+            type="button"
+            class="tips-open"
+            [class.fresh]="tipsFresh()"
+            (pointerdown)="holdKeyboard()"
+            (click)="openTips()"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path [attr.d]="'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v5M12 8h.01'" />
+            </svg>
+            <span i18n="@@pc.screen.tips.open">Gestos</span>
+          </button>
+        }
+        @if (tipsOpen()) {
+          <app-pc-screen-tips-sheet [tips]="tips()" (closed)="tipsOpen.set(false)" />
+        }
         <!-- O mesmo campo do Mouse: o que se digita vai ao PC na hora e nada fica guardado. Aqui não há eco: o texto aparece na
            própria imagem do PC. -->
         <app-pc-live-keyboard
@@ -307,9 +327,20 @@ export class ScreenPage {
     this.direct.pcSessionId() !== null
       ? $localize`:@@pc.screen.tour.open-connected:Seu computador já está conectado. Toque em Ver a tela para abrir a imagem dele; na primeira vez, o PC pode pedir que você aprove este aparelho.`
       : $localize`:@@pc.screen.tour.open:Para conectar seu primeiro computador, use Conectar o PC. Com os dois aparelhos na mesma rede, abra a aba Tela e toque em Ver a tela.`,
-    $localize`:@@pc.screen.tour.touch:Quando os controles aparecerem, toque na imagem para interagir, usar o Teclado ou entrar em Tela cheia. Para mover o ponteiro como em um touchpad, toque em Toque direto.`,
+    $localize`:@@pc.screen.tour.touch:Com a imagem aberta, toque nela para clicar. Em Gestos você vê como arrastar, dar zoom e usar o botão direito.`,
     $localize`:@@pc.screen.tour.permission:Cada conta e cada aparelho têm autorização própria: se o PC perguntar na tela dele, confirme lá. Se não abrir, o aviso abaixo indica se falta liberar a conta no servidor, aprovar este aparelho no PC ou desbloquear o Windows.`,
   ]);
+  protected readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
+  protected readonly tipsOpen = signal(false);
+  protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
+  /** Bumped when the sheet opens, so the dot reads the stored mark again. */
+  private readonly tipsSeenTick = signal(0);
+  protected readonly tipsFresh = computed(() => {
+    this.tipsSeenTick();
+    const account = this.accountId();
+    if (!this.tipsConfig.markUntilOpened || account === null) return false;
+    return this.readMark(screenTipsSeenKey(account)) === null;
+  });
   protected readonly retryingApproval = signal(false);
   protected readonly directBlock = computed<DirectOfferRefusal | null>(() => {
     const storeKind = this.store.notice()?.kind;
@@ -636,6 +667,30 @@ export class ScreenPage {
 
   protected toggleMode(): void {
     this.screenInput.toggleMode();
+  }
+
+  protected openTips(): void {
+    const account = this.accountId();
+    if (account !== null) {
+      try {
+        this.doc.defaultView?.localStorage.setItem(
+          screenTipsSeenKey(account),
+          String(Date.now()),
+        );
+      } catch {
+        // Sem armazenamento (modo privado cheio): o ponto volta na próxima visita, nada mais.
+      }
+    }
+    this.tipsSeenTick.update((tick) => tick + 1);
+    this.tipsOpen.set(true);
+  }
+
+  private readMark(key: string): string | null {
+    try {
+      return this.doc.defaultView?.localStorage.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   protected toggleScroll(): void {

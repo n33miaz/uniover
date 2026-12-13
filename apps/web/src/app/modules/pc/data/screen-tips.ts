@@ -1,0 +1,125 @@
+import { InjectionToken } from '@angular/core';
+
+/** The two ways the finger drives the PC on the screen ("Toque direto" and "Touchpad"). */
+export type ScreenTipsMode = 'direct' | 'pad';
+
+/** The drawing next to each tip (one SVG path set per gesture, see `ScreenTipsSheet`). */
+export type ScreenTipIcon =
+  | 'tap'
+  | 'double'
+  | 'hold'
+  | 'drag'
+  | 'pinch'
+  | 'scroll'
+  | 'move'
+  | 'keyboard'
+  | 'full';
+
+/** One line of the gestures sheet: what the finger does and what happens on the PC. */
+export interface ScreenTip {
+  readonly icon: ScreenTipIcon;
+  readonly gesture: string;
+  readonly result: string;
+}
+
+export interface ScreenTipsConfig {
+  /** Shows the "Gestos" button on the PC screen. */
+  readonly enabled: boolean;
+  /** Marks the button with a dot until this account opens the sheet once on this device. */
+  readonly markUntilOpened: boolean;
+}
+
+export const DEFAULT_SCREEN_TIPS: ScreenTipsConfig = { enabled: true, markUntilOpened: true };
+
+export const SCREEN_TIPS_CONFIG = new InjectionToken<ScreenTipsConfig>('SCREEN_TIPS_CONFIG', {
+  factory: () => DEFAULT_SCREEN_TIPS,
+});
+
+/** Per account: one account opening the sheet does not hide the dot for another one on the same phone. */
+export function screenTipsSeenKey(accountId: string): string {
+  return `uniover.pc.screen.tips.seen.${accountId}`;
+}
+
+const KEYBOARD_TIP: ScreenTip = {
+  icon: 'keyboard',
+  gesture: $localize`:@@pc.screen.tips.keyboard:Teclado`,
+  result: $localize`:@@pc.screen.tips.keyboard.result:Digite no PC`,
+};
+const FULL_TIP: ScreenTip = {
+  icon: 'full',
+  gesture: $localize`:@@pc.screen.tips.full:Tela cheia`,
+  result: $localize`:@@pc.screen.tips.full.result:Imagem maior, com o celular deitado`,
+};
+
+/** "Toque direto": the finger is the mouse where it touches (gestures read by `ScreenTouch`). */
+const DIRECT_TIPS: readonly ScreenTip[] = [
+  {
+    icon: 'tap',
+    gesture: $localize`:@@pc.screen.tips.tap:Um toque`,
+    result: $localize`:@@pc.screen.tips.tap.result:Clique`,
+  },
+  {
+    icon: 'double',
+    gesture: $localize`:@@pc.screen.tips.double:Dois toques`,
+    result: $localize`:@@pc.screen.tips.double.result:Clique duplo`,
+  },
+  {
+    icon: 'hold',
+    gesture: $localize`:@@pc.screen.tips.hold:Segurar parado`,
+    result: $localize`:@@pc.screen.tips.hold.result:Botão direito`,
+  },
+  {
+    icon: 'drag',
+    gesture: $localize`:@@pc.screen.tips.drag:Tocar, tocar de novo e arrastar`,
+    result: $localize`:@@pc.screen.tips.drag.result:Arrastar janelas e arquivos`,
+  },
+  {
+    icon: 'pinch',
+    gesture: $localize`:@@pc.screen.tips.pinch:Dois dedos`,
+    result: $localize`:@@pc.screen.tips.pinch.result:Zoom e mover a imagem`,
+  },
+  {
+    icon: 'scroll',
+    gesture: $localize`:@@pc.screen.tips.scroll:Rolar ligado e dois dedos`,
+    result: $localize`:@@pc.screen.tips.scroll.result:Rolar a página no PC`,
+  },
+  KEYBOARD_TIP,
+  FULL_TIP,
+];
+
+/** "Touchpad": the screen works like a laptop touchpad (gestures read by `PadGesture`). */
+const PAD_TIPS: readonly ScreenTip[] = [
+  {
+    icon: 'move',
+    gesture: $localize`:@@pc.screen.tips.pad.move:Arrastar um dedo`,
+    result: $localize`:@@pc.screen.tips.pad.move.result:Mover o ponteiro`,
+  },
+  {
+    icon: 'tap',
+    gesture: $localize`:@@pc.screen.tips.tap:Um toque`,
+    result: $localize`:@@pc.screen.tips.tap.result:Clique`,
+  },
+  {
+    icon: 'pinch',
+    gesture: $localize`:@@pc.screen.tips.pad.two:Toque com dois dedos`,
+    result: $localize`:@@pc.screen.tips.hold.result:Botão direito`,
+  },
+  {
+    icon: 'scroll',
+    gesture: $localize`:@@pc.screen.tips.pad.scroll:Dois dedos andando`,
+    result: $localize`:@@pc.screen.tips.scroll.result:Rolar a página no PC`,
+  },
+  {
+    icon: 'drag',
+    gesture: $localize`:@@pc.screen.tips.pad.hold:Segurar e mover`,
+    result: $localize`:@@pc.screen.tips.drag.result:Arrastar janelas e arquivos`,
+  },
+  KEYBOARD_TIP,
+  FULL_TIP,
+];
+
+/** The tips for the touch mode in use; without touch on the PC only the buttons apply. */
+export function screenTips(mode: ScreenTipsMode, touch: boolean): readonly ScreenTip[] {
+  if (!touch) return [KEYBOARD_TIP, FULL_TIP];
+  return mode === 'pad' ? PAD_TIPS : DIRECT_TIPS;
+}
