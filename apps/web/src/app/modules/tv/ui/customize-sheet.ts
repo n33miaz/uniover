@@ -17,7 +17,6 @@ import {
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
 import {
-  TV_NAME_MAX,
   TV_PAD_SPEEDS,
   TvButtonSize,
   TvPillLayout,
@@ -27,6 +26,7 @@ import {
 } from '../data/tv-prefs';
 import { TvRoundKeys } from '../data/tv-round-keys';
 import { SessionState } from '../../../core/session/session-state';
+import { MoreKeysPanel } from '../panels/more-keys-panel';
 import { leaveSheet } from './sheet-motion';
 
 interface Choice<T extends string> {
@@ -35,15 +35,15 @@ interface Choice<T extends string> {
 }
 
 /**
- * Folha "Personalizar": o apelido da TV, o tamanho dos botões, a disposição das pílulas de volume e canal, que grupos
- * de teclas aparecem, os botões extras da tela principal, a volta das sugestões de atalhos dispensadas, a vibração, as páginas do palco (teclado numérico e touchpad, desligadas de início e só deste aparelho), a página com
+ * Folha "Personalizar": o tamanho dos botões, a disposição das pílulas de volume e canal, que grupos
+ * de teclas aparecem, os botões extras da tela principal e os que não cabem nela (as teclas de "Mais botões", apertáveis aqui mesmo), a volta das sugestões de atalhos dispensadas, a vibração, as páginas do palco (teclado numérico e touchpad, desligadas de início e só deste aparelho), a página com
  * que o palco abre e a sensibilidade do touchpad (as duas últimas só com as páginas ligadas). Sobe de baixo como a de
- * desligar. Cada mudança vale na hora. O dono grava a base comum; a convidada guarda ajustes pessoais nesta TV.
+ * desligar. Cada mudança vale na hora. O apelido da TV não mora aqui: renomear é pelo seletor de TV. O dono grava a base comum; a convidada guarda ajustes pessoais nesta TV.
  * Por isso não há "Aplicar", só "Concluir".
  */
 @Component({
   selector: 'app-tv-customize-sheet',
-  imports: [InstallHintRow],
+  imports: [InstallHintRow, MoreKeysPanel],
   templateUrl: './customize-sheet.html',
   styleUrl: './customize-sheet.css',
 })
@@ -53,7 +53,6 @@ export class CustomizeSheet {
   protected readonly isGuest = inject(SessionState).isGuest;
   private readonly access = inject(TvAccess);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
-  private readonly nameField = viewChild.required<ElementRef<HTMLInputElement>>('nameField');
   private readonly doneButton = viewChild.required<ElementRef<HTMLButtonElement>>('done');
   private opener: Element | null = null;
 
@@ -63,13 +62,6 @@ export class CustomizeSheet {
   protected readonly canRestoreSuggestions = computed(
     () => this.access.editShortcuts() && this.prefs.dismissedSuggestions().length > 0,
   );
-
-  protected readonly nameMax = TV_NAME_MAX;
-  /**
-   * O campo nasce com o apelido de agora e depois só o teclado o muda: ligá-lo ao valor guardado (que é aparado)
-   * comeria o espaço digitado no fim, e "TV da sala" nunca passaria de "TVda".
-   */
-  protected readonly initialName = this.prefs.name();
 
   protected readonly sizes: readonly Choice<TvButtonSize>[] = [
     { value: 'compact', label: $localize`:@@tv.custom.size.compact:Compacto` },
@@ -129,10 +121,6 @@ export class CustomizeSheet {
     });
   }
 
-  protected setName(text: string): void {
-    this.prefs.set({ name: text });
-  }
-
   /** O extra está na tela principal agora (escolhido, ou posto pela grade para fechar a última fileira). */
   protected isShown(extra: TvExtraKey): boolean {
     return this.roundKeys.shown().includes(extra);
@@ -155,7 +143,6 @@ export class CustomizeSheet {
 
   protected restore(): void {
     this.prefs.reset();
-    this.nameField().nativeElement.value = this.prefs.name();
     // O botão acabou de ficar desligado (já está no padrão): o foco não pode se perder junto com ele.
     this.doneButton().nativeElement.focus();
   }

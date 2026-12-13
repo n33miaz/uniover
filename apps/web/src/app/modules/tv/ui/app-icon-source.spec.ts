@@ -4,7 +4,7 @@ import {
   fallbackGlyph,
   fallbackHue,
   iconSource,
-  samsungIconSource,
+  knownIconSource,
   systemAppGlyph,
 } from './app-icon-source';
 
@@ -33,19 +33,25 @@ describe('iconSource', () => {
   });
 });
 
-describe('samsungIconSource', () => {
+describe('knownIconSource', () => {
   it('uses a local branded asset for known Tizen aliases only', () => {
-    expect(samsungIconSource('samsung.app.id3201907018807')).toBe('/tv/app-icons/netflix.png');
-    expect(samsungIconSource('com.samsung.tv.tvPlusDeeplinker')).toBe(
+    expect(knownIconSource('samsung.app.id3201907018807')).toBe('/tv/app-icons/netflix.png');
+    expect(knownIconSource('com.samsung.tv.tvPlusDeeplinker')).toBe(
       '/tv/app-icons/samsung-tv-plus.svg',
     );
-    expect(samsungIconSource('samsung.app.iddesconhecido')).toBeNull();
+    expect(knownIconSource('samsung.app.iddesconhecido')).toBeNull();
+  });
+
+  it('has an asset for the common Roku channels, by their alias', () => {
+    expect(knownIconSource('roku.app.id12')).toBe('/tv/app-icons/netflix.png');
+    expect(knownIconSource('roku.app.id837')).toBe('/tv/app-icons/youtube.png');
+    expect(knownIconSource('roku.app.id999999')).toBeNull();
   });
 
   it("uses the app's own icon for the UniOver launcher, whose APK only has a vector icon", () => {
-    expect(samsungIconSource('br.uniover.launcher')).toBe('/icons/icon-192.png');
+    expect(knownIconSource('br.uniover.launcher')).toBe('/icons/icon-192.png');
     // Os apps de terceiros da Android TV não ganham imagem empacotada: vale o ícone da TV ou a reserva.
-    expect(samsungIconSource('com.netflix.ninja')).toBeNull();
+    expect(knownIconSource('com.netflix.ninja')).toBeNull();
   });
 });
 

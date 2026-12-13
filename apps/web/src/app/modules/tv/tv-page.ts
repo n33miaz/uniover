@@ -22,7 +22,6 @@ import { TvHelpGuides } from './data/tv-help-guides';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
 import { TvStore } from './data/tv-store';
-import { AppsPanel } from './panels/apps-panel';
 import { AdbPermissionNotice } from './ui/adb-permission';
 import { WakeNotice } from './ui/wake-notice';
 import { KeyboardPanel } from './panels/keyboard-panel';
@@ -37,7 +36,7 @@ import { TvSwitcher } from './ui/tv-switcher';
 import { PowerSheet, showsSleep } from './ui/power-sheet';
 import { PairSheet } from './ui/pair-sheet';
 import { TvPickRequest, TvSuggestionRequest } from './ui/shortcut-row';
-import { AppPicker } from './ui/app-picker';
+import { AppsModal } from './ui/apps-modal';
 import { TvShortcut, shortcutLabel } from './data/tv-types';
 import { PairingNotice } from './ui/pairing-notice';
 import { PcOffSeal } from './ui/pc-off-seal';
@@ -74,7 +73,7 @@ const TITLE_MEDIUM_MAX = 12;
   selector: 'app-tv-page',
   imports: [
     RouterLink,
-    AppPicker,
+    AppsModal,
     PcOffSeal,
     PairingNotice,
     TvToast,
@@ -96,7 +95,6 @@ const TITLE_MEDIUM_MAX = 12;
     TvSwitcher,
     TvAddFlow,
     SuggestionSheet,
-    AppsPanel,
     KeyboardPanel,
     MoreKeysPanel,
   ],
@@ -141,7 +139,6 @@ export class TvPage {
   private suggestionWantsPicker = false;
   /** O seletor de apps aberto (o atalho a trocar, ou nenhum, e o botão tocado), ou nada. */
   protected readonly picker = signal<TvPickRequest | null>(null);
-  protected readonly pickerTitle = $localize`:@@tv.picker.title:Escolher app`;
   /** Pedindo de novo o estado ao agente (o botão "Tentar de novo" fica ocupado até voltar). */
   protected readonly retrying = signal(false);
   /** O título que abriu Personalizar, para devolver o foco a ele (o Safari não foca botão ao toque). */

@@ -27,8 +27,8 @@ button {
 
 /*
  * O atalho é só o ícone do app: um azulejo QUADRADO da altura da fileira, igual para todos (a imagem que não é
- * quadrada é cortada pelos lados dentro dele, nunca o alarga). O ícone enche o azulejo por dentro da borda; a borda do
- * azulejo já o separa do fundo, então o fio do ícone some aqui.
+ * quadrada é cortada pelos lados dentro dele, nunca o alarga). O ícone enche o azulejo por dentro da borda; é esta borda
+ * do botão que separa todo app do fundo, sem que o azulejo do ícone desenhe um fio próprio (ver `app-icon.css`).
  */
 .shortcut {
   --chip-radius: 16px;
@@ -58,7 +58,6 @@ button {
 .shortcut app-tv-app-icon {
   --tile: calc(var(--tv-top) - 2px);
   --tile-radius: calc(var(--chip-radius) - 1px);
-  --tile-edge: transparent;
 }
 
 /*
@@ -70,14 +69,20 @@ button {
   border-style: dashed;
   border-color: var(--a-ink3);
 }
-.shortcut.suggestion app-tv-app-icon {
+/*
+ * O ícone esmaecido diz "ainda não é atalho"; o nome de quem não tem ícone fica em contraste cheio, porque é a única
+ * pista de qual app é (e um texto a 55% não passa em AA).
+ */
+.shortcut.suggestion app-tv-app-icon img,
+.shortcut.suggestion app-tv-app-icon .fallback:not(.named) {
   opacity: 0.55;
 }
+/* O sinal de mais fica no canto de cima, livre: embaixo o azulejo pode escrever o nome de um app sem ícone. */
 .shortcut.suggestion::after {
   content: '+';
   position: absolute;
+  top: 4px;
   right: 4px;
-  bottom: 4px;
   display: grid;
   place-items: center;
   width: 18px;

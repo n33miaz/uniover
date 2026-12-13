@@ -36,7 +36,8 @@ export interface TvPickRequest {
 /**
  * Fileira de cima do controle: os atalhos favoritos como azulejos quadrados, todos do mesmo tamanho, que abrem o app
  * (a faixa rola na horizontal quando passa da largura). Cada atalho é o ícone do app; o nome vai no nome acessível do
- * botão e na dica de quem passa o mouse. Sem nenhum atalho ativo, uma dica da altura de um azulejo diz onde fixá-los,
+ * botão e na dica de quem passa o mouse e, no azulejo de quem não tem ícone, escrito dentro do próprio azulejo (uma
+ * letra solta não diria qual app é). Sem nenhum atalho ativo, uma dica da altura de um azulejo diz onde fixá-los,
  * para o layout não saltar quando o primeiro chegar. Só apresenta: quem decide o que fazer com o toque é o controle,
  * e o painel Apps abre por um botão do cabeçalho.
  *
@@ -45,7 +46,8 @@ export interface TvPickRequest {
  * com folga (medida, nunca um número fixo). Cada sugestão tem cara de "ainda não é atalho" (borda tracejada, ícone
  * esmaecido e o sinal de mais) e toca para abrir um painel onde a pessoa confirma, escolhe outro app ou remove. Sem a
  * lista de apps, a faixa diz por que (computador sem ADB, TV sem permissão, TV desligada) e oferece o conserto. Com
- * atalhos e apps ainda fora do controle, quem edita ganha no fim da faixa um azulejo que abre o seletor de apps.
+ * atalhos à vista, quem edita ganha no fim da faixa um azulejo que abre o seletor de apps, onde fixa e tira apps da
+ * fileira — a escolha é a mesma dos atalhos (`enabled` na lista da TV, salva pela API e vista por todos os aparelhos).
  *
  * Quem não pode abrir apps (`launchable` falso) vê a mesma fileira, mas como figuras: sem botão, sem foco por azulejo,
  * sem realce ao passar o dedo ou o mouse, para nada ali prometer o que não faz. A faixa em si ganha o foco do teclado,
@@ -121,12 +123,17 @@ export class ShortcutRow {
       }) !== 'ready',
   );
 
-  /** O azulejo de escolher apps: só para quem edita, com atalhos à vista e algum app instalado ainda fora do controle. */
+  /**
+   * O azulejo de escolher apps: de quem edita os atalhos, com a lista da TV já lida e ao menos um app instalado. Não
+   * depende de haver app fora do controle: o seletor também tira apps da fileira, e a opção de mexer nela não pode
+   * desaparecer só porque todos os apps já estão lá. Só existe onde a fileira é de botões (`launchable`): sem poder abrir
+   * apps ela é só figura, e mexer nos atalhos fica no painel Apps.
+   */
   protected readonly canPick = computed(
     () =>
       this.canEdit() &&
-      this.shortcuts().length > 0 &&
-      (this.store.shortcuts() ?? []).some((item) => item.installed && !item.enabled),
+      this.launchable() &&
+      (this.store.shortcuts() ?? []).some((item) => item.installed),
   );
 
   constructor() {

@@ -11,8 +11,8 @@ export const FALLBACK_HUES = 6;
 /** Só PNG e WebP em `data:` (o que a API entrega); qualquer outra coisa, inclusive endereço de rede, fica de fora. */
 const PREFIXES = ['data:image/png;base64,', 'data:image/webp;base64,'] as const;
 
-/** Ícones oficiais (das lojas) dos apps Tizen mais comuns. Alguns firmwares Samsung não devolvem o EDEN de ícones. */
-const SAMSUNG_ICON_PATHS: Readonly<Record<string, string>> = {
+/** Ícones dos apps mais comuns. Alguns firmwares Samsung não devolvem o EDEN de ícones e o Roku só os dá pela rede da TV. */
+const KNOWN_ICON_PATHS: Readonly<Record<string, string>> = {
   'samsung.app.id111299001912': '/tv/app-icons/youtube.png',
   'samsung.app.id3201907018807': '/tv/app-icons/netflix.png',
   'samsung.app.id3201910019365': '/tv/app-icons/prime-video.png',
@@ -27,6 +27,17 @@ const SAMSUNG_ICON_PATHS: Readonly<Record<string, string>> = {
   'samsung.app.id3202203026841': '/tv/app-icons/twitch.png',
   'samsung.app.id3201608010191': '/tv/app-icons/deezer.png',
   'com.samsung.tv.tvPlusDeeplinker': '/tv/app-icons/samsung-tv-plus.svg',
+  // Roku: o canal tem o mesmo número em toda TV Roku (alias `roku.app.id<número>`).
+  'roku.app.id837': '/tv/app-icons/youtube.png',
+  'roku.app.id12': '/tv/app-icons/netflix.png',
+  'roku.app.id13': '/tv/app-icons/prime-video.png',
+  'roku.app.id291097': '/tv/app-icons/disney-plus.png',
+  'roku.app.id61322': '/tv/app-icons/max.png',
+  'roku.app.id22297': '/tv/app-icons/spotify.png',
+  'roku.app.id551012': '/tv/app-icons/apple-tv.png',
+  'roku.app.id74519': '/tv/app-icons/pluto-tv.png',
+  'roku.app.id31440': '/tv/app-icons/paramount-plus.png',
+  'roku.app.id50539': '/tv/app-icons/twitch.png',
   // O lançador do próprio UniOver na TV: o ícone dele é só vetor (adaptativo, sem PNG de reserva), e a marca é nossa.
   'br.uniover.launcher': '/icons/icon-192.png',
 };
@@ -39,9 +50,9 @@ export function iconSource(value: unknown): string | null {
     : null;
 }
 
-/** Imagem local para o alias Tizen quando a própria TV não forneceu uma imagem pelo contrato v2. */
-export function samsungIconSource(packageName: string): string | null {
-  return SAMSUNG_ICON_PATHS[packageName] ?? null;
+/** Imagem local de um app conhecido (Tizen, Roku ou Android TV) quando a própria TV não mandou o ícone. */
+export function knownIconSource(packageName: string): string | null {
+  return KNOWN_ICON_PATHS[packageName] ?? null;
 }
 
 /**

@@ -1,0 +1,245 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A caixa de busca com a lupa por dentro; o foco aparece no anel global (`:focus-visible`). */
+.search {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+.search > app-tv-icon {
+  position: absolute;
+  inset-inline-start: var(--space-3);
+  width: 20px;
+  height: 20px;
+  color: var(--a-ink3);
+  pointer-events: none;
+}
+.search input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 48px;
+  border: 1px solid var(--a-ink3);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font: inherit;
+}
+.clear,
+.icon-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--a-ink2);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.clear {
+  position: absolute;
+  inset-inline-end: 2px;
+}
+.icon-btn {
+  border: 1px solid var(--a-line);
+  background: var(--a-surface);
+}
+.icon-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.clear app-tv-icon,
+.icon-btn app-tv-icon {
+  width: 22px;
+  height: 22px;
+}
+.spin {
+  animation: apps-modal-spin 900ms linear infinite;
+}
+@keyframes apps-modal-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A linha é um cartão baixo: ícone, nome (duas linhas no máximo), setas e interruptor, todos com alvo de 44 px ou mais. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 60px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.row app-tv-app-icon {
+  --tile: 44px;
+}
+.row.off app-tv-app-icon {
+  opacity: 0.55;
+}
+.name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.row.off .name {
+  color: var(--a-ink2);
+}
+
+.moves {
+  display: flex;
+  flex: none;
+}
+.move {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--a-ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.move app-tv-icon {
+  width: 22px;
+  height: 22px;
+}
+.move:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .move:hover:not(:disabled) {
+    background: var(--a-surface-2);
+  }
+}
+.row .ui-switch {
+  flex: none;
+}
+
+.note {
+  margin: 0;
+  color: var(--a-ink2);
+}
+
+.store {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  border: 1px dashed var(--a-ink3);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--a-accent-ink);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.store app-tv-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-5) 0;
+  text-align: center;
+}
+.empty > app-tv-icon {
+  width: 40px;
+  height: 40px;
+  color: var(--a-ink3);
+}
+.empty-title {
+  margin: 0;
+  font-weight: 650;
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.loading .bar {
+  height: 48px;
+  border-radius: var(--radius);
+}
+.loading .line {
+  height: 60px;
+  border-radius: var(--radius);
+}
+
+.open {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.open[aria-disabled='true'] {
+  opacity: 0.5;
+}
+.open app-tv-app-icon {
+  --tile: 44px;
+}

@@ -21,12 +21,21 @@
     (error)="markFailed(uri)"
   />
 } @else {
+  <!--
+    O nome do app vai num `<span>` interno para caber em três linhas (o `line-clamp` exige a caixa própria) sem perder a
+    centralização do azulejo; a inicial, que é uma letra só, fica solta.
+  -->
   <span
     class="fallback"
-    [class]="hue()"
+    [class]="fallbackClass()"
     [style.--brand-tint]="brand()?.tint ?? null"
     [style.--brand-ink]="brand()?.ink ?? null"
     aria-hidden="true"
-    >{{ glyph() }}</span
   >
+    @if (showName()) {
+      <span class="label">{{ fallbackText() }}</span>
+    } @else {
+      {{ fallbackText() }}
+    }
+  </span>
 }
