@@ -100,7 +100,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     // Sem a folha da permissão, a folha de ajuda explica o que fazer.
     const help = page.getByRole('dialog', { name: 'Não Deu Certo' });
     await expect(help.getByRole('alert')).toHaveText(
-      'A TV ainda não liberou o UniOver. Toque em Atualizar lista.',
+      'A TV ainda não liberou o app. Toque em Atualizar lista.',
     );
     await expect(sheet(page)).toBeHidden();
     await help.getByRole('button', { name: 'Fechar' }).click();

@@ -77,11 +77,11 @@ const ADB_UNREACHABLE_CODES = new Set(['adb_unreachable', 'adb_unavailable', 'ad
 function powerOffFailedMessage(code: string | null): string | null {
   switch (code) {
     case 'power_off_unsafe':
-      return $localize`:@@tv.error.power-off-unsafe:Atualize a TV no app antes de desligar. Nada foi enviado.`;
+      return $localize`:@@tv.error.power-off-unsafe:Atualize a TV antes de desligar.`;
     case 'uncertain':
-      return $localize`:@@tv.error.power-off-uncertain:Não deu para confirmar se a TV desligou. Olhe a TV.`;
+      return $localize`:@@tv.error.power-off-uncertain:Veja se a TV desligou.`;
     case 'offline':
-      return $localize`:@@tv.error.power-off-offline:A TV não respondeu e nada foi enviado. Ela pode já estar desligada.`;
+      return $localize`:@@tv.error.power-off-offline:A TV não respondeu. Talvez já esteja desligada.`;
     case 'failed':
       return $localize`:@@tv.error.power-off-failed:Não deu para desligar a TV.`;
     default:
@@ -91,17 +91,17 @@ function powerOffFailedMessage(code: string | null): string | null {
 
 /** Texto curto da falta de permissão do ADB; Atualizar lista (no painel Apps) faz o mesmo pedido da folha "Liberar na TV". */
 export function adbPermissionMessage(): string {
-  return $localize`:@@tv.error.adb-unauthorized:A TV ainda não liberou o UniOver. Toque em Atualizar lista.`;
+  return $localize`:@@tv.error.adb-unauthorized:A TV ainda não liberou o app. Toque em Atualizar lista.`;
 }
 
 /** O pedido da pessoa voltou recusado, mas a TV não mostrou o aviso: nada a aceitar. */
 export function adbNoPromptMessage(): string {
-  return $localize`:@@tv.error.adb-no-prompt:A TV não mostrou o pedido. Tente de novo.`;
+  return $localize`:@@tv.error.adb-no-prompt:A TV não mostrou o aviso. Tente de novo.`;
 }
 
 /** Outro aparelho está no endereço onde a TV estava (o agente se recusa a falar com ele). */
 export function adbDeviceChangedMessage(): string {
-  return $localize`:@@tv.error.adb-device-changed:Outro aparelho respondeu no endereço da TV.`;
+  return $localize`:@@tv.error.adb-device-changed:Outro aparelho respondeu no lugar da TV.`;
 }
 
 /** O texto do comando que a TV recusou e a causa dele na folha de ajuda (a TV fora do ar pede outro conselho). */
@@ -115,37 +115,37 @@ function commandFailedMessage(
   }
   if (code === 'TV_UNREACHABLE') {
     return {
-      message: $localize`:@@tv.error.tv-unreachable:A TV não respondeu. Confira se ela está ligada e na rede.`,
+      message: $localize`:@@tv.error.tv-unreachable:A TV não respondeu. Veja se está ligada.`,
       help: 'tv-off',
     };
   }
   if (code !== null && ADB_UNREACHABLE_CODES.has(code)) {
     return {
-      message: $localize`:@@tv.error.adb-unreachable:A TV não respondeu. Veja se ela está ligada.`,
+      message: $localize`:@@tv.error.adb-unreachable:A TV não respondeu. Veja se está ligada.`,
       help: 'tv-off',
     };
   }
   if (code === 'adb_idle') {
     return {
-      message: $localize`:@@tv.error.adb-idle:A ligação com a TV estava em descanso. Toque de novo.`,
+      message: $localize`:@@tv.error.adb-idle:A TV estava em descanso. Toque de novo.`,
       help: 'timeout',
     };
   }
   if (code === 'adb_identity') {
     return {
-      message: $localize`:@@tv.error.adb-identity:Não deu para confirmar qual aparelho da rede é a TV. Toque em Atualizar lista.`,
+      message: $localize`:@@tv.error.adb-identity:Não deu para achar a TV. Toque em Atualizar lista.`,
       help: 'unknown',
     };
   }
   if (code === 'cleanup_report_missing') {
     return {
-      message: $localize`:@@tv.error.cleanup-report-missing:A TV recebeu o pedido, mas não confirmou o que foi limpo. Confira a TV.`,
+      message: $localize`:@@tv.error.cleanup-report-missing:Não deu para confirmar a limpeza. Confira a TV.`,
       help: 'unknown',
     };
   }
   // O código do agente não vai para a tela: ele não diz nada à pessoa (fica na telemetria).
   return {
-    message: $localize`:@@tv.error.command-failed:A TV não executou o comando.`,
+    message: $localize`:@@tv.error.command-failed:A TV não fez isso. Tente de novo.`,
     help: 'unknown',
   };
 }
@@ -155,7 +155,7 @@ function commandFailedMessage(
  * quando o administrador tirou a permissão há pouco (a tela ainda não soube) ou por um atalho antigo.
  */
 export function forbiddenMessage(): string {
-  return $localize`:@@tv.error.forbidden:Você não tem permissão para fazer isso na TV.`;
+  return $localize`:@@tv.error.forbidden:Você não pode fazer isso.`;
 }
 
 /**
@@ -199,7 +199,7 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
 
   switch (problem.status) {
     case 400:
-      return make('invalid', $localize`:@@tv.error.invalid:A TV não aceitou o pedido.`);
+      return make('invalid', $localize`:@@tv.error.invalid:A TV não aceitou. Tente de novo.`);
     case 401:
       return make(
         'session',
@@ -224,7 +224,7 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
       return problem.kind === 'cleanup-in-progress'
         ? make(
             'cleanup-busy',
-            $localize`:@@tv.error.cleanup-busy:Já há uma limpeza em andamento. Aguarde ela terminar.`,
+            $localize`:@@tv.error.cleanup-busy:A limpeza já está em andamento.`,
           )
         : make(
             'shortcut-disabled',
@@ -234,7 +234,7 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
       const seconds = problem.retryAfterSeconds;
       return make(
         'rate-limited',
-        $localize`:@@tv.error.rate-limited:Comandos demais em pouco tempo. Aguarde um pouco.`,
+        $localize`:@@tv.error.rate-limited:Toques demais. Espere um pouco.`,
         seconds,
         'rate-limited',
       );
@@ -258,20 +258,20 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
         : isStalled(error)
           ? make(
               'agent-reconnecting',
-              $localize`:@@tv.error.agent-stalled:O PC que controla a TV está lento e não respondeu.`,
+              $localize`:@@tv.error.agent-stalled:O PC não respondeu.`,
               null,
               'timeout',
             )
           : isReconnecting(error)
             ? make(
                 'agent-reconnecting',
-                $localize`:@@tv.error.agent-reconnecting:O PC que controla a TV está reconectando.`,
+                $localize`:@@tv.error.agent-reconnecting:O PC está reconectando.`,
                 null,
                 'timeout',
               )
             : make(
                 'agent-offline',
-                $localize`:@@tv.error.agent-offline:O computador que controla a TV está desligado ou sem internet.`,
+                $localize`:@@tv.error.agent-offline:O PC está desligado ou sem internet.`,
                 null,
                 'pc-off',
               );
@@ -279,9 +279,9 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
       return make(
         'timeout',
         context === 'cleanup'
-          ? $localize`:@@tv.error.cleanup-timeout:A limpeza demorou e a TV pode ter terminado. Confira a TV.`
+          ? $localize`:@@tv.error.cleanup-timeout:A limpeza demorou. Confira a TV.`
           : context === 'power-off'
-            ? $localize`:@@tv.error.power-off-timeout:O desligamento demorou e a TV pode ter desligado. Olhe a TV.`
+            ? $localize`:@@tv.error.power-off-timeout:O desligamento demorou. Veja se a TV desligou.`
             : $localize`:@@tv.error.timeout:A TV não respondeu a tempo.`,
         null,
         'timeout',

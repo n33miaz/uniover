@@ -39,7 +39,7 @@ describe('FAILURE_HELP', () => {
     });
     expect(FAILURE_HELP['pc-off']).toEqual({
       title: 'PC Desligado',
-      message: 'O computador está desligado ou sem internet.',
+      message: 'O PC está desligado ou sem internet.',
       fix: 'Ligue o PC e espere ele conectar.',
     });
     expect(FAILURE_HELP['tv-off']).toEqual({
@@ -49,12 +49,12 @@ describe('FAILURE_HELP', () => {
     });
     expect(FAILURE_HELP.timeout).toEqual({
       title: 'Sem Resposta',
-      message: 'O pedido não voltou a tempo.',
+      message: 'A TV ou o PC não respondeu a tempo.',
       fix: 'Espere alguns segundos.',
     });
     expect(FAILURE_HELP.unknown).toEqual({
       title: 'Não Deu Certo',
-      message: 'O pedido não foi concluído.',
+      message: 'Não deu certo.',
       fix: 'Tente de novo daqui a pouco.',
     });
   });

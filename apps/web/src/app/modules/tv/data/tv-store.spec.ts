@@ -778,7 +778,7 @@ describe('TvStore', () => {
       await started();
       api.sendKey.mockRejectedValueOnce(problem(429, 'rate-limited', { 'Retry-After': '9' }));
       await store.sendKey('OK');
-      expect(help()?.help.message).toBe('Comandos demais em pouco tempo. Aguarde um pouco.');
+      expect(help()?.help.message).toBe('Toques demais. Espere um pouco.');
     });
 
     it('502 shows the message of the agent code', async () => {
@@ -792,7 +792,7 @@ describe('TvStore', () => {
       await store.sendKey('OK');
       expect(help()?.help.title).toBe('TV Fora do Ar');
       expect(help()?.help.message).toBe(
-        'A TV não respondeu. Confira se ela está ligada e na rede.',
+        'A TV não respondeu. Veja se está ligada.',
       );
     });
 
@@ -1516,7 +1516,7 @@ describe('TvStore', () => {
         expect(store.safePowerOff()).toBe(true);
         await expect(store.powerOff()).resolves.toBeNull();
         expect(api.powerOff).toHaveBeenCalledWith(true);
-        expect(store.notice()?.text).toBe('TV desligada. Só o controle original a liga.');
+        expect(store.notice()?.text).toBe('TV desligada. Só o controle original liga a TV.');
       });
 
       it('tells the TV was already off instead of calling it an error', async () => {
@@ -1541,7 +1541,7 @@ describe('TvStore', () => {
         await started();
         const failure = await store.powerOff();
         expect(failure?.kind).toBe('command-failed');
-        expect(failure?.message).toBe('Não deu para confirmar se a TV desligou. Olhe a TV.');
+        expect(failure?.message).toBe('Veja se a TV desligou.');
         await vi.advanceTimersByTimeAsync(10_000);
         expect(api.powerOff).toHaveBeenCalledTimes(1);
       });
@@ -1552,7 +1552,7 @@ describe('TvStore', () => {
         expect(store.safePowerOff()).toBe(false);
         await expect(store.powerOff()).resolves.toBeNull();
         expect(api.powerOff).toHaveBeenCalledWith(false);
-        expect(store.notice()?.text).toContain('Pedido enviado');
+        expect(store.notice()?.text).toContain('A TV deve desligar');
       });
 
       it('without the list of TVs it also keeps the request of before', async () => {
@@ -1726,21 +1726,21 @@ describe('TvStore', () => {
       );
       await expect(store.cleanup()).resolves.toBe(false);
       expect(help()?.help.title).toBe('TV Fora do Ar');
-      expect(help()?.help.message).toBe('A TV não respondeu. Veja se ela está ligada.');
+      expect(help()?.help.message).toBe('A TV não respondeu. Veja se está ligada.');
 
       api.cleanup.mockRejectedValueOnce(problem(504, 'agent-timeout'));
       await store.cleanup();
       expect(help()?.help.message).toBe(
-        'A limpeza demorou e a TV pode ter terminado. Confira a TV.',
+        'A limpeza demorou. Confira a TV.',
       );
 
       api.cleanup.mockRejectedValueOnce(problem(409, 'cleanup-in-progress'));
       await store.cleanup();
-      expect(help()?.help.message).toBe('Já há uma limpeza em andamento. Aguarde ela terminar.');
+      expect(help()?.help.message).toBe('A limpeza já está em andamento.');
 
       api.cleanup.mockRejectedValueOnce(problem(429, 'rate-limited', { 'Retry-After': '4' }));
       await store.cleanup();
-      expect(help()?.help.message).toBe('Comandos demais em pouco tempo. Aguarde um pouco.');
+      expect(help()?.help.message).toBe('Toques demais. Espere um pouco.');
 
       expect(api.cleanup).toHaveBeenCalledTimes(4);
       expect(store.cleaning()).toBe(false);
@@ -1752,7 +1752,7 @@ describe('TvStore', () => {
       await store.cleanup();
       expect(help()?.help.title).toBe('PC Desligado');
       expect(help()?.help.message).toBe(
-        'O computador que controla a TV está desligado ou sem internet.',
+        'O PC está desligado ou sem internet.',
       );
       expect(store.state()?.agentOnline).toBe(false);
       expect(store.canSend()).toBe(false);
@@ -1915,7 +1915,7 @@ describe('TvStore', () => {
       // Depois de "Agora não": só o aviso curto, e a folha não volta.
       expect(permission.sheetOpen()).toBe(false);
       expect(help()?.help.message).toBe(
-        'A TV ainda não liberou o UniOver. Toque em Atualizar lista.',
+        'A TV ainda não liberou o app. Toque em Atualizar lista.',
       );
     });
 
@@ -1968,7 +1968,7 @@ describe('TvStore', () => {
       });
       await store.refreshShortcuts();
       await vi.advanceTimersByTimeAsync(3000);
-      expect(help()?.help.message).toBe('A TV não mostrou o pedido. Tente de novo.');
+      expect(help()?.help.message).toBe('A TV não mostrou o aviso. Tente de novo.');
       lookup.mockRestore();
     });
 
@@ -1996,7 +1996,7 @@ describe('TvStore', () => {
       api.launch.mockRejectedValueOnce(unauthorized());
       await store.launch(shortcut(1));
       expect(help()?.help.message).toBe(
-        'A TV ainda não liberou o UniOver. Toque em Atualizar lista.',
+        'A TV ainda não liberou o app. Toque em Atualizar lista.',
       );
       api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
       await store.refreshShortcuts();
@@ -2088,7 +2088,7 @@ describe('TvStore', () => {
       for (const [error, title, text] of [
         [problem(0), 'Sem Internet', 'Sem conexão com o servidor.'],
         [problem(401), 'Sessão Expirada', 'Sua sessão acabou. Entre de novo.'],
-        [problem(429), 'Muitos Pedidos', 'Comandos demais em pouco tempo. Aguarde um pouco.'],
+        [problem(429), 'Muitos Pedidos', 'Toques demais. Espere um pouco.'],
       ] as const) {
         api.reorderShortcuts.mockRejectedValueOnce(error);
         await expect(store.reorder(['s2', 's1', 's3'])).resolves.toBe(false);
@@ -2312,7 +2312,7 @@ describe('TvStore', () => {
 
       const power = await store.powerOff();
       expect(power?.kind).toBe('forbidden');
-      expect(power?.message).toBe('Você não tem permissão para fazer isso na TV.');
+      expect(power?.message).toBe('Você não pode fazer isso.');
       await expect(store.launch(shortcut(1))).resolves.toBe(false);
       await expect(store.refreshShortcuts()).resolves.toBe(false);
       await expect(store.renameShortcut('s1', 'Novo')).resolves.toBe(false);
@@ -2920,7 +2920,7 @@ describe('TvStore', () => {
         }),
       );
       await expect(store.sendKey('OK')).resolves.toBe(false);
-      expect(help()?.help.message).toBe('O PC que controla a TV está reconectando.');
+      expect(help()?.help.message).toBe('O PC está reconectando.');
       expect(store.status()).toBe('hot');
       expect(store.canSend()).toBe(true);
       expect(store.pcOff()).toBe(false);

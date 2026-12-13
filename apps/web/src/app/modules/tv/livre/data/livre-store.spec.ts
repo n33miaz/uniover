@@ -205,7 +205,7 @@ describe('TvLivreStore', () => {
       );
       await open();
       expect(store.view()).toBeNull();
-      expect(store.loadFailure()).toContain('computador que controla a TV');
+      expect(store.loadFailure()).toContain('O PC está desligado');
       await store.load();
       expect(store.loadFailure()).toBeNull();
       expect(store.view()).not.toBeNull();

@@ -20,7 +20,7 @@ describe('describeFailure', () => {
   it('maps 503 agent-offline to "computador desligado"', () => {
     const failure = describeFailure(http(503, 'agent-offline'));
     expect(failure.kind).toBe('agent-offline');
-    expect(failure.message).toBe('O computador que controla a TV está desligado ou sem internet.');
+    expect(failure.message).toBe('O PC está desligado ou sem internet.');
     expect(failure.help).toBe('pc-off');
   });
 
@@ -40,42 +40,42 @@ describe('describeFailure', () => {
   it('maps 502 to the message of the agent code', () => {
     const unreachable = http(502, 'command-failed', { agentError: 'TV_UNREACHABLE' });
     expect(describeFailure(unreachable).message).toBe(
-      'A TV não respondeu. Confira se ela está ligada e na rede.',
+      'A TV não respondeu. Veja se está ligada.',
     );
     // O código do agente não vai para a tela: ele não diz nada à pessoa.
     const other = http(502, 'command-failed', { agentError: 'OUTRO_ERRO' });
-    expect(describeFailure(other).message).toBe('A TV não executou o comando.');
+    expect(describeFailure(other).message).toBe('A TV não fez isso. Tente de novo.');
     expect(describeFailure(other).message).not.toContain('OUTRO_ERRO');
     expect(describeFailure(http(502, 'command-failed')).message).toBe(
-      'A TV não executou o comando.',
+      'A TV não fez isso. Tente de novo.',
     );
   });
 
   it('gives the codes of the safe power off their own message, and only for that request', () => {
     const unsafe = http(502, 'command-failed', { agentError: 'power_off_unsafe' });
     expect(describeFailure(unsafe, 'power-off').message).toBe(
-      'Atualize a TV no app antes de desligar. Nada foi enviado.',
+      'Atualize a TV antes de desligar.',
     );
     const uncertain = http(502, 'command-failed', { agentError: 'uncertain' });
     expect(describeFailure(uncertain, 'power-off').message).toBe(
-      'Não deu para confirmar se a TV desligou. Olhe a TV.',
+      'Veja se a TV desligou.',
     );
     const offline = http(502, 'command-failed', { agentError: 'offline' });
     expect(describeFailure(offline, 'power-off').message).toBe(
-      'A TV não respondeu e nada foi enviado. Ela pode já estar desligada.',
+      'A TV não respondeu. Talvez já esteja desligada.',
     );
     expect(describeFailure(offline, 'power-off').help).toBe('tv-off');
     const failed = http(502, 'command-failed', { agentError: 'failed' });
     expect(describeFailure(failed, 'power-off').message).toBe('Não deu para desligar a TV.');
     // Sem o contexto, são códigos desconhecidos como quaisquer outros.
-    expect(describeFailure(uncertain).message).toBe('A TV não executou o comando.');
-    expect(describeFailure(offline).message).toBe('A TV não executou o comando.');
+    expect(describeFailure(uncertain).message).toBe('A TV não fez isso. Tente de novo.');
+    expect(describeFailure(offline).message).toBe('A TV não fez isso. Tente de novo.');
   });
 
   it('a timeout of the safe power off warns that the TV may have turned off', () => {
     const failure = describeFailure(http(504, 'agent-timeout'), 'power-off');
     expect(failure.kind).toBe('timeout');
-    expect(failure.message).toBe('O desligamento demorou e a TV pode ter desligado. Olhe a TV.');
+    expect(failure.message).toBe('O desligamento demorou. Veja se a TV desligou.');
     expect(describeFailure(http(504, 'agent-timeout')).message).toBe('A TV não respondeu a tempo.');
   });
 
@@ -83,7 +83,7 @@ describe('describeFailure', () => {
     for (const code of ['adb_unreachable', 'adb_unavailable', 'adb_timeout']) {
       const failure = describeFailure(http(502, 'command-failed', { agentError: code }));
       expect(failure.kind).toBe('command-failed');
-      expect(failure.message).toBe('A TV não respondeu. Veja se ela está ligada.');
+      expect(failure.message).toBe('A TV não respondeu. Veja se está ligada.');
       expect(failure.help).toBe('tv-off');
     }
     const unauthorized = describeFailure(
@@ -92,40 +92,40 @@ describe('describeFailure', () => {
     // Falta de permissão não é "comando falhou": a tela abre a folha que pede a permissão.
     expect(unauthorized.kind).toBe('adb-permission');
     expect(unauthorized.message).toBe(
-      'A TV ainda não liberou o UniOver. Toque em Atualizar lista.',
+      'A TV ainda não liberou o app. Toque em Atualizar lista.',
     );
     const swapped = describeFailure(
       http(502, 'command-failed', { agentError: 'adb_device_changed' }),
     );
     expect(swapped.kind).toBe('adb-device-changed');
-    expect(swapped.message).toBe('Outro aparelho respondeu no endereço da TV.');
+    expect(swapped.message).toBe('Outro aparelho respondeu no lugar da TV.');
     const idle = describeFailure(http(502, 'command-failed', { agentError: 'adb_idle' }));
-    expect(idle.message).toBe('A ligação com a TV estava em descanso. Toque de novo.');
+    expect(idle.message).toBe('A TV estava em descanso. Toque de novo.');
     expect(idle.message).not.toContain('ainda não deu a permissão');
     const identity = describeFailure(http(502, 'command-failed', { agentError: 'adb_identity' }));
     expect(identity.message).toBe(
-      'Não deu para confirmar qual aparelho da rede é a TV. Toque em Atualizar lista.',
+      'Não deu para achar a TV. Toque em Atualizar lista.',
     );
     expect(identity.message).not.toContain('estava em descanso');
     const missing = describeFailure(
       http(502, 'command-failed', { agentError: 'cleanup_report_missing' }),
     );
     expect(missing.message).toBe(
-      'A TV recebeu o pedido, mas não confirmou o que foi limpo. Confira a TV.',
+      'Não deu para confirmar a limpeza. Confira a TV.',
     );
   });
 
   it('a timeout while cleaning admits the TV may have finished', () => {
     const failure = describeFailure(http(504, 'agent-timeout'), 'cleanup');
     expect(failure.kind).toBe('timeout');
-    expect(failure.message).toBe('A limpeza demorou e a TV pode ter terminado. Confira a TV.');
+    expect(failure.message).toBe('A limpeza demorou. Confira a TV.');
     expect(describeFailure(http(504, 'agent-timeout')).message).toBe('A TV não respondeu a tempo.');
   });
 
   it('tells a cleanup already running (409) from an app that left the TV (409)', () => {
     const busy = describeFailure(http(409, 'cleanup-in-progress'));
     expect(busy.kind).toBe('cleanup-busy');
-    expect(busy.message).toBe('Já há uma limpeza em andamento. Aguarde ela terminar.');
+    expect(busy.message).toBe('A limpeza já está em andamento.');
     expect(describeFailure(http(409, 'shortcut-disabled')).kind).toBe('shortcut-disabled');
   });
 
@@ -139,18 +139,18 @@ describe('describeFailure', () => {
     const withWait = describeFailure(http(429, 'rate-limited', {}, { 'Retry-After': '7' }));
     expect(withWait.kind).toBe('rate-limited');
     // O número não entra no texto do aviso: ele só decide por quanto tempo a tela espera.
-    expect(withWait.message).toBe('Comandos demais em pouco tempo. Aguarde um pouco.');
+    expect(withWait.message).toBe('Toques demais. Espere um pouco.');
     expect(withWait.message).not.toContain('7');
     expect(withWait.retryAfterSeconds).toBe(7);
     const without = describeFailure(http(429, 'rate-limited'));
-    expect(without.message).toBe('Comandos demais em pouco tempo. Aguarde um pouco.');
+    expect(without.message).toBe('Toques demais. Espere um pouco.');
     expect(without.retryAfterSeconds).toBeNull();
   });
 
   it('says plainly that the account lacks the permission (403), not that the TV failed', () => {
     const failure = describeFailure(http(403, 'forbidden'));
     expect(failure.kind).toBe('forbidden');
-    expect(failure.message).toBe('Você não tem permissão para fazer isso na TV.');
+    expect(failure.message).toBe('Você não pode fazer isso.');
     expect(failure.help).toBe('forbidden');
   });
 
@@ -179,7 +179,7 @@ describe('describeFailure while the PC is reconnecting', () => {
   it('says the PC is reconnecting instead of claiming it is off', () => {
     const failure = describeFailure(http(503, 'agent-offline', { reconnecting: true }));
     expect(failure.kind).toBe('agent-reconnecting');
-    expect(failure.message).toBe('O PC que controla a TV está reconectando.');
+    expect(failure.message).toBe('O PC está reconectando.');
     expect(failure.help).toBe('timeout');
   });
 
@@ -188,7 +188,7 @@ describe('describeFailure while the PC is reconnecting', () => {
       http(503, 'agent-offline', { reconnecting: true, stalled: true }),
     );
     expect(failure.kind).toBe('agent-reconnecting');
-    expect(failure.message).toBe('O PC que controla a TV está lento e não respondeu.');
+    expect(failure.message).toBe('O PC não respondeu.');
     expect(failure.help).toBe('timeout');
   });
 });

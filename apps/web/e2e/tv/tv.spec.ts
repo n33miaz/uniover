@@ -1269,7 +1269,7 @@ test.describe('erros de comando', () => {
     await button(page, 'OK').click();
     const help = helpSheet(page, 'PC Desligado');
     await expect(help.getByRole('alert')).toHaveText(
-      'O computador que controla a TV está desligado ou sem internet.',
+      'O PC está desligado ou sem internet.',
     );
     await expect(help.getByText('Ligue o PC e espere ele conectar.')).toBeVisible();
     await closeHelp(page, 'PC Desligado');
@@ -1289,7 +1289,7 @@ test.describe('erros de comando', () => {
     };
     await button(page, 'Voltar').click();
     await expect(helpSheet(page, 'TV Fora do Ar').getByRole('alert')).toHaveText(
-      'A TV não respondeu. Confira se ela está ligada e na rede.',
+      'A TV não respondeu. Veja se está ligada.',
     );
     await closeHelp(page, 'TV Fora do Ar');
 
@@ -1300,7 +1300,7 @@ test.describe('erros de comando', () => {
     };
     await button(page, 'Voltar').click();
     await expect(helpSheet(page, 'Muitos Pedidos').getByRole('alert')).toHaveText(
-      'Comandos demais em pouco tempo. Aguarde um pouco.',
+      'Toques demais. Espere um pouco.',
     );
     await closeHelp(page, 'Muitos Pedidos');
     expect(tv.keysSent()).toEqual(['BACK', 'BACK']);
@@ -1343,7 +1343,7 @@ test.describe('desligar', () => {
     await button(page, 'Desligar a TV').click();
     await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheet).toHaveCount(0);
-    await expect(page.getByText('Pedido enviado. Só o controle original a liga.')).toBeVisible();
+    await expect(page.getByText('A TV deve desligar. Só o controle original a liga.')).toBeVisible();
     expect(tv.count('/power/off')).toBe(1);
     expect(tv.keysSent()).not.toContain('POWER');
     expect(identity.requests.some((r) => r.path.startsWith('/step-up'))).toBe(false);
@@ -1407,7 +1407,7 @@ test.describe('desligar com leitura', () => {
     await expectNoSeriousViolations(page);
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheetOf(page)).toHaveCount(0);
-    await expect(page.getByText('TV desligada. Só o controle original a liga.')).toBeVisible();
+    await expect(page.getByText('TV desligada. Só o controle original liga a TV.')).toBeVisible();
     expect(tv.powerOffModes()).toEqual(['safe']);
     expect(tv.keysSent()).not.toContain('POWER');
   });
@@ -1435,7 +1435,7 @@ test.describe('desligar com leitura', () => {
     await openTv(page);
     await turnOff(page);
     await expect(sheetOf(page).getByRole('alert')).toHaveText(
-      'Não deu para confirmar se a TV desligou. Olhe a TV.',
+      'Veja se a TV desligou.',
     );
     await expect(sheetOf(page)).toBeVisible();
     expect(tv.powerOffModes()).toEqual(['safe']);
@@ -1447,7 +1447,7 @@ test.describe('desligar com leitura', () => {
     await button(page, 'Desligar a TV').click();
     await expect(sheetOf(page)).not.toContainText('O app só desliga se a TV estiver ligada');
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
-    await expect(page.getByText('Pedido enviado. Só o controle original a liga.')).toBeVisible();
+    await expect(page.getByText('A TV deve desligar. Só o controle original a liga.')).toBeVisible();
     expect(tv.powerOffModes()).toEqual([null]);
   });
 });
@@ -1607,28 +1607,28 @@ test.describe('limpar a TV', () => {
     };
     await clean(page);
     await expect(help('TV Fora do Ar').getByRole('alert')).toHaveText(
-      'A TV não respondeu. Veja se ela está ligada.',
+      'A TV não respondeu. Veja se está ligada.',
     );
     await closeHelp('TV Fora do Ar');
 
     tv.commandFailure = { status: 504, kind: 'agent-timeout' };
     await clean(page);
     await expect(help('Sem Resposta').getByRole('alert')).toHaveText(
-      'A limpeza demorou e a TV pode ter terminado. Confira a TV.',
+      'A limpeza demorou. Confira a TV.',
     );
     await closeHelp('Sem Resposta');
 
     tv.commandFailure = { status: 409, kind: 'cleanup-in-progress' };
     await clean(page);
     await expect(help('Não Deu Certo').getByRole('alert')).toHaveText(
-      'Já há uma limpeza em andamento. Aguarde ela terminar.',
+      'A limpeza já está em andamento.',
     );
     await closeHelp('Não Deu Certo');
 
     tv.commandFailure = { status: 429, kind: 'rate-limited', headers: { 'Retry-After': '5' } };
     await clean(page);
     await expect(help('Muitos Pedidos').getByRole('alert')).toHaveText(
-      'Comandos demais em pouco tempo. Aguarde um pouco.',
+      'Toques demais. Espere um pouco.',
     );
     await closeHelp('Muitos Pedidos');
     expect(tv.count('/cleanup')).toBe(4);
@@ -3879,7 +3879,7 @@ test.describe('verde primeiro e por último', () => {
     await expect(
       page
         .getByRole('dialog', { name: 'Sem Resposta' })
-        .getByText('O PC que controla a TV está reconectando.'),
+        .getByText('O PC está reconectando.'),
     ).toBeVisible();
     await expect(statusDot(page, 'Conectada')).toBeVisible();
     await expect(page.locator('.seal')).toHaveCount(0);

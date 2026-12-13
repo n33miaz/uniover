@@ -118,9 +118,9 @@ describe('describeLivreFailure', () => {
   it('leaves the rest (network, session, permission, agent off) to the texts of the TV', () => {
     expect(describeLivreFailure(http(0)).message).toContain('Sem conexão');
     expect(describeLivreFailure(http(503, 'agent-offline')).message).toContain(
-      'computador que controla a TV',
+      'O PC está desligado',
     );
-    expect(describeLivreFailure(http(403, 'forbidden')).message).toContain('permissão');
+    expect(describeLivreFailure(http(403, 'forbidden')).message).toContain('Você não pode');
     expect(describeLivreFailure(new Error('x')).message).toContain('Não foi possível');
   });
 });

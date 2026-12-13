@@ -44,7 +44,7 @@ export const FAILURE_HELP: Readonly<Record<FailureHelpKind, FailureHelp>> = {
   },
   'pc-off': {
     title: $localize`:@@help.pc-off.title:PC Desligado`,
-    message: $localize`:@@help.pc-off.message:O computador está desligado ou sem internet.`,
+    message: $localize`:@@help.pc-off.message:O PC está desligado ou sem internet.`,
     fix: $localize`:@@help.pc-off.fix:Ligue o PC e espere ele conectar.`,
   },
   'tv-off': {
@@ -54,17 +54,17 @@ export const FAILURE_HELP: Readonly<Record<FailureHelpKind, FailureHelp>> = {
   },
   timeout: {
     title: $localize`:@@help.timeout.title:Sem Resposta`,
-    message: $localize`:@@help.timeout.message:O pedido não voltou a tempo.`,
+    message: $localize`:@@help.timeout.message:A TV ou o PC não respondeu a tempo.`,
     fix: $localize`:@@help.timeout.fix:Espere alguns segundos.`,
   },
   'rate-limited': {
     title: $localize`:@@help.rate-limited.title:Muitos Pedidos`,
-    message: $localize`:@@help.rate-limited.message:Houve comandos demais em pouco tempo.`,
+    message: $localize`:@@help.rate-limited.message:Foram toques demais em pouco tempo.`,
     fix: $localize`:@@help.rate-limited.fix:Espere um pouco antes de pedir de novo.`,
   },
   unknown: {
     title: $localize`:@@help.unknown.title:Não Deu Certo`,
-    message: $localize`:@@help.unknown.message:O pedido não foi concluído.`,
+    message: $localize`:@@help.unknown.message:Não deu certo.`,
     fix: $localize`:@@help.unknown.fix:Tente de novo daqui a pouco.`,
   },
 };
