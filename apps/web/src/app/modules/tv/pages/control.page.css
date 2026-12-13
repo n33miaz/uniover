@@ -29,6 +29,8 @@
    * Em paisagem a fileira fica na outra coluna: 0.
    */
   --ring-nudge: calc((var(--tap) + 6px) / 2);
+  /* O anel não encolhe abaixo disto para abrir essa folga (o dono pediu o direcional grande): o que faltar fica por conta do espaço que sobra. */
+  --ring-floor: 300px;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -88,7 +90,8 @@
   --tv-ring: clamp(150px, 38dvh, 300px);
 }
 app-directional-ring {
-  translate: 0 var(--ring-nudge);
+  /* Desce até `--ring-nudge`, sem passar do que sobra de altura no palco (o palco corta o que sai dele). */
+  translate: 0 max(0px, min(var(--ring-nudge), (100cqb - var(--tv-ring)) / 2));
 }
 /* O touchpad (última página) deixa uma margem nas laterais: o deslize dentro dele manda setas, então para voltar por
    gesto o dedo começa na margem esquerda; pelo teclado a volta é sempre possível. */
@@ -112,7 +115,10 @@ app-directional-ring {
 @supports (width: 1cqi) {
   .panel {
     /* O anel desce `--ring-nudge`: para sobrar essa folga em cima e embaixo, ele encolhe o dobro dela quando a altura manda. */
-    --tv-ring: min(100cqi - 4px, 100cqb - 2 * var(--ring-nudge), 480px);
+    --tv-ring: max(
+      min(100cqi - 4px, 100cqb - 2 * var(--ring-nudge), 480px),
+      min(100cqi - 4px, 100cqb, var(--ring-floor))
+    );
   }
   /*
    * Em tela larga (tablet) o direcional para em 360 px, para não ficar desproporcional aos botões de baixo, que não crescem
@@ -120,7 +126,10 @@ app-directional-ring {
    */
   @media (min-width: 640px) {
     .panel {
-      --tv-ring: min(100cqi - 4px, 100cqb - 2 * var(--ring-nudge), 360px);
+      --tv-ring: max(
+        min(100cqi - 4px, 100cqb - 2 * var(--ring-nudge), 360px),
+        min(100cqi - 4px, 100cqb, var(--ring-floor))
+      );
     }
   }
 }

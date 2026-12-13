@@ -60,6 +60,10 @@ async function gaps(page: Page): Promise<Gaps> {
 test.describe('o anel do controle', () => {
   test('tem o mesmo espaço acima e abaixo, sem contar o mudo e o Teclado', async ({ page }) => {
     await openTv(page);
+    // Sem o piso de tamanho (parâmetro `--ring-floor`) o anel centraliza em qualquer tela.
+    await page
+      .locator('.remote')
+      .evaluate((el) => (el as HTMLElement).style.setProperty('--ring-floor', '0px'));
     const { above, below, ring } = await gaps(page);
     test.info().annotations.push({
       type: 'medida',
@@ -69,5 +73,18 @@ test.describe('o anel do controle', () => {
       Math.abs(above - below),
       `acima ${above.toFixed(1)}, abaixo ${below.toFixed(1)}, anel ${ring.toFixed(1)}`,
     ).toBeLessThanOrEqual(TOLERANCE);
+  });
+
+  test('com o piso de hoje o anel segue grande e fica mais perto do meio do que antes', async ({
+    page,
+  }) => {
+    await openTv(page);
+    const { above, below, ring } = await gaps(page);
+    // Antes: 50 px de diferença (6 e 56) no 390x664.
+    expect(ring).toBeGreaterThanOrEqual(300);
+    expect(
+      Math.abs(above - below),
+      `acima ${above.toFixed(1)}, abaixo ${below.toFixed(1)}`,
+    ).toBeLessThanOrEqual(26);
   });
 });
