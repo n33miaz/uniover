@@ -50,6 +50,79 @@
   visibility: visible;
 }
 
+/* "Ocultas (N)": um botão no formato de linha que abre a lista das TVs indisponíveis; a seta gira ao abrir. */
+.hid {
+  margin-top: var(--space-3);
+}
+
+.hid-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border: 1px dashed var(--a-line);
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--a-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hid-toggle:active {
+  background: var(--a-elev);
+}
+
+.chev {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  color: var(--a-ink2);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+[aria-expanded='true'] .chev {
+  transform: rotate(180deg);
+}
+
+.hint {
+  margin: var(--space-3) 0 var(--space-2);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+/* As linhas ocultas ficam esmaecidas, mas o motivo fica no tom de aviso, legível. */
+.hid-list .ui-tile,
+.hid-list .ui-row-title {
+  opacity: 0.7;
+}
+
+.reason {
+  color: var(--a-warn-ink);
+}
+
+/* O visto da TV escolhida entra com um pequeno salto (só para quem não pediu menos movimento). */
+@media (prefers-reduced-motion: no-preference) {
+  .check.on {
+    animation: check-in var(--dur-base) var(--ease-out);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chev {
+    transition: none;
+  }
+}
+
+@keyframes check-in {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
 /* A linha da TV em uso ganha o tom suave do acento, além do visto (a cor nunca é a única pista). */
 [aria-current='true'] {
   background: var(--a-accent-soft);

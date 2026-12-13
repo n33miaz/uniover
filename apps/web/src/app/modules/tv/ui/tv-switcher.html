@@ -1,6 +1,6 @@
-<ul class="ui-group">
+<ul class="ui-group ui-stagger">
   @for (tv of tvs(); track tv.id) {
-    <li>
+    <li class="ui-rise">
       <button
         type="button"
         class="ui-row"
@@ -14,7 +14,9 @@
             <span class="ui-row-sub detail">{{ details }}</span>
           }
           @if (standardName(tv); as standard) {
-            <span class="ui-row-sub" i18n="@@tv.switcher.standard">Nome padrão: {{ standard }}</span>
+            <span class="ui-row-sub" i18n="@@tv.switcher.standard"
+              >Nome padrão: {{ standard }}</span
+            >
           }
           <span class="ui-row-sub">{{ stateText(tv) }}</span>
         </span>
@@ -27,6 +29,61 @@
     </li>
   }
 </ul>
+
+@if (hidden().length > 0) {
+  <div class="hid ui-rise">
+    <button
+      type="button"
+      class="hid-toggle"
+      aria-controls="tv-switcher-hidden"
+      [attr.aria-expanded]="hiddenOpen()"
+      (click)="hiddenOpen.set(!hiddenOpen())"
+    >
+      <span class="ui-row-text">
+        <strong class="ui-row-title" i18n="@@tv.switcher.hidden.title"
+          >Ocultas ({{ hidden().length }})</strong
+        >
+        <span class="ui-row-sub" i18n="@@tv.switcher.hidden.sub">Mostrar TVs indisponíveis</span>
+      </span>
+      <app-tv-icon class="chev" name="down" />
+    </button>
+    <div id="tv-switcher-hidden">
+      @if (hiddenOpen()) {
+        <div class="ui-collapse" [animate.leave]="'leaving'">
+          <div class="ui-collapse-inner">
+            <p class="hint" i18n="@@tv.switcher.hidden.hint">
+              Estas TVs estão cadastradas, mas o UniOver não as alcança agora. Dá para escolher uma:
+              o controle mostra o estado dela.
+            </p>
+            <ul class="hid-list ui-group">
+              @for (tv of hidden(); track tv.id) {
+                <li>
+                  <button type="button" class="ui-row" (click)="pick.emit(tv.id)">
+                    <span class="ui-tile"><app-tv-icon name="tv" /></span>
+                    <span class="ui-row-text">
+                      <strong class="ui-row-title">{{ label(tv) }}</strong>
+                      @if (hardware(tv); as details) {
+                        <span class="ui-row-sub detail">{{ details }}</span>
+                      }
+                      @if (hiddenInfo(tv); as info) {
+                        <span class="ui-row-sub reason" [attr.data-reason]="info.reason">{{
+                          info.title
+                        }}</span>
+                        <span class="ui-row-sub">{{ info.fix }}</span>
+                      }
+                    </span>
+                    <span class="end"><app-status-dot class="dot" [phase]="phase(tv)" /></span>
+                  </button>
+                </li>
+              }
+            </ul>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+}
+
 <a class="ui-btn primary add" routerLink="/conectar"
   ><app-tv-icon name="plus" /><span i18n="@@tv.switcher.connect">Conectar nova TV</span></a
 >

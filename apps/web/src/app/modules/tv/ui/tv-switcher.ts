@@ -1,7 +1,14 @@
-import { Component, computed, inject, output } from '@angular/core';
+import { Component, computed, inject, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { hiddenInfo } from '../data/tv-hidden';
 import { tvHardware, tvShortName } from '../data/tv-name';
-import { deriveIndicator, indicatorPhase, linkLabel, statusLabel, TvPhase } from '../data/tv-status';
+import {
+  deriveIndicator,
+  indicatorPhase,
+  linkLabel,
+  statusLabel,
+  TvPhase,
+} from '../data/tv-status';
 import { TvStatus, TvStore } from '../data/tv-store';
 import { availableTv, TvLinkState, TvSummary } from '../data/tv-types';
 import { StatusDot } from './status-dot';
@@ -19,10 +26,11 @@ const LINK_STATUS: Record<TvLinkState, TvStatus> = {
 
 /**
  * Conteúdo da folha que troca de TV (vai dentro de um `TvPanel`, que cuida do fundo, do Esc, da saída e do foco). Uma
- * linha por TV disponível que a conta vê (as sem conexão somem; a que está em uso fica sempre), com o nome curto em
- * negrito, marca e modelo, o nome padrão quando ele diz algo a mais e o estado; a que está em uso traz o visto e
- * `aria-current`. Escolher a mesma TV só fecha a folha. No fim, "Conectar nova TV" leva ao guia de conectar
- * (`/conectar`). Ao abrir, a lista é renovada para os pontos refletirem o agora, sem esperar pela próxima rodada.
+ * linha por TV disponível que a conta vê (a que está em uso fica sempre), com o nome curto em negrito, marca e modelo, o
+ * nome padrão quando ele diz algo a mais e o estado; a que está em uso traz o visto e `aria-current`. As indisponíveis
+ * não somem: ficam na seção recolhida "Ocultas (N)", cada uma com o motivo e o que fazer, e também podem ser escolhidas
+ * (o controle mostra o estado dela). Escolher a mesma TV só fecha a folha. No fim, "Conectar nova TV" leva ao guia de
+ * conectar (`/conectar`). Ao abrir, a lista é renovada para os pontos refletirem o agora.
  */
 @Component({
   selector: 'app-tv-switcher',
@@ -36,7 +44,13 @@ export class TvSwitcher {
   protected readonly tvs = computed(() =>
     (this.store.tvs() ?? []).filter((tv) => availableTv(tv) || tv.id === this.currentId()),
   );
+  /** As TVs indisponíveis (menos a que está em uso, que fica na lista de cima). */
+  protected readonly hidden = computed(() =>
+    (this.store.tvs() ?? []).filter((tv) => !availableTv(tv) && tv.id !== this.currentId()),
+  );
+  protected readonly hiddenOpen = signal(false);
   protected readonly hardware = tvHardware;
+  protected readonly hiddenInfo = hiddenInfo;
 
   /** A pessoa escolheu uma TV (a página troca e fecha a folha). */
   readonly pick = output<string>();
@@ -53,7 +67,9 @@ export class TvSwitcher {
   protected standardName(tv: TvSummary): string | null {
     const standard = tv.standardName?.trim();
     if (!standard) return null;
-    const shown = [this.label(tv), tv.brand, this.hardware(tv)].map((part) => part?.trim().toLowerCase());
+    const shown = [this.label(tv), tv.brand, this.hardware(tv)].map((part) =>
+      part?.trim().toLowerCase(),
+    );
     return shown.includes(standard.toLowerCase()) ? null : standard;
   }
 
