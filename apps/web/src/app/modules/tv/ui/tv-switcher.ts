@@ -1,4 +1,13 @@
-import { Component, computed, effect, ElementRef, inject, output, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  output,
+  signal,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { hiddenInfo } from '../data/tv-hidden';
 import { tvHardware, tvShortName } from '../data/tv-name';
@@ -37,12 +46,14 @@ const LINK_STATUS: Record<TvLinkState, TvStatus> = {
 @Component({
   selector: 'app-tv-switcher',
   imports: [StatusDot, TvIcon, RouterLink],
+  host: { '(focusout)': 'onFocusOut($event)' },
   templateUrl: './tv-switcher.html',
   styleUrl: './tv-switcher.css',
 })
 export class TvSwitcher {
   private readonly store = inject(TvStore);
   private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
+  private destroyed = false;
   protected readonly currentId = computed(() => this.store.selectedTv()?.id ?? null);
   protected readonly tvs = computed(() =>
     (this.store.tvs() ?? []).filter((tv) => availableTv(tv) || tv.id === this.currentId()),
@@ -63,13 +74,16 @@ export class TvSwitcher {
 
   constructor() {
     void this.store.refreshTvs();
+    inject(DestroyRef).onDestroy(() => (this.destroyed = true));
 
     // Restaura o foco após a lista de TVs (disponíveis ou ocultas) ser atualizada.
     effect(() => {
       this.tvs();
       this.hidden();
       this.hiddenOpen();
-      queueMicrotask(() => this.restoreFocus());
+      queueMicrotask(() => {
+        if (!this.destroyed) this.restoreFocus();
+      });
     });
   }
 
@@ -78,32 +92,62 @@ export class TvSwitcher {
     this.lastFocused.set(target);
   }
 
-  /** Restaura o foco para o elemento previamente focado, se ainda existir. */
+  /** Esquece o alvo quando o foco vai de propósito para fora da folha (ex.: botão Fechar do painel). */
+  protected onFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (next instanceof Node && !this.elementRef.nativeElement.contains(next)) {
+      this.lastFocused.set(null);
+    }
+  }
+
+  /** O controle focado já não vale? A TV que trocou de lista ou a seção que fechou (mesmo em animação de saída). */
+  private isStale(el: Element): boolean {
+    if (el.closest('.leaving')) return true;
+    const id = el.getAttribute('data-tv-id');
+    if (id !== null) {
+      return el.closest('.hid-list')
+        ? !(this.hiddenOpen() && this.hidden().some((tv) => tv.id === id))
+        : !this.tvs().some((tv) => tv.id === id);
+    }
+    if (el.matches('button.hid-toggle')) return this.hidden().length === 0;
+    return false;
+  }
+
+  /** Restaura o foco para o elemento previamente focado (ou o que o substitui) quando ele saiu de cena. */
   private restoreFocus(): void {
     const target = this.lastFocused();
     if (!target) return;
 
     const root: HTMLElement = this.elementRef.nativeElement;
-    // Só age quando o foco se perdeu (o elemento focado saiu da tela).
     const active = document.activeElement;
-    if (active && active !== document.body && root.contains(active)) return;
+    const lost = !active || active === document.body || !active.isConnected;
+    // Foco em outro controle fora da folha (ex.: Fechar): não é perda, não se mexe.
+    if (!lost && !root.contains(active)) return;
+    // Foco ainda num controle vivo da folha: um que está de saída (animação) não conta como vivo.
+    if (!lost && !this.isStale(active)) return;
+
+    const find = (selector: string): HTMLElement | null =>
+      [...root.querySelectorAll<HTMLElement>(selector)].find((el) => !el.closest('.leaving')) ??
+      null;
     let element: HTMLElement | null = null;
 
     switch (target.type) {
       case 'tv':
-        // Procura o botão da TV na lista principal ou na lista oculta
-        element = root.querySelector(`button.ui-row[data-tv-id="${target.id}"]`);
+        element =
+          [...root.querySelectorAll<HTMLElement>('button.ui-row[data-tv-id]')].find(
+            (el) => el.dataset['tvId'] === target.id && !el.closest('.leaving'),
+          ) ?? null;
         break;
       case 'hidden-toggle':
-        element = root.querySelector('button.hid-toggle');
+        element = find('button.hid-toggle');
         break;
       case 'connect':
-        element = root.querySelector('a.ui-btn.add');
+        element = find('a.ui-btn.add');
         break;
     }
 
     // A seção sumiu (por exemplo, a última TV oculta voltou): vai para um controle que ficou.
-    (element ?? root.querySelector<HTMLElement>('a.ui-btn.add'))?.focus();
+    (element ?? find('a.ui-btn.add'))?.focus();
   }
 
   protected label(tv: TvSummary): string {

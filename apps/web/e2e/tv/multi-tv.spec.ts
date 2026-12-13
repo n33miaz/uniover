@@ -252,6 +252,66 @@ test.describe('duas TVs', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'PC Desligado' })).toBeVisible();
   });
 
+  test.describe('foco quando a lista renova com atraso', () => {
+    const offline = {
+      ...RAPHAEL,
+      online: false,
+      state: {
+        ...RAPHAEL.state!,
+        power: 'off',
+        volume: null,
+        connection: 'offline',
+        agentOnline: false,
+        offlineSince: '2026-10-19T14:02:00Z',
+        updatedAt: '2026-10-19T14:02:00Z',
+      },
+    };
+
+    /** Segura a próxima resposta da lista até `release()`; o servidor passa a servir `after`. */
+    async function holdRefresh(page: Page, after: readonly MockTv[]) {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/api/v1/tv/tvs', async (route) => {
+        await gate;
+        serve(after);
+        await route.fallback();
+      });
+      return release;
+    }
+
+    test('a última TV oculta que volta mantém o foco, com as animações ligadas', async ({
+      page,
+    }) => {
+      serve([CASA, offline]);
+      await openTv(page, 'Casa');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      const release = await holdRefresh(page, [CASA, RAPHAEL]);
+      await switcherButton(page).click();
+      const dialog = switchDialog(page);
+      await dialog.getByRole('button', { name: /Ocultas \(1\)/ }).click();
+      await dialog.getByRole('button', { name: /Raphael/ }).focus();
+      release();
+      await expect(dialog.locator('button.ui-row[data-tv-id]')).toHaveCount(2);
+      await expect(dialog.locator('.hid-list')).toHaveCount(0);
+      await expect(dialog.locator('button.ui-row:focus')).toContainText('Raphael');
+    });
+
+    test('o botão Fechar mantém o foco quando a lista chega', async ({ page }) => {
+      serve([CASA, offline]);
+      await openTv(page, 'Casa');
+      const release = await holdRefresh(page, [CASA, offline]);
+      await switcherButton(page).click();
+      const dialog = switchDialog(page);
+      await dialog.getByRole('button', { name: /Casa/ }).focus();
+      const close = dialog.locator('button.x');
+      await close.focus();
+      release();
+      await expect(dialog.getByRole('button', { name: /Ocultas \(1\)/ })).toBeVisible();
+      await page.waitForTimeout(300);
+      await expect(close).toBeFocused();
+    });
+  });
+
   test('a TV em uso continua na lista mesmo desligada', async ({ page }) => {
     serve([{ ...CASA, online: false }, RAPHAEL]);
     await openTv(page, 'Casa');

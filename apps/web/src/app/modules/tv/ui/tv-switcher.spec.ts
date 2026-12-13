@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { hiddenInfo } from '../data/tv-hidden';
+import { linkLabel } from '../data/tv-status';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { TvSwitcher } from './tv-switcher';
@@ -191,6 +193,13 @@ describe('TvSwitcher', () => {
     expect(label?.textContent?.trim()).toBe(text);
   });
 
+  it('reuses the link wording and, for a silent connector, asks to check the PC rather than only turn it on', () => {
+    const info = hiddenInfo({ ...OFFLINE, online: true, link: 'pc_offline' });
+    expect(info.title).toBe(linkLabel('pc_offline'));
+    expect(info.fix).toContain('Confira');
+    expect(hiddenInfo({ ...OFFLINE, online: false }).fix).toContain('Ligue o PC');
+  });
+
   it('has no hidden section when every TV is available, and moves the TV in use out of it', () => {
     mount();
     store.selectTv('offline');
@@ -248,6 +257,42 @@ describe('TvSwitcher', () => {
       fixture.detectChanges();
       await flush();
       expect(document.activeElement?.getAttribute('data-tv-id')).toBe('amigo');
+    });
+
+    it('does not pull focus back from a control outside the switcher', async () => {
+      mount();
+      document.body.appendChild(root);
+      const close = document.createElement('button');
+      document.body.appendChild(close);
+      openHidden();
+      root.querySelector<HTMLButtonElement>('button.ui-row[data-tv-id="casa"]')?.focus();
+      close.focus();
+      store.tvs.set([CASA, AMIGO, { ...OFFLINE }]);
+      fixture.detectChanges();
+      await flush();
+      expect(document.activeElement).toBe(close);
+      close.remove();
+    });
+
+    it('moves focus off a leaving hidden TV while its exit animation still holds it in the page', async () => {
+      mount();
+      document.body.appendChild(root);
+      openHidden();
+      const button = root.querySelector<HTMLButtonElement>('.hid-list [data-tv-id="offline"]');
+      button?.focus();
+      // jsdom has no CSS animations: hold the collapse node in the page the way `animate.leave` does.
+      const remove = Element.prototype.remove;
+      const held = vi.spyOn(Element.prototype, 'remove').mockImplementation(function (this: Element) {
+        if (!this.querySelector('.ui-collapse')) remove.call(this);
+      });
+      store.tvs.set([CASA, AMIGO, { ...OFFLINE, online: true }]);
+      fixture.detectChanges();
+      await flush();
+      held.mockRestore();
+      // The old button is still in the page, playing its exit animation, but it is not the focus target any more.
+      expect(button?.isConnected).toBe(true);
+      expect(document.activeElement).not.toBe(button);
+      expect(document.activeElement?.getAttribute('data-tv-id')).toBe('offline');
     });
 
     it('sends focus to a control that remains when the hidden section disappears', async () => {
