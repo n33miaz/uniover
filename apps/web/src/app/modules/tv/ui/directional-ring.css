@@ -13,8 +13,10 @@
 }
 
 /*
- * O brilho que dá uma volta na borda ao entrar no controle e ao trocar de TV: um degradê cônico claro que aparece, gira
- * e some. Fica por baixo do disco, então só a borda brilha.
+ * O brilho que dá uma volta na borda ao entrar no controle e ao trocar de TV: um degradê cônico claro que aparece, dá a
+ * volta e, ainda deslizando cada vez mais devagar, esmaece até sumir (nunca apaga de uma vez). Fica por baixo do disco,
+ * então só a borda brilha. Três animações: a entrada (`ring-sweep-in`), o giro, que dura a volta mais o esmaecer, e o
+ * esmaecer (`ring-sweep-out`), que começa perto do fim da volta e é o último a terminar.
  */
 .ring::before {
   content: '';
@@ -34,21 +36,36 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .ring.sweep::before {
-    animation: ring-sweep var(--ring-sweep-ms, 950ms) cubic-bezier(0.45, 0.05, 0.25, 1) both;
+    animation:
+      ring-sweep-in 160ms ease-out both,
+      ring-sweep-turn calc(var(--ring-sweep-ms, 950ms) + var(--ring-fade-ms, 800ms))
+        cubic-bezier(0.3, 0.1, 0.2, 1) both,
+      ring-sweep-out var(--ring-fade-ms, 800ms) cubic-bezier(0.4, 0, 0.6, 1)
+        calc(var(--ring-sweep-ms, 950ms) * 0.8) forwards;
   }
 }
-@keyframes ring-sweep {
-  0% {
+@keyframes ring-sweep-in {
+  from {
     opacity: 0;
-    transform: rotate(-40deg);
   }
-  15%,
-  80% {
+  to {
     opacity: 1;
   }
-  100% {
+}
+@keyframes ring-sweep-turn {
+  from {
+    transform: rotate(-40deg);
+  }
+  to {
+    transform: rotate(420deg);
+  }
+}
+@keyframes ring-sweep-out {
+  from {
+    opacity: 1;
+  }
+  to {
     opacity: 0;
-    transform: rotate(360deg);
   }
 }
 

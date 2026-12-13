@@ -1678,7 +1678,7 @@ describe('TvPage by permission', () => {
     );
   const STATE = 'Estado do controle: Conectada';
   const titleButton = () => root.querySelector('h1 button');
-  const message = () => root.querySelector('app-tv-view-only .message')?.textContent?.trim();
+  const message = () => root.querySelector('app-tv-view-only .message .why')?.textContent?.trim();
   const buttonLabels = () =>
     [...root.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
 

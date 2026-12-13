@@ -42,3 +42,11 @@
 .message p {
   margin: 0;
 }
+.message .why {
+  color: var(--a-ink);
+  font-weight: 600;
+}
+.message .how {
+  max-width: 22rem;
+  font-size: var(--fs-small, 0.875rem);
+}

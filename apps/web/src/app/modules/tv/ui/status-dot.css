@@ -74,20 +74,24 @@
   color: var(--a-bad);
 }
 
-/* Só pulsa quem não pediu menos movimento; parado, o alvo (anel e miolo) já diz "conectando". */
-.pulse {
-  opacity: 0.55;
+/*
+ * Conectando: um arco gira sobre o anel apagado (é o único movimento do controle enquanto ele carrega; o resto fica
+ * parado). Só gira para quem não pediu menos movimento; parado, o alvo com o arco já diz "conectando".
+ */
+.track {
+  opacity: 0.25;
+}
+.spin {
+  stroke-linecap: round;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .pulse {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: dot-pulse 1.4s ease-in-out infinite;
+  .spin {
+    transform-origin: 12px 12px;
+    animation: dot-spin 0.9s linear infinite;
   }
 }
-@keyframes dot-pulse {
-  50% {
-    opacity: 0.15;
-    transform: scale(1.18);
+@keyframes dot-spin {
+  to {
+    transform: rotate(360deg);
   }
 }

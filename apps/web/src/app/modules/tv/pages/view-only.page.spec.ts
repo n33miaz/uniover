@@ -32,10 +32,13 @@ describe('ViewOnlyPage', () => {
   });
   afterEach(() => localStorage.clear());
 
-  it('says in one plain sentence that the TV can be seen but not controlled', () => {
+  it('says the TV can be seen but not controlled, why, and who can change it', () => {
     open('module:tv');
-    expect(root.querySelector('.message')?.textContent?.trim()).toBe(
+    expect(root.querySelector('.message .why')?.textContent?.trim()).toBe(
       'Você pode ver a TV, mas não controlá-la.',
+    );
+    expect(root.querySelector('.message .how')?.textContent?.trim()).toBe(
+      'Falta a permissão Controlar a TV. Quem administra o app libera em Ajustes, Pessoas e Permissões.',
     );
     // Não é um erro nem um aviso para o leitor de tela: é o estado normal desta conta.
     expect(root.querySelector('[role="alert"], [role="status"]')).toBeNull();

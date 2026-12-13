@@ -55,15 +55,56 @@ describe('DirectionalRing', () => {
     root.querySelector('.seg')!.dispatchEvent(new Event('animationend', { bubbles: true }));
     fixture.detectChanges();
     expect(ring.classList).toContain('sweep');
-    ring.dispatchEvent(new Event('animationend'));
+    // The light's entry ends first; only the end of its fade turns it off.
+    ring.dispatchEvent(
+      Object.assign(new Event('animationend'), { animationName: 'ring-sweep-in' }),
+    );
+    fixture.detectChanges();
+    expect(ring.classList).toContain('sweep');
+    // In the browser the component's keyframes carry Angular's scope prefix.
+    ring.dispatchEvent(
+      Object.assign(new Event('animationend'), {
+        animationName: '_ngcontent-ng-c1_ring-sweep-out',
+      }),
+    );
     fixture.detectChanges();
     expect(ring.classList).not.toContain('sweep');
 
-    store.tvs.set([makeTv('tv-2')]);
+    store.tvs.set([makeTv('tv-1'), makeTv('tv-2')]);
+    fixture.detectChanges();
+    await frame();
+    fixture.detectChanges();
+    expect(ring.classList).not.toContain('sweep');
+    store.selectTv('tv-2');
     fixture.detectChanges();
     await frame();
     fixture.detectChanges();
     expect(ring.classList).toContain('sweep');
+  });
+
+  it('runs the border light only once while the TV list arrives and refreshes', async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const ring = root.querySelector<HTMLElement>('.ring')!;
+    await frame();
+    fixture.detectChanges();
+    expect(ring.classList).toContain('sweep');
+    ring.dispatchEvent(
+      Object.assign(new Event('animationend'), { animationName: 'ring-sweep-out' }),
+    );
+    fixture.detectChanges();
+    expect(ring.classList).not.toContain('sweep');
+
+    // The first list and every refresh of it (same TV, new object) belong to the same visit.
+    store.tvs.set([makeTv('tv-1')]);
+    fixture.detectChanges();
+    await frame();
+    fixture.detectChanges();
+    expect(ring.classList).not.toContain('sweep');
+    store.tvs.set([makeTv('tv-1', { name: 'Sala' })]);
+    fixture.detectChanges();
+    await frame();
+    fixture.detectChanges();
+    expect(ring.classList).not.toContain('sweep');
   });
 
   it('every part is disabled when the remote cannot send', () => {

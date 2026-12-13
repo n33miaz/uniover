@@ -9,6 +9,14 @@
   />
   <div class="message">
     <app-tv-icon name="tv" />
-    <p i18n="@@tv.view-only.message">Você pode ver a TV, mas não controlá-la.</p>
+    <!--
+      Sem o controle a tela diz o porquê e o que fazer: a conta não tem a permissão "Controlar a TV", e quem a libera é o
+      administrador, em Ajustes, Pessoas e Permissões.
+    -->
+    <p class="why" i18n="@@tv.view-only.message">Você pode ver a TV, mas não controlá-la.</p>
+    <p class="how" i18n="@@tv.view-only.how">
+      Falta a permissão Controlar a TV. Quem administra o app libera em Ajustes, Pessoas e
+      Permissões.
+    </p>
   </div>
 </section>

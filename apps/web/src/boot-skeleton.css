@@ -1375,6 +1375,25 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   margin-inline-end: 4px;
   border-radius: 50%;
 }
+/*
+ * A TV abre parada: as formas não brilham e só o ponto de estado gira (o mesmo arco do "conectando" do controle), na
+ * abertura e na atualização. Com movimento reduzido o ponto também fica parado.
+ */
+.bs-tv .ui-skeleton {
+  background: var(--skeleton-base, var(--a-elev));
+  animation: none;
+}
+.bs-tv .bs-tv-state .bs-state-dot {
+  box-sizing: border-box;
+  border: 2px solid var(--a-line);
+  border-top-color: var(--a-ok);
+  background: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bs-tv .bs-tv-state .bs-state-dot {
+    animation: ui-spin 0.9s linear infinite;
+  }
+}
 /* Fileira de atalhos: quatro azulejos quadrados, centralizados, na altura da fileira real. */
 .bs-tv-shortcuts {
   display: flex;
