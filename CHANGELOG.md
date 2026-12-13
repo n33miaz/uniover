@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.85.0](https://github.com/n33miaz/uniover/compare/v0.84.0...v0.85.0) (2026-12-13)
+
+
+### TV 0.59.1
+
+#### Bug Fixes
+
+* **agent:** harden roku ecp calls and identity
+
+
+### Agent 0.69.0
+
+#### Features
+
+* **agent:** launch secure desktop helper process
+* **agent:** wire roku into the tv session
+* **agent:** find and relocate roku by serial
+
+#### Bug Fixes
+
+* **agent:** close helper handles once, fail closed
+* **agent:** harden roku ecp calls and identity
+* **agent:** bound roku connect and xml encodings
+* **agent:** keep roku text and app launch working
+* **agent:** follow roku network mac and power key
+
 ## [0.84.0](https://github.com/n33miaz/uniover/compare/v0.83.0...v0.84.0) (2026-12-13)
 
 
