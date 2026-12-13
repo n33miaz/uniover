@@ -2,7 +2,12 @@ import { writeFileSync } from 'node:fs';
 import { Locator, Page } from '@playwright/test';
 import { GUEST, IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
-import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
+import {
+  afterFrames,
+  expectNoA11yViolations,
+  settle,
+  smallTargets,
+} from '../screens/screen-helpers';
 import { TvMock, emitSse, installFakeEventSource, mockTvApi, sseUrls } from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -86,7 +91,11 @@ async function openTv(page: Page, prefs?: Record<string, unknown>) {
 }
 
 /** Troca as escolhas guardadas e recarrega a tela, sem entrar de novo (a sessão já está aberta). */
-async function reloadWith(page: Page, prefs: Record<string, unknown>) {
+async function reloadWith(
+  page: Page,
+  prefs: Record<string, unknown>,
+  { settled = true }: { settled?: boolean } = {},
+) {
   await page.evaluate((value) => {
     const accountId = localStorage.getItem('uniover.account-id');
     if (!accountId) throw new Error('Conta de teste sem identidade local');
@@ -100,7 +109,28 @@ async function reloadWith(page: Page, prefs: Record<string, unknown>) {
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('button', { name: 'OK', exact: true })).toBeVisible();
-  await settle(page);
+  if (settled) await settle(page);
+}
+
+/**
+ * As medidas dos nomes recarregam a tela uma vez por nome, e cada `settle` esperaria a volta do brilho do anel
+ * (`ring-sweep-*`, quase 2 s), que não muda o layout do cabeçalho: sem movimento a volta não toca.
+ */
+async function stillForTitleMeasures(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+}
+
+/** As animações finitas em curso (as que o `settle` espera), depois de a tela pintar o que recebeu. */
+async function pendingAnimations(page: Page) {
+  await afterFrames(page);
+  return page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter(
+        (a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity,
+      )
+      .map((a) => (a instanceof CSSAnimation ? a.animationName : a.id)),
+  );
 }
 
 const header = (page: Page) => page.locator('.tv > header.head');
@@ -394,10 +424,22 @@ test.describe('cabeçalho: voltar, energia, nome e menu', () => {
     await expectTitleCentered(page);
   });
 
+  test('as medidas dos nomes não esperam a volta do brilho do anel a cada recarga', async ({
+    page,
+  }) => {
+    await stillForTitleMeasures(page);
+    await openTv(page);
+    await reloadWith(page, { name: LONG_NAME }, { settled: false });
+    expect(
+      (await pendingAnimations(page)).filter((name) => name.endsWith('ring-sweep-out')),
+    ).toEqual([]);
+  });
+
   for (const wide of [false, true]) {
     test(`nomes de 1 a 20 letras no meio da tela, sem estourar a coluna, ${wide ? 'com uma fonte larga' : 'na fonte do aparelho'}`, async ({
       page,
     }, info) => {
+      await stillForTitleMeasures(page);
       await openTv(page);
       const seen: unknown[] = [];
       for (const name of [...SHORT_NAMES, ...LONG_NAMES]) {
