@@ -43,5 +43,43 @@ expect 'comentário posterior com outro job mantém o alerta aberto' 1 "$migrate
 expect 'issue sem lista de jobs (título antigo) fecha como antes' 0 'Publicação falhou, sem lista' "${continuous[@]}"
 expect 'job da issue que falhou de novo não fecha' 1 "$migrate" version:success migrate:failure deploy:success dast:success
 
+# alert_can_close reads the issue with gh (stubbed here) and keeps only the records the workflow wrote.
+gh_status=0
+gh_output=''
+gh() {
+  printf '%s' "$gh_output"
+  return "$gh_status"
+}
+
+# expect_read <description> <expected 0|1> <gh exit status> <gh output> <pairs...>
+expect_read() {
+  local label="$1" expected="$2" status=0
+  gh_status="$3"
+  gh_output="$4"
+  shift 4
+  alert_can_close 7 "$@" > /dev/null 2>&1 || status=$?
+  total=$((total + 1))
+  if [ "$status" = "$expected" ]; then
+    echo "ok   - $label"
+  else
+    echo "FAIL - $label: esperado saída $expected, veio $status"
+    failures=$((failures + 1))
+  fi
+}
+
+issue_json() {
+  jq -cn --arg body "$1" --arg body_author "$2" --arg comment "$3" --arg comment_author "$4" \
+    '{author: {login: $body_author}, body: $body, comments: ([{author: {login: $comment_author}, body: $comment}] | map(select(.body != "")))}'
+}
+
+human_quote='Looked into it; it looks like the old "failed in job(s): old-build. Run: archived" note again.'
+
+expect_read 'failed issue read keeps the alert open' 1 1 '' "${continuous[@]}"
+expect_read 'unreadable issue answer keeps the alert open' 1 0 'not json' "${continuous[@]}"
+expect_read 'workflow record of a job that recovered closes' 0 0 "$(issue_json "$migrate" app/github-actions '' '')" "${continuous[@]}"
+expect_read 'human comment quoting an old record does not block closing' 0 0 "$(issue_json "$migrate" app/github-actions "$human_quote" someone)" "${continuous[@]}"
+expect_read 'workflow comment with another job keeps the alert open' 1 0 "$(issue_json "$migrate" app/github-actions "$signing" github-actions)" "${continuous[@]}"
+expect_read 'issue body written by a person is not a record' 0 0 "$(issue_json "$signing" someone '' '')" "${continuous[@]}"
+
 echo "$((total - failures))/$total casos passaram."
 [ "$failures" -eq 0 ]

@@ -23,11 +23,14 @@ queue_of() {
 }
 
 # check <esperado publish> <esperado release_commit> <evento> <mensagem> <descrição> [modo]
+# The mode goes to the gate as given: '' sets DEPLOY_MODE empty and <unset> removes it, so the gate's own fallback is tested.
 check() {
-  local expected="$1" expected_commit="$2" event="$3" message="$4" label="$5" mode="${6:-release}" output actual actual_commit
+  local expected="$1" expected_commit="$2" event="$3" message="$4" label="$5" mode="${6-release}" output actual actual_commit
+  local mode_env=(DEPLOY_MODE="$mode")
+  [ "$mode" = '<unset>' ] && mode_env=(-u DEPLOY_MODE)
   total=$((total + 1))
-  output="$(env -u GITHUB_OUTPUT EVENT_NAME="$event" HEAD_MESSAGE="$message" DEPLOY_MODE="$mode" \
-    PRODUCTION_QUEUE="$(queue_of "$message" "$mode")" bash "$gate")"
+  output="$(env -u GITHUB_OUTPUT "${mode_env[@]}" EVENT_NAME="$event" HEAD_MESSAGE="$message" \
+    PRODUCTION_QUEUE="$(queue_of "$message" "${mode/<unset>/}")" bash "$gate" 2> /dev/null)" || true
   actual="$(printf '%s\n' "$output" | sed -n 's/^publish=//p' | tail -n1)"
   actual_commit="$(printf '%s\n' "$output" | sed -n 's/^release_commit=//p' | tail -n1)"
   if [ "$actual" = "$expected" ] && [ "$actual_commit" = "$expected_commit" ]; then
@@ -77,6 +80,8 @@ check false false pull_request 'fix(web): algo' 'continuous: outro evento não p
 # Modo vazio equivale a release (a variável do repositório pode não existir)
 check true true push 'chore: release 0.78.4' 'modo vazio: release publica' ''
 check false false push 'fix(web): algo' 'modo vazio: commit comum não publica' ''
+check true true push 'chore: release 0.78.4' 'modo ausente: release publica' '<unset>'
+check false false push 'fix(web): algo' 'modo ausente: commit comum não publica' '<unset>'
 
 # fails <mensagem> <fila> <descrição> [modo]: no push, o gate termina com erro (o notify avisa) em vez de responder publish
 fails() {
