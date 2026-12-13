@@ -51,8 +51,10 @@ def power_dialog(
     aviso pode rodar bem depois); sem ele, a partir de agora."""
     if uses_portuguese():
         heading = "Reinício do PC" if action == "RESTART" else "Desligamento do PC"
-        text = f"Este PC vai {_VERB[action]} às {deadline:%H:%M:%S}.\n\n"
-        text += f'Para impedir, clique em Cancelar ou toque em "{_APP_BUTTON[action]}" no app.'
+        verb = _VERB.get(action, "desligar")
+        button = _APP_BUTTON.get(action, _APP_BUTTON["SHUTDOWN"])
+        text = f"Este PC vai {verb} às {deadline:%H:%M:%S}.\n\n"
+        text += f'Para impedir, clique em Cancelar ou toque em "{button}" no app.'
         cancel, remaining = "Cancelar", "Tempo restante: {seconds} s"
     else:
         heading = "PC restart" if action == "RESTART" else "PC shutdown"

@@ -115,7 +115,8 @@ class DeviceApprovals:
         self._api_seen = False
         self._records: dict[str, DeviceRecord] = {}
         self.load_decisions()
-        # Perguntas em andamento (chave -> tarefa) e quando cada uma pode ser tentada de novo.
+        # Perguntas em andamento (aparelho -> escopo, tarefa; uma por aparelho, em qualquer
+        # escopo) e quando cada uma pode ser tentada de novo.
         self._asking: dict[str, tuple[ApprovalScope, asyncio.Task[None]]] = {}
         self._retry_at: dict[str, float] = {}
         # Uma janela de cada vez: os outros aparelhos esperam a vez como pendentes.
@@ -230,7 +231,7 @@ class DeviceApprovals:
                 self._announce(device_id, key, "pending", force=False)
             return DeviceDecision.PENDING
         name = clean_name(device_name)
-        _log.info("aparelho novo pede controle do PC; perguntando ao dono (%s)", key[:8])
+        _log.info("aparelho novo pede %s do PC; perguntando ao dono (%s)", scope.value, key[:8])
         task = asyncio.ensure_future(self._ask(key, name, device_id, scope))
         self._asking[device] = (scope, task)
         if control:
