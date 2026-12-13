@@ -62,6 +62,19 @@ export function formatClips(clips: readonly VideoClip[]): string {
   return clips.map(({ start, end }) => `${start}-${end}`).join(', ');
 }
 
+/** Largest clip bound (seconds) that survives the tenth-of-a-second notation of the copied text. */
+const MAX_CLIP_SECONDS = 10_000_000;
+
+function isClipRange(start: number, end: number): boolean {
+  return (
+    Number.isFinite(start) &&
+    Number.isFinite(end) &&
+    start >= 0 &&
+    end <= MAX_CLIP_SECONDS &&
+    Math.round(start * CLIP_PRECISION) < Math.round(end * CLIP_PRECISION)
+  );
+}
+
 export function parseClips(text: string): VideoClip[] | null {
   if (!text.trim()) return [];
   const clips: VideoClip[] = [];
@@ -70,10 +83,9 @@ export function parseClips(text: string): VideoClip[] | null {
       range,
     );
     if (!match) return null;
-    const [, from, to] = match;
-    const start = Number(from);
-    const end = Number(to);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return null;
+    const start = Number(match[1]);
+    const end = Number(match[2]);
+    if (!isClipRange(start, end)) return null;
     clips.push({ start, end });
   }
   return clips;
@@ -93,7 +105,13 @@ const CLIP_PRECISION = 10;
 /** Identifier used in the copied text: the Instagram code, or the canonical URL for other links. */
 export function triageRef(item: VideoInboxItem): string {
   const source = item.source_key ?? videoSourceKey(item.canonical_url);
-  return source.replace(/^instagram:/, '');
+  // The copied text separates references with `,`, `;` and spaces, so those are escaped in URLs.
+  return source
+    .replace(/^instagram:/, '')
+    .replace(
+      /[,;\s]/g,
+      (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`,
+    );
 }
 
 /** Seconds as `m:ss.s`, the notation of the copied text. */
@@ -156,7 +174,7 @@ function splitRefs(text: string): string[] {
 /**
  * Applies a text made by `formatTriageText`. Decisions replace the current ones; uses and clips
  * are replaced only when the text carries their lines, so older texts keep what is already set.
- * Returns null when no line is recognized.
+ * Returns null when no reference matches an item, so unrelated or malformed text never wipes data.
  */
 export function restoreTriageText(
   items: readonly TriagedVideoInboxItem[],
@@ -164,11 +182,12 @@ export function restoreTriageText(
 ): TriageRestore | null {
   const decisions = new Map<string, TriageDecision>();
   const uses = { video: new Set<string>(), text: new Set<string>() };
+  const hasUse = { video: false, text: false };
   const clips = new Map<string, VideoClip[]>();
   const seen = new Set<string>();
   let hasDecisions = false;
-  let hasUses = false;
   let hasClips = false;
+  // A section replaces stored data only when it is empty on purpose (`-`) or yields valid entries.
   for (const line of text.split(/\r?\n/)) {
     const match = /^([^(:]+?)\s*\(\d+\):\s*(.*)$/.exec(line.trim());
     if (!match) continue;
@@ -176,44 +195,50 @@ export function restoreTriageText(
     const decision = Object.entries(DECISION_LABELS).find(([, value]) => value === label)?.[0] as
       TriageDecision | undefined;
     const use = (['video', 'text'] as const).find((key) => USE_LABELS[key] === label);
-    if (decision) {
+    if (decision || label === PENDING_LABEL) {
+      const refs = splitRefs(body);
       hasDecisions = true;
-      for (const ref of splitRefs(body)) {
-        decisions.set(ref, decision);
+      for (const ref of refs) {
+        if (decision) decisions.set(ref, decision);
         seen.add(ref);
       }
-    } else if (label === PENDING_LABEL) {
-      hasDecisions = true;
     } else if (use) {
-      hasUses = true;
+      hasUse[use] = true;
       for (const ref of splitRefs(body)) {
         uses[use].add(ref);
         seen.add(ref);
       }
     } else if (label === CLIPS_LABEL) {
-      hasClips = true;
       for (const part of body === EMPTY_LIST ? [] : body.split(';')) {
         const entry = /^\s*(\S+)\s+(.+)$/.exec(part);
         if (!entry) continue;
-        const ranges = entry[2].split(',').map((range) => {
-          const [start, end] = range.split('-').map(parseClipTime);
-          return { start, end };
+        const ranges = entry[2].split(',').flatMap((range) => {
+          const bounds = range.split('-').map(parseClipTime);
+          return bounds.length === 2 && isClipRange(bounds[0], bounds[1])
+            ? [{ start: bounds[0], end: bounds[1] }]
+            : [];
         });
-        if (ranges.some(({ start, end }) => !(start < end))) continue;
+        if (!ranges.length) continue;
         clips.set(entry[1], ranges);
         seen.add(entry[1]);
+        hasClips = true;
       }
+      if (body === EMPTY_LIST) hasClips = true;
     }
   }
-  if (!hasDecisions && !hasUses && !hasClips) return null;
   const known = new Set(items.map(triageRef));
+  const matched = [...seen].filter((ref) => known.has(ref)).length;
+  if (!matched) return null;
   const changed: TriagedVideoInboxItem[] = [];
   for (const item of items) {
     const ref = triageRef(item);
     const next: TriagedVideoInboxItem = {
       ...item,
       triage: hasDecisions ? (decisions.get(ref) ?? 'pending') : item.triage,
-      use: hasUses ? { video: uses.video.has(ref), text: uses.text.has(ref) } : item.use,
+      use: {
+        video: hasUse.video ? uses.video.has(ref) : item.use.video,
+        text: hasUse.text ? uses.text.has(ref) : item.use.text,
+      },
       clips: hasClips ? (clips.get(ref) ?? []) : item.clips,
     };
     if (
@@ -223,6 +248,5 @@ export function restoreTriageText(
       changed.push(next);
     }
   }
-  const matched = [...seen].filter((ref) => known.has(ref)).length;
   return { changed, matched, unknown: seen.size - matched };
 }

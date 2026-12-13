@@ -129,6 +129,7 @@
             class="item-card"
             role="listitem"
             tabindex="-1"
+            [attr.data-id]="item.id"
             (focusin)="selectedId.set(item.id)"
             [class.item-card--active]="activeItem()?.id === item.id"
           >
@@ -213,7 +214,7 @@
                 class="add-input"
                 aria-label="Decisão do item"
                 i18n-aria-label
-                (change)="decide(item.id, $any(decision.value))"
+                (change)="decideFromSelect(item.id, decision)"
               >
                 @for (option of decisions; track option) {
                   <option [value]="option" [selected]="item.triage === option">

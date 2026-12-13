@@ -57,7 +57,14 @@ export class VideoInboxService {
   async add(item: VideoInboxItem): Promise<TriagedVideoInboxItem> {
     const db = this.db();
     return db.transaction('rw', db.items, async () => {
-      const saved = withTriage({ ...(await db.items.get(item.id)), ...this.validated(item) });
+      const validated = this.validated(item);
+      const stored = await db.items.get(item.id);
+      if (!stored) {
+        // The same link captured again keeps its row, so a discarded link stays discarded.
+        const sameLink = await db.items.where('source_key').equals(validated.source_key!).first();
+        if (sameLink) return withTriage(sameLink);
+      }
+      const saved = withTriage({ ...stored, ...validated });
       await db.items.put(saved);
       return saved;
     });
@@ -164,7 +171,7 @@ export class VideoInboxService {
       const items = (await db.items.toArray()).map(withTriage);
       const result = restoreTriageText(items, text);
       if (!result) return null;
-      await db.items.bulkPut(result.changed);
+      if (result.changed.length) await db.items.bulkPut(result.changed);
       return { restored: result.matched, skipped: result.unknown };
     });
   }
