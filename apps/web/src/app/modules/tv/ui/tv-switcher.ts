@@ -139,7 +139,8 @@ export class TvSwitcher {
           ) ?? null;
         break;
       case 'hidden-toggle':
-        element = find('button.hid-toggle');
+        // Sem TVs ocultas o botão está de saída (a animação da seção o segura na página): não serve de destino.
+        element = this.hidden().length > 0 ? find('button.hid-toggle') : null;
         break;
       case 'connect':
         element = find('a.ui-btn.add');
