@@ -174,7 +174,7 @@ describe('TvSwitcher', () => {
 
   it.each([
     [{ online: false }, 'pc-off', 'O PC desta TV está desligado'],
-    [{ online: true, link: 'pc_offline' as const }, 'pc-off', 'O PC desta TV está desligado'],
+    [{ online: true, link: 'pc_offline' as const }, 'pc-off', 'PC desligado ou sem conexão'],
     [
       { online: true, link: 'tv_unresponsive' as const },
       'tv-unreachable',
@@ -199,6 +199,94 @@ describe('TvSwitcher', () => {
     store.tvs.set([CASA, AMIGO]);
     fixture.detectChanges();
     expect(root.querySelector('button.hid-toggle')).toBeNull();
+  });
+
+  it('shows the standard name in the hidden list when it adds information', () => {
+    mount();
+    store.tvs.set([
+      CASA,
+      { ...AMIGO, online: false, brand: 'TCL', model: 'S65A', standardName: 'TCL' },
+      { ...OFFLINE, online: false, brand: 'TCL', model: 'S65A', standardName: 'TCL 2' },
+    ]);
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('button.hid-toggle')?.click();
+    fixture.detectChanges();
+    const hiddenRows = root.querySelectorAll('.hid-list button.ui-row');
+    expect(hiddenRows.length).toBe(2);
+    // First TV: standardName 'TCL' equals brand, so not shown
+    expect(hiddenRows[0].textContent).not.toContain('Nome padrão');
+    // Second TV: standardName 'TCL 2' differs from brand/hardware, so shown
+    expect(hiddenRows[1].textContent).toContain('Nome padrão: TCL 2');
+  });
+
+  describe('keyboard focus across list refreshes', () => {
+    const flush = () => new Promise<void>((resolve) => setTimeout(resolve));
+    const openHidden = () => {
+      root.querySelector<HTMLButtonElement>('button.hid-toggle')?.click();
+      fixture.detectChanges();
+    };
+
+    afterEach(() => fixture.nativeElement.remove());
+
+    it('keeps focus on the TV that moves from the hidden list to the main list', async () => {
+      mount();
+      document.body.appendChild(root);
+      openHidden();
+      root.querySelector<HTMLButtonElement>('.hid-list [data-tv-id="offline"]')?.focus();
+      store.tvs.set([CASA, AMIGO, { ...OFFLINE, online: true }]);
+      fixture.detectChanges();
+      await flush();
+      expect(document.activeElement?.getAttribute('data-tv-id')).toBe('offline');
+    });
+
+    it('keeps focus on the TV that moves from the main list to the hidden list', async () => {
+      mount();
+      document.body.appendChild(root);
+      openHidden();
+      root.querySelector<HTMLButtonElement>('button.ui-row[data-tv-id="amigo"]')?.focus();
+      store.tvs.set([CASA, { ...AMIGO, online: false }, OFFLINE]);
+      fixture.detectChanges();
+      await flush();
+      expect(document.activeElement?.getAttribute('data-tv-id')).toBe('amigo');
+    });
+
+    it('sends focus to a control that remains when the hidden section disappears', async () => {
+      mount();
+      document.body.appendChild(root);
+      openHidden();
+      root.querySelector<HTMLButtonElement>('button.hid-toggle')?.focus();
+      store.tvs.set([CASA, AMIGO]);
+      fixture.detectChanges();
+      await flush();
+      expect(root.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).not.toBe(document.body);
+    });
+  });
+
+  it('gives hidden TVs with the same hardware distinct accessible names', () => {
+    mount();
+    store.tvs.set([
+      CASA,
+      { ...AMIGO, online: false, brand: 'TCL', model: 'S65A', standardName: 'TCL' },
+      { ...OFFLINE, online: false, brand: 'TCL', model: 'S65A', standardName: 'TCL 2' },
+    ]);
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('button.hid-toggle')?.click();
+    fixture.detectChanges();
+    const names = [...root.querySelectorAll('.hid-list button.ui-row')].map((b) =>
+      b.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(new Set(names).size).toBe(2);
+  });
+
+  it('labels the hidden toggle by its action', () => {
+    mount();
+    const toggle = () => root.querySelector<HTMLButtonElement>('button.hid-toggle')!;
+    expect(toggle().textContent).toContain('Mostrar TVs indisponíveis');
+    toggle().click();
+    fixture.detectChanges();
+    expect(toggle().textContent).toContain('Ocultar TVs indisponíveis');
+    expect(toggle().textContent).not.toContain('Mostrar');
   });
 
   it('shows nothing while the list has not arrived', () => {

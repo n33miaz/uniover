@@ -14,11 +14,18 @@ export interface TvHiddenInfo {
 
 /** O motivo de uma TV indisponível, em palavras da pessoa, e o que fazer para ela voltar. */
 export function hiddenInfo(tv: TvSummary): TvHiddenInfo {
-  if (!tv.online || tv.link === 'pc_offline') {
+  if (tv.link === 'pc_offline') {
+    return {
+      reason: 'pc-off',
+      title: $localize`:@@tv.switcher.hidden.pc-silent:PC desligado ou sem conexão`,
+      fix: $localize`:@@tv.switcher.hidden.pc-silent-fix:Ligue o PC e deixe o conector do UniOver aberto.`,
+    };
+  }
+  if (!tv.online) {
     return {
       reason: 'pc-off',
       title: $localize`:@@tv.switcher.hidden.pc-off:O PC desta TV está desligado`,
-      fix: $localize`:@@tv.switcher.hidden.pc-off-fix:Ligue o PC e deixe o conector do UniOver aberto.`,
+      fix: $localize`:@@tv.switcher.hidden.pc-silent-fix:Ligue o PC e deixe o conector do UniOver aberto.`,
     };
   }
   return {
