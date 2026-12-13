@@ -911,7 +911,7 @@ html:has(> body > #boot-skeleton) {
   [data-fx='moon'].fx app-tv-icon {
     animation: fx-moon 520ms var(--ease-out);
   }
-  [data-fx='clock'].fx app-tv-icon {
+  [data-fx='clock'].fx app-tv-icon:not([name='clock-animated']) {
     animation: fx-clock 520ms var(--ease-out);
   }
 }

@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SHEET_EXIT_LIMIT_MS, leaveSheet } from './sheet-motion';
 
 describe('leaveSheet', () => {
