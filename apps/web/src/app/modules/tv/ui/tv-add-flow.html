@@ -1,0 +1,353 @@
+<div class="top">
+  @if (flow.step() !== 'pc' && flow.step() !== 'done') {
+    <button
+      type="button"
+      class="back"
+      i18n-aria-label="@@tv.add.back"
+      aria-label="Voltar"
+      (click)="flow.back()"
+    >
+      <app-tv-icon name="back" />
+    </button>
+  }
+  <span class="count" [attr.aria-live]="'polite'" i18n="@@tv.add.count"
+    >Passo {{ flow.stepNumber() }} de {{ steps.length }}</span
+  >
+</div>
+<div class="prog" aria-hidden="true">
+  @for (item of steps; track item) {
+    <i [class.on]="$index < flow.stepNumber()"></i>
+  }
+</div>
+
+@switch (flow.step()) {
+  @case ('pc') {
+    <section class="step ui-rise">
+      <h3 class="step-title" tabindex="-1" i18n="@@tv.add.pc.title">Qual PC vai conectar a TV?</h3>
+      <p i18n="@@tv.add.pc.how">
+        O celular fala com o PC pela internet, e o PC fala com a TV pela rede da casa: use o PC
+        ligado e na mesma rede da TV.
+      </p>
+      @if (flow.pcs(); as list) {
+        <ul
+          class="opts ui-group ui-stagger"
+          role="radiogroup"
+          i18n-aria-label="@@tv.add.pc.list"
+          aria-label="Computadores"
+        >
+          @for (item of list; track item.slug) {
+            <li class="ui-rise" role="none">
+              <button
+                type="button"
+                class="ui-row"
+                role="radio"
+                [attr.aria-checked]="flow.pc()?.slug === item.slug"
+                [disabled]="flow.pcState(item) !== 'ready'"
+                (click)="flow.pc.set(item)"
+              >
+                <span class="ui-tile"><app-tv-icon name="keyboard" /></span>
+                <span class="ui-row-text"
+                  ><strong class="ui-row-title">{{ item.name }}</strong></span
+                >
+                @switch (flow.pcState(item)) {
+                  @case ('ready') {
+                    <span class="ui-chip accent" i18n="@@tv.add.pc.on">Ligado</span>
+                  }
+                  @case ('off') {
+                    <span class="ui-chip" i18n="@@tv.add.pc.off">Desligado</span>
+                  }
+                  @default {
+                    <span class="ui-chip" i18n="@@tv.add.pc.taken">Já tem TV</span>
+                  }
+                }
+              </button>
+            </li>
+          }
+        </ul>
+      } @else if (flow.pcsFailed()) {
+        <p class="bad" role="alert" i18n="@@tv.add.pc.failed">Não deu para ler os PCs agora.</p>
+        <button type="button" class="ui-btn" (click)="flow.loadPcs()" i18n="@@tv.add.retry">
+          Tentar de novo
+        </button>
+      } @else {
+        <p class="wait">
+          <span class="ui-spinner"></span><span i18n="@@tv.add.pc.loading">Lendo os PCs...</span>
+        </p>
+      }
+      <p class="note">
+        <span i18n="@@tv.add.pc.missing"
+          >O PC não aparece ou já tem TV? Instale o conector em outro PC.</span
+        >
+        <a routerLink="/conectar" i18n="@@tv.add.pc.install">Página Conectar</a>
+      </p>
+      <button
+        type="button"
+        class="ui-btn primary go"
+        [disabled]="!flow.pc()"
+        (click)="flow.scan()"
+        i18n="@@tv.add.pc.go"
+      >
+        Procurar TVs
+      </button>
+    </section>
+  }
+  @case ('scan') {
+    <section class="step ui-rise">
+      <h3 class="step-title" tabindex="-1" i18n="@@tv.add.scan.title">Procurando TVs na rede...</h3>
+      @if (flow.scanStatus() === null) {
+        <div class="radar" aria-hidden="true"><i></i><i></i><i></i><app-tv-icon name="wifi" /></div>
+        <p class="center" role="status" i18n="@@tv.add.scan.busy">
+          {{ flow.pc()?.name }} está procurando
+        </p>
+        <p class="note center" i18n="@@tv.add.scan.privacy">
+          O PC só lê o nome das TVs compatíveis. Nada é enviado a elas e nenhum endereço de rede sai
+          de casa.
+        </p>
+      } @else {
+        <p class="bad" role="alert">
+          @switch (flow.scanStatus()) {
+            @case ('offline') {
+              <span i18n="@@tv.add.scan.offline"
+                >O PC ficou sem conexão. Confira se ele está ligado.</span
+              >
+            }
+            @case ('unsupported') {
+              <span i18n="@@tv.add.scan.unsupported"
+                >O conector deste PC é antigo e não procura TVs. Atualize-o.</span
+              >
+            }
+            @case ('busy') {
+              <span i18n="@@tv.add.scan.again"
+                >O PC já está procurando. Espere um pouco e tente de novo.</span
+              >
+            }
+            @default {
+              <span i18n="@@tv.add.scan.failed">A procura falhou. Tente de novo.</span>
+            }
+          }
+        </p>
+        <button
+          type="button"
+          class="ui-btn primary go"
+          (click)="flow.scan()"
+          i18n="@@tv.add.scan.retry"
+        >
+          Procurar de novo
+        </button>
+      }
+    </section>
+  }
+  @case ('found') {
+    <section class="step ui-rise">
+      <h3 class="step-title" tabindex="-1" i18n="@@tv.add.found.title">TVs encontradas</h3>
+      @if (flow.found().length === 0) {
+        <p i18n="@@tv.add.found.none">
+          Nenhuma TV compatível respondeu. Ligue a TV e confira se está na rede do PC.
+        </p>
+      } @else {
+        <ul
+          class="opts ui-group ui-stagger"
+          role="radiogroup"
+          i18n-aria-label="@@tv.add.found.list"
+          aria-label="TVs encontradas"
+        >
+          @for (item of flow.found(); track item.id) {
+            <li class="ui-rise" role="none">
+              <button
+                type="button"
+                class="ui-row"
+                role="radio"
+                [attr.aria-checked]="flow.tv()?.id === item.id"
+                [disabled]="!item.controlled"
+                (click)="flow.tv.set(item)"
+              >
+                <span class="ui-tile"><app-tv-icon name="tv" /></span>
+                <span class="ui-row-text">
+                  <strong class="ui-row-title">{{ flow.tvName(item) }}</strong>
+                  <span class="ui-row-sub">{{
+                    item.kind === 'samsung' ? 'Samsung' : 'Android TV'
+                  }}</span>
+                </span>
+                @if (!item.controlled) {
+                  <span class="ui-chip" i18n="@@tv.add.found.other">Outra TV</span>
+                }
+              </button>
+            </li>
+          }
+        </ul>
+        @if (!flow.tv()) {
+          <p class="note" i18n="@@tv.add.found.no-target">
+            O conector deste PC ainda não controla nenhuma destas TVs. Escolha a TV no instalador do
+            PC.
+          </p>
+        }
+      }
+      <button type="button" class="ui-btn" (click)="flow.scan()" i18n="@@tv.add.scan.retry">
+        Procurar de novo
+      </button>
+      <button
+        type="button"
+        class="ui-btn primary go"
+        [disabled]="!flow.tv()"
+        (click)="flow.accept()"
+        i18n="@@tv.add.found.go"
+      >
+        Conectar esta TV
+      </button>
+    </section>
+  }
+  @case ('accept') {
+    <section class="step ui-rise">
+      @if (flow.tv()?.kind === 'android') {
+        <h3 class="step-title" tabindex="-1" i18n="@@tv.add.code.title">Digite o código da TV</h3>
+      } @else {
+        <h3 class="step-title" tabindex="-1" i18n="@@tv.add.allow.title">Aceite o aviso na TV</h3>
+      }
+      @switch (flow.phase()) {
+        @case ('waiting') {
+          <p i18n="@@tv.add.allow.how">
+            Na tela da TV apareceu um aviso. Com o controle remoto da TV, escolha <b>Permitir</b>.
+          </p>
+          <div class="wait" role="status">
+            <span class="ring" [style.--p]="flow.left() / allowSeconds()" aria-hidden="true"
+              ><b>{{ flow.left() }}</b></span
+            >
+            <span i18n="@@tv.add.allow.waiting"
+              >Aguardando você aceitar na TV... O aviso some em 1 minuto.</span
+            >
+          </div>
+          @if (flow.canConfirm()) {
+            <button
+              type="button"
+              class="ui-btn secondary go"
+              (click)="flow.confirmAllow()"
+              i18n="@@tv.add.allow.confirm"
+            >
+              Já apertei Permitir
+            </button>
+          }
+        }
+        @case ('confirm') {
+          <p i18n="@@tv.add.allow.ask">
+            O aviso sumiu da TV. Se você escolheu <b>Permitir</b>, confirme abaixo. Se não, peça o
+            aviso de novo.
+          </p>
+          <button
+            type="button"
+            class="ui-btn primary go"
+            (click)="flow.confirmAllow()"
+            i18n="@@tv.add.allow.confirm"
+          >
+            Já apertei Permitir
+          </button>
+          <button
+            type="button"
+            class="ui-btn secondary"
+            (click)="flow.askAllow()"
+            i18n="@@tv.add.allow.again"
+          >
+            Mostrar o aviso de novo
+          </button>
+        }
+        @case ('expired') {
+          <p class="bad" role="alert" i18n="@@tv.add.allow.expired">
+            O aviso expirou: nenhum aceite chegou em 1 minuto.
+          </p>
+          <button
+            type="button"
+            class="ui-btn primary go"
+            (click)="flow.askAllow()"
+            i18n="@@tv.add.retry"
+          >
+            Tentar de novo
+          </button>
+        }
+        @case ('show-code') {
+          <p i18n="@@tv.add.code.how">
+            Toque abaixo: a TV mostra um código de 6 caracteres na tela.
+          </p>
+          <button
+            type="button"
+            class="ui-btn primary go"
+            (click)="flow.pair(false)"
+            i18n="@@tv.add.code.ask"
+          >
+            Mostrar o código na TV
+          </button>
+        }
+        @case ('code') {
+          <div class="ui-field">
+            <label for="tv-add-code" i18n="@@tv.add.code.label">Código da TV (0-9 e A-F)</label>
+            <input
+              id="tv-add-code"
+              class="ui-input code"
+              autocomplete="off"
+              [attr.autocapitalize]="'characters'"
+              spellcheck="false"
+              [value]="flow.code()"
+              (input)="typeCode($event)"
+              (keydown.enter)="flow.pair(true)"
+            />
+          </div>
+          <button
+            type="button"
+            class="ui-btn primary go"
+            [disabled]="!flow.codeOk()"
+            (click)="flow.pair(true)"
+            i18n="@@tv.add.code.go"
+          >
+            Conectar
+          </button>
+        }
+        @case ('failed') {
+          <p class="bad" role="alert">{{ flow.failureText() }}</p>
+          <button
+            type="button"
+            class="ui-btn primary go"
+            (click)="flow.accept()"
+            i18n="@@tv.add.retry"
+          >
+            Tentar de novo
+          </button>
+        }
+        @default {
+          <p class="wait" role="status">
+            <span class="ui-spinner"></span
+            ><span i18n="@@tv.add.accept.busy">Falando com a TV...</span>
+          </p>
+        }
+      }
+    </section>
+  }
+  @case ('done') {
+    <section class="step done">
+      <svg class="ok" viewBox="0 0 104 104" aria-hidden="true">
+        <circle cx="52" cy="52" r="46" />
+        <path [attr.d]="'M32 54l14 14 27-30'" />
+      </svg>
+      <h3 class="step-title center" tabindex="-1" i18n="@@tv.add.done.title">TV conectada</h3>
+      @if (flow.tv(); as added) {
+        <p class="center ui-rise">{{ flow.tvName(added) }}</p>
+      }
+      <div class="ui-field ui-rise">
+        <label for="tv-add-nick" i18n="@@tv.add.done.nick">Apelido (opcional)</label>
+        <input
+          id="tv-add-nick"
+          class="ui-input"
+          autocomplete="off"
+          i18n-placeholder="@@tv.add.done.nick-example"
+          placeholder="Ex.: Sala"
+          [attr.maxlength]="flow.nameMax"
+          [value]="flow.nickname()"
+          (input)="typeNickname($event)"
+        />
+        <small i18n="@@tv.add.done.nick-hint"
+          >Só você vê. Aparece no topo do controle no lugar da marca.</small
+        >
+      </div>
+      <button type="button" class="ui-btn primary go" (click)="finish()" i18n="@@tv.add.done.go">
+        Concluir
+      </button>
+    </section>
+  }
+}
