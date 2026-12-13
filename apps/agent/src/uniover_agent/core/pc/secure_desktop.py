@@ -393,9 +393,10 @@ class BrokerSession:
             self.audit.desktops.add(desktop)
         if isinstance(request, StateRequest):
             return {"ok": True, "desktop": desktop}, b"", True
+        if desktop == USER_DESKTOP:
+            return self._refuse(ERROR_USER_DESKTOP)
         if desktop not in self.secure_desktops:  # lista de permitidos: nunca age em outro
-            refusal = ERROR_USER_DESKTOP if desktop == USER_DESKTOP else ERROR_OTHER_DESKTOP
-            return self._refuse(refusal)
+            return self._refuse(ERROR_OTHER_DESKTOP)
         if isinstance(request, InputRequest):
             return self._input(request)
         if isinstance(request, CaptureRequest):

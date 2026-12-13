@@ -710,6 +710,28 @@ def test_allowed_secure_desktops_are_a_parameter() -> None:
     assert session.handle(capture_message((0, 0, 2, 2)))[0]["ok"] is True
 
 
+def test_user_desktop_refused_even_if_in_allowlist() -> None:
+    """USER_DESKTOP ('default') is always refused, even if caller puts it in secure_desktops."""
+    desktop = FakeDesktop("Default")
+    session = _ready(desktop)
+    session.secure_desktops = frozenset({"default", "winlogon"})
+    key = [InputEvent("keyboard", 0, vk=0x41)]
+    assert session.handle(input_message(key)) == (
+        {"ok": False, "error": ERROR_USER_DESKTOP},
+        b"",
+        True,
+    )
+    assert session.handle(capture_message((0, 0, 2, 2))) == (
+        {"ok": False, "error": ERROR_USER_DESKTOP},
+        b"",
+        True,
+    )
+    assert desktop.sent == []
+    assert desktop.grabs == []
+    assert session.audit.input_batches == session.audit.captures == 0
+    assert session.audit.rejected == {ERROR_USER_DESKTOP: 2}
+
+
 class StalledDesktop(FakeDesktop):
     def current(self) -> str | None:
         raise TimeoutError("desktop thread stalled at 0xDEAD")
