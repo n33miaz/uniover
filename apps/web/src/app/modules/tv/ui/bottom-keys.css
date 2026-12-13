@@ -21,12 +21,13 @@ button:disabled,
  * Resposta ao toque: a cor que cresce do centro da tecla, fica alguns instantes e esmaece é comum às teclas da TV
  * (`styles.css`, "Luz de toque"). Na pílula a borda é a da própria pílula e quem afunda é o ícone: a metade tocada é um
  * retângulo recortado, que encolhido deixava um vão em volta. Na pílula a cor é translúcida (o enchimento do volume
- * continua visível); no mudo ativo, que já é cheio, ela não aparece.
+ * continua visível). O mudo não tem essa luz: ele tem a resposta de antes (ver "Mudo"), e o miolo do ícone é que fica
+ * pintado alguns instantes.
  */
 .pill-btn::after {
   background: color-mix(in srgb, var(--a-accent) 22%, transparent);
 }
-.aux.active::after {
+.aux.mute::after {
   display: none;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -53,10 +54,7 @@ button:disabled,
   .pill-btn.pressed app-tv-icon {
     scale: 0.93;
   }
-  /* Retorno de volume sem leitura, número novo do volume e troca dos ícones de reprodução. */
-  .level strong.nudge {
-    animation: nudge-in var(--dur-fast, 120ms) var(--ease-out, ease-out);
-  }
+  /* Número novo do volume e troca dos ícones de reprodução. */
   .level strong[data-move] {
     animation: level-in var(--dur-base, 200ms) var(--ease-out, ease-out);
   }
@@ -82,6 +80,11 @@ button:disabled,
       border-color 200ms ease-out,
       color 200ms ease-out;
   }
+  /* Mudo: a resposta curta de antes (até a 0.85.0), que o dono preferiu. */
+  .aux.mute,
+  .aux.mute .state {
+    transition-duration: 110ms, 150ms, 160ms, 160ms, 160ms;
+  }
 }
 /*
  * Estados das teclas: repouso (fio e sombra curta), passar o mouse (realce do acento), foco do teclado (anel do acento,
@@ -102,8 +105,8 @@ button:disabled,
   .pill-btn:not(:disabled):hover {
     color: var(--a-accent-ink);
   }
-  .pill:has(:is([data-fx='plus'], [data-fx='up']):not(:disabled):hover) .hl.more,
-  .pill:has(:is([data-fx='minus'], [data-fx='down']):not(:disabled):hover) .hl.less {
+  .pill:has(.pill-btn.more:not(:disabled):hover) .hl.more,
+  .pill:has(.pill-btn.less:not(:disabled):hover) .hl.less {
     opacity: 1;
     transform: none;
   }
@@ -175,11 +178,20 @@ button:disabled,
   color: var(--a-ink2);
   font-size: 1.15rem;
 }
+/* Mudo pressionado: afunda e o fundo toma a cor da paleta na hora; ao soltar volta rápido. */
 .aux.pressed {
-  transform: scale(0.94);
-}
-.aux:is(.pressed, .lit) {
+  transform: scale(0.92);
+  background: var(--a-accent-soft);
   border-color: var(--a-accent);
+}
+/* Teclado: o fundo fica destacado do toque até o painel dele fechar. */
+.aux.keyboard:is(.lit, .open) {
+  border-color: var(--a-accent);
+  color: var(--a-ink);
+}
+.aux.keyboard.open::after {
+  opacity: 1;
+  transform: none;
 }
 .aux.off {
   opacity: 0.4;
@@ -323,7 +335,14 @@ button:disabled,
  * Em pé, a pílula tem a altura da grade de botões redondos (a linha da grade estica as três peças): o topo e a base
  * alinham com a primeira e a última fileira. Cada botão nunca fica abaixo do alvo de toque.
  */
+/*
+ * O ícone fica no centro exato do botão. Como texto, ele sentava na linha de base e sobrava o espaço da descida da
+ * letra embaixo: os dois ícones subiam uns 4 px, e o de cima ficava colado na ponta da pílula enquanto o de baixo
+ * ficava longe dela.
+ */
 .pill-btn {
+  display: grid;
+  place-items: center;
   flex: 1 1 0;
   min-height: var(--tap);
   border: 0;
@@ -366,16 +385,6 @@ button:disabled,
   margin-top: 2px;
   border-radius: 6px;
   background: var(--a-elev);
-}
-/* O "+1" / "−1" é o retorno do toque quando a TV não informa o volume: entra rápido e some sozinho. */
-.level strong.nudge {
-  color: var(--a-accent);
-}
-@keyframes nudge-in {
-  from {
-    opacity: 0.4;
-    translate: 0 4px;
-  }
 }
 /* O número novo do volume entra do lado de onde veio: de baixo ao subir, de cima ao descer. */
 .level strong[data-move='down'] {

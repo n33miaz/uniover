@@ -1,7 +1,11 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
+  DestroyRef,
+  ElementRef,
   InjectionToken,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -15,7 +19,7 @@ import { TvRoundKeys } from '../data/tv-round-keys';
 import { TvStore } from '../data/tv-store';
 import { TvKind } from '../data/tv-types';
 import { KeyButton, vibrate } from '../input/key-button';
-import { PressFx } from './press-fx';
+import { PressFx, PressFxKind } from './press-fx';
 import { TvIcon } from './tv-icon';
 
 /** As partes de uma pílula: o botão que aumenta, o nível (ou o rótulo) e o botão que diminui. */
@@ -35,6 +39,30 @@ export const TV_VOLUME_DASHES = new InjectionToken<TvVolumeDashes>('TV_VOLUME_DA
   providedIn: 'root',
   factory: () => ({ byKind: { android: 2, samsung: 2 }, fallback: 2 }),
 });
+
+/**
+ * A animação do ícone ao tocar o mais e o menos do volume. Os dois usam a do menos (o ícone afunda e volta, sem girar), a
+ * pedido do dono.
+ */
+export interface TvVolumePressFx {
+  readonly more: PressFxKind;
+  readonly less: PressFxKind;
+}
+
+export const TV_VOLUME_PRESS_FX = new InjectionToken<TvVolumePressFx>('TV_VOLUME_PRESS_FX', {
+  providedIn: 'root',
+  factory: () => ({ more: 'minus', less: 'minus' }),
+});
+
+/**
+ * Os tipos de TV em que a tecla Menu abre as configurações: lá a engrenagem a envia quando o agente não sabe abrir as
+ * configurações direto. No Roku a tecla Menu vira a de opções (*), que abre outra coisa: ali a engrenagem fica apagada
+ * até o agente saber abri-las. Sem tipo conhecido (agente fora do ar) vale a tecla Menu, como antes.
+ */
+export const TV_MENU_OPENS_SETTINGS = new InjectionToken<ReadonlySet<TvKind>>(
+  'TV_MENU_OPENS_SETTINGS',
+  { providedIn: 'root', factory: () => new Set<TvKind>(['android', 'samsung']) },
+);
 
 /** O traço do lugar do número (meia-risca, da largura de um algarismo). */
 const VOLUME_DASH = '–';
@@ -57,6 +85,26 @@ export class BottomKeys {
   protected readonly access = inject(TvAccess);
   /** As colunas dos botões redondos e os extras que completam a grade. */
   protected readonly roundKeys = inject(TvRoundKeys);
+  protected readonly volumeFx = inject(TV_VOLUME_PRESS_FX);
+  private readonly menuOpensSettings = inject(TV_MENU_OPENS_SETTINGS);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  /**
+   * A engrenagem envia a tecla Menu (quando o agente não abre as configurações direto) só onde ela as abre; nas outras
+   * TVs ela fica apagada em vez de abrir outra coisa.
+   */
+  protected readonly gearSendsMenu = computed(() => {
+    const kind = this.store.selectedTv()?.kind ?? null;
+    return kind === null || this.menuOpensSettings.has(kind);
+  });
+
+  /**
+   * O painel do Teclado está aberto: a tecla fica com o fundo destacado até ele fechar. O painel deixa o controle inerte
+   * (`inert`) enquanto está aberto; a tecla acompanha esse atributo em vez de depender de quem abre o painel.
+   */
+  protected readonly keyboardOpen = signal(false);
+  private keyboardWatch: MutationObserver | null = null;
 
   /** Quantas fileiras de botões redondos há: o alinhamento com as pílulas só vale com duas ou mais. */
   protected readonly roundRows = computed(() =>
@@ -102,6 +150,7 @@ export class BottomKeys {
         lastTv = tvId;
       });
     });
+    inject(DestroyRef).onDestroy(() => this.keyboardWatch?.disconnect());
     let app: string | null | undefined;
     let tvId: string | null | undefined;
     effect(() => {
@@ -151,19 +200,15 @@ export class BottomKeys {
     this.rowPills() ? ['less', 'level', 'more'] : ['more', 'level', 'less'],
   );
 
-  /** O nível que o agente leu na TV (ou na soundbar). Sem leitura possível o app não inventa um número. */
+  /**
+   * O nível que o agente leu na TV (ou na soundbar). Sem leitura possível o app não inventa um número nem mostra os passos
+   * tocados (o "+1" saiu a pedido do dono): ficam os traços, e o toque responde na própria tecla.
+   */
   private readonly volumeRead = computed(() => this.store.state()?.volume ?? null);
-  /** Os passos que a TV confirmou há pouco, para a pílula responder ao toque quando não há nível a mostrar. */
-  private readonly volumeSteps = computed(() =>
-    this.volumeRead() === null ? this.store.volumeNudge() : 0,
-  );
   protected readonly volumeKnown = computed(() => this.volumeRead() !== null);
   protected readonly volumeText = computed(() => {
     const volume = this.volumeRead();
-    if (volume !== null) return String(volume);
-    const steps = this.volumeSteps();
-    if (steps === 0) return '';
-    return `${steps > 0 ? '+' : '−'}${Math.abs(steps)}`;
+    return volume === null ? '' : String(volume);
   });
   private readonly dashes = inject(TV_VOLUME_DASHES);
   /** Algarismos do último nível lido, por TV (só nesta visita): o volume que some deixa o mesmo número de traços. */
@@ -185,14 +230,33 @@ export class BottomKeys {
   });
   protected readonly volumeLabel = computed(() => {
     const volume = this.volumeRead();
-    if (volume !== null) return $localize`:@@tv.volume.level:Volume ${volume}:level:`;
-    const text = this.volumeText();
-    return text === ''
-      ? $localize`:@@tv.volume.unread:Volume sem leitura`
-      : $localize`:@@tv.volume.nudge:Volume ${text}:steps:`;
+    return volume !== null
+      ? $localize`:@@tv.volume.level:Volume ${volume}:level:`
+      : $localize`:@@tv.volume.unread:Volume sem leitura`;
   });
 
   protected askKeyboard(event: Event): void {
-    this.openKeyboard.emit(event.currentTarget as HTMLElement);
+    const button = event.currentTarget as HTMLElement;
+    this.keyboardOpen.set(true);
+    this.watchKeyboard(button);
+    this.openKeyboard.emit(button);
+  }
+
+  /**
+   * Acompanha o painel do Teclado pelo `inert` que ele põe no controle: o destaque sai quando o atributo sai, ou logo no
+   * quadro seguinte se o painel nem chegou a abrir.
+   */
+  private watchKeyboard(button: HTMLElement): void {
+    this.keyboardWatch?.disconnect();
+    const check = () => {
+      if (button.closest('[inert]') !== null) return;
+      this.keyboardOpen.set(false);
+      this.keyboardWatch?.disconnect();
+      this.keyboardWatch = null;
+    };
+    const root = this.host.nativeElement.ownerDocument.documentElement;
+    this.keyboardWatch = new MutationObserver(check);
+    this.keyboardWatch.observe(root, { attributes: true, attributeFilter: ['inert'], subtree: true });
+    afterNextRender({ read: check }, { injector: this.injector });
   }
 }

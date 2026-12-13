@@ -325,24 +325,18 @@ describe('ControlPage', () => {
       expect(level().getAttribute('aria-label')).toBe('Volume sem leitura');
     });
 
-    it('answers the touch with the confirmed steps when the volume cannot be read', () => {
+    it('keeps the dashes, never the steps pressed, when the volume cannot be read', () => {
       const level = () => root.querySelector('.level[role="img"]')!;
       store.state.set({ ...HOT, volume: null });
       store.volumeNudge.set(3);
       render();
-      expect(level().textContent).toContain('+3');
-      expect(level().getAttribute('aria-label')).toBe('Volume +3');
-      expect(level().querySelector('.unread')).toBeNull();
+      expect(level().textContent).not.toContain('+3');
+      expect(level().getAttribute('aria-label')).toBe('Volume sem leitura');
+      expect(level().querySelector('.unread')).not.toBeNull();
 
-      store.volumeNudge.set(-2);
-      render();
-      expect(level().textContent).toContain('−2');
-
-      // Com leitura real o número da TV vale, e o retorno do toque não aparece por cima.
       store.state.set({ ...HOT, volume: 30 });
       render();
       expect(level().textContent).toContain('30');
-      expect(level().textContent).not.toContain('−2');
     });
 
     it('has no voice button and no timer', () => {

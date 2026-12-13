@@ -1,6 +1,9 @@
 import { DestroyRef, Directive, ElementRef, InjectionToken, effect, inject, input, signal } from '@angular/core';
 
-/** O tipo de animação do ícone ao toque (as regras ficam em `styles.css`, seção "Animação de toque das teclas"). */
+/**
+ * O tipo de animação do ícone ao toque (as regras ficam em `styles.css`, seção "Animação de toque das teclas"). Um ícone
+ * pode trocar a dele pela própria (`TvIcon`, classe `wiggle`).
+ */
 export type PressFxKind =
   | 'pop'
   | 'back'
@@ -34,13 +37,24 @@ export const TV_PRESS_LIGHT = new InjectionToken<TvPressLight>('TV_PRESS_LIGHT',
 });
 
 /**
+ * As teclas cujo ícone não se mexe ao toque: só afundam com o botão (a resposta comum de pressionar). Os três pontos do
+ * menu ficam assim a pedido do dono.
+ */
+export const TV_PRESS_STILL = new InjectionToken<ReadonlySet<PressFxKind>>('TV_PRESS_STILL', {
+  providedIn: 'root',
+  factory: () => new Set<PressFxKind>(['more']),
+});
+
+/**
  * Animação curta do ícone a cada toque (ou Enter/Espaço) numa tecla: cada desenho tem a sua (a casa pula, a engrenagem
  * gira, as setas andam e voltam). Marca a tecla com `data-fx` e, durante a animação, com a classe `fx`; também propaga a
  * classe `fx` para ícones internos (ex.: relógio animado com ponteiros individuais). Quem pediu menos movimento não
- * vê animação nenhuma (a regra só existe com `prefers-reduced-motion: no-preference`).
+ * vê animação nenhuma (a regra só existe com `prefers-reduced-motion: no-preference`). As teclas de `TV_PRESS_STILL`
+ * nunca ganham a classe `fx`.
  *
  * Também acende a tecla (`lit`) do dedo encostar até `holdMs` depois do último toque: o fundo pintado diz qual tecla
- * foi a última, e o esmaecer longo (`--press-fade-ms`) evita que ele pareça apagar de repente.
+ * foi a última, e o esmaecer longo (`--press-fade-ms`) evita que ele pareça apagar de repente. O `lit` também vai para
+ * os ícones internos, que podem se preencher enquanto ele dura (`TvIcon.fillWhenLit`).
  */
 @Directive({
   selector: '[appPressFx]',
@@ -61,6 +75,7 @@ export const TV_PRESS_LIGHT = new InjectionToken<TvPressLight>('TV_PRESS_LIGHT',
 export class PressFx {
   readonly appPressFx = input<PressFxKind | ''>('');
   protected readonly light = inject(TV_PRESS_LIGHT);
+  private readonly still = inject(TV_PRESS_STILL);
   protected readonly playing = signal(false);
   protected readonly lit = signal(false);
   private readonly el = inject(ElementRef<HTMLElement>);
@@ -68,11 +83,14 @@ export class PressFx {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
-    // Propaga a classe fx para app-tv-icon filhos quando a animação começa/termina
+    // Propaga as classes fx e lit para os app-tv-icon filhos quando a animação e a luz começam e terminam.
     effect(() => {
+      const playing = this.playing();
+      const lit = this.lit();
       const icons = this.el.nativeElement.querySelectorAll('app-tv-icon');
       icons.forEach((icon: Element) => {
-        icon.classList.toggle('fx', this.playing());
+        icon.classList.toggle('fx', playing);
+        icon.classList.toggle('lit', lit);
       });
     });
   }
@@ -97,7 +115,8 @@ export class PressFx {
   protected play(): void {
     // Tirar e repor a classe no quadro seguinte recomeça a animação mesmo em toques seguidos.
     this.playing.set(false);
-    requestAnimationFrame(() => this.playing.set(true));
+    const kind = this.appPressFx() || 'pop';
+    if (!this.still.has(kind)) requestAnimationFrame(() => this.playing.set(true));
     this.lightUp();
     this.dim();
   }

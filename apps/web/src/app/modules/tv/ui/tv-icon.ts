@@ -150,6 +150,17 @@ const FILLS: Partial<Record<TvIconName, string>> = {
   grid: [6, 12, 18].flatMap((y) => [6, 12, 18].map((x) => dot(x, y, 1.1))).join(' '),
 };
 
+/**
+ * O miolo que se pinta enquanto a tecla está acesa (`fillWhenLit`): a casa inteira (a porta fica vazada, ela faz parte
+ * do contorno), a engrenagem com o furo do meio (`evenodd`) e só o corpo do alto-falante (as ondas e o X são traços).
+ */
+const INNERS: Partial<Record<TvIconName, string>> = {
+  home: PATHS.home,
+  gear: PATHS.gear,
+  speaker: SPEAKER,
+  mute: SPEAKER,
+};
+
 @Component({
   selector: 'app-tv-icon',
   template: `
@@ -174,6 +185,9 @@ const FILLS: Partial<Record<TvIconName, string>> = {
       } @else if (solid()) {
         <path class="fill" fill="currentColor" [attr.d]="path()" />
       } @else {
+        @if (inner(); as inner) {
+          <path class="inner" fill="currentColor" stroke="none" [attr.d]="inner" />
+        }
         @if (path()) {
           <path [attr.d]="path()" />
         }
@@ -193,6 +207,45 @@ const FILLS: Partial<Record<TvIconName, string>> = {
       width: 100%;
       height: 100%;
       overflow: visible;
+    }
+    /*
+     * O miolo da tecla acesa: aparece rápido ao toque e esmaece no mesmo tempo que a luz da tecla (--press-fade-ms). A
+     * força vem de --tv-icon-lit-fill (1 = cheio, a cor do traço).
+     */
+    .inner {
+      fill-rule: evenodd;
+      opacity: 0;
+    }
+    :host(.lit) .inner {
+      opacity: var(--tv-icon-lit-fill, 1);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .inner {
+        transition: opacity var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      :host(.lit) .inner {
+        transition-duration: 140ms;
+      }
+    }
+    /*
+     * Ícone que se mexe no lugar ao toque (classe wiggle; o fx vem de appPressFx): balança de um lado para o outro e
+     * volta, sem andar. Vale sobre a animação comum da tecla.
+     */
+    @media (prefers-reduced-motion: no-preference) {
+      :host(.fx.wiggle) {
+        animation: tv-wiggle 460ms var(--ease-out);
+      }
+    }
+    @keyframes tv-wiggle {
+      20% {
+        transform: rotate(-16deg);
+      }
+      45% {
+        transform: rotate(11deg);
+      }
+      70% {
+        transform: rotate(-5deg);
+      }
     }
     .clock-face circle {
       fill: none;
@@ -240,6 +293,12 @@ const FILLS: Partial<Record<TvIconName, string>> = {
 })
 export class TvIcon {
   readonly name = input.required<TvIconName>();
+  /** Pinta o miolo do desenho enquanto a tecla está acesa (classe `lit`, vinda de `appPressFx`), onde ele tem miolo. */
+  readonly fillWhenLit = input(false);
+
+  protected inner(): string | null {
+    return this.fillWhenLit() ? (INNERS[this.name()] ?? null) : null;
+  }
 
   protected path(): string {
     return PATHS[this.name()];
