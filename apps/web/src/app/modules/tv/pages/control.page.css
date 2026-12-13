@@ -22,6 +22,13 @@
   --tv-pill: calc(var(--key-scale) * 60px);
   /* Lado do azulejo dos atalhos (a fileira de cima): 60 px, o mesmo do ícone grande do painel Apps. */
   --tv-top: var(--key-tile);
+  /*
+   * Quanto o anel desce para ficar no meio do vazio de verdade. Em retrato, abaixo do palco vem a fileira do mudo e do
+   * Teclado (44 px + a folga de 6 px): são dois botões nas laterais e o meio dela é vazio, então o olho conta o espaço
+   * do anel até os botões redondos, e não até essa fileira. Metade do que a fileira ocupa é o quanto falta de baixo.
+   * Em paisagem a fileira fica na outra coluna: 0.
+   */
+  --ring-nudge: calc((var(--tap) + 6px) / 2);
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -80,6 +87,9 @@
   /* Anel: o maior quadrado que cabe na janela (sem esticar em telas largas). */
   --tv-ring: clamp(150px, 38dvh, 300px);
 }
+app-directional-ring {
+  translate: 0 var(--ring-nudge);
+}
 /* O touchpad (última página) deixa uma margem nas laterais: o deslize dentro dele manda setas, então para voltar por
    gesto o dedo começa na margem esquerda; pelo teclado a volta é sempre possível. */
 .panel.touch {
@@ -101,7 +111,8 @@
 }
 @supports (width: 1cqi) {
   .panel {
-    --tv-ring: min(100cqi - 4px, 100cqb, 480px);
+    /* O anel desce `--ring-nudge`: para sobrar essa folga em cima e embaixo, ele encolhe o dobro dela quando a altura manda. */
+    --tv-ring: min(100cqi - 4px, 100cqb - 2 * var(--ring-nudge), 480px);
   }
   /*
    * Em tela larga (tablet) o direcional para em 360 px, para não ficar desproporcional aos botões de baixo, que não crescem
@@ -109,7 +120,7 @@
    */
   @media (min-width: 640px) {
     .panel {
-      --tv-ring: min(100cqi - 4px, 100cqb, 360px);
+      --tv-ring: min(100cqi - 4px, 100cqb - 2 * var(--ring-nudge), 360px);
     }
   }
 }
@@ -127,6 +138,7 @@
     column-gap: 16px;
     row-gap: 8px;
     --tv-round: calc(var(--key-scale) * clamp(60px, 12dvh, 92px));
+    --ring-nudge: 0px;
   }
   .stage {
     grid-column: 1;

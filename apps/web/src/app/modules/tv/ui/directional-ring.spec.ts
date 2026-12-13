@@ -44,6 +44,13 @@ describe('DirectionalRing', () => {
     expect(store.sendKey).toHaveBeenCalledWith('OK');
   });
 
+  it('ends the border light turn in the top-left corner, with a long fading tail, by default', () => {
+    const host = root.style;
+    expect(host.getPropertyValue('--ring-sweep-end')).toBe('320deg');
+    expect(host.getPropertyValue('--ring-glow-tail')).toBe('190deg');
+    expect(host.getPropertyValue('--ring-fade-ms')).toBe('1100ms');
+  });
+
   it('spins the border highlight on entering and again on a TV switch', async () => {
     const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
     const ring = root.querySelector<HTMLElement>('.ring')!;
