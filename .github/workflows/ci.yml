@@ -70,6 +70,7 @@ jobs:
             agent:
               - 'apps/agent/**'
               - 'contracts/agent/screen/**'
+              - 'contracts/agent/secure-desktop/**'
               - '.github/workflows/ci.yml'
             contracts:
               - 'contracts/**'

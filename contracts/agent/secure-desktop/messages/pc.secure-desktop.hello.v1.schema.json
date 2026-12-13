@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/secure-desktop/messages/pc.secure-desktop.hello.v1.schema.json",
+  "title": "pc.secure-desktop.hello.v1",
+  "description": "Agente para ajudante, primeiro quadro no pipe do broker do desktop seguro: versão do protocolo e segredo de 32 bytes em hexadecimal. A forma aceita qualquer versão de 0 a 65535; o broker compara depois com PROTOCOL_VERSION e responde 'version' quando difere. Campos a mais são ignorados pelo broker.",
+  "type": "object",
+  "required": ["op", "v", "secret"],
+  "properties": {
+    "op": { "const": "hello" },
+    "v": { "type": "integer", "minimum": 0, "maximum": 65535 },
+    "secret": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9A-Fa-f]{64}$",
+      "description": "Segredo de 32 bytes em hexadecimal (64 caracteres, maiúsculas ou minúsculas, como bytes.fromhex aceita)."
+    }
+  }
+}
