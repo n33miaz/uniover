@@ -665,7 +665,7 @@ describe('PwaUpdateService', () => {
           method: 'HEAD',
           cache: 'no-store',
         });
-        expect(assign).toHaveBeenCalledWith('/treino');
+        expect(assign).toHaveBeenCalledWith('/treino/');
       });
 
       it('treats an HTML answer for the entry file as gone', async () => {
@@ -773,7 +773,7 @@ describe('PwaUpdateService', () => {
         stubEntry({ status: 404 });
         service.recoverFromStaleShell('/treino');
         await vi.advanceTimersByTimeAsync(10);
-        expect(assign).toHaveBeenCalledWith('/treino');
+        expect(assign).toHaveBeenCalledWith('/treino/');
       });
 
       it('does not reload when the HEAD takes longer than its time limit', async () => {
@@ -815,7 +815,7 @@ describe('PwaUpdateService', () => {
         await vi.advanceTimersByTimeAsync(LEAVING_GRACE_MS + 1);
         other.remove();
         expect(head).toHaveBeenCalledTimes(2);
-        expect(assign).toHaveBeenCalledWith('/treino');
+        expect(assign).toHaveBeenCalledWith('/treino/');
       });
 
       it('only checks the scripts that were in the page at boot, not ones injected later', async () => {
@@ -852,7 +852,7 @@ describe('PwaUpdateService', () => {
         window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
         expect(service.recoverFromStaleShell('/treino')).toBe(true);
         await vi.advanceTimersByTimeAsync(10);
-        expect(assign).toHaveBeenCalledWith('/treino');
+        expect(assign).toHaveBeenCalledWith('/treino/');
       });
 
       it('cancels the timer on a persisted pageshow', async () => {
@@ -950,7 +950,7 @@ describe('PwaUpdateService', () => {
       expect(service.recoverFromStaleShell('/treino')).toBe(true);
       await flush();
       expect(assign).toHaveBeenCalledTimes(1);
-      expect(assign).toHaveBeenCalledWith('/treino');
+      expect(assign).toHaveBeenCalledWith('/treino/');
       expect(waiting.postMessage).not.toHaveBeenCalled();
       expect(sessionStorage.getItem(CHUNK_RECOVERY_KEY)).not.toBeNull();
     });

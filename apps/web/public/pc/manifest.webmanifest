@@ -9,6 +9,7 @@
     { "platform": "webapp", "url": "/pc/manifest.webmanifest", "id": "/pc/" }
   ],
   "display": "standalone",
+  "display_override": ["standalone"],
   "lang": "pt-BR",
   "dir": "ltr",
   "background_color": "#F2F5F1",

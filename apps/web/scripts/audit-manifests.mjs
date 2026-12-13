@@ -117,6 +117,10 @@ export function auditManifests({ publicDir, snapshotFile }) {
     if (isPresent(manifest.display) && manifest.display !== 'standalone') {
       fail('display deve ser "standalone"');
     }
+    // Sem `display_override` o Chrome pode cair em `minimal-ui` ou `browser` (com a barra) se `standalone` falhar.
+    if (JSON.stringify(manifest.display_override) !== '["standalone"]') {
+      fail('display_override deve ser ["standalone"]');
+    }
 
     if (typeof manifest.id === 'string') {
       const other = seenIds.get(manifest.id);
