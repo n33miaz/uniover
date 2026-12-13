@@ -145,6 +145,8 @@ jobs:
           persist-credentials: false
       - name: Testar o gate do Deploy
         run: bash .github/scripts/release-gate.test.sh
+      - name: Testar a espera do CI no deploy contínuo
+        run: bash .github/scripts/wait-for-ci.test.sh
       - name: Testar a publicação do Release
         run: bash .github/scripts/release-publish.test.sh
       - name: Testar a seleção de partes da API
