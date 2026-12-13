@@ -26,6 +26,9 @@ internal sealed class RecordingSession(string agentId) : IAgentSession
 
     public string AgentId { get; } = agentId;
 
+    /// <summary>Quando definido, o fechamento só termina depois dele: simula um agendador ocupado.</summary>
+    public Task? CloseGate { get; init; }
+
     public IReadOnlyList<AgentCloseReason> Closes
     {
         get
@@ -64,14 +67,17 @@ internal sealed class RecordingSession(string agentId) : IAgentSession
         return ValueTask.FromResult(true);
     }
 
-    public Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken)
+    public async Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken)
     {
+        if (CloseGate is not null)
+        {
+            await CloseGate.WaitAsync(cancellationToken);
+        }
+
         lock (_closes)
         {
             _closes.Add(reason);
         }
-
-        return Task.CompletedTask;
     }
 
     /// <summary>O agente fechou do lado dele: a leitura do núcleo termina.</summary>
@@ -128,9 +134,11 @@ internal sealed class RestartRig
     public AgentHub Hub { get; }
 
     /// <summary>Sessão já registrada, com o <c>hello</c> declarando <paramref name="capabilities"/>.</summary>
-    public RecordingSession Connect(string agentId, params string[] capabilities)
+    public RecordingSession Connect(string agentId, params string[] capabilities) => Connect(agentId, null, capabilities);
+
+    public RecordingSession Connect(string agentId, Task? closeGate, params string[] capabilities)
     {
-        var session = new RecordingSession(agentId);
+        var session = new RecordingSession(agentId) { CloseGate = closeGate };
         Connections.Attach(session, Time.GetUtcNow());
         Connections.RecordHello(session, "1.0.0", capabilities, Time.GetUtcNow());
         return session;
@@ -249,11 +257,43 @@ public sealed class ServerRestartNoticeTests
         await listener.StartAsync(TestContext.Current.CancellationToken);
 
         await stopping.CancelAsync();
-        await RestartRig.SettleAsync();
+        await WaitUntilAsync(() => session.Closes.Contains(AgentCloseReason.ServerRestart), TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         session.Closes.Should().Equal(AgentCloseReason.ServerRestart);
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await listener.StopAsync(cancel.Token);
+    }
+
+    [Fact]
+    public async Task TheStoppingEvent_StillDeliversTheNotice_WhenTheCloseIsSlow()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rig = new RestartRig(o => o.DrainWaitSeconds = 0);
+        var session = rig.Connect("pc-casa", gate.Task, Restart);
+        using var stopping = new CancellationTokenSource();
+        var listener = new AgentTransportListener([new SilentTransport()], rig.Hub, new FakeLifetime(stopping.Token), NullLogger<AgentTransportListener>.Instance);
+        await listener.StartAsync(TestContext.Current.CancellationToken);
+
+        await stopping.CancelAsync();
+        _ = Task.Run(async () => { await Task.Delay(300, TestContext.Current.CancellationToken); gate.SetResult(); }, TestContext.Current.CancellationToken);
+        await WaitUntilAsync(() => session.Closes.Contains(AgentCloseReason.ServerRestart), TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        session.Closes.Should().Equal(AgentCloseReason.ServerRestart);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await listener.StopAsync(cancel.Token);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var deadline = TimeProvider.System.GetUtcNow() + timeout;
+        while (!condition())
+        {
+            if (TimeProvider.System.GetUtcNow() >= deadline)
+            {
+                throw new TimeoutException("Condition not met within timeout");
+            }
+            await Task.Delay(10, cancellationToken);
+        }
     }
 
     [Fact]
