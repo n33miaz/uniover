@@ -1,0 +1,108 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { TvAddApi } from './tv-add-api';
+
+describe('TvAddApi', () => {
+  let api: TvAddApi;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    api = TestBed.inject(TvAddApi);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it('reads the PCs from the config, using the slug when a PC has no name', async () => {
+    const result = api.pcs();
+    http.expectOne('/api/v1/tv/config').flush({
+      agents: [
+        { slug: 'pc-casa', name: 'pc-de-casa', online: true },
+        { slug: 'pc-sala', online: 'yes' },
+        { name: 'sem-slug', online: true },
+      ],
+    });
+    expect(await result).toEqual([
+      { slug: 'pc-casa', name: 'pc-de-casa', online: true },
+      { slug: 'pc-sala', name: 'pc-sala', online: false },
+    ]);
+  });
+
+  it('returns no PCs when the config has no agent list', async () => {
+    const result = api.pcs();
+    http.expectOne('/api/v1/tv/config').flush({});
+    expect(await result).toEqual([]);
+  });
+
+  it('scans with the PC slug and keeps only the TV kinds the remote knows', async () => {
+    const result = api.scan('pc-casa');
+    const request = http.expectOne((req) => req.url === '/api/v1/tv/tvs/nearby');
+    expect(request.request.params.get('agent')).toBe('pc-casa');
+    request.flush({
+      status: 'ok',
+      items: [
+        { id: 'n1', kind: 'samsung', name: 'Samsung UN50', controlled: true },
+        { id: 'n2', kind: 'android', controlled: 'yes' },
+        { id: 'n3', kind: 'roku', name: 'Roku' },
+        { kind: 'android', name: 'sem-id' },
+      ],
+    });
+    expect(await result).toEqual({
+      status: 'ok',
+      items: [
+        { id: 'n1', kind: 'samsung', name: 'Samsung UN50', controlled: true },
+        { id: 'n2', kind: 'android', name: null, controlled: false },
+      ],
+    });
+  });
+
+  it('reads an unknown scan status as a failure', async () => {
+    const result = api.scan('pc-casa');
+    http.expectOne((req) => req.url === '/api/v1/tv/tvs/nearby').flush({ status: 'weird' });
+    expect(await result).toEqual({ status: 'failed', items: [] });
+  });
+
+  it('creates the TV bound to the PC and says whether "Allow" is still needed', async () => {
+    const result = api.create('pc-casa', 'Samsung UN50');
+    const request = http.expectOne('/api/v1/tv/tvs');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ agentSlug: 'pc-casa', name: 'Samsung UN50' });
+    request.flush({ id: 'nova', permissionNeeded: true });
+    expect(await result).toEqual({ id: 'nova', permissionNeeded: true });
+  });
+
+  it('rejects a created TV without an id', async () => {
+    const result = api.create('pc-casa', 'Samsung UN50');
+    http.expectOne('/api/v1/tv/tvs').flush({ permissionNeeded: false });
+    await expect(result).rejects.toThrow();
+  });
+
+  it('asks the TV to show a code with an empty body and sends the code only in the body', async () => {
+    const show = api.pair('nova');
+    const first = http.expectOne((req) => req.url === '/api/v1/tv/pair');
+    expect(first.request.params.get('tvId')).toBe('nova');
+    expect(first.request.body).toEqual({});
+    first.flush(null);
+    await show;
+
+    const finish = api.pair('nova', 'A3F09C');
+    const second = http.expectOne((req) => req.url === '/api/v1/tv/pair');
+    expect(second.request.params.keys()).toEqual(['tvId']);
+    expect(second.request.body).toEqual({ code: 'A3F09C' });
+    second.flush(null);
+    await finish;
+  });
+
+  it('cancels a pending pairing', async () => {
+    const result = api.cancelPair('nova');
+    const request = http.expectOne((req) => req.url === '/api/v1/tv/pair');
+    expect(request.request.params.get('tvId')).toBe('nova');
+    expect(request.request.body).toEqual({ cancel: true });
+    request.flush(null);
+    await result;
+  });
+});
