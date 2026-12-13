@@ -10,7 +10,8 @@ de bloqueio, UAC, Ctrl+Alt+Del). Aqui ficam as partes testáveis sem Windows:
 - `BrokerSession`: o que o ajudante faz com cada pedido (nunca age no desktop do usuário);
 - `DesktopTracker`: troca a thread do ajudante para o desktop de entrada quando ele muda;
 - `HelperSupervisor`: quando o serviço lança, mantém ou derruba o ajudante;
-- `RateLimiter` e `AuditCounters`: limites por segundo e a contagem que vai para o log.
+- `RateLimiter` e `AuditCounters`: limites por segundo e a contagem que vai para o log;
+- `admit_peer`: quem pode usar o pipe, decidido antes de ler um byte.
 """
 
 import hmac
@@ -18,6 +19,7 @@ import json
 import math
 import re
 import struct
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, Protocol
@@ -163,7 +165,7 @@ def parse_event(raw: object) -> InputEvent:
 @dataclass(frozen=True)
 class Hello:
     version: int
-    secret: bytes
+    secret: bytes = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -319,12 +321,14 @@ class AuditCounters:
 
 @dataclass(frozen=True)
 class BrokerLimits:
-    """Parâmetros do ajudante (com padrão): eventos e capturas por segundo."""
+    """Parâmetros do ajudante (com padrão): eventos, capturas e `state` por segundo."""
 
     events_per_second: float = 2000.0
     events_burst: float = 4 * MAX_EVENTS
     captures_per_second: float = 30.0
     captures_burst: float = 30.0
+    states_per_second: float = 10.0
+    states_burst: float = 10.0
 
 
 # Onde o ajudante age (tela de bloqueio, UAC, Ctrl+Alt+Del); qualquer outro desktop é recusado.
@@ -367,6 +371,8 @@ class BrokerSession:
     audit: AuditCounters
     events: RateLimiter
     captures: RateLimiter
+    # Os três limites são do ajudante, não da conexão: reconectar não ganha fichas novas.
+    states: RateLimiter
     authenticated: bool = False
     secure_desktops: frozenset[str] = SECURE_DESKTOPS
 
@@ -382,6 +388,8 @@ class BrokerSession:
             return self._hello(request)
         if isinstance(request, Hello):
             return self._refuse(ERROR_PROTOCOL, keep=False)
+        if isinstance(request, StateRequest) and not self.states.take():
+            return self._refuse(ERROR_RATE)
         try:
             name = self.desktop.current()
         except Exception:
@@ -611,3 +619,51 @@ def peer_refusal(
     if client_integrity is None or client_integrity < INTEGRITY_MEDIUM:
         return "integridade baixa"
     return None
+
+
+REFUSED_BUSY: Final = "conexões demais"
+
+
+@dataclass(frozen=True)
+class PeerFacts:
+    """O processo do outro lado do pipe, lido antes de qualquer byte (`None`: não deu para ler)."""
+
+    pid: int
+    session: int
+    user_sid: str | None
+    integrity: int | None
+
+
+class Closable(Protocol):
+    def close(self) -> None: ...
+
+
+def admit_peer(  # noqa: PLR0913 - quem conectou, o que o ajudante espera e o que ele divide
+    channel: Closable,
+    facts: PeerFacts,
+    *,
+    session: int,
+    user_sid: str,
+    slots: threading.BoundedSemaphore,
+    audit: AuditCounters,
+    shared: threading.Lock,
+) -> str | None:
+    """Confere o processo cliente antes de ler qualquer quadro. Recusado: o canal é fechado sem
+    leitura e a vaga fica livre. Aceito: a vaga é tomada (quem serve a conexão a devolve)."""
+    reason = peer_refusal(
+        client_session=facts.session,
+        client_sid=facts.user_sid,
+        client_integrity=facts.integrity,
+        session=session,
+        user_sid=user_sid,
+    )
+    if reason is None and not slots.acquire(blocking=False):
+        reason = REFUSED_BUSY
+    with shared:
+        if reason is None:
+            audit.connections += 1
+        else:
+            audit.refused += 1
+    if reason is not None:
+        channel.close()
+    return reason
