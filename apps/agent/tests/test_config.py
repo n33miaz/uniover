@@ -88,6 +88,27 @@ def test_the_composition_check_also_refuses_an_invalid_range() -> None:
     assert "8.8.8.0/24" not in str(refused.value)
 
 
+def test_the_agent_still_refuses_to_start_with_an_invalid_range(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bandeja sobe com a faixa recusada (issue #1065); o agente continua não subindo."""
+    from uniover_agent.composition import connection  # noqa: PLC0415
+    from uniover_agent.composition.system import EXIT_FAILURE  # noqa: PLC0415
+    from uniover_agent.main import main  # noqa: PLC0415
+
+    started: list[str] = []
+
+    async def fake_run(*_args: object, **_kwargs: object) -> int:
+        started.append("run")
+        return 0
+
+    monkeypatch.setattr(connection, "run", fake_run)
+    monkeypatch.setenv(ENV, "8.8.8.0/24")
+
+    assert main(["run"]) == EXIT_FAILURE
+    assert started == []
+
+
 def test_the_env_list_is_comma_separated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(ENV, "100.64.0.0/10, fd00::/8")
     assert require_pc_direct_extra_ranges(Settings()) == (

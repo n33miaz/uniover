@@ -50,6 +50,9 @@ LAZY_MODULES: Final = (
     "uniover_agent.composition.tv",
 )
 _KEYRING_STORE: Final = "uniover_agent.adapters.secret_store_keyring"
+# Nível de registro da bandeja quando a configuração foi recusada: o mesmo padrão de `log_level`,
+# porque o arquivo que daria o nível é justamente o que não passou na validação.
+_TRAY_LOG_LEVEL: Final = "INFO"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -183,6 +186,16 @@ def _load_settings() -> Settings:
         ) from None
 
 
+def _run_tray() -> int:
+    """A bandeja, importada só aqui: pystray e Pillow são opcionais para o processo principal.
+
+    Sem bandeja, a TV segue funcionando e o supervisor tenta o ícone de novo depois.
+    """
+    from uniover_agent.adapters.tray import run_tray  # noqa: PLC0415 - dependência opcional
+
+    return run_tray()
+
+
 def _other_instance_owns() -> bool:
     """Pega a trava do agente desta instalação; `True` (e avisa, sem repetir) se já é de outro."""
     if acquire():
@@ -241,6 +254,13 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         try:
             settings = _load_settings()
         except ConfigError as exc:
+            if command == "tray":
+                # A bandeja é o ícone que mostra o problema: uma configuração recusada não pode
+                # apagá-la (o `tray._show` já usa o site padrão e o ícone de aviso). O registro sai
+                # dos padrões, porque o arquivo recusado não é lido.
+                print(f"Aviso: {exc}", file=sys.stderr)
+                system.configure_logging(_TRAY_LOG_LEVEL)
+                return _run_tray()
             if not (command == "presence" and args.action == "uninstall"):
                 raise
             # Tirar o serviço de presença é um passo local: a configuração recusada só impede
@@ -326,11 +346,7 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
                 return asyncio.run(presence.install(settings, open_store()))
             return asyncio.run(presence.uninstall(settings, open_store))
         if command == "tray":
-            # pystray e Pillow sao opcionais para o processo principal: sem bandeja, a TV segue
-            # funcionando e o supervisor tentara o icone de novo depois.
-            from uniover_agent.adapters.tray import run_tray  # noqa: PLC0415 - dependência opcional
-
-            return run_tray()
+            return _run_tray()
         if os.environ.pop("UNIOVER_LEGACY_TAKEOVER", None):
             # O lançador novo já foi destacado; o wrapper legado fica sem o código antigo e não
             # deve abrir uma segunda conexão com a API.

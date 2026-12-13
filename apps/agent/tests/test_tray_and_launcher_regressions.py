@@ -3,6 +3,9 @@
 
 import os
 import subprocess
+import sys
+import types
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -104,3 +107,35 @@ def test_a_bad_vpn_range_does_not_stop_the_tray(monkeypatch: pytest.MonkeyPatch)
     with pytest.raises(StopError):
         tray._show(Path("."), Mock(), Mock())
     assert seen["site"] == tray.DEFAULT_SITE
+
+
+class _FakeTrayModule(types.ModuleType):
+    """O módulo da bandeja trocado por um de mentira: o pystray precisa de tela."""
+
+    run_tray: Callable[[], int]
+
+
+def test_a_bad_vpn_range_does_not_stop_the_tray_command(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue #1065: o supervisor roda `uniover-agent tray`; a faixa recusada não apaga o ícone.
+
+    O `main` é o caminho de verdade: a configuração é validada antes do despacho, e era isso que
+    fazia o ícone nunca abrir. O módulo da bandeja é trocado aqui dentro para a coleta seguir sem
+    tela (o pystray precisa de uma fora do Windows).
+    """
+    from uniover_agent.main import main  # noqa: PLC0415 - o `conftest` já o importa neste processo
+
+    calls: list[str] = []
+
+    def fake_run_tray() -> int:
+        calls.append("tray")
+        return 0
+
+    tray = _FakeTrayModule("uniover_agent.adapters.tray")
+    tray.run_tray = fake_run_tray
+    monkeypatch.setitem(sys.modules, "uniover_agent.adapters.tray", tray)
+    monkeypatch.setenv("UNIOVER_PC_DIRECT_EXTRA_RANGES", "8.8.8.0/24")
+
+    assert main(["tray"]) == 0
+    assert calls == ["tray"]
