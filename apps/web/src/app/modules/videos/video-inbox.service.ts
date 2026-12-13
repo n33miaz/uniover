@@ -1,12 +1,19 @@
 import { Injectable, inject } from '@angular/core';
 import { SessionState } from '../../core/session/session-state';
 import { VIDEO_INBOX_DB_FACTORY, VideoInboxDb } from './video-inbox-db';
-import type { RawSharePayload, VideoInboxItem } from './video-inbox.model';
+import {
+  type RawSharePayload,
+  type TriagedVideoInboxItem,
+  type VideoInboxItem,
+  type VideoTriage,
+  withTriage,
+} from './video-inbox.model';
 import { extractVideoUrl } from './video-url-extractor';
 import { clampShareParam, clampSharePayload, MAX_SHARE_PARAM_LENGTH } from './share-input-limits';
 import { isHttpUrl, normalizeVideoUrl, videoSourceKey } from './video-url-normalizer';
 import { clearPendingShare, peekPendingShare } from './pending-share-storage';
 import type { ExportedLink } from './instagram-export-import';
+import { restoreTriageText } from './video-triage';
 
 export interface ImportSummary {
   /** Links novos gravados na caixa. */
@@ -39,17 +46,21 @@ export class VideoInboxService {
   /**
    * Lista todos os links salvos na caixa, em ordem cronológica inversa (mais recentes primeiro).
    */
-  async list(): Promise<VideoInboxItem[]> {
+  async list(): Promise<TriagedVideoInboxItem[]> {
     const db = this.db();
-    return db.items.orderBy('captured_at').reverse().toArray();
+    return (await db.items.orderBy('captured_at').reverse().toArray()).map(withTriage);
   }
 
   /**
    * Salva diretamente um item capturado no banco local.
    */
-  async add(item: VideoInboxItem): Promise<void> {
+  async add(item: VideoInboxItem): Promise<TriagedVideoInboxItem> {
     const db = this.db();
-    await db.items.put(this.validated(item));
+    return db.transaction('rw', db.items, async () => {
+      const saved = withTriage({ ...(await db.items.get(item.id)), ...this.validated(item) });
+      await db.items.put(saved);
+      return saved;
+    });
   }
 
   /**
@@ -109,7 +120,7 @@ export class VideoInboxService {
           .uniqueKeys(),
       );
       const added = [...fresh.values()].filter((item) => !known.has(item.source_key!));
-      await db.items.bulkAdd(added);
+      await db.items.bulkAdd(added.map(withTriage));
       return { added: added.length, existing: repeated + fresh.size - added.length, invalid };
     });
   }
@@ -130,6 +141,32 @@ export class VideoInboxService {
     const source_key = videoSourceKey(item.canonical_url);
     if (source_key.length > MAX_SHARE_PARAM_LENGTH) throw new Error('Chave de vídeo longa demais.');
     return { ...item, raw_text, title, source_key };
+  }
+
+  async updateTriage(
+    id: string,
+    update: (triage: VideoTriage) => Partial<VideoTriage>,
+  ): Promise<TriagedVideoInboxItem | undefined> {
+    const db = this.db();
+    return db.transaction('rw', db.items, async () => {
+      const stored = await db.items.get(id);
+      if (!stored) return;
+      const item = withTriage(stored);
+      const updated = { ...item, ...update(item) };
+      await db.items.put(updated);
+      return updated;
+    });
+  }
+
+  async restoreTriage(text: string): Promise<{ restored: number; skipped: number } | null> {
+    const db = this.db();
+    return db.transaction('rw', db.items, async () => {
+      const items = (await db.items.toArray()).map(withTriage);
+      const result = restoreTriageText(items, text);
+      if (!result) return null;
+      await db.items.bulkPut(result.changed);
+      return { restored: result.matched, skipped: result.unknown };
+    });
   }
 
   /**
@@ -169,8 +206,7 @@ export class VideoInboxService {
       title: payload.title?.trim() || null,
     };
 
-    await this.add(item);
-    return item;
+    return this.add(item);
   }
 
   /**

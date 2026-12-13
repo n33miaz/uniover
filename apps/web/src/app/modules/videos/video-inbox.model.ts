@@ -3,7 +3,21 @@ import type { AccountRole } from '../../core/session/session-state';
 
 export type VideoPlatform = 'instagram' | 'youtube' | 'tiktok' | 'twitter' | 'other';
 
-export interface VideoInboxItem {
+export const TRIAGE_DECISIONS = ['pending', 'transcribe', 'keep', 'trash'] as const;
+export type TriageDecision = (typeof TRIAGE_DECISIONS)[number];
+
+export interface VideoClip {
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface VideoTriage {
+  readonly triage: TriageDecision;
+  readonly use: { readonly video: boolean; readonly text: boolean };
+  readonly clips: readonly VideoClip[];
+}
+
+export interface VideoInboxItem extends Partial<VideoTriage> {
   readonly id: string;
   readonly canonical_url: string;
   readonly platform: VideoPlatform;
@@ -16,6 +30,18 @@ export interface VideoInboxItem {
   readonly author?: string | null;
   /** Chave de deduplicação: `instagram:<código>` para reels e posts; nos demais, a URL canônica. */
   readonly source_key?: string;
+  readonly duration_seconds?: number;
+}
+
+export type TriagedVideoInboxItem = VideoInboxItem & VideoTriage;
+
+export function withTriage(item: VideoInboxItem): TriagedVideoInboxItem {
+  return {
+    ...item,
+    triage: item.triage ?? 'pending',
+    use: item.use ?? { video: false, text: false },
+    clips: item.clips ?? [],
+  };
 }
 
 export interface RawSharePayload {
