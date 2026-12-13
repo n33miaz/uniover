@@ -11,7 +11,7 @@ dependencies = [
     # pylibsrtp é abi3 win_amd64 e google-crc32c é cp314 win_amd64). Os hashes de cada arquivo estão no uv.lock, que o
     # `uv sync --frozen` do instalador e do supervisor confere. Atualizar exige rodar `tests/test_pc_direct_aiortc.py`.
     "aioice==0.15.1",
-    "aiortc==1.17.0",
+    "aiortc==1.17.2",
     "androidtvremote2==0.3.3",
     "cryptography>=51.0.1,<52",
     "dnspython==2.9.2",
