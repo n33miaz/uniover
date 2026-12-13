@@ -1,5 +1,144 @@
 # Changelog
 
+## [0.83.0](https://github.com/n33miaz/uniover/compare/v0.82.0...v0.83.0) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** bump system.formats.cbor
+
+
+### Devices 0.73.0
+
+#### Features
+
+* **web:** rework connect page copy and layout
+* **devices:** add agent token check endpoint
+* **api:** store tv standard name and nickname
+
+#### Bug Fixes
+
+* **devices:** truncate tv direct client fields
+* **devices:** sum retention deletes as long
+* **web:** reopen pc screen after secure desktop
+* **devices:** declare agent id in token route
+
+
+### TV 0.58.0
+
+#### Features
+
+* **web:** show tv brand and details in switcher
+* **agent:** report tv brand and model
+* **api:** store tv standard name and nickname
+* **tv:** drop the link line under the header
+* **tv:** shorten the tv unreachable reason
+* **tv:** make number pad and touchpad opt-in
+* **tv:** move mute and keyboard above the rockers
+* **tv:** fill the volume pill and align rockers
+* **tv:** show a rounded gear key on every tv
+* **tv:** even header gaps and press animations
+* **tv:** center power modal with three options
+* **tv:** nudge header dots toward the title
+* **tv:** animate key icons and rocker hover
+* **tv:** sweep a highlight around the d-pad ring
+* **tv:** list hidden tvs in the switcher
+
+#### Bug Fixes
+
+* **tv:** anchor direct used reason pattern
+* **tv:** handle null reason in tv direct handler
+* **web:** release skeleton on tv subpages
+* **agent:** update tv livre while it is home
+* **tv:** correct nickname and switcher behavior
+* **tv:** tell apart tvs that share a name
+* **tv:** keep tv hardware and names consistent
+* **tv:** keep power modal chips at 44 px
+* **tv:** fit the row layout in short landscape
+* **tv:** restore link label for the tv switcher
+* **tv:** disable gear and reset keys per tv
+* **tv:** keep focus and names in hidden tv list
+* **tv:** reuse link label for silent pc
+* **tv:** keep focus on close and leaving rows
+* **tv:** keep focus when last hidden tv leaves
+
+
+### Web 0.78.0
+
+#### Features
+
+* **web:** rework connect page copy and layout
+* **web:** import instagram export links
+* **web:** show tv brand and details in switcher
+* **agent:** report tv brand and model
+* **api:** store tv standard name and nickname
+* **web:** import the instagram export zip
+* **tv:** drop the link line under the header
+* **tv:** move mute and keyboard above the rockers
+* **tv:** animate key icons and rocker hover
+
+#### Bug Fixes
+
+* **web:** release skeleton on tv subpages
+* **web:** open tv channel when pc screen closes
+* **agent:** update tv livre while it is home
+* **web:** align connect e2e with current page
+* **tv:** correct nickname and switcher behavior
+* **tv:** keep e2e in sync with optional nickname
+* **devices:** declare agent id in token route
+* **web:** harden instagram zip import limits
+* **web:** correct instagram zip import
+* **web:** skip media-only zip parts on import
+* **web:** keep corrupt zip errors on import
+* **api:** hide spa fallback from openapi
+* **tv:** keep focus and names in hidden tv list
+* **tv:** keep focus on close and leaving rows
+* **tv:** keep focus when last hidden tv leaves
+
+
+### Agent 0.67.0
+
+#### Features
+
+* **agent:** add windows uninstall entry
+* **agent:** confirm and report on uninstall
+* **agent:** name the viewing device in the tray
+* **agent:** refuse invalid vpn range on start
+* **agent:** report tv brand and model
+* **agent:** add secure desktop protocol
+* **agent:** accept capability sids on install
+* **agent:** add secure desktop broker
+
+#### Bug Fixes
+
+* **agent:** anchor presence file patterns
+* **agent:** keep watch loop after callback error
+* **agent:** refuse null dacl and drop handoff
+* **agent:** use powershell dir when elevating
+* **agent:** ignore held failure counter unlink
+* **agent:** redact tokens glued to text
+* **agent:** mask secret glued to a word
+* **agent:** refuse non-finite volume
+* **agent:** keep update state on read lock
+* **agent:** keep ok result past deadline
+* **agent:** keep save error past cleanup failure
+* **agent:** close log offload handler once
+* **agent:** reject token with trailing char
+* **agent:** isolate migration env in update tests
+* **agent:** drop stale xfail on token newline test
+* **agent:** harden screen monitors and lan helpers
+* **agent:** update tv livre while it is home
+* **agent:** log unexpected tv state errors
+* **agent:** show the approved device name in tray
+* **agent:** never raise on odd power id files
+* **agent:** handle bad vpn ranges in diagnostics
+* **agent:** harden secure desktop frame parsing
+* **agent:** count every audit field in busy check
+* **agent:** sanitize desktop names in audit log
+* **agent:** make keepalive waits injectable
+* **agent:** fail closed in secure desktop broker
+* **agent:** refuse user desktop before allowlist
+
 ## [0.82.0](https://github.com/n33miaz/uniover/compare/v0.81.2...v0.82.0) (2026-12-06)
 
 
