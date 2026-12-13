@@ -13,13 +13,14 @@ de bloqueio, UAC, Ctrl+Alt+Del). Aqui ficam as partes testáveis sem Windows:
 - `RateLimiter` e `AuditCounters`: limites por segundo e a contagem que vai para o log.
 """
 
+import hmac
 import json
 import math
 import re
 import struct
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, Protocol
 
 PROTOCOL_VERSION: Final = 1
 SECRET_BYTES: Final = 32
@@ -314,3 +315,290 @@ class AuditCounters:
         self.captures = 0
         self.rejected = {}
         self.desktops = set()
+
+
+@dataclass(frozen=True)
+class BrokerLimits:
+    """Parâmetros do ajudante (com padrão): eventos e capturas por segundo."""
+
+    events_per_second: float = 2000.0
+    events_burst: float = 4 * MAX_EVENTS
+    captures_per_second: float = 30.0
+    captures_burst: float = 30.0
+
+
+# ---------------------------------------------------------------------------------------------
+# O ajudante: um pedido de cada vez, por conexão
+# ---------------------------------------------------------------------------------------------
+
+
+class DesktopPort(Protocol):
+    """O que o ajudante faz no desktop de entrada (sempre na mesma thread, já trocada)."""
+
+    def current(self) -> str | None:
+        """O nome do desktop de entrada (`None`: inacessível)."""
+        ...
+
+    def send(self, events: Sequence[InputEvent]) -> int:
+        """Envia e devolve quantos o Windows aceitou."""
+        ...
+
+    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+        """Largura, altura e pixels RGB do recorte."""
+        ...
+
+
+@dataclass
+class BrokerSession:
+    """Uma conexão já aceita pelo ajudante (ACL do pipe e dono do processo conferidos antes).
+
+    O primeiro pedido tem de ser `hello` com a versão e o segredo certos; depois, `state`, `input` e
+    `capture` só agem quando o desktop de entrada não é o do usuário (no desktop do usuário o agente
+    dele envia e captura sozinho; o ajudante, como SYSTEM, nunca age ali)."""
+
+    secret: bytes
+    desktop: DesktopPort
+    audit: AuditCounters
+    events: RateLimiter
+    captures: RateLimiter
+    authenticated: bool = False
+
+    def handle(  # noqa: PLR0911 - uma resposta por pedido
+        self, header: Mapping[str, Any]
+    ) -> tuple[dict[str, Any], bytes, bool]:
+        """Resposta, corpo e se a conexão continua."""
+        try:
+            request = parse_request(header)
+        except ProtocolError:
+            self.audit.reject(ERROR_PROTOCOL)
+            return {"ok": False, "error": ERROR_PROTOCOL}, b"", False
+        if not self.authenticated:
+            return self._hello(request)
+        if isinstance(request, Hello):
+            self.audit.reject(ERROR_PROTOCOL)
+            return {"ok": False, "error": ERROR_PROTOCOL}, b"", False
+        name = self.desktop.current()
+        if name is None:
+            self.audit.reject(ERROR_NO_DESKTOP)
+            return {"ok": False, "error": ERROR_NO_DESKTOP}, b"", True
+        self.audit.desktops.add(name.lower())
+        if isinstance(request, StateRequest):
+            return {"ok": True, "desktop": name.lower()}, b"", True
+        if name.lower() == USER_DESKTOP:
+            self.audit.reject(ERROR_USER_DESKTOP)
+            return {"ok": False, "error": ERROR_USER_DESKTOP}, b"", True
+        if isinstance(request, InputRequest):
+            return self._input(request)
+        if isinstance(request, CaptureRequest):
+            return self._capture(request)
+        return {"ok": False, "error": ERROR_PROTOCOL}, b"", False
+
+    def _hello(self, request: Request) -> tuple[dict[str, Any], bytes, bool]:
+        if not isinstance(request, Hello):
+            self.audit.reject(ERROR_AUTH)
+            return {"ok": False, "error": ERROR_AUTH}, b"", False
+        if request.version != PROTOCOL_VERSION:
+            self.audit.reject(ERROR_VERSION)
+            return {"ok": False, "error": ERROR_VERSION, "v": PROTOCOL_VERSION}, b"", False
+        if not hmac.compare_digest(request.secret, self.secret):
+            self.audit.reject(ERROR_AUTH)
+            return {"ok": False, "error": ERROR_AUTH}, b"", False
+        self.authenticated = True
+        return {"ok": True, "v": PROTOCOL_VERSION}, b"", True
+
+    def _input(self, request: InputRequest) -> tuple[dict[str, Any], bytes, bool]:
+        if not self.events.take(len(request.events)):
+            self.audit.reject(ERROR_RATE)
+            return {"ok": False, "error": ERROR_RATE}, b"", True
+        try:
+            sent = self.desktop.send(request.events)
+        except UserDesktopError:
+            self.audit.reject(ERROR_USER_DESKTOP)
+            return {"ok": False, "error": ERROR_USER_DESKTOP}, b"", True
+        except Exception:
+            self.audit.reject(ERROR_FAILED)
+            return {"ok": False, "error": ERROR_FAILED}, b"", True
+        self.audit.input_batches += 1
+        self.audit.input_events += sent
+        return {"ok": True, "sent": sent}, b"", True
+
+    def _capture(self, request: CaptureRequest) -> tuple[dict[str, Any], bytes, bool]:
+        if not self.captures.take():
+            self.audit.reject(ERROR_RATE)
+            return {"ok": False, "error": ERROR_RATE}, b"", True
+        try:
+            width, height, pixels = self.desktop.grab(request)
+        except UserDesktopError:
+            self.audit.reject(ERROR_USER_DESKTOP)
+            return {"ok": False, "error": ERROR_USER_DESKTOP}, b"", True
+        except Exception:
+            self.audit.reject(ERROR_FAILED)
+            return {"ok": False, "error": ERROR_FAILED}, b"", True
+        if len(pixels) != width * height * 3 or len(pixels) > MAX_BODY_BYTES:
+            self.audit.reject(ERROR_FAILED)
+            return {"ok": False, "error": ERROR_FAILED}, b"", True
+        self.audit.captures += 1
+        return {"ok": True, "w": width, "h": height}, pixels, True
+
+
+# ---------------------------------------------------------------------------------------------
+# A thread do ajudante segue o desktop de entrada
+# ---------------------------------------------------------------------------------------------
+
+
+class DesktopApi(Protocol):
+    def open_input(self) -> int | None:
+        """`OpenInputDesktop`: o identificador, ou `None` se o Windows recusar."""
+        ...
+
+    def name(self, handle: int) -> str | None: ...
+
+    def set_thread(self, handle: int) -> bool:
+        """`SetThreadDesktop` na thread que chama."""
+        ...
+
+    def close(self, handle: int) -> None: ...
+
+
+@dataclass
+class DesktopTracker:
+    """Mantém a thread presa ao desktop de entrada. Só a thread dedicada do ajudante o usa (o
+    `SetThreadDesktop` falha numa thread com janelas, e cada troca vale só para a thread)."""
+
+    api: DesktopApi
+    _handle: int | None = None
+    _name: str | None = None
+    switches: int = 0
+
+    def follow(self) -> str | None:
+        """Troca de desktop se o de entrada mudou; devolve o nome atual (`None`: inacessível)."""
+        handle = self.api.open_input()
+        if handle is None:
+            return None
+        name = self.api.name(handle)
+        if name is None:
+            self.api.close(handle)
+            return None
+        if self._handle is not None and name == self._name:
+            self.api.close(handle)
+            return name
+        if not self.api.set_thread(handle):
+            self.api.close(handle)
+            return None
+        if self._handle is not None:
+            self.api.close(self._handle)
+        self._handle, self._name = handle, name
+        self.switches += 1
+        return name
+
+    def release(self) -> None:
+        if self._handle is not None:
+            self.api.close(self._handle)
+            self._handle, self._name = None, None
+
+
+# ---------------------------------------------------------------------------------------------
+# O serviço mantém um ajudante na sessão do console
+# ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SupervisorTimings:
+    """Parâmetros do serviço (com padrão)."""
+
+    poll_seconds: float = 2.0
+    backoff_first: float = 2.0
+    backoff_max: float = 120.0
+    # Um ajudante que viveu isto zera a espera entre tentativas.
+    healthy_after: float = 60.0
+
+
+@dataclass(frozen=True)
+class Launch:
+    session: int
+    user_sid: str
+
+
+@dataclass(frozen=True)
+class Stop:
+    reason: str
+
+
+@dataclass(frozen=True)
+class Wait:
+    pass
+
+
+Action = Launch | Stop | Wait
+
+
+@dataclass
+class HelperSupervisor:
+    """Decide, a cada volta do serviço, o que fazer com o ajudante.
+
+    - sem sessão no console ou sem usuário logado nela (tela de logon antes de qualquer login): não
+      há agente do usuário para atender; nenhum ajudante;
+    - a sessão do console mudou (troca rápida de usuário) ou o dono dela mudou: o ajudante antigo
+      sai e um novo entra na sessão certa;
+    - o ajudante caiu: volta, com espera crescente até `backoff_max`."""
+
+    timings: SupervisorTimings = field(default_factory=SupervisorTimings)
+    running: Launch | None = None
+    started_at: float = 0.0
+    next_try: float = 0.0
+    backoff: float = 0.0
+
+    def decide(self, session: int, user_sid: str | None, alive: bool, now: float) -> Action:
+        wanted = None if session == NO_SESSION or not user_sid else Launch(session, user_sid)
+        if self.running is not None and (wanted != self.running):
+            return Stop("sessão mudou" if wanted else "sem usuário no console")
+        if self.running is not None and not alive:
+            return Stop("ajudante saiu")
+        if self.running is None and wanted is not None and now >= self.next_try:
+            return wanted
+        return Wait()
+
+    def launched(self, launch: Launch, now: float) -> None:
+        self.running, self.started_at = launch, now
+
+    def launch_failed(self, now: float) -> None:
+        self._back_off(now)
+
+    def stopped(self, now: float, *, crashed: bool) -> None:
+        lived = now - self.started_at
+        self.running = None
+        if crashed and lived < self.timings.healthy_after:
+            self._back_off(now)
+        else:
+            self.backoff, self.next_try = 0.0, now
+
+    def _back_off(self, now: float) -> None:
+        self.backoff = min(
+            self.timings.backoff_max, max(self.timings.backoff_first, self.backoff * 2)
+        )
+        self.next_try = now + self.backoff
+
+
+INTEGRITY_MEDIUM: Final = 0x2000
+
+
+def peer_refusal(
+    *,
+    client_session: int,
+    client_sid: str | None,
+    client_integrity: int | None,
+    session: int,
+    user_sid: str,
+) -> str | None:
+    """Por que o ajudante recusa um cliente do pipe (`None`: aceita).
+
+    A ACL do pipe já barra outros usuários; aqui o ajudante confere de novo pelo processo do outro
+    lado: o mesmo usuário, a mesma sessão e integridade média ou acima (um processo de integridade
+    baixa ou de AppContainer do mesmo usuário não usa a ponte)."""
+    if client_session != session:
+        return "outra sessão"
+    if client_sid is None or client_sid != user_sid:
+        return "outro usuário"
+    if client_integrity is None or client_integrity < INTEGRITY_MEDIUM:
+        return "integridade baixa"
+    return None

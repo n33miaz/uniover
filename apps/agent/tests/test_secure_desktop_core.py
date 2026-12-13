@@ -1,29 +1,47 @@
-"""Ponte do desktop seguro: quadros, pedidos, limites e a contagem da auditoria."""
+"""Ponte do desktop seguro: quadros, pedidos, o ajudante, a troca de desktop e o supervisor."""
 
 import io
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import pytest
 
 from uniover_agent.core.pc.secure_desktop import (
+    ERROR_AUTH,
+    ERROR_FAILED,
+    ERROR_NO_DESKTOP,
+    ERROR_PROTOCOL,
+    ERROR_RATE,
+    ERROR_USER_DESKTOP,
+    ERROR_VERSION,
     HEADER,
+    INTEGRITY_MEDIUM,
     MAX_BODY_BYTES,
     MAX_EVENTS,
+    NO_SESSION,
     PROTOCOL_VERSION,
     SECRET_BYTES,
     AuditCounters,
+    BrokerSession,
     CaptureRequest,
+    DesktopTracker,
     Hello,
+    HelperSupervisor,
     InputEvent,
     InputRequest,
+    Launch,
     ProtocolError,
     RateLimiter,
+    Stop,
+    SupervisorTimings,
+    UserDesktopError,
+    Wait,
     capture_message,
     encode_message,
     hello_message,
     input_message,
     parse_request,
+    peer_refusal,
     read_message,
 )
 
@@ -48,6 +66,39 @@ class Clock:
 
     def __call__(self) -> float:
         return self.now
+
+
+class FakeDesktop:
+    def __init__(self, name: str | None = "Winlogon") -> None:
+        self.name = name
+        self.sent: list[InputEvent] = []
+        self.grabs: list[CaptureRequest] = []
+        self.fail = False
+
+    def current(self) -> str | None:
+        return self.name
+
+    def send(self, events: Sequence[InputEvent]) -> int:
+        if self.fail:
+            raise OSError("recusado")
+        self.sent.extend(events)
+        return len(events)
+
+    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+        self.grabs.append(request)
+        width, height = request.right - request.left, request.bottom - request.top
+        return width, height, b"\x01" * (width * height * 3)
+
+
+def _session(desktop: FakeDesktop, clock: Clock | None = None) -> BrokerSession:
+    tick = clock or Clock()
+    return BrokerSession(
+        secret=SECRET,
+        desktop=desktop,
+        audit=AuditCounters(),
+        events=RateLimiter(100, 100, tick),
+        captures=RateLimiter(2, 2, tick),
+    )
 
 
 # --- quadros ----------------------------------------------------------------------------------
@@ -250,3 +301,356 @@ def test_audit_summary_sanitizes_desktop_names() -> None:
     assert "\r" not in line
     assert "forged=1" not in line
     assert "Winlogon??forged?1?x?y" in line
+
+
+# --- o ajudante -------------------------------------------------------------------------------
+
+
+def test_first_message_must_be_hello() -> None:
+    session = _session(FakeDesktop())
+    reply, _body, keep = session.handle({"op": "state"})
+    assert reply == {"ok": False, "error": ERROR_AUTH}
+    assert keep is False
+
+
+def test_wrong_secret_closes_connection() -> None:
+    desktop = FakeDesktop()
+    session = _session(desktop)
+    reply, _body, keep = session.handle(hello_message(b"\x00" * SECRET_BYTES))
+    assert reply["error"] == ERROR_AUTH
+    assert keep is False
+    assert session.authenticated is False
+    assert session.audit.rejected == {ERROR_AUTH: 1}
+
+
+def test_version_mismatch_reports_server_version() -> None:
+    session = _session(FakeDesktop())
+    message = hello_message(SECRET) | {"v": PROTOCOL_VERSION + 1}
+    reply, _body, keep = session.handle(message)
+    assert reply == {"ok": False, "error": ERROR_VERSION, "v": PROTOCOL_VERSION}
+    assert keep is False
+
+
+def test_input_on_secure_desktop_is_sent() -> None:
+    desktop = FakeDesktop("Winlogon")
+    session = _session(desktop)
+    assert session.handle(hello_message(SECRET))[0]["ok"] is True
+    events = [InputEvent("keyboard", 0, vk=0x41), InputEvent("keyboard", 2, vk=0x41)]
+    reply, _body, keep = session.handle(input_message(events))
+    assert reply == {"ok": True, "sent": 2}
+    assert keep is True
+    assert desktop.sent == events
+    assert session.audit.input_events == 2
+    assert session.audit.desktops == {"winlogon"}
+
+
+def test_helper_never_acts_on_user_desktop() -> None:
+    """Menor privilégio: no desktop do usuário, o agente dele envia sozinho; o SYSTEM não age."""
+    desktop = FakeDesktop("Default")
+    session = _session(desktop)
+    session.handle(hello_message(SECRET))
+    reply, _body, keep = session.handle(input_message([InputEvent("keyboard", 0, vk=0x41)]))
+    assert reply == {"ok": False, "error": ERROR_USER_DESKTOP}
+    assert keep is True
+    assert desktop.sent == []
+    reply, _body, _keep = session.handle(capture_message((0, 0, 10, 10)))
+    assert reply["error"] == ERROR_USER_DESKTOP
+    assert desktop.grabs == []
+
+
+def test_state_reports_desktop_name() -> None:
+    session = _session(FakeDesktop("Winlogon"))
+    session.handle(hello_message(SECRET))
+    assert session.handle({"op": "state"})[0] == {"ok": True, "desktop": "winlogon"}
+
+
+def test_capture_returns_raw_rgb_body() -> None:
+    session = _session(FakeDesktop("Winlogon"))
+    session.handle(hello_message(SECRET))
+    reply, body, _keep = session.handle(capture_message((-10, 0, 10, 5)))
+    assert reply == {"ok": True, "w": 20, "h": 5}
+    assert len(body) == 20 * 5 * 3
+
+
+def test_capture_rate_limit() -> None:
+    clock = Clock()
+    session = _session(FakeDesktop("Winlogon"), clock)
+    session.handle(hello_message(SECRET))
+    replies = [session.handle(capture_message((0, 0, 2, 2)))[0] for _ in range(3)]
+    assert [reply["ok"] for reply in replies] == [True, True, False]
+    assert replies[2]["error"] == ERROR_RATE
+    clock.now = 1.0
+    assert session.handle(capture_message((0, 0, 2, 2)))[0]["ok"] is True
+
+
+def test_second_hello_or_garbage_closes() -> None:
+    session = _session(FakeDesktop())
+    session.handle(hello_message(SECRET))
+    assert session.handle(hello_message(SECRET))[2] is False
+    session = _session(FakeDesktop())
+    session.handle(hello_message(SECRET))
+    reply, _body, keep = session.handle({"op": "input", "events": "x"})
+    assert reply["error"] == ERROR_PROTOCOL
+    assert keep is False
+
+
+def test_send_failure_is_reported_not_raised() -> None:
+    desktop = FakeDesktop("Winlogon")
+    desktop.fail = True
+    session = _session(desktop)
+    session.handle(hello_message(SECRET))
+    reply, _body, keep = session.handle(input_message([InputEvent("keyboard", 0, vk=0x41)]))
+    assert reply == {"ok": False, "error": "failed"}
+    assert keep is True
+
+
+def test_audit_summary_has_no_key_codes() -> None:
+    session = _session(FakeDesktop("Winlogon"))
+    session.handle(hello_message(SECRET))
+    session.handle(input_message([InputEvent("keyboard", 0, vk=0x51, scan=0x10)]))
+    summary = session.audit.summary()
+    assert "eventos=1" in summary
+    assert "0x51" not in summary
+    assert "81" not in summary
+
+
+# --- troca de desktop -------------------------------------------------------------------------
+
+
+class FakeDesktopApi:
+    def __init__(self) -> None:
+        self.input = "Default"
+        self.next_handle = 10
+        self.thread: int | None = None
+        self.open: set[int] = set()
+        self.names: dict[int, str] = {}
+        self.refuse_set = False
+
+    def open_input(self) -> int | None:
+        if self.input == "":
+            return None
+        self.next_handle += 1
+        self.open.add(self.next_handle)
+        self.names[self.next_handle] = self.input
+        return self.next_handle
+
+    def name(self, handle: int) -> str | None:
+        return self.names.get(handle)
+
+    def set_thread(self, handle: int) -> bool:
+        if self.refuse_set:
+            return False
+        self.thread = handle
+        return True
+
+    def close(self, handle: int) -> None:
+        self.open.discard(handle)
+
+
+def test_tracker_switches_when_input_desktop_changes_and_closes_old_handles() -> None:
+    api = FakeDesktopApi()
+    tracker = DesktopTracker(api)
+    assert tracker.follow() == "Default"
+    first = api.thread
+    assert tracker.follow() == "Default"
+    assert api.thread == first
+    assert api.open == {first}
+    api.input = "Winlogon"
+    assert tracker.follow() == "Winlogon"
+    assert api.thread != first
+    assert api.open == {api.thread}
+    assert tracker.switches == 2
+    tracker.release()
+    assert api.open == set()
+
+
+def test_tracker_inaccessible_or_refused_desktop() -> None:
+    api = FakeDesktopApi()
+    tracker = DesktopTracker(api)
+    api.input = ""
+    assert tracker.follow() is None
+    api.input = "Winlogon"
+    api.refuse_set = True
+    assert tracker.follow() is None
+    assert api.open == set()
+
+
+# --- supervisor -------------------------------------------------------------------------------
+
+SID = "S-1-5-21-1-2-3-1001"
+
+
+def test_supervisor_launches_in_console_session_with_user() -> None:
+    supervisor = HelperSupervisor()
+    assert supervisor.decide(1, SID, False, 0.0) == Launch(1, SID)
+    assert supervisor.decide(NO_SESSION, SID, False, 0.0) == Wait()
+    assert supervisor.decide(1, None, False, 0.0) == Wait()
+
+
+def test_supervisor_restarts_on_session_switch() -> None:
+    supervisor = HelperSupervisor()
+    supervisor.launched(Launch(1, SID), 0.0)
+    assert supervisor.decide(1, SID, True, 1.0) == Wait()
+    assert isinstance(supervisor.decide(2, "S-1-5-21-9", True, 2.0), Stop)
+    supervisor.stopped(2.0, crashed=False)
+    assert supervisor.decide(2, "S-1-5-21-9", False, 2.0) == Launch(2, "S-1-5-21-9")
+
+
+def test_supervisor_stops_when_user_logs_off() -> None:
+    supervisor = HelperSupervisor()
+    supervisor.launched(Launch(1, SID), 0.0)
+    assert isinstance(supervisor.decide(1, None, True, 1.0), Stop)
+
+
+def test_supervisor_backs_off_after_quick_crashes_and_resets_after_healthy_run() -> None:
+    timings = SupervisorTimings(backoff_first=2, backoff_max=8, healthy_after=60)
+    supervisor = HelperSupervisor(timings)
+    waits = []
+    now = 0.0
+    for _ in range(4):
+        supervisor.launched(Launch(1, SID), now)
+        assert isinstance(supervisor.decide(1, SID, False, now + 1), Stop)
+        supervisor.stopped(now + 1, crashed=True)
+        waits.append(supervisor.backoff)
+        assert supervisor.decide(1, SID, False, now + 1) == Wait()
+        now = supervisor.next_try
+    assert waits == [2, 4, 8, 8]
+    supervisor.launched(Launch(1, SID), now)
+    supervisor.stopped(now + 100, crashed=True)
+    assert supervisor.backoff == 0
+    assert supervisor.decide(1, SID, False, now + 100) == Launch(1, SID)
+
+
+def test_supervisor_failed_launch_waits() -> None:
+    supervisor = HelperSupervisor(SupervisorTimings(backoff_first=5))
+    supervisor.launch_failed(0.0)
+    assert supervisor.decide(1, SID, False, 1.0) == Wait()
+    assert supervisor.decide(1, SID, False, 5.0) == Launch(1, SID)
+
+
+def test_tracker_unnamed_desktop_is_closed_and_inaccessible() -> None:
+    api = FakeDesktopApi()
+    api.names = UnnamedDict()
+    assert DesktopTracker(api).follow() is None
+    assert api.open == set()
+    assert api.thread is None
+
+
+def test_supervisor_restarts_helper_that_exited() -> None:
+    supervisor = HelperSupervisor()
+    supervisor.launched(Launch(1, SID), 0.0)
+    assert supervisor.decide(1, SID, False, 1.0) == Stop("ajudante saiu")
+
+
+# --- o ajudante: caminhos de falha ------------------------------------------------------------
+
+
+class UnnamedDict(dict[int, str]):
+    """`GetUserObjectInformation` falha: o identificador abre, mas o nome não vem."""
+
+    def __setitem__(self, key: int, value: str) -> None:
+        pass
+
+
+class RacingDesktop(FakeDesktop):
+    """O desktop de entrada volta a ser o do usuário entre a checagem e a ação."""
+
+    def send(self, events: Sequence[InputEvent]) -> int:
+        raise UserDesktopError
+
+    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+        raise UserDesktopError
+
+
+class BrokenGrab(FakeDesktop):
+    def __init__(self, pixels: bytes | None) -> None:
+        super().__init__("Winlogon")
+        self.pixels = pixels
+
+    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+        if self.pixels is None:
+            raise OSError("BitBlt")
+        return 2, 2, self.pixels
+
+
+def _ready(desktop: FakeDesktop, clock: Clock | None = None) -> BrokerSession:
+    session = _session(desktop, clock)
+    assert session.handle(hello_message(SECRET))[0]["ok"] is True
+    return session
+
+
+def test_inaccessible_input_desktop_keeps_connection() -> None:
+    session = _ready(FakeDesktop(None))
+    reply, body, keep = session.handle({"op": "state"})
+    assert (reply, body, keep) == ({"ok": False, "error": ERROR_NO_DESKTOP}, b"", True)
+    assert session.audit.rejected == {ERROR_NO_DESKTOP: 1}
+
+
+def test_desktop_switch_during_action_is_user_desktop() -> None:
+    session = _ready(RacingDesktop("Winlogon"))
+    key = [InputEvent("keyboard", 0, vk=0x41)]
+    assert session.handle(input_message(key))[0] == {"ok": False, "error": ERROR_USER_DESKTOP}
+    assert session.handle(capture_message((0, 0, 2, 2)))[0]["error"] == ERROR_USER_DESKTOP
+    assert session.audit.input_batches == session.audit.captures == 0
+    assert session.audit.rejected == {ERROR_USER_DESKTOP: 2}
+
+
+@pytest.mark.parametrize("pixels", [None, b"\x00" * 11])
+def test_capture_failure_or_wrong_size_sends_no_body(pixels: bytes | None) -> None:
+    session = _ready(BrokenGrab(pixels))
+    reply, body, keep = session.handle(capture_message((0, 0, 2, 2)))
+    assert (reply, body, keep) == ({"ok": False, "error": ERROR_FAILED}, b"", True)
+    assert session.audit.captures == 0
+
+
+def test_input_rate_limit_counts_events_not_batches() -> None:
+    clock = Clock()
+    desktop = FakeDesktop("Winlogon")
+    session = _ready(desktop, clock)
+    batch = [InputEvent("keyboard", 0, vk=0x41)] * 60
+    assert session.handle(input_message(batch))[0]["ok"] is True
+    assert session.handle(input_message(batch))[0] == {"ok": False, "error": ERROR_RATE}
+    assert len(desktop.sent) == 60
+    clock.now = 1.0
+    assert session.handle(input_message(batch))[0]["ok"] is True
+
+
+def test_garbage_before_hello_closes_without_auth() -> None:
+    session = _session(FakeDesktop())
+    reply, _body, keep = session.handle({"op": "nope"})
+    assert (reply, keep) == ({"ok": False, "error": ERROR_PROTOCOL}, False)
+    assert session.authenticated is False
+
+
+# --- quem pode usar o pipe --------------------------------------------------------------------
+
+
+def _peer(**changes: object) -> str | None:
+    values: dict[str, object] = {
+        "client_session": 1,
+        "client_sid": SID,
+        "client_integrity": INTEGRITY_MEDIUM,
+        "session": 1,
+        "user_sid": SID,
+    }
+    values.update(changes)
+    return peer_refusal(**values)  # type: ignore[arg-type]
+
+
+def test_peer_same_user_session_and_medium_integrity_is_accepted() -> None:
+    assert _peer() is None
+    assert _peer(client_integrity=INTEGRITY_MEDIUM + 0x1000) is None
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"client_session": 2}, "outra sessão"),
+        ({"client_sid": None}, "outro usuário"),
+        ({"client_sid": "S-1-5-21-9"}, "outro usuário"),
+        ({"client_integrity": None}, "integridade baixa"),
+        ({"client_integrity": INTEGRITY_MEDIUM - 1}, "integridade baixa"),
+    ],
+)
+def test_peer_refusals(changes: dict[str, object], reason: str) -> None:
+    assert _peer(**changes) == reason
