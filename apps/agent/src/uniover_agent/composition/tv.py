@@ -8,7 +8,6 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Sequence
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -144,7 +143,6 @@ from uniover_agent.core.tv.livre import (
     tv_livre_photo_handler,
 )
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY, TvPairing
-from uniover_agent.core.tv.samsung_apps import app_alias
 from uniover_agent.core.tv.wake_settings import WakeSettingsCheck
 from uniover_agent.ports import (
     AdbPermissionSink,
@@ -665,18 +663,22 @@ def build_roku_tv(
         loop_elapsed=key_elapsed(loop_progress, arrival_progress),
         direct_elapsed=loop_progress.elapsed_since,
     )
-    alias = partial(app_alias, prefix=ROKU_APP_PREFIX)
-    apps = SamsungTvApps(manager, remote, transport, envelopes, alias=alias, vendor="o Roku")
+    apps = SamsungTvApps(
+        manager,
+        remote,
+        transport,
+        envelopes,
+        prefix=ROKU_APP_PREFIX,
+        always_prefix=True,
+        vendor="o Roku",
+    )
     announcer = AppsAnnouncer(
         apps, lambda: manager.snapshot().connection == "hot", monotonic=clock.monotonic
     )
     manager.subscribe(announcer.on_state)
-    text = TextReconciler(
-        manager,
-        monotonic=clock.monotonic,
-        sleep=clock.sleep,
-        remote_connected=lambda: remote.connected,
-    )
+    # Sem `remote_connected`: o ECP não ecoa o campo de texto, então nada confirmaria um texto
+    # "pendente" depois que a sessão fecha, e todo texto seguinte falharia.
+    text = TextReconciler(manager, monotonic=clock.monotonic, sleep=clock.sleep)
     return TvSetup(
         manager,
         transport,
@@ -1281,6 +1283,8 @@ async def tv_volume(settings: Settings) -> int:
     host = require_tv_host(settings.tv_host)
     if settings.tv_kind == "samsung":
         return await check_volume("samsung", samsung=SamsungVolume(host))
+    if settings.tv_kind == "roku":
+        return await check_volume("roku")
     path = locate_adb(settings.adb_path)
     # Diagnóstico pedido por quem roda o comando: é um pedido da pessoa, então pode abrir o aviso.
     adb = None if path is None else build_adb(path, host, settings, lambda: True)

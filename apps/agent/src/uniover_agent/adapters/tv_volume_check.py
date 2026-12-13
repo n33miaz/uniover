@@ -7,9 +7,9 @@ terminal e um resumo (nomes dos caminhos, nunca endereços) ao registro do agent
 
 import logging
 from collections.abc import Callable
-from typing import Literal
 
 from uniover_agent.adapters.tv_adb import AdbTv
+from uniover_agent.adapters.tv_discovery import TvKindName
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 
 _log = logging.getLogger(__name__)
@@ -19,13 +19,19 @@ EXIT_FAILURE = 1
 
 
 async def check_volume(
-    kind: Literal["android", "samsung"],
+    kind: TvKindName,
     *,
     samsung: SamsungVolume | None = None,
     adb: AdbTv | None = None,
     out: Callable[[str], None] = print,
 ) -> int:
     """Imprime o que cada caminho respondeu. Sai com 0 se algum deu o nível, com 1 se nenhum deu."""
+    if kind == "roku":
+        out(
+            "O Roku não informa o volume da TV: ele só repassa as teclas de volume pelo HDMI-CEC "
+            "(o app mostra traços no lugar do número)."
+        )
+        return EXIT_FAILURE
     if kind == "samsung":
         if samsung is None:
             out("TV Samsung sem endereço configurado: rode `uniover-agent tv-find` antes.")
