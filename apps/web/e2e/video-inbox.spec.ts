@@ -39,8 +39,6 @@ test('keeps a text-only share through sign-in and lists it once after reload', a
   await expectNoHorizontalScroll(page);
   await page.reload();
   await expect(item).toHaveCount(1);
-  await item.getByRole('button', { name: /Excluir link/ }).click();
-  await expect(page.getByText('Nenhum link na caixa ainda')).toBeVisible();
 });
 
 test('redirects a guest without video permission from the inbox to the home page', async ({
@@ -121,4 +119,96 @@ test('imports the Instagram export zip read on the device', async ({ context, pa
   await expect(page.locator('app-video-inbox-page .notice')).toContainText('2 novos, 1 já estavam');
   await expect(page.locator('.item-card')).toHaveCount(2);
   await expect(page.locator('.item-card').first()).toContainText('Treino é top');
+});
+
+test('triages filtered links with the keyboard and restores a discarded link', async ({
+  context,
+  page,
+}) => {
+  const identity = await mockIdentityApi(context);
+  identity.loggedIn = true;
+  await page.goto('/videos');
+  const input = page.getByRole('textbox', { name: 'Link do vídeo' });
+  for (const code of ['first', 'second']) {
+    await input.fill(`https://youtu.be/${code}`);
+    await page.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(input).toHaveValue('');
+  }
+
+  const first = page.locator('.item-card').filter({ hasText: 'watch?v=first' });
+  const second = page.locator('.item-card').filter({ hasText: 'watch?v=second' });
+  const decision = (card: typeof first) => card.getByLabel('Decisão do item');
+  await second.focus();
+  await page.keyboard.press('j');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('t');
+  await expect(decision(first)).toHaveValue('transcribe');
+  await page.keyboard.press('v');
+  await page.keyboard.press('x');
+  await expect(first.getByRole('button', { name: 'Vídeo' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(first.getByRole('button', { name: 'Texto' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.keyboard.press('k');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('m');
+  await expect(decision(second)).toHaveValue('keep');
+  await page.keyboard.press('l');
+  await expect(second).toHaveCount(0);
+
+  await page.reload();
+  await page.getByLabel('Filtrar por decisão').selectOption('trash');
+  await expect(decision(second)).toHaveValue('trash');
+  await second.focus();
+  await page.keyboard.press('0');
+  await expect(second).toHaveCount(0);
+  await page.getByLabel('Filtrar por decisão').selectOption('pending');
+  await expect(decision(second)).toHaveValue('pending');
+  const search = page.getByRole('searchbox');
+  await search.press('t');
+  await expect(search).toHaveValue('t');
+  await search.clear();
+  await expect(decision(second)).toHaveValue('pending');
+  await expectNoHorizontalScroll(page);
+});
+
+test('restores pasted decision text with use flags and clip ranges', async ({ context, page }) => {
+  const identity = await mockIdentityApi(context);
+  identity.loggedIn = true;
+  await page.goto('/videos?url=https://youtu.be/clip-example');
+  const card = page.locator('.item-card');
+  const decision = card.getByLabel('Decisão do item');
+  const clips = card.getByLabel('Trechos em segundos');
+  await decision.selectOption('keep');
+  await card.getByRole('button', { name: 'Texto' }).click();
+  await expect(card.getByRole('button', { name: 'Texto' })).toHaveAttribute('aria-pressed', 'true');
+  await clips.fill('0-12.50, 20-30');
+  await clips.blur();
+  await expect(clips).toHaveValue('0-12.5, 20-30');
+  await page.getByText('Copiar ou restaurar decisões').click();
+  await page.getByRole('button', { name: 'Copiar decisões' }).click();
+  const text = page.getByLabel('Decisões em texto');
+  const saved = await text.inputValue();
+  expect(saved).toContain(
+    'MANTER SEM TRANSCREVER (1): https://www.youtube.com/watch?v=clip-example',
+  );
+  expect(saved).toContain('USAR O TEXTO (1): https://www.youtube.com/watch?v=clip-example');
+  expect(saved).toContain(
+    'TRECHOS (1): https://www.youtube.com/watch?v=clip-example 0:00.0-0:12.5, 0:20.0-0:30.0',
+  );
+
+  await decision.selectOption('pending');
+  await card.getByRole('button', { name: 'Texto' }).click();
+  await clips.clear();
+  await clips.blur();
+  await text.fill('');
+  await text.fill(saved);
+  await page.getByRole('button', { name: 'Restaurar decisões' }).click();
+  await expect(decision).toHaveValue('keep');
+  await expect(card.getByRole('button', { name: 'Texto' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(clips).toHaveValue('0-12.5, 20-30');
 });

@@ -258,13 +258,21 @@
   background: var(--a-elev);
 }
 
-.btn-delete {
-  color: var(--a-bad);
-  border-color: var(--a-bad);
+.triage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
 }
 
-.btn-delete:hover {
-  background: var(--a-bad-soft);
+.triage-controls .add-input {
+  flex: 1 1 12rem;
+  max-width: 100%;
+}
+
+.item-card--active,
+.btn-action[aria-pressed='true'] {
+  border-color: var(--a-accent);
 }
 
 .import-btn {
@@ -282,7 +290,8 @@
   opacity: 0.7;
 }
 
-.item-author {
+.item-author,
+.shortcut-help {
   margin: 0 0 var(--space-2);
   color: var(--a-ink3);
   font-size: var(--fs-small);
