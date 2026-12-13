@@ -131,7 +131,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      checks: read
+      actions: read
     outputs:
       publish: ${{ steps.new.outputs.publish }}
       version: ${{ steps.new.outputs.version }}
@@ -144,14 +144,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      # Deploy contínuo: nada de migrar ou publicar com o CI vermelho. O push dispara o CI e o Deploy ao mesmo tempo;
-      # este passo só avança quando o ci-ok do próprio commit termina verde (o merge só entra com ci-ok, mas a
-      # exigência vale para todo push no modo contínuo).
-      - name: Esperar o ci-ok do commit (deploy contínuo)
-        if: needs.gate.outputs.release_commit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/wait-for-ci.sh
       # Segunda rede, depois do gate: um commit `chore: release x.y.z` que não sobe a versão (ou uma execução manual num
       # commit comum) não é publicação: a versão continua a da maior tag, que aponta para outro commit. Isso encerra a
       # execução sem nada a fazer, em vez de falhar e abrir a issue de publicação. Qualquer outro problema de versão
@@ -196,6 +188,16 @@ jobs:
       - name: Conferir a versão da publicação
         if: steps.new.outputs.publish == 'true' && steps.new.outputs.kind == 'release'
         run: node scripts/release-version.mjs --verify
+      # Deploy contínuo: nada de migrar ou publicar com o CI vermelho, em qualquer caminho que publica (push comum, commit
+      # `chore: release` ou execução manual). O push dispara o CI e o Deploy ao mesmo tempo; este passo só deixa o job
+      # terminar quando o ci-ok da execução de push do ci.yml, nesta branch e neste commit, termina verde: um ci-ok de
+      # pull request no mesmo commit não vale. Como `migrate` depende deste job, nada mexe no banco antes. No modo release
+      # o passo é pulado e o fluxo segue como sempre.
+      - name: Esperar o ci-ok do commit (deploy contínuo)
+        if: steps.new.outputs.publish == 'true' && (vars.DEPLOY_MODE || 'release') == 'continuous'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/wait-for-ci.sh
 
   migrate:
     name: migrate
@@ -815,12 +817,34 @@ jobs:
           [ "$GATE_RESULT" = "failure" ] && failed="$failed gate"
           [ "$CHANNEL_RESULT" = "failure" ] && failed="$failed channel"
           [ "$DRILL_RESULT" = "failure" ] && failed="$failed alert-drill"
-          for pair in "version:$VERSION_RESULT" "migrate:$MIGRATE_RESULT" "deploy:$DEPLOY_RESULT" "dast:$DAST_RESULT" "release:$RELEASE_RESULT" "sign-agent-manifest:$SIGN_AGENT_MANIFEST_RESULT" "publish:$PUBLISH_RESULT" "launcher:$LAUNCHER_RESULT" "web-assets:$WEB_ASSETS_RESULT"; do
+          pairs=("version:$VERSION_RESULT" "migrate:$MIGRATE_RESULT" "deploy:$DEPLOY_RESULT" "dast:$DAST_RESULT" "release:$RELEASE_RESULT" "sign-agent-manifest:$SIGN_AGENT_MANIFEST_RESULT" "publish:$PUBLISH_RESULT" "launcher:$LAUNCHER_RESULT" "web-assets:$WEB_ASSETS_RESULT")
+          for pair in "${pairs[@]}"; do
             job="${pair%%:*}"
             result="${pair#*:}"
             [ "$result" = "failure" ] && failed="$failed $job"
             [ "$result" = "success" ] && succeeded=$((succeeded + 1))
           done
+          # alert-clearable:begin
+          # A issue lista os jobs que falharam ("failed in job(s): a b."). Só pode ser fechada quando cada um deles
+          # terminou com success nesta execução: um deploy contínuo, que nem roda a assinatura do manifesto, não prova
+          # que o problema que a abriu acabou. Sem lista (título antigo), vale a regra de antes.
+          alert_clearable() {
+            local text="$1" pending="" job pair
+            shift
+            declare -A results=()
+            for pair in "$@"; do
+              results["${pair%%:*}"]="${pair#*:}"
+            done
+            while IFS= read -r job; do
+              [ -n "$job" ] || continue
+              [ "${results[$job]:-}" = "success" ] || pending="$pending $job"
+            done < <(printf '%s\n' "$text" | sed -n 's/.*failed in job(s):\([^.]*\)\. Run:.*/\1/p' | tr ' ' '\n' | sort -u)
+            if [ -n "$pending" ]; then
+              echo "A issue segue aberta: jobs que a abriram sem sucesso nesta execução:$pending"
+              return 1
+            fi
+          }
+          # alert-clearable:end
           number=$(gh issue list --state open --limit 100 --json number,title \
             | jq -r --arg title "$title" --arg legacy "$legacy_title" 'map(select(.title == $title or .title == $legacy)) | first | .number // empty')
           # No deploy contínuo a cadeia do Release é pulada de propósito: a issue fecha com a cadeia principal verde.
@@ -845,7 +869,7 @@ jobs:
               gh issue create --title "$title" --body "$body"
               echo "Issue aberta."
             fi
-          elif [ "$succeeded" -eq "$required" ] && [ -n "$number" ]; then
+          elif [ "$succeeded" -eq "$required" ] && [ -n "$number" ] && alert_clearable "$(gh issue view "$number" --json body,comments --jq '[.body, (.comments[].body)] | join("\n")')" "${pairs[@]}" "gate:$GATE_RESULT" "channel:$CHANNEL_RESULT"; then
             gh issue comment "$number" --body "Deploy of commit ${GITHUB_SHA:0:12}${version_note} succeeded. Run: $run_url"
             gh issue close "$number" --reason completed
             echo "Issue #$number fechada."
