@@ -154,7 +154,10 @@ def _usable_mac(mac: str) -> bool:
 def roku_identity(info: dict[str, str] | None) -> TvIdentity | None:
     """O número de série (estável, reencontra o Roku se o IP mudar) e o MAC da placa em uso."""
     info = info or {}
-    macs = (normalize_mac(info.get(key, "")) for key in ("wifi-mac", "ethernet-mac"))
+    keys = ("wifi-mac", "ethernet-mac")
+    if info.get("network-type", "").casefold() == "ethernet":
+        keys = keys[::-1]
+    macs = (normalize_mac(info.get(key, "")) for key in keys)
     mac = next((item for item in macs if _usable_mac(item)), None)
     serial = info.get("serial-number")
     return TvIdentity((serial, mac) if mac else (serial,), mac) if serial else None
@@ -182,6 +185,7 @@ class RokuDriver:
         )
         self._on_identity = on_identity
         self._connected = False
+        self._power_held: str | None = None  # a tecla de energia apertada num toque longo
         self.hardware: tuple[str, str | None] = ("Roku", None)
         self._app: list[Callable[[str], None]] = []
         self._available: list[Callable[[bool], None]] = []
@@ -224,12 +228,16 @@ class RokuDriver:
         if action is None:
             raise ValueError("direção desconhecida")
         name = ROKU_KEYS.get(key)
-        if key == "POWER":
+        if key == "POWER" and direction == "END_LONG" and self._power_held:
+            # Solta a mesma tecla que apertou, mesmo que o modo tenha mudado no meio do toque.
+            name, self._power_held = self._power_held, None
+        elif key == "POWER":
             # Interruptor: o modo do próprio Roku diz para que lado ir (pelo HDMI-CEC).
             info = await fetch_roku_info(self._host, port=self._port, call=self._http)
             if info is None:  # sem saber o modo, um palpite poderia ligar o que se quis desligar
                 raise TvUnreachable("o Roku não informou o modo de energia")
             name = "PowerOff" if info.get("power-mode") == "PowerOn" else "PowerOn"
+            self._power_held = name if direction == "START_LONG" else None
         if name is None:
             raise TvSessionError(UNSUPPORTED, f"o Roku não tem a tecla {key}")
         if before_send is not None:
