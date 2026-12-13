@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { TestBed } from '@angular/core/testing';
 import { makeShortcut, pngIcon, webpIcon } from '../tv-test-kit';
 import { AppIconSubject } from './app-icon-source';
@@ -8,10 +11,11 @@ describe('AppIcon', () => {
   let fixture: ReturnType<typeof TestBed.createComponent<AppIcon>>;
   let host: HTMLElement;
 
-  const show = (shortcut: AppIconSubject, lazy = false) => {
+  const show = (shortcut: AppIconSubject, lazy = false, showName = false) => {
     fixture = TestBed.createComponent(AppIcon);
     fixture.componentRef.setInput('shortcut', shortcut);
     fixture.componentRef.setInput('lazy', lazy);
+    fixture.componentRef.setInput('showName', showName);
     fixture.detectChanges();
     host = fixture.nativeElement;
   };
@@ -67,6 +71,37 @@ describe('AppIcon', () => {
     expect(tile.textContent?.trim()).toBe('S');
     expect(tile.getAttribute('aria-hidden')).toBe('true');
     expect(tile.className).toMatch(/\bhue-[0-5]\b/);
+  });
+
+  it('with `showName`, an app without an icon writes its name in the tile: never a bare letter', () => {
+    show(makeShortcut(1, { tvLabel: 'Band', package: 'com.exemplo.band' }), false, true);
+    expect(image()).toBeNull();
+    const tile = fallback()!;
+    expect(tile.textContent?.trim()).toBe('Band');
+    expect(tile.querySelector('.label')?.textContent?.trim()).toBe('Band');
+    // O azulejo segue decorativo (o botão é quem tem o nome) e mantém a cor estável do pacote.
+    expect(tile.getAttribute('aria-hidden')).toBe('true');
+    expect(tile.className).toMatch(/\bhue-[0-5]\b/);
+    expect(tile.classList.contains('named')).toBe(true);
+  });
+
+  it('with `showName`, a shortcut with no name of its own writes the name the app shows everywhere', () => {
+    show(makeShortcut(4), false, true);
+    expect(fallback()!.textContent?.trim()).toBe('Atalho 4');
+  });
+
+  it('with `showName`, a well-known brand keeps its color and writes its name, not only the mark', () => {
+    show(makeShortcut(1, { tvLabel: 'Disney+', package: 'com.disney.disneyplus' }), false, true);
+    const tile = fallback()!;
+    expect(tile.textContent?.trim()).toBe('Disney+');
+    expect(tile.classList.contains('brand')).toBe(true);
+    expect(tile.style.getPropertyValue('--brand-tint')).toBe('#113ccf');
+  });
+
+  it('with `showName`, an app that has an icon keeps only the image, with no text of its own', () => {
+    show(makeShortcut(1, { tvLabel: 'Band', iconDataUri: pngIcon(96, 96) }), false, true);
+    expect(image()).not.toBeNull();
+    expect(host.textContent?.trim()).toBe('');
   });
 
   it('draws the system settings app with our own glyph on the system plate, not the vendor art', () => {
@@ -152,6 +187,28 @@ describe('AppIcon', () => {
     expect(fallback()).not.toBeNull();
   });
 
+  /**
+   * A borda é a mesma para todo app, seja ele imagem, inicial ou desenho do sistema. O defeito que este teste guarda: o
+   * desenho ganhava um contorno de 1 px (`--icon-contour`, dois `drop-shadow`) que só aparecia nos ícones com
+   * transparência — uns apps brilhavam na borda do desenho, outros não, sem isso querer dizer nada —, e a reserva e o app
+   * do sistema levavam um fio que as imagens não tinham. Agora o azulejo não desenha borda nenhuma: quem o coloca é que
+   * dá a borda (a do botão da fileira, a da miniatura escura do TV Livre).
+   */
+  describe('one edge for every tile', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/app/modules/tv/ui/app-icon.css'), 'utf8');
+
+    it('never draws a contour around the drawing of the icon', () => {
+      expect(css).not.toMatch(/drop-shadow\(/);
+      expect(css).not.toMatch(/var\(--icon-contour/);
+      expect(css).not.toMatch(/filter:/);
+    });
+
+    it('draws no edge of its own, and no rule keys on what the tile shows', () => {
+      expect(css).not.toContain('with-image');
+      expect(css).toMatch(/:host\s*\{[^}]*outline:\s*1px solid var\(--tile-edge,\s*transparent\)/);
+    });
+  });
+
   describe('fitting the icon to the tile', () => {
     /** Uma placa preta com 8 px de margem transparente (em 64): o que o CineVS traz. */
     const plate = () => {
@@ -184,7 +241,6 @@ describe('AppIcon', () => {
       expect(reader).toHaveBeenCalledTimes(1);
       expect(image()!.style.transform).toBe('scale(1.333) translate(-12.5%, -12.5%)');
       expect(host.style.backgroundColor).toBe('');
-      expect(host.classList.contains('with-image')).toBe(true);
     });
 
     it('never leaves an empty tile: an image with no ink at all gives way to the initial of the app', () => {
@@ -198,7 +254,6 @@ describe('AppIcon', () => {
       expect(image()).not.toBeNull();
       loaded();
       expect(image()).toBeNull();
-      expect(host.classList.contains('with-image')).toBe(false);
       expect(fallback()!.textContent?.trim()).toBe('S');
       expect(fallback()!.className).toMatch(/\bhue-[0-5]\b/);
     });

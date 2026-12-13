@@ -24,9 +24,9 @@ describe('ControlPage', () => {
     TestBed.inject(TvPrefs).set({ showNumbers: true, showTouchpad: true });
     render();
   };
-  /** O atalho é o ícone do app: o nome está no nome acessível do botão. */
+  /** O atalho é o ícone do app: o nome está no nome acessível do botão (o `+` do fim da fileira não é atalho). */
   const shortcutNames = () =>
-    [...root.querySelectorAll('.shortcut')].map((el) => el.getAttribute('aria-label'));
+    [...root.querySelectorAll('.shortcut:not(.add)')].map((el) => el.getAttribute('aria-label'));
 
   beforeEach(() => {
     sessionStorage.clear();
@@ -52,7 +52,7 @@ describe('ControlPage', () => {
       // Nada além da lista de atalhos: nem o chip antigo, nem a dica (que só aparece com a fileira vazia).
       expect([...row.children].map((child) => child.tagName)).toEqual(['UL']);
       expect(row.querySelector('.hint')).toBeNull();
-      expect(row.querySelectorAll('.shortcut')).toHaveLength(3);
+      expect(row.querySelectorAll('.shortcut:not(.add)')).toHaveLength(3);
     });
 
     it('shows the enabled shortcuts as "Atalho n" when nothing else names them, never the package', () => {
@@ -92,14 +92,9 @@ describe('ControlPage', () => {
       ]);
       render();
       // A ordem é a da lista do store (que já vem ordenada por posição); o controle não reordena.
-      // No fim, o azulejo de escolher apps: há um app instalado fora do controle (o 2).
-      expect(shortcutNames()).toEqual([
-        'Sala',
-        'Atalho 3',
-        'Atalho 5',
-        'Quarto',
-        'Escolher apps para o controle',
-      ]);
+      expect(shortcutNames()).toEqual(['Sala', 'Atalho 3', 'Atalho 5', 'Quarto']);
+      // No fim, o azulejo de escolher apps: o dono edita os atalhos e a TV informou apps instalados.
+      expect(root.querySelector('.shortcut.add')).not.toBeNull();
     });
 
     it('opens a shortcut on tap, only when the remote can send', () => {

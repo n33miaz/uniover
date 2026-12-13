@@ -4,7 +4,7 @@ import {
   fallbackGlyph,
   fallbackHue,
   iconSource,
-  samsungIconSource,
+  knownIconSource,
   systemAppGlyph,
 } from './app-icon-source';
 import { TvIcon } from '../../../shared/ui/tv-icon';
@@ -16,6 +16,7 @@ import {
   rememberIconFit,
 } from './app-icon-fit';
 import { knownApp } from '../data/tv-suggestions';
+import { shortcutLabel } from '../data/tv-types';
 
 /** Como o azulejo lê os pixels de um ícone carregado; os testes põem um leitor de mentira (o jsdom não tem canvas). */
 export const ICON_PIXEL_READER = new InjectionToken<IconPixelReader>('ICON_PIXEL_READER', {
@@ -31,9 +32,11 @@ export const ICON_PIXEL_READER = new InjectionToken<IconPixelReader>('ICON_PIXEL
  * TV e no TV Livre. Se a medida não é possível (sem canvas, imagem estranha), o ícone aparece em `cover` simples, sem
  * erro. O que não é quadrado (um banner 16:9 antigo) é centralizado e cortado
  * pelos lados, nunca ganha faixas. Sem ícone (ou se a imagem falhar), mostra a inicial do app sobre uma cor estável do
- * pacote. Um app do sistema da TV (Configurações) mostra o desenho do UniOver sobre a placa dos círculos do sistema, o
- * mesmo da TV. É decorativo: quem o usa dá o nome ao botão (`aria-label` ou o texto ao lado). O tamanho vem da variável
- * `--tile`, definida por quem o usa.
+ * pacote ou, com `showName`, o nome do app (ver o input). Um app do sistema da TV (Configurações) mostra o desenho do
+ * UniOver sobre a placa dos círculos do sistema, o mesmo da TV. A borda é a mesma para todo app e não depende do que o
+ * azulejo mostra: o azulejo não desenha fio nem contorno (`--tile-edge` só existe para quem o coloca pedir um), então um
+ * app com transparência não ganha um brilho na borda do desenho que os outros não têm. É decorativo: quem o usa dá o
+ * nome ao botão (`aria-label` ou o texto ao lado). O tamanho vem da variável `--tile`, definida por quem o usa.
  */
 @Component({
   selector: 'app-tv-app-icon',
@@ -41,7 +44,6 @@ export const ICON_PIXEL_READER = new InjectionToken<IconPixelReader>('ICON_PIXEL
   styleUrl: './app-icon.css',
   imports: [TvIcon],
   host: {
-    '[class.with-image]': 'systemGlyph() === null && source() !== null',
     '[class.system]': 'systemGlyph() !== null',
   },
 })
@@ -49,6 +51,12 @@ export class AppIcon {
   readonly shortcut = input.required<AppIconSubject>();
   /** Em listas longas que rolam (o painel Apps), a imagem só carrega perto da tela; a fileira de cima é sempre imediata. */
   readonly lazy = input(false);
+  /**
+   * Sem ícone, o azulejo escreve o nome do app no lugar da inicial. Ligado só onde nada mais mostra o nome: a fileira de
+   * atalhos do controle é só ícones, e um "B" sozinho não diz qual app é. No painel Apps e no seletor o nome está logo
+   * ao lado do azulejo, então a inicial basta (e o azulejo fica sem texto).
+   */
+  readonly showName = input(false);
 
   private readonly readPixels = inject(ICON_PIXEL_READER);
 
@@ -61,7 +69,7 @@ export class AppIcon {
   protected readonly systemGlyph = computed(() => systemAppGlyph(this.shortcut().package));
 
   private readonly declared = computed(
-    () => iconSource(this.shortcut().iconDataUri) ?? samsungIconSource(this.shortcut().package),
+    () => iconSource(this.shortcut().iconDataUri) ?? knownIconSource(this.shortcut().package),
   );
 
   /** O ajuste do ícone declarado: `null` até ele ser medido (ou se não deu para medir). Um ícone já medido vem na hora. */
@@ -91,6 +99,16 @@ export class AppIcon {
     this.brand() ? 'brand' : `hue-${fallbackHue(this.shortcut().package)}`,
   );
   protected readonly glyph = computed(() => this.brand()?.mark ?? fallbackGlyph(this.shortcut()));
+  /**
+   * O que o azulejo de reserva escreve: a inicial (ou a marca) de sempre ou, com `showName`, o nome inteiro do app — o
+   * mesmo nome que o botão tem, inclusive o "Atalho n" de quem não tem nome. Nunca uma letra solta sem sentido.
+   */
+  protected readonly fallbackText = computed(() =>
+    this.showName() ? shortcutLabel(this.shortcut()) : this.glyph(),
+  );
+  protected readonly fallbackClass = computed(
+    () => `${this.hue()}${this.showName() ? ' named' : ''}`,
+  );
 
   protected markFailed(uri: string): void {
     this.failed.set(uri);

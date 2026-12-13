@@ -24,7 +24,6 @@ describe('CustomizeSheet', () => {
   let closed: ReturnType<typeof vi.fn<() => void>>;
 
   const prefs = () => TestBed.inject(TvPrefs);
-  const field = () => root.querySelector<HTMLInputElement>('#tv-custom-name')!;
   const button = (name: string) =>
     [...root.querySelectorAll<HTMLButtonElement>('button')].find(
       (b) => b.textContent?.trim() === name,
@@ -49,12 +48,6 @@ describe('CustomizeSheet', () => {
     prefs().set({ showNumbers: true, showTouchpad: true });
     fixture.detectChanges();
   };
-  const type = (text: string) => {
-    field().value = text;
-    field().dispatchEvent(new Event('input', { bubbles: true }));
-    fixture.detectChanges();
-  };
-
   const open = async () => {
     fixture = TestBed.createComponent(CustomizeSheet);
     closed = vi.fn<() => void>();
@@ -85,16 +78,11 @@ describe('CustomizeSheet', () => {
       expect(button('Concluir').getAttribute('type')).toBe('button');
     });
 
-    it('has a labelled name field limited to 20 characters, with "TV" as the hint', () => {
-      expect(root.querySelector('label[for="tv-custom-name"]')?.textContent?.trim()).toBe(
-        'Nome da TV',
-      );
-      expect(field().getAttribute('maxlength')).toBe('20');
-      expect(field().placeholder).toBe('TV');
-      expect(field().value).toBe('');
-      const hint = root.querySelector(`#${field().getAttribute('aria-describedby')}`);
-      expect(hint?.textContent).toContain('deixe vazio');
-      expect(field().type).toBe('text');
+    it('has no name field and no explanatory paragraph: renaming moved to the TV picker', () => {
+      expect(root.querySelector('#tv-custom-name')).toBeNull();
+      expect(root.querySelector('input[type="text"]')).toBeNull();
+      expect(root.textContent).not.toContain('Nome da TV');
+      expect(root.querySelector('.hint, .note')).toBeNull();
     });
 
     it('shows the defaults: comfortable, pills on the sides, media and channel on, vibration on, number pad and touchpad off', () => {
@@ -145,7 +133,7 @@ describe('CustomizeSheet', () => {
       }
     });
 
-    it('names every switch by its title and describes it by its sub-line', () => {
+    it('names every switch by its title, with no sub-line under it', () => {
       for (const id of [
         'tv-custom-media',
         'tv-custom-channel',
@@ -156,9 +144,20 @@ describe('CustomizeSheet', () => {
         const input = toggle(id);
         expect(input.getAttribute('role')).toBe('switch');
         expect(root.querySelector(`#${id}`)?.textContent?.trim()).toBeTruthy();
-        const description = root.querySelector(`#${input.getAttribute('aria-describedby')}`);
-        expect(description?.textContent?.trim()).toBeTruthy();
+        expect(input.hasAttribute('aria-describedby')).toBe(false);
       }
+      expect(root.querySelector('label.ui-row .ui-row-sub')).toBeNull();
+    });
+
+    it('draws what each size and layout choice does, as a picture on the button', () => {
+      expect(
+        [...root.querySelectorAll('.choice .glyph.size')].map((g) => g.getAttribute('data-size')),
+      ).toEqual(['compact', 'comfortable', 'large']);
+      expect(
+        [...root.querySelectorAll('.choice .glyph.layout')].map((g) =>
+          g.getAttribute('data-layout'),
+        ),
+      ).toEqual(['sides', 'row']);
     });
 
     it('has no way to close other than Concluir and Esc, and Restaurar starts off while nothing changed', () => {
@@ -193,6 +192,14 @@ describe('CustomizeSheet', () => {
     beforeEach(async () => {
       useSamsung();
       await open();
+    });
+
+    it('shows the keys left off the main screen as real keys, instead of sending to another screen', () => {
+      const keys = [...root.querySelectorAll('app-tv-more-keys .key .name')].map((n) =>
+        n.textContent?.trim(),
+      );
+      expect(keys).toEqual(['Entradas', 'Guia', 'Informações', 'Vermelho']);
+      expect(root.textContent).not.toContain('Mais botões, no menu');
     });
 
     it('lists only the keys the TV declares, none on by default: the six-key grid is already full', () => {
@@ -251,20 +258,6 @@ describe('CustomizeSheet', () => {
   describe('changing a choice', () => {
     beforeEach(open);
 
-    it('takes the name as it is typed, at once, and keeps it on the device', () => {
-      type('Sala');
-      expect(prefs().title()).toBe('Sala');
-      expect(prefs().title()).toBe('Sala');
-    });
-
-    it('does not eat the space typed after a word: the field keeps what was typed', () => {
-      type('TV ');
-      expect(field().value).toBe('TV ');
-      expect(prefs().name()).toBe('TV');
-      type('TV da');
-      expect(prefs().name()).toBe('TV da');
-    });
-
     it('applies the size, the page and the speed, marking only the chosen one', () => {
       enableStagePages();
       choices('tv-custom-size-label')[2].click();
@@ -296,7 +289,7 @@ describe('CustomizeSheet', () => {
 
     it('has the layout of the volume and channel buttons right after the size, with its own label', () => {
       const label = root.querySelector('#tv-custom-layout-label')!;
-      expect(label.textContent?.trim()).toBe('Disposição dos botões de volume e canal');
+      expect(label.textContent?.trim()).toBe('Volume e canal');
       const sizeBlock = root.querySelector('#tv-custom-size-label')!.closest('.block')!;
       expect(sizeBlock.nextElementSibling).toBe(label.closest('.block'));
       expect(
@@ -408,9 +401,8 @@ describe('CustomizeSheet', () => {
   describe('Restaurar padrão', () => {
     beforeEach(open);
 
-    it('puts every choice back, empties the field and leaves the focus on Concluir', () => {
+    it('puts every choice back and leaves the focus on Concluir', () => {
       enableStagePages();
-      type('Sala');
       choices('tv-custom-size-label')[0].click();
       choices('tv-custom-layout-label')[1].click();
       toggle('tv-custom-media').click();
@@ -419,8 +411,6 @@ describe('CustomizeSheet', () => {
 
       button('Restaurar padrão').click();
       fixture.detectChanges();
-      expect(field().value).toBe('');
-      expect(prefs().title()).toBe('TV');
       expect(prefs().buttonSize()).toBe('comfortable');
       expect(prefs().showMedia()).toBe(true);
       expect(prefs().padSpeed()).toBe('normal');
@@ -440,10 +430,10 @@ describe('CustomizeSheet', () => {
     beforeEach(open);
 
     it('Concluir closes the sheet and changes nothing', () => {
-      type('Sala');
+      choices('tv-custom-size-label')[0].click();
       button('Concluir').click();
       expect(closed).toHaveBeenCalledTimes(1);
-      expect(prefs().title()).toBe('Sala');
+      expect(prefs().buttonSize()).toBe('compact');
     });
 
     it('Esc closes it the same way, and stops the browser from closing it twice', () => {
@@ -471,14 +461,6 @@ describe('CustomizeSheet', () => {
       expect(closed).toHaveBeenCalledTimes(1);
       expect(document.activeElement).toBe(opener);
       opener.remove();
-    });
-  });
-
-  describe('opening again', () => {
-    it('starts with the name already chosen', async () => {
-      prefs().set({ name: 'Quarto' });
-      await open();
-      expect(field().value).toBe('Quarto');
     });
   });
 

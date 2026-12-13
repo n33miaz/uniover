@@ -1,38 +1,6 @@
 <dialog #dialog class="sheet" aria-labelledby="tv-custom-title" (cancel)="close($event)">
   <span class="grabber" aria-hidden="true"></span>
-  <header class="head">
-    <h2 id="tv-custom-title" i18n="@@tv.custom.title">Personalizar</h2>
-    @if (isGuest()) {
-      <p class="hint" i18n="@@tv.custom.hint-guest">Seus ajustes valem só para você nesta TV.</p>
-    } @else {
-      <p class="hint" i18n="@@tv.custom.hint-owner">
-        As mudanças valem para todos que usam esta TV.
-      </p>
-    }
-  </header>
-
-  <div class="block">
-    <label id="tv-custom-name-label" class="label" for="tv-custom-name" i18n="@@tv.custom.name"
-      >Nome da TV</label
-    >
-    <input
-      #nameField
-      id="tv-custom-name"
-      class="ui-input"
-      type="text"
-      autocomplete="off"
-      [attr.enterkeyhint]="'done'"
-      aria-describedby="tv-custom-name-hint"
-      [value]="initialName"
-      [attr.maxlength]="nameMax"
-      [placeholder]="prefs.defaultName"
-      (input)="setName($any($event.target).value)"
-      (keydown.enter)="nameField.blur()"
-    />
-    <p id="tv-custom-name-hint" class="note" i18n="@@tv.custom.name-hint">
-      Até {{ nameMax }} letras. Aparece no alto do controle; deixe vazio para voltar a "TV".
-    </p>
-  </div>
+  <h2 id="tv-custom-title" i18n="@@tv.custom.title">Personalizar</h2>
 
   <div class="block">
     <span id="tv-custom-size-label" class="label" i18n="@@tv.custom.size">Tamanho dos botões</span>
@@ -44,6 +12,9 @@
           [attr.aria-pressed]="prefs.buttonSize() === size.value"
           (click)="change({ buttonSize: size.value })"
         >
+          <span class="glyph size" [attr.data-size]="size.value" aria-hidden="true"
+            ><i></i><i></i><i></i
+          ></span>
           {{ size.label }}
         </button>
       }
@@ -51,9 +22,7 @@
   </div>
 
   <div class="block">
-    <span id="tv-custom-layout-label" class="label" i18n="@@tv.custom.layout"
-      >Disposição dos botões de volume e canal</span
-    >
+    <span id="tv-custom-layout-label" class="label" i18n="@@tv.custom.layout">Volume e canal</span>
     <div class="choices two" role="group" aria-labelledby="tv-custom-layout-label">
       @for (layout of layouts; track layout.value) {
         <button
@@ -62,6 +31,9 @@
           [attr.aria-pressed]="prefs.pillLayout() === layout.value"
           (click)="change({ pillLayout: layout.value })"
         >
+          <span class="glyph layout" [attr.data-layout]="layout.value" aria-hidden="true"
+            ><i></i><i></i><b></b
+          ></span>
           {{ layout.label }}
         </button>
       }
@@ -71,19 +43,13 @@
   <div class="ui-group">
     <label class="ui-row">
       <span class="ui-row-text">
-        <span id="tv-custom-media" class="ui-row-title" i18n="@@tv.custom.media"
-          >Teclas de mídia</span
-        >
-        <span id="tv-custom-media-sub" class="ui-row-sub" i18n="@@tv.custom.media-sub"
-          >Anterior, tocar ou pausar e próxima</span
-        >
+        <span id="tv-custom-media" class="ui-row-title" i18n="@@tv.custom.media">Mídia</span>
       </span>
       <input
         type="checkbox"
         role="switch"
         class="ui-switch"
         aria-labelledby="tv-custom-media"
-        aria-describedby="tv-custom-media-sub"
         [checked]="prefs.showMedia()"
         (change)="change({ showMedia: $any($event.target).checked })"
       />
@@ -91,16 +57,12 @@
     <label class="ui-row">
       <span class="ui-row-text">
         <span id="tv-custom-channel" class="ui-row-title" i18n="@@tv.custom.channel">Canal</span>
-        <span id="tv-custom-channel-sub" class="ui-row-sub" i18n="@@tv.custom.channel-sub"
-          >Os botões de canal ao lado do volume</span
-        >
       </span>
       <input
         type="checkbox"
         role="switch"
         class="ui-switch"
         aria-labelledby="tv-custom-channel"
-        aria-describedby="tv-custom-channel-sub"
         [checked]="prefs.showChannel()"
         (change)="change({ showChannel: $any($event.target).checked })"
       />
@@ -108,10 +70,7 @@
     <label class="ui-row">
       <span class="ui-row-text">
         <span id="tv-custom-vibration" class="ui-row-title" i18n="@@tv.custom.vibration"
-          >Vibrar ao tocar</span
-        >
-        <span id="tv-custom-vibration-sub" class="ui-row-sub" i18n="@@tv.custom.vibration-sub"
-          >Só nos aparelhos que vibram</span
+          >Vibrar</span
         >
       </span>
       <input
@@ -119,7 +78,6 @@
         role="switch"
         class="ui-switch"
         aria-labelledby="tv-custom-vibration"
-        aria-describedby="tv-custom-vibration-sub"
         [checked]="prefs.vibration()"
         (change)="change({ vibration: $any($event.target).checked })"
       />
@@ -142,10 +100,15 @@
         </button>
       }
     </div>
-    <p class="note" i18n="@@tv.custom.extras-note">
-      A grade se completa sozinha. O que ficar de fora vai para Mais botões, no menu.
-    </p>
   </div>
+
+  <!-- Os botões que não cabem na tela principal: teclas de verdade, que se apertam daqui mesmo (antes ficavam em "Mais botões"). -->
+  @if (roundKeys.more().length > 0) {
+    <div class="block">
+      <span class="label" i18n="@@tv.custom.more-keys">Outros botões</span>
+      <app-tv-more-keys />
+    </div>
+  }
 
   <!-- As páginas do palco além das direções: desligadas de início, valem só para esta pessoa neste aparelho. -->
   <div class="block">
@@ -154,10 +117,7 @@
       <label class="ui-row">
         <span class="ui-row-text">
           <span id="tv-custom-numbers" class="ui-row-title" i18n="@@tv.custom.numbers"
-            >Habilitar teclado numérico</span
-          >
-          <span id="tv-custom-numbers-sub" class="ui-row-sub" i18n="@@tv.custom.numbers-sub"
-            >Adiciona a página de números ao lado das direções</span
+            >Teclado numérico</span
           >
         </span>
         <input
@@ -166,7 +126,6 @@
           class="ui-switch"
           data-stage="numbers"
           aria-labelledby="tv-custom-numbers"
-          aria-describedby="tv-custom-numbers-sub"
           [checked]="prefs.showNumbers()"
           (change)="change({ showNumbers: $any($event.target).checked })"
         />
@@ -174,10 +133,7 @@
       <label class="ui-row">
         <span class="ui-row-text">
           <span id="tv-custom-touchpad" class="ui-row-title" i18n="@@tv.custom.touchpad"
-            >Habilitar touchpad</span
-          >
-          <span id="tv-custom-touchpad-sub" class="ui-row-sub" i18n="@@tv.custom.touchpad-sub"
-            >Adiciona a página do touchpad; deslize o palco para trocar</span
+            >Touchpad</span
           >
         </span>
         <input
@@ -186,13 +142,11 @@
           class="ui-switch"
           data-stage="touchpad"
           aria-labelledby="tv-custom-touchpad"
-          aria-describedby="tv-custom-touchpad-sub"
           [checked]="prefs.showTouchpad()"
           (change)="change({ showTouchpad: $any($event.target).checked })"
         />
       </label>
     </div>
-    <p class="note" i18n="@@tv.custom.stage-note">Valem só para você neste aparelho.</p>
   </div>
 
   <!-- Com uma página só não há o que escolher: a página inicial só aparece com números ou touchpad ligados. -->
@@ -213,7 +167,6 @@
           </button>
         }
       </div>
-      <p class="note" i18n="@@tv.custom.page-note">Vale na próxima vez que o controle abrir.</p>
     </div>
   }
 

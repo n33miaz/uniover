@@ -24,17 +24,20 @@
               [attr.aria-disabled]="canSend() ? null : 'true'"
               (click)="open.emit(shortcut)"
             >
-              <app-tv-app-icon [shortcut]="shortcut" />
+              <app-tv-app-icon [shortcut]="shortcut" [showName]="true" />
             </button>
           } @else {
             <span class="shortcut still" role="img" [attr.aria-label]="name" [attr.title]="name">
-              <app-tv-app-icon [shortcut]="shortcut" />
+              <app-tv-app-icon [shortcut]="shortcut" [showName]="true" />
             </span>
           }
         </li>
       }
       @if (canPick()) {
-        <!-- Escolher mais um app instalado para a fileira: abre o seletor (só para quem edita os atalhos). -->
+        <!--
+          Escolher os apps do controle: abre o seletor, que fixa e tira apps da fileira (só para quem edita os atalhos).
+          Fica no fim da fileira mesmo com todos os apps já no controle: tirar um de lá também se faz por ele.
+        -->
         <li>
           <button
             type="button"
@@ -79,7 +82,7 @@
             [attr.aria-haspopup]="'dialog'"
             (click)="suggestApp(app, $event)"
           >
-            <app-tv-app-icon [shortcut]="app" />
+            <app-tv-app-icon [shortcut]="app" [showName]="true" />
           </button>
         </li>
       }

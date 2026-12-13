@@ -3108,12 +3108,12 @@ test.describe('ícones dos apps', () => {
       await expect(chips.nth(index).locator('img')).toHaveAttribute('alt', '');
       await expect.poll(() => imageLoaded(chips.nth(index).locator('img'))).toBe(true);
     }
-    // Sem ícone: a inicial do nome (ou o número da posição, no "Atalho n"), escondida de leitor de tela.
-    await expect(chips.nth(3).locator('.fallback')).toHaveText('P');
-    await expect(chips.nth(4).locator('.fallback')).toHaveText('5');
+    // Sem ícone: o nome do app escrito no azulejo (nunca uma letra solta), escondido de leitor de tela.
+    await expect(chips.nth(3).locator('.fallback')).toHaveText('Play Store');
+    await expect(chips.nth(4).locator('.fallback')).toHaveText('Atalho 5');
     await expect(chips.nth(3).locator('.fallback')).toHaveAttribute('aria-hidden', 'true');
     // A imagem que não carrega cai no azulejo de reserva, sem quebrar a fileira.
-    await expect(chips.nth(5).locator('.fallback')).toHaveText('Y');
+    await expect(chips.nth(5).locator('.fallback')).toHaveText('YouTube');
     await expect(chips.nth(5).locator('img')).toHaveCount(0);
     await expect(button(page, 'Mais opções')).toBeVisible();
     await expectNoHorizontalScroll(page);
@@ -3125,7 +3125,8 @@ test.describe('ícones dos apps', () => {
   }) => {
     tv.shortcuts = iconShortcuts();
     await openTv(page);
-    const chips = page.locator('.shortcuts .shortcut');
+    // Sem o azulejo de escolher apps (o `+` do fim da fileira): a medida é dos atalhos.
+    const chips = page.locator('.shortcuts .shortcut:not(.add)');
     for (const index of [0, 1, 2]) {
       await expect.poll(() => imageLoaded(chips.nth(index).locator('img'))).toBe(true);
     }
@@ -3284,16 +3285,16 @@ test.describe('ícones dos apps', () => {
     await screenshot(page, `test-results/tv-icons-focus-${info.project.name}.png`);
   });
 
-  test('um WebP de um pixel transparente (sem tinta nenhuma) vira a inicial, nunca um azulejo vazio', async ({
+  test('um WebP de um pixel transparente (sem tinta nenhuma) vira o nome do app, nunca um azulejo vazio', async ({
     page,
   }) => {
     tv.shortcuts = iconShortcuts().map((s, index) =>
       index === 3 ? { ...s, iconDataUri: TINY_WEBP } : s,
     );
     await openTv(page);
-    // O navegador lê a imagem, mede que não há tinta e o azulejo mostra a inicial do app no lugar dela.
+    // O navegador lê a imagem, mede que não há tinta e o azulejo mostra o nome do app no lugar dela.
     const tile = button(page, 'Play Store');
-    await expect(tile.locator('.fallback')).toHaveText('P');
+    await expect(tile.locator('.fallback')).toHaveText('Play Store');
     await expect(tile.locator('img')).toHaveCount(0);
   });
 
@@ -3306,7 +3307,7 @@ test.describe('ícones dos apps', () => {
       return old;
     });
     await openTv(page);
-    await expect(button(page, 'Spotify').locator('.fallback')).toHaveText('S');
+    await expect(button(page, 'Spotify').locator('.fallback')).toHaveText('Spotify');
     await expect(button(page, 'CineVS').locator('img')).toHaveCount(1);
   });
 
@@ -3315,7 +3316,7 @@ test.describe('ícones dos apps', () => {
   }) => {
     tv.shortcuts = iconShortcuts();
     await openTv(page);
-    await expect(button(page, 'Play Store').locator('.fallback')).toHaveText('P');
+    await expect(button(page, 'Play Store').locator('.fallback')).toHaveText('Play Store');
     await emitSse(
       page,
       'tv.shortcuts',
@@ -3535,7 +3536,8 @@ test.describe('ícones dos apps', () => {
     expect(chars, 'ícones de teste perto do teto').toBeGreaterThan(4_000_000);
 
     await openTv(page);
-    await expect(page.locator('.shortcuts .shortcut')).toHaveCount(100);
+    // Os 100 atalhos mais o azulejo de escolher apps no fim da fileira.
+    await expect(page.locator('.shortcuts .shortcut:not(.add)')).toHaveCount(100);
     await expectNoHorizontalScroll(page);
     await expectNoVerticalScroll(page);
 

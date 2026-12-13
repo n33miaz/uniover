@@ -1,0 +1,177 @@
+<!--
+  Uma linha por app, a mesma nas duas seções: o ícone, o nome, as setas de ordem (só em quem está na fileira e sem busca)
+  e o interruptor que oculta ou mostra. Quem não edita os atalhos vê só o ícone e o nome.
+-->
+<ng-template #row let-item let-movable="movable">
+  <li class="row" [class.off]="!item.enabled">
+    @if (!access.editShortcuts() && access.launch()) {
+      <!-- Sem editar os atalhos, a linha abre o app na TV (o que o painel de apps sempre fez para quem só abre). -->
+      <button
+        type="button"
+        class="open"
+        [attr.aria-disabled]="store.canSend() ? null : 'true'"
+        (click)="launch(item)"
+      >
+        <app-tv-app-icon [shortcut]="item" [lazy]="true" />
+        <span class="name">{{ label(item) }}</span>
+      </button>
+    } @else {
+      <app-tv-app-icon [shortcut]="item" [lazy]="true" />
+      <span class="name">{{ label(item) }}</span>
+    }
+    @if (access.editShortcuts()) {
+      @if (movable) {
+        <span class="moves">
+          <button
+            type="button"
+            class="move"
+            [attr.data-move]="'up'"
+            [attr.data-for]="item.id"
+            [attr.aria-label]="moveLabel(item, true)"
+            [disabled]="!canMove(item, -1)"
+            (click)="move(item, -1)"
+          >
+            <app-tv-icon name="up" />
+          </button>
+          <button
+            type="button"
+            class="move"
+            [attr.data-move]="'down'"
+            [attr.data-for]="item.id"
+            [attr.aria-label]="moveLabel(item, false)"
+            [disabled]="!canMove(item, 1)"
+            (click)="move(item, 1)"
+          >
+            <app-tv-icon name="down" />
+          </button>
+        </span>
+      }
+      <input
+        type="checkbox"
+        role="switch"
+        class="ui-switch"
+        [attr.data-toggle]="item.id"
+        [attr.aria-label]="toggleLabel(item)"
+        [checked]="item.enabled"
+        [attr.aria-disabled]="busy() ? 'true' : null"
+        (change)="toggle(item)"
+      />
+    }
+  </li>
+</ng-template>
+
+@if (!loaded() || empty()) {
+  @if (!loaded() && store.shortcutsLoading()) {
+    <div class="loading" role="status" aria-live="polite" i18n-aria-live="@@common.aria.polite">
+      <span class="ui-visually-hidden" i18n="@@tv.apps.loading">Carregando os apps…</span>
+      <span class="ui-skeleton bar" aria-hidden="true"></span>
+      <span class="ui-skeleton line" aria-hidden="true"></span>
+      <span class="ui-skeleton line" aria-hidden="true"></span>
+    </div>
+  } @else if (empty() || blocked()) {
+    <div class="empty">
+      <app-tv-icon name="apps" />
+      @if (blocked()) {
+        <app-tv-apps-unavailable />
+      } @else {
+        <p class="empty-title" i18n="@@tv.appsmodal.empty">Sem lista de apps</p>
+        @if (access.launch()) {
+          <button
+            type="button"
+            class="ui-btn primary"
+            [disabled]="!store.canSend() || refreshing()"
+            (click)="refresh()"
+          >
+            <span i18n="@@tv.apps.search-tv">Buscar apps da TV</span>
+          </button>
+        }
+      }
+    </div>
+  }
+} @else {
+  <div class="bar">
+    <div class="search">
+      <app-tv-icon name="search" />
+      <input
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label="Buscar app"
+        i18n-aria-label="@@tv.apps.search-label"
+        placeholder="Buscar app"
+        i18n-placeholder="@@tv.apps.search-placeholder"
+        [value]="query()"
+        (input)="onQuery($event)"
+      />
+      @if (searching()) {
+        <button
+          type="button"
+          class="clear"
+          aria-label="Limpar a busca"
+          i18n-aria-label="@@tv.appsmodal.clear"
+          (click)="clear()"
+        >
+          <app-tv-icon name="close" />
+        </button>
+      }
+    </div>
+    @if (access.launch()) {
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label="Atualizar lista"
+        i18n-aria-label="@@tv.apps.refresh"
+        [attr.aria-disabled]="refreshing() ? 'true' : null"
+        [disabled]="!store.canSend()"
+        (click)="refresh()"
+      >
+        <app-tv-icon name="refresh" [class.spin]="refreshing()" />
+      </button>
+    }
+  </div>
+  <span class="ui-visually-hidden" role="status" [attr.aria-live]="'polite'">{{
+    announcement()
+  }}</span>
+
+  @if (matches().length === 0) {
+    <p class="note" role="status" i18n="@@tv.apps.no-match">
+      Nenhum app encontrado para essa busca.
+    </p>
+  }
+
+  @if (shown().length > 0) {
+    <section class="group" aria-labelledby="apps-modal-shown">
+      <h3 id="apps-modal-shown" class="ui-section-label" i18n="@@tv.appsmodal.shown">
+        No controle
+      </h3>
+      <ul class="list">
+        @for (item of shown(); track item.id) {
+          <ng-container
+            [ngTemplateOutlet]="row"
+            [ngTemplateOutletContext]="{ $implicit: item, movable: !searching() }"
+          />
+        }
+      </ul>
+    </section>
+  }
+  @if (hidden().length > 0) {
+    <section class="group" aria-labelledby="apps-modal-hidden">
+      <h3 id="apps-modal-hidden" class="ui-section-label" i18n="@@tv.appsmodal.hidden">Ocultos</h3>
+      <ul class="list">
+        @for (item of hidden(); track item.id) {
+          <ng-container
+            [ngTemplateOutlet]="row"
+            [ngTemplateOutletContext]="{ $implicit: item, movable: false }"
+          />
+        }
+      </ul>
+    </section>
+  }
+
+  @if (canStoreSearch()) {
+    <button type="button" class="store" (click)="searchStore()">
+      <app-tv-icon name="search" />
+      <span i18n="@@tv.appsmodal.store">Procurar na loja da TV</span>
+    </button>
+  }
+}

@@ -258,18 +258,18 @@
   @if (access.editShortcuts()) {
     <app-tv-panel
       #pickerPanel
-      [heading]="pickerTitle"
+      [heading]="appsTitle"
       [opener]="request.opener"
       (closed)="picker.set(null)"
     >
-      <app-tv-app-picker [replacing]="request.replacing" (done)="pickerPanel.close()" />
+      <app-tv-apps-modal (done)="pickerPanel.close()" />
     </app-tv-panel>
   }
 }
 
 @if (panel() === 'apps' && access.apps()) {
   <app-tv-panel #appsPanel [heading]="appsTitle" [opener]="panelOpener()" (closed)="closePanel()">
-    <app-tv-apps (done)="appsPanel.close()" />
+    <app-tv-apps-modal (done)="appsPanel.close()" />
   </app-tv-panel>
 }
 

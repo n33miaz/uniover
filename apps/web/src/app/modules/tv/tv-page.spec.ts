@@ -57,8 +57,6 @@ describe('TvPage', () => {
   };
   const titleButton = () => root.querySelector<HTMLButtonElement>('h1 button')!;
   const customizeSheet = () => root.querySelector<HTMLElement>('app-tv-customize-sheet dialog');
-  const prefsKey = () =>
-    tvPrefsStorageKey(TestBed.inject(SessionState).accountId() ?? 'tv-page-user');
 
   beforeEach(async () => {
     localStorage.clear();
@@ -790,19 +788,20 @@ describe('TvPage', () => {
       await render();
       expect(root.querySelector('app-tv-suggestion')).toBeNull();
       expect(dialogs()).toHaveLength(1);
-      expect(root.querySelector('app-tv-panel h2')?.textContent).toBe('Escolher app');
-      const options = [...root.querySelectorAll<HTMLButtonElement>('app-tv-app-picker .option')];
-      expect(options.map((b) => b.querySelector('.name')?.textContent?.trim())).toEqual([
-        'YouTube',
-        'Netflix',
-        'Max',
-        'Rádio',
-      ]);
-      options[2]!.click();
+      expect(root.querySelector('app-tv-panel h2')?.textContent).toBe('Apps da TV');
+      expect(root.querySelector('app-tv-apps-modal')).not.toBeNull();
+      const names = [...root.querySelectorAll('app-tv-apps-modal .row .name')].map((el) =>
+        el.textContent?.trim(),
+      );
+      expect(names).toContain('Max');
+      root
+        .querySelector<HTMLInputElement>('app-tv-apps-modal input[aria-label="Mostrar Max"]')!
+        .click();
       await render();
       await render();
       expect(store.setShortcutEnabled).toHaveBeenCalledWith('s4', true);
-      expect(root.querySelector('app-tv-app-picker')).toBeNull();
+      // O modal fica aberto: dá para ocultar e mostrar outros apps seguidos; quem fecha é o botão do painel.
+      expect(root.querySelector('app-tv-apps-modal')).not.toBeNull();
     });
 
     it('hides the toast while the suggestion is open, as for any panel', async () => {
@@ -825,7 +824,7 @@ describe('TvPage', () => {
       expect(dialogs()).toHaveLength(1);
       expect(dialogs()[0].hasAttribute('open')).toBe(true);
       expect(root.querySelector('app-tv-panel h2')?.textContent).toBe('Apps da TV');
-      expect(root.querySelector('app-tv-apps')).not.toBeNull();
+      expect(root.querySelector('app-tv-apps-modal')).not.toBeNull();
       expect(root.querySelector('app-tv-menu')).toBeNull();
 
       root.querySelector<HTMLButtonElement>('app-tv-panel .x')!.click();
@@ -877,22 +876,6 @@ describe('TvPage', () => {
       expect(dialogs()).toHaveLength(0);
     });
 
-    it('opening an app from the panel closes it, so the control is back at hand', async () => {
-      await openApps();
-      root.querySelector<HTMLButtonElement>('app-tv-apps .launch')!.click();
-      await render();
-      expect(store.launch).toHaveBeenCalledTimes(1);
-      expect(dialogs()).toHaveLength(0);
-    });
-
-    it('a failed launch keeps the panel open, where the error is shown', async () => {
-      store.launch.mockResolvedValueOnce(false);
-      await openApps();
-      root.querySelector<HTMLButtonElement>('app-tv-apps .launch')!.click();
-      await render();
-      expect(dialogs()).toHaveLength(1);
-    });
-
     describe('with the exit animation on', () => {
       const tick = async (ms = 0) => {
         fixture.detectChanges();
@@ -914,7 +897,7 @@ describe('TvPage', () => {
         Reflect.deleteProperty(window, 'matchMedia');
       });
 
-      it('opening an app lets the panel finish its exit before it leaves the screen', async () => {
+      it('closing the panel lets it finish its exit before it leaves the screen', async () => {
         menuButton().click();
         await tick();
         menuRow('Apps da TV').click();
@@ -926,10 +909,9 @@ describe('TvPage', () => {
         await tick();
         expect(root.querySelector('app-tv-menu')).toBeNull();
         expect(dialogs()).toHaveLength(1);
-        expect(root.querySelector('app-tv-apps')).not.toBeNull();
-        root.querySelector<HTMLButtonElement>('app-tv-apps .launch')!.click();
+        expect(root.querySelector('app-tv-apps-modal')).not.toBeNull();
+        root.querySelector<HTMLButtonElement>('app-tv-panel .x')!.click();
         await tick();
-        expect(store.launch).toHaveBeenCalledTimes(1);
         // A saída está rolando: o painel ainda está na tela, marcado como saindo.
         expect(dialogs()).toHaveLength(1);
         expect(dialogs()[0].classList.contains('leaving')).toBe(true);
@@ -1277,8 +1259,8 @@ describe('TvPage', () => {
 
       it('is not in the Apps panel any more', async () => {
         await openApps();
-        expect(root.querySelector('app-tv-apps .clean')).toBeNull();
-        expect(root.querySelector('app-tv-apps [aria-label="Limpar a TV"]')).toBeNull();
+        expect(root.querySelector('app-tv-apps-modal .clean')).toBeNull();
+        expect(root.querySelector('app-tv-apps-modal [aria-label="Limpar a TV"]')).toBeNull();
       });
     });
 
@@ -1324,16 +1306,6 @@ describe('TvPage', () => {
   });
 
   describe('name and Personalizar', () => {
-    const typeName = async (text: string) => {
-      const field = root.querySelector<HTMLInputElement>(
-        'app-tv-customize-sheet input#tv-custom-name',
-      )!;
-      field.value = text;
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-      await render();
-    };
-    const saved = () => JSON.parse(localStorage.getItem(prefsKey()) ?? 'null');
-
     it('shows the nickname the owner chose, trimmed, in place of "TV"', async () => {
       TestBed.inject(TvPrefs).set({ name: '  Sala de estar ' });
       await render();
@@ -1374,28 +1346,13 @@ describe('TvPage', () => {
       expect(titleButton().textContent?.trim()).toBe('Quarto');
     });
 
-    it('opens the sheet on the title, which changes the name as it is typed and keeps it', async () => {
+    it('opens the sheet on the title, which has no name field: renaming is in the TV picker', async () => {
       expect(customizeSheet()).toBeNull();
       titleButton().click();
       await render();
       expect(customizeSheet()?.hasAttribute('open')).toBe(true);
       expect(root.querySelector('app-tv-customize-sheet h2')?.textContent).toBe('Personalizar');
-
-      await typeName('TV da sala');
-      expect(root.querySelector('h1')?.textContent?.trim()).toBe('TV da sala');
-      expect(saved().name).toBe('TV da sala');
-      expect(TestBed.inject(TvPrefs).title()).toBe('TV da sala');
-    });
-
-    it('lets a space be typed in the middle of the name', async () => {
-      titleButton().click();
-      await render();
-      await typeName('TV ');
-      expect(
-        root.querySelector<HTMLInputElement>('app-tv-customize-sheet input#tv-custom-name')!.value,
-      ).toBe('TV ');
-      await typeName('TV d');
-      expect(root.querySelector('h1')?.textContent?.trim()).toBe('TV d');
+      expect(root.querySelector('app-tv-customize-sheet input#tv-custom-name')).toBeNull();
     });
 
     it('closes with Concluir and gives the focus back to the title', async () => {
@@ -1412,9 +1369,9 @@ describe('TvPage', () => {
     });
 
     it('Esc closes it too, and the nickname stays', async () => {
+      TestBed.inject(TvPrefs).set({ name: 'Sala' });
       titleButton().click();
       await render();
-      await typeName('Sala');
       customizeSheet()!.dispatchEvent(new Event('cancel', { cancelable: true }));
       await render();
       expect(customizeSheet()).toBeNull();
@@ -1696,7 +1653,7 @@ describe('TV_ROUTES', () => {
   it('/tv/apps goes to the control and opens the Apps panel, taking the parameter off the address', async () => {
     const harness = await open('/tv/apps');
     expect(root(harness).matches('app-tv-page')).toBe(true);
-    expect(root(harness).querySelector('app-tv-panel app-tv-apps')).not.toBeNull();
+    expect(root(harness).querySelector('app-tv-panel app-tv-apps-modal')).not.toBeNull();
     expect(TestBed.inject(Router).url).toBe('/tv');
   });
 
@@ -1914,7 +1871,7 @@ describe('TvPage by permission', () => {
     expect(labels()).toEqual(['Voltar ao Início', 'Mais opções', STATE]);
     expect(root.querySelector('app-tv-control')).toBeNull();
     expect(message()).toBe('Você pode ver a TV, mas não controlá-la.');
-    expect(root.querySelectorAll('button.shortcut')).toHaveLength(3);
+    expect(root.querySelectorAll('button.shortcut:not(.add)')).toHaveLength(3);
     // O nome é só o nome: sem botão, sem "personalizar" no nome acessível, e a mesma caixa para a altura não mudar.
     expect(titleButton()).toBeNull();
     const h1 = root.querySelector('h1')!;
@@ -1939,7 +1896,7 @@ describe('TvPage by permission', () => {
     expect(root.querySelector('app-tv-control')).not.toBeNull();
     expect(root.querySelector('app-tv-view-only')).toBeNull();
     expect(titleButton()?.getAttribute('aria-label')).toBe('TV, personalizar');
-    expect(root.querySelectorAll('button.shortcut')).toHaveLength(3);
+    expect(root.querySelectorAll('button.shortcut:not(.add)')).toHaveLength(3);
   });
 
   it('the owner whose response carries no list is not locked out of anything', async () => {
@@ -2112,7 +2069,7 @@ describe('TV_ROUTES by permission', () => {
 
   it('the old Apps address opens it for who can open apps', async () => {
     const root = await open('/tv/apps', 'module:tv', 'tv:launch');
-    expect(root.querySelector('app-tv-panel app-tv-apps')).not.toBeNull();
+    expect(root.querySelector('app-tv-panel app-tv-apps-modal')).not.toBeNull();
     expect(TestBed.inject(Router).url).toBe('/tv');
   });
 

@@ -221,3 +221,92 @@ h2 {
   color: var(--a-ink2);
   font-size: var(--fs-small);
 }
+
+/* Cada escolha mostra um desenho do que escolhe: o tamanho dos botões e a disposição das pílulas de volume e canal. */
+.choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-block: var(--space-2);
+}
+.glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  color: currentcolor;
+}
+.glyph.size i {
+  display: block;
+  border-radius: 50%;
+  background: currentcolor;
+  opacity: 0.8;
+}
+.glyph.size[data-size='compact'] i {
+  width: 10px;
+  height: 10px;
+}
+.glyph.size[data-size='comfortable'] i {
+  width: 14px;
+  height: 14px;
+}
+.glyph.size[data-size='large'] i {
+  width: 18px;
+  height: 18px;
+}
+/* Disposição: duas pílulas altas dos lados do círculo central, ou as duas em fileira acima dele. */
+.glyph.layout {
+  position: relative;
+  width: 44px;
+  margin-inline: auto;
+}
+.glyph.layout i,
+.glyph.layout b {
+  display: block;
+  background: currentcolor;
+  opacity: 0.8;
+}
+.glyph.layout b {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+.glyph.layout[data-layout='sides'] i {
+  width: 8px;
+  height: 24px;
+  border-radius: 4px;
+}
+.glyph.layout[data-layout='sides'] {
+  order: 0;
+}
+.glyph.layout[data-layout='sides'] b {
+  order: 1;
+}
+.glyph.layout[data-layout='sides'] i:first-child {
+  order: 0;
+}
+.glyph.layout[data-layout='sides'] i:nth-child(2) {
+  order: 2;
+}
+.glyph.layout[data-layout='row'] {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 3px 4px;
+}
+.glyph.layout[data-layout='row'] i {
+  width: 18px;
+  height: 7px;
+  border-radius: 4px;
+}
+.glyph.layout[data-layout='row'] b {
+  flex: none;
+  margin-top: 0;
+}
+
+/* Os botões extras que sobram são teclas de verdade: uma grade compacta, no mesmo estilo do controle. */
+.block app-tv-more-keys {
+  display: block;
+}

@@ -273,9 +273,9 @@ test.describe('(b) abrir apps e editar atalhos, sem controle', () => {
       header(page).getByRole('heading', { level: 1, name: 'TV', exact: true }),
     ).toBeVisible();
 
-    // Com tv:launch os atalhos abrem o app.
-    await expect(page.locator('.shortcuts button.shortcut')).toHaveCount(3);
-    await page.locator('.shortcuts button.shortcut').first().click();
+    // Com tv:launch os atalhos abrem o app (sem contar o `+` de escolher apps, que só edita a fileira).
+    await expect(page.locator('.shortcuts button.shortcut:not(.add)')).toHaveCount(3);
+    await page.locator('.shortcuts button.shortcut:not(.add)').first().click();
     await expect.poll(() => tv.count(`/shortcuts/${tv.shortcuts[0].id}/launch`)).toBe(1);
 
     await shoot(page, 'b-atalhos', info.project.name);
@@ -402,7 +402,7 @@ test.describe('(d) tudo, como o dono', () => {
     await expect(menuButton(page)).toBeVisible();
     await expect(titleButton(page)).toBeVisible();
     await expect(page.getByText(VIEW_ONLY_TEXT, { exact: true })).toHaveCount(0);
-    await expect(page.locator('.shortcuts button.shortcut')).toHaveCount(3);
+    await expect(page.locator('.shortcuts button.shortcut:not(.add)')).toHaveCount(3);
 
     await shoot(page, 'd-tudo', info.project.name);
     await expectSound(page);
@@ -414,7 +414,7 @@ test.describe('(d) tudo, como o dono', () => {
     await expect(sheet).toHaveCount(0);
     expect(tv.count('/power/off')).toBe(1);
 
-    await page.locator('.shortcuts button.shortcut').first().click();
+    await page.locator('.shortcuts button.shortcut:not(.add)').first().click();
     await expect.poll(() => tv.count(`/shortcuts/${tv.shortcuts[0].id}/launch`)).toBe(1);
 
     await openMenuRow(page, 'Apps da TV');

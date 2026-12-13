@@ -13,7 +13,8 @@ describe('ShortcutRow', () => {
   let root: HTMLElement;
   let opened: ReturnType<typeof vi.fn<(shortcut: TvShortcut) => void>>;
 
-  const tiles = () => [...root.querySelectorAll<HTMLButtonElement>('.shortcut')];
+  // Os atalhos em si: o `+` do fim da fileira é a ação de escolher apps, não um atalho.
+  const tiles = () => [...root.querySelectorAll<HTMLButtonElement>('.shortcut:not(.add)')];
   const names = () => tiles().map((el) => el.getAttribute('aria-label'));
   const hint = () => root.querySelector('.hint')?.textContent?.trim();
 
@@ -70,17 +71,17 @@ describe('ShortcutRow', () => {
     }
   });
 
-  it('shows a tile with the initial (or the position, for "Atalho n") for an app without an icon, hidden from readers', () => {
+  it('writes the name of the app on a tile without an icon, hidden from readers: never a bare letter', () => {
     fixture.componentRef.setInput('shortcuts', [
       makeShortcut(1),
       makeShortcut(2, { customLabel: 'Sala' }),
-      makeShortcut(3, { tvLabel: 'YouTube', iconDataUri: null }),
+      makeShortcut(3, { tvLabel: 'Band', iconDataUri: null }),
     ]);
     fixture.detectChanges();
     const fallbacks = [...root.querySelectorAll<HTMLElement>('.shortcut .fallback')];
-    expect(fallbacks.map((tile) => tile.textContent?.trim())).toEqual(['1', 'S', 'Y']);
+    expect(fallbacks.map((tile) => tile.textContent?.trim())).toEqual(['Atalho 1', 'Sala', 'Band']);
     expect(fallbacks.every((tile) => tile.getAttribute('aria-hidden') === 'true')).toBe(true);
-    expect(names()).toEqual(['Atalho 1', 'Sala', 'YouTube']);
+    expect(names()).toEqual(['Atalho 1', 'Sala', 'Band']);
   });
 
   it('keeps the tiles in the order they were given, whatever they show', () => {
@@ -406,12 +407,23 @@ describe('ShortcutRow', () => {
       expect(store.refresh).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the picker tile even when every installed app is already in the control', () => {
+      const list = tvApps().map((app) => ({ ...app, enabled: true }));
+      mount([list[4]!], false, list);
+      const add = root.querySelector<HTMLButtonElement>('.shortcut.add');
+      expect(add).not.toBeNull();
+      const requests: TvPickRequest[] = [];
+      fixture.componentInstance.pick.subscribe((request) => requests.push(request));
+      add!.click();
+      expect(requests).toEqual([{ replacing: null, opener: add }]);
+    });
+
     it('gives way to the real shortcuts, with the picker tile while some app is still out of the control', () => {
       const list = tvApps();
       list[4] = { ...list[4]!, enabled: true };
       mount([list[4]!], false, list);
       expect(suggestions()).toHaveLength(0);
-      expect(names()).toEqual(['YouTube', 'Escolher apps para o controle']);
+      expect(names()).toEqual(['YouTube']);
       const add = root.querySelector<HTMLButtonElement>('.shortcut.add')!;
       expect(add.getAttribute('aria-haspopup')).toBe('dialog');
       const requests: TvPickRequest[] = [];

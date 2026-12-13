@@ -302,7 +302,8 @@ test.describe('atalhos maiores e centralizados', () => {
       } else {
         await emitSse(page, 'tv.shortcuts', tv.shortcuts);
       }
-      await expect(page.locator('.shortcuts .shortcut')).toHaveCount(count);
+      // Sem o azulejo de escolher apps (o `+` do fim da fileira): a conta é dos atalhos.
+      await expect(page.locator('.shortcuts .shortcut:not(.add)')).toHaveCount(count);
       const gaps = await rowGaps(page);
       expect(gaps.width, `${count} atalhos: largura`).toBeCloseTo(TILE, 0);
       expect(gaps.height, `${count} atalhos: altura`).toBeCloseTo(TILE, 0);
