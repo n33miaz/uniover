@@ -49,8 +49,11 @@ export const TV_PRESS_LIGHT = new InjectionToken<TvPressLight>('TV_PRESS_LIGHT',
     '[class.fx]': 'playing()',
     '[class.lit]': 'lit()',
     '[style.--press-fade-ms]': 'light.fadeMs + "ms"',
-    '(pointerdown)': 'lightUp()',
+    '(pointerdown)': 'onPointerDown($event)',
+    '(pointerup)': 'dim()',
     '(pointercancel)': 'dim()',
+    '(lostpointercapture)': 'dim()',
+    '(pointerleave)': 'dim()',
     '(click)': 'play()',
     '(animationend)': 'onAnimationEnd($event)',
   },
@@ -72,6 +75,12 @@ export class PressFx {
         icon.classList.toggle('fx', this.playing());
       });
     });
+  }
+
+  protected onPointerDown(event: PointerEvent): void {
+    // Botão secundário do mouse não envia comando nem dispara click: não acende.
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    this.lightUp();
   }
 
   protected lightUp(): void {

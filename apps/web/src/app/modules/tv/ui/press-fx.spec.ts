@@ -66,6 +66,26 @@ describe('PressFx', () => {
     expect(button.classList).not.toContain('lit');
   });
 
+  it('ignores a secondary mouse button press', () => {
+    button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button: 2 }));
+    fixture.detectChanges();
+    expect(button.classList).not.toContain('lit');
+  });
+
+  it.each(['pointerup', 'lostpointercapture', 'pointerleave'])(
+    'fades after the hold time when the press ends with %s and no click',
+    (type) => {
+      button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button: 0 }));
+      fixture.detectChanges();
+      expect(button.classList).toContain('lit');
+
+      button.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse', button: 0 }));
+      vi.advanceTimersByTime(1000);
+      fixture.detectChanges();
+      expect(button.classList).not.toContain('lit');
+    },
+  );
+
   it('marks the kind of icon animation', () => {
     expect(button.getAttribute('data-fx')).toBe('up');
   });
