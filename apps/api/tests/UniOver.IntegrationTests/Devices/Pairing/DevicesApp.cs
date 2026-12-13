@@ -34,6 +34,9 @@ internal sealed record DevicesAppOptions
 
     public int? PairingPermitted { get; init; }
 
+    /// <summary>Teto de conferências do token do agente por minuto e por IP; alto por padrão para não atrapalhar os outros testes.</summary>
+    public int? AgentTokenPermitted { get; init; }
+
     public int? ExpiresMinutes { get; init; }
 
     public bool ForwardedHeaders { get; init; }
@@ -149,6 +152,7 @@ internal sealed class DevicesApp : IAsyncDisposable
             ["RateLimiting:refresh:Permitted"] = "100000",
             ["RateLimiting:beacon:Permitted"] = (options.BeaconPermitted ?? 100000).ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["RateLimiting:pairing:Permitted"] = (options.PairingPermitted ?? 100000).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["RateLimiting:agent-token:Permitted"] = (options.AgentTokenPermitted ?? 100000).ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["Logging:LogLevel:Default"] = "Debug",
             ["Modules:Devices:Transport:PresenceGraceSeconds"] = options.PresenceGraceSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["ForwardedHeaders:Enabled"] = options.ForwardedHeaders ? "true" : "false",
