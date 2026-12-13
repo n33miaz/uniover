@@ -437,9 +437,11 @@ export class TvPrefs {
     }
   }
 
-  private writeBase(serverId: string, value: TvLayoutValue): void {
+  private writeBase(serverId: string, value: TvLayoutValue | null): void {
     try {
-      this.storage?.setItem(tvLayoutCacheKey(serverId), JSON.stringify(value));
+      const key = tvLayoutCacheKey(serverId);
+      if (value === null) this.storage?.removeItem(key);
+      else this.storage?.setItem(key, JSON.stringify(value));
     } catch {
       // A base recebida segue em memória enquanto o armazenamento estiver bloqueado.
     }
@@ -477,16 +479,22 @@ export class TvPrefs {
 
   private async load(accountId: string, serverId: string): Promise<void> {
     const revision = this.revisions.get(serverId) ?? 0;
+    const role = this.owner().role;
     try {
-      const pending = this.owner().role === 'owner' ? this.readPending(serverId) : null;
+      const pending = role === 'owner' ? this.readPending(serverId) : null;
       if (pending) {
         await this.api.saveLayout(serverId, pending);
         this.clearPending(serverId, pending);
       }
       let layout = await this.api.layout(serverId);
-      if (this.owner().accountId !== accountId || this.owner().serverId !== serverId) return;
+      if (
+        this.owner().accountId !== accountId ||
+        this.owner().serverId !== serverId ||
+        this.owner().role !== role
+      )
+        return;
       if ((this.revisions.get(serverId) ?? 0) !== revision) return;
-      if (!layout && this.owner().role === 'owner') {
+      if (!layout && role === 'owner') {
         // A primeira carga leva as escolhas antigas do dono; POST não substitui uma base criada em outro aparelho.
         const legacy = parsePrefs(this.personal());
         try {
@@ -496,12 +504,13 @@ export class TvPrefs {
         }
       }
       if (
-        layout &&
+        (layout || role === 'guest') &&
         this.owner().accountId === accountId &&
         this.owner().serverId === serverId &&
+        this.owner().role === role &&
         (this.revisions.get(serverId) ?? 0) === revision
       ) {
-        const parsed = layoutOf(parsePrefs(layout));
+        const parsed = layout ? layoutOf(parsePrefs(layout)) : null;
         this.base.set(parsed);
         this.writeBase(serverId, parsed);
       }
