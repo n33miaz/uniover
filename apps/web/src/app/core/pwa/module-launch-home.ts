@@ -15,13 +15,35 @@ export const MODULE_HOME_ON_RETURN = new InjectionToken<boolean>('MODULE_HOME_ON
 
 /**
  * No celular o toque no ícone de um app já aberto só traz a janela de volta (sem dizer à página que foi o ícone): a volta
- * conta quando a janela ficou fora de vista pelo menos este tempo. Um piscar mais curto (a janela de outro app por cima por
- * um instante) não muda a tela.
+ * conta quando a janela ficou fora de vista pelo menos este tempo (uma ausência longa, como uma abertura nova). Uma troca
+ * curta de app (copiar um código do autenticador, um texto das notas, uma senha do gerenciador) volta para a mesma tela.
  */
 export const MODULE_HOME_AFTER_HIDDEN_MS = new InjectionToken<number>(
   'MODULE_HOME_AFTER_HIDDEN_MS',
-  { providedIn: 'root', factory: () => 1_000 },
+  { providedIn: 'root', factory: () => 5 * 60_000 },
 );
+
+/**
+ * Um toque num campo de arquivo só conta como "saiu para escolher um arquivo ou foto" se a janela sair de vista até este
+ * tempo depois. Um seletor que abre por cima da página (sem esconder a janela) não fica valendo para uma saída mais tarde.
+ */
+export const MODULE_FILE_PICK_WINDOW_MS = new InjectionToken<number>('MODULE_FILE_PICK_WINDOW_MS', {
+  providedIn: 'root',
+  factory: () => 5_000,
+});
+
+/**
+ * Telas em que a volta ao app nunca leva à tela inicial do módulo: entrada, redefinição de senha, convite e segurança da
+ * conta. Ali a pessoa costuma sair para um gerenciador de senhas, um autenticador ou um bloco de notas e voltar para a mesma
+ * tela (e o que ela guarda só na memória não volta).
+ */
+export const MODULE_HOME_EXEMPT_ROUTES: readonly string[] = [
+  '/entrar',
+  '/redefinir-senha',
+  '/convite',
+  '/compras/convite',
+  '/ajustes/seguranca',
+];
 
 /** O parâmetro que o `start_url` de cada manifest de módulo leva (`/tv/?uniover_app=tv`). */
 export const MODULE_LAUNCH_PARAM = 'uniover_app';
@@ -53,8 +75,9 @@ function moduleOf(url: string | undefined | null, base: string): ScopedModuleSlu
  * - No celular (Android e iOS) o toque no ícone só traz a janela de volta. Ali vale a volta da janela: se ela ficou fora de
  *   vista pelo menos `MODULE_HOME_AFTER_HIDDEN_MS`, o app vai para a tela inicial do módulo.
  *
- * Nunca por cima de trabalho em curso (`UnsavedWork`: editor sujo, escrita em voo, treino aberto, fila enviando) e nunca
- * depois de a janela sair para escolher um arquivo ou foto (a escolha volta para a mesma tela). Só no app instalado
+ * Nunca por cima de trabalho em curso (`UnsavedWork`: editor sujo, escrita em voo, treino aberto, fila enviando, segredo
+ * só na memória, uso ao vivo), nunca nas telas de entrada e segurança (`MODULE_HOME_EXEMPT_ROUTES`) e nunca depois de a
+ * janela sair para escolher um arquivo ou foto (a escolha volta para a mesma tela). Só no app instalado
  * (`display-mode: standalone`) e só numa janela aberta pelo ícone de um módulo: o app principal e a aba do navegador não
  * mudam. A navegação é dentro do app (sem recarregar).
  */
@@ -67,7 +90,10 @@ export class ModuleLaunchHome {
   private readonly afterHiddenMs = inject(MODULE_HOME_AFTER_HIDDEN_MS);
   private readonly destroyRef = inject(DestroyRef);
   private started = false;
+  private readonly filePickWindowMs = inject(MODULE_FILE_PICK_WINDOW_MS);
   private hiddenAt: number | null = null;
+  /** Quando a pessoa tocou num campo de arquivo (`null`: nenhum toque pendente). */
+  private fileClickAt: number | null = null;
   /** A janela saiu de vista para escolher um arquivo ou foto: a volta não muda a tela. */
   private pickingFile = false;
 
@@ -82,13 +108,18 @@ export class ModuleLaunchHome {
       const slug = moduleOf(params.targetURL, win.location.href);
       if (!slug) return;
       this.rememberLaunch(slug);
-      if (!this.unsaved.needsConfirmation()) this.goHome(slug);
+      if (!this.unsaved.hasUnsaved()) this.goHome(slug);
     });
 
     const doc = win.document;
     const onVisibility = () => {
       if (doc.visibilityState === 'hidden') {
-        this.hiddenAt = Date.now();
+        const now = Date.now();
+        this.hiddenAt = now;
+        // Só a saída logo depois do toque no campo de arquivo é a do seletor; um toque antigo não vale mais.
+        const clickAt = this.fileClickAt;
+        this.fileClickAt = null;
+        this.pickingFile = clickAt !== null && now - clickAt <= this.filePickWindowMs;
         return;
       }
       const since = this.hiddenAt;
@@ -102,7 +133,7 @@ export class ModuleLaunchHome {
     };
     const onClick = (event: Event) => {
       const target = event.target as Element | null;
-      if (target?.closest?.('input[type="file"]')) this.pickingFile = true;
+      if (target?.closest?.('input[type="file"]')) this.fileClickAt = Date.now();
     };
     doc.addEventListener('visibilitychange', onVisibility);
     win.addEventListener('click', onClick, true);
@@ -114,7 +145,10 @@ export class ModuleLaunchHome {
 
   private goHome(slug: ScopedModuleSlug): void {
     const home = `/${slug}`;
-    if (this.router.url.split(/[?#]/)[0] === home) return;
+    const path = this.router.url.split(/[?#]/)[0];
+    if (path === home) return;
+    if (MODULE_HOME_EXEMPT_ROUTES.some((route) => path === route || path.startsWith(`${route}/`)))
+      return;
     void this.router.navigateByUrl(home);
   }
 

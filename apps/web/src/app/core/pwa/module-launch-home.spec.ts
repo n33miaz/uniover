@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import {
   LAUNCHED_MODULE_KEY,
+  MODULE_FILE_PICK_WINDOW_MS,
   MODULE_HOME_AFTER_HIDDEN_MS,
   MODULE_HOME_ON_RETURN,
   ModuleLaunchHome,
@@ -34,11 +35,13 @@ describe('ModuleLaunchHome', () => {
     vi.restoreAllMocks();
   });
 
-  function setup(options: { enabled?: boolean } = {}) {
+  function setup(options: { enabled?: boolean; defaultThreshold?: boolean } = {}) {
     TestBed.configureTestingModule({
       providers: [
         { provide: MODULE_HOME_ON_RETURN, useValue: options.enabled ?? true },
-        { provide: MODULE_HOME_AFTER_HIDDEN_MS, useValue: 1_000 },
+        ...(options.defaultThreshold
+          ? []
+          : [{ provide: MODULE_HOME_AFTER_HIDDEN_MS, useValue: 1_000 }]),
       ],
     });
     const router = TestBed.inject(Router);
@@ -103,6 +106,31 @@ describe('ModuleLaunchHome', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('keeps the screen on a short app switch by default and only goes home after a long absence', () => {
+    sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
+    setup({ defaultThreshold: true });
+    // Saiu para o autenticador, o gerenciador de senhas ou as notas e voltou: a tela fica.
+    leaveAndReturn(60_000);
+    expect(navigate).not.toHaveBeenCalled();
+    leaveAndReturn(TestBed.inject(MODULE_HOME_AFTER_HIDDEN_MS) + 1_000);
+    expect(navigate).toHaveBeenCalledWith('/tv');
+  });
+
+  it('forgets a file picker that never took the window out of view', () => {
+    sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
+    setup();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const input = document.createElement('input');
+    input.type = 'file';
+    document.body.append(input);
+    // O seletor abriu por cima da página (sem esconder a janela) e foi fechado.
+    input.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    input.remove();
+    vi.setSystemTime(Date.now() + TestBed.inject(MODULE_FILE_PICK_WINDOW_MS) + 1_000);
+    leaveAndReturn(5_000);
+    expect(navigate).toHaveBeenCalledWith('/tv');
+  });
+
   it('leaves the main app and the browser tab alone', () => {
     setup();
     leaveAndReturn(5_000);
@@ -132,6 +160,52 @@ describe('ModuleLaunchHome', () => {
     consumer?.({ targetURL: 'http://localhost/tv/?uniover_app=tv' });
     expect(navigate).toHaveBeenCalledWith('/tv');
     expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBe('tv');
+  });
+
+  it('does not take the icon launch over work in progress (a write in flight, an open workout, the queue sending)', () => {
+    let consumer: ((params: { targetURL?: string }) => void) | undefined;
+    Object.defineProperty(window, 'launchQueue', {
+      value: { setConsumer: (fn: typeof consumer) => (consumer = fn) },
+      configurable: true,
+    });
+    const { unsaved } = setup();
+    const target = { targetURL: 'http://localhost/treino/?uniover_app=treino' };
+
+    const stopSession = unsaved.register(() => true, 'session');
+    consumer?.(target);
+    stopSession();
+    const stopSync = unsaved.register(() => true, 'sync');
+    consumer?.(target);
+    stopSync();
+    const endRequest = unsaved.beginRequest();
+    consumer?.(target);
+    endRequest();
+    expect(navigate).not.toHaveBeenCalled();
+
+    consumer?.(target);
+    expect(navigate).toHaveBeenCalledWith('/treino');
+  });
+
+  it.each(['/entrar', '/redefinir-senha', '/convite', '/compras/convite', '/ajustes/seguranca'])(
+    'never leaves %s when the person returns to the app (one-time secrets live only in that screen)',
+    (route) => {
+      sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
+      url = route;
+      setup();
+      leaveAndReturn(5_000);
+      expect(navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never moves away from a one-time secret or live use held in the unsaved registry', () => {
+    sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
+    const { unsaved } = setup();
+    const stopSecret = unsaved.register(() => true, 'secret');
+    leaveAndReturn(5_000);
+    stopSecret();
+    unsaved.register(() => true, 'live');
+    leaveAndReturn(5_000);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('does nothing when the rule is switched off', () => {
