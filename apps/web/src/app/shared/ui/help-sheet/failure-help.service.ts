@@ -12,6 +12,8 @@ export interface FailureHelpRequest {
 
 /** O que a folha mostra: o texto já resolvido e se há o que repetir. */
 export interface FailureHelpView {
+  /** Muda a cada falha aberta: é o que faz o hospedeiro desenhar uma folha nova. */
+  readonly key: number;
   readonly help: FailureHelp;
   readonly canRetry: boolean;
 }
@@ -23,11 +25,14 @@ export interface FailureHelpView {
 @Injectable({ providedIn: 'root' })
 export class FailureHelpService {
   private readonly request = signal<FailureHelpRequest | null>(null);
+  private opened = 0;
+  private key = 0;
 
   readonly view = computed<FailureHelpView | null>(() => {
     const request = this.request();
     if (!request) return null;
     return {
+      key: this.key,
       help: failureHelpFor(request.kind, request.detail),
       canRetry: typeof request.retry === 'function',
     };
@@ -35,6 +40,7 @@ export class FailureHelpService {
 
   /** Abre a folha para uma ação que falhou. */
   open(request: FailureHelpRequest): void {
+    this.key = ++this.opened;
     this.request.set(request);
   }
 
