@@ -1,4 +1,4 @@
-"""Montagem da TV (Android TV e Samsung), pareamento e varredura da rede."""
+"""Montagem da TV (Android TV, Samsung e Roku), pareamento e varredura da rede."""
 
 import asyncio
 import logging
@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +43,14 @@ from uniover_agent.adapters.tv_remote_v2 import (
     ANDROID_OPTIONAL_KEYS,
     STANDBY_KEY,
     AndroidTvRemoteV2,
+)
+from uniover_agent.adapters.tv_roku import (
+    ROKU_APP_PREFIX,
+    ROKU_BLOCKED_MESSAGE,
+    ROKU_OPTIONAL_KEYS,
+    RokuDriver,
+    fetch_roku_info,
+    roku_blocked,
 )
 from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_CLIENT_NAME,
@@ -135,6 +144,7 @@ from uniover_agent.core.tv.livre import (
     tv_livre_photo_handler,
 )
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY, TvPairing
+from uniover_agent.core.tv.samsung_apps import app_alias
 from uniover_agent.core.tv.wake_settings import WakeSettingsCheck
 from uniover_agent.ports import (
     AdbPermissionSink,
@@ -253,6 +263,10 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
     if settings.tv_kind == "samsung":
         return build_samsung_tv(
             settings, clock, transport, envelopes, secrets, arrival_progress=arrival_progress
+        )
+    if settings.tv_kind == "roku":
+        return build_roku_tv(
+            settings, clock, transport, envelopes, arrival_progress=arrival_progress
         )
     cert_dir = tv_cert_dir(settings.tv_name)
     if not is_paired(cert_dir):
@@ -618,6 +632,73 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
         background_commands={"tv.permission.request.v1"},
         known=known,
         cleanup_scheduler=maintenance_scheduler,
+        closers=[timings.aclose],
+    )
+
+
+def build_roku_tv(
+    settings: Settings,
+    clock: Clock,
+    transport: Transport,
+    envelopes: EnvelopeFactory,
+    *,
+    arrival_progress: LoopProgress | None = None,
+) -> TvSetup:
+    """Roku pelo ECP: teclas, texto e apps. Sem pareamento e sem Wake-on-LAN (o Roku fica ligado);
+    energia e volume da TV só passam pelo HDMI-CEC, sem leitura: o app mostra o volume como "--"."""
+    host = require_tv_host(settings.tv_host)
+    known = TvKnown(settings.tv_id_hint, settings.tv_mac)
+    remote = RokuDriver(host, on_identity=lambda identity: remember_tv_identity(known, identity))
+    manager = TvSessionManager(
+        clock,
+        remote,
+        hibernate_seconds=settings.tv_hibernate_seconds,
+        liveness=build_liveness("roku", host),
+        warm_timeout_seconds=settings.tv_session_warm_timeout_seconds,
+        disconnect_timeout_seconds=settings.tv_session_disconnect_timeout_seconds,
+    )
+    timings = KeyTimings(version=agent_version(), driver="roku")
+    loop_progress = LoopProgress()
+    keys = tv_key_handler(
+        manager,
+        timings=timings,
+        loop_elapsed=key_elapsed(loop_progress, arrival_progress),
+        direct_elapsed=loop_progress.elapsed_since,
+    )
+    alias = partial(app_alias, prefix=ROKU_APP_PREFIX)
+    apps = SamsungTvApps(manager, remote, transport, envelopes, alias=alias, vendor="o Roku")
+    announcer = AppsAnnouncer(
+        apps, lambda: manager.snapshot().connection == "hot", monotonic=clock.monotonic
+    )
+    manager.subscribe(announcer.on_state)
+    text = TextReconciler(
+        manager,
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+        remote_connected=lambda: remote.connected,
+    )
+    return TvSetup(
+        manager,
+        transport,
+        envelopes,
+        hardware=lambda: remote.hardware,
+        handlers={
+            "tv.key.v1": keys,
+            "tv.key.v2": keys,
+            "tv.key.v3": keys,
+            "tv.text.v1": tv_text_handler(manager, reconciler=text, monotonic=clock.monotonic),
+            "tv.wake.v1": tv_wake_handler(manager),
+            "tv.app.launch.v1": tv_app_launch_handler(
+                manager, packages=apps, links_supported=False
+            ),
+            "tv.apps.refresh.v1": tv_apps_refresh_handler(apps),
+            "tv.cleanup.v1": unsupported_handler("o Roku não fecha apps em segundo plano"),
+        },
+        capabilities=["tv.remote", "tv.kind.roku", *key_capabilities(ROKU_OPTIONAL_KEYS)],
+        text=text,
+        known=known,
+        background=[announcer.run, timings.run, loop_progress.run],
+        after_hello=[announcer.after_hello],
         closers=[timings.aclose],
     )
 
@@ -1101,6 +1182,8 @@ async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de coman
     tv_kind = kind or settings.tv_kind
     tv_name = name or settings.tv_name
     configured = tv_host == settings.tv_host and tv_kind == settings.tv_kind
+    if tv_kind == "roku":
+        return await _check_roku(settings, tv_host, configured, identify)
     if tv_kind == "samsung":
         if secrets is None:
             print("Não consegui abrir o Cofre de Credenciais para a TV Samsung.", file=sys.stderr)
@@ -1146,6 +1229,22 @@ async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de coman
     return EXIT_OK
 
 
+async def _check_roku(
+    settings: Settings,
+    host: str,
+    configured: bool,
+    identify: Callable[[TvKindName, str], Awaitable[TvIdentity | None]] | None,
+) -> int:
+    """O Roku não pareia: basta o ECP responder e aceitar comandos da rede."""
+    info = await fetch_roku_info(host)
+    if info is None or roku_blocked(info):
+        print(ROKU_BLOCKED_MESSAGE if info else f"O Roku em {host} não respondeu.", file=sys.stderr)
+        return EXIT_FAILURE
+    print("Roku pronto: ele não pede pareamento.")
+    await _remember_paired_identity(settings, "roku", host, configured, identify)
+    return EXIT_OK
+
+
 async def _remember_paired_identity(
     settings: Settings,
     kind: str,
@@ -1156,7 +1255,7 @@ async def _remember_paired_identity(
     """Depois de parear, grava o `duid` e o MAC da TV (a TV está ligada e acabou de responder).
 
     Só quando é a TV já configurada: parear outra por `--host` não mexe no arquivo."""
-    if identify is None or not configured or kind not in {"android", "samsung"}:
+    if identify is None or not configured or kind not in {"android", "samsung", "roku"}:
         return
     identity = await identify(kind, host)  # type: ignore[arg-type]
     if identity is None:
@@ -1173,7 +1272,7 @@ async def _ask_line(prompt: str) -> str:
 
 
 def _describe(tv: DiscoveredTv) -> str:
-    label = "Samsung" if tv.kind == "samsung" else "Android TV"
+    label = {"samsung": "Samsung", "roku": "Roku"}.get(tv.kind, "Android TV")
     return f"{label} {tv.name} em {tv.host}" if tv.name else f"{label} em {tv.host}"
 
 

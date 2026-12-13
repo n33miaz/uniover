@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('android', 'samsung')]
+    [ValidateSet('android', 'samsung', 'roku')]
     [string]$TvKind = 'android',
     [string]$TvHost,
     [string]$ApiUrl = 'https://uniover.onrender.com',

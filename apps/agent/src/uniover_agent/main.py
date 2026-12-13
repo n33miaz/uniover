@@ -80,7 +80,7 @@ def _parser() -> argparse.ArgumentParser:
         help="pede ao supervisor que reinicie o agente (a bandeja continua; sem matar processo)",
     )
     tv_parser = sub.add_parser("tv-pair", help="pareia o agente com a TV (código mostrado na tela)")
-    tv_parser.add_argument("--kind", choices=("android", "samsung"), help="tipo da TV")
+    tv_parser.add_argument("--kind", choices=("android", "samsung", "roku"), help="tipo da TV")
     tv_parser.add_argument("--host", help="endereço IP da TV (padrão: UNIOVER_TV_HOST)")
     tv_parser.add_argument("--name", help="nome da pasta do certificado (padrão: UNIOVER_TV_NAME)")
     tv_parser.add_argument(
@@ -99,7 +99,9 @@ def _parser() -> argparse.ArgumentParser:
     find_parser = sub.add_parser(
         "tv-find", help="procura a TV na rede local e grava o endereço no agent.toml"
     )
-    find_parser.add_argument("--kind", choices=("android", "samsung"), help="só este tipo de TV")
+    find_parser.add_argument(
+        "--kind", choices=("android", "samsung", "roku"), help="só este tipo de TV"
+    )
     update_parser = sub.add_parser(
         "self-update", help="atualiza o agente instalado se a versão pública mudou"
     )

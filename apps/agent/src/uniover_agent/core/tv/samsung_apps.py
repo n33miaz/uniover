@@ -2,6 +2,7 @@
 
 import base64
 import re
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from uniover_agent.core.envelopes import EnvelopeFactory
@@ -25,16 +26,21 @@ _PACKAGE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*
 
 
 class SamsungTvApps:
-    """Adapta a lista Tizen ao contrato de apps, guardando a relação com o `appId` original."""
+    """Adapta a lista Tizen (ou do Roku) ao contrato de apps, guardando o `appId` original."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - o alias e o nome do aparelho são opcionais, com padrão
         self,
         tv: Wakeable,
         driver: SamsungAppsDriver,
         transport: Transport,
         envelopes: EnvelopeFactory,
+        *,
+        alias: Callable[[str], str] | None = None,
+        vendor: str = "a TV Samsung",
     ) -> None:
         self._tv = tv
+        self._alias = alias or app_alias
+        self._vendor = vendor
         self._driver = driver
         self._transport = transport
         self._envelopes = envelopes
@@ -52,7 +58,7 @@ class SamsungTvApps:
         await self._tv.wake()
         listed = await self._driver.app_list()
         if listed is None:
-            raise TvSessionError("unsupported", "a TV Samsung não informa a lista de apps")
+            raise TvSessionError("unsupported", f"{self._vendor} não informa a lista de apps")
         self._ids.clear()
         self._icons.clear()
         entries: list[AppEntry] = []
@@ -62,7 +68,7 @@ class SamsungTvApps:
                 continue
             # O contrato chama esse campo de pacote e exige segmentos que começam por letra; o
             # id Tizen pode ser só numérico, então o alias fica válido sem perder o id original.
-            alias = app_alias(app_id)
+            alias = self._alias(app_id)
             self._ids[alias] = app_id
             icon = _icon(item.get("imageBase64"))
             if icon is not None:
@@ -97,12 +103,12 @@ class SamsungTvApps:
         self._last_opened_app_id = app_id
 
 
-def app_alias(app_id: str) -> str:
-    """Alias válido no contrato para um `appId` Tizen que pode conter só dígitos."""
+def app_alias(app_id: str, prefix: str = "samsung.app.id") -> str:
+    """Alias válido no contrato para um `appId` (Tizen, Roku) que pode conter só dígitos."""
     if _PACKAGE_PATTERN.fullmatch(app_id):
         return app_id
     normalized = "".join(char if char.isalnum() or char == "_" else "_" for char in app_id)
-    return f"samsung.app.id{normalized or 'unknown'}"
+    return f"{prefix}{normalized or 'unknown'}"
 
 
 def _icon(encoded: object) -> AppIcon | None:
