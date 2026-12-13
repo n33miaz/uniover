@@ -33,7 +33,7 @@ export const UPDATE_ACTIVATE_TIMEOUT_MS = 8_000;
 export const UPDATE_CACHE_CLEAR_TIMEOUT_MS = 3_000;
 export const UPDATE_CHECK_THROTTLE_MS = 60_000;
 /** Com a aba à vista, a busca de versão nova se repete neste intervalo (a resposta é um 304 sem corpo quando nada mudou). */
-export const UPDATE_POLL_MS = 15 * 60_000;
+export const UPDATE_POLL_MS = 60_000;
 /**
  * Troca automática do worker novo (sem toque): liga e desliga a regra. Ligada, o worker que espera assume a página no
  * primeiro momento seguro (ver `PwaUpdateService.applyWhenIdle`); desligada, só o toque no aviso e a abertura a frio trocam.
@@ -44,6 +44,16 @@ export const AUTO_APPLY_UPDATES = new InjectionToken<boolean>('AUTO_APPLY_UPDATE
 });
 /** Depois de uma troca automática, outra só vale passada esta janela: uma troca que não pega nunca vira laço de recarga. */
 export const AUTO_APPLY_GUARD_MS = 2 * 60_000;
+/**
+ * Com a aba à vista numa tela só, o worker que espera é conferido de novo a cada intervalo destes (a troca não depende de
+ * navegar nem de sair do app): assume no primeiro momento seguro.
+ */
+export const AUTO_APPLY_RETRY_MS = 3_000;
+/** Ligada, a troca automática só acontece na tela inicial (as outras telas esperam a volta a ela). Desligada por padrão. */
+export const AUTO_APPLY_HOME_ONLY = new InjectionToken<boolean>('AUTO_APPLY_HOME_ONLY', {
+  providedIn: 'root',
+  factory: () => false,
+});
 /**
  * Depois de uma atualização, quanto a casca nova tem para mostrar o primeiro conteúdo antes de recarregar de novo. Fica bem
  * acima da espera do guarda de entrada (3 s pela API, que pode estar acordando) mais o download dos pedaços da tela: uma rede
@@ -134,6 +144,8 @@ export class PwaUpdateService {
   private readonly enabled = inject(PWA_ENABLED);
   private readonly unsaved = inject(UnsavedWork);
   private readonly autoApply = inject(AUTO_APPLY_UPDATES);
+  private readonly homeOnly = inject(AUTO_APPLY_HOME_ONLY);
+  private autoApplyTimer: number | undefined;
   private readonly destroyRef = inject(DestroyRef);
   private registration: ServiceWorkerRegistration | undefined;
   private started = false;
@@ -405,6 +417,11 @@ export class PwaUpdateService {
     }
   }
 
+  /** A tela inicial é a raiz do app (a query e o fragmento não contam). */
+  private onHomeScreen(): boolean {
+    return this.router.url.split(/[?#]/)[0] === '/';
+  }
+
   private canApplyAutomatically(win: Window, registration: ServiceWorkerRegistration): boolean {
     if (this.applying || this.deciding || this.reloading || this.checking) return false;
     if (this.bootRefreshing() || this.confirmingUpdate() !== null) return false;
@@ -415,6 +432,7 @@ export class PwaUpdateService {
     // Sem worker no comando é a primeira instalação; com o próprio worker esperando no comando, ele é a versão atual.
     if (!waiting || controller === null || controller === waiting) return false;
     if (this.unsaved.hasUnsaved()) return false;
+    if (this.homeOnly && !this.onHomeScreen()) return false;
     return !guardActive(win, AUTO_APPLY_KEY, AUTO_APPLY_GUARD_MS);
   }
 
@@ -715,8 +733,23 @@ export class PwaUpdateService {
   private raiseForNewWorker(): void {
     this.noticeFromDeferral = false;
     this.updateReady.set(true);
-    // Um worker que chega com a aba em segundo plano troca já; com a aba à vista espera a próxima navegação.
+    // Um worker que chega com a aba em segundo plano troca já; com a aba à vista, no primeiro momento seguro (sem esperar
+    // uma navegação): a conferência se repete a cada `AUTO_APPLY_RETRY_MS` enquanto o worker espera.
     if (this.win?.document.visibilityState === 'hidden') void this.applyWhenIdle();
+    this.scheduleAutoApply();
+  }
+
+  private scheduleAutoApply(): void {
+    const win = this.win;
+    if (!win || !this.autoApply || this.autoApplyTimer !== undefined) return;
+    this.autoApplyTimer = win.setTimeout(() => {
+      this.autoApplyTimer = undefined;
+      const waiting = this.registration?.waiting;
+      // Sem worker esperando, com a página saindo, recarregando ou com a troca já falha (só o toque tenta de novo): para.
+      if (!waiting || this.leaving || this.reloading || this.updateError()) return;
+      void this.applyWhenIdle().finally(() => this.scheduleAutoApply());
+    }, AUTO_APPLY_RETRY_MS);
+    this.destroyRef.onDestroy(() => win.clearTimeout(this.autoApplyTimer));
   }
 
   /**

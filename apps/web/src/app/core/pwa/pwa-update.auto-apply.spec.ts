@@ -3,6 +3,8 @@ import { NavigationEnd, Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import {
   AUTO_APPLY_GUARD_MS,
+  AUTO_APPLY_HOME_ONLY,
+  AUTO_APPLY_RETRY_MS,
   AUTO_APPLY_KEY,
   AUTO_APPLY_UPDATES,
   PWA_ENABLED,
@@ -92,7 +94,12 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
   /** Aba aberta sob um worker (`controller`) com outro esperando, como logo depois de um deploy. */
   function setup(
-    options: { autoApply?: boolean; waiting?: boolean; controller?: object | null } = {},
+    options: {
+      autoApply?: boolean;
+      waiting?: boolean;
+      controller?: object | null;
+      homeOnly?: boolean;
+    } = {},
   ) {
     const registration = new FakeRegistration();
     const waiting = new FakeWorker();
@@ -110,6 +117,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
       providers: [
         { provide: PWA_ENABLED, useValue: true },
         { provide: AUTO_APPLY_UPDATES, useValue: options.autoApply ?? true },
+        { provide: AUTO_APPLY_HOME_ONLY, useValue: options.homeOnly ?? false },
       ],
     });
     const service = TestBed.inject(PwaUpdateService);
@@ -328,7 +336,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(waiting.skips).not.toHaveBeenCalled();
     });
 
-    it('does not swap when the tab comes back to the foreground', async () => {
+    it('does not swap at the moment the tab comes back to the foreground', async () => {
       const { waiting } = await booted();
       visibility('visible');
       document.dispatchEvent(new Event('visibilitychange'));
@@ -549,5 +557,87 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(service.navigationBlocked()).toBe(true);
       expect(service.navigationHeld()).toBe(false);
     });
+  });
+});
+
+describe('PwaUpdateService: troca automática com a aba à vista', () => {
+  let restoreMessageChannel: () => void;
+
+  beforeEach(() => {
+    restoreMessageChannel = installFakeMessageChannel();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    restoreMessageChannel();
+    Reflect.deleteProperty(window.navigator, 'serviceWorker');
+    Reflect.deleteProperty(window, 'caches');
+    Reflect.deleteProperty(window.navigator, 'locks');
+    sessionStorage.clear();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function boot(homeOnly = false, url = '/') {
+    const registration = new FakeRegistration();
+    const waiting = new FakeWorker();
+    registration.waiting = waiting;
+    const container = Object.assign(new EventTarget(), {
+      controller: {},
+      register: vi.fn().mockResolvedValue(registration),
+    });
+    Object.defineProperty(window.navigator, 'serviceWorker', { value: container, configurable: true });
+    Object.defineProperty(window.navigator, 'locks', {
+      value: {
+        request: vi.fn().mockResolvedValue(undefined),
+        query: vi.fn().mockResolvedValue({ held: [{ name: TAB_LOCK_NAME }], pending: [] }),
+      },
+      configurable: true,
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: PWA_ENABLED, useValue: true },
+        { provide: AUTO_APPLY_HOME_ONLY, useValue: homeOnly },
+      ],
+    });
+    vi.spyOn(TestBed.inject(Router), 'url', 'get').mockReturnValue(url);
+    const service = TestBed.inject(PwaUpdateService);
+    service.start();
+    return { waiting, service, unsaved: TestBed.inject(UnsavedWork) };
+  }
+
+  it('swaps by itself while the app stays visible on one screen and nothing is being written', async () => {
+    const { waiting } = boot();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(waiting.skips).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS);
+    expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+  });
+
+  it('waits while an editor is dirty and swaps once it is clean', async () => {
+    const { waiting, unsaved } = boot();
+    let dirty = true;
+    unsaved.register(() => dirty);
+    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 3);
+    expect(waiting.skips).not.toHaveBeenCalled();
+    dirty = false;
+    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
+    expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+  });
+
+  it('with the home-only option, holds the swap away from the home screen', async () => {
+    const { waiting } = boot(true, '/treino/hoje');
+    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 4);
+    expect(waiting.skips).not.toHaveBeenCalled();
+  });
+
+  it('with the home-only option, swaps on the home screen', async () => {
+    const { waiting } = boot(true, '/?x=1');
+    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
+    expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+  });
+
+  it('checks for a new version every minute by default', () => {
+    expect(UPDATE_POLL_MS).toBe(60_000);
   });
 });
