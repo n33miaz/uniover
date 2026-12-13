@@ -35,7 +35,7 @@ que o código é como é, sem precisar adivinhar.
 | [0016](0016-atualizacao-do-agente.md) | Atualização do agente: canal configurável, pacote conferido, prova antes de confiar | Aceito (pontos esclarecidos em 0026) |
 | [0017](0017-instalacao-por-usuario-no-windows.md) | Instalação por usuário e pastas do agente no Windows | Aceito |
 | [0018](0018-manifesto-assinado-do-agente.md) | Manifesto assinado para atualização do agente | Aceito |
-| [0019](0019-production-flow.md) | Fluxo de produção pela `develop` | Aceito (Nightly esclarecida em 0029) |
+| [0019](0019-production-flow.md) | Fluxo de produção pela `develop` | Aceito (Nightly esclarecida em 0029; deploy contínuo opcional em 0035) |
 | [0020](0020-armazenamento-local-da-caixa-de-videos.md) | Armazenamento local da caixa de vídeos | Aceito |
 | [0021](0021-controle-e-tela-do-pc-em-devices.md) | Controle e tela do PC como fatia de Devices | Aceito (ponto esclarecido em 0026; registro de uso da TV atualizado em 0029) |
 | [0022](0022-assinatura-e-publicacao-do-release.md) | Assinatura do manifesto antes da publicação do Release | Aceito |
@@ -50,3 +50,4 @@ que o código é como é, sem precisar adivinhar.
 | [0032](0032-internet-da-tv-pelo-hotspot-do-pc.md) | Internet da TV pelo hotspot móvel do PC | Proposto |
 | [0033](0033-faixa-de-vpn-invalida-impede-o-agente-de-iniciar.md) | Faixa de VPN inválida impede o agente de iniciar | Aceito |
 | [0034](0034-ver-o-pc-fora-de-casa-pelo-tailscale.md) | Ver o PC fora de casa pelo Tailscale | Aceito |
+| [0035](0035-deploy-continuo-opcional.md) | Deploy contínuo opcional pela `develop` | Proposto |
