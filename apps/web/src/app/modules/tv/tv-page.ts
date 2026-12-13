@@ -128,6 +128,8 @@ export class TvPage {
   protected readonly switchOpener = signal<HTMLElement | null>(null);
   /** O passo a passo "Conectar nova TV", aberto pela folha de trocar de TV (só o administrador). */
   protected readonly addOpen = signal(false);
+  /** "Conectar nova TV" foi tocado: o passo a passo abre quando a folha de trocar terminar de sair. */
+  private addWanted = false;
   /** O botão dos três pontos: o menu devolve o foco a ele, e os painéis que abrem pelo menu também. */
   protected readonly menuOpener = signal<HTMLElement | null>(null);
   /** A linha do menu escolhida: o painel dela só abre depois que o menu terminar de sair. */
@@ -157,6 +159,8 @@ export class TvPage {
 
   /** A conta dona (a que administra) é a única que troca o computador da TV. */
   protected readonly isOwner = computed(() => !this.isGuest());
+  /** Só o administrador conecta TV nova (a mesma condição do botão na folha de trocar de TV). */
+  protected readonly canAdd = computed(() => this.session.role() === 'owner');
   /** O botão dos três pontos só existe se o menu tem alguma linha para esta conta. */
   protected readonly hasMenu = computed(
     () =>
@@ -308,7 +312,7 @@ export class TvPage {
         this.pendingChoice = null;
       }
       if (!this.store.multiple()) this.switchOpen.set(false);
-      if (!this.isOwner()) this.addOpen.set(false);
+      if (!this.canAdd()) this.addOpen.set(false);
       if (!this.access.editShortcuts()) {
         this.suggestion.set(null);
         this.picker.set(null);
@@ -348,6 +352,8 @@ export class TvPage {
   }
 
   protected openSwitch(opener: HTMLElement): void {
+    // Uma folha que sumiu sem sair (a conta ficou com uma TV só) não deixa o pedido para a próxima.
+    this.addWanted = false;
     this.switchOpener.set(opener);
     this.switchOpen.set(true);
   }
@@ -358,10 +364,22 @@ export class TvPage {
     sheet.close();
   }
 
-  /** "Conectar nova TV": a folha de trocar sai e o passo a passo entra no lugar dela. */
+  /**
+   * "Conectar nova TV": a folha de trocar sai e o passo a passo entra no lugar dela, só depois que a saída terminar
+   * (`switchClosed`): um modal por vez.
+   */
   protected openAdd(sheet: TvPanel): void {
+    this.addWanted = true;
     sheet.close();
-    this.addOpen.set(true);
+  }
+
+  protected switchClosed(): void {
+    this.switchOpen.set(false);
+    const wanted = this.addWanted;
+    this.addWanted = false;
+    if (!wanted || !this.canAdd()) return;
+    // A conta pode deixar de administrar entre a saída da folha e a abertura do passo a passo.
+    afterNextRender(() => this.addOpen.set(this.canAdd()), { injector: this.injector });
   }
 
   protected openMenu(opener: HTMLElement): void {

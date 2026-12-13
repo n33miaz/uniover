@@ -7,15 +7,21 @@ import {
   inject,
   input,
   output,
+  signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ADD_STEPS, ALLOW_SECONDS, TvAddFlowState } from '../data/tv-add-flow';
+import { ADD_STEPS, ALLOW_SECONDS, AddStep, TvAddFlowState } from '../data/tv-add-flow';
 import { TvIcon } from './tv-icon';
+
+/** As teclas que andam numa lista de opções (`radiogroup`): a seta para baixo ou para a direita vai à próxima. */
+const NEXT_KEYS = ['ArrowDown', 'ArrowRight'];
+const PREVIOUS_KEYS = ['ArrowUp', 'ArrowLeft'];
 
 /**
  * "Conectar nova TV" dentro do controle (só o administrador; vai num `TvPanel`). Só a tela: o passo a passo fica em
- * `TvAddFlowState`, um por painel aberto. A cada passo novo o foco vai ao título dele; "Concluir" espera a TV nova virar
- * a do controle e avisa a página (`finished`) para fechar o painel.
+ * `TvAddFlowState`, um por painel aberto. A cada passo novo o foco vai ao título dele; dentro do passo, quando o que
+ * tinha o foco some (o botão tocado, o aviso que acabou), o foco vai ao que entrou no lugar (`data-focus`) ou ao título.
+ * "Concluir" espera a TV nova virar a do controle e avisa a página (`finished`) para fechar o painel.
  */
 @Component({
   selector: 'app-tv-add-flow',
@@ -34,23 +40,25 @@ export class TvAddFlow {
   readonly finished = output<void>();
 
   protected readonly steps = ADD_STEPS;
-  private finishing = false;
+  /** "Concluir" já foi tocado: o botão fica desligado até o painel sair (a saída anima, e um segundo toque não repete). */
+  protected readonly finishing = signal(false);
 
   constructor() {
     void this.flow.loadPcs();
     effect(() => (this.flow.allowSeconds = this.allowSeconds()));
     // O primeiro passo fica com o foco que o painel deu ao abrir; os seguintes levam o foco ao próprio título.
-    let first = true;
+    let shown: AddStep | null = null;
     effect(() => {
-      this.flow.step();
-      if (first) {
-        first = false;
-        return;
-      }
-      afterNextRender(
-        () => this.host.nativeElement.querySelector<HTMLElement>('.step-title')?.focus(),
-        { injector: this.injector },
-      );
+      const step = this.flow.step();
+      this.flow.phase();
+      this.flow.scanStatus();
+      const first = shown === null;
+      const newStep = step !== shown;
+      shown = step;
+      if (first) return;
+      afterNextRender(() => (newStep ? this.focusTitle() : this.keepFocus()), {
+        injector: this.injector,
+      });
     });
   }
 
@@ -64,14 +72,59 @@ export class TvAddFlow {
   }
 
   /**
-   * "Concluir": a TV nova vira a do controle (e leva o apelido) e o painel fecha. Um segundo toque não repete; a TV já
-   * existe, então uma releitura que falhou também fecha (a lista se acerta na próxima).
+   * Setas numa lista de opções: escolhem a próxima (ou a anterior) que pode ser escolhida, dando a volta no fim, e levam
+   * o foco a ela. Só a escolhida fica no Tab (`tabindex`), como num grupo de rádios nativo.
+   */
+  protected moveChoice(event: KeyboardEvent): void {
+    const step = NEXT_KEYS.includes(event.key) ? 1 : PREVIOUS_KEYS.includes(event.key) ? -1 : 0;
+    if (step === 0) return;
+    const group = event.currentTarget as HTMLElement;
+    const radios = [...group.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')];
+    if (radios.length === 0) return;
+    event.preventDefault();
+    const at = radios.indexOf(event.target as HTMLButtonElement);
+    const next = radios[(at + step + radios.length) % radios.length];
+    next.click();
+    next.focus();
+  }
+
+  /** O PC escolhido já tem TV: volta ao primeiro passo para escolher outro (tentar de novo daria o mesmo erro). */
+  protected choosePc(): void {
+    this.flow.back();
+    this.flow.back();
+  }
+
+  /**
+   * "Concluir": a TV nova vira a do controle (e leva o apelido) e o painel fecha. Um segundo toque não repete, nem
+   * durante a saída do painel; a TV já existe, então uma releitura que falhou também fecha (a lista se acerta na próxima).
    */
   protected async finish(): Promise<void> {
-    if (this.finishing) return;
-    this.finishing = true;
+    if (this.finishing()) return;
+    this.finishing.set(true);
     await this.flow.finish().catch(() => undefined);
-    this.finishing = false;
     this.finished.emit();
+  }
+
+  private focusTitle(): void {
+    this.host.nativeElement.querySelector<HTMLElement>('.step-title')?.focus();
+  }
+
+  /**
+   * Dentro do mesmo passo o foco só se mexe se o que o tinha saiu da tela (ou se ele está no título, posto ali por esta
+   * tela): vai ao que pede o foco na fase nova (`data-focus`) ou, sem isso, ao título.
+   */
+  private keepFocus(): void {
+    const root = this.host.nativeElement;
+    const active = root.ownerDocument.activeElement;
+    const lost =
+      !active ||
+      !active.isConnected ||
+      active === root.ownerDocument.body ||
+      active.tagName === 'DIALOG' ||
+      (root.contains(active) && active.matches('.step-title'));
+    if (!lost) return;
+    const target = root.querySelector<HTMLElement>('[data-focus]');
+    if (target) target.focus();
+    else this.focusTitle();
   }
 }

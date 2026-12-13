@@ -93,10 +93,21 @@ describe('TvAddFlowState', () => {
     await settle();
   };
 
-  it('starts on step 1 of 5 and picks the first PC that is on and has no TV', async () => {
+  it('starts on how it works (step 1 of 6) and "start" goes to the PC step', async () => {
     await mount();
-    expect(flow.step()).toBe('pc');
+    expect(flow.step()).toBe('intro');
     expect(flow.stepNumber()).toBe(1);
+    flow.start();
+    expect(flow.step()).toBe('pc');
+    expect(flow.stepNumber()).toBe(2);
+    flow.back();
+    expect(flow.step()).toBe('intro');
+  });
+
+  it('picks the first PC that is on and has no TV', async () => {
+    await mount();
+    flow.start();
+    expect(flow.step()).toBe('pc');
     expect(flow.pcs()?.map((pc) => flow.pcState(pc))).toEqual(['off', 'ready', 'taken']);
     expect(flow.pc()?.slug).toBe('pc-casa');
   });
@@ -123,7 +134,7 @@ describe('TvAddFlowState', () => {
     resolve({ status: 'ok', items: [SAMSUNG, OTHER] });
     await scanning;
     expect(flow.step()).toBe('found');
-    expect(flow.stepNumber()).toBe(3);
+    expect(flow.stepNumber()).toBe(4);
     expect(flow.found()).toEqual([SAMSUNG, OTHER]);
     expect(flow.tv()).toEqual(SAMSUNG);
   });

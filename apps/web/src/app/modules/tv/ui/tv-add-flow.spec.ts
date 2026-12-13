@@ -66,7 +66,7 @@ describe('TvAddFlow', () => {
     store.tvs.set([makeTv('casa', { isDefault: true })]);
   });
 
-  const mount = async (found?: AddFoundTv[], allowSeconds?: number) => {
+  const mount = async (found?: AddFoundTv[], allowSeconds?: number, stayOnIntro = false) => {
     if (found) api.scan.mockResolvedValue({ status: 'ok', items: found });
     TestBed.configureTestingModule({
       providers: [
@@ -84,6 +84,10 @@ describe('TvAddFlow', () => {
     fixture.detectChanges();
     root = fixture.nativeElement;
     await settle();
+    if (!stayOnIntro) {
+      button('Começar')?.click();
+      await settle();
+    }
   };
 
   const toAccept = async () => {
@@ -112,10 +116,29 @@ describe('TvAddFlow', () => {
     await settle();
   };
 
+  it('opens on how it works, with the phone, PC and TV drawing, and "Começar" goes to the PCs', async () => {
+    await mount(undefined, undefined, true);
+    expect(text()).toContain('Passo 1 de 6');
+    expect(text()).toContain('A TV é conectada pelo PC da sua casa');
+    expect(root.querySelector('svg.scene')?.getAttribute('role')).toBe('img');
+    expect(root.querySelector('button.back')).toBeNull();
+    expect(root.querySelector('[role="radio"]')).toBeNull();
+    button('Começar')?.click();
+    await settle();
+    expect(text()).toContain('Passo 2 de 6');
+    expect(text()).toContain('Qual PC vai conectar a TV?');
+  });
+
+  it('goes back from the PCs to how it works', async () => {
+    await mount();
+    root.querySelector<HTMLButtonElement>('button.back')?.click();
+    await settle();
+    expect(text()).toContain('A TV é conectada pelo PC da sua casa');
+  });
+
   it('starts on the PC step: only a PC that is on and has no TV can be chosen', async () => {
     await mount();
-    expect(text()).toContain('Passo 1 de 5');
-    expect(root.querySelector('button.back')).toBeNull();
+    expect(text()).toContain('Passo 2 de 6');
     const radios = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
     expect(
       radios.map((item) => [
@@ -155,7 +178,7 @@ describe('TvAddFlow', () => {
 
     resolve({ status: 'ok', items: [SAMSUNG, OTHER] });
     await settle();
-    expect(text()).toContain('Passo 3 de 5');
+    expect(text()).toContain('Passo 4 de 6');
     const radios = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
     expect(radios.map((item) => item.disabled)).toEqual([false, true]);
     expect(radios[0].getAttribute('aria-checked')).toBe('true');
@@ -238,7 +261,7 @@ describe('TvAddFlow', () => {
     confirm?.click();
     await settle();
     expect(text()).toContain('TV conectada');
-    expect(text()).toContain('Passo 5 de 5');
+    expect(text()).toContain('Passo 6 de 6');
     expect(root.querySelector('.ring')).toBeNull();
   });
 
@@ -390,5 +413,206 @@ describe('TvAddFlow', () => {
     button('Concluir')?.click();
     await settle();
     expect(finished).toBe(1);
+  });
+
+  it('does not finish again when "Concluir" is tapped while the panel leaves', async () => {
+    await mount();
+    listNewTv();
+    await toDone();
+    button('Concluir')?.click();
+    await settle();
+    expect(finished).toBe(1);
+    expect(button('Concluir')?.disabled).toBe(true);
+    button('Concluir')?.click();
+    await settle();
+    expect(store.refreshTvs).toHaveBeenCalledTimes(1);
+    expect(store.selectTv).toHaveBeenCalledTimes(1);
+    expect(finished).toBe(1);
+  });
+
+  describe('focus inside a step', () => {
+    const focused = () => document.activeElement as HTMLElement | null;
+    const flush = async () => {
+      await settle();
+      await fixture.whenStable();
+    };
+
+    afterEach(() => root?.remove());
+
+    it('moves the focus to the question when the Samsung prompt ends without an answer', async () => {
+      api.permissionNeeded.mockResolvedValue(false);
+      let expire!: (granted: boolean) => void;
+      permission.waitForGrant.mockReturnValue(new Promise((done) => (expire = done)));
+      await mount();
+      document.body.appendChild(root);
+      await toAccept();
+      button(CONFIRM)?.focus();
+      expect(focused()?.textContent?.trim()).toBe(CONFIRM);
+      expire(false);
+      await flush();
+      expect(text()).toContain('O aviso sumiu da TV');
+      expect(focused()?.tagName).toBe('P');
+      expect(focused()?.textContent).toContain('O aviso sumiu da TV');
+    });
+
+    it('moves the focus to the code field once the Android TV shows the code', async () => {
+      await mount([ANDROID]);
+      document.body.appendChild(root);
+      await toAccept();
+      await flush();
+      button('Mostrar o código na TV')?.focus();
+      button('Mostrar o código na TV')?.click();
+      await flush();
+      expect(focused()?.id).toBe('tv-add-code');
+    });
+
+    it('keeps the focus in the step when a scan is retried and fails again', async () => {
+      api.scan.mockResolvedValue({ status: 'offline', items: [] });
+      await mount();
+      document.body.appendChild(root);
+      button('Procurar TVs')?.click();
+      await flush();
+      button('Procurar de novo')?.focus();
+      let answer!: (value: unknown) => void;
+      api.scan.mockReturnValue(new Promise((done) => (answer = done)));
+      button('Procurar de novo')?.click();
+      await flush();
+      // O botão tocado sumiu com a procura: o foco fica no passo, não cai no fundo da página.
+      expect(focused()?.classList.contains('step-title')).toBe(true);
+      answer({ status: 'busy', items: [] });
+      await flush();
+      expect(focused()?.getAttribute('role')).toBe('alert');
+      expect(focused()?.textContent).toContain('O PC já está procurando');
+    });
+  });
+
+  it('scans with the PC the person picks', async () => {
+    api.pcs.mockResolvedValue([
+      { slug: 'pc-casa', name: 'pc-de-casa-2', online: true },
+      { slug: 'pc-quarto', name: 'pc-do-quarto', online: true },
+    ]);
+    await mount();
+    const radios = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    radios[1].click();
+    fixture.detectChanges();
+    expect(radios.map((item) => item.getAttribute('aria-checked'))).toEqual(['false', 'true']);
+    button('Procurar TVs')?.click();
+    await settle();
+    expect(api.scan).toHaveBeenCalledWith('pc-quarto');
+  });
+
+  it('connects the TV the person picks', async () => {
+    await mount([SAMSUNG, ANDROID]);
+    button('Procurar TVs')?.click();
+    await settle();
+    root.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1].click();
+    fixture.detectChanges();
+    button('Conectar esta TV')?.click();
+    await settle();
+    expect(api.create).toHaveBeenCalledWith('pc-casa', 'TCL C7');
+    expect(text()).toContain('Digite o código da TV');
+  });
+
+  it('moves the choice with the arrow keys and keeps one radio in the tab order', async () => {
+    await mount([SAMSUNG, OTHER, ANDROID]);
+    button('Procurar TVs')?.click();
+    await settle();
+    document.body.appendChild(root);
+    try {
+      const radios = () => [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+      expect(radios().map((item) => item.tabIndex)).toEqual([0, -1, -1]);
+      radios()[0].focus();
+      radios()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      fixture.detectChanges();
+      // A TV que o PC não controla fica de fora: a seta pula para a próxima.
+      expect(radios()[2].getAttribute('aria-checked')).toBe('true');
+      expect(document.activeElement).toBe(radios()[2]);
+      expect(radios().map((item) => item.tabIndex)).toEqual([-1, -1, 0]);
+      radios()[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      fixture.detectChanges();
+      expect(radios()[0].getAttribute('aria-checked')).toBe('true');
+      radios()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      fixture.detectChanges();
+      expect(radios()[2].getAttribute('aria-checked')).toBe('true');
+    } finally {
+      root.remove();
+    }
+  });
+
+  it('drops the pending pairing when the screen closes during the code', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    button('Mostrar o código na TV')?.click();
+    await settle();
+    expect(root.querySelector('#tv-add-code')).not.toBeNull();
+    fixture.destroy();
+    expect(api.cancelPair).toHaveBeenCalledWith('nova');
+  });
+
+  it('sends the code with Enter in the field', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    button('Mostrar o código na TV')?.click();
+    await settle();
+    const field = root.querySelector<HTMLInputElement>('#tv-add-code')!;
+    field.value = 'A3F09C';
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await settle();
+    expect(api.pair).toHaveBeenLastCalledWith('nova', 'A3F09C');
+    expect(text()).toContain('TV conectada');
+  });
+
+  it('says when no compatible TV answered', async () => {
+    await mount([]);
+    button('Procurar TVs')?.click();
+    await settle();
+    expect(text()).toContain('Nenhuma TV compatível respondeu');
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(button('Conectar esta TV')?.disabled).toBe(true);
+  });
+
+  it.each([
+    ['unsupported', 'O conector deste PC é antigo e não procura TVs'],
+    ['busy', 'O PC já está procurando'],
+    ['failed', 'A procura falhou'],
+  ])('explains a %s scan and titles the step as not finished', async (status, message) => {
+    api.scan.mockResolvedValue({ status, items: [] });
+    await mount();
+    button('Procurar TVs')?.click();
+    await settle();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(message);
+    expect(root.querySelector('.step-title')?.textContent?.trim()).toBe('A procura não terminou');
+  });
+
+  it('keeps the countdown out of the live region', async () => {
+    await mount();
+    await toAccept();
+    expect(root.querySelector('.ring')?.closest('[role="status"]')).toBeNull();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain(
+      'Aguardando você aceitar na TV',
+    );
+  });
+
+  it('shows no empty list when the account has no PC, and reads the PCs as a status', async () => {
+    let answer!: (list: unknown[]) => void;
+    api.pcs.mockReturnValue(new Promise((done) => (answer = done)));
+    await mount();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('Lendo os PCs');
+    answer([]);
+    await settle();
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(text()).toContain('Nenhum PC desta conta está pronto');
+  });
+
+  it('sends the person back to the PC step when the PC already has a TV', async () => {
+    await mount();
+    api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
+    await toAccept();
+    expect(button('Tentar de novo')).toBeUndefined();
+    button('Escolher outro PC')?.click();
+    await settle();
+    expect(text()).toContain('Passo 2 de 6');
+    expect(api.create).toHaveBeenCalledTimes(1);
   });
 });
