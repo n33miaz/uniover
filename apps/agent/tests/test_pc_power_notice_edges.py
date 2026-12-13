@@ -8,7 +8,7 @@ from datetime import datetime
 
 import pytest
 
-from uniover_agent.adapters import pc_power_notice
+from uniover_agent.adapters import pc_dialog, pc_power_notice
 from uniover_agent.adapters.pc_power_notice import WindowsPowerNotice, notice_text
 
 _NOW = datetime(2026, 11, 21, 21, 42, 40)
@@ -164,13 +164,13 @@ def test_a_box_that_raised_leaves_nothing_to_close() -> None:
     assert closed == []
 
 
-def test_each_notice_gets_a_title_with_a_short_hex_suffix() -> None:
+def test_each_notice_gets_a_title_with_a_random_hex_suffix() -> None:
     box = ScriptedBox()
     notice = WindowsPowerNotice(box, lambda title: False, now=lambda: _NOW)
     notice.show("cid", "SHUTDOWN", 30, lambda: None)
     assert box.opened.wait(5)
     title = box.shown[0][1]
-    assert re.fullmatch(r"UniOver \([0-9a-f]{4}\)", title)
+    assert re.fullmatch(r"UniOver \([0-9a-f]{64}\)", title)
     box.respond(title, 1)
     _wait_all()
 
@@ -368,24 +368,45 @@ def test_the_default_closer_outside_windows_finds_nothing(monkeypatch: pytest.Mo
     assert WindowsPowerNotice()._closer()("UniOver") is False
 
 
-def test_the_default_box_outside_windows_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_default_box_outside_windows_shows_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "darwin")
-    assert WindowsPowerNotice()._show_box() is None
+    notice = WindowsPowerNotice()
+    notice.show("cid", "SHUTDOWN", 30, lambda: None)
+    assert notice._current is None
 
 
-def test_the_default_box_and_closer_on_windows_are_the_module_functions(
+def test_the_default_closer_on_windows_is_the_module_function(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(sys, "platform", "win32")
+    assert WindowsPowerNotice()._closer() is pc_power_notice._windows_close
+
+
+def test_the_default_box_on_windows_goes_through_show_dialog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    shown: list[pc_dialog.Dialog] = []
+
+    def fake_show(dialog: pc_dialog.Dialog, key: str) -> int:
+        shown.append(dialog)
+        return 1
+
+    monkeypatch.setattr(pc_power_notice, "show_dialog", fake_show)
     notice = WindowsPowerNotice()
-    assert notice._show_box() is pc_power_notice._windows_message_box
-    assert notice._closer() is pc_power_notice._windows_close
+    notice.show("cid", "SHUTDOWN", 30, lambda: None)
+    _wait_all()
+    assert len(shown) == 1
 
 
 def test_an_injected_box_wins_over_the_platform(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     box = ScriptedBox()
-    assert WindowsPowerNotice(box)._show_box() is box
+    notice = WindowsPowerNotice(box, lambda title: False, now=lambda: _NOW)
+    notice.show("cid", "SHUTDOWN", 30, lambda: None)
+    assert box.opened.wait(5)
+    box.respond(box.shown[0][1], 1)
+    _wait_all()
 
 
 def test_show_without_a_box_does_not_touch_the_current_notice(
