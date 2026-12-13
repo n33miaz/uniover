@@ -1120,7 +1120,11 @@ export class PwaUpdateService {
       const location = win?.location;
       if (!win || !location) throw new Error('Janela indisponível para recarregar.');
       writeStamp(win, UPDATE_REFRESHING_KEY);
-      if (this.resumeUrl) location.assign(this.resumeUrl);
+      const current = `${location.pathname}${location.search}${location.hash}`;
+      const target = this.resumeUrl ?? withScopeSlash(current);
+      // Sem destino guardado, recarrega o endereço atual; se ele for a raiz de um módulo sem a barra final, vai para a
+      // forma com barra, que fica dentro do escopo do app instalado.
+      if (this.resumeUrl || target !== current) location.assign(target);
       else location.reload();
     } catch {
       // Só mostra erro se o recarregamento em si falhou; senão o toque sempre termina numa página nova.
