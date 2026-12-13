@@ -3,6 +3,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PcAvailability, type PcStatus } from '../modules/pc-availability';
+import { UnsavedWork } from '../pwa/unsaved-work';
 import { SessionState } from '../session/session-state';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
 import {
@@ -409,5 +410,19 @@ describe('direct channel retry after a refused offer', () => {
     expect(signaling.offer).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(signaling.offer).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('direct channel and automatic reloads', () => {
+  it('holds automatic reloads while the PC has something held, and lets go after', () => {
+    const { channel } = setup();
+    const unsaved = TestBed.inject(UnsavedWork);
+    expect(unsaved.reasons()).not.toContain('live');
+    let holding = true;
+    channel.setBusyProbe(() => holding);
+    expect(unsaved.reasons()).toContain('live');
+    expect(unsaved.needsConfirmation()).toBe(false);
+    holding = false;
+    expect(unsaved.reasons()).not.toContain('live');
   });
 });

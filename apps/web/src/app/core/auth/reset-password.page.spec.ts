@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { UnsavedWork } from '../pwa/unsaved-work';
 import { ApiProblem } from './api-problem';
 import { AuthApi } from './auth-api';
 import { ResetPasswordPage } from './reset-password.page';
@@ -59,5 +60,13 @@ describe('ResetPasswordPage', () => {
     type(el, 'reset-factor', '654321');
     await submit(fixture, el);
     expect(api.resetPassword).toHaveBeenLastCalledWith(token, 'nova-senha-segura', '654321');
+  });
+
+  it('holds automatic reloads while the link secret lives only in memory, and lets go on leaving', async () => {
+    const { fixture } = await render();
+    const unsaved = TestBed.inject(UnsavedWork);
+    expect(unsaved.reasons()).toContain('secret');
+    fixture.destroy();
+    expect(unsaved.reasons()).not.toContain('secret');
   });
 });

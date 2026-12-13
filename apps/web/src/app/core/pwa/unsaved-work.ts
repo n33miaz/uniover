@@ -9,9 +9,14 @@ import { QUIET_REQUEST } from '../connectivity/quiet-request';
  * - `request`: escrita em voo desta aba (a recarga a cortaria);
  * - `session`: treino aberto na tela (fica gravado no aparelho e a recarga o retoma, mas a casca não se troca no meio de uma
  *   série ou de um descanso);
- * - `sync`: a fila de saída offline está enviando (o que espera está gravado, mas um envio em curso não se corta).
+ * - `sync`: a fila de saída offline está enviando (o que espera está gravado, mas um envio em curso não se corta);
+ * - `secret`: a tela guarda só na memória algo que se vê uma vez ou que não volta (códigos de recuperação, segredo de um
+ *   link de redefinição ou convite, um diálogo de confirmação aberto): recarregar ou sair da tela o perde, e não há nada a
+ *   salvar nem a perguntar;
+ * - `live`: uso ao vivo que a recarga cortaria (comando em voo ou tecla segurada no canal direto, texto ainda no buffer do
+ *   teclado remoto, caixa de diálogo aberta ou campo editado pela pessoa).
  */
-export type UnsavedReason = 'form' | 'request' | 'session' | 'sync';
+export type UnsavedReason = 'form' | 'request' | 'session' | 'sync' | 'secret' | 'live';
 
 /** O toque (`isWriting`) deixa de esperar um pedido sem resposta há mais que isto: um envio que nunca termina não o trava. */
 export const REQUEST_MAX_AGE_MS = 30_000;

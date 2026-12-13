@@ -3,6 +3,7 @@ import { ApiProblem } from '../../core/auth/api-problem';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { QrCode } from '../../core/auth/qr/qr-code';
+import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
 
 /** O segredo e os códigos ficam apenas nesta tela; a API mostra cada um uma única vez. */
@@ -170,6 +171,11 @@ export class TotpSection {
   protected readonly message = signal<string | null>(null);
 
   constructor() {
+    // Os códigos de recuperação e o QR aparecem uma vez só e vivem só nesta tela: nada os recarrega nem os tira dela.
+    registerUnsavedWork(
+      () => this.recoveryCodes().length > 0 || this.provisioningUri() !== null,
+      'secret',
+    );
     effect(() => {
       if (this.session.status() === 'authenticated') untracked(() => void this.load());
     });

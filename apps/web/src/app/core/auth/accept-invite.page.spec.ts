@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { UnsavedWork } from '../pwa/unsaved-work';
 import { SessionState } from '../session/session-state';
 import { ApiProblem, networkProblem } from './api-problem';
 import { AuthApi } from './auth-api';
@@ -555,5 +556,13 @@ describe('AcceptInvitePage', () => {
       expect(TestBed.inject(Router).url).toBe('/convite');
       expect(el.textContent).not.toContain(SECRET);
     });
+  });
+
+  it('holds automatic reloads while the invite secret lives only in memory', async () => {
+    await render();
+    const unsaved = TestBed.inject(UnsavedWork);
+    expect(unsaved.reasons()).toContain('secret');
+    harness.fixture.destroy();
+    expect(unsaved.reasons()).not.toContain('secret');
   });
 });

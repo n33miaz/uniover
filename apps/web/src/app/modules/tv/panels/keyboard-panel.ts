@@ -9,6 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { FullTextSender } from '../data/live-text-sender';
 import { LiveTextSync } from '../data/live-text';
 import { TV_CONFIG } from '../data/tv-config';
@@ -61,6 +62,8 @@ export class KeyboardPanel {
   constructor() {
     // Fechar o painel com texto pendente (dentro da pausa de digitação) não pode perdê-lo.
     inject(DestroyRef).onDestroy(() => this.sync.flush());
+    // O texto ainda no buffer (a recarga o perderia sem passar pelo `flush` acima) segura a troca automática da casca.
+    registerUnsavedWork(() => this.text() !== '', 'live');
     // O campo já nasce com o foco: quem abriu o teclado quer digitar (o aparelho decide se mostra o teclado dele).
     afterNextRender(() => this.field().nativeElement.focus());
   }

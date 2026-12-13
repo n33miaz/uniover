@@ -248,4 +248,17 @@ describe('UnsavedWork: treino aberto e fila enviando', () => {
     injector.destroy();
     expect(work.hasUnsaved()).toBe(false);
   });
+
+  describe('one-time secrets and live use', () => {
+    it('hold automatic reloads (hasUnsaved) but never ask the person to confirm anything', () => {
+      work.register(() => true, 'secret');
+      expect(work.reasons()).toEqual(['secret']);
+      expect(work.hasUnsaved()).toBe(true);
+      expect(work.needsConfirmation()).toBe(false);
+      expect(work.isInUse()).toBe(false);
+      work.register(() => true, 'live');
+      expect(work.reasons()).toEqual(['secret', 'live']);
+      expect(work.needsConfirmation()).toBe(false);
+    });
+  });
 });
