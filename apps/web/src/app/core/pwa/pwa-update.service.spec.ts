@@ -18,11 +18,25 @@ import {
   UPDATE_REFRESHING_KEY,
   UPDATE_WRITES_WAIT_MS,
   UPDATE_WATCHDOG_KEY,
+  AUTO_APPLY_ON_ARRIVAL,
+  AUTO_APPLY_SINGLE_WINDOW_ONLY,
+  SHOW_UPDATE_NOTICE,
 } from './pwa-update.service';
 import { registerServiceWorker } from './register-sw';
 import { OTHER_TABS_ANSWER_TIMEOUT_MS, answerTabBusyQueries } from './tab-busy';
 import { FakeBroadcastChannel, installFakeBroadcastChannel } from './tab-busy-test-kit';
 import { AUTO_REQUEST_MAX_AGE_MS, UnsavedWork } from './unsaved-work';
+
+/**
+ * Estes testes cobrem o caminho do toque no aviso: o aviso ligado e a troca automática só com uma janela (a regra antiga,
+ * que segue valendo por parâmetro). O padrão novo (sem aviso, troca com outras janelas) tem testes próprios em
+ * `pwa-update.auto-apply.spec.ts`.
+ */
+const TAP_RULES = [
+  { provide: SHOW_UPDATE_NOTICE, useValue: true },
+  { provide: AUTO_APPLY_SINGLE_WINDOW_ONLY, useValue: true },
+  { provide: AUTO_APPLY_ON_ARRIVAL, useValue: false },
+];
 
 class FakeWorker extends EventTarget {
   state = 'installing';
@@ -133,7 +147,7 @@ describe('PwaUpdateService', () => {
     const container = stubServiceWorker(registration, controller);
     // Por padrão o teste é de uma aba só (o toque não precisa perguntar às outras); quem quer outra coisa chama `stubLocks`.
     if (!locksChosen) stubLocks(1);
-    TestBed.configureTestingModule({ providers: [{ provide: PWA_ENABLED, useValue: true }] });
+    TestBed.configureTestingModule({ providers: [{ provide: PWA_ENABLED, useValue: true }, ...TAP_RULES] });
     const service = TestBed.inject(PwaUpdateService);
     service.start();
     return { registration, container, service };
@@ -188,7 +202,7 @@ describe('PwaUpdateService', () => {
     registration.waiting = incoming;
     const container = stubServiceWorker(registration, incoming);
     stubLocks(1);
-    TestBed.configureTestingModule({ providers: [{ provide: PWA_ENABLED, useValue: true }] });
+    TestBed.configureTestingModule({ providers: [{ provide: PWA_ENABLED, useValue: true }, ...TAP_RULES] });
     const service = TestBed.inject(PwaUpdateService);
     service.start();
     expect(container.controller).toBe(incoming);
@@ -241,7 +255,7 @@ describe('PwaUpdateService', () => {
     const registration = new FakeRegistration();
     const container = stubServiceWorker(registration, {});
     container.register.mockRejectedValueOnce(new Error('offline'));
-    TestBed.configureTestingModule({ providers: [{ provide: PWA_ENABLED, useValue: true }] });
+    TestBed.configureTestingModule({ providers: [{ provide: PWA_ENABLED, useValue: true }, ...TAP_RULES] });
     const service = TestBed.inject(PwaUpdateService);
     service.start();
     await flush();

@@ -6,16 +6,23 @@ import {
   AUTO_APPLY_HOME_ONLY,
   AUTO_APPLY_RETRY_MS,
   AUTO_APPLY_KEY,
+  AUTO_APPLY_ON_ARRIVAL,
+  AUTO_APPLY_SINGLE_WINDOW_ONLY,
   AUTO_APPLY_UPDATES,
   PWA_ENABLED,
   PwaUpdateService,
+  SHOW_UPDATE_NOTICE,
   TAB_LOCK_NAME,
   UPDATE_ACTIVATE_TIMEOUT_MS,
   UPDATE_CACHE_CLEAR_TIMEOUT_MS,
   UPDATE_POLL_MS,
 } from './pwa-update.service';
 import { LIST_CLIENTS_TIMEOUT_MS } from './sw-clients';
-import { OTHER_TABS_STRICT_TIMEOUT_MS, answerTabBusyQueries } from './tab-busy';
+import {
+  OTHER_TABS_ANSWER_TIMEOUT_MS,
+  OTHER_TABS_STRICT_TIMEOUT_MS,
+  answerTabBusyQueries,
+} from './tab-busy';
 import { installFakeMessageChannel } from './sw-clients-test-kit';
 import { installFakeBroadcastChannel } from './tab-busy-test-kit';
 import { UnsavedWork } from './unsaved-work';
@@ -51,6 +58,13 @@ class FakeRegistration extends EventTarget {
   update = vi.fn().mockResolvedValue(undefined);
   unregister = vi.fn().mockResolvedValue(true);
 }
+
+/** A regra antiga, que segue valendo por parâmetro. O padrão novo tem o bloco próprio no fim do arquivo. */
+const LEGACY_RULES = [
+  { provide: SHOW_UPDATE_NOTICE, useValue: true },
+  { provide: AUTO_APPLY_SINGLE_WINDOW_ONLY, useValue: true },
+  { provide: AUTO_APPLY_ON_ARRIVAL, useValue: false },
+];
 
 const flush = () => new Promise((resolve) => setTimeout(resolve));
 /** A troca decide em passos assíncronos (abas, escritas): deixa todos correrem. */
@@ -99,6 +113,8 @@ describe('PwaUpdateService: troca automática do worker', () => {
       waiting?: boolean;
       controller?: object | null;
       homeOnly?: boolean;
+      /** A regra antiga (aviso à vista, troca só com uma janela, sem trocar na chegada); os testes antigos a usam. */
+      legacy?: boolean;
     } = {},
   ) {
     const registration = new FakeRegistration();
@@ -118,6 +134,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
         { provide: PWA_ENABLED, useValue: true },
         { provide: AUTO_APPLY_UPDATES, useValue: options.autoApply ?? true },
         { provide: AUTO_APPLY_HOME_ONLY, useValue: options.homeOnly ?? false },
+        ...(options.legacy === false ? [] : LEGACY_RULES),
       ],
     });
     const service = TestBed.inject(PwaUpdateService);
@@ -491,6 +508,102 @@ describe('PwaUpdateService: troca automática do worker', () => {
     });
   });
 
+  /**
+   * O padrão: totalmente automático e sem aviso. O worker novo troca no instante em que chega, se nada está em curso aqui
+   * nem em outra janela; outras janelas abertas (os outros apps instalados do UniOver, vivos em segundo plano no celular)
+   * não seguram a troca por existir, só por estar ocupadas.
+   */
+  describe('com o padrão (automático, sem aviso)', () => {
+    let restoreChannel: () => void;
+    const stops: (() => void)[] = [];
+
+    beforeEach(() => {
+      restoreChannel = installFakeBroadcastChannel();
+    });
+
+    afterEach(() => {
+      for (const stop of stops.splice(0)) stop();
+      restoreChannel();
+    });
+
+    it('swaps the moment the new worker arrives, with the tab visible and no navigation, and shows no notice', async () => {
+      stubReload();
+      const { waiting, service } = setup({ legacy: false });
+      await settle();
+      expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+      expect(service.noticeVisible()).toBe(false);
+    });
+
+    it('swaps with another app window open that says it is free', async () => {
+      stops.push(answerTabBusyQueries(window, () => false, 'tab-b'));
+      stubReload();
+      const { waiting, service } = setup({ legacy: false });
+      waiting.windows = 2;
+      stubLocks(2);
+      await settle();
+      expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+      expect(service.noticeVisible()).toBe(false);
+    });
+
+    it('swaps when another window stays silent (frozen in the background), once the short wait ends', async () => {
+      stubReload();
+      const { waiting } = setup({ legacy: false });
+      waiting.windows = 3;
+      stubLocks(3);
+      await settle();
+      expect(waiting.skips).not.toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, OTHER_TABS_ANSWER_TIMEOUT_MS + 200));
+      await settle();
+      expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+    });
+
+    it('holds the swap, without any notice, while another window has work in progress', async () => {
+      stops.push(answerTabBusyQueries(window, (strict) => strict, 'tab-b'));
+      stubReload();
+      const { waiting, service } = setup({ legacy: false });
+      waiting.windows = 2;
+      stubLocks(2);
+      await settle();
+      expect(waiting.skips).not.toHaveBeenCalled();
+      expect(service.updateReady()).toBe(true);
+      expect(service.noticeVisible()).toBe(false);
+    });
+
+    it('holds the swap while this screen is dirty and swaps once it is clean, without any notice', async () => {
+      stubReload();
+      let dirty = true;
+      const made = setup({ legacy: false });
+      made.unsaved.register(() => dirty);
+      await settle();
+      expect(made.waiting.skips).not.toHaveBeenCalled();
+      expect(made.service.noticeVisible()).toBe(false);
+      // A abertura do app (a primeira navegação) não é momento de troca; a seguinte é.
+      navigate();
+      await settle();
+
+      dirty = false;
+      navigate();
+      await settle();
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+    });
+
+    it('tries again by itself after an update that did not finish (there is no button to tap)', async () => {
+      stubReload();
+      let dirty = true;
+      const made = setup({ legacy: false });
+      made.unsaved.register(() => dirty);
+      await settle();
+      made.service.updateError.set(true);
+      navigate();
+      await settle();
+
+      dirty = false;
+      navigate();
+      await settle();
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('a busca de versão nova', () => {
     /** Os temporizadores falsos entram antes do serviço: é ele quem arma o intervalo. */
     async function pollingSetup() {
@@ -598,6 +711,7 @@ describe('PwaUpdateService: troca automática com a aba à vista', () => {
       providers: [
         { provide: PWA_ENABLED, useValue: true },
         { provide: AUTO_APPLY_HOME_ONLY, useValue: homeOnly },
+        ...LEGACY_RULES,
       ],
     });
     vi.spyOn(TestBed.inject(Router), 'url', 'get').mockReturnValue(url);

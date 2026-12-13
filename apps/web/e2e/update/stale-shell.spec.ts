@@ -75,7 +75,10 @@ let diagnostics: string[] = [];
 let startedAt = 0;
 const TRACE = process.env['UPDATE_E2E_TRACE'] === '1';
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, context }) => {
+  // Estes testes cobrem o caminho do toque no aviso, que por padrão não aparece mais (a atualização é automática): a chave
+  // devolve a regra antiga só neste navegador de teste. O padrão tem o próprio e2e em `e2e/pwa/auto-update.spec.ts`.
+  await context.addInitScript(() => localStorage.setItem('uniover.update.tap-notice', '1'));
   diagnostics = [];
   startedAt = Date.now();
   page.on('response', (response) => {

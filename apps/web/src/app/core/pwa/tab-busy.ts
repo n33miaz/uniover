@@ -84,6 +84,46 @@ export function askOtherTabs(
   });
 }
 
+/**
+ * A pergunta da troca automática com outras janelas abertas: alguma tem trabalho em curso (qualquer um, não só o que pede
+ * confirmação)? Qualquer "ocupada" segura a troca. O silêncio até o prazo conta como livre, como no toque: no celular as
+ * outras janelas costumam estar congeladas em segundo plano, e cada uma, ao voltar, recarrega sozinha com a tela limpa ou
+ * espera um momento seguro. Quando as `expected` outras já disseram "livre", não espera o prazo. Sem canal: `false`.
+ */
+export function askOtherTabsInUse(
+  win: Window,
+  expected: number,
+  timeoutMs: number = OTHER_TABS_ANSWER_TIMEOUT_MS,
+  tabId: string = TAB_ID,
+): Promise<boolean> {
+  const channel = channelOf(win);
+  if (!channel) return Promise.resolve(false);
+  const id = `${tabId}:${Math.random().toString(36).slice(2)}`;
+  return new Promise<boolean>((resolve) => {
+    const idle = new Set<string>();
+    const finish = (busy: boolean) => {
+      win.clearTimeout(timer);
+      channel.close();
+      resolve(busy);
+    };
+    const timer = win.setTimeout(() => finish(false), timeoutMs);
+    channel.onmessage = (event: MessageEvent) => {
+      const message = event.data as Partial<TabMessage> | null;
+      if (message?.id !== id || typeof message.from !== 'string' || message.from === tabId) return;
+      if (message.type === 'busy') finish(true);
+      else if (message.type === 'idle') {
+        idle.add(message.from);
+        if (expected > 0 && idle.size >= expected) finish(false);
+      }
+    };
+    try {
+      channel.postMessage({ type: 'ask', id, from: tabId, strict: true });
+    } catch {
+      finish(false);
+    }
+  });
+}
+
 /** Quanto a troca automática espera o aceno de cada uma das outras abas. */
 export const OTHER_TABS_STRICT_TIMEOUT_MS = 1_000;
 
