@@ -50,10 +50,62 @@
       <h2 id="list-heading" class="section-title" i18n="@@videos.inbox.list.title">
         Links capturados
       </h2>
-      <span class="count-badge" [attr.aria-label]="getItemsCountLabel(items().length)">
-        {{ items().length }}
+      <span class="count-badge" [attr.aria-label]="getItemsCountLabel(visibleItems().length)">
+        {{ visibleItems().length }}
       </span>
     </div>
+
+    @if (items().length) {
+      <div class="triage-controls">
+        <input
+          #search
+          type="search"
+          class="add-input"
+          placeholder="Buscar legenda, autor ou código"
+          aria-label="Buscar legenda, autor ou código"
+          i18n-placeholder
+          i18n-aria-label
+          [value]="filters().search"
+          (input)="setFilter('search', search.value)"
+        />
+        @for (menu of filterMenus; track menu.key) {
+          <select
+            #filter
+            class="add-input"
+            [attr.aria-label]="menu.label"
+            (change)="setFilter(menu.key, $any(filter.value))"
+          >
+            @for (option of menu.options; track option[0]) {
+              <option [value]="option[0]" [selected]="filters()[menu.key] === option[0]">
+                {{ option[1] }}
+              </option>
+            }
+          </select>
+        }
+      </div>
+      <p class="shortcut-help" i18n>
+        T transcrever · M manter · L descartar · 0 deixar pendente · V vídeo · X texto · J próximo ·
+        K anterior
+      </p>
+      <details>
+        <summary i18n>Copiar ou restaurar decisões</summary>
+        <div class="triage-controls">
+          <textarea
+            #text
+            class="add-input"
+            rows="3"
+            aria-label="Decisões em texto"
+            i18n-aria-label
+          ></textarea>
+          <button type="button" class="btn-action" (click)="copyDecisions(text)" i18n>
+            Copiar decisões
+          </button>
+          <button type="button" class="btn-action" (click)="restoreDecisions(text.value)" i18n>
+            Restaurar decisões
+          </button>
+        </div>
+      </details>
+    }
 
     @if (loading()) {
       <div class="loading-state" role="status" i18n="@@videos.inbox.loading">
@@ -67,10 +119,19 @@
           Android para salvá-los aqui.
         </p>
       </div>
+    } @else if (!visibleItems().length) {
+      <p class="empty-state" i18n>Nenhum link corresponde aos filtros.</p>
     } @else {
       <ul class="items-list" role="list">
-        @for (item of items(); track item.id) {
-          <li class="item-card" role="listitem">
+        @for (item of visibleItems(); track item.id) {
+          <li
+            #inboxCard
+            class="item-card"
+            role="listitem"
+            tabindex="-1"
+            (focusin)="selectedId.set(item.id)"
+            [class.item-card--active]="activeItem()?.id === item.id"
+          >
             <div class="item-top">
               <span class="platform-chip" [attr.data-platform]="item.platform">
                 {{ getPlatformLabel(item.platform) }}
@@ -145,15 +206,42 @@
                   }
                 </button>
               }
-              <button
-                type="button"
-                class="btn-action btn-delete"
-                (click)="deleteItem(item.id)"
-                [attr.aria-label]="getDeleteAriaLabel(item.canonical_url)"
-                i18n="@@videos.inbox.action.delete"
+            </div>
+            <div class="triage-controls">
+              <select
+                #decision
+                class="add-input"
+                aria-label="Decisão do item"
+                i18n-aria-label
+                (change)="decide(item.id, $any(decision.value))"
               >
-                Excluir
-              </button>
+                @for (option of decisions; track option) {
+                  <option [value]="option" [selected]="item.triage === option">
+                    {{ decisionLabel(option) }}
+                  </option>
+                }
+              </select>
+              @for (key of useKeys; track key) {
+                <button
+                  type="button"
+                  class="btn-action"
+                  [attr.aria-pressed]="item.use[key]"
+                  (click)="toggleUse(item.id, key)"
+                >
+                  {{ useOptions[key] }}
+                </button>
+              }
+              <input
+                #clips
+                class="add-input"
+                aria-label="Trechos em segundos"
+                i18n-aria-label
+                placeholder="Trechos (s), ex. 0-12.5"
+                i18n-placeholder
+                [value]="formatClips(item.clips)"
+                (input)="clips.setCustomValidity('')"
+                (change)="saveClips(item.id, clips)"
+              />
             </div>
           </li>
         }

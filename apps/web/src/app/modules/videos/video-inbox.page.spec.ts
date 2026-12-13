@@ -13,7 +13,11 @@ import {
   stashPendingShare,
 } from './pending-share-storage';
 import { VIDEO_INBOX_DB_FACTORY, VideoInboxDb } from './video-inbox-db';
-import { platformLabel, type VideoInboxItem } from './video-inbox.model';
+import {
+  platformLabel,
+  type TriagedVideoInboxItem,
+  type VideoInboxItem,
+} from './video-inbox.model';
 import { VideoInboxPage } from './video-inbox.page';
 import { VideoInboxService } from './video-inbox.service';
 import { instagramLinksFixture, POST_B, REEL_A } from './testing/instagram-links.fixture';
@@ -147,7 +151,7 @@ describe('VideoInboxPage', () => {
   it('discards an earlier account list that resolves after the current list', async () => {
     await inboxService.captureShare({ url: 'https://youtu.be/previous' });
     const previousItems = await inboxService.list();
-    let resolvePrevious!: (items: VideoInboxItem[]) => void;
+    let resolvePrevious!: (items: TriagedVideoInboxItem[]) => void;
     const list = vi.spyOn(inboxService, 'list').mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -284,7 +288,7 @@ describe('VideoInboxPage', () => {
     );
   });
 
-  it('deletes an item when clicking delete button', async () => {
+  it('retains a tombstone after discarding an item', async () => {
     await inboxService.add({
       id: 'item-del',
       canonical_url: 'https://www.youtube.com/watch?v=1',
@@ -298,15 +302,52 @@ describe('VideoInboxPage', () => {
     const { harness, el } = await open();
     expect(el.querySelectorAll('.item-card')).toHaveLength(1);
 
-    const deleteBtn = el.querySelector('.btn-delete') as HTMLButtonElement;
-    deleteBtn.click();
+    const decision = el.querySelector<HTMLSelectElement>('select[aria-label="Decisão do item"]')!;
+    decision.value = 'trash';
+    decision.dispatchEvent(new Event('change'));
     await vi.waitFor(() => {
       harness.detectChanges();
       expect(el.querySelector('.item-card')).toBeNull();
     });
 
-    expect(el.querySelector('.notice')?.textContent?.trim()).toBe('Link removido da caixa.');
-    expect(await inboxService.list()).toHaveLength(0);
+    expect(await inboxService.list()).toMatchObject([{ id: 'item-del', triage: 'trash' }]);
+  });
+
+  it('moves between cards and handles decision shortcuts outside text fields', async () => {
+    await inboxService.captureShare(
+      { url: 'https://youtu.be/earlier', timestamp: 1 },
+      'manual',
+      'earlier',
+    );
+    await inboxService.captureShare(
+      { url: 'https://youtu.be/later', timestamp: 2 },
+      'manual',
+      'later',
+    );
+    const { harness, el } = await open();
+    const [later, earlier] = el.querySelectorAll<HTMLElement>('.item-card');
+    const press = (element: Element, key: string) =>
+      element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+
+    later.focus();
+    press(later, 'j');
+    expect(document.activeElement).toBe(earlier);
+    press(earlier, 't');
+    press(earlier, 'x');
+    await vi.waitFor(async () => {
+      expect(await inboxService.list()).toMatchObject([
+        { id: 'later', triage: 'pending' },
+        { id: 'earlier', triage: 'transcribe', use: { text: true } },
+      ]);
+    });
+
+    harness.detectChanges();
+    const search = el.querySelector('input[type="search"]')!;
+    press(search, 'l');
+    expect(await inboxService.list()).toMatchObject([
+      { triage: 'pending' },
+      { triage: 'transcribe' },
+    ]);
   });
 
   it('copies link to clipboard when clicking copy link button', async () => {
@@ -363,7 +404,7 @@ describe('VideoInboxPage', () => {
       expect(el.querySelector('.btn-open')).toBeNull();
       expect(el.querySelector('.btn-copy')).toBeNull();
       expect(el.querySelector('.item-url-row .item-url--unsafe')).not.toBeNull();
-      expect(el.querySelector('.btn-delete')).not.toBeNull();
+      expect(el.querySelector('select[aria-label="Decisão do item"]')).not.toBeNull();
     });
 
     it('does not render a clickable anchor for items with javascript: protocol', async () => {

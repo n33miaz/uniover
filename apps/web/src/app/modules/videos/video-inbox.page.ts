@@ -1,5 +1,6 @@
 import {
   Component,
+  ElementRef,
   LOCALE_ID,
   OnInit,
   computed,
@@ -7,6 +8,7 @@ import {
   inject,
   signal,
   untracked,
+  viewChildren,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
@@ -17,18 +19,37 @@ import { readInstagramExportFile } from './instagram-export-zip';
 import { ZipFormatError } from './zip-reader';
 import { isHttpUrl } from './video-url-normalizer';
 import {
-  type VideoInboxItem,
+  TRIAGE_DECISIONS,
+  type TriagedVideoInboxItem,
+  type TriageDecision,
   type VideoPlatform,
+  type VideoTriage,
   canAccessVideoInbox,
   platformLabel,
   statusLabel,
   viaLabel,
 } from './video-inbox.model';
+import {
+  DEFAULT_TRIAGE_FILTERS,
+  type TriageFilters,
+  filterInbox,
+  formatClips,
+  formatTriageText,
+  parseClips,
+} from './video-triage';
+
+const DECISION_KEYS: Readonly<Record<string, TriageDecision | undefined>> = {
+  t: 'transcribe',
+  m: 'keep',
+  l: 'trash',
+  '0': 'pending',
+};
 
 @Component({
   selector: 'app-video-inbox-page',
   templateUrl: './video-inbox.page.html',
   styleUrl: './video-inbox.page.css',
+  host: { '(document:keydown)': 'handleShortcut($event)' },
 })
 export class VideoInboxPage implements OnInit {
   private readonly inboxService = inject(VideoInboxService);
@@ -42,7 +63,71 @@ export class VideoInboxPage implements OnInit {
       : null,
   );
 
-  protected readonly items = signal<VideoInboxItem[]>([]);
+  protected readonly items = signal<TriagedVideoInboxItem[]>([]);
+  protected readonly filters = signal(DEFAULT_TRIAGE_FILTERS);
+  protected readonly visibleItems = computed(() =>
+    filterInbox(this.items(), this.filters(), this.locale),
+  );
+  protected readonly decisions = TRIAGE_DECISIONS;
+  protected readonly useOptions = {
+    video: $localize`Vídeo`,
+    text: $localize`Texto`,
+  };
+  protected readonly useKeys = ['video', 'text'] as const;
+  protected readonly filterMenus = [
+    {
+      key: 'decision',
+      label: $localize`Filtrar por decisão`,
+      options: {
+        active: $localize`Fora da lixeira`,
+        ...Object.fromEntries(
+          TRIAGE_DECISIONS.map((decision) => [decision, this.decisionLabel(decision)]),
+        ),
+      },
+    },
+    {
+      key: 'platform',
+      label: $localize`Filtrar por plataforma`,
+      options: {
+        all: $localize`Todas as plataformas`,
+        ...Object.fromEntries(
+          (['instagram', 'youtube', 'tiktok', 'twitter', 'other'] as const).map((platform) => [
+            platform,
+            platformLabel(platform),
+          ]),
+        ),
+      },
+    },
+    {
+      key: 'use',
+      label: $localize`Filtrar por uso`,
+      options: {
+        all: $localize`Todos os usos`,
+        video: $localize`Usar vídeo`,
+        text: $localize`Usar texto`,
+      },
+    },
+    {
+      key: 'sort',
+      label: $localize`Ordenar links`,
+      options: {
+        date: $localize`Mais recentes`,
+        author: $localize`Autor`,
+        duration: $localize`Menor duração`,
+      },
+    },
+  ].map(({ key, label, options }) => ({
+    key: key as keyof TriageFilters,
+    label,
+    options: Object.entries(options),
+  }));
+  protected readonly selectedId = signal<string | null>(null);
+  protected readonly activeItem = computed(
+    () =>
+      this.visibleItems().find((item) => item.id === this.selectedId()) ?? this.visibleItems()[0],
+  );
+  private readonly cards = viewChildren<ElementRef<HTMLLIElement>>('inboxCard');
+  protected readonly formatClips = formatClips;
   protected readonly loading = signal(true);
   protected readonly feedback = signal<string | null>(null);
   protected readonly inputUrl = signal('');
@@ -58,6 +143,8 @@ export class VideoInboxPage implements OnInit {
       if (accountId === previousAccount) return;
       previousAccount = accountId;
       this.items.set([]);
+      this.selectedId.set(null);
+      this.filters.set(DEFAULT_TRIAGE_FILTERS);
       this.feedback.set(null);
       this.copiedId.set(null);
       this.inputUrl.set('');
@@ -258,22 +345,124 @@ export class VideoInboxPage implements OnInit {
     this.inputUrl.set(target.value);
   }
 
-  protected async deleteItem(id: string): Promise<void> {
+  protected setFilter<K extends keyof TriageFilters>(key: K, value: TriageFilters[K]): void {
+    this.filters.update((filters) => ({ ...filters, [key]: value }));
+  }
+
+  protected decisionLabel(decision: TriageDecision): string {
+    switch (decision) {
+      case 'pending':
+        return $localize`:@@videos.inbox.triage.pending:Pendente`;
+      case 'transcribe':
+        return $localize`:@@videos.inbox.triage.transcribe:Transcrever`;
+      case 'keep':
+        return $localize`:@@videos.inbox.triage.keep:Manter sem transcrição`;
+      case 'trash':
+        return $localize`:@@videos.inbox.triage.trash:Descartar`;
+    }
+  }
+
+  protected decide(id: string, triage: TriageDecision): Promise<void> {
+    return this.saveTriage(id, () => ({ triage }));
+  }
+
+  protected toggleUse(id: string, key: keyof VideoTriage['use']): Promise<void> {
+    return this.saveTriage(id, ({ use }) => ({ use: { ...use, [key]: !use[key] } }));
+  }
+
+  protected saveClips(id: string, input: HTMLInputElement): void {
+    const clips = parseClips(input.value);
+    input.setCustomValidity(
+      clips
+        ? ''
+        : $localize`:@@videos.inbox.triage.invalid-clips:Informe intervalos em segundos, por exemplo 0-12.5, 20-30.`,
+    );
+    if (clips) void this.saveTriage(id, () => ({ clips }));
+    else input.reportValidity();
+  }
+
+  protected copyDecisions(input: HTMLTextAreaElement): void {
+    input.value = formatTriageText(this.items());
+    input.select();
+    void navigator.clipboard?.writeText(input.value).catch(() => undefined);
+  }
+
+  protected async restoreDecisions(text: string): Promise<void> {
     const accountId = this.activeAccountId();
     if (!accountId) return;
     try {
-      await this.inboxService.delete(id);
-    } catch {
+      const summary = await this.inboxService.restoreTriage(text);
       if (this.activeAccountId() !== accountId) return;
-      this.showFeedback($localize`:@@videos.inbox.delete-error:Não foi possível excluir o link.`);
-      return;
+      if (!summary) {
+        this.showFeedback(
+          $localize`:@@videos.inbox.triage.invalid-text:Cole um texto de decisões copiado antes.`,
+        );
+        return;
+      }
+      const { restored, skipped } = summary;
+      this.showFeedback(
+        $localize`:@@videos.inbox.triage.restored:${restored}:restored: decisões restauradas. ${skipped}:skipped: códigos sem correspondência.`,
+      );
+      await this.loadItems();
+    } catch {
+      if (this.activeAccountId() === accountId) {
+        this.showFeedback(
+          $localize`:@@videos.inbox.triage.restore-error:Não foi possível restaurar as decisões.`,
+        );
+      }
     }
-    if (this.activeAccountId() !== accountId) return;
-    this.items.update((prev) => prev.filter((item) => item.id !== id));
-    this.showFeedback($localize`:@@videos.inbox.feedback.deleted:Link removido da caixa.`);
   }
 
-  protected async copyLink(item: VideoInboxItem): Promise<void> {
+  protected handleShortcut(event: KeyboardEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      target?.closest(
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]',
+      )
+    )
+      return;
+    const item = this.activeItem();
+    if (!this.activeAccountId() || this.loading() || !item) return;
+    const key = event.key.toLowerCase();
+    const decision = DECISION_KEYS[key];
+    if (decision || key === 'v' || key === 'x') {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (decision) void this.decide(item.id, decision);
+      else void this.toggleUse(item.id, key === 'v' ? 'video' : 'text');
+    } else if (key === 'j' || key === 'k') {
+      event.preventDefault();
+      const items = this.visibleItems();
+      const index = items.indexOf(item) + (key === 'j' ? 1 : -1);
+      this.cards()[index]?.nativeElement.focus();
+    }
+  }
+
+  private async saveTriage(
+    id: string,
+    update: (triage: VideoTriage) => Partial<VideoTriage>,
+  ): Promise<void> {
+    const accountId = this.activeAccountId();
+    if (!accountId) return;
+    try {
+      const updated = await this.inboxService.updateTriage(id, update);
+      if (updated && this.activeAccountId() === accountId) {
+        this.items.update((items) => items.map((item) => (item.id === id ? updated : item)));
+      }
+    } catch {
+      if (this.activeAccountId() !== accountId) return;
+      this.showFeedback(
+        $localize`:@@videos.inbox.triage.save-error:Não foi possível salvar a decisão.`,
+      );
+    }
+  }
+
+  protected async copyLink(item: TriagedVideoInboxItem): Promise<void> {
     const accountId = this.activeAccountId();
     if (!accountId || !isHttpUrl(item.canonical_url)) return;
     try {
@@ -305,11 +494,11 @@ export class VideoInboxPage implements OnInit {
     return platformLabel(platform);
   }
 
-  protected getStatusLabel(status: VideoInboxItem['status']): string {
+  protected getStatusLabel(status: TriagedVideoInboxItem['status']): string {
     return statusLabel(status);
   }
 
-  protected getViaLabel(via: VideoInboxItem['captured_via']): string {
+  protected getViaLabel(via: TriagedVideoInboxItem['captured_via']): string {
     return viaLabel(via);
   }
 
@@ -319,10 +508,6 @@ export class VideoInboxPage implements OnInit {
 
   protected getCopyAriaLabel(url: string): string {
     return $localize`:@@videos.inbox.action.copy-aria:Copiar link de ${url}`;
-  }
-
-  protected getDeleteAriaLabel(url: string): string {
-    return $localize`:@@videos.inbox.action.delete-aria:Excluir link de ${url}`;
   }
 
   protected formatCapturedDate(iso: string): string {
