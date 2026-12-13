@@ -1,4 +1,4 @@
-import { Component, computed, inject, output, signal } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { hiddenInfo } from '../data/tv-hidden';
 import { tvHardware, tvShortName } from '../data/tv-name';
@@ -13,6 +13,8 @@ import { TvStatus, TvStore } from '../data/tv-store';
 import { availableTv, TvLinkState, TvSummary } from '../data/tv-types';
 import { StatusDot } from './status-dot';
 import { TvIcon } from './tv-icon';
+
+type FocusTarget = { type: 'tv'; id: string } | { type: 'hidden-toggle' } | { type: 'connect' };
 
 const LINK_STATUS: Record<TvLinkState, TvStatus> = {
   pc_offline: 'pc-off',
@@ -40,6 +42,7 @@ const LINK_STATUS: Record<TvLinkState, TvStatus> = {
 })
 export class TvSwitcher {
   private readonly store = inject(TvStore);
+  private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly currentId = computed(() => this.store.selectedTv()?.id ?? null);
   protected readonly tvs = computed(() =>
     (this.store.tvs() ?? []).filter((tv) => availableTv(tv) || tv.id === this.currentId()),
@@ -52,11 +55,55 @@ export class TvSwitcher {
   protected readonly hardware = tvHardware;
   protected readonly hiddenInfo = hiddenInfo;
 
+  /** Rastreia qual elemento tinha foco antes da atualização da lista. */
+  private readonly lastFocused = signal<FocusTarget | null>(null);
+
   /** A pessoa escolheu uma TV (a página troca e fecha a folha). */
   readonly pick = output<string>();
 
   constructor() {
     void this.store.refreshTvs();
+
+    // Restaura o foco após a lista de TVs (disponíveis ou ocultas) ser atualizada.
+    effect(() => {
+      this.tvs();
+      this.hidden();
+      this.hiddenOpen();
+      queueMicrotask(() => this.restoreFocus());
+    });
+  }
+
+  /** Captura o alvo de foco quando um elemento recebe foco. */
+  protected onFocus(target: FocusTarget): void {
+    this.lastFocused.set(target);
+  }
+
+  /** Restaura o foco para o elemento previamente focado, se ainda existir. */
+  private restoreFocus(): void {
+    const target = this.lastFocused();
+    if (!target) return;
+
+    const root: HTMLElement = this.elementRef.nativeElement;
+    // Só age quando o foco se perdeu (o elemento focado saiu da tela).
+    const active = document.activeElement;
+    if (active && active !== document.body && root.contains(active)) return;
+    let element: HTMLElement | null = null;
+
+    switch (target.type) {
+      case 'tv':
+        // Procura o botão da TV na lista principal ou na lista oculta
+        element = root.querySelector(`button.ui-row[data-tv-id="${target.id}"]`);
+        break;
+      case 'hidden-toggle':
+        element = root.querySelector('button.hid-toggle');
+        break;
+      case 'connect':
+        element = root.querySelector('a.ui-btn.add');
+        break;
+    }
+
+    // A seção sumiu (por exemplo, a última TV oculta voltou): vai para um controle que ficou.
+    (element ?? root.querySelector<HTMLElement>('a.ui-btn.add'))?.focus();
   }
 
   protected label(tv: TvSummary): string {

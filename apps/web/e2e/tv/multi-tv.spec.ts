@@ -212,7 +212,20 @@ test.describe('duas TVs', () => {
   test('a TV indisponível fica em "Ocultas", com o motivo, e dá para escolhê-la', async ({
     page,
   }, info) => {
-    serve([CASA, { ...RAPHAEL, online: false }]);
+    const raphaelOffline = {
+      ...RAPHAEL,
+      online: false,
+      state: {
+        ...RAPHAEL.state!,
+        power: 'off',
+        volume: null,
+        connection: 'offline',
+        agentOnline: false,
+        offlineSince: '2026-10-19T14:02:00Z',
+        updatedAt: '2026-10-19T14:02:00Z',
+      },
+    };
+    serve([CASA, raphaelOffline]);
     await openTv(page, 'Casa');
     await switcherButton(page).click();
     const dialog = switchDialog(page);
@@ -235,6 +248,8 @@ test.describe('duas TVs', () => {
     await hidden.click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('heading', { level: 1, name: 'Raphael' })).toBeVisible();
+    // O controle deve mostrar o estado indisponível da TV escolhida
+    await expect(page.getByRole('heading', { level: 2, name: 'PC Desligado' })).toBeVisible();
   });
 
   test('a TV em uso continua na lista mesmo desligada', async ({ page }) => {
