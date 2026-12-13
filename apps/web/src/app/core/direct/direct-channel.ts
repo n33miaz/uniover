@@ -14,6 +14,7 @@ import { Subject, firstValueFrom } from 'rxjs';
 import { problemOf } from '../auth/api-problem';
 import { APP_CONFIG } from '../config/app-config';
 import { PcAvailability } from '../modules/pc-availability';
+import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { SessionState } from '../session/session-state';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
 import { DirectUsage } from './direct-usage';
@@ -551,6 +552,8 @@ export class DirectChannel {
       });
     });
     inject(DestroyRef).onDestroy(() => this.destroy());
+    // Comando em voo ou algo segurado no PC (botão, tecla): uma recarga o cortaria no meio.
+    registerUnsavedWork(() => this.pending.size > 0 || this.busyProbe?.() === true, 'live');
   }
 
   /**

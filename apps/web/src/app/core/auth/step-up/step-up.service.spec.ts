@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { ApiProblem } from '../api-problem';
 import { AuthApi } from '../auth-api';
 import { AuthService } from '../auth.service';
+import { UnsavedWork } from '../../pwa/unsaved-work';
 import { StepUpService } from './step-up.service';
 
 const OPTIONS = { challengeId: 'c-1', options: { challenge: 'AQID', rpId: 'localhost' } };
@@ -364,5 +365,15 @@ describe('StepUpService', () => {
     await vi.waitFor(() => expect(service().action()).toBe('devices.pair-approve'));
     service().cancel();
     await expect(second).resolves.toBe(false);
+  });
+
+  it('holds automatic reloads while the confirmation dialog is open', async () => {
+    const unsaved = TestBed.inject(UnsavedWork);
+    expect(unsaved.reasons()).not.toContain('secret');
+    const result = open();
+    await vi.waitFor(() => expect(unsaved.reasons()).toContain('secret'));
+    service().cancel();
+    await result;
+    expect(unsaved.reasons()).not.toContain('secret');
   });
 });

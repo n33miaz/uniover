@@ -7,6 +7,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { UnsavedWork } from '../../pwa/unsaved-work';
 import { closeDialog, leaveDialog } from '../../../shared/ui/dialog-motion';
 import { ApiProblem, problemOf } from '../api-problem';
 import { AuthApi, WebAuthnChallenge } from '../auth-api';
@@ -64,9 +65,15 @@ export class StepUpService {
   readonly action = signal<string | null>(null);
 
   private pending: Pending | null = null;
+  private readonly unsaved = inject(UnsavedWork);
   private registrationAttempt = 0;
   /** Só existe enquanto um diálogo ainda está saindo da tela; o pedido seguinte espera o fim para abrir o dele. */
   private leaving: Promise<void> | null = null;
+
+  constructor() {
+    // Um diálogo de confirmação aberto (passkey) não é recarregado nem trocado por baixo da pessoa (serviço da raiz: vive com o app).
+    this.unsaved.register(() => this.pending !== null, 'secret');
+  }
 
   confirm(action: string): Promise<boolean> {
     if (this.pending) {

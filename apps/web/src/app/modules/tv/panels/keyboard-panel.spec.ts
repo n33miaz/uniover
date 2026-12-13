@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { TvFailure } from '../data/tv-errors';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore } from '../tv-test-kit';
@@ -246,5 +247,15 @@ describe('KeyboardPanel', () => {
     expect(input().getAttribute('spellcheck')).toBe('false');
     // `maxlength` contaria unidades UTF-16 e travaria emoji no meio do limite de 200 caracteres.
     expect(input().hasAttribute('maxlength')).toBe(false);
+  });
+
+  it('holds automatic reloads while typed text sits in the buffer, and lets go once it is cleared', async () => {
+    const unsaved = TestBed.inject(UnsavedWork);
+    expect(unsaved.reasons()).not.toContain('live');
+    await type('oi');
+    expect(unsaved.reasons()).toContain('live');
+    expect(unsaved.needsConfirmation()).toBe(false);
+    await type('');
+    expect(unsaved.reasons()).not.toContain('live');
   });
 });

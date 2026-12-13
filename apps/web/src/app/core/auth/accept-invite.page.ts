@@ -11,6 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { skip } from 'rxjs';
+import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { ApiProblem } from './api-problem';
 import { AuthField } from './auth-field';
 import { AuthGlyph, AuthGlyphName } from './auth-glyph';
@@ -216,6 +217,8 @@ export class AcceptInvitePage {
   private continued = false;
 
   constructor() {
+    // O segredo do convite só existe nesta memória (saiu do endereço): recarregar ou sair da tela o perde.
+    registerUnsavedWork(() => this.#secret !== null, 'secret');
     const fragment = this.route.snapshot.fragment;
     this.view.set(fragment ? 'form' : 'missing');
     if (fragment) this.readFragment(fragment);

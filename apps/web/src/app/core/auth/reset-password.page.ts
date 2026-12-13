@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { ApiProblem } from './api-problem';
 import { AuthApi } from './auth-api';
 import { AuthField } from './auth-field';
@@ -83,6 +84,8 @@ export class ResetPasswordPage {
   );
 
   constructor() {
+    // O segredo do link só existe nesta memória (saiu do endereço): recarregar ou sair da tela o perde.
+    registerUnsavedWork(() => this.#token !== null, 'secret');
     const win = this.doc.defaultView;
     const hash = win?.location.hash.replace(/^#/, '') ?? '';
     const token = new URLSearchParams(hash).get('token');
