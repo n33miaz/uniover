@@ -101,7 +101,7 @@ class Settings(BaseSettings):
     # pois a tarefa roda sem janela). Vazio: só o terminal.
     log_file: str | None = None
     # TV. O IP não é garantidamente fixo, por isso vem de configuração.
-    tv_kind: Literal["android", "samsung"] = "android"
+    tv_kind: Literal["android", "samsung", "roku"] = "android"
     tv_host: str | None = None
     # Identificador estável da TV (Samsung: `duid` ou MAC Wi-Fi; Android: MAC). Serve para
     # reencontrá-la na rede se o IP mudar; o `tv-find` grava.
