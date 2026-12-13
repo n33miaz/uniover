@@ -30,6 +30,9 @@ ROKU_PORT = 8060
 ROKU_TIMEOUT_SECONDS = 3.0
 # Só repete quando a conexão nem abriu: depois do envio, repetir apertaria a tecla duas vezes.
 ROKU_CONNECT_RETRIES = 1
+# Parte do prazo para abrir a conexão: menor que o prazo total, um aperto de mão travado acaba
+# em `ConnectTimeout` (nada enviado) antes do prazo total, que significaria "pode ter chegado".
+ROKU_CONNECT_SHARE = 0.5
 ROKU_MAX_BYTES = 256 * 1024
 ROKU_APP_PREFIX = "roku.app.id"
 ROKU_BLOCKED_MODES = frozenset({"limited", "disabled"})
@@ -65,17 +68,19 @@ def parse_xml(body: bytes, root: str) -> ET.Element | None:
     try:
         guard.Parse(body, True)
         element = ET.fromstring(body)  # noqa: S314 - sem DTD, conferido pelo expat acima
-    except ET.ParseError, expat.ExpatError:
+    except ET.ParseError, expat.ExpatError, ValueError:
+        # ValueError: o expat não lê codificações multibyte declaradas (Shift_JIS, UTF-16-LE).
         return None
     return element if element.tag == root else None
 
 
-async def roku_call(
+async def roku_call(  # noqa: PLR0913 - cada ajuste é injetável e tem padrão
     url: str,
     method: str = "GET",
     *,
     timeout_seconds: float = ROKU_TIMEOUT_SECONDS,
     connect_retries: int = ROKU_CONNECT_RETRIES,
+    connect_share: float = ROKU_CONNECT_SHARE,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> tuple[int, bytes]:
     """Um pedido ao ECP com prazo total e corpo limitado; `TvUnreachable` se não respondeu.
@@ -83,10 +88,11 @@ async def roku_call(
     Falha de um POST depois de conectar vira `TvSendUncertain`: a tecla pode ter chegado.
     """
     verify = True if transport is not None else await ssl_contexts.verified()
+    limits = httpx.Timeout(timeout_seconds, connect=timeout_seconds * connect_share)
     for attempt in range(connect_retries + 1):
         try:
             async with asyncio.timeout(timeout_seconds):
-                return await _fetch(url, method, timeout_seconds, transport, verify)
+                return await _fetch(url, method, limits, transport, verify)
         except httpx.ConnectError:
             if attempt == connect_retries:
                 break
@@ -101,12 +107,12 @@ async def roku_call(
 async def _fetch(
     url: str,
     method: str,
-    timeout_seconds: float,
+    limits: httpx.Timeout,
     transport: httpx.AsyncBaseTransport | None,
     verify: ssl.SSLContext | bool,
 ) -> tuple[int, bytes]:
     async with (
-        httpx.AsyncClient(transport=transport, timeout=timeout_seconds, verify=verify) as client,
+        httpx.AsyncClient(transport=transport, timeout=limits, verify=verify) as client,
         client.stream(method, url, headers={"Accept-Encoding": "identity"}) as response,
     ):
         if response.headers.get("Content-Encoding", "identity").casefold() != "identity":
@@ -193,9 +199,16 @@ class RokuDriver:
         self.hardware = ("Roku", info.get("model-name") or None)
         identity = roku_identity(info)
         if identity is not None and self._on_identity is not None:
-            self._on_identity(identity)
+            try:
+                self._on_identity(identity)
+            except Exception:
+                _log.exception("falha ao registrar a identidade do Roku")
         self._connected = True
-        root = parse_xml(await self._get("/query/active-app"), "active-app")
+        try:  # o app aberto é um extra: sem ele o controle segue funcionando
+            status, body = await self._http(self._base + "/query/active-app")
+        except TvUnreachable:
+            return
+        root = parse_xml(body, "active-app") if status == httpx.codes.OK else None
         app = root.find("app") if root is not None else None
         app_id = app.get("id") if app is not None else None
         for callback in self._app if app_id else ():
@@ -213,7 +226,9 @@ class RokuDriver:
         name = ROKU_KEYS.get(key)
         if key == "POWER":
             # Interruptor: o modo do próprio Roku diz para que lado ir (pelo HDMI-CEC).
-            info = await fetch_roku_info(self._host, port=self._port, call=self._http) or {}
+            info = await fetch_roku_info(self._host, port=self._port, call=self._http)
+            if info is None:  # sem saber o modo, um palpite poderia ligar o que se quis desligar
+                raise TvUnreachable("o Roku não informou o modo de energia")
             name = "PowerOff" if info.get("power-mode") == "PowerOn" else "PowerOn"
         if name is None:
             raise TvSessionError(UNSUPPORTED, f"o Roku não tem a tecla {key}")
@@ -271,6 +286,7 @@ class RokuDriver:
     async def _post(self, path: str, *, best_effort: bool = False) -> None:
         status, _ = await self._call("POST", path)
         if status == httpx.codes.FORBIDDEN:
+            self._connected = False  # o acesso mudou: a próxima conexão relê o modo
             raise TvNotPaired(ROKU_BLOCKED_MESSAGE)
         if httpx.codes.is_success(status):
             return
