@@ -7,7 +7,7 @@ namespace UniOver.Modules.Devices.Contracts.Agents;
 /// informação do administrador (manutenção remota): nunca sai nos eventos de presença, só na lista dos agentes dele.
 /// </summary>
 /// <param name="Os">Sistema do PC, texto curto (por exemplo <c>Windows 11 (10.0.26200)</c>).</param>
-/// <param name="TvKind"><c>android</c> ou <c>samsung</c>.</param>
+/// <param name="TvKind"><c>android</c>, <c>samsung</c> ou <c>roku</c>.</param>
 /// <param name="TvHost">Endereço da TV na rede do PC.</param>
 /// <param name="PcMouse">Os ajustes do mouse do Windows (<c>pcMouse</c>, só lidos pelo agente): só em memória, para o controle do PC.</param>
 /// <param name="BootedAt">

@@ -460,6 +460,29 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task List_ReportsRokuKind_WhenTheAgentDeclaresIt()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        using var authenticator = await ConfirmedOwnerAsync(app);
+        await BindDefaultAsync(app);
+        var rokuAgent = await app.PairAsync("PC Casa Nova");
+        var rokuTvId = await CreateTvAsync(app, rokuAgent.Slug, "TV Casa Nova");
+
+        await using var connection = await app.ConnectAsync(rokuAgent);
+        await connection.SendHelloAsync("2.0.0", "tv.remote", "tv.kind.roku", "tv.key.INFO");
+        await TvApp.WaitUntilAsync(
+            () => app.Presence.Get(rokuAgent.Slug)?.Capabilities.Contains("tv.kind.roku", StringComparer.Ordinal) == true,
+            "capacidades Roku do agente");
+
+        using var response = await app.GetAsync("/api/v1/tv/tvs");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var roku = (await TvApp.JsonAsync(response)).GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("id").GetGuid() == rokuTvId);
+        roku.GetProperty("kind").GetString().Should().Be("roku");
+        roku.GetProperty("online").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
     public async Task List_SeparatesMembersFromLegacyAccounts_AndIncludesTheConnectedAgentsKind()
     {
         await using var app = await TvApp.StartAsync(postgres);
