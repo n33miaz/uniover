@@ -1,9 +1,9 @@
-"""O que o ícone da bandeja mostra: estado, selo de atenção, texto e menu. Lógica pura, sem Windows.
+"""O que o ícone da bandeja mostra: a cor, o recorte de "atualizando", texto e menu. Lógica pura.
 
-A cor do selo diz como o agente está (conectado, reconectando, com erro, atualizando); o aviso de
-atenção é independente da cor e só aparece quando algo pede olhar (hoje, uma atualização que
-falhou). Assim um agente conectado que não conseguiu se atualizar continua verde, mas com o selo.
-Enquanto um aparelho vê a tela do PC, o estado "vendo" passa à frente de todos os outros.
+O ícone só tem duas cores: verde (conectado, ou alguém vendo a tela) e vermelho (reconectando ou sem
+conexão). Enquanto o agente se atualiza, o selo verde ganha um recorte circular no canto inferior
+esquerdo com duas setas que giram. A falha de atualização não desenha nada no ícone: ela aparece na
+legenda e no balão. O estado "vendo" passa à frente dos outros na legenda e no menu.
 """
 
 from dataclasses import dataclass
@@ -36,6 +36,18 @@ BALLOON_FRESH_FOR: Final = timedelta(hours=24)
 # visualização, sem balão novo.
 VIEWING_RESUMES_WITHIN: Final = timedelta(seconds=30)
 TOOLTIP_LIMIT: Final = 120
+
+# Os `.ico` da bandeja: duas cores e, para "atualizando", as voltas das setas e a abertura.
+ICON_CONNECTED: Final = "connected.ico"
+ICON_ERROR: Final = "error.ico"
+# Estados em vermelho; os demais, em verde. "Reconectando" é vermelho porque o PC ainda não está
+# conectado (a legenda diz que é passageiro).
+RED_STATES: Final = frozenset({"reconnecting", "error"})
+SPIN_FRAMES: Final = 12
+FADE_FRAMES: Final = 3
+# O ritmo com que o anfitrião da bandeja troca de quadro (uma volta completa a cada 960 ms).
+SPIN_FRAME_MS: Final = 80
+FADE_FRAME_MS: Final = 60
 
 _STATE_TEXT: Final[dict[TrayState, str]] = {
     "connected": "conectado",
@@ -116,8 +128,30 @@ class TrayView:
 
     @property
     def icon_file(self) -> str:
-        """O `.ico` desta combinação (um por estado, com e sem o selo)."""
-        return f"{self.state}-attention.ico" if self.attention else f"{self.state}.ico"
+        """O `.ico` parado desta vista: vermelho, verde ou, atualizando, o 1º quadro da volta."""
+        if self.state == "updating":
+            return spin_files()[0]
+        return ICON_ERROR if self.state in RED_STATES else ICON_CONNECTED
+
+    @property
+    def spinning(self) -> bool:
+        """Verdadeiro quando o ícone anima (só enquanto atualiza)."""
+        return self.state == "updating"
+
+
+def spin_files() -> tuple[str, ...]:
+    """As voltas das setas, em ordem; o anfitrião repete até a atualização acabar."""
+    return tuple(f"updating-{step:02d}.ico" for step in range(SPIN_FRAMES))
+
+
+def fade_in_files() -> tuple[str, ...]:
+    """O recorte abrindo (do quase fechado ao aberto); ao acabar a atualização, toca-se ao contrário
+    e termina em `connected.ico`."""
+    return tuple(f"updating-fade-{step}.ico" for step in range(1, FADE_FRAMES + 1))
+
+
+def fade_out_files() -> tuple[str, ...]:
+    return (*reversed(fade_in_files()), ICON_CONNECTED)
 
 
 def _tv_text(inputs: TrayInputs) -> str:
@@ -196,7 +230,7 @@ def tooltip(
         text = _VIEWING_TITLE
     if state == "connected":
         text += f" - {_tv_text(inputs)}"
-    if attention and state != "viewing":  # não cabe na legenda do ícone; o selo já avisa
+    if attention and state != "viewing":  # o ícone não desenha o aviso: a legenda diz
         text += " - atenção: falha na atualização"
     return text[:TOOLTIP_LIMIT]
 

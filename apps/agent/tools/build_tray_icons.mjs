@@ -2,16 +2,20 @@
 // Os .ico são versionados: o agente instalado não depende de Node, e rodar este script de novo sem mexer nos SVGs não
 // altera nenhum arquivo. Uso: node apps/agent/tools/build_tray_icons.mjs [pasta-de-previas-png]
 //
-// Cada estado gera dois arquivos (`<estado>.ico` e `<estado>-attention.ico`, com o selo de atenção), e cada .ico leva
-// as oito resoluções que o Windows pede nas escalas de 100% a 400% (16, 20, 24, 32, 40, 48, 64 e 256 px). 16, 20 e 24
-// têm desenho próprio na grade do pixel (uma unidade do SVG é um pixel) e entram sem reamostrar; as demais saem do
-// desenho mestre de 64. O agente carrega o .ico no tamanho exato da bandeja, então nenhuma escala acontece depois.
+// Estados do ícone: `connected` (verde) e `error` (vermelho). Enquanto o agente se atualiza, o selo verde ganha um
+// recorte circular no canto inferior esquerdo (o fundo da barra aparece por ele) com duas setas que completam um
+// círculo e giram: `updating-00` a `updating-11` são as voltas (30 graus cada) e `updating-fade-1` a `-3` são o recorte
+// abrindo (o agente toca na ordem inversa para fechar). Cada .ico leva as oito resoluções que o Windows pede nas escalas
+// de 100% a 400% (16, 20, 24, 32, 40, 48, 64 e 256 px). 16, 20 e 24 têm desenho próprio na grade do pixel e entram sem
+// reamostrar; as demais saem do desenho mestre de 64. Os .ico são versionados: o agente instalado não depende de Node, e
+// rodar este script de novo sem mexer nos SVGs não altera nenhum arquivo.
+// Uso: node apps/agent/tools/build_tray_icons.mjs [pasta-de-previas-png]
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const require = createRequire(new URL('../../web/package.json', import.meta.url));
+const require = createRequire(process.env.UNIOVER_SHARP_FROM ?? new URL('../../web/package.json', import.meta.url));
 const sharp = require('sharp');
 
 const assets = fileURLToPath(new URL('../assets/tray/', import.meta.url));
@@ -22,23 +26,51 @@ const GRID = new Map([
   [24, 'tray-24.svg'],
 ]);
 const MASTER = 'tray-64.svg';
-// A cor com que os SVGs vêm desenhados (estado "conectado"); cada estado troca só o disco.
+// A cor com que os SVGs vêm desenhados (estado "conectado"); cada estado troca só o fundo.
 const BASE_DISC = '#1F8A4C';
-const STATES = {
-  connected: '#1F8A4C',
-  reconnecting: '#C26A00',
-  error: '#B71C1C',
-  updating: '#1F6FD1',
-  // Um aparelho está vendo a tela do PC.
-  viewing: '#7B2FBE',
-};
+const STATES = { connected: '#1F8A4C', error: '#B71C1C' };
+// O recorte e as setas, em unidades do desenho mestre de 64 (o mesmo lugar do antigo selo, espelhado para a esquerda).
+const CUTOUT = { x: 17, y: 47, radius: 12.5 };
+const ARROWS = { radius: 6.5, stroke: 3, sweep: 140, head: 5.6 };
+const SPIN_FRAMES = 12;
+// Quanto do recorte já está aberto em cada quadro de abertura (do mais fechado ao mais aberto).
+const FADE_STEPS = [0.3, 0.62, 0.86];
 
-const ATTENTION = /\s*<g id="attention">[\s\S]*?<\/g>\n?/;
+function polar(angle, radius) {
+  const rad = (angle * Math.PI) / 180;
+  return [CUTOUT.x + radius * Math.cos(rad), CUTOUT.y + radius * Math.sin(rad)];
+}
 
-function variant(svg, color, attention) {
-  let out = svg.replaceAll(BASE_DISC, color);
-  if (!attention) out = out.replace(ATTENTION, '\n');
-  return out;
+function arrow(start) {
+  const end = start + ARROWS.sweep;
+  const [x0, y0] = polar(start, ARROWS.radius);
+  const [x1, y1] = polar(end, ARROWS.radius);
+  // A ponta aponta na tangente do fim do arco (sentido horário).
+  const tip = polar(end + 28, ARROWS.radius);
+  const back = (side) => polar(end - 2, ARROWS.radius + side * ARROWS.head * 0.62);
+  const [bx0, by0] = back(-1);
+  const [bx1, by1] = back(1);
+  const f = (n) => n.toFixed(2);
+  return (
+    `<path d="M${f(x0)} ${f(y0)}A${ARROWS.radius} ${ARROWS.radius} 0 0 1 ${f(x1)} ${f(y1)}" fill="none" ` +
+    `stroke-width="${ARROWS.stroke}" stroke-linecap="round"/>` +
+    `<path d="M${f(tip[0])} ${f(tip[1])}L${f(bx0)} ${f(by0)}L${f(bx1)} ${f(by1)}Z" stroke="none"/>`
+  );
+}
+
+// O recorte (máscara de apagar) e as setas na cor do estado, já na escala `open` (0 a 1) e girando `angle` graus.
+function overlay(size, color, open, angle) {
+  const r = (CUTOUT.radius * open).toFixed(3);
+  const hole = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}"><circle cx="${CUTOUT.x}" cy="${CUTOUT.y}" r="${r}"/></svg>`;
+  const arrows =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}">` +
+    `<g fill="${color}" stroke="${color}" opacity="${open}" transform="translate(${CUTOUT.x} ${CUTOUT.y}) scale(${open}) ` +
+    `rotate(${angle}) translate(${-CUTOUT.x} ${-CUTOUT.y})">${arrow(0)}${arrow(180)}</g></svg>`;
+  return { hole, arrows };
+}
+
+function variant(svg, color) {
+  return svg.replaceAll(BASE_DISC, color);
 }
 
 async function frame(svg, size) {
@@ -80,17 +112,36 @@ for (const file of [MASTER, ...GRID.values()]) {
 const previews = process.argv[2];
 if (previews) await mkdir(previews, { recursive: true });
 
-for (const [state, color] of Object.entries(STATES)) {
-  for (const attention of [false, true]) {
-    const name = attention ? `${state}-attention` : state;
-    const frames = [];
-    for (const size of SIZES) {
-      const svg = variant(sources.get(GRID.get(size) ?? MASTER), color, attention);
-      const png = await frame(svg, size);
-      frames.push({ size, png });
-      if (previews) await writeFile(join(previews, `${name}-${size}.png`), png);
-    }
-    await writeFile(join(assets, `${name}.ico`), pack(frames));
-    console.log(`[tray] ${name}.ico`);
+async function render(name, color, size, { open = 0, angle = 0 } = {}) {
+  let png = await frame(variant(sources.get(GRID.get(size) ?? MASTER), color), size);
+  if (open > 0) {
+    const { hole, arrows } = overlay(size, color, open, angle);
+    const layer = (svg) => sharp(Buffer.from(svg), { density: 72 }).ensureAlpha().png().toBuffer();
+    png = await sharp(png)
+      .composite([
+        { input: await layer(hole), blend: 'dest-out' },
+        { input: await layer(arrows), blend: 'over' },
+      ])
+      .png({ compressionLevel: 9 })
+      .toBuffer();
   }
+  if (previews) await writeFile(join(previews, `${name}-${size}.png`), png);
+  return { size, png };
+}
+
+async function write(name, color, options) {
+  const frames = [];
+  for (const size of SIZES) frames.push(await render(name, color, size, options));
+  await writeFile(join(assets, `${name}.ico`), pack(frames));
+  console.log(`[tray] ${name}.ico`);
+}
+
+for (const [state, color] of Object.entries(STATES)) await write(state, color);
+// O recorte e as setas só existem sobre o verde: atualizar com o agente fora do ar não é um estado da bandeja.
+const pad = (n) => String(n).padStart(2, '0');
+for (let step = 0; step < SPIN_FRAMES; step++) {
+  await write(`updating-${pad(step)}`, STATES.connected, { open: 1, angle: (360 / SPIN_FRAMES) * step });
+}
+for (const [index, open] of FADE_STEPS.entries()) {
+  await write(`updating-fade-${index + 1}`, STATES.connected, { open, angle: 0 });
 }
