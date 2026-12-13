@@ -28,7 +28,7 @@ LIST_MAX: Final = 50
 @dataclass(frozen=True, slots=True)
 class FoundTv:
     id: str
-    kind: Literal["android", "samsung"]
+    kind: Literal["android", "samsung", "roku"]
     name: str | None
     controlled: bool
 

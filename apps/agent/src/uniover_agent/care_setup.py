@@ -36,9 +36,8 @@ from uniover_agent.adapters.self_care_checks import (
 )
 from uniover_agent.adapters.self_update import update_in_trial
 from uniover_agent.adapters.tv_discovery import (
-    ANDROID_REMOTE_PORT,
     REFUSAL_WAIT_SECONDS,
-    SAMSUNG_REST_PORT,
+    SERVICE_PORTS,
     PortState,
     tcp_probe,
 )
@@ -115,7 +114,7 @@ def build_checks(  # noqa: PLR0913 - cada argumento é uma peça que a montagem 
         checks.append(api_check(lambda: reachable_api(api_url)))
     if settings.tv_host:
         host = settings.tv_host
-        port = SAMSUNG_REST_PORT if settings.tv_kind == "samsung" else ANDROID_REMOTE_PORT
+        port = SERVICE_PORTS[settings.tv_kind]
 
         async def tv_reachable() -> bool:
             return await tcp_probe(host, port, wait=REFUSAL_WAIT_SECONDS) is PortState.OPEN

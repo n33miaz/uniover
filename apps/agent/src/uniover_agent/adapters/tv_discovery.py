@@ -1,4 +1,4 @@
-"""Descoberta de TV na rede local: Samsung (REST na porta 8001) e Android TV (porta 6466).
+"""Descoberta de TV na rede local: Samsung (8001), Android TV (6466) e Roku (ECP na 8060).
 
 A varredura cobre a rede de **cada** placa real e ligada do PC (no máximo um /24 cada), e não só a
 da rota padrão: com o cabo na rede da TV (sem internet) e o Wi-Fi no ponto de acesso do celular (com
@@ -32,6 +32,7 @@ from uniover_agent.adapters import local_networks
 from uniover_agent.adapters.arp import arp_mac
 from uniover_agent.adapters.local_networks import MAX_SWEEP_NETWORKS, local_ipv4
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
+from uniover_agent.adapters.tv_roku import ROKU_PORT, fetch_roku_info, roku_identity
 from uniover_agent.core.tv.locator import TvIdentity, normalize_mac
 
 _log = logging.getLogger(__name__)
@@ -54,7 +55,13 @@ MDNS_CANCEL_GRACE_SECONDS = 1.0
 
 _MAC = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])")
 
-TvKindName = Literal["android", "samsung"]
+TvKindName = Literal["android", "samsung", "roku"]
+# A porta que prova o serviço de cada tipo (presença, reencontro e o exame do agente).
+SERVICE_PORTS: dict[TvKindName, int] = {
+    "android": ANDROID_REMOTE_PORT,
+    "samsung": SAMSUNG_REST_PORT,
+    "roku": ROKU_PORT,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +88,7 @@ Connect = Callable[[str, int], Awaitable[bool]]
 FetchJson = Callable[[str], Awaitable[dict[str, Any] | None]]
 ArpLookup = Callable[[str], Awaitable[str | None]]
 MdnsDiscovery = Callable[[float], Coroutine[Any, Any, list[DiscoveredTv]]]
+FetchRoku = Callable[[str], Awaitable[dict[str, str] | None]]
 
 
 async def discover_android_tvs(listen_seconds: float = MDNS_TIMEOUT_SECONDS) -> list[DiscoveredTv]:
@@ -377,12 +385,23 @@ async def _identify(
     return None
 
 
+def roku_found(host: str, info: dict[str, str] | None) -> DiscoveredTv | None:
+    """O Roku pelo `device-info`; recusando a rede (sem série) ainda aparece, para o `tv-pair`
+    explicar o ajuste."""
+    if info is None:
+        return None
+    identity = roku_identity(info)
+    name = info.get("user-device-name") or info.get("friendly-model-name")
+    return DiscoveredTv(host, "roku", identity.ids if identity else (), name or None)
+
+
 async def scan_hosts(  # noqa: PLR0913 - injeções dos testes, todas só por nome
     hosts: Iterable[str],
     *,
     connect: Connect = tcp_open,
     fetch_json: FetchJson = http_json,
     lookup_mac: ArpLookup = arp_mac,
+    fetch_roku: FetchRoku = fetch_roku_info,
     concurrency: int = CONCURRENCY,
     deadline: float = SCAN_DEADLINE_SECONDS,
 ) -> list[DiscoveredTv]:
@@ -393,12 +412,14 @@ async def scan_hosts(  # noqa: PLR0913 - injeções dos testes, todas só por no
 
     async def inspect(host: str) -> None:
         async with limit:
-            samsung_open, android_open = await asyncio.gather(
-                connect(host, SAMSUNG_REST_PORT), connect(host, ANDROID_REMOTE_PORT)
+            samsung_open, android_open, roku_open = await asyncio.gather(
+                connect(host, SAMSUNG_REST_PORT),
+                connect(host, ANDROID_REMOTE_PORT),
+                connect(host, ROKU_PORT),
             )
-        if not (samsung_open or android_open):
-            return
         tv = await _identify(host, samsung_open, android_open, fetch_json, lookup_mac)
+        if tv is None and roku_open:
+            tv = roku_found(host, await fetch_roku(host))
         if tv is not None:
             found.append(tv)
 

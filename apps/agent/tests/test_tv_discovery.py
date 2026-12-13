@@ -175,8 +175,8 @@ async def test_find_tvs_scans_the_other_253_hosts_and_filters_by_kind() -> None:
 
     assert [tv.kind for tv in await search(None)] == ["samsung", "android"]
     assert [tv.host for tv in await search("android")] == ["10.1.2.21"]
-    # 253 endereços x 2 portas por varredura (o do próprio PC fica de fora).
-    assert network.connects == 2 * 2 * 253
+    # 253 endereços x 3 portas (Samsung, Android TV e Roku) por varredura (o do PC fica de fora).
+    assert network.connects == 2 * 3 * 253
 
 
 async def test_find_tvs_without_a_route_finds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
