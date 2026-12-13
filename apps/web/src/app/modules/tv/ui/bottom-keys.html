@@ -70,6 +70,8 @@
     i18n-aria-label="@@tv.volume.label"
     [style.--level]="volumePercent() / 100"
   >
+    <span class="hl more" aria-hidden="true"></span>
+    <span class="hl less" aria-hidden="true"></span>
     @for (part of pillParts(); track part) {
       @switch (part) {
         @case ('more') {
@@ -137,6 +139,8 @@
 
 <ng-template #channelPill>
   <div class="pill" role="group" aria-label="Canal" i18n-aria-label="@@tv.channel.label">
+    <span class="hl more" aria-hidden="true"></span>
+    <span class="hl less" aria-hidden="true"></span>
     @for (part of pillParts(); track part) {
       @switch (part) {
         @case ('more') {

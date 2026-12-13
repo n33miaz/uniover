@@ -37,10 +37,16 @@
 .num {
   font-size: clamp(1.3rem, 3.6dvh, 1.8rem);
 }
-.num.pressed,
-.source.pressed {
+/* A tecla tocada: a borda acompanha a luz de toque comum às teclas da TV (`styles.css`, "Luz de toque"). */
+.num:is(.pressed, .lit),
+.source:is(.pressed, .lit) {
   border-color: var(--a-accent);
-  background: var(--a-accent-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .num,
+  .source {
+    transition: border-color var(--press-fade-ms, 900ms) var(--ease-out);
+  }
 }
 .num:disabled,
 .source:disabled {

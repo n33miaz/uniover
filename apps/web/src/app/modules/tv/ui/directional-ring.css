@@ -154,8 +154,71 @@
   top: calc(50% - 22px);
 }
 
-.seg.pressed {
+/*
+ * Toque numa seta: a cor cresce do centro do ícone da seta (não do triângulo inteiro de uma vez), fica alguns instantes
+ * (`lit`) e esmaece devagar (`--press-fade-ms`). Fica por baixo do ícone, recortada pelo setor.
+ */
+.seg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: var(--a-accent-soft);
+  opacity: 0;
+  pointer-events: none;
+}
+.seg.up::before {
+  transform-origin: 50% calc(9% + 22px);
+}
+.seg.down::before {
+  transform-origin: 50% calc(91% - 22px);
+}
+.seg.left::before {
+  transform-origin: calc(9% + 22px) 50%;
+}
+.seg.right::before {
+  transform-origin: calc(91% - 22px) 50%;
+}
+.seg:is(.pressed, .lit)::before {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .seg::before {
+    transform: scale(0.12);
+    transition:
+      opacity var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0s linear var(--press-fade-ms, 900ms);
+  }
+  .seg:is(.pressed, .lit)::before {
+    transform: none;
+    transition:
+      opacity 140ms ease-out,
+      transform 320ms var(--ease-out);
+  }
+  /* Ao passar o mouse a seta chega um pouco para o lado dela e o círculo do ícone se acende, devagar e sem rebote. */
+  .glyph {
+    transition:
+      translate 240ms var(--ease-out),
+      background-color 240ms ease-out;
+  }
+}
+@media (hover: hover) {
+  .seg:not(:disabled):hover .glyph {
+    background: color-mix(in srgb, var(--a-accent) 12%, transparent);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .seg.up:not(:disabled):hover .glyph {
+    translate: 0 -2px;
+  }
+  .seg.down:not(:disabled):hover .glyph {
+    translate: 0 2px;
+  }
+  .seg.left:not(:disabled):hover .glyph {
+    translate: -2px 0;
+  }
+  .seg.right:not(:disabled):hover .glyph {
+    translate: 2px 0;
+  }
 }
 
 /* O contorno padrão seria cortado pelo recorte; o foco aparece no ícone do setor. */
@@ -195,8 +258,8 @@
   -webkit-touch-callout: none;
 }
 
-.ok.pressed {
-  filter: brightness(0.85);
+.ok:is(.pressed, .lit) {
+  filter: brightness(0.86);
 }
 
 .ok:disabled {
@@ -208,9 +271,12 @@
 /* O OK afunda um pouco ao toque; quem pediu menos movimento só vê a cor mudar. */
 @media (prefers-reduced-motion: no-preference) {
   .ok {
-    transition: transform 90ms ease-out;
+    transition:
+      transform 180ms var(--ease-out),
+      filter var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1);
   }
   .ok.pressed {
     transform: scale(0.95);
+    transition-duration: 180ms, 140ms;
   }
 }

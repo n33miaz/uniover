@@ -76,7 +76,8 @@ const PATHS: Record<TvIconName, string> = {
   back: 'M9 14L4.5 9.5 9 5 M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3',
   'arrow-back': 'M19 12H5 M11 6l-6 6 6 6',
   // A casa: telhado com cantos arredondados, corpo e a porta.
-  home: 'M3.8 11.2L12 3.9l8.2 7.3 M5.8 9.6v8.9A1.5 1.5 0 0 0 7.3 20h9.4a1.5 1.5 0 0 0 1.5-1.5V9.6 M10 20v-4.4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V20',
+  // A casa do Início da TV: um contorno só (telhado, paredes e a porta de cantos redondos), sem traço solto.
+  home: 'M4 10.5L12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-5a1.5 1.5 0 0 0-1.5-1.5h-3A1.5 1.5 0 0 0 9 15.5v5H5.5A1.5 1.5 0 0 1 4 19z',
   menu: 'M4 6.5h16 M4 12h16 M4 17.5h16',
   mute: `${SPEAKER} M16 9.5l4.5 5 M20.5 9.5l-4.5 5`,
   'play-pause': 'M4 5l8 7-8 7z M15 5v14 M20 5v14',

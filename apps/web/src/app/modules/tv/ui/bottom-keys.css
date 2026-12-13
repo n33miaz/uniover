@@ -18,27 +18,40 @@ button:disabled,
 }
 
 /*
- * Resposta imediata ao toque, a mesma em todas as teclas: afunda um pouco, o fundo e a borda tomam a cor da paleta. Na
- * pílula a borda é a da própria pílula e quem afunda é o ícone: a metade tocada é um retângulo recortado, que encolhido
- * deixava um vão em volta. Quem pediu menos movimento só vê a cor.
+ * Resposta ao toque: a cor que cresce do centro da tecla, fica alguns instantes e esmaece é comum às teclas da TV
+ * (`styles.css`, "Luz de toque"). Na pílula a borda é a da própria pílula e quem afunda é o ícone: a metade tocada é um
+ * retângulo recortado, que encolhido deixava um vão em volta. Na pílula a cor é translúcida (o enchimento do volume
+ * continua visível); no mudo ativo, que já é cheio, ela não aparece.
  */
+.pill-btn::after {
+  background: color-mix(in srgb, var(--a-accent) 22%, transparent);
+}
+.aux.active::after {
+  display: none;
+}
 @media (prefers-reduced-motion: no-preference) {
   .round,
   .pill-btn {
     transition:
-      transform 90ms ease-out,
-      background-color 120ms ease-out,
-      border-color 120ms ease-out;
+      transform 160ms var(--ease-out),
+      border-color var(--press-fade-ms, 900ms) var(--ease-out),
+      color 200ms ease-out;
+  }
+  .round:is(:hover, .pressed, .lit) {
+    transition-duration: 160ms, 200ms, 200ms;
   }
   /* Na pílula só a borda acompanha o toque: o fundo dela troca na hora com o tema, sem esmaecer por baixo do texto. */
   .pill {
-    transition: border-color 120ms ease-out;
+    transition: border-color var(--press-fade-ms, 900ms) var(--ease-out);
+  }
+  .pill:is(:hover, :has(.pill-btn.pressed), :has(.pill-btn.lit)) {
+    transition-duration: 200ms;
   }
   .pill-btn app-tv-icon {
-    transition: transform 90ms ease-out;
+    transition: scale 200ms var(--ease-out);
   }
   .pill-btn.pressed app-tv-icon {
-    transform: scale(0.93);
+    scale: 0.93;
   }
   /* Retorno de volume sem leitura, número novo do volume e troca dos ícones de reprodução. */
   .level strong.nudge {
@@ -63,11 +76,11 @@ button:disabled,
   .aux,
   .aux .state {
     transition:
-      transform 110ms var(--ease-out),
-      opacity 150ms ease-out,
-      background-color 160ms ease-out,
-      border-color 160ms ease-out,
-      color 160ms ease-out;
+      transform 180ms var(--ease-out),
+      opacity 200ms ease-out,
+      background-color 200ms ease-out,
+      border-color 200ms ease-out,
+      color 200ms ease-out;
   }
 }
 /*
@@ -89,7 +102,8 @@ button:disabled,
   .pill-btn:not(:disabled):hover {
     color: var(--a-accent-ink);
   }
-  .bottom .pill-btn:not(:disabled):hover::before {
+  .pill:has(:is([data-fx='plus'], [data-fx='up']):not(:disabled):hover) .hl.more,
+  .pill:has(:is([data-fx='minus'], [data-fx='down']):not(:disabled):hover) .hl.less {
     opacity: 1;
     transform: none;
   }
@@ -121,14 +135,9 @@ button:disabled,
   border: 1px solid var(--a-line);
   background: var(--a-surface);
 }
-.pill-btn.pressed,
-.round.pressed,
-.pill:has(.pill-btn.pressed) {
+.round:is(.pressed, .lit),
+.pill:has(.pill-btn:is(.pressed, .lit)) {
   border-color: var(--a-accent);
-}
-.pill-btn.pressed,
-.round.pressed {
-  background: var(--a-accent-soft);
 }
 
 .bottom {
@@ -167,8 +176,9 @@ button:disabled,
   font-size: 1.15rem;
 }
 .aux.pressed {
-  transform: scale(0.92);
-  background: var(--a-accent-soft);
+  transform: scale(0.94);
+}
+.aux:is(.pressed, .lit) {
   border-color: var(--a-accent);
 }
 .aux.off {
@@ -231,7 +241,7 @@ button:disabled,
  * desenhos e do número (que continuam legíveis); sem linhas nem barra fina por dentro. Com o mudo o enchimento fica
  * cinza e o número riscado. Sem nível conhecido nada se enche.
  */
-.pill.volume {
+.pill {
   position: relative;
 }
 .pill.volume::before {
@@ -256,32 +266,39 @@ button:disabled,
   z-index: 1;
 }
 /*
- * Realce ao passar o mouse na pílula: cresce do meio dela para a ponta do botão (+ para cima, − para baixo; deitada, para
- * os lados), transparente perto do meio e mais forte na ponta.
+ * Realce ao passar o mouse na pílula: nasce no centro exato da pílula (o meio do nível) e cresce até a ponta do botão
+ * (+ para cima, − para baixo; deitada, para os lados), transparente no centro e mais forte na ponta. Cada metade é uma
+ * faixa da própria pílula (`.hl`), e não do botão, para começar no meio dela e não na borda do botão.
  */
-.pill-btn::before {
+.hl {
   --hl:
     transparent 0, color-mix(in srgb, var(--a-accent) 12%, transparent) 45%,
     color-mix(in srgb, var(--a-accent) 34%, transparent) 100%;
-  content: '';
   position: absolute;
-  inset: 0;
-  z-index: -1;
+  left: 0;
+  right: 0;
   opacity: 0;
+  pointer-events: none;
+}
+.hl.more {
+  top: 0;
+  bottom: 50%;
   transform: scaleY(0);
   transform-origin: 50% 100%;
   background: linear-gradient(to top, var(--hl));
-  pointer-events: none;
 }
-:is([data-fx='minus'], [data-fx='down']).pill-btn::before {
+.hl.less {
+  top: 50%;
+  bottom: 0;
+  transform: scaleY(0);
   transform-origin: 50% 0;
   background: linear-gradient(to bottom, var(--hl));
 }
 @media (prefers-reduced-motion: no-preference) {
-  .pill-btn::before {
+  .hl {
     transition:
-      transform 220ms var(--ease-out),
-      opacity 160ms ease-out;
+      transform 320ms var(--ease-out),
+      opacity 240ms ease-out;
   }
 }
 .pill.volume.muted .level strong {
@@ -448,13 +465,21 @@ button:disabled,
   width: calc(var(--level, 0) * 100%);
   height: auto;
 }
-/* Deitada, o + fica à direita e o − à esquerda: o realce cresce para os lados. */
-.bottom[data-pills='row'] .pill-btn::before {
+/* Deitada, o + fica à direita e o − à esquerda: o realce cresce do centro para os lados. */
+.bottom[data-pills='row'] .hl {
+  top: 0;
+  bottom: 0;
   transform: scaleX(0);
+}
+.bottom[data-pills='row'] .hl.more {
+  left: 50%;
+  right: 0;
   transform-origin: 0 50%;
   background: linear-gradient(to right, var(--hl));
 }
-.bottom[data-pills='row'] :is([data-fx='minus'], [data-fx='down']).pill-btn::before {
+.bottom[data-pills='row'] .hl.less {
+  left: 0;
+  right: 50%;
   transform-origin: 100% 50%;
   background: linear-gradient(to left, var(--hl));
 }
