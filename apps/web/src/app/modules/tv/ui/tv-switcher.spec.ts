@@ -306,6 +306,25 @@ describe('TvSwitcher', () => {
       expect(root.contains(document.activeElement)).toBe(true);
       expect(document.activeElement).not.toBe(document.body);
     });
+
+    it('moves focus off the toggle when the last hidden TV leaves while the exit animation holds it', async () => {
+      mount();
+      document.body.appendChild(root);
+      openHidden();
+      const toggle = root.querySelector<HTMLButtonElement>('button.hid-toggle');
+      toggle?.focus();
+      const remove = Element.prototype.remove;
+      const held = vi.spyOn(Element.prototype, 'remove').mockImplementation(function (this: Element) {
+        if (!this.querySelector('.ui-collapse')) remove.call(this);
+      });
+      store.tvs.set([CASA, AMIGO]);
+      fixture.detectChanges();
+      await flush();
+      held.mockRestore();
+      expect(toggle?.isConnected).toBe(true);
+      expect(document.activeElement).not.toBe(toggle);
+      expect(document.activeElement?.matches('a.add')).toBe(true);
+    });
   });
 
   it('gives hidden TVs with the same hardware distinct accessible names', () => {

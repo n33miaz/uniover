@@ -31,7 +31,7 @@ export function hiddenInfo(tv: TvSummary): TvHiddenInfo {
   }
   return {
     reason: 'tv-unreachable',
-    title: $localize`:@@tv.switcher.hidden.tv-unreachable:A TV não responde ao PC`,
+    title: linkLabel('tv_unresponsive'),
     fix: $localize`:@@tv.switcher.hidden.tv-unreachable-fix:Confira se a TV está na tomada, na mesma rede do PC e pareada.`,
   };
 }

@@ -305,10 +305,33 @@ test.describe('duas TVs', () => {
       await dialog.getByRole('button', { name: /Casa/ }).focus();
       const close = dialog.locator('button.x');
       await close.focus();
+      const refreshed = page.waitForResponse('**/api/v1/tv/tvs');
       release();
+      await refreshed;
+      // Two frames: the response has been handled and the list re-rendered.
+      await page.evaluate(
+        () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+      );
       await expect(dialog.getByRole('button', { name: /Ocultas \(1\)/ })).toBeVisible();
-      await page.waitForTimeout(300);
       await expect(close).toBeFocused();
+    });
+
+    test('o botão Ocultas não deixa o foco cair quando a última TV oculta volta, com as animações ligadas', async ({
+      page,
+    }) => {
+      serve([CASA, offline]);
+      await openTv(page, 'Casa');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      const release = await holdRefresh(page, [CASA, RAPHAEL]);
+      await switcherButton(page).click();
+      const dialog = switchDialog(page);
+      const toggle = dialog.getByRole('button', { name: /Ocultas \(1\)/ });
+      await toggle.click();
+      await toggle.focus();
+      release();
+      await expect(dialog.locator('button.ui-row[data-tv-id]')).toHaveCount(2);
+      await expect(dialog.locator('.hid')).toHaveCount(0);
+      await expect(dialog.locator('a.add')).toBeFocused();
     });
   });
 
