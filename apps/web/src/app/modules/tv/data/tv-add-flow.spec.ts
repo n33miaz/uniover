@@ -507,6 +507,72 @@ describe('TvAddFlowState', () => {
     expect(flow.code()).toBe('');
   });
 
+  it('keeps the typed code when an abandoned code request answers late', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    let resolve!: (value: unknown) => void;
+    api.pair.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+    void flow.pair(false);
+    flow.back();
+    await flow.accept();
+    await flow.pair(false);
+    flow.typeCode('A3F09C');
+    resolve(undefined);
+    await settle();
+    expect(flow.code()).toBe('A3F09C');
+    expect(flow.phase()).toBe('code');
+  });
+
+  it('sends one code request for a double tap', async () => {
+    await mount([ANDROID]);
+    await toAccept();
+    let resolve!: (value: unknown) => void;
+    api.pair.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+    api.pair.mockRejectedValue(new HttpErrorResponse({ status: 429 }));
+    void flow.pair(false);
+    void flow.pair(false);
+    resolve(undefined);
+    await settle();
+    expect(api.pair).toHaveBeenCalledTimes(1);
+    expect(flow.phase()).toBe('code');
+  });
+
+  it('sends one scan for a double tap', async () => {
+    await mount();
+    let resolve!: (value: unknown) => void;
+    api.scan.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+    api.scan.mockResolvedValue({ status: 'busy', items: [] });
+    void flow.scan();
+    void flow.scan();
+    resolve({ status: 'ok', items: [SAMSUNG] });
+    await settle();
+    expect(api.scan).toHaveBeenCalledTimes(1);
+    expect(flow.step()).toBe('found');
+  });
+
+  it('sends one prompt request for a double tap on try again', async () => {
+    await mount();
+    pollTimes(3);
+    await acceptAll();
+    expect(flow.phase()).toBe('expired');
+    permission.ask.mockClear();
+    permission.ask.mockReturnValue(new Promise(() => undefined));
+    void flow.askAllow();
+    void flow.askAllow();
+    expect(permission.ask).toHaveBeenCalledTimes(1);
+    flow.ngOnDestroy();
+  });
+
+  it('scans again after going back from a scan that never answered', async () => {
+    await mount();
+    api.scan.mockReturnValueOnce(new Promise(() => undefined));
+    void flow.scan();
+    flow.back();
+    await flow.scan();
+    expect(api.scan).toHaveBeenCalledTimes(2);
+    expect(flow.step()).toBe('found');
+  });
+
   it('says the passkey was not confirmed when creating the TV needs it', async () => {
     await mount();
     api.create.mockRejectedValue(

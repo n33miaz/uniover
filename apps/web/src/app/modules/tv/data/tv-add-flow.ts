@@ -74,8 +74,11 @@ export class TvAddFlowState implements OnDestroy {
   private created: { slug: string; id: string } | null = null;
   /** Cada pedido leva o número da vez; voltar ou sair invalida o que ainda estava a caminho. */
   private run = 0;
-  /** Um `create` a caminho: o segundo toque no mesmo botão não manda outro. */
-  private creating = false;
+  /**
+   * Um pedido à API a caminho (procurar, criar, pedir o aviso, parear): o segundo toque não manda outro. Só a vez que
+   * mandou o libera; voltar libera na hora.
+   */
+  private busy = false;
   /** O pedido de código da Android TV (`pair(false)`) ainda sem resposta. */
   private requestingCode = false;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -110,13 +113,14 @@ export class TvAddFlowState implements OnDestroy {
 
   async scan(): Promise<void> {
     const pc = this.pc();
-    if (!pc) return;
+    if (!pc || this.busy) return;
     const run = ++this.run;
     this.scanStatus.set(null);
     this.step.set('scan');
-    const result = await this.api
-      .scan(pc.slug)
-      .catch(() => ({ status: 'failed' as const, items: [] }));
+    const result = await this.send(run, () => this.api.scan(pc.slug)).catch(() => ({
+      status: 'failed' as const,
+      items: [],
+    }));
     if (run !== this.run) return;
     this.scanStatus.set(result.status);
     this.found.set(result.items);
@@ -128,22 +132,18 @@ export class TvAddFlowState implements OnDestroy {
   async accept(): Promise<void> {
     const pc = this.pc();
     const tv = this.tv();
-    if (!pc || !tv) return;
-    if (this.creating) return;
+    if (!pc || !tv || this.busy) return;
     const run = ++this.run;
     this.phase.set('creating');
     this.step.set('accept');
     if (this.created?.slug !== pc.slug) {
-      this.creating = true;
       try {
-        const made = await this.api.create(pc.slug, this.tvName(tv));
+        const made = await this.send(run, () => this.api.create(pc.slug, this.tvName(tv)));
         if (run !== this.run) return;
         this.created = { slug: pc.slug, id: made.id };
       } catch (error) {
         if (run === this.run) this.fail(this.createFailure(error));
         return;
-      } finally {
-        if (run === this.run) this.creating = false;
       }
     }
     if (run !== this.run) return;
@@ -154,11 +154,11 @@ export class TvAddFlowState implements OnDestroy {
 
   async askAllow(): Promise<void> {
     const id = this.created?.id;
-    if (!id) return;
+    if (!id || this.busy) return;
     const run = ++this.run;
     this.tracked.set(false);
     this.phase.set('asking');
-    const outcome = await this.permission.ask(id);
+    const outcome = await this.send(run, () => this.permission.ask(id));
     if (run !== this.run) return;
     if (outcome !== 'asked' && outcome !== 'busy') {
       this.fail(outcome === 'unreachable' || outcome === 'unsupported' ? outcome : 'failed');
@@ -186,20 +186,24 @@ export class TvAddFlowState implements OnDestroy {
   /** Android TV: sem código a TV mostra um na tela; com ele o pareamento termina. */
   async pair(withCode: boolean): Promise<void> {
     const id = this.created?.id;
-    if (!id || (withCode && !this.codeOk())) return;
+    if (!id || this.busy || (withCode && !this.codeOk())) return;
     const run = ++this.run;
+    const code = withCode ? this.code() : undefined;
     this.phase.set('asking');
     this.requestingCode = !withCode;
     try {
-      await this.api.pair(id, withCode ? this.code() : undefined);
+      await this.send(run, () => this.api.pair(id, code));
     } catch (error) {
       if (run !== this.run) return;
       const why = pairFailureOf(error);
       this.fail(why === 'forbidden' ? 'failed' : why);
       return;
     } finally {
-      if (run === this.run) this.requestingCode = false;
-      this.code.set('');
+      // Uma vez largada (voltar, sair) não mexe em nada: o código da vez nova pode já estar sendo digitado.
+      if (run === this.run) {
+        this.requestingCode = false;
+        this.code.set('');
+      }
     }
     if (run !== this.run) return;
     if (withCode) this.step.set('done');
@@ -215,7 +219,7 @@ export class TvAddFlowState implements OnDestroy {
 
   back(): void {
     this.run++;
-    this.creating = false;
+    this.busy = false;
     this.stopTimer();
     this.dropPair();
     this.code.set('');
@@ -278,6 +282,16 @@ export class TvAddFlowState implements OnDestroy {
       }
       return true;
     };
+  }
+
+  /** Manda um pedido por vez: marca `busy` na ida e só a vez que mandou o libera na volta. */
+  private async send<T>(run: number, request: () => Promise<T>): Promise<T> {
+    this.busy = true;
+    try {
+      return await request();
+    } finally {
+      if (run === this.run) this.busy = false;
+    }
   }
 
   private fail(why: AddFailure): void {
