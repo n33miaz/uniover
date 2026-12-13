@@ -65,9 +65,23 @@ async function openAdd(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Casa' })).toBeVisible();
   await settle(page);
   await switcherButton(page).click();
+  await expect(switchDialog(page)).toBeVisible();
+  // Conta os modais abertos a cada mudança: a folha de trocar sai antes de o passo a passo abrir.
+  await page.evaluate(() => {
+    const count = () => document.querySelectorAll('dialog[open]').length;
+    const box = document.body as HTMLElement & { maxOpenDialogs?: number };
+    box.maxOpenDialogs = count();
+    new MutationObserver(() => {
+      box.maxOpenDialogs = Math.max(box.maxOpenDialogs ?? 0, count());
+    }).observe(document.body, { subtree: true, childList: true, attributeFilter: ['open'] });
+  });
   await switchDialog(page).getByRole('button', { name: 'Conectar nova TV' }).click();
   await expect(switchDialog(page)).toBeHidden();
   await expect(addDialog(page)).toBeVisible();
+  const maxOpen = await page.evaluate(
+    () => (document.body as HTMLElement & { maxOpenDialogs?: number }).maxOpenDialogs,
+  );
+  expect(maxOpen).toBe(1);
 }
 
 async function expectSound(page: Page) {
@@ -82,7 +96,12 @@ test('connects a new Samsung from the remote and switches to it', async ({ page 
   await openAdd(page);
   const dialog = addDialog(page);
 
-  await expect(dialog).toContainText('Passo 1 de 5');
+  await expect(dialog).toContainText('Passo 1 de 6');
+  await expect(
+    dialog.getByRole('heading', { name: 'A TV é conectada pelo PC da sua casa' }),
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: 'Começar' }).click();
+  await expect(dialog).toContainText('Passo 2 de 6');
   await expect(dialog.getByRole('radio', { name: /pc-da-sala/ })).toHaveAttribute(
     'aria-checked',
     'true',
@@ -110,7 +129,7 @@ test('connects a new Samsung from the remote and switches to it', async ({ page 
 
   await confirm.click();
   await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeFocused();
-  await expect(dialog).toContainText('Passo 5 de 5');
+  await expect(dialog).toContainText('Passo 6 de 6');
   await dialog.getByLabel('Apelido (opcional)').fill('Sala');
   await expectSound(page);
   await dialog.getByRole('button', { name: 'Concluir' }).click();
@@ -123,12 +142,14 @@ test('pairs a new Android TV with the code it shows', async ({ page }) => {
   tv.nearby['pc-sala'] = { status: 'ok', items: [ANDROID] };
   await openAdd(page);
   const dialog = addDialog(page);
+  await dialog.getByRole('button', { name: 'Começar' }).click();
   await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
   await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
 
   await expect(dialog.getByRole('heading', { name: 'Digite o código da TV' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Mostrar o código na TV' }).click();
   const field = dialog.getByLabel('Código da TV (0-9 e A-F)');
+  await expect(field).toBeFocused();
   await expect(dialog.getByRole('button', { name: 'Conectar', exact: true })).toBeDisabled();
   await field.fill('a3-f0 9c');
   await expect(field).toHaveValue('A3F09C');
@@ -144,6 +165,7 @@ test('explains a TV that does not answer and asks again on retry', async ({ page
   tv.permissionAnswer = 'unreachable';
   await openAdd(page);
   const dialog = addDialog(page);
+  await dialog.getByRole('button', { name: 'Começar' }).click();
   await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
   await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
 
@@ -159,13 +181,14 @@ test('goes back a step and returns the focus to the TV title when closed', async
   tv.nearby['pc-sala'] = { status: 'ok', items: [SAMSUNG] };
   await openAdd(page);
   const dialog = addDialog(page);
+  await dialog.getByRole('button', { name: 'Começar' }).click();
   await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
   await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
   await expect(dialog.getByRole('button', { name: 'Já apertei Permitir' })).toBeVisible();
 
   await dialog.getByRole('button', { name: 'Voltar' }).click();
   await expect(dialog.getByRole('heading', { name: 'TVs encontradas' })).toBeFocused();
-  await expect(dialog).toContainText('Passo 3 de 5');
+  await expect(dialog).toContainText('Passo 4 de 6');
 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();

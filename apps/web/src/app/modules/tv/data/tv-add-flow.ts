@@ -7,8 +7,13 @@ import { cleanPairCode, isPairCode, pairFailureOf } from './tv-pair';
 import { TV_NAME_MAX, TvPrefs } from './tv-prefs';
 import { TvStore } from './tv-store';
 
-export type AddStep = 'pc' | 'scan' | 'found' | 'accept' | 'done';
-export const ADD_STEPS: readonly AddStep[] = ['pc', 'scan', 'found', 'accept', 'done'];
+export type AddStep = 'intro' | 'pc' | 'scan' | 'found' | 'accept' | 'done';
+
+/** O passo "Como funciona" abre o passo a passo (o desenho do celular, do PC e da TV); desligado, começa pelo PC. */
+export const ADD_SHOW_INTRO = true;
+export const ADD_STEPS: readonly AddStep[] = ADD_SHOW_INTRO
+  ? ['intro', 'pc', 'scan', 'found', 'accept', 'done']
+  : ['pc', 'scan', 'found', 'accept', 'done'];
 
 /**
  * O aceite: criando a TV, pedindo, esperando o "Permitir" (Samsung), aviso vencido, aviso acabou sem a API poder dizer
@@ -39,7 +44,7 @@ export class TvAddFlowState implements OnDestroy {
   /** Quantos segundos a contagem do "Permitir" mostra e espera. */
   allowSeconds = ALLOW_SECONDS;
 
-  readonly step = signal<AddStep>('pc');
+  readonly step = signal<AddStep>(ADD_STEPS[0]);
   readonly stepNumber = computed(() => ADD_STEPS.indexOf(this.step()) + 1);
   readonly pcs = signal<AddPc[] | null>(null);
   readonly pcsFailed = signal(false);
@@ -109,6 +114,11 @@ export class TvAddFlowState implements OnDestroy {
     } catch {
       this.pcsFailed.set(true);
     }
+  }
+
+  /** "Começar": sai do "Como funciona" e vai escolher o PC. */
+  start(): void {
+    this.step.set('pc');
   }
 
   async scan(): Promise<void> {
@@ -223,7 +233,8 @@ export class TvAddFlowState implements OnDestroy {
     this.stopTimer();
     this.dropPair();
     this.code.set('');
-    this.step.set(this.step() === 'accept' ? 'found' : 'pc');
+    const step = this.step();
+    this.step.set(step === 'accept' ? 'found' : step === 'pc' && ADD_SHOW_INTRO ? 'intro' : 'pc');
   }
 
   /** "Concluir": a lista é relida, a TV nova passa a ser a do controle e o apelido (se houver) fica nela. */

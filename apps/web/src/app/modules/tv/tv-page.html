@@ -224,13 +224,13 @@
     #switchPanel
     [heading]="switchTitle"
     [opener]="switchOpener()"
-    (closed)="switchOpen.set(false)"
+    (closed)="switchClosed()"
   >
     <app-tv-switcher (pick)="pickTv($event, switchPanel)" (add)="openAdd(switchPanel)" />
   </app-tv-panel>
 }
 
-@if (addOpen()) {
+@if (addOpen() && canAdd()) {
   <app-tv-panel
     #addPanel
     [heading]="addTitle"

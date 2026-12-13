@@ -66,7 +66,9 @@
   font-size: var(--fs-title);
 }
 
-.step-title:focus {
+/* Título e avisos recebem o foco só por código (`tabindex="-1"`), para o leitor de tela: sem moldura de controle. */
+.step-title:focus,
+p[data-focus]:focus {
   outline: none;
 }
 
@@ -174,7 +176,73 @@
   stroke-width: 6;
 }
 
+.scene {
+  width: 100%;
+  max-height: 168px;
+  color: var(--a-ink2);
+}
+
+.scene .nd {
+  fill: var(--a-surface);
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.scene .nd.acc {
+  stroke: var(--a-accent);
+}
+
+.scene path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2.2;
+}
+
+.scene .flow {
+  stroke: var(--a-accent);
+  stroke-dasharray: 5 6;
+}
+
+.scene .flow.dim {
+  stroke: var(--a-ink3);
+}
+
+.scene .net {
+  stroke: var(--a-accent);
+  stroke-dasharray: 2 6;
+}
+
+.scene .lbl {
+  fill: var(--a-ink2);
+  font-size: 12px;
+  text-anchor: middle;
+}
+
+.scene .net-lbl {
+  fill: var(--a-accent-ink);
+  font-size: 11px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .scene .pop {
+    animation: pop 0.5s var(--ease-out) backwards;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .scene .pop:nth-of-type(2) {
+    animation-delay: 0.12s;
+  }
+
+  .scene .pop:nth-of-type(3) {
+    animation-delay: 0.24s;
+  }
+
+  .scene .flow {
+    animation: flow 1.2s linear infinite;
+  }
+
   .radar i {
     animation: radar 1.8s var(--ease-out) infinite;
   }
@@ -219,5 +287,18 @@
 @keyframes draw {
   from {
     stroke-dashoffset: 300;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -22;
   }
 }
