@@ -240,3 +240,13 @@ def test_rate_limiter_rejects_invalid_amount(amount: float) -> None:
     limiter = RateLimiter(rate=1.0, burst=3.0, monotonic=Clock())
     assert not limiter.take(amount)
     assert limiter.take(3.0)
+
+
+def test_audit_summary_sanitizes_desktop_names() -> None:
+    audit = AuditCounters()
+    audit.desktops.add("Winlogon\r\nforged=1,x y")
+    line = audit.summary()
+    assert "\n" not in line
+    assert "\r" not in line
+    assert "forged=1" not in line
+    assert "Winlogon??forged?1?x?y" in line
