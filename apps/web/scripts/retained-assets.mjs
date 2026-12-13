@@ -159,15 +159,26 @@ export function missingFromArchive(html, names) {
   return [...new Set(html.match(REFERENCE) ?? [])].filter((name) => !have.has(name)).sort();
 }
 
+/** Cancela o corpo de uma resposta recusada sem lê-la, para não deixar a conexão ocupada. */
+async function discard(response) {
+  await response.body?.cancel?.().catch(() => undefined);
+}
+
 async function download(fetchImpl, url, { maxBytes, timeoutMs }) {
   const response = await fetchImpl(url, {
     headers: { 'User-Agent': 'uniover-image-build', Accept: 'application/octet-stream' },
     redirect: 'follow',
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) {
+    await discard(response);
+    throw new Error(`HTTP ${response.status}`);
+  }
   const declared = Number(response.headers?.get?.('content-length'));
-  if (Number.isFinite(declared) && declared > maxBytes) throw new Error('arquivo grande demais');
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await discard(response);
+    throw new Error('arquivo grande demais');
+  }
   const body = Buffer.from(await response.arrayBuffer());
   if (body.length > maxBytes) throw new Error('arquivo grande demais');
   return body;
@@ -181,7 +192,10 @@ async function listReleases({ repo, fetchImpl, token, timeoutMs }) {
     headers,
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) {
+    await discard(response);
+    throw new Error(`HTTP ${response.status}`);
+  }
   return response.json();
 }
 
@@ -339,6 +353,7 @@ export async function checkLive({
             signal: AbortSignal.timeout(timeoutMs),
           });
           status = response.status;
+          await discard(response);
         } catch {
           status = 0;
         }

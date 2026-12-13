@@ -359,6 +359,35 @@ test('retain is best effort: no network, a rate limit or a missing download neve
   assert.deepEqual(readdirSync(outDir), []);
 });
 
+test('retain cancels every answer it refuses before reading it', async () => {
+  let cancelled = 0;
+  const open = (status, headers = {}) =>
+    new Response(
+      new ReadableStream({
+        pull() {},
+        cancel() {
+          cancelled++;
+        },
+      }),
+      { status, headers },
+    );
+  const outDir = join(scratch(), 'retained');
+  // The release list refused, then an archive missing and one declared larger than the ceiling.
+  await retain({ repo: 'dono/projeto', outDir, fetchImpl: async () => open(403), log: quiet });
+  for (const archive of [
+    () => open(404),
+    () => open(200, { 'content-length': String(MAX_ARCHIVE_BYTES + 1) }),
+  ]) {
+    const fetchImpl = async (url) =>
+      String(url).startsWith('https://api.github.com/')
+        ? new Response(JSON.stringify([release('0.53.0')]), { status: 200 })
+        : archive();
+    const result = await retain({ repo: 'dono/projeto', outDir, fetchImpl, log: quiet });
+    assert.equal(result.ok, false);
+  }
+  assert.equal(cancelled, 3, 'no refused answer keeps its connection busy');
+});
+
 test('retain does nothing when switched off with a count of zero', async () => {
   const fetchImpl = fakeFetch({ releases: [release('0.53.0')] });
   const outDir = join(scratch(), 'retained');
