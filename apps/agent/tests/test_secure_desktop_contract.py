@@ -6,13 +6,19 @@ folga permitida é o esquema aceitar o que o parser recusa nas regras que o JSON
 (`SCHEMA_ONLY_GAPS`): nada que o broker execute fica fora do esquema.
 """
 
+import ast
+import copy
+import inspect
 import json
+import textwrap
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, get_args
 
 import pytest
 from jsonschema import Draft202012Validator
 
+from uniover_agent.adapters.pc_inputs import text_inputs
 from uniover_agent.core.pc.secure_desktop import (
     COORD_LIMIT,
     KEYBOARD_FLAGS,
@@ -170,6 +176,9 @@ AGREED: list[Any] = [
     pytest.param(events(["keyboard", 0, 0, 0, 0, None, 0]), False, id="key-vk-null"),
     pytest.param(events(["keyboard", 0, 0, 0, 0, -1, 0]), False, id="key-vk-negative"),
     pytest.param(events(["keyboard", 0, 0, 0, 0, 65, -1]), False, id="key-scan-negative"),
+    # Texto Unicode: vk = 0 e o caractere em `scan` (`text_inputs`) é um evento válido.
+    pytest.param(events(["keyboard", 4, 0, 0, 0, 0, 65]), True, id="key-unicode-vk-0"),
+    pytest.param(events(["keyboard", 0, 0, 0, 0, 0, 0]), True, id="key-all-zero"),
     # capture: forma e alcance de cada lado
     pytest.param(capture(-10, 0, 90, 50), True, id="capture"),
     pytest.param(capture(0, 0, 640, 480) | {"extra": 1}, True, id="capture-extra-field"),
@@ -200,12 +209,93 @@ SCHEMA_ONLY_GAPS: list[Any] = [
 ]
 
 
+# Nomes que o despacho poderia aceitar além dos literais do próprio `parse_request`.
+EXTRA_OP_CANDIDATES = ("status", "ping", "exec", "key", "type", "click", "close", "")
+
+
+def dispatch_candidates() -> set[str]:
+    """Todo literal de texto do `parse_request` real, `Op` e os esquemas: o que o despacho cita."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(parse_request)))
+    literals = {
+        n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+    }
+    return literals | set(get_args(Op)) | set(SCHEMAS) | set(EXTRA_OP_CANDIDATES)
+
+
+def dispatched_ops(parse: Callable[[Mapping[str, Any]], object], candidates: set[str]) -> set[str]:
+    """As operações que `parse` aceita de fato: cada candidata, no lugar do `op` de cada exemplo."""
+    accepted = set()
+    for candidate in candidates:
+        for _, document in load("valid"):
+            try:
+                parse({**document, "op": candidate})
+            except ProtocolError:
+                continue
+            accepted.add(candidate)
+            break
+    return accepted
+
+
 def test_every_parser_operation_has_a_schema() -> None:
-    """O conjunto de operações vem do tipo `Op` do parser, não de uma lista deste teste."""
-    parser_ops = set(get_args(Op))
+    """O conjunto vem do despacho real do parser (sondado), não só do tipo `Op` nem de uma lista."""
+    parser_ops = dispatched_ops(parse_request, dispatch_candidates())
     assert parser_ops
+    assert parser_ops == set(get_args(Op))
     assert set(SCHEMAS) == parser_ops
     assert {document["op"] for _, document in load("valid")} == parser_ops
+
+
+def test_an_operation_dispatched_outside_op_is_caught() -> None:
+    """O ramo de `state` aceitando também `status`, com `Op` intacto, deixa o conjunto diferente."""
+
+    def mutated(header: Mapping[str, Any]) -> object:
+        return parse_request({**header, "op": "state"} if header.get("op") == "status" else header)
+
+    ops = dispatched_ops(mutated, dispatch_candidates())
+    assert "status" in ops
+    assert ops != set(SCHEMAS)
+
+
+NON_OBJECT_ROOTS: list[Any] = [None, [], [{"op": "state"}], "state", 0, 1.5, True]
+
+
+def refuses_non_objects(validator: Draft202012Validator) -> bool:
+    return not any(validator.is_valid(root) for root in NON_OBJECT_ROOTS)
+
+
+@pytest.mark.parametrize("op", sorted(SCHEMAS))
+def test_each_schema_refuses_null_and_non_object_roots(op: str) -> None:
+    """Direto no esquema, sem o seletor por `op`: o leitor do pipe só aceita um objeto."""
+    assert refuses_non_objects(VALIDATORS[op])
+
+
+def test_a_root_type_that_allows_null_is_caught() -> None:
+    schema = copy.deepcopy(SCHEMAS["state"][1])
+    schema["type"] = ["object", "null"]
+    assert not refuses_non_objects(Draft202012Validator(schema))
+
+
+def unicode_text_batch() -> dict[str, Any]:
+    """O lote que o agente monta para digitar "A": vk = 0 e o caractere em `scan`."""
+    wire = [
+        [raw.kind, raw.flags, raw.dx, raw.dy, raw.data, raw.vk, raw.scan]
+        for raw in text_inputs("A")
+    ]
+    return events(*wire)
+
+
+def test_unicode_text_batch_is_valid_on_both_sides() -> None:
+    batch = unicode_text_batch()
+    assert all(event[5] == 0 and event[6] == ord("A") for event in batch["events"])
+    assert VALIDATORS["input"].is_valid(batch)
+    assert parser_accepts(batch)
+
+
+def test_a_keyboard_vk_minimum_is_caught() -> None:
+    schema = copy.deepcopy(SCHEMAS["input"][1])
+    schema["properties"]["events"]["items"]["else"]["prefixItems"][5] = {"minimum": 1}
+    assert parser_accepts(unicode_text_batch())
+    assert not Draft202012Validator(schema).is_valid(unicode_text_batch())
 
 
 def test_every_schema_is_keyed_by_op_and_stays_bare() -> None:
