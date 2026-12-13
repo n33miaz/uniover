@@ -20,7 +20,9 @@ describe('TvSwitcher', () => {
   const mount = () => {
     store = createFakeTvStore();
     store.tvs.set([CASA, AMIGO, OFFLINE]);
-    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: TvStore, useValue: store }] });
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), { provide: TvStore, useValue: store }],
+    });
     fixture = TestBed.createComponent(TvSwitcher);
     picked = [];
     fixture.componentInstance.pick.subscribe((id) => picked.push(id));
@@ -67,19 +69,31 @@ describe('TvSwitcher', () => {
     ['unknown', true, 'connecting', 'Estado da TV sem confirmação'],
     [null, true, 'connected', 'conectada'],
     [null, false, 'agent-off', 'computador desligado'],
-  ] as const)('matches the icon and text for link %s with agent online: %s', (link, online, phase, label) => {
-    mount();
-    store.tvs.set([{ ...CASA, link, online }]);
-    fixture.detectChanges();
+  ] as const)(
+    'matches the icon and text for link %s with agent online: %s',
+    (link, online, phase, label) => {
+      mount();
+      store.tvs.set([{ ...CASA, link, online }]);
+      fixture.detectChanges();
 
-    expect(rows()[0].textContent).toContain(label);
-    expect(rows()[0].querySelector('app-status-dot [data-phase]')?.getAttribute('data-phase')).toBe(phase);
-  });
+      expect(rows()[0].textContent).toContain(label);
+      expect(
+        rows()[0].querySelector('app-status-dot [data-phase]')?.getAttribute('data-phase'),
+      ).toBe(phase);
+    },
+  );
 
   it('shows the nickname in bold, then brand and model, the standard name and the connection', () => {
     mount();
     store.tvs.set([
-      { ...CASA, nickname: 'Sala', brand: 'TCL', model: 'S65A', standardName: 'TCL 2', link: 'tv_standby' },
+      {
+        ...CASA,
+        nickname: 'Sala',
+        brand: 'TCL',
+        model: 'S65A',
+        standardName: 'TCL 2',
+        link: 'tv_standby',
+      },
       { ...AMIGO, link: 'tv_unresponsive' },
     ]);
     fixture.detectChanges();
@@ -117,7 +131,9 @@ describe('TvSwitcher', () => {
 
   it('omits the standard name when it differs from the hardware line only in case and spacing', () => {
     mount();
-    store.tvs.set([{ ...CASA, nickname: 'Sala', brand: 'TCL', model: 'S65A', standardName: ' tcl s65a ' }]);
+    store.tvs.set([
+      { ...CASA, nickname: 'Sala', brand: 'TCL', model: 'S65A', standardName: ' tcl s65a ' },
+    ]);
     fixture.detectChanges();
 
     expect(rows()[0].textContent).not.toContain('Nome padrão');
@@ -125,7 +141,9 @@ describe('TvSwitcher', () => {
 
   it('omits the standard name when the hardware line already shows it', () => {
     mount();
-    store.tvs.set([{ ...CASA, nickname: 'Sala', brand: 'TCL', model: 'S65A', standardName: 'TCL S65A' }]);
+    store.tvs.set([
+      { ...CASA, nickname: 'Sala', brand: 'TCL', model: 'S65A', standardName: 'TCL S65A' },
+    ]);
     fixture.detectChanges();
 
     expect(rows()[0].querySelector('.detail')?.textContent).toContain('TCL S65A');
@@ -140,9 +158,54 @@ describe('TvSwitcher', () => {
     expect(rows()[2].textContent).toContain('computador desligado');
   });
 
+  it('reaches an unavailable TV through the collapsed hidden section', () => {
+    mount();
+    const toggle = root.querySelector<HTMLButtonElement>('button.hid-toggle');
+    expect(toggle?.textContent).toContain('Ocultas (1)');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    toggle?.click();
+    fixture.detectChanges();
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    const hidden = root.querySelector<HTMLButtonElement>('.hid-list button.ui-row');
+    expect(hidden?.textContent).toContain('Offline');
+    hidden?.click();
+    expect(picked).toEqual(['offline']);
+  });
+
+  it.each([
+    [{ online: false }, 'pc-off', 'O PC desta TV está desligado'],
+    [{ online: true, link: 'pc_offline' as const }, 'pc-off', 'O PC desta TV está desligado'],
+    [
+      { online: true, link: 'tv_unresponsive' as const },
+      'tv-unreachable',
+      'A TV não responde ao PC',
+    ],
+  ])('says why a hidden TV is unavailable (%o)', (state, reason, text) => {
+    mount();
+    store.tvs.set([CASA, AMIGO, { ...OFFLINE, ...state }]);
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('button.hid-toggle')?.click();
+    fixture.detectChanges();
+    const label = root.querySelector('.hid-list .reason');
+    expect(label?.getAttribute('data-reason')).toBe(reason);
+    expect(label?.textContent?.trim()).toBe(text);
+  });
+
+  it('has no hidden section when every TV is available, and moves the TV in use out of it', () => {
+    mount();
+    store.selectTv('offline');
+    fixture.detectChanges();
+    expect(root.querySelector('button.hid-toggle')).toBeNull();
+    store.tvs.set([CASA, AMIGO]);
+    fixture.detectChanges();
+    expect(root.querySelector('button.hid-toggle')).toBeNull();
+  });
+
   it('shows nothing while the list has not arrived', () => {
     store = createFakeTvStore();
-    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: TvStore, useValue: store }] });
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), { provide: TvStore, useValue: store }],
+    });
     fixture = TestBed.createComponent(TvSwitcher);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('button.ui-row')).toHaveLength(0);
