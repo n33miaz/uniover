@@ -17,8 +17,9 @@ RUN npm run build
 # GitHub). A falha sai no log como linhas AVISO e uma faixa final, e o web-assets.yml a confere no ar depois de publicar.
 # RETAIN_RELEASES=0 desliga.
 # Também os arquivos com hash do build no ar (do sw.js dele, .github/scripts/retain-live-assets.mjs): um deploy contínuo
-# mantém o VERSION, e a regra acima pularia o build que uma aba aberta usa. Só respostas 200 completas e do tipo certo, num
-# prazo total (RETAIN_LIVE_SECONDS); RETAIN_LIVE_URL vazio desliga. VERSION, sw.js novo e commit (RENDER_GIT_COMMIT, build
+# mantém o VERSION, e a regra acima pularia o build que uma aba aberta usa. Só respostas 200 do tipo certo cujo md5 bate
+# com a revisão do sw.js (gravadas com nome temporário e renomeadas no fim), num prazo total (RETAIN_LIVE_SECONDS);
+# RETAIN_LIVE_URL vazio desliga. VERSION, sw.js novo e commit (RENDER_GIT_COMMIT, build
 # arg do Render) entram antes do RUN: o cache é refeito a cada commit, mesmo quando um revert devolve um sw.js antigo.
 FROM node:24-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS retained
 ARG RETAIN_RELEASES=3
