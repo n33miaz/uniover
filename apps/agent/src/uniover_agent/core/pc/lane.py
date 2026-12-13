@@ -191,10 +191,12 @@ class PcLane:
             return
         if self._devices is not None:
             scope = ApprovalScope.CONTROL
-            if command.type in {"pc.power.v1", "pc.power.v2"} and (
-                command.body.get("action") != "CANCEL_SHUTDOWN"
-            ):
-                scope = ApprovalScope.POWER
+            if command.type in {"pc.power.v1", "pc.power.v2"}:
+                # Cancelar também é energia (o aparelho só com energia cancela a própria contagem);
+                # sem aparelho (API anterior) o cancelamento segue a regra de antes.
+                cancel = command.body.get("action") == "CANCEL_SHUTDOWN"
+                if not cancel or command.device_id is not None:
+                    scope = ApprovalScope.POWER
             decision = self._devices.check(command.device_id, command.device_name, scope)
             if decision is not DeviceDecision.APPROVED:
                 self._refuse_device(command, decision)

@@ -141,6 +141,11 @@ export type PcPhase = 'loading' | 'unavailable' | 'offline' | 'ready';
 export type PcRead<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: PcFailure };
 
+/** O computador espera o dono liberar este aparelho (a pergunta está aberta, ou ainda não o reconhece). */
+function waitsForApproval(failure: PcFailure | null): boolean {
+  return failure?.kind === 'device-pending' || failure?.kind === 'device-unknown';
+}
+
 /**
  * O estado e os comandos do controle do PC. O estado vem da API (`PcAvailability`, o mesmo que decide o cartão da Início);
  * o movimento do dedo passa pela aceleração e pelo `PointerBatcher` (vários pedidos numerados em voo ao mesmo tempo); os demais comandos são um
@@ -213,6 +218,8 @@ export class PcStore {
 
   /** Aviso de toque abandonado ainda na tela: um movimento que dá certo não o apaga (só o tempo ou uma falha mais nova). */
   private stickyNotice: PcFailure | null = null;
+  /** A permissão que o computador espera o dono liberar: o "Tentar de Novo" refaz um pedido dessa mesma permissão. */
+  private approvalScope: 'control' | 'power' = 'control';
 
   /** A última falha de um movimento (os cliques e teclas devolvem a própria falha). Some ao próximo sucesso. */
   readonly notice = signal<PcFailure | null>(null);
@@ -377,7 +384,8 @@ export class PcStore {
 
   /**
    * Refaz, sem mover o ponteiro, o pedido de confirmação deste celular no computador. Um movimento nulo não mexe em nada,
-   * e ao recebê-lo o computador abre a pergunta de novo (se a anterior sumiu há mais de 30 s).
+   * e ao recebê-lo o computador abre a pergunta de novo (se a anterior sumiu há mais de 30 s). Se o que espera é a permissão
+   * de energia, o pedido é de energia (ver `approvalScope`): o movimento só perguntaria pelo controle.
    *
    * O computador não responde ao movimento de um celular sem confirmação: ele conta o estado à nuvem logo em seguida, e a
    * nuvem passa a recusar na hora. Por isso um pedido aceito ainda não quer dizer "liberado": um segundo, pouco depois, lê o
@@ -385,13 +393,25 @@ export class PcStore {
    */
   async requestApproval(): Promise<PcFailure | null> {
     const account = this.session.accountId();
-    const probe = () =>
-      this.command(async () => {
-        await this.api.pointer(0, 0).catch((error: unknown) => {
-          if (this.session.accountId() === account) throw error;
+    // Energia: o cancelamento de uma contagem que não existe pede a mesma permissão e não mexe em nada. Com a energia
+    // liberada ele volta "a contagem já acabou", o que aqui conta como liberado.
+    const power = this.approvalScope === 'power';
+    const send = (): Promise<unknown> =>
+      power
+        ? this.api.power('CANCEL_SHUTDOWN', false, crypto.randomUUID())
+        : this.api.pointer(0, 0);
+    const probe = async () => {
+      const failure = await this.command(async () => {
+        await send().catch((error: unknown) => {
+          if (this.session.accountId() !== account) return;
+          if (power && pcFailureOf(error).kind === 'countdown-gone') return;
+          throw error;
         });
         if (this.session.accountId() !== account) throw new AccountChanged();
       });
+      if (power && waitsForApproval(failure)) this.approvalScope = 'power';
+      return failure;
+    };
     const first = await probe();
     if (first !== null) return first;
     await new Promise<void>((resolve) => setTimeout(resolve, APPROVAL_ECHO_MS));
@@ -925,7 +945,7 @@ export class PcStore {
 
   /** Suspender e desligar levam `confirm`: quem chama só o passa depois de a pessoa confirmar na folha. */
   power(action: PcPowerAction, confirm = false, countdownId?: string): Promise<PcFailure | null> {
-    return this.command(async () => {
+    return this.powerCommand(async () => {
       await (countdownId === undefined
         ? this.api.power(action, confirm)
         : this.api.power(action, confirm, countdownId));
@@ -935,10 +955,17 @@ export class PcStore {
   /** Desligar ou reiniciar (já confirmado na folha): devolve também a contagem aceita, para a tela cancelar só ela. */
   async startCountdown(action: 'SHUTDOWN' | 'RESTART'): Promise<PcCountdownStart> {
     let countdownId: string | null = null;
-    const failure = await this.command(async () => {
+    const failure = await this.powerCommand(async () => {
       countdownId = await this.api.power(action, true);
     });
     return { failure, countdownId };
+  }
+
+  /** Um comando de energia: se o computador espera o dono liberar, o "Tentar de Novo" pede a energia, não o controle. */
+  private async powerCommand(call: () => Promise<void>): Promise<PcFailure | null> {
+    const failure = await this.command(call);
+    if (waitsForApproval(failure)) this.approvalScope = 'power';
+    return failure;
   }
 
   launch(appId: string): Promise<PcFailure | null> {
@@ -1295,6 +1322,7 @@ export class PcStore {
   /** Um PC que sumiu (ou deixou de ter o controle) muda a tela na hora, sem esperar a próxima leitura. */
   private noteFailure(failure: PcFailure): void {
     this.stickyNotice = null; // uma falha mais nova substitui o aviso que estava preso
+    if (waitsForApproval(failure)) this.approvalScope = 'control'; // quem pediu energia volta a marcar depois
     this.notice.set(failure);
     if (failure.kind !== 'cancelled') {
       this.telemetry.record({

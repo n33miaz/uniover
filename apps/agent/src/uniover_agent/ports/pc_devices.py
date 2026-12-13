@@ -37,8 +37,11 @@ class DeviceStore(Protocol):
 class ApprovalPrompt(Protocol):
     """Pergunta ao dono, NO PC, se o aparelho pode controlá-lo."""
 
-    async def ask(self, name: str, scope: ApprovalScope = ApprovalScope.CONTROL) -> bool | None:
-        """`True` permitiu, `False` recusou, `None` não deu para perguntar (sem janela)."""
+    async def ask(
+        self, name: str, scope: ApprovalScope = ApprovalScope.CONTROL, code: str = ""
+    ) -> bool | None:
+        """`True` permitiu, `False` recusou, `None` não deu para perguntar (sem janela). `code` é o
+        código curto da sessão, mostrado junto do nome."""
         ...
 
     async def aclose(self) -> None:
