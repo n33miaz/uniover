@@ -54,7 +54,7 @@ from uniover_agent.adapters.tv_discovery import (
     PortState,
     tcp_probe,
 )
-from uniover_agent.adapters.tv_locate import build_locator, probe_samsung
+from uniover_agent.adapters.tv_locate import build_locator, probe_roku, probe_samsung
 from uniover_agent.adapters.tv_remote_v2 import AndroidTvRemoteV2
 from uniover_agent.adapters.tv_use_marker import MARKER_FILE as TV_USE_MARKER_FILE
 from uniover_agent.adapters.tv_use_marker import PC_MARKER_FILE as PC_USE_MARKER_FILE
@@ -438,7 +438,7 @@ def build_relocator(  # noqa: PLR0913, PLR0917
                     on_refused()
                 return "unresponsive"
             return "reachable" if state is PortState.OPEN else "unreachable"
-        return await probe_samsung(host, identity)
+        return await (probe_roku if settings.tv_kind == "roku" else probe_samsung)(host, identity)
 
     async def rescan() -> str | None:
         located = await locator.find(host)

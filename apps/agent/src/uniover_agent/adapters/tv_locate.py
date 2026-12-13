@@ -30,6 +30,7 @@ from uniover_agent.adapters.tv_discovery import (
     ANDROID_REMOTE_PORT,
     REFUSAL_WAIT_SECONDS,
     SAMSUNG_REST_PORT,
+    SERVICE_PORTS,
     FetchJson,
     PortState,
     TvKindName,
@@ -42,6 +43,7 @@ from uniover_agent.adapters.tv_discovery import (
     tcp_open,
     tcp_probe,
 )
+from uniover_agent.adapters.tv_roku import ROKU_PORT, fetch_roku_info, roku_identity
 from uniover_agent.core.tv.locator import (
     DEFAULT_EMPTY_SEARCHES_LIMIT,
     DEFAULT_SLOW_SEARCH_SECONDS,
@@ -61,6 +63,7 @@ SSDP_WAIT_SECONDS = 2.5
 SSDP_TARGETS: dict[TvKindName, str] = {
     "samsung": "urn:samsung.com:device:RemoteControlReceiver:1",
     "android": "urn:dial-multiscreen-org:service:dial:1",
+    "roku": "roku:ecp",
 }
 PROBE_TIMEOUT_SECONDS = 1.5
 # O SSDP sai por no máximo tantas placas (cada consulta espera `SSDP_WAIT_SECONDS`, em paralelo).
@@ -146,6 +149,14 @@ async def probe_samsung(host: str, known: TvKnown) -> TvProbeResult:
             return "reachable"
 
 
+async def probe_roku(host: str, known: TvKnown) -> TvProbeResult:
+    """O Roku responde e é o mesmo (pela série). A energia da TV atrás dele não se lê por aqui."""
+    identity = roku_identity(await fetch_roku_info(host))
+    if identity is None or (known.can_identify and not known.matches(identity)):
+        return "unreachable"
+    return "reachable"
+
+
 async def identify_android(host: str) -> TvIdentity | None:
     """Android TV não conta o MAC no protocolo: vale a porta do controle aberta mais o ARP."""
     if not await tcp_open(host, ANDROID_REMOTE_PORT, wait=PROBE_TIMEOUT_SECONDS):
@@ -156,13 +167,17 @@ async def identify_android(host: str) -> TvIdentity | None:
 
 async def identify_tv(kind: TvKindName, host: str) -> TvIdentity | None:
     """Quem é a TV neste endereço (o `duid` e o MAC), conforme o tipo dela."""
+    if kind == "roku":
+        return roku_identity(await fetch_roku_info(host))
     return await (identify_samsung(host) if kind == "samsung" else identify_android(host))
 
 
 def build_liveness(kind: TvKindName, host: str) -> Callable[[], Awaitable[bool]]:
     """Teste de vida barato antes do WebSocket: uma conexão TCP curta (8001 e 8002 na Samsung,
     6466 na Android TV). Só abre a sessão completa se alguém atende."""
-    ports = (SAMSUNG_REST_PORT, SAMSUNG_WS_PORT) if kind == "samsung" else (ANDROID_REMOTE_PORT,)
+    ports = {"samsung": (SAMSUNG_REST_PORT, SAMSUNG_WS_PORT), "roku": (ROKU_PORT,)}.get(
+        kind, (ANDROID_REMOTE_PORT,)
+    )
 
     async def alive() -> bool:
         for port in ports:
@@ -184,7 +199,7 @@ def build_locator(  # noqa: PLR0913 - tipo, endereço, identidade, relógio e os
     slow_search_seconds: float = DEFAULT_SLOW_SEARCH_SECONDS,
 ) -> TvLocator:
     """O `TvLocator` ligado à rede real: as redes das placas do PC e o /24 do `tv_host`."""
-    port = SAMSUNG_REST_PORT if kind == "samsung" else ANDROID_REMOTE_PORT
+    port = SERVICE_PORTS[kind]
 
     def interface() -> str | None:
         return local_address_for(tv_host) or local_ipv4()
