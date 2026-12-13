@@ -10,13 +10,16 @@ from uniover_agent.core.pc.secure_desktop import (
     ERROR_AUTH,
     ERROR_FAILED,
     ERROR_NO_DESKTOP,
+    ERROR_OTHER_DESKTOP,
     ERROR_PROTOCOL,
     ERROR_RATE,
     ERROR_USER_DESKTOP,
     ERROR_VERSION,
     HEADER,
     INTEGRITY_MEDIUM,
+    MAX_AUDIT_DESKTOPS,
     MAX_BODY_BYTES,
+    MAX_CAPTURE_SIDE,
     MAX_EVENTS,
     NO_SESSION,
     PROTOCOL_VERSION,
@@ -654,3 +657,229 @@ def test_peer_same_user_session_and_medium_integrity_is_accepted() -> None:
 )
 def test_peer_refusals(changes: dict[str, object], reason: str) -> None:
     assert _peer(**changes) == reason
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"session": NO_SESSION, "client_session": NO_SESSION}, "outra sessão"),
+        ({"user_sid": "", "client_sid": ""}, "outro usuário"),
+    ],
+)
+def test_peer_refusal_rejects_sentinel_expectations(
+    changes: dict[str, object], reason: str
+) -> None:
+    assert _peer(**changes) == reason
+
+
+# --- o ajudante: só nos desktops seguros esperados --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "error"),
+    [
+        ("", ERROR_NO_DESKTOP),
+        ("Default", ERROR_USER_DESKTOP),
+        ("Disconnect", ERROR_OTHER_DESKTOP),
+        ("UserDesk2", ERROR_OTHER_DESKTOP),
+        (" ", ERROR_OTHER_DESKTOP),
+    ],
+)
+def test_helper_acts_only_on_allowed_secure_desktops(name: str, error: str) -> None:
+    desktop = FakeDesktop(name)
+    session = _ready(desktop)
+    key = [InputEvent("keyboard", 0, vk=0x41)]
+    assert session.handle(input_message(key)) == ({"ok": False, "error": error}, b"", True)
+    assert session.handle(capture_message((0, 0, 2, 2))) == (
+        {"ok": False, "error": error},
+        b"",
+        True,
+    )
+    assert desktop.sent == []
+    assert desktop.grabs == []
+    assert session.audit.input_batches == session.audit.captures == 0
+
+
+def test_allowed_secure_desktops_are_a_parameter() -> None:
+    session = _ready(FakeDesktop("WINLOGON"))
+    assert session.handle(capture_message((0, 0, 2, 2)))[0]["ok"] is True
+    session = _ready(FakeDesktop("Screen-saver"))
+    assert session.handle(capture_message((0, 0, 2, 2)))[0]["error"] == ERROR_OTHER_DESKTOP
+    session = _ready(FakeDesktop("Screen-saver"))
+    session.secure_desktops = frozenset({"screen-saver"})
+    assert session.handle(capture_message((0, 0, 2, 2)))[0]["ok"] is True
+
+
+class StalledDesktop(FakeDesktop):
+    def current(self) -> str | None:
+        raise TimeoutError("desktop thread stalled at 0xDEAD")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"op": "state"},
+        input_message([InputEvent("keyboard", 0, vk=0x41)]),
+        capture_message((0, 0, 2, 2)),
+    ],
+)
+def test_desktop_query_failure_is_refused_not_raised(message: dict[str, object]) -> None:
+    desktop = StalledDesktop()
+    session = _ready(desktop)
+    assert session.handle(message) == ({"ok": False, "error": ERROR_FAILED}, b"", True)
+    assert session.audit.rejected == {ERROR_FAILED: 1}
+    assert desktop.sent == []
+    assert desktop.grabs == []
+
+
+def test_audit_keeps_a_bounded_number_of_desktop_names() -> None:
+    desktop = FakeDesktop()
+    session = _ready(desktop)
+    for index in range(MAX_AUDIT_DESKTOPS * 2):
+        desktop.name = f"desk{index}"
+        session.handle({"op": "state"})
+    assert len(session.audit.desktops) == MAX_AUDIT_DESKTOPS
+
+
+def test_session_repr_hides_the_secret() -> None:
+    text = repr(_session(FakeDesktop()))
+    assert repr(SECRET) not in text
+    assert SECRET.hex() not in text
+
+
+# --- o ajudante: a captura devolvida pelo Windows ---------------------------------------------
+
+
+class HugeBytes(bytes):
+    """Finge um buffer maior que `MAX_BODY_BYTES` sem alocá-lo."""
+
+    def __len__(self) -> int:
+        return MAX_CAPTURE_SIDE * 2026 * 3
+
+
+class OddGrab(FakeDesktop):
+    def __init__(self, width: int, height: int, pixels: bytes) -> None:
+        super().__init__("Winlogon")
+        self.result = (width, height, pixels)
+
+    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+        return self.result
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "pixels"),
+    [
+        (0, 0, b""),
+        (0, 10, b""),
+        (10, 0, b""),
+        (-2, -2, b"\x00" * 12),
+        (MAX_CAPTURE_SIDE + 1, 1, b"\x00" * (3 * (MAX_CAPTURE_SIDE + 1))),
+        (1, MAX_CAPTURE_SIDE + 1, b"\x00" * (3 * (MAX_CAPTURE_SIDE + 1))),
+        (MAX_CAPTURE_SIDE, 2026, HugeBytes()),
+    ],
+    ids=["empty", "zero-width", "zero-height", "negative", "wide", "tall", "over-body-limit"],
+)
+def test_capture_out_of_bounds_sends_no_body(width: int, height: int, pixels: bytes) -> None:
+    assert len(pixels) == width * height * 3
+    session = _ready(OddGrab(width, height, pixels))
+    reply, body, keep = session.handle(capture_message((0, 0, 2, 2)))
+    assert (reply, body, keep) == ({"ok": False, "error": ERROR_FAILED}, b"", True)
+    assert session.audit.rejected == {ERROR_FAILED: 1}
+    assert session.audit.captures == 0
+
+
+def test_capture_at_the_size_limits_is_sent() -> None:
+    session = _ready(OddGrab(MAX_CAPTURE_SIDE, 1, b"\x00" * (3 * MAX_CAPTURE_SIDE)))
+    assert session.handle(capture_message((0, 0, 2, 2)))[0] == {
+        "ok": True,
+        "w": MAX_CAPTURE_SIDE,
+        "h": 1,
+    }
+
+
+# --- troca de desktop: falhas do Windows ------------------------------------------------------
+
+
+class FailingDesktopApi(FakeDesktopApi):
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail: set[str] = set()
+        self.fixed_name: str | None = None
+        self.closes: list[int] = []
+
+    def name(self, handle: int) -> str | None:
+        if "name" in self.fail:
+            raise OSError("GetUserObjectInformation")
+        return self.fixed_name if self.fixed_name is not None else super().name(handle)
+
+    def set_thread(self, handle: int) -> bool:
+        if "set_thread" in self.fail:
+            raise OSError("SetThreadDesktop")
+        return super().set_thread(handle)
+
+    def close(self, handle: int) -> None:
+        self.closes.append(handle)
+        if "close" in self.fail:
+            raise OSError("CloseDesktop")
+        super().close(handle)
+
+
+def test_tracker_empty_desktop_name_is_closed_and_inaccessible() -> None:
+    api = FailingDesktopApi()
+    api.fixed_name = ""
+    tracker = DesktopTracker(api)
+    assert tracker.follow() is None
+    assert api.open == set()
+    assert api.thread is None
+    assert tracker.switches == 0
+
+
+@pytest.mark.parametrize("call", ["name", "set_thread"])
+def test_tracker_closes_new_handle_when_windows_call_raises(call: str) -> None:
+    api = FailingDesktopApi()
+    tracker = DesktopTracker(api)
+    assert tracker.follow() == "Default"
+    first = api.thread
+    api.input = "Winlogon"
+    api.fail = {call}
+    with pytest.raises(OSError, match=r"GetUserObjectInformation|SetThreadDesktop"):
+        tracker.follow()
+    assert api.open == {first}
+    assert api.thread == first
+    api.fail = set()
+    assert tracker.follow() == "Winlogon"
+    assert api.open == {api.thread}
+    assert tracker.switches == 2
+
+
+def test_tracker_state_follows_thread_when_closing_old_handle_raises() -> None:
+    api = FailingDesktopApi()
+    tracker = DesktopTracker(api)
+    assert tracker.follow() == "Default"
+    first = api.thread
+    api.input = "Winlogon"
+    api.fail = {"close"}
+    with pytest.raises(OSError, match="CloseDesktop"):
+        tracker.follow()
+    second = api.thread
+    assert second != first
+    api.fail = set()
+    assert tracker.follow() == "Winlogon"
+    assert api.thread == second
+    assert tracker.switches == 2
+    tracker.release()
+    assert second not in api.open
+
+
+def test_tracker_release_never_closes_twice() -> None:
+    api = FailingDesktopApi()
+    tracker = DesktopTracker(api)
+    tracker.follow()
+    handle = api.thread
+    assert handle is not None
+    api.fail = {"close"}
+    with pytest.raises(OSError, match="CloseDesktop"):
+        tracker.release()
+    api.fail = set()
+    tracker.release()
+    assert api.closes.count(handle) == 1
