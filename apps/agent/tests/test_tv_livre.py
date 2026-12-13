@@ -237,6 +237,61 @@ async def test_failed_update_as_the_home_reports_the_real_cause(tmp_path: Path) 
     await expect_error(livre, {"action": "install"}, "install_failed")
 
 
+async def test_update_as_the_home_does_not_ask_the_tv_whether_it_is_installed(
+    tmp_path: Path,
+) -> None:
+    # Quem diz se há original a capturar é a Home lida da TV, e não a pergunta "está instalado?":
+    # essa leitura pode falhar na TV, e a atualização não para no erro do launcher de fábrica.
+    android = FakeAndroid()
+    android.installed = True
+    android.home = HOME_COMPONENT
+    android.fail.add("pm path")
+    livre, android, _, apk = make(tmp_path, android)
+
+    await livre.run({"action": "install"})
+
+    assert apk.fetches == 1
+    assert "install" in android.log
+    assert not any(command.startswith("pm path ") for command in android.log)
+    assert not any(command.startswith("cmd package query-activities") for command in android.log)
+    assert android.home == HOME_COMPONENT
+
+
+async def test_update_as_the_home_reports_a_bad_download(tmp_path: Path) -> None:
+    android = FakeAndroid()
+    android.installed = True
+    android.home = HOME_COMPONENT
+    error = LauncherApkError("apk_unavailable", "o computador não tem o arquivo da instalação")
+    livre, android, _, _ = make(tmp_path, android, error=error)
+
+    with pytest.raises(LauncherApkError) as raised:
+        await livre.run({"action": "install"})
+
+    assert raised.value.code == "apk_unavailable"
+    assert not any(command.startswith("cmd package query-activities") for command in android.log)
+    assert android.home == HOME_COMPONENT
+
+
+async def test_update_as_the_home_reports_a_connection_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    android = FakeAndroid()
+    android.installed = True
+    android.home = HOME_COMPONENT
+    livre, android, _, _ = make(tmp_path, android)
+
+    async def no_answer(_apk: Path) -> ShellResult:
+        raise AdbTimeout("a TV demorou demais para responder ao ADB")
+
+    monkeypatch.setattr(android, "install", no_answer)
+
+    with pytest.raises(AdbTimeout):
+        await livre.run({"action": "install"})
+
+    assert not any(command.startswith("cmd package query-activities") for command in android.log)
+    assert android.home == HOME_COMPONENT
+
+
 # --- pacote de TV ao vivo da TCL -------------------------------------------------------------
 
 
