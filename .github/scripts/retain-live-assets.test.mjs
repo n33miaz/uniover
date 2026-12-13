@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { HASHED_ASSET } from '../../apps/web/scripts/retained-assets.mjs';
+import * as rules from '../../apps/web/scripts/retained-assets.mjs';
 import { liveHashedNames, main, retainLive } from './retain-live-assets.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -54,7 +54,7 @@ describe('liveHashedNames', () => {
       'self.__WB_MANIFEST=[{"revision":null,"url":"chunk-AbC_12-z.js"},{"revision":"1","url":"main-ABCD1234.js"},' +
       '{"revision":"2","url":"styles-ZZZZ9999.css"},{"url":"compras/chunk-AAAAAAAA.js"},{"url":"index.html"},' +
       '{"url":"icons/x.png"},{"url":"chunk-short.js"},{"url":"main-abcd1234.js"},{"url":"chunk-AbC_12-z.js"}]';
-    assert.deepEqual(liveHashedNames(sw, HASHED_ASSET), [
+    assert.deepEqual(liveHashedNames(sw, rules.HASHED_ASSET), [
       'chunk-AbC_12-z.js',
       'main-ABCD1234.js',
       'styles-ZZZZ9999.css',
@@ -94,7 +94,7 @@ describe('retainLive', () => {
   test('copies what the live build serves, skipping missing files and html fallbacks', async () => {
     const out = join(work, 'live');
     const logs = [];
-    const result = await retainLive({ url, outDir: out, hashedAsset: HASHED_ASSET, log: (line) => logs.push(line) });
+    const result = await retainLive({ url, outDir: out, rules, log: (line) => logs.push(line) });
     assert.deepEqual(readdirSync(out).sort(), ['chunk-AAAAAAAA.js', 'main-DDDDDDDD.js']);
     assert.equal(readFileSync(join(out, 'chunk-AAAAAAAA.js'), 'utf8'), 'export const a = 1;');
     assert.equal(result.files, 2);
