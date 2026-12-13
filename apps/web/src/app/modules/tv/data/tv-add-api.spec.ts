@@ -66,13 +66,13 @@ describe('TvAddApi', () => {
     expect(await result).toEqual({ status: 'failed', items: [] });
   });
 
-  it('creates the TV bound to the PC and says whether "Allow" is still needed', async () => {
+  it('creates the TV bound to the PC and keeps only its id', async () => {
     const result = api.create('pc-casa', 'Samsung UN50');
     const request = http.expectOne('/api/v1/tv/tvs');
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({ agentSlug: 'pc-casa', name: 'Samsung UN50' });
-    request.flush({ id: 'nova', permissionNeeded: true });
-    expect(await result).toEqual({ id: 'nova', permissionNeeded: true });
+    request.flush({ id: 'nova', permissionNeeded: false });
+    expect(await result).toEqual({ id: 'nova' });
   });
 
   it('rejects a created TV without an id', async () => {
@@ -91,13 +91,15 @@ describe('TvAddApi', () => {
     });
     expect(await needed).toBe(true);
 
-    const gone = api.permissionNeeded('outra');
-    http.expectOne('/api/v1/tv/tvs').flush({ items: [{ id: 'casa' }] });
-    expect(await gone).toBe(false);
-
     const bad = api.permissionNeeded('nova');
     http.expectOne('/api/v1/tv/tvs').flush({});
     await expect(bad).rejects.toThrow();
+  });
+
+  it('reads a TV missing from the admin list as unknown, not as granted', async () => {
+    const gone = api.permissionNeeded('outra');
+    http.expectOne('/api/v1/tv/tvs').flush({ items: [{ id: 'casa', permissionNeeded: false }] });
+    expect(await gone).toBeNull();
   });
 
   it('asks the TV to show a code with an empty body and sends the code only in the body', async () => {

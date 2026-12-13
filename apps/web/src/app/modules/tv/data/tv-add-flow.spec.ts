@@ -41,7 +41,7 @@ describe('TvAddFlowState', () => {
         { slug: 'agente-casa', name: 'pc-da-sala', online: true },
       ]),
       scan: vi.fn().mockResolvedValue({ status: 'ok', items: found }),
-      create: vi.fn().mockResolvedValue({ id: 'nova', permissionNeeded: true }),
+      create: vi.fn().mockResolvedValue({ id: 'nova' }),
       pair: vi.fn().mockResolvedValue(undefined),
       cancelPair: vi.fn().mockResolvedValue(undefined),
       permissionNeeded: vi.fn().mockResolvedValue(true),
@@ -72,6 +72,19 @@ describe('TvAddFlowState', () => {
     store.refreshTvs.mockImplementation(async () => {
       store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('nova')]);
     });
+
+  /** A espera como a do serviço, em poucas leituras: aceita quando `stillNeeded` diz que não espera mais. */
+  const pollTimes = (times: number) =>
+    permission.waitForGrant.mockImplementation(async (stillNeeded: () => Promise<boolean>) => {
+      for (let i = 0; i < times; i++) if (!(await stillNeeded())) return true;
+      return false;
+    });
+
+  /** Como `toAccept`, mas até o fim da espera (com `pollTimes`). */
+  const acceptAll = async () => {
+    await flow.scan();
+    await flow.accept();
+  };
 
   /** Procura com o PC marcado e pede o aceite da TV que o conector controla. */
   const toAccept = async () => {
@@ -229,11 +242,12 @@ describe('TvAddFlowState', () => {
     }
   });
 
-  it('says the prompt expired and asks again on retry without creating the TV twice', async () => {
+  it('says the prompt expired when the API still shows it and asks again on retry', async () => {
     await mount();
-    permission.waitForGrant.mockResolvedValue(false);
-    await toAccept();
+    pollTimes(3);
+    await acceptAll();
     expect(flow.phase()).toBe('expired');
+    expect(flow.canConfirm()).toBe(false);
     permission.waitForGrant.mockResolvedValue(true);
     await flow.askAllow();
     expect(permission.ask).toHaveBeenCalledTimes(2);
@@ -241,12 +255,71 @@ describe('TvAddFlowState', () => {
     expect(flow.step()).toBe('done');
   });
 
-  it('asks "Allow" on a Samsung even though the new TV reports no pending permission', async () => {
+  it('asks "Allow" on every new Samsung', async () => {
     await mount();
-    api.create.mockResolvedValue({ id: 'nova', permissionNeeded: false });
     await toAccept();
     expect(permission.ask).toHaveBeenCalledWith('nova');
     expect(flow.step()).toBe('done');
+  });
+
+  it('finishes when the API shows the prompt and then no longer does', async () => {
+    await mount();
+    api.permissionNeeded
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(false);
+    pollTimes(5);
+    await acceptAll();
+    expect(flow.step()).toBe('done');
+  });
+
+  it('lets the person confirm "Allow" on a new Samsung the API never shows as pending', async () => {
+    await mount();
+    api.permissionNeeded.mockResolvedValue(false);
+    pollTimes(3);
+    await acceptAll();
+    expect(flow.phase()).toBe('confirm');
+    expect(flow.canConfirm()).toBe(true);
+    flow.confirmAllow();
+    expect(flow.step()).toBe('done');
+  });
+
+  it('takes the confirmation during the countdown and stops the poll', async () => {
+    await mount();
+    api.permissionNeeded.mockResolvedValue(false);
+    permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+    await toAccept();
+    const stillNeeded = permission.waitForGrant.mock.calls[0][0] as () => Promise<boolean>;
+    expect(await stillNeeded()).toBe(true);
+    expect(flow.canConfirm()).toBe(true);
+    flow.confirmAllow();
+    expect(flow.step()).toBe('done');
+    api.permissionNeeded.mockClear();
+    expect(await stillNeeded()).toBe(false);
+    expect(api.permissionNeeded).not.toHaveBeenCalled();
+  });
+
+  it('does not take the confirmation while the API still shows the prompt', async () => {
+    await mount();
+    permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+    await toAccept();
+    const stillNeeded = permission.waitForGrant.mock.calls[0][0] as () => Promise<boolean>;
+    expect(await stillNeeded()).toBe(true);
+    expect(flow.canConfirm()).toBe(false);
+    flow.confirmAllow();
+    expect(flow.phase()).toBe('waiting');
+    flow.ngOnDestroy();
+  });
+
+  it('does not take a TV that left the admin list as the grant', async () => {
+    await mount();
+    permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+    await toAccept();
+    const stillNeeded = permission.waitForGrant.mock.calls[0][0] as () => Promise<boolean>;
+    expect(await stillNeeded()).toBe(true);
+    api.permissionNeeded.mockResolvedValue(null);
+    expect(await stillNeeded()).toBe(true);
+    flow.ngOnDestroy();
   });
 
   it('keeps the created TV when the person goes back and accepts again on the same PC', async () => {
@@ -390,7 +463,7 @@ describe('TvAddFlowState', () => {
     void flow.accept();
     void flow.accept();
     expect(api.create).toHaveBeenCalledTimes(1);
-    resolve({ id: 'nova', permissionNeeded: false });
+    resolve({ id: 'nova' });
     await settle();
     expect(flow.phase()).not.toBe('failed');
   });
@@ -405,10 +478,10 @@ describe('TvAddFlowState', () => {
     flow.back();
     flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
     await flow.scan();
-    api.create.mockResolvedValue({ id: 'outra', permissionNeeded: false });
+    api.create.mockResolvedValue({ id: 'outra' });
     void flow.accept();
     await settle();
-    resolve({ id: 'antiga', permissionNeeded: false });
+    resolve({ id: 'antiga' });
     await settle();
     store.refreshTvs.mockImplementation(async () => {
       store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('outra')]);

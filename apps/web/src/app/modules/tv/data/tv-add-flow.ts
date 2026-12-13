@@ -10,9 +10,12 @@ import { TvStore } from './tv-store';
 export type AddStep = 'pc' | 'scan' | 'found' | 'accept' | 'done';
 export const ADD_STEPS: readonly AddStep[] = ['pc', 'scan', 'found', 'accept', 'done'];
 
-/** O aceite: criando a TV, pedindo, esperando o "Permitir" (Samsung), aviso vencido, código (Android) ou falha. */
+/**
+ * O aceite: criando a TV, pedindo, esperando o "Permitir" (Samsung), aviso vencido, aviso acabou sem a API poder dizer
+ * se foi aceito (`confirm`: a pessoa diz), código (Android) ou falha.
+ */
 export type AcceptPhase =
-  'creating' | 'asking' | 'waiting' | 'expired' | 'show-code' | 'code' | 'failed';
+  'creating' | 'asking' | 'waiting' | 'expired' | 'confirm' | 'show-code' | 'code' | 'failed';
 export type AddFailure =
   'taken' | 'unreachable' | 'unsupported' | 'code' | 'wait' | 'stepup' | 'failed';
 
@@ -54,7 +57,21 @@ export class TvAddFlowState implements OnDestroy {
   private readonly taken = computed(
     () => new Set((this.store.tvs() ?? []).map((tv) => tv.agentSlug)),
   );
-  private created: { slug: string; id: string; permissionNeeded: boolean } | null = null;
+  /**
+   * A lista do administrador já mostrou o "Permitir" desta TV como pedido nesta espera: só então a API vê o aceite
+   * (o pedido passa a não constar). Uma TV recém-criada costuma nunca aparecer assim.
+   */
+  private readonly tracked = signal(false);
+  /**
+   * "Já apertei Permitir" vale quando a API não pode confirmar: durante a contagem, se ela ainda não mostrou o pedido,
+   * ou depois que o aviso acabou sem ela mostrar.
+   */
+  readonly canConfirm = computed(
+    () =>
+      this.step() === 'accept' &&
+      (this.phase() === 'confirm' || (this.phase() === 'waiting' && !this.tracked())),
+  );
+  private created: { slug: string; id: string } | null = null;
   /** Cada pedido leva o número da vez; voltar ou sair invalida o que ainda estava a caminho. */
   private run = 0;
   /** Um `create` a caminho: o segundo toque no mesmo botão não manda outro. */
@@ -121,7 +138,7 @@ export class TvAddFlowState implements OnDestroy {
       try {
         const made = await this.api.create(pc.slug, this.tvName(tv));
         if (run !== this.run) return;
-        this.created = { slug: pc.slug, ...made };
+        this.created = { slug: pc.slug, id: made.id };
       } catch (error) {
         if (run === this.run) this.fail(this.createFailure(error));
         return;
@@ -139,6 +156,7 @@ export class TvAddFlowState implements OnDestroy {
     const id = this.created?.id;
     if (!id) return;
     const run = ++this.run;
+    this.tracked.set(false);
     this.phase.set('asking');
     const outcome = await this.permission.ask(id);
     if (run !== this.run) return;
@@ -154,7 +172,15 @@ export class TvAddFlowState implements OnDestroy {
     if (run !== this.run) return;
     this.stopTimer();
     if (granted) this.step.set('done');
-    else this.phase.set('expired');
+    else this.phase.set(this.tracked() ? 'expired' : 'confirm');
+  }
+
+  /** "Já apertei Permitir" quando a API não pode confirmar o aceite (`canConfirm`): passa ao fim e larga a espera. */
+  confirmAllow(): void {
+    if (!this.canConfirm()) return;
+    this.run++;
+    this.stopTimer();
+    this.step.set('done');
   }
 
   /** Android TV: sem código a TV mostra um na tela; com ele o pareamento termina. */
@@ -234,16 +260,19 @@ export class TvAddFlowState implements OnDestroy {
 
   /**
    * A TV ainda espera o "Permitir"? Lê a lista do administrador (a lista de pendentes da conta só traz as TVs da
-   * própria conta). Só vale como aceite depois de ver o pedido aberto; erro de leitura segue esperando; outra
-   * vez na tela (voltar, sair, novo pedido) larga a espera.
+   * própria conta). A API só vê o aceite como o pedido deixando de constar, e só guarda o pedido que o agente anunciou
+   * com a TV já criada: numa TV nova o campo fica falso antes, durante e depois do aceite. Por isso só vale como aceite
+   * depois de ver o pedido (`tracked`); sem isso a pessoa confirma (`confirmAllow`). TV fora da lista e erro de leitura
+   * seguem esperando; outra vez na tela (voltar, sair, novo pedido) larga a espera.
    */
   private stillNeeded(id: string, run: number): () => Promise<boolean> {
-    let seen = false;
     return async () => {
       if (run !== this.run) return false;
       try {
-        if (await this.api.permissionNeeded(id)) seen = true;
-        else if (seen) return false;
+        const needed = await this.api.permissionNeeded(id);
+        if (run !== this.run) return false;
+        if (needed === true) this.tracked.set(true);
+        else if (needed === false && this.tracked()) return false;
       } catch {
         // sem leitura: segue esperando
       }

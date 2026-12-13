@@ -22,10 +22,12 @@ export interface AddFoundTv {
 
 export type AddScanStatus = 'ok' | 'offline' | 'unsupported' | 'busy' | 'failed';
 
-/** A TV recém-criada: o id e se a Samsung ainda precisa do "Permitir" na tela. */
+/**
+ * A TV recém-criada. Só o id: a API sempre a cria com `permissionNeeded: false` (o aviso de permissão que o agente mandou
+ * antes de a TV existir não tem onde ficar), então esse campo não diz nada do "Permitir" de uma TV nova.
+ */
 export interface AddCreated {
   readonly id: string;
-  readonly permissionNeeded: boolean;
 }
 
 /**
@@ -78,18 +80,21 @@ export class TvAddApi {
       this.http.post<Record<string, unknown>>(`${BASE}/tvs`, { agentSlug: slug, name }),
     );
     if (typeof dto?.['id'] !== 'string') throw new Error('TV em formato inesperado.');
-    return { id: dto['id'], permissionNeeded: dto['permissionNeeded'] === true };
+    return { id: dto['id'] };
   }
 
-  /** O "Permitir" desta TV ainda é pedido? Lê a lista do administrador; TV que não está nela conta como não. */
-  async permissionNeeded(tvId: string): Promise<boolean> {
+  /**
+   * O "Permitir" desta TV ainda é pedido, segundo a lista do administrador? `null` quando a TV não está nela: isso não
+   * diz nada do aceite.
+   */
+  async permissionNeeded(tvId: string): Promise<boolean | null> {
     const dto = await firstValueFrom(this.http.get<{ items?: unknown }>(`${BASE}/tvs`));
     if (!Array.isArray(dto?.items)) throw new Error('Lista de TVs em formato inesperado.');
     const item = dto.items.find(
       (entry: unknown) =>
         !!entry && typeof entry === 'object' && (entry as Record<string, unknown>)['id'] === tvId,
     ) as Record<string, unknown> | undefined;
-    return item?.['permissionNeeded'] === true;
+    return item ? item['permissionNeeded'] === true : null;
   }
 
   /** Sem `code` a Android TV mostra o código na tela; com ele o pareamento termina. O código vai só no corpo. */
