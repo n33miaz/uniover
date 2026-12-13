@@ -16,15 +16,23 @@ RUN npm run build
 # requisições ou sem Release a pasta fica vazia e a imagem é a de sempre (nunca falha o build: a publicação não depende do
 # GitHub). A falha sai no log como linhas AVISO e uma faixa final, e o web-assets.yml a confere no ar depois de publicar.
 # RETAIN_RELEASES=0 desliga.
-# O VERSION entra antes do RUN para o cache de camadas ser refeito a cada versão (senão a lista congelaria).
+# Também os arquivos com hash do build que está no ar (lidos do sw.js dele, .github/scripts/retain-live-assets.mjs): um deploy
+# contínuo mantém o VERSION da última release, então a regra acima pula justamente o build que uma aba aberta pode estar
+# usando, e um build contínuo não tem artefato de Release. Também de melhor esforço; RETAIN_LIVE_URL vazio desliga.
+# O VERSION e o sw.js novo entram antes do RUN para o cache de camadas ser refeito a cada versão e a cada build diferente
+# (senão a lista congelaria; entre dois pushes contínuos o VERSION não muda).
 FROM node:24-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS retained
 ARG RETAIN_RELEASES=3
 ARG RETAIN_REPO=n33miaz/uniover
+ARG RETAIN_LIVE_URL=https://uniover.onrender.com
 WORKDIR /work
 COPY VERSION ./VERSION
 COPY apps/web/scripts/retained-assets.mjs ./retained-assets.mjs
+COPY .github/scripts/retain-live-assets.mjs ./retain-live-assets.mjs
+COPY --from=web /src/apps/web/dist/web/browser/sw.js ./new-sw.js
 RUN mkdir -p /retained \
-    && node retained-assets.mjs fetch --repo "$RETAIN_REPO" --count "$RETAIN_RELEASES" --out /retained --current "$(tr -d '\r\n' < VERSION)"
+    && node retained-assets.mjs fetch --repo "$RETAIN_REPO" --count "$RETAIN_RELEASES" --out /retained --current "$(tr -d '\r\n' < VERSION)" \
+    && node retain-live-assets.mjs --url "$RETAIN_LIVE_URL" --out /retained --rules ./retained-assets.mjs
 
 # --- Etapa 1c: só os arquivos do PWA (não faz parte da imagem) ---
 # `docker build --target web-dist --output type=local,dest=<pasta> .` entrega o build do PWA exatamente como a imagem o tem:

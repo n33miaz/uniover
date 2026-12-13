@@ -1,5 +1,7 @@
 .git
 .github
+# The image keeps the hashed files of the live build with this script (see the retained stage in the Dockerfile).
+!.github/scripts/retain-live-assets.mjs
 docs
 adr
 assets-third-party
