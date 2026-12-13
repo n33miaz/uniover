@@ -1,5 +1,78 @@
 # Changelog
 
+## [0.84.0](https://github.com/n33miaz/uniover/compare/v0.83.0...v0.84.0) (2026-12-13)
+
+
+### Bug Fixes
+
+* **devices:** stabilize restart notice test
+* **api:** warm up health live startup test
+
+
+### Devices 0.74.0
+
+#### Features
+
+* **contracts:** add roku tv kind
+* **api:** accept roku tv kind
+* **web:** show roku tvs and hide unsupported
+
+#### Bug Fixes
+
+* **agent:** tighten pc approval session checks
+* **web:** reset pc approval scope on success
+
+
+### TV 0.59.0
+
+#### Features
+
+* **web:** animate schedule arrow and clock hands
+* **web:** keep tv remote still while loading
+* **contracts:** add roku tv kind
+* **api:** accept roku tv kind
+* **web:** show roku tvs and hide unsupported
+
+#### Bug Fixes
+
+* **web:** clarify tv switcher status and actions
+
+
+### Web 0.79.0
+
+#### Features
+
+* **web:** animate schedule arrow and clock hands
+* **web:** keep tv remote still while loading
+* **web:** make the simplified mark official
+* **contracts:** add roku tv kind
+* **web:** show roku tvs and hide unsupported
+
+#### Bug Fixes
+
+* **web:** clarify tv switcher status and actions
+* **pwa:** apply app updates while visible
+
+
+### Agent 0.68.0
+
+#### Features
+
+* **agent:** add secure desktop pipe security
+* **agent:** make the tray badge the login mark
+* **contracts:** add roku tv kind
+* **agent:** add roku ecp adapter
+
+#### Bug Fixes
+
+* **agent:** dedupe and remember PC approvals
+* **agent:** export power notice dialog
+* **agent:** guard windll lookup on linux
+* **agent:** tighten pc approval session checks
+* **agent:** block remote input in control prompt
+* **agent:** release approval box after crash
+* **agent:** fall back to shutdown in power dialog
+
 ## [0.83.0](https://github.com/n33miaz/uniover/compare/v0.82.0...v0.83.0) (2026-12-13)
 
 
