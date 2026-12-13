@@ -296,6 +296,9 @@ describe('describeTarget', () => {
     expect(
       describeTarget(item({ action: 'tv.remove', target: 'kind=samsung agent=pc-sala' })),
     ).toBe('Samsung TV · Computador pc-sala');
+    expect(describeTarget(item({ action: 'tv.remove', target: 'kind=roku agent=pc-casa' }))).toBe(
+      'Roku · Computador pc-casa',
+    );
     expect(
       describeTarget(item({ action: 'tv.cleanup.setting', target: 'background-app-closing=on' })),
     ).toBe('Ligado');

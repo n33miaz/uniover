@@ -72,7 +72,12 @@ export interface TvState {
 }
 
 /** Tipo da TV, como o agente a declara: muda o que o controle oferece (a Samsung não tem teclado nem limpeza). */
-export type TvKind = 'android' | 'samsung';
+export type TvKind = 'android' | 'samsung' | 'roku';
+const TV_KINDS: readonly TvKind[] = ['android', 'samsung', 'roku'];
+/** O tipo da TV, se for um dos conhecidos. */
+export function tvKind(value: unknown): TvKind | null {
+  return TV_KINDS.find((kind) => kind === value) ?? null;
+}
 
 /**
  * Uma TV da lista `GET /api/v1/tv/tvs` (só as que a conta vê). O tipo é local porque o contrato gerado ainda não traz
@@ -165,7 +170,9 @@ export function tvSupports(tv: TvSummary | null, feature: TvFeature): boolean {
     case 'cleanup':
       return tv.capabilities.includes(TV_CAPABILITY.adb);
     case 'apps':
-      return tv.kind === 'samsung' || tv.capabilities.includes(TV_CAPABILITY.adb);
+      return (
+        tv.kind === 'samsung' || tv.kind === 'roku' || tv.capabilities.includes(TV_CAPABILITY.adb)
+      );
     case 'text':
       return tv.kind !== 'samsung';
   }
@@ -192,7 +199,7 @@ function parseTv(value: unknown): TvSummary | null {
     ...(dto['link'] && typeof dto['link'] === 'object' ? { link: toLink(dto['link']) } : {}),
     isDefault: dto['isDefault'] === true,
     agentSlug: typeof dto['agentSlug'] === 'string' ? dto['agentSlug'] : null,
-    kind: dto['kind'] === 'android' || dto['kind'] === 'samsung' ? dto['kind'] : null,
+    kind: tvKind(dto['kind']),
     online: dto['online'] === true,
     capabilities,
     allowBackgroundAppClosing: dto['allowBackgroundAppClosing'] === true,

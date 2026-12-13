@@ -296,7 +296,7 @@ export class PowerSheet {
   }
 }
 
-/** O Modo Dormir vale para toda TV que não seja Samsung (a Samsung não roda o TV Livre). */
+/** O Modo Dormir vale para toda TV que roda o TV Livre (não a Samsung nem o Roku). */
 export function showsSleep(kind: string | null | undefined): boolean {
-  return kind !== 'samsung';
+  return kind !== 'samsung' && kind !== 'roku';
 }

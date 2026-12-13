@@ -11,6 +11,7 @@ import {
   tvCanOpenSettings,
   tvDeclaresKey,
   tvCanPowerOffSafely,
+  tvKind,
   tvSupports,
   TvShortcut,
   TvSummary,
@@ -383,7 +384,7 @@ describe('parseTvs', () => {
   });
 
   it('treats an unknown kind as unknown, never as a kind', () => {
-    expect(parseTvs({ items: [{ id: 'a', name: 'x', kind: 'roku' }] })?.[0].kind).toBeNull();
+    expect(parseTvs({ items: [{ id: 'a', name: 'x', kind: 'lg' }] })?.[0].kind).toBeNull();
   });
 });
 
@@ -451,6 +452,15 @@ describe('tvSupports', () => {
     expect(tvSupports(samsung, 'cleanup')).toBe(false);
     expect(tvSupports(samsung, 'text')).toBe(false);
     expect(tvSupports(samsung, 'apps')).toBe(true);
+  });
+
+  it('keeps apps and text on a Roku, which has no cleanup', () => {
+    const roku = tv({ kind: 'roku', capabilities: ['tv.remote', 'tv.kind.roku'] });
+    expect(tvSupports(roku, 'cleanup')).toBe(false);
+    expect(tvSupports(roku, 'text')).toBe(true);
+    expect(tvSupports(roku, 'apps')).toBe(true);
+    expect(tvKind('roku')).toBe('roku');
+    expect(tvKind('lg')).toBeNull();
   });
 
   it('takes cleanup and apps away from an Android without the ADB channel, but keeps text', () => {

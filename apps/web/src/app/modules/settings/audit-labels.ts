@@ -436,7 +436,7 @@ function describeBaseTarget(action: string, target: string): string | null {
 }
 
 function tvConfigurationTarget(target: string): string | null {
-  const match = /^kind=(android|samsung|unknown) agent=([a-z0-9-]{1,40})$/.exec(target);
+  const match = /^kind=(android|samsung|roku|unknown) agent=([a-z0-9-]{1,40})$/.exec(target);
   if (!match) return null;
 
   const kind =
@@ -444,7 +444,9 @@ function tvConfigurationTarget(target: string): string | null {
       ? $localize`:@@settings.audit.target.tv-kind-android:Android TV`
       : match[1] === 'samsung'
         ? $localize`:@@settings.audit.target.tv-kind-samsung:Samsung TV`
-        : $localize`:@@settings.audit.target.tv-kind-unknown:Tipo de TV não identificado`;
+        : match[1] === 'roku'
+          ? $localize`:@@settings.audit.target.tv-kind-roku:Roku`
+          : $localize`:@@settings.audit.target.tv-kind-unknown:Tipo de TV não identificado`;
   return $localize`:@@settings.audit.target.tv-configuration:${kind}:kind: · Computador ${match[2]}:computer:`;
 }
 

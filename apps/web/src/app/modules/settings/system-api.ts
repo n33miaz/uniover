@@ -5,6 +5,12 @@ import type { components } from '../../core/api/generated/schema';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { AgentDiagnostics, readAgentDiagnostics } from './agent-diagnostics';
 
+/** Os tipos de TV que o agente declara. */
+export type SystemTvKind = 'android' | 'samsung' | 'roku';
+function readTvKind(value: unknown): SystemTvKind | null {
+  return value === 'android' || value === 'samsung' || value === 'roku' ? value : null;
+}
+
 /** A configuração da TV padrão, como a API a entrega (tipo gerado do OpenAPI). */
 export type TvConfig = components['schemas']['TvConfigResponse'];
 
@@ -87,7 +93,7 @@ export interface TvItem {
   readonly name: string;
   readonly isDefault: boolean;
   readonly agentSlug: string | null;
-  readonly kind: 'android' | 'samsung' | null;
+  readonly kind: SystemTvKind | null;
   readonly online: boolean;
   readonly capabilities: readonly string[];
   /** A limpeza pode fechar apps em segundo plano nesta TV. Desligado até o administrador ligar. */
@@ -109,7 +115,7 @@ export interface TvItem {
 /** Uma TV compatível que o computador achou na rede dele. O `id` é opaco: nunca há endereço nem MAC. */
 export interface NearbyTv {
   readonly id: string;
-  readonly kind: 'android' | 'samsung';
+  readonly kind: SystemTvKind;
   readonly name: string | null;
   /** É a TV que este computador já controla. */
   readonly controlled: boolean;
@@ -288,7 +294,7 @@ function readTv(value: unknown): TvItem | null {
     }),
     isDefault: dto['isDefault'] === true,
     agentSlug: typeof dto['agentSlug'] === 'string' ? dto['agentSlug'] : null,
-    kind: dto['kind'] === 'android' || dto['kind'] === 'samsung' ? dto['kind'] : null,
+    kind: readTvKind(dto['kind']),
     online: dto['online'] === true,
     allowBackgroundAppClosing: dto['allowBackgroundAppClosing'] === true,
     ...(dto['focusModeEnabled'] === true ? { focusModeEnabled: true } : {}),
@@ -463,11 +469,12 @@ export class SystemApi {
       items: items.flatMap((item): NearbyTv[] => {
         const tv = item as Record<string, unknown> | null;
         if (!tv || typeof tv['id'] !== 'string') return [];
-        if (tv['kind'] !== 'android' && tv['kind'] !== 'samsung') return [];
+        const kind = readTvKind(tv['kind']);
+        if (!kind) return [];
         return [
           {
             id: tv['id'],
-            kind: tv['kind'],
+            kind,
             name: typeof tv['name'] === 'string' ? tv['name'] : null,
             controlled: tv['controlled'] === true,
           },

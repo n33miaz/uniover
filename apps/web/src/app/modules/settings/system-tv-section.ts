@@ -94,6 +94,7 @@ export class SystemTvSection {
         ? $localize`:@@settings.system.tv.not-found:Computador não encontrado`
         : $localize`:@@settings.system.tv.none:Nenhum computador escolhido`);
     if (tv.kind === 'samsung') return `${name} · Samsung`;
+    if (tv.kind === 'roku') return `${name} · Roku`;
     return tv.kind === 'android' ? `${name} · Android` : name;
   }
 
