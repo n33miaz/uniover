@@ -10,7 +10,7 @@ import {
   TV_LIVRE_SLEEP_NO_INSTALL_CAPABILITY,
 } from '../livre/data/livre-types';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
-import { PowerSheet } from './power-sheet';
+import { PowerSheet, showsSleep } from './power-sheet';
 
 function clickBackdrop(dialog: HTMLDialogElement): void {
   Object.defineProperty(dialog, 'getBoundingClientRect', {
@@ -651,5 +651,13 @@ describe('PowerSheet, Modo Dormir', () => {
     fixture.detectChanges();
     expect(root.querySelector('.error')).not.toBeNull();
     expect(closed).not.toHaveBeenCalled();
+  });
+});
+
+describe('showsSleep', () => {
+  it('hides the sleep mode on TVs without TV Livre', () => {
+    expect(showsSleep('android')).toBe(true);
+    expect(showsSleep('samsung')).toBe(false);
+    expect(showsSleep('roku')).toBe(false);
   });
 });

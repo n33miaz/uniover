@@ -197,9 +197,11 @@ export class DevicesPage {
     const kind =
       agent.tvKind === 'samsung'
         ? $localize`:@@devices.tv-samsung:Samsung`
-        : agent.tvKind === 'android'
-          ? $localize`:@@devices.tv-android:Android TV`
-          : $localize`:@@devices.tv-generic:TV`;
+        : agent.tvKind === 'roku'
+          ? $localize`:@@devices.tv-roku:Roku`
+          : agent.tvKind === 'android'
+            ? $localize`:@@devices.tv-android:Android TV`
+            : $localize`:@@devices.tv-generic:TV`;
     const host = agent.tvHost;
     return host
       ? $localize`:@@devices.tv-info:${kind}:kind: · ${host}:host:`

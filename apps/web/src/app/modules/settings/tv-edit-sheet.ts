@@ -343,7 +343,7 @@ export class TvEditSheet implements OnInit {
   }
 
   protected nearbyTitle(row: NearbyRow): string {
-    return row.tv.name ?? (row.tv.kind === 'samsung' ? 'Samsung' : 'Android TV');
+    return row.tv.name ?? { samsung: 'Samsung', roku: 'Roku', android: 'Android TV' }[row.tv.kind];
   }
 
   /** O aceite foi dado (ou a folha só fechou): a TV deixa de aparecer como pendente e a página relê a lista. */
@@ -569,10 +569,10 @@ export class TvEditSheet implements OnInit {
     }
   }
 
-  /** O catálogo só se lê onde ele existe: numa TV que já existe e que não é Samsung (que não tem o Modo Foco). */
+  /** O catálogo só se lê onde ele existe: numa Android TV que já existe (Samsung e Roku não têm o Modo Foco). */
   private async loadFocusCatalog(): Promise<void> {
     const tv = this.current();
-    if (!tv || tv.kind === 'samsung') return;
+    if (!tv || tv.kind === 'samsung' || tv.kind === 'roku') return;
     try {
       const saved = await this.api.tvFocusCatalog(tv.id);
       this.savedCatalog.set(saved);

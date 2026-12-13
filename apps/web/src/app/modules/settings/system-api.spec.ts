@@ -130,7 +130,7 @@ describe('SystemApi', () => {
       items: [
         { id: 'a1b2c3d4e5f60718', kind: 'samsung', name: 'Sala', controlled: true },
         { id: 'f0e1d2c3b4a59687', kind: 'android', name: null, controlled: false },
-        { id: 'x', kind: 'roku', name: 'Outra', controlled: false },
+        { id: 'x', kind: 'lg', name: 'Outra', controlled: false },
         { kind: 'samsung' },
         null,
       ],
@@ -164,7 +164,7 @@ describe('SystemApi', () => {
     const request = http.expectOne('/api/v1/tv/tvs');
     expect(request.request.method).toBe('GET');
     request.flush({
-      items: [TV, { name: 'sem id' }, { ...TV, id: 'tv-2', kind: 'roku', agentSlug: null }],
+      items: [TV, { name: 'sem id' }, { ...TV, id: 'tv-2', kind: 'lg', agentSlug: null }],
     });
     expect(await read).toEqual([
       {

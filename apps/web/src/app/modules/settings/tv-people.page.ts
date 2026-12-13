@@ -120,7 +120,7 @@ export class TvPeoplePage {
       ? computers.find((item) => item.slug === tv.agentSlug)
       : undefined;
     const name = computer?.name ?? $localize`:@@settings.tv-people.no-computer:Sem computador`;
-    const kind = tv.kind === 'samsung' ? 'Samsung' : tv.kind === 'android' ? 'Android' : null;
+    const kind = tv.kind ? { samsung: 'Samsung', roku: 'Roku', android: 'Android' }[tv.kind] : null;
     return {
       id: tv.id,
       name: tv.name,
