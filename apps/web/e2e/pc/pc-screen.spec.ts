@@ -20,7 +20,13 @@ const TWO_MONITORS = [
   { id: 2, primary: false, width: 1280, height: 1024 },
 ];
 
-const tabs = (page: Page) => page.getByRole('navigation', { name: 'Abas do módulo' });
+/** Mouse or Tela: the switch under the remote header (only when the screen can be seen). */
+const switcher = (page: Page) => page.getByRole('navigation', { name: 'Mouse ou tela' });
+/** The round keys at the bottom of the remote. */
+const bottomKeys = (page: Page) => page.locator('app-pc-bottom-keys .key .label');
+const BOTTOM_KEYS = ['Teclado', 'Atalhos', 'Mídia', 'Transferência'];
+/** The screen session opened (the offer that hangs from the direct channel). */
+const screenOffered = () => pc.sent('/rtc/offer').some((body) => body['parentSessionId']);
 
 test.beforeEach(async ({ context, page }) => {
   identity = await mockIdentityApi(context);
@@ -43,14 +49,10 @@ function criticalViolations(
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
 }
 
-/** Abre a rota /pc/tela, conecta a tela e injeta os monitores e o quadro simulado. */
+/** Abre a rota /pc/tela (a tela abre sozinha) e injeta os monitores e o quadro simulado. */
 async function openPcScreen(page: Page): Promise<void> {
   await page.goto('/pc/tela');
   await expect(page.getByRole('heading', { level: 1, name: 'Controle do PC' })).toBeVisible();
-
-  const openButton = page.getByRole('button', { name: 'Ver a tela' });
-  await expect(openButton).toBeEnabled();
-  await openButton.click();
 
   await injectRtcScreenMonitors(page, TWO_MONITORS);
   await injectRtcScreenFrame(page, 640, 360, 1);
@@ -62,47 +64,47 @@ async function openPcScreen(page: Page): Promise<void> {
 }
 
 test.describe('tela do PC (/pc/tela)', () => {
-  test('abre na primeira aba para o dono e mantém as demais telas acessíveis', async ({ page }) => {
+  test('abre no Mouse para o dono, troca para a Tela e mantém as demais telas acessíveis', async ({
+    page,
+  }) => {
     await page.goto('/pc', { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveURL(/\/pc\/tela$/);
-    await expect(tabs(page).getByRole('link')).toHaveText([
-      'Tela',
-      'Mouse',
-      'Atalhos',
-      'Mídia',
-      'Mais',
-    ]);
-    await expect(tabs(page).locator('[aria-current="page"]')).toHaveText('Tela');
-    await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeVisible();
-
-    await tabs(page).getByRole('link', { name: 'Mouse' }).click();
-    await expect(page).toHaveURL(/\/pc\/mouse$/);
+    await expect(page).toHaveURL(/\/pc\/?$/);
     await expect(page.locator('app-pc-mouse-page')).toBeVisible();
-    await expect(tabs(page).locator('[aria-current="page"]')).toHaveText('Mouse');
+    await expect(switcher(page).getByRole('link')).toHaveText(['Mouse', 'Tela']);
+    await expect(switcher(page).locator('[aria-current="page"]')).toHaveText('Mouse');
+    await expect(bottomKeys(page)).toHaveText(BOTTOM_KEYS);
+    await expect(page.getByRole('button', { name: 'Ver a tela' })).toHaveCount(0);
+
+    await switcher(page).getByRole('link', { name: 'Tela' }).click();
+    await expect(page).toHaveURL(/\/pc\/tela$/);
+    await expect(switcher(page).locator('[aria-current="page"]')).toHaveText('Tela');
+    await expect(page.locator('app-pc-screen-page.shown')).toBeVisible();
+    await expect.poll(screenOffered).toBe(true);
 
     await page.goBack();
-    await expect(page).toHaveURL(/\/pc\/tela$/);
-    await expect(tabs(page).locator('[aria-current="page"]')).toHaveText('Tela');
+    await expect(page).toHaveURL(/\/pc\/?$/);
+    await expect(switcher(page).locator('[aria-current="page"]')).toHaveText('Mouse');
+    await expect(page.locator('app-pc-screen-page.shown')).toHaveCount(0);
 
     const directLinks = [
-      ['/pc/mouse', 'Mouse'],
+      ['/pc/mouse', 'Controle do PC'],
       ['/pc/atalhos', 'Atalhos'],
       ['/pc/midia', 'Mídia'],
-      ['/pc/mais', 'Mais'],
-      ['/pc/energia', 'Mais'],
-      ['/pc/area-de-transferencia', 'Mais'],
-      ['/pc/controles', 'Mais'],
+      ['/pc/mais', 'Mais opções'],
+      ['/pc/energia', 'Energia do PC'],
+      ['/pc/area-de-transferencia', 'Área de transferência'],
+      ['/pc/controles', 'Controles de apps'],
     ];
-    for (const [path, tab] of directLinks) {
+    for (const [path, title] of directLinks) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await expect(page).toHaveURL((url) => url.pathname === path);
-      await expect(tabs(page).locator('[aria-current="page"]')).toHaveText(tab);
+      await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
     }
 
     await page.goto('/pc/teclado', { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(/\/pc\/?\?teclado=1$/);
     await expect(page.locator('app-pc-mouse-page')).toBeVisible();
-    await expect(page.locator('app-tab-bar [aria-current="page"]')).toHaveText('Mouse');
+    await expect(switcher(page).locator('[aria-current="page"]')).toHaveText('Mouse');
   });
 
   test('mantém o Mouse como entrada para quem tem acesso ao PC sem acesso à tela', async ({
@@ -121,11 +123,8 @@ test.describe('tela do PC (/pc/tela)', () => {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await expect(page).toHaveURL(/\/pc\/?$/);
       await expect(page.locator('app-pc-mouse-page')).toBeVisible();
-      await expect(tabs(page).getByRole('link')).toHaveText(['Mouse', 'Atalhos', 'Mídia', 'Mais']);
-      await expect(tabs(page).locator('[aria-current="page"]')).toHaveAttribute(
-        'href',
-        /^\/pc\/?$/,
-      );
+      await expect(bottomKeys(page)).toHaveText(BOTTOM_KEYS);
+      await expect(switcher(page)).toHaveCount(0);
     }
     expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(false);
     await expect(page.getByRole('button', { name: 'Como usar a tela do PC' })).toHaveCount(0);
@@ -145,13 +144,14 @@ test.describe('tela do PC (/pc/tela)', () => {
     });
 
     await page.goto('/pc', { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveURL(/\/pc\/tela$/);
-    await expect(tabs(page).locator('[aria-current="page"]')).toHaveText('Tela');
+    await expect(page).toHaveURL(/\/pc\/?$/);
+    await switcher(page).getByRole('link', { name: 'Tela' }).click();
+    await expect(switcher(page).locator('[aria-current="page"]')).toHaveText('Tela');
     const tour = page.getByRole('complementary', { name: 'Como usar a tela do PC' });
     await expect(tour).toContainText('Seu computador já está conectado');
     await tour.getByRole('button', { name: 'Próximo' }).click();
     await tour.getByRole('button', { name: 'Próximo' }).click();
-    await expect(tour).toContainText('aprovar este aparelho no PC');
+    await expect(tour).toContainText('se o PC perguntar na tela dele, confirme lá');
     await tour.getByRole('button', { name: 'Entendi' }).click();
     expect(
       await page.evaluate(
@@ -188,8 +188,10 @@ test.describe('tela do PC (/pc/tela)', () => {
       const firstVisit = Date.now() - 31 * 24 * 60 * 60 * 1000;
       localStorage.setItem(`uniover.quick-tour.${account}.pc-screen`, String(firstVisit));
     }, OWNER_ID);
+    pc.requests.length = 0;
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeEnabled();
+    await expect.poll(screenOffered).toBe(true);
+    await expect(page.locator('app-pc-screen-page.shown')).toBeVisible();
     await expect(info).toHaveCount(0);
     await expect(tour).toHaveCount(0);
   });
@@ -199,7 +201,8 @@ test.describe('tela do PC (/pc/tela)', () => {
     await page.goto('/pc', { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(/\/pc\/?$/);
     await expect(page.locator('app-pc-mouse-page')).toBeVisible();
-    await expect(tabs(page).getByRole('link')).toHaveText(['Mouse', 'Atalhos', 'Mídia', 'Mais']);
+    await expect(bottomKeys(page)).toHaveText(BOTTOM_KEYS);
+    await expect(switcher(page)).toHaveCount(0);
   });
 
   test('exibe a imagem sem os controles de toque quando o PC só oferece visualização', async ({
@@ -207,17 +210,15 @@ test.describe('tela do PC (/pc/tela)', () => {
   }) => {
     pc.status = { ...pc.status, capabilities: ['pc.rtc.v1', 'pc.screen.v1'] };
     await openPcScreen(page);
-    await expect(tabs(page).locator('[aria-current="page"]')).toHaveText('Tela');
+    await expect(switcher(page).locator('[aria-current="page"]')).toHaveText('Tela');
     await expect(page.getByRole('group', { name: 'Toque na tela' })).toHaveCount(0);
   });
 
-  test('a aba Tela explica a aprovação pendente e volta a oferecer a tela após a aprovação', async ({
-    page,
-  }) => {
+  test('a Tela explica a aprovação pendente e abre sozinha após a aprovação', async ({ page }) => {
     pc.rtcOfferFailure = { status: 403, kind: 'pc-device-pending' };
     pc.commandFailure = { status: 403, kind: 'pc-device-pending' };
     pc.failOnly = (request) => request.path === '/pointer';
-    await page.goto('/pc');
+    await page.goto('/pc/tela');
     await expect(page).toHaveURL(/\/pc\/tela$/);
     const openButton = page.getByRole('button', { name: 'Ver a tela' });
     const retry = page.getByRole('button', { name: 'Tentar de Novo' });
@@ -233,13 +234,9 @@ test.describe('tela do PC (/pc/tela)', () => {
     pc.commandFailure = null;
     pc.rtcOfferFailure = null;
     await retry.click();
-    await expect(openButton).toBeEnabled();
     await expect(hint).toHaveCount(0);
     await expect(retry).toHaveCount(0);
-    await openButton.click();
-    await expect
-      .poll(() => pc.sent('/rtc/offer').some((body) => body['parentSessionId']))
-      .toBe(true);
+    await expect.poll(screenOffered).toBe(true);
   });
 
   for (const { name, kind, text, retry } of [
@@ -299,23 +296,27 @@ test.describe('tela do PC (/pc/tela)', () => {
     test(`mostra a mensagem certa quando ${refusal.name}`, async ({ page }) => {
       pc.screenOfferFailure = refusal.failure;
       await page.goto('/pc/tela');
-      const openButton = page.getByRole('button', { name: 'Ver a tela' });
-      await expect(openButton).toBeEnabled();
-      await openButton.click();
       await expect(page.locator('.notice')).toContainText(refusal.text);
       await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeHidden();
-      expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(true);
+      expect(screenOffered()).toBe(true);
+      // After a failure the screen waits for the person: "Ver a tela" comes back.
+      await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeVisible();
     });
   }
 
-  test('mostra os gestos da tela no modo em uso e tira a marca depois de vistos', async ({
-    page,
-  }) => {
+  test('mostra os gestos da tela no modo em uso, pelo menu do controle', async ({ page }) => {
     await openPcScreen(page);
-    const tips = page.getByRole('button', { name: 'Gestos' });
-    await expect(tips).toHaveClass(/fresh/);
+    const tips = async () => {
+      await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+      await page
+        .getByRole('dialog', { name: 'Mais opções' })
+        .getByRole('button', { name: 'Gestos', exact: true })
+        .click();
+      // The menu closes before the gestures sheet is checked (no fading sheet behind it).
+      await expect(page.getByRole('dialog', { name: 'Mais opções' })).toHaveCount(0);
+    };
 
-    await tips.click();
+    await tips();
     const sheet = page.getByRole('dialog', { name: 'Gestos' });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText('Dois toques')).toBeVisible();
@@ -324,11 +325,10 @@ test.describe('tela do PC (/pc/tela)', () => {
     expect(criticalViolations(axe.violations)).toEqual([]);
     await sheet.getByRole('button', { name: 'Fechar' }).click();
     await expect(sheet).toBeHidden();
-    await expect(tips).not.toHaveClass(/fresh/);
 
     // No touchpad a folha troca para os gestos de touchpad.
     await page.getByRole('button', { name: 'Toque direto' }).click();
-    await tips.click();
+    await tips();
     await expect(sheet.getByText('Arrastar um dedo')).toBeVisible();
     await expect(sheet.getByText('Dois toques')).toHaveCount(0);
     await page.keyboard.press('Escape');
@@ -342,23 +342,28 @@ test.describe('tela do PC (/pc/tela)', () => {
     const monitor2 = page.getByRole('button', { name: 'Monitor 2' });
     const directTouch = page.getByRole('button', { name: 'Toque direto' });
     const scroll = page.getByRole('button', { name: 'Rolar' });
-    const stop = page.getByRole('button', { name: 'Parar' });
 
     // Monitor primário vem selecionado por padrão.
     await expect(monitor1).toHaveAttribute('aria-pressed', 'true');
     await expect(monitor2).toHaveAttribute('aria-pressed', 'false');
     await expect(directTouch).toBeVisible();
     await expect(scroll).toBeVisible();
-    await expect(stop).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Parar' })).toHaveCount(0);
 
     // Seleciona o segundo monitor.
     await monitor2.click();
     await expect(monitor1).toHaveAttribute('aria-pressed', 'false');
     await expect(monitor2).toHaveAttribute('aria-pressed', 'true');
 
-    // Ao parar, a transmissão encerra e volta ao botão de ver tela.
-    await stop.click();
-    await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeVisible();
+    // Ir ao Mouse e voltar não reabre a tela: a sessão segue aberta por baixo, com o monitor escolhido.
+    const offers = pc.sent('/rtc/offer').length;
+    await switcher(page).getByRole('link', { name: 'Mouse' }).click();
+    await expect(page.locator('app-pc-mouse-page')).toBeVisible();
+    await expect(page.locator('app-pc-screen-page.shown')).toHaveCount(0);
+    await switcher(page).getByRole('link', { name: 'Tela' }).click();
+    await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible();
+    await expect(monitor2).toHaveAttribute('aria-pressed', 'true');
+    expect(pc.sent('/rtc/offer').length).toBe(offers);
   });
 
   const viewports = [
@@ -388,7 +393,6 @@ test.describe('tela do PC (/pc/tela)', () => {
       const monitor2 = page.getByRole('button', { name: 'Monitor 2' });
       const directTouch = page.getByRole('button', { name: 'Toque direto' });
       const scroll = page.getByRole('button', { name: 'Rolar' });
-      const stop = page.getByRole('button', { name: 'Parar' });
 
       // Inicia navegação por teclado nos botões de monitor.
       await monitor1.focus();
@@ -411,15 +415,9 @@ test.describe('tela do PC (/pc/tela)', () => {
       await page.keyboard.press('Tab');
       await expect(scroll).toBeFocused();
 
-      // Tab avança para o teclado e para a tela cheia.
+      // Tab avança para o campo de digitar no PC (o teclado e a tela cheia moram nas teclas de baixo e no menu).
       await page.keyboard.press('Tab');
-      await expect(page.getByRole('button', { name: 'Teclado', exact: true })).toBeFocused();
-      await page.keyboard.press('Tab');
-      await expect(page.getByRole('button', { name: 'Tela cheia', exact: true })).toBeFocused();
-
-      // Tab avança para o botão Parar.
-      await page.keyboard.press('Tab');
-      await expect(stop).toBeFocused();
+      await expect(page.getByLabel('Digitar no PC')).toBeFocused();
 
       // Garante novamente a ausência de rolagem horizontal após interações por teclado.
       await expectNoHorizontalScroll(page);

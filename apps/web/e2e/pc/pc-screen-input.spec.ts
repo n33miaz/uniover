@@ -33,10 +33,8 @@ test.beforeEach(async ({ context, page }) => {
 
 /** Abre a tela do PC com dois monitores e um quadro do principal (16:9, como o monitor). */
 async function openPcScreen(page: Page): Promise<void> {
+  // The screen opens by itself (no "Ver a tela" while nothing failed).
   await page.goto('/pc/tela');
-  const openButton = page.getByRole('button', { name: 'Ver a tela' });
-  await expect(openButton).toBeEnabled();
-  await openButton.click();
   await injectRtcScreenMonitors(page, TWO_MONITORS);
   await injectRtcScreenFrame(page, 640, 360, 1);
   await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible();
@@ -58,8 +56,20 @@ async function typedText(page: Page): Promise<string> {
   return [...direct, ...cloud].join('');
 }
 
-const keyboardButton = (page: Page) => page.getByRole('button', { name: 'Teclado', exact: true });
-const enterButton = (page: Page) => page.getByRole('button', { name: 'Tela cheia', exact: true });
+/** The Teclado key of the bottom bar; on the screen the bar starts put away, so the arrow brings it back first. */
+async function keyboardKey(page: Page) {
+  const show = page.getByRole('button', { name: 'Mostrar as teclas' });
+  if (await show.isVisible()) await show.click();
+  return page.locator('app-pc-bottom-keys [data-key="keyboard"]');
+}
+/** Full screen is in the three-dots menu of the remote header. */
+async function enterFullscreen(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Mais opções' })
+    .getByRole('button', { name: 'Tela cheia', exact: true })
+    .click();
+}
 const exitButton = (page: Page) => page.getByRole('button', { name: 'Sair da tela cheia' });
 
 /** A moldura que vai para a tela cheia ocupa a janela inteira. */
@@ -76,14 +86,14 @@ async function expectCoversViewport(page: Page): Promise<void> {
 }
 
 test.describe('tela do PC: digitar e tela cheia', () => {
-  test('o botão Teclado abre o teclado do aparelho e o texto vai ao PC na hora', async ({
+  test('a tecla Teclado abre o teclado do aparelho e o texto vai ao PC na hora', async ({
     page,
   }) => {
     await openPcScreen(page);
-    await keyboardButton(page).click();
+    const key = await keyboardKey(page);
+    await key.click();
     const field = page.getByLabel('Digitar no PC');
     await expect(field).toBeFocused();
-    await expect(keyboardButton(page)).toHaveAttribute('aria-pressed', 'true');
 
     await page.keyboard.type('xqz7');
     await expect.poll(() => typedText(page)).toBe('xqz7');
@@ -97,9 +107,8 @@ test.describe('tela do PC: digitar e tela cheia', () => {
     expect(stored.some((value) => value.includes('xqz7'))).toBe(false);
 
     // Tocar de novo fecha o teclado.
-    await keyboardButton(page).click();
+    await key.click();
     await expect(field).not.toBeFocused();
-    await expect(keyboardButton(page)).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('entra e sai da tela cheia sem reabrir a tela nem perder o monitor escolhido', async ({
@@ -112,14 +121,14 @@ test.describe('tela do PC: digitar e tela cheia', () => {
     const offers = pc.sent('/rtc/offer').length;
     const connections = (await rtcLog(page))!.connections;
 
-    await enterButton(page).click();
+    await enterFullscreen(page);
     await expect(exitButton(page)).toHaveAttribute('aria-pressed', 'true');
     await expectCoversViewport(page);
     await expect(monitor2).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: 'Parar' })).toBeVisible();
 
     await exitButton(page).click();
-    await expect(enterButton(page)).toHaveAttribute('aria-pressed', 'false');
+    await expect(exitButton(page)).toHaveCount(0);
+    await expect(page.locator('.shell')).not.toHaveClass(/full/);
     await expect(monitor2).toHaveAttribute('aria-pressed', 'true');
     expect(pc.sent('/rtc/offer').length).toBe(offers);
     expect((await rtcLog(page))!.connections).toBe(connections);
@@ -127,7 +136,7 @@ test.describe('tela do PC: digitar e tela cheia', () => {
 
   test('em tela cheia o toque no meio da imagem cai no meio da tela do PC', async ({ page }) => {
     await openPcScreen(page);
-    await enterButton(page).click();
+    await enterFullscreen(page);
     await expectCoversViewport(page);
     await settle(page);
 
@@ -151,12 +160,12 @@ test.describe('tela do PC: digitar e tela cheia', () => {
       delete (Element.prototype as { webkitRequestFullscreen?: unknown }).webkitRequestFullscreen;
     });
     await openPcScreen(page);
-    await enterButton(page).click();
+    await enterFullscreen(page);
     await expect(page.locator('.shell')).toHaveClass(/pseudo/);
     await expectCoversViewport(page);
-    // A barra de abas do módulo fica por baixo.
+    // A troca Mouse ou Tela do módulo fica por baixo.
     const covered = await page.evaluate(() => {
-      const nav = document.querySelector('nav[aria-label="Abas do módulo"]');
+      const nav = document.querySelector('nav[aria-label="Mouse ou tela"]');
       if (!nav) return true;
       const rect = nav.getBoundingClientRect();
       const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -165,7 +174,7 @@ test.describe('tela do PC: digitar e tela cheia', () => {
     expect(covered).toBe(true);
 
     await page.keyboard.press('Escape');
-    await expect(enterButton(page)).toHaveAttribute('aria-pressed', 'false');
+    await expect(exitButton(page)).toHaveCount(0);
     await expect(page.locator('.shell')).not.toHaveClass(/pseudo/);
   });
 
@@ -179,7 +188,7 @@ test.describe('tela do PC: digitar e tela cheia', () => {
       });
     });
     await openPcScreen(page);
-    await enterButton(page).click();
+    await enterFullscreen(page);
     await expect(exitButton(page)).toHaveAttribute('aria-pressed', 'true');
     await expectCoversViewport(page);
     const canvas = (await page.locator('canvas[aria-label="Tela do PC"]').boundingBox())!;
@@ -187,7 +196,7 @@ test.describe('tela do PC: digitar e tela cheia', () => {
     expect(canvas.height).toBeGreaterThan(50);
     // O navegador não entrou em tela cheia, então não fica com o Esc: ele é da página, que fecha a cobertura.
     await page.keyboard.press('Escape');
-    await expect(enterButton(page)).toHaveAttribute('aria-pressed', 'false');
+    await expect(exitButton(page)).toHaveCount(0);
     await expect(page.locator('.shell')).not.toHaveClass(/full/);
   });
 });
