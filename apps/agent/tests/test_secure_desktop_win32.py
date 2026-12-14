@@ -885,3 +885,138 @@ def test_the_real_job_traps_the_helper_and_kills_it_on_close() -> None:
             helper.stop()
             child.kill()
             child.wait(timeout=10)
+
+
+# --- segredo, thread do desktop e cliente -------------------------------------------------------
+
+
+def test_secret_sddl_lets_only_the_session_user_read() -> None:
+    assert win.secret_sddl(SID) == f"O:SYG:SYD:P(A;;FA;;;SY)(A;;FR;;;{SID})"
+    with pytest.raises(ValueError, match="SID"):
+        win.secret_sddl("S-1-5-21-1)(A;;FA;;;WD")
+
+
+def test_the_client_opens_the_pipe_for_identification_only() -> None:
+    # SQOS_PRESENT | IDENTIFICATION: quem criou o nome antes não age como o usuário.
+    assert win.PIPE_CLIENT_FLAGS == 0x00100000 | 0x00010000
+
+
+@windows_only
+@pytest.mark.usefixtures("prefix")
+def test_open_client_asks_for_identification_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[int] = []
+
+    def fake_create(*args: Any) -> Any:
+        seen.append(int(args[5]))
+        ctypes.set_last_error(2)  # ERROR_FILE_NOT_FOUND: nada do outro lado
+        return win.INVALID_HANDLE
+
+    monkeypatch.setattr(win._kernel32, "CreateFileW", fake_create)
+    with pytest.raises(OSError):
+        win.open_client(_own_session(), timeout_ms=10)
+    assert seen == [win.PIPE_CLIENT_FLAGS]
+
+
+@windows_only
+def test_secret_descriptor_parses_for_the_current_user() -> None:
+    with win._security_attributes(win.secret_sddl(_own_sid())) as attributes:
+        assert attributes.lpSecurityDescriptor
+
+
+@windows_only
+@pytest.mark.usefixtures("prefix")
+def test_client_refuses_a_pipe_not_owned_by_system(monkeypatch: pytest.MonkeyPatch) -> None:
+    sid = _own_pipe(monkeypatch)  # o teste é o dono, não o SYSTEM
+    session = _own_session()
+    server = win.create_pipe(session, sid, first=True)
+    try:
+        with pytest.raises(PermissionError):
+            win.open_client(session, timeout_ms=200)
+    finally:
+        win._kernel32.CloseHandle(server)
+
+
+@windows_only
+def test_desktop_thread_sees_the_user_desktop_and_refuses_to_act_there() -> None:
+    from uniover_agent.core.pc.secure_desktop import (  # noqa: PLC0415
+        CaptureRequest,
+        DesktopTracker,
+        UserDesktopError,
+    )
+
+    worker = win.DesktopWorker(DesktopTracker(win.Win32DesktopApi()), lambda _e: 0, win.grab_rgb)
+    try:
+        current = worker.current()
+        if current is None:
+            pytest.skip("no interactive input desktop (service session)")
+        assert current.lower() == "default"
+        with pytest.raises(UserDesktopError):
+            worker.grab(CaptureRequest(0, 0, 4, 3))
+        with pytest.raises(UserDesktopError):
+            worker.send([])
+        width, height, data = win.grab_rgb(CaptureRequest(0, 0, 4, 3))
+        assert (width, height) == (4, 3)
+        assert len(data) == 4 * 3 * 3
+    finally:
+        worker.close()
+
+
+@windows_only
+@pytest.mark.usefixtures("prefix")
+def test_client_and_helper_talk_over_the_real_pipe(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time  # noqa: PLC0415
+
+    from uniover_agent.adapters.secure_desktop_client import BrokerClient  # noqa: PLC0415
+    from uniover_agent.composition.secure_desktop import _serve  # noqa: PLC0415
+    from uniover_agent.core.pc.secure_desktop import (  # noqa: PLC0415
+        SECRET_BYTES,
+        BrokerSession,
+        DesktopTracker,
+        RateLimiter,
+    )
+
+    class SecureLooking(DesktopTracker):
+        """Diz que o desktop é o seguro enquanto a thread segue o do usuário."""
+
+        def follow(self) -> str | None:
+            return "Winlogon" if super().follow() is not None else None
+
+    sid = _own_pipe(monkeypatch)
+    monkeypatch.setattr(win, "SYSTEM_SID", sid)  # o teste é o dono do pipe no lugar do SYSTEM
+    session = _own_session()
+    worker = win.DesktopWorker(SecureLooking(win.Win32DesktopApi()), lambda _e: 0, win.grab_rgb)
+    if worker.current() is None:
+        worker.close()
+        pytest.skip("no interactive input desktop (service session)")
+    server = win.create_pipe(session, sid, first=True)
+    secret = b"\x11" * SECRET_BYTES
+    clock = time.monotonic
+    broker = BrokerSession(
+        secret,
+        worker,
+        AuditCounters(),
+        RateLimiter(100.0, 100.0, clock),
+        RateLimiter(10.0, 10.0, clock),
+        RateLimiter(10.0, 10.0, clock),
+    )
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+
+    def serve() -> None:
+        win.accept(server)
+        _serve(win.PipeChannel(server), broker, threading.Lock(), slots)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    client = BrokerClient(lambda: (win.open_client(session, 500), secret))
+    try:
+        assert (client.desktop() or "").lower() == "winlogon"
+        shot = client.capture((0, 0, 4, 3))
+        assert shot is not None
+        assert shot[:2] == (4, 3)
+        assert len(shot[2]) == 4 * 3 * 3
+        assert broker.audit.captures == 1
+    finally:
+        client._drop()
+        thread.join(timeout=5)
+        worker.close()
