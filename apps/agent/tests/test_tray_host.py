@@ -64,6 +64,20 @@ def test_host_state_keeps_the_menu_model_and_attention(tmp_path: Path) -> None:
     assert data["balloon"]["message"] == "Veja o registro"
 
 
+@pytest.mark.parametrize("state", ["reconnecting", "error"])
+def test_an_update_that_ends_disconnected_never_closes_through_green(
+    tmp_path: Path, state: str
+) -> None:
+    state_file = tmp_path / "state.json"
+    tray_host._write_state(state_file, TrayView(cast(Any, state), False, "UniOver"), tmp_path)
+
+    data = json.loads(state_file.read_text(encoding="utf-8"))
+    closing = [Path(name).name for name in data["spin_out"]]
+    assert closing
+    assert all(name.startswith("updating-fade-") for name in closing), closing
+    assert data["icon"].endswith("error.ico")
+
+
 def test_host_state_names_the_drop_reason_and_the_advice_in_short_lines(tmp_path: Path) -> None:
     state = tmp_path / "state.json"
     tray_host._write_state(
