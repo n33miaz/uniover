@@ -166,6 +166,20 @@ describe('TvAddFlow', () => {
     expect(root.querySelectorAll('[role="radio"]')).toHaveLength(3);
   });
 
+  it('keeps the focus in the step when the PC list is read again', async () => {
+    api.pcs.mockRejectedValueOnce(new Error('offline'));
+    await mount();
+    document.body.appendChild(root);
+    api.pcs.mockReturnValueOnce(new Promise(() => undefined));
+    const retry = button('Tentar de novo')!;
+    retry.focus();
+    retry.click();
+    await settle();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(root.contains(document.activeElement)).toBe(true);
+    root.remove();
+  });
+
   it('scans with the chosen PC and offers only the TV its connector controls', async () => {
     await mount();
     let resolve!: (value: unknown) => void;

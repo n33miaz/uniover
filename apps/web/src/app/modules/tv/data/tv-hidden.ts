@@ -13,9 +13,6 @@ export interface TvHiddenInfo {
   readonly fix: string;
 }
 
-/** Para onde "Como conectar" leva: os passos de conectar a TV (a tela de conectar o computador não é esta). */
-export const TV_CONNECT_ROUTE = '/tv/configurar';
-
 /**
  * A TV entra na lista de cima (as que dá para controlar) ou fica em "Ocultas"? O `link` da API vale mais que `online`:
  * quando ele diz que o PC respondeu (TV ligada, em standby, dormindo, desligada ou pronta) a TV é escolhível, mesmo com

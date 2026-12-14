@@ -4,7 +4,14 @@ import { TvSummary } from './tv-types';
 
 describe('tv names', () => {
   const tcl = (id: string, extra: Partial<TvSummary> = {}): TvSummary =>
-    makeTv(id, { name: 'TCL', brand: 'TCL', model: 'S65A', standardName: 'TCL', nickname: null, ...extra });
+    makeTv(id, {
+      name: 'TCL',
+      brand: 'TCL',
+      model: 'S65A',
+      standardName: 'TCL',
+      nickname: null,
+      ...extra,
+    });
 
   it('shows the brand of a paired TV and no nickname', () => {
     const tv = tcl('a');
@@ -23,6 +30,17 @@ describe('tv names', () => {
     expect(tvShortName(first, [first, second])).toBe('TCL · S65A');
     expect(tvShortName(first, [first, { ...second, online: false }])).toBe('TCL');
     expect(tvShortName(first, [first, { ...second, nickname: 'Quarto' }])).toBe('TCL');
+  });
+
+  it('counts a TV the PC reached as available even when its screen is off', () => {
+    const first = tcl('a', { model: 'S65A' });
+    const second = tcl('b', {
+      model: 'C645',
+      standardName: 'TCL 2',
+      online: false,
+      link: 'tv_off',
+    });
+    expect(tvShortName(first, [first, second])).toBe('TCL · S65A');
   });
 
   it('falls back to the standard name when the model does not tell two TVs apart', () => {
@@ -46,7 +64,8 @@ describe('tv names', () => {
   });
 
   it('numbers available TVs that resolve to the same name, by id', () => {
-    const plain = (id: string): TvSummary => makeTv(id, { name: 'TV', standardName: 'TV', nickname: null });
+    const plain = (id: string): TvSummary =>
+      makeTv(id, { name: 'TV', standardName: 'TV', nickname: null });
     const [a, b, c] = [plain('a'), plain('b'), plain('c')];
     const all = [c, a, b];
     expect(tvShortName(a, all)).toBe('TV');
