@@ -930,12 +930,14 @@ class PcDirectService:
         """
         self._screen_disconnects += 1
         self._stop_screen()
-        self._release_viewing()
         # Uma reconciliação em curso perdeu a conexão que a confirmaria: a próxima conexão a refaz.
         self._cancel_reconcile()
         session = self._current
         if session is None or session.closed:
+            self._release_viewing()
             return
+        # O canal segue: a visualização espera a renovação dele como num fim comum, com a parada
+        # do dono ainda segura, e se solta no fim do prazo.
         self._cancel_grace()
         _log.info(
             "conexão com a API caiu; o canal direto segue por até %.0f s", self._grace_seconds()

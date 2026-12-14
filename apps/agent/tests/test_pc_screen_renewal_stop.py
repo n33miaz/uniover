@@ -473,10 +473,45 @@ async def test_another_control_channel_starts_another_viewing(
     assert keeper.released == [first.id]
 
 
-async def test_losing_the_api_releases_the_held_stop(
+async def test_a_stop_asked_before_a_brief_api_drop_reaches_the_renewal(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    """O canal de controle sobrevive à queda curta da API: a parada do dono também."""
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    stopped = viewing_of(screens[0])
+    keeper.asked.add(stopped.id)  # o dono clicou "Parar" na bandeja
+
+    lab.service.api_disconnected()
+    await settle()
+    lab.service.api_reconnected()
+    await screen_offer(lab, "tela-2")  # o mesmo canal renova dentro do prazo
+
+    assert viewing_of(screens[1]).id == stopped.id
+    assert keeper.kept == [stopped.id]
+    assert keeper.released == []
+
+
+async def test_losing_the_api_releases_the_held_stop_after_the_renewal_window(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
 ) -> None:
     lab, screens, keeper = viewing_lab
     await screen_offer(lab, "tela-1")
+    lab.service.api_disconnected()
+    assert keeper.released == []
+
+    await asyncio.sleep(_RENEWAL + 0.2)
+    assert keeper.released == [viewing_of(screens[0]).id]
+
+
+async def test_losing_the_api_without_a_control_channel_releases_the_held_stop(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    await lab.service.close(SESSION)
+    await settle()
+    assert keeper.released == []  # a visualização ainda espera a renovação
+
     lab.service.api_disconnected()
     assert keeper.released == [viewing_of(screens[0]).id]
