@@ -109,10 +109,15 @@ export class UnsavedWork {
     return this.reasons().length > 0;
   }
 
-  /** Há um treino aberto na tela ou a fila offline está enviando: trabalho em curso sem nada a salvar nem a decidir. */
+  /**
+   * Trabalho em curso sem nada a salvar nem a decidir: treino aberto, fila offline enviando, segredo só na memória ou uso ao
+   * vivo. Uma navegação que não abre por causa dele diz que a versão nova espera a pessoa terminar.
+   */
   isInUse(): boolean {
-    const reasons = this.reasons();
-    return reasons.includes('session') || reasons.includes('sync');
+    return this.reasons().some(
+      (reason) =>
+        reason === 'session' || reason === 'sync' || reason === 'secret' || reason === 'live',
+    );
   }
 
   /**
