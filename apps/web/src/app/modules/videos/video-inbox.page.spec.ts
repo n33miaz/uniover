@@ -410,19 +410,51 @@ describe('VideoInboxPage', () => {
 
   it('shows the stored clips again when saving them fails, and names each control by link', async () => {
     await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    await inboxService.updateTriage('a', () => ({ clips: [{ start: 2, end: 8 }] }));
     const { harness, el } = await open();
     const clips = el.querySelector<HTMLInputElement>('input[aria-label^="Trechos em segundos"]')!;
     expect(clips.getAttribute('aria-label')).toContain('v=a');
     expect(el.querySelector('.btn-action[aria-pressed]')?.getAttribute('aria-label')).toContain(
       'v=a',
     );
+    const stored = '2-8';
+    expect(clips.value).toBe(stored);
     vi.spyOn(inboxService, 'updateTriage').mockRejectedValue(new Error('disk full'));
     clips.value = '1-5';
     clips.dispatchEvent(new Event('change'));
     await vi.waitFor(() => {
       harness.detectChanges();
-      expect(clips.value).toBe('');
+      expect(el.querySelector('.notice')).not.toBeNull();
+      expect(clips.value).toBe(stored);
+      expect(clips.value).not.toBe('1-5');
     });
+  });
+
+  it('keeps a newer clip value typed while the save is pending', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    const { el } = await open();
+    const clips = el.querySelector<HTMLInputElement>('input[aria-label^="Trechos em segundos"]')!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(inboxService, 'updateTriage').mockImplementation(async () => {
+      await gate;
+      throw new Error('disk full');
+    });
+    clips.value = '1-5';
+    clips.dispatchEvent(new Event('change'));
+    clips.value = '7-9';
+    release();
+    await vi.waitFor(() => expect(inboxService.updateTriage).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(clips.value).toBe('7-9');
+  });
+
+  it('tells when a shared link was discarded before', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    await inboxService.updateTriage('a', () => ({ triage: 'trash' }));
+    const share = stashPendingShare({ url: 'https://youtu.be/a' })!;
+    const { el } = await open(`/videos?share=${share}`);
+    expect(el.querySelector('.notice')?.textContent).toContain('descartado');
   });
 
   it('reports a failed clipboard write when copying the decisions', async () => {
