@@ -259,6 +259,26 @@ describe('Tela do PC (página)', () => {
     expect(harness.createPeer).toHaveBeenCalledTimes(2);
   });
 
+  it('warm, does not open a new session while the page is being left, and opens again if it comes back', async () => {
+    const harness = setup();
+    harness.fixture.componentRef.setInput('warm', true);
+    harness.fixture.detectChanges();
+    await flush();
+    expect(harness.createPeer).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event('pagehide'));
+    harness.fixture.detectChanges();
+    await flush();
+    expect(harness.signaling.close).toHaveBeenCalled();
+    expect(harness.createPeer).toHaveBeenCalledTimes(1);
+
+    // Restored from the back-forward cache: the warm screen is wanted again.
+    window.dispatchEvent(new Event('pageshow'));
+    harness.fixture.detectChanges();
+    await flush();
+    expect(harness.createPeer).toHaveBeenCalledTimes(2);
+  });
+
   it('explains that an account without the permission cannot view the screen', () => {
     const { root } = setup({ authorized: false });
     expect(root.querySelector('button')).toBeNull();
@@ -341,6 +361,9 @@ describe('Tela do PC (página)', () => {
     expect(action().disabled).toBe(true);
     store.notice.set(null);
     fixture.detectChanges();
+    // Still waiting for the channel: no note, and "Ver a tela" stays off until it arrives.
+    expect(root.querySelector('.note')).toBeNull();
+    expect(action().disabled).toBe(true);
     expect(root.textContent).not.toContain('rede local');
   });
 
@@ -802,7 +825,9 @@ describe('Tela do PC (página)', () => {
 
     peer.channel.receive('{"k":"s.state","state":"locked"}');
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent ?? '').not.toContain('tela protegida');
+    // No notice for the lock: the loading light stays until the first frame.
+    expect(root.querySelector('.notice')).toBeNull();
+    expect(root.querySelector('.loading')).not.toBeNull();
     // O estado não responde ao pedido: nenhum segundo `s.get` sai com o primeiro ainda em andamento.
     vi.advanceTimersByTime(1_100);
     expect(requests()).toHaveLength(1);
@@ -823,7 +848,7 @@ describe('Tela do PC (página)', () => {
     peer.channel.receive('{"k":"s.state","state":"locked"}');
     peer.channel.dispatchEvent(new Event('close'));
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent ?? '').not.toContain('tela protegida');
+    expect(root.querySelector('.notice')).toBeNull();
     expect(root.textContent).not.toContain('Não foi possível');
     // Reopening by itself: the loading light instead of a button or a technical notice.
     expect(root.querySelector('.loading')).not.toBeNull();
@@ -831,7 +856,8 @@ describe('Tela do PC (página)', () => {
     // Before the first automatic reopen nothing changes on screen.
     vi.advanceTimersByTime(LOCKED_RETRY_DELAYS_MS[0] - 1);
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent ?? '').not.toContain('tela protegida');
+    expect(root.querySelector('.notice')).toBeNull();
+    expect(root.querySelector('.loading')).not.toBeNull();
 
     accountId.set('conta-2');
     fixture.detectChanges();
@@ -839,7 +865,11 @@ describe('Tela do PC (página)', () => {
   });
 
   describe('Windows secure desktop (lock screen, UAC or password prompt)', () => {
-    const noticeText = (root: HTMLElement) => root.querySelector('.notice')?.textContent ?? '';
+    /** Reopening by itself: the loading light, with no notice and no button. */
+    const expectReopening = (root: HTMLElement) => {
+      expect(root.querySelector('.notice')).toBeNull();
+      expect(root.querySelector('.loading')).not.toBeNull();
+    };
 
     async function lockedAfterOpen() {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -854,7 +884,7 @@ describe('Tela do PC (página)', () => {
     it('reopens the screen by itself once the secure desktop goes away', async () => {
       const harness = await lockedAfterOpen();
       const { fixture, root, signaling, createPeer, action } = harness;
-      expect(noticeText(root) ?? '').not.toContain('volta aqui sozinha');
+      expectReopening(root);
       const next = new FakeConnection();
       createPeer.mockImplementation(() => next);
 
@@ -864,12 +894,12 @@ describe('Tela do PC (página)', () => {
       await flush();
       fixture.detectChanges();
       expect(signaling.offer).toHaveBeenCalledTimes(2);
-      // The attempt keeps the same notice instead of flashing "Abrindo a tela".
-      expect(noticeText(root) ?? '').not.toContain('tela protegida');
+      // The attempt keeps the same loading light instead of flashing a notice.
+      expectReopening(root);
 
       next.channel.receive(JSON.stringify(MONITOR));
       fixture.detectChanges();
-      expect(noticeText(root) ?? '').not.toContain('tela protegida');
+      expectReopening(root);
       next.channel.receive(jpegFrame(1));
       await flush();
       fixture.detectChanges();
@@ -923,7 +953,10 @@ describe('Tela do PC (página)', () => {
       await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
       expect(signaling.offer).toHaveBeenCalledTimes(attempts);
       fixture.detectChanges();
-      expect(noticeText(root) ?? '').not.toContain('toque em "Ver a tela"');
+      // Given up: the loading light goes and "Ver a tela" opens it again, with no extra sentence.
+      expect(root.querySelector('.loading')).toBeNull();
+      expect(harness.action().textContent).toContain('Ver a tela');
+      expect(root.querySelector('.notice')).toBeNull();
     });
 
     it('does not reopen after the owner stopped sharing on the PC', async () => {
@@ -1296,7 +1329,7 @@ describe('Tela do PC (página)', () => {
     expect(createPeer).toHaveBeenCalledTimes(2);
   });
 
-  it('does not reopen after the background when the person stopped it first', async () => {
+  it('does not reopen after the background once the latency probe stopped it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { fixture, createPeer, parent, action, open } = setup();
     await open();
@@ -1307,12 +1340,22 @@ describe('Tela do PC (página)', () => {
     fixture.detectChanges();
     visibility.mockReturnValue('visible');
     document.dispatchEvent(new Event('visibilitychange'));
-    // The person stops (the button reads "Parar" or "Ver a tela" depending on the phase): the later channel never reopens it.
-    fixture.componentInstance['stop']();
+    // While it waits to reopen, the only way to stop it is the owner's latency probe taking the screen (the "Parar" button
+    // only shows while a session is open). Once stopped, neither the channel coming back nor the probe ending reopens it.
+    fixture.detectChanges();
+    expect(action().textContent).toContain('Ver a tela');
+    const lease = TestBed.inject(PcScreenProbeLease);
+    lease.begin();
+    fixture.detectChanges();
     parent.set('sessao-pc');
     fixture.detectChanges();
     await flush();
-    expect(action()).toBeDefined();
+    lease.end();
+    fixture.detectChanges();
+    await flush();
+    fixture.detectChanges();
+    expect(action().textContent).toContain('Ver a tela');
+    expect(action().disabled).toBe(false);
     expect(createPeer).toHaveBeenCalledOnce();
   });
 

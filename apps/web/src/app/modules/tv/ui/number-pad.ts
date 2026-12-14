@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { TvKey } from '../data/tv-types';
 import { KeyButton } from '../input/key-button';
-import { PressFx } from './press-fx';
+import { PressFx } from '../../../shared/ui/press-fx';
 import { TvIcon } from './tv-icon';
 
 interface Digit {

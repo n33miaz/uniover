@@ -18,8 +18,8 @@ function subPage(title: string): { title: string; back: ShellBack } {
 }
 
 /**
- * A seta única do cabeçalho nos Controles: a lista volta à aba Mais (de onde se chega a ela) e um controle aberto volta à
- * lista. Nenhuma tela dos Controles tem seta própria.
+ * A seta única do cabeçalho nos Controles: a lista volta ao controle do PC (`/pc`, de onde o menu a abre) e um controle
+ * aberto volta à lista. Nenhuma tela dos Controles tem seta própria.
  */
 export const REMOTES_LIST_BACK: ShellBack = PC_BACK;
 export const REMOTE_BACK: ShellBack = {

@@ -75,6 +75,25 @@ describe('screenGuard', () => {
     expect(await pending).toBeInstanceOf(UrlTree);
   });
 
+  it('decides after the deadline when the first read never answers', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { refresh, run } = setup({ loaded: false, allowedAfterRead: true });
+      let result: boolean | UrlTree | undefined;
+      const pending = run().then((value) => (result = value));
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(result).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      // The read never came, so the screen is not known to be allowed: back to the mouse.
+      expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/pc');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not read again when the capabilities are already known', async () => {
     const { refresh, run } = setup({ loaded: true, allowedAfterRead: true });
     expect(await run()).toBe(true);
@@ -96,7 +115,7 @@ describe('screenGuard', () => {
 describe('PC entry route', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('always opens on the mouse, at once, even with the screen allowed', async () => {
+  it('always opens on the mouse, at once, without reading the capabilities', async () => {
     const { refresh } = setup({ loaded: false, allowedAfterRead: true });
     TestBed.configureTestingModule({
       providers: [

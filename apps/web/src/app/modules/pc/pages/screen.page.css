@@ -116,6 +116,12 @@
   flex: none;
   width: min(100cqw, calc(100cqh * var(--ratio)));
 }
+/* Before the first frame the loading light takes the place the image will have, not just the width of its label. */
+.shell.full .loading:not(:has(~ .stage:not([hidden]))),
+.shell.fit .loading:not(:has(~ .stage:not([hidden]))) {
+  flex: none;
+  width: min(100cqw, calc(100cqh * var(--ratio, 16 / 9)));
+}
 .stage {
   position: relative;
   line-height: 0;

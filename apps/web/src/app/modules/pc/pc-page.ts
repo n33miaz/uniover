@@ -33,7 +33,7 @@ import {
   type PcBottomKey,
 } from './ui/pc-bottom-keys';
 import { PcIcon } from './ui/pc-icon';
-import { PcPress } from './ui/pc-press';
+import { PressFx } from '../../shared/ui/press-fx';
 import { PcSheet } from './ui/pc-sheet';
 import { PcShortcutSheet } from './ui/shortcut-sheet';
 import { ScreenTipsSheet } from './ui/screen-tips-sheet';
@@ -65,7 +65,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
     SlowCommandNotice,
     PcBottomKeys,
     PcIcon,
-    PcPress,
+    PressFx,
     PcSheet,
     PcShortcutSheet,
     ScreenTipsSheet,
@@ -93,7 +93,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
             <a
               routerLink="/"
               class="circle"
-              [appPcPress]="'back'"
+              [appPressFx]="'back'"
               aria-label="Voltar ao Início"
               i18n-aria-label="@@pc.header.back"
             >
@@ -102,7 +102,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
             <button
               type="button"
               class="circle bare"
-              [appPcPress]="'more'"
+              [appPressFx]="'more'"
               [attr.aria-haspopup]="'dialog'"
               aria-label="Mais opções"
               i18n-aria-label="@@pc.header.menu"
@@ -126,7 +126,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
             <button
               type="button"
               class="circle power"
-              [appPcPress]="'power'"
+              [appPressFx]="'power'"
               [attr.aria-haspopup]="'dialog'"
               aria-label="Energia do PC"
               i18n-aria-label="@@pc.header.power"
@@ -245,7 +245,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               <li>
                 <button
                   type="button"
-                  [appPcPress]="'pop'"
+                  [appPressFx]="'pop'"
                   [class.fresh]="item === 'gestures' && gesturesFresh()"
                   (click)="menu.close(); runMenu(item)"
                 >
@@ -451,7 +451,10 @@ export class PcPage {
    * keys that open a sheet or another page take the focus away on purpose, so holding it would leave a stale "typing" state.
    */
   protected press(key: PcBottomKey): void {
-    if (key === 'keyboard') this.screenLayer()?.holdKeyboard();
+    if (key !== 'keyboard') return;
+    // Off the screen the hidden screen layer is not the one typing: hold the visible page's field.
+    if (this.onScreen()) this.screenLayer()?.holdKeyboard();
+    else (this.activePage as { holdKeyboard?: () => void } | null)?.holdKeyboard?.();
   }
 
   /** A bottom key. The keyboard opens inside this same tap (iOS only opens it from a user gesture). */

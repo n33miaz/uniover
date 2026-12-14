@@ -19,6 +19,8 @@ export const SCREEN_TIP_ICONS: Readonly<Record<ScreenTipIcon, string>> = {
   tap: 'M12 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M12 4v2M12 18v2M4 12h2M18 12h2',
   double:
     'M12 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M12 12m-6.5 0a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0',
+  'two-tap':
+    'M8.5 13m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M15.5 13m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M8.5 6v2M15.5 6v2',
   hold: 'M12 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M12 4v3M8.5 5.5l1 1.5M15.5 5.5l-1 1.5',
   drag: 'M7 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M11 12h9M16 8l4 4-4 4',
   pinch: 'M4 4l6 6M4 4h4M4 4v4M20 20l-6-6M20 20h-4M20 20v-4',
@@ -35,6 +37,8 @@ export const SCREEN_TIP_ICONS: Readonly<Record<ScreenTipIcon, string>> = {
 @Component({
   selector: 'app-pc-screen-tips-sheet',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // Escape stops here: it closes the sheet only, not also the full screen of the page behind it.
+  host: { '(keydown.escape)': '$event.stopPropagation()' },
   template: `
     <dialog #dialog class="sheet" aria-labelledby="pc-screen-tips-title" (cancel)="dismiss($event)">
       <header class="head">

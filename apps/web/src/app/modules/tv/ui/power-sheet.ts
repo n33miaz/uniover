@@ -21,7 +21,7 @@ import {
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
-import { PressFx } from './press-fx';
+import { PressFx } from '../../../shared/ui/press-fx';
 import { leaveSheet } from './sheet-motion';
 import { TvIcon } from './tv-icon';
 

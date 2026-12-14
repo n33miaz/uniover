@@ -12,7 +12,7 @@ import {
 } from './agent-process';
 import { mockPcApi } from './pc-mock';
 import { realRtcSkipReason } from './real-screen-gate';
-import { installFakeRtc } from './rtc-fake';
+import { leavePcModule, routeScreenToNativeRtc } from './real-screen-rtc';
 
 /**
  * Ensaio real da negociação da tela do PC, sem janela e sem capturar o desktop: o WebRTC do Chromium de verdade negocia
@@ -179,14 +179,9 @@ function nearColor(pixel: { r: number; g: number; b: number } | null): boolean {
   );
 }
 
+/** The screen opens by itself on `/pc/tela` (see `routeScreenToNativeRtc` for which connection is real). */
 async function openScreen(page: Page): Promise<void> {
   await page.goto('/pc/tela');
-  const open = page.getByRole('button', { name: 'Ver a tela' });
-  await expect(open).toBeEnabled();
-  await page.evaluate(() => {
-    (window as unknown as Record<string, unknown>)['__rtcRealNext'] = true;
-  });
-  await open.click();
 }
 
 /** A sessão do worker terminou sozinha: `bye`, código 0 e nenhum erro respondido. */
@@ -207,23 +202,8 @@ test.describe('tela do PC com WebRTC real do navegador e do worker (/pc/tela)', 
     pc.status = { ...pc.status, capabilities: ['pc.rtc.v1', 'pc.screen.v1'] };
     await mockTvApi(context, identity);
     await installFakeEventSource(page);
-    // O dublê assume o controle do PC; só a conexão marcada (a da tela) recebe o RTCPeerConnection de verdade.
-    await page.addInitScript(() => {
-      (window as unknown as Record<string, unknown>)['__nativeRtc'] = window.RTCPeerConnection;
-    });
-    await installFakeRtc(page);
-    await page.addInitScript(() => {
-      const w = window as unknown as Record<string, unknown>;
-      const Fake = w['RTCPeerConnection'] as new (config?: unknown) => unknown;
-      const Native = w['__nativeRtc'] as new (config?: unknown) => unknown;
-      w['RTCPeerConnection'] = function (config?: unknown) {
-        if (w['__rtcRealNext'] === true) {
-          w['__rtcRealNext'] = false;
-          return new Native(config);
-        }
-        return new Fake(config);
-      };
-    });
+    // O dublê assume o controle do PC; só a sessão da tela recebe o RTCPeerConnection de verdade.
+    await routeScreenToNativeRtc(page);
   });
 
   test.afterEach(async () => {
@@ -231,7 +211,7 @@ test.describe('tela do PC com WebRTC real do navegador e do worker (/pc/tela)', 
     worker = null;
   });
 
-  test('negocia de verdade, pinta o quadro do worker e o worker encerra quando o app para', async ({
+  test('negocia de verdade, pinta o quadro do worker e o worker encerra quando se sai do módulo', async ({
     context,
     page,
   }) => {
@@ -252,8 +232,7 @@ test.describe('tela do PC com WebRTC real do navegador e do worker (/pc/tela)', 
     expect(rehearsal.worker.child?.lines).toContain('auth ok');
     expect(rehearsal.worker.child?.lines).toContain('frame');
 
-    await page.getByRole('button', { name: 'Parar' }).click();
-    await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeVisible();
+    await leavePcModule(page);
     await expectCleanEnd(rehearsal.worker.child);
   });
 

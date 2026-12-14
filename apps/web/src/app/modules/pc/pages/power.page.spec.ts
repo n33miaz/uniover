@@ -364,7 +364,7 @@ describe('PowerPage', () => {
       expect(root.querySelector('.cancel')).toBeNull();
     });
 
-    it('keeps the cancel button when the power sheet is closed and opened again during the countdown', async () => {
+    it('keeps the cancel button after the power page is remounted during the countdown', async () => {
       action('Reiniciar').click();
       await settle();
       sheetButton('Reiniciar').click();

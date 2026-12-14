@@ -25,6 +25,19 @@ describe('PcCountdownState', () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it('shows no countdown to another account and the same one again on switching back', () => {
+    state.begin(countdown('a'));
+    account.set('account-b');
+    expect(state.current()).toBeNull();
+    account.set(null);
+    expect(state.current()).toBeNull();
+
+    account.set('account-a');
+    expect(state.current()?.countdownId).toBe('a');
+    state.end(state.current()!);
+    expect(state.current()).toBeNull();
+  });
+
   it('keeps the countdown of one account while another account starts its own', () => {
     state.begin(countdown('a'));
     account.set('account-b');

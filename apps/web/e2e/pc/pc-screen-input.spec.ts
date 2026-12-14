@@ -155,6 +155,26 @@ test.describe('tela do PC: digitar e tela cheia', () => {
     expect(Math.abs(box.width / box.height - 9 / 16)).toBeLessThan(0.02);
   });
 
+  test('in full screen before the first frame, the loading light fills the frame width', async ({
+    page,
+  }) => {
+    await page.goto('/pc/tela');
+    await injectRtcScreenMonitors(page, TWO_MONITORS);
+    const loading = page.locator('app-pc-screen-page .loading');
+    await expect(loading).toBeVisible();
+    await enterFullscreen(page);
+    await expectCoversViewport(page);
+
+    // A tall phone: the width is the limit, so the light spans it (minus the frame padding) in the 16:9 shape. The light
+    // never stops turning, so the size is polled instead of waiting for the animations to settle.
+    const width = page.viewportSize()!.width;
+    await expect
+      .poll(async () => (await loading.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(width * 0.85);
+    const box = (await loading.boundingBox())!;
+    expect(Math.abs(box.width / box.height - 16 / 9)).toBeLessThan(0.02);
+  });
+
   test('em tela cheia o toque no meio da imagem cai no meio da tela do PC', async ({ page }) => {
     await openPcScreen(page);
     await enterFullscreen(page);
@@ -187,7 +207,7 @@ test.describe('tela do PC: digitar e tela cheia', () => {
     // A troca Mouse ou Tela do módulo fica por baixo.
     const covered = await page.evaluate(() => {
       const nav = document.querySelector('nav[aria-label="Mouse ou tela"]');
-      if (!nav) return true;
+      if (!nav) return false;
       const rect = nav.getBoundingClientRect();
       const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
       return !nav.contains(hit);

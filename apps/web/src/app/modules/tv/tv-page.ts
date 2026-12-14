@@ -41,7 +41,7 @@ import { AppPicker } from './ui/app-picker';
 import { TvShortcut, shortcutLabel } from './data/tv-types';
 import { PairingNotice } from './ui/pairing-notice';
 import { PcOffSeal } from './ui/pc-off-seal';
-import { PressFx } from './ui/press-fx';
+import { PressFx } from '../../shared/ui/press-fx';
 import { StatusIndicator } from './ui/status-indicator';
 import { TvIcon } from './ui/tv-icon';
 import { TvPanel } from './ui/tv-panel';

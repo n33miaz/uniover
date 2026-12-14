@@ -96,6 +96,11 @@ describe('screenTips', () => {
     expect(gestures).not.toContain('Dois toques');
   });
 
+  it('draws the two-finger tap as two touches, not as the zoom arrows', () => {
+    const tip = screenTips('pad', true).find((item) => item.gesture === 'Toque com dois dedos');
+    expect(tip?.icon).toBe('two-tap');
+  });
+
   it('keeps only the buttons when the PC does not take touch', () => {
     expect(screenTips('direct', false).map((tip) => tip.icon)).toEqual(['keyboard', 'full']);
   });

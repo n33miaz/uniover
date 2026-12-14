@@ -12,7 +12,7 @@ import {
 } from './agent-process';
 import { PcMock, mockPcApi } from './pc-mock';
 import { realScreenSkipReason } from './real-screen-gate';
-import { installFakeRtc } from './rtc-fake';
+import { leavePcModule, routeScreenToNativeRtc } from './real-screen-rtc';
 
 /**
  * Ensaio real da tela do PC: navegador Chromium de verdade, worker de tela de verdade (o mesmo processo que o agente
@@ -215,24 +215,8 @@ test.describe('tela do PC com navegador e worker reais (/pc/tela)', () => {
     pc.status = { ...pc.status, capabilities: ['pc.rtc.v1', 'pc.screen.v1'] };
     await mockTvApi(context, identity);
     await installFakeEventSource(page);
-    // O RTCPeerConnection de verdade fica guardado; o dublê assume o controle do PC e, só na conexão marcada, o app
-    // recebe o de verdade (a da tela).
-    await page.addInitScript(() => {
-      (window as unknown as Record<string, unknown>)['__nativeRtc'] = window.RTCPeerConnection;
-    });
-    await installFakeRtc(page);
-    await page.addInitScript(() => {
-      const w = window as unknown as Record<string, unknown>;
-      const Fake = w['RTCPeerConnection'] as new (config?: unknown) => unknown;
-      const Native = w['__nativeRtc'] as new (config?: unknown) => unknown;
-      w['RTCPeerConnection'] = function (config?: unknown) {
-        if (w['__rtcRealNext'] === true) {
-          w['__rtcRealNext'] = false;
-          return new Native(config);
-        }
-        return new Fake(config);
-      };
-    });
+    // O dublê assume o controle do PC; só a sessão da tela recebe o RTCPeerConnection de verdade.
+    await routeScreenToNativeRtc(page);
   });
 
   test.afterEach(async () => {
@@ -242,13 +226,8 @@ test.describe('tela do PC com navegador e worker reais (/pc/tela)', () => {
   });
 
   async function openRealScreen(page: Page, rehearsal: Rehearsal): Promise<string> {
+    // The screen opens by itself as soon as the route loads.
     await page.goto('/pc/tela');
-    const open = page.getByRole('button', { name: 'Ver a tela' });
-    await expect(open).toBeEnabled();
-    await page.evaluate(() => {
-      (window as unknown as Record<string, unknown>)['__rtcRealNext'] = true;
-    });
-    await open.click();
 
     // A bandeja viu e confirmou a visualização, e o quadro de verdade chegou: cor lisa da janela inofensiva.
     const seen = await rehearsal.tray.line(/^seen [0-9a-f]{32}$/);
@@ -273,7 +252,7 @@ test.describe('tela do PC com navegador e worker reais (/pc/tela)', () => {
     await rehearsal.tray.line(/^gone$/, 10_000);
   }
 
-  test('mostra um quadro real do monitor e encerra quando o app para', async ({
+  test('mostra um quadro real do monitor e encerra quando se sai do módulo', async ({
     context,
     page,
   }, testInfo) => {
@@ -282,8 +261,7 @@ test.describe('tela do PC com navegador e worker reais (/pc/tela)', () => {
     if (!rehearsal) return test.skip(true, DESKTOP_HIDDEN);
     await openRealScreen(page, rehearsal);
 
-    await page.getByRole('button', { name: 'Parar' }).click();
-    await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeVisible();
+    await leavePcModule(page);
     await expectCleanEnd(rehearsal);
   });
 

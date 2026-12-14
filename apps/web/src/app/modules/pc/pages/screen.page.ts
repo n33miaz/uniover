@@ -365,6 +365,8 @@ export class ScreenPage {
   protected readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
   /** The page went to the background with the screen open: it reopens when it is back and the channel is ready. */
   private readonly resumePending = signal(false);
+  /** The document is going away (`pagehide`): the warm screen must not open a session that would outlive it. */
+  private readonly leaving = signal(false);
   protected readonly tipsOpen = signal(false);
   protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
   private readonly tipsSeen = inject(PcScreenTipsSeen);
@@ -488,7 +490,13 @@ export class ScreenPage {
     });
     // Warm: the screen opens as soon as it can, without "Ver a tela" (a failure or a stop on the PC waits for the button).
     effect(() => {
-      if (this.warm() && this.canOpen() && this.phase() === 'idle' && !this.probeLease.probing())
+      if (
+        this.warm() &&
+        this.canOpen() &&
+        this.phase() === 'idle' &&
+        !this.probeLease.probing() &&
+        !this.leaving()
+      )
         untracked(() => void this.open());
     });
     // Back from the background while the direct channel was still reconnecting: reopen as soon as it is ready.
@@ -530,12 +538,20 @@ export class ScreenPage {
     this.doc.addEventListener('visibilitychange', visibility);
     this.doc.addEventListener('fullscreenchange', fullscreenChange);
     this.doc.addEventListener('webkitfullscreenchange', fullscreenChange);
-    this.doc.defaultView?.addEventListener('pagehide', hide);
+    const pageHide = () => {
+      this.leaving.set(true);
+      hide();
+    };
+    // Back from the back-forward cache: the warm screen opens again.
+    const pageShow = () => this.leaving.set(false);
+    this.doc.defaultView?.addEventListener('pagehide', pageHide);
+    this.doc.defaultView?.addEventListener('pageshow', pageShow);
     inject(DestroyRef).onDestroy(() => {
       this.doc.removeEventListener('visibilitychange', visibility);
       this.doc.removeEventListener('fullscreenchange', fullscreenChange);
       this.doc.removeEventListener('webkitfullscreenchange', fullscreenChange);
-      this.doc.defaultView?.removeEventListener('pagehide', hide);
+      this.doc.defaultView?.removeEventListener('pagehide', pageHide);
+      this.doc.defaultView?.removeEventListener('pageshow', pageShow);
       // Sair da página encerra a tela cheia (a da API ficaria presa a um elemento que deixou de existir).
       this.leaveFullscreen();
       hide();

@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { PressFx, TV_PRESS_LIGHT } from './press-fx';
-import { TvIcon } from './tv-icon';
+import { PressFx, PRESS_LIGHT } from './press-fx';
+import { TvIcon } from '../../modules/tv/ui/tv-icon';
 
 @Component({
   imports: [PressFx, TvIcon],
@@ -21,7 +21,7 @@ describe('PressFx', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     TestBed.configureTestingModule({
-      providers: [{ provide: TV_PRESS_LIGHT, useValue: { holdMs: 1000, fadeMs: 700 } }],
+      providers: [{ provide: PRESS_LIGHT, useValue: { holdMs: 1000, fadeMs: 700 } }],
     });
     fixture = TestBed.createComponent(Host);
     fixture.detectChanges();

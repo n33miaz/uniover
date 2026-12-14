@@ -18,7 +18,7 @@ import { TV_SWATCH_COLORS } from '../data/tv-extras';
 import { TvStore } from '../data/tv-store';
 import { TvKind } from '../data/tv-types';
 import { KeyButton, vibrate } from '../input/key-button';
-import { PressFx, PressFxKind } from './press-fx';
+import { PressFx, PressFxKind } from '../../../shared/ui/press-fx';
 import { TvIcon, TvIconName } from './tv-icon';
 
 /** As partes de uma pílula: o botão que aumenta, o nível (ou o rótulo) e o botão que diminui. */

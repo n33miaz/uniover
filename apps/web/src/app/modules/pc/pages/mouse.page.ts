@@ -267,7 +267,6 @@ interface Ring {
       (shortcuts)="openSheet('shortcuts')"
     />
 
-
     @if (shortcutsOpen()) {
       <app-pc-shortcut-sheet (closed)="shortcutsOpen.set(false)" />
     }
@@ -601,7 +600,7 @@ export class MousePage {
   }
 
   /** Começo de um toque nas teclas da tela: a perda de foco que vem junto não é o sistema fechando o teclado. */
-  protected holdKeyboard(): void {
+  holdKeyboard(): void {
     this.keyboard().holdFocus();
   }
 
