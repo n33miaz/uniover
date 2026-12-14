@@ -68,7 +68,9 @@ test.beforeEach(async ({ context }) => {
   // Marca, para a aba inteira (atravessa recargas), se a faixa de versão nova chegou a existir em algum momento.
   await context.addInitScript((key) => {
     const check = () => {
-      if (document.querySelector('app-update-banner .banner, app-update-banner [role="alertdialog"]'))
+      if (
+        document.querySelector('app-update-banner .banner, app-update-banner [role="alertdialog"]')
+      )
         sessionStorage.setItem(key, '1');
     };
     new MutationObserver(check).observe(document, { childList: true, subtree: true });
@@ -199,6 +201,54 @@ test.describe('atualização automática', () => {
         .not.toBe(before);
     }
     await expect(homeCards(page).first()).toBeVisible({ timeout: 20_000 });
+    expect(await bannerSeen(page)).toBe(false);
+    expect(await bannerSeen(other)).toBe(false);
+  });
+
+  test('com texto digitado em outra janela do UniOver, nenhuma troca até o campo ficar limpo', async ({
+    page,
+    context,
+  }) => {
+    const before = await openVersionA(page);
+    const other = await context.newPage();
+    await other.goto(`${origin}/tv/`);
+    await waitForServiceWorkerControl(other);
+    await other.evaluate(() => {
+      const field = document.createElement('textarea');
+      field.id = 'e2e-typed';
+      document.body.append(field);
+    });
+    const field = other.locator('#e2e-typed');
+    await field.fill('texto na outra janela');
+    await setControl('/use?v=b');
+
+    await page.bringToFront();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const registration = await navigator.serviceWorker.getRegistration();
+            return registration?.waiting !== null && registration?.waiting !== undefined;
+          }),
+        { message: 'a versão nova chegou e espera', timeout: SWITCH_TIMEOUT_MS },
+      )
+      .toBe(true);
+    // Várias rodadas da nova tentativa automática (3 s cada): a janela à vista pergunta às outras e espera.
+    await page.waitForTimeout(8_000);
+    expect(await mainScript(page)).toBe(before);
+    expect(await mainScript(other)).toBe(before);
+    await expect(field).toHaveValue('texto na outra janela');
+
+    await field.fill('');
+    for (const each of [page, other]) {
+      await expect
+        .poll(() => mainScript(each), {
+          message: 'a versão nova assumiu sem toque',
+          timeout: SWITCH_TIMEOUT_MS,
+        })
+        .not.toBe(before);
+    }
     expect(await bannerSeen(page)).toBe(false);
     expect(await bannerSeen(other)).toBe(false);
   });
