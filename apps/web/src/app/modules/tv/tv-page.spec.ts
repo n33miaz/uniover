@@ -1,6 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import {
+  DEFAULT_FULL_WIDTH_NOTICES,
+  FULL_WIDTH_NOTICES,
+} from '../../core/connectivity/full-width-notices';
 import { collectShellData } from '../../core/layout/route-data';
 import { SessionState } from '../../core/session/session-state';
 import { TvApi } from './data/tv-api';
@@ -611,6 +615,45 @@ describe('TvPage', () => {
       expect(
         root.querySelector('.head app-status-indicator button')!.hasAttribute('disabled'),
       ).toBe(false);
+    });
+  });
+
+  describe('full-width reason row switch', () => {
+    const agentOff = async () => {
+      store.status.set('agent-off');
+      store.canSend.set(false);
+      store.disabledReason.set('O computador que controla a TV está desligado.');
+      await render();
+    };
+
+    it('shows the reason row by default', async () => {
+      await agentOff();
+      expect(root.querySelector('.reason-row')).not.toBeNull();
+    });
+
+    it('hides the reason row when the switch is off', async () => {
+      TestBed.resetTestingModule();
+      store = createFakeTvStore();
+      TestBed.configureTestingModule({
+        providers: [
+          provideRouter([]),
+          { provide: TvStore, useValue: store },
+          { provide: TvApi, useValue: pairApi },
+          {
+            provide: FULL_WIDTH_NOTICES,
+            useValue: { ...DEFAULT_FULL_WIDTH_NOTICES, tvReasonRow: false },
+          },
+        ],
+      });
+      TestBed.inject(SessionState).setUser({
+        id: 'tv-page-user',
+        email: 'tv@example.com',
+        displayName: 'TV',
+      });
+      fixture = TestBed.createComponent(TvPage);
+      root = fixture.nativeElement as HTMLElement;
+      await agentOff();
+      expect(root.querySelector('.reason-row')).toBeNull();
     });
   });
 

@@ -112,7 +112,8 @@
     confirmado desligado o aviso é o selo no centro (abaixo), e esta linha não repete o mesmo recado.
   -->
   @if (
-    access.view() &&
+    notices.tvReasonRow &&
+      access.view() &&
       !needsSetup &&
       !store.pcOff() &&
       !notPaired() &&
