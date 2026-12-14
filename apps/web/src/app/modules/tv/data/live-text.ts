@@ -85,6 +85,15 @@ export class LiveTextSync {
   }
 
   /**
+   * Há texto que a TV ainda não tem: um envio em voo, um texto na fila ou esperando a cauda, ou um envio que falhou. O texto
+   * que a TV já confirmou não conta, nem o que nunca seria enviado (passou do limite).
+   */
+  hasPending(): boolean {
+    if (this.inFlight || this.queued || this.timer !== undefined) return true;
+    return this.options.sender.isValid(this.latest) && this.latest !== this.lastSent;
+  }
+
+  /**
    * Envia já o que estiver pendente (Enter, "Limpar" ou ao sair da aba), sem esperar a cauda. Respeita a
    * uma-em-voo, o freio de ritmo e a espera pedida pelo servidor.
    */
