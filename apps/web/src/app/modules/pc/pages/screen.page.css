@@ -30,7 +30,68 @@
   overflow: hidden;
 }
 .frame {
+  position: relative;
   min-width: 0;
+}
+/*
+ * Loading: the frame keeps the image's shape (or 16:9 before the first one) and a soft light turns over it, the same turn
+ * as the TV ring. Reduced motion: the light stands still and only the text says it is opening.
+ */
+.loading {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  aspect-ratio: var(--ratio, 16 / 9);
+  overflow: hidden;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: linear-gradient(160deg, var(--a-surface), var(--a-bg, var(--a-surface)));
+}
+.loading:has(~ .stage:not([hidden])) {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+  z-index: 1;
+  background: rgb(0 0 0 / 0.35);
+}
+.sweep {
+  position: absolute;
+  inset: -50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 70%,
+    color-mix(in srgb, var(--a-accent) 35%, transparent) 88%,
+    transparent 100%
+  );
+}
+.loading-text {
+  position: relative;
+  margin-bottom: var(--space-4);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--a-surface);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  font-weight: 650;
+  line-height: 1.4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sweep {
+    animation: pc-sweep 1.4s linear infinite;
+  }
+  .loading {
+    animation: pc-loading-in 240ms var(--ease-out) both;
+  }
+}
+@keyframes pc-sweep {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes pc-loading-in {
+  from {
+    opacity: 0;
+  }
 }
 /*
  * Em tela cheia a imagem ocupa o espaço que sobra sem distorcer: o palco tem sempre a proporção da imagem (o toque mapeia
@@ -69,6 +130,7 @@
 .tools {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: var(--space-2);
 }
 .tools button {
@@ -104,6 +166,7 @@ canvas {
 .monitors {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: var(--space-2);
 }
 .monitors button,

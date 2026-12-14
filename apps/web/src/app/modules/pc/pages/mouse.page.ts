@@ -267,6 +267,7 @@ interface Ring {
       (shortcuts)="openSheet('shortcuts')"
     />
 
+
     @if (shortcutsOpen()) {
       <app-pc-shortcut-sheet (closed)="shortcutsOpen.set(false)" />
     }
@@ -594,7 +595,7 @@ export class MousePage {
   }
 
   /** O botão do teclado abre e fecha o teclado do celular; o foco tem de nascer neste toque (regra do iOS). */
-  protected openKeyboard(): void {
+  openKeyboard(): void {
     if (this.keyboard().active) this.keyboard().close();
     else this.keyboard().open();
   }

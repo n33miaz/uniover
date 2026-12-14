@@ -19,7 +19,8 @@ import {
 import { createFakePcStore } from '../pc-test-kit';
 import { ScreenPage } from './screen.page';
 
-function setup(options: { touch?: boolean; config?: ScreenTipsConfig } = {}) {
+function setup(options: { touch?: boolean; config?: ScreenTipsConfig; warm?: boolean } = {}) {
+  const factory = vi.fn(() => null);
   TestBed.configureTestingModule({
     providers: [
       { provide: ClientTelemetry, useValue: { record: vi.fn() } },
@@ -29,7 +30,7 @@ function setup(options: { touch?: boolean; config?: ScreenTipsConfig } = {}) {
       },
       { provide: PcStore, useValue: createFakePcStore() },
       { provide: DirectSignaling, useValue: { offer: vi.fn(), close: vi.fn() } },
-      { provide: PC_RTC_FACTORY, useValue: () => null },
+      { provide: PC_RTC_FACTORY, useValue: factory },
       { provide: AccountScope, useValue: { id: signal('account-1') } },
       {
         provide: PcScreenAccess,
@@ -43,18 +44,20 @@ function setup(options: { touch?: boolean; config?: ScreenTipsConfig } = {}) {
     ],
   });
   const fixture = TestBed.createComponent(ScreenPage);
+  if (options.warm) fixture.componentRef.setInput('warm', true);
   fixture.detectChanges();
   const root: HTMLElement = fixture.nativeElement;
-  return { fixture, root, button: () => root.querySelector<HTMLButtonElement>('.tips-open') };
+  return {
+    fixture,
+    root,
+    factory,
+    button: () => root.querySelector<HTMLButtonElement>('.tips-open'),
+  };
 }
 
 describe('ScreenPage gestures tips', () => {
   beforeEach(() => {
     localStorage.clear();
-    // jsdom has no modal dialogs: the sheet only needs the call to exist.
-    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    };
   });
 
   it('shows the gestures button before the screen opens, marked until the account opens it', async () => {
@@ -95,5 +98,27 @@ describe('screenTips', () => {
 
   it('keeps only the buttons when the PC does not take touch', () => {
     expect(screenTips('direct', false).map((tip) => tip.icon)).toEqual(['keyboard', 'full']);
+  });
+
+  it('keeps every account id inside its own key', () => {
+    expect(screenTipsSeenKey('a/b c')).toBe('uniover.pc.screen.tips.seen.a%2Fb%20c');
+  });
+});
+
+describe('ScreenPage hosted warm by the module shell', () => {
+  it('opens by itself, without the "Ver a tela" tap', () => {
+    const { factory } = setup({ warm: true });
+    expect(factory).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the tap when it is a page of its own', () => {
+    const { factory } = setup();
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('leaves the gestures and stop buttons to the bottom keys and the menu', () => {
+    const { root, button } = setup({ warm: true });
+    expect(button()).toBeNull();
+    expect(root.textContent).not.toContain('Parar');
   });
 });

@@ -1,0 +1,178 @@
+/*
+ * The bottom bar. Hidden on the PC screen: it slides down (transform only, so nothing above it moves) and the arrow stays.
+ * In landscape (`side`) the keys stand in a column on the right edge and slide out to the right.
+ */
+:host {
+  --pc-slide-ms: 260ms;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  -webkit-tap-highlight-color: transparent;
+}
+.keys {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-2) 0 var(--space-1);
+  transition:
+    transform var(--pc-slide-ms) var(--ease-out),
+    opacity var(--pc-slide-ms) var(--ease-out);
+}
+:host(.collapsed) .keys {
+  position: absolute;
+  bottom: 0;
+  transform: translateY(110%);
+  opacity: 0;
+  pointer-events: none;
+}
+.key,
+.toggle {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  outline: none;
+}
+.key {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  min-width: 64px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--a-ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 650;
+  cursor: pointer;
+}
+.round {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  overflow: hidden;
+  border: 1px solid var(--a-line);
+  border-radius: 50%;
+  background: var(--a-surface);
+}
+/* The TV press light: the palette colour grows from the centre and fades slowly (`--press-fade-ms`). */
+.round::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--a-accent-soft);
+  opacity: 0;
+  pointer-events: none;
+}
+.key.lit .round::after,
+.key:active .round::after {
+  opacity: 1;
+}
+.key.lit .round {
+  border-color: var(--a-accent);
+}
+.key:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.key:focus-visible .round,
+.toggle:focus-visible {
+  outline: 2px solid var(--a-accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .key:not(:disabled):hover .round,
+  .toggle:hover {
+    border-color: var(--a-accent);
+  }
+}
+.toggle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-pill);
+  background: var(--a-surface);
+  color: var(--a-ink2);
+  --pc-icon: 20px;
+  cursor: pointer;
+}
+
+/* Landscape: a column on the right edge, the arrow on its left side. */
+:host(.side) {
+  grid-auto-flow: column;
+  align-items: center;
+  justify-items: end;
+}
+:host(.side) .keys {
+  flex-direction: column;
+  width: auto;
+  padding: 0 0 0 var(--space-2);
+}
+:host(.side) .label {
+  display: none;
+}
+:host(.side) .toggle {
+  width: 28px;
+  height: 44px;
+}
+:host(.side.collapsed) .keys {
+  right: 0;
+  bottom: auto;
+  transform: translateX(110%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .round::after {
+    transform: scale(0.2);
+    transition:
+      opacity var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0s linear var(--press-fade-ms, 900ms);
+  }
+  .key.lit .round::after,
+  .key:active .round::after {
+    transform: none;
+    transition:
+      opacity 140ms ease-out,
+      transform 280ms var(--ease-out);
+  }
+  .key:active .round {
+    scale: 0.94;
+  }
+  .round {
+    transition: scale 120ms var(--ease-out);
+  }
+  [data-fx].fx app-pc-icon {
+    animation: fx-pop 320ms var(--ease-out);
+  }
+  [data-fx='keyboard'].fx app-pc-icon {
+    animation: fx-key 360ms var(--ease-out);
+  }
+  [data-fx='up'].fx app-pc-icon {
+    animation: fx-up 360ms linear;
+  }
+  [data-fx='down'].fx app-pc-icon {
+    animation: fx-down 360ms linear;
+  }
+  [data-fx='left'].fx app-pc-icon {
+    animation: fx-left 360ms linear;
+  }
+  [data-fx='right'].fx app-pc-icon {
+    animation: fx-right 360ms linear;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .keys {
+    transition: none;
+  }
+}

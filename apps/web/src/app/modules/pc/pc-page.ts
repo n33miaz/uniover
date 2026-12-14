@@ -13,13 +13,30 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { SlowCommandNotice } from '../../core/connectivity/slow-command-notice';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { PcArmed } from './data/pc-armed';
 import { PcDirect } from './data/pc-direct';
 import { PcStore } from './data/pc-store';
 import { PcSwitcherBar } from './ui/switcher-bar';
+import { PcScreenAccess } from './data/screen-access';
+import { screenTips } from './data/screen-tips';
+import { PC_BOTTOM_KEYS, PC_KEY_LOOK, PcBottomKeys, type PcBottomKey } from './ui/pc-bottom-keys';
+import { PcIcon } from './ui/pc-icon';
+import { PcPress } from './ui/pc-press';
+import { PcSheet } from './ui/pc-sheet';
+import { PcShortcutSheet } from './ui/shortcut-sheet';
+import { ScreenTipsSheet } from './ui/screen-tips-sheet';
+import { PowerPage } from './pages/power.page';
+import { ScreenPage } from './pages/screen.page';
+import { landscapeWatch } from './pc-landscape';
+import type { PcIconName } from './ui/pc-icon';
+
+/** The three-dots menu: what the bottom keys leave out, plus the rarely used pages. */
+type PcMenuItem = 'clipboard' | 'gestures' | 'apps' | 'fullscreen' | 'options';
 import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 
 /**
@@ -33,8 +50,25 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
  */
 @Component({
   selector: 'app-pc-page',
-  host: { 'data-screen-ready': 'pc' },
-  imports: [RouterLink, RouterOutlet, Skeleton, PcSwitcherBar, SlowCommandNotice],
+  imports: [
+    RouterLink,
+    RouterOutlet,
+    Skeleton,
+    PcSwitcherBar,
+    SlowCommandNotice,
+    PcBottomKeys,
+    PcIcon,
+    PcPress,
+    PcSheet,
+    PcShortcutSheet,
+    ScreenTipsSheet,
+    PowerPage,
+    ScreenPage,
+  ],
+  host: {
+    'data-screen-ready': 'pc',
+    '[class.landscape]': 'landscape()',
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section
@@ -45,16 +79,90 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       [style.--pc-h]="height() === null ? null : height() + 'px'"
       [style.--pc-tabs]="tabsHeight() === null ? null : tabsHeight() + 'px'"
     >
-      <p
-        class="status"
-        role="status"
-        [attr.data-phase]="store.phase()"
-        [attr.data-transport]="store.phase() === 'ready' ? direct.mode() : null"
-        [attr.title]="statusHint()"
-      >
-        <span class="dot" aria-hidden="true"></span>
-        <span class="label">{{ statusLabel() }}</span>
-      </p>
+      @if (remote()) {
+        <!-- Like the TV: back and the menu on the left, the name in the middle, the state dot and power on the right. -->
+        <header class="head">
+          <div class="lead">
+            <a
+              routerLink="/"
+              class="circle"
+              [appPcPress]="'back'"
+              aria-label="Voltar ao Início"
+              i18n-aria-label="@@pc.header.back"
+            >
+              <app-pc-icon name="back" />
+            </a>
+            <button
+              type="button"
+              class="circle bare"
+              [appPcPress]="'more'"
+              [attr.aria-haspopup]="'dialog'"
+              aria-label="Mais opções"
+              i18n-aria-label="@@pc.header.menu"
+              (click)="menuOpen.set(true)"
+            >
+              <app-pc-icon name="more" />
+            </button>
+          </div>
+          <h1 class="name" i18n="@@pc.header.title">Controle do PC</h1>
+          <div class="actions">
+            <p
+              class="status"
+              role="status"
+              [attr.data-phase]="store.phase()"
+              [attr.data-transport]="store.phase() === 'ready' ? direct.mode() : null"
+              [attr.title]="statusHint()"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="label">{{ statusLabel() }}</span>
+            </p>
+            <button
+              type="button"
+              class="circle power"
+              [appPcPress]="'power'"
+              [attr.aria-haspopup]="'dialog'"
+              aria-label="Energia do PC"
+              i18n-aria-label="@@pc.header.power"
+              [disabled]="store.phase() !== 'ready'"
+              (click)="powerOpen.set(true)"
+            >
+              <app-pc-icon name="power" />
+            </button>
+          </div>
+        </header>
+        @if (screenReady()) {
+          <nav
+            class="seg"
+            [class.right]="onScreen()"
+            aria-label="Mouse ou tela"
+            i18n-aria-label="@@pc.switch.label"
+          >
+            <a
+              routerLink="/pc"
+              [attr.aria-current]="onScreen() ? null : 'page'"
+              i18n="@@pc.switch.mouse"
+              >Mouse</a
+            >
+            <a
+              routerLink="/pc/tela"
+              [attr.aria-current]="onScreen() ? 'page' : null"
+              i18n="@@pc.switch.screen"
+              >Tela</a
+            >
+          </nav>
+        }
+      } @else {
+        <p
+          class="status"
+          role="status"
+          [attr.data-phase]="store.phase()"
+          [attr.data-transport]="store.phase() === 'ready' ? direct.mode() : null"
+          [attr.title]="statusHint()"
+        >
+          <span class="dot" aria-hidden="true"></span>
+          <span class="label">{{ statusLabel() }}</span>
+        </p>
+      }
 
       @switch (store.phase()) {
         @case ('loading') {
@@ -70,7 +178,9 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               <path [attr.d]="'M8 20h8M12 16v4'" />
             </svg>
             <h2 i18n="@@pc.unavailable.title">Nenhum PC Seu Conectado</h2>
-            <p i18n="@@pc.unavailable.text">Conecte o PC com um link e um QR: o controle já vem ligado.</p>
+            <p i18n="@@pc.unavailable.text">
+              Conecte o PC com um link e um QR: o controle já vem ligado.
+            </p>
             <a routerLink="/conectar" class="ui-btn" i18n="@@pc.unavailable.install">
               Conectar o PC
             </a>
@@ -92,7 +202,57 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
         }
         @default {
           <router-outlet (activate)="onActivate($event)" (deactivate)="onDeactivate()" />
+          @if (screenReady()) {
+            <!-- Mounted from the start and kept: the screen is already open (slowly refreshed) when the person switches to it. -->
+            @defer (on immediate) {
+              <app-pc-screen-page
+                #screenLayer
+                class="screen-layer"
+                [class.shown]="onScreen()"
+                [active]="onScreen()"
+                [warm]="true"
+              />
+            }
+          }
         }
+      }
+      @if (remote() && store.phase() === 'ready') {
+        <app-pc-bottom-keys
+          class="bottom"
+          [keys]="bottomKeys"
+          [disabled]="!store.canSend()"
+          [collapsible]="onScreen()"
+          [collapsed]="onScreen() && keysHidden()"
+          [side]="landscape()"
+          (pressing)="screenLayer()?.holdKeyboard()"
+          (chosen)="choose($event)"
+          (flip)="keysHidden.set(!keysHidden())"
+        />
+      }
+      @if (menuOpen()) {
+        <app-pc-sheet #menu [heading]="menuHeading" (closed)="menuOpen.set(false)">
+          <ul class="menu">
+            @for (item of menuItems(); track item) {
+              <li>
+                <button type="button" [appPcPress]="'pop'" (click)="menu.close(); runMenu(item)">
+                  <app-pc-icon [name]="menuLook[item].icon" />
+                  <span>{{ menuLook[item].label }}</span>
+                </button>
+              </li>
+            }
+          </ul>
+        </app-pc-sheet>
+      }
+      @if (powerOpen()) {
+        <app-pc-sheet [heading]="powerHeading" (closed)="powerOpen.set(false)">
+          <app-pc-power-page [compact]="true" />
+        </app-pc-sheet>
+      }
+      @if (shortcutsOpen()) {
+        <app-pc-shortcut-sheet (closed)="shortcutsOpen.set(false)" />
+      }
+      @if (padTipsOpen()) {
+        <app-pc-screen-tips-sheet [tips]="padTips" (closed)="padTipsOpen.set(false)" />
       }
 
       <!-- Com o Alt segurado a barra do "Trocar janela" acompanha qualquer aba: ninguém fica sem como soltá-lo. -->
@@ -135,6 +295,59 @@ export class PcPage {
   /** A altura medida da barra de abas (a folga da barra do "Trocar janela" acima dela); `null` até a primeira medida. */
   protected readonly tabsHeight = signal<number | null>(null);
 
+  private readonly router = inject(Router);
+  private readonly access = inject(PcScreenAccess);
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map(() => this.router.url),
+    ),
+    { initialValue: this.router.url },
+  );
+  private readonly path = computed(() => this.url().split(/[?#]/)[0].replace(/\/$/, ''));
+  /** The PC screen is the area on show (its layer is visible and refreshes at full rate). */
+  protected readonly onScreen = computed(() => this.path() === '/pc/tela');
+  /** Mouse or screen: the remote with its own header, switch and bottom keys. Sub-pages use the app header. */
+  protected readonly remote = computed(() =>
+    ['/pc', '/pc/mouse', '/pc/tela'].includes(this.path()),
+  );
+  protected readonly screenReady = computed(
+    () => this.access.allowed() && this.store.phase() === 'ready',
+  );
+  /** The phone lies sideways on the screen: the image takes the whole display (header and switch hide). */
+  protected readonly landscape = computed(() => this.onScreen() && this.sideways());
+  private readonly sideways = landscapeWatch(this.doc, inject(DestroyRef));
+  protected readonly screenLayer = viewChild<ScreenPage>('screenLayer');
+  /** On the screen the bottom keys start hidden every time; the arrow brings them back. */
+  protected readonly keysHidden = signal(true);
+  protected readonly menuOpen = signal(false);
+  protected readonly powerOpen = signal(false);
+  protected readonly shortcutsOpen = signal(false);
+  protected readonly padTipsOpen = signal(false);
+  protected readonly bottomKeys = inject(PC_BOTTOM_KEYS);
+  protected readonly padTips = screenTips('pad', true);
+  private activePage: object | null = null;
+
+  protected readonly menuHeading = $localize`:@@pc.menu.title:Mais opções`;
+  protected readonly powerHeading = $localize`:@@pc.power.sheet-title:Energia do PC`;
+  protected readonly menuLook: Readonly<Record<PcMenuItem, { icon: PcIconName; label: string }>> = {
+    clipboard: { icon: 'clipboard', label: $localize`:@@pc.menu.clipboard:Área de transferência` },
+    gestures: { icon: 'gestures', label: PC_KEY_LOOK.gestures.label },
+    apps: { icon: 'apps', label: $localize`:@@pc.menu.apps:Controles de apps` },
+    fullscreen: { icon: 'fullscreen', label: $localize`:@@pc.menu.fullscreen:Tela cheia` },
+    options: { icon: 'options', label: $localize`:@@pc.menu.options:Mais opções` },
+  };
+  /** What the bottom keys do not have; full screen only makes sense on the screen. */
+  protected readonly menuItems = computed<readonly PcMenuItem[]>(() => {
+    const items: PcMenuItem[] = (['clipboard', 'gestures'] as const).filter(
+      (item) => !this.bottomKeys.includes(item),
+    );
+    items.push('apps');
+    if (this.onScreen()) items.push('fullscreen');
+    items.push('options');
+    return items;
+  });
+
   protected readonly statusLabel = computed(() => {
     switch (this.store.phase()) {
       case 'ready':
@@ -172,6 +385,10 @@ export class PcPage {
       this.watch = watch;
       destroy.onDestroy(() => watch.stop());
     });
+    // Every visit to the screen starts with the bottom keys out of the way.
+    effect(() => {
+      if (this.onScreen()) untracked(() => this.keysHidden.set(true));
+    });
     // A tela do mouse puxa um pouco do respiro da página (margem negativa): ao entrar ou sair dela a conta se refaz.
     effect(() => {
       this.fill();
@@ -180,14 +397,55 @@ export class PcPage {
   }
 
   protected onActivate(page: object): void {
+    this.activePage = page;
     this.fill.set('fillsScreen' in page && page.fillsScreen === true);
     const shown = 'toastShown' in page ? page.toastShown : null;
     this.pageToastShown.set(typeof shown === 'function' ? () => Boolean(shown()) : null);
   }
 
   protected onDeactivate(): void {
+    this.activePage = null;
     this.fill.set(false);
     this.pageToastShown.set(null);
+  }
+
+  /** A bottom key. The keyboard opens inside this same tap (iOS only opens it from a user gesture). */
+  protected choose(key: PcBottomKey): void {
+    switch (key) {
+      case 'keyboard':
+        if (this.onScreen()) this.screenLayer()?.toggleKeyboard();
+        else (this.activePage as { openKeyboard?: () => void } | null)?.openKeyboard?.();
+        return;
+      case 'shortcuts':
+        this.shortcutsOpen.set(true);
+        return;
+      case 'media':
+        void this.router.navigateByUrl('/pc/midia');
+        return;
+      case 'clipboard':
+        void this.router.navigateByUrl('/pc/area-de-transferencia');
+        return;
+      case 'gestures':
+        if (this.onScreen()) this.screenLayer()?.openTips();
+        else this.padTipsOpen.set(true);
+        return;
+    }
+  }
+
+  protected runMenu(item: PcMenuItem): void {
+    switch (item) {
+      case 'apps':
+        void this.router.navigateByUrl('/pc/controles');
+        return;
+      case 'options':
+        void this.router.navigateByUrl('/pc/mais');
+        return;
+      case 'fullscreen':
+        this.screenLayer()?.toggleFullscreen();
+        return;
+      default:
+        this.choose(item);
+    }
   }
 
   protected retry(): void {

@@ -211,3 +211,207 @@
 app-slow-command-notice {
   --slow-bottom: calc(var(--pc-tabs, calc(57px + var(--safe-bottom))) + var(--space-3));
 }
+
+/* ---- The remote (Mouse and Tela): own header like the TV, the Mouse | Tela switch and the bottom keys. ---- */
+.head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding-top: var(--module-top, var(--space-2));
+}
+.lead,
+.actions {
+  display: flex;
+  align-items: center;
+}
+.lead {
+  justify-self: start;
+}
+.actions {
+  justify-self: end;
+  gap: var(--space-1);
+}
+.name {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+.circle {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 1px solid var(--a-line);
+  border-radius: 50%;
+  background: var(--a-surface);
+  color: var(--a-ink);
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  outline: none;
+}
+.circle.bare {
+  border-color: transparent;
+  background: transparent;
+}
+.circle.power {
+  color: var(--a-bad);
+}
+.circle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.circle:focus-visible,
+.seg a:focus-visible,
+.menu button:focus-visible {
+  outline: 2px solid var(--a-accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .circle:not(:disabled, .bare):hover {
+    border-color: var(--a-accent);
+  }
+}
+.head .status[data-phase] {
+  position: static;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+}
+.head .status .label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The switch: the white pill slides under the chosen side in 200 ms (none with reduced motion). */
+.seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-self: center;
+  width: min(100%, 22rem);
+  padding: 4px;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-pill);
+  background: var(--a-surface-2, var(--a-bg));
+}
+.seg::before {
+  content: '';
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc(50% - 4px);
+  border-radius: var(--radius-pill);
+  background: var(--a-surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+.seg.right::before {
+  transform: translateX(100%);
+}
+.seg a {
+  position: relative;
+  z-index: 1;
+  padding: var(--space-2) 0;
+  border-radius: var(--radius-pill);
+  color: var(--a-ink2);
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  touch-action: manipulation;
+  outline: none;
+}
+.seg a[aria-current='page'] {
+  color: var(--a-accent-ink, var(--a-ink));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .seg::before {
+    transition: transform 200ms var(--ease-out);
+  }
+}
+
+/* The warm screen: always mounted, shown only on Tela. */
+.screen-layer:not(.shown) {
+  display: none;
+}
+.bottom {
+  margin-top: auto;
+}
+
+.menu {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--tap);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--a-ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+.menu button.lit {
+  background: var(--a-accent-soft);
+}
+.menu app-pc-icon {
+  color: var(--a-ink2);
+}
+
+/*
+ * The phone lies sideways on the screen: the image takes the whole display, the header and the switch hide, and the
+ * bottom keys stand on the right edge.
+ */
+:host(.landscape) .pc {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  flex-direction: row;
+  align-items: stretch;
+  height: auto;
+  margin: 0;
+  padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0)
+    env(safe-area-inset-left, 0);
+  background: var(--a-bg);
+}
+:host(.landscape) .screen-layer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+:host(.landscape) .bottom {
+  margin: 0;
+  align-self: center;
+}
+
+/* Press feedback for the header keys: the TV motions (the keyframes live in styles.css). */
+@media (prefers-reduced-motion: no-preference) {
+  [data-fx].fx app-pc-icon {
+    animation: fx-pop 320ms var(--ease-out);
+  }
+  [data-fx='back'].fx app-pc-icon {
+    animation: fx-left 360ms linear;
+  }
+  [data-fx='power'].fx app-pc-icon {
+    animation: fx-power 460ms var(--ease-out);
+  }
+  [data-fx='more'].fx app-pc-icon {
+    animation: none;
+  }
+}

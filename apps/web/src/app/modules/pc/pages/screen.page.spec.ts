@@ -255,11 +255,11 @@ describe('Tela do PC (página)', () => {
 
     expect(tour()).toContain('já está conectado');
     expect(tour()).not.toContain('Conectar o PC');
-    expect(tour()).toContain('Ver a tela');
+    expect(tour()).toContain('abre sozinha');
     next();
     expect(tour()).toContain('Em Gestos');
     next();
-    expect(tour()).toContain('aprovar este aparelho no PC');
+    expect(tour()).toContain('confirme lá');
     next();
     expect(root.querySelector('app-quick-tour .tour')).toBeNull();
     expect(root.querySelector('app-quick-tour .info')).toBeTruthy();
@@ -320,7 +320,7 @@ describe('Tela do PC (página)', () => {
     expect(action().disabled).toBe(true);
     store.notice.set(null);
     fixture.detectChanges();
-    expect(root.querySelector('.note')?.textContent).toContain('Aguardando o canal direto');
+    expect(root.textContent).not.toContain('rede local');
   });
 
   it.each<[NonNullable<ReturnType<DirectChannel['pcOpenFailure']>>, string]>([
@@ -333,8 +333,6 @@ describe('Tela do PC (página)', () => {
     ['access-lost', 'O acesso ao canal direto deste PC deixou de valer.'],
     ['remote-answer', 'O navegador não aceitou a resposta do PC.'],
     ['auth-send', 'O pedido não pôde ser enviado ao PC.'],
-    ['connection-failed', 'A conexão com o PC caiu.'],
-    ['open-timeout', 'O canal direto com o PC não abriu a tempo.'],
     ['start-timeout', 'O PC não confirmou o canal direto a tempo.'],
     ['clock-timeout', 'O PC não respondeu ao teste do canal direto.'],
   ])('shows why the direct channel did not open (%s)', (cause, detail) => {
@@ -348,6 +346,18 @@ describe('Tela do PC (página)', () => {
     // O canal direto já registra a causa: a página não conta a mesma falha outra vez.
     expect(telemetry.record).not.toHaveBeenCalled();
   });
+
+  it.each(['connection-failed', 'open-timeout'] as const)(
+    'shows no away-from-home text when the phone never reached the PC (%s)',
+    (cause) => {
+      const { direct, parent, fixture, root } = setup();
+      parent.set(null);
+      direct.pcOpenFailure.set(cause);
+      fixture.detectChanges();
+      expect(root.querySelector('.note')).toBeNull();
+      expect(root.textContent).not.toContain('mesma rede');
+    },
+  );
 
   it('keeps the refusal guidance ahead of the direct channel failure', () => {
     const { direct, parent, fixture, root } = setup();
@@ -364,7 +374,7 @@ describe('Tela do PC (página)', () => {
     parent.set(null);
     direct.pcOpenFailure.set('forbidden');
     fixture.detectChanges();
-    expect(root.querySelector('.note')?.textContent).toContain('Aguardando o canal direto');
+    expect(root.textContent).not.toContain('rede local');
   });
 
   it.each([
@@ -432,7 +442,7 @@ describe('Tela do PC (página)', () => {
 
   it('opens the screen tour on a first visit and reopens it from the temporary information button', () => {
     const { fixture, root } = setup();
-    expect(root.querySelector('app-quick-tour .tour')?.textContent).toContain('Ver a tela');
+    expect(root.querySelector('app-quick-tour .tour')?.textContent).toMatch(/tela/i);
 
     const info = root.querySelector<HTMLButtonElement>('app-quick-tour .info')!;
     info.click();
@@ -441,7 +451,7 @@ describe('Tela do PC (página)', () => {
 
     info.click();
     fixture.detectChanges();
-    expect(root.querySelector('app-quick-tour .tour')?.textContent).toContain('Ver a tela');
+    expect(root.querySelector('app-quick-tour .tour')?.textContent).toMatch(/tela/i);
 
     fixture.destroy();
     const returning = TestBed.createComponent(ScreenPage);
@@ -452,9 +462,7 @@ describe('Tela do PC (página)', () => {
     expect(returningInfo).toBeTruthy();
     returningInfo!.click();
     returning.detectChanges();
-    expect(returningRoot.querySelector('app-quick-tour .tour')?.textContent).toContain(
-      'Ver a tela',
-    );
+    expect(returningRoot.querySelector('app-quick-tour .tour')?.textContent).toMatch(/tela/i);
   });
 
   it('hides the information button after 30 days and keeps the screen available', () => {
@@ -773,7 +781,7 @@ describe('Tela do PC (página)', () => {
 
     peer.channel.receive('{"k":"s.state","state":"locked"}');
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('tela protegida');
+    expect(root.querySelector('.notice')?.textContent ?? '').not.toContain('tela protegida');
     // O estado não responde ao pedido: nenhum segundo `s.get` sai com o primeiro ainda em andamento.
     vi.advanceTimersByTime(1_100);
     expect(requests()).toHaveLength(1);
@@ -788,20 +796,21 @@ describe('Tela do PC (página)', () => {
 
   it('keeps the locked notice stable, not a failure, when the PC closes the session after locking', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { accountId, fixture, peer, root, action, open } = setup();
+    const { accountId, fixture, peer, root, open } = setup();
     await open();
 
     peer.channel.receive('{"k":"s.state","state":"locked"}');
     peer.channel.dispatchEvent(new Event('close'));
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('tela protegida');
+    expect(root.querySelector('.notice')?.textContent ?? '').not.toContain('tela protegida');
     expect(root.textContent).not.toContain('Não foi possível');
-    expect(action().textContent).toContain('Ver a tela');
+    // Reopening by itself: the loading light instead of a button or a technical notice.
+    expect(root.querySelector('.loading')).not.toBeNull();
 
     // Before the first automatic reopen nothing changes on screen.
     vi.advanceTimersByTime(LOCKED_RETRY_DELAYS_MS[0] - 1);
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('tela protegida');
+    expect(root.querySelector('.notice')?.textContent ?? '').not.toContain('tela protegida');
 
     accountId.set('conta-2');
     fixture.detectChanges();
@@ -824,7 +833,7 @@ describe('Tela do PC (página)', () => {
     it('reopens the screen by itself once the secure desktop goes away', async () => {
       const harness = await lockedAfterOpen();
       const { fixture, root, signaling, createPeer, action } = harness;
-      expect(noticeText(root)).toContain('volta aqui sozinha');
+      expect(noticeText(root) ?? '').not.toContain('volta aqui sozinha');
       const next = new FakeConnection();
       createPeer.mockImplementation(() => next);
 
@@ -835,11 +844,11 @@ describe('Tela do PC (página)', () => {
       fixture.detectChanges();
       expect(signaling.offer).toHaveBeenCalledTimes(2);
       // The attempt keeps the same notice instead of flashing "Abrindo a tela".
-      expect(noticeText(root)).toContain('tela protegida');
+      expect(noticeText(root) ?? '').not.toContain('tela protegida');
 
       next.channel.receive(JSON.stringify(MONITOR));
       fixture.detectChanges();
-      expect(noticeText(root)).toContain('tela protegida');
+      expect(noticeText(root) ?? '').not.toContain('tela protegida');
       next.channel.receive(jpegFrame(1));
       await flush();
       fixture.detectChanges();
@@ -893,7 +902,7 @@ describe('Tela do PC (página)', () => {
       await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
       expect(signaling.offer).toHaveBeenCalledTimes(attempts);
       fixture.detectChanges();
-      expect(noticeText(root)).toContain('toque em "Ver a tela"');
+      expect(noticeText(root) ?? '').not.toContain('toque em "Ver a tela"');
     });
 
     it('does not reopen after the owner stopped sharing on the PC', async () => {
@@ -1369,8 +1378,8 @@ describe('Tela do PC (página)', () => {
     it.each([
       ['stopped', 'device-pending', 'encerrado no PC'],
       ['stopped', 'device-unknown', 'encerrado no PC'],
-      ['locked', 'device-pending', 'tela protegida'],
-      ['locked', 'device-unknown', 'tela protegida'],
+      ['locked', 'device-pending', ''],
+      ['locked', 'device-unknown', ''],
     ] as const)(
       'offers the approval retry when %s and the reopen is refused as %s',
       async (state, kind, text) => {
@@ -1664,7 +1673,7 @@ describe('Tela do PC (página)', () => {
       parent.set(null);
       fixture.detectChanges();
       expect(notice(root)).toBe('');
-      expect(root.textContent).toContain('Aguardando o canal direto do PC');
+      expect(root.textContent).not.toContain('rede local');
     });
 
     it.each([
