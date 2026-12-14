@@ -1,11 +1,14 @@
 """O que o ícone da bandeja mostra: a cor, o recorte de "atualizando", texto e menu. Lógica pura.
 
 O ícone só tem duas cores: verde (conectado, ou alguém vendo a tela) e vermelho (reconectando ou sem
-conexão). Enquanto o agente se atualiza, o selo verde ganha um recorte circular no canto inferior
-esquerdo com duas setas que giram. A falha de atualização não desenha nada no ícone: ela aparece na
-legenda e no balão. O estado "vendo" passa à frente dos outros na legenda e no menu.
+conexão). Enquanto o agente verifica ou aplica uma atualização, o selo verde ganha um recorte
+circular no canto inferior direito, aberto até a borda, com duas setas que giram devagar no começo,
+rápido no meio e devagar no fim de cada meia volta. A falha de atualização não desenha nada no
+ícone: ela aparece na legenda e no balão. O estado "vendo" passa à frente dos outros na legenda e
+no menu.
 """
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal
@@ -43,10 +46,13 @@ ICON_ERROR: Final = "error.ico"
 # Estados em vermelho; os demais, em verde. "Reconectando" é vermelho porque o PC ainda não está
 # conectado (a legenda diz que é passageiro).
 RED_STATES: Final = frozenset({"reconnecting", "error"})
-SPIN_FRAMES: Final = 12
+# As duas setas são iguais: 18 posições de 10 graus cobrem a meia volta que se repete.
+SPIN_FRAMES: Final = 18
 FADE_FRAMES: Final = 3
-# O ritmo com que o anfitrião da bandeja troca de quadro (uma volta completa a cada 960 ms).
-SPIN_FRAME_MS: Final = 80
+# O ritmo com que o anfitrião troca de quadro: a cada `SPIN_TICK_MS` mostra o próximo item de
+# `spin_schedule()`, e cada meia volta dura `SPIN_CYCLE_MS`.
+SPIN_TICK_MS: Final = 40
+SPIN_CYCLE_MS: Final = 1400
 FADE_FRAME_MS: Final = 60
 
 _STATE_TEXT: Final[dict[TrayState, str]] = {
@@ -142,6 +148,17 @@ class TrayView:
 def spin_files() -> tuple[str, ...]:
     """As voltas das setas, em ordem; o anfitrião repete até a atualização acabar."""
     return tuple(f"updating-{step:02d}.ico" for step in range(SPIN_FRAMES))
+
+
+def spin_schedule() -> tuple[str, ...]:
+    """O `.ico` de cada tique (`SPIN_TICK_MS`) de uma meia volta, com a velocidade suave (senoidal):
+    parte devagar, acelera no meio e desacelera até parar na posição de partida."""
+    ticks = SPIN_CYCLE_MS // SPIN_TICK_MS
+    names = spin_files()
+    return tuple(
+        names[round(SPIN_FRAMES * (1 - math.cos(math.pi * tick / ticks)) / 2) % SPIN_FRAMES]
+        for tick in range(ticks)
+    )
 
 
 def fade_in_files() -> tuple[str, ...]:

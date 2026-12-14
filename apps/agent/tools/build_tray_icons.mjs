@@ -2,10 +2,11 @@
 // Os .ico são versionados: o agente instalado não depende de Node, e rodar este script de novo sem mexer nos SVGs não
 // altera nenhum arquivo. Uso: node apps/agent/tools/build_tray_icons.mjs [pasta-de-previas-png]
 //
-// Estados do ícone: `connected` (verde) e `error` (vermelho). Enquanto o agente se atualiza, o selo verde ganha um
-// recorte circular no canto inferior esquerdo (o fundo da barra aparece por ele) com duas setas que completam um
-// círculo e giram: `updating-00` a `updating-11` são as voltas (30 graus cada) e `updating-fade-1` a `-3` são o recorte
-// abrindo (o agente toca na ordem inversa para fechar). Cada .ico leva as oito resoluções que o Windows pede nas escalas
+// Estados do ícone: `connected` (verde) e `error` (vermelho). Enquanto o agente verifica ou aplica uma atualização, o selo
+// verde ganha um recorte circular no canto inferior direito, aberto até a borda (o fundo da barra aparece por ele), com
+// duas setas iguais e simétricas que giram: `updating-00` a `updating-17` são as posições (10 graus cada; como as duas
+// setas são iguais, meia volta basta) e `updating-fade-1` a `-3` são o recorte abrindo (o agente toca na ordem inversa
+// para fechar). Todos os quadros saem do mesmo desenho parametrizado (`CUTOUT`, `ARROWS`, `overlay`). Cada .ico leva as oito resoluções que o Windows pede nas escalas
 // de 100% a 400% (16, 20, 24, 32, 40, 48, 64 e 256 px). 16, 20 e 24 têm desenho próprio na grade do pixel e entram sem
 // reamostrar; as demais saem do desenho mestre de 64. Os .ico são versionados: o agente instalado não depende de Node, e
 // rodar este script de novo sem mexer nos SVGs não altera nenhum arquivo.
@@ -29,10 +30,12 @@ const MASTER = 'tray-64.svg';
 // A cor com que os SVGs vêm desenhados (estado "conectado"); cada estado troca só o fundo.
 const BASE_DISC = '#1F8A4C';
 const STATES = { connected: '#1F8A4C', error: '#B71C1C' };
-// O recorte e as setas, em unidades do desenho mestre de 64 (o mesmo lugar do antigo selo, espelhado para a esquerda).
-const CUTOUT = { x: 17, y: 47, radius: 12.5 };
-const ARROWS = { radius: 6.5, stroke: 3, sweep: 140, head: 5.6 };
-const SPIN_FRAMES = 12;
+// O recorte e as setas, em unidades do desenho mestre de 64: o centro do recorte fica perto do canto inferior direito e
+// o raio passa da borda, então o recorte corta o canto e vai até o fim do ícone.
+const CUTOUT = { x: 50, y: 50, radius: 17 };
+// `sweep`: graus de cada arco; `head`: comprimento e meia-largura da ponta (triangular, simétrica em torno da tangente).
+const ARROWS = { radius: 9, stroke: 3.2, sweep: 130, headLength: 4.6, headHalf: 3.4 };
+const SPIN_FRAMES = 18;
 // Quanto do recorte já está aberto em cada quadro de abertura (do mais fechado ao mais aberto).
 const FADE_STEPS = [0.3, 0.62, 0.86];
 
@@ -41,20 +44,23 @@ function polar(angle, radius) {
   return [CUTOUT.x + radius * Math.cos(rad), CUTOUT.y + radius * Math.sin(rad)];
 }
 
+// Uma seta no sentido horário: arco de traço redondo e ponta triangular com a base no fim do arco.
 function arrow(start) {
   const end = start + ARROWS.sweep;
   const [x0, y0] = polar(start, ARROWS.radius);
   const [x1, y1] = polar(end, ARROWS.radius);
-  // A ponta aponta na tangente do fim do arco (sentido horário).
-  const tip = polar(end + 28, ARROWS.radius);
-  const back = (side) => polar(end - 2, ARROWS.radius + side * ARROWS.head * 0.62);
-  const [bx0, by0] = back(-1);
-  const [bx1, by1] = back(1);
+  const rad = (end * Math.PI) / 180;
+  const tangent = [-Math.sin(rad), Math.cos(rad)];
+  const normal = [Math.cos(rad), Math.sin(rad)];
+  const tip = [x1 + tangent[0] * ARROWS.headLength, y1 + tangent[1] * ARROWS.headLength];
+  const side = (k) => [x1 + normal[0] * k * ARROWS.headHalf, y1 + normal[1] * k * ARROWS.headHalf];
+  const [bx0, by0] = side(-1);
+  const [bx1, by1] = side(1);
   const f = (n) => n.toFixed(2);
   return (
     `<path d="M${f(x0)} ${f(y0)}A${ARROWS.radius} ${ARROWS.radius} 0 0 1 ${f(x1)} ${f(y1)}" fill="none" ` +
     `stroke-width="${ARROWS.stroke}" stroke-linecap="round"/>` +
-    `<path d="M${f(tip[0])} ${f(tip[1])}L${f(bx0)} ${f(by0)}L${f(bx1)} ${f(by1)}Z" stroke="none"/>`
+    `<path d="M${f(tip[0])} ${f(tip[1])}L${f(bx0)} ${f(by0)}L${f(bx1)} ${f(by1)}Z" stroke-width="0.9" stroke-linejoin="round"/>`
   );
 }
 
@@ -140,7 +146,7 @@ for (const [state, color] of Object.entries(STATES)) await write(state, color);
 // O recorte e as setas só existem sobre o verde: atualizar com o agente fora do ar não é um estado da bandeja.
 const pad = (n) => String(n).padStart(2, '0');
 for (let step = 0; step < SPIN_FRAMES; step++) {
-  await write(`updating-${pad(step)}`, STATES.connected, { open: 1, angle: (360 / SPIN_FRAMES) * step });
+  await write(`updating-${pad(step)}`, STATES.connected, { open: 1, angle: (180 / SPIN_FRAMES) * step });
 }
 for (const [index, open] of FADE_STEPS.entries()) {
   await write(`updating-fade-${index + 1}`, STATES.connected, { open, angle: 0 });

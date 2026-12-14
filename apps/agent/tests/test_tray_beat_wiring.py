@@ -138,7 +138,9 @@ def test_the_fallback_beats_and_acknowledges_only_after_the_shell_accepts_the_ic
         def refresh(self, announce: bool = True) -> TrayView:
             if failure == "change" and not announce:
                 return TrayView("connected", False, "UniOver")
-            return TrayView("viewing", False, "UniOver", screen_session=session)
+            # "Vendo" e "conectado" têm o mesmo ícone (verde); o vermelho é o que troca o arquivo.
+            state = "error" if failure == "change" else "viewing"
+            return TrayView(state, False, "UniOver", screen_session=session)
 
     monkeypatch.setattr(tray, "TrayController", lambda _env: Controller())
 

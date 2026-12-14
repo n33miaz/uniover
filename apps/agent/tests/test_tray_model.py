@@ -1,5 +1,6 @@
 """O que o ícone da bandeja mostra: verde ou vermelho pela conexão, setas girando ao atualizar."""
 
+import itertools
 from datetime import UTC, datetime, timedelta
 
 import grapheme  # type: ignore[import-untyped]
@@ -11,7 +12,9 @@ from uniover_agent.core.tray_model import (
     MENU,
     NET_PROBLEM_AFTER,
     RECONNECT_GRACE,
+    SPIN_CYCLE_MS,
     SPIN_FRAMES,
+    SPIN_TICK_MS,
     TrayInputs,
     decide_state,
     fade_in_files,
@@ -20,6 +23,7 @@ from uniover_agent.core.tray_model import (
     needs_attention,
     should_notify_update_failure,
     spin_files,
+    spin_schedule,
     status_summary,
     view_of,
 )
@@ -262,7 +266,7 @@ def test_only_the_updating_state_spins() -> None:
 
 
 def test_the_spin_runs_a_full_turn_and_the_fade_closes_back_to_green() -> None:
-    assert len(spin_files()) == SPIN_FRAMES == 12
+    assert len(spin_files()) == SPIN_FRAMES == 18
     assert len(set(spin_files())) == SPIN_FRAMES
     assert fade_out_files() == (
         "updating-fade-3.ico",
@@ -407,3 +411,19 @@ class TestBalloon:
         now = NOW + BALLOON_FRESH_FOR + timedelta(minutes=1)
         assert not should_notify_update_failure("failed", NOW, None, now)
         assert not should_notify_update_failure("failed", None, None, now)
+
+
+def test_the_spin_schedule_eases_in_and_out_without_jumps() -> None:
+    """A velocidade sobe e desce (senoidal): os saltos entre quadros começam e terminam pequenos,
+    ficam maiores no meio, e a meia volta fecha onde começa (as duas setas são iguais)."""
+    names = spin_schedule()
+    index = [spin_files().index(name) for name in names]
+    # O quadro 18 é o 0 da meia volta seguinte: os saltos contam módulo 18.
+    steps = [(b - a) % SPIN_FRAMES for a, b in itertools.pairwise(index)]
+
+    assert len(names) * SPIN_TICK_MS == SPIN_CYCLE_MS
+    assert index[0] == 0
+    assert max(steps) <= 2
+    assert steps[0] <= 1 <= max(steps[len(steps) // 2 - 2 : len(steps) // 2 + 2])
+    assert steps[-1] <= 1
+    assert (SPIN_FRAMES - index[-1]) % SPIN_FRAMES <= 1

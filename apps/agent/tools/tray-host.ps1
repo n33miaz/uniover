@@ -348,6 +348,66 @@ $icon.add_MouseClick({ param($sender, $eventArgs)
     }
 })
 
+# Animacao de "atualizando": o agente manda os quadros (`spin_in` abre o recorte, `spin` repete, `spin_out` fecha) e este
+# temporizador so troca o icone. A lista `spinPlaylist` toca uma vez; depois `spinLoop` repete ate o estado mudar.
+$script:spinPlaylist = @()
+$script:spinLoop = @()
+$script:spinIndex = 0
+$script:spinMs = 40
+$script:spinFinal = ''
+$script:spinning = $false
+$script:iconCache = @{}
+$spinTimer = New-Object System.Windows.Forms.Timer
+$spinTimer.Interval = 40
+function Get-CachedIcon([string]$Path) {
+    if (-not $script:iconCache.ContainsKey($Path)) { $script:iconCache[$Path] = New-Object System.Drawing.Icon($Path) }
+    return $script:iconCache[$Path]
+}
+function Show-FrameIcon([string]$Path) {
+    if ($Path -eq [string]$script:currentIcon -or -not (Test-Path -LiteralPath $Path)) { return }
+    $icon.Icon = Get-CachedIcon $Path
+    $script:currentIcon = $Path
+}
+function Set-SpinPlan($view) {
+    $loop = @($view.spin | Where-Object { $_ })
+    if ($loop.Count -gt 0) {
+        if (-not $script:spinning) { $script:spinPlaylist = @($view.spin_in | Where-Object { $_ }) }
+        $script:spinLoop = $loop
+        $script:spinning = $true
+        $script:spinMs = [Math]::Max(20, [int]$view.spin_ms)
+        if ($script:spinPlaylist.Count -eq 0) { $spinTimer.Interval = $script:spinMs }
+        else { $spinTimer.Interval = [Math]::Max(20, [int]$view.fade_ms) }
+        $script:spinFinal = ''
+    } elseif ($script:spinning) {
+        $script:spinLoop = @()
+        $script:spinning = $false
+        $script:spinPlaylist = @($view.spin_out | Where-Object { $_ })
+        $script:spinFinal = [string]$view.icon
+        $spinTimer.Interval = [Math]::Max(20, [int]$view.fade_ms)
+    }
+    if (($script:spinPlaylist.Count + $script:spinLoop.Count) -gt 0) { $spinTimer.Start() }
+}
+$spinTimer.add_Tick({
+    try {
+        if ($script:spinPlaylist.Count -gt 0) {
+            Show-FrameIcon $script:spinPlaylist[0]
+            $script:spinPlaylist = @($script:spinPlaylist | Select-Object -Skip 1)
+            if ($script:spinPlaylist.Count -eq 0 -and $script:spinLoop.Count -gt 0) {
+                $spinTimer.Interval = $script:spinMs
+            }
+            return
+        }
+        if ($script:spinLoop.Count -gt 0) {
+            Show-FrameIcon $script:spinLoop[$script:spinIndex % $script:spinLoop.Count]
+            $script:spinIndex++
+            return
+        }
+        if ($script:spinFinal) { Show-FrameIcon $script:spinFinal; $script:spinFinal = '' }
+        $spinTimer.Stop()
+    } catch {
+        $spinTimer.Stop()
+    }
+})
 $lastState = ''
 $script:stateCode = ''
 $script:viewing = ''
@@ -391,11 +451,10 @@ $timer.add_Tick({
             Apply-Theme
             $title = [string]$view.title
             $icon.Text = $title.Substring(0, [Math]::Min(63, $title.Length))
-            if ([string]$view.icon -ne [string]$script:currentIcon) {
-                $replacement = New-Object System.Drawing.Icon([string]$view.icon)
-                $oldIcon = $icon.Icon
-                $icon.Icon = $replacement
-                $oldIcon.Dispose()
+            Set-SpinPlan $view
+            if ([string]$view.icon -ne [string]$script:currentIcon -and $script:spinPlaylist.Count -eq 0 -and $script:spinLoop.Count -eq 0) {
+                # Os icones ficam no cache (a animacao os reusa): nenhum e descartado na troca.
+                $icon.Icon = Get-CachedIcon ([string]$view.icon)
                 $script:currentIcon = [string]$view.icon
             }
             # Recusado pelo Windows, o estado fica pendente e o proximo tique aplica de novo.
@@ -456,6 +515,8 @@ try {
 } finally {
     $timer.Stop()
     $timer.Dispose()
+    $spinTimer.Stop()
+    $spinTimer.Dispose()
     $icon.Visible = $false
     if ($null -ne $icon.Icon) { $icon.Icon.Dispose() }
     $icon.Dispose()
