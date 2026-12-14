@@ -34,8 +34,13 @@ export class DirectionalRing {
   readonly sweepFadeMs = input(1100);
   /** Ângulo em que a volta termina e a luz some: 320 graus deixa a ponta no canto superior esquerdo. */
   readonly sweepEndDeg = input(320);
-  /** Comprimento da cauda da luz, em graus do anel: maior, a luz ocupa mais da borda. */
-  readonly glowTailDeg = input(190);
+  /**
+   * Comprimento da cauda da luz, em graus do anel: maior, a luz ocupa mais da borda. Fica entre 40 e 360 graus: abaixo
+   * de 40 a cauda passaria das paradas fixas do degradê (320 e 346 graus) e viraria um degrau seco.
+   */
+  readonly glowTailDeg = input(190, {
+    transform: (deg: number) => Math.min(360, Math.max(GLOW_TAIL_MIN_DEG, deg)),
+  });
   protected readonly sweeping = signal(false);
 
   constructor() {
@@ -79,3 +84,6 @@ export class DirectionalRing {
 
 /** O nome do esmaecer do brilho em `directional-ring.css`: o último a terminar. */
 const RING_SWEEP_OUT = 'ring-sweep-out';
+
+/** A menor cauda que ainda cabe antes da primeira parada fixa do degradê (360 - 320 graus). */
+const GLOW_TAIL_MIN_DEG = 40;

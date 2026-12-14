@@ -51,6 +51,16 @@ describe('DirectionalRing', () => {
     expect(host.getPropertyValue('--ring-fade-ms')).toBe('1100ms');
   });
 
+  it.each([
+    [20, '40deg'],
+    [-5, '40deg'],
+    [400, '360deg'],
+  ])('keeps a %s degree tail inside the soft gradient stops (%s)', (tail, expected) => {
+    fixture.componentRef.setInput('glowTailDeg', tail);
+    fixture.detectChanges();
+    expect(root.style.getPropertyValue('--ring-glow-tail')).toBe(expected);
+  });
+
   it('spins the border highlight on entering and again on a TV switch', async () => {
     const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
     const ring = root.querySelector<HTMLElement>('.ring')!;
