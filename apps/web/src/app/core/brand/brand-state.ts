@@ -115,6 +115,12 @@ export const BRAND_GEAR: BrandGear = {
   hole: 3,
 };
 
+/**
+ * Quanto a engrenagem gira (graus): ao passar o ponteiro e ao toque. Sempre um múltiplo de um dente (360 / `teeth`), então
+ * o fim de cada giro é o mesmo desenho do repouso e a volta ao repouso não se vê.
+ */
+export const BRAND_GEAR_TURN = { hoverDeg: 45, tapDeg: 90 } as const;
+
 export function brandGearPath(gear: BrandGear = BRAND_GEAR): string {
   const { teeth, outer, root, tipHalf, baseHalf, hole } = gear;
   const at = (angle: number, radius: number): [number, number] => {
