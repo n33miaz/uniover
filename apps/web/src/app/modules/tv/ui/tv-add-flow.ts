@@ -10,7 +10,15 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ADD_STEPS, ALLOW_SECONDS, AddStep, TvAddFlowState } from '../data/tv-add-flow';
+import { AddFoundTv, AddPc } from '../data/tv-add-api';
+import {
+  ADD_KIND_ACCEPT,
+  ADD_KIND_LABELS,
+  ADD_STEPS,
+  ALLOW_SECONDS,
+  AddStep,
+  TvAddFlowState,
+} from '../data/tv-add-flow';
 import { TvIcon } from './tv-icon';
 
 /** As teclas que andam numa lista de opções (`radiogroup`): a seta para baixo ou para a direita vai à próxima. */
@@ -40,6 +48,8 @@ export class TvAddFlow {
   readonly finished = output<void>();
 
   protected readonly steps = ADD_STEPS;
+  protected readonly kindLabels = ADD_KIND_LABELS;
+  protected readonly kindAccept = ADD_KIND_ACCEPT;
   /** "Concluir" já foi tocado: o botão fica desligado até o painel sair (a saída anima, e um segundo toque não repete). */
   protected readonly finishing = signal(false);
 
@@ -93,6 +103,28 @@ export class TvAddFlow {
     next.focus();
   }
 
+  /** A opção de PC que fica no Tab (`rovingStop`): a marcada, se pode ser escolhida; senão a primeira que pode. */
+  protected pcTab(list: readonly AddPc[], item: AddPc): 0 | -1 {
+    return rovingStop(
+      list,
+      (pc) => pc.slug === this.flow.pc()?.slug,
+      (pc) => this.flow.pcState(pc) === 'ready',
+    ) === item
+      ? 0
+      : -1;
+  }
+
+  /** A opção de TV que fica no Tab, pela mesma regra dos PCs. */
+  protected tvTab(item: AddFoundTv): 0 | -1 {
+    return rovingStop(
+      this.flow.found(),
+      (tv) => tv.id === this.flow.tv()?.id,
+      (tv) => tv.controlled,
+    ) === item
+      ? 0
+      : -1;
+  }
+
   /** O PC escolhido já tem TV: volta ao primeiro passo para escolher outro (tentar de novo daria o mesmo erro). */
   protected choosePc(): void {
     this.flow.back();
@@ -133,4 +165,16 @@ export class TvAddFlow {
     if (target) target.focus();
     else this.focusTitle();
   }
+}
+
+/**
+ * Num grupo de rádios só uma opção fica no Tab: a marcada, se ela pode ser escolhida; senão a primeira que pode. Assim o
+ * grupo nunca fica fora do Tab quando nada está marcado (ou quando a marcada deixou de valer).
+ */
+function rovingStop<T>(
+  list: readonly T[],
+  chosen: (item: T) => boolean,
+  enabled: (item: T) => boolean,
+): T | undefined {
+  return list.find((item) => chosen(item) && enabled(item)) ?? list.find(enabled);
 }

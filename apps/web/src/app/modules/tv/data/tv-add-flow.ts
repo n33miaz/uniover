@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { isStepUpRequired, problemOf } from '../../../core/auth/api-problem';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
-import { AddFoundTv, AddPc, AddScanStatus, TvAddApi } from './tv-add-api';
+import { AddFoundTv, AddPc, AddScanStatus, AddTvKind, TvAddApi } from './tv-add-api';
 import { cleanPairCode, isPairCode, pairFailureOf } from './tv-pair';
 import { TV_NAME_MAX, TvPrefs } from './tv-prefs';
 import { TvStore } from './tv-store';
@@ -26,6 +26,23 @@ export type AddFailure =
 
 /** Quanto o aviso "Permitir" fica na TV Samsung: o agente espera até 60 s (`SAMSUNG_PERMISSION_TIMEOUT_SECONDS`). */
 export const ALLOW_SECONDS = 60;
+
+/** O nome de cada tipo de TV quando ela não disse o dela. */
+export const ADD_KIND_LABELS: Readonly<Record<AddTvKind, string>> = {
+  android: 'Android TV',
+  samsung: 'Samsung',
+  roku: 'Roku',
+};
+
+/**
+ * Como cada tipo aceita o controle novo: a Android TV mostra um código, a Samsung pede "Permitir" na tela e a Roku não
+ * pede nada (o controle pela rede vale sem aceite).
+ */
+export const ADD_KIND_ACCEPT: Readonly<Record<AddTvKind, 'code' | 'allow' | 'none'>> = {
+  android: 'code',
+  samsung: 'allow',
+  roku: 'none',
+};
 
 /**
  * O estado do passo a passo "Conectar nova TV" (só o administrador), sem tela: vai nos `providers` do componente que o
@@ -62,6 +79,8 @@ export class TvAddFlowState implements OnDestroy {
   private readonly taken = computed(
     () => new Set((this.store.tvs() ?? []).map((tv) => tv.agentSlug)),
   );
+  /** PCs que a API recusou por já terem TV (409), antes de a lista de TVs deste aparelho saber disso. */
+  private readonly refused = signal<ReadonlySet<string>>(new Set());
   /**
    * A lista do administrador já mostrou o "Permitir" desta TV como pedido nesta espera: só então a API vê o aceite
    * (o pedido passa a não constar). Uma TV recém-criada costuma nunca aparecer assim.
@@ -96,12 +115,13 @@ export class TvAddFlowState implements OnDestroy {
   }
 
   pcState(pc: AddPc): 'ready' | 'off' | 'taken' {
-    if (this.taken().has(pc.slug) && this.created?.slug !== pc.slug) return 'taken';
+    const taken = this.taken().has(pc.slug) || this.refused().has(pc.slug);
+    if (taken && this.created?.slug !== pc.slug) return 'taken';
     return pc.online ? 'ready' : 'off';
   }
 
   tvName(tv: AddFoundTv): string {
-    return tv.name ?? (tv.kind === 'samsung' ? 'Samsung' : 'Android TV');
+    return tv.name ?? ADD_KIND_LABELS[tv.kind];
   }
 
   /** Lê os PCs e já marca o primeiro que está ligado e ainda não tem TV. */
@@ -152,14 +172,19 @@ export class TvAddFlowState implements OnDestroy {
         if (run !== this.run) return;
         this.created = { slug: pc.slug, id: made.id };
       } catch (error) {
-        if (run === this.run) this.fail(this.createFailure(error));
+        if (run !== this.run) return;
+        const why = this.createFailure(error);
+        if (why === 'taken') this.refused.update((slugs) => new Set([...slugs, pc.slug]));
+        this.fail(why);
         return;
       }
     }
     if (run !== this.run) return;
     // A API sempre cria a TV com "permissão não pedida": o aviso da Samsung sempre é pedido aqui.
-    if (tv.kind === 'android') this.phase.set('show-code');
-    else await this.askAllow();
+    const how = ADD_KIND_ACCEPT[tv.kind];
+    if (how === 'code') this.phase.set('show-code');
+    else if (how === 'allow') await this.askAllow();
+    else this.step.set('done');
   }
 
   async askAllow(): Promise<void> {

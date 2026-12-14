@@ -191,6 +191,37 @@ describe('TvAddFlowState', () => {
     flow.ngOnDestroy();
   });
 
+  it('connects a Roku without asking for "Allow" or a code, which it does not have', async () => {
+    const ROKU: AddFoundTv = { id: 'r1', kind: 'roku', name: null, controlled: true };
+    await mount([ROKU]);
+    await flow.scan();
+    expect(flow.tv()).toEqual(ROKU);
+    expect(flow.tvName(ROKU)).toBe('Roku');
+    await flow.accept();
+    expect(api.create).toHaveBeenCalledWith('pc-casa', 'Roku');
+    expect(permission.ask).not.toHaveBeenCalled();
+    expect(api.pair).not.toHaveBeenCalled();
+    expect(flow.step()).toBe('done');
+  });
+
+  it('marks a PC the server says already has a TV and leaves the others to choose', async () => {
+    await mount();
+    api.pcs.mockResolvedValue([
+      { slug: 'pc-off', name: 'pc-do-escritorio', online: false },
+      { slug: 'pc-casa', name: 'pc-de-casa-2', online: true },
+      { slug: 'agente-casa', name: 'pc-da-sala', online: true },
+      { slug: 'pc-quarto', name: 'pc-do-quarto', online: true },
+    ]);
+    await flow.loadPcs();
+    api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
+    await flow.scan();
+    await flow.accept();
+    expect(flow.failure()).toBe('taken');
+    const pcs = flow.pcs()!;
+    // `agente-casa` is the PC of the TV already listed; `pc-casa` was refused by the server.
+    expect(pcs.map((pc) => flow.pcState(pc))).toEqual(['off', 'taken', 'taken', 'ready']);
+  });
+
   it('polls the admin list for the new TV, not the owner-only pending list', async () => {
     await mount();
     permission.waitForGrant.mockReturnValue(new Promise(() => undefined));

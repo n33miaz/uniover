@@ -669,4 +669,41 @@ describe('TvAddFlow', () => {
     // The rejected PC is no longer selected, so "Procurar TVs" cannot repeat the same failure.
     expect(button('Procurar TVs')?.disabled).toBe(true);
   });
+
+  it('keeps the other PC reachable by keyboard after the chosen one turns out to have a TV', async () => {
+    api.pcs.mockResolvedValue([
+      { slug: 'pc-casa', name: 'pc-de-casa-2', online: true },
+      { slug: 'pc-quarto', name: 'pc-do-quarto', online: true },
+    ]);
+    await mount();
+    api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
+    await toAccept();
+    button('Escolher outro PC')?.click();
+    await settle();
+    const radios = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    const named = (name: string) => radios.find((radio) => radio.textContent?.includes(name))!;
+    expect(named('pc-de-casa-2').disabled).toBe(true);
+    expect(radios.filter((radio) => radio.getAttribute('tabindex') === '0')).toEqual([
+      named('pc-do-quarto'),
+    ]);
+    named('pc-do-quarto').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+    );
+    await settle();
+    expect(named('pc-do-quarto').getAttribute('aria-checked')).toBe('true');
+    expect(button('Procurar TVs')?.disabled).toBe(false);
+  });
+
+  it('lists a Roku the PC found under its brand and connects it without a prompt on the TV', async () => {
+    await mount([{ id: 'r1', kind: 'roku', name: null, controlled: true }]);
+    button('Procurar TVs')?.click();
+    await settle();
+    const radio = root.querySelector<HTMLButtonElement>('[role="radio"]')!;
+    expect(radio.textContent).toContain('Roku');
+    expect(radio.getAttribute('aria-checked')).toBe('true');
+    button('Conectar esta TV')?.click();
+    await settle();
+    expect(permission.ask).not.toHaveBeenCalled();
+    expect(text()).toContain('TV conectada');
+  });
 });

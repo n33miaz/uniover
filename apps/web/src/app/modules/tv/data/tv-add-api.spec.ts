@@ -47,7 +47,8 @@ describe('TvAddApi', () => {
       items: [
         { id: 'n1', kind: 'samsung', name: 'Samsung UN50', controlled: true },
         { id: 'n2', kind: 'android', controlled: 'yes' },
-        { id: 'n3', kind: 'roku', name: 'Roku' },
+        { id: 'n3', kind: 'roku', name: 'Roku', controlled: true },
+        { id: 'n4', kind: 'lg', name: 'LG' },
         { kind: 'android', name: 'sem-id' },
       ],
     });
@@ -56,6 +57,7 @@ describe('TvAddApi', () => {
       items: [
         { id: 'n1', kind: 'samsung', name: 'Samsung UN50', controlled: true },
         { id: 'n2', kind: 'android', name: null, controlled: false },
+        { id: 'n3', kind: 'roku', name: 'Roku', controlled: true },
       ],
     });
   });
