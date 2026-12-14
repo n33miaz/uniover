@@ -1,7 +1,6 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
   computed,
   input,
   effect,
@@ -14,7 +13,7 @@ import type { PcPowerOutcome } from '../../../core/modules/pc-availability';
 import { PcConfirmSheet } from '../ui/confirm-sheet';
 import { PcPress } from '../ui/pc-press';
 import { PcStore } from '../data/pc-store';
-import { PcCountdownState } from '../data/pc-countdown';
+import { PcCountdownState, type PcCountdown } from '../data/pc-countdown';
 import type { PcFailure } from '../data/pc-failure';
 import type { PcPowerAction } from '../data/pc-types';
 import { tick } from '../input/haptics';
@@ -232,20 +231,13 @@ export class PowerPage {
   }
 
   private readonly sheet = viewChild(PcConfirmSheet);
-  private hideTimer: number | null = null;
-  /** O desfecho (pela contagem) que o estado já trazia quando a contagem desta tela começou: só outro diz respeito a ela. */
+
   /**
    * A contagem que esta tela mostra, como a API a devolveu: o cancelamento só atinge ela, e só o desfecho dela fecha o botão. Uma
-   * API anterior não a devolve, e aí vale o desfecho que não estava lá quando a contagem começou.
+   * API anterior não a devolve, e aí vale o desfecho que não estava lá quando a contagem começou. Reaberta a folha durante a
+   * contagem, o botão volta; a janela dele fecha no horário original (`PcCountdownState` cuida do prazo).
    */
-
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
-    });
-    // Reopened while the countdown still runs: the button comes back, and its window closes at the original time.
-    const running = this.held.current();
-    if (running !== null) this.scheduleHide(running.expiresAt - Date.now());
     // A contagem não terminou no pedido (o Windows recusou, ou o agente reiniciou no meio dela): não há mais o que cancelar, e a
     // tela diz o que houve em vez de seguir oferecendo o botão.
     effect(() => {
@@ -259,14 +251,12 @@ export class PowerPage {
       ) {
         return;
       }
-      untracked(() => this.countdownEnded(outcome));
+      untracked(() => this.countdownEnded(running, outcome));
     });
   }
 
-  private countdownEnded(outcome: PcPowerOutcome): void {
-    this.held.clear();
-    if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
-    this.hideTimer = null;
+  private countdownEnded(running: PcCountdown, outcome: PcPowerOutcome): void {
+    this.held.end(running);
     this.message.set(this.outcomeText(outcome));
   }
 
@@ -319,7 +309,8 @@ export class PowerPage {
 
   protected async cancelCountdown(): Promise<void> {
     tick();
-    const shown = this.held.current()?.countdownId ?? null;
+    const running = this.held.current();
+    const shown = running?.countdownId ?? null;
     let gone = false;
     const cancelled = await this.send(async () => {
       const failure = await (shown === null
@@ -329,7 +320,8 @@ export class PowerPage {
       return failure;
     });
     // A contagem desta tela já acabou: não há mais o que cancelar (a mensagem diz que nada foi cancelado).
-    if (cancelled || gone) this.held.clear();
+    // Só ela: uma resposta atrasada não apaga a contagem que começou depois (nesta conta ou em outra).
+    if ((cancelled || gone) && running !== null) this.held.end(running);
   }
 
   private run(action: PcPowerAction, confirmed = false): Promise<boolean> {
@@ -358,16 +350,5 @@ export class PowerPage {
       seenOutcome: untracked(() => this.store.powerOutcome())?.countdownId ?? null,
       expiresAt: Date.now() + CANCEL_WINDOW_MS,
     });
-    this.scheduleHide(CANCEL_WINDOW_MS);
-  }
-
-  private scheduleHide(ms: number): void {
-    if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
-    if (ms <= 0) {
-      this.hideTimer = null;
-      this.held.clear();
-      return;
-    }
-    this.hideTimer = window.setTimeout(() => this.held.clear(), ms);
   }
 }

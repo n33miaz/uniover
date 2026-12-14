@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
+import { PcCountdownState } from '../data/pc-countdown';
 import { PcStore } from '../data/pc-store';
+import type { PcFailure } from '../data/pc-failure';
 import { FAILURE, FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { PowerPage } from './power.page';
 
@@ -157,6 +159,26 @@ describe('PowerPage', () => {
       expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
         'Essa contagem já terminou. Nada foi cancelado.',
       );
+    });
+
+    it('a late answer to cancelling an older countdown keeps the newer one', async () => {
+      await shutDown();
+      let answer!: (failure: PcFailure | null) => void;
+      store.power.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      root.querySelector<HTMLButtonElement>('.cancel button')!.click();
+      await settle();
+      // Another power sheet started a newer countdown while this cancel was on its way.
+      const held = TestBed.inject(PcCountdownState);
+      held.begin({
+        kind: 'RESTART',
+        countdownId: 'mais-nova',
+        seenOutcome: null,
+        expiresAt: Date.now() + 60_000,
+      });
+      answer({ kind: 'countdown-gone', message: 'Essa contagem já terminou. Nada foi cancelado.' });
+      await settle();
+      expect(held.current()?.countdownId).toBe('mais-nova');
+      expect(root.querySelector('.cancel button')?.textContent?.trim()).toBe('Cancelar Reinício');
     });
 
     it('the countdown that failed to start offers no cancel', async () => {
