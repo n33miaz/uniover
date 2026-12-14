@@ -141,4 +141,52 @@ describe('LiveScreenWork', () => {
     dialog.removeAttribute('open');
     expect(unsaved.hasUnsaved()).toBe(false);
   });
+
+  it('ignores a search box the person typed in (a search is not work to lose)', () => {
+    const search = document.createElement('input');
+    search.type = 'search';
+    const searchbox = document.createElement('input');
+    searchbox.setAttribute('role', 'searchbox');
+    document.body.append(search, searchbox);
+    typeInto(search, 'supino');
+    typeInto(searchbox, 'filtro');
+    expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
+  it('lets go of the fields of a form once it is submitted, until the person edits them again', () => {
+    const form = document.createElement('form');
+    const field = document.createElement('input');
+    form.append(field);
+    document.body.append(form);
+    typeInto(field, 'nome');
+    expect(unsaved.reasons()).toEqual(['live']);
+
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(unsaved.hasUnsaved()).toBe(false);
+
+    typeInto(field, 'nome novo');
+    expect(unsaved.reasons()).toEqual(['live']);
+  });
+
+  it('does not count an open dialog whose content keeps its own work (the TV keyboard panel)', () => {
+    const dialog = document.createElement('dialog');
+    const field = document.createElement('input');
+    field.setAttribute('data-live-work', 'off');
+    dialog.append(field);
+    document.body.append(dialog);
+    dialog.setAttribute('open', '');
+    typeInto(field, 'na TV');
+    expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
+  it('forgets edited fields that left the page without waiting for an update check', () => {
+    const work = TestBed.inject(LiveScreenWork);
+    const gone = document.createElement('input');
+    const kept = document.createElement('input');
+    document.body.append(gone, kept);
+    typeInto(gone, 'a');
+    gone.remove();
+    typeInto(kept, 'b');
+    expect(work['edited'].size).toBe(1);
+  });
 });
