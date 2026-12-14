@@ -115,7 +115,9 @@ describe('describeFailure', () => {
   });
 
   it('a typing key the TV refuses is explained without the agent code', () => {
-    const failure = describeFailure(http(502, 'command-failed', { agentError: 'text_key_unsupported' }));
+    const failure = describeFailure(
+      http(502, 'command-failed', { agentError: 'text_key_unsupported' }),
+    );
     expect(failure.kind).toBe('command-failed');
     expect(failure.message).toContain('não aceita essa tecla');
     expect(failure.message).not.toContain('código');
@@ -123,9 +125,18 @@ describe('describeFailure', () => {
   });
 
   it('any other unsupported refusal is plain text, never the code', () => {
-    const failure = describeFailure(http(502, 'command-failed', { agentError: 'screen_unsupported' }));
+    const failure = describeFailure(
+      http(502, 'command-failed', { agentError: 'screen_unsupported' }),
+    );
     expect(failure.message).toContain('não oferece');
     expect(failure.message).not.toContain('unsupported');
+  });
+
+  it('an APK signing refusal is not blamed on the TV', () => {
+    const failure = describeFailure(
+      http(502, 'command-failed', { agentError: 'apk_signature_unsupported' }),
+    );
+    expect(failure.message).not.toContain('Esta TV não oferece');
   });
 
   it('a timeout while cleaning admits the TV may have finished', () => {
