@@ -72,6 +72,8 @@ DEFAULT_RETRY_STEPS: Final = (5.0, 10.0, 20.0, 40.0, 60.0)
 DEFAULT_JITTER: Final = 0.2
 # Quem está esperando a TV (uma tecla) pode furar a espera, mas não antes deste mínimo.
 COMMAND_RETRY_FLOOR_SECONDS: Final = 5.0
+# Tecla cujo envio caiu já dentro do pedido (a TV pode tê-la recebido): não é reenviada.
+KEY_RETRY_UNCERTAIN: Final = False
 OFFLINE_SUMMARY_SECONDS: Final = 600.0
 # Depois do pacote de Wake-on-LAN, quanto esperar a TV atender e de quanto em quanto tempo olhar.
 WAKE_ON_LAN_WAIT_SECONDS: Final = 25.0
@@ -492,14 +494,14 @@ class TvSessionManager:
         direction: str = "SHORT",
         *,
         validate: Callable[[], None] | None = None,
-        retry_uncertain: bool = True,
+        retry_uncertain: bool = KEY_RETRY_UNCERTAIN,
     ) -> bool:
         """Envia a tecla. `False` só para um `POWER` ignorado por repetir o anterior (ver
         `_send_power`): nada foi enviado, de propósito.
 
-        `retry_uncertain=False`: se a queda foi já dentro do envio (`TvSendUncertain`), a tecla não
-        é repetida e a incerteza sobe (`may_have_sent`): quem chama decide, porque a repetição de
-        um `DEL` que já chegou apagaria um caractere a mais."""
+        `retry_uncertain=False` (padrão): se a queda foi já dentro do envio (`TvSendUncertain`), a
+        tecla não é repetida e a incerteza sobe (`may_have_sent`). Um toque é uma tecla só: a
+        resposta perdida de um `MUTE` ou `CHANNEL_UP` que já chegou não pode virar dois toques."""
         if key == POWER_KEY and direction == "SHORT":
             sent = await self._send_power()
             if sent:
@@ -521,7 +523,7 @@ class TvSessionManager:
         return True
 
     async def send_edit_key(
-        self, key: str, *, validate: Callable[[], None], retry_uncertain: bool = True
+        self, key: str, *, validate: Callable[[], None], retry_uncertain: bool = KEY_RETRY_UNCERTAIN
     ) -> None:
         """Entrega uma tecla de edição com a checagem de validade no próprio transporte."""
         await self._run(
