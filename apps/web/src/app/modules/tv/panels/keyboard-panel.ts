@@ -62,8 +62,9 @@ export class KeyboardPanel {
   constructor() {
     // Fechar o painel com texto pendente (dentro da pausa de digitação) não pode perdê-lo.
     inject(DestroyRef).onDestroy(() => this.sync.flush());
-    // O texto ainda no buffer (a recarga o perderia sem passar pelo `flush` acima) segura a troca automática da casca.
-    registerUnsavedWork(() => this.text() !== '', 'live');
+    // O texto que a TV ainda não tem (a recarga o perderia sem passar pelo `flush` acima) segura a troca automática da casca.
+    // O que a TV já confirmou não segura: o campo fica com ele de propósito (é o espelho do campo da TV).
+    registerUnsavedWork(() => this.sync.hasPending(), 'live');
     // O campo já nasce com o foco: quem abriu o teclado quer digitar (o aparelho decide se mostra o teclado dele).
     afterNextRender(() => this.field().nativeElement.focus());
   }

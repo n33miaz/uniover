@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { LiveScreenWork } from '../../../core/pwa/live-screen-work';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { TvFailure } from '../data/tv-errors';
 import { TvStore } from '../data/tv-store';
@@ -252,10 +253,33 @@ describe('KeyboardPanel', () => {
   it('holds automatic reloads while typed text sits in the buffer, and lets go once it is cleared', async () => {
     const unsaved = TestBed.inject(UnsavedWork);
     expect(unsaved.reasons()).not.toContain('live');
+    await type('o');
     await type('oi');
     expect(unsaved.reasons()).toContain('live');
     expect(unsaved.needsConfirmation()).toBe(false);
     await type('');
+    await pause();
     expect(unsaved.reasons()).not.toContain('live');
+  });
+
+  it('lets automatic reloads go once the TV has the text, with the panel still open', async () => {
+    TestBed.inject(LiveScreenWork).start();
+    const unsaved = TestBed.inject(UnsavedWork);
+    await type('o');
+    await type('oi');
+    expect(unsaved.reasons()).toContain('live');
+    await pause();
+    expect(store.sendText).toHaveBeenLastCalledWith('oi');
+    expect(status()).toBe('Texto na TV.');
+    expect(input().value).toBe('oi');
+    expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
+  it('keeps holding when the text did not reach the TV', async () => {
+    const unsaved = TestBed.inject(UnsavedWork);
+    store.sendText.mockResolvedValue({ kind: 'timeout', message: '', retryAfterSeconds: null });
+    await type('oi');
+    await pause();
+    expect(unsaved.reasons()).toContain('live');
   });
 });
