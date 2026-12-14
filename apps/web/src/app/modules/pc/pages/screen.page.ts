@@ -6,6 +6,7 @@ import {
   ElementRef,
   computed,
   effect,
+  input,
   inject,
   signal,
   untracked,
@@ -78,7 +79,9 @@ import {
         <p class="note" i18n="@@pc.screen.unavailable">A tela do PC não está disponível aqui.</p>
       }
     } @else {
-      <app-quick-tour [tourId]="'pc-screen'" [heading]="tourHeading" [steps]="tourSteps()" />
+      @if (active()) {
+        <app-quick-tour [tourId]="'pc-screen'" [heading]="tourHeading" [steps]="tourSteps()" />
+      }
       <!-- O que entra na tela cheia: os controles, a imagem, os avisos e o campo escondido do teclado (o que fica fora do
            elemento em tela cheia não aparece, e o teclado não abriria). -->
       <div
@@ -141,7 +144,7 @@ import {
             }
           </div>
         }
-        @if (hasFrame() || fullscreen() !== 'off') {
+        @if ((hasFrame() && !warm()) || fullscreen() !== 'off') {
           <app-pc-screen-controls
             [hasFrame]="hasFrame()"
             [canSend]="store.canSend()"
@@ -154,6 +157,13 @@ import {
           />
         }
         <div class="frame" [style.--ratio]="ratio()">
+          @if (loading()) {
+            <!-- The TV ring's turning light, over the dimmed last image (or the empty frame): the screen is on its way. -->
+            <div class="loading" role="status">
+              <span class="sweep" aria-hidden="true"></span>
+              <span class="loading-text" i18n="@@pc.screen.loading">Abrindo a tela do PC</span>
+            </div>
+          }
           <div
             #stage
             class="stage"
@@ -216,10 +226,12 @@ import {
           </button>
         }
         @if (phase() === 'live' || phase() === 'connecting') {
-          <button type="button" class="action" (click)="stop()" i18n="@@pc.screen.stop">
-            Parar
-          </button>
-        } @else {
+          @if (!warm()) {
+            <button type="button" class="action" (click)="stop()" i18n="@@pc.screen.stop">
+              Parar
+            </button>
+          }
+        } @else if (!loading()) {
           <button
             type="button"
             class="action"
@@ -230,7 +242,7 @@ import {
             Ver a tela
           </button>
         }
-        @if (tipsConfig.enabled) {
+        @if (tipsConfig.enabled && !warm()) {
           <!-- Os gestos ficam sempre à mão (o aviso do tour some com os dias); o ponto marca quem ainda não os viu. -->
           <button
             type="button"
@@ -325,11 +337,23 @@ export class ScreenPage {
   protected readonly tourHeading = $localize`:@@pc.screen.tour.heading:Como usar a tela do PC`;
   protected readonly tourSteps = computed(() => [
     this.direct.pcSessionId() !== null
-      ? $localize`:@@pc.screen.tour.open-connected:Seu computador já está conectado. Toque em Ver a tela para abrir a imagem dele; na primeira vez, o PC pode pedir que você aprove este aparelho.`
-      : $localize`:@@pc.screen.tour.open:Para conectar seu primeiro computador, use Conectar o PC. Com os dois aparelhos na mesma rede, abra a aba Tela e toque em Ver a tela.`,
+      ? $localize`:@@pc.screen.tour.open-connected:Seu computador já está conectado. A tela abre sozinha; na primeira vez, o PC pode pedir que você aprove este aparelho.`
+      : $localize`:@@pc.screen.tour.open:Para conectar seu primeiro computador, use Conectar o PC. Depois, toque em Tela, no alto.`,
     $localize`:@@pc.screen.tour.touch:Com a imagem aberta, toque nela para clicar. Em Gestos você vê como arrastar, dar zoom e usar o botão direito.`,
-    $localize`:@@pc.screen.tour.permission:Cada conta e cada aparelho têm autorização própria: se o PC perguntar na tela dele, confirme lá. Se não abrir, o aviso abaixo indica se falta liberar a conta no servidor, aprovar este aparelho no PC ou desbloquear o Windows.`,
+    $localize`:@@pc.screen.tour.permission:Cada conta e cada aparelho têm autorização própria: se o PC perguntar na tela dele, confirme lá.`,
   ]);
+  /** The screen is the area on show. Hidden (warm), it keeps the session and asks for frames at the slow pace. */
+  readonly active = input(true);
+  /** Hosted by the module shell: opens by itself, and the bottom keys and the menu replace the in-page buttons. */
+  readonly warm = input(false);
+  /** The loading light: opening, reopening after a lock, or (warm) waiting for the direct channel. */
+  protected readonly loading = computed(() => {
+    const phase = this.phase();
+    // A reopen that waits for the person (approve this phone) shows the reason and the button, not the light.
+    if (this.reopenBlock() !== null) return false;
+    if (phase === 'connecting' || this.autoResume()) return true;
+    return this.warm() && phase === 'idle' && !this.canOpen() && this.idleNotice() === null;
+  });
   protected readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
   protected readonly tipsOpen = signal(false);
   protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
@@ -453,6 +477,15 @@ export class ScreenPage {
         untracked(() => this.fail(link, this.unavailableCause()));
       }
     });
+    // Warm: the screen opens as soon as it can, without "Ver a tela" (a failure or a stop on the PC waits for the button).
+    effect(() => {
+      if (this.warm() && this.canOpen() && this.phase() === 'idle')
+        untracked(() => void this.open());
+    });
+    // Shown again: the next frame is asked now instead of at the slow pace.
+    effect(() => {
+      if (this.active()) untracked(() => this.link?.loop.restart());
+    });
     let resume = false;
     let resumeLocked = false;
     const visibility = () => {
@@ -494,12 +527,12 @@ export class ScreenPage {
   }
 
   /** O botão do teclado abre e fecha o teclado do aparelho; o foco tem de nascer neste toque (regra do iOS). */
-  protected toggleKeyboard(): void {
+  toggleKeyboard(): void {
     this.chrome.toggleKeyboard();
   }
 
   /** Começo de um toque nos controles: a perda de foco que vem junto não é o sistema fechando o teclado. */
-  protected holdKeyboard(): void {
+  holdKeyboard(): void {
     this.chrome.holdKeyboard();
   }
 
@@ -512,7 +545,7 @@ export class ScreenPage {
    * Entra ou sai da tela cheia. Só muda a moldura: a sessão, o monitor selecionado, o zoom e a aprovação seguem como estão (o
    * palco muda de tamanho e o observador de tamanho ajusta o deslocamento, como ao girar o aparelho).
    */
-  protected toggleFullscreen(): void {
+  toggleFullscreen(): void {
     this.chrome.toggleFullscreen();
   }
 
@@ -669,14 +702,11 @@ export class ScreenPage {
     this.screenInput.toggleMode();
   }
 
-  protected openTips(): void {
+  openTips(): void {
     const account = this.accountId();
     if (account !== null) {
       try {
-        this.doc.defaultView?.localStorage.setItem(
-          screenTipsSeenKey(account),
-          String(Date.now()),
-        );
+        this.doc.defaultView?.localStorage.setItem(screenTipsSeenKey(account), String(Date.now()));
       } catch {
         // Sem armazenamento (modo privado cheio): o ponto volta na próxima visita, nada mais.
       }
@@ -799,7 +829,7 @@ export class ScreenPage {
       }
       case 's.same':
         if (this.state() === 'locked') this.state.set('ok');
-        link.loop.answered();
+        link.loop.answered(!this.active());
         break;
       case 's.cur':
         this.cursor.set(message.cursor);
@@ -854,7 +884,7 @@ export class ScreenPage {
     if (this.state() === 'locked') this.state.set('ok');
     // The first real frame after a reopen means the normal desktop is back.
     if (this.lockedRetry !== null) this.cancelLockedRetry();
-    link.loop.answered();
+    link.loop.answered(!this.active());
   }
 
   private finish(next: ScreenPhase): void {

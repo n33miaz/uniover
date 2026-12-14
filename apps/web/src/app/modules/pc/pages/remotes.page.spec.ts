@@ -77,9 +77,9 @@ describe('Controles', () => {
 describe('the one back arrow of the Controls (the app header)', () => {
   const child = (path: string) => PC_ROUTES[0].children!.find((route) => route.path === path)!;
 
-  it('the list goes back to the More tab, and an open program to the list', () => {
+  it('the list goes back to the remote, and an open program to the list', () => {
     expect(child('controles').data?.['back']).toEqual(REMOTES_LIST_BACK);
-    expect(REMOTES_LIST_BACK.link).toBe('/pc/mais');
+    expect(REMOTES_LIST_BACK.link).toBe('/pc');
     expect(child('controles/:app').data?.['back']).toEqual(REMOTE_BACK);
     expect(REMOTE_BACK.link).toBe('/pc/controles');
     expect(REMOTE_BACK.label).toBe('Voltar aos Controles');

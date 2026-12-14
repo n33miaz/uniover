@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   computed,
+  input,
   effect,
   inject,
   signal,
@@ -11,6 +12,7 @@ import {
 } from '@angular/core';
 import type { PcPowerOutcome } from '../../../core/modules/pc-availability';
 import { PcConfirmSheet } from '../ui/confirm-sheet';
+import { PcPress } from '../ui/pc-press';
 import { PcStore } from '../data/pc-store';
 import type { PcFailure } from '../data/pc-failure';
 import type { PcPowerAction } from '../data/pc-types';
@@ -53,23 +55,28 @@ interface Sheet {
  */
 @Component({
   selector: 'app-pc-power-page',
-  imports: [PcConfirmSheet],
+  imports: [PcConfirmSheet, PcPress],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="actions" [class.tiles]="actions().length > 3">
+    <div class="actions" [class.tiles]="actions().length > 3" [class.compact]="compact()">
       @for (item of actions(); track item.id) {
         <button
           type="button"
           class="action"
+          [appPcPress]="'pop'"
           [class.danger]="item.danger"
           [attr.data-action]="item.id"
+          [attr.aria-label]="compact() ? item.label : null"
+          [attr.title]="compact() ? item.label : null"
           [disabled]="!store.canSend() || busy()"
           (click)="choose(item.id)"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path [attr.d]="item.icon" />
           </svg>
-          <span>{{ item.label }}</span>
+          @if (!compact()) {
+            <span>{{ item.label }}</span>
+          }
         </button>
       }
     </div>
@@ -106,6 +113,8 @@ interface Sheet {
   styleUrl: './power.page.css',
 })
 export class PowerPage {
+  /** Inside the header's power sheet: round keys with icons only, like the TV power sheet (the name is the aria-label). */
+  readonly compact = input(false);
   protected readonly store = inject(PcStore);
   protected readonly pending = signal<Confirmed | null>(null);
   protected readonly busy = signal(false);
@@ -237,7 +246,11 @@ export class PowerPage {
     effect(() => {
       const outcome = this.store.powerOutcome();
       if (outcome === null || this.countdown() === null) return;
-      if (this.countdownId !== null ? outcome.countdownId !== this.countdownId : outcome.countdownId === this.seenOutcome) {
+      if (
+        this.countdownId !== null
+          ? outcome.countdownId !== this.countdownId
+          : outcome.countdownId === this.seenOutcome
+      ) {
         return;
       }
       untracked(() => this.countdownEnded(outcome));

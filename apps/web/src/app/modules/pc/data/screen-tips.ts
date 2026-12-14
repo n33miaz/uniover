@@ -5,15 +5,7 @@ export type ScreenTipsMode = 'direct' | 'pad';
 
 /** The drawing next to each tip (one SVG path set per gesture, see `ScreenTipsSheet`). */
 export type ScreenTipIcon =
-  | 'tap'
-  | 'double'
-  | 'hold'
-  | 'drag'
-  | 'pinch'
-  | 'scroll'
-  | 'move'
-  | 'keyboard'
-  | 'full';
+  'tap' | 'double' | 'hold' | 'drag' | 'pinch' | 'scroll' | 'move' | 'keyboard' | 'full';
 
 /** One line of the gestures sheet: what the finger does and what happens on the PC. */
 export interface ScreenTip {
@@ -37,7 +29,7 @@ export const SCREEN_TIPS_CONFIG = new InjectionToken<ScreenTipsConfig>('SCREEN_T
 
 /** Per account: one account opening the sheet does not hide the dot for another one on the same phone. */
 export function screenTipsSeenKey(accountId: string): string {
-  return `uniover.pc.screen.tips.seen.${accountId}`;
+  return `uniover.pc.screen.tips.seen.${encodeURIComponent(accountId)}`;
 }
 
 const KEYBOARD_TIP: ScreenTip = {

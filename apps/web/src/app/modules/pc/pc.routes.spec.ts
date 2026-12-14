@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import {
-  GuardsCheckEnd,
   Router,
   UrlTree,
   provideRouter,
@@ -97,7 +96,7 @@ describe('screenGuard', () => {
 describe('PC entry route', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('opens the mouse page after the deadline when the first read never answers', async () => {
+  it('always opens on the mouse, at once, even with the screen allowed', async () => {
     const { refresh } = setup({ loaded: false, allowedAfterRead: true });
     TestBed.configureTestingModule({
       providers: [
@@ -107,23 +106,21 @@ describe('PC entry route', () => {
     });
     const harness = await RouterTestingHarness.create();
     const router = TestBed.inject(Router);
-    const guardsChecked = vi.fn();
-    router.events.subscribe((event) => {
-      if (event instanceof GuardsCheckEnd) guardsChecked(event.shouldActivate);
-    });
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const navigation = harness.navigateByUrl('/pc');
-
-    await vi.advanceTimersByTimeAsync(1999);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(harness.routeNativeElement).toBeNull();
-
-    await vi.advanceTimersByTimeAsync(1);
-    expect(guardsChecked).toHaveBeenCalledWith(true);
-    await navigation;
+    await harness.navigateByUrl('/pc');
+    expect(refresh).not.toHaveBeenCalled();
     expect(router.url).toBe('/pc');
     expect(harness.routeNativeElement?.querySelector('app-pc-mouse-page')).toBeInstanceOf(
       HTMLElement,
     );
+  });
+
+  it('draws its own header and has no tab bar, like the TV; sub-pages get the app header back', () => {
+    expect(PC_ROUTES[0].data).toEqual({ title: '' });
+    expect(PC_ROUTES[0].resolve).toBeUndefined();
+    const midia = PC_ROUTES[0].children!.find((route) => route.path === 'midia')!;
+    expect(midia.data).toEqual({
+      title: 'Mídia',
+      back: { link: '/pc', label: 'Voltar ao controle' },
+    });
   });
 });

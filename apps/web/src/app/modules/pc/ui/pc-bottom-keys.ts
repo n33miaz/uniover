@@ -1,0 +1,107 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  InjectionToken,
+  computed,
+  input,
+  output,
+} from '@angular/core';
+import { PcIcon, type PcIconName } from './pc-icon';
+import { PcPress, type PcPressKind } from './pc-press';
+
+/** What a bottom key does; the shell decides how (a sheet, the page's keyboard, a sub-page). */
+export type PcBottomKey = 'keyboard' | 'shortcuts' | 'media' | 'clipboard' | 'gestures';
+
+/** The 4 keys of the bottom bar, left to right. The menu shows whatever is not here. */
+export const PC_BOTTOM_KEYS = new InjectionToken<readonly PcBottomKey[]>('PC_BOTTOM_KEYS', {
+  providedIn: 'root',
+  factory: () => ['keyboard', 'shortcuts', 'media', 'clipboard'],
+});
+
+interface KeyLook {
+  readonly icon: PcIconName;
+  readonly fx: PcPressKind;
+  readonly label: string;
+}
+
+export const PC_KEY_LOOK: Readonly<Record<PcBottomKey, KeyLook>> = {
+  keyboard: { icon: 'keyboard', fx: 'keyboard', label: $localize`:@@pc.keys.keyboard:Teclado` },
+  shortcuts: { icon: 'shortcuts', fx: 'pop', label: $localize`:@@pc.keys.shortcuts:Atalhos` },
+  media: { icon: 'media', fx: 'pop', label: $localize`:@@pc.keys.media:Mídia` },
+  clipboard: {
+    icon: 'clipboard',
+    fx: 'pop',
+    label: $localize`:@@pc.keys.clipboard:Transferência`,
+  },
+  gestures: { icon: 'gestures', fx: 'pop', label: $localize`:@@pc.keys.gestures:Gestos` },
+};
+
+/**
+ * The bottom bar of the PC remote: 4 round keys with the TV press light. On the PC screen it slides down out of the way
+ * (`collapsed`) and a small arrow brings it back; in landscape (`side`) it becomes a column on the right edge.
+ */
+@Component({
+  selector: 'app-pc-bottom-keys',
+  imports: [PcIcon, PcPress],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '[class.collapsed]': 'collapsed()',
+    '[class.side]': 'side()',
+  },
+  template: `
+    @if (collapsible()) {
+      <button
+        type="button"
+        class="toggle"
+        [appPcPress]="arrow()"
+        [attr.aria-expanded]="!collapsed()"
+        [attr.aria-label]="collapsed() ? showLabel : hideLabel"
+        (click)="flip.emit()"
+      >
+        <app-pc-icon [name]="arrow()" />
+      </button>
+    }
+    <div
+      class="keys"
+      role="group"
+      [attr.aria-label]="groupLabel"
+      [attr.inert]="collapsed() ? '' : null"
+    >
+      @for (key of keys(); track key) {
+        <button
+          type="button"
+          class="key"
+          [attr.data-key]="key"
+          [appPcPress]="look[key].fx"
+          [disabled]="disabled()"
+          (pointerdown)="pressing.emit()"
+          (click)="chosen.emit(key)"
+        >
+          <span class="round"><app-pc-icon [name]="look[key].icon" /></span>
+          <span class="label">{{ look[key].label }}</span>
+        </button>
+      }
+    </div>
+  `,
+  styleUrl: './pc-bottom-keys.css',
+})
+export class PcBottomKeys {
+  readonly keys = input.required<readonly PcBottomKey[]>();
+  readonly disabled = input(false);
+  readonly collapsible = input(false);
+  readonly collapsed = input(false);
+  readonly side = input(false);
+  readonly chosen = output<PcBottomKey>();
+  /** A finger touched a key: the page keeps the phone keyboard open through the blur that follows. */
+  readonly pressing = output<void>();
+  readonly flip = output<void>();
+
+  protected readonly look = PC_KEY_LOOK;
+  /** The arrow points where the bar will go: up/left brings it back, down/right puts it away. */
+  protected readonly arrow = computed<'up' | 'down' | 'left' | 'right'>(() =>
+    this.side() ? (this.collapsed() ? 'left' : 'right') : this.collapsed() ? 'up' : 'down',
+  );
+  protected readonly groupLabel = $localize`:@@pc.keys.group:Teclas do PC`;
+  protected readonly showLabel = $localize`:@@pc.keys.show:Mostrar as teclas`;
+  protected readonly hideLabel = $localize`:@@pc.keys.hide:Esconder as teclas`;
+}

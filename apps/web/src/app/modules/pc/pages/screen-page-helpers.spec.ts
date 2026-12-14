@@ -12,7 +12,12 @@ const B: ScreenMonitor = { id: 1, primary: true, width: 2560, height: 1440 };
 
 describe('screen page helpers', () => {
   it('refuses only for refusal causes', () => {
-    for (const cause of ['forbidden', 'device-denied', 'device-pending', 'device-unknown'] as const) {
+    for (const cause of [
+      'forbidden',
+      'device-denied',
+      'device-pending',
+      'device-unknown',
+    ] as const) {
       expect(refusalText(cause)).toEqual(expect.any(String));
     }
     expect(refusalText('direct-lost')).toBeNull();

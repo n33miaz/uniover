@@ -43,6 +43,7 @@ export type FullscreenMode = 'off' | 'api' | 'css';
     .controls {
       display: flex;
       flex-wrap: wrap;
+      justify-content: center;
       gap: var(--space-2);
     }
     .controls button {

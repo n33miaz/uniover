@@ -9,15 +9,6 @@ import {
 import type { ScreenViewState } from '../data/screen-viewer';
 import { refusalText } from './screen-page-helpers';
 
-/**
- * The causes where the phone never reached the PC (no route between them): away from home this is what happens, so the
- * notice says where the screen works.
- */
-export const UNREACHABLE_CAUSES: ReadonlySet<DirectOpenCause> = new Set<DirectOpenCause>([
-  'open-timeout',
-  'connection-failed',
-]);
-
 /** Estado de que os avisos da tela dependem; cada item é lido na hora, sem cópia. */
 export interface ScreenNoticeSources {
   readonly phase: Signal<ScreenPhase>;
@@ -49,19 +40,13 @@ export class ScreenPageNotices {
   /** Sem o canal direto a tela não abre: o aviso diz o que falta ou por que ele não abriu. */
   readonly idleNotice = computed(() => {
     if (this.sources.canOpen() || this.sources.phase() !== 'idle') return null;
-    return (
-      refusalText(this.sources.directBlock()) ??
-      this.directOpenText() ??
-      $localize`:@@pc.screen.waitDirect:Aguardando o canal direto do PC na rede local.`
-    );
+    return refusalText(this.sources.directBlock()) ?? this.directOpenText();
   });
 
   readonly notice = computed(() => {
     const phase = this.sources.phase();
-    // While the page retries on its own, the attempts in between keep the same notice instead of flashing "Abrindo".
-    if (this.sources.autoResume() && (phase === 'connecting' || phase === 'live')) {
-      return this.lockedText();
-    }
+    // A locked PC is not a problem the person has to read about: the page reopens on its own and the loading light stays on.
+    if (this.sources.autoResume() && (phase === 'connecting' || phase === 'live')) return null;
     switch (phase) {
       case 'connecting':
         return $localize`:@@pc.screen.connecting:Abrindo a tela do PC…`;
@@ -70,13 +55,13 @@ export class ScreenPageNotices {
       case 'paused':
         return $localize`:@@pc.screen.paused:A tela parou porque a página ficou oculta.`;
       case 'locked':
-        return this.lockedText();
+        return null;
       case 'stopped':
         return this.stoppedText();
     }
     if (phase !== 'live') return null;
     const state = this.sources.state();
-    if (state === 'locked') return this.lockedText();
+    if (state === 'locked') return null;
     if (state === 'elevated') {
       return $localize`:@@pc.screen.elevated:Há uma janela de administrador na tela: o Windows não deixa controlá-la daqui.`;
     }
@@ -97,11 +82,10 @@ export class ScreenPageNotices {
     ) {
       return null;
     }
+    // The phone that never reached the PC (`open-timeout`, `connection-failed`) gets no network talk: the page keeps trying.
+    if (cause === 'open-timeout' || cause === 'connection-failed') return null;
     const headline = $localize`:@@pc.screen.direct-failed:Não foi possível abrir o canal direto com o PC.`;
-    const text = `${headline} ${directOpenDetail(cause)}`;
-    return UNREACHABLE_CAUSES.has(cause)
-      ? `${text} ${$localize`:@@pc.screen.same-network:A tela só abre com o celular na mesma rede do PC.`}`
-      : text;
+    return `${headline} ${directOpenDetail(cause)}`;
   }
 
   private failureText(cause: ScreenFailureCause | null): string {
@@ -112,14 +96,6 @@ export class ScreenPageNotices {
     if (reopening !== null) return reopening;
     const generic = $localize`:@@pc.screen.failed:Não foi possível mostrar a tela do PC.`;
     return cause === null ? generic : `${generic} ${screenFailureDetail(cause)}`;
-  }
-
-  private lockedText(): string {
-    const reason = $localize`:@@pc.screen.locked:O Windows abriu uma tela protegida no PC (senha, permissão de administrador ou tela de bloqueio). Ela só aceita o mouse e o teclado do próprio PC: responda lá.`;
-    const next = this.sources.autoResume()
-      ? $localize`:@@pc.screen.locked-resume:A imagem volta aqui sozinha quando ela fechar.`
-      : $localize`:@@pc.screen.locked-manual:Quando ela fechar, toque em "Ver a tela".`;
-    return `${reason} ${next}`;
   }
 
   private stoppedText(): string {
