@@ -283,7 +283,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           POLL_SECONDS: ${{ vars.DEPLOY_CI_POLL_SECONDS || 10 }}
           REUSE_TREE: ${{ vars.DEPLOY_REUSE_CI_TREE || 'on' }}
-        run: bash .github/scripts/wait-for-ci.sh
+        run: |
+          if [[ ! "$POLL_SECONDS" =~ ^[1-9][0-9]{0,2}$ ]]; then
+            echo "::warning::intervalo '$POLL_SECONDS' fora de 1 a 999 s: usando 10."
+            POLL_SECONDS=10
+          fi
+          export POLL_SECONDS
+          bash .github/scripts/wait-for-ci.sh
       - name: Aplicar as migrations (conexão direta, papel dono)
         if: steps.migrations.outputs.build == 'true'
         working-directory: apps/api
@@ -465,7 +471,13 @@ jobs:
           TIMEOUT_MINUTES: 10
           POLL_SECONDS: ${{ vars.DEPLOY_CI_POLL_SECONDS || 10 }}
           REUSE_TREE: ${{ vars.DEPLOY_REUSE_CI_TREE || 'on' }}
-        run: bash .github/scripts/wait-for-ci.sh
+        run: |
+          if [[ ! "$POLL_SECONDS" =~ ^[1-9][0-9]{0,2}$ ]]; then
+            echo "::warning::intervalo '$POLL_SECONDS' fora de 1 a 999 s: usando 10."
+            POLL_SECONDS=10
+          fi
+          export POLL_SECONDS
+          bash .github/scripts/wait-for-ci.sh
       - name: Disparar o deploy no Render
         id: hook
         env:
@@ -506,6 +518,10 @@ jobs:
         env:
           POLL_SECONDS: ${{ vars.DEPLOY_HEALTH_POLL_SECONDS || 5 }}
         run: |
+          if [[ ! "$POLL_SECONDS" =~ ^[1-9][0-9]{0,2}$ ]]; then
+            echo "::warning::intervalo '$POLL_SECONDS' fora de 1 a 999 s: usando 5."
+            POLL_SECONDS=5
+          fi
           expected_sha="${GITHUB_SHA,,}"
           started=$(date +%s)
           deadline=$((started + 20 * 60))
@@ -519,7 +535,9 @@ jobs:
               exit 0
             fi
             echo "Tentativa $i: /health/version informou '${commit:-sem sha}', aguardando '$expected_sha'."
-            sleep "$POLL_SECONDS"
+            pause=$((deadline - $(date +%s)))
+            [ "$pause" -le "$POLL_SECONDS" ] || pause="$POLL_SECONDS"
+            [ "$pause" -le 0 ] || sleep "$pause"
           done
           echo "::error::a API não confirmou o commit $expected_sha em /health/version em 20 minutos."
           exit 1

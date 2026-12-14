@@ -48,6 +48,8 @@ packages=$(commit apps/api/Directory.Packages.props packages)
 workflow=$(commit .github/workflows/deploy.yml workflow)
 domain=$(commit apps/api/src/Modules/Tv/UniOver.Modules.Tv/Features/Handler.cs handler)
 agent=$(commit apps/agent/src/x.py agent)
+ci=$(commit .github/workflows/ci.yml ci)
+selector=$(commit .github/scripts/plan-api-parts.sh selector)
 git -C "$repo" checkout -q -b other "$base"
 unrelated=$(commit docs/x.md unrelated)
 git -C "$repo" checkout -q -
@@ -161,6 +163,44 @@ if grep -q 'actions/workflows/deploy.yml/runs?branch=develop&status=completed' "
 else
   echo "FAIL - asks deploy.yml runs of the production branch, completed only"
   sed 's/^/       /' "$FAKE_DIR/log"
+  failures=$((failures + 1))
+fi
+
+new_case; runs "7:$domain"; migrate_job 7 success
+expect 'a change to the CI workflow builds' true "$domain" "$ci"
+
+new_case; runs "7:$ci"; migrate_job 7 success
+expect 'a change to the integration-test selector builds' true "$ci" "$selector"
+
+# Reruns of the migrate job: the newest attempt (highest job id) decides, and only the latest attempts are requested.
+rerun_jobs() { # rerun_jobs <run id> <conclusion of job 2> <conclusion of job 3>
+  printf '{"jobs":[{"id":2,"name":"migrate","conclusion":"%s"},{"id":3,"name":"migrate","conclusion":"%s"}]}' "$2" "$3" > "$FAKE_DIR/jobs-$1.json"
+}
+new_case; runs "6:$migration" "5:$base"; rerun_jobs 6 success failure; migrate_job 5 success
+expect 'a newer failed migrate attempt hides an older green one' true "$base" "$head"
+
+new_case; runs "6:$migration" "5:$base"; rerun_jobs 6 failure success; migrate_job 5 success
+expect 'a newer green migrate attempt wins over an older failed one' false "$migration" "$head"
+total=$((total + 1))
+if grep -q 'jobs?filter=latest' "$FAKE_DIR/log"; then
+  echo "ok   - asks only the latest attempt of the jobs"
+else
+  echo "FAIL - asks only the latest attempt of the jobs"
+  failures=$((failures + 1))
+fi
+
+# A malformed path expression is not "no migration changed": it must not skip the bundles.
+new_case; runs "7:$web1"; migrate_job 7 success
+total=$((total + 1))
+status=0
+: > "$work/output"
+(cd "$repo" && env FAKE_DIR="$FAKE_DIR" GH_REPO=owner/repo GH_BRANCH=develop CURRENT_RUN_ID=999 HEAD_SHA="$head" \
+  GITHUB_OUTPUT="$work/output" MIGRATION_PATHS='[' bash "$script") > "$work/stdout" 2>&1 || status=$?
+if [ "$status" != 0 ] || [ "$(cat "$work/output")" = "build=true
+baseline=$web1" ]; then
+  echo "ok   - a malformed MIGRATION_PATHS does not skip the bundles"
+else
+  echo "FAIL - a malformed MIGRATION_PATHS does not skip the bundles (exit $status, output '$(cat "$work/output")')"
   failures=$((failures + 1))
 fi
 

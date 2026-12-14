@@ -406,19 +406,28 @@ jobs:
       # Proof for the continuous deploy (.github/scripts/wait-for-ci.sh): this pull request run tested exactly this tree
       # and ci-ok was green, so a develop push with the byte-identical tree need not wait for a second CI run. Only after
       # the summary above passed; a later red attempt of this run is read from the jobs API, not from the artifact.
+      # The release-please pull request skips e2e-smoke, which the push run executes: its green is no proof of the tree.
       - name: Gravar a árvore testada
-        if: github.event_name == 'pull_request' && needs.changes.outputs.tree != ''
+        id: record
+        if: github.event_name == 'pull_request' && needs.changes.outputs.tree != '' && !startsWith(github.head_ref || '', 'release-please--')
         env:
           TREE: ${{ needs.changes.outputs.tree }}
+          RETENTION_DAYS: ${{ vars.CI_TREE_RETENTION_DAYS }}
         run: |
           printf '%s' "$TREE" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::árvore testada inválida: '$TREE'."; exit 1; }
           printf '%s\n' "$TREE" > tested-tree.txt
+          # A bad CI_TREE_RETENTION_DAYS must not turn ci-ok red: anything but 1 to 90 falls back to 7.
+          if [[ ! "$RETENTION_DAYS" =~ ^[1-9][0-9]?$ ]] || [ "$RETENTION_DAYS" -gt 90 ]; then
+            [ -z "$RETENTION_DAYS" ] || echo "::warning::CI_TREE_RETENTION_DAYS '$RETENTION_DAYS' fora de 1 a 90: usando 7."
+            RETENTION_DAYS=7
+          fi
+          echo "retention=$RETENTION_DAYS" >> "$GITHUB_OUTPUT"
       - name: Publicar a árvore testada
-        if: github.event_name == 'pull_request' && needs.changes.outputs.tree != ''
+        if: github.event_name == 'pull_request' && needs.changes.outputs.tree != '' && !startsWith(github.head_ref || '', 'release-please--')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-ok-tree-${{ needs.changes.outputs.tree }}
           path: tested-tree.txt
-          retention-days: ${{ vars.CI_TREE_RETENTION_DAYS || 7 }}
+          retention-days: ${{ steps.record.outputs.retention }}
           overwrite: true
           if-no-files-found: error

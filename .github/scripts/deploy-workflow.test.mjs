@@ -122,6 +122,34 @@ describe('CI re-check after a partial re-run', () => {
     assert.match(ci, /id: tree\n {8}run: echo "tree=\$\(git rev-parse 'HEAD\^\{tree\}'\)" >> "\$GITHUB_OUTPUT"/);
   });
 
+  test('the tree proof is not published for a pull request whose CI skips jobs the push run executes', () => {
+    const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8').replace(/\r\n/g, '\n');
+    const ciOk = ci.slice(ci.indexOf('\n  ci-ok:\n'));
+    for (const marker of ['tested-tree.txt\n', 'actions/upload-artifact@']) {
+      assert.match(condition(stepAndPrevious(ciOk, marker).step), /!startsWith\(github\.head_ref \|\| '', 'release-please--'\)/);
+    }
+  });
+
+  test('the artifact retention is validated before the upload reads it', () => {
+    const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8').replace(/\r\n/g, '\n');
+    const ciOk = ci.slice(ci.indexOf('\n  ci-ok:\n'));
+    assert.doesNotMatch(ciOk, /retention-days: \$\{\{ vars\./);
+    assert.match(ciOk, /retention-days: \$\{\{ steps\.record\.outputs\.retention \}\}/);
+    assert.match(stepAndPrevious(ciOk, 'id: record').step, /\[1-9\]\[0-9\]/);
+  });
+
+  test('every poll interval taken from a variable is validated and every sleep stops at the deadline', () => {
+    const waits = ['Esperar o ci-ok do commit antes de migrar', 'Reconferir o ci-ok do commit antes do hook', 'Esperar o serviço publicar'];
+    for (const marker of waits) {
+      const step = stepAndPrevious(workflow, marker).step;
+      assert.match(step, /\[\[ ! "\$POLL_SECONDS" =~ \^\[1-9\]\[0-9\]\{0,2\}\$ \]\]/, `${marker} validates POLL_SECONDS`);
+    }
+    const health = stepAndPrevious(workflow, 'Esperar o serviço publicar').step;
+    assert.match(health, /sleep "\$pause"/);
+    const wait = readFileSync(join(root, '.github/scripts/wait-for-ci.sh'), 'utf8');
+    assert.match(wait, /sleep "\$pause"/);
+  });
+
   test('deploy checks out the wait script whenever it re-checks', () => {
     const text = job('deploy');
     const recheck = stepAndPrevious(text, 'id: hook').previous;

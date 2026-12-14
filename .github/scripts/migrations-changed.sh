@@ -17,7 +17,7 @@
 #   MIGRATE_JOB       job that applies the migrations (default: migrate).
 #   SKIP_UNCHANGED    on (default) or off: off always builds.
 #   MAX_RUNS          how many recent completed runs to look at (default: 30).
-#   MIGRATION_PATHS   extended regular expressions, one per line, of the paths that require the bundles (default below).
+#   MIGRATION_PATHS   extended regular expressions, one per line, of the paths that require the bundles (default below; includes the CI workflow and the integration-test selector).
 #   GITHUB_OUTPUT     receives build=true|false and baseline=<sha or empty>.
 set -euo pipefail
 
@@ -35,8 +35,9 @@ default_paths='^apps/api/src/Modules/[^/]+/[^/]+/Persistence/
 ^apps/api/src/UniOver\.BuildingBlocks\.Persistence/
 ^apps/api/(Directory\.Build\.props|Directory\.Packages\.props|global\.json|UniOver\.slnx)$
 ^apps/api/scripts/(build-bundles|migrate-all)\.sh$
-^\.github/workflows/deploy\.yml$
-^\.github/scripts/migrations-changed\.sh$'
+^\.github/workflows/(deploy|ci)\.yml$
+^\.github/scripts/migrations-changed\.sh$
+^\.github/scripts/(plan-api-parts\.sh|api-partitions\.json|run-api-tests\.sh|run-api-unit-tests\.sh|check-api-namespaces\.sh|check-api-parts\.sh|read-api-namespaces\.awk)$'
 paths="${MIGRATION_PATHS:-$default_paths}"
 
 decide() {
@@ -102,7 +103,13 @@ if ! changed=$(git -c core.quotepath=false diff --no-renames --name-only "$basel
   echo "::warning::não foi possível comparar ${baseline:0:12} com ${sha:0:12}: os bundles são gerados e aplicados."
   decide true "$baseline"
 fi
-matches=$(printf '%s\n' "$changed" | grep -E -f <(printf '%s\n' "$paths" | sed '/^$/d') || true)
+# grep exits 1 when nothing matches (skip) and 2 on an error such as a malformed expression (build).
+status=0
+matches=$(printf '%s\n' "$changed" | grep -E -f <(printf '%s\n' "$paths" | sed '/^$/d')) || status=$?
+if [ "$status" -gt 1 ]; then
+  echo "::warning::MIGRATION_PATHS inválido (grep saiu com ${status}): os bundles são gerados e aplicados."
+  decide true "$baseline"
+fi
 if [ -n "$matches" ]; then
   echo "Mudanças desde ${baseline:0:12} que podem alterar as migrations:"
   printf '%s\n' "$matches" | sed -n '1,20p' | sed 's/^/  /'

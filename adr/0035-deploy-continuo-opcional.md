@@ -2,7 +2,8 @@
 
 - **Status:** Proposto
 - **Data:** 13/12/2026
-- **Adendo:** 14/12/2026 — deploy em cerca de cinco minutos (seção no fim).
+- **Adendo:** 14/12/2026 — deploy em cerca de cinco minutos (seção no fim). O adendo substitui o trecho da Decisão em que
+  o `version` espera o `ci-ok` antes de migrar: a espera passou para o `migrate`.
 
 ## Contexto
 
@@ -67,10 +68,10 @@ atualização só aparece depois de um deploy de verdade.
 
 ### Medição de partida
 
-Execução 49339320782 (push de `5a83f6bc`): 11,9 min do push ao fim, serviço no ar aos 10,7 min. `version` levou
-5,3 min, dos quais 5,1 esperando o `ci-ok` da execução de push; `migrate` 3,5 min (bundles 2,85 min); `deploy` 1,6 min,
-quase todo a pausa fixa de 90 s antes de consultar o `/health/version`; `dast` 1,1 min depois do deploy. A troca real
-no Render, medida consultando o `/health/version` a cada 5 s, levou 63 s e 128 s em dois deploys de 14/12.
+Antes da mudança, um deploy levava 11,9 min do push ao fim, com o serviço no ar aos 10,7 min. O `version` levava 5,3 min,
+dos quais 5,1 esperando o `ci-ok` da execução de push; o `migrate` 3,5 min (bundles 2,85 min); o `deploy` 1,6 min, quase
+todo a pausa fixa de 90 s antes de consultar o `/health/version`; o `dast` 1,1 min depois do deploy. A troca real no
+Render, medida consultando o `/health/version` a cada 5 s, levou de 63 s a 128 s.
 
 ### Decisão
 
@@ -105,7 +106,9 @@ A garantia é "a produção só roda uma árvore que passou no CI". O hash da á
 código, os testes e as definições do CI que a execução de PR rodou são os mesmos que a execução de push rodaria. O
 seletor de jobs por caminho compara com a base do PR e não com o commit anterior da `develop`; com a árvore idêntica
 as duas bases só diferem se a `develop` andou e voltou ao mesmo conteúdo, e os jobs pulados foram pulados porque o
-conteúdo daqueles caminhos é o mesmo da base. A prova vem só de execuções deste repositório: num fork, quem abre o PR
+conteúdo daqueles caminhos é o mesmo da base. A exceção são os pulos que dependem do evento ou do nome da branch de
+origem: o PR de versão do release-please pula o `e2e-smoke`, que a execução de push roda, então esse PR não publica a
+prova e o push espera o próprio CI. A prova vem só de execuções deste repositório: num fork, quem abre o PR
 controla o que a execução sobe. Quem tem escrita no repositório pode forjar o artefato com um `ci.yml` alterado, mas
 essa pessoa já pode alterar o próprio `deploy.yml`, que roda a partir da árvore publicada: a trava protege de
 acidente (CI vermelho, re-run vermelho), não de quem tem escrita. A execução de push continua rodando e o resultado
@@ -125,15 +128,16 @@ Com os tempos medidos acima (CI de push de 5,1 min, bundles de 1,8 a 2,9 min, tr
 ### Consequências
 
 - O tempo de cinco minutos depende do reaproveitamento, e ele só acontece quando o último CI verde do PR rodou sobre a
-  `develop` em que o PR entra. Em 14/12, 3 dos 20 últimos merges estavam nessa situação: integrar o PR atualizado
+  `develop` em que o PR entra. Com a `develop` andando, poucos PRs chegam nessa situação: integrar o PR atualizado
   (rebase sobre a `develop` e CI verde antes do merge) é o que leva o caso comum a cinco minutos. Sem isso, o piso é a
   duração do CI de push (5 a 10 min, conforme as partes de integração da API).
 - Uma mudança de modelo sem migration fora de `Persistence/` não gera bundles; quem a barra são os testes
   `HasPendingModelChanges` do CI, não o deploy.
 - Com o reaproveitamento, o deploy pode terminar antes da execução de push; se ela ficar vermelha depois, o commit
   no ar já passou no CI do PR, e o vermelho aparece no commit e trava a reexecução do mesmo deploy.
-- A espera mais curta consulta mais a API: até 3 chamadas a cada 10 s, dentro do limite de 1.000 por hora do token
-  do workflow em esperas de até cerca de 50 min.
+- A espera mais curta consulta mais a API: 1 a 2 chamadas a cada 10 s e até 13 nas três primeiras consultas, que
+  procuram a prova da árvore (a lista de artefatos e até cinco execuções, com duas chamadas cada), dentro do limite de
+  1.000 por hora do token do workflow em esperas de até cerca de 50 min.
 
 ### Alternativas consideradas
 
