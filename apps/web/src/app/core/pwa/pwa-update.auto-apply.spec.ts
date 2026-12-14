@@ -334,6 +334,23 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(query).toHaveBeenCalled();
       expect(waiting.skips).not.toHaveBeenCalled();
     });
+
+    it('asks for the swap in the same task as the last check, so no work can start in between', async () => {
+      const { waiting, unsaved } = await booted();
+      // Each check schedules a microtask; it can only have run if something awaited between the check and the swap.
+      let lastCheckSettled = true;
+      unsaved.register(() => {
+        lastCheckSettled = false;
+        queueMicrotask(() => (lastCheckSettled = true));
+        return false;
+      });
+      const settledAtSwap: boolean[] = [];
+      waiting.skips.mockImplementation(() => settledAtSwap.push(lastCheckSettled));
+      stubReload();
+      navigate();
+      await settle();
+      expect(settledAtSwap).toEqual([false]);
+    });
   });
 
   describe('com a aba indo para segundo plano', () => {
