@@ -101,7 +101,9 @@ const UNSUPPORTED_KEY_CODE = 'unsupported';
 const VOLUME_KEYS: ReadonlySet<TvKey> = new Set<TvKey>(['VOLUME_UP', 'VOLUME_DOWN', 'MUTE']);
 const CHANNEL_KEYS: ReadonlySet<TvKey> = new Set<TvKey>(['CHANNEL_UP', 'CHANNEL_DOWN']);
 
-/** A tecla voltou recusada porque a TV não a tem (um Roku sem volume pelo HDMI, por exemplo)? */
+/** A tecla voltou recusada porque a TV não a tem (um Roku sem volume pelo HDMI, por exemplo)?
+ * Só o código exato `unsupported`: os `*_unsupported` (texto, tela) recusam outra operação e têm
+ * o aviso próprio em tv-errors. */
 function isUnsupportedKey(error: unknown): boolean {
   if (!(error instanceof HttpErrorResponse) || !error.error || typeof error.error !== 'object') return false;
   return (error.error as { agentError?: unknown }).agentError === UNSUPPORTED_KEY_CODE;
