@@ -10,14 +10,18 @@
  */
 :host {
   --dot-sleep: #3f5f8a;
+  /* Amarelo do ponto liso: o âmbar da paleta clara é quase marrom; este é amarelo e ainda tem 3,3:1 sobre o branco. */
+  --dot-amber: #b88300;
 }
 @media (prefers-color-scheme: dark) {
   :host-context(:root:not([data-theme='light'])) {
     --dot-sleep: #8fb3d9;
+    --dot-amber: var(--a-warn);
   }
 }
 :host-context(:root[data-theme='dark']) {
   --dot-sleep: #8fb3d9;
+  --dot-amber: var(--a-warn);
 }
 
 .dot {
@@ -72,6 +76,23 @@
 [data-phase='offline'],
 [data-phase='attention'] {
   color: var(--a-bad);
+}
+
+/*
+ * Ponto liso (`TV_STATUS_DOT_LOOK.solid`): o mesmo disco em todas as fases, cor sólida da paleta. Cada tom pode ser
+ * trocado por quem usa o ponto (`--dot-green`, `--dot-yellow`, `--dot-red`, `--dot-gray`).
+ */
+.dot[data-color='green'] {
+  color: var(--dot-green, var(--a-ok));
+}
+.dot[data-color='yellow'] {
+  color: var(--dot-yellow, var(--dot-amber));
+}
+.dot[data-color='red'] {
+  color: var(--dot-red, var(--a-bad));
+}
+.dot[data-color='gray'] {
+  color: var(--dot-gray, var(--a-ink3));
 }
 
 /*
