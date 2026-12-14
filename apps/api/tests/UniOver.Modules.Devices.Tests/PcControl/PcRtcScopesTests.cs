@@ -608,6 +608,43 @@ public sealed class PcRtcScopesTests
         valid.Should().Be(PcRtcScopes.Pc, "the screen needs pc:screen even when it comes together with the pc scope");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StillValidAsyncChecksTheScreenPermissionWhenTheScreenComesWithTheTv(bool screenGranted)
+    {
+        var expected = screenGranted ? PcRtcScopes.Tv | PcRtcScopes.Screen : PcRtcScopes.Tv;
+        var token = TestContext.Current.CancellationToken;
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var cache = new PcTargetCache(time);
+        cache.Set(UserId, [new PcAgentRow(Guid.NewGuid(), "pc-casa", UserId, DateTimeOffset.UnixEpoch)]);
+        var presence = new OnePresence(new AgentPresenceInfo(
+            "pc-casa", true, DateTimeOffset.UnixEpoch, "1.0", [PcMessages.Capability], DateTimeOffset.UnixEpoch, HelloAt: DateTimeOffset.UnixEpoch));
+        var resolver = new PcAgentResolver(null!, presence, cache);
+        var tvId = Guid.NewGuid();
+        var grants = new ScreenGrants(screenGranted);
+
+        var valid = await PcRtcRights.StillValidAsync(
+            resolver, grants, new FixedTv(tvId, "pc-casa"), UserId, false, PcRtcScopes.Tv | PcRtcScopes.Screen, tvId, "pc-casa", token);
+
+        valid.Should().Be(expected);
+    }
+
+    private sealed class ScreenGrants(bool screen) : IAccessGrants
+    {
+        public Task<bool> HasAsync(Guid userId, string permission, CancellationToken cancellationToken = default) =>
+            Task.FromResult(permission == AccessPermissions.PcModule || (screen && permission == AccessPermissions.PcScreen));
+
+        public Task<IReadOnlyList<string>> GetAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+    }
+
+    private sealed class FixedTv(Guid tvId, string slug) : ITvDirectChannels
+    {
+        public Task<TvDirectTarget?> ResolveAsync(Guid userId, bool isOwner, Guid? requested, CancellationToken cancellationToken = default) =>
+            Task.FromResult<TvDirectTarget?>(new TvDirectTarget(tvId, slug));
+    }
+
     private sealed class ModuleOnlyGrants : IAccessGrants
     {
         public Task<bool> HasAsync(Guid userId, string permission, CancellationToken cancellationToken = default) =>
