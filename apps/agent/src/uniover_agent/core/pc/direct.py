@@ -1517,7 +1517,18 @@ class PcDirectService:
             and self._current is session
             and session.authenticated
             and not session.closed
+            and not self._viewing_stop_asked()
         )
+
+    def _viewing_stop_asked(self) -> bool:
+        """O dono já parou a visualização: a sessão em curso só entrega `stopped`, sem quadro."""
+        current = self._viewing
+        if current is None:
+            return False
+        try:
+            return bool(current.hold.asked())
+        except Exception:
+            return False
 
     def _on_absolute(self, session: _Session, data: dict[str, Any], now: float) -> None:
         """Uma posição absoluta do dedo sobre a imagem da tela (`s` crescente, sem resposta)."""

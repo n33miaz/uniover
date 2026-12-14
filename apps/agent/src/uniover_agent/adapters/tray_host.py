@@ -98,6 +98,7 @@ def _write_state(  # noqa: PLR0913 - estado, destino e opções da gravação
     *,
     balloon: dict[str, str] | None = None,
     exit_host: bool = False,
+    revision: int = 0,
     record: Record | None = None,
 ) -> bool:
     """Grava o estado que o host mostra; `False` se não deu (o host segue com o anterior)."""
@@ -117,6 +118,9 @@ def _write_state(  # noqa: PLR0913 - estado, destino e opções da gravação
         ],
         "balloon": balloon,
         "exit": exit_host,
+        # Numera cada gravação: o host a devolve em `APPLIED`, e só a confirmação da gravação
+        # esperada vale (a de uma visualização igual, anterior, não).
+        "rev": revision,
     }
     # Temporário com o número do processo: dois ícones (um antigo que ainda não saiu e o novo)
     # nunca disputam o mesmo arquivo de troca, que era o "arquivo em uso" / "Acesso negado".
@@ -165,22 +169,25 @@ def _warn_state_not_written(exc: OSError, record: Record | None) -> None:
 
 
 def _confirm_applied(
-    applied: tuple[str, int], awaited: str | None, indicator: TrayBeat | None
+    applied: tuple[str, int | None, int],
+    awaited: tuple[str, int] | None,
+    indicator: TrayBeat | None,
 ) -> None:
     """Renova a prova de vida só quando o host diz que aplicou no ícone o estado esperado.
 
-    `awaited` é a visualização do último estado gravado (vazia sem ninguém vendo); `None` quando a
-    gravação falhou e nenhuma confirmação vale."""
-    viewing, received_tick = applied
+    `awaited` é a visualização e a gravação do último estado gravado (visualização vazia sem ninguém
+    vendo); `None` quando a gravação falhou e nenhuma confirmação vale."""
+    viewing, revision, received_tick = applied
     if (
         indicator is None
-        or viewing != awaited
+        or awaited is None
+        or (viewing, revision) != awaited
         or not pc_screen_presence.fresh_tray_tick(received_tick)
     ):
         return
     indicator.beat(received_tick)
-    if awaited:
-        acknowledge_viewing(awaited)
+    if viewing:
+        acknowledge_viewing(viewing)
 
 
 def run_host(  # noqa: PLR0912, PLR0913, PLR0917, PLR0915 - integra processo e comandos
@@ -202,10 +209,11 @@ def run_host(  # noqa: PLR0912, PLR0913, PLR0917, PLR0915 - integra processo e c
     runtime = base / "runtime"
     runtime.mkdir(parents=True, exist_ok=True)
     state = runtime / "tray-host-state.json"
-    written = _write_state(state, first, assets, record=record)
+    revision = 1
+    written = _write_state(state, first, assets, revision=revision, record=record)
     events: queue.Queue[str] = queue.Queue()
     applied_lock = threading.Lock()
-    latest_applied: tuple[str, int] | None = None
+    latest_applied: tuple[str, int | None, int] | None = None
     pending: queue.Queue[dict[str, str]] = queue.Queue()
     stopping = threading.Event()
     executable = (
@@ -259,17 +267,19 @@ def run_host(  # noqa: PLR0912, PLR0913, PLR0917, PLR0915 - integra processo e c
             try:
                 for line in stdout:
                     command = line.strip()
-                    kind, _, viewing = command.partition(" ")
+                    kind, _, rest = command.partition(" ")
                     if kind != "APPLIED":
                         events.put(command)
                         continue
+                    viewing, _, raw_revision = rest.partition(" ")
+                    revision = int(raw_revision) if raw_revision.isdecimal() else None
                     received_tick = pc_screen_presence.tray_tick()
                     # Um só aviso na fila aponta para a confirmação mais recente. As ações de
                     # menu continuam na fila, na ordem em que chegaram.
                     with applied_lock:
                         if latest_applied is None:
                             events.put("APPLIED")
-                        latest_applied = viewing, received_tick
+                        latest_applied = viewing, revision, received_tick
             finally:
                 events.put("EXIT")
 
@@ -319,7 +329,7 @@ def run_host(  # noqa: PLR0912, PLR0913, PLR0917, PLR0915 - integra processo e c
         # Balão já retirado da fila cuja gravação falhou: volta na próxima atualização.
         held_balloon: dict[str, str] | None = None
         # `READY` não conta como prova de vida: ela espera a primeira confirmação do estado.
-        awaited = (first.screen_session or "") if written else None
+        awaited = (first.screen_session or "", revision) if written else None
         next_refresh = time.monotonic() + _REFRESH_SECONDS
         try:
             while not stopping.is_set():
@@ -357,15 +367,21 @@ def run_host(  # noqa: PLR0912, PLR0913, PLR0917, PLR0915 - integra processo e c
                         balloon = pending.get_nowait()
                     # Guardado antes de gravar: se a gravação lançar, o balão também não se perde.
                     held_balloon = balloon
-                    if _write_state(state, view, assets, balloon=balloon, record=record):
+                    revision += 1
+                    if _write_state(
+                        state, view, assets, balloon=balloon, revision=revision, record=record
+                    ):
                         held_balloon = None
-                        awaited = view.screen_session or ""
+                        awaited = (view.screen_session or "", revision)
                 except Exception as exc:
                     _log.warning("nao consegui atualizar o painel da bandeja", exc_info=True)
                     record("tray.refresh_failed", "error", type(exc).__name__)
                 next_refresh = time.monotonic() + _REFRESH_SECONDS
             for _ in range(_EXIT_ATTEMPTS):
-                if _write_state(state, view, assets, exit_host=True, record=record):
+                revision += 1
+                if _write_state(
+                    state, view, assets, exit_host=True, revision=revision, record=record
+                ):
                     break
             try:
                 process.wait(timeout=3)

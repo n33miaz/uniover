@@ -300,13 +300,14 @@ async def screen_indicator(
         try:
             with ExitStack() as stack:
                 shown = clean_name(device_name, fallback="")
-                if shown:
-                    # O nome é opcional e fica ligado apenas a esta visualização.
-                    with suppress(OSError):
-                        name = stack.enter_context(
-                            mmap.mmap(-1, _NAME_BYTES, tagname=f"{_namespace()}.Viewer.{viewing}")
-                        )
-                        name[:] = shown.encode("utf-8").ljust(_NAME_BYTES, b"\0")
+                # O nome é opcional e fica ligado apenas a esta visualização. O campo é sempre
+                # regravado por inteiro: um leitor com o mapeamento da sessão anterior aberto não
+                # pode seguir vendo o nome antigo numa renovação sem nome.
+                with suppress(OSError):
+                    name = stack.enter_context(
+                        mmap.mmap(-1, _NAME_BYTES, tagname=f"{_namespace()}.Viewer.{viewing}")
+                    )
+                    name[:] = shown.encode("utf-8").ljust(_NAME_BYTES, b"\0")
                 shared = stack.enter_context(
                     mmap.mmap(-1, _ID_CHARS, tagname=f"{_namespace()}.Viewing")
                 )
