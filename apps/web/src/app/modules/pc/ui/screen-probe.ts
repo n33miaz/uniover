@@ -20,6 +20,7 @@ import {
 } from '../../../core/direct/direct-channel';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
+import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import {
   LegacyScreenFrameAssembler,
   ScreenMetrics,
@@ -167,6 +168,7 @@ export class PcScreenProbe {
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
+  private readonly lease = inject(PcScreenProbeLease);
   private readonly surface = viewChild<ElementRef<HTMLCanvasElement>>('surface');
   private run: Run | null = null;
 
@@ -250,6 +252,8 @@ export class PcScreenProbe {
         painting: false,
       };
       this.run = run;
+      // The PC keeps one screen session per phone: the warm screen layer steps aside before this offer replaces it.
+      this.lease.begin();
       this.running.set(true);
       this.listen(run);
       await connection.setLocalDescription(await connection.createOffer());
@@ -415,6 +419,7 @@ export class PcScreenProbe {
     const run = this.run;
     if (!run) return;
     this.run = null;
+    this.lease.end();
     clearTimeout(run.deadline);
     clearTimeout(run.watchdog);
     run.channel.close();

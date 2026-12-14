@@ -14,6 +14,7 @@ import { safeCode } from '../../../core/telemetry/telemetry-sanitize';
 import { PcStore } from '../data/pc-store';
 import { LOCKED_RETRY_DELAYS_MS, LOCKED_RETRY_LIMIT_MS } from '../data/screen-connection-state';
 import { PcScreenAccess } from '../data/screen-access';
+import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { createFakePcStore } from '../pc-test-kit';
 import { SENTINEL } from '../ui/live-keyboard';
 import { ScreenPage } from './screen.page';
@@ -236,6 +237,26 @@ describe('Tela do PC (página)', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('warm, steps aside while the latency probe holds the screen and opens again after it', async () => {
+    const harness = setup();
+    harness.fixture.componentRef.setInput('warm', true);
+    harness.fixture.detectChanges();
+    await flush();
+    expect(harness.createPeer).toHaveBeenCalledTimes(1);
+
+    const lease = TestBed.inject(PcScreenProbeLease);
+    lease.begin();
+    harness.fixture.detectChanges();
+    await flush();
+    expect(harness.signaling.close).toHaveBeenCalledWith('sessao-tela', true);
+    expect(harness.createPeer).toHaveBeenCalledTimes(1);
+
+    lease.end();
+    harness.fixture.detectChanges();
+    await flush();
+    expect(harness.createPeer).toHaveBeenCalledTimes(2);
   });
 
   it('explains that an account without the permission cannot view the screen', () => {
@@ -1426,10 +1447,10 @@ describe('Tela do PC (página)', () => {
     });
 
     it.each([
-      ['stopped', 'device-pending', 'encerrado no PC'],
-      ['stopped', 'device-unknown', 'encerrado no PC'],
-      ['locked', 'device-pending', ''],
-      ['locked', 'device-unknown', ''],
+      ['stopped', 'device-pending', 'aprove este aparelho no PC'],
+      ['stopped', 'device-unknown', 'ainda não reconheceu este aparelho'],
+      ['locked', 'device-pending', 'aprove este aparelho no PC'],
+      ['locked', 'device-unknown', 'ainda não reconheceu este aparelho'],
     ] as const)(
       'offers the approval retry when %s and the reopen is refused as %s',
       async (state, kind, text) => {

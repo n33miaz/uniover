@@ -43,7 +43,9 @@ import {
   parseViewerMessage,
   type ScreenViewerFrame,
 } from '../data/screen-viewer';
-import { SCREEN_TIPS_CONFIG, screenTips, screenTipsSeenKey } from '../data/screen-tips';
+import { SCREEN_TIPS_CONFIG, screenTips } from '../data/screen-tips';
+import { PcScreenTipsSeen } from '../data/screen-tips-seen';
+import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { ScreenInput } from '../input/screen-input';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcScreenControls } from '../ui/screen-controls';
@@ -88,6 +90,7 @@ import {
         #shell
         class="shell"
         [class.full]="fullscreen() !== 'off'"
+        [class.fit]="fit()"
         [class.pseudo]="fullscreen() === 'css'"
       >
         @if (monitors().length > 1) {
@@ -276,6 +279,7 @@ export class ScreenPage {
   protected readonly access = inject(PcScreenAccess);
   private readonly direct = inject(DirectChannel);
   private readonly accountId = inject(AccountScope).id;
+  private readonly probeLease = inject(PcScreenProbeLease);
   private readonly signaling = inject(DirectSignaling);
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly doc = inject(DOCUMENT);
@@ -346,6 +350,8 @@ export class ScreenPage {
   readonly active = input(true);
   /** Hosted by the module shell: opens by itself, and the bottom keys and the menu replace the in-page buttons. */
   readonly warm = input(false);
+  /** The host gives the screen a fixed box (the phone lying sideways): the image fits its width and height, as in full screen. */
+  readonly fit = input(false);
   /** The loading light: opening, reopening after a lock, or (warm) waiting for the direct channel. */
   protected readonly loading = computed(() => {
     const phase = this.phase();
@@ -361,14 +367,8 @@ export class ScreenPage {
   private readonly resumePending = signal(false);
   protected readonly tipsOpen = signal(false);
   protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
-  /** Bumped when the sheet opens, so the dot reads the stored mark again. */
-  private readonly tipsSeenTick = signal(0);
-  readonly tipsFresh = computed(() => {
-    this.tipsSeenTick();
-    const account = this.accountId();
-    if (!this.tipsConfig.markUntilOpened || account === null) return false;
-    return this.readMark(screenTipsSeenKey(account)) === null;
-  });
+  private readonly tipsSeen = inject(PcScreenTipsSeen);
+  readonly tipsFresh = this.tipsSeen.fresh;
   protected readonly retryingApproval = signal(false);
   protected readonly directBlock = computed<DirectOfferRefusal | null>(() => {
     const storeKind = this.store.notice()?.kind;
@@ -481,9 +481,14 @@ export class ScreenPage {
         untracked(() => this.fail(link, this.unavailableCause()));
       }
     });
+    // The PC keeps one screen session per phone: while the owner's latency probe holds it, this one closes on its own terms
+    // (instead of being replaced on the PC and showing a failure) and, warm, opens again when the probe ends.
+    effect(() => {
+      if (this.probeLease.probing()) untracked(() => this.stop());
+    });
     // Warm: the screen opens as soon as it can, without "Ver a tela" (a failure or a stop on the PC waits for the button).
     effect(() => {
-      if (this.warm() && this.canOpen() && this.phase() === 'idle')
+      if (this.warm() && this.canOpen() && this.phase() === 'idle' && !this.probeLease.probing())
         untracked(() => void this.open());
     });
     // Back from the background while the direct channel was still reconnecting: reopen as soon as it is ready.
@@ -594,6 +599,7 @@ export class ScreenPage {
   protected async open(preferredMonitorId: number | null = null): Promise<void> {
     const parentSessionId = this.direct.pcSessionId();
     if (this.link || !this.factory || !this.canOpen() || !parentSessionId) return;
+    if (this.probeLease.probing()) return;
     // A manual open starts over; an automatic one keeps its count (see `scheduleLockedRetry`).
     if (this.lockedRetry?.timer !== undefined) this.cancelLockedRetry();
     this.phase.set('connecting');
@@ -721,29 +727,8 @@ export class ScreenPage {
 
   openTips(): void {
     if (!this.tipsConfig.enabled) return;
-    this.markTipsSeen();
+    this.tipsSeen.markSeen();
     this.tipsOpen.set(true);
-  }
-
-  /** The account has seen the gestures guide on this device (from the screen or from the mouse surface). */
-  markTipsSeen(): void {
-    const account = this.accountId();
-    if (account !== null) {
-      try {
-        this.doc.defaultView?.localStorage.setItem(screenTipsSeenKey(account), String(Date.now()));
-      } catch {
-        // Sem armazenamento (modo privado cheio): o ponto volta na próxima visita, nada mais.
-      }
-    }
-    this.tipsSeenTick.update((tick) => tick + 1);
-  }
-
-  private readMark(key: string): string | null {
-    try {
-      return this.doc.defaultView?.localStorage.getItem(key) ?? null;
-    } catch {
-      return null;
-    }
   }
 
   protected toggleScroll(): void {

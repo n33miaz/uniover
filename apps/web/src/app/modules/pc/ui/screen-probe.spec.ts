@@ -8,6 +8,7 @@ import {
 } from '../../../core/direct/direct-channel';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
+import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { PcScreenProbe } from './screen-probe';
 
 class FakeScreenChannel extends EventTarget {
@@ -136,6 +137,27 @@ describe('Medição da tela do PC', () => {
     document.defaultView?.dispatchEvent(new Event('pagehide'));
     expect(peer.close).toHaveBeenCalledOnce();
     expect(signaling.close).toHaveBeenCalledExactlyOnceWith('sessao-tela', true);
+  });
+
+  it('holds the screen lease while it measures, so the warm screen steps aside before the offer', async () => {
+    const { signaling, open } = setup();
+    const lease = TestBed.inject(PcScreenProbeLease);
+    signaling.offer.mockImplementationOnce(async () => {
+      expect(lease.probing()).toBe(true);
+      return {
+        sessionId: 'sessao-tela',
+        sdp: 'RESPOSTA',
+        token: 'autorizacao-tela',
+        scopes: ['screen'],
+      };
+    });
+    expect(lease.probing()).toBe(false);
+    await open();
+    expect(signaling.offer).toHaveBeenCalledOnce();
+    expect(lease.probing()).toBe(true);
+
+    document.defaultView?.dispatchEvent(new Event('pagehide'));
+    expect(lease.probing()).toBe(false);
   });
 
   it.each([
