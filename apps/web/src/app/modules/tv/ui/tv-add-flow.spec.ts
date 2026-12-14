@@ -469,6 +469,25 @@ describe('TvAddFlow', () => {
       expect(focused()?.textContent).toContain('O aviso sumiu da TV');
     });
 
+    it('keeps the focus in the step when the confirm button goes away while the prompt is tracked', async () => {
+      api.permissionNeeded.mockResolvedValue(false);
+      let poll!: () => Promise<boolean>;
+      permission.waitForGrant.mockImplementation((check: () => Promise<boolean>) => {
+        poll = check;
+        return new Promise(() => undefined);
+      });
+      await mount();
+      document.body.appendChild(root);
+      await toAccept();
+      button(CONFIRM)?.focus();
+      expect(focused()?.textContent?.trim()).toBe(CONFIRM);
+      api.permissionNeeded.mockResolvedValue(true);
+      await poll();
+      await flush();
+      expect(button(CONFIRM)).toBeUndefined();
+      expect(root.contains(focused())).toBe(true);
+    });
+
     it('moves the focus to the code field once the Android TV shows the code', async () => {
       await mount([ANDROID]);
       document.body.appendChild(root);
