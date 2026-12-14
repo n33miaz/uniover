@@ -41,6 +41,20 @@ def _install() -> None:
 class DrillPcInput:
     """A entrada do PC do ensaio: aceita tudo e não faz nada. Nunca chama o Windows."""
 
+    def __init__(  # noqa: PLR0913 - espelha `WindowsPcInput.__init__`
+        self,
+        send: object = None,
+        *,
+        monotonic: object = None,
+        dead_man_seconds: object = None,
+        start_timer: object = None,
+        key_probe: object = None,
+        layout: object = None,
+        elevated_at: object = None,
+        guard: object = None,
+    ) -> None:
+        pass
+
     def move(self, _dx: int, _dy: int) -> None:
         pass
 
