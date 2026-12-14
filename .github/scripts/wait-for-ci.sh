@@ -132,5 +132,8 @@ while :; do
     echo "::error::o check '${check}' não terminou verde no commit ${sha:0:12} em ${timeout_minutes} min."
     exit 1
   fi
-  sleep "$poll_seconds"
+  # Never sleep past the deadline, whatever POLL_SECONDS says.
+  pause=$((deadline - $(date +%s)))
+  [ "$pause" -le "$poll_seconds" ] || pause="$poll_seconds"
+  [ "$pause" -le 0 ] || sleep "$pause"
 done
