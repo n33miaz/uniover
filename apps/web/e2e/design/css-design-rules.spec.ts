@@ -122,6 +122,36 @@ function scanText(rel: string, source: string): { hover: string[]; outline: stri
   return { hover, outline };
 }
 
+/**
+ * Focus rules that clear box-shadow on a field without an inset autofill cover on that same subject. A cover on a
+ * different subject does not count: `input:-webkit-autofill:focus` is outranked by `.ui-input:focus-visible`.
+ */
+function missingAutofillCover(source: string): string[] {
+  const text = withoutComments(source);
+  const covers = [...text.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
+    .filter((m) => /box-shadow:[^;}]*inset/.test(m[2]))
+    .flatMap((m) => m[1].split(','))
+    .map((sel) => sel.replace(/\s+/g, ' ').trim());
+  const out: string[] = [];
+  for (const m of text.matchAll(/([^{}]*):focus(?:-visible)?\s*\{([^{}]*)\}/g)) {
+    if (!/box-shadow:\s*none/.test(m[2])) continue;
+    for (const part of m[1].split(',')) {
+      const subject = part.replace(/\s+/g, ' ').trim();
+      if (!/\binput\b|\.ui-input|\btextarea\b/.test(subject)) continue;
+      const covered = covers.some((c) =>
+        new RegExp(`^${escapeRegExp(subject)}:-webkit-autofill:focus(?:-visible)?$`).test(c),
+      );
+      if (!covered)
+        out.push(`"${subject}" clears box-shadow on focus without its own autofill cover`);
+    }
+  }
+  return out;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 test.describe('CSS design rules', () => {
   test('no :hover rule outside @media (hover: hover)', () => {
     const found = cssFiles(SRC).flatMap((f) => scan(f).hover);
@@ -137,19 +167,25 @@ test.describe('CSS design rules', () => {
   // an autofilled field got the browser's blue fill back as soon as it was focused.
   test('a focus rule that clears box-shadow on an input keeps the autofill cover', () => {
     const missing = cssFiles(SRC).flatMap((file) => {
-      const text = withoutComments(readFileSync(file, 'utf8'));
       const rel = relative(SRC, file).replaceAll('\\', '/');
-      const clears = [...text.matchAll(/([^{}]*):focus(?:-visible)?\s*\{([^{}]*)\}/g)].filter(
-        (m) => /box-shadow:\s*none/.test(m[2]) && /\binput\b|\.ui-input|textarea/.test(m[1]),
-      );
-      const covered = /:-webkit-autofill:focus(?:-visible)?\s*\{[^}]*box-shadow:[^;}]*inset/.test(
-        text,
-      );
-      return clears.length > 0 && !covered
-        ? [`${rel}: clears box-shadow on focus without an autofill rule`]
-        : [];
+      return missingAutofillCover(readFileSync(file, 'utf8')).map((m) => `${rel}: ${m}`);
     });
     expect(missing).toEqual([]);
+  });
+
+  test('autofill cover: each cleared control needs its own cover, not any autofill rule', () => {
+    const clearTextarea = 'textarea:focus { box-shadow: none; }';
+    const coverInput = 'input:-webkit-autofill:focus { box-shadow: 0 0 0 9rem red inset; }';
+    const coverTextarea = 'textarea:-webkit-autofill:focus { box-shadow: 0 0 0 9rem red inset; }';
+    expect(missingAutofillCover(`${clearTextarea} ${coverInput}`)).toHaveLength(1);
+    expect(missingAutofillCover(`${clearTextarea} ${coverTextarea}`)).toEqual([]);
+    const clearClass = '.ui-input:focus-visible { box-shadow: none; }';
+    const coverClass =
+      '.ui-input:-webkit-autofill:focus-visible { box-shadow: 0 0 0 9rem red inset; }';
+    // A tag-level cover is outranked by the class rule, so it does not count for `.ui-input`.
+    expect(missingAutofillCover(`${clearClass} ${coverInput}`)).toHaveLength(1);
+    expect(missingAutofillCover(`${clearClass} ${coverClass}`)).toEqual([]);
+    expect(missingAutofillCover('.ui-input:focus-visible { box-shadow: none; }')).toHaveLength(1);
   });
 
   // Regressions for the scanner itself: each of these slipped through before.
