@@ -95,7 +95,11 @@ export class TvSwitcher {
 
   constructor() {
     void this.store.refreshTvs();
-    inject(DestroyRef).onDestroy(() => (this.destroyed = true));
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      // A folha fechou com o apelido ainda esperando a digitação parar: ele vai agora.
+      this.prefs.flush();
+    });
 
     // Restaura o foco após a lista de TVs (disponíveis ou ocultas) ser atualizada.
     effect(() => {
@@ -173,9 +177,9 @@ export class TvSwitcher {
   }
 
   protected label(tv: TvSummary): string {
-    // A TV em uso mostra o apelido de agora, o mesmo do topo do controle.
-    if (tv.id === this.currentId() && this.prefs.name()) return this.prefs.name();
-    return tvShortName(tv, this.store.tvs() ?? []);
+    // A regra do topo do controle em todas as linhas: o apelido de agora na TV em uso; nas outras, o guardado delas.
+    const nickname = tv.id === this.currentId() ? this.prefs.name() : this.prefs.nameOf(tv);
+    return nickname || tvShortName(tv, this.store.tvs() ?? []);
   }
 
   /**
@@ -204,6 +208,7 @@ export class TvSwitcher {
     }
     const opening = !this.renaming();
     if (opening) this.draft.set(this.prefs.rawName());
+    else this.prefs.flush();
     this.renaming.set(opening);
     if (opening)
       afterNextRender(
@@ -219,6 +224,7 @@ export class TvSwitcher {
       .querySelector<HTMLElement>('button.ui-row[aria-current="true"]')
       ?.focus();
     this.renaming.set(false);
+    this.prefs.flush();
   }
 
   /** Guarda o apelido (o administrador muda o de todos, a conta convidada só o dela; vazio volta ao nome padrão). */

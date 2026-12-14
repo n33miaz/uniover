@@ -556,6 +556,31 @@ describe('TvSwitcher', () => {
       expect(titles()[1]).toBe('Quarto');
     });
 
+    it('sends the typed nickname when the field or the sheet closes', () => {
+      mount();
+      const flush = vi.spyOn(TestBed.inject(TvPrefs), 'flush');
+      rows()[0].click();
+      fixture.detectChanges();
+      const field = root.querySelector<HTMLInputElement>('#tv-switcher-name')!;
+      typeInto(field, 'Sala');
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      expect(flush).toHaveBeenCalledTimes(1);
+      fixture.destroy();
+      expect(flush).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows the nickname kept on this device on the rows of the other TVs', () => {
+      mount();
+      const prefs = TestBed.inject(TvPrefs);
+      vi.spyOn(prefs, 'nameOf').mockImplementation((tv) =>
+        tv.id === 'amigo' ? 'Quarto novo' : '',
+      );
+      // A renewed list redraws the rows.
+      store.tvs.set([CASA, AMIGO, OFFLINE]);
+      fixture.detectChanges();
+      expect(titles()).toEqual(['Casa', 'Quarto novo']);
+    });
+
     it('reopens the editor with the nickname as typed, trailing space included', () => {
       mount();
       rows()[0].click();
