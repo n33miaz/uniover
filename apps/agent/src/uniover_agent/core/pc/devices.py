@@ -236,6 +236,13 @@ class DeviceApprovals:
         if not self._ask_on_pc:
             self._decide(key, clean_name(device_name), device_id, scope, approved=True)
             return DeviceDecision.APPROVED
+        return self._ask_once(device, key, device_id, device_name, scope)
+
+    def _ask_once(
+        self, device: str, key: str, device_id: str, device_name: str | None, scope: ApprovalScope
+    ) -> DeviceDecision:
+        """Abre a pergunta no PC, uma por aparelho; com ela aberta, o pedido fica pendente."""
+        control = scope is ApprovalScope.CONTROL
         asking = self._asking.get(device)
         if asking is not None or self._now() < self._retry_at.get(key, 0.0):
             if control and (asking is None or asking[0] is scope):
