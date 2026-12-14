@@ -53,7 +53,10 @@ export class TvMenu {
    * configurada vale o "Configurar TV" do mesmo grupo.
    */
   protected readonly canAdd = computed(
-    () => this.session.role() === 'owner' && this.store.status() !== 'unconfigured',
+    () =>
+      this.session.role() === 'owner' &&
+      this.store.status() !== 'unconfigured' &&
+      !(this.store.tvs()?.length === 0 && this.store.status() === 'agent-off'),
   );
   protected readonly canOpenLivre = computed(
     () => !this.isGuest() && tvHasLivre(this.selection.selected()),

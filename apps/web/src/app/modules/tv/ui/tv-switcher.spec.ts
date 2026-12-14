@@ -558,15 +558,18 @@ describe('TvSwitcher', () => {
 
     it('sends the typed nickname when the field or the sheet closes', () => {
       mount();
-      const flush = vi.spyOn(TestBed.inject(TvPrefs), 'flush');
+      const prefs = TestBed.inject(TvPrefs);
+      const flush = vi.spyOn(prefs, 'flush');
       rows()[0].click();
       fixture.detectChanges();
       const field = root.querySelector<HTMLInputElement>('#tv-switcher-name')!;
       typeInto(field, 'Sala');
       field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
       expect(flush).toHaveBeenCalledTimes(1);
+      expect(prefs.rawName()).toBe('Sala');
       fixture.destroy();
       expect(flush).toHaveBeenCalledTimes(2);
+      expect(prefs.rawName()).toBe('Sala');
     });
 
     it('shows the nickname kept on this device on the rows of the other TVs', () => {
