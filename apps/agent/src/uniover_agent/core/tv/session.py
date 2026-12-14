@@ -72,8 +72,9 @@ DEFAULT_RETRY_STEPS: Final = (5.0, 10.0, 20.0, 40.0, 60.0)
 DEFAULT_JITTER: Final = 0.2
 # Quem está esperando a TV (uma tecla) pode furar a espera, mas não antes deste mínimo.
 COMMAND_RETRY_FLOOR_SECONDS: Final = 5.0
-# Tecla cujo envio caiu já dentro do pedido (a TV pode tê-la recebido): não é reenviada.
-KEY_RETRY_UNCERTAIN: Final = False
+# Tecla cujo envio caiu já dentro do pedido (a TV pode tê-la recebido): reenviada, salvo quando o
+# driver pede o contrário (`retry_uncertain_keys=False`, o Roku).
+KEY_RETRY_UNCERTAIN: Final = True
 OFFLINE_SUMMARY_SECONDS: Final = 600.0
 # Depois do pacote de Wake-on-LAN, quanto esperar a TV atender e de quanto em quanto tempo olhar.
 WAKE_ON_LAN_WAIT_SECONDS: Final = 25.0
@@ -192,7 +193,9 @@ class TvSessionManager:
         disconnect_timeout_seconds: float = DEFAULT_DISCONNECT_TIMEOUT_SECONDS,
         certificate_refusals_needed: int = DEFAULT_CERTIFICATE_REFUSALS_NEEDED,
         certificate_refusal_gap_seconds: float = DEFAULT_CERTIFICATE_REFUSAL_GAP_SECONDS,
+        retry_uncertain_keys: bool = KEY_RETRY_UNCERTAIN,
     ) -> None:
+        self._retry_uncertain_keys = retry_uncertain_keys
         self._clock = clock
         self._remote = remote
         self._hibernate_seconds = hibernate_seconds
@@ -494,14 +497,17 @@ class TvSessionManager:
         direction: str = "SHORT",
         *,
         validate: Callable[[], None] | None = None,
-        retry_uncertain: bool = KEY_RETRY_UNCERTAIN,
+        retry_uncertain: bool | None = None,
     ) -> bool:
         """Envia a tecla. `False` só para um `POWER` ignorado por repetir o anterior (ver
         `_send_power`): nada foi enviado, de propósito.
 
-        `retry_uncertain=False` (padrão): se a queda foi já dentro do envio (`TvSendUncertain`), a
-        tecla não é repetida e a incerteza sobe (`may_have_sent`). Um toque é uma tecla só: a
-        resposta perdida de um `MUTE` ou `CHANNEL_UP` que já chegou não pode virar dois toques."""
+        `retry_uncertain=False`: se a queda foi já dentro do envio (`TvSendUncertain`), a tecla não
+        é repetida e a incerteza sobe (`may_have_sent`): quem chama decide, porque a repetição de
+        um `DEL` que já chegou apagaria um caractere a mais. Sem o argumento vale o padrão da
+        sessão (`retry_uncertain_keys`): o Roku a desliga, pois um toque é uma tecla só."""
+        if retry_uncertain is None:
+            retry_uncertain = self._retry_uncertain_keys
         if key == POWER_KEY and direction == "SHORT":
             sent = await self._send_power()
             if sent:
@@ -523,7 +529,7 @@ class TvSessionManager:
         return True
 
     async def send_edit_key(
-        self, key: str, *, validate: Callable[[], None], retry_uncertain: bool = KEY_RETRY_UNCERTAIN
+        self, key: str, *, validate: Callable[[], None], retry_uncertain: bool = True
     ) -> None:
         """Entrega uma tecla de edição com a checagem de validade no próprio transporte."""
         await self._run(

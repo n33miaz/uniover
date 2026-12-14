@@ -658,6 +658,8 @@ def build_roku_tv(
         liveness=build_liveness("roku", host),
         warm_timeout_seconds=settings.tv_session_warm_timeout_seconds,
         disconnect_timeout_seconds=settings.tv_session_disconnect_timeout_seconds,
+        # Um toque é uma tecla só: a resposta perdida de um `MUTE` que chegou não vira dois toques.
+        retry_uncertain_keys=False,
     )
     timings = KeyTimings(version=agent_version(), driver="roku")
     loop_progress = LoopProgress()

@@ -1,18 +1,20 @@
 """Roku channel and volume keys: what reaches the ECP depends on what the device says it can do."""
 
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
 import httpx
 import pytest
 
-from uniover_agent.adapters.fakes import FakeClock, FakeTransport
+from uniover_agent.adapters.fakes import FakeClock, FakeTransport, FakeTvRemote
 from uniover_agent.adapters.tv_roku import RokuDriver
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.tv import TvSetup, build_tv
 from uniover_agent.config import CONFIG_FILE_ENV, Settings
 from uniover_agent.core import EnvelopeFactory, EnvelopeGate
-from uniover_agent.core.tv.session import TvSessionError
+from uniover_agent.core.tv.session import TvSessionError, TvSessionManager
+from uniover_agent.ports import TvSendUncertain
 
 from .support import AGENT_ID
 
@@ -172,3 +174,35 @@ async def test_the_installed_config_refuses_volume_without_cec_by_default(
         await setup.manager.send_key("VOLUME_UP")
     assert caught.value.code == "unsupported"
     assert ecp.posts == []
+
+
+class LosesTheFirstAnswer(FakeTvRemote):
+    """The first key reaches the TV but its answer is lost; the next send works."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.attempts = 0
+
+    async def send_key(
+        self, key: str, direction: str = "SHORT", *, before_send: Callable[[], None] | None = None
+    ) -> None:
+        self.attempts += 1
+        if self.attempts == 1:
+            raise TvSendUncertain("answer lost")
+        await super().send_key(key, direction, before_send=before_send)
+
+
+async def test_other_tvs_still_repeat_a_key_whose_answer_was_lost() -> None:
+    remote = LosesTheFirstAnswer()
+    manager = TvSessionManager(FakeClock(), remote)
+    assert await manager.send_key("MUTE")
+    assert remote.attempts == 2
+
+
+async def test_a_session_asked_not_to_repeat_keys_sends_one() -> None:
+    remote = LosesTheFirstAnswer()
+    manager = TvSessionManager(FakeClock(), remote, retry_uncertain_keys=False)
+    with pytest.raises(TvSessionError) as caught:
+        await manager.send_key("MUTE")
+    assert caught.value.may_have_sent
+    assert remote.attempts == 1

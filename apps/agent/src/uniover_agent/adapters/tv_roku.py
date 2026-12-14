@@ -315,6 +315,11 @@ class RokuDriver:
     def _reaches_volume(self) -> bool:
         """Só um "não" explícito do Roku que não é TV recusa, e nenhum campo de volume diz "sim":
         campo ausente segue como antes."""
+        # is_tv  cec_volume  audio_volume -> recusa
+        # False  False       False/ausente -> sim (nenhum "sim")
+        # False  ausente     ausente       -> não (ausente não é "não")
+        # False  False       True          -> não (o aparelho tem volume)
+        # True/ausente  qualquer           -> não
         reach = self.tv_reach
         answers = {reach.get("cec_volume"), reach.get("audio_volume")}
         no_volume = reach.get("is_tv") is False and False in answers and True not in answers
