@@ -515,3 +515,22 @@ async def test_losing_the_api_without_a_control_channel_releases_the_held_stop(
 
     lab.service.api_disconnected()
     assert keeper.released == [viewing_of(screens[0]).id]
+
+
+async def test_a_renewal_already_stopped_does_not_open_the_touch_controls(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    first = viewing_of(screens[0])
+    live = lab.service._current
+    assert live is not None
+    assert lab.service._screen_open_for(live)
+
+    keeper.asked.add(first.id)
+    await lab.service.close("tela-1")
+    await settle()
+    await screen_offer(lab, "tela-2")
+
+    # A renovação só entrega `stopped`: não há quadro, logo o toque não pode valer.
+    assert not lab.service._screen_open_for(live)

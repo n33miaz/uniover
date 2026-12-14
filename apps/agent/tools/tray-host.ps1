@@ -351,6 +351,7 @@ $icon.add_MouseClick({ param($sender, $eventArgs)
 $lastState = ''
 $script:stateCode = ''
 $script:viewing = ''
+$script:revision = ''
 $script:menuViewing = ''
 $script:lastError = ''
 $lastTheme = ''
@@ -383,6 +384,7 @@ $timer.add_Tick({
             $hintLabel.AccessibleName = $hintLines -join ' '
             $hintLabel.Available = ($hintLines.Count -gt 0)
             $script:viewing = [string]$view.viewing
+            $script:revision = [string]$view.rev
             # Menu ja aberto quando a visualizacao comecou: o item que surge agora vale para ela.
             if (-not $script:menuViewing) { $script:menuViewing = $script:viewing }
             if ($null -ne $script:stopItem) { $script:stopItem.Available = [bool]$script:viewing }
@@ -414,7 +416,7 @@ $timer.add_Tick({
         }
         if ($raw -ne $script:lastState) { return }
         # A thread da interface confirma somente enquanto o Windows reconhece o icone e o estado lido.
-        [Console]::Out.WriteLine('APPLIED ' + $script:viewing)
+        [Console]::Out.WriteLine('APPLIED ' + $script:viewing + ' ' + $script:revision)
         [Console]::Out.Flush()
         $script:lastError = ''
     } catch {

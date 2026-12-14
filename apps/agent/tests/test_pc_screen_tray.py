@@ -277,6 +277,9 @@ async def test_cancelling_ack_wait_keeps_its_handle_open_until_the_worker_finish
         def __exit__(self, *_args: object) -> None:
             pass
 
+        def __setitem__(self, _key: object, _value: bytes) -> None:
+            pass
+
         def seek(self, _position: int) -> None:
             pass
 
@@ -565,6 +568,24 @@ async def test_the_device_name_belongs_only_to_its_viewing() -> None:
         assert pc_screen_presence.viewing_device_name("c" * 32) == "Celular da sala"
         assert pc_screen_presence.viewing_device_name("d" * 32) is None
     assert pc_screen_presence.viewing_device_name("c" * 32) is None
+
+
+@windows_only
+@pytest.mark.usefixtures("live_tray")
+async def test_a_renewal_without_a_name_clears_the_name_a_reader_still_holds() -> None:
+    viewing = "f" * 32
+    async with screen_indicator(viewing, device_name="Celular da sala"):
+        # Um leitor com o mapeamento aberto o mantém vivo entre as duas sessões.
+        held = mmap.mmap(
+            -1,
+            pc_screen_presence._NAME_BYTES,
+            tagname=f"{pc_screen_presence._namespace()}.Viewer.{viewing}",
+        )
+    try:
+        async with screen_indicator(viewing, device_name=None):
+            assert pc_screen_presence.viewing_device_name(viewing) is None
+    finally:
+        held.close()
 
 
 @windows_only
