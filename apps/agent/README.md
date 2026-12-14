@@ -73,6 +73,7 @@ Variáveis de ambiente (vencem o arquivo):
 | `UNIOVER_TV_SAMSUNG_APPS` | IDs Tizen extras a procurar, separados por vírgula (no máximo 32); a TV só publica os instalados |
 | `UNIOVER_TV_SAMSUNG_MAINTENANCE_IDLE_SECONDS` | ociosidade antes da manutenção automática da Samsung (padrão 900, de 60 a 3600) |
 | `UNIOVER_TV_HIBERNATE_SECONDS` | segundos sem comando até a sessão com a TV hibernar (padrão `300`) |
+| `UNIOVER_TV_ROKU_REFUSE_VOLUME_WITHOUT_CEC` | Roku que informa não controlar o volume da TV por CEC recusa as teclas de volume (padrão `true`; `0` as deixa passar) |
 | `UNIOVER_TV_POWER_OFF_READ_TIMEOUT_SECONDS` | quanto o desligar com leitura espera a TV informar se está ligada, antes de apertar `POWER` (padrão `2`) |
 | `UNIOVER_TV_POWER_OFF_CONFIRMATION_TIMEOUT_SECONDS` | quanto espera a confirmação depois da tecla (padrão `5`); sem ela o resultado é `uncertain` e a tecla não é repetida |
 | `UNIOVER_ADB_PATH` | caminho do `adb` (padrão: procura no `PATH`, em `<instalação>\tools\platform-tools`, no Android SDK e no pacote do winget; sem nenhum, o agente o baixa sozinho, ver "Ferramentas do Android"); habilita lista de apps, abrir app por pacote e digitação pelo ADB |

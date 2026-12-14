@@ -140,7 +140,7 @@ def roku_setup(monkeypatch: pytest.MonkeyPatch, ecp: Ecp) -> TvSetup:
     return setup
 
 
-@pytest.mark.parametrize("key", ["CHANNEL_UP", "VOLUME_UP", "MUTE"])
+@pytest.mark.parametrize("key", ["CHANNEL_UP", "VOLUME_UP", "MUTE", "POWER"])
 async def test_one_tap_never_sends_the_key_twice_when_the_answer_is_lost(
     monkeypatch: pytest.MonkeyPatch, key: str
 ) -> None:

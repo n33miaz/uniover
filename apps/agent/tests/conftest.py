@@ -297,6 +297,7 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         "TV_NAME",
         "TV_HIBERNATE_SECONDS",
         "TV_ADB_PORT",
+        "TV_ROKU_REFUSE_VOLUME_WITHOUT_CEC",
         "ADB_TIMEOUT_SECONDS",
         "ADB_PULL_TIMEOUT_SECONDS",
         "ICONS_DIR",
