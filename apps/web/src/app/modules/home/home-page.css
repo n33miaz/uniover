@@ -48,14 +48,11 @@
   place-items: center;
   width: var(--tap);
   height: var(--tap);
-  /* O alvo de toque tem 44 px, mas o desenho encosta na borda do conteúdo, alinhado aos cartões abaixo. */
-  margin-inline-start: calc((21px - var(--tap)) / 2);
+  /* O alvo de toque tem 44 px, mas o desenho (24 px, o `BRAND_HEADER_ICON_SIZE` que `app-brand-gear` dá à engrenagem,
+     igual ao ícone do UniOver do outro lado) encosta na borda do conteúdo, alinhado aos cartões abaixo. */
+  margin-inline-start: calc((24px - var(--tap)) / 2);
   border-radius: 50%;
   color: var(--a-ink2);
-}
-
-.hero-settings app-home-glyph {
-  --glyph-size: 21px;
 }
 
 /* O ícone do UniOver informa o estado (o mesmo selo da bandeja do PC). Só a conexão em andamento pulsa de leve, para

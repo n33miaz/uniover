@@ -58,6 +58,11 @@ async function expectMark(page: Page) {
   });
   expect(shape.width).toBe(24);
   expect(shape.height).toBe(24);
+  // A engrenagem do outro lado tem o mesmo tamanho, para as duas ficarem alinhadas ao título.
+  const gear = await page
+    .locator('.hero-settings app-home-glyph')
+    .evaluate((glyph) => glyph.getBoundingClientRect().toJSON() as { width: number; height: number });
+  expect({ width: gear.width, height: gear.height }).toEqual({ width: 24, height: 24 });
 }
 const stateReads = () =>
   tv.requests.filter((request) => request.method === 'GET' && request.path === '/state').length;
