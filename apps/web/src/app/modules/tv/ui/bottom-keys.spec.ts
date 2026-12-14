@@ -5,6 +5,7 @@ import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { BottomKeys, TV_KEY_ICONS, TV_VOLUME_DASHES, TvKeyIcons } from './bottom-keys';
+import { TvIcon } from './tv-icon';
 
 describe('BottomKeys', () => {
   let store: FakeTvStore;
@@ -167,6 +168,18 @@ describe('BottomKeys key look', () => {
     expect(icon('Voltar').querySelector('path.inner')).not.toBeNull();
     expect(icon('Voltar').classList).toContain('wiggle');
     expect(icon('Configurações da TV').querySelector('path.inner')).not.toBeNull();
+    // The gear drawn is gear-2 itself, not the default gear (both have an inner path).
+    const drawn = (name: 'gear' | 'gear-2') => {
+      const own = TestBed.createComponent(TvIcon);
+      own.componentRef.setInput('name', name);
+      own.detectChanges();
+      return (own.nativeElement as HTMLElement)
+        .querySelector('path:not(.inner)')!
+        .getAttribute('d');
+    };
+    const gear = icon('Configurações da TV').querySelector('path:not(.inner)')!.getAttribute('d');
+    expect(gear).toBe(drawn('gear-2'));
+    expect(gear).not.toBe(drawn('gear'));
   });
 
   it('fills the speaker inside the mute key while mute is on', async () => {
@@ -236,6 +249,20 @@ describe('BottomKeys keyboard key', () => {
     fixture.detectChanges();
     expect(asked).toEqual([keyboard]);
     // The panel did not open (no input from the page): no highlight left behind.
+    expect(keyboard.classList).not.toContain('open');
+  });
+
+  it('puts out the press light as soon as the panel closes, even inside the light hold', () => {
+    const { fixture, keyboard } = setup();
+    keyboard.click();
+    fixture.componentRef.setInput('keyboardOpen', true);
+    fixture.detectChanges();
+    expect(keyboard.classList).toContain('lit');
+
+    // Closed right away: the hold after the tap (1.6 s) has not run out yet.
+    fixture.componentRef.setInput('keyboardOpen', false);
+    fixture.detectChanges();
+    expect(keyboard.classList).not.toContain('lit');
     expect(keyboard.classList).not.toContain('open');
   });
 });

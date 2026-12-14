@@ -334,6 +334,12 @@ describe('ControlPage', () => {
       expect(level().getAttribute('aria-label')).toBe('Volume sem leitura');
       expect(level().querySelector('.unread')).not.toBeNull();
 
+      store.volumeNudge.set(-2);
+      render();
+      expect(level().textContent).not.toContain('−2');
+      expect(level().getAttribute('aria-label')).toBe('Volume sem leitura');
+      expect(level().querySelector('.unread')?.textContent).toMatch(/^–+$/);
+
       store.state.set({ ...HOT, volume: 30 });
       render();
       expect(level().textContent).toContain('30');

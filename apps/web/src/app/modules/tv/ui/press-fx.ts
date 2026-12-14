@@ -1,4 +1,13 @@
-import { DestroyRef, Directive, ElementRef, InjectionToken, effect, inject, input, signal } from '@angular/core';
+import {
+  DestroyRef,
+  Directive,
+  ElementRef,
+  InjectionToken,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 
 /**
  * O tipo de animação do ícone ao toque (as regras ficam em `styles.css`, seção "Animação de toque das teclas"). Um ícone
@@ -104,6 +113,12 @@ export class PressFx {
   protected lightUp(): void {
     clearTimeout(this.timer);
     this.lit.set(true);
+  }
+
+  /** Apaga a luz do toque na hora, sem esperar o `holdMs` (o painel que a tecla abriu já fechou). */
+  unlight(): void {
+    clearTimeout(this.timer);
+    this.lit.set(false);
   }
 
   /** O toque acabou (clique, ou o dedo saiu para virar a página): a cor fica `holdMs` e então esmaece. */
