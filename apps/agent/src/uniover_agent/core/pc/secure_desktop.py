@@ -22,7 +22,7 @@ import struct
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal, Protocol
+from typing import Any, Final, Literal, Protocol, get_args
 
 PROTOCOL_VERSION: Final = 1
 SECRET_BYTES: Final = 32
@@ -43,6 +43,7 @@ MOUSE_FLAGS_ALL: Final = MOUSE_FLAGS | 0x0100 | 0x0800 | 0x1000 | 0x2000 | 0x400
 KEYBOARD_FLAGS: Final = 0x0001 | 0x0002 | 0x0004 | 0x0008
 
 Op = Literal["hello", "state", "input", "capture"]
+OPS: Final = frozenset(get_args(Op))
 ERROR_PROTOCOL: Final = "protocol"
 ERROR_AUTH: Final = "auth"
 ERROR_VERSION: Final = "version"
@@ -203,6 +204,9 @@ def capture_message(bbox: tuple[int, int, int, int]) -> dict[str, Any]:
 
 def parse_request(header: Mapping[str, Any]) -> Request:
     op = header.get("op")
+    # Antes de qualquer ramo: um ramo novo fora de `Op` não chega a ser despachado.
+    if not isinstance(op, str) or op not in OPS:
+        raise ProtocolError("operação desconhecida")
     if op == "hello":
         version = _int(header.get("v"), 0, 0xFFFF)
         secret = header.get("secret")
