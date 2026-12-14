@@ -66,7 +66,8 @@ async function stageAndRing(page: Page) {
     const nudge = parseFloat(
       getComputedStyle(document.querySelector('.remote')!).getPropertyValue('--ring-nudge'),
     );
-    return { stage, ring, nudge };
+    const edges = (r: DOMRect) => ({ top: r.top, bottom: r.bottom, height: r.height });
+    return { stage: edges(stage), ring: edges(ring), nudge };
   });
 }
 
@@ -77,14 +78,19 @@ async function sizeWithOldRule(page: Page): Promise<number> {
     sheet.replaceSync('.panel { --tv-ring: min(100cqi - 4px, 100cqb, 480px) !important; }');
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   });
-  return page.locator('app-directional-ring .ring').evaluate((el) => el.getBoundingClientRect().width);
+  return page
+    .locator('app-directional-ring .ring')
+    .evaluate((el) => el.getBoundingClientRect().width);
 }
 
 test.describe('o anel do controle', () => {
   test('não muda de tamanho para ficar no meio', async ({ page }) => {
     await openTv(page);
     const current = (await gaps(page)).ring;
-    expect(current, 'o diâmetro de antes da centralização').toBeCloseTo(await sizeWithOldRule(page), 0);
+    expect(current, 'o diâmetro de antes da centralização').toBeCloseTo(
+      await sizeWithOldRule(page),
+      0,
+    );
   });
 
   test('com folga no palco tem o mesmo espaço acima e abaixo; sem folga, fica inteiro no palco', async ({
@@ -112,7 +118,9 @@ test.describe('o anel do controle', () => {
     await openTv(page);
     const { stage, ring, nudge } = await stageAndRing(page);
     expect(nudge).toBe(0);
-    expect(Math.abs(ring.top - stage.top - (stage.bottom - ring.bottom))).toBeLessThanOrEqual(TOLERANCE);
+    expect(Math.abs(ring.top - stage.top - (stage.bottom - ring.bottom))).toBeLessThanOrEqual(
+      TOLERANCE,
+    );
   });
 
   test('no tablet o anel para em 360 px e fica no meio do vazio', async ({ page }) => {
@@ -120,9 +128,10 @@ test.describe('o anel do controle', () => {
     await openTv(page);
     const { above, below, ring } = await gaps(page);
     expect(ring).toBeLessThanOrEqual(360.5);
-    expect(Math.abs(above - below), `acima ${above.toFixed(1)}, abaixo ${below.toFixed(1)}`).toBeLessThanOrEqual(
-      TOLERANCE,
-    );
+    expect(
+      Math.abs(above - below),
+      `acima ${above.toFixed(1)}, abaixo ${below.toFixed(1)}`,
+    ).toBeLessThanOrEqual(TOLERANCE);
   });
 });
 
@@ -164,7 +173,9 @@ test.describe('o anel e o ponto de estado sem o realce azul do navegador', () =>
   ] as const;
 
   for (const [name, selector] of targets) {
-    test(`${name}: toque e toque longo sem realce; foco do teclado na cor da paleta`, async ({ page }) => {
+    test(`${name}: toque e toque longo sem realce; foco do teclado na cor da paleta`, async ({
+      page,
+    }) => {
       await openTv(page);
       const target = page.locator(selector);
 
@@ -174,7 +185,8 @@ test.describe('o anel e o ponto de estado sem o realce azul do navegador', () =>
       await target.tap({ position: spot });
       let seen = await look(page, selector);
       expect(seen.outlines, 'o toque não desenha contorno').toEqual([]);
-      if (seen.tapHighlightKnown) expect(seen.tapHighlight).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+      if (seen.tapHighlightKnown)
+        expect(seen.tapHighlight).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
       // O painel do ponto fecha com outro toque (o Esc é teclado e mostra o foco de propósito).
       if (name === 'o ponto de estado') await target.tap({ position: spot });
 
@@ -196,7 +208,8 @@ test.describe('o anel e o ponto de estado sem o realce azul do navegador', () =>
       seen = await look(page, selector);
       expect(seen.focused).toBe(true);
       expect(seen.outlines.length, 'o foco do teclado aparece').toBeGreaterThan(0);
-      for (const color of seen.outlines) expect(color, 'o contorno é a cor da paleta').toBe(seen.accent);
+      for (const color of seen.outlines)
+        expect(color, 'o contorno é a cor da paleta').toBe(seen.accent);
     });
   }
 });

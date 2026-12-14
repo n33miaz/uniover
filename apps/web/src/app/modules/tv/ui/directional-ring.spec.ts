@@ -52,13 +52,20 @@ describe('DirectionalRing', () => {
   });
 
   it.each([
-    [20, '40deg'],
-    [-5, '40deg'],
+    [20, '45deg'],
+    [-5, '45deg'],
     [400, '360deg'],
   ])('keeps a %s degree tail inside the soft gradient stops (%s)', (tail, expected) => {
     fixture.componentRef.setInput('glowTailDeg', tail);
     fixture.detectChanges();
     expect(root.style.getPropertyValue('--ring-glow-tail')).toBe(expected);
+  });
+
+  it('keeps the transparent gradient stop strictly before the fixed 320deg color stop', () => {
+    fixture.componentRef.setInput('glowTailDeg', 0);
+    fixture.detectChanges();
+    const tail = parseFloat(root.style.getPropertyValue('--ring-glow-tail'));
+    expect(360 - tail).toBeLessThan(320);
   });
 
   it('spins the border highlight on entering and again on a TV switch', async () => {
