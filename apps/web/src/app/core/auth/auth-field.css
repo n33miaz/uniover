@@ -33,6 +33,12 @@ label {
   box-shadow: none;
 }
 
+/* Campo preenchido pelo navegador: a sombra interna cobre o fundo azul do Chrome; sem esta regra o `box-shadow: none`
+   acima (mais específico que a global de styles.css) devolveria o azul no foco. */
+.ui-input:-webkit-autofill:focus-visible {
+  box-shadow: 0 0 0 100rem var(--a-surface-2) inset;
+}
+
 .ui-input[aria-invalid='true']:focus-visible {
   outline-color: var(--a-bad);
 }
