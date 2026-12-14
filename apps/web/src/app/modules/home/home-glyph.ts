@@ -1,4 +1,5 @@
 import { Component, computed, input } from '@angular/core';
+import { brandGearPath } from '../../core/brand/brand-state';
 import { ModuleIconName } from '../../core/modules/module-registry';
 
 /**
@@ -140,7 +141,10 @@ const GLYPHS = {
     box: '0 0 24 24',
     layers: [
       ['fill', 'M2 5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5z'],
-      ['line', 'M2 5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5z M10 8.5l6 4.5-6 4.5V8.5z'],
+      [
+        'line',
+        'M2 5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5z M10 8.5l6 4.5-6 4.5V8.5z',
+      ],
       ['solid', 'M10 8.5l6 4.5-6 4.5V8.5z'],
     ],
   },
@@ -175,10 +179,8 @@ const GLYPHS = {
   gear: {
     box: '0 0 24 24',
     layers: [
-      [
-        'line',
-        'M12 3.5l1 .2.8 2.1a6.7 6.7 0 0 1 1.6.9l2.1-.8 1.5 1.5-.8 2.1c.4.5.7 1 .9 1.6l2.1.8v2.1l-2.1.8a6.7 6.7 0 0 1-.9 1.6l.8 2.1-1.5 1.5-2.1-.8a6.7 6.7 0 0 1-1.6.9l-.8 2.1h-2.1l-.8-2.1a6.7 6.7 0 0 1-1.6-.9l-2.1.8-1.5-1.5.8-2.1a6.7 6.7 0 0 1-.9-1.6l-2.1-.8v-2.1l2.1-.8a6.7 6.7 0 0 1 .9-1.6l-.8-2.1 1.5-1.5 2.1.8a6.7 6.7 0 0 1 1.6-.9l.8-2.1z M12 13m-2.7 0a2.7 2.7 0 1 0 5.4 0a2.7 2.7 0 1 0-5.4 0',
-      ],
+      // Gerada por uma regra só (dentes iguais e simétricos): `brandGearPath` em `core/brand/brand-state.ts`.
+      ['line', brandGearPath()],
     ],
   },
   pencil: {

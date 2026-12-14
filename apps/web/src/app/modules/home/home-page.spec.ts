@@ -210,7 +210,14 @@ describe('HomePage', () => {
     showSoon(['health']);
     const { el } = await render();
     // Sem PC conectado, o cartão "Conectar o PC" aparece no topo.
-    expect(titles(el)).toEqual(['Conectar o PC', 'Treino', 'TV', 'Compras', 'Vídeos', 'Saúde e Eventos']);
+    expect(titles(el)).toEqual([
+      'Conectar o PC',
+      'Treino',
+      'TV',
+      'Compras',
+      'Vídeos',
+      'Saúde e Eventos',
+    ]);
   });
 
   it('never lets the edit sheet show or switch on a "em breve" module the admin did not release', async () => {

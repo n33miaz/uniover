@@ -58,35 +58,15 @@
   --glyph-size: 21px;
 }
 
-/* O ponto informa o estado sem competir com a marca. Só a conexão em andamento ganha um halo leve, para não parecer um
-   alerta nem disputar atenção com a saudação. */
-.agent-status {
-  --tone: var(--a-ink3);
-  position: relative;
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--tone);
-}
-
-.agent-status.ok {
-  --tone: var(--a-ok);
-}
-
-.agent-status.warn {
-  --tone: var(--a-warn);
-}
-
+/* O ícone do UniOver informa o estado (o mesmo selo da bandeja do PC). Só a conexão em andamento pulsa de leve, para
+   não parecer um alerta nem disputar atenção com a saudação. */
 .agent-status.connecting {
-  --tone: var(--a-accent);
   animation: agent-connect 1.8s ease-in-out infinite;
 }
 
 @keyframes agent-connect {
   50% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--tone) 22%, transparent);
-    opacity: 0.72;
+    opacity: 0.55;
   }
 }
 

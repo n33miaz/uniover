@@ -1,6 +1,11 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { BRAND_STATE_COLORS, BrandState, brandStateOfTone } from '../../core/brand/brand-state';
+import {
+  BRAND_CUTOUT,
+  BRAND_STATE_COLORS,
+  BrandState,
+  brandStateOfTone,
+} from '../../core/brand/brand-state';
 import { BrandStateMark } from './brand-state-mark';
 
 @Component({
@@ -44,6 +49,37 @@ describe('BrandStateMark', () => {
     // Duas setas: um arco e uma ponta cada.
     expect(marks()[0].querySelectorAll('.spin path').length).toBe(4);
     expect(marks()[0].getAttribute('data-state')).toBe('updating');
+  });
+
+  it('draws each arrow as a stroked arc plus a filled head, never a filled wedge', () => {
+    const { fixture, marks } = setup();
+    fixture.componentInstance.state.set('updating');
+    fixture.detectChanges();
+    const arcs = marks()[0].querySelectorAll('.spin .arc');
+    const heads = marks()[0].querySelectorAll('.spin .head');
+    expect(arcs.length).toBe(2);
+    expect(heads.length).toBe(2);
+    for (const arc of Array.from(arcs)) {
+      expect(arc.getAttribute('fill')).toBe('none');
+      expect(arc.getAttribute('stroke')).toBe(BRAND_STATE_COLORS.updating);
+      expect(arc.getAttribute('stroke-linecap')).toBe('round');
+    }
+    for (const head of Array.from(heads)) {
+      expect(head.getAttribute('fill')).toBe(BRAND_STATE_COLORS.updating);
+    }
+  });
+
+  it('puts the cutout in the lower-right corner and runs it past the edge', () => {
+    expect(BRAND_CUTOUT.x + BRAND_CUTOUT.radius).toBeGreaterThan(512);
+    expect(BRAND_CUTOUT.y + BRAND_CUTOUT.radius).toBeGreaterThan(512);
+    expect(BRAND_CUTOUT.x).toBeGreaterThan(256);
+    expect(BRAND_CUTOUT.y).toBeGreaterThan(256);
+  });
+
+  it('has no accessible name attributes when no label is given', () => {
+    const { marks } = setup();
+    expect(marks()[1].hasAttribute('aria-label')).toBe(false);
+    expect(marks()[1].hasAttribute('title')).toBe(false);
   });
 
   it('names itself for screen readers', () => {

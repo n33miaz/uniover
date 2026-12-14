@@ -12,7 +12,7 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
 
 /**
  * O ícone oficial do UniOver com o estado do agente: o mesmo selo da bandeja do PC (verde, vermelho e, atualizando, o
- * recorte com as duas setas girando; o recorte abre e fecha suave). Tem o tamanho de `--brand-icon-size` (24 px) e a
+ * recorte no canto inferior direito, aberto até a borda, com as duas setas girando; o recorte abre e fecha suave). Tem o tamanho de `--brand-icon-size` (24 px) e a
  * altura da linha do título quando posto numa grade com `align-items: center`.
  */
 @Component({
@@ -20,8 +20,8 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     role: 'img',
-    '[attr.aria-label]': 'label()',
-    '[attr.title]': 'label()',
+    '[attr.aria-label]': 'label() || null',
+    '[attr.title]': 'label() || null',
     '[attr.data-state]': 'state()',
     '[style.--brand-fade-ms]': 'motion.fadeMs + "ms"',
     '[style.--brand-spin-ms]': 'motion.spinMs + "ms"',
@@ -43,13 +43,21 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
     </svg>
     <svg class="arrows" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
       <g class="spin">
-        @for (path of arrows; track path) {
+        @for (arrow of arrows; track arrow.arc) {
           <path
-            [attr.d]="path"
-            [attr.fill]="color()"
+            class="arc"
+            [attr.d]="arrow.arc"
+            fill="none"
             [attr.stroke]="color()"
             [attr.stroke-width]="cutout.arrowStroke"
             stroke-linecap="round"
+          />
+          <path
+            class="head"
+            [attr.d]="arrow.head"
+            [attr.fill]="color()"
+            [attr.stroke]="color()"
+            [attr.stroke-width]="cutout.arrowHeadStroke"
             stroke-linejoin="round"
           />
         }
@@ -109,12 +117,13 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
       :host {
         transition: --brand-open var(--brand-fade-ms, 320ms) var(--ease-out, ease-out);
       }
+      /* As duas setas são iguais: meia volta basta, devagar no começo, rápida no meio e devagar no fim. */
       :host(.open) .spin {
-        animation: brand-spin var(--brand-spin-ms, 960ms) linear infinite;
+        animation: brand-spin var(--brand-spin-ms, 1400ms) ease-in-out infinite;
       }
       @keyframes brand-spin {
         to {
-          transform: rotate(360deg);
+          transform: rotate(180deg);
         }
       }
     }
