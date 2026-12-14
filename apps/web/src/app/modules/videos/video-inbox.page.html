@@ -212,8 +212,7 @@
               <select
                 #decision
                 class="add-input"
-                aria-label="Decisão do item"
-                i18n-aria-label
+                [attr.aria-label]="getDecisionAriaLabel(item.canonical_url)"
                 (change)="decideFromSelect(item.id, decision)"
               >
                 @for (option of decisions; track option) {
@@ -227,6 +226,7 @@
                   type="button"
                   class="btn-action"
                   [attr.aria-pressed]="item.use[key]"
+                  [attr.aria-label]="getUseAriaLabel(useOptions[key], item.canonical_url)"
                   (click)="toggleUse(item.id, key)"
                 >
                   {{ useOptions[key] }}
@@ -235,8 +235,7 @@
               <input
                 #clips
                 class="add-input"
-                aria-label="Trechos em segundos"
-                i18n-aria-label
+                [attr.aria-label]="getClipsAriaLabel(item.canonical_url)"
                 placeholder="Trechos (s), ex. 0-12.5"
                 i18n-placeholder
                 [value]="formatClips(item.clips)"

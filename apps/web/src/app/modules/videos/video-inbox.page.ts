@@ -241,7 +241,11 @@ export class VideoInboxPage implements OnInit {
       if (this.activeAccountId() !== accountId) return;
       if (item) {
         this.inputUrl.set('');
-        this.showFeedback($localize`:@@videos.inbox.feedback.saved:Link salvo com sucesso!`);
+        this.showFeedback(
+          item.triage === 'trash'
+            ? $localize`:@@videos.inbox.feedback.discarded:Este link já foi descartado antes. Veja os descartados no filtro.`
+            : $localize`:@@videos.inbox.feedback.saved:Link salvo com sucesso!`,
+        );
         await this.loadItems();
       } else {
         this.showFeedback(
@@ -387,14 +391,24 @@ export class VideoInboxPage implements OnInit {
         ? ''
         : $localize`:@@videos.inbox.triage.invalid-clips:Informe intervalos em segundos, por exemplo 0-12.5, 20-30.`,
     );
-    if (clips) void this.saveTriage(id, () => ({ clips }));
-    else input.reportValidity();
+    if (!clips) {
+      input.reportValidity();
+      return;
+    }
+    void this.saveTriage(id, () => ({ clips })).then(() => {
+      const stored = this.items().find((item) => item.id === id);
+      if (stored) input.value = formatClips(stored.clips);
+    });
   }
 
   protected copyDecisions(input: HTMLTextAreaElement): void {
     input.value = formatTriageText(this.items());
     input.select();
-    void navigator.clipboard?.writeText(input.value).catch(() => undefined);
+    navigator.clipboard?.writeText(input.value).catch(() => {
+      this.showFeedback(
+        $localize`:@@videos.inbox.triage.copy-error:Não foi possível copiar as decisões.`,
+      );
+    });
   }
 
   protected async restoreDecisions(text: string): Promise<void> {
@@ -534,6 +548,18 @@ export class VideoInboxPage implements OnInit {
 
   protected getItemsCountLabel(count: number): string {
     return $localize`:@@videos.inbox.items-count:${count} itens na caixa`;
+  }
+
+  protected getDecisionAriaLabel(url: string): string {
+    return $localize`:@@videos.inbox.triage.decision-aria:Decisão do item ${url}:url:`;
+  }
+
+  protected getUseAriaLabel(use: string, url: string): string {
+    return $localize`:@@videos.inbox.triage.use-aria:${use}:use: de ${url}:url:`;
+  }
+
+  protected getClipsAriaLabel(url: string): string {
+    return $localize`:@@videos.inbox.triage.clips-aria:Trechos em segundos de ${url}:url:`;
   }
 
   protected getCopyAriaLabel(url: string): string {

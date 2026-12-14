@@ -255,6 +255,41 @@ describe('video inbox triage', () => {
     expect(restored.changed).toMatchObject([{ triage: 'keep', use: { video: true } }]);
   });
 
+  it('keeps the decision of items that no decision line names', () => {
+    const a = withTriage({ ...legacy, triage: 'keep' });
+    const b = withTriage({
+      ...legacy,
+      id: 'link-2',
+      canonical_url: 'https://www.instagram.com/reel/Other/',
+      triage: 'trash',
+    });
+    const restored = restoreTriageText([a, b], 'TRANSCREVER (1): Example')!;
+    expect(restored.changed).toEqual([{ ...a, triage: 'transcribe' }]);
+    const reset = restoreTriageText([a, b], 'SEM DECISÃO (1): Other')!;
+    expect(reset.changed).toEqual([{ ...b, triage: 'pending' }]);
+  });
+
+  it('keeps the clips of an item whose pasted entry is malformed', () => {
+    const a = withTriage({ ...legacy, clips: [{ start: 1, end: 2 }] });
+    const b = withTriage({
+      ...legacy,
+      id: 'link-2',
+      canonical_url: 'https://www.instagram.com/reel/Other/',
+      clips: [{ start: 3, end: 4 }],
+    });
+    const restored = restoreTriageText(
+      [a, b],
+      'TRECHOS (2): Example 0:05.0-0:09.0; Other 0:20.0-0:10.0',
+    )!;
+    expect(restored.changed).toEqual([{ ...a, clips: [{ start: 5, end: 9 }] }]);
+  });
+
+  it('does not rewrite stored clips that round to the pasted ones', () => {
+    const item = withTriage({ ...legacy, clips: [{ start: 12.34, end: 20.04 }] });
+    const restored = restoreTriageText([item], formatTriageText([item]))!;
+    expect(restored.changed).toEqual([]);
+  });
+
   it('rejects unrelated text', () => {
     expect(restoreTriageText([withTriage(legacy)], 'hello')).toBeNull();
   });

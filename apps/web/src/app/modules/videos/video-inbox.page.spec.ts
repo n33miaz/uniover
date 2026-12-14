@@ -302,7 +302,7 @@ describe('VideoInboxPage', () => {
     const { harness, el } = await open();
     expect(el.querySelectorAll('.item-card')).toHaveLength(1);
 
-    const decision = el.querySelector<HTMLSelectElement>('select[aria-label="Decisão do item"]')!;
+    const decision = el.querySelector<HTMLSelectElement>('select[aria-label^="Decisão do item"]')!;
     decision.value = 'trash';
     decision.dispatchEvent(new Event('change'));
     await vi.waitFor(() => {
@@ -384,13 +384,61 @@ describe('VideoInboxPage', () => {
     await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
     const { harness, el } = await open();
     vi.spyOn(inboxService, 'updateTriage').mockRejectedValue(new Error('disk full'));
-    const decision = el.querySelector<HTMLSelectElement>('select[aria-label="Decisão do item"]')!;
+    const decision = el.querySelector<HTMLSelectElement>('select[aria-label^="Decisão do item"]')!;
     decision.value = 'transcribe';
     decision.dispatchEvent(new Event('change'));
     await vi.waitFor(() => {
       harness.detectChanges();
       expect(el.querySelector('.notice')).not.toBeNull();
       expect(decision.value).toBe('pending');
+    });
+  });
+
+  it('tells when a manually added link was discarded before', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    await inboxService.updateTriage('a', () => ({ triage: 'trash' }));
+    const { harness, el } = await open();
+    const input = el.querySelector('.add-input') as HTMLInputElement;
+    input.value = 'https://youtu.be/a';
+    input.dispatchEvent(new Event('input'));
+    (el.querySelector('.add-form') as HTMLFormElement).requestSubmit();
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('.notice')?.textContent).toContain('descartado');
+    });
+  });
+
+  it('shows the stored clips again when saving them fails, and names each control by link', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    const { harness, el } = await open();
+    const clips = el.querySelector<HTMLInputElement>('input[aria-label^="Trechos em segundos"]')!;
+    expect(clips.getAttribute('aria-label')).toContain('v=a');
+    expect(el.querySelector('.btn-action[aria-pressed]')?.getAttribute('aria-label')).toContain(
+      'v=a',
+    );
+    vi.spyOn(inboxService, 'updateTriage').mockRejectedValue(new Error('disk full'));
+    clips.value = '1-5';
+    clips.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(clips.value).toBe('');
+    });
+  });
+
+  it('reports a failed clipboard write when copying the decisions', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+    });
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    const { harness, el } = await open();
+    const copy = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent?.includes('Copiar decisões'),
+    )!;
+    copy.click();
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('.notice')).not.toBeNull();
     });
   });
 
@@ -448,7 +496,7 @@ describe('VideoInboxPage', () => {
       expect(el.querySelector('.btn-open')).toBeNull();
       expect(el.querySelector('.btn-copy')).toBeNull();
       expect(el.querySelector('.item-url-row .item-url--unsafe')).not.toBeNull();
-      expect(el.querySelector('select[aria-label="Decisão do item"]')).not.toBeNull();
+      expect(el.querySelector('select[aria-label^="Decisão do item"]')).not.toBeNull();
     });
 
     it('does not render a clickable anchor for items with javascript: protocol', async () => {

@@ -65,7 +65,7 @@ export function formatClips(clips: readonly VideoClip[]): string {
 /** Largest clip bound (seconds) that survives the tenth-of-a-second notation of the copied text. */
 const MAX_CLIP_SECONDS = 10_000_000;
 
-function isClipRange(start: number, end: number): boolean {
+export function isClipRange(start: number, end: number): boolean {
   return (
     Number.isFinite(start) &&
     Number.isFinite(end) &&
@@ -184,6 +184,18 @@ export function formatTriageText(items: readonly TriagedVideoInboxItem[]): strin
   return lines.join('\n');
 }
 
+/** A pasted clip that only differs from the stored one by the text's rounding keeps the stored value. */
+function keepStoredClips(pasted: readonly VideoClip[], stored: readonly VideoClip[]): VideoClip[] {
+  return pasted.map((clip, index) => {
+    const old = stored[index];
+    return old &&
+      formatClipTime(old.start) === formatClipTime(clip.start) &&
+      formatClipTime(old.end) === formatClipTime(clip.end)
+      ? old
+      : clip;
+  });
+}
+
 export interface TriageRestore {
   /** Items whose stored triage differs from the pasted one. */
   readonly changed: TriagedVideoInboxItem[];
@@ -210,6 +222,8 @@ export function restoreTriageText(
   const uses = { video: new Set<string>(), text: new Set<string>() };
   const hasUse = { video: false, text: false };
   const clips = new Map<string, VideoClip[]>();
+  // Items whose clip entry is present but unreadable keep their stored clips.
+  const unreadable = new Set<string>();
   const seen = new Set<string>();
   const resolve = refResolver(items);
   let hasDecisions = false;
@@ -229,7 +243,7 @@ export function restoreTriageText(
       const refs = refsOf(body);
       if (refs.some(known)) hasDecisions = true;
       for (const ref of refs) {
-        if (decision) decisions.set(ref, decision);
+        decisions.set(ref, decision ?? 'pending');
         seen.add(ref);
       }
     } else if (use) {
@@ -250,7 +264,10 @@ export function restoreTriageText(
             ? [{ start: bounds[0], end: bounds[1] }]
             : [];
         });
-        if (!ranges.length) continue;
+        if (!ranges.length) {
+          if (known(ref)) unreadable.add(ref);
+          continue;
+        }
         seen.add(ref);
         if (!known(ref)) continue;
         clips.set(ref, ranges);
@@ -266,12 +283,14 @@ export function restoreTriageText(
     const ref = triageRef(item);
     const next: TriagedVideoInboxItem = {
       ...item,
-      triage: hasDecisions ? (decisions.get(ref) ?? 'pending') : item.triage,
+      triage: hasDecisions ? (decisions.get(ref) ?? item.triage) : item.triage,
       use: {
         video: hasUse.video ? uses.video.has(ref) : item.use.video,
         text: hasUse.text ? uses.text.has(ref) : item.use.text,
       },
-      clips: hasClips ? (clips.get(ref) ?? []) : item.clips,
+      clips: hasClips
+        ? keepStoredClips(clips.get(ref) ?? (unreadable.has(ref) ? item.clips : []), item.clips)
+        : item.clips,
     };
     if (
       JSON.stringify([next.triage, next.use, next.clips]) !==
