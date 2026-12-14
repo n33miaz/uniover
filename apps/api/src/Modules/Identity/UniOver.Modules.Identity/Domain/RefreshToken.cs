@@ -23,7 +23,12 @@ public enum RecoveryEligibility
 {
     NotRotated,
     OutsideWindow,
+
+    /// <summary>Este token foi o sucessor que uma recuperação consumiu: o aparelho nunca o recebeu, então nunca o reapresenta.</summary>
     AlreadyRecovered,
+
+    /// <summary>O aparelho já o apresentou numa recuperação cuja resposta também se perdeu: segue a cadeia, com prova nova.</summary>
+    RecoveredBefore,
     Eligible,
 }
 
@@ -33,8 +38,15 @@ public sealed record RefreshPolicy(
     TimeSpan AbsoluteLifetime,
     TimeSpan ReuseGrace,
     TimeSpan RecoveryWindow = default,
-    TimeSpan ChallengeLifetime = default)
+    TimeSpan ChallengeLifetime = default,
+    int RecoveryChainLimit = RefreshPolicy.DefaultRecoveryChainLimit)
 {
+    /// <summary>
+    /// Quantas recuperações seguidas, cada uma com desafio e prova novos, um mesmo token apresentado ainda pode encadear quando a
+    /// resposta da recuperação anterior também se perdeu (o iPhone suspende a página de novo). Zero volta à regra de uma só.
+    /// </summary>
+    public const int DefaultRecoveryChainLimit = 5;
+
     /// <summary>
     /// Tempo, depois da rotação, em que o mesmo aparelho ainda pode reapresentar o token antigo, provando a chave da
     /// família, se o sucessor nunca foi usado: cobre a resposta perdida (o iPhone suspendeu a página no meio da
@@ -112,8 +124,8 @@ public sealed class RefreshToken
     public bool? ClientInstalled { get; private set; }
 
     /// <summary>
-    /// Preenchido quando este token foi o apresentado numa recuperação, ou o sucessor que ela consumiu: nenhum dos dois
-    /// recupera de novo (uma recuperação por token girado, nunca em cadeia).
+    /// Preenchido quando este token foi o apresentado numa recuperação, ou o sucessor que ela consumiu. O consumido nunca
+    /// recupera; o apresentado só encadeia outra recuperação (prova nova) se tudo depois dele foi consumido por recuperações.
     /// </summary>
     public DateTimeOffset? RecoveredAt { get; private set; }
 
@@ -176,8 +188,19 @@ public sealed class RefreshToken
             return RecoveryEligibility.OutsideWindow;
         }
 
-        return RecoveredAt is null ? RecoveryEligibility.Eligible : RecoveryEligibility.AlreadyRecovered;
+        if (RecoveredAt is null)
+        {
+            return RecoveryEligibility.Eligible;
+        }
+
+        return ConsumedByRecovery ? RecoveryEligibility.AlreadyRecovered : RecoveryEligibility.RecoveredBefore;
     }
+
+    /// <summary>
+    /// Sucessor que uma recuperação consumiu: ela marca o uso e a recuperação no mesmo instante. O token que o aparelho apresentou
+    /// numa recuperação foi usado antes (na rotação cuja resposta se perdeu), então os dois instantes diferem.
+    /// </summary>
+    public bool ConsumedByRecovery => RecoveredAt is { } recoveredAt && UsedAt == recoveredAt;
 
     /// <summary>Marca a recuperação (apresentado e consumido): ver <see cref="RecoveredAt"/>.</summary>
     public void MarkRecovered(DateTimeOffset now) => RecoveredAt = now;

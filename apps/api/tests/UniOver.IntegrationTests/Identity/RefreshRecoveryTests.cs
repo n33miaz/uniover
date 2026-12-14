@@ -180,22 +180,69 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Recovery_OfTheSameTokenTwice_IsNotAllowed_NoChaining()
+    public async Task Recovery_WhenTheRecoveryResponseIsAlsoLost_RecoversAgainWithANewProof()
     {
         await using var scene = await LostResponse.StartAsync(postgres);
         var app = scene.App;
         using var first = await app.RecoverAsync(scene.OldSecret, scene.Device);
-        var recoveredSecret = IdentityApp.Cookies(first).Single(c => c.Name == "uo_rt").Value;
+        var lostAgain = IdentityApp.Cookies(first).Single(c => c.Name == "uo_rt").Value;
         first.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // A resposta da recuperação também se perdeu: o aparelho ainda tem o cookie antigo e tenta de novo.
+        // A resposta da recuperação também se perdeu (a página foi suspensa de novo): o aparelho ainda tem o cookie antigo.
+        app.Time.Advance(TimeSpan.FromSeconds(30));
+        using var again = await app.RecoverAsync(scene.OldSecret, scene.Device);
+
+        again.StatusCode.Should().Be(HttpStatusCode.OK, "duas respostas perdidas seguidas não derrubam a sessão do aparelho com a chave");
+        var current = IdentityApp.Cookies(again).Single(c => c.Name == "uo_rt").Value;
+        await using (var db = app.Db())
+        {
+            (await db.RefreshTokens.AsNoTracking().CountAsync(t => t.RevokedAt != null, Ct)).Should().Be(0);
+            (await db.RefreshTokens.AsNoTracking().CountAsync(t => t.UsedAt == null, Ct)).Should().Be(1, "só o sucessor novo segue ativo");
+            (await db.LoginAudit.CountAsync(a => a.Event == AuditEvents.RefreshRecovered, Ct)).Should().Be(2);
+        }
+
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        (await app.RefreshRawAsync(current)).StatusCode.Should().Be(HttpStatusCode.OK, "a sessão segue girando normalmente");
+
+        // O sucessor que a segunda recuperação consumiu nunca chegou ao aparelho: quem o apresenta é cópia.
+        app.Time.Advance(TimeSpan.FromSeconds(10));
+        (await app.RefreshRawAsync(lostAgain)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await AssertFamilyRevokedAsync(app, RecoveryDenials.Chained);
+    }
+
+    [Fact]
+    public async Task Recovery_ChainLimitZero_KeepsTheSingleRecoveryRule()
+    {
+        await using var scene = await LostResponse.StartAsync(
+            postgres, new Dictionary<string, string?> { ["Modules:Identity:RefreshRecoveryChainLimit"] = "0" });
+        var app = scene.App;
+        using var first = await app.RecoverAsync(scene.OldSecret, scene.Device);
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+
         app.Time.Advance(TimeSpan.FromSeconds(30));
         using var again = await app.ChallengeRawAsync(scene.OldSecret);
 
         again.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         IdentityApp.Cookies(again).Should().ContainSingle(c => c.Name == "uo_rt" && c.IsDeletion);
         await AssertFamilyRevokedAsync(app, RecoveryDenials.Chained);
-        (await app.RefreshRawAsync(recoveredSecret)).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "a sessão inteira caiu");
+    }
+
+    [Fact]
+    public async Task Recovery_AfterTheSessionWasUsedNormally_AnOldRecoveredTokenStillRevokes()
+    {
+        await using var scene = await LostResponse.StartAsync(postgres);
+        var app = scene.App;
+        using var first = await app.RecoverAsync(scene.OldSecret, scene.Device);
+        var received = IdentityApp.Cookies(first).Single(c => c.Name == "uo_rt").Value;
+
+        // Desta vez a resposta chegou e a sessão girou normalmente: o cookie antigo voltar é cópia, mesmo com prova.
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        (await app.RefreshRawAsync(received)).StatusCode.Should().Be(HttpStatusCode.OK);
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        using var stale = await app.ChallengeRawAsync(scene.OldSecret);
+
+        stale.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await AssertFamilyRevokedAsync(app, RecoveryDenials.SuccessorUsed);
     }
 
     [Fact]
@@ -211,7 +258,7 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
         using var replay = await app.RefreshWithProofAsync(scene.OldSecret, challenge, proof);
 
         replay.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        await AssertFamilyRevokedAsync(app, RecoveryDenials.Chained);
+        await AssertFamilyRevokedAsync(app, RecoveryDenials.ChallengeReplayed);
     }
 
     [Fact]
