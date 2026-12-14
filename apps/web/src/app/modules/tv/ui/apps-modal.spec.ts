@@ -295,26 +295,47 @@ describe('AppsModal', () => {
 });
 
 describe('AppsModal with a store search hook', () => {
-  it('offers the search in the TV store with what was typed, only while searching', async () => {
+  const open = async (...permissions: string[]) => {
     const hook = vi.fn<(query: string) => Promise<boolean>>().mockResolvedValue(true);
-    const store = createFakeTvStore();
     TestBed.configureTestingModule({
       providers: [
-        { provide: TvStore, useValue: store },
+        { provide: TvStore, useValue: createFakeTvStore() },
         { provide: TV_STORE_SEARCH, useValue: hook },
       ],
+    });
+    TestBed.inject(SessionState).setUser({
+      id: '1',
+      email: 'a@b.c',
+      displayName: 'Alice',
+      role: 'guest',
+      permissions: ['module:tv', ...permissions],
     });
     const fixture = TestBed.createComponent(AppsModal);
     fixture.detectChanges();
     await fixture.whenStable();
     const root: HTMLElement = fixture.nativeElement;
+    const type = (text: string) => {
+      const input = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+      input.value = text;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    return { hook, root, type };
+  };
+
+  it('offers the search in the TV store with what was typed, only while searching', async () => {
+    const { hook, root, type } = await open('tv:launch');
     expect(root.querySelector('.store')).toBeNull();
-    const input = root.querySelector<HTMLInputElement>('input[type="search"]')!;
-    input.value = 'plex';
-    input.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
+    type('plex');
     root.querySelector<HTMLButtonElement>('.store')!.click();
     expect(hook).toHaveBeenCalledWith('plex');
+  });
+
+  it('offers no store search to whoever cannot open apps on the TV', async () => {
+    const { hook, root, type } = await open('tv:edit-shortcuts');
+    type('plex');
+    expect(root.querySelector('.store')).toBeNull();
+    expect(hook).not.toHaveBeenCalled();
   });
 });
 

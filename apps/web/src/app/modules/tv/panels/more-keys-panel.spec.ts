@@ -49,6 +49,18 @@ describe('MoreKeysPanel', () => {
     expect(buttons()[1]!.querySelector('.word')?.textContent).toBe('Guia');
   });
 
+  it('reaches every key with Tab, in screen order, named only by its label', () => {
+    for (const button of buttons()) {
+      // Botão nativo, sem tabindex próprio: a ordem do Tab é a da grade.
+      expect(button.type).toBe('button');
+      expect(button.disabled).toBe(false);
+      expect(button.hasAttribute('tabindex')).toBe(false);
+      // O desenho (ícone, cor ou sigla) é escondido do leitor de tela, que ouve só o nome.
+      expect(button.querySelector('.face')?.getAttribute('aria-hidden')).toBe('true');
+      expect(button.hasAttribute('aria-label')).toBe(false);
+    }
+  });
+
   it('sends the key of the button that was tapped', () => {
     buttons()[1]!.click();
     expect(store.sendKey).toHaveBeenCalledWith('GUIDE');

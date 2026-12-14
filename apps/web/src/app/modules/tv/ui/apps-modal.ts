@@ -85,6 +85,10 @@ export class AppsModal {
   protected readonly hidden = computed(() => this.matches().filter((item) => !item.enabled));
   protected readonly ranks = computed(() => controlRanks(this.store.shortcuts() ?? []));
 
+  /**
+   * Sem lista ainda, o modelo escolhe entre a falha (`shortcutsFailed`), o esqueleto (`shortcutsLoading`) e a espera
+   * curta em silêncio; o cartão de vazio só vale depois que a lista chegou, para não dizer "nenhum app" antes da hora.
+   */
   protected readonly loaded = computed(() => this.store.shortcuts() !== null);
   protected readonly empty = computed(() => this.loaded() && this.ordered().length === 0);
   protected readonly canStoreSearch = computed(
