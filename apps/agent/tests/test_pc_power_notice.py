@@ -22,8 +22,10 @@ class FakeBox:
         self.answer: int | None = None
         self.answered = threading.Event()
         self.closed_titles: list[str] = []
+        self.thread: threading.Thread | None = None
 
     def __call__(self, text: str, title: str, flags: int) -> int:
+        self.thread = threading.current_thread()
         self.shown.append((text, title, flags))
         self.opened.set()
         assert self.answered.wait(5), "ninguém respondeu à caixa"
@@ -37,6 +39,10 @@ class FakeBox:
     def close(self, title: str) -> bool:
         self.closed_titles.append(title)
         self.respond(1)  # o agente clica em "OK" por ela
+        # Só volta com a janela terminada: o adaptador não tem por que chamar de novo.
+        if self.thread is not None:
+            self.thread.join(5)
+            assert not self.thread.is_alive(), "a janela não terminou"
         return True
 
 
@@ -141,14 +147,21 @@ def test_outside_windows_there_is_no_notice(monkeypatch: pytest.MonkeyPatch) -> 
     assert cancelled == []
 
 
-def test_closing_another_countdown_leaves_this_notice_open() -> None:
+@pytest.mark.parametrize(("open_id", "other_id"), [("nova", "antiga"), ("", "x"), ("x", "")])
+def test_closing_another_countdown_leaves_this_notice_open(open_id: str, other_id: str) -> None:
     box = FakeBox()
     notice = WindowsPowerNotice(box, box.close, now=lambda: _NOW)
-    notice.show("nova", "SHUTDOWN", 30, lambda: None)
+    notice.show(open_id, "SHUTDOWN", 30, lambda: None)
     assert box.opened.wait(5)
-    notice.close("antiga")
+    window = notice._current
+    assert window is not None
+    notice.close(other_id)
+    # Logo após a chamada, antes de qualquer thread de fechamento: a mesma janela segue no lugar.
+    assert notice._current is window
+    assert window.dismissed is False
+    _wait_thread("uniover-power-notice-close")
     assert box.closed_titles == []
-    notice.close("nova")
+    notice.close(open_id)
     _wait_thread("uniover-power-notice-close")
     _wait_thread("uniover-power-notice")
     assert box.closed_titles == [box.shown[0][1]]
