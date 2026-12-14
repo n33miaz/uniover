@@ -134,6 +134,10 @@ export const UPDATE_REFRESHING_KEY = 'uniover.update.refreshing';
 export const UPDATE_WATCHDOG_KEY = 'uniover.update.watchdog';
 export const CHUNK_RECOVERY_KEY = 'uniover.update.chunk-recovery';
 export const CONTROLLER_CHANGE_KEY = 'uniover.update.controller-change';
+/**
+ * Por aba de propósito (não `localStorage`): a troca de uma janela não segura a das outras. Fechar o navegador apaga a marca,
+ * mas não abre laço: sem nenhuma janela aberta o worker esperando ativa sozinho, e a abertura a frio já nasce na versão nova.
+ */
 export const AUTO_APPLY_KEY = 'uniover.update.auto-apply';
 /** Bloqueio compartilhado que cada aba segura enquanto vive: é como se sabe se há outra aba aberta. */
 export const TAB_LOCK_NAME = 'uniover.tab';
@@ -503,7 +507,9 @@ export class PwaUpdateService {
         const alone = (windows !== null || locks !== null) && expected === 0;
         if (!alone && (await askOtherTabsInUse(win, expected))) return;
       }
-      // A página seguiu usável durante a consulta: confere de novo logo antes de trocar.
+      // A página seguiu usável durante a consulta: confere de novo logo antes de trocar. Daqui até o `SKIP_WAITING` não há
+      // `await` (`proceed` -> `refreshByTap` -> `takeOverNewWorker` com o worker já esperando): a conferência e o pedido de
+      // troca correm na mesma tarefa, então nenhum toque, tecla ou pedido entra entre os dois.
       if (!this.canApplyAutomatically(win, registration)) return;
       writeStamp(win, AUTO_APPLY_KEY);
       this.proceed();
