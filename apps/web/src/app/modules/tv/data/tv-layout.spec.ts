@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../core/session/session-state';
 import { TvApi } from './tv-api';
 import {
+  TV_LAYOUT_TEXT_SAVE_DELAY_MS,
   TV_PREFS_DEFAULTS,
   TvLayoutValue,
   TvPrefs,
@@ -107,11 +108,87 @@ describe('base comum do controle', () => {
     await settle();
     const saves = vi.mocked(api.saveLayout).mock.calls.length;
     for (const name of ['S', 'Sa', 'Sal', 'Sala 2']) prefs.set({ name });
+    prefs.flush();
     await new Promise((done) => setTimeout(done));
     const sent = vi.mocked(api.saveLayout).mock.calls.slice(saves);
     expect(sent).toHaveLength(1);
     expect(sent[0][1].name).toBe('Sala 2');
     expect(layouts.get('casa')?.name).toBe('Sala 2');
+  });
+
+  it('saves a typed nickname once the typing stops, even with the server answering between keys', async () => {
+    layouts.set('casa', base('Sala'));
+    selection.setTvs([CASA]);
+    await settle();
+    const saves = vi.mocked(api.saveLayout).mock.calls.length;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      for (const name of ['S', 'Sa', 'Sal']) {
+        prefs.set({ name });
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(vi.mocked(api.saveLayout).mock.calls).toHaveLength(saves);
+      expect(prefs.name()).toBe('Sal');
+      await vi.advanceTimersByTimeAsync(TV_LAYOUT_TEXT_SAVE_DELAY_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    const sent = vi.mocked(api.saveLayout).mock.calls.slice(saves);
+    expect(sent).toHaveLength(1);
+    expect(sent[0][1]).toEqual({ ...base('Sala'), name: 'Sal' });
+  });
+
+  it('keeps the rest of the shared layout when the owner renames before it loads', async () => {
+    layouts.set('casa', base('Sala'));
+    let answer!: () => void;
+    const loaded = new Promise<void>((done) => (answer = done));
+    api.layout = vi.fn(async (id: string) => {
+      await loaded;
+      return layouts.get(id) ?? null;
+    });
+    selection.setTvs([CASA]);
+    await settle();
+    prefs.set({ name: 'Sala 2' });
+    prefs.flush();
+    await settle();
+    // Nothing is known about the stored layout yet: sending now would replace it with the defaults.
+    expect(api.saveLayout).not.toHaveBeenCalled();
+    expect(prefs.name()).toBe('Sala 2');
+
+    answer();
+    await vi.waitFor(() => expect(layouts.get('casa')?.name).toBe('Sala 2'));
+    expect(layouts.get('casa')).toEqual({ ...base('Sala'), name: 'Sala 2' });
+    expect(prefs.buttonSize()).toBe('large');
+    expect(prefs.showMedia()).toBe(false);
+  });
+
+  it('shows the nickname of a TV that is no longer the current one', async () => {
+    layouts.set('casa', base(''));
+    layouts.set('raphael', base('Raphael'));
+    selection.setTvs([CASA, RAPHAEL]);
+    await settle();
+    prefs.set({ name: 'Sala' });
+    prefs.flush();
+    await settle();
+    selection.select('raphael');
+    await settle();
+    expect(prefs.nameOf(CASA)).toBe('Sala');
+    expect(prefs.nameOf(RAPHAEL)).toBe('Raphael');
+
+    // A guest's own nickname wins over the shared one, on every row.
+    TestBed.inject(SessionState).setUser({
+      id: 'alice',
+      email: 'alice@example.com',
+      displayName: 'Alice',
+      role: 'guest',
+    });
+    selection.setTvs([CASA, RAPHAEL]);
+    selection.select('casa');
+    await settle();
+    prefs.set({ name: 'Minha sala' });
+    selection.select('raphael');
+    await settle();
+    expect(prefs.nameOf(CASA)).toBe('Minha sala');
   });
 
   it('dono grava na base e convidado altera só o próprio ajuste', async () => {

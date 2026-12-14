@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   afterNextRender,
   computed,
@@ -115,6 +116,8 @@ export class CustomizeSheet {
   }
 
   constructor() {
+    // A folha fechou com o apelido ainda esperando a digitação parar: ele vai agora.
+    inject(DestroyRef).onDestroy(() => this.prefs.flush());
     afterNextRender(() => {
       // showModal prende o foco na folha (em "Concluir", para o teclado do aparelho não abrir sozinho), deixa o resto
       // inerte e trata o Esc.
