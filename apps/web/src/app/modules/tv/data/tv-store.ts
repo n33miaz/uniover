@@ -1153,7 +1153,7 @@ export class TvStore {
   ): Promise<boolean> {
     const epoch = this.begin();
     if (!this.access.editShortcuts()) return false;
-    if (this.link() !== 'ok' || this.account === null || this.listFirst()) {
+    if (!this.canEditShortcuts()) {
       this.blocked(() => void this.updateShortcut(id, change));
       return false;
     }
@@ -1168,12 +1168,24 @@ export class TvStore {
       return true;
     } catch (error) {
       if (this.live(epoch)) {
-        this.fail(error, asked, undefined, () => void this.updateShortcut(id, change));
+        // Renomear e esconder só falam com o servidor: o PC desligado não impede repetir.
+        this.fail(
+          error,
+          asked,
+          undefined,
+          () => void this.updateShortcut(id, change),
+          () => this.canEditShortcuts(),
+        );
       }
       return false;
     } finally {
       done();
     }
+  }
+
+  /** Editar um atalho só precisa do servidor e da lista desta TV, não do PC nem da TV ligados. */
+  private canEditShortcuts(): boolean {
+    return this.link() === 'ok' && this.account !== null && !this.listFirst();
   }
 
   private async runReorder(): Promise<boolean> {
@@ -1518,6 +1530,8 @@ export class TvStore {
     asked: number,
     context?: TvFailureContext,
     retry?: () => void,
+    /** Se repetir pode sair agora. Por padrão é poder enviar à TV; ações só do servidor passam a própria condição. */
+    canRetry: () => boolean = () => this.canSend(),
   ): TvFailure {
     const failure = describeFailure(error, context);
     this.absorb(failure, asked);
@@ -1530,8 +1544,7 @@ export class TvStore {
     if (!handled) {
       // O botão só aparece quando repetir o mesmo pedido pode dar certo: sem envio possível ou com a causa na conta
       // (sessão, permissão, atalho que não existe mais), ele não faria nada ou repetiria o que não pode funcionar.
-      const offer =
-        retry && RETRYABLE_FAILURES.has(failure.kind) && this.canSend() ? retry : undefined;
+      const offer = retry && RETRYABLE_FAILURES.has(failure.kind) && canRetry() ? retry : undefined;
       this.openHelp({
         kind: failure.help,
         detail: failure.message,

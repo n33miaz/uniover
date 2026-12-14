@@ -791,9 +791,7 @@ describe('TvStore', () => {
       );
       await store.sendKey('OK');
       expect(help()?.help.title).toBe('TV Fora do Ar');
-      expect(help()?.help.message).toBe(
-        'A TV não respondeu. Veja se está ligada.',
-      );
+      expect(help()?.help.message).toBe('A TV não respondeu. Veja se está ligada.');
     });
 
     it('keeps the help sheet open until the person closes it, and a new failure replaces it', async () => {
@@ -1730,9 +1728,7 @@ describe('TvStore', () => {
 
       api.cleanup.mockRejectedValueOnce(problem(504, 'agent-timeout'));
       await store.cleanup();
-      expect(help()?.help.message).toBe(
-        'A limpeza demorou. Confira a TV.',
-      );
+      expect(help()?.help.message).toBe('A limpeza demorou. Confira a TV.');
 
       api.cleanup.mockRejectedValueOnce(problem(409, 'cleanup-in-progress'));
       await store.cleanup();
@@ -1751,9 +1747,7 @@ describe('TvStore', () => {
       api.cleanup.mockRejectedValueOnce(problem(503, 'agent-offline'));
       await store.cleanup();
       expect(help()?.help.title).toBe('PC Desligado');
-      expect(help()?.help.message).toBe(
-        'O PC está desligado ou sem internet.',
-      );
+      expect(help()?.help.message).toBe('O PC está desligado ou sem internet.');
       expect(store.state()?.agentOnline).toBe(false);
       expect(store.canSend()).toBe(false);
     });
@@ -1877,6 +1871,22 @@ describe('TvStore', () => {
       expect(api.updateShortcut).not.toHaveBeenCalled();
       expect(help()?.help.title).toBe('Sem Internet');
     });
+
+    it('offers "Tentar de Novo" on a failed edit even with the PC off, and the retry edits again', async () => {
+      const down = { ...hot, agentOnline: false, connection: 'disconnected' };
+      api.state.mockResolvedValue(down);
+      await started();
+      expect(store.canSend()).toBe(false);
+      api.updateShortcut.mockRejectedValueOnce(problem(504));
+      await expect(store.renameShortcut('s1', 'Sala')).resolves.toBe(false);
+      expect(help()?.canRetry).toBe(true);
+
+      api.updateShortcut.mockResolvedValueOnce(shortcut(1, { customLabel: 'Sala' }));
+      TestBed.inject(FailureHelpService).retry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.updateShortcut).toHaveBeenCalledTimes(2);
+      expect(store.shortcuts()?.[0].customLabel).toBe('Sala');
+    });
   });
 
   describe('missing ADB permission', () => {
@@ -1914,9 +1924,7 @@ describe('TvStore', () => {
       await store.launch(shortcut(1));
       // Depois de "Agora não": só o aviso curto, e a folha não volta.
       expect(permission.sheetOpen()).toBe(false);
-      expect(help()?.help.message).toBe(
-        'A TV ainda não liberou o app. Toque em Atualizar lista.',
-      );
+      expect(help()?.help.message).toBe('A TV ainda não liberou o app. Toque em Atualizar lista.');
     });
 
     it('keeps the plain error for failures that are not about the permission', async () => {
@@ -1995,9 +2003,7 @@ describe('TvStore', () => {
       await started();
       api.launch.mockRejectedValueOnce(unauthorized());
       await store.launch(shortcut(1));
-      expect(help()?.help.message).toBe(
-        'A TV ainda não liberou o app. Toque em Atualizar lista.',
-      );
+      expect(help()?.help.message).toBe('A TV ainda não liberou o app. Toque em Atualizar lista.');
       api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
       await store.refreshShortcuts();
       expect(help()).not.toBeNull();
