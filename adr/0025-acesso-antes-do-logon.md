@@ -2,7 +2,7 @@
 
 - **Status:** Aceito (fatia 1 implementada na `develop`; fatia 2 não prosseguida — ver adendo)
 - **Data:** 03/12/2026
-- **Adendo:** 12/12/2026 — fatia 2 (credential provider) não prossegue porque o ADR 0033 (PR #1038) oferece
+- **Adendo:** 12/12/2026 — fatia 2 (credential provider) não prossegue porque o ADR 0036 (PR #1038) oferece
   desbloqueio digitando no desktop seguro sem armazenar nada; mantém-se a fatia 1 (serviço de presença) e a
   nota de escopo pré-logon.
 
@@ -61,4 +61,4 @@ enxerga nem digita nesse desktop. Quem está longe de casa fica sem a máquina a
 
 Este ADR cobre o desbloqueio de tela (Win+L / UAC / Ctrl+Alt+Del) com sessão já aberta. **Não cobre**
 o acesso após reinicialização sem ninguém logado (pré-logon). O pré-logon exige um canal de presença
-(fatia 1) mais um caminho SYSTEM-side de tela/entrada sem token de usuário — trilha separada (ADR 0035).
+(fatia 1) mais um caminho SYSTEM-side de tela/entrada sem token de usuário — trilha separada (ADR 0036).
