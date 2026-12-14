@@ -99,6 +99,39 @@ describe('LiveScreenWork', () => {
     expect(unsaved.reasons()).toEqual(['live']);
   });
 
+  it('holds automatic reloads while a prefilled field the person erased is on screen', () => {
+    const field = document.createElement('input');
+    field.value = 'nome salvo';
+    document.body.append(field);
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    typeInto(field, '');
+    expect(unsaved.reasons()).toEqual(['live']);
+
+    typeInto(field, 'nome salvo');
+    expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
+  it('holds automatic reloads while a file the person picked is on screen', () => {
+    const field = document.createElement('input');
+    field.type = 'file';
+    document.body.append(field);
+    const picked = [new File(['x'], 'foto.jpg')];
+    Object.defineProperty(field, 'files', { configurable: true, get: () => picked });
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(unsaved.reasons()).toEqual(['live']);
+
+    picked.length = 0;
+    expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
+  it('ignores a field marked as kept elsewhere (the TV keyboard mirror)', () => {
+    const field = document.createElement('input');
+    field.setAttribute('data-live-work', 'off');
+    document.body.append(field);
+    typeInto(field, 'na TV');
+    expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
   it('holds automatic reloads while a modal dialog is open', () => {
     const dialog = document.createElement('dialog');
     document.body.append(dialog);
