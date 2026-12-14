@@ -85,6 +85,8 @@ internal sealed class FakeWebSocket(bool sendHangs, bool abortUnblocksSend) : Sy
 
     public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
     {
+        // Um soquete de verdade não fecha com o token já cancelado.
+        cancellationToken.ThrowIfCancellationRequested();
         _closes.Add((closeStatus, statusDescription));
         _state = _state == WebSocketState.CloseReceived ? WebSocketState.Closed : WebSocketState.CloseSent;
         return Task.CompletedTask;
@@ -199,5 +201,16 @@ public sealed class WebSocketSessionCloseTests
         await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
 
         socket.Closes.Should().ContainSingle("a revogação já gravada não pode deixar a conexão aberta por causa de um cancelamento");
+    }
+
+    [Fact]
+    public async Task Close_WithAZeroGrace_StillWritesTheCloseFrame()
+    {
+        var socket = new FakeWebSocket(sendHangs: false, abortUnblocksSend: false);
+        await using var session = new WebSocketAgentSession("pc-casa", socket, new DevicesTransportOptions { CloseGraceSeconds = 0 });
+
+        await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        socket.Closes.Should().ContainSingle("graça zero não pode cancelar o quadro de fechamento antes de sair");
     }
 }

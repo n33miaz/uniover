@@ -1,6 +1,7 @@
 using System.Text;
 using System.Threading.Channels;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.Modules.Devices.Domain;
@@ -54,7 +55,28 @@ internal sealed class FailingCloseSession(string agentId) : IAgentSession
 
     public Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken) => throw new OperationCanceledException(cancellationToken);
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public int Disposals { get; private set; }
+
+    public bool DisposeThrows { get; init; }
+
+    public ValueTask DisposeAsync()
+    {
+        Disposals++;
+        return DisposeThrows ? throw new InvalidOperationException("dispose") : ValueTask.CompletedTask;
+    }
+}
+
+internal sealed class CapturingLogger<T> : ILogger<T>
+{
+    public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        Entries.Add((logLevel, formatter(state, exception)));
 }
 
 public class PresenceServiceTests
@@ -197,6 +219,21 @@ public class PresenceServiceTests
         await states.CloseAsync("pc-casa", AgentCloseReason.Revoked, TestContext.Current.CancellationToken);
 
         states.TryGetSession("pc-casa", out _).Should().BeFalse("a revogação já foi gravada: a conexão não pode ficar no ar");
+        session.Disposals.Should().Be(1, "a conexão que não fechou ainda é descartada");
+    }
+
+    [Fact]
+    public async Task CloseAsync_WhenTheRevokedConnectionCannotBeDisposed_LogsAWarningNamingTheAgent()
+    {
+        var logger = new CapturingLogger<PresenceServiceStates>();
+        var states = new PresenceServiceStates(logger);
+        var session = new FailingCloseSession("pc-casa") { DisposeThrows = true };
+        states.TryAttach(session, states.BeginAdmission(), out _).Should().BeTrue();
+
+        await states.CloseAsync("pc-casa", AgentCloseReason.Revoked, TestContext.Current.CancellationToken);
+
+        states.TryGetSession("pc-casa", out _).Should().BeFalse();
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning && e.Message.Contains("pc-casa", StringComparison.Ordinal));
     }
 
     [Fact]

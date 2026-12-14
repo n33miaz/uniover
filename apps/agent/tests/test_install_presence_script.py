@@ -407,6 +407,21 @@ def test_an_interrupted_reinstall_keeps_the_working_copy_for_the_next_attempt(
     assert not (layout.program / "install.pending").exists()
 
 
+def test_a_restore_that_cannot_finish_keeps_the_marker_and_the_working_copy(
+    layout: Layout,
+) -> None:
+    for folder in ("app", "python"):
+        (layout.program / folder).rename(layout.program / f"{folder}.previous")
+        write(layout.program / folder / "partial.txt", "partial")
+    write(layout.program / "install.pending", "")
+    # An open handle keeps the partial folder from being removed, so the restore of app fails.
+    with (layout.program / "app" / "partial.txt").open("r"):
+        run = run_harness(layout, HARNESS)
+    assert run.result.startswith("failed:")
+    assert (layout.program / "install.pending").exists()
+    assert read(layout.program / "app.previous" / "marker.txt") == "old"
+
+
 def test_a_successful_reinstall_leaves_no_pending_marker(layout: Layout) -> None:
     run = run_harness(layout, HARNESS)
     assert run.result == "ok"
