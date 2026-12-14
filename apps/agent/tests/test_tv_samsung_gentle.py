@@ -14,10 +14,10 @@ from uniover_agent.adapters.tv_samsung import SamsungTvDriver
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.wol import broadcast_for, magic_packet, send_wake_on_lan
 from uniover_agent.composition import tv as tv_module
+from uniover_agent.composition.samsung_tokens import samsung_token_name
 from uniover_agent.composition.tv import (
     build_tv,
     remember_tv_identity,
-    samsung_token_name,
     tv_pair,
 )
 from uniover_agent.config import Settings
@@ -366,7 +366,7 @@ async def paired_with(
         asked.append((kind, host))
         return identity
 
-    async def fake_pair(host: str, name: str) -> str:
+    async def fake_pair(host: str, name: str, token: str | None = None) -> str:
         return "token"
 
     monkeypatch.setattr(tv_module, "pair_samsung_tv", fake_pair)
@@ -407,7 +407,7 @@ async def test_pairing_another_tv_by_host_does_not_touch_the_file(
         asked.append((kind, host))
         return TvIdentity((DUID, MAC), MAC)
 
-    async def fake_pair(host: str, name: str) -> str:
+    async def fake_pair(host: str, name: str, token: str | None = None) -> str:
         return "token"
 
     monkeypatch.setattr(tv_module, "pair_samsung_tv", fake_pair)

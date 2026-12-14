@@ -24,12 +24,12 @@ from uniover_agent.adapters.tv_samsung import (
 )
 from uniover_agent.adapters.tv_samsung_pairing import SamsungPairingError, pair_samsung_tv
 from uniover_agent.composition import tv as tv_module
+from uniover_agent.composition.samsung_tokens import samsung_token_name
 from uniover_agent.composition.tv import (
     build_tv,
     resolve_samsung_client_name,
     samsung_client_name_key,
     samsung_permission_key,
-    samsung_token_name,
     tv_pair,
 )
 from uniover_agent.config import Settings

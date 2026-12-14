@@ -117,7 +117,7 @@ async def test_tv_pair_if_needed_skips_a_paired_android(
 async def test_tv_pair_does_not_ask_to_configure_what_tv_find_already_saved(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    async def pair(host: str, name: str) -> str:
+    async def pair(host: str, name: str, token: str | None = None) -> str:
         return "token"
 
     monkeypatch.setattr(tv_module, "pair_samsung_tv", pair)

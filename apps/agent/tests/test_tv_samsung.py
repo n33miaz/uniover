@@ -28,7 +28,8 @@ from uniover_agent.adapters.tv_samsung_pairing import (
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume, rendering_control_url
 from uniover_agent.adapters.tv_samsung_volume import ssdp_locations as real_ssdp_locations
 from uniover_agent.composition import tv as tv_module
-from uniover_agent.composition.tv import build_tv, samsung_token_name, tv_pair
+from uniover_agent.composition.samsung_tokens import samsung_token_name
+from uniover_agent.composition.tv import build_tv, tv_pair
 from uniover_agent.config import Settings
 from uniover_agent.core import (
     Command,
@@ -1019,7 +1020,7 @@ async def test_samsung_pair_saves_only_the_token_in_the_credential_store(
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    async def pair(host: str, name: str) -> str:
+    async def pair(host: str, name: str, token: str | None = None) -> str:
         assert (host, name) == ("192.168.0.11", "UniOver")
         return "token-secreto"
 
