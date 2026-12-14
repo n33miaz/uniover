@@ -430,9 +430,7 @@ test.describe('cabeçalho: voltar, energia, nome e menu', () => {
     await stillForTitleMeasures(page);
     await openTv(page);
     await reloadWith(page, { name: LONG_NAME }, { settled: false });
-    expect(
-      (await pendingAnimations(page)).filter((name) => name.endsWith('ring-sweep-out')),
-    ).toEqual([]);
+    expect(await pendingAnimations(page)).toEqual([]);
   });
 
   for (const wide of [false, true]) {
