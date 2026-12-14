@@ -1245,6 +1245,56 @@ describe('Tela do PC (página)', () => {
     expect(requests()).toHaveLength(1);
   });
 
+  it('keeps the loading light until the first frame arrives, not just the monitor list', async () => {
+    const { root, peer, fixture, open } = setup();
+    await open();
+    expect(root.querySelector('.loading')).not.toBeNull();
+    peer.channel.receive(jpegFrame(1));
+    await flush();
+    fixture.detectChanges();
+    expect(root.querySelector('.loading')).toBeNull();
+  });
+
+  it('reopens after the background even when the direct channel is still reconnecting at that moment', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { fixture, createPeer, parent, open } = setup();
+    await open();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    parent.set(null);
+    fixture.detectChanges();
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flush();
+    expect(createPeer).toHaveBeenCalledOnce();
+
+    parent.set('sessao-pc');
+    fixture.detectChanges();
+    await flush();
+    expect(createPeer).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reopen after the background when the person stopped it first', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { fixture, createPeer, parent, action, open } = setup();
+    await open();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    parent.set(null);
+    fixture.detectChanges();
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    // The person stops (the button reads "Parar" or "Ver a tela" depending on the phase): the later channel never reopens it.
+    fixture.componentInstance['stop']();
+    parent.set('sessao-pc');
+    fixture.detectChanges();
+    await flush();
+    expect(action()).toBeDefined();
+    expect(createPeer).toHaveBeenCalledOnce();
+  });
+
   it('stops pulling and closes the session when the page is destroyed', async () => {
     const { fixture, peer, signaling, open } = setup();
     await open();
@@ -1747,6 +1797,16 @@ describe('Tela do PC (página)', () => {
         button: 'LEFT',
         action: 'CLICK',
       });
+    });
+
+    it('a tap still waiting for its double-tap window is dropped when the screen leaves the area on show', async () => {
+      const { fire, direct, fixture } = await touching();
+      fire('pointerdown', 200, 112.5);
+      fire('pointerup', 200, 112.5);
+      fixture.componentRef.setInput('active', false);
+      fixture.detectChanges();
+      vi.advanceTimersByTime(400);
+      expect(direct.command).not.toHaveBeenCalled();
     });
 
     it('does nothing when the PC does not declare the touch (the screen is only for viewing)', async () => {

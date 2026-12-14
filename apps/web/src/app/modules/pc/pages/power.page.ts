@@ -14,6 +14,7 @@ import type { PcPowerOutcome } from '../../../core/modules/pc-availability';
 import { PcConfirmSheet } from '../ui/confirm-sheet';
 import { PcPress } from '../ui/pc-press';
 import { PcStore } from '../data/pc-store';
+import { PcCountdownState } from '../data/pc-countdown';
 import type { PcFailure } from '../data/pc-failure';
 import type { PcPowerAction } from '../data/pc-types';
 import { tick } from '../input/haptics';
@@ -121,7 +122,10 @@ export class PowerPage {
   protected readonly message = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
   /** O desligamento ou o reinício foi pedido há pouco: mostra o botão que cancela a contagem. */
-  protected readonly countdown = signal<Countdown | null>(null);
+  private readonly held = inject(PcCountdownState);
+  protected readonly countdown = computed<Countdown | null>(
+    () => this.held.current()?.kind ?? null,
+  );
 
   private readonly all: readonly Action[] = [
     {
@@ -230,26 +234,28 @@ export class PowerPage {
   private readonly sheet = viewChild(PcConfirmSheet);
   private hideTimer: number | null = null;
   /** O desfecho (pela contagem) que o estado já trazia quando a contagem desta tela começou: só outro diz respeito a ela. */
-  private seenOutcome: string | null = null;
   /**
    * A contagem que esta tela mostra, como a API a devolveu: o cancelamento só atinge ela, e só o desfecho dela fecha o botão. Uma
    * API anterior não a devolve, e aí vale o desfecho que não estava lá quando a contagem começou.
    */
-  private countdownId: string | null = null;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
     });
+    // Reopened while the countdown still runs: the button comes back, and its window closes at the original time.
+    const running = this.held.current();
+    if (running !== null) this.scheduleHide(running.expiresAt - Date.now());
     // A contagem não terminou no pedido (o Windows recusou, ou o agente reiniciou no meio dela): não há mais o que cancelar, e a
     // tela diz o que houve em vez de seguir oferecendo o botão.
     effect(() => {
       const outcome = this.store.powerOutcome();
-      if (outcome === null || this.countdown() === null) return;
+      const running = this.held.current();
+      if (outcome === null || running === null) return;
       if (
-        this.countdownId !== null
-          ? outcome.countdownId !== this.countdownId
-          : outcome.countdownId === this.seenOutcome
+        running.countdownId !== null
+          ? outcome.countdownId !== running.countdownId
+          : outcome.countdownId === running.seenOutcome
       ) {
         return;
       }
@@ -258,8 +264,7 @@ export class PowerPage {
   }
 
   private countdownEnded(outcome: PcPowerOutcome): void {
-    this.seenOutcome = outcome.countdownId;
-    this.countdown.set(null);
+    this.held.clear();
     if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
     this.hideTimer = null;
     this.message.set(this.outcomeText(outcome));
@@ -314,7 +319,7 @@ export class PowerPage {
 
   protected async cancelCountdown(): Promise<void> {
     tick();
-    const shown = this.countdownId;
+    const shown = this.held.current()?.countdownId ?? null;
     let gone = false;
     const cancelled = await this.send(async () => {
       const failure = await (shown === null
@@ -324,7 +329,7 @@ export class PowerPage {
       return failure;
     });
     // A contagem desta tela já acabou: não há mais o que cancelar (a mensagem diz que nada foi cancelado).
-    if (cancelled || gone) this.countdown.set(null);
+    if (cancelled || gone) this.held.clear();
   }
 
   private run(action: PcPowerAction, confirmed = false): Promise<boolean> {
@@ -347,10 +352,22 @@ export class PowerPage {
   }
 
   private showCancel(kind: Countdown, countdownId: string | null): void {
-    this.seenOutcome = untracked(() => this.store.powerOutcome())?.countdownId ?? null;
-    this.countdownId = countdownId;
-    this.countdown.set(kind);
+    this.held.begin({
+      kind,
+      countdownId,
+      seenOutcome: untracked(() => this.store.powerOutcome())?.countdownId ?? null,
+      expiresAt: Date.now() + CANCEL_WINDOW_MS,
+    });
+    this.scheduleHide(CANCEL_WINDOW_MS);
+  }
+
+  private scheduleHide(ms: number): void {
     if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
-    this.hideTimer = window.setTimeout(() => this.countdown.set(null), CANCEL_WINDOW_MS);
+    if (ms <= 0) {
+      this.hideTimer = null;
+      this.held.clear();
+      return;
+    }
+    this.hideTimer = window.setTimeout(() => this.held.clear(), ms);
   }
 }

@@ -342,6 +342,25 @@ describe('PowerPage', () => {
       expect(root.querySelector('.cancel')).toBeNull();
     });
 
+    it('keeps the cancel button when the power sheet is closed and opened again during the countdown', async () => {
+      action('Reiniciar').click();
+      await settle();
+      sheetButton('Reiniciar').click();
+      await settle();
+      expect(root.querySelector('.cancel')).not.toBeNull();
+
+      fixture.destroy();
+      fixture = TestBed.createComponent(PowerPage);
+      fixture.detectChanges();
+      root = fixture.nativeElement;
+      const cancel = root.querySelector<HTMLButtonElement>('.cancel button')!;
+      expect(cancel.textContent?.trim()).toBe('Cancelar Reinício');
+      cancel.click();
+      await settle();
+      expect(store.power).toHaveBeenLastCalledWith('CANCEL_SHUTDOWN', false);
+      expect(root.querySelector('.cancel')).toBeNull();
+    });
+
     it('a restart that Windows refused says so', async () => {
       action('Reiniciar').click();
       await settle();

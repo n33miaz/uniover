@@ -1,0 +1,118 @@
+import { Component, signal, type Provider } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { vi } from 'vitest';
+import { PcStore } from './data/pc-store';
+import { PcScreenAccess } from './data/screen-access';
+import { DEFAULT_SCREEN_TIPS, SCREEN_TIPS_CONFIG, screenTips } from './data/screen-tips';
+import { PcPage } from './pc-page';
+import { createFakePcStore } from './pc-test-kit';
+import { PC_BOTTOM_KEYS, PC_KEY_LOOK, type PcBottomKey } from './ui/pc-bottom-keys';
+
+@Component({ template: '' })
+class Blank {}
+
+interface Shell {
+  menuOpen: { set(value: boolean): void };
+  press(key: PcBottomKey): void;
+}
+
+async function open(url: string, providers: Provider[] = [], allowed = false) {
+  const access = {
+    allowed: signal(allowed),
+    accountCanView: signal(allowed),
+    touch: signal(false),
+  };
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([
+        {
+          path: 'pc',
+          children: [
+            { path: 'mouse', component: Blank },
+            { path: 'tela', component: Blank },
+            { path: '', component: Blank },
+          ],
+        },
+      ]),
+      { provide: PcStore, useValue: createFakePcStore('ready') },
+      { provide: PcScreenAccess, useValue: access },
+      ...providers,
+    ],
+  });
+  const router = TestBed.inject(Router);
+  await router.navigateByUrl(url);
+  const fixture = TestBed.createComponent(PcPage);
+  fixture.detectChanges();
+  await fixture.whenStable();
+  fixture.detectChanges();
+  return { fixture, router, root: fixture.nativeElement as HTMLElement, access };
+}
+
+function menuLabels(fixture: Awaited<ReturnType<typeof open>>['fixture']): string[] {
+  (fixture.componentInstance as unknown as Shell).menuOpen.set(true);
+  fixture.detectChanges();
+  return [...fixture.nativeElement.querySelectorAll('.menu li')].map(
+    (item) => (item as HTMLElement).textContent?.trim() ?? '',
+  );
+}
+
+describe('PcPage remote', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it.each(['keyboard', 'shortcuts', 'media', 'clipboard'] as const)(
+    'keeps the %s action reachable in the menu when the bar does not carry it',
+    async (removed) => {
+      const keys = (['keyboard', 'shortcuts', 'media', 'clipboard'] as const).filter(
+        (key) => key !== removed,
+      );
+      const { fixture } = await open('/pc/mouse', [{ provide: PC_BOTTOM_KEYS, useValue: keys }]);
+      const labels = menuLabels(fixture);
+      const wanted = removed === 'clipboard' ? 'Área de transferência' : PC_KEY_LOOK[removed].label;
+      expect(labels).toContain(wanted);
+    },
+  );
+
+  it('does not list a bar key again in the menu', async () => {
+    const { fixture } = await open('/pc/mouse');
+    expect(menuLabels(fixture)).not.toContain('Teclado');
+  });
+
+  it('leaves the gestures entry out of the bar and the menu when the guide is switched off', async () => {
+    const { fixture, root } = await open('/pc/mouse', [
+      { provide: PC_BOTTOM_KEYS, useValue: ['keyboard', 'shortcuts', 'media', 'gestures'] },
+      { provide: SCREEN_TIPS_CONFIG, useValue: { ...DEFAULT_SCREEN_TIPS, enabled: false } },
+    ]);
+    expect(root.querySelector('[data-key="gestures"]')).toBeNull();
+    expect(menuLabels(fixture)).not.toContain('Gestos');
+  });
+
+  it('keeps the gestures entry when the guide is on', async () => {
+    const { fixture } = await open('/pc/mouse');
+    expect(menuLabels(fixture)).toContain('Gestos');
+  });
+
+  it('goes back to the mouse when the screen route has no access', async () => {
+    const { router } = await open('/pc/tela');
+    expect(router.url).toBe('/pc');
+  });
+
+  it('holds the typing field only for the keyboard key, not for keys that open a sheet', async () => {
+    const { fixture } = await open('/pc/mouse');
+    const hold = vi.fn();
+    Object.defineProperty(fixture.componentInstance, 'screenLayer', {
+      value: () => ({ holdKeyboard: hold }),
+    });
+    const shell = fixture.componentInstance as unknown as Shell;
+    shell.press('shortcuts');
+    shell.press('gestures');
+    expect(hold).not.toHaveBeenCalled();
+    shell.press('keyboard');
+    expect(hold).toHaveBeenCalledOnce();
+  });
+
+  it('the mouse gestures guide does not offer full screen', () => {
+    expect(screenTips('pad', true, false).map((tip) => tip.icon)).not.toContain('full');
+    expect(screenTips('pad', true).map((tip) => tip.icon)).toContain('full');
+  });
+});

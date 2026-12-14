@@ -379,6 +379,15 @@ app-slow-command-notice {
 .menu button.lit {
   background: var(--a-accent-soft);
 }
+.menu button.fresh span::after {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: var(--space-2);
+  border-radius: 50%;
+  background: var(--a-accent);
+}
 .menu app-pc-icon {
   color: var(--a-ink2);
 }
@@ -398,6 +407,10 @@ app-slow-command-notice {
   padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0)
     env(safe-area-inset-left, 0);
   background: var(--a-bg);
+}
+:host(.landscape) .head,
+:host(.landscape) .seg {
+  display: none;
 }
 :host(.landscape) .screen-layer {
   flex: 1 1 auto;

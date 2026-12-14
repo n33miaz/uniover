@@ -12,6 +12,15 @@ import { PcPress, type PcPressKind } from './pc-press';
 /** What a bottom key does; the shell decides how (a sheet, the page's keyboard, a sub-page). */
 export type PcBottomKey = 'keyboard' | 'shortcuts' | 'media' | 'clipboard' | 'gestures';
 
+/** Every action that has a bottom key; whatever the bar leaves out goes to the menu. */
+export const PC_ALL_KEYS: readonly PcBottomKey[] = [
+  'keyboard',
+  'shortcuts',
+  'media',
+  'clipboard',
+  'gestures',
+];
+
 /** The 4 keys of the bottom bar, left to right. The menu shows whatever is not here. */
 export const PC_BOTTOM_KEYS = new InjectionToken<readonly PcBottomKey[]>('PC_BOTTOM_KEYS', {
   providedIn: 'root',
@@ -72,9 +81,11 @@ export const PC_KEY_LOOK: Readonly<Record<PcBottomKey, KeyLook>> = {
           type="button"
           class="key"
           [attr.data-key]="key"
+          [class.fresh]="marked().includes(key)"
+          [attr.aria-label]="look[key].label"
           [appPcPress]="look[key].fx"
           [disabled]="disabled()"
-          (pointerdown)="pressing.emit()"
+          (pointerdown)="pressing.emit(key)"
           (click)="chosen.emit(key)"
         >
           <span class="round"><app-pc-icon [name]="look[key].icon" /></span>
@@ -91,9 +102,11 @@ export class PcBottomKeys {
   readonly collapsible = input(false);
   readonly collapsed = input(false);
   readonly side = input(false);
+  /** Keys that carry the first-visit dot. */
+  readonly marked = input<readonly PcBottomKey[]>([]);
   readonly chosen = output<PcBottomKey>();
   /** A finger touched a key: the page keeps the phone keyboard open through the blur that follows. */
-  readonly pressing = output<void>();
+  readonly pressing = output<PcBottomKey>();
   readonly flip = output<void>();
 
   protected readonly look = PC_KEY_LOOK;
