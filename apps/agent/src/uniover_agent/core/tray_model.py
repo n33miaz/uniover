@@ -162,13 +162,14 @@ def spin_schedule() -> tuple[str, ...]:
 
 
 def fade_in_files() -> tuple[str, ...]:
-    """O recorte abrindo (do quase fechado ao aberto); ao acabar a atualização, toca-se ao contrário
-    e termina em `connected.ico`."""
+    """O recorte abrindo (do quase fechado ao aberto); ao fim da atualização, toca ao contrário."""
     return tuple(f"updating-fade-{step}.ico" for step in range(1, FADE_FRAMES + 1))
 
 
 def fade_out_files() -> tuple[str, ...]:
-    return (*reversed(fade_in_files()), ICON_CONNECTED)
+    """O recorte fechando. Não termina em cor nenhuma: o anfitrião fica no `icon` do estado que
+    chegou (verde ou vermelho), sem mostrar um verde de passagem num agente desconectado."""
+    return tuple(reversed(fade_in_files()))
 
 
 def _tv_text(inputs: TrayInputs) -> str:

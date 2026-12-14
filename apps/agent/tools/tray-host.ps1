@@ -355,6 +355,8 @@ $script:spinLoop = @()
 $script:spinIndex = 0
 $script:spinMs = 40
 $script:spinFinal = ''
+# O icone parado do estado atual (`icon`): socorro de um quadro que falta ou nao abre.
+$script:spinStatic = ''
 $script:spinning = $false
 $script:iconCache = @{}
 $spinTimer = New-Object System.Windows.Forms.Timer
@@ -363,15 +365,28 @@ function Get-CachedIcon([string]$Path) {
     if (-not $script:iconCache.ContainsKey($Path)) { $script:iconCache[$Path] = New-Object System.Drawing.Icon($Path) }
     return $script:iconCache[$Path]
 }
-function Show-FrameIcon([string]$Path) {
-    if ($Path -eq [string]$script:currentIcon -or -not (Test-Path -LiteralPath $Path)) { return }
-    $icon.Icon = Get-CachedIcon $Path
+function Set-TrayIcon([string]$Path) {
+    if (-not $Path) { return $false }
+    if ($Path -eq [string]$script:currentIcon) { return $true }
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try { $loaded = Get-CachedIcon $Path } catch { return $false }
+    $icon.Icon = $loaded
     $script:currentIcon = $Path
+    return $true
+}
+function Show-FrameIcon([string]$Path) {
+    # Um quadro que falta ou nao abre nao deixa o anterior parado no icone: vale o icone do estado.
+    if (-not (Set-TrayIcon $Path)) { [void](Set-TrayIcon $script:spinStatic) }
 }
 function Set-SpinPlan($view) {
+    $script:spinStatic = [string]$view.icon
     $loop = @($view.spin | Where-Object { $_ })
     if ($loop.Count -gt 0) {
-        if (-not $script:spinning) { $script:spinPlaylist = @($view.spin_in | Where-Object { $_ }) }
+        if (-not $script:spinning) {
+            $script:spinPlaylist = @($view.spin_in | Where-Object { $_ })
+            # Cada atualizacao comeca a volta no quadro 0, onde o recorte terminou de abrir.
+            $script:spinIndex = 0
+        }
         $script:spinLoop = $loop
         $script:spinning = $true
         $script:spinMs = [Math]::Max(20, [int]$view.spin_ms)
@@ -384,10 +399,13 @@ function Set-SpinPlan($view) {
         $script:spinPlaylist = @($view.spin_out | Where-Object { $_ })
         $script:spinFinal = [string]$view.icon
         $spinTimer.Interval = [Math]::Max(20, [int]$view.fade_ms)
+    } elseif ($script:spinFinal) {
+        # Outro estado chegou enquanto o recorte fecha: o fechamento termina no icone dele.
+        $script:spinFinal = [string]$view.icon
     }
     if (($script:spinPlaylist.Count + $script:spinLoop.Count) -gt 0) { $spinTimer.Start() }
 }
-$spinTimer.add_Tick({
+function Step-Spin {
     try {
         if ($script:spinPlaylist.Count -gt 0) {
             Show-FrameIcon $script:spinPlaylist[0]
@@ -405,9 +423,15 @@ $spinTimer.add_Tick({
         if ($script:spinFinal) { Show-FrameIcon $script:spinFinal; $script:spinFinal = '' }
         $spinTimer.Stop()
     } catch {
+        # Falha no meio da volta: a animacao para no icone do estado, nunca num quadro solto.
+        $script:spinPlaylist = @()
+        $script:spinLoop = @()
+        $script:spinFinal = ''
         $spinTimer.Stop()
+        try { [void](Set-TrayIcon $script:spinStatic) } catch { }
     }
-})
+}
+$spinTimer.add_Tick({ Step-Spin })
 $lastState = ''
 $script:stateCode = ''
 $script:viewing = ''

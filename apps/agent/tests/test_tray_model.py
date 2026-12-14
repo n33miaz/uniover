@@ -265,14 +265,14 @@ def test_only_the_updating_state_spins() -> None:
     assert not view_of(inputs(connected=False, since=NOW)).spinning
 
 
-def test_the_spin_runs_a_full_turn_and_the_fade_closes_back_to_green() -> None:
+def test_the_spin_runs_a_full_turn_and_the_fade_closes_without_a_fixed_color() -> None:
     assert len(spin_files()) == SPIN_FRAMES == 18
     assert len(set(spin_files())) == SPIN_FRAMES
+    # O fim do fechamento é o `icon` do estado que chegou, decidido pelo anfitrião.
     assert fade_out_files() == (
         "updating-fade-3.ico",
         "updating-fade-2.ico",
         "updating-fade-1.ico",
-        "connected.ico",
     )
     assert fade_in_files()[0] == "updating-fade-1.ico"
 
@@ -427,3 +427,9 @@ def test_the_spin_schedule_eases_in_and_out_without_jumps() -> None:
     assert steps[0] <= 1 <= max(steps[len(steps) // 2 - 2 : len(steps) // 2 + 2])
     assert steps[-1] <= 1
     assert (SPIN_FRAMES - index[-1]) % SPIN_FRAMES <= 1
+    # Acelera e desacelera: no primeiro e no último quarto a média de quadros por tique fica abaixo
+    # de dois terços da média do meio (num giro de velocidade constante elas seriam iguais).
+    quarter = len(steps) // 4
+    middle = sum(steps[quarter:-quarter]) / len(steps[quarter:-quarter])
+    assert 3 * sum(steps[:quarter]) / quarter < 2 * middle
+    assert 3 * sum(steps[-quarter:]) / quarter < 2 * middle
