@@ -5,6 +5,7 @@ Ficam falsos só o Agendador de Tarefas, o `cmdkey` e a busca de processos; o re
 chave de teste em HKCU. Nada do PC de quem roda os testes é tocado.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -207,6 +208,121 @@ def test_the_script_never_prompts_and_never_deletes_blindly() -> None:
     text = UNINSTALL.read_text(encoding="ascii")
     assert "Read-Host" not in text
     assert not re.search(r"Remove-Item[^\n]*-Recurse", text)
+
+
+def test_the_secure_desktop_service_leaves_through_the_agent_checks() -> None:
+    text = UNINSTALL.read_text(encoding="ascii")
+    start = text.index("function Remove-SecureDesktopService")
+    body = text[start : text.index("\nfunction ", start + 1)]
+    # The agent checks the script ACLs before UAC; a raw RunAs of a user-writable script never.
+    assert "-Verb RunAs" not in body
+    assert "-m uniover_agent.main secure-desktop uninstall" in body
+    assert re.search(r"if \(\$NoDialogs\)\s*\{[^}]*\breturn\b", body, re.DOTALL)
+    assert body.index("if ($NoDialogs)") < body.index("-m uniover_agent.main secure-desktop")
+
+
+SERVICE_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$tokens = $null; $errors = $null
+$parser = [System.Management.Automation.Language.Parser]
+$ast = $parser::ParseFile($env:UNIOVER_TEST_SCRIPT, [ref]$tokens, [ref]$errors)
+$kind = [System.Management.Automation.Language.FunctionDefinitionAst]
+$all = $ast.FindAll({ param($n) $n -is $kind }, $true)
+foreach ($fn in $all) { . ([scriptblock]::Create($fn.Extent.Text)) }
+$NoDialogs = $false
+$LogPath = $env:UNIOVER_TEST_LOG
+function Get-Service { param($Name, $ErrorAction) [pscustomobject]@{ Name = $Name } }
+Remove-SecureDesktopService $env:UNIOVER_TEST_BASE
+"""
+
+FAKE_AGENT = """import os, pathlib, sys
+mark = pathlib.Path(os.environ["UNIOVER_TEST_MARK"])
+mark.write_text(sys.prefix + "|" + " ".join(sys.argv[1:]))
+mark.with_suffix(".app").write_text(os.environ.get("UNIOVER_APP_DIR", ""))
+"""
+
+
+def _fake_venv(venv: Path) -> None:
+    """A real Python environment whose `uniover_agent.main` only records the call."""
+    subprocess.run(  # noqa: S603 - the test interpreter creating a venv in tmp_path
+        [sys.executable, "-m", "venv", "--without-pip", str(venv)],
+        check=True,
+        timeout=120,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    package = venv / "Lib" / "site-packages" / "uniover_agent"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="ascii")
+    (package / "main.py").write_text(FAKE_AGENT, encoding="ascii")
+
+
+def _remove_service(tmp_path: Path, base: Path) -> tuple[str, str]:
+    mark = tmp_path / "mark.txt"
+    env = {
+        **os.environ,
+        "UNIOVER_TEST_SCRIPT": str(UNINSTALL),
+        "UNIOVER_TEST_BASE": str(base),
+        "UNIOVER_TEST_LOG": str(tmp_path / "uninstall.log"),
+        "UNIOVER_TEST_MARK": str(mark),
+    }
+    result = subprocess.run(  # noqa: S603 - the system PowerShell running the test harness
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", SERVICE_HARNESS],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+        stdin=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout, (mark.read_text(encoding="utf-8") if mark.exists() else "")
+
+
+def _pointer(base: Path, current: dict[str, str], previous: dict[str, str] | None = None) -> None:
+    (base / "runtime" / "current.json").write_text(
+        json.dumps({"current": current, "previous": previous}), encoding="utf-8"
+    )
+
+
+def _staged(base: Path, sha: str) -> dict[str, str]:
+    (base / "app.staging" / sha).mkdir(parents=True)
+    (base / "app.staging" / sha / "pyproject.toml").write_text("x", encoding="ascii")
+    return {"sha": sha, "app": f"app.staging\\{sha}", "venv": f"runtime\\venv-{sha}"}
+
+
+def test_the_secure_desktop_service_leaves_through_the_active_venv(tmp_path: Path) -> None:
+    base = tmp_path / "UniOver"
+    sha = "a" * 40
+    _fake_venv(base / "runtime" / f"venv-{sha}")
+    _pointer(base, _staged(base, sha))
+    out, mark = _remove_service(tmp_path, base)
+    assert "Servico da tela de bloqueio removido." in out
+    prefix, _, args = mark.partition("|")
+    assert Path(prefix) == base / "runtime" / f"venv-{sha}"
+    assert args == "secure-desktop uninstall"
+
+
+def test_the_secure_desktop_service_falls_back_to_the_previous_then_legacy_venv(
+    tmp_path: Path,
+) -> None:
+    base = tmp_path / "UniOver"
+    old = "b" * 40
+    _fake_venv(base / "runtime" / f"venv-{old}")
+    # The current slot is broken (its venv is gone) and one slot points outside the install.
+    _pointer(base, _staged(base, "c" * 40), _staged(base, old))
+    _out, mark = _remove_service(tmp_path, base)
+    assert Path(mark.partition("|")[0]) == base / "runtime" / f"venv-{old}"
+    # The child must take the install script from the same slot as its Python.
+    app = (tmp_path / "mark.app").read_text(encoding="utf-8")
+    assert Path(app) == base / "app.staging" / old
+    _fake_venv(base / "runtime" / "venv")
+    (base / "app").mkdir()
+    (base / "app" / "pyproject.toml").write_text("x", encoding="ascii")
+    outside = {"sha": old, "app": "..\\elsewhere", "venv": f"..\\UniOver\\runtime\\venv-{old}"}
+    _pointer(base, outside)
+    _out, mark = _remove_service(tmp_path, base)
+    assert Path(mark.partition("|")[0]) == base / "runtime" / "venv"
 
 
 def test_the_default_credential_service_is_the_one_the_keyring_store_uses() -> None:
