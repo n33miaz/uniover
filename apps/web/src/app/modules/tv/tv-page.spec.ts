@@ -1556,6 +1556,18 @@ describe('TvPage', () => {
         expect(root.querySelector('app-tv-menu')?.textContent).not.toContain('Conectar nova TV');
       });
 
+      it('does not open the add flow when the TV list empties while the menu closes', async () => {
+        await showTvs([CASA]);
+        menuButton().click();
+        await render();
+        menuRow('Conectar nova TV').click();
+        store.tvs.set([]);
+        store.status.set('unconfigured');
+        await render();
+        await render();
+        expect(addFlow()).toBeNull();
+      });
+
       it('replaces the TV sheet with the add flow', async () => {
         await openAddFlow();
         expect(switchSheet()).toBeNull();

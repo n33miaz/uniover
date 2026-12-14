@@ -125,6 +125,8 @@ describe('base comum do controle', () => {
     try {
       for (const name of ['S', 'Sa', 'Sal']) {
         prefs.set({ name });
+        // A renewed TV list reads the shared layout again while the owner is still typing.
+        selection.setTvs([{ ...CASA }]);
         await vi.advanceTimersByTimeAsync(100);
       }
       expect(vi.mocked(api.saveLayout).mock.calls).toHaveLength(saves);

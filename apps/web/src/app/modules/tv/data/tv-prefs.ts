@@ -601,7 +601,11 @@ export class TvPrefs {
       const shown = parsed && edit ? layoutOf(parsePrefs({ ...parsed, ...edit })) : parsed;
       this.base.set(shown);
       this.writeBase(serverId, shown);
-      if (owner && edit) this.schedule(serverId, 0);
+      // Um apelido ainda sendo digitado espera o fim da digitação, como em `set`.
+      if (owner && edit) {
+        const nameOnly = Object.keys(edit).every((key) => key === 'name');
+        this.schedule(serverId, nameOnly ? TV_LAYOUT_TEXT_SAVE_DELAY_MS : 0);
+      }
     } catch {
       // Sem rede, a última base desta TV continua disponível no aparelho.
     }

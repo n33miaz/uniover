@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import type { TvDiscoveryV1BodyTvsItemKind } from '../../../core/api/generated/agent/tv_discovery_v1';
 import { APP_CONFIG } from '../../../core/config/app-config';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
@@ -13,8 +14,12 @@ export interface AddPc {
 }
 
 /** Os tipos de TV que a procura do PC devolve (`tv.discovery.v1`) e que o passo a passo sabe conectar. */
-export const ADD_TV_KINDS = ['android', 'samsung', 'roku'] as const;
-export type AddTvKind = (typeof ADD_TV_KINDS)[number];
+export type AddTvKind = TvDiscoveryV1BodyTvsItemKind;
+export const ADD_TV_KINDS = ['android', 'samsung', 'roku'] as const satisfies readonly AddTvKind[];
+/** Fails to compile when the agent contract gains a kind this list does not name, instead of dropping it silently. */
+export type AddTvKindsComplete<
+  T extends never = Exclude<AddTvKind, (typeof ADD_TV_KINDS)[number]>,
+> = T;
 
 /** Uma TV que o PC achou na rede dele; `controlled` é a TV que o conector desse PC controla. Nunca há IP nem MAC. */
 export interface AddFoundTv {

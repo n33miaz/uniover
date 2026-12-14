@@ -135,6 +135,23 @@ describe('TvMenu', () => {
     );
   });
 
+  it('offers "Configurar TV" instead of "Conectar nova TV" to an owner with no TVs and the agent off', () => {
+    mount();
+    TestBed.inject(SessionState).setUser({
+      id: 'o',
+      email: 'o@example.com',
+      displayName: 'Dono',
+      role: 'owner',
+    });
+    store.tvs.set([]);
+    store.status.set('agent-off');
+    fixture.detectChanges();
+    expect(rows()).not.toContain('Conectar nova TV');
+    store.tvs.set([makeTv('tv')]);
+    fixture.detectChanges();
+    expect(rows()).toContain('Conectar nova TV');
+  });
+
   it('never shows the guest what changes the TV for everybody', () => {
     mount(GUEST_TV);
     expect(rows()).toEqual(['Apps da TV', 'Mais botões', 'Personalizar', 'Limpar', 'Ajuda']);

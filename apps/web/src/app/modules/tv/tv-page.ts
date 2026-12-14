@@ -446,7 +446,7 @@ export class TvPage {
       case 'inputs':
         return this.access.inputs();
       case 'add':
-        return this.canAdd();
+        return this.canAdd() && !this.unconfigured();
     }
   }
 
