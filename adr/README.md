@@ -51,3 +51,4 @@ que o código é como é, sem precisar adivinhar.
 | [0033](0033-faixa-de-vpn-invalida-impede-o-agente-de-iniciar.md) | Faixa de VPN inválida impede o agente de iniciar | Aceito |
 | [0034](0034-ver-o-pc-fora-de-casa-pelo-tailscale.md) | Ver o PC fora de casa pelo Tailscale | Aceito |
 | [0035](0035-deploy-continuo-opcional.md) | Deploy contínuo opcional pela `develop` | Proposto |
+| [0036](0036-controle-e-tela-no-desktop-seguro.md) | Controle e tela do PC no desktop seguro (tela de bloqueio, UAC e Ctrl+Alt+Del) | Proposto |
