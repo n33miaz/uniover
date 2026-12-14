@@ -111,7 +111,12 @@ const PAD_TIPS: readonly ScreenTip[] = [
 ];
 
 /** The tips for the touch mode in use; without touch on the PC only the buttons apply. */
-export function screenTips(mode: ScreenTipsMode, touch: boolean): readonly ScreenTip[] {
-  if (!touch) return [KEYBOARD_TIP, FULL_TIP];
-  return mode === 'pad' ? PAD_TIPS : DIRECT_TIPS;
+export function screenTips(
+  mode: ScreenTipsMode,
+  touch: boolean,
+  fullscreen = true,
+): readonly ScreenTip[] {
+  const tips = !touch ? [KEYBOARD_TIP, FULL_TIP] : mode === 'pad' ? PAD_TIPS : DIRECT_TIPS;
+  // Full screen exists only on the PC screen: the mouse surface must not advertise it.
+  return fullscreen ? tips : tips.filter((tip) => tip !== FULL_TIP);
 }

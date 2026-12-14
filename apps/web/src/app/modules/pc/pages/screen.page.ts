@@ -351,15 +351,19 @@ export class ScreenPage {
     const phase = this.phase();
     // A reopen that waits for the person (approve this phone) shows the reason and the button, not the light.
     if (this.reopenBlock() !== null) return false;
-    if (phase === 'connecting' || this.autoResume()) return true;
+    // The monitor list marks the session live, but the image is only there with the first frame.
+    if (phase === 'connecting' || this.autoResume() || (phase === 'live' && !this.hasFrame()))
+      return true;
     return this.warm() && phase === 'idle' && !this.canOpen() && this.idleNotice() === null;
   });
   protected readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
+  /** The page went to the background with the screen open: it reopens when it is back and the channel is ready. */
+  private readonly resumePending = signal(false);
   protected readonly tipsOpen = signal(false);
   protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
   /** Bumped when the sheet opens, so the dot reads the stored mark again. */
   private readonly tipsSeenTick = signal(0);
-  protected readonly tipsFresh = computed(() => {
+  readonly tipsFresh = computed(() => {
     this.tipsSeenTick();
     const account = this.accountId();
     if (!this.tipsConfig.markUntilOpened || account === null) return false;
@@ -482,29 +486,36 @@ export class ScreenPage {
       if (this.warm() && this.canOpen() && this.phase() === 'idle')
         untracked(() => void this.open());
     });
+    // Back from the background while the direct channel was still reconnecting: reopen as soon as it is ready.
+    effect(() => {
+      if (this.resumePending() && this.canOpen() && this.doc.visibilityState !== 'hidden')
+        untracked(() => this.resumeNow());
+    });
     // Shown again: the next frame is asked now instead of at the slow pace.
     effect(() => {
       if (this.active()) untracked(() => this.link?.loop.restart());
+      // Left the screen: a pending tap or drag must not reach the PC after the image is gone.
+      else untracked(() => this.screenInput.settleTouch());
     });
-    let resume = false;
     let resumeLocked = false;
     const visibility = () => {
       if (this.doc.visibilityState === 'hidden') {
         // Nothing reopens in the background: a locked PC is checked again when the page comes back.
         resumeLocked = this.lockedRetry !== null;
         this.cancelLockedRetry();
-        resume = this.link !== null;
+        const resume = this.link !== null;
         if (resume) this.finish('paused');
-      } else if (resume) {
-        resume = false;
-        if (this.canOpen()) void this.open();
+        this.resumePending.set(resume);
+      } else if (this.resumePending()) {
+        // The reopen waits in `resumePending` until the direct channel is ready (see the effect above).
+        if (this.canOpen()) this.resumeNow();
       } else if (resumeLocked) {
         resumeLocked = false;
         if (this.phase() === 'locked') this.scheduleLockedRetry(null);
       }
     };
     const hide = () => {
-      resume = false;
+      this.resumePending.set(false);
       resumeLocked = false;
       this.cancelLockedRetry();
       this.finish('idle');
@@ -558,7 +569,13 @@ export class ScreenPage {
     this.chrome.leaveFullscreen();
   }
 
+  private resumeNow(): void {
+    this.resumePending.set(false);
+    if (this.phase() === 'paused') void this.open();
+  }
+
   protected stop(): void {
+    this.resumePending.set(false);
     this.cancelLockedRetry();
     this.finish('idle');
   }
@@ -703,6 +720,13 @@ export class ScreenPage {
   }
 
   openTips(): void {
+    if (!this.tipsConfig.enabled) return;
+    this.markTipsSeen();
+    this.tipsOpen.set(true);
+  }
+
+  /** The account has seen the gestures guide on this device (from the screen or from the mouse surface). */
+  markTipsSeen(): void {
     const account = this.accountId();
     if (account !== null) {
       try {
@@ -712,7 +736,6 @@ export class ScreenPage {
       }
     }
     this.tipsSeenTick.update((tick) => tick + 1);
-    this.tipsOpen.set(true);
   }
 
   private readMark(key: string): string | null {

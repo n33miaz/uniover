@@ -23,8 +23,14 @@ import { PcDirect } from './data/pc-direct';
 import { PcStore } from './data/pc-store';
 import { PcSwitcherBar } from './ui/switcher-bar';
 import { PcScreenAccess } from './data/screen-access';
-import { screenTips } from './data/screen-tips';
-import { PC_BOTTOM_KEYS, PC_KEY_LOOK, PcBottomKeys, type PcBottomKey } from './ui/pc-bottom-keys';
+import { SCREEN_TIPS_CONFIG, screenTips } from './data/screen-tips';
+import {
+  PC_ALL_KEYS,
+  PC_BOTTOM_KEYS,
+  PC_KEY_LOOK,
+  PcBottomKeys,
+  type PcBottomKey,
+} from './ui/pc-bottom-keys';
 import { PcIcon } from './ui/pc-icon';
 import { PcPress } from './ui/pc-press';
 import { PcSheet } from './ui/pc-sheet';
@@ -36,7 +42,7 @@ import { landscapeWatch } from './pc-landscape';
 import type { PcIconName } from './ui/pc-icon';
 
 /** The three-dots menu: what the bottom keys leave out, plus the rarely used pages. */
-type PcMenuItem = 'clipboard' | 'gestures' | 'apps' | 'fullscreen' | 'options';
+type PcMenuItem = PcBottomKey | 'apps' | 'fullscreen' | 'options';
 import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 
 /**
@@ -219,12 +225,13 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       @if (remote() && store.phase() === 'ready') {
         <app-pc-bottom-keys
           class="bottom"
-          [keys]="bottomKeys"
+          [keys]="bottomKeys()"
+          [marked]="gesturesFresh() ? ['gestures'] : []"
           [disabled]="!store.canSend()"
           [collapsible]="onScreen()"
           [collapsed]="onScreen() && keysHidden()"
           [side]="landscape()"
-          (pressing)="screenLayer()?.holdKeyboard()"
+          (pressing)="press($event)"
           (chosen)="choose($event)"
           (flip)="keysHidden.set(!keysHidden())"
         />
@@ -234,7 +241,12 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
           <ul class="menu">
             @for (item of menuItems(); track item) {
               <li>
-                <button type="button" [appPcPress]="'pop'" (click)="menu.close(); runMenu(item)">
+                <button
+                  type="button"
+                  [appPcPress]="'pop'"
+                  [class.fresh]="item === 'gestures' && gesturesFresh()"
+                  (click)="menu.close(); runMenu(item)"
+                >
                   <app-pc-icon [name]="menuLook[item].icon" />
                   <span>{{ menuLook[item].label }}</span>
                 </button>
@@ -324,13 +336,23 @@ export class PcPage {
   protected readonly powerOpen = signal(false);
   protected readonly shortcutsOpen = signal(false);
   protected readonly padTipsOpen = signal(false);
-  protected readonly bottomKeys = inject(PC_BOTTOM_KEYS);
-  protected readonly padTips = screenTips('pad', true);
+  private readonly configuredKeys = inject(PC_BOTTOM_KEYS);
+  private readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
+  /** The configured bar, without the gestures key when the guide is switched off. */
+  protected readonly bottomKeys = computed(() =>
+    this.configuredKeys.filter((key) => key !== 'gestures' || this.tipsConfig.enabled),
+  );
+  /** The first-visit dot goes on whichever entry (bar key or menu line) opens the guide. */
+  protected readonly gesturesFresh = computed(() => this.screenLayer()?.tipsFresh() ?? false);
+  protected readonly padTips = screenTips('pad', true, false);
   private activePage: object | null = null;
 
   protected readonly menuHeading = $localize`:@@pc.menu.title:Mais opções`;
   protected readonly powerHeading = $localize`:@@pc.power.sheet-title:Energia do PC`;
   protected readonly menuLook: Readonly<Record<PcMenuItem, { icon: PcIconName; label: string }>> = {
+    keyboard: { icon: 'keyboard', label: PC_KEY_LOOK.keyboard.label },
+    shortcuts: { icon: 'shortcuts', label: PC_KEY_LOOK.shortcuts.label },
+    media: { icon: 'media', label: PC_KEY_LOOK.media.label },
     clipboard: { icon: 'clipboard', label: $localize`:@@pc.menu.clipboard:Área de transferência` },
     gestures: { icon: 'gestures', label: PC_KEY_LOOK.gestures.label },
     apps: { icon: 'apps', label: $localize`:@@pc.menu.apps:Controles de apps` },
@@ -339,8 +361,9 @@ export class PcPage {
   };
   /** What the bottom keys do not have; full screen only makes sense on the screen. */
   protected readonly menuItems = computed<readonly PcMenuItem[]>(() => {
-    const items: PcMenuItem[] = (['clipboard', 'gestures'] as const).filter(
-      (item) => !this.bottomKeys.includes(item),
+    const items: PcMenuItem[] = PC_ALL_KEYS.filter(
+      (item) =>
+        !this.bottomKeys().includes(item) && (item !== 'gestures' || this.tipsConfig.enabled),
     );
     items.push('apps');
     if (this.onScreen()) items.push('fullscreen');
@@ -385,6 +408,13 @@ export class PcPage {
       this.watch = watch;
       destroy.onDestroy(() => watch.stop());
     });
+    // The PC lost the screen (capability withdrawn or permission revoked) while it stays connected: back to the mouse,
+    // as when the route is entered without access.
+    effect(() => {
+      if (this.onScreen() && this.store.phase() === 'ready' && !this.access.allowed()) {
+        untracked(() => void this.router.navigateByUrl('/pc'));
+      }
+    });
     // Every visit to the screen starts with the bottom keys out of the way.
     effect(() => {
       if (this.onScreen()) untracked(() => this.keysHidden.set(true));
@@ -409,6 +439,14 @@ export class PcPage {
     this.pageToastShown.set(null);
   }
 
+  /**
+   * A finger touched a bottom key. Only the keyboard key keeps the typing field alive through the blur that follows; the
+   * keys that open a sheet or another page take the focus away on purpose, so holding it would leave a stale "typing" state.
+   */
+  protected press(key: PcBottomKey): void {
+    if (key === 'keyboard') this.screenLayer()?.holdKeyboard();
+  }
+
   /** A bottom key. The keyboard opens inside this same tap (iOS only opens it from a user gesture). */
   protected choose(key: PcBottomKey): void {
     switch (key) {
@@ -426,8 +464,12 @@ export class PcPage {
         void this.router.navigateByUrl('/pc/area-de-transferencia');
         return;
       case 'gestures':
+        if (!this.tipsConfig.enabled) return;
         if (this.onScreen()) this.screenLayer()?.openTips();
-        else this.padTipsOpen.set(true);
+        else {
+          this.screenLayer()?.markTipsSeen();
+          this.padTipsOpen.set(true);
+        }
         return;
     }
   }

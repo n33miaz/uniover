@@ -10,6 +10,7 @@ import { PcBottomKeys, type PcBottomKey } from './pc-bottom-keys';
       [collapsible]="collapsible()"
       [collapsed]="collapsed()"
       [side]="side()"
+      (pressing)="touched.push($event)"
       (chosen)="chosen.push($event)"
       (flip)="collapsed.set(!collapsed())"
     />
@@ -21,6 +22,7 @@ class Host {
   readonly collapsed = signal(false);
   readonly side = signal(false);
   readonly chosen: PcBottomKey[] = [];
+  touched: PcBottomKey[] = [];
 }
 
 function setup() {
@@ -85,5 +87,25 @@ describe('PcBottomKeys', () => {
     fixture.detectChanges();
     expect(bar().classList).toContain('side');
     expect(root.querySelector('.toggle')?.getAttribute('data-fx')).toBe('left');
+  });
+
+  it('names every key for the screen reader in both orientations, even with the text hidden beside', () => {
+    const { fixture, host, root } = setup();
+    host.side.set(true);
+    fixture.detectChanges();
+    const names = [...root.querySelectorAll<HTMLButtonElement>('.key')].map((key) =>
+      key.getAttribute('aria-label'),
+    );
+    expect(names).toEqual(['Teclado', 'Atalhos', 'Mídia', 'Transferência']);
+  });
+
+  it('says which key was touched, so the shell can tell a typing key from one that opens a sheet', () => {
+    const { host, root } = setup();
+    const touched: PcBottomKey[] = [];
+    host.touched = touched;
+    root
+      .querySelector('[data-key="shortcuts"]')!
+      .dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch' }));
+    expect(touched).toEqual(['shortcuts']);
   });
 });
