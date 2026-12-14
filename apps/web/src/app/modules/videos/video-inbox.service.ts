@@ -4,6 +4,7 @@ import { VIDEO_INBOX_DB_FACTORY, VideoInboxDb } from './video-inbox-db';
 import {
   type RawSharePayload,
   type TriagedVideoInboxItem,
+  type VideoInboxCapture,
   type VideoInboxItem,
   type VideoTriage,
   withTriage,
@@ -13,7 +14,7 @@ import { clampShareParam, clampSharePayload, MAX_SHARE_PARAM_LENGTH } from './sh
 import { isHttpUrl, normalizeVideoUrl, videoSourceKey } from './video-url-normalizer';
 import { clearPendingShare, peekPendingShare } from './pending-share-storage';
 import type { ExportedLink } from './instagram-export-import';
-import { restoreTriageText } from './video-triage';
+import { isClipRange, restoreTriageText } from './video-triage';
 
 export interface ImportSummary {
   /** Links novos gravados na caixa. */
@@ -54,7 +55,7 @@ export class VideoInboxService {
   /**
    * Salva diretamente um item capturado no banco local.
    */
-  async add(item: VideoInboxItem): Promise<TriagedVideoInboxItem> {
+  async add(item: VideoInboxCapture): Promise<TriagedVideoInboxItem> {
     const db = this.db();
     return db.transaction('rw', db.items, async () => {
       const validated = this.validated(item);
@@ -75,7 +76,7 @@ export class VideoInboxService {
    * a chave é o código do link (`instagram:<código>`), já salvo antes ou repetido no arquivo.
    */
   async importLinks(links: readonly ExportedLink[]): Promise<ImportSummary> {
-    const fresh = new Map<string, VideoInboxItem>();
+    const fresh = new Map<string, VideoInboxCapture>();
     let invalid = 0;
     let repeated = 0;
     for (const link of links) {
@@ -85,7 +86,7 @@ export class VideoInboxService {
         continue;
       }
       const normalized = normalizeVideoUrl(link.url);
-      let item: VideoInboxItem;
+      let item: VideoInboxCapture;
       try {
         item = this.validated({
           id: crypto.randomUUID(),
@@ -133,7 +134,12 @@ export class VideoInboxService {
   }
 
   /** Aplica os limites de texto e recusa o que não for link http/https de vídeo. */
-  private validated(item: VideoInboxItem): VideoInboxItem {
+  private validated(input: VideoInboxCapture): VideoInboxCapture {
+    // Triage fields never come from a capture, even when a caller passes them anyway.
+    const item: { -readonly [K in keyof VideoInboxItem]: VideoInboxItem[K] } = { ...input };
+    delete item.triage;
+    delete item.use;
+    delete item.clips;
     const raw_text = clampShareParam(item.raw_text) ?? '';
     if (item.canonical_url.length > MAX_SHARE_PARAM_LENGTH) {
       throw new Error('URL de vídeo longa demais.');
@@ -159,7 +165,11 @@ export class VideoInboxService {
       const stored = await db.items.get(id);
       if (!stored) return;
       const item = withTriage(stored);
-      const updated = { ...item, ...update(item) };
+      const changes = update(item);
+      if (changes.clips?.some(({ start, end }) => !isClipRange(start, end))) {
+        throw new Error('Trecho de vídeo inválido.');
+      }
+      const updated = { ...item, ...changes };
       await db.items.put(updated);
       return updated;
     });
@@ -172,7 +182,7 @@ export class VideoInboxService {
       const result = restoreTriageText(items, text);
       if (!result) return null;
       if (result.changed.length) await db.items.bulkPut(result.changed);
-      return { restored: result.matched, skipped: result.unknown };
+      return { restored: result.changed.length, skipped: result.unknown };
     });
   }
 
@@ -191,7 +201,7 @@ export class VideoInboxService {
     payload: RawSharePayload,
     via: VideoInboxItem['captured_via'] = 'share_target',
     id: string = crypto.randomUUID(),
-  ): Promise<VideoInboxItem | null> {
+  ): Promise<TriagedVideoInboxItem | null> {
     payload = clampSharePayload(payload);
     const extractedUrl = extractVideoUrl(payload);
     if (!extractedUrl) return null;
@@ -202,7 +212,7 @@ export class VideoInboxService {
 
     const originalText = payload.text?.trim() || payload.url?.trim() || payload.title?.trim() || '';
 
-    const item: VideoInboxItem = {
+    const item: VideoInboxCapture = {
       id,
       canonical_url: normalized.canonical_url,
       platform: normalized.platform,

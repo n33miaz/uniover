@@ -33,6 +33,9 @@ export interface VideoInboxItem extends Partial<VideoTriage> {
   readonly duration_seconds?: number;
 }
 
+/** What a capture supplies; the triage fields are only ever set through `updateTriage`. */
+export type VideoInboxCapture = Omit<VideoInboxItem, keyof VideoTriage>;
+
 export type TriagedVideoInboxItem = VideoInboxItem & VideoTriage;
 
 export function withTriage(item: VideoInboxItem): TriagedVideoInboxItem {

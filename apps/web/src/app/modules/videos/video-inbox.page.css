@@ -275,6 +275,11 @@
   border-color: var(--a-accent);
 }
 
+.btn-action[aria-pressed='true'] {
+  background: var(--a-elev);
+  font-weight: 700;
+}
+
 .import-btn {
   margin-top: var(--space-3);
   min-height: var(--tap);

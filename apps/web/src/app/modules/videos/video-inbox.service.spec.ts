@@ -115,6 +115,30 @@ describe('VideoInboxService', () => {
     expect(await service.list()).toMatchObject([{ id: first.id, triage: 'trash' }]);
   });
 
+  it('rejects invalid clip ranges on every triage write', async () => {
+    const item = (await service.captureShare({ url: 'https://www.instagram.com/reel/Example/' }))!;
+    for (const clips of [[{ start: 5, end: 2 }], [{ start: Number.NaN, end: 4 }]]) {
+      await expect(service.updateTriage(item.id, () => ({ clips }))).rejects.toThrow();
+    }
+    expect(await service.list()).toMatchObject([{ clips: [] }]);
+  });
+
+  it('ignores triage fields passed to add and counts only changed decisions', async () => {
+    const base = {
+      id: 'cap',
+      canonical_url: 'https://www.instagram.com/reel/Example/',
+      platform: 'instagram' as const,
+      captured_at: '2026-01-01T00:00:00.000Z',
+      raw_text: 'x',
+      captured_via: 'manual' as const,
+      status: 'link_only' as const,
+    };
+    await service.add({ ...base, triage: 'trash', clips: [{ start: 9, end: 1 }] } as never);
+    expect(await service.list()).toMatchObject([{ triage: 'pending', clips: [] }]);
+    const text = formatTriageText(await service.list());
+    expect(await service.restoreTriage(text)).toEqual({ restored: 0, skipped: 0 });
+  });
+
   it('keeps stored triage when restoring text that matches nothing', async () => {
     const item = (await service.captureShare({ url: 'https://www.instagram.com/reel/Example/' }))!;
     const triage = {
