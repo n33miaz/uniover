@@ -147,7 +147,9 @@ describe('PwaUpdateService', () => {
     const container = stubServiceWorker(registration, controller);
     // Por padrão o teste é de uma aba só (o toque não precisa perguntar às outras); quem quer outra coisa chama `stubLocks`.
     if (!locksChosen) stubLocks(1);
-    TestBed.configureTestingModule({ providers: [{ provide: PWA_ENABLED, useValue: true }, ...TAP_RULES] });
+    TestBed.configureTestingModule({
+      providers: [{ provide: PWA_ENABLED, useValue: true }, ...TAP_RULES],
+    });
     const service = TestBed.inject(PwaUpdateService);
     service.start();
     return { registration, container, service };
@@ -202,7 +204,9 @@ describe('PwaUpdateService', () => {
     registration.waiting = incoming;
     const container = stubServiceWorker(registration, incoming);
     stubLocks(1);
-    TestBed.configureTestingModule({ providers: [{ provide: PWA_ENABLED, useValue: true }, ...TAP_RULES] });
+    TestBed.configureTestingModule({
+      providers: [{ provide: PWA_ENABLED, useValue: true }, ...TAP_RULES],
+    });
     const service = TestBed.inject(PwaUpdateService);
     service.start();
     expect(container.controller).toBe(incoming);
@@ -255,7 +259,9 @@ describe('PwaUpdateService', () => {
     const registration = new FakeRegistration();
     const container = stubServiceWorker(registration, {});
     container.register.mockRejectedValueOnce(new Error('offline'));
-    TestBed.configureTestingModule({ providers: [{ provide: PWA_ENABLED, useValue: true }, ...TAP_RULES] });
+    TestBed.configureTestingModule({
+      providers: [{ provide: PWA_ENABLED, useValue: true }, ...TAP_RULES],
+    });
     const service = TestBed.inject(PwaUpdateService);
     service.start();
     await flush();
