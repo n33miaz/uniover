@@ -403,7 +403,7 @@ Ver seção 2. Mensagens de erro dizem o que fazer, não o que quebrou. Texto de
 
 ### 6.4 Foco, movimento, ARIA
 
-- Foco de teclado: contorno de 3px `--a-accent`, `outline-offset: 2px` (`styles.css:238-241`); o clique e o toque não deixam anel (`:focus:not(:focus-visible)`, `243-246`). Campos de entrada usam 2px afastado (5.4). Título recebido por código não ganha anel.
+- Foco de teclado: contorno de 3px `--a-accent`, `outline-offset: 2px` (`styles.css:225-228`); o clique e o toque não deixam anel (`:focus:not(:focus-visible)`, `231-233`). Campos de entrada usam 2px afastado (5.4). Título recebido por código não ganha anel. Ver também 6.6.
 - Movimento reduzido: seção 3.7.
 - Padrões usados: `aria-busy` na moldura de espera; `role="status"` para estado e texto de espera; `role="alert"` para falha; `aria-current="page"` na aba e na seção ativa; `aria-label` em botões só de ícone; `aria-hidden` em ícones e formas de esqueleto; `<dialog>` modal com `aria-labelledby`; rádio e interruptor reais (`role="switch"`). Em Ajustes, cada tela nova move o foco para o `h1` (`app-shell.ts:120-136`, `151-157`).
 
@@ -414,6 +414,16 @@ A política é `default-src 'self'; script-src 'self'; style-src 'self' 'nonce-{
 - Sem `style=""` em elementos: valor dinâmico entra por variável CSS (`[style.--x]`) ou CSSOM; `<style>` em linha só com `nonce` (`apps/web/src/index.html:21`). O teste `csp-strict.spec.ts` fecha esta porta.
 - Sem fonte web (`font-src 'self'`, sem arquivo de fonte no app): usar a pilha do sistema.
 - Sem imagem remota (`img-src 'self' data:`).
+
+### 6.6 Feedback de toque e foco
+
+Regra número 1 do desenho, vale para toda tela lançada daqui em diante (decisão do dono, 14/12): **nenhum controle pode mostrar o efeito azul padrão do navegador** — realce de toque, anel de foco, hover ou `accent-color` de agente de usuário — em nenhum navegador (Chrome do Android, inclusive no app instalado; Safari do iPhone; desktop).
+
+- **Toque sem realce do navegador:** `-webkit-tap-highlight-color: transparent` em tudo (`styles.css:250-256`); o estado pressionado é o da marca (`:active` próprio de cada controle: `.ui-press`, `.ui-tap`, teclas da TV).
+- **Foco só de teclado:** anel de 3px `--a-accent` em `:focus-visible` (6.4); clique e toque não deixam anel (`:focus:not(:focus-visible)`).
+- **Hover só para quem tem hover:** toda regra `:hover` mora dentro de `@media (hover: hover)`; no toque o hover fica grudado depois do gesto.
+- **Controles nativos na cor da marca:** `accent-color: var(--a-accent)` em `:root` (`styles.css:6`) cobre caixa de marcar, rádio, controle deslizante e barra de progresso; a seleção de texto usa o acento (`::selection`, `styles.css:259-261`) e o preenchimento automático do Chrome é coberto pela superfície da marca (`styles.css:263-277`).
+- **Guardas:** `apps/web/e2e/design/no-blue-highlight.spec.ts` toca todos os controles da TV e do PC (Chromium Pixel e WebKit iPhone) e reprova qualquer azul de agente de usuário (contorno, fundo, sombra, `accent-color`, seleção); `apps/web/e2e/design/css-design-rules.spec.ts` lê todo CSS do app e reprova `:hover` novo fora do media query e contorno visível fora de `:focus-visible`.
 
 ## 7. Notas por módulo
 
@@ -444,6 +454,7 @@ Antes de entregar uma tela:
 - [ ] `--safe-bottom` em vez de `env(safe-area-inset-bottom)`; `--kb-inset` em rodapés fixos.
 - [ ] Sem `style=""`, sem fonte web, sem imagem remota.
 - [ ] Alvo de toque >= 44px; foco visível por teclado.
+- [ ] Nenhum azul padrão do navegador (6.6): `:hover` só dentro de `@media (hover: hover)`; contorno visível só em `:focus-visible`; controle nativo herda o `accent-color` da marca.
 - [ ] Toda animação tem saída em `prefers-reduced-motion`; duração entre 120 e 360ms, sem rebote.
 - [ ] Espera usa `.ui-skeleton` dentro de `app-loading-frame`, não spinner solto nem esqueleto genérico.
 
