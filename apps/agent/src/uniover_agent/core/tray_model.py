@@ -1,11 +1,8 @@
 """O que o ícone da bandeja mostra: a cor, o recorte de "atualizando", texto e menu. Lógica pura.
 
-O ícone só tem duas cores: verde (conectado, ou alguém vendo a tela) e vermelho (reconectando ou sem
-conexão). Enquanto o agente verifica ou aplica uma atualização, o selo verde ganha um recorte
-circular no canto inferior direito, aberto até a borda, com duas setas que giram devagar no começo,
-rápido no meio e devagar no fim de cada meia volta. A falha de atualização não desenha nada no
-ícone: ela aparece na legenda e no balão. O estado "vendo" passa à frente dos outros na legenda e
-no menu.
+Duas cores: verde (conectado, ou alguém vendo a tela) e vermelho (reconectando ou sem conexão).
+Ao atualizar, o selo ganha um recorte com duas setas que giram. A falha de atualização aparece na
+legenda e no balão, não no ícone.
 """
 
 import math
@@ -38,19 +35,14 @@ BALLOON_FRESH_FOR: Final = timedelta(hours=24)
 # O app reabre a tela ao fim da vida de cada sessão: voltar dentro deste prazo é a mesma
 # visualização, sem balão novo.
 VIEWING_RESUMES_WITHIN: Final = timedelta(seconds=30)
-TOOLTIP_LIMIT: Final = 120
+TOOLTIP_LIMIT: Final = 63  # unidades UTF-16: o host WinForms corta a legenda aqui (tray-host.ps1)
 
-# Os `.ico` da bandeja: duas cores e, para "atualizando", as voltas das setas e a abertura.
 ICON_CONNECTED: Final = "connected.ico"
 ICON_ERROR: Final = "error.ico"
-# Estados em vermelho; os demais, em verde. "Reconectando" é vermelho porque o PC ainda não está
-# conectado (a legenda diz que é passageiro).
 RED_STATES: Final = frozenset({"reconnecting", "error"})
-# As duas setas são iguais: 18 posições de 10 graus cobrem a meia volta que se repete.
 SPIN_FRAMES: Final = 18
 FADE_FRAMES: Final = 3
-# O ritmo com que o anfitrião troca de quadro: a cada `SPIN_TICK_MS` mostra o próximo item de
-# `spin_schedule()`, e cada meia volta dura `SPIN_CYCLE_MS`.
+# Ritmo do anfitrião: um item de `spin_schedule()` por tique, meia volta em `SPIN_CYCLE_MS`.
 SPIN_TICK_MS: Final = 40
 SPIN_CYCLE_MS: Final = 1400
 FADE_FRAME_MS: Final = 60
@@ -63,8 +55,6 @@ _STATE_TEXT: Final[dict[TrayState, str]] = {
     "viewing": "tela sendo vista",
 }
 _VIEWING_TITLE: Final = "UniOver: um aparelho está vendo a tela"
-# O host WinForms corta a legenda em 63 unidades UTF-16.
-_VIEWING_TOOLTIP_LIMIT: Final = 63
 # Uma queda mais curta que isto não ganha motivo: um tropeço de DNS não vira "sem internet".
 NET_PROBLEM_AFTER: Final = timedelta(seconds=60)
 # Motivo da queda, curto (cabe na legenda do ícone, cortada em 63 caracteres, e na linha de estado
@@ -141,7 +131,7 @@ class TrayView:
 
     @property
     def spinning(self) -> bool:
-        """Verdadeiro quando o ícone anima (só enquanto atualiza)."""
+        """Verdadeiro só enquanto atualiza."""
         return self.state == "updating"
 
 
@@ -151,8 +141,7 @@ def spin_files() -> tuple[str, ...]:
 
 
 def spin_schedule() -> tuple[str, ...]:
-    """O `.ico` de cada tique (`SPIN_TICK_MS`) de uma meia volta, com a velocidade suave (senoidal):
-    parte devagar, acelera no meio e desacelera até parar na posição de partida."""
+    """O `.ico` de cada tique de uma meia volta, em velocidade senoidal."""
     ticks = SPIN_CYCLE_MS // SPIN_TICK_MS
     names = spin_files()
     return tuple(
@@ -162,13 +151,12 @@ def spin_schedule() -> tuple[str, ...]:
 
 
 def fade_in_files() -> tuple[str, ...]:
-    """O recorte abrindo (do quase fechado ao aberto); ao fim da atualização, toca ao contrário."""
+    """O recorte abrindo, do quase fechado ao aberto."""
     return tuple(f"updating-fade-{step}.ico" for step in range(1, FADE_FRAMES + 1))
 
 
 def fade_out_files() -> tuple[str, ...]:
-    """O recorte fechando. Não termina em cor nenhuma: o anfitrião fica no `icon` do estado que
-    chegou (verde ou vermelho), sem mostrar um verde de passagem num agente desconectado."""
+    """O recorte fechando; termina sem cor, o anfitrião segue no `icon` do estado que chegou."""
     return tuple(reversed(fade_in_files()))
 
 
@@ -243,14 +231,14 @@ def tooltip(
         # fronteiras de grafema para não partir emoji/compostos.
         name = clean_name(inputs.screen_device_name, fallback="")
         if name:
-            label = f"UniOver: tela vista por {name}"
-            return _truncate_to_utf16_graphemes(label, _VIEWING_TOOLTIP_LIMIT).rstrip()
-        text = _VIEWING_TITLE
+            text = f"UniOver: tela vista por {name}"
+        else:
+            text = _VIEWING_TITLE
     if state == "connected":
         text += f" - {_tv_text(inputs)}"
     if attention and state != "viewing":  # o ícone não desenha o aviso: a legenda diz
         text += " - atenção: falha na atualização"
-    return text[:TOOLTIP_LIMIT]
+    return _truncate_to_utf16_graphemes(text, TOOLTIP_LIMIT).rstrip()
 
 
 def view_of(inputs: TrayInputs) -> TrayView:
