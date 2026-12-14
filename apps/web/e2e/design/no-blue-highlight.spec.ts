@@ -104,6 +104,7 @@ async function probeAll(page: Page, selector: string): Promise<Probe[]> {
         // Only an outline that is actually drawn counts.
         if (cs.outlineStyle === 'none' || cs.outlineWidth === '0px')
           styles['outline-color'] = 'transparent';
+        styles['selection-background'] = getComputedStyle(el, '::selection').backgroundColor;
         out.push({ who: describe(el), styles });
       }
       return out;
@@ -117,6 +118,9 @@ function violations(probes: Probe[], phase: string): string[] {
   for (const { who, styles } of probes) {
     if (styles['outline-style'] === 'auto')
       found.push(`${phase} ${who}: outline-style auto (UA focus ring)`);
+    // `auto` is the UA blue for checkboxes, radios, ranges and progress bars: a component can override the root.
+    if (styles['accent-color'] === 'auto')
+      found.push(`${phase} ${who}: accent-color auto (UA accent)`);
     for (const [prop, value] of Object.entries(styles)) {
       if (prop === 'outline-style') continue;
       const blue = blueIn(value);
@@ -149,32 +153,9 @@ async function audit(page: Page, label: string) {
   return total;
 }
 
-async function tapAndCheck(page: Page, index: number, label: string): Promise<string[]> {
-  const target = page.locator(CONTROLS).nth(index);
-  // The handle is taken before the tap: the tap can open a sheet or navigate, detaching the element, and every
-  // step after it has a short timeout so one odd control cannot burn the whole test.
-  const handle = await target.elementHandle({ timeout: 2000 }).catch(() => null);
-  if (!handle) return [];
-  const ready = await handle
-    .evaluate((el) => {
-      if (el.matches(':disabled')) return null;
-      const box = el.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0) return null;
-      const type = (el as HTMLInputElement).type ?? '';
-      const name = `${el.tagName.toLowerCase()}[${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 24) ?? ''}]`;
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2, type, name };
-    })
-    .catch(() => null);
-  if (!ready) return [];
-  // The element must be in the viewport for the tap to land; scrolling keeps the index walk deterministic.
-  await handle.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined);
-  const box = await handle.boundingBox().catch(() => null);
-  if (!box) return [];
-  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2).catch(() => undefined);
-  await afterFrames(page, 3);
-  // Re-query the live DOM instead of keeping the handle: the tap can detach it (a sheet opens, a route changes).
-  // What matters after the tap is the control at this index, its parent and whatever ended up focused.
-  const found = await page.evaluate(
+/** Styles of the control at `index`, its parent and whatever has focus, read from the live DOM. */
+async function readState(page: Page, index: number): Promise<Probe[]> {
+  return page.evaluate(
     ({ selector, index, props }) => {
       const out: { who: string; styles: Record<string, string> }[] = [];
       const seen = new Set<Element>();
@@ -190,6 +171,7 @@ async function tapAndCheck(page: Page, index: number, label: string): Promise<st
           typeof node.className === 'string' && node.className
             ? `.${node.className.trim().split(/\s+/).join('.')}`
             : '';
+        styles['selection-background'] = getComputedStyle(node, '::selection').backgroundColor;
         out.push({ who: `${node.tagName.toLowerCase()}${cls}`, styles });
       };
       const el = document.querySelectorAll(selector)[index] ?? null;
@@ -201,7 +183,86 @@ async function tapAndCheck(page: Page, index: number, label: string): Promise<st
     },
     { selector: CONTROLS, index, props: [...PROPERTIES] },
   );
-  return violations(found, `${label} tap ${ready.name}${ready.type ? `(${ready.type})` : ''}`);
+}
+
+/**
+ * Holds the pointer down on the control, reads the pressed (`:active`) styles while it is still down, then moves away
+ * before releasing so no click fires. A tap alone is sampled after the finger is up and misses press-only blue.
+ */
+async function pressAndRead(
+  page: Page,
+  index: number,
+  box: { x: number; y: number; width: number; height: number },
+): Promise<Probe[]> {
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  try {
+    await afterFrames(page, 2);
+    return await readState(page, index);
+  } finally {
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  }
+}
+
+interface TapResult {
+  /** UA blue found after the tap. */
+  readonly failures: string[];
+  /** Setup or tap steps that errored: the control was not really tested, so the test must fail on it. */
+  readonly unverified: string[];
+  /** The control was deliberately not tapped (disabled or not rendered): nothing to verify. */
+  readonly skipped: boolean;
+}
+
+async function tapAndCheck(page: Page, index: number, label: string): Promise<TapResult> {
+  const unverified = (why: string): TapResult => ({
+    failures: [],
+    unverified: [`${label} control #${index}: ${why}`],
+    skipped: false,
+  });
+  const target = page.locator(CONTROLS).nth(index);
+  // The handle is taken before the tap: the tap can open a sheet or navigate, detaching the element, and every
+  // step after it has a short timeout so one odd control cannot burn the whole test.
+  const handle = await target.elementHandle({ timeout: 2000 }).catch(() => null);
+  if (!handle) return unverified('element handle not found');
+  const ready = await handle
+    .evaluate((el) => {
+      if (el.matches(':disabled')) return null;
+      const box = el.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) return null;
+      const type = (el as HTMLInputElement).type ?? '';
+      const name = `${el.tagName.toLowerCase()}[${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 24) ?? ''}]`;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2, type, name };
+    })
+    .catch(() => undefined);
+  if (ready === undefined) return unverified('could not read the control state');
+  if (!ready) return { failures: [], unverified: [], skipped: true };
+  // The element must be in the viewport for the tap to land; scrolling keeps the index walk deterministic.
+  const scrolled = await handle
+    .scrollIntoViewIfNeeded({ timeout: 2000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!scrolled) return unverified('could not scroll into view');
+  const box = await handle.boundingBox().catch(() => null);
+  if (!box) return unverified('no bounding box');
+  const tapped = await page.touchscreen
+    .tap(box.x + box.width / 2, box.y + box.height / 2)
+    .then(() => true)
+    .catch(() => false);
+  if (!tapped) return unverified('tap failed');
+  await afterFrames(page, 3);
+  // Re-query the live DOM instead of keeping the handle: the tap can detach it (a sheet opens, a route changes).
+  // What matters after the tap is the control at this index, its parent and whatever ended up focused.
+  const pressed = await pressAndRead(page, index, box);
+  const found = await readState(page, index);
+  return {
+    failures: violations(
+      [...pressed, ...found],
+      `${label} tap ${ready.name}${ready.type ? `(${ready.type})` : ''}`,
+    ),
+    unverified: [],
+    skipped: false,
+  };
 }
 
 let identity: IdentityMock;
@@ -259,6 +320,8 @@ test.describe('no default blue highlight', () => {
       await surface.open(page);
       const total = await audit(page, surface.name);
       const failures: string[] = [];
+      const notTested: string[] = [];
+      let tappedCount = 0;
       for (let index = 0; index < total; index++) {
         // Fresh load: the previous tap may have opened a sheet, toggled a setting or moved to another route.
         if (index > 0) {
@@ -271,9 +334,53 @@ test.describe('no default blue highlight', () => {
           await expect(page.getByRole('heading').first()).toBeVisible();
           await settle(page);
         }
-        failures.push(...(await tapAndCheck(page, index, surface.name)));
+        const result = await tapAndCheck(page, index, surface.name);
+        failures.push(...result.failures);
+        notTested.push(...result.unverified);
+        if (!result.skipped && result.unverified.length === 0) tappedCount++;
       }
+      expect(notTested, 'controls that could not be tapped').toEqual([]);
+      expect(tappedCount, `${surface.name}: controls tapped`).toBeGreaterThan(5);
       expect(failures, 'UA blue after a tap').toEqual([]);
     });
   }
+
+  test('tv: power sheet with the schedule chips shows no UA blue', async ({ page }) => {
+    tv.tvs = [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'TV',
+        isDefault: true,
+        agentSlug: 'pc-casa',
+        kind: 'android',
+        online: true,
+        capabilities: ['tv.remote', 'tv.kind.android', 'tv.power.off.v1'],
+      },
+    ];
+    await openTv(page);
+    await page.getByRole('button', { name: 'Desligar a TV' }).first().click();
+    const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
+    const chips = sheet.locator('.chip');
+    await expect(chips).toHaveCount(5);
+    await settle(page);
+    const rest = violations(await probeAll(page, '[role="dialog"] button'), 'power sheet rest');
+    expect(rest, 'sheet controls at rest').toEqual([]);
+    // Press and release outside each chip: the pressed state of the controls that only exist while the sheet is open.
+    const pressedFailures: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const chip = chips.nth(i);
+      const box = await chip.boundingBox();
+      expect(box, `chip #${i} has a box`).not.toBeNull();
+      await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+      await page.mouse.down();
+      await afterFrames(page, 2);
+      const probes = await probeAll(page, `[role="dialog"] .chip:nth-of-type(${i + 1})`);
+      pressedFailures.push(...violations(probes, `power sheet chip #${i} pressed`));
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+    }
+    expect(pressedFailures, 'UA blue while a chip is pressed').toEqual([]);
+  });
 });
