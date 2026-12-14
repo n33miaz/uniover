@@ -350,6 +350,9 @@ function Assert-InputsProtected {
             if (Test-OpenToOthers $folder $SwapRights $owners) { throw "'$folder' pode ser trocada por outros usuarios deste PC" }
         }
     }
+    # O Windows procura as DLLs do uv primeiro na pasta dele: criar um arquivo ali ja executa codigo elevado.
+    $uvFolder = Split-Path -Parent $Uv
+    if (Test-OpenToOthers $uvFolder $WriteRights $owners) { throw "'$uvFolder' pode ser alterada por outros usuarios deste PC" }
 }
 
 function Assert-InstallArguments {
