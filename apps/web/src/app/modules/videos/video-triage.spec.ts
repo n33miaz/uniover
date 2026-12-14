@@ -208,6 +208,53 @@ describe('video inbox triage', () => {
     expect(restored.changed).toEqual([odd]);
   });
 
+  it('keeps other sections when only one section names a known item', () => {
+    const item = withTriage({
+      ...legacy,
+      triage: 'keep',
+      use: { video: true, text: true },
+      clips: [{ start: 1, end: 5 }],
+    });
+    const text = [
+      'SEM DECISÃO (1): Other',
+      'USAR O TEXTO (1): Example',
+      'USAR O VÍDEO (1): Other',
+      'TRECHOS (1): Other 0:02.0-0:03.0',
+    ].join('\n');
+    const restored = restoreTriageText([item], text)!;
+    expect(restored.changed).toEqual([]);
+    expect(restored).toMatchObject({ matched: 1, unknown: 1 });
+  });
+
+  it('restores distinct links that normalise alike without mixing them', () => {
+    const make = (id: string, url: string, triage: 'keep' | 'trash', start: number) =>
+      withTriage({
+        ...legacy,
+        id,
+        canonical_url: url,
+        platform: 'other',
+        triage,
+        clips: [{ start, end: start + 10 }],
+      });
+    const a = make('a', 'https://example.com/v/a,b', 'keep', 1);
+    const b = make('b', 'https://example.com/v/a%2Cb', 'trash', 20);
+    const restored = restoreTriageText([a, b], formatTriageText([a, b]))!;
+    expect(restored).toMatchObject({ matched: 2, unknown: 0 });
+    expect(restored.changed).toEqual([]);
+  });
+
+  it('still restores older copies that left semicolons unescaped', () => {
+    const item = withTriage({
+      ...legacy,
+      canonical_url: 'https://example.com/a;b',
+      platform: 'other',
+    });
+    const text =
+      'MANTER SEM TRANSCREVER (1): https://example.com/a;b\nUSAR O VÍDEO (1): https://example.com/a;b';
+    const restored = restoreTriageText([item], text)!;
+    expect(restored.changed).toMatchObject([{ triage: 'keep', use: { video: true } }]);
+  });
+
   it('rejects unrelated text', () => {
     expect(restoreTriageText([withTriage(legacy)], 'hello')).toBeNull();
   });
