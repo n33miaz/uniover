@@ -39,7 +39,7 @@ h2 {
   opacity: 0;
   cursor: pointer;
 }
-.add-photo:focus-within {
+.add-photo:has(input:focus-visible) {
   outline: 2px solid var(--a-accent);
   outline-offset: 2px;
 }
