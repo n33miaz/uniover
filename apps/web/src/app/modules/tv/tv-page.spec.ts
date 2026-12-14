@@ -543,6 +543,21 @@ describe('TvPage', () => {
       await render();
     };
 
+    it('the Teclado key drops its highlight when its panel closes after the PC went off', async () => {
+      const key = byLabel('Teclado');
+      key.click();
+      await render();
+      expect(key.getAttribute('aria-expanded')).toBe('true');
+      await pcOff();
+      [...root.querySelectorAll<HTMLButtonElement>('app-tv-keyboard button')]
+        .find((b) => b.textContent?.trim() === 'Fechar')!
+        .click();
+      await render();
+      expect(root.querySelector('app-tv-keyboard')).toBeNull();
+      expect(key.classList.contains('open')).toBe(false);
+      expect(key.getAttribute('aria-expanded')).toBe('false');
+    });
+
     it('shows the seal with the icon, the title, since when (local time) and only "Tentar de Novo"', async () => {
       await pcOff();
       const seal = root.querySelector('.seal')!;
@@ -1689,6 +1704,13 @@ describe('TV_ROUTES', () => {
     const harness = await open('/tv/teclado');
     expect(root(harness).querySelector('app-tv-panel app-tv-keyboard')).not.toBeNull();
     expect(TestBed.inject(Router).url).toBe('/tv');
+  });
+
+  it('/tv/teclado marks the Teclado key as open, as a tap on it would', async () => {
+    const harness = await open('/tv/teclado');
+    const key = root(harness).querySelector('app-tv-bottom-keys button[aria-label="Teclado"]');
+    expect(key?.getAttribute('aria-expanded')).toBe('true');
+    expect(key?.classList.contains('open')).toBe(true);
   });
 
   it('an unknown panel name opens nothing', async () => {

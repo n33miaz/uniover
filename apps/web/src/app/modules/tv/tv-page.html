@@ -171,6 +171,7 @@
     @if (access.control()) {
       <app-tv-control
         [attr.inert]="store.pcOff() ? '' : null"
+        [keyboardOpen]="panel() === 'keyboard'"
         (openKeyboard)="open('keyboard', $event)"
         (suggest)="openSuggestion($event)"
         (pick)="openPicker($event)"

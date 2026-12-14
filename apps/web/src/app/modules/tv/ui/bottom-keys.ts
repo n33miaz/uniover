@@ -1,14 +1,11 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
-  DestroyRef,
-  ElementRef,
   InjectionToken,
-  Injector,
-  afterNextRender,
   computed,
   effect,
   inject,
+  input,
   output,
   signal,
   untracked,
@@ -113,8 +110,6 @@ export class BottomKeys {
   protected readonly keyIcons = inject(TV_KEY_ICONS);
   protected readonly swatches = TV_SWATCH_COLORS;
   private readonly menuOpensSettings = inject(TV_MENU_OPENS_SETTINGS);
-  private readonly injector = inject(Injector);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   /**
    * A engrenagem envia a tecla Menu (quando o agente não abre as configurações direto) só onde ela as abre; nas outras
@@ -126,11 +121,10 @@ export class BottomKeys {
   });
 
   /**
-   * O painel do Teclado está aberto: a tecla fica com o fundo destacado até ele fechar. O painel deixa o controle inerte
-   * (`inert`) enquanto está aberto; a tecla acompanha esse atributo em vez de depender de quem abre o painel.
+   * O painel do Teclado está aberto (quem abre o painel informa): a tecla fica com o fundo destacado até ele fechar,
+   * também quando o painel abriu pelo endereço (`/tv/teclado`) e não pelo toque.
    */
-  protected readonly keyboardOpen = signal(false);
-  private keyboardWatch: MutationObserver | null = null;
+  readonly keyboardOpen = input(false);
 
   /** Quantas fileiras de botões redondos há: o alinhamento com as pílulas só vale com duas ou mais. */
   protected readonly roundRows = computed(() =>
@@ -176,7 +170,6 @@ export class BottomKeys {
         lastTv = tvId;
       });
     });
-    inject(DestroyRef).onDestroy(() => this.keyboardWatch?.disconnect());
     let app: string | null | undefined;
     let tvId: string | null | undefined;
     effect(() => {
@@ -262,37 +255,6 @@ export class BottomKeys {
   });
 
   protected askKeyboard(event: Event): void {
-    const button = event.currentTarget as HTMLElement;
-    this.keyboardOpen.set(true);
-    this.watchKeyboard(button);
-    this.openKeyboard.emit(button);
-  }
-
-  /**
-   * Acompanha o painel do Teclado pelo `inert` que ele põe no controle: depois do quadro em que o painel abre, guarda o
-   * elemento que ficou inerte e só ele; o destaque sai quando o atributo sai dele (mesmo que outro elemento, como o
-   * controle com o PC desligado, também esteja inerte), ou logo se o painel nem chegou a abrir.
-   */
-  private watchKeyboard(button: HTMLElement): void {
-    this.keyboardWatch?.disconnect();
-    this.keyboardWatch = null;
-    const close = () => {
-      this.keyboardOpen.set(false);
-      this.keyboardWatch?.disconnect();
-      this.keyboardWatch = null;
-    };
-    afterNextRender(
-      {
-        read: () => {
-          const inertHost = button.closest('[inert]');
-          if (inertHost === null) return close();
-          this.keyboardWatch = new MutationObserver(() => {
-            if (!inertHost.hasAttribute('inert')) close();
-          });
-          this.keyboardWatch.observe(inertHost, { attributes: true, attributeFilter: ['inert'] });
-        },
-      },
-      { injector: this.injector },
-    );
+    this.openKeyboard.emit(event.currentTarget as HTMLElement);
   }
 }

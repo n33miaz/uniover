@@ -195,103 +195,10 @@ describe('BottomKeys key look', () => {
 });
 
 describe('BottomKeys keyboard key', () => {
-  it('stays highlighted while the keyboard panel keeps the remote inert', async () => {
-    const store = createFakeTvStore();
+  function setup() {
     TestBed.configureTestingModule({
       providers: [
-        { provide: TvStore, useValue: store },
-        {
-          provide: TvAccess,
-          useValue: { settings: signal(true), text: signal(true), control: signal(true) },
-        },
-      ],
-    });
-    const fixture = TestBed.createComponent(BottomKeys);
-    const host: HTMLElement = fixture.nativeElement;
-    // Stands in for the TV page: opening the panel makes the remote inert.
-    fixture.componentInstance.openKeyboard.subscribe(() => host.setAttribute('inert', ''));
-    fixture.detectChanges();
-    const keyboard = host.querySelector<HTMLButtonElement>('button[aria-label="Teclado"]')!;
-    expect(keyboard.getAttribute('aria-expanded')).toBe('false');
-
-    keyboard.click();
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(keyboard.classList).toContain('open');
-    expect(keyboard.getAttribute('aria-expanded')).toBe('true');
-
-    host.removeAttribute('inert');
-    await Promise.resolve();
-    fixture.detectChanges();
-    expect(keyboard.classList).not.toContain('open');
-    expect(keyboard.getAttribute('aria-expanded')).toBe('false');
-  });
-
-  function keyboardSetup() {
-    const store = createFakeTvStore();
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: TvStore, useValue: store },
-        {
-          provide: TvAccess,
-          useValue: { settings: signal(true), text: signal(true), control: signal(true) },
-        },
-      ],
-    });
-    const fixture = TestBed.createComponent(BottomKeys);
-    const host: HTMLElement = fixture.nativeElement;
-    const page = host.parentElement!;
-    fixture.detectChanges();
-    const keyboard = host.querySelector<HTMLButtonElement>('button[aria-label="Teclado"]')!;
-    const settle = async () => {
-      fixture.detectChanges();
-      await fixture.whenStable();
-      fixture.detectChanges();
-    };
-    return { fixture, host, page, keyboard, settle };
-  }
-
-  it('drops the highlight when the panel closes while the remote itself is also inert', async () => {
-    const { fixture, host, page, keyboard, settle } = keyboardSetup();
-    // The panel makes the page around the remote inert.
-    fixture.componentInstance.openKeyboard.subscribe(() => page.setAttribute('inert', ''));
-    keyboard.click();
-    await settle();
-    expect(keyboard.classList).toContain('open');
-
-    // The PC goes off while the panel is open: the remote itself becomes inert too.
-    host.setAttribute('inert', '');
-    await Promise.resolve();
-    page.removeAttribute('inert');
-    await Promise.resolve();
-    fixture.detectChanges();
-    expect(keyboard.classList).not.toContain('open');
-    expect(keyboard.getAttribute('aria-expanded')).toBe('false');
-    host.removeAttribute('inert');
-  });
-
-  it('keeps the highlight when another element changes inert before the panel renders', async () => {
-    const { fixture, host, page, keyboard, settle } = keyboardSetup();
-    const other = page.ownerDocument.createElement('div');
-    page.ownerDocument.body.append(other);
-    fixture.componentInstance.openKeyboard.subscribe(() => other.toggleAttribute('inert'));
-    keyboard.click();
-    // A mutation elsewhere lands first; the panel makes the remote inert on the next render.
-    await Promise.resolve();
-    host.setAttribute('inert', '');
-    await settle();
-    expect(keyboard.classList).toContain('open');
-    expect(keyboard.getAttribute('aria-expanded')).toBe('true');
-    host.removeAttribute('inert');
-    other.remove();
-  });
-
-  it('drops the highlight when the panel does not open', async () => {
-    const store = createFakeTvStore();
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: TvStore, useValue: store },
+        { provide: TvStore, useValue: createFakeTvStore() },
         {
           provide: TvAccess,
           useValue: { settings: signal(true), text: signal(true), control: signal(true) },
@@ -303,10 +210,32 @@ describe('BottomKeys keyboard key', () => {
     const keyboard = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
       'button[aria-label="Teclado"]',
     )!;
+    return { fixture, keyboard };
+  }
+
+  it('stays highlighted while the page says the keyboard panel is open', () => {
+    const { fixture, keyboard } = setup();
+    expect(keyboard.getAttribute('aria-expanded')).toBe('false');
+
+    fixture.componentRef.setInput('keyboardOpen', true);
+    fixture.detectChanges();
+    expect(keyboard.classList).toContain('open');
+    expect(keyboard.getAttribute('aria-expanded')).toBe('true');
+
+    fixture.componentRef.setInput('keyboardOpen', false);
+    fixture.detectChanges();
+    expect(keyboard.classList).not.toContain('open');
+    expect(keyboard.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('a tap asks for the panel with the tapped key and does not light it by itself', () => {
+    const { fixture, keyboard } = setup();
+    const asked: HTMLElement[] = [];
+    fixture.componentInstance.openKeyboard.subscribe((button) => asked.push(button));
     keyboard.click();
     fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    expect(asked).toEqual([keyboard]);
+    // The panel did not open (no input from the page): no highlight left behind.
     expect(keyboard.classList).not.toContain('open');
   });
 });
