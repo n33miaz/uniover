@@ -432,7 +432,7 @@ describe('VideoInboxPage', () => {
 
   it('keeps a newer clip value typed while the save is pending', async () => {
     await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
-    const { el } = await open();
+    const { harness, el } = await open();
     const clips = el.querySelector<HTMLInputElement>('input[aria-label^="Trechos em segundos"]')!;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -444,8 +444,11 @@ describe('VideoInboxPage', () => {
     clips.dispatchEvent(new Event('change'));
     clips.value = '7-9';
     release();
-    await vi.waitFor(() => expect(inboxService.updateTriage).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('.notice')).not.toBeNull();
+    });
+    await Promise.resolve();
     expect(clips.value).toBe('7-9');
   });
 
