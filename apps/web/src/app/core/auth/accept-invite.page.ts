@@ -217,8 +217,9 @@ export class AcceptInvitePage {
   private continued = false;
 
   constructor() {
-    // O segredo do convite só existe nesta memória (saiu do endereço): recarregar ou sair da tela o perde.
-    registerUnsavedWork(() => this.#secret !== null, 'secret');
+    // O segredo do convite só existe nesta memória (saiu do endereço): recarregar ou sair da tela o perde. Só conta enquanto o
+    // formulário está à vista: um convite que não vale mais (410) ou já aceito não tem o que perder.
+    registerUnsavedWork(() => this.#secret !== null && this.view() === 'form', 'secret');
     const fragment = this.route.snapshot.fragment;
     this.view.set(fragment ? 'form' : 'missing');
     if (fragment) this.readFragment(fragment);

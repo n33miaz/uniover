@@ -565,4 +565,13 @@ describe('AcceptInvitePage', () => {
     harness.fixture.destroy();
     expect(unsaved.reasons()).not.toContain('secret');
   });
+
+  it('lets automatic reloads go once the invite no longer works (410)', async () => {
+    api.acceptInvite.mockRejectedValue(new ApiProblem(410, 'invite-invalid', 'x'));
+    const el = await render();
+    const unsaved = TestBed.inject(UnsavedWork);
+    await fillAndSubmit(el);
+    expect(el.querySelector('form')).toBeNull();
+    expect(unsaved.reasons()).not.toContain('secret');
+  });
 });
