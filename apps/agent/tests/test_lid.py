@@ -1,5 +1,6 @@
 """A escolha da tampa: o padrão segue ligado, cada opção vira o valor certo do `powercfg`."""
 
+import threading
 from collections.abc import Sequence
 
 import pytest
@@ -92,35 +93,49 @@ def command(body: dict[str, object]) -> Command:
     return Command(id="c1", type="pc.power.lid.v1", body=body)
 
 
-def test_the_handler_applies_a_valid_choice() -> None:
+async def test_the_handler_applies_a_valid_choice() -> None:
     seen: list[tuple[LidAction, LidAction]] = []
 
     def apply(ac: LidAction, dc: LidAction) -> list[str]:
         seen.append((ac, dc))
         return []
 
-    result = pc_lid_handler(apply)(command({"ac": "nothing", "dc": "sleep"}))
+    result = await pc_lid_handler(apply)(command({"ac": "nothing", "dc": "sleep"}))
 
     assert result.status is ResultStatus.OK
     assert seen == [(LidAction.NOTHING, LidAction.SLEEP)]
 
 
-def test_the_handler_refuses_an_unknown_choice_without_touching_windows() -> None:
+async def test_the_handler_refuses_an_unknown_choice_without_touching_windows() -> None:
     seen: list[LidAction] = []
 
     def apply(ac: LidAction, dc: LidAction) -> list[str]:
         seen.append(ac)
         return []
 
-    result = pc_lid_handler(apply)(command({"ac": "off", "dc": "sleep"}))
+    result = await pc_lid_handler(apply)(command({"ac": "off", "dc": "sleep"}))
 
     assert result.status is ResultStatus.REJECTED
     assert result.code == INVALID_LID_ACTION
     assert seen == []
 
 
-def test_the_handler_reports_a_choice_windows_did_not_take() -> None:
-    result = pc_lid_handler(lambda ac, dc: ["/setactive"])(command({"ac": "sleep", "dc": "sleep"}))
+async def test_the_handler_reports_a_choice_windows_did_not_take() -> None:
+    handle = pc_lid_handler(lambda ac, dc: ["/setactive"])
+    result = await handle(command({"ac": "sleep", "dc": "sleep"}))
 
     assert result.status is ResultStatus.FAILED
     assert result.code == LID_NOT_APPLIED
+
+
+async def test_the_handler_runs_powercfg_off_the_event_loop_thread() -> None:
+    threads: list[int] = []
+
+    def apply(ac: LidAction, dc: LidAction) -> list[str]:
+        threads.append(threading.get_ident())
+        return []
+
+    result = await pc_lid_handler(apply)(command({"ac": "sleep", "dc": "nothing"}))
+
+    assert result.status is ResultStatus.OK
+    assert threads and threads[0] != threading.get_ident()
