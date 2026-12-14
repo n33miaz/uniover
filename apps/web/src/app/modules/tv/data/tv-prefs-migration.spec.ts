@@ -73,7 +73,8 @@ describe('TV layout migration', () => {
     api.layout.mockRejectedValue(new Error('Offline'));
 
     const prefs = open('guest');
-    await Promise.resolve();
+    await vi.waitFor(() => expect(api.layout).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve));
     expect(prefs.showMedia()).toBe(false);
     expect(prefs.showChannel()).toBe(false);
     expect(localStorage.getItem(CACHE)).toBe(cache);
@@ -101,5 +102,25 @@ describe('TV layout migration', () => {
     expect(prefs.showChannel()).toBe(true);
     expect(prefs.showNumbers()).toBe(false);
     expect(prefs.showTouchpad()).toBe(false);
+  });
+
+  it('ignores an older read that settles after a newer one', async () => {
+    let settleOld: (value: unknown) => void = () => undefined;
+    let settleNew: (value: unknown) => void = () => undefined;
+    api.layout
+      .mockReturnValueOnce(new Promise((resolve) => (settleOld = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (settleNew = resolve)));
+
+    const prefs = open('guest');
+    TestBed.inject(TvSelection).setTvs([{ ...TV }]);
+    TestBed.tick();
+    await vi.waitFor(() => expect(api.layout).toHaveBeenCalledTimes(2));
+
+    settleNew({ name: 'Sala', showMedia: false });
+    await vi.waitFor(() => expect(prefs.name()).toBe('Sala'));
+    settleOld(null);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(prefs.name()).toBe('Sala');
+    expect(localStorage.getItem(CACHE)).not.toBeNull();
   });
 });

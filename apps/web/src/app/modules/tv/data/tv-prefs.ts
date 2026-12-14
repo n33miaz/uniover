@@ -258,6 +258,7 @@ export class TvPrefs {
   });
   private writes: Promise<void> = Promise.resolve();
   private readonly revisions = new Map<string, number>();
+  private readonly reads = new Map<string, number>();
   private readonly pending = new Map<string, TvLayoutValue>();
 
   constructor() {
@@ -479,6 +480,8 @@ export class TvPrefs {
 
   private async load(accountId: string, serverId: string): Promise<void> {
     const revision = this.revisions.get(serverId) ?? 0;
+    const read = (this.reads.get(serverId) ?? 0) + 1;
+    this.reads.set(serverId, read);
     const role = this.owner().role;
     try {
       const pending = role === 'owner' ? this.readPending(serverId) : null;
@@ -494,6 +497,8 @@ export class TvPrefs {
       )
         return;
       if ((this.revisions.get(serverId) ?? 0) !== revision) return;
+      // Uma leitura mais nova desta TV já começou; esta resposta é antiga.
+      if (this.reads.get(serverId) !== read) return;
       if (!layout && role === 'owner') {
         // A primeira carga leva as escolhas antigas do dono; POST não substitui uma base criada em outro aparelho.
         const legacy = parsePrefs(this.personal());
@@ -508,7 +513,8 @@ export class TvPrefs {
         this.owner().accountId === accountId &&
         this.owner().serverId === serverId &&
         this.owner().role === role &&
-        (this.revisions.get(serverId) ?? 0) === revision
+        (this.revisions.get(serverId) ?? 0) === revision &&
+        this.reads.get(serverId) === read
       ) {
         const parsed = layout ? layoutOf(parsePrefs(layout)) : null;
         this.base.set(parsed);
