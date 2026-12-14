@@ -85,7 +85,10 @@ export class TvAddFlow {
     if (radios.length === 0) return;
     event.preventDefault();
     const at = radios.indexOf(event.target as HTMLButtonElement);
-    const next = radios[(at + step + radios.length) % radios.length];
+    const next =
+      radios[
+        at < 0 ? (step > 0 ? 0 : radios.length - 1) : (at + step + radios.length) % radios.length
+      ];
     next.click();
     next.focus();
   }
@@ -94,6 +97,7 @@ export class TvAddFlow {
   protected choosePc(): void {
     this.flow.back();
     this.flow.back();
+    this.flow.pc.set(null);
   }
 
   /**

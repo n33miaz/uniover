@@ -1,10 +1,12 @@
 import {
+  afterNextRender,
   Component,
   computed,
   DestroyRef,
   effect,
   ElementRef,
   inject,
+  Injector,
   linkedSignal,
   output,
   signal,
@@ -58,6 +60,7 @@ export class TvSwitcher {
   private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly session = inject(SessionState);
   protected readonly prefs = inject(TvPrefs);
+  private readonly injector = inject(Injector);
   protected readonly nameMax = TV_NAME_MAX;
   /** O campo do apelido da TV em uso está aberto. */
   protected readonly currentId = computed(() => this.store.selectedTv()?.id ?? null);
@@ -199,8 +202,15 @@ export class TvSwitcher {
       this.pick.emit(tv.id);
       return;
     }
-    if (!this.renaming()) this.draft.set(this.prefs.name());
-    this.renaming.update((open) => !open);
+    const opening = !this.renaming();
+    if (opening) this.draft.set(this.prefs.rawName());
+    this.renaming.set(opening);
+    if (opening)
+      afterNextRender(
+        () =>
+          this.elementRef.nativeElement.querySelector<HTMLElement>('#tv-switcher-name')?.focus(),
+        { injector: this.injector },
+      );
   }
 
   /** Enter fecha o campo e devolve o foco à linha da TV (o campo some e o foco não pode cair no fundo). */

@@ -71,14 +71,14 @@
   cursor: pointer;
 }
 
-.hid-toggle:active {
-  background: var(--a-elev);
-}
-
 @media (hover: hover) {
   .hid-toggle:hover {
     background: var(--a-surface-2);
   }
+}
+
+.hid-toggle:active {
+  background: var(--a-elev);
 }
 
 .chev {

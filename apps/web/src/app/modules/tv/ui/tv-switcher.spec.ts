@@ -21,6 +21,9 @@ describe('TvSwitcher', () => {
   const rows = () => [...root.querySelectorAll<HTMLButtonElement>('button.ui-row')];
   const titles = () => rows().map((row) => row.querySelector('.ui-row-title')?.textContent?.trim());
 
+  beforeEach(() => localStorage.clear());
+  afterEach(() => localStorage.clear());
+
   const mount = () => {
     store = createFakeTvStore();
     store.tvs.set([CASA, AMIGO, OFFLINE]);
@@ -551,6 +554,31 @@ describe('TvSwitcher', () => {
       typeInto(root.querySelector<HTMLInputElement>('#tv-switcher-name')!, 'Sala');
       expect(titles()[0]).toBe('Sala');
       expect(titles()[1]).toBe('Quarto');
+    });
+
+    it('reopens the editor with the nickname as typed, trailing space included', () => {
+      mount();
+      rows()[0].click();
+      fixture.detectChanges();
+      typeInto(root.querySelector<HTMLInputElement>('#tv-switcher-name')!, 'Sala ');
+      rows()[0].click();
+      fixture.detectChanges();
+      rows()[0].click();
+      fixture.detectChanges();
+      expect(root.querySelector<HTMLInputElement>('#tv-switcher-name')!.value).toBe('Sala ');
+    });
+
+    it('moves the focus to the field when the editor opens', async () => {
+      mount();
+      document.body.appendChild(root);
+      try {
+        rows()[0].click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(document.activeElement).toBe(root.querySelector('#tv-switcher-name'));
+      } finally {
+        root.remove();
+      }
     });
 
     it('closes the field when the TV in use changes', () => {
