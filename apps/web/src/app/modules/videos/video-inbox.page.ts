@@ -189,7 +189,7 @@ export class VideoInboxPage implements OnInit {
       const resumed = await this.inboxService.processPendingShare(interrupted);
       if (this.activeAccountId() !== accountId) return;
       if (resumed) {
-        this.showFeedback($localize`:@@videos.inbox.feedback.saved:Link salvo com sucesso!`);
+        this.showFeedback(this.savedMessage(resumed));
       } else {
         // O registro já não existe: descarta também a marca que apontava para ele.
         clearPendingShare(interrupted);
@@ -202,7 +202,7 @@ export class VideoInboxPage implements OnInit {
         : await this.inboxService.captureShare({ url, text, title });
       if (this.activeAccountId() !== accountId) return;
       if (captured) {
-        this.showFeedback($localize`:@@videos.inbox.feedback.saved:Link salvo com sucesso!`);
+        this.showFeedback(this.savedMessage(captured));
       }
       // Limpa a query string para não duplicar se recarregar
       void this.router.navigate([], {
@@ -211,6 +211,12 @@ export class VideoInboxPage implements OnInit {
         replaceUrl: true,
       });
     }
+  }
+
+  private savedMessage(item: { triage?: VideoTriage['triage'] }): string {
+    return item.triage === 'trash'
+      ? $localize`:@@videos.inbox.feedback.discarded:Este link já foi descartado antes. Veja os descartados no filtro.`
+      : $localize`:@@videos.inbox.feedback.saved:Link salvo com sucesso!`;
   }
 
   protected async loadItems(): Promise<void> {
@@ -241,11 +247,7 @@ export class VideoInboxPage implements OnInit {
       if (this.activeAccountId() !== accountId) return;
       if (item) {
         this.inputUrl.set('');
-        this.showFeedback(
-          item.triage === 'trash'
-            ? $localize`:@@videos.inbox.feedback.discarded:Este link já foi descartado antes. Veja os descartados no filtro.`
-            : $localize`:@@videos.inbox.feedback.saved:Link salvo com sucesso!`,
-        );
+        this.showFeedback(this.savedMessage(item));
         await this.loadItems();
       } else {
         this.showFeedback(
@@ -395,7 +397,9 @@ export class VideoInboxPage implements OnInit {
       input.reportValidity();
       return;
     }
+    const submittedValue = input.value;
     void this.saveTriage(id, () => ({ clips })).then(() => {
+      if (input.value !== submittedValue) return;
       const stored = this.items().find((item) => item.id === id);
       if (stored) input.value = formatClips(stored.clips);
     });
