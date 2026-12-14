@@ -51,5 +51,5 @@
     </div>
   </div>
 
-  <app-tv-bottom-keys (openKeyboard)="openKeyboard.emit($event)" />
+  <app-tv-bottom-keys [keyboardOpen]="keyboardOpen()" (openKeyboard)="openKeyboard.emit($event)" />
 </section>

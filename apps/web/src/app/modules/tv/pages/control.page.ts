@@ -7,6 +7,7 @@ import {
   computed,
   effect,
   inject,
+  input,
   output,
   untracked,
   viewChild,
@@ -60,6 +61,8 @@ export class ControlPage {
 
   /** Leva o botão tocado: o painel devolve o foco a ele ao fechar (o Safari não foca botão ao toque). */
   readonly openKeyboard = output<HTMLElement>();
+  /** O painel do Teclado está aberto: a tecla dele fica destacada. */
+  readonly keyboardOpen = input(false);
   /** Tocaram numa sugestão de atalho: a tela abre o painel dela. */
   readonly suggest = output<TvSuggestionRequest>();
   /** Pediu o seletor de apps (o azulejo de escolher apps da fileira). */
