@@ -93,7 +93,7 @@
                 class="ui-row"
                 role="radio"
                 [attr.aria-checked]="flow.pc()?.slug === item.slug"
-                [attr.tabindex]="flow.pc()?.slug === item.slug ? 0 : -1"
+                [attr.tabindex]="pcTab(list, item)"
                 [disabled]="flow.pcState(item) !== 'ready'"
                 (click)="flow.pc.set(item)"
               >
@@ -217,16 +217,14 @@
                 class="ui-row"
                 role="radio"
                 [attr.aria-checked]="flow.tv()?.id === item.id"
-                [attr.tabindex]="flow.tv()?.id === item.id ? 0 : -1"
+                [attr.tabindex]="tvTab(item)"
                 [disabled]="!item.controlled"
                 (click)="flow.tv.set(item)"
               >
                 <span class="ui-tile"><app-tv-icon name="tv" /></span>
                 <span class="ui-row-text">
                   <strong class="ui-row-title">{{ flow.tvName(item) }}</strong>
-                  <span class="ui-row-sub">{{
-                    item.kind === 'samsung' ? 'Samsung' : 'Android TV'
-                  }}</span>
+                  <span class="ui-row-sub">{{ kindLabels[item.kind] }}</span>
                 </span>
                 @if (!item.controlled) {
                   <span class="ui-chip" i18n="@@tv.add.found.other">Outra TV</span>
@@ -260,6 +258,8 @@
     <section class="step ui-rise">
       @if (flow.tv()?.kind === 'android') {
         <h3 class="step-title" tabindex="-1" i18n="@@tv.add.code.title">Digite o código da TV</h3>
+      } @else if (flow.tv() && kindAccept[flow.tv()!.kind] === 'none') {
+        <h3 class="step-title" tabindex="-1" i18n="@@tv.add.connect.title">Conectando a TV</h3>
       } @else {
         <h3 class="step-title" tabindex="-1" i18n="@@tv.add.allow.title">Aceite o aviso na TV</h3>
       }

@@ -12,10 +12,14 @@ export interface AddPc {
   readonly online: boolean;
 }
 
+/** Os tipos de TV que a procura do PC devolve (`tv.discovery.v1`) e que o passo a passo sabe conectar. */
+export const ADD_TV_KINDS = ['android', 'samsung', 'roku'] as const;
+export type AddTvKind = (typeof ADD_TV_KINDS)[number];
+
 /** Uma TV que o PC achou na rede dele; `controlled` é a TV que o conector desse PC controla. Nunca há IP nem MAC. */
 export interface AddFoundTv {
   readonly id: string;
-  readonly kind: 'android' | 'samsung';
+  readonly kind: AddTvKind;
   readonly name: string | null;
   readonly controlled: boolean;
 }
@@ -61,11 +65,11 @@ export class TvAddApi {
     const items = (
       Array.isArray(dto?.items) ? (dto.items as Record<string, unknown>[]) : []
     ).flatMap((tv): AddFoundTv[] =>
-      typeof tv?.['id'] === 'string' && (tv['kind'] === 'android' || tv['kind'] === 'samsung')
+      typeof tv?.['id'] === 'string' && ADD_TV_KINDS.includes(tv['kind'] as AddTvKind)
         ? [
             {
               id: tv['id'],
-              kind: tv['kind'],
+              kind: tv['kind'] as AddTvKind,
               name: typeof tv['name'] === 'string' ? tv['name'] : null,
               controlled: tv['controlled'] === true,
             },
