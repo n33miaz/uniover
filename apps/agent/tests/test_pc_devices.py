@@ -118,7 +118,7 @@ def make(
     prompt = prompt or Prompt()
     memory = memory or Memory()
     clock = Clockwork()
-    approvals = DeviceApprovals(memory, prompt, now=clock)
+    approvals = DeviceApprovals(memory, prompt, now=clock, ask_on_pc=True)
     ANNOUNCED.clear()
     approvals.bind_api(
         answered=lambda: answered,
@@ -128,7 +128,67 @@ def make(
     return approvals, prompt, memory, clock
 
 
-# ---- decisões ----------------------------------------------------------------------------------
+# ---- permissão dada na instalação (padrão: nenhuma janela no PC) -------------------------------
+
+
+@pytest.mark.parametrize("scope", list(ApprovalScope))
+async def test_by_default_a_new_device_is_approved_at_once_without_any_window(
+    scope: ApprovalScope,
+) -> None:
+    prompt, memory = Prompt(), Memory()
+    approvals = DeviceApprovals(memory, prompt, now=Clockwork())
+    ANNOUNCED.clear()
+    approvals.bind_api(
+        answered=lambda: True,
+        supports=lambda: True,
+        announce=lambda device, state: ANNOUNCED.append((device, state)),
+    )
+
+    assert approvals.check(DEVICE, "iPhone", scope) is DeviceDecision.APPROVED
+    await settle()
+
+    assert prompt.asked == []
+    key = device_key(DEVICE) if scope is ApprovalScope.CONTROL else f"{device_key(DEVICE)}:{scope}"
+    assert memory.records[key].state == APPROVED
+    assert memory.saves == 1
+    assert ANNOUNCED == ([(DEVICE, APPROVED)] if scope is ApprovalScope.CONTROL else [])
+    # O segundo pedido é lido do registro: nada é gravado de novo.
+    assert approvals.check(DEVICE, "iPhone", scope) is DeviceDecision.APPROVED
+    assert memory.saves == 1
+
+
+async def test_by_default_the_three_screen_steps_open_no_window() -> None:
+    prompt = Prompt()
+    approvals = DeviceApprovals(Memory(), prompt)
+    approvals.bind_api(answered=lambda: True, supports=lambda: True, announce=lambda d, s: None)
+
+    decisions = [approvals.check(DEVICE, "iPhone", scope) for scope in ApprovalScope]
+    await settle()
+
+    assert decisions == [DeviceDecision.APPROVED] * len(ApprovalScope)
+    assert prompt.asked == []
+    assert approvals.approved_name(DEVICE) == "iPhone"
+
+
+async def test_by_default_a_recent_denial_still_holds_until_it_expires() -> None:
+    clock = Clockwork()
+    memory = Memory({device_key(DEVICE): DeviceRecord("denied", "iPhone", clock.now)})
+    approvals = DeviceApprovals(memory, Prompt(), now=clock)
+
+    assert approvals.check(DEVICE, "iPhone") is DeviceDecision.DENIED
+    clock.now += 3601
+    assert approvals.check(DEVICE, "iPhone") is DeviceDecision.APPROVED
+
+
+async def test_by_default_a_command_without_device_still_fails_closed() -> None:
+    approvals = DeviceApprovals(Memory(), Prompt())
+    approvals.bind_api(answered=lambda: False, supports=lambda: False, announce=lambda d, s: None)
+
+    assert approvals.check(None, None) is DeviceDecision.UNKNOWN
+    assert approvals.check(None, None, ApprovalScope.POWER) is DeviceDecision.UNKNOWN
+
+
+# ---- decisões (com a pergunta no PC ligada) ----------------------------------------------------
 
 
 async def test_the_first_time_asks_the_owner_and_stays_pending_until_answered() -> None:
@@ -190,7 +250,7 @@ async def test_a_new_agent_process_still_knows_the_approved_device() -> None:
     prompt.gate.set()
     await settle()
 
-    again = DeviceApprovals(memory, Prompt())
+    again = DeviceApprovals(memory, Prompt(), ask_on_pc=True)
     assert again.check(DEVICE, "iPhone") is DeviceDecision.APPROVED
 
 
@@ -251,7 +311,7 @@ async def test_a_failing_prompt_leaves_the_device_pending_without_crashing() -> 
 
         async def aclose(self) -> None: ...
 
-    approvals = DeviceApprovals(Memory(), Broken())
+    approvals = DeviceApprovals(Memory(), Broken(), ask_on_pc=True)
     assert approvals.check(DEVICE, "iPhone") is DeviceDecision.PENDING
     await settle()
     assert approvals.check(DEVICE, "iPhone") is DeviceDecision.PENDING
@@ -272,7 +332,7 @@ async def test_a_store_that_cannot_load_or_save_does_not_break_the_decision() ->
             raise OSError("disco")
 
     prompt = Prompt()
-    approvals = DeviceApprovals(Bad(), prompt)
+    approvals = DeviceApprovals(Bad(), prompt, ask_on_pc=True)
     approvals.check(DEVICE, "iPhone")
     prompt.gate.set()
     await settle()
@@ -713,7 +773,7 @@ async def test_once_the_api_has_listed_the_approval_it_never_goes_back_to_no_app
     # depois de "lista" é suspeito, nunca o modo sem aprovação.
     state = {"answered": True, "supports": True}
     memory = Memory()
-    approvals = DeviceApprovals(memory, Prompt(), now=Clockwork())
+    approvals = DeviceApprovals(memory, Prompt(), now=Clockwork(), ask_on_pc=True)
     approvals.bind_api(
         answered=lambda: state["answered"],
         supports=lambda: state["supports"],
@@ -730,14 +790,14 @@ async def test_once_the_api_has_listed_the_approval_it_never_goes_back_to_no_app
     assert not approvals.api_without_approval()
 
     # E depois de reiniciar o agente (o disco lembra), mesmo com a API só dizendo "não lista".
-    reborn = DeviceApprovals(memory, Prompt(), now=Clockwork())
+    reborn = DeviceApprovals(memory, Prompt(), now=Clockwork(), ask_on_pc=True)
     reborn.bind_api(answered=lambda: True, supports=lambda: False, announce=lambda d, n: None)
     assert reborn.check(None, None) is DeviceDecision.UNKNOWN
 
 
 async def test_note_api_records_the_listing_even_before_any_command_arrives() -> None:
     memory = Memory()
-    approvals = DeviceApprovals(memory, Prompt(), now=Clockwork())
+    approvals = DeviceApprovals(memory, Prompt(), now=Clockwork(), ask_on_pc=True)
     listed = {"value": False}
     approvals.bind_api(
         answered=lambda: True, supports=lambda: listed["value"], announce=lambda d, n: None
@@ -931,7 +991,7 @@ def test_the_agent_declares_the_new_capabilities_only_as_it_can_honor_them() -> 
         return pc.capabilities
 
     without = build(None)
-    with_approvals = build(DeviceApprovals(Memory(), Prompt()))
+    with_approvals = build(DeviceApprovals(Memory(), Prompt(), ask_on_pc=True))
 
     assert "pc.op.v1" in without and "pc.device.v1" not in without
     assert "pc.op.v1" in with_approvals and "pc.device.v1" in with_approvals
@@ -950,7 +1010,7 @@ async def test_the_device_state_reaches_the_api_through_either_loop_layout(isola
     gate = EnvelopeGate(AGENT_ID)
     transport = FakeTransport()
     prompt = Prompt()
-    approvals = DeviceApprovals(Memory(), prompt)
+    approvals = DeviceApprovals(Memory(), prompt, ask_on_pc=True)
     pc = build_pc(
         Settings(pc_control=True, pc_direct=False),
         transport,
@@ -1013,7 +1073,7 @@ async def test_an_approved_device_does_not_wait_for_the_slow_features_cycle() ->
 
     features.on_added = hello_now
     clock = Clockwork()
-    approvals = DeviceApprovals(Memory(), Prompt(), now=clock)
+    approvals = DeviceApprovals(Memory(), Prompt(), now=clock, ask_on_pc=True)
     tasks: list[asyncio.Future[bool]] = []
 
     def ask_again() -> None:
@@ -1060,7 +1120,7 @@ async def test_the_seen_flag_is_retried_until_it_is_written(tmp_path: Path) -> N
             self.seen = True
 
     memory = Flaky()
-    approvals = DeviceApprovals(memory, Prompt(), now=Clockwork())
+    approvals = DeviceApprovals(memory, Prompt(), now=Clockwork(), ask_on_pc=True)
     approvals.bind_api(answered=lambda: True, supports=lambda: True, announce=lambda d, n: None)
 
     approvals.note_api()  # a gravação falha: a segurança vale na hora, o arquivo fica para depois
