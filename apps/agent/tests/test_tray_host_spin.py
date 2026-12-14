@@ -16,6 +16,8 @@ from uniover_agent.core.tray_model import fade_in_files, fade_out_files, spin_fi
 
 from .test_tray_comes_back import POWERSHELL
 
+View = dict[str, object]
+
 pytestmark = pytest.mark.skipif(not POWERSHELL.is_file(), reason="precisa do Windows PowerShell")
 
 _START = "$script:spinPlaylist = @()"
@@ -24,7 +26,7 @@ _TICK = "$spinTimer.add_Tick("
 _SHOW = "[Console]::Out.WriteLine('SHOWN ' + [IO.Path]::GetFileName([string]$script:currentIcon))"
 
 
-def _view(icon: str, *, spin: list[str] | None = None, folder: Path | None = None) -> dict:
+def _view(icon: str, *, spin: list[str] | None = None, folder: Path | None = None) -> View:
     base = folder or assets_dir()
     return {
         "icon": str(assets_dir() / icon),
@@ -41,7 +43,7 @@ CONNECTED = _view("connected.ico")
 ERROR = _view("error.ico")
 
 
-def _run(tmp_path: Path, steps: list[dict | int]) -> list[str]:
+def _run(tmp_path: Path, steps: list[View | int]) -> list[str]:
     """Roda a sequência: um dict é um estado novo (`Set-SpinPlan`), um número é quantos tiques dar.
 
     Devolve o nome do `.ico` no ícone depois de cada tique."""
