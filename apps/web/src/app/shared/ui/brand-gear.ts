@@ -1,5 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
-import { BRAND_HEADER_ICON_SIZE, BRAND_STATE_MOTION } from '../../core/brand/brand-state';
+import {
+  BRAND_GEAR_TURN,
+  BRAND_HEADER_ICON_SIZE,
+  BRAND_STATE_MOTION,
+} from '../../core/brand/brand-state';
 
 /**
  * Dá à engrenagem do topo da Início o movimento da tecla de configurações do controle: ao passar o ponteiro ela gira 45
@@ -36,18 +40,20 @@ import { BRAND_HEADER_ICON_SIZE, BRAND_STATE_MOTION } from '../../core/brand/bra
       }
       @media (hover: hover) {
         :host(:hover) .turn {
-          rotate: 45deg;
+          rotate: ${BRAND_GEAR_TURN.hoverDeg}deg;
         }
       }
       :host(.fx) .turn {
         animation: brand-gear-turn var(--brand-turn-ms, 480ms) var(--ease-out, ease-out);
       }
+      /* Gira a mesma propriedade da passagem do ponteiro. O giro é de dentes inteiros: ao fim, o desenho é o do repouso
+         e a volta não se vê. Sem suporte a \`rotate\`, a engrenagem fica parada. */
       @keyframes brand-gear-turn {
         from {
-          transform: rotate(0);
+          rotate: 0deg;
         }
         to {
-          transform: rotate(90deg);
+          rotate: ${BRAND_GEAR_TURN.tapDeg}deg;
         }
       }
     }

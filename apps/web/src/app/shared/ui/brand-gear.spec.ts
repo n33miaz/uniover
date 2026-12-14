@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { BRAND_STATE_MOTION } from '../../core/brand/brand-state';
+import { BRAND_GEAR, BRAND_GEAR_TURN, BRAND_STATE_MOTION } from '../../core/brand/brand-state';
 import { BrandGear } from './brand-gear';
 
 @Component({
@@ -39,22 +39,46 @@ describe('BrandGear', () => {
     fixture.detectChanges();
     const gear: HTMLElement = fixture.nativeElement.querySelector('app-brand-gear');
 
+    const turnMs = TestBed.inject(BRAND_STATE_MOTION).turnMs;
+
     gear.dispatchEvent(new Event('pointerdown'));
     vi.advanceTimersByTime(100);
     gear.dispatchEvent(new Event('pointerdown'));
     vi.advanceTimersByTime(0);
     fixture.detectChanges();
     expect(gear.classList.contains('fx')).toBe(true);
+    // Passado o fim que o primeiro toque marcaria, o giro do segundo toque continua.
+    vi.advanceTimersByTime(turnMs - 50);
+    fixture.detectChanges();
+    expect(gear.classList.contains('fx')).toBe(true);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
     fixture.destroy();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 
 describe('BrandGear pointer styles', () => {
+  const styles = (): string =>
+    (BrandGear as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
+
+  it('turns by whole teeth, so the rest position after a turn is the same drawing', () => {
+    const tooth = 360 / BRAND_GEAR.teeth;
+    expect(BRAND_GEAR_TURN.hoverDeg % tooth).toBe(0);
+    expect(BRAND_GEAR_TURN.tapDeg % tooth).toBe(0);
+    expect(styles()).toContain(`rotate: ${BRAND_GEAR_TURN.hoverDeg}deg`);
+    expect(styles()).toContain(`rotate: ${BRAND_GEAR_TURN.tapDeg}deg`);
+  });
+
+  it('animates the tap with the same property the hover transitions', () => {
+    const keyframes = styles().match(/@keyframes[^{]*\{([^]*?\})\s*\}/)?.[1] ?? '';
+    expect(keyframes).toContain('rotate:');
+    expect(keyframes).not.toContain('transform');
+  });
+
   it('shows the hover turn only where there is a real hover (never a sticky one after a tap)', () => {
-    const styles = (BrandGear as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
-    const hoverRules = styles.match(/[^{}]*:hover[^{}]*\{/g) ?? [];
+    const hoverRules = styles().match(/[^{}]*:hover[^{}]*\{/g) ?? [];
     expect(hoverRules.length).toBeGreaterThan(0);
-    const withoutHoverMedia = styles.replace(/@media\s*\(hover:\s*hover\)\s*\{[^]*?\}\s*\}/g, '');
+    const withoutHoverMedia = styles().replace(/@media\s*\(hover:\s*hover\)\s*\{[^]*?\}\s*\}/g, '');
     expect(withoutHoverMedia).not.toContain(':hover');
   });
 });
