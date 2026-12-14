@@ -2,7 +2,12 @@ import { join } from 'node:path';
 import { Page } from '@playwright/test';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
-import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
+import {
+  afterFrames,
+  expectNoA11yViolations,
+  settle,
+  smallTargets,
+} from '../screens/screen-helpers';
 import {
   MockShortcut,
   MockTv,
@@ -314,7 +319,10 @@ test.describe('duas TVs', () => {
       await refreshed;
       // Two frames: the response has been handled and the list re-rendered.
       await page.evaluate(
-        () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
       );
       await expect(dialog.getByRole('button', { name: /Ocultas \(1\)/ })).toBeVisible();
       await expect(close).toBeFocused();
@@ -631,6 +639,9 @@ test.describe('capacidades da TV', () => {
   test('a grade fecha sem célula vazia com o agente antigo e com o novo, em qualquer tamanho', async ({
     page,
   }, info) => {
+    // O desenho da grade não depende do movimento; sem ele cada recarga não espera a volta do brilho do anel.
+    // O desenho da grade não depende do movimento; sem ele cada recarga não espera a volta do brilho do anel.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const oldAgent: MockTv = {
       ...ALONE,
       capabilities: ['transport.keepalive.v1', 'tv.remote', 'tv.kind.samsung'],
@@ -658,6 +669,17 @@ test.describe('capacidades da TV', () => {
       );
       await page.reload();
       await expect(page.getByRole('heading', { level: 1, name: 'Raphael' })).toBeVisible();
+      await afterFrames(page);
+      const running = await page.evaluate(() =>
+        document
+          .getAnimations()
+          .filter(
+            (a) =>
+              a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity,
+          )
+          .map((a) => (a instanceof CSSAnimation ? a.animationName : a.id)),
+      );
+      expect(running, `${item.label}: animações finitas esperadas pelo settle`).toEqual([]);
       await settle(page);
 
       const layout = await page.locator('.round-grid .round').evaluateAll((buttons) => {
