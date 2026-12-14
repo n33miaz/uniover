@@ -512,4 +512,78 @@ describe('TvSwitcher', () => {
       expect(problem?.textContent).toContain('tomada');
     });
   });
+
+  describe('the nickname field', () => {
+    const typeInto = (field: HTMLInputElement, value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+
+    it('keeps a trailing space while a multi-word nickname is typed', () => {
+      mount();
+      rows()[0].click();
+      fixture.detectChanges();
+      const field = root.querySelector<HTMLInputElement>('#tv-switcher-name')!;
+      typeInto(field, 'TV da');
+      typeInto(field, 'TV ');
+      expect(field.value).toBe('TV ');
+    });
+
+    it('returns the focus to the TV row when Enter closes the field', () => {
+      mount();
+      document.body.appendChild(root);
+      rows()[0].click();
+      fixture.detectChanges();
+      const field = root.querySelector<HTMLInputElement>('#tv-switcher-name')!;
+      field.focus();
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      fixture.detectChanges();
+      expect(root.querySelector('#tv-switcher-name')).toBeNull();
+      expect(document.activeElement).toBe(rows()[0]);
+      root.remove();
+    });
+
+    it('shows the new nickname on the row of the TV in use', () => {
+      mount();
+      rows()[0].click();
+      fixture.detectChanges();
+      typeInto(root.querySelector<HTMLInputElement>('#tv-switcher-name')!, 'Sala');
+      expect(titles()[0]).toBe('Sala');
+      expect(titles()[1]).toBe('Quarto');
+    });
+
+    it('closes the field when the TV in use changes', () => {
+      mount();
+      rows()[0].click();
+      fixture.detectChanges();
+      expect(root.querySelector('#tv-switcher-name')).not.toBeNull();
+      store.selectTv('amigo');
+      fixture.detectChanges();
+      expect(root.querySelector('#tv-switcher-name')).toBeNull();
+    });
+
+    it('tells the owner the nickname is shared and the guest that it is personal', () => {
+      mount();
+      TestBed.inject(SessionState).setUser({
+        id: 'u',
+        email: 'u@example.com',
+        displayName: 'Ana',
+        role: 'owner',
+        permissions: [],
+      });
+      rows()[0].click();
+      fixture.detectChanges();
+      expect(root.querySelector('.rename small')?.textContent).toContain('Todos que usam');
+      TestBed.inject(SessionState).setUser({
+        id: 'u',
+        email: 'u@example.com',
+        displayName: 'Ana',
+        role: 'guest',
+        permissions: [],
+      });
+      fixture.detectChanges();
+      expect(root.querySelector('.rename small')?.textContent).toContain('Só você vê');
+    });
+  });
 });

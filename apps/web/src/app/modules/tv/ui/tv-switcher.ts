@@ -5,6 +5,7 @@ import {
   effect,
   ElementRef,
   inject,
+  linkedSignal,
   output,
   signal,
 } from '@angular/core';
@@ -59,9 +60,15 @@ export class TvSwitcher {
   protected readonly prefs = inject(TvPrefs);
   protected readonly nameMax = TV_NAME_MAX;
   /** O campo do apelido da TV em uso está aberto. */
-  protected readonly renaming = signal(false);
-  private destroyed = false;
   protected readonly currentId = computed(() => this.store.selectedTv()?.id ?? null);
+  /** O campo fecha quando a TV em uso muda (a lista renovada pode trocá-la). */
+  protected readonly renaming = linkedSignal<string | null, boolean>({
+    source: this.currentId,
+    computation: () => false,
+  });
+  /** O texto do campo, sem aparar: o que a pessoa digita não é reescrito (o espaço no fim e o cursor ficam). */
+  protected readonly draft = signal('');
+  private destroyed = false;
   protected readonly tvs = computed(() =>
     (this.store.tvs() ?? []).filter((tv) => controllableTv(tv) || tv.id === this.currentId()),
   );
@@ -163,6 +170,8 @@ export class TvSwitcher {
   }
 
   protected label(tv: TvSummary): string {
+    // A TV em uso mostra o apelido de agora, o mesmo do topo do controle.
+    if (tv.id === this.currentId() && this.prefs.name()) return this.prefs.name();
     return tvShortName(tv, this.store.tvs() ?? []);
   }
 
@@ -190,16 +199,27 @@ export class TvSwitcher {
       this.pick.emit(tv.id);
       return;
     }
+    if (!this.renaming()) this.draft.set(this.prefs.name());
     this.renaming.update((open) => !open);
   }
 
-  /** Guarda o apelido (a conta só muda o dela; vazio volta ao nome padrão). */
+  /** Enter fecha o campo e devolve o foco à linha da TV (o campo some e o foco não pode cair no fundo). */
+  protected closeRename(): void {
+    this.elementRef.nativeElement
+      .querySelector<HTMLElement>('button.ui-row[aria-current="true"]')
+      ?.focus();
+    this.renaming.set(false);
+  }
+
+  /** Guarda o apelido (o administrador muda o de todos, a conta convidada só o dela; vazio volta ao nome padrão). */
   protected rename(text: string): void {
+    this.draft.set(text);
     this.prefs.set({ name: text });
   }
 
   protected resetName(field: HTMLInputElement): void {
     this.prefs.set({ name: '' });
+    this.draft.set('');
     field.value = '';
     field.focus();
   }
