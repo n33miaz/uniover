@@ -48,3 +48,13 @@ describe('BrandGear', () => {
     fixture.destroy();
   });
 });
+
+describe('BrandGear pointer styles', () => {
+  it('shows the hover turn only where there is a real hover (never a sticky one after a tap)', () => {
+    const styles = (BrandGear as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
+    const hoverRules = styles.match(/[^{}]*:hover[^{}]*\{/g) ?? [];
+    expect(hoverRules.length).toBeGreaterThan(0);
+    const withoutHoverMedia = styles.replace(/@media\s*\(hover:\s*hover\)\s*\{[^]*?\}\s*\}/g, '');
+    expect(withoutHoverMedia).not.toContain(':hover');
+  });
+});

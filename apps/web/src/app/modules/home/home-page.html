@@ -6,21 +6,20 @@
       aria-label="Configurações"
       i18n-aria-label="@@home.settings-label"
     >
-      <app-home-glyph name="gear" />
+      <app-brand-gear><app-home-glyph name="gear" /></app-brand-gear>
     </a>
     <p class="brand" i18n="@@home.brand">UniOver</p>
     <span class="agent-slot">
       @if (canSeeAgent()) {
         @if (agentIndicator(); as agent) {
-          <span
+          <app-brand-state-mark
             class="agent-status"
             [class.ok]="agent.tone === 'ok'"
             [class.warn]="agent.tone === 'warn'"
             [class.connecting]="agent.tone === 'connecting'"
-            role="status"
-            [attr.aria-label]="agent.label"
-            [attr.title]="agent.label"
-          ></span>
+            [state]="brandStateOfTone(agent.tone)"
+            [label]="agent.label"
+          />
         }
       }
     </span>

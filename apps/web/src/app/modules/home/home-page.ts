@@ -11,11 +11,14 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { canUseModule } from '../../core/auth/guest-home';
+import { brandStateOfTone } from '../../core/brand/brand-state';
 import { ModulePrefs, WidgetPref } from '../../core/modules/module-prefs';
 import { ModuleDefinition, ModuleRegistry, ModuleStatus } from '../../core/modules/module-registry';
 import { SessionState } from '../../core/session/session-state';
 import { HomeStatusPort } from '../../core/status/home-status.port';
 import { ClockService } from '../../core/time/clock.service';
+import { BrandGear } from '../../shared/ui/brand-gear';
+import { BrandStateMark } from '../../shared/ui/brand-state-mark';
 import { HomeEditSheet } from './home-edit-sheet';
 import { HomeGlyph } from './home-glyph';
 import { HomeHero } from './home-hero';
@@ -66,7 +69,16 @@ export function greetingFor(hour: number): string {
  */
 @Component({
   selector: 'app-home-page',
-  imports: [RouterLink, HomeGlyph, HomeHero, HomeEditSheet, ModuleAppIcon, HomeSoonBadge],
+  imports: [
+    RouterLink,
+    BrandGear,
+    BrandStateMark,
+    HomeGlyph,
+    HomeHero,
+    HomeEditSheet,
+    ModuleAppIcon,
+    HomeSoonBadge,
+  ],
   templateUrl: './home-page.html',
   styleUrl: './home-page.css',
 })
@@ -176,6 +188,8 @@ export class HomePage {
    * Estado curto do agente DESTA conta: sem agente vinculado ou sem estado confirmado não há ponto (nem reserva de espaço
    * que sugira um computador pareado). Só a leitura em andamento, ainda sem estado, mostra a bolinha pulsando.
    */
+  protected readonly brandStateOfTone = brandStateOfTone;
+
   protected readonly agentIndicator = computed<InfoChip | null>(() => {
     const status = this.status();
     if (status.agentLinked === false) return null;
