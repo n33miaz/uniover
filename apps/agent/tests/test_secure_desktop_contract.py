@@ -256,6 +256,32 @@ def test_an_operation_dispatched_outside_op_is_caught() -> None:
     assert ops != set(SCHEMAS)
 
 
+STATE_BRANCH = '    if op == "state":\n'
+# `status` com campo próprio: trocar só o `op` dos exemplos válidos nunca chega a esse ramo.
+STATE_BRANCH_WITH_STATUS = (
+    '    if op == "status" and type(header.get("session")) is int:\n'
+    "        return StateRequest()\n" + STATE_BRANCH
+)
+
+
+def parse_request_with(old: str, new: str) -> Callable[[Mapping[str, Any]], object]:
+    """O `parse_request` real com um trecho trocado, compilado no próprio módulo do broker."""
+    source = textwrap.dedent(inspect.getsource(parse_request))
+    assert source.count(old) == 1
+    namespace = dict(vars(inspect.getmodule(parse_request)))
+    exec(compile(source.replace(old, new), "<mutated parse_request>", "exec"), namespace)  # noqa: S102 - fonte do próprio repositório
+    return namespace["parse_request"]
+
+
+def test_an_operation_with_its_own_field_is_refused_before_dispatch() -> None:
+    """Um ramo novo que exige um campo próprio escapa da sondagem; a guarda de `Op` o recusa."""
+    mutated = parse_request_with(STATE_BRANCH, STATE_BRANCH_WITH_STATUS)
+    assert "status" not in dispatched_ops(mutated, dispatch_candidates())
+    with pytest.raises(ProtocolError):
+        mutated({"op": "status", "session": 1})
+    assert mutated({"op": "state"}) == parse_request({"op": "state"})
+
+
 NON_OBJECT_ROOTS: list[Any] = [None, [], [{"op": "state"}], "state", 0, 1.5, True]
 
 
