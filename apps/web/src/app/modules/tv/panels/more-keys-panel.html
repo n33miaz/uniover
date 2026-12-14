@@ -6,7 +6,11 @@
           @if (extra.icon) {
             <app-tv-icon [name]="extra.icon" />
           } @else if (extra.color) {
-            <span class="swatch" [attr.data-color]="extra.color"></span>
+            <span
+              class="swatch"
+              [attr.data-color]="extra.color"
+              [style.--swatch]="swatches[extra.color]"
+            ></span>
           } @else {
             <span class="word">{{ extra.short }}</span>
           }

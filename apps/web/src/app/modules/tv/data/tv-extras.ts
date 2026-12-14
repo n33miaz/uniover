@@ -4,6 +4,14 @@ import { TvKey, TvSummary } from './tv-types';
 /** Cor de uma tecla colorida: o botão mostra um disco dela, sem texto. */
 export type TvExtraColor = 'red' | 'green' | 'yellow' | 'blue';
 
+/** A cor do disco de cada tecla colorida, a mesma na tela principal e em "Mais botões". */
+export const TV_SWATCH_COLORS: Readonly<Record<TvExtraColor, string>> = {
+  red: '#d93a3a',
+  green: '#2e9d4b',
+  yellow: '#e6b422',
+  blue: '#2f6fdb',
+};
+
 /** Um botão extra do controle: o que o torna escolhível em Personalizar e, o que sobra, entra em "Mais botões". */
 export interface TvExtraKey {
   readonly key: TvKey;

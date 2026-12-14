@@ -3,6 +3,7 @@ import { TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
+import { TV_SWATCH_COLORS } from '../data/tv-extras';
 import { MoreKeysPanel } from './more-keys-panel';
 
 describe('MoreKeysPanel', () => {
@@ -40,6 +41,10 @@ describe('MoreKeysPanel', () => {
     // A grade de seis botões já fecha: nenhum extra vai para a tela principal, então a Fonte também fica aqui.
     expect(names()).toEqual(['Entradas', 'Guia', 'Reproduzir', 'Vermelho']);
     expect(buttons()[3]!.querySelector('.swatch')?.getAttribute('data-color')).toBe('red');
+    // Same colour map as the main screen's extra keys.
+    expect(
+      buttons()[3]!.querySelector<HTMLElement>('.swatch')!.style.getPropertyValue('--swatch'),
+    ).toBe(TV_SWATCH_COLORS.red);
     expect(buttons()[2]!.querySelector('app-tv-icon')).not.toBeNull();
     expect(buttons()[1]!.querySelector('.word')?.textContent).toBe('Guia');
   });
