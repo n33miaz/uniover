@@ -21,6 +21,7 @@ import os
 import sys
 import threading
 import time
+import tomllib
 import webbrowser
 from datetime import UTC, datetime
 from pathlib import Path
@@ -178,7 +179,7 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
 ) -> int:
     try:
         site_url = Settings().api_url or DEFAULT_SITE
-    except ValidationError:
+    except ValidationError, tomllib.TOMLDecodeError, UnicodeDecodeError:
         # Configuração recusada: o ícone continua visível, com o site padrão.
         _log.warning("configuração inválida: a bandeja usa o site padrão")
         site_url = DEFAULT_SITE
