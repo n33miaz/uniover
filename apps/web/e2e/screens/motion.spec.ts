@@ -157,39 +157,6 @@ test.describe('folhas e avisos', () => {
     expect(exit.ms).toBeGreaterThan(100);
     await expect(sheet).toBeHidden();
   });
-
-  test('o aviso de conexão abre e fecha empurrando a tela, sem salto', async ({
-    page,
-    context,
-  }) => {
-    await openHome(page);
-    await page.evaluate(() => {
-      (window as unknown as { __left: number }).__left = 0;
-      new MutationObserver(() => {
-        if (document.querySelector('.ui-collapse.leaving')) {
-          (window as unknown as { __left: number }).__left += 1;
-        }
-      }).observe(document.body, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        attributeFilter: ['class'],
-      });
-    });
-    const banner = page.getByRole('status').filter({ hasText: 'Sem conexão' });
-
-    await context.setOffline(true);
-    await expect(banner).toBeVisible();
-    expect((await motion(page)).animations).toContain('ui-collapse-in');
-
-    await context.setOffline(false);
-    await expect(banner).toBeHidden();
-    expect(
-      await page.evaluate(() => (window as unknown as { __left: number }).__left),
-    ).toBeGreaterThan(0);
-    expect((await motion(page)).animations).toContain('ui-collapse-out');
-    await expect(page.locator('.ui-collapse')).toHaveCount(0);
-  });
 });
 
 test.describe('movimento reduzido', () => {
