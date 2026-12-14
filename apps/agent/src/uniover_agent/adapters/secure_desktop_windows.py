@@ -156,21 +156,13 @@ def to_raw(event: InputEvent) -> Any:
     return RawInput(event.kind, event.flags, event.dx, event.dy, event.data, event.vk, event.scan)
 
 
-class DesktopWorker:
-    """Tudo o que toca o desktop roda numa thread só, sem janelas, presa ao desktop de entrada."""
+class _Lane:
+    """Uma thread sem janelas, presa ao desktop de entrada, que roda um trabalho de cada vez."""
 
-    def __init__(
-        self,
-        tracker: DesktopTracker,
-        send: Callable[[Sequence[InputEvent]], int],
-        grab: Callable[[CaptureRequest], tuple[int, int, bytes]],
-    ) -> None:
-        self._tracker = tracker
-        self._send = send
-        self._grab = grab
+    def __init__(self, tracker: DesktopTracker, name: str) -> None:
+        self.tracker = tracker
         self._jobs: Queue[tuple[Callable[[], Any], Future[Any]] | None] = Queue()
-        self._thread = threading.Thread(target=self._run, name="desktop-input", daemon=True)
-        self._thread.start()
+        threading.Thread(target=self._run, name=name, daemon=True).start()
 
     def _run(self) -> None:
         while (job := self._jobs.get()) is not None:
@@ -179,40 +171,65 @@ class DesktopWorker:
                 future.set_result(work())
             except BaseException as exc:
                 future.set_exception(exc)
-        self._tracker.release()
+        self.tracker.release()
 
-    def _call(self, work: Callable[[], Any]) -> Any:
+    def call(self, work: Callable[[], Any]) -> Any:
         future: Future[Any] = Future()
         self._jobs.put((work, future))
         return future.result(timeout=10)
 
-    def current(self) -> str | None:
-        return self._call(self._tracker.follow)  # type: ignore[no-any-return]
-
-    def _follow_secure(self) -> None:
+    def follow_secure(self) -> None:
         # Conferido de novo na própria thread: o desktop pode ter mudado com o pedido na fila.
-        name = self._tracker.follow()
+        name = self.tracker.follow()
         if name is None:
             raise OSError("desktop de entrada inacessível")
         if name.lower() == USER_DESKTOP:
             raise UserDesktopError
 
+    def close(self) -> None:
+        self._jobs.put(None)
+
+
+class DesktopWorker:
+    """O que toca o desktop roda em threads sem janelas, presas ao desktop de entrada. Com
+    `capture_tracker`, a captura tem a thread dela: a entrada (e o `state`) não espera um quadro
+    inteiro (dezenas de ms numa tela cheia) para chegar à tela de bloqueio."""
+
+    def __init__(
+        self,
+        tracker: DesktopTracker,
+        send: Callable[[Sequence[InputEvent]], int],
+        grab: Callable[[CaptureRequest], tuple[int, int, bytes]],
+        capture_tracker: DesktopTracker | None = None,
+    ) -> None:
+        self._send = send
+        self._grab = grab
+        self._input = _Lane(tracker, "desktop-input")
+        self._capture = (
+            self._input if capture_tracker is None else _Lane(capture_tracker, "desktop-capture")
+        )
+
+    def current(self) -> str | None:
+        return self._input.call(self._input.tracker.follow)  # type: ignore[no-any-return]
+
     def send(self, events: Sequence[InputEvent]) -> int:
         def work() -> int:
-            self._follow_secure()
+            self._input.follow_secure()
             return self._send(events)
 
-        return self._call(work)  # type: ignore[no-any-return]
+        return self._input.call(work)  # type: ignore[no-any-return]
 
     def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
         def work() -> tuple[int, int, bytes]:
-            self._follow_secure()
+            self._capture.follow_secure()
             return self._grab(request)
 
-        return self._call(work)  # type: ignore[no-any-return]
+        return self._capture.call(work)  # type: ignore[no-any-return]
 
     def close(self) -> None:
-        self._jobs.put(None)
+        self._input.close()
+        if self._capture is not self._input:
+            self._capture.close()
 
 
 def send_events(events: Sequence[InputEvent]) -> int:

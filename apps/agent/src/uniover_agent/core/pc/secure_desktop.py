@@ -375,6 +375,9 @@ class BrokerSession:
     states: RateLimiter
     authenticated: bool = False
     secure_desktops: frozenset[str] = SECURE_DESKTOPS
+    # Guarda só as contagens e os limites, divididos entre as conexões. O trabalho no desktop corre
+    # fora dela: a entrada de uma conexão não espera a captura de outra.
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def handle(  # noqa: PLR0911 - uma resposta por pedido
         self, header: Mapping[str, Any]
@@ -388,7 +391,7 @@ class BrokerSession:
             return self._hello(request)
         if isinstance(request, Hello):
             return self._refuse(ERROR_PROTOCOL, keep=False)
-        if isinstance(request, StateRequest) and not self.states.take():
+        if isinstance(request, StateRequest) and not self._take(self.states):
             return self._refuse(ERROR_RATE)
         try:
             name = self.desktop.current()
@@ -397,8 +400,9 @@ class BrokerSession:
         if not name:
             return self._refuse(ERROR_NO_DESKTOP)
         desktop = name.lower()
-        if len(self.audit.desktops) < MAX_AUDIT_DESKTOPS:
-            self.audit.desktops.add(desktop)
+        with self.lock:
+            if len(self.audit.desktops) < MAX_AUDIT_DESKTOPS:
+                self.audit.desktops.add(desktop)
         if isinstance(request, StateRequest):
             return {"ok": True, "desktop": desktop}, b"", True
         if desktop == USER_DESKTOP:
@@ -411,15 +415,21 @@ class BrokerSession:
             return self._capture(request)
         return {"ok": False, "error": ERROR_PROTOCOL}, b"", False
 
+    def _take(self, limiter: RateLimiter, amount: float = 1.0) -> bool:
+        with self.lock:
+            return limiter.take(amount)
+
     def _refuse(self, error: str, *, keep: bool = True) -> tuple[dict[str, Any], bytes, bool]:
-        self.audit.reject(error)
+        with self.lock:
+            self.audit.reject(error)
         return {"ok": False, "error": error}, b"", keep
 
     def _hello(self, request: Request) -> tuple[dict[str, Any], bytes, bool]:
         if not isinstance(request, Hello):
             return self._refuse(ERROR_AUTH, keep=False)
         if request.version != PROTOCOL_VERSION:
-            self.audit.reject(ERROR_VERSION)
+            with self.lock:
+                self.audit.reject(ERROR_VERSION)
             return {"ok": False, "error": ERROR_VERSION, "v": PROTOCOL_VERSION}, b"", False
         if not hmac.compare_digest(request.secret, self.secret):
             return self._refuse(ERROR_AUTH, keep=False)
@@ -427,7 +437,7 @@ class BrokerSession:
         return {"ok": True, "v": PROTOCOL_VERSION}, b"", True
 
     def _input(self, request: InputRequest) -> tuple[dict[str, Any], bytes, bool]:
-        if not self.events.take(len(request.events)):
+        if not self._take(self.events, len(request.events)):
             return self._refuse(ERROR_RATE)
         try:
             sent = self.desktop.send(request.events)
@@ -435,12 +445,13 @@ class BrokerSession:
             return self._refuse(ERROR_USER_DESKTOP)
         except Exception:
             return self._refuse(ERROR_FAILED)
-        self.audit.input_batches += 1
-        self.audit.input_events += sent
+        with self.lock:
+            self.audit.input_batches += 1
+            self.audit.input_events += sent
         return {"ok": True, "sent": sent}, b"", True
 
     def _capture(self, request: CaptureRequest) -> tuple[dict[str, Any], bytes, bool]:
-        if not self.captures.take():
+        if not self._take(self.captures):
             return self._refuse(ERROR_RATE)
         try:
             width, height, pixels = self.desktop.grab(request)
@@ -451,7 +462,8 @@ class BrokerSession:
         sides_ok = 0 < width <= MAX_CAPTURE_SIDE and 0 < height <= MAX_CAPTURE_SIDE
         if not sides_ok or len(pixels) != width * height * 3 or len(pixels) > MAX_BODY_BYTES:
             return self._refuse(ERROR_FAILED)
-        self.audit.captures += 1
+        with self.lock:
+            self.audit.captures += 1
         return {"ok": True, "w": width, "h": height}, pixels, True
 
 
