@@ -101,6 +101,15 @@ export function adbDeviceChangedMessage(): string {
   return $localize`:@@tv.error.adb-device-changed:Outro aparelho respondeu no endereço da TV.`;
 }
 
+/** A tecla de digitação que a TV recusou, sem ADB para digitar por outro caminho. */
+const TEXT_KEY_UNSUPPORTED_CODE = 'text_key_unsupported';
+/** Recusas do agente por falta de suporte: `unsupported` ou `<algo>_unsupported`. Nunca mostram o código. */
+const UNSUPPORTED_CODE = 'unsupported';
+
+function isUnsupportedCode(code: string): boolean {
+  return code === UNSUPPORTED_CODE || code.endsWith(`_${UNSUPPORTED_CODE}`);
+}
+
 function commandFailedMessage(code: string | null, context?: TvFailureContext): string {
   const powerOff = context === 'power-off' ? powerOffFailedMessage(code) : null;
   if (powerOff) return powerOff;
@@ -119,7 +128,10 @@ function commandFailedMessage(code: string | null, context?: TvFailureContext): 
   if (code === 'cleanup_report_missing') {
     return $localize`:@@tv.error.cleanup-report-missing:A TV recebeu o pedido, mas não deu para confirmar o que foi limpo. Confira a TV.`;
   }
-  if (code === 'unsupported') {
+  if (code === TEXT_KEY_UNSUPPORTED_CODE) {
+    return $localize`:@@tv.error.text-key-unsupported:A TV não aceita essa tecla. Use o teclado do controle da TV.`;
+  }
+  if (code !== null && isUnsupportedCode(code)) {
     return $localize`:@@tv.error.unsupported:Esta TV não oferece essa função pelo app.`;
   }
   return code
