@@ -119,13 +119,12 @@ describe('ConnectivityService', () => {
       expect(service.serverState()).toBe('ok');
     });
 
-    it('counts seconds and polls every 3 s while waking', async () => {
+    it('polls every 3 s while waking', async () => {
       const service = TestBed.inject(ConnectivityService);
       failTwice(service);
       expect(service.serverState()).toBe('waking');
       fetchMock.mockClear();
       await vi.advanceTimersByTimeAsync(7_000);
-      expect(service.waitedSeconds()).toBe(7);
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(fetchMock).toHaveBeenCalledWith(
         '/health/live',
@@ -205,11 +204,9 @@ describe('ConnectivityService', () => {
       failTwice(service);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(service.serverState()).toBe('offline');
-      expect(service.windowExpired()).toBe(true);
       // Novas falhas reiniciam a espera.
       failTwice(service);
       expect(service.serverState()).toBe('waking');
-      expect(service.windowExpired()).toBe(false);
     });
 
     it('losing the network while waking drops the curtain', () => {

@@ -57,9 +57,6 @@ export class ConnectivityService {
 
   readonly online = signal(this.win?.navigator.onLine ?? true);
   readonly serverState = signal<ServerState>(this.online() ? 'ok' : 'offline');
-  readonly waitedSeconds = signal(0);
-  /** Verdadeiro quando a janela de espera acabou sem resposta do servidor. */
-  readonly windowExpired = signal(false);
   private readonly probing = signal(false);
   /**
    * Silêncio: ainda não é hora de avisar nada. Vale durante a carência da volta ao app e enquanto a checagem decisiva está
@@ -203,8 +200,6 @@ export class ConnectivityService {
 
   private startWaking(): void {
     this.stopWaking();
-    this.windowExpired.set(false);
-    this.waitedSeconds.set(0);
     this.startedAt = Date.now();
     this.lastPollAt = this.startedAt;
     this.serverState.set('waking');
@@ -220,10 +215,8 @@ export class ConnectivityService {
   private tick(): void {
     const now = Date.now();
     const waited = now - this.startedAt;
-    this.waitedSeconds.set(Math.floor(waited / 1_000));
     if (waited >= this.config.windowMs) {
       this.stopWaking();
-      this.windowExpired.set(true);
       this.serverState.set('offline');
       return;
     }

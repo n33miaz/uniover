@@ -105,6 +105,6 @@ describe('the text of the help sheet and its buttons', () => {
   });
 
   it('has its own cause for too many commands', () => {
-    expect(FAILURE_HELP['rate-limited'].title).toBe('Muitos Pedidos');
+    expect(FAILURE_HELP['rate-limited'].title).toBe('Toques Demais');
   });
 });

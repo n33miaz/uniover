@@ -66,7 +66,7 @@ describe('texto dos avisos da TV', () => {
 
   it('folha de ajuda: nenhuma causa usa termo técnico', () => {
     for (const help of Object.values(FAILURE_HELP)) {
-      expect(`${help.message} ${help.fix}`).not.toMatch(TECHNICAL);
+      expect(`${help.title} ${help.message} ${help.fix}`).not.toMatch(TECHNICAL);
     }
   });
 });

@@ -3,14 +3,13 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
 import { telemetryInterceptor } from '../telemetry/telemetry.interceptor';
-import { ConnectivityBanner } from './connectivity-banner';
 import { connectivityInterceptor } from './connectivity.interceptor';
 import { ConnectivityService } from './connectivity.service';
 import { resumeRetryInterceptor } from './resume-retry.interceptor';
 
 /**
  * O que o dono pediu: ao voltar ao app nenhum aviso aparece, esteja ou não tudo conectado. Aqui ficam as peças reais juntas
- * (carência, repetição silenciosa, conectividade, faixa do topo e telemetria) e se vê a tela, não cada peça.
+ * (carência, repetição silenciosa, conectividade e telemetria) e se vê o estado, não cada peça.
  */
 describe('coming back to the app', () => {
   let http: HttpClient;
@@ -23,15 +22,6 @@ describe('coming back to the app', () => {
     document.dispatchEvent(new Event('visibilitychange'));
   };
   const noResponse = () => ({ status: 0, statusText: '' });
-
-  function render() {
-    const fixture = TestBed.createComponent(ConnectivityBanner);
-    fixture.detectChanges();
-    return {
-      fixture,
-      banner: () => (fixture.nativeElement as HTMLElement).querySelector('.banner'),
-    };
-  }
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -61,7 +51,6 @@ describe('coming back to the app', () => {
     const connectivity = TestBed.inject(ConnectivityService);
     const telemetry = TestBed.inject(ClientTelemetry);
     const record = vi.spyOn(telemetry, 'record');
-    const { banner } = render();
 
     setVisibility('hidden');
     setVisibility('visible');
@@ -76,7 +65,6 @@ describe('coming back to the app', () => {
     for (const request of backend.match(() => true)) {
       request.error(new ProgressEvent('error'), noResponse());
     }
-    expect(banner()).toBeNull();
     expect(connectivity.serverState()).toBe('ok');
 
     await vi.advanceTimersByTimeAsync(900);
@@ -89,7 +77,6 @@ describe('coming back to the app', () => {
       '/api/v1/training/today ok',
       '/api/v1/tv/state ok',
     ]);
-    expect(banner()).toBeNull();
     expect(connectivity.serverState()).toBe('ok');
     expect(connectivity.online()).toBe(true);
     // Nada foi nem enviado à telemetria: as falhas foram salvas pela repetição.
@@ -100,23 +87,19 @@ describe('coming back to the app', () => {
 
   it('the browser saying "offline" for an instant on the way back shows nothing either', async () => {
     const connectivity = TestBed.inject(ConnectivityService);
-    const { banner } = render();
     setVisibility('hidden');
     setVisibility('visible');
     window.dispatchEvent(new Event('offline'));
     TestBed.tick();
-    expect(banner()).toBeNull();
     expect(connectivity.online()).toBe(true);
     await vi.advanceTimersByTimeAsync(5_000);
     TestBed.tick();
-    expect(banner()).toBeNull();
     expect(connectivity.serverState()).toBe('ok');
   });
 
-  it('if the server really is down, the banner comes only after the grace period and one failed health check', async () => {
+  it('if the server really is down, the state turns to waking only after the grace period and one failed health check', async () => {
     fetchMock.mockRejectedValue(new Error('fora do ar'));
     const connectivity = TestBed.inject(ConnectivityService);
-    const { banner } = render();
     setVisibility('hidden');
     setVisibility('visible');
     http.get('/api/v1/tv/state').subscribe({ error: () => undefined });
@@ -129,20 +112,14 @@ describe('coming back to the app', () => {
       await vi.advanceTimersByTimeAsync(900);
     }
     TestBed.tick();
-    expect(banner()).toBeNull();
 
     await vi.advanceTimersByTimeAsync(2_000);
     TestBed.tick();
     expect(connectivity.serverState()).toBe('waking');
-    // A faixa só entra se o estado durar: um "iniciando" que some logo não pisca na tela.
-    await vi.advanceTimersByTimeAsync(2_000);
-    TestBed.tick();
-    expect(banner()?.textContent).toContain('O UniOver está iniciando');
   });
 
   it('a command that fails on the way back is not repeated by itself and the caller still hears about it', async () => {
     const connectivity = TestBed.inject(ConnectivityService);
-    const { banner } = render();
     setVisibility('hidden');
     setVisibility('visible');
     const error = vi.fn();
@@ -153,7 +130,6 @@ describe('coming back to the app', () => {
     expect(error).toHaveBeenCalledTimes(1);
     // O aviso do comando é de quem o deu (a TV, o PC); a faixa do topo segue calada na carência.
     TestBed.tick();
-    expect(banner()).toBeNull();
     expect(connectivity.serverState()).toBe('ok');
   });
 
@@ -162,8 +138,6 @@ describe('coming back to the app', () => {
     onLine.mockReturnValue(false);
     TestBed.configureTestingModule({});
     const connectivity = TestBed.inject(ConnectivityService);
-    const { banner } = render();
     expect(connectivity.serverState()).toBe('offline');
-    expect(banner()?.textContent).toContain('Sem conexão');
   });
 });

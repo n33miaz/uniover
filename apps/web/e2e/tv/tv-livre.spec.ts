@@ -749,7 +749,7 @@ test.describe('erros', () => {
   test('a primeira leitura que falha mostra uma frase e "Tentar de Novo"', async ({ page }) => {
     livre.failures['/'] = { status: 503, kind: 'agent-offline' };
     await page.goto('/tv/livre');
-    await expect(page.getByRole('alert')).toContainText('computador que controla a TV');
+    await expect(page.getByRole('alert')).toContainText('O PC está desligado ou sem internet');
     delete livre.failures['/'];
     await button(page, 'Tentar de Novo').click();
     await expect(tabs(page)).toBeVisible();

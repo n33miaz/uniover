@@ -58,7 +58,7 @@ export const FAILURE_HELP: Readonly<Record<FailureHelpKind, FailureHelp>> = {
     fix: $localize`:@@help.timeout.fix:Espere alguns segundos.`,
   },
   'rate-limited': {
-    title: $localize`:@@help.rate-limited.title:Muitos Pedidos`,
+    title: $localize`:@@help.rate-limited.title:Toques Demais`,
     message: $localize`:@@help.rate-limited.message:Foram toques demais em pouco tempo.`,
     fix: $localize`:@@help.rate-limited.fix:Espere um pouco antes de pedir de novo.`,
   },

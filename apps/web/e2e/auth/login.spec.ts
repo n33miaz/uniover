@@ -389,7 +389,6 @@ test.describe('tela de entrada: acessibilidade (axe, qualquer gravidade)', () =>
       await submit(page).click();
       await expect(page.getByRole('alert')).toContainText('Sem conexão com o servidor');
       // O aviso global fica acima da tela de entrada: ele não pode criar violação (marcos, regiões).
-      await expect(page.locator('app-connectivity-banner .banner')).toBeVisible();
       await expectNoA11yViolations(page);
     });
 

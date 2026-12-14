@@ -1278,7 +1278,7 @@ test.describe('erros de comando', () => {
     expect(tv.keysSent()).toEqual(['OK']);
   });
 
-  test('502 abre "TV Fora do Ar" e 429 abre "Muitos Pedidos", sem número no texto', async ({
+  test('502 abre "TV Fora do Ar" e 429 abre "Toques Demais", sem número no texto', async ({
     page,
   }) => {
     await openTv(page);
@@ -1299,10 +1299,10 @@ test.describe('erros de comando', () => {
       headers: { 'retry-after': '7' },
     };
     await button(page, 'Voltar').click();
-    await expect(helpSheet(page, 'Muitos Pedidos').getByRole('alert')).toHaveText(
+    await expect(helpSheet(page, 'Toques Demais').getByRole('alert')).toHaveText(
       'Toques demais. Espere um pouco.',
     );
-    await closeHelp(page, 'Muitos Pedidos');
+    await closeHelp(page, 'Toques Demais');
     expect(tv.keysSent()).toEqual(['BACK', 'BACK']);
   });
 
@@ -1627,10 +1627,10 @@ test.describe('limpar a TV', () => {
 
     tv.commandFailure = { status: 429, kind: 'rate-limited', headers: { 'Retry-After': '5' } };
     await clean(page);
-    await expect(help('Muitos Pedidos').getByRole('alert')).toHaveText(
+    await expect(help('Toques Demais').getByRole('alert')).toHaveText(
       'Toques demais. Espere um pouco.',
     );
-    await closeHelp('Muitos Pedidos');
+    await closeHelp('Toques Demais');
     expect(tv.count('/cleanup')).toBe(4);
 
     // Depois do erro dá para pedir de novo.

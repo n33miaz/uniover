@@ -2088,7 +2088,7 @@ describe('TvStore', () => {
       for (const [error, title, text] of [
         [problem(0), 'Sem Internet', 'Sem conexão com o servidor.'],
         [problem(401), 'Sessão Expirada', 'Sua sessão acabou. Entre de novo.'],
-        [problem(429), 'Muitos Pedidos', 'Toques demais. Espere um pouco.'],
+        [problem(429), 'Toques Demais', 'Toques demais. Espere um pouco.'],
       ] as const) {
         api.reorderShortcuts.mockRejectedValueOnce(error);
         await expect(store.reorder(['s2', 's1', 's3'])).resolves.toBe(false);
@@ -3178,6 +3178,36 @@ describe('TvStore', () => {
       retry?.();
       await flush();
       expect(api.sendKey).toHaveBeenCalledTimes(1);
+    });
+
+    it('a key that fails after leaving the remote opens no sheet over the next screen', async () => {
+      await started();
+      let fail: (reason: unknown) => void = () => undefined;
+      api.sendKey.mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+      );
+      const pending = store.sendKey('OK');
+      store.stop();
+      fail(problem(504, 'agent-timeout'));
+      await pending;
+      expect(help()).toBeNull();
+    });
+
+    it('a cleanup that settles after leaving the remote opens no sheet', async () => {
+      await started();
+      let fail: (reason: unknown) => void = () => undefined;
+      api.cleanup.mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+      );
+      const pending = store.cleanup();
+      store.stop();
+      fail(problem(504, 'agent-timeout'));
+      await pending;
+      expect(help()).toBeNull();
     });
 
     it('a cleanup with failed steps is not reported as "TV limpa."', async () => {

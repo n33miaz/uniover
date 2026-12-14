@@ -7,7 +7,6 @@ import {
   viewChild,
 } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
-import { ConnectivityBanner } from './core/connectivity/connectivity-banner';
 import { AppearanceService } from './core/session/appearance.service';
 import { SessionNotice } from './core/session/session-notice';
 import { UpdateSkeleton } from './core/pwa/update-skeleton';
@@ -15,11 +14,10 @@ import { ThemeService } from './core/theme/theme.service';
 import { FailureHelpHost } from './shared/ui/help-sheet/failure-help-host';
 
 @Component({
-  imports: [RouterOutlet, UpdateSkeleton, ConnectivityBanner, SessionNotice, FailureHelpHost],
+  imports: [RouterOutlet, UpdateSkeleton, SessionNotice, FailureHelpHost],
   selector: 'app-root',
   template: `
     <ng-container #updateBanner></ng-container>
-    <app-connectivity-banner />
     <app-session-notice />
     <router-outlet />
     <app-update-skeleton />

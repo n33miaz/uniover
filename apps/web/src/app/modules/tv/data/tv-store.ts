@@ -1042,7 +1042,7 @@ export class TvStore {
         });
         if ((result.failedSteps?.length ?? 0) > 0) {
           // Etapas que não deram certo: dizer "TV limpa." seria mais do que foi feito.
-          this.help.open({
+          this.openHelp({
             kind: 'unknown',
             detail: $localize`:@@tv.cleanup.some-failed:A limpeza terminou, mas algumas etapas não deram certo. Confira a TV.`,
             retry: this.guardRetry(() => void this.cleanup()),
@@ -1089,7 +1089,7 @@ export class TvStore {
       const unconfirmed = () => {
         // O aviso chega uns segundos depois do toque: a TV ou a conta podem ter mudado nesse meio-tempo.
         if (!this.live(epoch)) return;
-        this.help.open({
+        this.openHelp({
           kind: 'unknown',
           detail: adbNoPromptMessage(),
           retry: this.guardRetry(() => void this.refreshShortcuts()),
@@ -1221,7 +1221,7 @@ export class TvStore {
     const failure = describeFailure(error);
     const known =
       failure.kind === 'network' || failure.kind === 'session' || failure.kind === 'rate-limited';
-    this.help.open({
+    this.openHelp({
       kind: failure.help,
       detail: known
         ? failure.message
@@ -1532,7 +1532,7 @@ export class TvStore {
       // (sessão, permissão, atalho que não existe mais), ele não faria nada ou repetiria o que não pode funcionar.
       const offer =
         retry && RETRYABLE_FAILURES.has(failure.kind) && this.canSend() ? retry : undefined;
-      this.help.open({
+      this.openHelp({
         kind: failure.help,
         detail: failure.message,
         retry: offer ? this.guardRetry(offer) : undefined,
@@ -1569,9 +1569,15 @@ export class TvStore {
     );
   }
 
+  /** A folha de ajuda é da tela do controle: uma falha que chega depois de sair dela não abre nada por cima da próxima. */
+  private openHelp(request: Parameters<FailureHelpService['open']>[0]): void {
+    if (!this.started) return;
+    this.help.open(request);
+  }
+
   /** A ação não saiu porque a TV não está pronta: a folha de ajuda diz o motivo, com o mesmo "Tentar de Novo". */
   private blocked(retry?: () => void): void {
-    this.help.open({
+    this.openHelp({
       kind: this.link() === 'offline' ? 'network' : 'unknown',
       detail: this.blockedText(),
       retry: retry ? this.guardRetry(retry) : undefined,
