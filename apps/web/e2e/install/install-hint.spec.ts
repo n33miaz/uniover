@@ -466,8 +466,12 @@ test.describe('no ambiente de fábrica do projeto', () => {
         ),
       )
       .toBe('tv-custom-title');
-    await customize.getByLabel('Nome da TV').fill('Sala');
-    await expect(customize.getByLabel('Nome da TV')).toHaveValue('Sala');
+    // Personalizar segue usável depois da folha automática (o apelido não mora mais aqui: uma escolha visual serve).
+    await customize.getByRole('button', { name: 'Grande', exact: true }).click();
+    await expect(customize.getByRole('button', { name: 'Grande', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await customize.getByRole('button', { name: 'Concluir' }).click();
     await expect(customize).toHaveCount(0);
   });

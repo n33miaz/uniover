@@ -348,12 +348,17 @@ export class TvPrefs {
     this.apply(parsePrefs({ ...this.value(), ...patch }), patch);
   }
 
+  /**
+   * As escolhas visuais voltam ao padrão; o apelido da TV fica como está. Renomear não se faz mais pela folha
+   * "Personalizar" (é pelo seletor de TV), então restaurar o padrão daqui não pode apagar o apelido: não sobraria
+   * campo nenhum para digitá-lo de novo, e a gravação do dono levaria o apagão ao servidor.
+   */
   reset(): void {
     if (this.owner().role === 'guest' && this.owner().serverId) {
       this.personal.set({});
       this.removePersonal();
     } else {
-      this.apply(TV_PREFS_DEFAULTS, TV_PREFS_DEFAULTS);
+      this.apply({ ...TV_PREFS_DEFAULTS, name: this.value().name }, TV_PREFS_DEFAULTS);
     }
   }
 
@@ -621,10 +626,13 @@ function pickLayout(
   return Object.fromEntries(fields.map((key) => [key, value[key]])) as Partial<TvLayoutValue>;
 }
 
+/**
+ * As escolhas VISÍVEIS na folha "Personalizar" estão todas no padrão. O apelido fica de fora: ele não se escolhe mais
+ * na folha, e um apelido salvo não pode ligar o "Restaurar padrão" para apagá-lo num toque sem campo para reverter.
+ */
 function sameAsDefaults(value: TvPrefsValue): boolean {
   const defaults = TV_PREFS_DEFAULTS;
   return (
-    value.name.trim() === defaults.name &&
     value.buttonSize === defaults.buttonSize &&
     value.showMedia === defaults.showMedia &&
     value.showChannel === defaults.showChannel &&

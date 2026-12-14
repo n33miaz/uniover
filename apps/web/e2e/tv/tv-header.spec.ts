@@ -543,7 +543,7 @@ test.describe('cabeçalho: voltar, energia, nome e menu', () => {
     await openAppsFromMenu(page);
     const dialog = page.getByRole('dialog', { name: 'Apps da TV' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator('.item')).toHaveCount(tv.shortcuts.length);
+    await expect(dialog.locator('.row')).toHaveCount(tv.shortcuts.length);
     await settle(page);
     await expectNoA11yViolations(page);
     await screenshot(page, `test-results/tv-header-apps-panel-${info.project.name}.png`);
@@ -593,54 +593,42 @@ test.describe('cabeçalho: voltar, energia, nome e menu', () => {
 });
 
 test.describe('Personalizar', () => {
-  test('tocar no título abre a folha; o apelido vale na hora, fica depois de recarregar e volta ao padrão', async ({
+  test('tocar no título abre a folha, que não tem mais o apelido; a escolha visual vale na hora e fica', async ({
     page,
   }) => {
     await openTv(page);
     await titleButton(page).click();
     const sheet = customizeDialog(page);
     await expect(sheet).toBeVisible();
-    // O foco não cai no campo: o teclado do aparelho não pode abrir sozinho.
+    // O foco não cai em campo nenhum: o teclado do aparelho não pode abrir sozinho.
     await expect(sheet.getByRole('button', { name: 'Concluir' })).toBeFocused();
 
-    // Digitado letra a letra: o espaço no meio do nome não pode sumir.
-    const field = sheet.getByLabel('Nome da TV');
-    await field.click();
-    await field.pressSequentially('Sala de estar');
-    await expect(field).toHaveValue('Sala de estar');
-    await expect(header(page).getByRole('heading', { level: 1 })).toHaveText('Sala de estar');
+    // Renomear saiu da folha (o apelido vem do nome guardado): não há campo de texto e o título segue "TV".
+    await expect(sheet.getByLabel('Nome da TV')).toHaveCount(0);
+    await expect(sheet.locator('input[type="text"]')).toHaveCount(0);
+    await expect(header(page).getByRole('heading', { level: 1 })).toHaveText('TV');
     await expectTitleCentered(page);
+
+    // Uma escolha visual vale na hora, com a folha ainda aberta.
+    await sheet.getByRole('switch', { name: 'Mídia' }).uncheck();
+    await expect(keyButton(page, 'Anterior')).toHaveCount(0);
 
     await closeCustomize(page);
     await expect(titleButton(page)).toBeFocused();
 
+    // E fica depois de recarregar; "Restaurar padrão" a devolve, sem mexer em nenhum apelido.
     await page.reload();
     await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
     await emitSse(page, 'tv.state', tv.state);
-    await expect(header(page).getByRole('heading', { level: 1 })).toHaveText('Sala de estar');
+    await expect(keyButton(page, 'Anterior')).toHaveCount(0);
 
     await titleButton(page).click();
-    await expect(sheet.getByLabel('Nome da TV')).toHaveValue('Sala de estar');
+    await expect(sheet.getByRole('button', { name: 'Restaurar padrão' })).toBeEnabled();
     await sheet.getByRole('button', { name: 'Restaurar padrão' }).click();
-    await expect(header(page).getByRole('heading', { level: 1 })).toHaveText('TV');
-    await expect(sheet.getByLabel('Nome da TV')).toHaveValue('');
+    await expect(sheet.getByRole('switch', { name: 'Mídia' })).toBeChecked();
     await expect(sheet.getByRole('button', { name: 'Restaurar padrão' })).toBeDisabled();
     await closeCustomize(page);
-
-    await page.reload();
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
-    await emitSse(page, 'tv.state', tv.state);
-    await expect(header(page).getByRole('heading', { level: 1 })).toHaveText('TV');
-  });
-
-  test('limita o apelido a 20 caracteres e aparar o vazio volta a "TV"', async ({ page }) => {
-    await openTv(page);
-    await titleButton(page).click();
-    const field = customizeDialog(page).getByLabel('Nome da TV');
-    await field.fill('x'.repeat(40));
-    await expect(field).toHaveValue('x'.repeat(20));
-    await field.fill('   ');
-    await expect(header(page).getByRole('heading', { level: 1 })).toHaveText('TV');
+    await expect(keyButton(page, 'Anterior')).toBeVisible();
   });
 
   test('desligar os grupos de teclas esconde as teclas de mídia e o canal, e a escolha fica', async ({
@@ -652,7 +640,7 @@ test.describe('Personalizar', () => {
 
     await titleButton(page).click();
     const sheet = customizeDialog(page);
-    await sheet.getByRole('switch', { name: 'Teclas de mídia' }).uncheck();
+    await sheet.getByRole('switch', { name: 'Mídia' }).uncheck();
     await sheet.getByRole('switch', { name: 'Canal' }).uncheck();
     await closeCustomize(page);
     for (const name of ['Anterior', 'Pausar', 'Próxima', 'Próximo canal']) {
@@ -971,7 +959,7 @@ async function layoutMetrics(page: Page) {
   });
 }
 
-const PILLS_LABEL = 'Disposição dos botões de volume e canal';
+const PILLS_LABEL = 'Volume e canal';
 const distinct = (values: number[]) => new Set(values.map((v) => Math.round(v / 4))).size;
 
 test.describe('disposição das pílulas de volume e canal', () => {

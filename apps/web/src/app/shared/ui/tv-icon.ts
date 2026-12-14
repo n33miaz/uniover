@@ -15,6 +15,9 @@ export type TvIconName =
   | 'left'
   | 'right'
   | 'plus'
+  | 'grip'
+  | 'arrow-up'
+  | 'arrow-down'
   | 'minus'
   | 'previous'
   | 'next'
@@ -131,7 +134,12 @@ const PATHS: Record<TvIconName, string> = {
   down: 'M6 9.5l6 6 6-6',
   left: 'M14.5 6l-6 6 6 6',
   right: 'M9.5 6l6 6-6 6',
-  plus: 'M12 5v14 M5 12h14',
+  // O sinal de mais único do controle (fileira de atalhos, volume e canal): braços iguais e pontas redondas.
+  plus: 'M12 6v12 M6 12h12',
+  // Alça de arrastar (seis pontos, cheios: ver `FILLS`) e as setas de ordem, com haste e ponta arredondada.
+  grip: '',
+  'arrow-up': 'M12 19V6 M6.5 11.5L12 6l5.5 5.5',
+  'arrow-down': 'M12 5v13 M6.5 12.5L12 18l5.5-5.5',
   minus: 'M5 12h14',
   previous: 'M7 5v14 M19 5l-9 7 9 7z',
   next: 'M17 5v14 M5 5l9 7-9 7z',
@@ -206,6 +214,7 @@ const FILLS: Partial<Record<TvIconName, string>> = {
   'media-next': 'M6.5 7.2v9.6L14 12z',
   'media-play': 'M8 5.6v12.8L18.4 12z',
   'media-pause': `${bar(6.5)} ${bar(13.7)}`,
+  grip: [8.5, 15.5].flatMap((x) => [6, 12, 18].map((y) => dot(x, y, 1.4))).join(' '),
   more: `${dot(12, 5.5, 1.25)} ${dot(12, 12, 1.25)} ${dot(12, 18.5, 1.25)}`,
   grid: [6, 12, 18].flatMap((y) => [6, 12, 18].map((x) => dot(x, y, 1.1))).join(' '),
 };

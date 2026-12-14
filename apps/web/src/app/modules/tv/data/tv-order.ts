@@ -39,6 +39,27 @@ export function movedOrder(
   return ids;
 }
 
+/**
+ * A ordem de TODOS os atalhos (ids) que sai de levar `id` até o lugar `to` (0 a n-1) entre os que estão no controle,
+ * ou `null` se ele já está lá (ou não está no controle). Quem está fora do controle fica onde estava; os do controle
+ * andam um passo para abrir ou fechar o vão, mantendo a ordem relativa. É a conta do arrastar pela alça.
+ */
+export function movedToOrder(list: readonly TvShortcut[], id: string, to: number): string[] | null {
+  const slots: number[] = [];
+  list.forEach((item, index) => {
+    if (item.enabled) slots.push(index);
+  });
+  const from = slots.findIndex((slot) => list[slot].id === id);
+  const target = Math.min(Math.max(to, 0), slots.length - 1);
+  if (from < 0 || target === from) return null;
+
+  const pinned = slots.map((slot) => list[slot].id);
+  pinned.splice(target, 0, ...pinned.splice(from, 1));
+  const ids = list.map((item) => item.id);
+  slots.forEach((slot, index) => (ids[slot] = pinned[index]));
+  return ids;
+}
+
 /** A lista como fica na ordem de `ids`, com as posições renumeradas de 1 a n; `null` se `ids` não for uma permutação dela. */
 export function withOrder(
   list: readonly TvShortcut[],

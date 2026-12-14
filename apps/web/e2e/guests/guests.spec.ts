@@ -246,7 +246,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       ],
     ).toBe('web');
 
-    // No painel Apps o convidado abre apps, mas não edita (renomear, fixar e tirar do controle são só do dono).
+    // No modal de apps o convidado abre apps, mas não edita (ocultar, mostrar e mudar a ordem são só do dono).
     await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
     await page
       .getByRole('dialog', { name: 'Mais opções' })
@@ -254,16 +254,15 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       .click();
     const apps = page.getByRole('dialog', { name: 'Apps da TV' });
     await expect(apps).toBeVisible();
+    await expect(apps.getByRole('switch')).toHaveCount(0);
+    await expect(apps.getByRole('button', { name: /^(Subir|Descer) / })).toHaveCount(0);
     await expect(apps.getByRole('button', { name: /^Renomear / })).toHaveCount(0);
-    await expect(apps.getByRole('button', { name: /^(Fixar|Tirar) / })).toHaveCount(0);
     await expect(apps.getByRole('button', { name: 'Editar', exact: true })).toHaveCount(0);
-    // Mudar a ordem da fileira de atalhos também é só do dono: o convidado não tem as setas.
-    await expect(apps.getByRole('button', { name: /^Mover / })).toHaveCount(0);
 
-    // Limpar a TV não mora no painel de apps: é um botão do menu.
+    // Limpar a TV não mora no modal de apps: é um botão do menu.
     await expect(apps.getByRole('button', { name: 'Limpar a TV' })).toHaveCount(0);
     // Abre todo app instalado, também o que está fora do controle; o que saiu da TV não aparece.
-    await expect(apps.locator('.launch')).toHaveCount(SHORTCUTS.length + 1);
+    await expect(apps.locator('.open')).toHaveCount(SHORTCUTS.length + 1);
     await expect(apps.getByRole('button', { name: 'Atalho 5', exact: true })).toHaveCount(0);
     await apps.getByRole('button', { name: 'Atalho 4', exact: true }).click();
     await expect.poll(() => tv.count(`/shortcuts/${outOfControl.id}/launch`)).toBe(1);

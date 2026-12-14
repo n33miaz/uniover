@@ -551,9 +551,7 @@ test.describe('controle: tela única, sem abas', () => {
 });
 
 test.describe('controle: fileira de atalhos', () => {
-  test('o painel Apps mantém a forma da busca e da grade enquanto a lista chega', async ({
-    page,
-  }) => {
+  test('o modal Apps mantém a forma da espera enquanto a lista chega', async ({ page }) => {
     let release!: () => void;
     tv.shortcutsGate = new Promise<void>((resolve) => (release = resolve));
 
@@ -565,11 +563,9 @@ test.describe('controle: fileira de atalhos', () => {
 
     const skeleton = appsDialog(page).locator('.loading');
     await expect(skeleton).toBeVisible();
-    await expect(skeleton.locator('.loading-bar')).toBeVisible();
-    await expect(skeleton.locator('.loading-tiles span')).toHaveCount(4);
-    await expect(appsDialog(page).getByText('Ainda não temos a lista de apps da TV')).toHaveCount(
-      0,
-    );
+    await expect(skeleton.locator('.ui-skeleton.bar')).toBeVisible();
+    await expect(skeleton.locator('.ui-skeleton.line')).toHaveCount(2);
+    await expect(appsDialog(page).locator('.empty')).toHaveCount(0);
 
     release();
     await expect(appsDialog(page).locator('.bar')).toBeVisible();
@@ -610,15 +606,12 @@ test.describe('controle: fileira de atalhos', () => {
     await openTv(page);
     await expectChipNames(page, ['Sala', 'Spotify', 'Atalho 3']);
 
-    // O mesmo nome nos azulejos do painel Apps, e a busca acha pelo nome que o agente publicou.
+    // O mesmo nome nas linhas do modal de apps, e a busca acha pelo nome que o agente publicou.
     await openApps(page);
-    const names = appsDialog(page).locator('.item .name');
+    const names = appsDialog(page).locator('.row .name');
     await expect(names).toHaveText(['Sala', 'Spotify', 'Atalho 3']);
     await appsDialog(page).getByRole('searchbox', { name: 'Buscar app' }).fill('spot');
     await expect(names).toHaveText(['Spotify']);
-    await button(appsDialog(page), 'Editar').click();
-    await button(appsDialog(page), 'Renomear Spotify').click();
-    await expect(appsDialog(page).getByLabel('Nome do atalho')).toHaveValue('');
   });
 
   test('os atalhos seguem a ordem de posição da API', async ({ page }) => {
@@ -1779,7 +1772,7 @@ test.describe('painel flutuante: comportamento comum', () => {
     ).toBe('0s');
     expect(
       await dialog
-        .locator('.item')
+        .locator('.row')
         .first()
         .evaluate((el) => getComputedStyle(el).animationName),
     ).toBe('none');
@@ -1789,7 +1782,7 @@ test.describe('painel flutuante: comportamento comum', () => {
     await expect(dialog).toHaveCount(0);
   });
 
-  test('sem pedir menos movimento os primeiros azulejos entram em escalonado curto, só os 12 primeiros', async ({
+  test('as linhas do modal entram sem animação: a lista de 30 apps aparece inteira e legível', async ({
     page,
   }) => {
     tv.shortcuts = Array.from({ length: 30 }, (_, index) => ({
@@ -1803,31 +1796,19 @@ test.describe('painel flutuante: comportamento comum', () => {
     }));
     await openTv(page);
     await openApps(page);
-    const items = appsDialog(page).locator('.item');
-    await expect(items).toHaveCount(30);
-    const delays = await items.evaluateAll((els) =>
-      els.map((el) => {
-        const style = getComputedStyle(el);
-        return {
-          name: style.animationName,
-          delay: parseFloat(style.animationDelay),
-        };
-      }),
+    const rows = appsDialog(page).locator('.row');
+    await expect(rows).toHaveCount(30);
+    const animations = await rows.evaluateAll((els) =>
+      els.map((el) => getComputedStyle(el).animationName),
     );
-    // O Angular acrescenta ao nome da animação o prefixo do componente (`ng-c123_tile-in`).
-    expect(delays.filter((d) => d.name.endsWith('tile-in'))).toHaveLength(12);
-    expect(delays.slice(12).every((d) => d.name === 'none')).toBe(true);
-    // Escalonado crescente e curto: o último entra antes de meio segundo.
-    const starts = delays.slice(0, 12).map((d) => d.delay);
-    expect([...starts].sort((a, b) => a - b)).toEqual(starts);
-    expect(starts[11] + 0.2, 'fim do escalonado, em segundos').toBeLessThan(0.5);
+    expect(animations.every((name) => name === 'none')).toBe(true);
     await settleMotion(page);
-    expect(await items.first().evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+    expect(await rows.first().evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
   });
 });
 
 test.describe('painel Apps', () => {
-  test('lista os apps em azulejos, abre, edita (renomear e fixar) e atualiza a lista', async ({
+  test('lista os apps em duas seções; o interruptor oculta e mostra, e "Atualizar lista" pede de novo', async ({
     page,
   }, info) => {
     await openTv(page);
@@ -1835,60 +1816,43 @@ test.describe('painel Apps', () => {
     const dialog = appsDialog(page);
     await expect(dialog.getByRole('heading', { level: 2, name: 'Apps da TV' })).toBeVisible();
     await expect(dialog.getByRole('heading', { level: 3, name: 'No controle' })).toBeVisible();
-    await expect(dialog.locator('.item .name')).toHaveText(['Atalho 1', 'Atalho 2', 'Atalho 3']);
-    // O pacote só aparece no modo Editar.
-    await expect(dialog.locator('.package')).toHaveCount(0);
+    await expect(dialog.locator('.row .name')).toHaveText(['Atalho 1', 'Atalho 2', 'Atalho 3']);
+    await expect(dialog.getByRole('heading', { level: 3, name: 'Ocultos' })).toHaveCount(0);
     await expectNoHorizontalScroll(page);
     await settleMotion(page);
     await screenshot(page, `test-results/tv-apps-grid-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
 
-    // Editar: todos os apps numa lista só, com o pacote e os botões de fixar e renomear em cada azulejo.
-    await button(dialog, 'Editar').click();
-    await expect(dialog.getByRole('heading', { level: 3, name: 'Todos os apps' })).toBeVisible();
-    await expect(dialog.locator('.item .package').first()).toHaveText('exemplo.pacote.app1');
-    await expect(dialog.locator('.launch')).toHaveCount(0);
+    // Ocultar: o interruptor tira o app da fileira e a linha desce para "Ocultos", com o interruptor desligado.
+    await dialog.getByRole('switch', { name: 'Ocultar Atalho 2' }).click();
+    await expect.poll(() => tv.requests.filter((r) => r.method === 'PATCH').length).toBe(1);
+    expect(tv.requests.find((r) => r.method === 'PATCH')?.body).toEqual({
+      customLabel: null,
+      enabled: false,
+    });
+    await expectChipNames(page, ['Atalho 1', 'Atalho 3']);
+    await expect(dialog.getByRole('heading', { level: 3, name: 'Ocultos' })).toBeVisible();
+    await expect(dialog.getByRole('switch', { name: 'Mostrar Atalho 2' })).toBeVisible();
     await settleMotion(page);
     await screenshot(page, `test-results/tv-apps-edit-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
 
-    // Renomear: o foco vai para o campo e volta ao botão depois.
-    await button(dialog, 'Renomear Atalho 2').click();
-    await expect(dialog.getByLabel('Nome do atalho')).toBeFocused();
-    await dialog.getByLabel('Nome do atalho').fill('Sala');
-    await dialog.getByRole('button', { name: 'Salvar' }).click();
-    await expect(dialog.locator('.item .name').nth(1)).toHaveText('Sala');
-    await expect(button(dialog, 'Renomear Sala')).toBeFocused();
-    expect(tv.requests.find((r) => r.method === 'PATCH')?.body).toEqual({
-      customLabel: 'Sala',
-      enabled: null,
-    });
-
-    // Tirar do controle: o azulejo fica onde está e o botão passa a oferecer "Fixar".
-    await button(dialog, 'Tirar Atalho 3 do controle').click();
-    await expect(button(dialog, 'Fixar Atalho 3 no controle')).toBeVisible();
-    await expect(dialog.locator('.item .name')).toHaveText(['Atalho 1', 'Sala', 'Atalho 3']);
-
-    // Concluir: volta às seções, e o que saiu do controle fica na de baixo, igual aos outros e podendo abrir.
-    await button(dialog, 'Concluir').click();
-    await expect(dialog.getByRole('heading', { level: 3, name: 'Fora do controle' })).toBeVisible();
-    await expect(button(dialog, 'Atalho 3')).toBeEnabled();
+    // Mostrar de novo: volta à fileira, e a seção de ocultos some.
+    await dialog.getByRole('switch', { name: 'Mostrar Atalho 2' }).click();
+    await expectChipNames(page, ['Atalho 1', 'Atalho 2', 'Atalho 3']);
+    await expect(dialog.getByRole('heading', { level: 3, name: 'Ocultos' })).toHaveCount(0);
 
     await button(dialog, 'Atualizar lista').click();
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
     // Com o painel aberto, o aviso aparece dentro dele (o aviso da tela ficaria atrás do fundo).
     await expect(dialog.getByText('Lista de apps atualizada.')).toBeVisible();
 
-    // Abrir um app: o pedido sai, o painel fecha e o aviso aparece na tela do controle.
-    await button(dialog, 'Atalho 1').click();
-    await expect.poll(() => tv.count(`/shortcuts/${tv.shortcuts[0].id}/launch`)).toBe(1);
+    // Abrir um app é pela fileira: o pedido sai e o aviso aparece na tela do controle.
+    await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    await button(page, 'Atalho 1').click();
+    await expect.poll(() => tv.count(`/shortcuts/${tv.shortcuts[0].id}/launch`)).toBe(1);
     await expect(page.getByText('Atalho 1 aberto na TV.')).toBeVisible();
-
-    // O atalho tirado do controle some da fileira de cima; o renomeado aparece com o nome novo.
-    await expect(button(page, 'Atalho 1')).toBeVisible();
-    await expect(button(page, 'Sala')).toBeVisible();
-    await expect(button(page, 'Atalho 3')).toHaveCount(0);
   });
 
   /**
@@ -1914,7 +1878,7 @@ test.describe('painel Apps', () => {
     }));
   }
   const putRequests = () => tv.requests.filter((r) => r.method === 'PUT');
-  const orderStatus = (dialog: Locator) => dialog.locator('[data-reorder-status]');
+  const orderStatus = (dialog: Locator) => dialog.locator('span[role="status"]');
 
   test('o dono muda a ordem dos atalhos: a fileira acompanha, o PUT leva a lista completa e recarregar mantém', async ({
     page,
@@ -1925,24 +1889,23 @@ test.describe('painel Apps', () => {
     await expectChipNames(page, ['Alfa', 'Gama', 'Sigma']);
     await openApps(page);
     const dialog = appsDialog(page);
-    await button(dialog, 'Editar').click();
 
-    // Só quem está no controle tem as setas, e os dois botões são alvos de 44 px (medidos com a entrada dos azulejos parada).
+    // Só quem está no controle tem as setas, e os dois botões são alvos de 44 px (medidos com a entrada das linhas parada).
     await expect(dialog.locator('[data-move]')).toHaveCount(6);
-    await expect(dialog.getByRole('button', { name: /^Mover Beta / })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: /^(Subir|Descer) Beta/ })).toHaveCount(0);
     await settleMotion(page);
-    await expectTargetSize(button(dialog, 'Mover Gama para a esquerda'));
-    await expectTargetSize(button(dialog, 'Mover Gama para a direita'));
+    await expectTargetSize(button(dialog, 'Subir Gama'));
+    await expectTargetSize(button(dialog, 'Descer Gama'));
     await expectNoHorizontalScroll(page);
     await screenshot(page, `test-results/tv-apps-reorder-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
 
-    await button(dialog, 'Mover Gama para a esquerda').click();
+    await button(dialog, 'Subir Gama').click();
 
     // A fileira do controle, atrás do painel, já está na ordem nova.
     await expectChipNames(page, ['Gama', 'Alfa', 'Sigma']);
     // O foco fica no botão usado (que seguiu o app) e, na ponta, ele só fica apagado; quem ouve o leitor sabe onde o app ficou.
-    const used = button(dialog, 'Mover Gama para a esquerda');
+    const used = button(dialog, 'Subir Gama');
     await expect(used).toBeFocused();
     await expect(used).toHaveAttribute('aria-disabled', 'true');
     await expect(orderStatus(dialog)).toHaveText('Gama, posição 1 de 3');
@@ -1964,7 +1927,7 @@ test.describe('painel Apps', () => {
     expect(putRequests()).toHaveLength(1);
 
     // Outro passo: Sigma sobe uma casa.
-    await button(dialog, 'Mover Sigma para a esquerda').click();
+    await button(dialog, 'Subir Sigma').click();
     await expectChipNames(page, ['Gama', 'Sigma', 'Alfa']);
     await expect(orderStatus(dialog)).toHaveText('Sigma, posição 2 de 3');
     await expect.poll(() => putRequests().length).toBe(2);
@@ -1987,10 +1950,9 @@ test.describe('painel Apps', () => {
     await openTv(page);
     await openApps(page);
     const dialog = appsDialog(page);
-    await button(dialog, 'Editar').click();
 
-    await button(dialog, 'Mover Sigma para a esquerda').click();
-    await button(dialog, 'Mover Sigma para a esquerda').click();
+    await button(dialog, 'Subir Sigma').click();
+    await button(dialog, 'Subir Sigma').click();
 
     // O servidor ainda não respondeu e a fileira já mudou (duas vezes, num pedido só quando ele responder).
     await expectChipNames(page, ['Sigma', 'Alfa', 'Gama']);
@@ -2017,9 +1979,8 @@ test.describe('painel Apps', () => {
     await expectChipNames(page, ['Alfa', 'Gama', 'Sigma']);
     await openApps(page);
     const dialog = appsDialog(page);
-    await button(dialog, 'Editar').click();
 
-    await button(dialog, 'Mover Gama para a esquerda').click();
+    await button(dialog, 'Subir Gama').click();
 
     await expect(
       dialog.getByText('Não foi possível salvar a nova ordem. Ela voltou ao que era.'),
@@ -2030,7 +1991,7 @@ test.describe('painel Apps', () => {
     await expect(orderStatus(dialog)).toHaveText('');
     // O que o servidor tem continua valendo: tentar de novo depois funciona.
     tv.orderFailure = null;
-    await button(dialog, 'Mover Gama para a esquerda').click();
+    await button(dialog, 'Subir Gama').click();
     await expectChipNames(page, ['Gama', 'Alfa', 'Sigma']);
     await expect
       .poll(() => tv.shortcuts.map((s) => s.tvLabel))
@@ -2042,7 +2003,6 @@ test.describe('painel Apps', () => {
     await openTv(page);
     await openApps(page);
     const dialog = appsDialog(page);
-    await button(dialog, 'Editar').click();
     await expect(dialog.locator('[data-move]')).toHaveCount(6);
 
     await dialog.getByRole('searchbox', { name: 'Buscar app' }).fill('gama');
@@ -2051,7 +2011,7 @@ test.describe('painel Apps', () => {
     await expect(dialog.locator('[data-move]')).toHaveCount(6);
   });
 
-  test('busca por texto numa lista só, com a marca de quem está no controle', async ({
+  test('busca por nome ou pacote, nas duas seções e sem as setas enquanto busca', async ({
     page,
   }, info) => {
     tv.shortcuts = tv.shortcuts.map((s) => ({
@@ -2062,11 +2022,11 @@ test.describe('painel Apps', () => {
     await openTv(page);
     await openApps(page);
     const dialog = appsDialog(page);
-    const names = dialog.locator('.item .name');
+    const names = dialog.locator('.row .name');
     await expect(names).toHaveText(['Câmera da sala', 'Filmes', 'Jogos']);
     await expect(dialog.getByRole('heading', { level: 3 })).toHaveText([
       'No controle',
-      'Fora do controle',
+      'Ocultos',
     ]);
 
     const search = dialog.getByRole('searchbox', { name: 'Buscar app' });
@@ -2077,30 +2037,26 @@ test.describe('painel Apps', () => {
     await search.fill('zzz');
     await expect(dialog.getByText('Nenhum app encontrado para essa busca.')).toBeVisible();
 
-    // A busca é uma lista só, sem seções; quem está no controle leva a marca (lida como descrição, o nome não muda).
+    // A busca mantém as duas seções e tira as setas (os vizinhos estariam escondidos pelo filtro).
     await search.fill('exemplo');
-    await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(0);
+    await expect(dialog.getByRole('heading', { level: 3 })).toHaveText([
+      'No controle',
+      'Ocultos',
+    ]);
     await expect(names).toHaveText(['Câmera da sala', 'Filmes', 'Jogos']);
-    await expect(dialog.locator('.mark')).toHaveCount(2);
-    await expect(button(dialog, 'Filmes')).toHaveAccessibleDescription('No controle');
-    await expect(button(dialog, 'Jogos')).toHaveAccessibleDescription('');
-    await expect(button(dialog, 'Jogos')).toBeEnabled();
+    await expect(dialog.locator('[data-move]')).toHaveCount(0);
     await settleMotion(page);
     await screenshot(page, `test-results/tv-apps-search-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
 
     await search.fill('');
-    await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(2);
+    await expect(dialog.locator('[data-move]')).toHaveCount(4);
 
-    // Nada de Grade | Lista: o painel é sempre uma grade.
+    // Nada de Grade | Lista: o modal é sempre uma lista.
     await expect(dialog.getByRole('button', { name: 'Lista', exact: true })).toHaveCount(0);
-
-    // Abrir um app continua valendo, e o que está fora do controle abre do mesmo jeito.
-    await button(dialog, 'Filmes').click();
-    await expect.poll(() => tv.count(`/shortcuts/${tv.shortcuts[1].id}/launch`)).toBe(1);
   });
 
-  test('app instalado fora do controle abre ao toque, e app que saiu da TV não aparece', async ({
+  test('app instalado fora do controle fica em "Ocultos", e app que saiu da TV não aparece', async ({
     page,
   }, info) => {
     // CineVS e Spotify no controle; Configurações, Play Store e "Atalho 5" instalados mas fora dele; YouTube saiu da TV.
@@ -2121,44 +2077,31 @@ test.describe('painel Apps', () => {
     const dialog = appsDialog(page);
     await expect(dialog.getByRole('heading', { level: 3 })).toHaveText([
       'No controle',
-      'Fora do controle',
+      'Ocultos',
     ]);
-    await expect(dialog.locator('.item .name')).toHaveText([
+    await expect(dialog.locator('.row .name')).toHaveText([
       'CineVS',
       'Spotify',
       'Configurações',
       'Play Store',
       'Atalho 5',
     ]);
-    await expect(
-      dialog.getByText('Toque para abrir. Para ter no controle, fixe em Editar.'),
-    ).toBeVisible();
 
-    // Fora do controle não é apagado nem desabilitado: o azulejo é igual ao dos outros.
-    await expect(dialog.locator('.launch:disabled')).toHaveCount(0);
-    const opacities = await dialog
-      .locator('.item .launch')
-      .evaluateAll((els) => els.map((el) => getComputedStyle(el.querySelector('.art')!).opacity));
-    expect(new Set(opacities.map(Number)).size, 'a mesma opacidade em todos os azulejos').toBe(1);
+    // Quem está fora do controle não é apagado nem desabilitado: a linha é igual às outras, com o interruptor desligado.
+    await expect(dialog.locator('.row.off')).toHaveCount(3);
+    await expect(dialog.getByRole('switch', { name: 'Mostrar Play Store' })).toBeVisible();
+    // Oculto não tem setas: a ordem é só dos que estão no controle.
+    await expect(dialog.locator('[data-move]')).toHaveCount(4);
 
-    // O app que saiu da TV não existe para o painel: nem na busca, nem na edição.
+    // O app que saiu da TV não existe para o modal: nem na busca.
     const search = dialog.getByRole('searchbox', { name: 'Buscar app' });
     await search.fill('youtube');
     await expect(dialog.getByText('Nenhum app encontrado para essa busca.')).toBeVisible();
     await search.fill('');
-    await button(dialog, 'Editar').click();
-    await expect(dialog.locator('.item .name')).toHaveText([
-      'CineVS',
-      'Spotify',
-      'Configurações',
-      'Play Store',
-      'Atalho 5',
-    ]);
-    await button(dialog, 'Concluir').click();
 
     for (const index of [0, 1, 2]) {
       await expect
-        .poll(() => imageLoaded(dialog.locator('.item').nth(index).locator('img')))
+        .poll(() => imageLoaded(dialog.locator('.row').nth(index).locator('img')))
         .toBe(true);
     }
     await expectNoHorizontalScroll(page);
@@ -2166,24 +2109,26 @@ test.describe('painel Apps', () => {
     await screenshot(page, `test-results/apps-launch-sections-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
 
-    // Tocar num app que está fora do controle o abre: o pedido sai com o id certo, e o painel fecha.
-    await button(dialog, 'Play Store').click();
-    await expect.poll(() => tv.count(`/shortcuts/${playStore.id}/launch`)).toBe(1);
+    // Mostrar um oculto o devolve à fileira; abrir um app segue sendo pela fileira do controle.
+    await dialog.getByRole('switch', { name: 'Mostrar Play Store' }).click();
+    await expectChipNames(page, ['CineVS', 'Spotify', 'Play Store']);
+    await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    await button(page, 'Play Store').click();
+    await expect.poll(() => tv.count(`/shortcuts/${playStore.id}/launch`)).toBe(1);
     await expect(page.getByText('Play Store aberto na TV.')).toBeVisible();
-    // Nenhum pedido de abrir saiu para o que não está mais na TV, e a fileira não ganhou o app aberto.
+    // Nenhum pedido de abrir saiu para o que não está mais na TV.
     expect(tv.count(`/shortcuts/${youtube.id}/launch`)).toBe(0);
-    await expectChipNames(page, ['CineVS', 'Spotify']);
   });
 
-  test('sem a lista da TV: estado vazio amigável e "Buscar apps da TV" que mostra o resultado', async ({
+  test('sem a lista da TV: estado vazio diz por que e "Buscar apps da TV" mostra o resultado', async ({
     page,
   }, info) => {
     tv.shortcuts = [];
     await openTv(page);
     await openApps(page);
     const dialog = appsDialog(page);
-    await expect(dialog.getByText('Ainda não temos a lista de apps da TV')).toBeVisible();
+    await expect(dialog.getByText('A TV ainda não informou os apps instalados.')).toBeVisible();
     await expect(dialog.getByRole('searchbox')).toHaveCount(0);
     await expect(dialog.getByRole('alert')).toHaveCount(0);
     await expect(dialog.getByText(/sem atalhos|nenhum atalho/i)).toHaveCount(0);
@@ -2194,10 +2139,10 @@ test.describe('painel Apps', () => {
     // A TV informa os apps: a lista aparece no lugar do estado vazio.
     await dialog.getByRole('button', { name: 'Buscar apps da TV' }).click();
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
-    await expect(dialog.getByText('A TV ainda não informou nenhum app.')).toBeVisible();
+    await expect(dialog.getByText('Lista de apps atualizada.')).toBeVisible();
     await emitSse(page, 'tv.shortcuts', SHORTCUTS);
-    await expect(dialog.locator('.item .name')).toHaveCount(3);
-    await expect(dialog.getByText('Ainda não temos a lista de apps da TV')).toHaveCount(0);
+    await expect(dialog.locator('.row .name')).toHaveCount(3);
+    await expect(dialog.getByText('A TV ainda não informou os apps instalados.')).toHaveCount(0);
   });
 
   test('a falha ao buscar os apps aparece discreta, dentro do painel', async ({ page }) => {
@@ -2216,16 +2161,15 @@ test.describe('painel Apps', () => {
     await expect(dialog.getByRole('button', { name: 'Buscar apps da TV' })).toBeEnabled();
   });
 
-  test('sem o agente o painel avisa o motivo e não deixa buscar', async ({ page }) => {
+  test('sem o agente o modal avisa o motivo e não deixa buscar', async ({ page }) => {
     tv.shortcuts = [];
     await openTv(page);
     await sendState(page, { agentOnline: false, connection: 'disconnected', volume: null });
     await openApps(page);
     const dialog = appsDialog(page);
     // Sabe-se por que não há lista: o motivo no lugar do "Buscar apps", que não adiantaria.
-    await expect(dialog.getByText('Não Dá para Ver os Apps Agora')).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Buscar apps da TV' })).toHaveCount(0);
     await expect(dialog.getByText('O computador que controla a TV está desligado')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Buscar apps da TV' })).toHaveCount(0);
   });
 });
 
@@ -2557,7 +2501,7 @@ test.describe('acessibilidade e tema', () => {
       await page.keyboard.press('Escape');
 
       await openApps(page);
-      await expect(appsDialog(page).locator('.item')).toHaveCount(3);
+      await expect(appsDialog(page).locator('.row')).toHaveCount(3);
       await settleMotion(page);
       await screenshot(page, `test-results/tv-apps-${scheme}-${info.project.name}.png`);
       await expectNoSeriousViolations(page);
@@ -3329,10 +3273,10 @@ test.describe('ícones dos apps', () => {
     await expectChipNames(page, ICON_NAMES);
   });
 
-  test.describe('painel Apps', () => {
-    const LONG = 'Aplicativo com um nome bem comprido que passa de duas linhas na grade';
+  test.describe('modal Apps', () => {
+    const LONG = 'Aplicativo com um nome bem comprido que passa de duas linhas na lista';
 
-    test('na grade todo azulejo é um quadrado do mesmo tamanho, com o ícone grande e o nome embaixo em até duas linhas', async ({
+    test('na lista todo ícone é um quadrado do mesmo tamanho, à esquerda do nome, que usa até duas linhas', async ({
       page,
     }) => {
       tv.shortcuts = [
@@ -3351,39 +3295,34 @@ test.describe('ícones dos apps', () => {
       await openTv(page);
       await openApps(page);
       const dialog = appsDialog(page);
-      const items = dialog.locator('.item');
-      await expect(items).toHaveCount(7);
+      const rows = dialog.locator('.row');
+      await expect(rows).toHaveCount(7);
       await settleMotion(page);
       const dialogBox = (await dialog.boundingBox())!;
 
-      // Banner, quadrado, transparente, sem ícone, "Atalho n", imagem quebrada e o de nome longo: todos iguais.
+      // Banner, quadrado, transparente, sem ícone, "Atalho n", imagem quebrada e o de nome longo: o mesmo ícone.
       for (const index of [0, 1, 2, 6]) {
-        await items.nth(index).scrollIntoViewIfNeeded();
-        await expect.poll(() => imageLoaded(items.nth(index).locator('img'))).toBe(true);
+        await rows.nth(index).scrollIntoViewIfNeeded();
+        await expect.poll(() => imageLoaded(rows.nth(index).locator('img'))).toBe(true);
       }
-      await items.nth(5).scrollIntoViewIfNeeded();
-      await expect(items.nth(5).locator('.fallback')).toBeVisible();
-      const side = await expectSameSquares(dialog.locator('.item .art app-tv-app-icon'));
-      expect(side, 'ícone grande').toBeGreaterThanOrEqual(55);
+      await rows.nth(5).scrollIntoViewIfNeeded();
+      await expect(rows.nth(5).locator('.fallback')).toBeVisible();
+      const side = await expectSameSquares(dialog.locator('.row app-tv-app-icon'));
+      expect(side, 'ícone da linha').toBeGreaterThanOrEqual(43.5);
 
       for (let index = 0; index < 7; index++) {
-        const item = items.nth(index);
-        await item.scrollIntoViewIfNeeded();
-        const tile = (await item.locator('app-tv-app-icon').boundingBox())!;
-        const name = (await item.locator('.name').boundingBox())!;
-        const launch = (await item.locator('.launch').boundingBox())!;
-        expect(name.y, `nome ${index + 1} embaixo do ícone`).toBeGreaterThanOrEqual(
-          tile.y + tile.height - 1,
+        const row = rows.nth(index);
+        await row.scrollIntoViewIfNeeded();
+        const tile = (await row.locator('app-tv-app-icon').boundingBox())!;
+        const name = (await row.locator('.name').boundingBox())!;
+        const card = (await row.boundingBox())!;
+        expect(name.x, `nome ${index + 1} à direita do ícone`).toBeGreaterThanOrEqual(
+          tile.x + tile.width - 1,
         );
-        expect(tile.x + tile.width, 'ícone dentro do azulejo').toBeLessThanOrEqual(
-          launch.x + launch.width + 0.5,
-        );
-        expect(launch.x + launch.width, 'azulejo dentro do painel').toBeLessThanOrEqual(
+        expect(card.x + card.width, 'linha dentro do painel').toBeLessThanOrEqual(
           dialogBox.x + dialogBox.width + 0.5,
         );
-        expect(launch.width, `alvo ${index + 1}`).toBeGreaterThanOrEqual(43.5);
-        expect(launch.height, `alvo ${index + 1}`).toBeGreaterThanOrEqual(43.5);
-        const lines = await item.locator('.name').evaluate((el) => {
+        const lines = await row.locator('.name').evaluate((el) => {
           const style = getComputedStyle(el);
           const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
           return Math.round(el.getBoundingClientRect().height / line);
@@ -3391,7 +3330,7 @@ test.describe('ícones dos apps', () => {
         expect(lines, `linhas do nome ${index + 1}`).toBeLessThanOrEqual(2);
         // Nenhuma palavra do nome é partida no meio (sem hifenização nem quebra dentro da palavra): cada palavra tem uma
         // única caixa de linha. Quantas linhas o nome usa depende da fonte do sistema, e isto não.
-        const broken = await item.locator('.name').evaluate((el) => {
+        const broken = await row.locator('.name').evaluate((el) => {
           const node = el.firstChild as Text;
           return [...node.data.matchAll(/\S+/g)]
             .filter((match) => {
@@ -3406,39 +3345,21 @@ test.describe('ícones dos apps', () => {
         });
         expect(broken, `palavras partidas no meio no nome ${index + 1}`).toEqual([]);
       }
-      // "Configurações", a palavra mais comprida de um app comum, cabe no rótulo com folga de pelo menos 8%. A largura do
-      // texto depende da fonte do sistema (a do Linux é bem mais larga que a do Windows), então a medida usa uma fonte de
-      // referência que os dois têm, com as mesmas métricas: Arial (no Linux, a Liberation Sans). O rótulo dispõe da coluna
-      // mais 4 px de cada folga (apps-tile.css).
-      const slack = await items
-        .nth(2)
-        .locator('.name')
-        .evaluate((el) => {
-          const css = getComputedStyle(el);
-          const context = document.createElement('canvas').getContext('2d')!;
-          context.font = `${css.fontWeight} ${css.fontSize} Arial, "Liberation Sans", sans-serif`;
-          const text = el.textContent!.trim();
-          const natural =
-            context.measureText(text).width + (parseFloat(css.letterSpacing) || 0) * text.length;
-          return 1 - natural / (el.parentElement!.clientWidth + 8);
-        });
-      expect(slack, 'folga da palavra mais comprida no rótulo').toBeGreaterThanOrEqual(0.08);
-
-      // O de nome longo corta com reticências (nunca estoura o azulejo).
+      // O de nome longo corta com reticências (nunca estoura a linha).
       expect(
-        await items
+        await rows
           .nth(6)
           .locator('.name')
           .evaluate((el) => el.scrollHeight > el.clientHeight),
       ).toBe(true);
 
-      // Colunas automáticas: no celular em pé são cerca de quatro por linha.
+      // Uma coluna só: no celular em pé cada app tem a sua linha, da primeira à última.
       await dialog.locator('.body').evaluate((el) => (el.scrollTop = 0));
-      const rows = await items.evaluateAll((els) => {
+      const distinctTops = await rows.evaluateAll((els) => {
         const tops = els.map((el) => Math.round(el.getBoundingClientRect().top));
-        return tops.filter((top) => top === tops[0]).length;
+        return new Set(tops).size;
       });
-      expect(rows, 'azulejos na primeira linha').toBeGreaterThanOrEqual(4);
+      expect(distinctTops, 'uma linha por app').toBe(7);
       const overflow = await dialog
         .locator('.body')
         .evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -3446,53 +3367,46 @@ test.describe('ícones dos apps', () => {
       await expectNoHorizontalScroll(page);
     });
 
-    test('na edição cada azulejo mostra o pacote e os dois botões de 44 px, e a busca e o renomear seguem valendo', async ({
+    test('cada linha de quem edita tem as setas de 44 px e o interruptor, e a busca segue valendo', async ({
       page,
     }) => {
       tv.shortcuts = iconShortcuts();
       await openTv(page);
       await openApps(page);
       const dialog = appsDialog(page);
-      await button(dialog, 'Editar').click();
-      await expect(dialog.getByRole('heading', { level: 3, name: 'Todos os apps' })).toBeVisible();
-      const items = dialog.locator('.item');
-      await expect(items).toHaveCount(6);
+      const rows = dialog.locator('.row');
+      await expect(rows).toHaveCount(6);
       await settleMotion(page);
       for (let index = 0; index < 6; index++) {
-        const item = items.nth(index);
-        await item.scrollIntoViewIfNeeded();
-        const card = (await item.boundingBox())!;
-        const tools = item.locator('.tool');
-        await expect(tools).toHaveCount(2);
-        for (const tool of [tools.nth(0), tools.nth(1)]) {
-          await expectTargetSize(tool);
-          const box = (await tool.boundingBox())!;
-          expect(box.x, 'botão dentro do cartão').toBeGreaterThanOrEqual(card.x - 0.5);
-          expect(box.x + box.width, 'botão dentro do cartão').toBeLessThanOrEqual(
+        const row = rows.nth(index);
+        await row.scrollIntoViewIfNeeded();
+        const card = (await row.boundingBox())!;
+        // As duas setas são alvos de 44 px; o interruptor fica inteiro dentro da linha.
+        for (const control of [row.locator('.move').first(), row.locator('.move').last()]) {
+          await expectTargetSize(control);
+          const controlBox = (await control.boundingBox())!;
+          expect(controlBox.x, 'seta dentro da linha').toBeGreaterThanOrEqual(card.x - 0.5);
+          expect(controlBox.x + controlBox.width, 'seta dentro da linha').toBeLessThanOrEqual(
             card.x + card.width + 0.5,
           );
         }
-        await expect(item.locator('.package')).toBeVisible();
+        const switchBox = (await row.locator('.ui-switch').boundingBox())!;
+        expect(switchBox.x + switchBox.width, 'interruptor dentro da linha').toBeLessThanOrEqual(
+          card.x + card.width + 0.5,
+        );
       }
-      await expectSameSquares(dialog.locator('.item .art app-tv-app-icon'));
+      await expectSameSquares(dialog.locator('.row app-tv-app-icon'));
       const overflow = await dialog
         .locator('.body')
         .evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(overflow, 'sem rolagem horizontal no painel').toBeLessThanOrEqual(0);
 
-      // Busca pelo nome, ordem, renomear (o ícone aparece no campo) e tirar do controle.
+      // A busca pelo nome mantém o ícone e o nome da linha que resta.
       await dialog.getByRole('searchbox', { name: 'Buscar app' }).fill('spot');
-      await expect(dialog.locator('.item .name')).toHaveText(['Spotify']);
-      await expect(items.first().locator('img')).toHaveCount(1);
-      await button(dialog, 'Renomear Spotify').click();
-      const head = dialog.locator('.edit-head');
-      await expect(head.locator('img')).toHaveCount(1);
-      await expect(head.locator('.edit-name')).toHaveText('Spotify');
-      await expect.poll(() => imageLoaded(head.locator('img'))).toBe(true);
-      await dialog.getByRole('button', { name: 'Cancelar' }).click();
-      await expect(button(dialog, 'Renomear Spotify')).toBeFocused();
-      await button(dialog, 'Tirar Spotify do controle').click();
-      await expect(button(dialog, 'Fixar Spotify no controle')).toBeVisible();
+      await expect(dialog.locator('.row .name')).toHaveText(['Spotify']);
+      await expect(rows.first().locator('img')).toHaveCount(1);
+      await dialog.getByRole('searchbox', { name: 'Buscar app' }).fill('');
+      await expect(rows).toHaveCount(6);
       await expectNoHorizontalScroll(page);
     });
   });
@@ -3543,7 +3457,7 @@ test.describe('ícones dos apps', () => {
 
     await openApps(page);
     const dialog = appsDialog(page);
-    await expect(dialog.locator('.item')).toHaveCount(100);
+    await expect(dialog.locator('.row')).toHaveCount(100);
     await settleMotion(page);
 
     // Rola a lista inteira, um passo por quadro, e mede o maior intervalo entre dois quadros seguidos.

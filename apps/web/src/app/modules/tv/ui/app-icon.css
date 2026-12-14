@@ -46,6 +46,8 @@
   height: 100%;
   object-fit: cover;
   object-position: center;
+  /* Esmaecido por quem coloca o azulejo (`--tile-dim`), por exemplo as sugestões da fileira de atalhos. */
+  opacity: var(--tile-dim, 1);
   transform-origin: 0 0;
   user-select: none;
   -webkit-user-select: none;
@@ -105,6 +107,9 @@
   --hue: #9a7416;
 }
 /* Marca conhecida sem ícone: fundo parecido com a cor da marca e tinta escolhida para AA (iguais nos dois temas). */
+.fallback:not(.named) {
+  opacity: var(--tile-dim, 1);
+}
 .fallback.brand {
   background: var(--brand-tint);
   color: var(--brand-ink);

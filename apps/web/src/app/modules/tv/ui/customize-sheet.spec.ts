@@ -424,6 +424,27 @@ describe('CustomizeSheet', () => {
       expect(button('Restaurar padrão').disabled).toBe(true);
       expect(document.activeElement).toBe(button('Concluir'));
     });
+
+    it('keeps the TV nickname: the sheet no longer has the field, so restoring cannot wipe what it cannot retype', () => {
+      prefs().set({ name: 'Sala', buttonSize: 'compact' });
+      fixture.detectChanges();
+      expect(button('Restaurar padrão').disabled).toBe(false);
+
+      button('Restaurar padrão').click();
+      fixture.detectChanges();
+      expect(prefs().name()).toBe('Sala');
+      expect(prefs().title()).toBe('Sala');
+      expect(prefs().buttonSize()).toBe('comfortable');
+      expect(prefs().customized()).toBe(false);
+      expect(button('Restaurar padrão').disabled).toBe(true);
+    });
+
+    it('starts off with only a saved nickname: no visible choice differs from the default', () => {
+      prefs().set({ name: 'Sala' });
+      fixture.detectChanges();
+      expect(prefs().customized()).toBe(false);
+      expect(button('Restaurar padrão').disabled).toBe(true);
+    });
   });
 
   describe('leaving', () => {
