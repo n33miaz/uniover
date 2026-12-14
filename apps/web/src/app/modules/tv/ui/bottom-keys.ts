@@ -9,6 +9,7 @@ import {
   output,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
 import { TvPrefs } from '../data/tv-prefs';
@@ -117,6 +118,7 @@ export class BottomKeys {
    * também quando o painel abriu pelo endereço (`/tv/teclado`) e não pelo toque.
    */
   readonly keyboardOpen = input(false);
+  private readonly keyboardKey = viewChild('keyboardKey', { read: PressFx });
 
   /** Quantas fileiras de botões redondos há: o alinhamento com as pílulas só vale com duas ou mais. */
   protected readonly roundRows = computed(() =>
@@ -161,6 +163,13 @@ export class BottomKeys {
         lastVolume = volume;
         lastTv = tvId;
       });
+    });
+    // O painel fechou: a luz do toque no Teclado apaga junto, mesmo antes do fim do `holdMs`.
+    let wasOpen = false;
+    effect(() => {
+      const open = this.keyboardOpen();
+      if (wasOpen && !open) untracked(() => this.keyboardKey()?.unlight());
+      wasOpen = open;
     });
     let app: string | null | undefined;
     let tvId: string | null | undefined;

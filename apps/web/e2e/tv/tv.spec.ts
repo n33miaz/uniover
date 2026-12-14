@@ -387,7 +387,10 @@ test.describe('controle: tela única, sem abas', () => {
     expect(pill.height, 'pílula de volume não ficou mais baixa').toBeGreaterThanOrEqual(127);
     // A pílula tem a altura das duas fileiras (2 círculos + folga de 6 px). O círculo segue `--tv-round`
     // (8,6dvh, 64 a 84 px): 64 px no 390x664 (pílula de 134 px) e 68,8 px no 411x800 (pílula de 143,6 px).
-    expect(pill.height, 'pílula alinhada com as duas fileiras').toBeCloseTo(round.height * 2 + 6, 0);
+    expect(pill.height, 'pílula alinhada com as duas fileiras').toBeCloseTo(
+      round.height * 2 + 6,
+      0,
+    );
     expect(pill.height, 'e o bloco de baixo não passa do previsto').toBeLessThanOrEqual(
       narrow ? 142.5 : 144.5,
     );
@@ -537,10 +540,12 @@ test.describe('controle: tela única, sem abas', () => {
     await button(page, 'Aumentar o volume').click();
     await expect.poll(() => tv.keysSent()).toEqual(['VOLUME_UP']);
     await expect(unreadVolume).toBeVisible();
+    await expect(unreadVolume.locator('strong.unread')).toHaveText(/^–+$/);
     await expect(page.getByText('+1', { exact: true })).toHaveCount(0);
 
     await page.clock.fastForward(2_500);
     await expect(unreadVolume).toBeVisible();
+    await expect(unreadVolume.locator('strong.unread')).toHaveText(/^–+$/);
     await expect(connected).toBeVisible();
   });
 });
