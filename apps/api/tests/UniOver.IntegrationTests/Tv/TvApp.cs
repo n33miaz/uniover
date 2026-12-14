@@ -642,7 +642,7 @@ internal sealed class TvApp : IAsyncDisposable
 
     /// <summary>
     /// Impressão de todas as tabelas do schema <c>tv</c> (contagem, maior <c>xmin</c> e hash do conteúdo). Qualquer
-    /// INSERT, UPDATE ou DELETE muda a impressão.
+    /// INSERT, UPDATE ou DELETE muda a impressão, salvo o carimbo de entrega do outbox (veja abaixo).
     /// </summary>
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
         Justification = "Nomes de tabela lidos do catálogo do próprio banco de teste.")]
@@ -665,9 +665,12 @@ internal sealed class TvApp : IAsyncDisposable
         var parts = new List<string>();
         foreach (var table in tables.Where(t => !excludeTables.Contains(t, StringComparer.Ordinal)))
         {
-            await using var command = new NpgsqlCommand(
-                $"SELECT count(*), coalesce(max(t.xmin::text::bigint), 0), coalesce(md5(string_agg(t::text, ',' ORDER BY t::text)), '') FROM \"tv\".\"{table}\" t",
-                connection);
+            // A entrega do outbox roda em segundo plano e carimba a linha (tentativas, processado em, erro) a qualquer
+            // momento; isso não é escrita do teste. Nessa tabela vale o que foi publicado: quais eventos e com que conteúdo.
+            var fingerprint = table == "outbox_messages"
+                ? "SELECT count(*), 0::bigint, coalesce(md5(string_agg(concat_ws('|', t.id, t.type, t.payload::text), ',' ORDER BY t.id)), '')"
+                : "SELECT count(*), coalesce(max(t.xmin::text::bigint), 0), coalesce(md5(string_agg(t::text, ',' ORDER BY t::text)), '')";
+            await using var command = new NpgsqlCommand($"{fingerprint} FROM \"tv\".\"{table}\" t", connection);
             await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
             await reader.ReadAsync(TestContext.Current.CancellationToken);
             parts.Add($"{table}:{reader.GetInt64(0)}:{reader.GetInt64(1)}:{reader.GetString(2)}");
