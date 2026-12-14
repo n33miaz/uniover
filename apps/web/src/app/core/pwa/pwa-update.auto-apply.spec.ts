@@ -608,20 +608,51 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(made.waiting.skips).toHaveBeenCalledTimes(1);
     });
 
-    it('tries again by itself after an update that did not finish (there is no button to tap)', async () => {
-      stubReload();
-      let dirty = true;
+    it('tries again by itself after an automatic swap that did not finish (there is no button to tap)', async () => {
+      stops.push(answerTabBusyQueries(window, () => false, 'tab-b'));
+      const reload = stubReload();
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
       const made = setup({ legacy: false });
-      made.unsaved.register(() => dirty);
-      await settle();
-      made.service.updateError.set(true);
-      navigate();
-      await settle();
-
-      dirty = false;
-      navigate();
-      await settle();
+      // Outra janela aberta e livre: a troca segue, mas o worker novo não assume e o registro não pode ser desfeito.
+      made.waiting.windows = 2;
+      stubLocks(2);
+      await vi.advanceTimersByTimeAsync(
+        OTHER_TABS_ANSWER_TIMEOUT_MS + UPDATE_ACTIVATE_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS,
+      );
       expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+      expect(made.service.updateError()).toBe(true);
+      expect(made.service.noticeVisible()).toBe(false);
+      expect(reload).not.toHaveBeenCalled();
+
+      // Dentro da janela de guarda nada se repete; passada ela, a troca é pedida de novo sem toque.
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS / 2);
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(
+        AUTO_APPLY_GUARD_MS / 2 + AUTO_APPLY_RETRY_MS * 2 + OTHER_TABS_ANSWER_TIMEOUT_MS,
+      );
+      expect(made.waiting.skips).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not swap when the screen was used while the other windows were being asked', async () => {
+      // A outra janela responde "livre", mas enquanto a pergunta corre a pessoa toca na tela.
+      stops.push(
+        answerTabBusyQueries(
+          window,
+          () => {
+            window.dispatchEvent(new Event('pointerdown'));
+            return false;
+          },
+          'tab-b',
+        ),
+      );
+      stubReload();
+      const { waiting } = setup({ legacy: false });
+      waiting.windows = 2;
+      stubLocks(2);
+      await settle();
+      expect(waiting.skips).not.toHaveBeenCalled();
     });
   });
 
@@ -665,6 +696,32 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
       expect(service.recoverFromStaleShell()).toBe(true);
       await vi.advanceTimersByTimeAsync(0);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps waiting for the guard when a third deploy takes over inside the same window', async () => {
+      const { container, reload } = await afterFirstReload();
+      container.dispatchEvent(new Event('controllerchange'));
+      await vi.advanceTimersByTimeAsync(0);
+      container.dispatchEvent(new Event('controllerchange'));
+      await vi.advanceTimersByTimeAsync(0);
+      navigate();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reload).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(AUTO_RECOVERY_GUARD_MS + 1_000);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('reloads by itself once the work that held it after the guard ends, with no navigation', async () => {
+      const { container, reload, unsaved } = await afterFirstReload();
+      let working = true;
+      unsaved.register(() => working, 'secret');
+      container.dispatchEvent(new Event('controllerchange'));
+      await vi.advanceTimersByTimeAsync(AUTO_RECOVERY_GUARD_MS + 1_000);
+      expect(reload).not.toHaveBeenCalled();
+      working = false;
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
@@ -738,6 +795,21 @@ describe('PwaUpdateService: troca automática do worker', () => {
       await settle();
       expect(service.navigationHeld()).toBe(false);
     });
+
+    it.each(['secret', 'live'] as const)(
+      'says the new version waits when %s work holds the reload (nothing to save)',
+      async (reason) => {
+        const { service, unsaved } = setup({ waiting: false, legacy: false });
+        await flush();
+        stubReload();
+        unsaved.register(() => true, reason);
+        expect(service.recoverFromStaleShell('/ajustes')).toBe(true);
+        await settle();
+        expect(service.navigationHeld()).toBe(true);
+        expect(service.noticeVisible()).toBe(true);
+        expect(service.navigationBlocked()).toBe(false);
+      },
+    );
 
     it('keeps asking to save or discard when there is a dirty editor, not the held notice', async () => {
       const { service, unsaved } = setup({ waiting: false });

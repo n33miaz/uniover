@@ -255,7 +255,8 @@ describe('UnsavedWork: treino aberto e fila enviando', () => {
       expect(work.reasons()).toEqual(['secret']);
       expect(work.hasUnsaved()).toBe(true);
       expect(work.needsConfirmation()).toBe(false);
-      expect(work.isInUse()).toBe(false);
+      // Em uso, como o treino aberto: uma navegação que não abre diz que a versão nova espera, sem pedir para salvar.
+      expect(work.isInUse()).toBe(true);
       work.register(() => true, 'live');
       expect(work.reasons()).toEqual(['secret', 'live']);
       expect(work.needsConfirmation()).toBe(false);

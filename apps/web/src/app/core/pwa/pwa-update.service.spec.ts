@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import {
+  AUTO_APPLY_RETRY_MS,
   AUTO_RECOVERY_GUARD_MS,
   CHUNK_RECOVERY_KEY,
   CONTROLLER_CHANGE_KEY,
@@ -1371,6 +1372,23 @@ describe('PwaUpdateService', () => {
         await tapped;
         expect(service.mandatoryReload()).toBe(false);
         expect(service.reloadHeldByTabs()).toBe(false);
+      });
+
+      it('runs by itself once the other tab closes, with no navigation needed', async () => {
+        stubFetch();
+        stubLocks(2);
+        lateFirstPaint();
+        const { service } = setup({});
+        await vi.advanceTimersByTimeAsync(0);
+        stubCaches(['runtime-x']);
+        const reload = stubReload();
+        await vi.advanceTimersByTimeAsync(FIRST_CONTENT_WATCHDOG_MS);
+        expect(service.reloadHeldByTabs()).toBe(true);
+        expect(reload).not.toHaveBeenCalled();
+
+        stubLocks(1);
+        await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2 + UPDATE_CACHE_CLEAR_TIMEOUT_MS);
+        expect(reload).toHaveBeenCalledTimes(1);
       });
 
       it('counts a browser without Web Locks as "another tab may be open"', async () => {

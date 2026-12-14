@@ -507,9 +507,11 @@ export class PwaUpdateService {
         const alone = (windows !== null || locks !== null) && expected === 0;
         if (!alone && (await askOtherTabsInUse(win, expected))) return;
       }
-      // A página seguiu usável durante a consulta: confere de novo logo antes de trocar. Daqui até o `SKIP_WAITING` não há
-      // `await` (`proceed` -> `refreshByTap` -> `takeOverNewWorker` com o worker já esperando): a conferência e o pedido de
-      // troca correm na mesma tarefa, então nenhum toque, tecla ou pedido entra entre os dois.
+      // A página seguiu usável durante a consulta: confere de novo logo antes de trocar (o trabalho e, pelo relógio, um toque,
+      // tecla ou rolagem durante a consulta). Daqui até o `SKIP_WAITING` não há `await` (`proceed` -> `refreshByTap` ->
+      // `takeOverNewWorker` com o worker já esperando): a conferência e o pedido de troca correm na mesma tarefa, então nenhum
+      // toque, tecla ou pedido entra entre os dois.
+      if (byTimer && !this.screenIdle(win)) return;
       if (!this.canApplyAutomatically(win, registration)) return;
       writeStamp(win, AUTO_APPLY_KEY);
       this.proceed();
@@ -774,9 +776,10 @@ export class PwaUpdateService {
       // momento seguro (tela limpa), sem depender do aviso.
       this.raiseForNewWorker();
       // Uma recarga já adiada por outro motivo (pedaço ausente, trabalho em curso) segue como está: ela não espera a guarda.
-      const alreadyDeferred = this.deferred !== undefined;
+      // Uma que já esperava a guarda (outra troca dentro da mesma janela) continua esperando.
+      const waitsForGuard = this.deferred === undefined || this.deferred.afterGuard === true;
       this.deferReload(win, CONTROLLER_CHANGE_KEY, false);
-      if (!alreadyDeferred && this.deferred) this.deferred.afterGuard = true;
+      if (waitsForGuard && this.deferred) this.deferred.afterGuard = true;
       this.scheduleGuardRetry(win);
       return;
     }
@@ -821,8 +824,9 @@ export class PwaUpdateService {
 
   /**
    * Deixa o aviso de versão nova à vista e guarda de onde veio a recarga (a guarda de laço `key` e se é o último recurso).
-   * A recarga adiada não tem relógio: confere nos momentos seguros (navegação concluída, nova tentativa de navegar, volta à
-   * aba), nunca no meio de uma digitação. Nada disso liga o esqueleto.
+   * A recarga adiada confere nos momentos seguros (navegação concluída, nova tentativa de navegar, volta à aba), nunca no meio
+   * de uma digitação. Só a que espera a guarda de laço ou outra aba aberta tem relógio (`retryDeferred`): nada que a pessoa
+   * faça a destrava, e o aviso fica escondido por padrão. Nada disso liga o esqueleto.
    */
   private deferReload(win: Window, key: string, escalate: boolean, heldByTabs = false): void {
     // Se o aviso só aparece por causa deste adiamento, ele sai junto com o adiamento.
@@ -830,6 +834,7 @@ export class PwaUpdateService {
     this.updateReady.set(true);
     this.mandatoryReload.set(true);
     this.reloadHeldByTabs.set(heldByTabs);
+    if (heldByTabs) this.armDeferredRetry(win, AUTO_APPLY_RETRY_MS);
     if (this.deferred !== undefined) {
       this.deferred = { key, escalate: this.deferred.escalate || escalate };
       return;
@@ -858,15 +863,32 @@ export class PwaUpdateService {
     await this.reloadAutomatically(deferred.key, deferred.escalate);
   }
 
-  /** Tenta a recarga adiada de novo quando a janela da guarda de laço acaba (uma só vez em espera). */
+  /** Tenta a recarga adiada de novo quando a janela da guarda de laço acaba. */
   private scheduleGuardRetry(win: Window): void {
-    if (this.guardRetryTimer !== undefined) return;
     const at = readStamp(win, CONTROLLER_CHANGE_KEY) ?? Date.now();
-    const wait = Math.max(0, at + AUTO_RECOVERY_GUARD_MS - Date.now()) + 50;
+    this.armDeferredRetry(win, Math.max(0, at + AUTO_RECOVERY_GUARD_MS - Date.now()) + 50);
+  }
+
+  /** Um só relógio armado para a nova tentativa da recarga adiada. */
+  private armDeferredRetry(win: Window, wait: number): void {
+    if (this.guardRetryTimer !== undefined) return;
     this.guardRetryTimer = win.setTimeout(() => {
       this.guardRetryTimer = undefined;
-      void this.runDeferred();
+      void this.retryDeferred(win);
     }, wait);
+  }
+
+  /**
+   * Nova tentativa da recarga adiada que nenhum momento seguro destravaria sozinho: a que esperava a guarda de laço ou outra
+   * aba aberta. Com a tela à vista, só depois de `AUTO_APPLY_IDLE_WAIT_MS` sem uso; enquanto o adiamento durar, confere de
+   * novo a cada `AUTO_APPLY_RETRY_MS`.
+   */
+  private async retryDeferred(win: Window): Promise<void> {
+    if (this.screenIdle(win)) await this.runDeferred();
+    const deferred = this.deferred;
+    if (!deferred || this.applying || this.reloading || this.leaving) return;
+    if (deferred.afterGuard || this.reloadHeldByTabs())
+      this.armDeferredRetry(win, AUTO_APPLY_RETRY_MS);
   }
 
   /** Um worker novo (ou uma troca de worker) acendeu o aviso: ele não depende mais de nenhum adiamento. */
@@ -903,7 +925,8 @@ export class PwaUpdateService {
       this.navigationBlocked.set(true);
       return;
     }
-    // Treino aberto ou fila enviando: nada a salvar, mas a navegação não acontece; o aviso diz que a versão nova espera.
+    // Treino aberto, fila enviando, segredo só na memória ou uso ao vivo: nada a salvar, mas a navegação não acontece; o aviso
+    // diz que a versão nova espera.
     if (this.unsaved.isInUse()) this.navigationHeld.set(true);
     if (!this.unsaved.hasUnsaved() || this.waitingForWrites) return;
     this.waitingForWrites = true;
