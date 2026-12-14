@@ -196,34 +196,39 @@ test.describe('nenhuma tela deixa um alvo tocável sob a barra de baixo do celul
     expect(await bandIntruders(page, inset, false), 'folha aberta').toEqual([]);
   });
 
-  test('Controle do PC: abas, mouse, teclado e Trocar janela', async ({ context, page }, info) => {
+  test('Controle do PC: teclas de baixo, mouse, teclado e Trocar janela', async ({
+    context,
+    page,
+  }, info) => {
     const identity = await mockIdentityApi(context);
     identity.loggedIn = true;
     await mockPcApi(context, identity);
     await mockTvApi(context, identity);
     await installFakeEventSource(page);
     const inset = insetOf(info);
-    for (const path of ['/pc', '/pc/teclado', '/pc/midia', '/pc/energia', '/pc/mais']) {
+    // The remote draws its own header; the sub-pages have the app header with their own title.
+    const pages = [
+      ['/pc', 'Controle do PC'],
+      ['/pc/teclado', 'Controle do PC'],
+      ['/pc/midia', 'Mídia'],
+      ['/pc/energia', 'Energia do PC'],
+      ['/pc/mais', 'Mais opções'],
+    ] as const;
+    for (const [path, title] of pages) {
       await page.goto(path);
-      await expect(page.getByRole('heading', { level: 1, name: 'Controle do PC' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
       await expect(page.getByRole('status').filter({ hasText: /Conectado|Sem/ })).toHaveText(
         'Conectado',
       );
       await settle(page);
       await simulateInset(page, inset);
       await expectBottomClear(page, inset);
-      const tabs = page.getByRole('navigation', { name: 'Abas do módulo' });
-      if (path === '/pc/teclado') {
-        // O endereço do teclado abre a digitação no PC: enquanto se digita, a barra de abas some e a de ações fica embaixo.
-        await expect(page.locator('app-tab-bar nav')).toBeHidden();
-        continue;
-      }
-      expect(await bottomOf(tabs), `${path}: abas`).toBeLessThanOrEqual(
-        page.viewportSize()!.height + 0.5,
-      );
-      // O toque mais baixo da barra de abas fica acima da faixa (o fundo da barra é que desce até a borda).
-      for (const link of await tabs.getByRole('link').all()) {
-        expect(await bottomOf(link), `${path}: aba`).toBeLessThanOrEqual(
+      if (path !== '/pc') continue;
+      // O toque mais baixo das teclas de baixo fica acima da faixa.
+      const keys = page.locator('app-pc-bottom-keys .key');
+      await expect(keys).toHaveCount(4);
+      for (const key of await keys.all()) {
+        expect(await bottomOf(key), `${path}: tecla`).toBeLessThanOrEqual(
           page.viewportSize()!.height - inset + 0.5,
         );
       }
@@ -365,7 +370,10 @@ test.describe('com o teclado aberto a área segura não é somada duas vezes', (
     await settle(page);
     const inset = insetOf(info);
     await simulateInset(page, inset);
-    await page.getByRole('button', { name: 'Teclado', exact: true }).click();
+    await page
+      .locator('app-pc-action-bar')
+      .getByRole('button', { name: 'Teclado', exact: true })
+      .click();
     await expect(page.getByLabel('Digitar no PC')).toBeFocused();
     await cover(page);
     await expectSafeBottomCollapsed(page);

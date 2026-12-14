@@ -28,7 +28,7 @@ const screens = [
   ['inicio', '/', '.home-topbar'],
   ['treino', '/treino', 'app-page-top-bar header'],
   ['compras', '/compras', 'app-page-top-bar header'],
-  ['pc', '/pc', 'app-page-top-bar header'],
+  ['pc', '/pc', 'app-pc-page header.head'],
   ['ajustes', '/ajustes', 'app-page-top-bar header'],
   ['aparelhos', '/ajustes/aparelhos', 'app-page-top-bar header'],
 ] as const;
