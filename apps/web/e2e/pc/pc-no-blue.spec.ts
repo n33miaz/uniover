@@ -48,12 +48,23 @@ const CONTROLS = [
   'app-pc-bottom-keys [data-key="media"]',
 ];
 
+/**
+ * The tap highlight as the engine reports it. Playwright's desktop WebKit build has no tap highlight and reports an empty
+ * value; Chromium (the Android profile) reports the real colour, so the check stays strict there.
+ */
+function expectNoTapHighlight(tap: string, browserName: string, selector: string): void {
+  if (browserName === 'webkit' && tap === '') return;
+  expect(tap, selector).toMatch(TRANSPARENT);
+}
+
 test('the PC remote never shows the browser blue after a tap, a long press or keyboard focus', async ({
   page,
+  browserName,
 }) => {
   await page.goto('/pc');
   await expect(page.locator('app-pc-bottom-keys .key').first()).toBeVisible();
   await settle(page);
+  const title = (await page.locator('app-pc-page .head .name').boundingBox())!;
 
   for (const selector of CONTROLS) {
     const control = page.locator(selector).first();
@@ -62,16 +73,21 @@ test('the PC remote never shows the browser blue after a tap, a long press or ke
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     const pressed = await look(page, selector);
+    // The finger slides off onto the title before letting go: a press, never a click (no navigation, no sheet).
+    await page.mouse.move(title.x + title.width / 2, title.y + title.height / 2);
     await page.mouse.up();
-    expect(pressed.tap, selector).toMatch(TRANSPARENT);
+    expectNoTapHighlight(pressed.tap, browserName, selector);
     expect(pressed.outlineStyle, selector).toBe('none');
   }
 
   // A tap on a bottom key: nothing blue stays on it afterwards.
   await page.locator('app-pc-bottom-keys [data-key="shortcuts"]').tap();
+  const sheet = page.getByRole('dialog', { name: 'Atalhos' });
+  await expect(sheet).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
   const tapped = await look(page, 'app-pc-bottom-keys [data-key="shortcuts"]');
-  expect(tapped.tap).toMatch(TRANSPARENT);
+  expectNoTapHighlight(tapped.tap, browserName, 'shortcuts key');
   expect(tapped.outlineStyle).toBe('none');
 
   // Keyboard focus: the app's own ring on the round key, never the browser's default.

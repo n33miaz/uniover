@@ -218,7 +218,10 @@ test.describe('canal direto do PC com navegador e agente reais (/pc)', () => {
       .poll(() => calls(rehearsal), { timeout: STEP_TIMEOUT_MS })
       .toContainEqual(['click', 'LEFT', 'CLICK']);
 
-    await page.getByRole('button', { name: 'Teclado', exact: true }).click();
+    await page
+      .locator('app-pc-action-bar')
+      .getByRole('button', { name: 'Teclado', exact: true })
+      .click();
     const field = page.getByLabel('Digitar no PC');
     await expect(field).toBeFocused();
     await page.keyboard.insertText('ola');

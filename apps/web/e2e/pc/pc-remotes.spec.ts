@@ -24,12 +24,15 @@ test.beforeEach(async ({ context, page }) => {
   pc.status = { ...READY, apps: [...READY.apps], capabilities: ['pc.key.v2', 'pc.target.v1'] };
 });
 
-const tabs = (page: Page) => page.getByRole('navigation', { name: 'Abas do módulo' });
 const status = (page: Page) => page.getByRole('status').filter({ hasText: /Conectado|Sem/ });
+/** The app header title of the remotes pages (the list and each remote). */
+const remotesTitle = (page: Page) =>
+  page.getByRole('heading', { level: 1, name: 'Controles de apps', exact: true });
 
 async function openPc(page: Page, path: string) {
   await page.goto(path);
-  await expect(page.getByRole('heading', { level: 1, name: 'Controle do PC' })).toBeVisible();
+  const title = path === '/pc/mais' ? 'Mais opções' : 'Controles de apps';
+  await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
   await expect(status(page)).toHaveText('Conectado');
   await settle(page);
 }
@@ -104,15 +107,12 @@ const CASES: readonly {
 ];
 
 test.describe('Controles', () => {
-  test('a tela Mais leva à lista e a aba Mais segue marcada', async ({ page }) => {
+  test('a tela Mais opções leva à lista, com o título dos Controles', async ({ page }) => {
     await openPc(page, '/pc/mais');
     await page.getByRole('link', { name: 'Controles' }).click();
     await expect(page).toHaveURL(/\/pc\/controles$/);
     await expect(page.locator('a.row')).toHaveText(CASES.map((item) => item.name));
-    await expect(tabs(page).getByRole('link', { name: 'Mais' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    await expect(remotesTitle(page)).toBeVisible();
   });
 
   for (const item of CASES) {
@@ -124,10 +124,7 @@ test.describe('Controles', () => {
       for (const touch of item.touches) await press(page, touch);
       await expect.poll(() => pc.sent('/key')).toEqual(item.keys);
       await expect.poll(() => pc.sent('/media')).toEqual(item.media ?? []);
-      await expect(tabs(page).getByRole('link', { name: 'Mais' })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
+      await expect(remotesTitle(page)).toBeVisible();
     });
   }
 
@@ -213,7 +210,7 @@ test.describe('Controles', () => {
     await expect(page.getByRole('button', { name: 'Zoom +' })).toHaveCount(0);
   });
 
-  test('a seta do cabeçalho é a única: do controle volta à lista, e da lista à aba Mais', async ({
+  test('a seta do cabeçalho é a única: do controle volta à lista, e da lista ao controle do PC', async ({
     page,
   }) => {
     await openPc(page, '/pc/controles/spotify');
@@ -221,8 +218,9 @@ test.describe('Controles', () => {
     await expect(page.locator('main a')).toHaveCount(0);
     await page.getByRole('button', { name: 'Voltar aos Controles', exact: true }).click();
     await expect(page).toHaveURL(/\/pc\/controles$/);
-    await page.getByRole('button', { name: 'Voltar a Mais', exact: true }).click();
-    await expect(page).toHaveURL(/\/pc\/mais$/);
+    await page.getByRole('button', { name: 'Voltar ao controle', exact: true }).click();
+    await expect(page).toHaveURL(/\/pc\/?$/);
+    await expect(page.locator('app-pc-mouse-page')).toBeVisible();
   });
 
   for (const path of ['/pc/controles', ...CASES.map((item) => `/pc/controles/${item.slug}`)]) {
