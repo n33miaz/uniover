@@ -119,6 +119,9 @@ function commandFailedMessage(code: string | null, context?: TvFailureContext): 
   if (code === 'cleanup_report_missing') {
     return $localize`:@@tv.error.cleanup-report-missing:A TV recebeu o pedido, mas não deu para confirmar o que foi limpo. Confira a TV.`;
   }
+  if (code === 'unsupported') {
+    return $localize`:@@tv.error.unsupported:Esta TV não oferece essa função pelo app.`;
+  }
   return code
     ? $localize`:@@tv.error.command-failed-code:A TV não executou o comando (código ${code}:code:).`
     : $localize`:@@tv.error.command-failed:A TV não executou o comando.`;
