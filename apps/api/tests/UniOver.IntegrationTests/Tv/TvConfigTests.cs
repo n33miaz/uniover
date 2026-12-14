@@ -459,6 +459,26 @@ public sealed class TvConfigTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task TvFingerprint_IgnoresTheOutboxDeliveryBookkeeping_ButSeesAnEventBeingAdded()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var id = Guid.NewGuid();
+        await app.ExecuteSqlAsync(
+            "INSERT INTO tv.outbox_messages (id, type, payload, occurred_at, created_at, attempts, next_attempt_at, processed_at, last_error) " +
+            $"VALUES ('{id}', 'Test.Event', '{{}}', now(), now(), 0, now() + interval '1 day', NULL, NULL)");
+        var pending = await app.TvFingerprintAsync();
+
+        // A entrega em segundo plano só carimba a fila (tentativas, processado em, erro); o conteúdo é o mesmo.
+        await app.ExecuteSqlAsync($"UPDATE tv.outbox_messages SET attempts = 1, processed_at = now(), last_error = 'x' WHERE id = '{id}'");
+        (await app.TvFingerprintAsync()).Should().Be(pending, "a entrega não é uma escrita do teste");
+
+        await app.ExecuteSqlAsync(
+            "INSERT INTO tv.outbox_messages (id, type, payload, occurred_at, created_at, attempts, next_attempt_at) " +
+            $"VALUES ('{Guid.NewGuid()}', 'Test.Event', '{{}}', now(), now(), 0, now() + interval '1 day')");
+        (await app.TvFingerprintAsync()).Should().NotBe(pending, "um evento novo na fila continua aparecendo");
+    }
+
+    [Fact]
     public async Task Put_WhenTheAuditCannotBeWritten_TheChangeIsNotSaved_AndTheOldValueKeepsWorking()
     {
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions
