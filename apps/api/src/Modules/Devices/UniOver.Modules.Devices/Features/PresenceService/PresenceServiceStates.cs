@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.Logging;
 using UniOver.Modules.Devices.Ports;
 
 namespace UniOver.Modules.Devices.Features.PresenceService;
@@ -30,7 +31,7 @@ internal sealed record PresenceServiceReport(
 /// a abertura dela recebe uma marca já posterior. A revogação só fica guardada enquanto houver abertura pendente com
 /// marca anterior a ela.
 /// </remarks>
-internal sealed class PresenceServiceStates
+internal sealed partial class PresenceServiceStates(ILogger<PresenceServiceStates>? logger = null)
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _bySlug = new(StringComparer.Ordinal);
@@ -180,12 +181,19 @@ internal sealed class PresenceServiceStates
                 await session.DisposeAsync();
             }
 #pragma warning disable CA1031 // A revogação já foi gravada e a conexão saiu do registro, mesmo se o socket não puder fechar.
-            catch (Exception)
+            catch (Exception ex)
 #pragma warning restore CA1031
             {
+                if (logger is not null)
+                {
+                    LogDisposeFailed(logger, agentId, ex);
+                }
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A conexão de presença revogada do agente {AgentId} não pôde ser descartada.")]
+    private static partial void LogDisposeFailed(ILogger logger, string agentId, Exception exception);
 
     private void Release(PresenceAdmission admission)
     {

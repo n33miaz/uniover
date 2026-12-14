@@ -77,6 +77,7 @@ $UvCopyFolder = 'uv'
 $PreviousSuffix = '.previous'
 # Marca uma troca em andamento: se a execucao morrer no meio, a proxima sabe que o *.previous e a copia que funcionava.
 $PendingMarker = 'install.pending'
+$script:RecoveryIncomplete = $false
 $ProgramParts = @('app', 'python')
 $DataParts = @('presence.json', 'token.bin')
 $KnownDataFiles = @(
@@ -407,7 +408,8 @@ function Restore-Interrupted {
     $asides = @($paths | Where-Object { Test-Path -LiteralPath ($_ + $PreviousSuffix) })
     if ($asides.Count -gt 0) {
         Write-Log ('instalacao anterior interrompida, devolvendo: ' + ($asides -join ', '))
-        Restore-Installation $asides
+        # O marcador fica enquanto algum item nao voltou: sem ele, a proxima execucao apagaria o *.previous restante.
+        if (-not (Restore-Installation $asides)) { $script:RecoveryIncomplete = $true; throw 'nao consegui devolver a instalacao anterior interrompida' }
     }
     [IO.File]::Delete($marker)
 }
@@ -444,17 +446,21 @@ function Save-Installation([System.Collections.Generic.List[string]]$Saved) {
 
 function Restore-Installation([string[]]$Saved) {
     # Tira o que a tentativa criou e devolve cada *.previous ao lugar. Uma falha num item nao impede os outros.
+    # Devolve verdadeiro so se todos voltaram.
+    $allBack = $true
     foreach ($path in $Saved) {
         try {
             if (Test-Path -LiteralPath $path) {
-                if ($path.StartsWith($ProgramRoot + '\')) { Remove-ProgramFolder $path } else { Remove-DataFile $path }
+                if ($path.StartsWith($ProgramRoot + '\')) { $null = Remove-ProgramFolder $path } else { $null = Remove-DataFile $path }
             }
-            Move-Entry ($path + $PreviousSuffix) $path
+            $null = Move-Entry ($path + $PreviousSuffix) $path
             Write-Log "restaurado $path"
         } catch {
+            $allBack = $false
             Write-Log ("nao consegui restaurar ${path}: " + $_.Exception.Message)
         }
     }
+    return $allBack
 }
 
 function Clear-PendingMarker {
@@ -625,8 +631,7 @@ function Undo-Install($PreviousBinary, [string[]]$Saved) {
         try { Uninstall-Presence } catch { Write-Log ('limpeza da instalacao parcial falhou: ' + $_.Exception.Message) }
         return
     }
-    Restore-Installation $Saved
-    Clear-PendingMarker
+    if ((Restore-Installation $Saved) -and -not $script:RecoveryIncomplete) { Clear-PendingMarker }
     try {
         Set-ServiceBinary $PreviousBinary
         Start-PreviousService

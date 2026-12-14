@@ -270,6 +270,8 @@ internal sealed class WebSocketAgentSession : IAgentSession
         }
     }
 
+    private static readonly TimeSpan MinimumCloseFrameWait = TimeSpan.FromMilliseconds(250);
+
     private async Task CloseWithAsync(WebSocketCloseStatus status, string reason, CancellationToken cancellationToken)
     {
         if (Interlocked.Exchange(ref _closing, 1) != 0)
@@ -302,9 +304,11 @@ internal sealed class WebSocketAgentSession : IAgentSession
         {
             if (_socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
-                // O prazo é a graça de fechamento, não o token de quem chamou: um cancelamento depois de gravar a
-                // revogação não pode impedir o fechamento.
-                using var closeBound = new CancellationTokenSource(_options.CloseGrace);
+                // O prazo é o que sobra da graça de fechamento, não o token de quem chamou: um cancelamento depois de
+                // gravar a revogação não pode impedir o fechamento, e a espera total segue sendo uma graça. Com graça
+                // zero ou esgotada fica um mínimo, senão o token nasce cancelado e o quadro de fechamento nunca sai.
+                var closeRemaining = _options.CloseGrace - clock.Elapsed;
+                using var closeBound = new CancellationTokenSource(closeRemaining > MinimumCloseFrameWait ? closeRemaining : MinimumCloseFrameWait);
                 await _socket.CloseOutputAsync(status, reason, closeBound.Token);
             }
         }
