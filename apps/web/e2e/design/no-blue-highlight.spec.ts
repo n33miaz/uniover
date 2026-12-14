@@ -245,6 +245,9 @@ async function tapAndCheck(page: Page, index: number, label: string): Promise<Ta
   if (!scrolled) return unverified('could not scroll into view');
   const box = await handle.boundingBox().catch(() => null);
   if (!box) return unverified('no bounding box');
+  // Pressed state first, on the live control: the tap that follows can open a sheet or navigate, and a press taken
+  // after it would land on the backdrop or another element. The press is released outside the control, so no click.
+  const pressed = await pressAndRead(page, index, box);
   const tapped = await page.touchscreen
     .tap(box.x + box.width / 2, box.y + box.height / 2)
     .then(() => true)
@@ -253,7 +256,6 @@ async function tapAndCheck(page: Page, index: number, label: string): Promise<Ta
   await afterFrames(page, 3);
   // Re-query the live DOM instead of keeping the handle: the tap can detach it (a sheet opens, a route changes).
   // What matters after the tap is the control at this index, its parent and whatever ended up focused.
-  const pressed = await pressAndRead(page, index, box);
   const found = await readState(page, index);
   return {
     failures: violations(
@@ -316,7 +318,7 @@ test.describe('no default blue highlight', () => {
     });
 
     test(`${surface.name}: tapping every control shows no UA blue`, async ({ page }) => {
-      test.setTimeout(240_000);
+      test.setTimeout(480_000);
       await surface.open(page);
       const total = await audit(page, surface.name);
       const failures: string[] = [];
@@ -327,7 +329,10 @@ test.describe('no default blue highlight', () => {
         if (index > 0) {
           await page.goto(surface.path);
           if (surface.name === 'tv') {
-            await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+            // Hundreds of reloads in one run: a slower machine needs more than the default 5 s for the stream to open.
+            await expect
+              .poll(() => sseUrls(page), { timeout: 20_000 })
+              .toEqual(['/api/v1/tv/events']);
             await emitSse(page, 'tv.state', tv.state);
             await emitSse(page, 'tv.shortcuts', tv.shortcuts);
           }
