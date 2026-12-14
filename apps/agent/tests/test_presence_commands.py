@@ -252,6 +252,21 @@ def test_service_version_reads_the_copied_pyproject(
     assert presence_module.service_version(package) == "0.0.0"
 
 
+def test_service_version_rejects_a_trailing_newline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def not_installed(name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", not_installed)
+    package = tmp_path / "app" / "uniover_agent"
+    package.mkdir(parents=True)
+    (tmp_path / "app" / "pyproject.toml").write_text(
+        '[project]\nversion = "1.2.3\\n"\n', encoding="utf-8"
+    )
+    assert presence_module.service_version(package) == "0.0.0"
+
+
 def forbidden(*args: object, **kwargs: object) -> object:
     raise AssertionError("este comando não mexe na pasta do usuário nem lê a configuração")
 
