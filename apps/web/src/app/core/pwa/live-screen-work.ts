@@ -2,9 +2,13 @@ import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { UnsavedWork } from './unsaved-work';
 
-/** Campos de texto: o que a pessoa digita neles se perde numa recarga. */
+/**
+ * Campos de texto: o que a pessoa digita neles se perde numa recarga. As caixas de busca e de filtro (`type="search"`,
+ * `role="searchbox"`) ficam de fora: refazer uma busca não é trabalho perdido, e uma busca esquecida na tela seguraria a
+ * versão nova para sempre.
+ */
 const TEXT_FIELD =
-  'textarea, input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="password"], input[type="tel"], input[type="url"], input[type="number"], input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"], input[type="week"]';
+  'textarea, input:not([type]):not([role="searchbox"]), input[type="text"]:not([role="searchbox"]), input[type="email"], input[type="password"], input[type="tel"], input[type="url"], input[type="number"], input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"], input[type="week"]';
 /** Campos de arquivo: o arquivo ou a foto escolhida (e ainda não enviada) se perde numa recarga. */
 const FILE_FIELD = 'input[type="file"]';
 /** Regiões editáveis (editores de texto rico): o texto delas também se perde numa recarga. */
@@ -28,7 +32,11 @@ function snapshot(element: Element): string {
   return element.textContent ?? '';
 }
 
-/** Folhas e diálogos nativos abertos (o aviso de versão nova não é um `<dialog>`): a recarga fecharia o que a pessoa está decidindo ou lendo. */
+/**
+ * Folhas e diálogos nativos abertos (o aviso de versão nova não é um `<dialog>`): a recarga fecharia o que a pessoa está
+ * decidindo ou lendo. Um diálogo cujo conteúdo se registra por conta própria (marcado com `data-live-work="off"`, como o
+ * painel do teclado da TV) não conta: quem diz se há trabalho nele é a própria tela.
+ */
 const OPEN_DIALOG = 'dialog[open]';
 
 /**
@@ -64,20 +72,31 @@ export class LiveScreenWork {
     };
     const onInput = (event: Event) => {
       const target = field(event);
-      if (target && !this.edited.has(target))
-        this.edited.set(target, this.before.get(target) ?? null);
+      if (!target || this.edited.has(target)) return;
+      this.forgetDisconnected();
+      this.edited.set(target, this.before.get(target) ?? null);
+    };
+    // Um formulário enviado guardou o que tinha: os campos dele passam a valer o que mostram agora, e só uma edição nova
+    // volta a contar.
+    const onSubmit = (event: Event) => {
+      const form = event.target as Element | null;
+      if (!form?.contains) return;
+      for (const element of this.edited.keys())
+        if (form.contains(element)) this.edited.set(element, snapshot(element));
     };
     // `change` cobre as listas de escolha e os campos de arquivo, que nem sempre disparam `input`.
     doc.addEventListener('focusin', onEnter, true);
     doc.addEventListener('beforeinput', onEnter, true);
     doc.addEventListener('input', onInput, true);
     doc.addEventListener('change', onInput, true);
+    doc.addEventListener('submit', onSubmit, true);
     const stop = this.unsaved.register(() => this.active(), 'live');
     this.destroyRef.onDestroy(() => {
       doc.removeEventListener('focusin', onEnter, true);
       doc.removeEventListener('beforeinput', onEnter, true);
       doc.removeEventListener('input', onInput, true);
       doc.removeEventListener('change', onInput, true);
+      doc.removeEventListener('submit', onSubmit, true);
       stop();
       this.edited.clear();
     });
@@ -86,12 +105,16 @@ export class LiveScreenWork {
   /** Há uma caixa de diálogo aberta ou um campo editado ainda na tela com algo da pessoa. */
   active(): boolean {
     const doc = this.doc;
-    if (doc.querySelector(OPEN_DIALOG)) return true;
-    for (const [element, before] of this.edited) {
-      if (!element.isConnected) this.edited.delete(element);
-      else if (holdsWork(element, before)) return true;
-    }
+    for (const dialog of Array.from(doc.querySelectorAll(OPEN_DIALOG)))
+      if (!dialog.querySelector(OPTED_OUT)) return true;
+    this.forgetDisconnected();
+    for (const [element, before] of this.edited) if (holdsWork(element, before)) return true;
     return false;
+  }
+
+  /** Os campos que saíram da página não guardam mais nada: saem do mapa a cada edição nova, não só nas conferências. */
+  private forgetDisconnected(): void {
+    for (const element of this.edited.keys()) if (!element.isConnected) this.edited.delete(element);
   }
 }
 

@@ -275,6 +275,26 @@ describe('KeyboardPanel', () => {
     expect(unsaved.hasUnsaved()).toBe(false);
   });
 
+  it('lets automatic reloads go once the TV has the text, inside the open panel dialog', async () => {
+    TestBed.inject(LiveScreenWork).start();
+    const unsaved = TestBed.inject(UnsavedWork);
+    // Como na tela da TV: o teclado mora dentro do `<dialog>` aberto do painel.
+    const dialog = document.createElement('dialog');
+    document.body.append(dialog);
+    dialog.append(root);
+    dialog.setAttribute('open', '');
+    try {
+      await type('o');
+      await type('oi');
+      expect(unsaved.reasons()).toContain('live');
+      await pause();
+      expect(status()).toBe('Texto na TV.');
+      expect(unsaved.hasUnsaved()).toBe(false);
+    } finally {
+      dialog.remove();
+    }
+  });
+
   it('keeps holding when the text did not reach the TV', async () => {
     const unsaved = TestBed.inject(UnsavedWork);
     store.sendText.mockResolvedValue({ kind: 'timeout', message: '', retryAfterSeconds: null });
