@@ -488,7 +488,8 @@ def test_script_runs_the_service_as_localservice_with_delayed_start() -> None:
     assert "$ServiceAccount = 'NT AUTHORITY\\LocalService'" in text
     assert "'start=', 'delayed-auto'" in text
     assert "'sidtype', $ServiceName, 'unrestricted'" in text
-    assert "-I -m uniover_agent.main presence-service" in text
+    assert "$ServiceCommand = 'presence-service'" in text
+    assert "-I -m uniover_agent.main ' + $ServiceCommand" in text
 
 
 def test_script_never_deletes_recursively_with_remove_item() -> None:
