@@ -4,6 +4,7 @@
 import os
 import subprocess
 import sys
+import tomllib
 import types
 from collections.abc import Callable
 from pathlib import Path
@@ -103,6 +104,35 @@ def test_a_bad_vpn_range_does_not_stop_the_tray(monkeypatch: pytest.MonkeyPatch)
         raise StopError
 
     monkeypatch.setenv("UNIOVER_PC_DIRECT_EXTRA_RANGES", "8.8.8.0/24")
+    monkeypatch.setattr(tray, "TrayController", fake_controller)
+    with pytest.raises(StopError):
+        tray._show(Path("."), Mock(), Mock())
+    assert seen["site"] == tray.DEFAULT_SITE
+
+
+@windows_only
+@pytest.mark.parametrize(
+    "error",
+    [tomllib.TOMLDecodeError("bad", "x", 0), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")],
+)
+def test_an_unreadable_agent_toml_does_not_stop_the_tray(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    from uniover_agent.adapters import tray  # noqa: PLC0415 - requires a display outside Windows
+
+    seen: dict[str, str] = {}
+
+    class StopError(Exception):
+        pass
+
+    def broken_settings() -> None:
+        raise error
+
+    def fake_controller(env: object) -> None:
+        seen["site"] = env.site_url  # type: ignore[attr-defined]
+        raise StopError
+
+    monkeypatch.setattr(tray, "Settings", broken_settings)
     monkeypatch.setattr(tray, "TrayController", fake_controller)
     with pytest.raises(StopError):
         tray._show(Path("."), Mock(), Mock())
