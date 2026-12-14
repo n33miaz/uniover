@@ -52,6 +52,7 @@ export class TvAddFlow {
       const step = this.flow.step();
       this.flow.phase();
       this.flow.scanStatus();
+      this.flow.pcsFailed();
       const first = shown === null;
       const newStep = step !== shown;
       shown = step;
