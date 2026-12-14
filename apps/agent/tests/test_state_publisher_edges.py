@@ -31,6 +31,22 @@ def state(**fields: Any) -> TvState:
     return TvState(**{**base, **fields})
 
 
+async def wait_for_send(entered: asyncio.Event, seconds: float = 2.0) -> None:
+    """Espera o envio começar, falhando logo se ele nunca chegar."""
+    await asyncio.wait_for(entered.wait(), timeout=seconds)
+
+
+async def test_wait_for_send_fails_fast_when_the_send_never_starts() -> None:
+    with pytest.raises(TimeoutError):
+        await wait_for_send(asyncio.Event(), seconds=0.05)
+
+
+async def test_wait_for_send_returns_once_the_send_has_started() -> None:
+    entered = asyncio.Event()
+    entered.set()
+    await wait_for_send(entered, seconds=0.05)
+
+
 class Gate:
     """Um envio que só termina quando o teste manda, para publicar no meio dele."""
 
@@ -230,7 +246,7 @@ async def test_states_published_during_a_send_collapse_into_the_last_one() -> No
     publisher, transport = make()
     gate = Gate(transport)
     publisher.publish(state(volume=1))
-    await gate.entered.wait()
+    await wait_for_send(gate.entered)
     for volume in range(2, 8):
         publisher.publish(state(volume=volume))
     gate.release.set()
@@ -266,7 +282,7 @@ async def test_the_message_is_built_when_it_is_sent_not_when_it_is_published() -
     publisher, transport = make(reports_mode=lambda: accepted["mode"])
     gate = Gate(transport)
     publisher.publish(state(volume=1))
-    await gate.entered.wait()
+    await wait_for_send(gate.entered)
     publisher.publish(state(volume=2, mode="sleep"))
     accepted["mode"] = True
     gate.release.set()
@@ -314,7 +330,7 @@ async def test_a_failure_while_draining_does_not_lose_the_state_published_meanwh
 
     transport.send = flaky  # type: ignore[method-assign]
     publisher.publish(state(volume=1))
-    await entered.wait()
+    await wait_for_send(entered)
     publisher.publish(state(volume=2))
     release.set()
     await settle()
@@ -424,7 +440,7 @@ async def test_aclose_cancels_a_send_in_flight() -> None:
     publisher, transport = make()
     gate = Gate(transport)
     publisher.publish(state(volume=1))
-    await gate.entered.wait()
+    await wait_for_send(gate.entered)
     await publisher.aclose()
     assert transport.sent == []
     assert publisher._task is None
@@ -434,7 +450,7 @@ async def test_the_state_queued_behind_a_cancelled_send_can_still_be_published_l
     publisher, transport = make()
     gate = Gate(transport)
     publisher.publish(state(volume=1))
-    await gate.entered.wait()
+    await wait_for_send(gate.entered)
     publisher.publish(state(volume=2))
     await publisher.aclose()
     gate.release.set()
