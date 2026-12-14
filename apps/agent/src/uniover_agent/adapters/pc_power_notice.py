@@ -163,12 +163,11 @@ class WindowsPowerNotice:
         """Clica em "OK" na janela, tentando por um instante até ela existir."""
         closer = self._closer()
         thread = window.thread
-        waited = 0.0
-        while thread is not None and thread.is_alive() and waited < CLOSE_WAIT_SECONDS:
+        # Prazo em tempo real: um fechador lento também gasta o prazo, não só as esperas.
+        deadline = time.monotonic() + CLOSE_WAIT_SECONDS
+        while thread is not None and thread.is_alive() and time.monotonic() < deadline:
             with contextlib.suppress(Exception):
                 if closer(window.title):
                     thread.join(CLOSE_POLL_SECONDS * 10)
-                    waited += CLOSE_POLL_SECONDS * 10
                     continue
             thread.join(CLOSE_POLL_SECONDS)
-            waited += CLOSE_POLL_SECONDS

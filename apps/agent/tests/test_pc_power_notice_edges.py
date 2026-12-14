@@ -3,6 +3,7 @@
 import re
 import sys
 import threading
+import time
 import types
 from collections.abc import Callable
 from datetime import datetime
@@ -362,7 +363,8 @@ def test_closing_twice_only_closes_once(monkeypatch: pytest.MonkeyPatch) -> None
     assert notice._current is None
 
 
-def test_an_empty_countdown_id_is_matched_like_any_other() -> None:
+@pytest.mark.parametrize(("open_id", "other_id"), [("", "x"), ("x", ""), ("x", "y")])
+def test_an_empty_countdown_id_is_matched_like_any_other(open_id: str, other_id: str) -> None:
     box = ScriptedBox()
     closed: list[str] = []
 
@@ -372,16 +374,18 @@ def test_an_empty_countdown_id_is_matched_like_any_other() -> None:
         return True
 
     notice = WindowsPowerNotice(box, closer, now=lambda: _NOW)
-    notice.show("", "SHUTDOWN", 30, lambda: None)
+    notice.show(open_id, "SHUTDOWN", 30, lambda: None)
     assert box.opened.wait(5)
     window = notice._current
     assert window is not None
-    notice.close("x")
+    notice.close(other_id)
+    # Logo após a chamada, antes de qualquer thread de fechamento: a mesma janela segue no lugar.
+    assert notice._current is window
+    assert window.dismissed is False
     _wait_threads("uniover-power-notice-close")
-    # O aviso da contagem "" continua no lugar: a chamada de outra contagem não o fechou.
     assert notice._current is window
     assert closed == []
-    notice.close("")
+    notice.close(open_id)
     _wait_all()
     assert closed == [box.shown[0][1]]
     assert box.returned == [box.shown[0][1]]
@@ -552,3 +556,27 @@ def test_show_without_a_box_does_not_touch_the_current_notice(
         release.set()
         thread.join(5)
         notice.close("cid")
+
+
+def test_the_wait_is_bounded_in_real_time_when_the_closer_is_slow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pc_power_notice, "CLOSE_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr(pc_power_notice, "CLOSE_POLL_SECONDS", 0.05)
+    box = ScriptedBox()
+    calls: list[str] = []
+
+    def slow_closer(title: str) -> bool:
+        calls.append(title)
+        time.sleep(0.4)
+        return False
+
+    notice = WindowsPowerNotice(box, slow_closer, now=lambda: _NOW)
+    notice.show("cid", "SHUTDOWN", 30, lambda: None)
+    assert box.opened.wait(5)
+    notice.close("cid")
+    _wait_threads("uniover-power-notice-close")
+    # Uma chamada lenta já gastou o prazo inteiro: não há segunda tentativa.
+    assert len(calls) == 1
+    box.respond(box.shown[0][1], 1)
+    _wait_all()
