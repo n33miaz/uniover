@@ -10,12 +10,13 @@
 }
 
 /*
- * As linhas do menu são um pouco mais baixas que as do resto do app (52 px, com o alvo de toque ainda acima de 44): com
- * todas as ações da TV e o TV Livre, o menu do administrador tem de caber sem rolar na altura do iPhone 12 (664 px).
+ * As linhas do menu são mais baixas que as do resto do app (48 px, com o alvo de toque ainda acima de 44): com todas as
+ * ações da TV, o TV Livre e o Conectar nova TV, o menu do administrador tem de caber sem rolar na altura do iPhone 12
+ * (664 px).
  */
 .ui-row {
-  min-height: 52px;
-  padding-block: 6px;
+  min-height: 48px;
+  padding-block: 4px;
 }
 
 /* Título de um bloco e o que vem embaixo dele ficam juntos. */
