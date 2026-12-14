@@ -2,7 +2,7 @@
 :root {
   color-scheme: light;
   /* Sem `auto`: caixas de marcar, rádios, controles deslizantes e barras de progresso usariam o azul padrão do
-     navegador (regra F28 do DESIGN.md). Vale para tudo por herança e acompanha o `--a-accent` de cada tema. */
+     navegador (DESIGN.md 6.6). Vale para tudo por herança e acompanha o `--a-accent` de cada tema. */
   accent-color: var(--a-accent);
   --a-bg: #f2f5f1;
   --a-surface: #ffffff;

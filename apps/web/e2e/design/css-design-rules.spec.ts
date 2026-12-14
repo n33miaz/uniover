@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-// Design rule F28 (DESIGN.md, "Feedback de toque e foco"): hover styles only exist for devices that really hover
+// Design rule (DESIGN.md 6.6, "Feedback de toque e foco"): hover styles only exist for devices that really hover
 // (a touchscreen keeps :hover stuck after the tap), and a visible outline belongs to keyboard focus only. This spec
 // reads every stylesheet of the app as text and fails on new violations; it needs no browser and runs in seconds.
 
@@ -91,7 +91,7 @@ function scan(file: string): { hover: string[]; outline: string[] } {
   return { hover, outline };
 }
 
-test.describe('CSS design rules (F28)', () => {
+test.describe('CSS design rules', () => {
   test('no :hover rule outside @media (hover: hover)', () => {
     const found = cssFiles(SRC).flatMap((f) => scan(f).hover);
     expect(found, 'move each :hover rule inside @media (hover: hover)').toEqual([]);
