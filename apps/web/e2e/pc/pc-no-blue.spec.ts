@@ -27,9 +27,12 @@ async function look(page: Page, selector: string) {
     .first()
     .evaluate((el) => {
       const style = getComputedStyle(el);
-      const accent = getComputedStyle(document.documentElement)
-        .getPropertyValue('--a-accent')
-        .trim();
+      // The accent as the browser computes it where the element sits (theme and engine included), to compare like for like.
+      const sample = document.createElement('span');
+      sample.style.color = 'var(--a-accent)';
+      el.parentElement!.append(sample);
+      const accent = getComputedStyle(sample).color;
+      sample.remove();
       return {
         tap: style.getPropertyValue('-webkit-tap-highlight-color'),
         outlineStyle: style.outlineStyle,
@@ -95,7 +98,6 @@ test('the PC remote never shows the browser blue after a tap, a long press or ke
   await page.keyboard.press('Tab');
   const focused = await look(page, 'app-pc-page .head button.circle.bare');
   expect(focused.outlineStyle).toBe('solid');
-  expect(focused.outlineColor).not.toMatch(
-    /rgb\(0, 95, 204\)|rgb\(16, 16, 16\)|-webkit-focus-ring-color/,
-  );
+  expect(focused.accent).toMatch(/^rgb/);
+  expect(focused.outlineColor).toBe(focused.accent);
 });
