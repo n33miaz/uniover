@@ -44,9 +44,9 @@
               i18n-placeholder="@@tv.switcher.rename.example"
               placeholder="Ex.: Sala"
               [attr.maxlength]="nameMax"
-              [value]="prefs.name()"
+              [value]="draft()"
               (input)="rename($any($event.target).value)"
-              (keydown.enter)="renaming.set(false)"
+              (keydown.enter)="closeRename()"
             />
             @if (prefs.name()) {
               <button
@@ -59,9 +59,16 @@
               </button>
             }
           </div>
-          <small i18n="@@tv.switcher.rename.hint"
-            >Só você vê. Aparece no topo do controle. Vazio volta ao nome padrão.</small
-          >
+          @if (owner()) {
+            <small i18n="@@tv.switcher.rename.hint-owner"
+              >Todos que usam esta TV veem. Aparece no topo do controle. Vazio volta ao nome
+              padrão.</small
+            >
+          } @else {
+            <small i18n="@@tv.switcher.rename.hint"
+              >Só você vê. Aparece no topo do controle. Vazio volta ao nome padrão.</small
+            >
+          }
         </div>
       }
     </li>

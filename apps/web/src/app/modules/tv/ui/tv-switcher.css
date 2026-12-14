@@ -75,6 +75,12 @@
   background: var(--a-elev);
 }
 
+@media (hover: hover) {
+  .hid-toggle:hover {
+    background: var(--a-surface-2);
+  }
+}
+
 .chev {
   width: 1.25rem;
   height: 1.25rem;
