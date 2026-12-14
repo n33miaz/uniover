@@ -57,7 +57,7 @@ _DECLINED: Final = "Permissão recusada. Nada mudou neste PC."
 _NOT_PAIRED: Final = "Este PC ainda não está pareado. Rode `uniover-agent pair` antes."
 
 
-_VERSION: Final = re.compile(r"^[0-9A-Za-z.+-]{1,64}$")
+_VERSION: Final = re.compile(r"[0-9A-Za-z.+-]{1,64}")
 
 
 def service_version(package_dir: Path | None = None) -> str:
@@ -73,7 +73,7 @@ def service_version(package_dir: Path | None = None) -> str:
             version = tomllib.load(handle).get("project", {}).get("version")
     except OSError, tomllib.TOMLDecodeError:
         version = None
-    return version if isinstance(version, str) and _VERSION.match(version) else "0.0.0"
+    return version if isinstance(version, str) and _VERSION.fullmatch(version) else "0.0.0"
 
 
 # ---------------------------------------------------------------------------------------------
