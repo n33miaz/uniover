@@ -58,18 +58,6 @@
   border-radius: 50%;
   background: var(--swatch, currentColor);
 }
-.swatch[data-color='red'] {
-  --swatch: #d93a3a;
-}
-.swatch[data-color='green'] {
-  --swatch: #2e9d4b;
-}
-.swatch[data-color='yellow'] {
-  --swatch: #e6b422;
-}
-.swatch[data-color='blue'] {
-  --swatch: #2f6fdb;
-}
 
 .name {
   font-size: var(--fs-small, 0.85rem);

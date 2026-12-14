@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { KeyButton } from '../input/key-button';
+import { TV_SWATCH_COLORS } from '../data/tv-extras';
 import { TvRoundKeys } from '../data/tv-round-keys';
 import { TvIcon } from '../ui/tv-icon';
 
@@ -15,4 +16,5 @@ import { TvIcon } from '../ui/tv-icon';
 })
 export class MoreKeysPanel {
   protected readonly keys = inject(TvRoundKeys);
+  protected readonly swatches = TV_SWATCH_COLORS;
 }

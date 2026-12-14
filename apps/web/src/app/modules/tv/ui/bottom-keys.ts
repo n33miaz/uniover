@@ -13,7 +13,7 @@ import {
 import { TvAccess } from '../data/tv-access';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvRoundKeys } from '../data/tv-round-keys';
-import { TvExtraColor } from '../data/tv-extras';
+import { TV_SWATCH_COLORS } from '../data/tv-extras';
 import { TvStore } from '../data/tv-store';
 import { TvKind } from '../data/tv-types';
 import { KeyButton, vibrate } from '../input/key-button';
@@ -76,14 +76,6 @@ export const TV_KEY_ICONS = new InjectionToken<TvKeyIcons>('TV_KEY_ICONS', {
   providedIn: 'root',
   factory: () => ({ home: 'home', back: 'back', gear: 'gear' }),
 });
-
-/** A cor do disco das teclas coloridas extras. */
-export const TV_SWATCH_COLORS: Readonly<Record<TvExtraColor, string>> = {
-  red: '#d93a3a',
-  green: '#2e9d4b',
-  yellow: '#e6b422',
-  blue: '#2f6fdb',
-};
 
 /** O traço do lugar do número (meia-risca, da largura de um algarismo). */
 const VOLUME_DASH = '–';
