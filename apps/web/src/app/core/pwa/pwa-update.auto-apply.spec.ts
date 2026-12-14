@@ -635,6 +635,34 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(made.waiting.skips).toHaveBeenCalledTimes(2);
     });
 
+    it('keeps the screen as it is, with no skeleton, while an automatic swap waits for the worker and after it fails', async () => {
+      stops.push(answerTabBusyQueries(window, () => false, 'tab-b'));
+      stubReload();
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+      const made = setup({ legacy: false });
+      made.waiting.windows = 2;
+      stubLocks(2);
+      await vi.advanceTimersByTimeAsync(OTHER_TABS_ANSWER_TIMEOUT_MS + 100);
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+      expect(made.service.showSkeleton()).toBe(false);
+      await vi.advanceTimersByTimeAsync(UPDATE_ACTIVATE_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS);
+      expect(made.service.updateError()).toBe(true);
+      expect(made.service.showSkeleton()).toBe(false);
+    });
+
+    it('covers the screen with the skeleton only once the new worker took over, right before the reload', async () => {
+      const reload = stubReload();
+      const made = setup({ legacy: false });
+      await settle();
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+      expect(made.service.showSkeleton()).toBe(false);
+      await takeOver(made.container);
+      expect(made.service.showSkeleton()).toBe(true);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
     it('does not swap when the screen was used while the other windows were being asked', async () => {
       // A outra janela responde "livre", mas enquanto a pergunta corre a pessoa toca na tela.
       stops.push(
@@ -797,17 +825,59 @@ describe('PwaUpdateService: troca automática do worker', () => {
     });
 
     it.each(['secret', 'live'] as const)(
-      'says the new version waits when %s work holds the reload (nothing to save)',
+      'holds the reload without any update notice when %s work is on screen (automatic default)',
       async (reason) => {
         const { service, unsaved } = setup({ waiting: false, legacy: false });
         await flush();
-        stubReload();
+        const reload = stubReload();
         unsaved.register(() => true, reason);
         expect(service.recoverFromStaleShell('/ajustes')).toBe(true);
         await settle();
         expect(service.navigationHeld()).toBe(true);
-        expect(service.noticeVisible()).toBe(true);
         expect(service.navigationBlocked()).toBe(false);
+        expect(service.noticeVisible()).toBe(false);
+        expect(reload).not.toHaveBeenCalled();
+      },
+    );
+
+    it('shows no update notice for a navigation held by a dirty editor either (automatic default)', async () => {
+      const { service, unsaved } = setup({ waiting: false, legacy: false });
+      await flush();
+      unsaved.register(() => true);
+      expect(service.recoverFromStaleShell('/ajustes')).toBe(true);
+      await settle();
+      expect(service.navigationBlocked()).toBe(true);
+      expect(service.noticeVisible()).toBe(false);
+    });
+
+    it.each([
+      ['work in use', 'live'],
+      ['a dirty editor', 'form'],
+    ] as const)(
+      'opens the held screen by itself once %s ends, with no new tap',
+      async (_label, reason) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        const { service, unsaved } = setup({ waiting: false, legacy: false });
+        await vi.advanceTimersByTimeAsync(0);
+        const assign = vi.fn();
+        vi.spyOn(window, 'location', 'get').mockReturnValue({
+          ...window.location,
+          reload: vi.fn(),
+          assign,
+        } as Location);
+        let working = true;
+        unsaved.register(() => working, reason);
+        expect(service.recoverFromStaleShell('/ajustes')).toBe(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(service.navigationHeld() || service.navigationBlocked()).toBe(true);
+
+        // Enquanto o trabalho dura, nada recarrega; quando acaba, a tela pedida abre sozinha.
+        await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 3);
+        expect(assign).not.toHaveBeenCalled();
+        working = false;
+        await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
+        expect(assign).toHaveBeenCalledTimes(1);
+        expect(assign.mock.calls[0][0]).toContain('/ajustes');
       },
     );
 

@@ -981,25 +981,35 @@ describe('PwaUpdateService', () => {
       expect(sessionStorage.getItem(CHUNK_RECOVERY_KEY)).toBeNull();
     });
 
-    it('has no clock: it waits for a safe moment, and a new try to navigate is one', async () => {
+    it('opens the screen that did not open by itself once the work ends, with no notice to tap', async () => {
       const { service, waiting } = setupBusy();
       await flush();
       const { assign, reload } = stubAssign();
-      service.recoverFromStaleShell('/treino');
-
       vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
-      busy = false;
-      await vi.advanceTimersByTimeAsync(10 * 60_000);
-      expect(reload).not.toHaveBeenCalled();
+      service.recoverFromStaleShell('/treino');
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(assign).not.toHaveBeenCalled();
-      vi.useRealTimers();
 
-      expect(service.recoverFromStaleShell('/treino')).toBe(true);
-      await flush();
+      busy = false;
+      await vi.advanceTimersByTimeAsync(60_000);
+      vi.useRealTimers();
+      expect(reload).not.toHaveBeenCalled();
       expect(assign).toHaveBeenCalledTimes(1);
       expect(assign).toHaveBeenCalledWith('/treino/');
       expect(waiting.postMessage).not.toHaveBeenCalled();
       expect(sessionStorage.getItem(CHUNK_RECOVERY_KEY)).not.toBeNull();
+    });
+
+    it('takes a new try to navigate as a safe moment, without waiting for the retry', async () => {
+      const { service } = setupBusy();
+      await flush();
+      const { assign } = stubAssign();
+      service.recoverFromStaleShell('/treino');
+      busy = false;
+      expect(service.recoverFromStaleShell('/treino')).toBe(true);
+      await flush();
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledWith('/treino/');
     });
 
     it('shows no skeleton at any point of a deferred retry, not even while it reloads', async () => {

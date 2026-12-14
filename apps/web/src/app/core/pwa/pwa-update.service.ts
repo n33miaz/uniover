@@ -99,9 +99,9 @@ export const AUTO_APPLY_ON_ARRIVAL = new InjectionToken<boolean>('AUTO_APPLY_ON_
   factory: () => !tapNoticeRequested(),
 });
 /**
- * Ligada, a faixa de versão nova aparece (com o botão "Atualizar") enquanto a troca espera. Desligada por padrão: a
- * atualização é totalmente automática e nunca aparece aviso nem diálogo de atualização. A única exceção é uma navegação
- * que não pôde acontecer porque a casca é velha e a tela tem algo a salvar: aí a faixa diz por que a tela não abriu.
+ * Ligada, a faixa de versão nova aparece (com o botão "Atualizar") enquanto a troca espera, e diz por que uma navegação não
+ * aconteceu. Desligada por padrão: a atualização é totalmente automática e nunca aparece aviso nem diálogo de atualização.
+ * Uma navegação que a casca velha não pôde fazer espera o trabalho em curso acabar e abre sozinha (`retryDeferred`).
  */
 export const SHOW_UPDATE_NOTICE = new InjectionToken<boolean>('SHOW_UPDATE_NOTICE', {
   providedIn: 'root',
@@ -287,14 +287,8 @@ export class PwaUpdateService {
    * recomeça o app, então a marca atravessa a recarga pelo `sessionStorage`).
    */
   readonly showSkeleton = computed(() => this.applyingUpdate() || this.bootRefreshing());
-  /**
-   * A faixa de atualização está à vista. Com o aviso desligado (`SHOW_UPDATE_NOTICE`, o padrão) só aparece quando uma
-   * navegação não aconteceu por causa da casca velha (a pessoa precisa saber por que a tela não abriu).
-   */
-  readonly noticeVisible = computed(
-    () =>
-      this.updateReady() && (this.showNotice || this.navigationBlocked() || this.navigationHeld()),
-  );
+  /** A faixa de atualização está à vista: só com o aviso ligado (`SHOW_UPDATE_NOTICE`); o padrão nunca a mostra. */
+  readonly noticeVisible = computed(() => this.showNotice && this.updateReady());
 
   constructor() {
     const win = this.win;
@@ -514,7 +508,7 @@ export class PwaUpdateService {
       if (byTimer && !this.screenIdle(win)) return;
       if (!this.canApplyAutomatically(win, registration)) return;
       writeStamp(win, AUTO_APPLY_KEY);
-      this.proceed();
+      this.proceed(true);
     } finally {
       this.autoApplying = false;
     }
@@ -634,14 +628,17 @@ export class PwaUpdateService {
     this.proceed();
   }
 
-  /** Decidido: troca a casca de verdade e sempre termina recarregando a página. */
-  private proceed(): void {
+  /**
+   * Decidido: troca a casca de verdade e termina recarregando a página. `automatic`: a troca sem toque, que não cobre a tela
+   * com o esqueleto antes de o worker novo assumir (uma troca que não pega devolve a tela como estava, sem piscar).
+   */
+  private proceed(automatic = false): void {
     this.confirmingUpdate.set(null);
     this.updateError.set(false);
     this.updateHeldByTabs.set(false);
     this.cancelDeferral();
-    // `refreshByTap` liga `applyingUpdate` na hora, então não há intervalo em que o botão volte a "Atualizar".
-    void this.refreshByTap();
+    // Pelo toque, `refreshByTap` liga `applyingUpdate` na hora, então não há intervalo em que o botão volte a "Atualizar".
+    void this.refreshByTap(automatic);
     this.updateDeciding.set(false);
   }
 
@@ -880,14 +877,20 @@ export class PwaUpdateService {
 
   /**
    * Nova tentativa da recarga adiada que nenhum momento seguro destravaria sozinho: a que esperava a guarda de laço ou outra
-   * aba aberta. Com a tela à vista, só depois de `AUTO_APPLY_IDLE_WAIT_MS` sem uso; enquanto o adiamento durar, confere de
-   * novo a cada `AUTO_APPLY_RETRY_MS`.
+   * aba aberta, e a de uma navegação que não aconteceu (sem aviso, a pessoa não sabe que precisa tocar de novo). Com a tela à
+   * vista, só depois de `AUTO_APPLY_IDLE_WAIT_MS` sem uso; enquanto o adiamento durar, confere de novo a cada
+   * `AUTO_APPLY_RETRY_MS`.
    */
   private async retryDeferred(win: Window): Promise<void> {
     if (this.screenIdle(win)) await this.runDeferred();
     const deferred = this.deferred;
     if (!deferred || this.applying || this.reloading || this.leaving) return;
-    if (deferred.afterGuard || this.reloadHeldByTabs())
+    if (
+      deferred.afterGuard ||
+      this.reloadHeldByTabs() ||
+      this.navigationHeld() ||
+      this.navigationBlocked()
+    )
       this.armDeferredRetry(win, AUTO_APPLY_RETRY_MS);
   }
 
@@ -917,10 +920,13 @@ export class PwaUpdateService {
   }
 
   /**
-   * Depois de uma navegação que falhou com a recarga adiada: se a tela tem algo a salvar ou descartar, o aviso diz por quê. Se
-   * só há uma escrita em voo, não há nada a salvar: a recarga é tentada de novo quando ela terminar.
+   * Depois de uma navegação que falhou com a recarga adiada: se a tela tem algo a salvar ou descartar, o aviso (quando ligado)
+   * diz por quê, e a recarga para a tela pedida é tentada de novo a cada `AUTO_APPLY_RETRY_MS` até o trabalho acabar. Se só
+   * há uma escrita em voo, não há nada a salvar: a recarga é tentada de novo quando ela terminar.
    */
   private explainBlockedNavigation(): void {
+    if (this.win && this.deferred !== undefined)
+      this.armDeferredRetry(this.win, AUTO_APPLY_RETRY_MS);
     if (this.unsaved.needsConfirmation()) {
       this.navigationBlocked.set(true);
       return;
@@ -1006,9 +1012,9 @@ export class PwaUpdateService {
    * tentativa automática. O pedido de troca continua de pé no worker: se ele assumir depois, a página recarrega sozinha, uma
    * vez (`onControllerChange`).
    */
-  private async refreshByTap(): Promise<void> {
+  private async refreshByTap(automatic = false): Promise<void> {
     this.applying = true;
-    this.applyingUpdate.set(true);
+    if (!automatic) this.applyingUpdate.set(true);
     let tookOver = false;
     try {
       tookOver = await this.takeOverNewWorker();
@@ -1025,6 +1031,8 @@ export class PwaUpdateService {
         return;
       }
     }
+    // A recarga vai acontecer: o esqueleto cobre a troca a partir daqui (pelo toque, ele já estava de pé).
+    this.applyingUpdate.set(true);
     this.reload();
   }
 

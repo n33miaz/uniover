@@ -315,12 +315,14 @@ describe('UpdateBanner com o padrão (atualização automática, sem aviso)', ()
     }
   });
 
-  it('still says why a navigation did not happen, since the screen did not open', async () => {
+  it('shows nothing either when a navigation did not happen (the screen opens by itself later)', async () => {
     const { service, fixture, el } = mount();
     service.updateReady.set(true);
     service.mandatoryReload.set(true);
     service.navigationBlocked.set(true);
+    service.navigationHeld.set(true);
     await fixture.whenStable();
-    expect(el.textContent).toContain('Atualização necessária: salve ou descarte para continuar');
+    expect(el.textContent?.trim()).toBe('');
+    expect(el.querySelector('button')).toBeNull();
   });
 });

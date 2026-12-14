@@ -67,17 +67,13 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   `/treino/` e `/pc/` são buscadas do servidor na instalação, já com o manifest do módulo e o nonce da CSP. Um roteador de
   navegação por escopo mantém o manifest certo ao recarregar dentro de um módulo, online ou offline.
 - **API fora do cache.** `/api/**` usa `NetworkOnly`; escrita offline é da fila do app, não do worker.
-- **Versão nova.** O worker novo espera; o app mostra "Nova versão disponível". A troca (`SKIP_WAITING`) acontece por três
-  caminhos, sem derrubar o uso: o toque no aviso; o primeiro momento seguro (a próxima navegação concluída ou a aba indo
-  para segundo plano), sem esperar a pessoa parar nem um intervalo mínimo; e a próxima abertura a frio (o worker que espera
-  ativa sozinho quando a última página dele fecha). Os dois primeiros só valem com a tela limpa (`UnsavedWork`: editor
-  sujo, escrita em voo, treino aberto na tela do dia ou do exercício, fila offline enviando) e com as outras abas conferidas
-  por `BroadcastChannel` (`tab-busy.ts`, pergunta estrita). A troca automática só acontece com o app aberto numa janela só
-  (uma outra janela que dissesse "livre" poderia começar um treino antes da ativação); com mais de uma, fica o aviso. Quantas existem vem do worker que espera (`sw-clients.ts`: `clients.matchAll` com `includeUncontrolled`, a lista
-  autoritativa, que enxerga até a janela de uma versão anterior sem o bloqueio de abas); o bloqueio compartilhado só soma.
-  Ocupada, silêncio, worker que não responde à lista, janela de quem pergunta fora dela, falta de `BroadcastChannel` ou de
-  `MessageChannel` contam como ocupado e a troca espera, com o aviso à vista (o toque no aviso segue como sempre: quem não
-  responde conta como livre). Uma troca automática que
+- **Versão nova.** Por padrão a troca é automática e sem aviso nem toque (`SHOW_UPDATE_NOTICE` desligado): o worker novo
+  troca (`SKIP_WAITING`) assim que chega, se a tela está limpa (`UnsavedWork`: editor sujo, escrita em voo, treino aberto,
+  fila offline enviando, campo editado na tela; caixas de busca não contam) e nenhuma outra janela do app diz que está
+  ocupada (`tab-busy.ts`; a janela congelada que não responde conta como livre). Senão a troca espera a próxima navegação
+  concluída, a aba indo para segundo plano ou a abertura a frio. Uma navegação que a casca velha não pôde fazer abre
+  sozinha quando o trabalho acaba. Com o aviso ligado (`uniover.update.tap-notice` no `localStorage`), vale a regra antiga:
+  faixa "Nova versão disponível", troca automática só com uma janela aberta. Uma troca automática que
   não pega não vira laço (guarda de 2 min no `sessionStorage`). O worker só toma as páginas abertas (`clients.claim`) na
   primeira instalação ou depois desse pedido (`core/pwa/sw-claim.ts`), nunca por conta própria no meio de uma operação. A aba
   à vista busca versão nova a cada 15 min. O registro (`core/pwa/register-sw.ts`) só acontece em produção.
