@@ -5,7 +5,7 @@ import { afterFrames, settle } from '../screens/screen-helpers';
 import { mockPcApi } from '../pc/pc-mock';
 import { emitSse, installFakeEventSource, mockTvApi, sseUrls, TvMock } from '../tv/tv-mock';
 
-// Design rule F28 (DESIGN.md, "Feedback de toque e foco"): no control may ever show the browser's default blue
+// Design rule (DESIGN.md 6.6, "Feedback de toque e foco"): no control may ever show the browser's default blue
 // highlight, hover, focus ring or accent. The brand accent is green, so any blue-ish colour that shows up in a
 // control's outline, background, border, shadow, accent-color or tap-highlight comes from a user-agent style.
 // The spec taps every control of the TV remote and the PC module (Chromium Pixel and WebKit iPhone emulation) and
@@ -228,7 +228,7 @@ const SURFACES = [
   { name: 'pc', open: openPc, path: '/pc' },
 ] as const;
 
-test.describe('no default blue highlight (F28)', () => {
+test.describe('no default blue highlight', () => {
   test.beforeEach(async ({ context, page }) => {
     identity = await mockIdentityApi(context);
     identity.loggedIn = true;
