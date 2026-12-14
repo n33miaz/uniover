@@ -177,6 +177,12 @@ if ($env:UNIOVER_TEST_OPEN) {
     $acl.AddAccessRule((New-Object $Rule($everyone, 'Modify', 'Allow')))
     (Get-Item -LiteralPath $env:UNIOVER_TEST_OPEN -Force).SetAccessControl($acl)
 }
+if ($env:UNIOVER_TEST_CREATE) {
+    $acl = Get-Acl -LiteralPath $env:UNIOVER_TEST_CREATE
+    $someone = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-11')
+    $acl.AddAccessRule((New-Object $Rule($someone, 'CreateFiles', 'Allow')))
+    (Get-Item -LiteralPath $env:UNIOVER_TEST_CREATE -Force).SetAccessControl($acl)
+}
 if ($env:UNIOVER_TEST_READ) {
     $acl = Get-Acl -LiteralPath $env:UNIOVER_TEST_READ
     $everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-11')
@@ -567,6 +573,13 @@ def test_a_protected_input_inside_a_folder_others_can_swap_is_refused(
     path = inputs.root if opened == "." else inputs.root / opened
     result = check_arguments(inputs, UNIOVER_TEST_OPEN=str(path))
     assert result == f"failed: '{path}' pode ser trocada por outros usuarios deste PC"
+
+
+def test_the_folder_holding_uv_refuses_others_creating_files_in_it(inputs: Layout) -> None:
+    # Criar um arquivo ao lado do uv (uma DLL que ele carrega) basta para executar codigo elevado.
+    path = inputs.root / "uv"
+    result = check_arguments(inputs, UNIOVER_TEST_CREATE=str(path))
+    assert result == f"failed: '{path}' pode ser alterada por outros usuarios deste PC"
 
 
 def test_a_handoff_other_users_can_read_is_refused(inputs: Layout) -> None:
