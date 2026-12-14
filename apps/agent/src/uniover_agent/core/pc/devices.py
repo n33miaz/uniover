@@ -1,11 +1,15 @@
-"""Aprovação de aparelho novo no PC: o dono confirma, na tela do próprio PC, a primeira vez.
+"""Aprovação de aparelho novo no PC: concedida na instalação, sem pergunta depois (padrão).
 
-Quem controla o PC pelo app já passou pelo login e pela permissão do módulo na API; isto é uma
-camada a mais, que só o dono sentado no PC concede: na primeira vez que um aparelho (a sessão do
-app, identificada pela API em `deviceId`) pede controle, o agente pergunta no PC "Permitir que
+Quem controla o PC pelo app já passou pelo login e pela permissão do módulo na API (energia ainda
+pede a passkey lá). O dono concedeu o controle, a tela e a energia uma vez, na instalação: com
+`ask_on_pc` desligado (o padrão) o primeiro pedido de cada aparelho (a sessão do app, identificada
+pela API em `deviceId`) é aprovado e registrado na hora, sem janela no PC.
+
+Com `ask_on_pc` ligado volta o modo antigo: na primeira vez o agente pergunta no PC "Permitir que
 <nome> controle este PC?". Permitiu: o aparelho fica aprovado e não é perguntado de novo. Recusou: o
 app recebe um 403 claro; a recusa vale por uma hora (para não incomodar a cada toque) e depois o
-aparelho pode pedir de novo. Enquanto a pergunta está aberta, o comando volta como pendente.
+aparelho pode pedir de novo. Enquanto a pergunta está aberta, o comando volta como pendente. Uma
+recusa feita assim continua valendo pelo prazo mesmo depois de desligar a pergunta.
 
 O que o agente guarda é só um resumo do identificador (nunca o identificador em si) e o nome para
 mostrar, que a API tirou do navegador e que aqui é limpo de qualquer texto de controle.
@@ -45,6 +49,8 @@ REFRESH_EVERY_SECONDS: Final = 15.0
 ANNOUNCE_EVERY_SECONDS: Final = 10.0
 # Decisões guardadas no máximo (as mais antigas saem primeiro).
 MAX_RECORDS: Final = 200
+# Perguntar no PC a cada aparelho novo. Desligado: a permissão veio da instalação (issue #1044).
+ASK_ON_PC: Final = False
 MAX_NAME: Final = 60
 _SPACES = re.compile(r"\s+")
 
@@ -93,9 +99,11 @@ class DeviceApprovals:
         denied_ttl_seconds: float = DENIED_TTL_SECONDS,
         retry_after_seconds: float = RETRY_AFTER_SECONDS,
         announce_every_seconds: float = ANNOUNCE_EVERY_SECONDS,
+        ask_on_pc: bool = ASK_ON_PC,
     ) -> None:
         self._store = store
         self._prompt = prompt
+        self._ask_on_pc = ask_on_pc
         self._now = now
         self._denied_ttl = denied_ttl_seconds
         self._retry_after = retry_after_seconds
@@ -225,6 +233,9 @@ class DeviceApprovals:
                 if control:
                     self._announce(device_id, key, DENIED, force=False)
                 return DeviceDecision.DENIED
+        if not self._ask_on_pc:
+            self._decide(key, clean_name(device_name), device_id, scope, approved=True)
+            return DeviceDecision.APPROVED
         asking = self._asking.get(device)
         if asking is not None or self._now() < self._retry_at.get(key, 0.0):
             if control and (asking is None or asking[0] is scope):
@@ -274,16 +285,23 @@ class DeviceApprovals:
             self._retry_at[key] = self._now() + self._retry_after
             _log.warning("não deu para perguntar ao dono no PC; o aparelho segue pendente")
             return
-        self._records[key] = DeviceRecord(APPROVED if answer else DENIED, name, self._now())
+        self._decide(key, name, device_id, scope, approved=answer)
+
+    def _decide(
+        self, key: str, name: str, device_id: str, scope: ApprovalScope, *, approved: bool
+    ) -> None:
+        """Registra, grava e anuncia a decisão (da janela ou da permissão dada na instalação)."""
+        self._records[key] = DeviceRecord(APPROVED if approved else DENIED, name, self._now())
         self._retry_at.pop(key, None)
         self._trim()
         try:
             self._store.save(dict(self._records))
         except Exception:
             _log.warning("não consegui gravar a decisão sobre o aparelho", exc_info=True)
-        _log.info("aparelho %s pelo dono (%s)", "aprovado" if answer else "recusado", key[:8])
+        how = "pelo dono" if self._ask_on_pc else "pela permissão da instalação"
+        _log.info("aparelho %s %s (%s)", "aprovado" if approved else "recusado", how, key[:8])
         if scope is ApprovalScope.CONTROL:
-            self._announce(device_id, key, APPROVED if answer else DENIED, force=True)
+            self._announce(device_id, key, APPROVED if approved else DENIED, force=True)
 
     def _trim(self) -> None:
         extra = len(self._records) - MAX_RECORDS
