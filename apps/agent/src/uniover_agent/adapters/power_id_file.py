@@ -59,7 +59,12 @@ class PowerIdFile:
         temporary = self._path.with_name(self._path.name + ".tmp")
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            temporary.write_text(json.dumps({"ids": dict(ids)}), encoding="utf-8")
+            # Estampas não finitas (nan, inf, inteiro grande demais) ficam de fora: `load()` as
+            # descartaria e o JSON deixaria de ser válido.
+            finite = {
+                key: value for key, stamp in ids.items() if (value := _as_finite(stamp)) is not None
+            }
+            temporary.write_text(json.dumps({"ids": finite}, allow_nan=False), encoding="utf-8")
             os.replace(temporary, self._path)
         except OSError:
             # Aceito: o POWER executa mesmo assim, com o id só em memória (um reinício o esquece).
