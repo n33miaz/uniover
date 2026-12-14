@@ -11,10 +11,9 @@ import {
   signal,
 } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
-import { appsAvailability } from '../data/tv-apps-availability';
-import { controlRanks, movedOrder } from '../data/tv-order';
+import { controlRanks, movedOrder, movedToOrder } from '../data/tv-order';
 import { TvStore } from '../data/tv-store';
-import { filterApps, rankInstalledApps } from '../data/tv-suggestions';
+import { filterApps } from '../data/tv-suggestions';
 import { TvShortcut, shortcutLabel } from '../data/tv-types';
 import { AppIcon } from './app-icon';
 import { AppsUnavailable } from './apps-unavailable';
@@ -36,11 +35,13 @@ export const TV_STORE_SEARCH = new InjectionToken<TvStoreSearch | null>('TV_STOR
  * O modal de apps: o único lugar onde se escolhe o que aparece no controle. Abre pelo azulejo "+" no fim da fileira
  * de atalhos e pelo item de apps do menu de três pontos. Todos os apps instalados na TV numa lista só, em duas
  * seções: os que aparecem na fileira (com setas para mudar a ordem e o interruptor ligado) e os ocultos (interruptor
- * desligado). Com busca por nome ou pacote a lista fica plana e as setas saem (os vizinhos estariam escondidos). Quem
- * não edita os atalhos vê a lista sem os controles. Sem lista, diz por que e oferece o conserto.
+ * desligado). Com busca por nome ou pacote as duas seções continuam, mas as setas e a alça saem (os vizinhos estariam escondidos). Quem
+ * não edita os atalhos vê a lista sem os controles. Se a primeira leitura não veio no prazo, diz isso e oferece tentar
+ * de novo; sem lista, diz por que e oferece o conserto.
  *
  * Tocar no interruptor oculta ou mostra o app na hora (a mesma lista que a API guarda por TV, vista por todos os
- * aparelhos); as setas movem o app um passo na fileira.
+ * aparelhos); as setas movem o app um passo na fileira e a alça, à esquerda da foto, o arrasta pela lista; cada app
+ * mostra o número do seu lugar. A lista de apps da TV é lida de novo toda vez que o modal abre.
  */
 @Component({
   selector: 'app-tv-apps-modal',
@@ -63,8 +64,17 @@ export class AppsModal {
   /** Onde o app ficou depois de mexer: lido pelo leitor de tela. */
   protected readonly announcement = signal('');
   protected readonly refreshing = signal(false);
+  /** O app que a alça está arrastando e o quanto a linha dele já andou na vertical (px). */
+  protected readonly dragId = signal<string | null>(null);
+  protected readonly dragOffset = signal(0);
+  private dragStartY = 0;
+  private dragPointer = -1;
 
-  private readonly installed = computed(() => rankInstalledApps(this.store.shortcuts()));
+  constructor() {
+    // O modal nasce a cada vez que abre: a lista de apps da TV é lida de novo toda vez (sem aviso de "atualizada").
+    if (this.access.launch()) void this.store.refreshShortcuts({ quiet: true });
+  }
+
   /** Na ordem da fileira (a da lista da TV), não a das marcas: o modal mostra a ordem que a pessoa está mexendo. */
   private readonly ordered = computed(() =>
     (this.store.shortcuts() ?? []).filter((item) => item.installed),
@@ -76,17 +86,9 @@ export class AppsModal {
   protected readonly ranks = computed(() => controlRanks(this.store.shortcuts() ?? []));
 
   protected readonly loaded = computed(() => this.store.shortcuts() !== null);
-  protected readonly empty = computed(() => this.loaded() && this.installed().length === 0);
+  protected readonly empty = computed(() => this.loaded() && this.ordered().length === 0);
   protected readonly canStoreSearch = computed(
     () => this.storeSearch !== null && this.searching() && this.access.launch(),
-  );
-  protected readonly blocked = computed(
-    () =>
-      appsAvailability({
-        shortcuts: this.store.shortcuts(),
-        state: this.store.state(),
-        tv: this.store.selectedTv(),
-      }) !== 'ready',
   );
 
   protected label(item: TvShortcut): string {
@@ -123,25 +125,118 @@ export class AppsModal {
   }
 
   protected async toggle(item: TvShortcut): Promise<void> {
-    if (this.busy()) return;
+    if (this.busy()) {
+      // O toque já virou o interruptor no DOM; como ele não vale, a chave volta ao que a lista diz.
+      this.rollbackSwitch(item);
+      return;
+    }
     this.busy.set(true);
     try {
-      await this.store.setShortcutEnabled(item.id, !item.enabled);
+      const saved = await this.store.setShortcutEnabled(item.id, !item.enabled);
+      if (!saved) this.rollbackSwitch(item);
     } finally {
       this.busy.set(false);
       this.focusAfterRender(`[data-toggle="${item.id}"]`);
     }
   }
 
-  /** Move um app um passo na fileira; o foco acompanha o botão usado, que muda de lugar na lista. */
+  /**
+   * Move um app um passo na fileira (a mudança é otimista: a tela já mostra a ordem nova). O botão de mover fica
+   * focável mesmo na ponta (`aria-disabled`), então o foco acompanha o app sem cair no `document.body`. Se a ordem não
+   * mudou (sem rede, por exemplo, ou já na ponta), nada é dito nem refocado.
+   */
   protected move(item: TvShortcut, delta: -1 | 1): void {
+    const before = this.ranks().get(item.id);
     const ids = movedOrder(this.store.shortcuts() ?? [], item.id, delta);
-    if (!ids) return;
+    if (!before || !ids) return;
     void this.store.reorder(ids).then((saved) => {
+      // Recusada: a lista já voltou ao que era e o aviso de erro diz isso; "onde ficou" deixou de ser verdade.
       if (!saved) this.announcement.set('');
     });
     const after = this.ranks().get(item.id);
-    if (after) {
+    if (!after || after.index === before.index) return;
+    const name = shortcutLabel(item);
+    const position = after.index + 1;
+    const count = after.count;
+    this.announcement.set(
+      $localize`:@@tv.appsmodal.moved:${name}:name:, posição ${position}:position: de ${count}:count:`,
+    );
+    this.focusAfterRender(`[data-move="${delta < 0 ? 'up' : 'down'}"][data-for="${item.id}"]`);
+  }
+
+  protected gripLabel(item: TvShortcut): string {
+    const name = shortcutLabel(item);
+    const rank = this.ranks().get(item.id);
+    const position = (rank?.index ?? 0) + 1;
+    const count = rank?.count ?? 1;
+    return $localize`:@@tv.appsmodal.grip:Arrastar ${name}:name:, posição ${position}:position: de ${count}:count:`;
+  }
+
+  /** As setas do teclado na alça movem o app um passo, como as setas de ordem. */
+  protected gripKey(event: Event, item: TvShortcut, delta: -1 | 1): void {
+    event.preventDefault();
+    this.move(item, delta);
+    this.focusAfterRender(`[data-grip="${item.id}"]`);
+  }
+
+  protected dragStart(event: PointerEvent, item: TvShortcut): void {
+    if (event.button > 0 || this.dragId() !== null) return;
+    event.preventDefault();
+    try {
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    } catch {
+      // Ponteiro que já acabou (ou sintético): o arrastar segue sem a captura.
+    }
+    this.dragPointer = event.pointerId;
+    this.dragStartY = event.clientY;
+    this.dragOffset.set(0);
+    this.dragId.set(item.id);
+  }
+
+  protected dragMove(event: PointerEvent): void {
+    if (this.dragId() === null || event.pointerId !== this.dragPointer) return;
+    this.dragOffset.set(event.clientY - this.dragStartY);
+  }
+
+  /** Soltou: o app vai para o lugar da linha sobre a qual a alça parou (a do meio da linha mais próxima do dedo). */
+  protected dragEnd(event: PointerEvent): void {
+    const id = this.dragId();
+    if (id === null || event.pointerId !== this.dragPointer) return;
+    const rows = this.shown();
+    const rects = rows.map((row) =>
+      this.host.nativeElement
+        .querySelector<HTMLElement>(`[data-row="${row.id}"]`)
+        ?.getBoundingClientRect(),
+    );
+    const selfIndex = rows.findIndex((row) => row.id === id);
+    const self = rects[selfIndex];
+    const offset = this.dragOffset();
+    this.dragCancel();
+    if (!self) return;
+    // A medida da linha arrastada já inclui o quanto ela andou (a transformação conta no retângulo).
+    const center = self.top + self.height / 2;
+    let target = selfIndex;
+    let best = Infinity;
+    rects.forEach((rect, index) => {
+      if (!rect) return;
+      // O lugar de origem da linha arrastada é o dela sem o deslocamento; as outras ficam onde estão.
+      const own = index === selfIndex ? rect.top + rect.height / 2 - offset : rect.top + rect.height / 2;
+      const distance = Math.abs(own - center);
+      if (distance < best) {
+        best = distance;
+        target = index;
+      }
+    });
+    const rank = this.ranks().get(rows[target].id);
+    const before = this.ranks().get(id);
+    const ids = rank ? movedToOrder(this.store.shortcuts() ?? [], id, rank.index) : null;
+    if (!ids || !before) return;
+    void this.store.reorder(ids).then((saved) => {
+      if (!saved) this.announcement.set('');
+    });
+    const after = this.ranks().get(id);
+    if (after && after.index !== before.index) {
+      const item = rows[rows.findIndex((row) => row.id === id)];
       const name = shortcutLabel(item);
       const position = after.index + 1;
       const count = after.count;
@@ -149,21 +244,36 @@ export class AppsModal {
         $localize`:@@tv.appsmodal.moved:${name}:name:, posição ${position}:position: de ${count}:count:`,
       );
     }
-    this.focusAfterRender(`[data-move="${delta < 0 ? 'up' : 'down'}"][data-for="${item.id}"]`);
+    this.focusAfterRender(`[data-grip="${id}"]`);
+  }
+
+  protected dragCancel(): void {
+    this.dragId.set(null);
+    this.dragOffset.set(0);
+    this.dragPointer = -1;
   }
 
   protected async launch(item: TvShortcut): Promise<void> {
     if (await this.store.launch(item)) this.done.emit();
   }
 
-  protected async refresh(): Promise<void> {
+  /** A primeira leitura não veio no prazo: lê tudo de novo (o estado e a lista), que ganha uma nova espera. */
+  protected async retry(): Promise<void> {
     if (this.refreshing()) return;
     this.refreshing.set(true);
     try {
-      await this.store.refreshShortcuts();
+      await this.store.refresh();
     } finally {
       this.refreshing.set(false);
     }
+  }
+
+  /** A mudança do interruptor não valeu (ocupado ou recusada): ele volta à posição que a lista diz. */
+  private rollbackSwitch(item: TvShortcut): void {
+    const input = this.host.nativeElement.querySelector<HTMLInputElement>(
+      `[data-toggle="${item.id}"]`,
+    );
+    if (input) input.checked = item.enabled;
   }
 
   protected async searchStore(): Promise<void> {

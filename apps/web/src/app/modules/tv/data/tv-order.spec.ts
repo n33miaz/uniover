@@ -1,5 +1,5 @@
 import { makeShortcut } from '../tv-test-kit';
-import { controlRanks, movedOrder, withOrder } from './tv-order';
+import { controlRanks, movedOrder, movedToOrder, withOrder } from './tv-order';
 
 /**
  * s1, s3 e s5 estão no controle; s2 está fora dele; s4 saiu da TV (a API o entrega como `enabled: false`, e o app não
@@ -93,5 +93,23 @@ describe('withOrder', () => {
     expect(withOrder(list, ['s1', 's1', 's3', 's4', 's5'])).toBeNull();
     expect(withOrder(list, ['s1', 's2', 's3', 's4', 'nada'])).toBeNull();
     expect(withOrder(list, [])).toBeNull();
+  });
+});
+
+describe('movedToOrder', () => {
+  it('takes an app to another place of the control, shifting the ones between and leaving the others where they were', () => {
+    expect(movedToOrder(list, 's1', 2)).toEqual(['s3', 's2', 's5', 's4', 's1']);
+    expect(movedToOrder(list, 's5', 0)).toEqual(['s5', 's2', 's1', 's4', 's3']);
+  });
+
+  it('clamps the place to the ends of the control', () => {
+    expect(movedToOrder(list, 's1', 9)).toEqual(['s3', 's2', 's5', 's4', 's1']);
+    expect(movedToOrder(list, 's5', -3)).toEqual(['s5', 's2', 's1', 's4', 's3']);
+  });
+
+  it('is null when the app is already there or is not in the control', () => {
+    expect(movedToOrder(list, 's3', 1)).toBeNull();
+    expect(movedToOrder(list, 's2', 0)).toBeNull();
+    expect(movedToOrder(list, 'x', 0)).toBeNull();
   });
 });

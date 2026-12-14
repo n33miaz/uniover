@@ -58,17 +58,47 @@ describe('AppsModal', () => {
   });
 
   it('hides and shows an app with its switch, and the switch keeps the focus', async () => {
+    switchOf('s1').focus();
     switchOf('s1').click();
     await render();
     expect(store.setShortcutEnabled).toHaveBeenCalledWith('s1', false);
+    expect(document.activeElement).toBe(switchOf('s1'));
+    switchOf('s2').focus();
     switchOf('s2').click();
     await render();
     expect(store.setShortcutEnabled).toHaveBeenCalledWith('s2', true);
+    expect(document.activeElement).toBe(switchOf('s2'));
+  });
+
+  it('puts the switch back when the change was refused, instead of leaving it visually inverted', async () => {
+    store.setShortcutEnabled.mockResolvedValueOnce(false);
+    switchOf('s1').click();
+    await render();
+    expect(switchOf('s1').checked).toBe(true);
+    expect(names('apps-modal-shown')).toEqual(['Spotify', 'Netflix']);
+  });
+
+  it('ignores a second switch while one is still in flight, and puts the second one back', async () => {
+    let release!: (saved: boolean) => void;
+    store.setShortcutEnabled.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    );
+    switchOf('s1').click();
+    await render();
+    switchOf('s2').click();
+    await render();
+    expect(store.setShortcutEnabled).toHaveBeenCalledTimes(1);
+    expect(switchOf('s2').checked).toBe(false);
+    release(true);
+    await render();
   });
 
   it('moves an app one step with the arrows, and the end apps cannot go further', async () => {
-    expect(move('s1', 'up').disabled).toBe(true);
-    expect(move('s3', 'down').disabled).toBe(true);
+    expect(move('s1', 'up').getAttribute('aria-disabled')).toBe('true');
+    expect(move('s3', 'down').getAttribute('aria-disabled')).toBe('true');
     move('s1', 'down').click();
     await render();
     expect(store.reorder).toHaveBeenCalledTimes(1);
@@ -76,6 +106,28 @@ describe('AppsModal', () => {
     expect(
       root.querySelector('[role="status"][aria-live="polite"]:not(.loading)')?.textContent,
     ).toContain('Spotify, posição 2 de 2');
+  });
+
+  it('keeps the focus on the move button when the app reaches the end of the row', async () => {
+    // O app desce para a última posição: o botão usado acaba de chegar na ponta (aria-disabled), mas segue focável.
+    const down = move('s1', 'down');
+    down.focus();
+    down.click();
+    await render();
+    expect(names('apps-modal-shown')).toEqual(['Netflix', 'Spotify']);
+    expect(move('s1', 'down').getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(move('s1', 'down'));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('says nothing when the order could not change', async () => {
+    store.reorder.mockImplementationOnce(async () => false);
+    move('s1', 'down').click();
+    await render();
+    expect(names('apps-modal-shown')).toEqual(['Spotify', 'Netflix']);
+    expect(
+      root.querySelector('[role="status"][aria-live="polite"]:not(.loading)')?.textContent,
+    ).toBe('');
   });
 
   it('has no arrows on hidden apps', () => {
@@ -100,6 +152,105 @@ describe('AppsModal', () => {
     expect(names('apps-modal-shown')).toEqual(['Spotify', 'Netflix']);
   });
 
+  it('reads the list of the TV every time it opens, quietly, and has no reload button', () => {
+    expect(store.refreshShortcuts).toHaveBeenCalledTimes(1);
+    expect(store.refreshShortcuts).toHaveBeenCalledWith({ quiet: true });
+    expect(root.querySelector('.icon-btn')).toBeNull();
+    expect(root.querySelector('[aria-label="Atualizar lista"]')).toBeNull();
+  });
+
+  it('never styles :hover outside a hover media query, and clears the tap highlight on its buttons', () => {
+    const css = Array.from(document.querySelectorAll('style'))
+      .map((style) => style.textContent ?? '')
+      .filter((text) => text.includes('.grip'))
+      .join('\n');
+    expect(css).not.toBe('');
+    // Cada regra com :hover precisa estar dentro de um bloco `@media (hover: hover)`.
+    let depth = 0;
+    let inHover = 0;
+    const offending: string[] = [];
+    for (const chunk of css.split(/([{}])/)) {
+      if (chunk === '{') depth++;
+      else if (chunk === '}') {
+        depth--;
+        if (depth < inHover) inHover = 0;
+      } else if (/@media[^{]*hover:\s*hover/.test(chunk)) inHover = depth + 1;
+      else if (chunk.includes(':hover') && inHover === 0) offending.push(chunk.trim());
+    }
+    expect(offending).toEqual([]);
+    expect(css).toContain('-webkit-tap-highlight-color: transparent');
+  });
+
+  it('shows the position of each app on the remote, and none on the hidden ones', () => {
+    expect(root.querySelector('[data-pos="s1"]')?.textContent?.trim()).toBe('1');
+    expect(root.querySelector('[data-pos="s3"]')?.textContent?.trim()).toBe('2');
+    expect(root.querySelector('[data-pos="s2"]')).toBeNull();
+  });
+
+  it('has a drag handle on the left of the picture, named with the position, only on movable apps', async () => {
+    const grip = root.querySelector<HTMLElement>('[data-grip="s1"]')!;
+    expect(grip.getAttribute('aria-label')).toBe('Arrastar Spotify, posição 1 de 2');
+    expect(grip.nextElementSibling?.matches('[data-pos="s1"]')).toBe(true);
+    expect(root.querySelector('[data-grip="s2"]')).toBeNull();
+    await search('net');
+    expect(root.querySelector('[data-grip]')).toBeNull();
+  });
+
+  it('moves the app with the arrow keys on the handle and keeps the focus there', async () => {
+    const grip = root.querySelector<HTMLElement>('[data-grip="s1"]')!;
+    grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    await render();
+    expect(store.reorder).toHaveBeenCalledWith(['s3', 's2', 's1', 's4']);
+    expect(document.activeElement).toBe(root.querySelector('[data-grip="s1"]'));
+  });
+
+  it('drags an app by the handle to the row it was dropped on', async () => {
+    const rects: Record<string, [number, number]> = { s1: [0, 60], s3: [64, 124] };
+    for (const [id, [top, bottom]] of Object.entries(rects)) {
+      const row = root.querySelector<HTMLElement>(`[data-row="${id}"]`)!;
+      row.getBoundingClientRect = () =>
+        ({ top, bottom, height: bottom - top, left: 0, right: 100, width: 100 }) as DOMRect;
+    }
+    const grip = root.querySelector<HTMLElement>('[data-grip="s1"]')!;
+    const fire = (type: string, y: number) =>
+      grip.dispatchEvent(
+        new PointerEvent(type, { clientY: y, pointerId: 1, button: 0, bubbles: true }),
+      );
+    fire('pointerdown', 30);
+    await render();
+    expect(root.querySelector('[data-row="s1"]')?.classList.contains('dragging')).toBe(true);
+    fire('pointermove', 90);
+    await render();
+    // O retângulo da linha arrastada acompanha a transformação: simulado como o navegador faria.
+    root.querySelector<HTMLElement>('[data-row="s1"]')!.getBoundingClientRect = () =>
+      ({ top: 60, bottom: 120, height: 60, left: 0, right: 100, width: 100 }) as DOMRect;
+    fire('pointerup', 90);
+    await render();
+    expect(store.reorder).toHaveBeenCalledWith(['s3', 's2', 's1', 's4']);
+    expect(root.querySelector('.dragging')).toBeNull();
+  });
+
+  it('does not reorder when the handle is released where it started', async () => {
+    const grip = root.querySelector<HTMLElement>('[data-grip="s1"]')!;
+    for (const [id, top] of [['s1', 0], ['s3', 64]] as const) {
+      root.querySelector<HTMLElement>(`[data-row="${id}"]`)!.getBoundingClientRect = () =>
+        ({ top, bottom: top + 60, height: 60, left: 0, right: 100, width: 100 }) as DOMRect;
+    }
+    grip.dispatchEvent(new PointerEvent('pointerdown', { clientY: 30, pointerId: 1, bubbles: true }));
+    grip.dispatchEvent(new PointerEvent('pointerup', { clientY: 32, pointerId: 1, bubbles: true }));
+    await render();
+    expect(store.reorder).not.toHaveBeenCalled();
+  });
+
+  it('draws no border around the app picture and keeps no default focus outline on its controls', () => {
+    const icon = root.querySelector<HTMLElement>('app-tv-app-icon')!;
+    const edge = getComputedStyle(icon).outlineColor;
+    expect(['transparent', 'rgba(0, 0, 0, 0)']).toContain(edge);
+    for (const control of root.querySelectorAll<HTMLElement>('.grip, .move')) {
+      expect(getComputedStyle(control).outlineStyle).not.toBe('auto');
+    }
+  });
+
   it('offers no store search by default: nothing on the TV can open its store yet', async () => {
     await search('zzz');
     expect(root.querySelector('.store')).toBeNull();
@@ -112,6 +263,34 @@ describe('AppsModal', () => {
     root.querySelector<HTMLButtonElement>('.empty button')?.click();
     await render();
     expect(store.refreshShortcuts).toHaveBeenCalled();
+  });
+
+  it('waits in silence before the skeleton, and never shows an empty card while the list has not arrived', async () => {
+    store.shortcuts.set(null);
+    await render();
+    // A espera curta do store: o leitor de tela ouve "carregando", mas ainda não há desenho de esqueleto.
+    expect(root.querySelector('.loading')).not.toBeNull();
+    expect(root.querySelector('.ui-skeleton')).toBeNull();
+    expect(root.querySelector('.empty')).toBeNull();
+    store.shortcutsLoading.set(true);
+    await render();
+    expect(root.querySelectorAll('.ui-skeleton')).toHaveLength(3);
+  });
+
+  it('says the list could not be loaded and offers "Tentar de Novo", which reads everything again', async () => {
+    store.shortcuts.set(null);
+    store.shortcutsFailed.set(true);
+    await render();
+    expect(root.querySelector('.empty-title')?.textContent).toContain(
+      'Não Foi Possível Carregar os Apps',
+    );
+    const retry = [...root.querySelectorAll<HTMLButtonElement>('.empty button')].find((b) =>
+      b.textContent?.includes('Tentar de Novo'),
+    )!;
+    expect(retry).toBeDefined();
+    retry.click();
+    await render();
+    expect(store.refresh).toHaveBeenCalledTimes(1);
   });
 });
 

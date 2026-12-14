@@ -37,8 +37,7 @@
   color: var(--a-ink);
   font: inherit;
 }
-.clear,
-.icon-btn {
+.clear {
   display: grid;
   flex: none;
   place-items: center;
@@ -52,35 +51,17 @@
   cursor: pointer;
   touch-action: manipulation;
 }
+.search input::-webkit-search-cancel-button {
+  display: none;
+  -webkit-appearance: none;
+}
 .clear {
   position: absolute;
   inset-inline-end: 2px;
 }
-.icon-btn {
-  border: 1px solid var(--a-line);
-  background: var(--a-surface);
-}
-.icon-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.clear app-tv-icon,
-.icon-btn app-tv-icon {
+.clear app-tv-icon {
   width: 22px;
   height: 22px;
-}
-.spin {
-  animation: apps-modal-spin 900ms linear infinite;
-}
-@keyframes apps-modal-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .spin {
-    animation: none;
-  }
 }
 
 .group {
@@ -130,9 +111,13 @@
   color: var(--a-ink2);
 }
 
+/* As setas de ordem: uma cápsula macia com as duas, haste e ponta arredondadas; apagada (mas focável) na ponta. */
 .moves {
   display: flex;
   flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--a-surface-2);
 }
 .move {
   display: grid;
@@ -141,24 +126,78 @@
   height: var(--tap);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-pill);
   background: transparent;
-  color: var(--a-ink);
+  color: var(--a-accent-ink);
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 .move app-tv-icon {
   width: 22px;
   height: 22px;
 }
-.move:disabled {
-  opacity: 0.3;
+.move[aria-disabled='true'] {
+  color: var(--a-ink3);
+  opacity: 0.5;
   cursor: default;
 }
+.move:not([aria-disabled='true']):active {
+  background: var(--a-accent-soft);
+}
 @media (hover: hover) and (pointer: fine) {
-  .move:hover:not(:disabled) {
-    background: var(--a-surface-2);
+  .move:hover:not([aria-disabled='true']) {
+    background: var(--a-accent-soft);
   }
+}
+
+/* A alça de arrastar, à esquerda da foto, e o número do lugar do app na fileira. */
+.grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: var(--tap);
+  margin-inline-start: calc(var(--space-2) * -1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--a-ink3);
+  cursor: grab;
+  /* O arrastar é do código: o navegador não rola a página nem seleciona nada sob o dedo. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.grip app-tv-icon {
+  width: 22px;
+  height: 22px;
+}
+.grip:active {
+  cursor: grabbing;
+  color: var(--a-accent-ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .grip:hover {
+    color: var(--a-ink);
+  }
+}
+.pos {
+  flex: none;
+  min-width: 1.6ch;
+  color: var(--a-ink2);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: center;
+}
+.row.dragging {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+  transition: none;
 }
 .row .ui-switch {
   flex: none;

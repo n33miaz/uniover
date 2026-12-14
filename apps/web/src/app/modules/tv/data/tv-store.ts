@@ -1048,7 +1048,7 @@ export class TvStore {
     }
   }
 
-  async refreshShortcuts(): Promise<boolean> {
+  async refreshShortcuts(options: { quiet?: boolean } = {}): Promise<boolean> {
     const epoch = this.begin();
     if (!this.canSend() || !this.access.launch() || this.account === null || this.listFirst()) {
       return false;
@@ -1064,7 +1064,10 @@ export class TvStore {
       this.adbPermission.confirmed();
       if (!this.live(epoch)) return true;
       this.receiveShortcuts(list);
-      this.showNotice('info', $localize`:@@tv.apps.refreshed:Lista de apps atualizada.`);
+      // `quiet`: a leitura feita ao abrir o modal de apps é de rotina, sem aviso de "atualizada".
+      if (!options.quiet) {
+        this.showNotice('info', $localize`:@@tv.apps.refreshed:Lista de apps atualizada.`);
+      }
       return true;
     } catch (error) {
       if (!this.live(epoch)) {

@@ -507,22 +507,36 @@ test.describe('duas TVs', () => {
     await pickTv(page, 'Raphael');
     await expect(page.getByRole('heading', { level: 1, name: 'Raphael' })).toBeVisible();
 
-    // O apelido de uma TV não vale para a outra (as preferências são por conta e por TV).
+    // A escolha visual de uma TV não vale para a outra (as preferências são por conta e por TV).
     await menuDialogOpen(page);
     await menuDialog(page).getByRole('button', { name: 'Personalizar', exact: true }).click();
     const sheet = page.locator('app-tv-customize-sheet dialog');
-    await sheet.getByLabel('Nome da TV').fill('Quarto');
+    await sheet.getByRole('button', { name: 'Grande', exact: true }).click();
     await sheet.getByRole('button', { name: 'Concluir' }).click();
     await expect(sheet).toBeHidden();
-    await expect(page.getByRole('heading', { level: 1, name: 'Quarto' })).toBeVisible();
-    await expect.poll(() => tv.layouts[RAPHAEL.id]?.['name']).toBe('Quarto');
+    await expect.poll(() => tv.layouts[RAPHAEL.id]?.['buttonSize']).toBe('large');
 
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'Quarto' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Raphael' })).toBeVisible();
     await expect.poll(() => sseUrls(page)).toContain(`/api/v1/tv/events?tvId=${RAPHAEL.id}`);
+    await menuDialogOpen(page);
+    await menuDialog(page).getByRole('button', { name: 'Personalizar', exact: true }).click();
+    await expect(sheet.getByRole('button', { name: 'Grande', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await sheet.getByRole('button', { name: 'Concluir' }).click();
 
+    // A outra TV segue com as escolhas dela (aqui, o padrão).
     await pickTv(page, 'Casa');
     await expect(page.getByRole('heading', { level: 1, name: 'Casa' })).toBeVisible();
+    await menuDialogOpen(page);
+    await menuDialog(page).getByRole('button', { name: 'Personalizar', exact: true }).click();
+    await expect(sheet.getByRole('button', { name: 'Confortável', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await sheet.getByRole('button', { name: 'Concluir' }).click();
   });
 
   test('convidada ajusta uma TV e volta à base sem alterar a outra', async ({ page }) => {
@@ -558,11 +572,18 @@ test.describe('duas TVs', () => {
     await menuDialogOpen(page);
     await menuDialog(page).getByRole('button', { name: 'Personalizar', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
-    await sheet.getByLabel('Nome da TV').fill('Minha sala');
-    await expect(page.getByRole('heading', { level: 1, name: 'Minha sala' })).toBeVisible();
-    expect(tv.layouts[CASA.id]?.['name']).toBe('Sala');
+    await sheet.getByRole('button', { name: 'Compacto', exact: true }).click();
+    await expect(sheet.getByRole('button', { name: 'Compacto', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // A convidada ajusta só para ela: a base comum do dono não recebe nada.
+    expect(tv.layouts[CASA.id]?.['buttonSize']).toBe('comfortable');
     await sheet.getByRole('button', { name: 'Voltar ao padrão da TV' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Sala' })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Confortável', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await sheet.getByRole('button', { name: 'Concluir' }).click();
     await pickTv(page, 'Raphael');
     await expect(page.getByRole('heading', { level: 1, name: 'Raphael' })).toBeVisible();

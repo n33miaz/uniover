@@ -296,16 +296,36 @@ describe('TvPrefs', () => {
     expect(prefs.name()).toBe('TV d');
   });
 
-  it('puts everything back to the default with reset, and forgets the saved choices', () => {
+  it('puts the visible choices back to the default with reset, and forgets them', () => {
     const prefs = fresh();
-    prefs.set({ name: 'Sala', buttonSize: 'compact', showMedia: false, vibration: false });
+    prefs.set({ buttonSize: 'compact', showMedia: false, vibration: false });
     prefs.reset();
-    expect(prefs.title()).toBe('TV');
     expect(prefs.buttonSize()).toBe('comfortable');
     expect(prefs.showMedia()).toBe(true);
     expect(prefs.vibration()).toBe(true);
     expect(prefs.customized()).toBe(false);
-    expect(fresh().title()).toBe('TV');
+    expect(fresh().buttonSize()).toBe('comfortable');
+  });
+
+  it('keeps the nickname through reset: renaming is not part of the sheet that offers it', () => {
+    const prefs = fresh();
+    prefs.set({ name: 'Sala', buttonSize: 'compact' });
+    prefs.reset();
+    expect(prefs.name()).toBe('Sala');
+    expect(prefs.title()).toBe('Sala');
+    expect(prefs.buttonSize()).toBe('comfortable');
+    expect(fresh().name()).toBe('Sala');
+  });
+
+  it('does not count a saved nickname as a customization, so "Restaurar padrão" stays off with only a name', () => {
+    const prefs = fresh();
+    prefs.set({ name: 'Sala' });
+    expect(prefs.customized()).toBe(false);
+    prefs.set({ buttonSize: 'large' });
+    expect(prefs.customized()).toBe(true);
+    prefs.reset();
+    expect(prefs.customized()).toBe(false);
+    expect(prefs.name()).toBe('Sala');
   });
 
   it('starts with the number pad and the touchpad pages off, and keeps them once turned on', () => {

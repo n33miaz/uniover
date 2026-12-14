@@ -290,20 +290,17 @@ test.describe('(b) abrir apps e editar atalhos, sem controle', () => {
     await expect(apps).toBeVisible();
     await expect(apps.getByRole('button', { name: 'Limpar a TV' })).toHaveCount(0);
     await expect(apps.getByRole('button', { name: 'Atualizar lista' })).toBeVisible();
-    await expect(apps.getByRole('button', { name: 'Editar', exact: true })).toBeVisible();
-    await expect(apps.locator('button.launch')).toHaveCount(3);
+    await expect(apps.getByRole('switch', { name: 'Ocultar Atalho 1' })).toBeVisible();
+    await expect(apps.locator('.row')).toHaveCount(3);
     await shoot(page, 'b-painel', info.project.name);
 
     await apps.getByRole('button', { name: 'Atualizar lista' }).click();
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
 
-    // Editar: renomear e mudar a ordem, que a permissão de editar cobre.
-    await apps.getByRole('button', { name: 'Editar', exact: true }).click();
-    await apps.getByRole('button', { name: 'Renomear Atalho 2' }).click();
-    await apps.getByLabel('Nome do atalho').fill('Sala');
-    await apps.getByRole('button', { name: 'Salvar', exact: true }).click();
+    // Editar: ocultar/mostrar e mudar a ordem, que a permissão de editar cobre.
+    await apps.getByRole('switch', { name: 'Ocultar Atalho 2' }).click();
     await expect.poll(() => tv.requests.filter((r) => r.method === 'PATCH').length).toBe(1);
-    await apps.getByRole('button', { name: 'Mover Atalho 1 para a direita' }).click();
+    await apps.getByRole('button', { name: 'Descer Atalho 1' }).click();
     await expect
       .poll(
         () => tv.requests.filter((r) => r.method === 'PUT' && r.path === '/shortcuts/order').length,
@@ -422,7 +419,7 @@ test.describe('(d) tudo, como o dono', () => {
     // Limpar a TV é item do menu, não do painel de apps (nem do dono).
     await expect(apps.getByRole('button', { name: 'Limpar a TV' })).toHaveCount(0);
     await expect(apps.getByRole('button', { name: 'Atualizar lista' })).toBeVisible();
-    await expect(apps.getByRole('button', { name: 'Editar', exact: true })).toBeVisible();
+    await expect(apps.getByRole('switch', { name: 'Ocultar Atalho 1' })).toBeVisible();
     expect(tv.denied).toEqual([]);
   });
 });
