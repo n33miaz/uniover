@@ -113,7 +113,7 @@ internal static class PcRtcRights
         ArgumentNullException.ThrowIfNull(grants);
 
         var valid = PcRtcScopes.None;
-        if ((scopes.HasFlag(PcRtcScopes.Pc) || scopes == PcRtcScopes.Screen)
+        if ((scopes.HasFlag(PcRtcScopes.Pc) || scopes.HasFlag(PcRtcScopes.Screen))
             && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken)
             && await resolver.ResolveAsync(userId, cancellationToken) is { } pc
             && string.Equals(pc.Slug, agentSlug, StringComparison.Ordinal))
