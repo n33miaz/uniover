@@ -104,10 +104,15 @@ export function adbDeviceChangedMessage(): string {
 /** A tecla de digitação que a TV recusou, sem ADB para digitar por outro caminho. */
 const TEXT_KEY_UNSUPPORTED_CODE = 'text_key_unsupported';
 /** Recusas do agente por falta de suporte: `unsupported` ou `<algo>_unsupported`. Nunca mostram o código. */
-const UNSUPPORTED_CODE = 'unsupported';
+/** Codes where the TV itself lacks the function; `apk_signature_unsupported` is about the APK, so it stays out. */
+const TV_UNSUPPORTED_CODES: ReadonlySet<string> = new Set([
+  'unsupported',
+  'screen_unsupported',
+  'handover_unsupported',
+]);
 
 function isUnsupportedCode(code: string): boolean {
-  return code === UNSUPPORTED_CODE || code.endsWith(`_${UNSUPPORTED_CODE}`);
+  return TV_UNSUPPORTED_CODES.has(code);
 }
 
 function commandFailedMessage(code: string | null, context?: TvFailureContext): string {
