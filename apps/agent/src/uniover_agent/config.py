@@ -280,10 +280,15 @@ class Settings(BaseSettings):
     # máximo 1 a cada 10 min, 20 por dia, 2 MB). Só vale com a entrada isolada. Não muda o
     # comportamento do agente; desligue só se o custo (um re-arme a cada 100 ms) incomodar.
     stall_dump: bool = True
-    # A primeira vez que um aparelho do app pede controle do PC, o dono confirma na tela do próprio
-    # PC ("Permitir que <nome> controle este PC?"); a decisão fica guardada por aparelho. Só vale
-    # com uma API que a oferece. Desligar tira a pergunta (vale a permissão da API).
+    # Aprovação por aparelho do app: cada aparelho que pede controle, tela ou energia fica
+    # registrado em `runtime\pc-devices.json` e anunciado à API. Só vale com uma API que a oferece.
+    # Desligar tira a camada inteira (vale só a permissão da API).
     pc_device_approval: bool = True
+    # Com a aprovação ligada, perguntar no PC ("Permitir que <nome> controle este PC?") antes do
+    # primeiro uso de cada aparelho. Desligado (padrão): a permissão veio da instalação (issue
+    # #1044) e o aparelho é aprovado na hora; ligue com `pc_device_prompt = true` ou
+    # `UNIOVER_PC_DEVICE_PROMPT=1` para voltar à pergunta.
+    pc_device_prompt: bool = False
     # Um salto grande do ponteiro (acima de `pc_pointer_spread_min_px` no maior eixo) sai em 2 a 4
     # passos curtos espalhados em `pc_pointer_spread_ms`, para o cursor andar em vez de pular; 0
     # desliga. Só quando nada mais espera na fila.
