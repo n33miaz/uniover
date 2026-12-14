@@ -416,12 +416,11 @@ export class TvPrefs {
     const confirmed = this.confirmed.get(serverId);
     const edit = this.readEdits(serverId);
     if (!confirmed || !edit) return;
+    // Grava mesmo quando os valores já batem: o documento guardado pode faltar campos (de antes de existirem).
     const body = layoutOf(parsePrefs({ ...confirmed, ...edit }));
-    if (JSON.stringify(body) !== JSON.stringify(confirmed)) {
-      await this.api.saveLayout(serverId, body);
-      this.revisions.set(serverId, (this.revisions.get(serverId) ?? 0) + 1);
-      this.confirmed.set(serverId, body);
-    }
+    await this.api.saveLayout(serverId, body);
+    this.revisions.set(serverId, (this.revisions.get(serverId) ?? 0) + 1);
+    this.confirmed.set(serverId, body);
     this.clearEdits(serverId, edit);
   }
 
