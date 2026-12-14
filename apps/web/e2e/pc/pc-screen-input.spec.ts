@@ -134,6 +134,27 @@ test.describe('tela do PC: digitar e tela cheia', () => {
     expect((await rtcLog(page))!.connections).toBe(connections);
   });
 
+  test('with the phone sideways, a portrait monitor fits the window with all four corners visible', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto('/pc/tela');
+    await injectRtcScreenMonitors(page, [{ id: 1, primary: true, width: 1080, height: 1920 }]);
+    await injectRtcScreenFrame(page, 360, 640, 1);
+    await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible();
+
+    await page.setViewportSize({ width: 800, height: 390 });
+    await expect(page.locator('app-pc-page')).toHaveClass(/landscape/);
+    await settle(page);
+    const box = (await page.locator('.stage').boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(800);
+    expect(box.y + box.height).toBeLessThanOrEqual(390);
+    // The stage keeps the image's shape, so a tap maps to the same point of the PC screen.
+    expect(Math.abs(box.width / box.height - 9 / 16)).toBeLessThan(0.02);
+  });
+
   test('em tela cheia o toque no meio da imagem cai no meio da tela do PC', async ({ page }) => {
     await openPcScreen(page);
     await enterFullscreen(page);
