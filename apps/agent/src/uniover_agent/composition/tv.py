@@ -646,7 +646,11 @@ def build_roku_tv(
     energia e volume da TV só passam pelo HDMI-CEC, sem leitura: o app mostra o volume como "--"."""
     host = require_tv_host(settings.tv_host)
     known = TvKnown(settings.tv_id_hint, settings.tv_mac)
-    remote = RokuDriver(host, on_identity=lambda identity: remember_tv_identity(known, identity))
+    remote = RokuDriver(
+        host,
+        on_identity=lambda identity: remember_tv_identity(known, identity),
+        refuse_volume_without_cec=settings.tv_roku_refuse_volume_without_cec,
+    )
     manager = TvSessionManager(
         clock,
         remote,

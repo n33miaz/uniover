@@ -149,6 +149,9 @@ class Settings(BaseSettings):
     # Vigia do serviço do controle da Android TV: religa por ADB quando as portas 6466/6467 fecham.
     # Só age com `adb` neste PC; desligue se outra coisa (o vigia antigo do PC) já faz isso.
     tv_watchdog: bool = True
+    # Roku que não é TV e diz não ter volume pelo HDMI-CEC: as teclas de volume são recusadas (o
+    # aparelho responderia "ok" sem mudar nada). `0` envia mesmo assim, para uma leitura errada.
+    tv_roku_refuse_volume_without_cec: bool = True
     # Prazos do reparo do controle. Permanecem no arquivo local para permitir ajuste sem publicar
     # outro agente se uma TV demorar mais para subir o serviço remoto.
     tv_watchdog_probe_seconds: float = Field(default=3.0, gt=0, le=30)

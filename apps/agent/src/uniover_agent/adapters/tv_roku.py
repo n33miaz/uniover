@@ -54,8 +54,9 @@ ROKU_KEYS: dict[str, str] = dict(
 ROKU_OPTIONAL_KEYS: tuple[str, ...] = ("INFO", "REWIND", "FAST_FORWARD")
 ROKU_CEC_KEYS = frozenset({"VolumeUp", "VolumeDown", "VolumeMute", "PowerOff", "PowerOn"})
 ROKU_VOLUME_KEYS = frozenset({"VolumeUp", "VolumeDown", "VolumeMute"})
-# Um Roku que não é TV e diz não ter volume pelo HDMI-CEC aceita a tecla (200) sem mudar nada:
-# recusar deixa o app dizer isso, em vez de mostrar um toque que a TV nunca viu.
+# Um Roku que não é TV e diz não ter volume (pelo HDMI-CEC ou no campo documentado) aceita a tecla
+# (200) sem mudar nada: recusar deixa o app dizer isso, em vez de mostrar um toque que a TV nunca
+# viu. A instalação desliga a recusa com `UNIOVER_TV_ROKU_REFUSE_VOLUME_WITHOUT_CEC=0`.
 ROKU_REFUSE_VOLUME_WITHOUT_CEC = True
 ROKU_NO_VOLUME_MESSAGE = "este Roku não muda o volume da TV (sem volume pelo HDMI-CEC)"
 _ACTIONS = {"SHORT": "keypress", "START_LONG": "keydown", "END_LONG": "keyup"}
@@ -163,6 +164,8 @@ def roku_reach(info: dict[str, str]) -> dict[str, bool | None]:
         "is_tv": flag("is-tv"),
         "cec_power": flag("supports-cec-power-control"),
         "cec_volume": flag("supports-cec-audio-volume-control"),
+        # O campo documentado pela Roku: o aparelho muda o volume (o próprio ou o da TV).
+        "audio_volume": flag("supports-audio-volume-control"),
     }
 
 
@@ -229,7 +232,9 @@ class RokuDriver:
         self.hardware = ("Roku", info.get("model-name") or None)
         reach = roku_reach(info)
         if reach != self.tv_reach:
-            _log.info("Roku: é a TV %s, energia por CEC %s, volume por CEC %s", *reach.values())
+            _log.info(
+                "Roku: é a TV %s, energia por CEC %s, volume por CEC %s, volume %s", *reach.values()
+            )
         self.tv_reach = reach
         identity = roku_identity(info)
         if identity is not None and self._on_identity is not None:
@@ -308,10 +313,12 @@ class RokuDriver:
         await self._post("/launch/" + quote(app_id, safe=""))
 
     def _reaches_volume(self) -> bool:
-        """Só um "não" explícito do Roku que não é TV recusa: campo ausente segue como antes."""
+        """Só um "não" explícito do Roku que não é TV recusa, e nenhum campo de volume diz "sim":
+        campo ausente segue como antes."""
         reach = self.tv_reach
-        no_cec = reach.get("is_tv") is False and reach.get("cec_volume") is False
-        return not (self._refuse_volume_without_cec and no_cec)
+        answers = {reach.get("cec_volume"), reach.get("audio_volume")}
+        no_volume = reach.get("is_tv") is False and False in answers and True not in answers
+        return not (self._refuse_volume_without_cec and no_volume)
 
     def on_power(self, callback: Callable[[bool], None]) -> None:
         """O ECP não informa a energia da TV (nem o volume, abaixo): nada a avisar."""
