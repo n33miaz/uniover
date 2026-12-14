@@ -95,4 +95,21 @@ describe('FailureHelpService', () => {
     expect(() => help.retry()).not.toThrow();
     expect(help.view()).toBeNull();
   });
+
+  it('lets go of the opener once the sheet leaves, by close or by retry', () => {
+    const button = document.createElement('button');
+    document.body.append(button);
+    button.focus();
+    help.open({ kind: 'timeout' });
+    expect(help.opener).toBe(button);
+    help.close();
+    expect(help.opener).toBeNull();
+
+    let openerDuringRetry: unknown = 'not called';
+    help.open({ kind: 'timeout', retry: () => (openerDuringRetry = help.opener) });
+    help.retry();
+    expect(openerDuringRetry).toBeNull();
+    expect(help.opener).toBeNull();
+    button.remove();
+  });
 });

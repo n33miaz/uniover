@@ -63,6 +63,8 @@ export class FailureHelpService {
     const current = this.current();
     if (!current || (key !== undefined && key !== current.key)) return;
     this.current.set(null);
+    // A folha já devolveu o foco: guardar o elemento só o prenderia na memória depois de a tela sair.
+    this._opener = null;
   }
 
   /**
@@ -73,6 +75,7 @@ export class FailureHelpService {
     const current = this.current();
     if (!current || (key !== undefined && key !== current.key)) return;
     this.current.set(null);
+    this._opener = null;
     current.request.retry?.();
   }
 }
