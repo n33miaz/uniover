@@ -84,6 +84,8 @@ $DataLogs = Join-Path $DataRoot 'logs'
 # deixar outro usuario criar arquivos ao lado. Existe so durante a instalacao.
 $UvCopyFolder = 'uv'
 $PreviousSuffix = '.previous'
+# Marca uma troca em andamento: se a execucao morrer no meio, a proxima sabe que o *.previous e a copia que funcionava.
+$PendingMarker = 'install.pending'
 $ProgramParts = @('app', 'python')
 $DataParts = @('presence.json', 'token.bin')
 $KnownDataFiles = @(
@@ -405,12 +407,32 @@ function Clear-Leftover([string]$Path, [bool]$IsProgram) {
     }
 }
 
+function Get-PendingMarkerPath { return (Join-Path $ProgramRoot $PendingMarker) }
+
+function Restore-Interrupted {
+    # Uma execucao anterior morreu no meio da troca: o que esta no lugar e parcial e o *.previous e a copia que
+    # funcionava; devolve-a antes de guardar qualquer coisa de novo.
+    $marker = Get-PendingMarkerPath
+    if (-not (Test-Path -LiteralPath $marker)) { return }
+    $paths = @()
+    foreach ($part in $ProgramParts) { $paths += Join-Path $ProgramRoot $part }
+    foreach ($part in $DataParts) { $paths += Join-Path $DataRoot $part }
+    $asides = @($paths | Where-Object { Test-Path -LiteralPath ($_ + $PreviousSuffix) })
+    if ($asides.Count -gt 0) {
+        Write-Log ('instalacao anterior interrompida, devolvendo: ' + ($asides -join ', '))
+        Restore-Installation $asides
+    }
+    [IO.File]::Delete($marker)
+}
+
 function Save-Installation([System.Collections.Generic.List[string]]$Saved) {
     # Guarda o que ja existia renomeando para *.previous; cada caminho guardado entra em $Saved na hora, para uma falha no
     # meio ainda saber o que devolver.
     foreach ($folder in @($DataParent, $DataRoot, $DataLogs)) { Assert-TrustedFolder $folder }
     if (Test-Path -LiteralPath $ProgramRoot) {
         if (Test-ReparsePoint $ProgramRoot) { throw "'$ProgramRoot' e um link" }
+        Restore-Interrupted
+        [IO.File]::WriteAllBytes((Get-PendingMarkerPath), [byte[]]@())
         foreach ($part in $ProgramParts) {
             $path = Join-Path $ProgramRoot $part
             Clear-Leftover $path $true
@@ -448,7 +470,13 @@ function Restore-Installation([string[]]$Saved) {
     }
 }
 
+function Clear-PendingMarker {
+    $marker = Get-PendingMarkerPath
+    if (Test-Path -LiteralPath $marker) { [IO.File]::Delete($marker) }
+}
+
 function Remove-Saved([string[]]$Saved) {
+    Clear-PendingMarker
     foreach ($path in $Saved) {
         $aside = $path + $PreviousSuffix
         try {
@@ -611,6 +639,7 @@ function Undo-Install($PreviousBinary, [string[]]$Saved) {
         return
     }
     Restore-Installation $Saved
+    Clear-PendingMarker
     try {
         Set-ServiceBinary $PreviousBinary
         Start-PreviousService

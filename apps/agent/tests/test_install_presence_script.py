@@ -390,6 +390,29 @@ def test_a_leftover_from_an_interrupted_run_does_not_block_the_reinstall(layout:
     assert not (layout.data / "token.bin.previous").exists()
 
 
+def test_an_interrupted_reinstall_keeps_the_working_copy_for_the_next_attempt(
+    layout: Layout,
+) -> None:
+    # Simulates a run killed after the working install was set aside and a partial one was staged.
+    for folder in ("app", "python"):
+        (layout.program / folder).rename(layout.program / f"{folder}.previous")
+        write(layout.program / folder / "partial.txt", "partial")
+    for name in ("presence.json", "token.bin"):
+        (layout.data / name).rename(layout.data / f"{name}.previous")
+    write(layout.program / "install.pending", "")
+    run = run_harness(layout, HARNESS, fail_at="pip")
+    assert run.result.startswith("failed: uv pip install falhou")
+    assert_previous_is_back(layout)
+    assert not (layout.program / "app" / "partial.txt").exists()
+    assert not (layout.program / "install.pending").exists()
+
+
+def test_a_successful_reinstall_leaves_no_pending_marker(layout: Layout) -> None:
+    run = run_harness(layout, HARNESS)
+    assert run.result == "ok"
+    assert not (layout.program / "install.pending").exists()
+
+
 def test_a_first_install_that_fails_leaves_nothing_half_done(tmp_path: Path) -> None:
     lay = Layout(tmp_path)
     write(tmp_path / "source" / "src" / "uniover_agent" / "main.py", "# novo\n")

@@ -286,9 +286,10 @@ internal sealed class WebSocketAgentSession : IAgentSession
         {
             await _writer.WaitAsync(_options.CloseGrace, cancellationToken);
         }
-        catch (TimeoutException)
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
         {
-            // Agente sem ler: fecha mesmo assim.
+            // Agente sem ler, ou quem chamou desistiu de esperar: fecha mesmo assim. Já travado em _closing, sair daqui
+            // deixaria a conexão aberta para sempre.
         }
 
         var remaining = _options.CloseGrace - clock.Elapsed;
@@ -301,7 +302,10 @@ internal sealed class WebSocketAgentSession : IAgentSession
         {
             if (_socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
-                await _socket.CloseOutputAsync(status, reason, cancellationToken);
+                // O prazo é a graça de fechamento, não o token de quem chamou: um cancelamento depois de gravar a
+                // revogação não pode impedir o fechamento.
+                using var closeBound = new CancellationTokenSource(_options.CloseGrace);
+                await _socket.CloseOutputAsync(status, reason, closeBound.Token);
             }
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)

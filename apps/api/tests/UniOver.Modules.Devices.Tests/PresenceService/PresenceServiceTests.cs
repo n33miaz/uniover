@@ -43,6 +43,20 @@ internal sealed class ScriptedSession(string agentId) : IAgentSession
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
+/// <summary>Uma conexão cujo fechamento falha: o socket não pôde ser fechado.</summary>
+internal sealed class FailingCloseSession(string agentId) : IAgentSession
+{
+    public string AgentId { get; } = agentId;
+
+    public ValueTask<byte[]?> ReceiveAsync(CancellationToken cancellationToken) => ValueTask.FromResult<byte[]?>(null);
+
+    public ValueTask<bool> SendAsync(ReadOnlyMemory<byte> envelope, CancellationToken cancellationToken) => ValueTask.FromResult(true);
+
+    public Task CloseAsync(AgentCloseReason reason, CancellationToken cancellationToken) => throw new OperationCanceledException(cancellationToken);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
 public class PresenceServiceTests
 {
     private static readonly DateTimeOffset Start = new(2026, 12, 4, 9, 0, 0, TimeSpan.Zero);
@@ -171,6 +185,18 @@ public class PresenceServiceTests
 
         session.Closes.Should().Equal(AgentCloseReason.Revoked);
         states.TryGetSession("pc-casa", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CloseAsync_WhenTheRevokedConnectionCannotBeClosed_StillDetachesIt()
+    {
+        var states = new PresenceServiceStates();
+        var session = new FailingCloseSession("pc-casa");
+        states.TryAttach(session, states.BeginAdmission(), out _).Should().BeTrue();
+
+        await states.CloseAsync("pc-casa", AgentCloseReason.Revoked, TestContext.Current.CancellationToken);
+
+        states.TryGetSession("pc-casa", out _).Should().BeFalse("a revogação já foi gravada: a conexão não pode ficar no ar");
     }
 
     [Fact]

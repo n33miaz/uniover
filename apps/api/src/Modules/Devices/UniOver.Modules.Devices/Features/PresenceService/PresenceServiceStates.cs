@@ -162,9 +162,28 @@ internal sealed class PresenceServiceStates
             session = _bySlug.GetValueOrDefault(agentId)?.Session;
         }
 
-        if (session is not null)
+        if (session is null)
+        {
+            return;
+        }
+
+        try
         {
             await session.CloseAsync(reason, cancellationToken);
+        }
+        catch when (reason == AgentCloseReason.Revoked)
+        {
+            // A revogação já foi gravada: falha ao fechar o socket não pode deixar a conexão no ar.
+            Detach(session);
+            try
+            {
+                await session.DisposeAsync();
+            }
+#pragma warning disable CA1031 // A revogação já foi gravada e a conexão saiu do registro, mesmo se o socket não puder fechar.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+            }
         }
     }
 

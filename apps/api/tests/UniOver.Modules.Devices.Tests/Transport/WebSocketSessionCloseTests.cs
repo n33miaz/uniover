@@ -186,4 +186,18 @@ public sealed class WebSocketSessionCloseTests
         await session.DisposeAsync().AsTask().WaitAsync(Patience, TestContext.Current.CancellationToken);
         clock.Elapsed.Should().BeLessThan(OneSecondGrace.CloseGrace);
     }
+
+    [Fact]
+    public async Task Close_WithAnAlreadyCancelledToken_StillClosesTheSocket_AndALaterCloseIsSafe()
+    {
+        var socket = new FakeWebSocket(sendHangs: false, abortUnblocksSend: false);
+        await using var session = new WebSocketAgentSession("pc-casa", socket, OneSecondGrace);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await session.CloseAsync(AgentCloseReason.Revoked, cancelled.Token).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        socket.Closes.Should().ContainSingle("a revogação já gravada não pode deixar a conexão aberta por causa de um cancelamento");
+    }
 }
