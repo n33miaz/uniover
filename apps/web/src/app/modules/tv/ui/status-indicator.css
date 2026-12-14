@@ -20,6 +20,14 @@
 }
 
 /*
+ * Ajuste do desenho para a esquerda (`--status-dot-nudge`, padrão 0: o lugar de hoje). Usa `translate`, que se soma ao
+ * `transform` da piscada; o alvo de 44 px não se move.
+ */
+.trigger app-status-dot {
+  translate: calc(-1 * var(--status-dot-nudge, 0px)) 0;
+}
+
+/*
  * Piscada curta (0,26 s) do ponto quando um botão do controle manda um comando: some um pouco e cresce um pouco, sem
  * mexer na caixa (só `opacity` e `transform`). Duas animações iguais, uma por vez, para reiniciar a cada comando.
  */

@@ -24,11 +24,12 @@
   inset: 0;
   border-radius: 50%;
   opacity: 0;
-  /* A cauda é longa (`--ring-glow-tail`, 190 graus) e a ponta se abre em vez de cortar seca: a luz é maior e se desfaz aos poucos. */
+  /* A cauda é longa (`--ring-glow-tail`, 190 graus) e a ponta se abre em vez de cortar seca: a luz é maior e se desfaz aos poucos.
+     `--ring-glow-peak` (55 %) é quanto de branco o meio da luz leva; `--ring-glow-blur` (2 px), o quanto ela se espalha. */
   background: conic-gradient(
     from 0deg,
     transparent 0deg calc(360deg - var(--ring-glow-tail, 190deg)),
-    color-mix(in srgb, #fff 55%, var(--a-accent)) 320deg,
+    color-mix(in srgb, #fff var(--ring-glow-peak, 55%), var(--a-accent)) 320deg,
     #fff 346deg,
     transparent 360deg
   );
