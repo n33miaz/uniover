@@ -22,7 +22,7 @@ que o código é como é, sem precisar adivinhar.
 | [0003](0003-fatias-verticais-e-portas.md) | Fatias verticais com portas e adaptadores dentro de cada módulo | Aceito |
 | [0004](0004-monorepo-e-contracts.md) | Monorepo com `contracts/` como fonte de verdade entre linguagens | Aceito |
 | [0005](0005-api-dotnet-e-agente-python.md) | API em .NET 10 e agente em Python | Aceito |
-| [0006](0006-pwa-angular.md) | PWA em Angular 22 com Workbox, servido pela própria API | Aceito |
+| [0006](0006-pwa-angular.md) | PWA em Angular 22 com Workbox, servido pela própria API | Aceito (escopo dos apps dos módulos atualizado em 0038) |
 | [0007](0007-agente-por-websocket.md) | Agente local que disca para fora por WebSocket; MQTT como adaptador futuro | Aceito |
 | [0008](0008-contrato-do-agente.md) | Contrato do agente: envelope versionado, JSON Schema e AsyncAPI | Aceito |
 | [0009](0009-postgres-schema-por-modulo.md) | Postgres (Neon) com um schema e um DbContext por módulo, sem chave estrangeira entre módulos | Aceito |
@@ -53,3 +53,4 @@ que o código é como é, sem precisar adivinhar.
 | [0035](0035-deploy-continuo-opcional.md) | Deploy contínuo opcional pela `develop` | Proposto |
 | [0036](0036-controle-e-tela-no-desktop-seguro.md) | Controle e tela do PC no desktop seguro (tela de bloqueio, UAC e Ctrl+Alt+Del) | Proposto |
 | [0037](0037-cadeia-curta-na-recuperacao-do-refresh.md) | Cadeia curta de recuperações do refresh | Aceito |
+| [0038](0038-escopo-raiz-nos-apps-dos-modulos.md) | Escopo `/` nos apps instalados dos módulos | Proposto |

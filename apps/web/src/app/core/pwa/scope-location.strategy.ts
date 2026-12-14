@@ -7,10 +7,12 @@ const MODULE_ROOT = new RegExp(`^/(?:${SCOPED_MODULE_SLUGS.join('|')})(?=$|[?#])
 /**
  * Põe a barra final na raiz de um módulo com app próprio: `/tv` vira `/tv/` (com a consulta e o fragmento intactos).
  *
- * O app instalado de cada módulo tem `scope` `/tv/` (ou `/treino/`, `/pc/`), e o navegador só considera dentro do app
- * o endereço que começa com o escopo. O roteador do Angular escreve as raízes sem a barra (`/tv`), e aí o Chrome trata a
- * tela como fora do app: mostra a barra de endereço e a notificação do navegador em cima do app instalado. Subpáginas
- * (`/tv/livre`) já estão dentro do escopo e não mudam.
+ * Os manifests dos módulos têm `scope` `/` (ADR 0037), mas um app instalado antes disso guarda o escopo antigo (`/tv/`,
+ * `/treino/`, `/pc/`) até o navegador o atualizar (Android) ou o ícone ser adicionado de novo (iOS), e o navegador só
+ * considera dentro do app o endereço que começa com o escopo. O roteador do Angular escreve as raízes sem a barra (`/tv`),
+ * e aí esse app trataria a tela como fora dele: mostraria a barra de endereço e a notificação do navegador em cima do app
+ * instalado. Com a barra, a raiz do módulo também tem um endereço só, o mesmo do `start_url`. Subpáginas (`/tv/livre`) não
+ * mudam.
  */
 export function withScopeSlash(url: string): string {
   return url.replace(MODULE_ROOT, (root) => `${root}/`);
