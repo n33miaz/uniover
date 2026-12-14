@@ -19,7 +19,9 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
   selector: 'app-brand-state-mark',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    role: 'img',
+    // Com nome, é uma região de estado: o leitor de tela anuncia quando o agente muda. Sem nome, é só enfeite.
+    '[attr.role]': 'label() ? "status" : null',
+    '[attr.aria-hidden]': 'label() ? null : "true"',
     '[attr.aria-label]': 'label() || null',
     '[attr.title]': 'label() || null',
     '[attr.data-state]': 'state()',
@@ -63,6 +65,9 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
         }
       </g>
     </svg>
+    @if (label()) {
+      <span class="ui-visually-hidden">{{ label() }}</span>
+    }
   `,
   styles: `
     /* O quanto o recorte já abriu (0 a 1). Registrada, a transição interpola o número e o recorte abre e fecha suave. */
@@ -90,24 +95,32 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
       height: 100%;
       display: block;
     }
-    /* O recorte de verdade: o selo some dentro do círculo e deixa ver o fundo da barra. */
-    .badge {
-      --hole: calc(
-        var(--brand-icon-size, ${BRAND_HEADER_ICON_SIZE}) * ${BRAND_CUTOUT.radius / 512} *
-          var(--brand-open)
-      );
-      --hole-x: ${(BRAND_CUTOUT.x / 512) * 100}%;
-      --hole-y: ${(BRAND_CUTOUT.y / 512) * 100}%;
-      mask-image: radial-gradient(
-        circle at var(--hole-x) var(--hole-y),
-        transparent var(--hole),
-        #000 calc(var(--hole) + 0.5px)
-      );
-    }
+    /* Sem máscara não há recorte, e as setas (da cor do selo) sumiriam nele: fica o selo inteiro, parado. */
     .arrows {
-      opacity: var(--brand-open);
-      transform-origin: ${(BRAND_CUTOUT.x / 512) * 100}% ${(BRAND_CUTOUT.y / 512) * 100}%;
-      transform: scale(var(--brand-open));
+      display: none;
+    }
+    @supports (mask-image: radial-gradient(#000, #000)) {
+      /* O recorte de verdade: o selo some dentro do círculo e deixa ver o fundo da barra. Sem \`@property\`, o recorte
+         abre e fecha de uma vez, sem a transição. */
+      .badge {
+        --hole: calc(
+          var(--brand-icon-size, ${BRAND_HEADER_ICON_SIZE}) * ${BRAND_CUTOUT.radius / 512} *
+            var(--brand-open)
+        );
+        --hole-x: ${(BRAND_CUTOUT.x / 512) * 100}%;
+        --hole-y: ${(BRAND_CUTOUT.y / 512) * 100}%;
+        mask-image: radial-gradient(
+          circle at var(--hole-x) var(--hole-y),
+          transparent var(--hole),
+          #000 calc(var(--hole) + 0.5px)
+        );
+      }
+      .arrows {
+        display: block;
+        opacity: var(--brand-open);
+        transform-origin: ${(BRAND_CUTOUT.x / 512) * 100}% ${(BRAND_CUTOUT.y / 512) * 100}%;
+        transform: scale(var(--brand-open));
+      }
     }
     .spin {
       transform-box: view-box;

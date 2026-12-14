@@ -11,11 +11,12 @@ import { BrandStateMark } from './brand-state-mark';
 @Component({
   imports: [BrandStateMark],
   template: `<!-- eslint-disable @angular-eslint/template/i18n -->
-    <app-brand-state-mark [state]="state()" label="Computador" />
+    <app-brand-state-mark [state]="state()" [label]="label()" />
     <app-brand-state-mark state="connected" />`,
 })
 class Host {
   readonly state = signal<BrandState>('connected');
+  readonly label = signal('Computador');
 }
 
 describe('BrandStateMark', () => {
@@ -76,17 +77,46 @@ describe('BrandStateMark', () => {
     expect(BRAND_CUTOUT.y).toBeGreaterThan(256);
   });
 
-  it('has no accessible name attributes when no label is given', () => {
+  it('is decorative, hidden from screen readers, when no label is given', () => {
     const { marks } = setup();
     expect(marks()[1].hasAttribute('aria-label')).toBe(false);
     expect(marks()[1].hasAttribute('title')).toBe(false);
+    expect(marks()[1].hasAttribute('role')).toBe(false);
+    expect(marks()[1].getAttribute('aria-hidden')).toBe('true');
+    expect(marks()[1].textContent?.trim()).toBe('');
   });
 
-  it('names itself for screen readers', () => {
+  it('names itself for screen readers as a live status', () => {
     const { marks } = setup();
-    expect(marks()[0].getAttribute('role')).toBe('img');
+    expect(marks()[0].getAttribute('role')).toBe('status');
+    expect(marks()[0].hasAttribute('aria-hidden')).toBe(false);
     expect(marks()[0].getAttribute('aria-label')).toBe('Computador');
     expect(marks()[0].getAttribute('title')).toBe('Computador');
+  });
+
+  it('keeps the label as text inside the live region, so a change is announced', () => {
+    const { fixture, marks } = setup();
+    const text = (): string | undefined =>
+      marks()[0].querySelector('.ui-visually-hidden')?.textContent?.trim();
+    expect(text()).toBe('Computador');
+    fixture.componentInstance.label.set('Computador desligado');
+    fixture.detectChanges();
+    expect(text()).toBe('Computador desligado');
+  });
+
+  it('falls back to the plain badge where the cutout mask is not supported', () => {
+    const styles = (BrandStateMark as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join(
+      '',
+    );
+    const supports = styles.indexOf('@supports');
+    expect(supports).toBeGreaterThan(-1);
+    const outside = styles.slice(0, supports);
+    const inside = styles.slice(supports);
+    // Sem máscara não há furo: as setas (da cor do selo) ficam escondidas e o selo aparece inteiro.
+    expect(outside).toMatch(/\.arrows[^{]*\{[^}]*display:\s*none/);
+    expect(outside).not.toContain('mask-image');
+    expect(inside).toContain('mask-image');
+    expect(inside).toMatch(/\.arrows[^{]*\{[^}]*display:\s*block/);
   });
 
   it('maps the home dot tones onto the states', () => {
