@@ -53,19 +53,22 @@ export class TvMenu {
    * configurada vale o "Configurar TV" do mesmo grupo.
    */
   protected readonly canAdd = computed(
+    () => this.session.role() === 'owner' && !this.unconfigured(),
+  );
+  /** Mesma regra da página: sem TV configurada, ou lista vazia com o agente fora do ar. */
+  private readonly unconfigured = computed(
     () =>
-      this.session.role() === 'owner' &&
-      this.store.status() !== 'unconfigured' &&
-      !(this.store.tvs()?.length === 0 && this.store.status() === 'agent-off'),
+      this.store.status() === 'unconfigured' ||
+      (this.store.tvs()?.length === 0 && this.store.status() === 'agent-off'),
   );
   protected readonly canOpenLivre = computed(
     () => !this.isGuest() && tvHasLivre(this.selection.selected()),
   );
   protected readonly bindingRoute = computed(() =>
-    this.store.status() === 'unconfigured' ? TV_SETUP_ROUTE : TV_BINDING_ROUTE,
+    this.unconfigured() ? TV_SETUP_ROUTE : TV_BINDING_ROUTE,
   );
   protected readonly bindingLabel = computed(() =>
-    this.store.status() === 'unconfigured'
+    this.unconfigured()
       ? $localize`:@@tv.menu.configure:Configurar TV`
       : $localize`:@@tv.menu.manage:Gerenciar TVs`,
   );

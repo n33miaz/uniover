@@ -147,6 +147,9 @@ describe('TvMenu', () => {
     store.status.set('agent-off');
     fixture.detectChanges();
     expect(rows()).not.toContain('Conectar nova TV');
+    expect(rows()).toContain('Configurar TV');
+    expect(rows()).not.toContain('Gerenciar TVs');
+    expect(root.querySelectorAll('a[href="/tv/configurar"]')).toHaveLength(1);
     store.tvs.set([makeTv('tv')]);
     fixture.detectChanges();
     expect(rows()).toContain('Conectar nova TV');
