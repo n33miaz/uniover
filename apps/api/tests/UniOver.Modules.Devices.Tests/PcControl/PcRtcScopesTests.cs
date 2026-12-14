@@ -2,6 +2,8 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using UniOver.BuildingBlocks.AgentProtocol;
+using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Identity.Contracts;
@@ -586,6 +588,44 @@ public sealed class PcRtcScopesTests
         var noResolver = () => PcRtcRights.StillValidAsync(null!, null!, null, UserId, false, PcRtcScopes.Pc, null, "pc-casa", token);
 
         await noResolver.Should().ThrowAsync<ArgumentNullException>();
+    }
+
+    [Fact]
+    public async Task StillValidAsyncNeverKeepsTheScreenWithoutItsOwnPermission()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var cache = new PcTargetCache(time);
+        cache.Set(UserId, [new PcAgentRow(Guid.NewGuid(), "pc-casa", UserId, DateTimeOffset.UnixEpoch)]);
+        var presence = new OnePresence(new AgentPresenceInfo(
+            "pc-casa", true, DateTimeOffset.UnixEpoch, "1.0", [PcMessages.Capability], DateTimeOffset.UnixEpoch, HelloAt: DateTimeOffset.UnixEpoch));
+        var resolver = new PcAgentResolver(null!, presence, cache);
+        var grants = new ModuleOnlyGrants();
+
+        var valid = await PcRtcRights.StillValidAsync(
+            resolver, grants, null, UserId, false, PcRtcScopes.Pc | PcRtcScopes.Screen, null, "pc-casa", token);
+
+        valid.Should().Be(PcRtcScopes.Pc, "the screen needs pc:screen even when it comes together with the pc scope");
+    }
+
+    private sealed class ModuleOnlyGrants : IAccessGrants
+    {
+        public Task<bool> HasAsync(Guid userId, string permission, CancellationToken cancellationToken = default) =>
+            Task.FromResult(permission == AccessPermissions.PcModule);
+
+        public Task<IReadOnlyList<string>> GetAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>([AccessPermissions.PcModule]);
+    }
+
+    private sealed class OnePresence(AgentPresenceInfo info) : IAgentPresenceReader
+    {
+        public AgentPresenceInfo? Get(string agentId) => agentId == info.AgentId ? info : null;
+
+        public IReadOnlyList<AgentPresenceInfo> All() => [info];
+
+        public TimeSpan ReconnectGrace => TimeSpan.Zero;
+
+        public DateTimeOffset? OfflineSince(string agentId) => null;
     }
 
     // ---- bordas de tempo: a janela do token, a vida máxima e a negociação da tela ----

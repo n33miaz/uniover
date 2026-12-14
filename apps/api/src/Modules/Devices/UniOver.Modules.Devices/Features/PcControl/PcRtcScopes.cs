@@ -115,11 +115,15 @@ internal static class PcRtcRights
         var valid = PcRtcScopes.None;
         if ((scopes.HasFlag(PcRtcScopes.Pc) || scopes == PcRtcScopes.Screen)
             && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken)
-            && (scopes != PcRtcScopes.Screen || await grants.HasAsync(userId, AccessPermissions.PcScreen, cancellationToken))
             && await resolver.ResolveAsync(userId, cancellationToken) is { } pc
             && string.Equals(pc.Slug, agentSlug, StringComparison.Ordinal))
         {
-            valid |= scopes & (PcRtcScopes.Pc | PcRtcScopes.Screen);
+            valid |= scopes & PcRtcScopes.Pc;
+            // A tela tem permissão própria: ela nunca vem de carona com o módulo, nem junto do escopo do PC.
+            if (scopes.HasFlag(PcRtcScopes.Screen) && await grants.HasAsync(userId, AccessPermissions.PcScreen, cancellationToken))
+            {
+                valid |= PcRtcScopes.Screen;
+            }
         }
 
         if (scopes.HasFlag(PcRtcScopes.Tv)
