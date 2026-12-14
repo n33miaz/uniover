@@ -5,6 +5,7 @@ import { Subject } from 'rxjs';
 import {
   AUTO_APPLY_GUARD_MS,
   AUTO_APPLY_HOME_ONLY,
+  AUTO_APPLY_IDLE_MS,
   AUTO_APPLY_RETRY_MS,
   AUTO_APPLY_KEY,
   AUTO_APPLY_ON_ARRIVAL,
@@ -799,6 +800,28 @@ describe('PwaUpdateService: troca automática com a aba à vista', () => {
     expect(waiting.skips).not.toHaveBeenCalled();
     dirty = false;
     await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
+    expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+  });
+
+  it('waits while the person is tapping or scrolling the visible screen and swaps once it has been idle', async () => {
+    const { waiting } = boot();
+    // Toques e rolagem a cada 2 s (o controle remoto em uso entre um comando e outro): nada em voo, mas a tela está em uso.
+    for (let elapsed = 0; elapsed < AUTO_APPLY_IDLE_MS * 2; elapsed += 2_000) {
+      window.dispatchEvent(new Event(elapsed % 4_000 === 0 ? 'pointerdown' : 'scroll'));
+      await vi.advanceTimersByTimeAsync(2_000);
+    }
+    expect(waiting.skips).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(AUTO_APPLY_IDLE_MS + AUTO_APPLY_RETRY_MS);
+    expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+  });
+
+  it('swaps on a hidden tab right after a tap: nobody sees the reload', async () => {
+    const { waiting } = boot();
+    await vi.advanceTimersByTimeAsync(0);
+    window.dispatchEvent(new Event('pointerdown'));
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(UPDATE_CACHE_CLEAR_TIMEOUT_MS);
     expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
   });
 

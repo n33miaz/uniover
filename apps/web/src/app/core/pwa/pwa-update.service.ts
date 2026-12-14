@@ -51,6 +51,14 @@ export const AUTO_APPLY_GUARD_MS = 2 * 60_000;
  * navegar nem de sair do app): assume no primeiro momento seguro.
  */
 export const AUTO_APPLY_RETRY_MS = 3_000;
+/** Com a aba à vista, a chegada e o intervalo acima só trocam depois de a pessoa ficar este tempo sem tocar nem rolar a tela. */
+export const AUTO_APPLY_IDLE_MS = 10_000;
+export const AUTO_APPLY_IDLE_WAIT_MS = new InjectionToken<number>('AUTO_APPLY_IDLE_WAIT_MS', {
+  providedIn: 'root',
+  factory: () => AUTO_APPLY_IDLE_MS,
+});
+/** O que conta como a pessoa usando a tela (a rolagem de qualquer lista chega pela captura na janela). */
+const USE_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
 /** Ligada, a troca automática só acontece na tela inicial (as outras telas esperam a volta a ela). Desligada por padrão. */
 export const AUTO_APPLY_HOME_ONLY = new InjectionToken<boolean>('AUTO_APPLY_HOME_ONLY', {
   providedIn: 'root',
@@ -193,6 +201,9 @@ export class PwaUpdateService {
   private readonly singleWindowOnly = inject(AUTO_APPLY_SINGLE_WINDOW_ONLY);
   private readonly showNotice = inject(SHOW_UPDATE_NOTICE);
   private readonly onArrival = inject(AUTO_APPLY_ON_ARRIVAL);
+  private readonly idleWaitMs = inject(AUTO_APPLY_IDLE_WAIT_MS);
+  /** O último toque, tecla ou rolagem nesta aba (`null`: nenhum desde a abertura). */
+  private lastUseAt: number | null = null;
   private autoApplyTimer: number | undefined;
   private readonly destroyRef = inject(DestroyRef);
   private registration: ServiceWorkerRegistration | undefined;
@@ -406,6 +417,14 @@ export class PwaUpdateService {
       win.clearTimeout(this.autoApplyTimer);
       win.clearTimeout(this.guardRetryTimer);
     });
+    const onUse = () => {
+      this.lastUseAt = Date.now();
+    };
+    const useOptions = { capture: true, passive: true };
+    for (const type of USE_EVENTS) win.addEventListener(type, onUse, useOptions);
+    this.destroyRef.onDestroy(() => {
+      for (const type of USE_EVENTS) win.removeEventListener(type, onUse, useOptions);
+    });
     // As outras abas perguntam, antes de um toque delas, se esta tem trabalho não salvo.
     // A pergunta do toque só conta o que pede confirmação; a da troca automática (`strict`) conta qualquer trabalho em curso.
     this.destroyRef.onDestroy(
@@ -441,18 +460,20 @@ export class PwaUpdateService {
   }
 
   /**
-   * Troca automática do worker novo: sem toque e sem esperar a pessoa parar, mas só num momento seguro e sem derrubar o uso.
-   * Chamada na próxima navegação concluída (a primeira, a abertura do app, não vale) e quando a aba sai de cena. Só age se há um
+   * Troca automática do worker novo: sem toque, mas só num momento seguro e sem derrubar o uso. Chamada na próxima navegação
+   * concluída (a primeira, a abertura do app, não vale), quando a aba sai de cena e, com `byTimer`, na chegada do worker e no
+   * intervalo de conferência (esses dois, com a tela à vista, esperam a pessoa parar de usá-la). Só age se há um
    * worker esperando que é mais novo que o do comando e se: esta aba não tem trabalho em curso (editor sujo, escrita em voo,
    * treino aberto, fila enviando); nenhuma outra aba aberta tem (pergunta estrita pelo canal entre abas); e não houve outra troca
    * automática nos últimos `AUTO_APPLY_GUARD_MS` (uma troca que não pega nunca vira laço de recarga). Fora disso o aviso de
    * versão nova segue à vista para o toque. O resto é o caminho do toque (`proceed`): o worker assume a página, os caches de
    * execução saem e a página recarrega uma vez.
    */
-  private async applyWhenIdle(): Promise<void> {
+  private async applyWhenIdle(byTimer = false): Promise<void> {
     const win = this.win;
     const registration = this.registration;
     if (!win || !registration || !this.autoApply || this.autoApplying) return;
+    if (byTimer && !this.screenIdle(win)) return;
     if (!this.canApplyAutomatically(win, registration)) return;
     this.autoApplying = true;
     try {
@@ -489,6 +510,13 @@ export class PwaUpdateService {
     } finally {
       this.autoApplying = false;
     }
+  }
+
+  /** A aba está fora de vista, ou à vista sem toque, tecla nem rolagem há pelo menos `AUTO_APPLY_IDLE_WAIT_MS`. */
+  private screenIdle(win: Window): boolean {
+    if (win.document.visibilityState !== 'visible') return true;
+    const at = this.lastUseAt;
+    return at === null || Date.now() - at >= this.idleWaitMs;
   }
 
   /** A tela inicial é a raiz do app (a query e o fragmento não contam). */
@@ -842,7 +870,7 @@ export class PwaUpdateService {
     // O worker novo troca já, se o momento é seguro (o mais rápido possível, com a aba à vista ou não); senão a conferência
     // se repete a cada `AUTO_APPLY_RETRY_MS` enquanto ele espera. Pela regra antiga, só a aba em segundo plano troca na hora.
     if (this.onArrival || this.win?.document.visibilityState === 'hidden')
-      void this.applyWhenIdle();
+      void this.applyWhenIdle(true);
     this.scheduleAutoApply();
   }
 
@@ -856,7 +884,7 @@ export class PwaUpdateService {
       // (só o toque tenta de novo); sem aviso segue conferindo, e a janela de guarda espaça as tentativas.
       if (!waiting || this.leaving || this.reloading) return;
       if (this.updateError() && this.showNotice) return;
-      void this.applyWhenIdle().finally(() => this.scheduleAutoApply());
+      void this.applyWhenIdle(true).finally(() => this.scheduleAutoApply());
     }, AUTO_APPLY_RETRY_MS);
   }
 
