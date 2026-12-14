@@ -631,7 +631,13 @@ function Undo-Install($PreviousBinary, [string[]]$Saved) {
         try { Uninstall-Presence } catch { Write-Log ('limpeza da instalacao parcial falhou: ' + $_.Exception.Message) }
         return
     }
-    if ((Restore-Installation $Saved) -and -not $script:RecoveryIncomplete) { Clear-PendingMarker }
+    $restored = [bool](Restore-Installation $Saved) -and -not $script:RecoveryIncomplete
+    if (-not $restored) {
+        # Com a copia anterior incompleta, subir o servico anterior o poria no ar sobre arquivos parciais.
+        Write-Log 'instalacao anterior nao voltou por inteiro; servico anterior nao iniciado'
+        return
+    }
+    Clear-PendingMarker
     try {
         Set-ServiceBinary $PreviousBinary
         Start-PreviousService

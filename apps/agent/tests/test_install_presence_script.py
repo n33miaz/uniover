@@ -417,7 +417,8 @@ def test_a_restore_that_cannot_finish_keeps_the_marker_and_the_working_copy(
     # An open handle keeps the partial folder from being removed, so the restore of app fails.
     with (layout.program / "app" / "partial.txt").open("r"):
         run = run_harness(layout, HARNESS)
-    assert run.result.startswith("failed:")
+    assert run.result == "failed: nao consegui devolver a instalacao anterior interrompida"
+    assert "start-previous" not in run.calls
     assert (layout.program / "install.pending").exists()
     assert read(layout.program / "app.previous" / "marker.txt") == "old"
 
