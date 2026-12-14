@@ -1,6 +1,9 @@
 /* Paleta p2 (verde-sálvia). Claro por padrão; escuro quando o sistema pede. */
 :root {
   color-scheme: light;
+  /* Sem `auto`: caixas de marcar, rádios, controles deslizantes e barras de progresso usariam o azul padrão do
+     navegador (regra F28 do DESIGN.md). Vale para tudo por herança e acompanha o `--a-accent` de cada tema. */
+  accent-color: var(--a-accent);
   --a-bg: #f2f5f1;
   --a-surface: #ffffff;
   --a-elev: #e5ebe4;
@@ -250,6 +253,27 @@ body * {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* O texto selecionado (campos e onde a seleção ficar ligada) usa o tom da marca; sem isto o navegador pinta de azul. */
+::selection {
+  background: color-mix(in srgb, var(--a-accent) 30%, transparent);
+}
+
+/* O Chrome (sobretudo no Android) pinta de azul o campo preenchido automaticamente; a superfície da marca cobre a
+   cor de dentro e o texto segue a tinta do tema. */
+input:-webkit-autofill,
+textarea:-webkit-autofill {
+  box-shadow: 0 0 0 100rem var(--a-surface-2) inset;
+  -webkit-text-fill-color: var(--a-ink);
+  caret-color: var(--a-ink);
+}
+
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill:focus {
+  box-shadow:
+    0 0 0 100rem var(--a-surface-2) inset,
+    var(--a-ring);
 }
 
 /* Arrastar uma imagem ou um link abriria o "fantasma" de arrasto do navegador por cima da interface. */
