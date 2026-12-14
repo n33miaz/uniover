@@ -82,7 +82,14 @@ public class RefreshTokenTests
         var recovered = NewToken();
         recovered.MarkRotated(Now, Guid.NewGuid());
         recovered.MarkRecovered(Now.AddSeconds(5));
-        recovered.Eligibility(Now.AddSeconds(6), window).Should().Be(RecoveryEligibility.AlreadyRecovered, "uma recuperação por token girado");
+        recovered.Eligibility(Now.AddSeconds(6), window).Should().Be(RecoveryEligibility.RecoveredBefore, "o apresentado encadeia com prova nova");
+        recovered.ConsumedByRecovery.Should().BeFalse();
+
+        var consumed = NewToken();
+        consumed.MarkRotated(Now, Guid.NewGuid());
+        consumed.MarkRecovered(Now);
+        consumed.ConsumedByRecovery.Should().BeTrue();
+        consumed.Eligibility(Now.AddSeconds(6), window).Should().Be(RecoveryEligibility.AlreadyRecovered, "o sucessor consumido nunca chegou ao aparelho");
     }
 
     [Fact]

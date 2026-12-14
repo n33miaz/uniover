@@ -42,6 +42,12 @@ public sealed class IdentityModuleOptions
     /// <summary>Validade (padrão 2 min) do desafio que o servidor emite para a prova de recuperação.</summary>
     public int RefreshChallengeSeconds { get; set; } = 120;
 
+    /// <summary>
+    /// Recuperações seguidas (padrão 5, cada uma com desafio e prova novos) quando a resposta da anterior também se perdeu. 0 volta
+    /// à regra de uma recuperação só, em que duas respostas perdidas seguidas derrubam a sessão.
+    /// </summary>
+    public int RefreshRecoveryChainLimit { get; set; } = RefreshPolicy.DefaultRecoveryChainLimit;
+
     public int LockoutThreshold { get; set; } = 5;
 
     public int LockoutBaseSeconds { get; set; } = 60;
@@ -98,7 +104,7 @@ public sealed class IdentityModuleOptions
 
     public RefreshPolicy Refresh => new(
         TimeSpan.FromDays(RefreshSlidingDays), TimeSpan.FromDays(RefreshAbsoluteDays), TimeSpan.FromSeconds(ReuseGraceSeconds),
-        TimeSpan.FromSeconds(RefreshRecoverySeconds), TimeSpan.FromSeconds(RefreshChallengeSeconds));
+        TimeSpan.FromSeconds(RefreshRecoverySeconds), TimeSpan.FromSeconds(RefreshChallengeSeconds), RefreshRecoveryChainLimit);
 
     /// <summary>Valores que quebrariam a regra (zero ou negativo); o módulo prefere cair na partida a se comportar mal.</summary>
     internal static bool IsValid(IdentityModuleOptions o) =>
@@ -109,6 +115,7 @@ public sealed class IdentityModuleOptions
         && o.RefreshRecoverySeconds >= 0
         && o.RefreshRecoverySeconds <= (long)o.RefreshSlidingDays * 86_400
         && o.RefreshChallengeSeconds is >= 10 and <= 600
+        && o.RefreshRecoveryChainLimit is >= 0 and <= 20
         && o.LockoutThreshold >= 1
         && o.LockoutBaseSeconds >= 1
         && o.LockoutMaxMinutes >= 1

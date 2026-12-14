@@ -16,7 +16,7 @@ internal static class RecoveryDenials
     /// <summary>Girado há mais tempo que a janela de recuperação (ou a recuperação está desligada).</summary>
     public const string Window = "window";
 
-    /// <summary>Este token (ou o sucessor que a recuperação consumiu) já participou de uma recuperação: sem cadeia.</summary>
+    /// <summary>O sucessor que uma recuperação consumiu foi reapresentado, ou a cadeia de recuperações passou do teto.</summary>
     public const string Chained = "chained";
 
     /// <summary>Reapresentado sem desafio e prova.</summary>
@@ -48,8 +48,10 @@ internal sealed record RecoveryCandidate(RefreshToken? Successor, RefreshDeviceK
 internal sealed class RefreshRecoveryService(IdentityDbContext db, LoginAuditWriter audit, UserAccessNotifier? access = null)
 {
     /// <summary>
-    /// Um token que já girou pode ser recuperado se, nesta ordem: foi girado há pouco, nunca participou de uma
-    /// recuperação, a família tem chave do aparelho e o sucessor continua sem uso (ninguém andou com a sessão).
+    /// Um token que já girou pode ser recuperado se, nesta ordem: foi girado há pouco, não é um sucessor que uma recuperação
+    /// consumiu, a família tem chave do aparelho e o sucessor continua sem uso (ninguém andou com a sessão). Se o aparelho já o
+    /// apresentou numa recuperação cuja resposta se perdeu, o sucessor é o fim da cadeia de recuperações (no máximo
+    /// <see cref="RefreshPolicy.RecoveryChainLimit"/> elos).
     /// </summary>
     public async Task<RecoveryCandidate> CheckAsync(
         RefreshToken token, DateTimeOffset now, RefreshPolicy policy, CancellationToken cancellationToken)
@@ -78,6 +80,21 @@ internal sealed class RefreshRecoveryService(IdentityDbContext db, LoginAuditWri
 
         var successorId = token.ReplacedById;
         var successor = await db.RefreshTokens.SingleOrDefaultAsync(t => t.Id == successorId, cancellationToken);
+
+        // A resposta da recuperação anterior também se perdeu: o aparelho ainda guarda o token que apresentou nela. Cada elo depois
+        // dele só foi consumido por recuperações (ninguém o usou num refresh comum), então segue até o sucessor ainda sem uso.
+        var links = 0;
+        while (successor is { RevokedAt: null, ConsumedByRecovery: true, ReplacedById: { } nextId }
+            && successor.FamilyId == familyId)
+        {
+            if (++links > policy.RecoveryChainLimit)
+            {
+                return new RecoveryCandidate(null, key, RecoveryDenials.Chained);
+            }
+
+            successor = await db.RefreshTokens.SingleOrDefaultAsync(t => t.Id == nextId, cancellationToken);
+        }
+
         if (successor is null
             || successor.FamilyId != familyId
             || successor.UsedAt is not null
