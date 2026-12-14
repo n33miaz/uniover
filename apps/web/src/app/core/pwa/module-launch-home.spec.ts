@@ -150,6 +150,41 @@ describe('ModuleLaunchHome', () => {
     expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBe('pc');
   });
 
+  it('does not take a launch address outside the module start path as a module app', () => {
+    vi.spyOn(window, 'location', 'get').mockReturnValue(
+      new URL('http://localhost/?uniover_app=tv') as unknown as Location,
+    );
+    let consumer: ((params: { targetURL?: string }) => void) | undefined;
+    Object.defineProperty(window, 'launchQueue', {
+      value: { setConsumer: (fn: typeof consumer) => (consumer = fn) },
+      configurable: true,
+    });
+    setup();
+    expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBeNull();
+    consumer?.({ targetURL: 'http://localhost/ajustes?uniover_app=tv' });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBeNull();
+    leaveAndReturn(5_000);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('also goes home when the page comes back from the back/forward cache without a visibility change', () => {
+    sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
+    setup();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    visibility = 'hidden';
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.setSystemTime(Date.now() + 5_000);
+    visibility = 'visible';
+    const restored = new Event('pageshow');
+    Object.defineProperty(restored, 'persisted', { value: true });
+    window.dispatchEvent(restored);
+    expect(navigate).toHaveBeenCalledWith('/tv');
+    // A volta já contou: o `visibilitychange` que alguns navegadores mandam depois não navega de novo.
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
   it('goes to the module start screen when the browser hands over an icon launch (launch_handler)', () => {
     let consumer: ((params: { targetURL?: string }) => void) | undefined;
     Object.defineProperty(window, 'launchQueue', {
@@ -186,7 +221,14 @@ describe('ModuleLaunchHome', () => {
     expect(navigate).toHaveBeenCalledWith('/treino');
   });
 
-  it.each(['/entrar', '/redefinir-senha', '/convite', '/compras/convite', '/ajustes/seguranca'])(
+  it.each([
+    '/entrar',
+    '/recuperar-senha',
+    '/redefinir-senha',
+    '/convite',
+    '/compras/convite',
+    '/ajustes/seguranca',
+  ])(
     'never leaves %s when the person returns to the app (one-time secrets live only in that screen)',
     (route) => {
       sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');

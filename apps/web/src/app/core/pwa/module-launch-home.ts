@@ -17,6 +17,7 @@ export const MODULE_HOME_ON_RETURN = new InjectionToken<boolean>('MODULE_HOME_ON
  * No celular o toque no ícone de um app já aberto só traz a janela de volta (sem dizer à página que foi o ícone): a volta
  * conta quando a janela ficou fora de vista pelo menos este tempo (uma ausência longa, como uma abertura nova). Uma troca
  * curta de app (copiar um código do autenticador, um texto das notas, uma senha do gerenciador) volta para a mesma tela.
+ * Por isso o padrão é de 5 min e não de 1 s: com 1 s, cada uma dessas trocas curtas levaria a pessoa para fora da tela.
  */
 export const MODULE_HOME_AFTER_HIDDEN_MS = new InjectionToken<number>(
   'MODULE_HOME_AFTER_HIDDEN_MS',
@@ -39,6 +40,7 @@ export const MODULE_FILE_PICK_WINDOW_MS = new InjectionToken<number>('MODULE_FIL
  */
 export const MODULE_HOME_EXEMPT_ROUTES: readonly string[] = [
   '/entrar',
+  '/recuperar-senha',
   '/redefinir-senha',
   '/convite',
   '/compras/convite',
@@ -57,11 +59,18 @@ interface LaunchQueue {
   setConsumer(consumer: (params: LaunchParams) => void): void;
 }
 
+/**
+ * O módulo de uma abertura pelo ícone: o parâmetro do `start_url` e o caminho dele (`/tv/`) precisam bater. Um endereço com o
+ * parâmetro fora da tela inicial do módulo (`/?uniover_app=tv`, um link copiado) não é o ícone do módulo.
+ */
 function moduleOf(url: string | undefined | null, base: string): ScopedModuleSlug | null {
   if (!url) return null;
   try {
-    const launched = new URL(url, base).searchParams.get(MODULE_LAUNCH_PARAM);
-    return SCOPED_MODULE_SLUGS.find((slug) => slug === launched) ?? null;
+    const parsed = new URL(url, base);
+    const launched = parsed.searchParams.get(MODULE_LAUNCH_PARAM);
+    const slug = SCOPED_MODULE_SLUGS.find((candidate) => candidate === launched);
+    if (!slug) return null;
+    return parsed.pathname === `/${slug}/` || parsed.pathname === `/${slug}` ? slug : null;
   } catch {
     return null;
   }
@@ -112,6 +121,18 @@ export class ModuleLaunchHome {
     });
 
     const doc = win.document;
+    // A volta conta uma vez, venha ela pelo `visibilitychange` ou pelo `pageshow` de uma página restaurada do cache de
+    // voltar/avançar (há navegadores que restauram sem mudar a visibilidade).
+    const returned = () => {
+      const since = this.hiddenAt;
+      const picking = this.pickingFile;
+      this.hiddenAt = null;
+      this.pickingFile = false;
+      if (since === null || picking || Date.now() - since < this.afterHiddenMs) return;
+      if (!this.standalone(win) || this.unsaved.hasUnsaved()) return;
+      const slug = this.launchedModule(win);
+      if (slug) this.goHome(slug);
+    };
     const onVisibility = () => {
       if (doc.visibilityState === 'hidden') {
         const now = Date.now();
@@ -122,23 +143,21 @@ export class ModuleLaunchHome {
         this.pickingFile = clickAt !== null && now - clickAt <= this.filePickWindowMs;
         return;
       }
-      const since = this.hiddenAt;
-      const picking = this.pickingFile;
-      this.hiddenAt = null;
-      this.pickingFile = false;
-      if (since === null || picking || Date.now() - since < this.afterHiddenMs) return;
-      if (!this.standalone(win) || this.unsaved.hasUnsaved()) return;
-      const slug = this.launchedModule(win);
-      if (slug) this.goHome(slug);
+      returned();
+    };
+    const onPageShow = (event: Event) => {
+      if ((event as PageTransitionEvent).persisted && doc.visibilityState !== 'hidden') returned();
     };
     const onClick = (event: Event) => {
       const target = event.target as Element | null;
       if (target?.closest?.('input[type="file"]')) this.fileClickAt = Date.now();
     };
     doc.addEventListener('visibilitychange', onVisibility);
+    win.addEventListener('pageshow', onPageShow);
     win.addEventListener('click', onClick, true);
     this.destroyRef.onDestroy(() => {
       doc.removeEventListener('visibilitychange', onVisibility);
+      win.removeEventListener('pageshow', onPageShow);
       win.removeEventListener('click', onClick, true);
     });
   }
