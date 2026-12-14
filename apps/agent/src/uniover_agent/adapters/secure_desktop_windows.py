@@ -1,13 +1,17 @@
-r"""Win32 da ponte do desktop seguro (#1036), por `ctypes`: o lançamento do ajudante e o pipe.
+r"""Win32 da ponte do desktop seguro (ADR 0036), por `ctypes`: o serviço, o ajudante e o cliente.
 
 O serviço (LocalSystem) lança o ajudante na sessão do console com uma cópia do próprio token, só com
 a sessão trocada e sem privilégios além de `HELPER_PRIVILEGES`, no desktop `winsta0\winlogon`, sem
 janela, com ambiente mínimo e preso a um job que o mata quando o serviço cai (sem saída do job).
 
+No ajudante, uma thread dedicada (`DesktopWorker`) segue o desktop de entrada (`OpenInputDesktop` +
+`SetThreadDesktop`) e ali envia a entrada e captura a tela.
+
 O pipe `\\.\pipe\UniOverDesktop-<sessão>` nasce com dono SYSTEM, DACL só com SYSTEM e o usuário da
 sessão, a flag de primeira instância e a recusa de clientes remotos. Depois de conectar, o ajudante
 lê pelo Windows quem está do outro lado (`client_facts`) e decide antes de ler qualquer byte
-(`core.pc.secure_desktop.admit_peer`). O módulo importa fora do Windows (as partes puras).
+(`core.pc.secure_desktop.admit_peer`). O cliente (`open_client`) confere que o pipe é do SYSTEM e da
+sua sessão antes de escrever. O módulo importa fora do Windows (as partes puras).
 """
 
 import contextlib
@@ -15,17 +19,42 @@ import ctypes
 import logging
 import os
 import re
+import secrets
 import sys
-from collections.abc import Mapping, Sequence
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import Future
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
+from queue import Queue
 from typing import Any, Final
 
-from uniover_agent.core.pc.secure_desktop import NO_SESSION, PeerFacts
+from uniover_agent.core.pc.secure_desktop import (
+    NO_SESSION,
+    SECRET_BYTES,
+    USER_DESKTOP,
+    CaptureRequest,
+    DesktopTracker,
+    InputEvent,
+    PeerFacts,
+    UserDesktopError,
+)
 
 _log = logging.getLogger(__name__)
 
+SERVICE_NAME: Final = "UniOverDesktop"
+SYSTEM_SID: Final = "S-1-5-18"
+LOG_DIR: Final = "logs"
+SERVICE_LOG: Final = "desktop.log"
+HELPER_LOG: Final = "desktop-helper.log"
+# Conexões que o ajudante atende ao mesmo tempo (o agente usa uma para a entrada e uma para a tela).
+PIPE_INSTANCES: Final = 4
+# GENERIC_READ | FILE_WRITE_DATA: o cliente não cria outra instância nem troca a ACL.
+PIPE_CLIENT_ACCESS: Final = 0x80000000 | 0x2
+# SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION: quem estiver do outro lado do pipe só identifica
+# o cliente, nunca age como ele (um impostor que criou o nome antes não ganha o token do usuário).
+PIPE_CLIENT_FLAGS: Final = 0x00100000 | 0x00010000
 PIPE_PREFIX: Final = r"\\.\pipe\UniOverDesktop-"
 # Direitos do usuário no pipe: ler, escrever dados, ler atributos e a ACL, esperar. Sem
 # `FILE_APPEND_DATA` (= criar outra instância do pipe) nem trocar atributos, dono ou ACL.
@@ -38,6 +67,22 @@ FIRST_PIPE_INSTANCE: Final = 0x00080000
 PIPE_REJECT_REMOTE_CLIENTS: Final = 0x8
 # S-1-<autoridade>-<subautoridades>, só dígitos ASCII: nada que feche ou abra uma ACE no SDDL.
 _SID: Final = re.compile(r"S-1-[0-9]{1,13}(?:-[0-9]{1,10}){1,15}")
+
+
+def data_dir() -> Path:
+    root = os.environ.get("ProgramData") or r"C:\ProgramData"
+    return Path(root) / "UniOver" / "desktop"
+
+
+def secret_path(session: int, folder: Path | None = None) -> Path:
+    return (folder or data_dir()) / f"session-{int(session)}.key"
+
+
+def secret_sddl(user_sid: str) -> str:
+    """O arquivo do segredo: SYSTEM grava, só o usuário da sessão lê."""
+    if _SID.fullmatch(user_sid) is None:
+        raise ValueError("SID inválido")
+    return f"O:SYG:SYD:P(A;;FA;;;SY)(A;;FR;;;{user_sid})"
 
 
 def pipe_name(session: int) -> str:
@@ -102,7 +147,95 @@ def helper_environment(source: Mapping[str, str], keep: Sequence[str] = HELPER_E
     return "".join(f"{k}={v}\0" for k, v in pairs) + "\0"
 
 
+# --- ajudante: a thread do desktop de entrada --------------------------------------------------
+
+
+def to_raw(event: InputEvent) -> Any:
+    from uniover_agent.adapters.pc_inputs import RawInput  # noqa: PLC0415
+
+    return RawInput(event.kind, event.flags, event.dx, event.dy, event.data, event.vk, event.scan)
+
+
+class DesktopWorker:
+    """Tudo o que toca o desktop roda numa thread só, sem janelas, presa ao desktop de entrada."""
+
+    def __init__(
+        self,
+        tracker: DesktopTracker,
+        send: Callable[[Sequence[InputEvent]], int],
+        grab: Callable[[CaptureRequest], tuple[int, int, bytes]],
+    ) -> None:
+        self._tracker = tracker
+        self._send = send
+        self._grab = grab
+        self._jobs: Queue[tuple[Callable[[], Any], Future[Any]] | None] = Queue()
+        self._thread = threading.Thread(target=self._run, name="desktop-input", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        while (job := self._jobs.get()) is not None:
+            work, future = job
+            try:
+                future.set_result(work())
+            except BaseException as exc:
+                future.set_exception(exc)
+        self._tracker.release()
+
+    def _call(self, work: Callable[[], Any]) -> Any:
+        future: Future[Any] = Future()
+        self._jobs.put((work, future))
+        return future.result(timeout=10)
+
+    def current(self) -> str | None:
+        return self._call(self._tracker.follow)  # type: ignore[no-any-return]
+
+    def _follow_secure(self) -> None:
+        # Conferido de novo na própria thread: o desktop pode ter mudado com o pedido na fila.
+        name = self._tracker.follow()
+        if name is None:
+            raise OSError("desktop de entrada inacessível")
+        if name.lower() == USER_DESKTOP:
+            raise UserDesktopError
+
+    def send(self, events: Sequence[InputEvent]) -> int:
+        def work() -> int:
+            self._follow_secure()
+            return self._send(events)
+
+        return self._call(work)  # type: ignore[no-any-return]
+
+    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+        def work() -> tuple[int, int, bytes]:
+            self._follow_secure()
+            return self._grab(request)
+
+        return self._call(work)  # type: ignore[no-any-return]
+
+    def close(self) -> None:
+        self._jobs.put(None)
+
+
+def send_events(events: Sequence[InputEvent]) -> int:
+    from uniover_agent.adapters.pc_windows import PartialSendError, _send_input  # noqa: PLC0415
+
+    try:
+        _send_input([to_raw(event) for event in events])
+    except PartialSendError as exc:
+        return exc.sent
+    return len(events)
+
+
+def grab_rgb(request: CaptureRequest) -> tuple[int, int, bytes]:
+    from PIL import ImageGrab  # noqa: PLC0415
+
+    bbox = (request.left, request.top, request.right, request.bottom)
+    with ImageGrab.grab(bbox=bbox, all_screens=True) as image:
+        rgb = image.convert("RGB")
+        return rgb.width, rgb.height, rgb.tobytes()
+
+
 if sys.platform == "win32":
+    _user32 = ctypes.WinDLL("user32", use_last_error=True)
     _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     _wtsapi32 = ctypes.WinDLL("wtsapi32", use_last_error=True)
@@ -222,6 +355,23 @@ if sys.platform == "win32":
             (wintypes.LPCWSTR, DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p),
             BOOL,
         ),
+        (_kernel32.GetCurrentProcessId, (), DWORD),
+        (_kernel32.CreateFileW, (_W, DWORD, DWORD, _V, DWORD, DWORD, HANDLE), HANDLE),
+        (_kernel32.WaitNamedPipeW, (_W, DWORD), BOOL),
+        (_kernel32.GetNamedPipeServerSessionId, (HANDLE, ctypes.POINTER(DWORD)), BOOL),
+        (
+            _advapi32.GetSecurityInfo,
+            (HANDLE, ctypes.c_int, DWORD, ctypes.POINTER(_V), _V, _V, _V, ctypes.POINTER(_V)),
+            DWORD,
+        ),
+        (_user32.OpenInputDesktop, (DWORD, BOOL, DWORD), HANDLE),
+        (_user32.SetThreadDesktop, (HANDLE,), BOOL),
+        (_user32.CloseDesktop, (HANDLE,), BOOL),
+        (
+            _user32.GetUserObjectInformationW,
+            (HANDLE, ctypes.c_int, _V, DWORD, ctypes.POINTER(DWORD)),
+            BOOL,
+        ),
     ]
     for _fn, _args, _res in _sigs:
         _fn.argtypes, _fn.restype = _args, _res
@@ -244,6 +394,15 @@ if sys.platform == "win32":
     _RESUME_FAILED: Final = 0xFFFFFFFF
     _WAIT_OBJECT_0: Final = 0
     _WAIT_TIMEOUT: Final = 0x102
+    _GENERIC_ALL: Final = 0x10000000
+    _GENERIC_WRITE: Final = 0x40000000
+    _UOI_NAME: Final = 2
+    _ERROR_PIPE_BUSY: Final = 231
+    _OPEN_EXISTING: Final = 3
+    _CREATE_NEW: Final = 1
+    _FILE_ATTRIBUTE_NORMAL: Final = 0x80
+    _SE_KERNEL_OBJECT: Final = 6
+    _OWNER_INFO: Final = 0x1
 
     def _check(ok: object, what: str) -> None:
         if not ok:
@@ -424,6 +583,25 @@ if sys.platform == "win32":
         if left - kept:
             raise OSError(0, f"{len(left - kept)} privilégio(s) ainda no token")
 
+    class _OnePrivilege(ctypes.Structure):
+        _fields_ = (("PrivilegeCount", DWORD), ("Privilege", _LuidAttributes))
+
+    def enable_privileges(names: Sequence[str]) -> None:
+        """No serviço: liga o que o lançamento usa (trocar a sessão do token, criar o processo).
+        O que o token não tem fica de fora; a falha aparece depois, no lançamento."""
+        token = HANDLE()
+        rights = _TOKEN_ADJUST_PRIVILEGES | _TOKEN_QUERY
+        own = _kernel32.GetCurrentProcess()
+        _check(_advapi32.OpenProcessToken(own, rights, ctypes.byref(token)), "OpenProcessToken")
+        try:
+            for name in names:
+                entry = _OnePrivilege(1, _LuidAttributes(_Luid(), _SE_PRIVILEGE_ENABLED))
+                if not _advapi32.LookupPrivilegeValueW(None, name, ctypes.byref(entry.Privilege)):
+                    continue
+                _advapi32.AdjustTokenPrivileges(token, False, ctypes.byref(entry), 0, None, None)
+        finally:
+            _kernel32.CloseHandle(token)
+
     def drop_privileges(keep: Sequence[str] = HELPER_PRIVILEGES) -> None:
         """No ajudante, a segunda linha: o próprio token fica só com `keep`."""
         token = HANDLE()
@@ -539,3 +717,104 @@ if sys.platform == "win32":
             for handle in (thread, process, job, primary):
                 if handle:
                     _kernel32.CloseHandle(handle)
+
+    # --- ajudante: desktop e segredo -----------------------------------------------------------
+
+    def own_session() -> int:
+        session = DWORD(0)
+        _check(
+            _kernel32.ProcessIdToSessionId(_kernel32.GetCurrentProcessId(), ctypes.byref(session)),
+            "ProcessIdToSessionId",
+        )
+        return int(session.value)
+
+    class Win32DesktopApi:
+        def open_input(self) -> int | None:
+            handle = _user32.OpenInputDesktop(0, False, _GENERIC_ALL)
+            return int(handle) if handle else None
+
+        def name(self, handle: int) -> str | None:
+            needed = DWORD(0)
+            buffer = ctypes.create_unicode_buffer(256)
+            ok = _user32.GetUserObjectInformationW(
+                handle, _UOI_NAME, buffer, ctypes.sizeof(buffer), ctypes.byref(needed)
+            )
+            return buffer.value if ok else None
+
+        def set_thread(self, handle: int) -> bool:
+            return bool(_user32.SetThreadDesktop(handle))
+
+        def close(self, handle: int) -> None:
+            _user32.CloseDesktop(handle)
+
+    def write_secret(session: int, user_sid: str, folder: Path | None = None) -> bytes:
+        """Um segredo novo por início do ajudante: SYSTEM grava, só o usuário da sessão lê."""
+        path = secret_path(session, folder)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(FileNotFoundError):
+            path.unlink()
+        value = secrets.token_bytes(SECRET_BYTES)
+        with _security_attributes(secret_sddl(user_sid)) as attributes:
+            handle = _kernel32.CreateFileW(
+                str(path), _GENERIC_WRITE, 0, ctypes.byref(attributes), _CREATE_NEW,
+                _FILE_ATTRIBUTE_NORMAL, None,
+            )  # fmt: skip
+        if handle == INVALID_HANDLE or not handle:
+            _check(False, "CreateFile(segredo)")
+        try:
+            written = DWORD(0)
+            data = value.hex().encode("ascii")
+            _check(
+                _kernel32.WriteFile(handle, data, len(data), ctypes.byref(written), None),
+                "WriteFile(segredo)",
+            )
+        finally:
+            _kernel32.CloseHandle(handle)
+        return value
+
+    # --- cliente (agente do usuário) -----------------------------------------------------------
+
+    def _open_pipe(name: str) -> Any:
+        return _kernel32.CreateFileW(
+            name, PIPE_CLIENT_ACCESS, 0, None, _OPEN_EXISTING, PIPE_CLIENT_FLAGS, None
+        )
+
+    def open_client(session: int, timeout_ms: int) -> PipeChannel:
+        """Abre o pipe do ajudante e confere que é do SYSTEM e da mesma sessão (anti-impostor)
+        antes de escrever qualquer byte; a conferência usa o próprio handle aberto."""
+        name = pipe_name(session)
+        handle = _open_pipe(name)
+        if handle == INVALID_HANDLE and ctypes.get_last_error() == _ERROR_PIPE_BUSY:
+            _kernel32.WaitNamedPipeW(name, timeout_ms)
+            handle = _open_pipe(name)
+        if handle == INVALID_HANDLE or not handle:
+            _check(False, "abrir o pipe do ajudante")
+        channel = PipeChannel(int(handle))
+        try:
+            owner = ctypes.c_void_p()
+            descriptor = ctypes.c_void_p()
+            status = _advapi32.GetSecurityInfo(
+                handle, _SE_KERNEL_OBJECT, _OWNER_INFO, ctypes.byref(owner), None, None, None,
+                ctypes.byref(descriptor),
+            )  # fmt: skip
+            if status:
+                raise OSError(status, "GetSecurityInfo(pipe)")
+            try:
+                owner_sid = _sid_text(owner.value)
+            finally:
+                _kernel32.LocalFree(descriptor)
+            server_session = DWORD(NO_SESSION)
+            _kernel32.GetNamedPipeServerSessionId(handle, ctypes.byref(server_session))
+            if owner_sid != SYSTEM_SID or server_session.value != session:
+                raise PermissionError("pipe do ajudante não é do SYSTEM desta sessão")
+        except BaseException:
+            channel.close()
+            raise
+        return channel
+
+    def read_secret(session: int, folder: Path | None = None) -> bytes:
+        text = secret_path(session, folder).read_text(encoding="ascii").strip()
+        value = bytes.fromhex(text)
+        if len(value) != SECRET_BYTES:
+            raise ValueError("segredo fora do tamanho")
+        return value
