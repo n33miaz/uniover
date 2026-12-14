@@ -211,6 +211,27 @@ def test_a_huge_integer_stamp_is_dropped_without_raising(tmp_path: Path) -> None
     assert PowerIdFile(tmp_path).load() == {good: START}
 
 
+def test_save_drops_non_finite_stamps_and_writes_strict_json(tmp_path: Path) -> None:
+    good = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f"
+    ids: dict[str, float] = {
+        good: START,
+        "nan": float("nan"),
+        "inf": float("inf"),
+        "minus-inf": float("-inf"),
+        "huge": 10**400,
+    }
+
+    assert PowerIdFile(tmp_path).save(ids) is True
+
+    text = (tmp_path / POWER_IDS_FILE).read_text(encoding="utf-8")
+    assert json.loads(text, parse_constant=_reject_constant) == {"ids": {good: START}}
+    assert PowerIdFile(tmp_path).load() == {good: START}
+
+
+def _reject_constant(name: str) -> None:
+    raise AssertionError(f"non-standard JSON constant written: {name}")
+
+
 def test_a_deeply_nested_file_is_empty_with_a_warning(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
