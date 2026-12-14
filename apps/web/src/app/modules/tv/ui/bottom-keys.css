@@ -11,8 +11,7 @@ button {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-button:disabled,
-.round.off {
+button:is(:disabled, .off) {
   opacity: 0.4;
   cursor: default;
 }
@@ -193,10 +192,6 @@ button:disabled,
   opacity: 1;
   transform: none;
 }
-.aux.off {
-  opacity: 0.4;
-  cursor: default;
-}
 /* Mudo ativo: o alto-falante cortado sobre o acento cheio. */
 .aux.active {
   background: var(--a-accent);
@@ -291,18 +286,17 @@ button:disabled,
   right: 0;
   opacity: 0;
   pointer-events: none;
+  transform: scaleY(0);
 }
 .hl.more {
   top: 0;
   bottom: 50%;
-  transform: scaleY(0);
   transform-origin: 50% 100%;
   background: linear-gradient(to top, var(--hl));
 }
 .hl.less {
   top: 50%;
   bottom: 0;
-  transform: scaleY(0);
   transform-origin: 50% 0;
   background: linear-gradient(to bottom, var(--hl));
 }
@@ -336,17 +330,30 @@ button:disabled,
  * alinham com a primeira e a última fileira. Cada botão nunca fica abaixo do alvo de toque.
  */
 /*
- * O ícone fica no centro exato do botão. Como texto, ele sentava na linha de base e sobrava o espaço da descida da
- * letra embaixo: os dois ícones subiam uns 4 px, e o de cima ficava colado na ponta da pílula enquanto o de baixo
- * ficava longe dela.
+ * O ícone fica no centro exato do botão (como texto, ele sentava na linha de base e subia uns 4 px). Em pé, os quatro
+ * vãos da pílula ficam iguais (borda e ícone de cima, ícone e texto, texto e ícone de baixo, ícone e borda) sem mudar a
+ * altura dela, que segue a dos redondos: cada ícone ocupa só o desenho (`TvIcon.crop`), o nível abraça o texto e os
+ * dois botões dividem o que sobra por igual. O botão avança `--reach` por baixo do nível (sem desenho ali, o nível
+ * deixa o toque passar): o alvo nunca fica abaixo de 44 px. Deitada, ver "Pílulas em fileira".
  */
 .pill-btn {
   display: grid;
   place-items: center;
-  flex: 1 1 0;
-  min-height: var(--tap);
+  flex: 1 1 auto;
+  min-height: 0;
   border: 0;
   background: transparent;
+}
+[data-pills='sides'] .pill {
+  min-height: calc(var(--tap) * 2 + 44px * var(--key-scale) + 2px);
+}
+[data-pills='sides'] .pill-btn.more {
+  margin-bottom: calc(-1 * var(--reach, 8px));
+  padding-bottom: var(--reach, 8px);
+}
+[data-pills='sides'] .pill-btn.less {
+  margin-top: calc(-1 * var(--reach, 8px));
+  padding-top: var(--reach, 8px);
 }
 .round,
 .level {
@@ -355,7 +362,7 @@ button:disabled,
 }
 .level {
   flex: none;
-  min-height: calc(44px * var(--key-scale));
+  pointer-events: none;
   color: var(--a-ink2);
   font-size: 0.9rem;
   line-height: 1.1;
@@ -406,7 +413,7 @@ button:disabled,
   border-radius: 50%;
 }
 
-/* Botões extras sem ícone: o rótulo curto, ou um disco da cor da tecla (vermelha, verde, amarela, azul). */
+/* Botões extras sem ícone: o rótulo curto, ou um disco da cor da tecla (TV_SWATCH_COLORS). */
 .word {
   font-size: calc(0.66rem * var(--key-scale));
   font-weight: 700;
@@ -417,18 +424,6 @@ button:disabled,
   height: 0.75em;
   border-radius: 50%;
   background: var(--swatch);
-}
-.swatch[data-color='red'] {
-  --swatch: #d93a3a;
-}
-.swatch[data-color='green'] {
-  --swatch: #2e9d4b;
-}
-.swatch[data-color='yellow'] {
-  --swatch: #e6b422;
-}
-.swatch[data-color='blue'] {
-  --swatch: #2f6fdb;
 }
 
 /*
@@ -461,11 +456,11 @@ button:disabled,
 }
 /* Deitada, a pílula é mais baixa (48 px, nunca menos que o alvo de toque) e os botões dividem a largura com o nível. */
 .bottom[data-pills='row'] .pill-btn {
+  flex-basis: 0;
   min-height: max(var(--tap), calc(48px * var(--key-scale)));
 }
 .bottom[data-pills='row'] .level {
   flex: 1.2 1 0;
-  min-height: 0;
 }
 /* Deitada, o enchimento do volume anda da esquerda para a direita. */
 .bottom[data-pills='row'] .pill.volume::before {

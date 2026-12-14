@@ -46,24 +46,87 @@ async function iconAnimation(page: Page, label: string): Promise<string> {
   });
 }
 
-test('os ícones das pontas das pílulas ficam à mesma distância da borda em cima e embaixo', async ({
+test('as pílulas têm quatro vãos iguais (borda, ícone, texto, ícone, borda) e a altura dos redondos', async ({
   page,
 }) => {
+  // O número novo entra deslizando 6 px (`level-in`): medido no meio da entrada, o vão de baixo dele sairia menor.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await openTv(page);
-  const gaps = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('app-tv-bottom-keys .pill')].map((pill) => {
+  await emitSse(page, 'tv.state', { ...tv.state, volume: 23 });
+  await expect(page.locator('app-tv-bottom-keys .level strong')).toHaveText('23');
+  const pills = await page.evaluate(() => {
+    const grid = document.querySelector('app-tv-bottom-keys .round-grid')!.getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>('app-tv-bottom-keys .pill')].map((pill) => {
       const box = pill.getBoundingClientRect();
-      const icons = [...pill.querySelectorAll('.pill-btn svg')].map((svg) =>
-        svg.getBoundingClientRect(),
+      // O desenho (sem o traço), não o quadro de 24 do ícone; o texto pelas caixas dele.
+      const [top, bottom] = [...pill.querySelectorAll('.pill-btn svg path')].map((path) =>
+        path.getBoundingClientRect(),
       );
+      const text = [...pill.querySelectorAll('.level > *')].map((el) => el.getBoundingClientRect());
+      const textTop = Math.min(...text.map((r) => r.top));
+      const textBottom = Math.max(...text.map((r) => r.bottom));
       return {
-        top: icons[0].top - box.top,
-        bottom: box.bottom - icons[icons.length - 1].bottom,
+        gaps: [
+          top.top - box.top - 1,
+          textTop - top.bottom,
+          bottom.top - textBottom,
+          box.bottom - 1 - bottom.bottom,
+        ],
+        heightDiff: Math.abs(box.height - grid.height),
+        buttons: [...pill.querySelectorAll('.pill-btn')].map(
+          (b) => b.getBoundingClientRect().height,
+        ),
       };
-    }),
-  );
-  expect(gaps).toHaveLength(2);
-  for (const { top, bottom } of gaps) expect(Math.abs(top - bottom)).toBeLessThan(0.5);
+    });
+  });
+  expect(pills).toHaveLength(2);
+  for (const { gaps, heightDiff, buttons } of pills) {
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(0.6);
+    expect(heightDiff).toBeLessThan(0.5);
+    for (const height of buttons) expect(height).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test('nenhuma tecla de baixo mostra o realce azul do navegador ao tocar, segurar ou focar', async ({
+  page,
+}) => {
+  // Um toque curto e um longo (600 ms) em cada uma das teclas: passa do prazo padrão numa máquina carregada.
+  test.setTimeout(90_000);
+  await openTv(page);
+  const keys = page.locator('app-tv-bottom-keys button:not(:disabled, .keyboard)');
+  const count = await keys.count();
+  expect(count).toBeGreaterThan(8);
+  const look = (index: number) =>
+    keys.nth(index).evaluate((el) => {
+      const style = getComputedStyle(el);
+      // O WebKit fora do iPhone não tem o realce de toque (nem a propriedade): ali não há o que conferir.
+      const tapSupported = CSS.supports('-webkit-tap-highlight-color', 'transparent');
+      return {
+        tap: tapSupported ? style.getPropertyValue('-webkit-tap-highlight-color') : 'transparent',
+        outline: style.outlineStyle,
+        ring: style.boxShadow,
+        visible: el.matches(':focus-visible'),
+      };
+    });
+  for (let index = 0; index < count; index++) {
+    const box = (await keys.nth(index).boundingBox())!;
+    // Toque curto e toque longo: sem realce do navegador, sem anel.
+    await keys.nth(index).click();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(600);
+    await page.mouse.up();
+    const pressed = await look(index);
+    expect(pressed.tap).toMatch(/^(rgba\(0, 0, 0, 0\)|transparent)$/);
+    expect(pressed.outline).toBe('none');
+    expect(pressed.visible).toBe(false);
+  }
+  // Foco pelo teclado: o anel é o do acento do app (sombra), nunca o contorno padrão.
+  await page.keyboard.press('Shift');
+  await keys.first().evaluate((el) => (el as HTMLElement).focus());
+  const focused = await look(0);
+  expect(focused.outline).toBe('none');
+  expect(focused.ring).not.toBe('none');
 });
 
 test('o + do volume tem a mesma animação do − e o voltar mexe só o ícone', async ({ page }) => {
@@ -71,10 +134,15 @@ test('o + do volume tem a mesma animação do − e o voltar mexe só o ícone',
   expect(await iconAnimation(page, 'Aumentar o volume')).toBe('fx-minus');
   expect(await iconAnimation(page, 'Diminuir o volume')).toBe('fx-minus');
   expect(await iconAnimation(page, 'Voltar')).toBe('tv-wiggle');
-  // O fundo da tecla não anda: só o ícone se mexe.
-  expect(await key(page, 'Voltar').evaluate((el) => getComputedStyle(el).animationName)).toBe(
-    'none',
-  );
+  // O fundo da tecla não anda: só o ícone se mexe (lido com a tecla na classe fx, como durante o toque).
+  expect(
+    await key(page, 'Voltar').evaluate((el) => {
+      el.classList.add('fx');
+      const name = getComputedStyle(el).animationName;
+      el.classList.remove('fx');
+      return name;
+    }),
+  ).toBe('none');
 });
 
 test('início, engrenagem e mudo pintam o miolo do ícone por alguns instantes', async ({ page }) => {
@@ -89,17 +157,26 @@ test('início, engrenagem e mudo pintam o miolo do ícone por alguns instantes',
   await expect.poll(() => inner.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
 });
 
-test('o Teclado fica com o fundo destacado enquanto o painel dele está aberto', async ({ page }) => {
+test('o Teclado fica com o fundo destacado enquanto o painel dele está aberto', async ({
+  page,
+}) => {
+  await page.clock.install();
   await openTv(page);
   const keyboard = page.locator('app-tv-bottom-keys .aux.keyboard');
   await keyboard.click();
   await expect(page.getByRole('dialog', { name: 'Teclado' })).toBeVisible();
   await expect(keyboard).toHaveClass(/\bopen\b/);
   await expect(keyboard).toHaveAttribute('aria-expanded', 'true');
+  // Bem depois da luz do toque apagar, o fundo continua destacado porque o painel está aberto.
+  await page.clock.runFor(4000);
+  await expect(keyboard).not.toHaveClass(/\blit\b/);
   const lit = () => keyboard.evaluate((el) => getComputedStyle(el, '::after').opacity);
   await expect.poll(lit).toBe('1');
 
-  await page.getByRole('dialog', { name: 'Teclado' }).getByRole('button', { name: 'Fechar' }).click();
+  await page
+    .getByRole('dialog', { name: 'Teclado' })
+    .getByRole('button', { name: 'Fechar' })
+    .click();
   await expect(page.getByRole('dialog', { name: 'Teclado' })).toHaveCount(0);
   await expect(keyboard).not.toHaveClass(/\bopen\b/);
   await expect(keyboard).toHaveAttribute('aria-expanded', 'false');
