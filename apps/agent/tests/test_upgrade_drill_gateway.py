@@ -300,3 +300,17 @@ def test_if_the_double_cannot_be_installed_the_pc_control_is_turned_off(tmp_path
         "import os; print(os.environ.get('UNIOVER_PC_CONTROL'))", drill=True, extra_path=tmp_path
     )
     assert out == "false"
+
+
+def test_the_pc_input_double_accepts_what_the_real_class_accepts() -> None:
+    import inspect  # noqa: PLC0415
+
+    from uniover_agent.adapters.pc_windows import WindowsPcInput  # noqa: PLC0415
+
+    double = load("drill_sitecustomize_signature", SUPPORT / "sitecustomize.py").DrillPcInput
+    real = inspect.signature(WindowsPcInput.__init__).parameters
+    fake = inspect.signature(double.__init__).parameters
+    assert {n: p.kind for n, p in fake.items() if n != "self"} == {
+        n: p.kind for n, p in real.items() if n != "self"
+    }
+    double(send=None, elevated_at=None)
