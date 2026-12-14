@@ -39,6 +39,18 @@ gh() {
     repos/*/commits/*/check-runs*)
       echo '{"total_count":1,"check_runs":[{"id":99,"name":"ci-ok","status":"completed","conclusion":"success"}]}'
       ;;
+    # Tree reuse: FAKE_TREE is the tree of HEAD_SHA (empty = API error), FAKE_ARTIFACTS the artifact search (empty =
+    # API error), FAKE_RUN20 and FAKE_JOBS20 the run 20 that uploaded the artifact and its jobs.
+    repos/*/git/commits/*)
+      [ -n "${FAKE_TREE:-}" ] || return 1
+      printf '{"sha":"%s","tree":{"sha":"%s"}}\n' "${2##*/}" "$FAKE_TREE"
+      ;;
+    repos/*/actions/artifacts\?*)
+      [ -n "${FAKE_ARTIFACTS:-}" ] || return 1
+      printf '%s\n' "$FAKE_ARTIFACTS"
+      ;;
+    repos/*/actions/runs/20/jobs\?*) printf '%s\n' "${FAKE_JOBS20:-}" ;;
+    repos/*/actions/runs/20) printf '%s\n' "${FAKE_RUN20:-}" ;;
     *) echo "chamada inesperada: $*" >&2; return 1 ;;
   esac
 }
@@ -143,6 +155,58 @@ else
   echo "FAIL - TIMEOUT_MINUTES inválido falha (saída $status)"
   failures=$((failures + 1))
 fi
+
+# Tree reuse. Defaults describe a valid proof: a same-repo ci.yml pull request run (20) whose latest ci-ok is green
+# uploaded the artifact of the tree of HEAD_SHA. Each case changes one piece; `reuse <label> <expected> <states...>`.
+tree_sha=1111111111111111111111111111111111111111
+artifact() { printf '{"total_count":1,"artifacts":[{"id":7,"name":"ci-ok-tree-%s","expired":%s,"workflow_run":{"id":20,"repository_id":1,"head_repository_id":%s,"head_sha":"aaa"}}]}' "$tree_sha" "$1" "$2"; }
+pr_run() { printf '{"id":20,"event":"pull_request","path":"%s","repository":{"full_name":"owner/repo"},"head_repository":{"full_name":"%s"}}' "$1" "$2"; }
+reuse() {
+  local label="$1" expected="$2"
+  shift 2
+  total=$((total + 1))
+  printf '' > "$work/states"
+  for state in "$@"; do
+    printf '%s\n' "$state" >> "$work/states"
+  done
+  : > "$work/log"
+  status=0
+  FAKE_TREE="${R_TREE-$tree_sha}" FAKE_ARTIFACTS="${R_ARTIFACTS-$(artifact false 1)}" \
+    FAKE_RUN20="${R_RUN-$(pr_run .github/workflows/ci.yml owner/repo)}" FAKE_JOBS20="${R_JOBS-$success}" \
+    FAKE_LOG="$work/log" FAKE_STATES="$work/states" GH_REPO=owner/repo HEAD_SHA=abc123def456 GH_BRANCH=develop \
+    POLL_SECONDS=0 TIMEOUT_MINUTES=0 REUSE_TREE="${R_REUSE-on}" bash "$script" > "$work/stdout" 2>&1 || status=$?
+  if [ "$status" = "$expected" ]; then
+    echo "ok   - $label"
+  else
+    echo "FAIL - $label: esperado saída $expected, veio $status"
+    sed 's/^/       /' "$work/stdout"
+    failures=$((failures + 1))
+  fi
+}
+
+reuse 'reuse: same tree green in a same-repo ci.yml run releases before the push run ends' 0 "$pending"
+reuse 'reuse: also while the push run is in progress' 0 "$in_progress"
+total=$((total + 1))
+if grep -q "artifacts?name=ci-ok-tree-$tree_sha" "$work/log" && grep -q '::notice::' "$work/stdout"; then
+  echo "ok   - reuse: looks up the artifact of the tree of HEAD_SHA and says which run it reused"
+else
+  echo "FAIL - reuse: looks up the artifact of the tree of HEAD_SHA and says which run it reused"
+  sed 's/^/       /' "$work/log"
+  failures=$((failures + 1))
+fi
+reuse 'reuse: a push run that completed red wins over the green tree' 1 "$failure"
+R_REUSE=off reuse 'reuse: REUSE_TREE=off ignores the tested tree' 1 "$pending"
+R_ARTIFACTS='{"total_count":0,"artifacts":[]}' reuse 'reuse: no artifact for the tree keeps waiting' 1 "$pending"
+R_ARTIFACTS="$(artifact true 1)" reuse 'reuse: an expired artifact does not count' 1 "$pending"
+R_ARTIFACTS="$(artifact false 2)" reuse 'reuse: an artifact from a fork run does not count' 1 "$pending"
+R_RUN="$(pr_run .github/workflows/ci.yml someone/fork)" reuse 'reuse: a run whose head repository is a fork does not count' 1 "$pending"
+R_RUN="$(pr_run .github/workflows/other.yml owner/repo)" reuse 'reuse: an artifact from another workflow does not count' 1 "$pending"
+R_JOBS="$rerun_success" reuse 'reuse: the latest ci-ok attempt of that run decides (green after red)' 0 "$pending"
+R_JOBS='{"total_count":2,"jobs":[{"id":1,"name":"ci-ok","status":"completed","conclusion":"success"},{"id":2,"name":"ci-ok","status":"completed","conclusion":"failure"}]}' \
+  reuse 'reuse: a red latest ci-ok attempt of that run does not count' 1 "$pending"
+R_TREE='' reuse 'reuse: unreadable tree keeps waiting for the push run' 1 "$pending"
+R_ARTIFACTS='' reuse 'reuse: artifact search error keeps waiting' 1 "$pending"
+reuse 'reuse: an API error on the push run never reuses' 1
 
 echo "$((total - failures))/$total casos passaram."
 [ "$failures" -eq 0 ]

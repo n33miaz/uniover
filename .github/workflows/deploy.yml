@@ -5,9 +5,9 @@ name: Deploy
 #   `chore: release x.y.z` (job gate, regra em .github/scripts/release-gate.sh, testada no CI do PR). Os outros merges
 #   param no gate, com a execução verde, sem migrar nem notificar. O workflow_dispatch passa sempre pelo gate.
 # - O modo vem da variável de repositório DEPLOY_MODE (padrão `release`, o comportamento acima). Em `continuous`, todo push
-#   na branch de produção publica a web e a API como pré-versão `X.Y.Z-dev.<execução>`: version espera o ci-ok do commit
-#   (.github/scripts/wait-for-ci.sh), migrate e deploy o reconferem antes de mexer na produção, as migrations seguem antes do
-#   código novo e a fila é a mesma (nunca cancela). Release, launcher, manifesto do agente, publish e web-assets seguem
+#   na branch de produção publica a web e a API como pré-versão `X.Y.Z-dev.<execução>`: migrate gera os bundles enquanto
+#   o CI roda e espera o ci-ok do commit (ou de um CI verde na mesma árvore, .github/scripts/wait-for-ci.sh) antes de
+#   aplicar, deploy o reconfere antes do hook, as migrations seguem antes do código novo e a fila é a mesma (nunca cancela). Release, launcher, manifesto do agente, publish e web-assets seguem
 #   exclusivos do commit de release (ou da execução manual com versão nova): agentes e "latest" só mudam em releases.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
@@ -116,18 +116,16 @@ jobs:
   # aponta para este mesmo commit: redeploy) e igual ao que o package.json, o lock, o agente e a API repetem. Roda antes
   # das migrations: um deploy barrado aqui não mexe no banco. A versão é preparada no PR com
   # `node scripts/release-version.mjs --prepare patch|minor|major`.
-  # No modo contínuo, um push comum (release_commit=false) publica como `X.Y.Z-dev.<execução>` depois do ci-ok verde
-  # (wait-for-ci.sh; vermelho ou fora do prazo, falha e o notify avisa). Um push de release segue com --verify.
+  # No modo contínuo, um push comum (release_commit=false) publica como `X.Y.Z-dev.<execução>`; o ci-ok verde é esperado
+  # em migrate (wait-for-ci.sh; vermelho ou fora do prazo, falha e o notify avisa). Um push de release segue com --verify.
   version:
     name: version
     needs: [channel, gate]
     if: needs.channel.outputs.ref == github.ref_name && !inputs.alert_drill
     runs-on: ubuntu-latest
-    # O modo contínuo espera o ci-ok do commit: o prazo da espera (50 min) mais a folga desta etapa.
-    timeout-minutes: 60
+    timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
     outputs:
       publish: ${{ steps.new.outputs.publish }}
       version: ${{ steps.new.outputs.version }}
@@ -189,27 +187,27 @@ jobs:
       - name: Conferir a versão da publicação
         if: steps.new.outputs.publish == 'true' && steps.new.outputs.kind == 'release'
         run: node scripts/release-version.mjs --verify
-      # Deploy contínuo: nada migra nem publica com o CI vermelho, em qualquer caminho (push comum, release ou manual). O
-      # passo espera o ci-ok da execução de push do ci.yml neste commit (um ci-ok de pull request não vale); migrate
-      # depende deste job. No modo release o passo é pulado e o fluxo segue como sempre.
-      - name: Esperar o ci-ok do commit (deploy contínuo)
+      # Continuous deploy: nothing migrates or goes live with a red CI, on any path (plain push, release or manual). This
+      # step only records that requirement; the wait itself runs in migrate, after the bundles are built, so the build
+      # overlaps the CI run (ADR 0035, addendum). In release mode it is skipped and the flow stays as before.
+      - name: Registrar que este push exige o ci-ok verde (deploy contínuo)
         id: ci
         if: steps.new.outputs.publish == 'true' && (vars.DEPLOY_MODE || 'release') == 'continuous'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/wait-for-ci.sh
+        run: echo "Continuous deploy, migrate waits for a green ci-ok of this tree before touching the database."
 
   migrate:
     name: migrate
     needs: version
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
-    # Continuous mode checks the CI again before migrating (up to 10 min): 20 min of work plus that wait.
-    timeout-minutes: 30
+    # Continuous mode waits here for the green CI (up to 50 min), after about 20 min of work at most.
+    timeout-minutes: 75
     environment: production
     permissions:
       contents: read
       actions: read
+    env:
+      EF_VERSION: 10.0.14
     steps:
       # Antes de qualquer coisa que mexa no banco: sem o hook do Render o código novo não entra no ar, e migrar assim deixaria o
       # schema à frente da API. Os dois segredos moram no ambiente production, o mesmo deste job.
@@ -230,28 +228,64 @@ jobs:
           exit "$missing"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # the diff goes back to the last migrated commit
           persist-credentials: false
+      # Builds and applies only when a path that can change the bundles moved since the last run whose migrate succeeded
+      # (several commits arrive at once with a rebase merge). Any doubt builds; DEPLOY_SKIP_UNCHANGED_MIGRATIONS=off
+      # always builds.
+      - name: Ver se alguma migration mudou desde o último deploy migrado
+        id: migrations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SKIP_UNCHANGED: ${{ vars.DEPLOY_SKIP_UNCHANGED_MIGRATIONS || 'on' }}
+        run: bash .github/scripts/migrations-changed.sh
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: steps.migrations.outputs.build == 'true'
         with:
           global-json-file: apps/api/global.json
+      # Packages (with the linux-x64 runtime packs of the self-contained bundles) and the dotnet-ef tool. Only develop
+      # pushes write this scope; the key follows the central package versions, the SDK and the tool version.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.migrations.outputs.build == 'true'
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.dotnet/tools
+          key: deploy-bundles-${{ runner.os }}-ef${{ env.EF_VERSION }}-${{ hashFiles('apps/api/Directory.Packages.props', 'apps/api/global.json') }}
+          restore-keys: |
+            deploy-bundles-${{ runner.os }}-ef${{ env.EF_VERSION }}-
       - name: Instalar o dotnet-ef
-        run: dotnet tool install --global dotnet-ef --version 10.0.14
+        if: steps.migrations.outputs.build == 'true'
+        run: |
+          installed=$(dotnet tool list --global | awk '$1 == "dotnet-ef" { print $2 }')
+          if [ "$installed" = "$EF_VERSION" ]; then
+            echo "dotnet-ef $EF_VERSION veio do cache."
+          else
+            [ -z "$installed" ] || dotnet tool uninstall --global dotnet-ef
+            dotnet tool install --global dotnet-ef --version "$EF_VERSION"
+          fi
       - name: Restaurar os pacotes
+        if: steps.migrations.outputs.build == 'true'
         working-directory: apps/api
         run: dotnet restore UniOver.slnx
       # A conexão só é gerada com um valor de mentira: o dotnet ef não a usa para montar o bundle.
       - name: Gerar os bundles de migration
+        if: steps.migrations.outputs.build == 'true'
         working-directory: apps/api
         run: bash scripts/build-bundles.sh
-      # "Re-run failed jobs" reuses the CI approval of version even if a newer CI attempt turned red, so this asks again
-      # when this push required CI (ci_required, recorded by version, whatever DEPLOY_MODE says now) or in continuous mode.
-      - name: Reconferir o ci-ok do commit antes de migrar (deploy contínuo)
+      # The CI wait of continuous mode, after the build so both run at the same time. A green ci-ok of the push run of this
+      # commit, or of a same-repository CI run that tested the identical tree, releases it; a red push run fails it.
+      # "Re-run failed jobs" reuses the outputs of version, so the step follows ci_required (recorded by version for this
+      # push, whatever DEPLOY_MODE says now) or continuous mode.
+      - name: Esperar o ci-ok do commit antes de migrar (deploy contínuo)
         if: needs.version.outputs.ci_required == 'true' || (vars.DEPLOY_MODE || 'release') == 'continuous'
         env:
           GH_TOKEN: ${{ github.token }}
-          TIMEOUT_MINUTES: 10
+          POLL_SECONDS: ${{ vars.DEPLOY_CI_POLL_SECONDS || 10 }}
+          REUSE_TREE: ${{ vars.DEPLOY_REUSE_CI_TREE || 'on' }}
         run: bash .github/scripts/wait-for-ci.sh
       - name: Aplicar as migrations (conexão direta, papel dono)
+        if: steps.migrations.outputs.build == 'true'
         working-directory: apps/api
         env:
           DB_OWNER_CONNECTION: ${{ secrets.NEON_OWNER_CONNECTION }}
@@ -429,6 +463,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TIMEOUT_MINUTES: 10
+          POLL_SECONDS: ${{ vars.DEPLOY_CI_POLL_SECONDS || 10 }}
+          REUSE_TREE: ${{ vars.DEPLOY_REUSE_CI_TREE || 'on' }}
         run: bash .github/scripts/wait-for-ci.sh
       - name: Disparar o deploy no Render
         id: hook
@@ -462,24 +498,30 @@ jobs:
               ;;
           esac
           echo "deployed=true" >> "$GITHUB_OUTPUT"
-      # O serviço antigo continua respondendo enquanto o Render constrói a imagem nova; a pausa inicial evita
-      # dar por pronta a versão anterior. O plano grátis também pode estar dormindo: a primeira resposta demora.
+      # O serviço antigo continua respondendo enquanto o Render constrói a imagem nova; só o commit deste push em
+      # /health/version confirma a troca, então a consulta começa logo, sem pausa fixa (a pausa de 90 s escondia quando o
+      # serviço trocava). O plano grátis também pode estar dormindo: a primeira resposta demora.
       - name: Esperar o serviço publicar o commit esperado
         if: steps.hook.outputs.deployed == 'true'
+        env:
+          POLL_SECONDS: ${{ vars.DEPLOY_HEALTH_POLL_SECONDS || 5 }}
         run: |
           expected_sha="${GITHUB_SHA,,}"
-          sleep 90
-          for i in $(seq 1 76); do
+          started=$(date +%s)
+          deadline=$((started + 20 * 60))
+          i=0
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            i=$((i + 1))
             response=$(curl -fsS --max-time 30 "$APP_URL/health/version" || true)
             commit=$(jq -r '.commit // empty' <<< "$response" 2>/dev/null || true)
             if [ "$commit" = "$expected_sha" ]; then
-              echo "/health/version confirmou o commit $expected_sha (tentativa $i)."
+              echo "/health/version confirmou o commit $expected_sha (tentativa $i, $(( $(date +%s) - started )) s depois do hook)."
               exit 0
             fi
             echo "Tentativa $i: /health/version informou '${commit:-sem sha}', aguardando '$expected_sha'."
-            sleep 15
+            sleep "$POLL_SECONDS"
           done
-          echo "::error::a API não confirmou o commit $expected_sha em /health/version em cerca de 20 minutos."
+          echo "::error::a API não confirmou o commit $expected_sha em /health/version em 20 minutos."
           exit 1
       - name: Conferir o PWA e a API
         if: steps.hook.outputs.deployed == 'true'

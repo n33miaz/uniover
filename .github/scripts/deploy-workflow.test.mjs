@@ -51,9 +51,38 @@ describe('CI re-check after a partial re-run', () => {
 
   test('the version job records whether it required a green CI for this push', () => {
     const output = version.match(/^ {6}ci_required: \$\{\{ steps\.([\w-]+)\.conclusion == 'success' \}\}$/m);
-    assert.ok(output, 'version exposes ci_required from the conclusion of its CI wait');
-    const wait = stepAndPrevious(version, `id: ${output[1]}`).step;
-    assert.match(wait, /bash \.github\/scripts\/wait-for-ci\.sh/);
+    assert.ok(output, 'version exposes ci_required from the conclusion of the step that records it');
+    const when = condition(stepAndPrevious(version, `id: ${output[1]}`).step);
+    const publish = when.replace("steps.new.outputs.publish == 'true' && ", '');
+    assert.notEqual(publish, when, 'the step only runs for a run that publishes');
+    for (const [mode, expected] of [['', false], ['release', false], ['continuous', true]]) {
+      assert.equal(evaluate(publish, { 'vars.DEPLOY_MODE': mode }), expected, `mode '${mode}'`);
+    }
+  });
+
+  test('version does not wait for the CI: migrate does, so the bundle build overlaps the CI run', () => {
+    assert.doesNotMatch(version, /wait-for-ci\.sh/);
+    const migrate = job('migrate');
+    const order = ['bash scripts/build-bundles.sh', 'bash .github/scripts/wait-for-ci.sh', 'bash scripts/migrate-all.sh'];
+    const at = order.map((marker) => migrate.indexOf(marker));
+    assert.ok(at.every((index) => index >= 0) && at[0] < at[1] && at[1] < at[2], `migrate runs ${order.join(', then ')}`);
+    const wait = stepAndPrevious(migrate, 'bash scripts/migrate-all.sh').previous;
+    assert.doesNotMatch(wait, /TIMEOUT_MINUTES/, 'the wait in migrate keeps the full default timeout of the CI wait');
+    const timeout = Number(migrate.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1]);
+    assert.ok(timeout >= 50 + 20, `the migrate job outlives the 50 min wait plus the build (${timeout})`);
+  });
+
+  test('migrate builds and applies only what the migration check asks for', () => {
+    const migrate = job('migrate');
+    const check = migrate.match(/- name: .*\n {8}id: ([\w-]+)\n(?:.*\n)*? {8}run: bash \.github\/scripts\/migrations-changed\.sh/);
+    assert.ok(check, 'migrate runs migrations-changed.sh in a step with an id');
+    const gated = `steps.${check[1]}.outputs.build == 'true'`;
+    for (const marker of ['actions/setup-dotnet@', 'actions/cache@', 'dotnet tool install', 'dotnet restore', 'bash scripts/build-bundles.sh', 'bash scripts/migrate-all.sh']) {
+      assert.equal(condition(stepAndPrevious(migrate, marker).step), gated, `${marker} is gated by the check`);
+    }
+    assert.ok(migrate.indexOf('migrations-changed.sh') < migrate.indexOf('actions/setup-dotnet@'), 'the check runs before the build');
+    const wait = stepAndPrevious(migrate, 'bash scripts/migrate-all.sh').previous;
+    assert.doesNotMatch(condition(wait), /steps\./, 'the CI wait runs whether or not there is something to migrate');
   });
 
   for (const [name, marker] of rechecks) {
@@ -77,6 +106,21 @@ describe('CI re-check after a partial re-run', () => {
       }
     });
   }
+
+  test('ci-ok of a pull request run publishes the tree it tested, after the green summary, under the name the wait reads', () => {
+    const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8').replace(/\r\n/g, '\n');
+    const start = ci.indexOf('\n  ci-ok:\n');
+    assert.ok(start >= 0, 'ci.yml has the ci-ok job');
+    const ciOk = ci.slice(start);
+    const prefix = readFileSync(join(root, '.github/scripts/wait-for-ci.sh'), 'utf8').match(/TREE_ARTIFACT_PREFIX:-([\w-]+)\}/)?.[1];
+    assert.equal(prefix, 'ci-ok-tree-');
+    const upload = stepAndPrevious(ciOk, 'actions/upload-artifact@').step;
+    assert.match(upload, new RegExp(`name: ${prefix}\\$\\{\\{ needs\\.changes\\.outputs\\.tree \\}\\}`));
+    assert.match(condition(upload), /^github\.event_name == 'pull_request' && /);
+    assert.ok(ciOk.indexOf('- name: Resumir') < ciOk.indexOf('actions/upload-artifact@'), 'the upload comes after the summary');
+    assert.match(ci, /^ {6}tree: \$\{\{ steps\.tree\.outputs\.tree \}\}$/m);
+    assert.match(ci, /id: tree\n {8}run: echo "tree=\$\(git rev-parse 'HEAD\^\{tree\}'\)" >> "\$GITHUB_OUTPUT"/);
+  });
 
   test('deploy checks out the wait script whenever it re-checks', () => {
     const text = job('deploy');

@@ -41,11 +41,16 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       agent: ${{ steps.filter.outputs.agent }}
       contracts: ${{ steps.filter.outputs.contracts }}
+      tree: ${{ steps.tree.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The git tree this run tests (on a pull request, the test merge commit): ci-ok publishes it when green.
+      - name: Registrar a árvore testada
+        id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
@@ -148,6 +153,8 @@ jobs:
         run: bash .github/scripts/release-gate.test.sh
       - name: Testar a espera do CI no deploy contínuo
         run: bash .github/scripts/wait-for-ci.test.sh
+      - name: Testar a detecção de migrations do deploy
+        run: bash .github/scripts/migrations-changed.test.sh
       - name: Testar o fechamento do alerta de deploy
         run: bash .github/scripts/alert-clearable.test.sh
       - name: Testar a versão da publicação
@@ -396,3 +403,22 @@ jobs:
               exit 1
               ;;
           esac
+      # Proof for the continuous deploy (.github/scripts/wait-for-ci.sh): this pull request run tested exactly this tree
+      # and ci-ok was green, so a develop push with the byte-identical tree need not wait for a second CI run. Only after
+      # the summary above passed; a later red attempt of this run is read from the jobs API, not from the artifact.
+      - name: Gravar a árvore testada
+        if: github.event_name == 'pull_request' && needs.changes.outputs.tree != ''
+        env:
+          TREE: ${{ needs.changes.outputs.tree }}
+        run: |
+          printf '%s' "$TREE" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::árvore testada inválida: '$TREE'."; exit 1; }
+          printf '%s\n' "$TREE" > tested-tree.txt
+      - name: Publicar a árvore testada
+        if: github.event_name == 'pull_request' && needs.changes.outputs.tree != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-ok-tree-${{ needs.changes.outputs.tree }}
+          path: tested-tree.txt
+          retention-days: ${{ vars.CI_TREE_RETENTION_DAYS || 7 }}
+          overwrite: true
+          if-no-files-found: error
