@@ -217,7 +217,11 @@ app-slow-command-notice {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  padding-top: var(--module-top, var(--space-2));
+}
+/* The shell's main already starts below the safe area (no app header): the remote only gives back what the full-height
+   screens pull up, so its header sits where the TV header sits. */
+.pc.fill > .head {
+  padding-top: var(--space-2);
 }
 .lead,
 .actions {
@@ -342,6 +346,10 @@ app-slow-command-notice {
 }
 .bottom {
   margin-top: auto;
+}
+/* While the phone keyboard types on the PC the action bar sits on the keyboard: the bottom keys step aside. */
+:host(:has(app-pc-mouse-page[data-typing])) .bottom {
+  display: none;
 }
 
 .menu {
