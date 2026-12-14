@@ -2,6 +2,7 @@
 
 - **Status:** Proposto
 - **Data:** 13/12/2026
+- **Adendo:** 14/12/2026 — deploy em cerca de cinco minutos (seção no fim).
 
 ## Contexto
 
@@ -61,3 +62,84 @@ atualização só aparece depois de um deploy de verdade.
 - **Um Release por push:** inundaria o canal de atualização dos agentes, que leem o Release "latest".
 - **Artefato por push para reter o build no ar:** seria um canal novo (o Render monta a imagem sozinho); ler o `sw.js`
   no ar com validação estrita, prazo total e o commit no cache fecha o mesmo com menos peças.
+
+## Adendo (14/12/2026): deploy em cerca de cinco minutos
+
+### Medição de partida
+
+Execução 49339320782 (push de `5a83f6bc`): 11,9 min do push ao fim, serviço no ar aos 10,7 min. `version` levou
+5,3 min, dos quais 5,1 esperando o `ci-ok` da execução de push; `migrate` 3,5 min (bundles 2,85 min); `deploy` 1,6 min,
+quase todo a pausa fixa de 90 s antes de consultar o `/health/version`; `dast` 1,1 min depois do deploy. A troca real
+no Render, medida consultando o `/health/version` a cada 5 s, levou 63 s e 128 s em dois deploys de 14/12.
+
+### Decisão
+
+- **A espera do CI vai para o `migrate`, depois do build.** O `version` só registra `ci_required` e termina; o
+  `migrate` confere se há migration nova, gera os bundles enquanto o CI roda e só então espera o `ci-ok` (prazo de
+  50 min), antes de aplicar. O `deploy` reconfere antes do hook. Nada toca o banco nem o Render sem o CI verde, e as
+  migrations continuam antes do código novo.
+- **Sem migration nova, sem bundles.** [migrations-changed.sh](../.github/scripts/migrations-changed.sh) compara o
+  commit com o da última execução do Deploy nesta branch cujo `migrate` (última tentativa) terminou verde: o banco já
+  tem tudo daquele commit. Não basta `HEAD^`, porque um merge com rebase chega com vários commits. Contam os caminhos
+  que mudam o que os bundles aplicam (`Persistence/` dos módulos, `UniOver.BuildingBlocks.Persistence`, `.csproj` dos
+  módulos, versões centrais de pacotes, SDK, scripts dos bundles, o próprio `deploy.yml`). Na dúvida gera e aplica: sem
+  execução de referência, erro de API ou referência que não é ancestral do commit. O cache guarda os pacotes NuGet
+  (com os runtime packs do bundle autocontido) e o `dotnet-ef`. A limpeza da auditoria segue em toda publicação.
+- **Árvore já testada vale como CI verde.** O `ci-ok` verde de uma execução de pull request publica o artefato
+  `ci-ok-tree-<hash da árvore git>` da árvore que testou (o commit de merge de teste). O
+  [wait-for-ci.sh](../.github/scripts/wait-for-ci.sh) aceita essa prova, enquanto a execução de push não terminou,
+  quando: a árvore do commit de produção é a mesma (mesmo hash, logo bytes idênticos, inclusive o `ci.yml` que rodou),
+  o artefato não expirou, a execução é do `ci.yml` deste repositório com a cabeça no mesmo repositório (fork não
+  vale) e a última tentativa do `ci-ok` dela está verde. Uma execução de push do mesmo commit que terminou vermelha
+  sempre vence. Sem prova, vale a espera de antes.
+- **O `deploy` consulta o `/health/version` a cada 5 s desde o hook**, sem a pausa fixa: só o commit deste push
+  confirma a troca, então a versão anterior nunca passa por nova. A espera do CI consulta a cada 10 s.
+- **O `dast` segue depois do deploy**, fora do tempo até o ar, e a falha dele continua abrindo a issue pelo `notify`.
+- Cada escolha é variável de repositório com padrão: `DEPLOY_SKIP_UNCHANGED_MIGRATIONS` (`on`),
+  `DEPLOY_REUSE_CI_TREE` (`on`), `DEPLOY_CI_POLL_SECONDS` (10), `DEPLOY_HEALTH_POLL_SECONDS` (5) e
+  `CI_TREE_RETENTION_DAYS` (7).
+
+### Por que a árvore reaproveitada não enfraquece a garantia
+
+A garantia é "a produção só roda uma árvore que passou no CI". O hash da árvore git identifica o conteúdo inteiro: o
+código, os testes e as definições do CI que a execução de PR rodou são os mesmos que a execução de push rodaria. O
+seletor de jobs por caminho compara com a base do PR e não com o commit anterior da `develop`; com a árvore idêntica
+as duas bases só diferem se a `develop` andou e voltou ao mesmo conteúdo, e os jobs pulados foram pulados porque o
+conteúdo daqueles caminhos é o mesmo da base. A prova vem só de execuções deste repositório: num fork, quem abre o PR
+controla o que a execução sobe. Quem tem escrita no repositório pode forjar o artefato com um `ci.yml` alterado, mas
+essa pessoa já pode alterar o próprio `deploy.yml`, que roda a partir da árvore publicada: a trava protege de
+acidente (CI vermelho, re-run vermelho), não de quem tem escrita. A execução de push continua rodando e o resultado
+dela fica no commit.
+
+### Tempo esperado do merge até o ar
+
+Com os tempos medidos acima (CI de push de 5,1 min, bundles de 1,8 a 2,9 min, troca no Render de 1,0 a 2,1 min):
+
+| Cenário | Até o ar |
+| --- | --- |
+| Árvore reaproveitada, sem migration | cerca de 2 a 3 min |
+| Árvore reaproveitada, com migration | cerca de 4 a 6,5 min |
+| Sem reaproveitamento, sem migration | CI de push + cerca de 1,2 a 2,6 min (6,3 a 7,7 min com o CI de 5,1 min) |
+| Sem reaproveitamento, com migration | o mesmo, mais cerca de 7 s de aplicação (o build cabe dentro do CI) |
+
+### Consequências
+
+- O tempo de cinco minutos depende do reaproveitamento, e ele só acontece quando o último CI verde do PR rodou sobre a
+  `develop` em que o PR entra. Em 14/12, 3 dos 20 últimos merges estavam nessa situação: integrar o PR atualizado
+  (rebase sobre a `develop` e CI verde antes do merge) é o que leva o caso comum a cinco minutos. Sem isso, o piso é a
+  duração do CI de push (5 a 10 min, conforme as partes de integração da API).
+- Uma mudança de modelo sem migration fora de `Persistence/` não gera bundles; quem a barra são os testes
+  `HasPendingModelChanges` do CI, não o deploy.
+- Com o reaproveitamento, o deploy pode terminar antes da execução de push; se ela ficar vermelha depois, o commit
+  no ar já passou no CI do PR, e o vermelho aparece no commit e trava a reexecução do mesmo deploy.
+- A espera mais curta consulta mais a API: até 3 chamadas a cada 10 s, dentro do limite de 1.000 por hora do token
+  do workflow em esperas de até cerca de 50 min.
+
+### Alternativas consideradas
+
+- **Aceitar o CI verde do PR sem árvore idêntica:** testaria outra combinação de código que a do ar; enfraquece a
+  garantia.
+- **Gerar os bundles em paralelo, um por módulo:** os cinco projetos compartilham `UniOver.BuildingBlocks.Persistence`
+  e o build concorrente disputaria os mesmos arquivos de saída; não medido, fica para depois.
+- **Disparar o hook do Render antes do CI terminar:** o código entraria no ar antes do CI verde e antes das
+  migrations.
