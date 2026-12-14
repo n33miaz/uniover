@@ -375,7 +375,6 @@ function Set-TrayIcon([string]$Path) {
     return $true
 }
 function Show-FrameIcon([string]$Path) {
-    # Um quadro que falta ou nao abre nao deixa o anterior parado no icone: vale o icone do estado.
     if (-not (Set-TrayIcon $Path)) { [void](Set-TrayIcon $script:spinStatic) }
 }
 function Set-SpinPlan($view) {
@@ -384,7 +383,6 @@ function Set-SpinPlan($view) {
     if ($loop.Count -gt 0) {
         if (-not $script:spinning) {
             $script:spinPlaylist = @($view.spin_in | Where-Object { $_ })
-            # Cada atualizacao comeca a volta no quadro 0, onde o recorte terminou de abrir.
             $script:spinIndex = 0
         }
         $script:spinLoop = $loop
@@ -400,7 +398,6 @@ function Set-SpinPlan($view) {
         $script:spinFinal = [string]$view.icon
         $spinTimer.Interval = [Math]::Max(20, [int]$view.fade_ms)
     } elseif ($script:spinFinal) {
-        # Outro estado chegou enquanto o recorte fecha: o fechamento termina no icone dele.
         $script:spinFinal = [string]$view.icon
     }
     if (($script:spinPlaylist.Count + $script:spinLoop.Count) -gt 0) { $spinTimer.Start() }
@@ -423,7 +420,6 @@ function Step-Spin {
         if ($script:spinFinal) { Show-FrameIcon $script:spinFinal; $script:spinFinal = '' }
         $spinTimer.Stop()
     } catch {
-        # Falha no meio da volta: a animacao para no icone do estado, nunca num quadro solto.
         $script:spinPlaylist = @()
         $script:spinLoop = @()
         $script:spinFinal = ''

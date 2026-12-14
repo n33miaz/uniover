@@ -433,3 +433,17 @@ def test_the_spin_schedule_eases_in_and_out_without_jumps() -> None:
     middle = sum(steps[quarter:-quarter]) / len(steps[quarter:-quarter])
     assert 3 * sum(steps[:quarter]) / quarter < 2 * middle
     assert 3 * sum(steps[-quarter:]) / quarter < 2 * middle
+
+
+def test_every_tooltip_fits_the_host_limit_of_63_utf16_units() -> None:
+    for outcome in ("not_checked", "failed"):
+        view = view_of(
+            inputs(
+                power="on",
+                tv_name="Televisão da sala de estar",
+                update_outcome=outcome,
+                update_checked_at=NOW,
+            )
+        )
+
+        assert len(view.title.encode("utf-16-le")) // 2 <= 63, view.title
