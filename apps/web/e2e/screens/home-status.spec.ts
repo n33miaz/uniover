@@ -50,18 +50,14 @@ async function openHome(page: Page, scheme: Scheme) {
 
 const indicator = (page: Page) => page.locator('.agent-status');
 
-/** A bolinha é sempre um círculo (largura igual à altura e raio de pelo menos metade), em qualquer estado. */
-async function expectCircle(page: Page) {
-  const shape = await indicator(page).evaluate((dot) => {
-    const style = getComputedStyle(dot);
-    const radius = style.borderTopLeftRadius;
-    const { width, height } = dot.getBoundingClientRect();
-    const half = radius.endsWith('%') ? parseFloat(radius) >= 50 : parseFloat(radius) >= width / 2;
-    return { width, height, half };
+/** O ícone do UniOver é sempre um quadrado de 24 px (largura igual à altura), em qualquer estado. */
+async function expectMark(page: Page) {
+  const shape = await indicator(page).evaluate((mark) => {
+    const { width, height } = mark.getBoundingClientRect();
+    return { width, height };
   });
-  expect(shape.width).toBeGreaterThan(0);
-  expect(shape.width).toBe(shape.height);
-  expect(shape.half).toBe(true);
+  expect(shape.width).toBe(24);
+  expect(shape.height).toBe(24);
 }
 const stateReads = () =>
   tv.requests.filter((request) => request.method === 'GET' && request.path === '/state').length;
@@ -79,7 +75,7 @@ test.describe('Início: estado real da casa', () => {
       await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador ligado');
       await expect(indicator(page)).toHaveAttribute('title', 'Computador ligado');
       await expect(indicator(page)).toHaveClass(/\bok\b/);
-      await expectCircle(page);
+      await expectMark(page);
 
       const tvCard = page.locator('article[data-module="tv"]');
       await expect(tvCard.locator('app-home-soon-badge')).toHaveCount(0);
@@ -109,7 +105,7 @@ test.describe('Início: estado real da casa', () => {
       await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador desligado');
       await expect(indicator(page)).toHaveAttribute('title', 'Computador desligado');
       await expect(indicator(page)).toHaveClass(/\bwarn\b/);
-      await expectCircle(page);
+      await expectMark(page);
       await settle(page);
       await expectNoHorizontalScroll(page);
       await screenshot(page, printPath(info, 'agent-off', scheme));
@@ -124,7 +120,7 @@ test.describe('Início: estado real da casa', () => {
     await expect(indicator(page)).toHaveAttribute('aria-label', 'Computador sem resposta');
     await expect(indicator(page)).toHaveAttribute('title', 'Computador sem resposta');
     await expect(indicator(page)).toHaveClass(/\bwarn\b/);
-    await expectCircle(page);
+    await expectMark(page);
     await expect(page.locator('.chips')).toHaveCount(0);
   });
 

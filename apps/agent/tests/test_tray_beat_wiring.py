@@ -16,7 +16,7 @@ from pystray._util import win32  # type: ignore[import-untyped]
 
 from uniover_agent.adapters import tray
 from uniover_agent.adapters.update_basics import DRILL_ENV
-from uniover_agent.core.tray_model import TrayView
+from uniover_agent.core.tray_model import TrayState, TrayView
 
 
 class _Beats:
@@ -139,7 +139,7 @@ def test_the_fallback_beats_and_acknowledges_only_after_the_shell_accepts_the_ic
             if failure == "change" and not announce:
                 return TrayView("connected", False, "UniOver")
             # "Vendo" e "conectado" têm o mesmo ícone (verde); o vermelho é o que troca o arquivo.
-            state = "error" if failure == "change" else "viewing"
+            state: TrayState = "error" if failure == "change" else "viewing"
             return TrayView(state, False, "UniOver", screen_session=session)
 
     monkeypatch.setattr(tray, "TrayController", lambda _env: Controller())
