@@ -186,14 +186,14 @@ internal sealed partial class PresenceServiceStates(ILogger<PresenceServiceState
             {
                 if (logger is not null)
                 {
-                    LogDisposeFailed(logger, agentId, ex);
+                    LogDisposeFailed(logger, agentId, ex.GetType().Name);
                 }
             }
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A conexão de presença revogada do agente {AgentId} não pôde ser descartada.")]
-    private static partial void LogDisposeFailed(ILogger logger, string agentId, Exception exception);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A conexão de presença revogada do agente {AgentId} não pôde ser descartada ({ErrorType}).")]
+    private static partial void LogDisposeFailed(ILogger logger, string agentId, string errorType);
 
     private void Release(PresenceAdmission admission)
     {
