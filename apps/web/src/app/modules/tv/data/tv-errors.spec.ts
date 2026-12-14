@@ -107,6 +107,13 @@ describe('describeFailure', () => {
     expect(missing.message).toContain('não deu para confirmar o que foi limpo');
   });
 
+  it('an unsupported command never shows the raw agent code', () => {
+    const failure = describeFailure(http(502, 'command-failed', { agentError: 'unsupported' }));
+    expect(failure.kind).toBe('command-failed');
+    expect(failure.message).toContain('não oferece');
+    expect(failure.message).not.toContain('unsupported');
+  });
+
   it('a timeout while cleaning admits the TV may have finished', () => {
     const failure = describeFailure(http(504, 'agent-timeout'), 'cleanup');
     expect(failure.kind).toBe('timeout');
