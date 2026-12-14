@@ -25,6 +25,11 @@ uv run uniover-agent secure-desktop status      # mostra se o serviço do deskto
 uv run uniover-agent pc-control on|off|status   # liga, desliga ou mostra o controle deste PC pelo app (grava no agent.toml)
 ```
 
+Várias TVs por PC, uma de cada vez: o `agent.toml` nomeia a TV em uso e o `tvs.json` (ao lado) guarda as outras que
+este PC já controlou. Sem terminal, o `tv-find` escolhe sozinho uma TV conhecida entre várias. O token de cada Samsung
+fica no cofre com a TV a que pertence: voltar a uma TV já pareada não pede "Permitir" de novo, e `tv-pair --if-needed`
+só diz "já está pareada" quando o token guardado é da TV configurada.
+
 Verificação do projeto:
 
 ```

@@ -22,6 +22,13 @@ from uniover_agent.adapters.apk_tools import (
 from uniover_agent.adapters.arp import arp_mac
 from uniover_agent.adapters.cleanup_day_file import CleanupDayFile
 from uniover_agent.adapters.installation import installation_base
+from uniover_agent.adapters.known_tvs import (
+    TvRecord,
+    current_tv,
+    load_known_tvs,
+    remember_tvs,
+    tv_key,
+)
 from uniover_agent.adapters.local_config import ConfigValue, update_config
 from uniover_agent.adapters.tv_adb import AdbTv, locate_adb
 from uniover_agent.adapters.tv_discovery import (
@@ -60,6 +67,12 @@ from uniover_agent.adapters.tv_samsung_pairing import SamsungPairingError, pair_
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_volume_check import check_volume
 from uniover_agent.adapters.wol import send_wake_on_lan
+from uniover_agent.composition.samsung_tokens import (
+    samsung_identity,
+    samsung_token_name,
+    save_samsung_token,
+    select_samsung_token,
+)
 from uniover_agent.composition.system import (
     EXIT_FAILURE,
     EXIT_OK,
@@ -447,11 +460,6 @@ def key_capabilities(keys: Sequence[str]) -> list[str]:
     return ["tv.key.v3", *(f"tv.key.{key}" for key in keys)]
 
 
-def samsung_token_name(tv_name: str) -> str:
-    """Nome estável no Cofre de Credenciais, separado do token do agente."""
-    return f"samsung:{tv_name}"
-
-
 def samsung_client_name_key(tv_name: str) -> str:
     """Onde o cofre guarda o nome com que o UniOver se apresentou à TV (junto do token)."""
     return f"samsung-name:{tv_name}"
@@ -493,8 +501,10 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
     if secrets is None:
         _log.warning("TV Samsung configurada, mas o cofre não foi aberto para ler o pareamento.")
         return None
-    token_name = samsung_token_name(settings.tv_name)
-    token = secrets.get(token_name)
+    # The client name first: it still reads a token saved before names were recorded.
+    client_name = resolve_samsung_client_name(secrets, settings.tv_name, settings.tv_client_name)
+    identity = samsung_identity(settings)
+    token, _ = select_samsung_token(secrets, settings.tv_name, identity)
     # Sem token ou com a marca de permissão: a TV precisa do aceite de alguém. A sessão é montada
     # do mesmo jeito (para o app poder pedi-lo), mas nenhuma conexão é tentada antes do pedido.
     marked = secrets.get(samsung_permission_key(settings.tv_name)) is not None
@@ -506,7 +516,6 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
         )
     host = require_tv_host(settings.tv_host)
     known = TvKnown(settings.tv_id_hint, settings.tv_mac)
-    client_name = resolve_samsung_client_name(secrets, settings.tv_name, settings.tv_client_name)
     permission_key = samsung_permission_key(settings.tv_name)
 
     async def request_token(current: str | None) -> str:
@@ -516,7 +525,7 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
         host,
         token,
         client_name,
-        save_token=lambda value: secrets.set(token_name, value),
+        save_token=lambda value: save_samsung_token(secrets, settings.tv_name, identity, value),
         permission_needed=needs_permission,
         request_token=request_token,
         app_ids=tuple(settings.tv_samsung_apps),
@@ -1196,15 +1205,18 @@ async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de coman
         if secrets is None:
             print("Não consegui abrir o Cofre de Credenciais para a TV Samsung.", file=sys.stderr)
             return EXIT_FAILURE
-        if if_needed and secrets.get(samsung_token_name(tv_name)) is not None:
+        # O mesmo nome de sempre: a TV liga a permissão a ele.
+        client_name = resolve_samsung_client_name(secrets, tv_name, settings.tv_client_name)
+        identity = samsung_identity(settings) if configured else ()
+        stored, mine = select_samsung_token(secrets, tv_name, identity)
+        if if_needed and mine:
             print("A TV Samsung já está pareada.")
             return EXIT_OK
-        print(f"Pareando com a TV Samsung em {tv_host}. Aceite o aviso na TV em até 60 segundos.")
+        print(f"Pareando com a TV Samsung em {tv_host}. Se ela mostrar um aviso, aceite em 60 s.")
         try:
-            # O mesmo nome de sempre: a TV liga a permissão a ele.
-            client_name = resolve_samsung_client_name(secrets, tv_name, settings.tv_client_name)
-            token = await pair_samsung_tv(tv_host, client_name)
-            secrets.set(samsung_token_name(tv_name), token)
+            # A TV that still knows the stored token connects with no prompt at all.
+            token = await pair_samsung_tv(tv_host, client_name, token=stored)
+            save_samsung_token(secrets, tv_name, identity, token)
             secrets.delete(samsung_permission_key(tv_name))
         except SamsungPairingError as exc:
             print(f"Falha no pareamento da TV Samsung: {exc}", file=sys.stderr)
@@ -1279,6 +1291,16 @@ async def _ask_line(prompt: str) -> str:
         return ""
 
 
+def _known_among(tvs: Sequence[DiscoveredTv], known: Sequence[TvRecord]) -> DiscoveredTv | None:
+    """The first found TV this PC drove before, in `known` order (the current TV comes first)."""
+    for record in known:
+        key = tv_key(record)
+        match = next((tv for tv in tvs if key in {i.lower() for i in tv.ids}), None)
+        if key is not None and match is not None:
+            return match
+    return None
+
+
 def _describe(tv: DiscoveredTv) -> str:
     label = {"samsung": "Samsung", "roku": "Roku"}.get(tv.kind, "Android TV")
     return f"{label} {tv.name} em {tv.host}" if tv.name else f"{label} em {tv.host}"
@@ -1321,34 +1343,41 @@ async def tv_find(
             file=sys.stderr,
         )
         return EXIT_FAILURE
+    config = config_path()
+    previous = current_tv(config)
     chosen = tvs[0]
     if len(tvs) > 1:
         if interactive is None:
             interactive = sys.stdin.isatty()
-        if not interactive:
+        # Without a terminal, a TV this PC drove before is the answer nobody is there to give.
+        mine = None if interactive else _known_among(tvs, [previous, *load_known_tvs(config)])
+        if mine is not None:
+            chosen = mine
+        elif not interactive:
             print(
                 "Há mais de uma TV na rede; rode `uniover-agent tv-find` num terminal para "
                 "escolher, ou informe o tipo com --kind.",
                 file=sys.stderr,
             )
             return EXIT_FAILURE
-        print("Encontrei mais de uma TV:")
-        for number, tv in enumerate(tvs, start=1):
-            print(f"  {number}) {_describe(tv)}")
-        answer = (await ask(f"Qual é a sua? (1-{len(tvs)}): ")).strip()
-        if not answer.isdigit() or not 1 <= int(answer) <= len(tvs):
-            print("Escolha inválida.", file=sys.stderr)
-            return EXIT_FAILURE
-        chosen = tvs[int(answer) - 1]
-    update_config(
-        config_path(),
-        {
-            "tv_kind": chosen.kind,
-            "tv_host": chosen.host,
-            "tv_id_hint": chosen.id_hint,
-            "tv_mac": chosen.mac,
-        },
-    )
+        else:
+            print("Encontrei mais de uma TV:")
+            for number, tv in enumerate(tvs, start=1):
+                print(f"  {number}) {_describe(tv)}")
+            answer = (await ask(f"Qual é a sua? (1-{len(tvs)}): ")).strip()
+            if not answer.isdigit() or not 1 <= int(answer) <= len(tvs):
+                print("Escolha inválida.", file=sys.stderr)
+                return EXIT_FAILURE
+            chosen = tvs[int(answer) - 1]
+    slot: dict[str, ConfigValue] = {
+        "tv_kind": chosen.kind,
+        "tv_host": chosen.host,
+        "tv_id_hint": chosen.id_hint,
+        "tv_mac": chosen.mac,
+    }
+    # The previous TV keeps its record: pointing this PC back at it needs no new search or accept.
+    remember_tvs(config, previous, {key: v for key, v in slot.items() if isinstance(v, str)})
+    update_config(config, slot)
     print(f"TV encontrada: {_describe(chosen)}.")
     if chosen.id_hint is None:
         print(
