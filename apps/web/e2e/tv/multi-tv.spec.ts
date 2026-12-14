@@ -214,6 +214,68 @@ test.describe('duas TVs', () => {
     await expectSound(page);
   });
 
+  test('o seletor não mostra o azul padrão do navegador: toque sem realce, foco só no teclado, hover só com mouse', async ({
+    page,
+  }) => {
+    serve([CASA, RAPHAEL]);
+    await openTv(page, 'Casa');
+    await switcherButton(page).click();
+    const dialog = switchDialog(page);
+    await expect(dialog).toBeVisible();
+    await settle(page);
+
+    const highlights = await dialog
+      .locator('button')
+      .evaluateAll((buttons) =>
+        buttons.map((button) =>
+          getComputedStyle(button).getPropertyValue('-webkit-tap-highlight-color'),
+        ),
+      );
+    // Chromium reports a transparent colour as rgba(0, 0, 0, 0); the engines without the property report nothing.
+    for (const value of highlights)
+      expect(['', 'rgba(0, 0, 0, 0)', 'transparent']).toContain(value);
+
+    // After a tap the row has focus but no ring; after the keyboard it has the project's own ring.
+    const row = dialog.getByRole('button', { name: /Raphael/ });
+    await row.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const ring = await row.evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(ring).not.toBe('none');
+    const color = await row.evaluate((el) => getComputedStyle(el).outlineColor);
+    expect(color).not.toBe('rgb(0, 95, 204)');
+
+    // Every hover rule of the picker sits under (hover: hover), so touch screens never stick on a hover look.
+    // The remote's own `.round` and `.pill` controls belong to another screen and are checked there.
+    const loose = await page.evaluate(() => {
+      const found: string[] = [];
+      const walk = (rules: CSSRuleList, guarded: boolean) => {
+        for (const rule of Array.from(rules)) {
+          if (rule instanceof CSSMediaRule) {
+            walk(rule.cssRules, guarded || rule.conditionText.includes('hover: hover'));
+          } else if (rule instanceof CSSStyleRule) {
+            if (
+              !guarded &&
+              rule.selectorText.includes(':hover') &&
+              !/\.(round|pill)\b/.test(rule.selectorText)
+            ) {
+              found.push(rule.selectorText);
+            }
+          }
+        }
+      };
+      for (const sheet of Array.from(document.styleSheets)) {
+        try {
+          walk(sheet.cssRules, false);
+        } catch {
+          // A sheet from another origin cannot be read; the app ships none.
+        }
+      }
+      return found;
+    });
+    expect(loose).toEqual([]);
+  });
+
   test('a TV indisponível fica em "Ocultas", com o motivo, e dá para escolhê-la', async ({
     page,
   }, info) => {
