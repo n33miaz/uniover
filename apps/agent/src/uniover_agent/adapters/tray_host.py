@@ -31,7 +31,16 @@ from uniover_agent.adapters.tray_controller import TrayController, promote_in_ba
 from uniover_agent.adapters.tray_registry import FilePromotionMarker, WindowsNotifyIconSettings
 from uniover_agent.adapters.tray_win32 import own_image_path
 from uniover_agent.adapters.update_basics import DRILL_ENV
-from uniover_agent.core.tray_model import MENU, MenuEntry, TrayView
+from uniover_agent.core.tray_model import (
+    FADE_FRAME_MS,
+    MENU,
+    SPIN_TICK_MS,
+    MenuEntry,
+    TrayView,
+    fade_in_files,
+    fade_out_files,
+    spin_schedule,
+)
 from uniover_agent.core.tray_promotion import find_entry
 from uniover_agent.ports.diagnostics import Severity
 
@@ -103,6 +112,13 @@ def _write_state(  # noqa: PLR0913 - estado, destino e opções da gravação
     """Grava o estado que o host mostra; `False` se não deu (o host segue com o anterior)."""
     data = {
         "icon": str(assets / view.icon_file),
+        # Só enquanto atualiza: o host toca `spin_in` (o recorte abrindo) e repete `spin`, um
+        # quadro a cada `spin_ms`; ao sair, toca `spin_out` e fica em `icon`.
+        "spin": [str(assets / name) for name in spin_schedule()] if view.spinning else [],
+        "spin_in": [str(assets / name) for name in fade_in_files()],
+        "spin_out": [str(assets / name) for name in fade_out_files()],
+        "spin_ms": SPIN_TICK_MS,
+        "fade_ms": FADE_FRAME_MS,
         "title": view.title,
         "status": view.status_text + (" · Atenção" if view.attention else ""),
         # Codigo ASCII do estado: o host o compara no lugar do texto acentuado (`tray-host.ps1`).

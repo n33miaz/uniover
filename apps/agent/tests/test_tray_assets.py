@@ -57,7 +57,7 @@ def alpha(image: Image.Image, x: int, y: int) -> int:
     return pixel[3]
 
 
-SPIN = [f"updating-{step:02d}" for step in range(12)]
+SPIN = [f"updating-{step:02d}" for step in range(18)]
 FADE = [f"updating-fade-{step}" for step in (1, 2, 3)]
 
 
@@ -116,23 +116,26 @@ def test_the_small_frames_are_drawn_on_the_pixel_grid() -> None:
 
 
 def hole(image: Image.Image) -> tuple[int, int]:
-    """Centro do recorte: o pixel do canto inferior esquerdo que ficou transparente."""
+    """Um pixel dentro do recorte: perto do canto inferior direito."""
     side = image.size[0]
-    return (round(side * 0.27), round(side * 0.73))
+    return (round(side * 0.82), round(side * 0.82))
 
 
 @pytest.mark.parametrize("name", SPIN)
-def test_while_updating_a_hole_shows_the_background_at_the_lower_left(name: str) -> None:
+def test_while_updating_the_cutout_runs_to_the_lower_right_edge(name: str) -> None:
     for size, image in frames(assets_dir() / f"{name}.ico").items():
-        # A caixa do recorte (25/64 do lado) fica boa parte vazia: o fundo aparece entre as setas.
-        left, top = round(size * 4.5 / 64), round(size * 34.5 / 64)
-        edge = round(size * 29.5 / 64)
-        box = [(x, y) for x in range(left, edge) for y in range(top, edge)]
-        empty = sum(1 for x, y in box if alpha(image, x, y) < 64)
-        assert empty >= 0.25 * len(box), (name, size, empty, len(box))
-        # O canto oposto continua selo cheio e verde.
-        assert alpha(image, size - size // 6, size - size // 6) == 255, (name, size)
-        assert rgb(image, size - size // 6, size - size // 6) == STATES["connected"], (name, size)
+        # O recorte é transparente no canto e chega à borda direita e à borda de baixo.
+        assert alpha(image, size - 1, size - 1) == 0, (name, size)
+        # Entre as setas e a borda (a 14,8 do centro, de raio 17) o recorte chega à borda direita
+        # e, na coluna do centro, à de baixo.
+        centre = round(size * 57 / 64)
+        if size >= 32:
+            assert alpha(image, size - 1, centre) == 0, (name, size)
+            assert alpha(image, centre, size - 1) == 0, (name, size)
+        # O canto oposto (inferior esquerdo) e o superior direito continuam selo cheio e verde.
+        for x, y in ((size // 8 + 1, size - size // 6), (size - size // 6, size // 8 + 1)):
+            assert alpha(image, x, y) == 255, (name, size)
+            assert rgb(image, x, y) == STATES["connected"], (name, size)
 
 
 @pytest.mark.parametrize("name", ["connected", "error"])
@@ -144,11 +147,10 @@ def test_the_resting_icons_have_no_hole(name: str) -> None:
 
 def test_the_two_arrows_turn_between_frames() -> None:
     first = frames(assets_dir() / "updating-00.ico")[256].tobytes()
-    quarter = frames(assets_dir() / "updating-03.ico")[256].tobytes()
-    half = frames(assets_dir() / "updating-06.ico")[256].tobytes()
+    quarter = frames(assets_dir() / "updating-05.ico")[256].tobytes()
+    half = frames(assets_dir() / "updating-09.ico")[256].tobytes()
 
     assert first != quarter != half
-    # Meia volta não repete o quadro inicial: as pontas das setas mudam de lugar na grade.
     assert first != half
 
 
@@ -160,6 +162,23 @@ def test_the_cutout_opens_gradually() -> None:
     counts = [transparent(n) for n in ("connected", *FADE, "updating-00")]
     assert counts == sorted(counts)
     assert len(set(counts)) == len(counts)
+
+
+def test_every_spin_frame_is_the_same_drawing_turned_by_one_step() -> None:
+    """Os 18 quadros saem de um desenho só: as setas giram 10 graus por quadro, nunca saltam."""
+    images = [frames(assets_dir() / f"{n}.ico")[256] for n in SPIN]
+
+    def arrows(image: Image.Image) -> set[tuple[int, int]]:
+        # Pixels opacos dentro do recorte (as setas): a massa muda pouco de um quadro ao outro.
+        return {
+            (x, y) for x in range(150, 256) for y in range(150, 256) if alpha(image, x, y) > 128
+        }
+
+    sets = [arrows(image) for image in images]
+    for before, after in zip(sets, [*sets[1:], sets[0]], strict=True):
+        overlap = len(before & after) / max(len(before | after), 1)
+        assert overlap > 0.7, overlap
+    assert all(len(s) > 200 for s in sets)
 
 
 def test_every_icon_the_tray_can_ask_for_exists() -> None:
