@@ -165,7 +165,9 @@ class BrokerClient:
         if self._state is not None and now - self._state[0] < self._state_cache:
             return self._state[1]
         answer = self._ask({"op": "state"})
-        if answer and answer[0].get("error") == ERROR_NO_DESKTOP:
+        # Recusa passageira (desktop trocando, limite de taxa, leitura falha): não vale como "sem
+        # ajudante", que fecharia a tela no celular por um instante de folga.
+        if answer and answer[0].get("error") in TRANSIENT_ERRORS:
             if self._state_misses < STATE_RETRIES:
                 self._state_misses += 1
                 return UNSETTLED_DESKTOP

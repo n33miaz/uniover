@@ -377,20 +377,52 @@ def test_capture_secure_retries_a_transient_rejection_instead_of_locking() -> No
     assert len(pauses) == 1
 
 
-def test_capture_secure_locks_after_repeated_rejections() -> None:
+def test_capture_secure_locks_when_rejections_outlast_the_patience() -> None:
     from uniover_agent.adapters.pc_screen_worker import (  # noqa: PLC0415
-        SECURE_CAPTURE_RETRIES,
         DesktopLockedError,
         FrameRequest,
         _capture_secure,
     )
 
     request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
-    client = _client(FlakyDesktop(SECURE_CAPTURE_RETRIES + 1))
-    pauses: list[float] = []
+    client = _client(FlakyDesktop(1000))
+    now = [0.0]
+
+    def pause(seconds: float) -> None:
+        now[0] += seconds
+
     with pytest.raises(DesktopLockedError):
-        _capture_secure(request, None, lambda: client, pauses.append)
-    assert len(pauses) == SECURE_CAPTURE_RETRIES
+        _capture_secure(request, None, lambda: client, pause, clock=lambda: now[0], patience=1.0)
+    assert 1.0 <= now[0] < 1.1
+
+
+def test_capture_secure_rides_out_a_lock_screen_transition() -> None:
+    # Clock to password box: the helper refused several grabs in a row; 3 x 50 ms closed the screen.
+    from uniover_agent.adapters.pc_screen_worker import FrameRequest, _capture_secure  # noqa: PLC0415
+
+    request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
+    client = _client(FlakyDesktop(6))
+    now = [0.0]
+
+    def pause(seconds: float) -> None:
+        now[0] += seconds
+
+    shot = _capture_secure(request, None, lambda: client, pause, clock=lambda: now[0])
+    assert (shot.width, shot.height) == (8, 4)
+
+
+def test_screen_state_survives_a_rate_limited_state_query() -> None:
+    clock = lambda: 0.0  # noqa: E731
+    session = BrokerSession(
+        SECRET,
+        FakeDesktop(),
+        AuditCounters(),
+        RateLimiter(1e6, 1e6, clock),
+        RateLimiter(1e6, 1e6, clock),
+        RateLimiter(1.0, 0.0, clock),
+    )
+    client = bridge.BrokerClient(lambda: (LoopChannel(session), SECRET), state_cache_seconds=0)
+    assert secure_state(lambda: client) == STATE_OK
 
 
 def test_client_capture_reports_rate_limit_as_busy() -> None:
@@ -499,3 +531,120 @@ def test_desktop_worker_acts_only_on_a_secure_desktop(operation: str, seen: str 
     assert touched == []
     assert keep
     assert reply == {"ok": False, "error": "user_desktop" if seen else "failed"}
+
+
+# --- a entrada não espera a captura (o travamento na tela de bloqueio) ------------------------
+
+
+class GateDesktop(FakeDesktop):
+    """A grab that holds until the test opens the gate, like a full-screen grab in flight."""
+
+    def __init__(self) -> None:
+        super().__init__("Winlogon")
+        import threading  # noqa: PLC0415
+
+        self.grabbing = threading.Event()
+        self.gate = threading.Event()
+
+    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+        self.grabbing.set()
+        assert self.gate.wait(5)
+        return super().grab(request)
+
+
+class QueueChannel:
+    """One pipe end for `_serve`: requests come from a queue, replies go to another."""
+
+    def __init__(self) -> None:
+        import queue  # noqa: PLC0415
+
+        self.inbound: queue.Queue[bytes] = queue.Queue()
+        self.outbound: queue.Queue[bytes] = queue.Queue()
+        self.buffer = bytearray()
+
+    def read_exact(self, size: int) -> bytes:
+        while len(self.buffer) < size:
+            chunk = self.inbound.get()
+            if not chunk:
+                raise EOFError
+            self.buffer += chunk
+        data = bytes(self.buffer[:size])
+        del self.buffer[:size]
+        return data
+
+    def write(self, data: bytes) -> None:
+        self.outbound.put(data)
+
+    def close(self) -> None:
+        return None
+
+
+def test_helper_answers_input_while_another_connection_captures() -> None:
+    import threading  # noqa: PLC0415
+
+    from uniover_agent.core.pc.secure_desktop import encode_message, hello_message  # noqa: PLC0415
+
+    desktop = GateDesktop()
+    shared = threading.Lock()
+    channels = [QueueChannel(), QueueChannel()]
+    for channel in channels:
+        slots = threading.BoundedSemaphore(1)
+        slots.acquire()
+        session = _session(desktop)
+        threading.Thread(target=_serve, args=(channel, session, shared, slots), daemon=True).start()
+        channel.inbound.put(encode_message(hello_message(SECRET)))
+        assert channel.outbound.get(timeout=5)
+    capture, keys = channels
+    capture.inbound.put(encode_message({"op": "capture", "bbox": [0, 0, 2, 2]}))
+    assert desktop.grabbing.wait(5)
+    try:
+        keys.inbound.put(
+            encode_message({"op": "input", "events": [["keyboard", 0, 0, 0, 0, 65, 0]]})
+        )
+        reply = keys.outbound.get(timeout=2)
+    finally:
+        desktop.gate.set()
+        for channel in channels:
+            channel.inbound.put(b"")
+    assert b'"ok":true' in reply
+    assert desktop.sent == [InputEvent("keyboard", 0, vk=65)]
+
+
+def test_desktop_worker_sends_while_a_grab_is_in_flight() -> None:
+    import threading  # noqa: PLC0415
+
+    class Tracker:
+        def follow(self) -> str:
+            return "Winlogon"
+
+        def release(self) -> None:
+            return None
+
+    grabbing, gate = threading.Event(), threading.Event()
+
+    def grab(_request: CaptureRequest) -> tuple[int, int, bytes]:
+        grabbing.set()
+        assert gate.wait(5)
+        return 1, 1, b"\0\0\0"
+
+    worker = win.DesktopWorker(
+        Tracker(),  # type: ignore[arg-type]
+        len,
+        grab,
+        capture_tracker=Tracker(),  # type: ignore[arg-type]
+    )
+    grabber = threading.Thread(target=worker.grab, args=(CaptureRequest(0, 0, 1, 1),))
+    grabber.start()
+    try:
+        assert grabbing.wait(5)
+        sent: list[int] = []
+        sender = threading.Thread(
+            target=lambda: sent.append(worker.send([InputEvent("keyboard", 0, vk=65)]))
+        )
+        sender.start()
+        sender.join(2)
+        assert sent == [1]
+    finally:
+        gate.set()
+        grabber.join(5)
+        worker.close()

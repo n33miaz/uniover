@@ -46,7 +46,8 @@ class _FakeWin(types.ModuleType):
     def Win32DesktopApi(self) -> object:  # noqa: N802 - mirrors the adapter class name
         return object()
 
-    def DesktopWorker(self, *_args: object) -> object:  # noqa: N802 - mirrors the adapter class name
+    def DesktopWorker(self, *args: object, **kwargs: object) -> object:  # noqa: N802 - mirrors the adapter class name
+        self.calls.append(("worker", args, kwargs))
         return object()
 
     def send_events(self, _events: object) -> int:
@@ -90,7 +91,17 @@ def test_helper_drops_its_privileges_before_secret_and_pipe(fake_win: _FakeWin) 
         secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001")
     assert fake_win.calls[0] == ("drop", ())  # the adapter default: only the traverse privilege
     assert fake_win.calls[1] == "secret"
-    assert fake_win.calls[2] == ("create", 100, True)
+    assert fake_win.calls[3] == ("create", 100, True)
+
+
+def test_helper_gives_the_capture_its_own_desktop_thread(fake_win: _FakeWin) -> None:
+    # One thread for both made every input wait behind a whole frame grab on the lock screen.
+    with pytest.raises(_HaltError):
+        secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001")
+    _name, args, kwargs = next(call for call in fake_win.calls if call[0] == "worker")
+    capture = kwargs.get("capture_tracker")
+    assert capture is not None
+    assert capture is not args[0]
 
 
 def test_helper_replaces_a_broken_instance_before_closing_it(fake_win: _FakeWin) -> None:

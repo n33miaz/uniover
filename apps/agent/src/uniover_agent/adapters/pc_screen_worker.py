@@ -153,8 +153,11 @@ class FrameRequest:
         )
 
 
-SECURE_CAPTURE_RETRIES = 3
 SECURE_CAPTURE_RETRY_SECONDS = 0.05
+# Quanto uma recusa passageira do ajudante pode durar antes de a tela fechar como bloqueada. A troca
+# do relógio para a senha na tela de bloqueio passa disso raramente; fechar custa uma reabertura
+# inteira no celular. Bem abaixo do prazo de um quadro no celular (10 s).
+SECURE_CAPTURE_PATIENCE_SECONDS = 2.0
 
 
 class DesktopLockedError(RuntimeError):
@@ -230,16 +233,20 @@ def _capture_local(request: FrameRequest, previous_crc: int | None = None) -> Ca
         return encode_frame(image, request, previous_crc)
 
 
-def _capture_secure(
+def _capture_secure(  # noqa: PLR0913 - pontos de troca para os testes
     request: FrameRequest,
     previous_crc: int | None,
     client: Callable[[], Any] | None = None,
     pause: Callable[[float], None] = sleep,
     local: Callable[[FrameRequest, int | None], Capture] | None = None,
+    *,
+    clock: Callable[[], float] = monotonic,
+    patience: float = SECURE_CAPTURE_PATIENCE_SECONDS,
 ) -> Capture:
     """Tela de bloqueio, UAC ou Ctrl+Alt+Del: o quadro vem do ajudante do serviço do desktop seguro
     (ADR 0036). Sem ele, `DesktopLockedError`, como antes. Uma recusa passageira do ajudante (limite
-    de taxa, captura falha na troca de desktop) é tentada de novo, para não fechar a tela à toa."""
+    de taxa, captura falha na troca de desktop) é tentada de novo por até `patience` segundos, para
+    não fechar a tela à toa: fechar obriga o celular a reabrir a tela, um travamento visível."""
     from uniover_agent.adapters import secure_desktop_client  # noqa: PLC0415
 
     broker = (client or secure_desktop_client.shared_client)()
@@ -251,17 +258,23 @@ def _capture_secure(
         metrics = ctypes.windll.user32.GetSystemMetrics
         left, top, right, bottom = 0, 0, metrics(0), metrics(1)
     shot = None
-    for attempt in range(SECURE_CAPTURE_RETRIES + 1):
+    deadline = clock() + patience
+    while True:
         try:
             shot = broker.capture((left, top, right, bottom))
             break
         except secure_desktop_client.BrokerUserDesktopError:
-            # Desbloqueado entre a leitura do desktop e o pedido: o agente captura sozinho.
-            return (local or _capture_local)(request, previous_crc)
+            # Desbloqueado entre a leitura do desktop e o pedido: o agente captura sozinho. Se o
+            # desktop voltou a ser o seguro nesse meio-tempo, a captura local falha: tenta de novo.
+            try:
+                return (local or _capture_local)(request, previous_crc)
+            except OSError:
+                pass
         except secure_desktop_client.BrokerBusyError:
-            if attempt == SECURE_CAPTURE_RETRIES:
-                raise DesktopLockedError from None
-            pause(SECURE_CAPTURE_RETRY_SECONDS)
+            pass
+        if clock() >= deadline:
+            raise DesktopLockedError from None
+        pause(SECURE_CAPTURE_RETRY_SECONDS)
     if shot is None:
         raise DesktopLockedError
     width, height, pixels = shot

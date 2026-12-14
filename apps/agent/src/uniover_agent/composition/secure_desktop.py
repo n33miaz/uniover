@@ -163,7 +163,12 @@ def run_helper(session: int, user_sid: str, *, limits: BrokerLimits | None = Non
         _log.error("privilégios ainda no token do ajudante (%s); saindo", exc)
         return EXIT_FAILURE
     secret = win.write_secret(session, user_sid)
-    worker = win.DesktopWorker(DesktopTracker(win.Win32DesktopApi()), win.send_events, win.grab_rgb)
+    worker = win.DesktopWorker(
+        DesktopTracker(win.Win32DesktopApi()),
+        win.send_events,
+        win.grab_rgb,
+        capture_tracker=DesktopTracker(win.Win32DesktopApi()),
+    )
     chosen = limits or BrokerLimits()
     audit = AuditCounters()
     shared = threading.Lock()
@@ -224,7 +229,7 @@ def _admit(  # noqa: PLR0913, PLR0917 - as partes do ajudante, montadas em `run_
         return
     _log.info("cliente pid %s conectado", facts.pid)
     secret, worker, events, captures, states = parts
-    broker = BrokerSession(secret, worker, audit, events, captures, states)
+    broker = BrokerSession(secret, worker, audit, events, captures, states, lock=shared)
     threading.Thread(target=_serve, args=(channel, broker, shared, slots), daemon=True).start()
 
 
@@ -243,8 +248,8 @@ def _serve(
                 with shared:
                     broker.audit.reject("protocol")
                 return
-            with shared:
-                reply, body, keep = broker.handle(header)
+            # Sem o `shared` em volta: a sessão o toma só para contar e limitar.
+            reply, body, keep = broker.handle(header)
             channel.write(encode_message(reply, body))
             if not keep:
                 return
