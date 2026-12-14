@@ -330,6 +330,17 @@ def build_handler(
     )
 
 
+def build_device_approvals(settings: Settings, base: Path) -> DeviceApprovals | None:
+    """A aprovação por aparelho do PC; a pergunta no PC só com `pc_device_prompt` ligado."""
+    if not (settings.pc_device_approval and settings.pc_control):
+        return None
+    return DeviceApprovals(
+        JsonDeviceStore(base / "runtime" / "pc-devices.json"),
+        WindowsApprovalPrompt(),
+        ask_on_pc=settings.pc_device_prompt,
+    )
+
+
 def _call_with(callback: Callable[..., None], *args: Any) -> None:
     """Chama `callback(*args)` (a ponte do canal direto entrega assim, no laço de destino)."""
     callback(*args)
@@ -991,14 +1002,7 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
         isolate_input=settings.pc_input_thread,
         # A pilha das paradas curtas do laço da entrada vai para `logs\stalls.log`.
         stall_logs=installation_base() / "logs" if settings.stall_dump else None,
-        devices=(
-            DeviceApprovals(
-                JsonDeviceStore(installation_base() / "runtime" / "pc-devices.json"),
-                WindowsApprovalPrompt(),
-            )
-            if settings.pc_device_approval and settings.pc_control
-            else None
-        ),
+        devices=build_device_approvals(settings, installation_base()),
         exception_handler=loop_exception_handler(kit.recorder),
         lag_recorder=kit.recorder,
     )

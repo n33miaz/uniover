@@ -131,7 +131,8 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `pc_input_thread` | `true` | roda a entrada do PC em laço de eventos e thread próprios |
 | `tv_lane_thread` | `false` | roda a sessão com a TV e a fila de teclas em thread própria (`UNIOVER_TV_LANE_THREAD=1`) |
 | `stall_dump` | `true` | grava a pilha das threads em `logs\stalls.log` quando o laço da entrada para |
-| `pc_device_approval` | `true` | pergunta no PC antes de um aparelho novo controlá-lo |
+| `pc_device_approval` | `true` | registra e anuncia à API cada aparelho que controla o PC |
+| `pc_device_prompt` | `false` | pergunta no PC antes do primeiro uso de um aparelho novo (`UNIOVER_PC_DEVICE_PROMPT=1`) |
 | `pc_pointer_spread_ms`, `pc_pointer_spread_min_px` | `16`, `12` | espalha saltos grandes do ponteiro em passos curtos; `0` desliga |
 | `pc_working_set_min_mb` | `64` (0 a 512) | conjunto de trabalho mínimo pedido ao Windows; `0` desliga |
 
@@ -554,7 +555,8 @@ mídia, zoom, volume e o canal direto dividiam o laço com a TV, a rede, o diagn
   direto>; fila n ms; execução n ms; resultado r`. Nunca texto, teclas nem coordenadas. No canal direto o código é o `i` do
   comando do app.
 - **Aparelho novo aprovado no PC** (`pc_device_approval`, padrão ligado; capacidade `pc.device.v1`). A API manda no envelope o
-  aparelho (`deviceId`: a família da sessão do app; `deviceName`: "iPhone (Safari)", tirado do navegador). A janela do Windows
+  aparelho (`deviceId`: a família da sessão do app; `deviceName`: "iPhone (Safari)", tirado do navegador). Por padrão a
+  permissão vem da instalação: o aparelho é aprovado no primeiro pedido, sem janela. Com `pc_device_prompt` ligado, a janela do Windows
   mostra o aparelho, um código curto da sessão (6 letras do resumo do identificador, para diferenciar dois aparelhos com o
   mesmo nome), a conta local do Windows e a permissão pedida; a de controle inclui a área de transferência. "Recusar" é o
   botão padrão, e a janela vencida se fecha sozinha. O comando volta

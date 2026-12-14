@@ -130,6 +130,11 @@ class DeviceApprovals:
         # Uma janela de cada vez: os outros aparelhos esperam a vez como pendentes.
         self._one_at_a_time = asyncio.Lock()
 
+    @property
+    def asks_on_pc(self) -> bool:
+        """Se um aparelho novo é perguntado no PC (ligado) ou aprovado na hora (padrão)."""
+        return self._ask_on_pc
+
     def load_decisions(self) -> None:
         """Read the previous process's final decisions before taking over PC control."""
         try:

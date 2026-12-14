@@ -998,7 +998,10 @@ def test_the_agent_declares_the_new_capabilities_only_as_it_can_honor_them() -> 
 
 
 @pytest.mark.parametrize("isolate", [False, True])
-async def test_the_device_state_reaches_the_api_through_either_loop_layout(isolate: bool) -> None:
+@pytest.mark.parametrize(("ask_on_pc", "state"), [(False, "approved"), (True, "pending")])
+async def test_the_device_state_reaches_the_api_through_either_loop_layout(
+    isolate: bool, ask_on_pc: bool, state: str
+) -> None:
     import threading  # noqa: PLC0415
 
     from uniover_agent.composition.pc import build_pc  # noqa: PLC0415
@@ -1010,7 +1013,7 @@ async def test_the_device_state_reaches_the_api_through_either_loop_layout(isola
     gate = EnvelopeGate(AGENT_ID)
     transport = FakeTransport()
     prompt = Prompt()
-    approvals = DeviceApprovals(Memory(), prompt, ask_on_pc=True)
+    approvals = DeviceApprovals(Memory(), prompt, ask_on_pc=ask_on_pc)
     pc = build_pc(
         Settings(pc_control=True, pc_direct=False),
         transport,
@@ -1043,7 +1046,9 @@ async def test_the_device_state_reaches_the_api_through_either_loop_layout(isola
 
         assert [m["type"] for m in transport.sent] == ["pc.device.state.v1"]
         assert transport.sent[0]["body"]["deviceId"] == DEVICE
-        assert transport.sent[0]["body"]["state"] == "pending"
+        assert transport.sent[0]["body"]["state"] == state
+        if not ask_on_pc:
+            assert prompt.asked == []
     finally:
         await pc.close_direct()
         await pc.stop_input()
@@ -1341,3 +1346,18 @@ async def test_a_window_that_appears_late_is_still_closed_and_frees_the_next_que
     finally:
         release.set()
         await prompt.aclose()
+
+
+@pytest.mark.parametrize(
+    ("overrides", "asks"),
+    [({}, False), ({"pc_device_prompt": True}, True), ({"pc_device_approval": False}, None)],
+)
+def test_the_agent_settings_choose_whether_the_pc_asks(
+    tmp_path: Path, overrides: dict[str, bool], asks: bool | None
+) -> None:
+    from uniover_agent.composition.connection import build_device_approvals  # noqa: PLC0415
+    from uniover_agent.config import Settings  # noqa: PLC0415
+
+    approvals = build_device_approvals(Settings(pc_control=True, **overrides), tmp_path)
+
+    assert (None if approvals is None else approvals.asks_on_pc) is asks
