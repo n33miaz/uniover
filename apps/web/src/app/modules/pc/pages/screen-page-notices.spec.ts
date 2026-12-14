@@ -44,6 +44,24 @@ describe('ScreenPageNotices', () => {
     expect(notices(null, phase, state, resume).notice()).toBeNull();
   });
 
+  it.each<[ScreenPhase, DirectOfferRefusal, string]>([
+    ['locked', 'device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
+    ['locked', 'device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.'],
+    ['stopped', 'device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
+    ['failed', 'device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
+  ])('asks for the approval the reopening needs (phase %s, %s)', (phase, block, text) => {
+    const page = new ScreenPageNotices({
+      phase: signal<ScreenPhase>(phase),
+      state: signal<ScreenViewState>('ok'),
+      failure: signal<ScreenFailureCause | null>(null),
+      directBlock: signal<DirectOfferRefusal | null>(block),
+      canOpen: signal(false),
+      openFailure: signal<DirectOpenCause | null>(null),
+      autoResume: signal(false),
+    });
+    expect(page.notice()).toBe(text);
+  });
+
   it.each<DirectOpenCause>(['start-timeout', 'offer-network', 'offer-session', 'setup'])(
     'keeps the network hint out of failures that are not about the route (%s)',
     (cause) => {

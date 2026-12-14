@@ -4,7 +4,13 @@ import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { PcStore } from './data/pc-store';
 import { PcScreenAccess } from './data/screen-access';
-import { DEFAULT_SCREEN_TIPS, SCREEN_TIPS_CONFIG, screenTips } from './data/screen-tips';
+import { AccountScope } from '../../core/session/account-scope';
+import {
+  DEFAULT_SCREEN_TIPS,
+  SCREEN_TIPS_CONFIG,
+  screenTips,
+  screenTipsSeenKey,
+} from './data/screen-tips';
 import { PcPage } from './pc-page';
 import { createFakePcStore } from './pc-test-kit';
 import { PC_BOTTOM_KEYS, PC_KEY_LOOK, type PcBottomKey } from './ui/pc-bottom-keys';
@@ -95,6 +101,29 @@ describe('PcPage remote', () => {
   it('goes back to the mouse when the screen route has no access', async () => {
     const { router } = await open('/pc/tela');
     expect(router.url).toBe('/pc');
+  });
+
+  it('reads the screen route the router matched, segment parameters included', async () => {
+    const { router, root } = await open('/pc/tela;origem=mouse');
+    // Without access the screen route goes back to the mouse, so the route must be recognised as the screen.
+    expect(router.url).toBe('/pc');
+    expect(root.querySelector('.bottom')).not.toBeNull();
+  });
+
+  it('remembers the gestures guide opened from the mouse with no screen layer', async () => {
+    localStorage.removeItem(screenTipsSeenKey('account-1'));
+    const { fixture, root } = await open('/pc/mouse', [
+      { provide: AccountScope, useValue: { id: signal('account-1') } },
+      { provide: PC_BOTTOM_KEYS, useValue: ['keyboard', 'shortcuts', 'media', 'gestures'] },
+    ]);
+    const key = () => root.querySelector('[data-key="gestures"]');
+    expect(key()?.classList).toContain('fresh');
+
+    (fixture.componentInstance as unknown as { choose(key: PcBottomKey): void }).choose('gestures');
+    fixture.detectChanges();
+    expect(localStorage.getItem(screenTipsSeenKey('account-1'))).not.toBeNull();
+    expect(key()?.classList).not.toContain('fresh');
+    localStorage.removeItem(screenTipsSeenKey('account-1'));
   });
 
   it('holds the typing field only for the keyboard key, not for keys that open a sheet', async () => {

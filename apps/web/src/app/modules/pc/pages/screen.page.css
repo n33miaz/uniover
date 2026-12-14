@@ -97,7 +97,13 @@
  * Em tela cheia a imagem ocupa o espaço que sobra sem distorcer: o palco tem sempre a proporção da imagem (o toque mapeia
  * o palco inteiro para a imagem inteira), centrado e limitado pela largura e pela altura livres.
  */
-.shell.full .frame {
+/* The same fit when the host gives the screen a fixed box (the phone lying sideways, `fit`). */
+.shell.fit {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.shell.full .frame,
+.shell.fit .frame {
   flex: 1 1 auto;
   min-height: 0;
   container-type: size;
@@ -105,7 +111,8 @@
   align-items: center;
   justify-content: center;
 }
-.shell.full .stage {
+.shell.full .stage,
+.shell.fit .stage {
   flex: none;
   width: min(100cqw, calc(100cqh * var(--ratio)));
 }

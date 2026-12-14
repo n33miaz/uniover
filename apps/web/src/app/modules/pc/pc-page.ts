@@ -24,6 +24,7 @@ import { PcStore } from './data/pc-store';
 import { PcSwitcherBar } from './ui/switcher-bar';
 import { PcScreenAccess } from './data/screen-access';
 import { SCREEN_TIPS_CONFIG, screenTips } from './data/screen-tips';
+import { PcScreenTipsSeen } from './data/screen-tips-seen';
 import {
   PC_ALL_KEYS,
   PC_BOTTOM_KEYS,
@@ -217,6 +218,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
                 [class.shown]="onScreen()"
                 [active]="onScreen()"
                 [warm]="true"
+                [fit]="landscape()"
               />
             }
           }
@@ -316,7 +318,11 @@ export class PcPage {
     ),
     { initialValue: this.router.url },
   );
-  private readonly path = computed(() => this.url().split(/[?#]/)[0].replace(/\/$/, ''));
+  /** The matched segments only: query, fragment and segment parameters (`/pc/tela;origem=mouse`) do not change the area. */
+  private readonly path = computed(() => {
+    const primary = this.router.parseUrl(this.url()).root.children['primary'];
+    return `/${primary?.segments.map((segment) => segment.path).join('/') ?? ''}`;
+  });
   /** The PC screen is the area on show (its layer is visible and refreshes at full rate). */
   protected readonly onScreen = computed(() => this.path() === '/pc/tela');
   /** Mouse or screen: the remote with its own header, switch and bottom keys. Sub-pages use the app header. */
@@ -343,7 +349,8 @@ export class PcPage {
     this.configuredKeys.filter((key) => key !== 'gestures' || this.tipsConfig.enabled),
   );
   /** The first-visit dot goes on whichever entry (bar key or menu line) opens the guide. */
-  protected readonly gesturesFresh = computed(() => this.screenLayer()?.tipsFresh() ?? false);
+  private readonly tipsSeen = inject(PcScreenTipsSeen);
+  protected readonly gesturesFresh = this.tipsSeen.fresh;
   protected readonly padTips = screenTips('pad', true, false);
   private activePage: object | null = null;
 
@@ -467,7 +474,7 @@ export class PcPage {
         if (!this.tipsConfig.enabled) return;
         if (this.onScreen()) this.screenLayer()?.openTips();
         else {
-          this.screenLayer()?.markTipsSeen();
+          this.tipsSeen.markSeen();
           this.padTipsOpen.set(true);
         }
         return;

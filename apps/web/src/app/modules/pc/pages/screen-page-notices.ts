@@ -47,6 +47,10 @@ export class ScreenPageNotices {
     const phase = this.sources.phase();
     // A locked PC is not a problem the person has to read about: the page reopens on its own and the loading light stays on.
     if (this.sources.autoResume() && (phase === 'connecting' || phase === 'live')) return null;
+    // The reopen waits for the approval on the PC: that is what the person has to do, in every reopening phase (the Windows
+    // lock itself still gets no notice).
+    const approval = refusalText(this.reopenBlock());
+    if (approval !== null) return approval;
     switch (phase) {
       case 'connecting':
         return $localize`:@@pc.screen.connecting:Abrindo a tela do PC…`;
