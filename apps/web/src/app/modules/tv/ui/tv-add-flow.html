@@ -94,7 +94,7 @@
                 role="radio"
                 [attr.aria-checked]="flow.pc()?.slug === item.slug"
                 [attr.tabindex]="pcTab(list, item)"
-                [disabled]="flow.pcState(item) !== 'ready'"
+                [disabled]="!flow.pcChoosable(item)"
                 (click)="flow.pc.set(item)"
               >
                 <span class="ui-tile"><app-tv-icon name="keyboard" /></span>

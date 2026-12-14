@@ -120,17 +120,29 @@ export class TvAddFlowState implements OnDestroy {
     return pc.online ? 'ready' : 'off';
   }
 
+  /**
+   * Todo PC ligado pode ser escolhido: o que já tem TV reconecta a TV dele, sem criar outra nem pedir aceite. Só fica de
+   * fora o que a API recusou com uma TV que esta lista não mostra (escolhê-lo de novo daria o mesmo erro).
+   */
+  pcChoosable(pc: AddPc): boolean {
+    return pc.online && !this.refused().has(pc.slug);
+  }
+
   tvName(tv: AddFoundTv): string {
     return tv.name ?? ADD_KIND_LABELS[tv.kind];
   }
 
-  /** Lê os PCs e já marca o primeiro que está ligado e ainda não tem TV. */
+  /** Lê os PCs e já marca o primeiro ligado sem TV; sem nenhum, o primeiro ligado (reconecta a TV dele). */
   async loadPcs(): Promise<void> {
     this.pcsFailed.set(false);
     try {
       const list = await this.api.pcs();
       this.pcs.set(list);
-      this.pc.set(list.find((pc) => this.pcState(pc) === 'ready') ?? null);
+      this.pc.set(
+        list.find((pc) => this.pcState(pc) === 'ready') ??
+          list.find((pc) => this.pcChoosable(pc)) ??
+          null,
+      );
     } catch {
       this.pcsFailed.set(true);
     }
@@ -166,6 +178,12 @@ export class TvAddFlowState implements OnDestroy {
     const run = ++this.run;
     this.phase.set('creating');
     this.step.set('accept');
+    const known = (this.store.tvs() ?? []).find((item) => item.agentSlug === pc.slug);
+    if (known) {
+      this.created = { slug: pc.slug, id: known.id };
+      await this.reconnect(run, known.id, tv.kind);
+      return;
+    }
     if (this.created?.slug !== pc.slug) {
       try {
         const made = await this.send(run, () => this.api.create(pc.slug, this.tvName(tv)));
@@ -184,6 +202,19 @@ export class TvAddFlowState implements OnDestroy {
     const how = ADD_KIND_ACCEPT[tv.kind];
     if (how === 'code') this.phase.set('show-code');
     else if (how === 'allow') await this.askAllow();
+    else this.step.set('done');
+  }
+
+  /**
+   * A TV que este PC já controla guarda a chave (Android), o token (Samsung) ou não precisa de nada (Roku): reconectar
+   * nunca pede código nem "Permitir". Só uma Samsung que esqueceu o PC (a API mostra o pedido) pede o aviso de novo.
+   */
+  private async reconnect(run: number, id: string, kind: AddTvKind): Promise<void> {
+    const forgot =
+      kind === 'samsung' &&
+      (await this.send(run, () => this.api.permissionNeeded(id)).catch(() => null)) === true;
+    if (run !== this.run) return;
+    if (forgot) await this.askAllow();
     else this.step.set('done');
   }
 

@@ -136,7 +136,7 @@ describe('TvAddFlow', () => {
     expect(text()).toContain('A TV é conectada pelo PC da sua casa');
   });
 
-  it('starts on the PC step: only a PC that is on and has no TV can be chosen', async () => {
+  it('starts on the PC step: any PC that is on can be chosen, one with a TV reconnects it', async () => {
     await mount();
     expect(text()).toContain('Passo 2 de 6');
     const radios = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
@@ -150,7 +150,7 @@ describe('TvAddFlow', () => {
       ['pc-de-casa-2', 'Ligado'],
       ['pc-da-sala', 'Já tem TV'],
     ]);
-    expect(radios.map((item) => item.disabled)).toEqual([true, false, true]);
+    expect(radios.map((item) => item.disabled)).toEqual([true, false, false]);
     expect(radios[1].getAttribute('aria-checked')).toBe('true');
     expect(root.querySelector('a')?.getAttribute('href')).toBe('/conectar');
   });
