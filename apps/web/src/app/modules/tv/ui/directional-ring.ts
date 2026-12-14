@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { TvStore } from '../data/tv-store';
 import { KeyButton } from '../input/key-button';
-import { PressFx } from './press-fx';
+import { PressFx } from '../../../shared/ui/press-fx';
 import { TvIcon } from './tv-icon';
 
 /**

@@ -63,6 +63,16 @@ describe('PcBottomKeys', () => {
     expect(host.chosen).toEqual(['media']);
   });
 
+  it('lights a key pressed from a hardware keyboard, with no finger down, like the TV', () => {
+    const { fixture, host, root } = setup();
+    const shortcuts = root.querySelector<HTMLButtonElement>('[data-key="shortcuts"]')!;
+    // Enter or Space on a focused button fires only `click`, never `pointerdown`.
+    shortcuts.click();
+    fixture.detectChanges();
+    expect(host.chosen).toEqual(['shortcuts']);
+    expect(shortcuts.classList).toContain('lit');
+  });
+
   it('on the screen it hides behind an arrow that brings it back and puts it away again', () => {
     const { fixture, host, root, bar } = setup();
     host.collapsible.set(true);

@@ -89,7 +89,7 @@
 
 /*
  * The header's power sheet (`compact`): round keys with icons only, centred, like the TV power sheet. The press light is the
- * TV one (`appPcPress` lights the key while the finger is down and fades it slowly).
+ * TV one (`appPressFx` lights the key while the finger is down and fades it slowly).
  */
 .actions.compact {
   display: flex;

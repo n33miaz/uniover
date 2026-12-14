@@ -7,19 +7,10 @@ import {
   output,
 } from '@angular/core';
 import { PcIcon, type PcIconName } from './pc-icon';
-import { PcPress, type PcPressKind } from './pc-press';
+import { PressFx, type PressFxKind } from '../../../shared/ui/press-fx';
 
 /** What a bottom key does; the shell decides how (a sheet, the page's keyboard, a sub-page). */
 export type PcBottomKey = 'keyboard' | 'shortcuts' | 'media' | 'clipboard' | 'gestures';
-
-/** Every action that has a bottom key; whatever the bar leaves out goes to the menu. */
-export const PC_ALL_KEYS: readonly PcBottomKey[] = [
-  'keyboard',
-  'shortcuts',
-  'media',
-  'clipboard',
-  'gestures',
-];
 
 /** The 4 keys of the bottom bar, left to right. The menu shows whatever is not here. */
 export const PC_BOTTOM_KEYS = new InjectionToken<readonly PcBottomKey[]>('PC_BOTTOM_KEYS', {
@@ -29,7 +20,7 @@ export const PC_BOTTOM_KEYS = new InjectionToken<readonly PcBottomKey[]>('PC_BOT
 
 interface KeyLook {
   readonly icon: PcIconName;
-  readonly fx: PcPressKind;
+  readonly fx: PressFxKind;
   readonly label: string;
 }
 
@@ -45,13 +36,16 @@ export const PC_KEY_LOOK: Readonly<Record<PcBottomKey, KeyLook>> = {
   gestures: { icon: 'gestures', fx: 'pop', label: $localize`:@@pc.keys.gestures:Gestos` },
 };
 
+/** Every action that has a bottom key, in the order of `PC_KEY_LOOK`; whatever the bar leaves out goes to the menu. */
+export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
+
 /**
  * The bottom bar of the PC remote: 4 round keys with the TV press light. On the PC screen it slides down out of the way
  * (`collapsed`) and a small arrow brings it back; in landscape (`side`) it becomes a column on the right edge.
  */
 @Component({
   selector: 'app-pc-bottom-keys',
-  imports: [PcIcon, PcPress],
+  imports: [PcIcon, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '[class.collapsed]': 'collapsed()',
@@ -62,7 +56,7 @@ export const PC_KEY_LOOK: Readonly<Record<PcBottomKey, KeyLook>> = {
       <button
         type="button"
         class="toggle"
-        [appPcPress]="arrow()"
+        [appPressFx]="arrow()"
         [attr.aria-expanded]="!collapsed()"
         [attr.aria-label]="collapsed() ? showLabel : hideLabel"
         (click)="flip.emit()"
@@ -83,7 +77,7 @@ export const PC_KEY_LOOK: Readonly<Record<PcBottomKey, KeyLook>> = {
           [attr.data-key]="key"
           [class.fresh]="marked().includes(key)"
           [attr.aria-label]="look[key].label"
-          [appPcPress]="look[key].fx"
+          [appPressFx]="look[key].fx"
           [disabled]="disabled()"
           (pointerdown)="pressing.emit(key)"
           (click)="chosen.emit(key)"

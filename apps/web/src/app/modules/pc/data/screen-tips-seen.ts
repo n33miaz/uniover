@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { AccountScope } from '../../../core/session/account-scope';
 import { SCREEN_TIPS_CONFIG, screenTipsSeenKey } from './screen-tips';
 
@@ -12,8 +12,20 @@ export class PcScreenTipsSeen {
   private readonly doc = inject(DOCUMENT);
   private readonly account = inject(AccountScope).id;
   private readonly config = inject(SCREEN_TIPS_CONFIG);
-  /** Bumped on every mark, so `fresh` reads the stored mark again. */
+  /** Bumped on every mark, here or in another tab, so `fresh` reads the stored mark again. */
   private readonly tick = signal(0);
+
+  constructor() {
+    // Another tab of this site wrote the mark (or cleared the storage, `key` null): read it again.
+    const view = this.doc.defaultView;
+    const changed = (event: StorageEvent) => {
+      const account = this.account();
+      if (event.key === null || (account !== null && event.key === screenTipsSeenKey(account)))
+        this.tick.update((value) => value + 1);
+    };
+    view?.addEventListener('storage', changed);
+    inject(DestroyRef).onDestroy(() => view?.removeEventListener('storage', changed));
+  }
 
   /** The entries that open the guide carry a dot until the account opens it once on this device. */
   readonly fresh = computed(() => {

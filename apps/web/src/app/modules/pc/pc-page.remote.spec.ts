@@ -23,6 +23,10 @@ interface Shell {
   press(key: PcBottomKey): void;
 }
 
+interface ActivePageHook {
+  onActivate(page: object): void;
+}
+
 async function open(url: string, providers: Provider[] = [], allowed = false) {
   const access = {
     allowed: signal(allowed),
@@ -79,10 +83,13 @@ describe('PcPage remote', () => {
     },
   );
 
-  it('does not list a bar key again in the menu', async () => {
-    const { fixture } = await open('/pc/mouse');
-    expect(menuLabels(fixture)).not.toContain('Teclado');
-  });
+  it.each(['Teclado', 'Atalhos', 'Mídia', 'Transferência', 'Área de transferência'])(
+    'does not list the bar key %s again in the menu',
+    async (label) => {
+      const { fixture } = await open('/pc/mouse');
+      expect(menuLabels(fixture)).not.toContain(label);
+    },
+  );
 
   it('leaves the gestures entry out of the bar and the menu when the guide is switched off', async () => {
     const { fixture, root } = await open('/pc/mouse', [
@@ -126,18 +133,37 @@ describe('PcPage remote', () => {
     localStorage.removeItem(screenTipsSeenKey('account-1'));
   });
 
-  it('holds the typing field only for the keyboard key, not for keys that open a sheet', async () => {
-    const { fixture } = await open('/pc/mouse');
-    const hold = vi.fn();
+  it('on the screen, holds its typing field only for the keyboard key, not for keys that open a sheet', async () => {
+    const { fixture } = await open('/pc/tela', [], true);
+    const screenHold = vi.fn();
+    const pageHold = vi.fn();
     Object.defineProperty(fixture.componentInstance, 'screenLayer', {
-      value: () => ({ holdKeyboard: hold }),
+      value: () => ({ holdKeyboard: screenHold }),
     });
-    const shell = fixture.componentInstance as unknown as Shell;
+    const shell = fixture.componentInstance as unknown as Shell & ActivePageHook;
+    shell.onActivate({ holdKeyboard: pageHold });
     shell.press('shortcuts');
     shell.press('gestures');
-    expect(hold).not.toHaveBeenCalled();
+    expect(screenHold).not.toHaveBeenCalled();
     shell.press('keyboard');
-    expect(hold).toHaveBeenCalledOnce();
+    expect(screenHold).toHaveBeenCalledOnce();
+    expect(pageHold).not.toHaveBeenCalled();
+  });
+
+  it('on the mouse, holds the mouse page typing field, not the hidden screen one', async () => {
+    const { fixture } = await open('/pc/mouse');
+    const screenHold = vi.fn();
+    const pageHold = vi.fn();
+    Object.defineProperty(fixture.componentInstance, 'screenLayer', {
+      value: () => ({ holdKeyboard: screenHold }),
+    });
+    const shell = fixture.componentInstance as unknown as Shell & ActivePageHook;
+    shell.onActivate({ holdKeyboard: pageHold });
+    shell.press('media');
+    expect(pageHold).not.toHaveBeenCalled();
+    shell.press('keyboard');
+    expect(pageHold).toHaveBeenCalledOnce();
+    expect(screenHold).not.toHaveBeenCalled();
   });
 
   it('the mouse gestures guide does not offer full screen', () => {

@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import type { PcPowerOutcome } from '../../../core/modules/pc-availability';
 import { PcConfirmSheet } from '../ui/confirm-sheet';
-import { PcPress } from '../ui/pc-press';
+import { PressFx } from '../../../shared/ui/press-fx';
 import { PcStore } from '../data/pc-store';
 import { PcCountdownState, type PcCountdown } from '../data/pc-countdown';
 import type { PcFailure } from '../data/pc-failure';
@@ -55,7 +55,7 @@ interface Sheet {
  */
 @Component({
   selector: 'app-pc-power-page',
-  imports: [PcConfirmSheet, PcPress],
+  imports: [PcConfirmSheet, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="actions" [class.tiles]="actions().length > 3" [class.compact]="compact()">
@@ -63,7 +63,7 @@ interface Sheet {
         <button
           type="button"
           class="action"
-          [appPcPress]="'pop'"
+          [appPressFx]="'pop'"
           [class.danger]="item.danger"
           [attr.data-action]="item.id"
           [attr.aria-label]="compact() ? item.label : null"

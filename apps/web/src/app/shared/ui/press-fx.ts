@@ -20,6 +20,8 @@ export type PressFxKind =
   | 'next'
   | 'up'
   | 'down'
+  | 'left'
+  | 'right'
   | 'home'
   | 'gear'
   | 'power'
@@ -36,12 +38,12 @@ export type PressFxKind =
  * fica `holdMs` depois do último toque e some devagar em `fadeMs` (a transição mora no CSS de cada tecla, que lê
  * `--press-fade-ms`).
  */
-export interface TvPressLight {
+export interface PressLight {
   readonly holdMs: number;
   readonly fadeMs: number;
 }
 
-export const TV_PRESS_LIGHT = new InjectionToken<TvPressLight>('TV_PRESS_LIGHT', {
+export const PRESS_LIGHT = new InjectionToken<PressLight>('PRESS_LIGHT', {
   providedIn: 'root',
   factory: () => ({ holdMs: 1600, fadeMs: 900 }),
 });
@@ -88,7 +90,7 @@ export class PressFx {
   readonly pressHoldMs = input<number | null>(null);
   /** Troca o `fadeMs` padrão só nesta tecla. */
   readonly pressFadeMs = input<number | null>(null);
-  protected readonly light = inject(TV_PRESS_LIGHT);
+  protected readonly light = inject(PRESS_LIGHT);
   protected readonly holdMs = computed(() => this.pressHoldMs() ?? this.light.holdMs);
   protected readonly fadeMs = computed(() => this.pressFadeMs() ?? this.light.fadeMs);
   private readonly still = inject(TV_PRESS_STILL);

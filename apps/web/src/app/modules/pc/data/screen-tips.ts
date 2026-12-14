@@ -5,7 +5,16 @@ export type ScreenTipsMode = 'direct' | 'pad';
 
 /** The drawing next to each tip (one SVG path set per gesture, see `ScreenTipsSheet`). */
 export type ScreenTipIcon =
-  'tap' | 'double' | 'hold' | 'drag' | 'pinch' | 'scroll' | 'move' | 'keyboard' | 'full';
+  | 'tap'
+  | 'double'
+  | 'two-tap'
+  | 'hold'
+  | 'drag'
+  | 'pinch'
+  | 'scroll'
+  | 'move'
+  | 'keyboard'
+  | 'full';
 
 /** One line of the gestures sheet: what the finger does and what happens on the PC. */
 export interface ScreenTip {
@@ -92,7 +101,7 @@ const PAD_TIPS: readonly ScreenTip[] = [
     result: $localize`:@@pc.screen.tips.tap.result:Clique`,
   },
   {
-    icon: 'pinch',
+    icon: 'two-tap',
     gesture: $localize`:@@pc.screen.tips.pad.two:Toque com dois dedos`,
     result: $localize`:@@pc.screen.tips.hold.result:Botão direito`,
   },

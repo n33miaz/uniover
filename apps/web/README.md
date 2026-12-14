@@ -114,7 +114,7 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   bandeja, um processo pequeno que fala o protocolo real da bandeja (carimbo de vida, confirmação da visualização e pedido
   de parada). A bandeja e o worker rodam com `UNIOVER_HOME` dentro de `test-results/`, então a bandeja de verdade do PC
   nunca vê a visualização do ensaio. Cobre: o quadro real (uma janela inofensiva de cor lisa em tela cheia, que o teste
-  reconhece no `canvas`), a confirmação da bandeja, a parada pelo botão "Parar" e a parada pelo pedido da bandeja, com o
+  reconhece no `canvas`), a confirmação da bandeja, a parada ao sair do módulo (a tela abre sozinha e não tem botão "Parar") e a parada pelo pedido da bandeja, com o
   worker saindo com código 0, sem erro na saída e a visualização sumindo da bandeja.
 
   **Atenção: nunca rode este ensaio numa máquina que alguém esteja usando** (nem por executor automático): ele abre uma
@@ -160,7 +160,7 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   protocolo de quadros e encerramento reais no canal `screen`. A captura é uma imagem lisa que passa pelo codificador
   JPEG real do worker e a bandeja fica de fora, então nenhuma janela abre e o desktop não é capturado (a captura e a
   bandeja reais ficam no ensaio de `pc-screen-real.spec.ts`). Cobre: um quadro chegar ao `canvas` com a cor da imagem,
-  "Parar" encerrar a sessão do worker com código 0, e o token errado fazer o worker fechar o canal sem enviar quadro.
+  sair do módulo encerrar a sessão do worker com código 0, e o token errado fazer o worker fechar o canal sem enviar quadro.
   Usa a mesma variável do canal direto e as mesmas condições:
 
   ```

@@ -322,6 +322,9 @@ app-slow-command-notice {
 .seg a {
   position: relative;
   z-index: 1;
+  display: grid;
+  place-items: center;
+  min-height: var(--tap);
   padding: var(--space-2) 0;
   border-radius: var(--radius-pill);
   color: var(--a-ink2);
