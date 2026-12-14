@@ -108,7 +108,7 @@ export class TvAddFlow {
     return rovingStop(
       list,
       (pc) => pc.slug === this.flow.pc()?.slug,
-      (pc) => this.flow.pcState(pc) === 'ready',
+      (pc) => this.flow.pcChoosable(pc),
     ) === item
       ? 0
       : -1;

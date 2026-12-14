@@ -222,6 +222,48 @@ describe('TvAddFlowState', () => {
     expect(pcs.map((pc) => flow.pcState(pc))).toEqual(['off', 'taken', 'taken', 'ready']);
   });
 
+  it('never leaves the only PC that is on unchosen because it already has a TV', async () => {
+    await mount();
+    api.pcs.mockResolvedValue([
+      { slug: 'pc-off', name: 'pc-do-escritorio', online: false },
+      { slug: 'agente-casa', name: 'pc-da-sala', online: true },
+    ]);
+    await flow.loadPcs();
+    expect(flow.pc()?.slug).toBe('agente-casa');
+    expect(flow.pcs()!.map((pc) => flow.pcChoosable(pc))).toEqual([false, true]);
+  });
+
+  it('reconnects the TV a PC already has without creating another or asking the TV', async () => {
+    await mount();
+    api.permissionNeeded.mockResolvedValue(false);
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    await acceptAll();
+    expect(api.create).not.toHaveBeenCalled();
+    expect(permission.ask).not.toHaveBeenCalled();
+    expect(flow.step()).toBe('done');
+    await flow.finish();
+    expect(store.selectTv).toHaveBeenCalledWith('casa');
+  });
+
+  it('asks "Allow" again on a known Samsung only when the TV forgot the PC', async () => {
+    await mount();
+    permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    await toAccept();
+    expect(api.create).not.toHaveBeenCalled();
+    expect(permission.ask).toHaveBeenCalledWith('casa');
+    flow.ngOnDestroy();
+  });
+
+  it('reconnects a known Android TV without a new code', async () => {
+    await mount([ANDROID]);
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    await acceptAll();
+    expect(api.create).not.toHaveBeenCalled();
+    expect(api.pair).not.toHaveBeenCalled();
+    expect(flow.step()).toBe('done');
+  });
+
   it('polls the admin list for the new TV, not the owner-only pending list', async () => {
     await mount();
     permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
@@ -518,7 +560,7 @@ describe('TvAddFlowState', () => {
     void flow.accept();
     flow.back();
     flow.back();
-    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    flow.pc.set({ slug: 'pc-quarto', name: 'pc-do-quarto', online: true });
     await flow.scan();
     api.create.mockResolvedValue({ id: 'outra' });
     void flow.accept();
