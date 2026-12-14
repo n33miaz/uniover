@@ -509,7 +509,7 @@ class TvSessionManager:
         if retry_uncertain is None:
             retry_uncertain = self._retry_uncertain_keys
         if key == POWER_KEY and direction == "SHORT":
-            sent = await self._send_power()
+            sent = await self._send_power(retry_uncertain)
             if sent:
                 self._expire_sleep_screen()
             return sent
@@ -696,7 +696,7 @@ class TvSessionManager:
                 await self._clock.sleep(POWER_OFF_GONE_PAUSE_SECONDS)
         return True
 
-    async def _send_power(self) -> bool:
+    async def _send_power(self, retry_uncertain: bool = True) -> bool:
         """`POWER` com um toque só: repetido em `POWER_REPEAT_SECONDS` do anterior, não é enviado.
 
         O tempo conta da chegada à TV (e não do pedido): o pedido pode ter esperado a sessão abrir
@@ -720,7 +720,10 @@ class TvSessionManager:
             if await self._should_wake_on_lan():
                 await self._power_by_wake_on_lan()
             else:
-                await self._run(lambda remote: remote.send_key(POWER_KEY, "SHORT"))
+                await self._run(
+                    lambda remote: remote.send_key(POWER_KEY, "SHORT"),
+                    retry_uncertain=retry_uncertain,
+                )
                 self._expect_off = self._power is not False
             self._power_sent_at = self._clock.monotonic()
             return True
