@@ -101,6 +101,19 @@ describe('base comum do controle', () => {
     expect(api.seedLayout).toHaveBeenCalledTimes(1);
   });
 
+  it('sends only the last of several quick changes to the server', async () => {
+    layouts.set('casa', base('Sala'));
+    selection.setTvs([CASA]);
+    await settle();
+    const saves = vi.mocked(api.saveLayout).mock.calls.length;
+    for (const name of ['S', 'Sa', 'Sal', 'Sala 2']) prefs.set({ name });
+    await new Promise((done) => setTimeout(done));
+    const sent = vi.mocked(api.saveLayout).mock.calls.slice(saves);
+    expect(sent).toHaveLength(1);
+    expect(sent[0][1].name).toBe('Sala 2');
+    expect(layouts.get('casa')?.name).toBe('Sala 2');
+  });
+
   it('dono grava na base e convidado altera só o próprio ajuste', async () => {
     layouts.set('casa', base('Sala'));
     selection.setTvs([CASA]);

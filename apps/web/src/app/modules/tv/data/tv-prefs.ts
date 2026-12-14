@@ -275,6 +275,8 @@ export class TvPrefs {
     });
   }
 
+  /** O apelido como foi guardado, com os espaços digitados (para o campo de edição). */
+  readonly rawName = computed(() => this.value().name);
   /** O apelido aparado; vazio quando não há. */
   readonly name = computed(() => this.value().name.trim());
   /**
@@ -282,7 +284,10 @@ export class TvPrefs {
    * por último, o nome padrão.
    */
   readonly title = computed(
-    () => this.name() || tvTitle(this.selection.selected(), this.selection.tvs() ?? []) || this.defaultName,
+    () =>
+      this.name() ||
+      tvTitle(this.selection.selected(), this.selection.tvs() ?? []) ||
+      this.defaultName,
   );
   readonly buttonSize = computed(() => this.value().buttonSize);
   readonly keyScale = computed(() => KEY_SCALE[this.buttonSize()]);
@@ -347,6 +352,8 @@ export class TvPrefs {
       this.writePending(serverId, layout);
       this.writes = this.writes
         .then(async () => {
+          // Uma mudança mais nova já está na fila: só ela vai ao servidor (digitar não manda uma gravação por letra).
+          if (this.pending.get(serverId) !== layout) return;
           await this.api.saveLayout(serverId, layout);
           this.clearPending(serverId, layout);
         })

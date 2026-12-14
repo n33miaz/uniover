@@ -572,6 +572,25 @@ describe('TvAddFlow', () => {
     }
   });
 
+  it('wraps ArrowUp to the last radio when the focus is on the group itself', async () => {
+    await mount([SAMSUNG, OTHER, ANDROID]);
+    button('Procurar TVs')?.click();
+    await settle();
+    document.body.appendChild(root);
+    try {
+      const radios = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+      const group = root.querySelector<HTMLElement>('[role="radiogroup"]')!;
+      group.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      fixture.detectChanges();
+      expect(radios[2].getAttribute('aria-checked')).toBe('true');
+      group.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      fixture.detectChanges();
+      expect(radios[0].getAttribute('aria-checked')).toBe('true');
+    } finally {
+      root.remove();
+    }
+  });
+
   it('drops the pending pairing when the screen closes during the code', async () => {
     await mount([ANDROID]);
     await toAccept();
@@ -647,5 +666,7 @@ describe('TvAddFlow', () => {
     await settle();
     expect(text()).toContain('Passo 2 de 6');
     expect(api.create).toHaveBeenCalledTimes(1);
+    // The rejected PC is no longer selected, so "Procurar TVs" cannot repeat the same failure.
+    expect(button('Procurar TVs')?.disabled).toBe(true);
   });
 });

@@ -214,7 +214,7 @@ test.describe('duas TVs', () => {
     await expectSound(page);
   });
 
-  test('o seletor não mostra o azul padrão do navegador: toque sem realce, foco só no teclado, hover só com mouse', async ({
+  test('o seletor não mostra o azul padrão do navegador: sem realce de toque, anel próprio no teclado, hover só com mouse', async ({
     page,
   }) => {
     serve([CASA, RAPHAEL]);
@@ -235,7 +235,7 @@ test.describe('duas TVs', () => {
     for (const value of highlights)
       expect(['', 'rgba(0, 0, 0, 0)', 'transparent']).toContain(value);
 
-    // After a tap the row has focus but no ring; after the keyboard it has the project's own ring.
+    // Reached by the keyboard, the row shows the project's own ring, not the browser's default blue.
     const row = dialog.getByRole('button', { name: /Raphael/ });
     await row.focus();
     await page.keyboard.press('Shift+Tab');

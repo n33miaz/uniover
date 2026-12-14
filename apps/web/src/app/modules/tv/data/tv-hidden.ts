@@ -36,8 +36,9 @@ export function controllableTv(tv: TvSummary): boolean {
 
 /**
  * O motivo de uma TV indisponível, em uma linha, e o que fazer para ela voltar. O `link` da API vale mais que `online`:
- * ele só diz "PC fora" (`pc_offline`) quando o PC realmente calou; qualquer outro valor prova que o PC respondeu, então
- * nunca se diz "PC desligado" por causa de `online` falso (a lista pode estar um passo atrás do estado).
+ * ele só diz "PC fora" (`pc_offline`) quando o PC realmente calou; os valores que provam que o PC respondeu nunca
+ * levam a "PC desligado" por causa de `online` falso (a lista pode estar um passo atrás do estado). `unknown` e a falta de
+ * `link` não confirmam nada: aí `online` decide.
  */
 export function hiddenInfo(tv: TvSummary): TvHiddenInfo {
   if (tv.link === 'pc_offline') {
