@@ -148,14 +148,24 @@ public partial class DeployWorkflowTests
         var version = Job("version");
 
         var verify = version.IndexOf("- name: Conferir a versão da publicação", StringComparison.Ordinal);
-        var wait = version.IndexOf("- name: Esperar o ci-ok do commit", StringComparison.Ordinal);
-        wait.Should().BeGreaterThan(verify, "o guarda vem depois de decidir se há publicação e de conferir a versão");
-        var step = version[wait..];
+        var record = version.IndexOf("- name: Registrar que este push exige o ci-ok verde", StringComparison.Ordinal);
+        record.Should().BeGreaterThan(verify, "o guarda vem depois de decidir se há publicação e de conferir a versão");
+        var step = version[record..];
+        step.Should().Contain("id: ci", "ci_required vem da conclusão deste passo");
         step.Should().Contain("steps.new.outputs.publish == 'true'", "push comum, release e execução manual publicam por aqui");
         step.Should().Contain("(vars.DEPLOY_MODE || 'release') == 'continuous'", "no modo release o comportamento não muda");
         step.Should().NotContain("release_commit", "um assunto `chore: release` não dispensa o CI verde");
-        step.Should().Contain("bash .github/scripts/wait-for-ci.sh");
-        Job("migrate").Should().Contain("needs: version").And.Contain("needs.version.outputs.publish == 'true'");
+        version.Should().Contain("ci_required: ${{ steps.ci.conclusion == 'success' }}");
+
+        // The wait itself runs in migrate, after the bundle build (which overlaps the CI run) and before applying.
+        var migrate = Job("migrate");
+        migrate.Should().Contain("needs: version").And.Contain("needs.version.outputs.publish == 'true'");
+        var build = migrate.IndexOf("bash scripts/build-bundles.sh", StringComparison.Ordinal);
+        var wait = migrate.IndexOf("bash .github/scripts/wait-for-ci.sh", StringComparison.Ordinal);
+        var apply = migrate.IndexOf("bash scripts/migrate-all.sh", StringComparison.Ordinal);
+        build.Should().BeGreaterThan(0);
+        wait.Should().BeGreaterThan(build, "the build overlaps the CI run");
+        apply.Should().BeGreaterThan(wait, "nothing touches the database before the CI is green");
     }
 
     /// <summary>
@@ -183,10 +193,14 @@ public partial class DeployWorkflowTests
     [Fact]
     public void TheCiQuery_UsesTheActionsReadPermission_NotChecksRead()
     {
-        var version = Job("version");
+        foreach (var name in new[] { "migrate", "deploy" })
+        {
+            var job = Job(name);
+            job.Should().Contain("actions: read", $"{name} lê as execuções, os jobs e os artefatos do ci.yml");
+            job.Should().NotContain("checks: read", "o ci-ok é lido da execução do ci.yml, não da API de check-runs do commit");
+        }
 
-        version.Should().Contain("actions: read", "a consulta lê as execuções e os jobs do ci.yml");
-        version.Should().NotContain("checks: read", "o ci-ok é lido da execução de push do ci.yml, não da API de check-runs do commit");
+        Job("version").Should().NotContain("wait-for-ci.sh", "version só registra a exigência; quem consulta o CI é migrate");
     }
 
     [Fact]
