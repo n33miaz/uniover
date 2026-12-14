@@ -1186,7 +1186,15 @@ describe('TvPage', () => {
         [...root.querySelectorAll('app-tv-menu .ui-row-title, app-tv-menu .tile span')].map((el) =>
           el.textContent?.trim(),
         ),
-      ).toEqual(['Apps da TV', 'Mais botões', 'Personalizar', 'Limpar', 'Gerenciar TVs', 'Ajuda']);
+      ).toEqual([
+        'Apps da TV',
+        'Mais botões',
+        'Personalizar',
+        'Limpar',
+        'Gerenciar TVs',
+        'Conectar nova TV',
+        'Ajuda',
+      ]);
     });
 
     it('opens the help sheet from its row, with the guides of the account, one modal at a time', async () => {
@@ -1519,6 +1527,34 @@ describe('TvPage', () => {
         const user = TestBed.inject(SessionState).user()!;
         TestBed.inject(SessionState).setUser({ ...user, role: 'guest' });
       };
+
+      it('lets an owner with a single TV connect the second one from the menu', async () => {
+        await showTvs([CASA]);
+        expect(root.querySelector('h1 .chevron')).toBeNull();
+        menuButton().click();
+        await render();
+        menuRow('Conectar nova TV').click();
+        await render();
+        await render();
+        expect(addFlow()).not.toBeNull();
+        expect(dialogs()).toHaveLength(1);
+        expect(root.querySelector('app-tv-panel h2')?.textContent?.trim()).toBe('Conectar nova TV');
+
+        root.querySelector<HTMLButtonElement>('app-tv-panel button[aria-label="Fechar"]')?.click();
+        await render();
+        await render();
+        await showTvs([CASA, AMIGO]);
+        expect(root.querySelector('h1 .chevron')).not.toBeNull();
+      });
+
+      it('never offers the menu entry to a guest', async () => {
+        await showTvs([CASA]);
+        becomeGuest();
+        await render();
+        menuButton().click();
+        await render();
+        expect(root.querySelector('app-tv-menu')?.textContent).not.toContain('Conectar nova TV');
+      });
 
       it('replaces the TV sheet with the add flow', async () => {
         await openAddFlow();

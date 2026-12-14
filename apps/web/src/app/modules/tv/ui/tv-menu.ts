@@ -16,7 +16,7 @@ import { TvIcon } from './tv-icon';
  * entradas).
  */
 export type TvMenuChoice =
-  'apps' | 'keys' | 'customize' | 'cleanup' | 'help' | 'network' | 'settings' | 'inputs';
+  'apps' | 'keys' | 'customize' | 'cleanup' | 'help' | 'network' | 'settings' | 'inputs' | 'add';
 
 /** Onde o administrador gerencia as TVs: quais existem, qual computador controla cada uma e quem usa (ajustes do sistema). */
 export const TV_BINDING_ROUTE = '/ajustes/sistema';
@@ -41,12 +41,20 @@ export class TvMenu {
   protected readonly store = inject(TvStore);
   protected readonly guides = inject(TvHelpGuides);
   private readonly selection = inject(TvSelection);
-  private readonly isGuest = inject(SessionState).isGuest;
+  private readonly session = inject(SessionState);
+  private readonly isGuest = this.session.isGuest;
 
   readonly choose = output<TvMenuChoice>();
 
   /** Só o administrador (a conta dona) escolhe o computador da TV; a rota também é só dele. */
   protected readonly canBind = computed(() => !this.isGuest());
+  /**
+   * "Conectar nova TV" também aqui, para o administrador com uma TV só (sem a folha de trocar de TV). Sem nenhuma TV
+   * configurada vale o "Configurar TV" do mesmo grupo.
+   */
+  protected readonly canAdd = computed(
+    () => this.session.role() === 'owner' && this.store.status() !== 'unconfigured',
+  );
   protected readonly canOpenLivre = computed(
     () => !this.isGuest() && tvHasLivre(this.selection.selected()),
   );

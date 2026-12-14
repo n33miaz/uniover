@@ -128,6 +128,8 @@ export class TvPage {
   protected readonly switchOpener = signal<HTMLElement | null>(null);
   /** O passo a passo "Conectar nova TV", aberto pela folha de trocar de TV (só o administrador). */
   protected readonly addOpen = signal(false);
+  /** Quem abriu o passo a passo (o título, pela folha de trocar de TV, ou os três pontos, pelo menu): o foco volta a ele. */
+  protected readonly addOpener = signal<HTMLElement | null>(null);
   /** "Conectar nova TV" foi tocado: o passo a passo abre quando a folha de trocar terminar de sair. */
   private addWanted = false;
   /** O botão dos três pontos: o menu devolve o foco a ele, e os painéis que abrem pelo menu também. */
@@ -379,6 +381,7 @@ export class TvPage {
     this.addWanted = false;
     if (!wanted || !this.canAdd()) return;
     // A conta pode deixar de administrar entre a saída da folha e a abertura do passo a passo.
+    this.addOpener.set(this.switchOpener());
     afterNextRender(() => this.addOpen.set(this.canAdd()), { injector: this.injector });
   }
 
@@ -413,7 +416,10 @@ export class TvPage {
         // E de novo: a saída do menu e a abertura do próximo painel são dois momentos, e a permissão pode cair entre eles.
         if (!this.canChoose(choice)) return;
         if (choice === 'customize') this.openCustomize(opener);
-        else if (choice === 'cleanup') this.cleanupOpen.set(true);
+        else if (choice === 'add') {
+          this.addOpener.set(opener);
+          this.addOpen.set(true);
+        } else if (choice === 'cleanup') this.cleanupOpen.set(true);
         else if (choice === 'help') this.helpOpen.set(true);
         else this.open(choice, opener);
       },
@@ -439,6 +445,8 @@ export class TvPage {
         return this.access.settings();
       case 'inputs':
         return this.access.inputs();
+      case 'add':
+        return this.canAdd();
     }
   }
 

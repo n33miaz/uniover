@@ -231,12 +231,7 @@
 }
 
 @if (addOpen() && canAdd()) {
-  <app-tv-panel
-    #addPanel
-    [heading]="addTitle"
-    [opener]="switchOpener()"
-    (closed)="addOpen.set(false)"
-  >
+  <app-tv-panel #addPanel [heading]="addTitle" [opener]="addOpener()" (closed)="addOpen.set(false)">
     <app-tv-add-flow (finished)="addPanel.close()" />
   </app-tv-panel>
 }
