@@ -1349,15 +1349,17 @@ async def test_a_window_that_appears_late_is_still_closed_and_frees_the_next_que
 
 
 @pytest.mark.parametrize(
-    ("overrides", "asks"),
-    [({}, False), ({"pc_device_prompt": True}, True), ({"pc_device_approval": False}, None)],
+    ("approval", "prompt", "asks"),
+    [(True, False, False), (True, True, True), (False, True, None)],
 )
 def test_the_agent_settings_choose_whether_the_pc_asks(
-    tmp_path: Path, overrides: dict[str, bool], asks: bool | None
+    tmp_path: Path, approval: bool, prompt: bool, asks: bool | None
 ) -> None:
     from uniover_agent.composition.connection import build_device_approvals  # noqa: PLC0415
     from uniover_agent.config import Settings  # noqa: PLC0415
 
-    approvals = build_device_approvals(Settings(pc_control=True, **overrides), tmp_path)
+    settings = Settings(pc_control=True, pc_device_approval=approval, pc_device_prompt=prompt)
+    approvals = build_device_approvals(settings, tmp_path)
 
     assert (None if approvals is None else approvals.asks_on_pc) is asks
+    assert Settings(pc_control=True).pc_device_prompt is False
