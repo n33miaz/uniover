@@ -16,11 +16,12 @@ import {
 import { TvAccess } from '../data/tv-access';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvRoundKeys } from '../data/tv-round-keys';
+import { TvExtraColor } from '../data/tv-extras';
 import { TvStore } from '../data/tv-store';
 import { TvKind } from '../data/tv-types';
 import { KeyButton, vibrate } from '../input/key-button';
 import { PressFx, PressFxKind } from './press-fx';
-import { TvIcon } from './tv-icon';
+import { TvIcon, TvIconName } from './tv-icon';
 
 /** As partes de uma pílula: o botão que aumenta, o nível (ou o rótulo) e o botão que diminui. */
 type PillPart = 'more' | 'level' | 'less';
@@ -64,6 +65,29 @@ export const TV_MENU_OPENS_SETTINGS = new InjectionToken<ReadonlySet<TvKind>>(
   { providedIn: 'root', factory: () => new Set<TvKind>(['android', 'samsung']) },
 );
 
+/**
+ * Os desenhos das teclas Início, Voltar e Configurações. O padrão são os de hoje; as opções em estudo (`home-a1`,
+ * `back-3`, `gear-2` e as outras de `TvIcon`) entram aqui quando o dono escolher.
+ */
+export interface TvKeyIcons {
+  readonly home: TvIconName;
+  readonly back: TvIconName;
+  readonly gear: TvIconName;
+}
+
+export const TV_KEY_ICONS = new InjectionToken<TvKeyIcons>('TV_KEY_ICONS', {
+  providedIn: 'root',
+  factory: () => ({ home: 'home', back: 'back', gear: 'gear' }),
+});
+
+/** A cor do disco das teclas coloridas extras. */
+export const TV_SWATCH_COLORS: Readonly<Record<TvExtraColor, string>> = {
+  red: '#d93a3a',
+  green: '#2e9d4b',
+  yellow: '#e6b422',
+  blue: '#2f6fdb',
+};
+
 /** O traço do lugar do número (meia-risca, da largura de um algarismo). */
 const VOLUME_DASH = '–';
 
@@ -86,6 +110,8 @@ export class BottomKeys {
   /** As colunas dos botões redondos e os extras que completam a grade. */
   protected readonly roundKeys = inject(TvRoundKeys);
   protected readonly volumeFx = inject(TV_VOLUME_PRESS_FX);
+  protected readonly keyIcons = inject(TV_KEY_ICONS);
+  protected readonly swatches = TV_SWATCH_COLORS;
   private readonly menuOpensSettings = inject(TV_MENU_OPENS_SETTINGS);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -243,20 +269,30 @@ export class BottomKeys {
   }
 
   /**
-   * Acompanha o painel do Teclado pelo `inert` que ele põe no controle: o destaque sai quando o atributo sai, ou logo no
-   * quadro seguinte se o painel nem chegou a abrir.
+   * Acompanha o painel do Teclado pelo `inert` que ele põe no controle: depois do quadro em que o painel abre, guarda o
+   * elemento que ficou inerte e só ele; o destaque sai quando o atributo sai dele (mesmo que outro elemento, como o
+   * controle com o PC desligado, também esteja inerte), ou logo se o painel nem chegou a abrir.
    */
   private watchKeyboard(button: HTMLElement): void {
     this.keyboardWatch?.disconnect();
-    const check = () => {
-      if (button.closest('[inert]') !== null) return;
+    this.keyboardWatch = null;
+    const close = () => {
       this.keyboardOpen.set(false);
       this.keyboardWatch?.disconnect();
       this.keyboardWatch = null;
     };
-    const root = this.host.nativeElement.ownerDocument.documentElement;
-    this.keyboardWatch = new MutationObserver(check);
-    this.keyboardWatch.observe(root, { attributes: true, attributeFilter: ['inert'], subtree: true });
-    afterNextRender({ read: check }, { injector: this.injector });
+    afterNextRender(
+      {
+        read: () => {
+          const inertHost = button.closest('[inert]');
+          if (inertHost === null) return close();
+          this.keyboardWatch = new MutationObserver(() => {
+            if (!inertHost.hasAttribute('inert')) close();
+          });
+          this.keyboardWatch.observe(inertHost, { attributes: true, attributeFilter: ['inert'] });
+        },
+      },
+      { injector: this.injector },
+    );
   }
 }

@@ -1,9 +1,10 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TvAccess } from '../data/tv-access';
+import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
-import { BottomKeys, TV_VOLUME_DASHES } from './bottom-keys';
+import { BottomKeys, TV_KEY_ICONS, TV_VOLUME_DASHES, TvKeyIcons } from './bottom-keys';
 
 describe('BottomKeys', () => {
   let store: FakeTvStore;
@@ -128,6 +129,71 @@ describe('BottomKeys', () => {
   });
 });
 
+describe('BottomKeys key look', () => {
+  function setup(icons?: TvKeyIcons) {
+    const store = createFakeTvStore();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: TvStore, useValue: store },
+        {
+          provide: TvAccess,
+          useValue: { settings: signal(true), text: signal(false), control: signal(true) },
+        },
+        ...(icons ? [{ provide: TV_KEY_ICONS, useValue: icons }] : []),
+      ],
+    });
+    const fixture = TestBed.createComponent(BottomKeys);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const icon = (label: string, extra = '') =>
+      root.querySelector(`button[aria-label="${label}"] app-tv-icon${extra}`)!;
+    return { fixture, root, icon };
+  }
+
+  it("keeps today's home, back and gear drawings by default", () => {
+    const { icon } = setup();
+    const inner = (label: string) => icon(label).querySelector('path:not(.inner)')!;
+    expect(inner('Início da TV').getAttribute('d')).toMatch(/^M4 10\.5L12 4l8 6\.5/);
+    expect(inner('Voltar').getAttribute('d')).toMatch(/^M9 14L4\.5 9\.5/);
+    expect(inner('Configurações da TV').getAttribute('d')).toMatch(/^M12 2\.75/);
+  });
+
+  it('draws the home, back and gear options chosen in the parameter', () => {
+    const { icon } = setup({ home: 'home-a1', back: 'back-5', gear: 'gear-2' });
+    expect(icon('Início da TV').querySelector('path:not(.inner)')!.getAttribute('d')).toContain(
+      'M2.5 11.2L10.9 4.3',
+    );
+    // The rounded triangle fills while lit, like the media keys.
+    expect(icon('Voltar').querySelector('path.inner')).not.toBeNull();
+    expect(icon('Voltar').classList).toContain('wiggle');
+    expect(icon('Configurações da TV').querySelector('path.inner')).not.toBeNull();
+  });
+
+  it('fills the speaker inside the mute key while mute is on', async () => {
+    const { fixture, root, icon } = setup();
+    const muted = () => icon('Mudo', '.state.on');
+    expect(muted().classList).not.toContain('filled');
+    root.querySelector<HTMLButtonElement>('button[aria-label="Mudo"]')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(muted().classList).toContain('filled');
+    expect(muted().querySelector('path.inner')).not.toBeNull();
+    // The speaker shown while mute is off stays an outline.
+    expect(icon('Mudo', '.state.off').classList).not.toContain('filled');
+  });
+
+  it('crops the pill end icons to their drawing on the side pills only', () => {
+    const { fixture, icon } = setup();
+    expect((icon('Aumentar o volume') as HTMLElement).style.marginBlock).toBe(
+      '-0.3125em -0.3125em',
+    );
+    expect((icon('Próximo canal') as HTMLElement).style.marginBlock).toBe('-0.53125em -0.59375em');
+    TestBed.inject(TvPrefs).set({ pillLayout: 'row' });
+    fixture.detectChanges();
+    expect((icon('Aumentar o volume') as HTMLElement).style.marginBlock).toBe('');
+  });
+});
+
 describe('BottomKeys keyboard key', () => {
   it('stays highlighted while the keyboard panel keeps the remote inert', async () => {
     const store = createFakeTvStore();
@@ -160,6 +226,65 @@ describe('BottomKeys keyboard key', () => {
     fixture.detectChanges();
     expect(keyboard.classList).not.toContain('open');
     expect(keyboard.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  function keyboardSetup() {
+    const store = createFakeTvStore();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: TvStore, useValue: store },
+        {
+          provide: TvAccess,
+          useValue: { settings: signal(true), text: signal(true), control: signal(true) },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(BottomKeys);
+    const host: HTMLElement = fixture.nativeElement;
+    const page = host.parentElement!;
+    fixture.detectChanges();
+    const keyboard = host.querySelector<HTMLButtonElement>('button[aria-label="Teclado"]')!;
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    return { fixture, host, page, keyboard, settle };
+  }
+
+  it('drops the highlight when the panel closes while the remote itself is also inert', async () => {
+    const { fixture, host, page, keyboard, settle } = keyboardSetup();
+    // The panel makes the page around the remote inert.
+    fixture.componentInstance.openKeyboard.subscribe(() => page.setAttribute('inert', ''));
+    keyboard.click();
+    await settle();
+    expect(keyboard.classList).toContain('open');
+
+    // The PC goes off while the panel is open: the remote itself becomes inert too.
+    host.setAttribute('inert', '');
+    await Promise.resolve();
+    page.removeAttribute('inert');
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(keyboard.classList).not.toContain('open');
+    expect(keyboard.getAttribute('aria-expanded')).toBe('false');
+    host.removeAttribute('inert');
+  });
+
+  it('keeps the highlight when another element changes inert before the panel renders', async () => {
+    const { fixture, host, page, keyboard, settle } = keyboardSetup();
+    const other = page.ownerDocument.createElement('div');
+    page.ownerDocument.body.append(other);
+    fixture.componentInstance.openKeyboard.subscribe(() => other.toggleAttribute('inert'));
+    keyboard.click();
+    // A mutation elsewhere lands first; the panel makes the remote inert on the next render.
+    await Promise.resolve();
+    host.setAttribute('inert', '');
+    await settle();
+    expect(keyboard.classList).toContain('open');
+    expect(keyboard.getAttribute('aria-expanded')).toBe('true');
+    host.removeAttribute('inert');
+    other.remove();
   });
 
   it('drops the highlight when the panel does not open', async () => {

@@ -25,7 +25,8 @@
       (keySent)="muteSent($event)"
     >
       <app-tv-icon class="state off" name="speaker" [fillWhenLit]="true" />
-      <app-tv-icon class="state on" name="mute" [fillWhenLit]="true" />
+      <!-- Mudo ativo: o alto-falante cortado com o corpo pintado, sobre o acento cheio. -->
+      <app-tv-icon class="state on" name="mute" [fillWhenLit]="true" [filled]="muted()" />
     </button>
     @if (access.text()) {
       <button
@@ -87,7 +88,7 @@
             aria-label="Aumentar o volume"
             i18n-aria-label="@@tv.key.volume-up"
           >
-            <app-tv-icon name="plus" />
+            <app-tv-icon name="plus" [crop]="!rowPills()" />
           </button>
         }
         @case ('level') {
@@ -126,7 +127,7 @@
             aria-label="Diminuir o volume"
             i18n-aria-label="@@tv.key.volume-down"
           >
-            <app-tv-icon name="minus" />
+            <app-tv-icon name="minus" [crop]="!rowPills()" />
           </button>
         }
       }
@@ -149,7 +150,7 @@
             aria-label="Próximo canal"
             i18n-aria-label="@@tv.key.channel-up"
           >
-            <app-tv-icon name="up" />
+            <app-tv-icon name="up" [crop]="!rowPills()" />
           </button>
         }
         @case ('level') {
@@ -166,7 +167,7 @@
             aria-label="Canal anterior"
             i18n-aria-label="@@tv.key.channel-down"
           >
-            <app-tv-icon name="down" />
+            <app-tv-icon name="down" [crop]="!rowPills()" />
           </button>
         }
       }
@@ -189,7 +190,7 @@
       i18n-aria-label="@@tv.key.back"
     >
       <!-- O voltar do controle mexe o próprio ícone de um lado para o outro (o voltar que sai do módulo não). -->
-      <app-tv-icon class="wiggle" name="back" />
+      <app-tv-icon class="wiggle" [name]="keyIcons.back" [fillWhenLit]="true" />
     </button>
     <button
       type="button"
@@ -199,7 +200,7 @@
       aria-label="Início da TV"
       i18n-aria-label="@@tv.key.home"
     >
-      <app-tv-icon name="home" [fillWhenLit]="true" />
+      <app-tv-icon [name]="keyIcons.home" [fillWhenLit]="true" />
     </button>
     <!--
       A engrenagem abre as configurações da própria TV. Onde o agente as abre (Android TV) é o mesmo que "Configurações
@@ -217,7 +218,7 @@
         [disabled]="!store.canSend()"
         (click)="openSettings()"
       >
-        <app-tv-icon name="gear" [fillWhenLit]="true" />
+        <app-tv-icon [name]="keyIcons.gear" [fillWhenLit]="true" />
       </button>
     } @else if (gearSendsMenu()) {
       <button
@@ -228,7 +229,7 @@
         aria-label="Configurações da TV"
         i18n-aria-label="@@tv.key.settings"
       >
-        <app-tv-icon name="gear" [fillWhenLit]="true" />
+        <app-tv-icon [name]="keyIcons.gear" [fillWhenLit]="true" />
       </button>
     } @else {
       <button
@@ -238,7 +239,7 @@
         i18n-aria-label="@@tv.key.settings"
         disabled
       >
-        <app-tv-icon name="gear" />
+        <app-tv-icon [name]="keyIcons.gear" />
       </button>
     }
     @if (prefs.showMedia()) {
@@ -288,7 +289,12 @@
         @if (extra.icon) {
           <app-tv-icon [name]="extra.icon" />
         } @else if (extra.color) {
-          <span class="swatch" [attr.data-color]="extra.color" aria-hidden="true"></span>
+          <span
+            class="swatch"
+            [attr.data-color]="extra.color"
+            [style.--swatch]="swatches[extra.color]"
+            aria-hidden="true"
+          ></span>
         } @else {
           <span class="word" aria-hidden="true">{{ extra.short }}</span>
         }

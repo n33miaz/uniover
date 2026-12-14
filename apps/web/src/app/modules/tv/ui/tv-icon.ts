@@ -47,7 +47,17 @@ export type TvIconName =
   | 'sleep'
   | 'moon'
   | 'speaker'
-  | 'tv';
+  | 'tv'
+  | `home-${TvHomeStyle}`
+  | `back-${TvBackStyle}`
+  | `gear-${TvGearStyle}`;
+
+/** Casinhas em estudo para a tecla Início (a A e as variações dela, todas de cantos redondos). */
+export type TvHomeStyle = 'a' | 'a1' | 'a2' | 'a3' | 'a4' | 'a5' | 'a6';
+/** Estilos em estudo para a tecla Voltar. */
+export type TvBackStyle = '1' | '2' | '3' | '4' | '5';
+/** Engrenagens em estudo: todos os dentes iguais e redondos. */
+export type TvGearStyle = '1' | '2' | '3' | '4';
 
 // Um conjunto só (24x24): traço de 2, pontas e junções arredondadas, cantos de 2 a 3 px e o miolo nos 20 px do meio.
 // Decorativos: o texto do botão é que informa. Os círculos do sistema do TV Livre na TV (`settings`, `wifi`, `input`,
@@ -66,12 +76,44 @@ const dot = (x: number, y: number, r: number) =>
 const bar = (x: number) =>
   `M${x + 1.4} 5h1a1.4 1.4 0 0 1 1.4 1.4v11.2a1.4 1.4 0 0 1-1.4 1.4h-1a1.4 1.4 0 0 1-1.4-1.4V6.4A1.4 1.4 0 0 1 ${x + 1.4} 5z`;
 
+/**
+ * Uma engrenagem de `n` dentes iguais e redondos, com o furo do meio: o raio médio `r` sobe e desce `amp` numa onda
+ * achatada (`k` mais alto, dente mais quadrado; perto de 1, uma flor sem canto nenhum).
+ */
+function roundGear(n: number, r: number, amp: number, k: number, hole: number): string {
+  const points = Array.from({ length: 240 }, (_, i) => {
+    const a = (i * Math.PI) / 120;
+    const radius = r + (amp * Math.tanh(k * Math.cos(n * a))) / Math.tanh(k);
+    return `${(12 + radius * Math.sin(a)).toFixed(2)} ${(12 - radius * Math.cos(a)).toFixed(2)}`;
+  });
+  return `M${points.join('L')}z ${dot(12, 12, hole)}`;
+}
+
+// A casinha A (beiral e porta em arco) e as variações dela: o telhado, as paredes e a porta da A1 se repetem.
+const ROOF = 'M2.5 11.2L10.9 4.3a1.7 1.7 0 0 1 2.2 0l8.4 6.9';
+const WALLS = 'M5 9.6v9.2a1.7 1.7 0 0 0 1.7 1.7h10.6a1.7 1.7 0 0 0 1.7-1.7V9.6';
+const DOOR = 'M10 20.5v-3.8a2 2 0 0 1 4 0v3.8';
+const BODY = (door: string) =>
+  `M5 9.6l5.9-4.8a1.7 1.7 0 0 1 2.2 0L19 9.6v9.2a1.7 1.7 0 0 1-1.7 1.7${door}H6.7A1.7 1.7 0 0 1 5 18.8z`;
+const HOUSE = BODY('H14v-3.8a2 2 0 0 0-4 0v3.8');
+const BACK_TRIANGLE =
+  'M15.5 6.3v11.4a1 1 0 0 1-1.6.8l-6-5.7a1 1 0 0 1 0-1.5l6-5.7a1 1 0 0 1 1.6.7z';
+const WINDOW =
+  'M14.3 12.5h1.4a.8.8 0 0 1 .8.8v1.4a.8.8 0 0 1-.8.8h-1.4a.8.8 0 0 1-.8-.8v-1.4a.8.8 0 0 1 .8-.8z';
+const GEARS: Record<TvGearStyle, string> = {
+  '1': roundGear(8, 8.5, 1.6, 2.4, 3),
+  '2': roundGear(6, 8.4, 1.7, 2.2, 3.2),
+  '3': roundGear(8, 8.5, 1.3, 0.9, 3),
+  '4': roundGear(8, 8.6, 1.5, 1.6, 3),
+};
+
 /** O desenho que só tem miolo, sem traço (a lua do Modo Dormir, igual à do launcher). */
 const SOLID: ReadonlySet<TvIconName> = new Set<TvIconName>(['sleep']);
 
 /** O traço de cada ícone (vazio quando o desenho é só miolo). */
 const PATHS: Record<TvIconName, string> = {
-  'clock-animated': 'M12 3.5v4.5 M12 7.5l2.5 2 M12 7.5l-1 3.5 M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z',
+  'clock-animated':
+    'M12 3.5v4.5 M12 7.5l2.5 2 M12 7.5l-1 3.5 M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z',
   // A volta da TV: a seta que faz a curva (a seta reta, `arrow-back`, é a do cabeçalho, de volta ao Início).
   back: 'M9 14L4.5 9.5 9 5 M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3',
   'arrow-back': 'M19 12H5 M11 6l-6 6 6 6',
@@ -138,6 +180,24 @@ const PATHS: Record<TvIconName, string> = {
   speaker: `${SPEAKER} M15.8 9.3a4 4 0 0 1 0 5.4 M18.7 6.6a8 8 0 0 1 0 10.8`,
   // Uma tela com o pé: serve aos estados em que a TV só é vista (sem controle) ou nem isso (sem acesso).
   tv: 'M6 4.5h12a3 3 0 0 1 3 3V14a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7.5a3 3 0 0 1 3-3z M8 20.5h8 M12 17v3.5',
+  // As opções em estudo das teclas redondas (TV_KEY_ICONS escolhe; o padrão continua nos desenhos de cima).
+  'home-a':
+    'M2.5 11L12 3.5l9.5 7.5 M5 9.3V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V9.3 M10 20.5v-4a2 2 0 0 1 4 0v4',
+  'home-a1': `${ROOF} ${WALLS} ${DOOR}`,
+  'home-a2': `M2.5 11.3Q12 1.6 21.5 11.3 ${WALLS} ${DOOR}`,
+  'home-a3': `${ROOF} ${WALLS} M8 20.5v-3.6a1.8 1.8 0 0 1 3.6 0v3.6 ${WINDOW}`,
+  'home-a4': `M2.2 11.4l8.6-6.5a2 2 0 0 1 2.4 0l8.6 6.5 M4.5 10v8.6a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V10 M10.2 20.6v-3.2a1.8 1.8 0 0 1 3.6 0v3.2`,
+  'home-a5': `${ROOF} ${WALLS} ${DOOR} M15.6 7V5a1 1 0 0 1 1-1h.8a1 1 0 0 1 1 1v4`,
+  'home-a6': `${ROOF} ${WALLS} M10.6 20.5v-2.4a1.4 1.4 0 0 1 2.8 0v2.4`,
+  'back-1': 'M15 5l-7 7 7 7',
+  'back-2': 'M19 12H5 M11 6l-6 6 6 6',
+  'back-3': `${dot(12, 12, 9)} M13.3 8.5L9.8 12l3.5 3.5`,
+  'back-4': 'M8.5 6L4 10.5 8.5 15 M4.5 10.5h10a5 5 0 0 1 0 10H11',
+  'back-5': BACK_TRIANGLE,
+  'gear-1': GEARS['1'],
+  'gear-2': GEARS['2'],
+  'gear-3': GEARS['3'],
+  'gear-4': GEARS['4'],
 };
 
 /** O miolo cheio de cada ícone que o tem (pinta com a cor do traço e leva o mesmo traço por fora). */
@@ -159,10 +219,37 @@ const INNERS: Partial<Record<TvIconName, string>> = {
   gear: PATHS.gear,
   speaker: SPEAKER,
   mute: SPEAKER,
+  'home-a':
+    'M5 9.1L12 4l7 5.1V19a1.5 1.5 0 0 1-1.5 1.5H14v-4a2 2 0 0 0-4 0v4H6.5A1.5 1.5 0 0 1 5 19z',
+  'home-a1': HOUSE,
+  'home-a2':
+    'M5 9.8Q12 3.6 19 9.8V19a1.7 1.7 0 0 1-1.7 1.7H14v-3.8a2 2 0 0 0-4 0v3.8H6.7A1.7 1.7 0 0 1 5 19z',
+  'home-a3': `${BODY('H11.6v-3.6a1.8 1.8 0 0 0-3.6 0v3.6')} ${WINDOW}`,
+  'home-a4':
+    'M4.5 10l6.3-4.8a2 2 0 0 1 2.4 0l6.3 4.8v8.6a2 2 0 0 1-2 2h-3.7v-3.2a1.8 1.8 0 0 0-3.6 0v3.2H6.5a2 2 0 0 1-2-2z',
+  'home-a5': HOUSE,
+  'home-a6': BODY('H13.4v-2.4a1.4 1.4 0 0 0-2.8 0v2.4'),
+  'back-5': BACK_TRIANGLE,
+  'gear-1': GEARS['1'],
+  'gear-2': GEARS['2'],
+  'gear-3': GEARS['3'],
+  'gear-4': GEARS['4'],
+};
+
+/**
+ * Onde o desenho começa e termina na altura (em unidades do quadro de 24, sem o traço): `crop` corta o vazio de cima e
+ * de baixo, para quem alinha pelo desenho e não pelo quadro (as pontas das pílulas).
+ */
+const SPANS: Partial<Record<TvIconName, readonly [number, number]>> = {
+  plus: [5, 19],
+  minus: [12, 12],
+  up: [8.5, 14.5],
+  down: [9.5, 15.5],
 };
 
 @Component({
   selector: 'app-tv-icon',
+  host: { '[class.filled]': 'filled()', '[style.margin-block]': 'cropMargin()' },
   template: `
     <svg
       viewBox="0 0 24 24"
@@ -216,7 +303,7 @@ const INNERS: Partial<Record<TvIconName, string>> = {
       fill-rule: evenodd;
       opacity: 0;
     }
-    :host(.lit) .inner {
+    :host(:is(.lit, .filled)) .inner {
       opacity: var(--tv-icon-lit-fill, 1);
     }
     @media (prefers-reduced-motion: no-preference) {
@@ -295,9 +382,19 @@ export class TvIcon {
   readonly name = input.required<TvIconName>();
   /** Pinta o miolo do desenho enquanto a tecla está acesa (classe `lit`, vinda de `appPressFx`), onde ele tem miolo. */
   readonly fillWhenLit = input(false);
+  /** Deixa o miolo pintado enquanto valer (o mudo ativo), além do tempo aceso. */
+  readonly filled = input(false);
+  /** Ocupa na altura só o desenho, não o quadro inteiro (onde o desenho tem a medida em `SPANS`). */
+  readonly crop = input(false);
+
+  /** A margem que corta o vazio: o ícone mede 1,5em, então cada unidade do quadro vale 1/16 em. */
+  protected cropMargin(): string | null {
+    const span = this.crop() ? SPANS[this.name()] : undefined;
+    return span ? `${-span[0] / 16}em ${(span[1] - 24) / 16}em` : null;
+  }
 
   protected inner(): string | null {
-    return this.fillWhenLit() ? (INNERS[this.name()] ?? null) : null;
+    return this.fillWhenLit() || this.filled() ? (INNERS[this.name()] ?? null) : null;
   }
 
   protected path(): string {
