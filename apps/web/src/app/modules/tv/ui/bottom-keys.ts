@@ -20,6 +20,7 @@ import { TvKind } from '../data/tv-types';
 import { KeyButton, vibrate } from '../input/key-button';
 import { PressFx, PressFxKind } from '../../../shared/ui/press-fx';
 import { TvIcon, TvIconName } from '../../../shared/ui/tv-icon';
+import { TV_QUICK_LIGHT } from './quick-light';
 
 /** As partes de uma pílula: o botão que aumenta, o nível (ou o rótulo) e o botão que diminui. */
 type PillPart = 'more' | 'level' | 'less';
@@ -91,7 +92,7 @@ const VOLUME_DASH = '–';
   selector: 'app-tv-bottom-keys',
   imports: [NgTemplateOutlet, KeyButton, PressFx, TvIcon],
   templateUrl: './bottom-keys.html',
-  styleUrl: './bottom-keys.css',
+  styleUrls: ['./bottom-keys.css', './pill-light.css'],
 })
 export class BottomKeys {
   protected readonly store = inject(TvStore);
@@ -101,6 +102,8 @@ export class BottomKeys {
   protected readonly roundKeys = inject(TvRoundKeys);
   protected readonly volumeFx = inject(TV_VOLUME_PRESS_FX);
   protected readonly keyIcons = inject(TV_KEY_ICONS);
+  /** A luz curta das setas, também nas duas pílulas (toque, passar do mouse e foco). */
+  protected readonly quick = inject(TV_QUICK_LIGHT);
   protected readonly swatches = TV_SWATCH_COLORS;
   private readonly menuOpensSettings = inject(TV_MENU_OPENS_SETTINGS);
 

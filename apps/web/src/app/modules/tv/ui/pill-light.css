@@ -1,0 +1,114 @@
+/*
+ * A luz das pílulas de volume e de canal (passar do mouse, foco do teclado e toque). Os tempos são os da luz curta das
+ * setas do anel (`TV_QUICK_LIGHT`), que chegam pelas variáveis `--press-show-ms`, `--press-grow-ms` e `--press-fade-ms` da
+ * pílula; a cor do toque em si é a das teclas da TV (`styles.css`, "Luz de toque").
+ */
+@media (prefers-reduced-motion: no-preference) {
+  /* Na pílula só a borda acompanha o toque: o fundo dela troca na hora com o tema, sem esmaecer por baixo do texto. */
+  .pill {
+    transition: border-color var(--press-fade-ms) var(--ease-out);
+  }
+  .pill-btn {
+    transition: color var(--press-fade-ms) ease-out;
+  }
+  .pill:is(:hover, :has(.pill-btn.pressed), :has(.pill-btn.lit)),
+  .pill-btn:hover {
+    transition-duration: var(--press-show-ms);
+  }
+  .pill-btn app-tv-icon {
+    transition: scale var(--press-grow-ms) var(--ease-out);
+  }
+  .pill-btn.pressed app-tv-icon {
+    scale: 0.93;
+  }
+}
+
+/*
+ * Realce ao passar o mouse na pílula: nasce no centro exato da pílula (o meio do nível) e cresce até a ponta do botão
+ * (+ para cima, − para baixo; deitada, para os lados), transparente no centro e mais forte na ponta. Cada metade é uma
+ * faixa da própria pílula (`.hl`), e não do botão, para começar no meio dela e não na borda do botão.
+ */
+.hl {
+  --hl:
+    transparent 0, color-mix(in srgb, var(--a-accent) 12%, transparent) 45%,
+    color-mix(in srgb, var(--a-accent) 34%, transparent) 100%;
+  position: absolute;
+  left: 0;
+  right: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: scaleY(0);
+}
+.hl.more {
+  top: 0;
+  bottom: 50%;
+  transform-origin: 50% 100%;
+  background: linear-gradient(to top, var(--hl));
+}
+.hl.less {
+  top: 50%;
+  bottom: 0;
+  transform-origin: 50% 0;
+  background: linear-gradient(to bottom, var(--hl));
+}
+/* A luz da metade tem os tempos e as curvas da luz das setas (`TV_QUICK_LIGHT`): ao apagar esmaece no lugar. */
+@media (prefers-reduced-motion: no-preference) {
+  .hl {
+    transition:
+      opacity var(--press-fade-ms) cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0s linear var(--press-fade-ms);
+  }
+  /* Seletores por extenso: o Safari não reavalia `:is()` dentro de `:has()` quando o mouse entra. */
+  .pill:has(.more:hover) .hl.more,
+  .pill:has(.less:hover) .hl.less,
+  .pill:has(.more:focus-visible) .hl.more,
+  .pill:has(.less:focus-visible) .hl.less {
+    transition:
+      opacity var(--press-show-ms) ease-out,
+      transform var(--press-grow-ms) var(--ease-out);
+  }
+}
+@media (hover: hover) {
+  .pill:has(.more:not(:disabled):hover) .hl.more,
+  .pill:has(.less:not(:disabled):hover) .hl.less {
+    opacity: 1;
+    transform: none;
+  }
+}
+/*
+ * Foco do teclado na pílula: sem fio nem fundo; a metade em foco acende a mesma luz do passar do mouse (`.hl`, mesma
+ * transformação, opacidade, tempo e curva), um pouco mais forte para achar o foco. Fora do bloco de hover, para valer
+ * também no toque; `:focus-visible` não liga após clique ou toque.
+ */
+.pill-btn:focus-visible {
+  /* Transparente: some na tela, mas o modo de alto contraste o troca por uma cor do sistema. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+.pill:has(.more:focus-visible) .hl.more,
+.pill:has(.less:focus-visible) .hl.less {
+  --hl:
+    color-mix(in srgb, var(--a-accent) var(--pill-focus-tone, 24%), transparent) 0,
+    color-mix(in srgb, var(--a-accent) 34%, transparent) 100%;
+  opacity: 1;
+  transform: none;
+}
+
+/* Deitada, o + fica à direita e o − à esquerda: o realce cresce do centro para os lados. */
+.bottom[data-pills='row'] .hl {
+  top: 0;
+  bottom: 0;
+  transform: scaleX(0);
+}
+.bottom[data-pills='row'] .hl.more {
+  left: 50%;
+  right: 0;
+  transform-origin: 0 50%;
+  background: linear-gradient(to right, var(--hl));
+}
+.bottom[data-pills='row'] .hl.less {
+  left: 0;
+  right: 50%;
+  transform-origin: 100% 50%;
+  background: linear-gradient(to left, var(--hl));
+}
