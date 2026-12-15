@@ -1,0 +1,250 @@
+import { Locator, Page } from '@playwright/test';
+import { expect, expectNoHorizontalScroll, test } from '../fixtures';
+import { mockIdentityApi, newQrServer } from './identity-mock';
+
+// A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
+test.use({ serviceWorkers: 'block' });
+
+const email = (page: Page) => page.getByLabel('E-mail');
+const password = (page: Page) => page.getByLabel('Senha', { exact: true });
+const submit = (page: Page) => page.getByRole('button', { name: 'Entrar', exact: true });
+
+async function openLogin(page: Page) {
+  await page.goto('/entrar');
+  await expect(email(page)).toBeVisible();
+}
+
+async function middle(locator: Locator): Promise<number> {
+  const box = (await locator.boundingBox())!;
+  return box.y + box.height / 2;
+}
+
+test.describe('tela de entrada: aparência', () => {
+  test.beforeEach(async ({ context }) => {
+    await mockIdentityApi(context);
+  });
+
+  test('o título "Entrar" existe só para o leitor de tela', async ({ page }) => {
+    await openLogin(page);
+    const heading = page.getByRole('heading', { level: 1, name: 'Entrar' });
+    await expect(heading).toHaveCount(1);
+    const box = (await heading.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(1);
+    expect(box.width).toBeLessThanOrEqual(1);
+  });
+
+  test('o rótulo fica dentro do campo vazio e sobe para a borda com foco ou texto', async ({
+    page,
+  }) => {
+    await openLogin(page);
+    const label = page.locator('label[for="login-email"]');
+    const field = email(page);
+    const box = (await field.boundingBox())!;
+    const rest = await middle(label);
+    expect(rest).toBeGreaterThan(box.y + 8);
+    expect(rest).toBeLessThan(box.y + box.height - 8);
+    const restHeight = (await label.boundingBox())!.height;
+
+    await field.focus();
+    await expect.poll(async () => Math.abs((await middle(label)) - box.y)).toBeLessThan(3);
+    expect((await label.boundingBox())!.height).toBeLessThan(restHeight * 0.8);
+
+    // Com texto, continua em cima depois de perder o foco.
+    await field.fill('ana@example.com');
+    await password(page).focus();
+    await page.waitForTimeout(300);
+    expect(Math.abs((await middle(label)) - box.y)).toBeLessThan(3);
+    // O da senha, vazio, também subiu (foco), e o do e-mail não voltou para dentro.
+    const passwordBox = (await password(page).boundingBox())!;
+    await expect
+      .poll(async () =>
+        Math.abs((await middle(page.locator('label[for="login-password"]'))) - passwordBox.y),
+      )
+      .toBeLessThan(3);
+
+    // Borda do contorno na cor do acento quando em foco, com 2 px.
+    const border = await password(page).evaluate((input) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--a-accent)';
+      input.parentElement!.append(probe);
+      const accent = getComputedStyle(probe).color;
+      probe.remove();
+      const style = getComputedStyle(input);
+      return { color: style.borderTopColor, width: style.borderTopWidth, accent };
+    });
+    expect(border.color).toBe(border.accent);
+    expect(border.width).toBe('2px');
+  });
+
+  test('o rótulo anda em 200 ms com a curva de saída, para no movimento reduzido e sobe no autopreenchimento', async ({
+    page,
+  }) => {
+    await openLogin(page);
+    const label = page.locator('label[for="login-email"]');
+    const motion = () =>
+      label.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return { duration: style.transitionDuration, easing: style.transitionTimingFunction };
+      });
+    const moving = await motion();
+    expect(moving.duration.split(', ')[0]).toBe('0.2s');
+    expect(moving.easing.split(', ')[0]).toBe('cubic-bezier(0, 0, 0.2, 1)');
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(async () => (await motion()).duration.split(', ')[0]).toBe('0s');
+
+    // O navegador preenche o campo sem evento de digitação: a regra de autopreenchimento também sobe o rótulo.
+    const autofillLifts = await page.evaluate(() =>
+      [...document.styleSheets].some((sheet) =>
+        [...sheet.cssRules].some(
+          (rule) =>
+            rule instanceof CSSStyleRule &&
+            /autofill/.test(rule.selectorText) &&
+            /label/.test(rule.selectorText) &&
+            rule.style.transform !== '',
+        ),
+      ),
+    );
+    expect(autofillLifts).toBe(true);
+  });
+
+  test('o botão de tema troca claro e escuro e a escolha volta depois de recarregar', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await openLogin(page);
+    const dark = page.getByRole('button', { name: 'Usar tema escuro' });
+    await expect(dark).toBeVisible();
+    const box = (await dark.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    await dark.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const light = page.getByRole('button', { name: 'Usar tema claro' });
+    await expect(light).toBeVisible();
+
+    await page.reload();
+    await expect(email(page)).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await light.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('"Criar Conta" e "Continuar com Google" só avisam que estão a caminho, sem nenhuma requisição', async ({
+    page,
+  }) => {
+    const requests: string[] = [];
+    page.on('request', (request) => requests.push(request.url()));
+    await openLogin(page);
+    const google = page.getByRole('button', { name: 'Continuar com Google' });
+    const signUp = page.getByRole('button', { name: 'Criar Conta' });
+    for (const control of [google, signUp]) {
+      const box = (await control.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    await expect(google.locator('svg path')).toHaveCount(4);
+    const status = page.locator('.soon[role="status"]');
+    await expect(status).toHaveText('');
+
+    await google.click();
+    await expect(status).toHaveText('Em breve.');
+    await signUp.click();
+    await expect(status).toHaveText('Em breve.');
+    expect(requests.filter((url) => /google|gstatic|accounts\./i.test(url))).toEqual([]);
+    await expect(page.locator('script[src*="google"]')).toHaveCount(0);
+  });
+
+  test('"Esqueci Minha Senha" é um link discreto, menor que "Entrar", com 44 px de toque', async ({
+    page,
+  }) => {
+    await openLogin(page);
+    const forgot = page.getByRole('link', { name: 'Esqueci Minha Senha' });
+    await expect(forgot).toHaveAttribute('href', '/recuperar-senha');
+    const enter = (await submit(page).boundingBox())!;
+    const box = (await forgot.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeLessThan(enter.width * 0.8);
+    expect(box.y).toBeGreaterThan(enter.y + enter.height - 1);
+    const size = (locator: Locator) =>
+      locator.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+    expect(await size(forgot)).toBeLessThan(await size(submit(page)));
+
+    await page.keyboard.press('Shift');
+    await forgot.focus();
+    await expect(forgot).toBeFocused();
+    const outline = await forgot.evaluate((node) => getComputedStyle(node).outlineStyle);
+    expect(outline).not.toBe('none');
+  });
+});
+
+/** Palavras partidas entre duas linhas e trechos que saem do cartão (texto cortado). */
+async function textProblems(page: Page): Promise<string[]> {
+  return page.locator('app-auth-layout .card').evaluate((card) => {
+    const bounds = card.getBoundingClientRect();
+    const problems: string[] = [];
+    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const match of (node.textContent ?? '').matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        const rects = [...range.getClientRects()].filter((rect) => rect.width > 0);
+        if (new Set(rects.map((rect) => Math.round(rect.top))).size > 1) {
+          problems.push(`partida: ${match[0]}`);
+        }
+        if (rects.some((rect) => rect.left < bounds.left - 1 || rect.right > bounds.right + 1)) {
+          problems.push(`fora do cartão: ${match[0]}`);
+        }
+      }
+    }
+    return problems;
+  });
+}
+
+/** Rótulos e valores curtos da confirmação que ocupam mais de uma linha. */
+async function wrappedFacts(page: Page): Promise<string[]> {
+  return page.locator('.facts').evaluate((list) =>
+    [...list.querySelectorAll('.device-label, .network-label, .network-value')]
+      .filter((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const tops = [...range.getClientRects()]
+          .filter((rect) => rect.width > 0)
+          .map((rect) => Math.round(rect.top));
+        return new Set(tops).size > 1;
+      })
+      .map((element) => element.textContent?.trim() ?? ''),
+  );
+}
+
+for (const width of [320, 360, 390, 430]) {
+  test(`confirmação do QR sem rótulo quebrado nem texto cortado em ${width} px, também com letra grande`, async ({
+    page,
+    context,
+  }) => {
+    const qr = newQrServer();
+    qr.requests.push({
+      code: 'Qr1aaaaaaaaaaaaa',
+      secret: 'segredo-do-pc',
+      userAgent: 'Windows',
+      status: 'pending',
+    });
+    qr.verification = 'password';
+    qr.sameNetwork = false;
+    const identity = await mockIdentityApi(context, { qr });
+    identity.loggedIn = true;
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
+    await expect(page.locator('#qr-password')).toBeVisible();
+
+    for (const large of [false, true]) {
+      if (large) await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+      await page.waitForTimeout(100);
+      expect(await textProblems(page), large ? 'letra grande' : 'letra normal').toEqual([]);
+      expect(await wrappedFacts(page), large ? 'letra grande' : 'letra normal').toEqual([]);
+      await expectNoHorizontalScroll(page);
+    }
+  });
+}

@@ -218,4 +218,29 @@ describe('AuthField', () => {
       expect(input.getAttribute('inputmode')).toBeNull();
     });
   });
+
+  describe('floating label', () => {
+    it('keeps the label inside the outline, after the input, so the field state can lift it (focus, text, autofill)', () => {
+      const { el, input } = setup('email');
+      const label = el.querySelector('label')!;
+      expect(label.parentElement).toBe(input.parentElement);
+      expect(input.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // Um espaço como dica: ":placeholder-shown" diz que o campo está vazio sem esperar o evento de digitação.
+      expect(input.getAttribute('placeholder')).toBe(' ');
+    });
+
+    it('shows a leading icon for e-mail and password, and none for free text', () => {
+      const { fixture, host, el } = setup('email');
+      const lead = () => el.querySelector('.lead');
+      expect(lead()?.getAttribute('aria-hidden')).toBe('true');
+      expect(el.querySelector('.field')?.classList.contains('has-icon')).toBe(true);
+      host.kind.set('password');
+      fixture.detectChanges();
+      expect(lead()).not.toBeNull();
+      host.kind.set('text');
+      fixture.detectChanges();
+      expect(lead()).toBeNull();
+      expect(el.querySelector('.field')?.classList.contains('has-icon')).toBe(false);
+    });
+  });
 });

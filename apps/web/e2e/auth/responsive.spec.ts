@@ -29,7 +29,7 @@ for (const width of [280, 320]) {
     await expectUsableCard(page, 'Entrar');
     const forgot = page.getByRole('link', { name: 'Esqueci Minha Senha' });
     await expect(forgot).toBeVisible();
-    expect((await forgot.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    expect((await forgot.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await screenshot(page, info.outputPath(`login-${width}.png`), { fullPage: true });
 
     await page.goto(`/convite#${'a'.repeat(43)}`);
@@ -67,7 +67,7 @@ for (const width of [280, 320]) {
     identity.owner.confirmed = true;
     await page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Entrar no computador?' }),
+      page.getByRole('heading', { level: 1, name: 'Entrar no PC?' }),
     ).toBeVisible();
     await expectUsableCard(page, 'Confirmar');
     await expect(page.locator('.device')).toHaveText('Windows');

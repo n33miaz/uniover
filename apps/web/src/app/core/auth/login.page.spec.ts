@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { AppearanceService } from '../session/appearance.service';
 import { SessionState } from '../session/session-state';
 import { ApiProblem, networkProblem } from './api-problem';
 import { AuthApi } from './auth-api';
@@ -70,7 +71,7 @@ describe('LoginPage', () => {
   const submitButton = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('.submit')!;
   const notice = (el: HTMLElement) => el.querySelector<HTMLElement>('app-auth-notice');
 
-  it('keeps a single column on a phone, with the forgot-password button under the form and no PC link', async () => {
+  it('keeps a single column on a phone, with a discreet forgot-password link under the form and no PC link', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     const el = await render();
     const layout = el.querySelector('app-auth-layout')!;
@@ -78,8 +79,9 @@ describe('LoginPage', () => {
     expect(el.querySelector('app-qr-login')?.textContent?.trim()).toBe('');
     const forgot = el.querySelector<HTMLAnchorElement>('.pane a.forgot')!;
     expect(forgot.textContent?.trim()).toBe('Esqueci Minha Senha');
-    expect(forgot.classList.contains('ui-btn')).toBe(true);
-    expect(forgot.classList.contains('block')).toBe(true);
+    // Discreto: um link de texto, não um botão da largura toda.
+    expect(forgot.classList.contains('ui-btn')).toBe(false);
+    expect(forgot.classList.contains('block')).toBe(false);
     expect(forgot.getAttribute('href')).toBe('/recuperar-senha');
     // Logo abaixo do formulário (e do "Entrar").
     expect(el.querySelector('.pane form + a.forgot')).toBe(forgot);
@@ -114,6 +116,9 @@ describe('LoginPage', () => {
     const el = await render();
     expect(el.querySelector('app-auth-layout main')).not.toBeNull();
     expect(el.querySelectorAll('h1')).toHaveLength(1);
+    // O título "Entrar" fica só para o leitor de tela: o botão já diz o que a tela faz.
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Entrar');
+    expect(el.querySelector('h1')?.classList.contains('ui-visually-hidden')).toBe(true);
     // Sem texto de apoio entre o título e os campos: "Entrar" e os dois campos já dizem o que fazer.
     expect(el.querySelector('h1 + *')?.tagName).toBe('FORM');
     expect(el.querySelector('label[for="login-email"]')?.textContent).toBe('E-mail');
@@ -428,5 +433,52 @@ describe('LoginPage', () => {
     session.setToken('t', 600);
     harness.fixture.detectChanges();
     await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/tv'));
+  });
+
+  it('switches the theme from the page with the saved appearance choice', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const el = await render();
+    const appearance = TestBed.inject(AppearanceService);
+    const theme = el.querySelector<HTMLButtonElement>('app-theme-toggle button')!;
+    expect(theme.getAttribute('aria-label')).toBe('Usar tema escuro');
+    theme.click();
+    harness.fixture.detectChanges();
+    expect(appearance.preference()).toBe('dark');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(theme.getAttribute('aria-label')).toBe('Usar tema claro');
+    theme.click();
+    harness.fixture.detectChanges();
+    expect(appearance.preference()).toBe('light');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    appearance.set('auto');
+  });
+
+  it('offers account creation and Google, both only announcing that they are coming, with no request', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const el = await render();
+    const byText = (label: string) =>
+      [...el.querySelectorAll<HTMLButtonElement>('button')].find(
+        (b) => clean(b.textContent) === label,
+      )!;
+    const google = byText('Continuar com Google');
+    const signUp = byText('Criar Conta');
+    expect(google.type).toBe('button');
+    expect(signUp.type).toBe('button');
+    // A marca do Google segue as regras dela: o "G" de quatro cores, sem recolorir.
+    const fills = [...google.querySelectorAll('svg path')].map((p) => p.getAttribute('fill'));
+    expect(fills).toEqual(['#EA4335', '#4285F4', '#FBBC05', '#34A853']);
+    const soon = el.querySelector<HTMLElement>('.soon')!;
+    expect(soon.getAttribute('role')).toBe('status');
+    expect(clean(soon.textContent)).toBe('');
+    google.click();
+    harness.fixture.detectChanges();
+    expect(clean(soon.textContent)).toBe('Em breve.');
+    signUp.click();
+    harness.fixture.detectChanges();
+    expect(clean(soon.textContent)).toBe('Em breve.');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(api.login).not.toHaveBeenCalled();
+    expect(document.querySelector('script[src*="google"]')).toBeNull();
   });
 });
