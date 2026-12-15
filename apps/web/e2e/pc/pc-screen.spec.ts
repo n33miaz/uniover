@@ -320,7 +320,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     const sheet = page.getByRole('dialog', { name: 'Gestos' });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText('Dois toques')).toBeVisible();
-    await expect(sheet.getByText('Zoom e mover a imagem')).toBeVisible();
+    await expect(sheet.getByText('Zoom na imagem')).toBeVisible();
     const axe = await new AxeBuilder({ page }).include('app-pc-screen-tips-sheet').analyze();
     expect(criticalViolations(axe.violations)).toEqual([]);
     await sheet.getByRole('button', { name: 'Fechar' }).click();
