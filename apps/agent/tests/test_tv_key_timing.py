@@ -54,6 +54,15 @@ def lines(caplog: pytest.LogCaptureFixture, start: str) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.getMessage().startswith(start)]
 
 
+_JITTER_MS = 3
+
+
+def _stat(line: str, name: str) -> tuple[int, int, int]:
+    found = re.search(rf"{name} p50 (\d+)/p95 (\d+)/máx (\d+)", line)
+    assert found, line
+    return int(found[1]), int(found[2]), int(found[3])
+
+
 def timings(**kw: object) -> KeyTimings:
     return KeyTimings(version="9.9.9", driver="android-remote", **kw)  # type: ignore[arg-type]
 
@@ -327,9 +336,11 @@ async def test_keys_through_the_queue_become_one_summary_line(
     assert line.startswith("teclas da TV no último minuto: 4 (nuvem 4; ok 4)")
     # Chegaram juntas: cada uma espera na fila o envio das anteriores (0, 2, 4 e 6 ms); ponta a
     # ponta = idade 40 (do `ts`) + fila + envio 2 na TV falsa.
-    assert "ms ponta a ponta p50 44/p95 48/máx 48" in line
+    # The queue wait also adds the real time between the arrival and the enqueue (the lane reads
+    # the real monotonic clock), so allow a few ms of host jitter instead of exact figures.
+    assert _stat(line, "ms ponta a ponta") == pytest.approx((44, 48, 48), abs=_JITTER_MS)
     assert "idade p50 40/p95 40/máx 40" in line
-    assert "fila p50 2/p95 6/máx 6" in line
+    assert _stat(line, "fila") == pytest.approx((2, 6, 6), abs=_JITTER_MS)
     assert "sessão p50 0/p95 0/máx 0" in line
     assert "envio p50 2/p95 2/máx 2" in line
 
