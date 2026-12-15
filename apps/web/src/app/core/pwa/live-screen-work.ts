@@ -18,7 +18,9 @@ const CHOICE_FIELD = 'select';
 const EDITED_FIELD = `${TEXT_FIELD}, ${FILE_FIELD}, ${EDITABLE_REGION}, ${CHOICE_FIELD}`;
 /**
  * Campos cujo conteúdo já está guardado em outro lugar e que a tela registra por conta própria (o teclado da TV espelha o
- * campo da TV): a rede de segurança não os conta.
+ * campo da TV): a rede de segurança não os conta. Também ficam de fora, marcados assim, os controles que só filtram ou navegam
+ * (o dia do diário alimentar, os ajustes da medição de tela do PC): como uma busca, ficam na tela e segurariam a versão nova
+ * para sempre.
  */
 const OPTED_OUT = '[data-live-work="off"]';
 

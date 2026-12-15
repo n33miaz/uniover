@@ -7,6 +7,8 @@ import {
   PC_RTC_FACTORY,
 } from '../../../core/direct/direct-channel';
 import { PcAvailability } from '../../../core/modules/pc-availability';
+import { LiveScreenWork } from '../../../core/pwa/live-screen-work';
+import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { PcScreenProbe } from './screen-probe';
@@ -110,6 +112,23 @@ describe('Medição da tela do PC', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('does not count picking a width or frame rate as live work, so a new version is not held by them', () => {
+    const { fixture, root } = setup();
+    TestBed.inject(LiveScreenWork).start();
+    const unsaved = TestBed.inject(UnsavedWork);
+    for (const [index, value] of [
+      [0, '1920'],
+      [1, '3'],
+    ] as const) {
+      const select = root.querySelectorAll('select')[index];
+      select.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    fixture.detectChanges();
+    expect(unsaved.hasUnsaved()).toBe(false);
   });
 
   it('abre outro par via sinalização existente só com ação do dono', async () => {
