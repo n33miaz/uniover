@@ -21,7 +21,6 @@ const HOVER_BASELINE = new Set([
 const FOCUS_WITHIN_BASELINE = new Set([
   'app/modules/tv/panels/apps-panel.css :: .search:focus-within',
   'app/modules/tv/ui/bottom-keys.css :: .pill:focus-within',
-  'app/modules/videos/video-inbox.page.css :: .import-btn:focus-within',
 ]);
 
 function cssFiles(dir: string): string[] {
