@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -45,8 +46,10 @@ internal sealed partial class PwaIndexRenderer(IWebHostEnvironment environment, 
     public const string IndexFile = "index.html";
     private const string NonceMarker = "__CSP_NONCE__";
     private const string ManifestMarker = "<!--uniover:manifest-->";
+    private const string IdentityFile = "app-identity.json";
 
     private readonly Lazy<string?> _template = new(() => Load(environment));
+    private readonly Lazy<Dictionary<string, string>> _touchIcons = new(() => LoadTouchIcons(environment));
 
     public bool IsAvailable => _template.Value is not null;
 
@@ -58,8 +61,13 @@ internal sealed partial class PwaIndexRenderer(IWebHostEnvironment environment, 
         var slug = options.Value.Modules.FirstOrDefault(m =>
             requestPath.StartsWithSegments("/" + m, StringComparison.OrdinalIgnoreCase));
         var prefix = slug is null ? string.Empty : "/" + slug;
+        // O ícone leva a versão do conteúdo gravada pelo build (app-identity.json): um ícone novo é uma URL nova.
+        var touchIcon = _touchIcons.Value.TryGetValue(slug ?? "root", out var versioned)
+            && versioned.StartsWith(prefix + "/apple-touch-icon.png?", StringComparison.Ordinal)
+            ? versioned
+            : $"{prefix}/apple-touch-icon.png";
         var manifest =
-            $"""<link rel="manifest" href="{prefix}/manifest.webmanifest"><link rel="apple-touch-icon" href="{prefix}/apple-touch-icon.png">""";
+            $"""<link rel="manifest" href="{prefix}/manifest.webmanifest"><link rel="apple-touch-icon" href="{touchIcon}">""";
 
         // O desenho de abertura também sai do servidor: sem isto o HTML mostraria o da Início até o boot-skeleton.js
         // (deferido) rodar. A variante vem só de regras fixas sobre o caminho, nunca do texto da requisição. Com service
@@ -74,6 +82,47 @@ internal sealed partial class PwaIndexRenderer(IWebHostEnvironment environment, 
 
     [GeneratedRegex(@"<html(?=[\s>])", RegexOptions.IgnoreCase)]
     private static partial Regex HtmlOpening();
+
+    /// <summary>Só o formato que o build grava (<c>/pc/apple-touch-icon.png?v=89c968549b</c>) entra no HTML.</summary>
+    [GeneratedRegex(@"^/(?:[a-z]+/)?apple-touch-icon\.png\?v=[0-9a-f]{1,64}$", RegexOptions.CultureInvariant)]
+    private static partial Regex VersionedTouchIcon();
+
+    /// <summary>
+    /// O apple-touch-icon versionado de cada app (<c>root</c> e um por módulo), lido uma vez do <c>app-identity.json</c> que
+    /// <c>scripts/app-icons.mjs</c> grava. Sem o arquivo, ilegível ou com valor fora do formato: o endereço sem versão.
+    /// </summary>
+    private static Dictionary<string, string> LoadTouchIcons(IWebHostEnvironment environment)
+    {
+        var icons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var file = environment.WebRootFileProvider.GetFileInfo(IdentityFile);
+        if (!file.Exists)
+        {
+            return icons;
+        }
+
+        try
+        {
+            using var stream = file.CreateReadStream();
+            using var document = JsonDocument.Parse(stream);
+            foreach (var app in document.RootElement.EnumerateObject())
+            {
+                if (app.Value.ValueKind == JsonValueKind.Object
+                    && app.Value.TryGetProperty("appleTouchIcon", out var icon)
+                    && icon.ValueKind == JsonValueKind.String
+                    && icon.GetString() is { } href
+                    && VersionedTouchIcon().IsMatch(href))
+                {
+                    icons[app.Name] = href;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            icons.Clear();
+        }
+
+        return icons;
+    }
 
     private static string? Load(IWebHostEnvironment environment)
     {
