@@ -1,4 +1,10 @@
 import type { PadTimers } from '../input/pad-gesture';
+import {
+  classifyTwoFingers,
+  DEFAULT_PINCH,
+  type PinchConfig,
+  type TwoFingerIntent,
+} from '../input/pinch';
 import type { ScreenMonitor } from './screen-viewer';
 
 /** O PC declara isto quando entende o toque na imagem da tela (`pc.tap.v1` e `pc.pointer.abs.v1`). */
@@ -132,9 +138,9 @@ export interface ScreenTouchHandlers {
   tap(button: TouchButton, action: TouchAction, at: TouchPoint): void;
   /** O dedo que arrasta andou: a posição absoluta nova. */
   drag(at: TouchPoint): void;
-  /** Dois dedos fora do modo "Rolar": zoom e deslocamento da imagem. */
+  /** Dois dedos que se abrem ou fecham (ou qualquer gesto de dois dedos com "Rolar" desligado): zoom e deslocamento da imagem. */
   pinch(factor: number, center: TouchPoint, dx: number, dy: number): void;
-  /** Dois dedos no modo "Rolar": o deslocamento do centro, em pixels do quadro. */
+  /** Dois dedos andando juntos com "Rolar" ligado: o deslocamento do centro, em pixels do quadro. */
   scroll(dx: number, dy: number): void;
 }
 
@@ -151,6 +157,8 @@ export interface ScreenTouchConfig {
   readonly doubleTapRadiusPx: number;
   /** No segundo toque, o dedo parado por tanto tempo (ms) já aperta o botão (arrasto). */
   readonly dragHoldMs: number;
+  /** Como decidir, com "Rolar" ligado, se dois dedos rolam (andam juntos) ou dão zoom (se abrem ou fecham). */
+  readonly twoFingers: PinchConfig;
 }
 
 export const DEFAULT_SCREEN_TOUCH: ScreenTouchConfig = {
@@ -160,6 +168,7 @@ export const DEFAULT_SCREEN_TOUCH: ScreenTouchConfig = {
   doubleTapMs: 280,
   doubleTapRadiusPx: 36,
   dragHoldMs: 180,
+  twoFingers: DEFAULT_PINCH,
 };
 
 const SYSTEM_TIMERS: PadTimers = {
@@ -184,7 +193,8 @@ type Phase =
  *  - toque longo parado: clique direito;
  *  - dois toques seguidos: clique duplo;
  *  - segundo toque que fica ou anda: arrasto (`DOWN`, posições, `UP`);
- *  - dois dedos: zoom e deslocamento da imagem, ou rolagem no modo "Rolar".
+ *  - dois dedos: com "Rolar" ligado (o padrão), andar juntos rola o PC e abrir ou fechar dá zoom (o resto desse gesto também
+ *    leva a imagem com os dedos); com "Rolar" desligado, sempre zoom e deslocamento da imagem.
  * O botão nunca fica preso: o gesto que acaba (dedo que sai, cancelado, outro dedo que pousa) solta o que apertou.
  */
 export class ScreenTouch {
@@ -198,7 +208,9 @@ export class ScreenTouch {
   private pending: { at: TouchPoint; time: number; timer: unknown } | null = null;
   private center: TouchPoint | null = null;
   private spread = 0;
-  scrolling = false;
+  private intent: TwoFingerIntent = 'undecided';
+  /** "Rolar" ligado: dois dedos andando juntos rolam o PC (a pinça continua sendo zoom). */
+  scrolling = true;
 
   constructor(
     private readonly handlers: ScreenTouchHandlers,
@@ -385,6 +397,7 @@ export class ScreenTouch {
     const [a, b] = [...this.fingers.values()];
     this.center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     this.spread = Math.hypot(a.x - b.x, a.y - b.y);
+    this.intent = this.scrolling ? 'undecided' : 'pinch';
   }
 
   private moveMulti(): void {
@@ -394,7 +407,17 @@ export class ScreenTouch {
     const spread = Math.hypot(a.x - b.x, a.y - b.y);
     const dx = center.x - this.center.x;
     const dy = center.y - this.center.y;
-    if (this.scrolling) {
+    if (this.intent === 'undecided') {
+      // Até decidir, o centro e a distância de quando os dedos pousaram ficam como referência: a decisão usa o gesto inteiro.
+      this.intent = classifyTwoFingers(
+        spread - this.spread,
+        Math.hypot(dx, dy),
+        this.config.slopPx,
+        this.config.twoFingers,
+      );
+      if (this.intent === 'undecided') return;
+    }
+    if (this.intent === 'scroll') {
       this.handlers.scroll(dx, dy);
     } else {
       this.handlers.pinch(this.spread > 0 ? spread / this.spread : 1, center, dx, dy);

@@ -27,7 +27,8 @@ type TouchMode = 'direct' | 'pad';
 
 export class ScreenInput {
   readonly mode = signal<TouchMode>('direct');
-  readonly scrolling = signal(false);
+  /** "Rolar": ligado por padrão (dois dedos juntos rolam o PC; abrir ou fechar continua sendo zoom). */
+  readonly scrolling = signal(true);
   readonly notice = signal<string | null>(null);
   private readonly view = new ImageView(1, 1);
   private readonly zoom = signal({ scale: 1, panX: 0, panY: 0 });

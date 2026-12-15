@@ -335,8 +335,49 @@ describe('ScreenTouch', () => {
     expect(handlers.drag).not.toHaveBeenCalled();
   });
 
-  it('two fingers moving together only pan the image: no click, no drag', () => {
+  it('by default two fingers moving together scroll the PC instead of moving the image', () => {
     const { handlers, touch, at } = setup();
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 160, 100, at(5));
+    touch.move(1, 100, 140);
+    touch.move(2, 160, 140);
+    touch.up(1, at(30));
+    touch.up(2, at(5));
+    at(1000);
+    expect(handlers.pinch).not.toHaveBeenCalled();
+    const dy = handlers.scroll.mock.calls.reduce((total, [, y]) => total + y, 0);
+    expect(dy).toBeCloseTo(40);
+    expect(handlers.tap).not.toHaveBeenCalled();
+  });
+
+  it('by default spreading two fingers zooms, and the rest of that gesture moves the image', () => {
+    const { handlers, touch, at } = setup();
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 140, 100, at(5));
+    touch.move(2, 200, 100);
+    // Já decidido como zoom: andar juntos agora leva a imagem com os dedos, sem rolar o PC.
+    touch.move(1, 100, 160);
+    touch.move(2, 200, 160);
+    expect(handlers.scroll).not.toHaveBeenCalled();
+    const zoom = handlers.pinch.mock.calls.reduce((total, [factor]) => total * factor, 1);
+    expect(zoom).toBeCloseTo(2.5);
+    const dy = handlers.pinch.mock.calls.reduce((total, [, , , y]) => total + y, 0);
+    expect(dy).toBeCloseTo(60);
+  });
+
+  it('a tiny tremor of two fingers neither scrolls nor zooms', () => {
+    const { handlers, touch, at } = setup();
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 160, 100, at(5));
+    touch.move(1, 103, 102);
+    touch.move(2, 164, 101);
+    expect(handlers.scroll).not.toHaveBeenCalled();
+    expect(handlers.pinch).not.toHaveBeenCalled();
+  });
+
+  it('with Rolar turned off, two fingers moving together only pan the image: no click, no drag', () => {
+    const { handlers, touch, at } = setup();
+    touch.scrolling = false;
     touch.down(1, 100, 100, at(0));
     touch.down(2, 160, 100, at(5));
     touch.move(1, 60, 140);

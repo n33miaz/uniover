@@ -2118,6 +2118,25 @@ describe('Tela do PC (página)', () => {
       fixture.detectChanges();
       expect(root.querySelector('.tools button')!.textContent).toContain('Touchpad');
     });
+
+    it('Rolar starts on, so two fingers moving together scroll the PC without zooming the image', async () => {
+      const { fire, direct, store, root } = await touching();
+      const scroll = [...root.querySelectorAll<HTMLButtonElement>('.tools button')].find((b) =>
+        b.textContent?.includes('Rolar'),
+      )!;
+      expect(scroll.getAttribute('aria-pressed')).toBe('true');
+      fire('pointerdown', 100, 100, 1);
+      fire('pointerdown', 200, 100, 2);
+      fire('pointermove', 100, 140, 1);
+      fire('pointermove', 200, 140, 2);
+      fire('pointerup', 100, 140, 1);
+      fire('pointerup', 200, 140, 2);
+      vi.advanceTimersByTime(1000);
+      expect(store.scrollPointer).toHaveBeenCalled();
+      expect(root.querySelector('.tools')!.textContent).not.toContain('Zoom 1x');
+      expect(direct.command).not.toHaveBeenCalled();
+    });
+
     it('zooming and panning with two fingers never click nor move the PC pointer, not even a tap still waiting', async () => {
       const { fire, direct, store, fixture, root } = await touching();
       // Um toque que ainda espera o segundo e, logo depois, a pinça: o toque que esperava é descartado.

@@ -72,7 +72,7 @@ describe('ScreenPage gestures tips', () => {
     const sheet = root.querySelector('app-pc-screen-tips-sheet');
     expect(sheet?.textContent).toContain('Dois toques');
     expect(sheet?.textContent).toContain('Arrastar janelas e arquivos');
-    expect(sheet?.textContent).toContain('Zoom e mover a imagem');
+    expect(sheet?.textContent).toContain('Zoom na imagem');
     expect(button()?.classList).not.toContain('fresh');
     expect(localStorage.getItem(screenTipsSeenKey('account-1'))).not.toBeNull();
   });
