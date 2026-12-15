@@ -80,6 +80,14 @@ public sealed class UniOverMenuRenderer : ToolStripProfessionalRenderer {
         base.OnRenderItemText(e);
     }
 }
+// High contrast uses the system renderer, which keeps the same text position, so it centres too.
+public sealed class UniOverSystemMenuRenderer : ToolStripSystemRenderer {
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
+        if (e.Item is ToolStripMenuItem)
+            e.TextRectangle = UniOverMenuRenderer.CenterText(e.TextRectangle, e.Item.Height);
+        base.OnRenderItemText(e);
+    }
+}
 public static class UniOverMenuGlyph {
     public static Bitmap Dot(Color color, int size) {
         Bitmap image = new Bitmap(size, size);
@@ -161,6 +169,7 @@ $menu.RenderMode = [System.Windows.Forms.ToolStripRenderMode]::Professional
 $colors = New-Object UniOverMenuColors
 $brandedRenderer = New-Object UniOverMenuRenderer($colors)
 $menu.Renderer = $brandedRenderer
+$systemRenderer = New-Object UniOverSystemMenuRenderer
 $heading = New-Object System.Windows.Forms.ToolStripLabel('UniOver')
 $heading.Font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
 $heading.AutoSize = $false
@@ -250,7 +259,7 @@ function Apply-Theme {
         $light = [int]$value.AppsUseLightTheme
     } catch { }
     if ($high) {
-        $menu.RenderMode = [System.Windows.Forms.ToolStripRenderMode]::System
+        $menu.Renderer = $systemRenderer
         $background = [System.Drawing.SystemColors]::Menu
         $foreground = [System.Drawing.SystemColors]::MenuText
         $accent = [System.Drawing.SystemColors]::Highlight
