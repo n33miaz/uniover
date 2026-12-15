@@ -36,7 +36,7 @@ function Read-FakeTasks {
 
 function New-ScheduledTaskAction {
     [CmdletBinding()] param([string]$Execute, [string]$Argument)
-    Assert-FakeText $Argument
+    # No validation here: the real Task Scheduler validates on Register/Set, not on New.
     [pscustomobject]@{ Execute = $Execute; Arguments = $Argument }
 }
 

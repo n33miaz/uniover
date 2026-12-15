@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal
 
+import grapheme  # type: ignore[import-untyped]
+
 from uniover_agent.core.net_status import NetProblem
 from uniover_agent.core.pc.devices import clean_name
 from uniover_agent.core.update_report import UPDATING_STALE_AFTER
@@ -163,6 +165,21 @@ def net_problem(state: TrayState, inputs: TrayInputs) -> NetProblem | None:
     return inputs.net_problem
 
 
+def _truncate_to_utf16_graphemes(text: str, limit: int) -> str:
+    """Trunca `text` para no máximo `limit` unidades UTF-16 em fronteiras de grafemas."""
+    # Itera pelos grafemas e acumula até estourar o limite UTF-16.
+    graphemes = list(grapheme.graphemes(text))
+    result = []
+    utf16_count = 0
+    for g in graphemes:
+        g_utf16 = len(g.encode("utf-16-le")) // 2
+        if utf16_count + g_utf16 > limit:
+            break
+        result.append(g)
+        utf16_count += g_utf16
+    return "".join(result)
+
+
 def tooltip(
     state: TrayState, attention: bool, inputs: TrayInputs, problem: NetProblem | None = None
 ) -> str:
@@ -170,12 +187,12 @@ def tooltip(
     text = f"UniOver: {_PROBLEM_TEXT[problem] if problem else _STATE_TEXT[state]}"
     if state == "viewing":
         # O nome vem do aparelho: sem controle nem formatação invisível; vazio fica a legenda
-        # genérica.
+        # genérica. O host WinForms corta a legenda em 63 unidades UTF-16; truncamos em
+        # fronteiras de grafema para não partir emoji/compostos.
         name = clean_name(inputs.screen_device_name, fallback="")
         if name:
-            label = f"UniOver: tela vista por {name}".encode("utf-16-le")
-            cut = label[: 2 * _VIEWING_TOOLTIP_LIMIT].decode("utf-16-le", errors="ignore")
-            return cut.rstrip()
+            label = f"UniOver: tela vista por {name}"
+            return _truncate_to_utf16_graphemes(label, _VIEWING_TOOLTIP_LIMIT).rstrip()
         text = _VIEWING_TITLE
     if state == "connected":
         text += f" - {_tv_text(inputs)}"
