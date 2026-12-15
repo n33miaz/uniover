@@ -263,4 +263,18 @@ describe('ExerciseLibraryPage', () => {
     expect(el.querySelector('a[href$="/novo"]')?.getAttribute('aria-label')).toBe('Novo exercício');
     expect(el.querySelector('a[href$="/mapa"]')?.getAttribute('aria-label')).toBe('Mapa do Treino');
   });
+
+  it('leaves no address write pending when the page is destroyed after typing and picking a filter', async () => {
+    const { fixture, el } = await open();
+    await eventually(fixture, () => expect(rows(el)).toHaveLength(5));
+    const write = vi.spyOn(TestBed.inject(Location), 'replaceState');
+
+    type(el, 'zzzz');
+    chip(el, 'Peito').click();
+    expect(write).toHaveBeenCalledTimes(1);
+
+    fixture.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(write).toHaveBeenCalledTimes(1);
+  });
 });
