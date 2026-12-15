@@ -180,6 +180,8 @@ const GLYPHS = {
     box: '0 0 24 24',
     layers: [
       // Gerada por uma regra só (dentes iguais e simétricos): `brandGearPath` em `core/brand/brand-state.ts`.
+      // A mancha usa o mesmo caminho: o furo central é um subcaminho em sentido oposto e fica vazio.
+      ['fill', brandGearPath()],
       ['line', brandGearPath()],
     ],
   },

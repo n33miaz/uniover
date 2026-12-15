@@ -52,7 +52,8 @@
      igual ao ícone do UniOver do outro lado) encosta na borda do conteúdo, alinhado aos cartões abaixo. */
   margin-inline-start: calc((24px - var(--tap)) / 2);
   border-radius: 50%;
-  color: var(--a-ink2);
+  /* Mesma cor da marca dos ícones pintados da Início (a variante de tinta do verde, que passa de 3:1 no claro e no escuro). */
+  color: var(--a-accent-ink);
 }
 
 /* O ícone do UniOver informa o estado (o mesmo selo da bandeja do PC). Só a conexão em andamento pulsa de leve, para
