@@ -30,7 +30,14 @@ type SearchState =
           ‹
         </button>
         <label for="diary-day" i18n="@@training.food.day">Dia</label>
-        <input id="diary-day" type="date" [value]="day()" (change)="changeDay($event)" />
+        <!-- Escolher o dia só navega: não é trabalho que uma recarga perderia (data-live-work="off"). -->
+        <input
+          id="diary-day"
+          type="date"
+          [attr.data-live-work]="'off'"
+          [value]="day()"
+          (change)="changeDay($event)"
+        />
         <button
           type="button"
           class="day-step"

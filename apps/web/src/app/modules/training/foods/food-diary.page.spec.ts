@@ -2,6 +2,7 @@ import { signal, type WritableSignal } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { LiveScreenWork } from '../../../core/pwa/live-screen-work';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { FoodRepository } from '../data/foods/food-repository';
 import { MealRepository } from '../data/meals/meal-repository';
@@ -436,6 +437,18 @@ describe('FoodDiaryPage', () => {
       await (
         fixture.componentInstance as unknown as { moveDay(offset: number): Promise<void> }
       ).moveDay(-1);
+      fixture.detectChanges();
+      expect(unsaved.hasUnsaved()).toBe(false);
+    });
+
+    it('does not count picking another day as live work, so a new version is not held by the day picker', async () => {
+      const fixture = await open();
+      TestBed.inject(LiveScreenWork).start();
+      const unsaved = TestBed.inject(UnsavedWork);
+      const day = fixture.nativeElement.querySelector('#diary-day') as HTMLInputElement;
+      day.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      day.value = '2020-01-02';
+      day.dispatchEvent(new Event('change', { bubbles: true }));
       fixture.detectChanges();
       expect(unsaved.hasUnsaved()).toBe(false);
     });

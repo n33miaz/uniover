@@ -94,7 +94,8 @@ const DIRECT_LOST = $localize`:@@pc.screenProbe.directLost:O canal direto do pon
     @if (!supported()) {
       <p i18n="@@pc.screenProbe.unavailable">A medição de tela não está disponível neste PC.</p>
     } @else {
-      <div class="controls">
+      <!-- Largura e quadros são ajustes da medição, não trabalho que uma recarga perderia (data-live-work="off"). -->
+      <div class="controls" [attr.data-live-work]="'off'">
         <label>
           <span i18n="@@pc.screenProbe.width">Largura (px)</span>
           <select #width [disabled]="running()">
