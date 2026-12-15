@@ -20,8 +20,8 @@ name: Deploy
 #   migrate): o banco nunca avança sem que o código novo possa ser publicado.
 # - O Release nasce em rascunho (job release), recebe o manifesto assinado (job sign-agent-manifest) e só então é
 #   publicado (job publish). Uma falha antes disso deixa o Release fora do "latest", que continua no anterior.
-# - When gate, version, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher or web-assets fail on the
-#   production branch, the notify job opens (or comments on) the "Deploy failed" issue mentioning the owner (the mention
+# - When gate, version, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher, web-assets or
+#   windows-installer fail on the production branch, the notify job opens (or comments on) the "Deploy failed" issue mentioning the owner (the mention
 #   triggers a GitHub notification and e-mail even without watching the repository); the first complete publication that
 #   succeeds comments on it and closes it. No other job posts to issues.
 # - Alert drill: `gh workflow run deploy.yml -f alert_drill=true` publishes nothing (gate and channel run, version and
@@ -760,6 +760,18 @@ jobs:
       contents: write
     uses: ./.github/workflows/web-assets.yml
 
+  # UniOver-Instalador.exe and its SHA-256, attached after the Release is public (ADR 0038). Only notify depends on this job:
+  # a failure opens the alert and holds neither the Release nor the agents' update.
+  windows-installer:
+    name: windows-installer
+    needs: publish
+    if: needs.publish.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows-installer.yml
+    with:
+      attach: true
+
   # O módulo TV Livre do agente baixa `uniover-launcher.apk` e `uniover-launcher.apk.sha256` do Release mais recente.
   # Este job monta o APK de release do launcher, assinado com a chave fixa do projeto (a mesma do ci.yml e do build
   # local, para a TV aceitar a atualização por cima) e confere o certificado contra signing-cert.sha256.
@@ -862,7 +874,7 @@ jobs:
   # real result.
   notify:
     name: notify
-    needs: [gate, channel, version, migrate, deploy, dast, release, sign_agent_manifest, publish, launcher, web-assets, alert-drill]
+    needs: [gate, channel, version, migrate, deploy, dast, release, sign_agent_manifest, publish, launcher, web-assets, windows-installer, alert-drill]
     if: ${{ always() && (needs.channel.outputs.ref == github.ref_name || needs.gate.result == 'failure' || needs.channel.result == 'failure' || inputs.alert_drill) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -885,6 +897,7 @@ jobs:
           PUBLISH_RESULT: ${{ needs.publish.result }}
           LAUNCHER_RESULT: ${{ needs.launcher.result }}
           WEB_ASSETS_RESULT: ${{ needs.web-assets.result }}
+          WINDOWS_INSTALLER_RESULT: ${{ needs.windows-installer.result }}
           GATE_RESULT: ${{ needs.gate.result }}
           CHANNEL_RESULT: ${{ needs.channel.result }}
           DRILL_RESULT: ${{ needs.alert-drill.result }}
@@ -904,7 +917,7 @@ jobs:
           [ "$GATE_RESULT" = "failure" ] && failed="$failed gate"
           [ "$CHANNEL_RESULT" = "failure" ] && failed="$failed channel"
           [ "$DRILL_RESULT" = "failure" ] && failed="$failed alert-drill"
-          pairs=("version:$VERSION_RESULT" "migrate:$MIGRATE_RESULT" "deploy:$DEPLOY_RESULT" "dast:$DAST_RESULT" "release:$RELEASE_RESULT" "sign-agent-manifest:$SIGN_AGENT_MANIFEST_RESULT" "publish:$PUBLISH_RESULT" "launcher:$LAUNCHER_RESULT" "web-assets:$WEB_ASSETS_RESULT")
+          pairs=("version:$VERSION_RESULT" "migrate:$MIGRATE_RESULT" "deploy:$DEPLOY_RESULT" "dast:$DAST_RESULT" "release:$RELEASE_RESULT" "sign-agent-manifest:$SIGN_AGENT_MANIFEST_RESULT" "publish:$PUBLISH_RESULT" "launcher:$LAUNCHER_RESULT" "web-assets:$WEB_ASSETS_RESULT" "windows-installer:$WINDOWS_INSTALLER_RESULT")
           for pair in "${pairs[@]}"; do
             job="${pair%%:*}"
             result="${pair#*:}"
@@ -951,7 +964,7 @@ jobs:
           number=$(gh issue list --state open --limit 100 --json number,title \
             | jq -r --arg title "$title" --arg legacy "$legacy_title" 'map(select(.title == $title or .title == $legacy)) | first | .number // empty')
           # No deploy contínuo a cadeia do Release é pulada de propósito: a issue fecha com a cadeia principal verde.
-          required=9
+          required=10
           if [ "$KIND" = continuous ]; then
             required=4
           fi

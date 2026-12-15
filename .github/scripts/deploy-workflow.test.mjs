@@ -157,4 +157,18 @@ describe('CI re-check after a partial re-run', () => {
     assert.match(checkout, /uses: actions\/checkout@/);
     assert.equal(condition(checkout), condition(recheck));
   });
+
+  test('only the alert depends on the Windows installer, which runs after the Release is public', () => {
+    const installer = job('windows-installer');
+    assert.match(installer, /^ {4}needs: publish$/m);
+    assert.match(installer, /^ {4}if: needs\.publish\.result == 'success'$/m);
+    const dependents = [...workflow.matchAll(/^ {2}([A-Za-z_-]+):\n(?: {4}.*\n)*? {4}needs: (.*)$/gm)]
+      .filter(([, , needs]) => /\bwindows-installer\b/.test(needs))
+      .map(([, name]) => name);
+    assert.deepEqual(dependents, ['notify']);
+    const notify = job('notify');
+    const pairs = notify.match(/^ +pairs=\((.*)\)$/m)[1].split(' ');
+    assert.ok(pairs.includes('"windows-installer:$WINDOWS_INSTALLER_RESULT"'));
+    assert.match(notify, new RegExp(`^ +required=${pairs.length}$`, 'm'), 'a complete release counts every job');
+  });
 });
