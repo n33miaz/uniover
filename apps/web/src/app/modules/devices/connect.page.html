@@ -51,7 +51,7 @@
           class="download primary ui-btn block"
           [attr.href]="offer().url"
           [attr.download]="offer().file"
-          (click)="downloaded.set(offer())"
+          (click)="startDownload()"
           i18n="@@devices.connect-page.download"
           >Baixar para Windows</a
         >
@@ -61,7 +61,8 @@
         </p>
 
         @if (downloaded(); as got) {
-          <app-download-help [kind]="got.kind" [file]="got.file" [browser]="browser" />
+          <app-download-help [from]="'browser'" [kind]="got.kind" [browser]="browser" />
+          <app-download-help [from]="'windows'" [kind]="got.kind" [browser]="browser" />
         }
 
         <ol class="steps" aria-label="Passos" i18n-aria-label="@@devices.connect-page.steps">

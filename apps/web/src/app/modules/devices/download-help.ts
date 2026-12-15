@@ -61,7 +61,7 @@ function browserSteps(browser: BrowserName, kind: InstallerKind): readonly HelpS
 }
 
 function windowsSteps(kind: InstallerKind): readonly HelpStep[] {
-  const steps: HelpStep[] = [
+  return [
     {
       text: $localize`:@@devices.download-help.windows-1:Se aparecer “O Windows protegeu o computador”, clique em Mais informações.`,
       image: shot(`windows-${kind}-1`),
@@ -71,18 +71,12 @@ function windowsSteps(kind: InstallerKind): readonly HelpStep[] {
       image: shot(`windows-${kind}-2`),
     },
   ];
-  if (kind === 'cmd') {
-    steps.push({
-      text: $localize`:@@devices.download-help.windows-3:No pedido de permissão do Windows, clique em Sim.`,
-      image: null,
-    });
-  }
-  return steps;
 }
 
 /**
- * A ajuda que aparece depois do clique em baixar: o aviso de que o download começou e, passo a passo, como guardar o
- * arquivo no navegador em uso e passar pelo aviso do Windows. Só capturas reais; sem captura, fica o texto.
+ * A dica do aviso que pode aparecer no passo em curso, recolhida: quem viu o aviso abre, quem não viu segue adiante.
+ * `browser` ensina a guardar o arquivo no navegador em uso; `windows`, a passar pelo aviso ao abrir. Só capturas reais;
+ * sem captura, fica o texto.
  */
 @Component({
   selector: 'app-download-help',
@@ -90,14 +84,17 @@ function windowsSteps(kind: InstallerKind): readonly HelpStep[] {
   styleUrl: './download-help.css',
 })
 export class DownloadHelp {
+  readonly from = input.required<'browser' | 'windows'>();
   readonly kind = input.required<InstallerKind>();
-  readonly file = input.required<string>();
   readonly browser = input.required<BrowserName>();
 
   protected readonly browserLabel = computed(() => {
     const browser = this.browser();
     return browser === 'other' ? null : BROWSERS[browser];
   });
-  protected readonly browserSteps = computed(() => browserSteps(this.browser(), this.kind()));
-  protected readonly windowsSteps = computed(() => windowsSteps(this.kind()));
+  protected readonly steps = computed(() =>
+    this.from() === 'browser'
+      ? browserSteps(this.browser(), this.kind())
+      : windowsSteps(this.kind()),
+  );
 }
