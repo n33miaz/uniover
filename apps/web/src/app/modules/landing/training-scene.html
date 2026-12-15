@@ -1,0 +1,121 @@
+<div class="head">
+  <img src="/treino/favicon.svg" width="72" height="72" alt="" />
+  <h2 id="treino" tabindex="-1" i18n="@@landing.training.title">Treino</h2>
+  <p class="lead" i18n="@@landing.training.lead">
+    Ajuste a carga e conclua a série. O descanso conta sozinho.
+  </p>
+</div>
+
+<div class="stage">
+  <div class="device">
+    <div class="barbell" aria-hidden="true">
+      @for (side of ['left', 'right']; track side) {
+        <span class="sleeve" [class]="'sleeve ' + side">
+          @for (item of plates(); track item.id) {
+            <i [class]="'plate p' + item.plate * 100"></i>
+          }
+        </span>
+      }
+    </div>
+    <ol class="log ui-plain">
+      @for (set of sets; track set) {
+        <li [class.saved]="log()[set]">
+          <span i18n="@@landing.training.set">Série {{ set + 1 }}</span>
+          <strong>{{ log()[set] ?? '–' }}</strong>
+        </li>
+      }
+    </ol>
+  </div>
+
+  <app-landing-phone class="remote" [ry]="rest() ? 10 : -6">
+    <p class="exercise" i18n="@@landing.training.exercise">Supino reto com barra</p>
+    <div class="flip-card" [class.turned]="rest()">
+      <div class="face" [attr.aria-hidden]="rest() ? true : null">
+        <strong i18n="@@landing.training.count">Série {{ current() }} de {{ sets.length }}</strong>
+        <span i18n="@@landing.training.goal">Meta: 6 a 10 repetições</span>
+      </div>
+      <div class="face back" [attr.aria-hidden]="rest() ? null : true">
+        <svg viewBox="-50 -50 100 100" aria-hidden="true">
+          @for (tick of ticks; track tick) {
+            <path
+              [attr.d]="'M0-46v8'"
+              [class.lit]="tick < lit()"
+              [attr.transform]="'rotate(' + tick * 6 + ')'"
+            />
+          }
+        </svg>
+        <strong role="timer" aria-label="Descanso" i18n-aria-label="@@landing.training.rest">{{
+          clock()
+        }}</strong>
+      </div>
+    </div>
+    <div class="step">
+      <button
+        type="button"
+        aria-label="Diminuir a carga"
+        i18n-aria-label="@@landing.training.lighter"
+        (click)="load(-2.5)"
+      >
+        −
+      </button>
+      <span
+        ><strong>{{ kgText() }}</strong> <small i18n="@@landing.training.kg">kg</small></span
+      >
+      <button
+        type="button"
+        aria-label="Aumentar a carga"
+        i18n-aria-label="@@landing.training.heavier"
+        (click)="load(2.5)"
+      >
+        +
+      </button>
+    </div>
+    <div class="step">
+      <button
+        type="button"
+        aria-label="Diminuir as repetições"
+        i18n-aria-label="@@landing.training.fewer"
+        (click)="repeat(-1)"
+      >
+        −
+      </button>
+      <span
+        ><strong>{{ reps() }}</strong> <small i18n="@@landing.training.reps">reps</small></span
+      >
+      <button
+        type="button"
+        aria-label="Aumentar as repetições"
+        i18n-aria-label="@@landing.training.more-reps"
+        (click)="repeat(1)"
+      >
+        +
+      </button>
+    </div>
+    <button type="button" class="ui-btn primary block" (click)="advance()">
+      @if (done()) {
+        <span i18n="@@landing.training.again">Recomeçar</span>
+      } @else if (rest()) {
+        <span i18n="@@landing.training.skip">Pular Descanso</span>
+      } @else {
+        <span i18n="@@landing.training.complete">Concluir Série</span>
+      }
+    </button>
+    <button
+      type="button"
+      class="extend"
+      [class.off]="!rest()"
+      [disabled]="!rest()"
+      (click)="extend()"
+      i18n="@@landing.training.extend"
+    >
+      +15 s de descanso
+    </button>
+  </app-landing-phone>
+</div>
+
+<p class="status" role="status">{{ status() }}</p>
+<ul class="more ui-plain">
+  <li i18n="@@landing.training.more-routines">Rotinas prontas ou suas</li>
+  <li i18n="@@landing.training.more-progress">Progresso e recordes</li>
+  <li i18n="@@landing.training.more-offline">Registra mesmo sem internet</li>
+</ul>

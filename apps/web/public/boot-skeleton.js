@@ -47,7 +47,7 @@
   else if (p === '/redefinir-senha') v = 'auth-reset';
   else if (p === '/convite') v = 'auth-invite';
   else if (p === '/boas-vindas') v = 'auth-welcome';
-  else if (p === '/conectar') v = 'devices-connect';
+  else if (p === '/conectar' || p === '/conhecer') v = 'devices-connect';
   document.documentElement.setAttribute('data-boot', v);
   // O esqueleto não sai da tela quando algo trava: sem o app ou sem a folha de estilos, ele fica e oferece "Tentar de Novo".
   var giveUp = function () {

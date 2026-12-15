@@ -71,7 +71,9 @@ export const appConfig: ApplicationConfig = {
     // Acerta manifest, ícone e nome do <head> pelo módulo aberto (o servidor só os escolhe ao entregar a página).
     provideAppInitializer(() => inject(ModuleHeadService).start()),
     // Confirma a sessão pelo cookie de refresh sem segurar a primeira tela (o guarda espera, com limite de tempo).
+    // A apresentação pública não usa a conta nem chama a API; quem sai dela para outra tela confere ali (`init` é um só).
     provideAppInitializer(() => {
+      if (inject(DOCUMENT).location.pathname.startsWith('/conhecer')) return;
       void inject(AuthService).init();
     }),
     // Liga a fila offline da conta em uso (cada conta tem a sua) e a segue a cada troca de conta: sobe o que ficou pendente

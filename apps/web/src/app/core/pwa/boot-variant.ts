@@ -97,7 +97,7 @@ export function bootVariantFor(path: string): BootVariant {
   if (pathname === '/redefinir-senha') return 'auth-reset';
   if (pathname === '/convite') return 'auth-invite';
   if (pathname === '/boas-vindas') return 'auth-welcome';
-  if (pathname === '/conectar') return 'devices-connect';
+  if (pathname === '/conectar' || pathname === '/conhecer') return 'devices-connect';
   // Uma rota desconhecida redireciona para a Início; não existe uma tela genérica.
   return 'home';
 }

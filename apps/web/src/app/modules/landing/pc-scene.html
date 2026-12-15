@@ -1,0 +1,114 @@
+<div class="head">
+  <img src="/pc/favicon.svg" width="72" height="72" alt="" />
+  <h2 id="pc" tabindex="-1" i18n="@@landing.pc.title">PC</h2>
+  <p class="lead" i18n="@@landing.pc.lead">Deslize o dedo e o ponteiro do computador acompanha.</p>
+</div>
+
+<div class="stage flip">
+  <app-landing-phone class="remote" [rx]="(38 - at().y) / 3" [ry]="(at().x - 50) / 4">
+    <button
+      type="button"
+      class="pad"
+      aria-label="Área de toque: deslize para mover o ponteiro e toque para clicar"
+      i18n-aria-label="@@landing.pc.pad"
+      (pointerdown)="down($event)"
+      (pointermove)="drag($event)"
+      (pointerup)="up()"
+      (pointercancel)="up()"
+      (keydown)="onKey($event)"
+      (click)="tap($event)"
+    >
+      <svg viewBox="0 0 96 96" aria-hidden="true" [class.away]="finger()">
+        <path
+          [attr.d]="'M48 12v72M12 48h72M40 20l8-8 8 8M40 76l8 8 8-8M20 40l-8 8 8 8M76 40l8 8-8 8'"
+        />
+      </svg>
+      <span
+        class="finger"
+        [class.on]="finger()"
+        [style.--fx.px]="finger()?.x ?? 0"
+        [style.--fy.px]="finger()?.y ?? 0"
+      ></span>
+    </button>
+  </app-landing-phone>
+
+  <div class="device" aria-hidden="true">
+    <div class="monitor">
+      <div class="desk">
+        @for (icon of icons; track icon.id) {
+          <span
+            class="icon spot"
+            [class.hot]="under() === icon.id"
+            [style.left.cqw]="icon.x"
+            [style.top.cqw]="icon.y"
+            [style.width.cqw]="icon.w"
+            [style.height.cqw]="icon.h"
+          >
+            <svg viewBox="0 0 24 24">
+              @if (icon.id === 'photos') {
+                <path [attr.d]="'M3 6h7l2 2h9v11H3z'" />
+              } @else {
+                <path
+                  [attr.d]="'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0z'"
+                />
+              }
+            </svg>
+            {{ names[icon.id === 'music' ? 'music' : 'photos'] }}
+          </span>
+        }
+        <div class="window" [class.open]="open()">
+          <strong>{{ names[open() ?? 'photos'] }}</strong>
+          @if (open() === 'music') {
+            <div class="bars" [class.playing]="playing()">
+              @for (bar of [1, 2, 3, 4, 5, 6, 7, 8, 9]; track bar) {
+                <i></i>
+              }
+            </div>
+          } @else {
+            <div class="photos"><i></i><i></i><i></i></div>
+          }
+        </div>
+        @if (open()) {
+          <span
+            class="spot"
+            [class.hot]="under() === 'close'"
+            [style.left.cqw]="close.x"
+            [style.top.cqw]="close.y"
+            [style.width.cqw]="close.w"
+            [style.height.cqw]="close.h"
+          >
+            <svg viewBox="0 0 24 24"><path [attr.d]="'M6 6l12 12M18 6L6 18'" /></svg>
+          </span>
+        }
+        @if (open() === 'music') {
+          <span
+            class="spot play"
+            [class.hot]="under() === 'play'"
+            [style.left.cqw]="play.x"
+            [style.top.cqw]="play.y"
+            [style.width.cqw]="play.w"
+            [style.height.cqw]="play.h"
+          >
+            <svg viewBox="0 0 24 24">
+              <path [attr.d]="playing() ? 'M8 5v14M16 5v14' : 'M8 5l11 7-11 7z'" />
+            </svg>
+          </span>
+        }
+        <span class="taskbar"></span>
+        <span class="pointer" [style.--x]="at().x" [style.--y]="at().y">
+          <span class="ripple" #ripple></span>
+          <svg viewBox="0 0 24 24"><path [attr.d]="'M3 2l17 9-8 2.5L8.5 21z'" /></svg>
+        </span>
+      </div>
+    </div>
+    <div class="neck"></div>
+    <div class="foot"></div>
+  </div>
+</div>
+
+<p class="status" role="status">{{ status() }}</p>
+<ul class="more ui-plain">
+  <li i18n="@@landing.pc.more-keys">Teclado e atalhos</li>
+  <li i18n="@@landing.pc.more-screen">A tela do PC no celular</li>
+  <li i18n="@@landing.pc.more-clipboard">Copiar e colar entre os dois</li>
+</ul>

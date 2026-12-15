@@ -1,0 +1,200 @@
+.barbell {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  height: clamp(130px, 34vw, 280px);
+  container-type: size;
+  transform: rotateY(16deg) rotateZ(-4deg);
+}
+
+.barbell::before {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 5px) 0;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(var(--a-elev), var(--a-ink3));
+}
+
+.sleeve {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 30%;
+}
+
+.left {
+  flex-direction: row-reverse;
+}
+
+.plate {
+  width: 5cqw;
+  height: 100cqh;
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--land-glow), var(--a-accent) 45%, var(--land-shell));
+  box-shadow: var(--shadow-2);
+  animation: plate-in var(--dur-slow) var(--ease-out);
+}
+
+.p1000 {
+  height: 84cqh;
+}
+
+.p500 {
+  height: 64cqh;
+}
+
+.p250 {
+  width: 3.4cqw;
+  height: 48cqh;
+}
+
+.p125 {
+  width: 2.6cqw;
+  height: 36cqh;
+}
+
+@keyframes plate-in {
+  from {
+    opacity: 0;
+    transform: translateY(-60px) scale(1.15);
+  }
+}
+
+.log {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+.log li {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-1);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  font-size: clamp(0.7rem, 2.6vw, 0.95rem);
+  text-align: center;
+}
+
+.log span {
+  color: var(--a-ink2);
+}
+
+.log .saved {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+}
+
+.exercise {
+  margin: 0 0 var(--space-2);
+  font-weight: 800;
+  text-align: center;
+}
+
+.flip-card {
+  position: relative;
+  height: 128px;
+  margin-bottom: var(--space-3);
+  transform-style: preserve-3d;
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+
+.turned {
+  transform: rotateX(180deg);
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-lg);
+  background: var(--a-surface);
+  backface-visibility: hidden;
+}
+
+.face strong {
+  font-size: 1.45rem;
+}
+
+.face span {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+.back {
+  transform: rotateX(180deg);
+}
+
+.back svg {
+  position: absolute;
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+  stroke: var(--a-accent);
+  stroke-linecap: round;
+  stroke-width: 2.4;
+}
+
+.back path {
+  opacity: 0.16;
+  transition: opacity var(--dur-slow) linear;
+}
+
+.back .lit {
+  opacity: 1;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: var(--tap) 1fr var(--tap);
+  align-items: center;
+  margin-bottom: var(--space-2);
+  text-align: center;
+}
+
+.step strong {
+  font-size: 1.3rem;
+}
+
+.step small {
+  color: var(--a-ink2);
+}
+
+.step button,
+.extend {
+  min-height: var(--tap);
+  padding: 0;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-sm);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.extend {
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+.extend.off {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plate {
+    animation: none;
+  }
+
+  .flip-card,
+  .back path {
+    transition: none;
+  }
+}

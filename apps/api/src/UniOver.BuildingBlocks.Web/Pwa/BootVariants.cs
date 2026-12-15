@@ -54,7 +54,7 @@ internal static partial class BootVariants
         (p => p == "/redefinir-senha", "auth-reset"),
         (p => p == "/convite", "auth-invite"),
         (p => p == "/boas-vindas", "auth-welcome"),
-        (p => p == "/conectar", "devices-connect"),
+        (p => p is "/conectar" or "/conhecer", "devices-connect"),
     ];
 
     /// <summary>O desenho de um caminho (sem query nem hash); rota desconhecida cai na Início, como no web.</summary>

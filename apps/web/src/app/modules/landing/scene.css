@@ -1,0 +1,116 @@
+/* A moldura comum das três cenas: título curto, o palco com o aparelho e o celular, e o resto em uma linha. */
+:host {
+  display: block;
+  padding: clamp(56px, 10vw, 112px) var(--gutter) 0;
+}
+
+:host:not(.in-view) * {
+  animation-play-state: paused;
+}
+
+.head {
+  max-width: 36rem;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.head img {
+  border-radius: 23%;
+  box-shadow: var(--shadow-2);
+}
+
+h2 {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: clamp(2.25rem, 9vw, 3.75rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.lead {
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: clamp(1.1rem, 4vw, 1.35rem);
+  text-wrap: balance;
+}
+
+.stage {
+  display: grid;
+  justify-items: center;
+  max-width: 66rem;
+  margin: clamp(24px, 5vw, 48px) auto 0;
+  perspective: 1400px;
+}
+
+.device {
+  width: 100%;
+  transform-style: preserve-3d;
+}
+
+.remote {
+  z-index: 1;
+  margin-top: -20px;
+}
+
+.status {
+  min-height: 2.8em;
+  max-width: 30rem;
+  margin: var(--space-5) auto 0;
+  color: var(--a-accent-ink);
+  font-weight: 700;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+.more li {
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-pill);
+  background: var(--a-surface);
+}
+
+@media (min-width: 600px) {
+  .stage {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .stage.flip {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .remote {
+    margin: 48px 0 0 -56px;
+  }
+
+  .flip .remote {
+    margin: 48px -56px 0 0;
+  }
+}
+
+/* O palco se levanta enquanto a pessoa rola; onde o navegador não conhece a linha do tempo da rolagem, já nasce de pé. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .stage {
+      animation: scene-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 38%;
+    }
+
+    @keyframes scene-rise {
+      from {
+        opacity: 0.2;
+        transform: perspective(1400px) translateY(90px) rotateX(24deg) scale(0.9);
+      }
+    }
+  }
+}

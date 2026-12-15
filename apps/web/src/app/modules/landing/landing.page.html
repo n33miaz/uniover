@@ -1,0 +1,92 @@
+<main [attr.data-screen-ready]="'devices-connect'">
+  <section class="hero" (pointermove)="follow($event)" (pointerleave)="lean.set({ x: 0, y: 0 })">
+    <p class="brand">
+      <svg viewBox="0 0 512 512" aria-hidden="true">
+        <rect width="512" height="512" [attr.rx]="mark.corner" />
+        <circle cx="256" cy="256" [attr.r]="mark.dot" />
+        <path [attr.d]="mark.rightWave" [attr.stroke-width]="mark.stroke" />
+        <path [attr.d]="mark.leftWave" [attr.stroke-width]="mark.stroke" />
+      </svg>
+      <span i18n="@@landing.brand">UniOver</span>
+    </p>
+    <h1 i18n="@@landing.title">A casa e o treino, num app só</h1>
+    <p class="intro" i18n="@@landing.intro">
+      Controle a TV, mexa no PC e siga o treino. Tudo pelo celular.
+    </p>
+    <div class="actions">
+      <a class="ui-btn primary" routerLink="/entrar" i18n="@@landing.sign-in">Entrar</a>
+      <a class="ui-btn" routerLink="/conectar" i18n="@@landing.install">Instalar no PC</a>
+    </div>
+    <nav class="depth" aria-label="Módulos" i18n-aria-label="@@landing.modules">
+      <div class="lift">
+        <div class="deck" [style.--lean-x]="lean().x" [style.--lean-y]="lean().y">
+          <span class="wave"></span>
+          <app-landing-phone class="slab" />
+          @for (module of modules; track module.id) {
+            <a
+              [class]="'tile ' + module.id"
+              routerLink="/conhecer"
+              [fragment]="module.id"
+              (click)="show(module.id)"
+            >
+              <img [src]="module.icon" width="104" height="104" alt="" />
+              <span>{{ module.name }}</span>
+            </a>
+          }
+        </div>
+      </div>
+    </nav>
+  </section>
+
+  <app-landing-tv-scene />
+  <app-landing-pc-scene />
+  <app-landing-training-scene />
+
+  <section class="block">
+    <h2 i18n="@@landing.start.title">Como Começar</h2>
+    <ol class="steps ui-plain">
+      @for (step of steps; track step.title) {
+        <li>
+          <h3>{{ step.title }}</h3>
+          <p>{{ step.text }}</p>
+        </li>
+      }
+    </ol>
+  </section>
+
+  <section class="block">
+    <h2 i18n="@@landing.safe.title">Segurança Que Dá para Conferir</h2>
+    <p class="note" i18n="@@landing.safe.note">
+      Nenhum sistema é inquebrável. Por isso, cada proteção vem com a prova ao lado.
+    </p>
+    <ul class="proofs ui-plain">
+      @for (proof of proofs; track proof.url) {
+        <li class="ui-card">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="proof.icon" /></svg>
+          <h3>{{ proof.title }}</h3>
+          <p>{{ proof.text }}</p>
+          <a [href]="proof.url" target="_blank" [attr.rel]="'noopener'">{{ proof.check }}</a>
+        </li>
+      }
+    </ul>
+    <p class="links">
+      <a [href]="repo" target="_blank" [attr.rel]="'noopener'" i18n="@@landing.safe.code"
+        >Código aberto à leitura</a
+      >
+      <a [href]="policy" target="_blank" [attr.rel]="'noopener'" i18n="@@landing.safe.report"
+        >Como avisar uma falha</a
+      >
+    </p>
+  </section>
+
+  <section class="hero final">
+    <h2 i18n="@@landing.final.title">Sua Vez</h2>
+    <p class="intro" i18n="@@landing.final.text">
+      Já tem o convite? Entre e escolha por onde começar.
+    </p>
+    <div class="actions">
+      <a class="ui-btn primary" routerLink="/entrar" i18n="@@landing.sign-in">Entrar</a>
+      <a class="ui-btn" routerLink="/conectar" i18n="@@landing.install">Instalar no PC</a>
+    </div>
+  </section>
+</main>

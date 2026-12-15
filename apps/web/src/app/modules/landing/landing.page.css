@@ -1,0 +1,330 @@
+/* As cores dos aparelhos desenhados são as da paleta escura nos dois temas: uma TV apagada é escura de dia também. */
+:host {
+  --land-night: #101512;
+  --land-shell: #222b24;
+  --land-glow: #243a2b;
+  --land-ink: #e9efea;
+  --land-mint: #98c4a3;
+  --land-sage: #3b6b4b;
+  --land-sky: color-mix(in srgb, var(--land-sage) 45%, #3f6f86);
+  --land-sand: color-mix(in srgb, var(--land-sage) 35%, #a67c3d);
+
+  display: block;
+}
+
+main {
+  padding: var(--space-3) 0 var(--safe-bottom);
+}
+
+.hero {
+  position: relative;
+  margin: 0 var(--space-3);
+  padding: var(--space-5) var(--space-4) 0;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background:
+    radial-gradient(80% 70% at 50% 100%, var(--land-sage), transparent), var(--land-night);
+  color: var(--land-ink);
+  text-align: center;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0 0 clamp(20px, 5vw, 44px);
+  font-weight: 800;
+}
+
+.brand svg {
+  width: 30px;
+  fill: var(--land-sage);
+}
+
+.brand circle {
+  fill: var(--land-ink);
+}
+
+.brand path {
+  fill: none;
+  stroke: var(--land-ink);
+  stroke-linecap: round;
+}
+
+h1,
+h2 {
+  max-width: 14ch;
+  margin: 0 auto;
+  font-size: clamp(2.25rem, 10.5vw, 4.5rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+
+h2 {
+  max-width: 18ch;
+  font-size: clamp(1.9rem, 8vw, 3rem);
+}
+
+.intro {
+  max-width: 30rem;
+  margin: var(--space-4) auto var(--space-5);
+  color: color-mix(in srgb, var(--land-ink) 82%, var(--land-night));
+  font-size: 1.1rem;
+  text-wrap: balance;
+}
+
+.actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.actions .ui-btn {
+  min-height: 50px;
+  padding: 0 var(--space-6);
+  border-color: var(--a-ink3);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--land-ink);
+}
+
+.actions .primary {
+  border-color: var(--land-mint);
+  background: var(--land-mint);
+  color: var(--land-night);
+}
+
+.depth {
+  display: grid;
+  justify-items: center;
+  height: clamp(330px, 74vw, 440px);
+  perspective: 1500px;
+}
+
+.lift,
+.deck {
+  transform-style: preserve-3d;
+}
+
+.deck {
+  position: relative;
+  width: 236px;
+  height: 460px;
+  margin-top: -10px;
+  transform: rotateX(calc(50deg - var(--lean-y) * 8deg)) rotateY(calc(var(--lean-x) * 10deg))
+    rotateZ(-32deg);
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+
+.slab {
+  height: 100%;
+}
+
+.tile {
+  position: absolute;
+  left: 66px;
+  display: grid;
+  justify-items: center;
+  color: var(--land-ink);
+  font-weight: 800;
+  text-decoration: none;
+  text-shadow: 0 1px 6px rgb(8 16 10 / 0.9);
+  transform: translateZ(var(--z));
+  animation: tile-in var(--dur-slow) var(--ease-out) backwards;
+}
+
+.tile img {
+  border-radius: 23%;
+  box-shadow:
+    -14px 22px 26px rgb(8 16 10 / 0.5),
+    inset 0 0 0 2px rgb(255 255 255 / 0.2);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.tv {
+  --z: 96px;
+
+  top: 24px;
+}
+
+.pc {
+  --z: 64px;
+
+  top: 168px;
+  animation-delay: 120ms;
+}
+
+.treino {
+  --z: 32px;
+
+  top: 312px;
+  animation-delay: 240ms;
+}
+
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: translateZ(240px);
+  }
+}
+
+/* O sinal da marca sai do celular três vezes e para. */
+.wave {
+  position: absolute;
+  inset: 20px -102px;
+  border: 3px solid var(--land-mint);
+  border-radius: 50%;
+  opacity: 0;
+  animation: wave 1.5s ease-out 3;
+}
+
+@keyframes wave {
+  from {
+    opacity: 0.7;
+    transform: scale(0.4);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+
+.block {
+  max-width: 66rem;
+  margin: 0 auto;
+  padding: clamp(64px, 11vw, 120px) var(--gutter) 0;
+  text-align: center;
+}
+
+.steps,
+.proofs {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-8);
+}
+
+h3 {
+  margin: 0;
+  font-size: var(--fs-title);
+}
+
+li p {
+  margin: var(--space-2) 0;
+  color: var(--a-ink2);
+  text-wrap: pretty;
+}
+
+.steps {
+  counter-reset: step;
+}
+
+.steps li::before {
+  content: counter(step);
+  counter-increment: step;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto var(--space-3);
+  border-radius: 23%;
+  background: var(--a-accent);
+  color: var(--a-on-accent);
+  font-size: 1.75rem;
+  font-weight: 800;
+}
+
+.note {
+  color: var(--a-ink2);
+}
+
+.proofs li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-5) var(--space-4) var(--space-2);
+}
+
+.proofs svg {
+  width: 44px;
+  margin-bottom: var(--space-2);
+  fill: none;
+  stroke: var(--a-accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.proofs a,
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-weight: 700;
+}
+
+.proofs a {
+  margin-top: auto;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--space-6);
+}
+
+.final {
+  margin-block: clamp(64px, 11vw, 120px) var(--space-3);
+  padding-block: clamp(40px, 8vw, 80px);
+}
+
+@media (min-width: 600px) {
+  .steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .proofs {
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  }
+}
+
+@media (hover: hover) {
+  .tile:hover img {
+    transform: translateY(-8px) scale(1.06);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .lift {
+      animation: lift linear both;
+      animation-timeline: scroll();
+      animation-range: 0 620px;
+    }
+
+    @keyframes lift {
+      to {
+        transform: translateY(-40px) rotateX(-34deg) scale(1.08);
+      }
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deck,
+  .tile img {
+    transition: none;
+  }
+
+  .tile,
+  .wave {
+    animation: none;
+  }
+}

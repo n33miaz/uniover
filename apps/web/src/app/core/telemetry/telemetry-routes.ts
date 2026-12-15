@@ -15,6 +15,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/recuperar-senha',
   '/redefinir-senha',
   '/conectar',
+  '/conhecer',
   '/convite',
   '/boas-vindas',
   '/sem-acesso',

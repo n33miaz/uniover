@@ -112,6 +112,13 @@ describe('app routes', () => {
     expect(harness.routeNativeElement?.matches('app-connect-page')).toBe(true);
   });
 
+  it('serves the public presentation page outside the shell and without a session', async () => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/conhecer');
+    expect(TestBed.inject(Router).url).toBe('/conhecer');
+    expect(harness.routeNativeElement?.matches('app-landing-page')).toBe(true);
+  });
+
   it('sends an unknown screen of Configurações home', async () => {
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/ajustes/nada');
