@@ -25,7 +25,7 @@ const status = (page: Page) => page.getByRole('status').filter({ hasText: /Conec
 
 async function openPc(page: Page) {
   await page.goto('/pc');
-  await expect(page.getByRole('heading', { level: 1, name: 'Controle do PC' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'PC' })).toBeVisible();
   await expect(status(page)).toContainText('Conectado');
   await settle(page);
 }

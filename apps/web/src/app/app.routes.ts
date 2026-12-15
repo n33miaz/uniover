@@ -106,7 +106,7 @@ export const routes: Routes = [
         // Como a TV e o Treino, tem manifest e escopo próprios (`public/pc/manifest.webmanifest`).
         path: 'pc',
         canMatch: [moduleGuard('pc')],
-        data: { title: $localize`:@@module.pc.title:Controle do PC` },
+        data: { title: $localize`:@@module.pc.title:PC` },
         loadChildren: () => import('./modules/pc/pc.routes').then((m) => m.PC_ROUTES),
       },
       // Endereços antigos continuam úteis, mas a tela deixou de existir: toda conta tem a própria Início.

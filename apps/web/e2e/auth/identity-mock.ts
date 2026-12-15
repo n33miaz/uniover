@@ -228,13 +228,13 @@ function permissionErrors(requested: unknown): string[] | null {
     errors.push('A lista tem uma permissão que não existe.');
   }
   if (!list.some((p) => p.startsWith('module:'))) {
-    errors.push('Escolha ao menos um módulo (TV, Treino ou Controle do PC) para dar acesso.');
+    errors.push('Escolha ao menos um módulo (TV, Treino ou PC) para dar acesso.');
   }
   if (list.some((p) => TV_ACTIONS.includes(p)) && !list.includes('module:tv')) {
     errors.push('Uma permissão da TV precisa do módulo da TV na lista.');
   }
   if (list.includes('pc:screen') && !list.includes('module:pc')) {
-    errors.push('A tela do PC precisa do controle do PC na lista.');
+    errors.push('A tela do PC precisa do módulo PC na lista.');
   }
   return errors.length > 0 ? errors : null;
 }

@@ -280,7 +280,7 @@ async function openTv(page: Page) {
 
 async function openPc(page: Page) {
   await page.goto('/pc');
-  await expect(page.getByRole('heading', { level: 1, name: 'Controle do PC' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'PC' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: /Conectado|Sem/ })).toHaveText(
     'Conectado',
   );

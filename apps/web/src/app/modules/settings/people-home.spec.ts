@@ -19,7 +19,7 @@ const CATALOG = [
   module('tv', 'TV'),
   module('training', 'Treino'),
   module('health', 'Saúde e Eventos', 'soon'),
-  module('pc', 'Controle do PC', 'soon'),
+  module('pc', 'PC', 'soon'),
 ];
 
 const custom = (...entries: [string, boolean][]): PersonHome => ({

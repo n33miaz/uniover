@@ -95,7 +95,7 @@ function lastLetterBox(page: Page) {
 /** Abre a tela do mouse com o PC conectado e o teclado do controle aberto (o campo com o foco). */
 async function openTyping(page: Page): Promise<void> {
   await page.goto('/pc');
-  await expect(page.getByRole('heading', { level: 1, name: 'Controle do PC' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'PC' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: /Conectado|Sem/ })).toHaveText(
     'Conectado',
   );
@@ -131,7 +131,7 @@ test.describe('o eco do que se digita no PC fica à vista com o teclado do celul
     }, info) => {
       test.skip(reveal && info.project.name !== 'iphone-12', 'só o Safari rola a área visível');
       await page.goto('/pc');
-      await expect(page.getByRole('heading', { level: 1, name: 'Controle do PC' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'PC' })).toBeVisible();
       await expect(page.getByRole('status').filter({ hasText: /Conectado|Sem/ })).toHaveText(
         'Conectado',
       );

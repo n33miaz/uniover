@@ -137,7 +137,7 @@ export class ModuleRegistry {
       id: 'pc',
       slug: 'pc',
       liveWith: 'pc-agent',
-      title: $localize`:@@module.pc.title:Controle do PC`,
+      title: $localize`:@@module.pc.title:PC`,
       description: $localize`:@@module.pc.hint:Mouse, teclado, mídia e energia`,
       actionLabel: $localize`:@@module.pc.action:Abrir controle`,
       icon: 'desktop',

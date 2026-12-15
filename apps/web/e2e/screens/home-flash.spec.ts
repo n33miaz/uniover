@@ -72,7 +72,7 @@ async function holdPcStatus(page: Page) {
 
 const card = (page: Page) => page.locator('article[data-module="pc"]');
 
-test.describe('Início: o cartão do Controle do PC não pisca', () => {
+test.describe('Início: o cartão do PC não pisca', () => {
   test('conta com computador: o cartão nunca aparece como desativado, nem enquanto a resposta não chega', async ({
     page,
   }) => {
@@ -87,7 +87,7 @@ test.describe('Início: o cartão do Controle do PC não pisca', () => {
     hold.release();
     await expect(card(page).locator('a.card-link')).toHaveAttribute(
       'aria-label',
-      'Controle do PC: Abrir controle',
+      'PC: Abrir controle',
     );
     for (const look of await looks(page)) expect(look).not.toMatch(/planned|soon/);
   });
@@ -179,7 +179,7 @@ test.describe('Início: ativos primeiro e "em breve" só os que o administrador 
     await expect(page.locator('article.card.planned app-home-soon-badge')).toHaveCount(2);
   });
 
-  test('o Controle do PC, quando funciona, entra junto dos ativos e antes de qualquer "em breve"', async ({
+  test('o PC, quando funciona, entra junto dos ativos e antes de qualquer "em breve"', async ({
     page,
   }) => {
     identity.soonModules = ['health'];
@@ -189,7 +189,7 @@ test.describe('Início: ativos primeiro e "em breve" só os que o administrador 
       'Treino',
       'Compras',
       'Vídeos',
-      'Controle do PC',
+      'PC',
       'Saúde e Eventos',
     ]);
   });

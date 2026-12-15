@@ -33,7 +33,7 @@ describe('ModuleRegistry', () => {
       'Rede da Casa',
       'Backup de Fotos',
       'Avisos',
-      'Controle do PC',
+      'PC',
     ]);
   });
 

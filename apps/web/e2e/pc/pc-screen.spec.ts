@@ -52,7 +52,7 @@ function criticalViolations(
 /** Abre a rota /pc/tela (a tela abre sozinha) e injeta os monitores e o quadro simulado. */
 async function openPcScreen(page: Page): Promise<void> {
   await page.goto('/pc/tela');
-  await expect(page.getByRole('heading', { level: 1, name: 'Controle do PC' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'PC' })).toBeVisible();
 
   await injectRtcScreenMonitors(page, TWO_MONITORS);
   await injectRtcScreenFrame(page, 640, 360, 1);
@@ -87,7 +87,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(page.locator('app-pc-screen-page.shown')).toHaveCount(0);
 
     const directLinks = [
-      ['/pc/mouse', 'Controle do PC'],
+      ['/pc/mouse', 'PC'],
       ['/pc/atalhos', 'Atalhos'],
       ['/pc/midia', 'Mídia'],
       ['/pc/mais', 'Mais opções'],

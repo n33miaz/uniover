@@ -223,7 +223,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       'TV',
       'Rede da Casa',
       'Backup de Fotos',
-      'Controle do PC',
+      'PC',
     ]);
     await expect(page.locator('.shortcuts')).toHaveCount(0);
     await expect(page.locator('.hero-settings')).toHaveAttribute('aria-label', 'Configurações');
@@ -325,7 +325,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
         'TV',
         'Rede da Casa',
         'Backup de Fotos',
-        'Controle do PC',
+        'PC',
       ]);
       await expect(page.locator('.shortcuts')).toHaveCount(0);
     }
@@ -567,11 +567,7 @@ test.describe('convidado sem módulo liberado', () => {
     await page.goto('/');
     await expect(page).toHaveURL(/\/$/);
     const cards = page.locator('article.card');
-    await expect(cards.locator('h3')).toHaveText([
-      'Rede da Casa',
-      'Backup de Fotos',
-      'Controle do PC',
-    ]);
+    await expect(cards.locator('h3')).toHaveText(['Rede da Casa', 'Backup de Fotos', 'PC']);
     await expect(page.locator('.agent-status')).toHaveCount(0);
     await expect(page.locator('.shortcuts')).toHaveCount(0);
     await expect(cards.last().locator('xpath=..')).toHaveClass(/\bcentered-last\b/);

@@ -175,7 +175,7 @@ describe('HomeEditSheet', () => {
       'Rede da Casa',
       'Backup de Fotos',
       'Avisos',
-      'Controle do PC',
+      'PC',
     ]);
     const drawings = Array.from(el.querySelectorAll('.row .ico')).map((icon) =>
       Array.from(icon.querySelectorAll('path'))

@@ -437,7 +437,7 @@ public sealed class GuestPermissionsTests(PostgresFixture postgres)
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         Strings((await PasskeyApp.JsonAsync(response)).GetProperty("errors").GetProperty("permissions"))
-            .Should().Equal("A tela do PC precisa do controle do PC na lista.");
+            .Should().Equal("A tela do PC precisa do módulo PC na lista.");
         (await StoredGrantsAsync(app, guest.UserId)).Should().Equal(Sorted(TvControlModel));
     }
 

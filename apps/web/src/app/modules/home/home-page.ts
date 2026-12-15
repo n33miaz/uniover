@@ -131,7 +131,7 @@ export class HomePage {
         definition: {
           id: 'connect-pc',
           title: $localize`:@@home.connect-pc.title:Conectar o PC`,
-          description: $localize`:@@home.connect-pc.description:Primeiro passo para usar o Controle do PC`,
+          description: $localize`:@@home.connect-pc.description:Primeiro passo para usar o PC`,
           actionLabel: $localize`:@@home.connect-pc.action:Abrir guia`,
           icon: 'desktop' as const,
           // A mesma página de conexão que o botão "Conectar o PC" da aba PC abre (passos e download do conector).

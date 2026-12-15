@@ -196,10 +196,7 @@ test.describe('nenhuma tela deixa um alvo tocável sob a barra de baixo do celul
     expect(await bandIntruders(page, inset, false), 'folha aberta').toEqual([]);
   });
 
-  test('Controle do PC: teclas de baixo, mouse, teclado e Trocar janela', async ({
-    context,
-    page,
-  }, info) => {
+  test('PC: teclas de baixo, mouse, teclado e Trocar janela', async ({ context, page }, info) => {
     const identity = await mockIdentityApi(context);
     identity.loggedIn = true;
     await mockPcApi(context, identity);
@@ -208,8 +205,8 @@ test.describe('nenhuma tela deixa um alvo tocável sob a barra de baixo do celul
     const inset = insetOf(info);
     // The remote draws its own header; the sub-pages have the app header with their own title.
     const pages = [
-      ['/pc', 'Controle do PC'],
-      ['/pc/teclado', 'Controle do PC'],
+      ['/pc', 'PC'],
+      ['/pc/teclado', 'PC'],
       ['/pc/midia', 'Mídia'],
       ['/pc/energia', 'Energia do PC'],
       ['/pc/mais', 'Mais opções'],
