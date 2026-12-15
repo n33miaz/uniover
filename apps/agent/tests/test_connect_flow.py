@@ -97,6 +97,27 @@ def test_the_style_follows_the_app_palette_in_light_and_dark() -> None:
     assert "focus-visible" in PAGE_STYLE
 
 
+def _rule(selector: str) -> str:
+    """Corpo da primeira regra de `selector` no estilo (fora das media queries)."""
+    match = re.search(r"(?:^|})" + re.escape(selector) + r"\{([^}]*)\}", PAGE_STYLE)
+    assert match, selector
+    return match.group(1)
+
+
+def test_the_card_sits_in_the_middle_of_the_window_with_centred_text() -> None:
+    # Centro vertical sem cortar o topo em janela baixa: o corpo cresce com o cartão.
+    body = _rule("body")
+    assert "min-height:100vh" in body
+    assert "align-items:center" in body and "justify-content:center" in body
+    assert "margin-top" not in _rule(".card")
+    assert "text-align:center" in _rule(".card")
+    assert "justify-content:center" in _rule(".brand")
+    # As etapas formam um bloco centrado, com as marcas alinhadas entre si.
+    steps = _rule(".steps")
+    assert "width:fit-content" in steps and "margin:0 auto 16px" in steps
+    assert "text-align:left" in steps
+
+
 def test_steps_before_the_current_are_done_and_after_it_are_next() -> None:
     assert step_states("tv") == [
         ("prepare", "done"),
