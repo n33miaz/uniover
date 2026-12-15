@@ -225,6 +225,18 @@ test.describe('CSS design rules', () => {
     expect(fallback.test('outline: 0;')).toBe(false);
   });
 
+  for (const file of ['measurements-sheet.css', 'profile-sheet.css']) {
+    test(`${file} keeps a keyboard focus ring where :has() is unsupported`, () => {
+      const css = readFileSync(join(SRC, 'app/modules/training/body', file), 'utf8').replace(
+        /\s+/g,
+        ' ',
+      );
+      expect(css).toMatch(
+        /@supports not selector\(:has\(\*\)\) \{ \.choice input:focus-visible \{[^}]*outline: (?!none\b|0\b)[^;}]+;/,
+      );
+    });
+  }
+
   test('scanner: any-hover is not a hover guard', () => {
     const css = '@media (any-hover: hover) { button:hover { color: red; } }';
     expect(scanText('x.css', css).hover).toHaveLength(1);
