@@ -1,5 +1,18 @@
 :host {
   display: block;
+  /* Lado do QR e do quadrado que o reserva enquanto carrega; nunca passa da largura do bloco. */
+  --qr-side: 20rem;
+}
+
+@media (min-width: 900px) {
+  :host {
+    --qr-side: 17rem;
+  }
+}
+
+/* O esqueleto é de outro componente: o quadrado dele acompanha o lado do QR. */
+:host ::ng-deep app-loading-skeleton .square {
+  width: min(100%, var(--qr-side));
 }
 
 /* Separa do formulário de senha: a outra forma de entrar, logo abaixo, na largura toda do cartão. */
@@ -26,7 +39,7 @@
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-3);
-  min-height: 14rem;
+  min-height: calc(var(--qr-side) + 1rem);
   justify-content: center;
 }
 
