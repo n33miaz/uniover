@@ -13,6 +13,7 @@ const skeletonStyles = readFileSync(resolve(process.cwd(), 'src/boot-skeleton.cs
 const variants = [
   'home',
   'tv',
+  'pc-page',
   'training-today',
   'training-session',
   'training-session-exercise',

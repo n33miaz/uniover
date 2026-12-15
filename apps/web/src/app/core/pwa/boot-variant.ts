@@ -3,6 +3,7 @@ export type BootVariant =
   | 'home'
   | 'tv'
   | 'pc'
+  | 'pc-page'
   | 'shopping'
   | 'videos'
   | 'training-today'
@@ -48,7 +49,9 @@ export function bootVariantFor(path: string): BootVariant {
   const pathname = path.split(/[?#]/, 1)[0]?.replace(/\/+$/, '') || '/';
   if (pathname === '/' || pathname === '/index.html') return 'home';
   if (pathname === '/tv' || pathname.startsWith('/tv/')) return 'tv';
-  if (pathname === '/pc' || pathname.startsWith('/pc/')) return 'pc';
+  // The remote itself (the mouse, the old keyboard address and the screen); the other addresses have the app header.
+  if (['/pc', '/pc/mouse', '/pc/teclado', '/pc/tela'].includes(pathname)) return 'pc';
+  if (pathname.startsWith('/pc/')) return 'pc-page';
   if (pathname === '/videos' || pathname.startsWith('/videos/')) return 'videos';
   if (pathname === '/compras' || pathname.startsWith('/compras/')) return 'shopping';
   if (pathname === '/treino/sessao/exercicio') return 'training-session-exercise';

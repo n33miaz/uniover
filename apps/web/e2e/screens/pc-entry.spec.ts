@@ -93,6 +93,22 @@ for (const visit of ['first', 'second'] as const) {
   });
 }
 
+for (const path of ['/pc/midia', '/pc/mais', '/pc/energia']) {
+  test(`${path} starts with the app header, never with the drawing of the remote`, async ({
+    page,
+  }) => {
+    await recordFrames(page);
+    const response = await page.goto(path);
+    expect(await response!.text()).toContain('<html data-boot="pc-page"');
+    await expect(page.locator('html')).toHaveAttribute('data-boot', 'pc-page');
+    await expect(page.locator('app-pc-page router-outlet + *')).toBeVisible();
+    await expect(page.locator('#boot-skeleton')).toHaveCount(0);
+    for (const part of ['switch', 'key'] as const) {
+      expect(await placesOf(page, part), part).toEqual([]);
+    }
+  });
+}
+
 test('the old row stays away with the PC off, on the way back and after turning the phone', async ({
   page,
 }) => {
