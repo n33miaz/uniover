@@ -69,9 +69,20 @@ describe('ConnectPage', () => {
     expect(el.textContent).not.toContain('só uma vez');
   });
 
+  it('never calls the code open source, only public', async () => {
+    const { el } = await render();
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).not.toMatch(/código aberto/i);
+    expect(text).not.toMatch(/código[^.]{0,40} é aberto/i);
+    expect(text).toContain('O código do UniOver é público e pode ser lido');
+  });
+
   it('says what happens at the end and keeps what it does and why it is safe one tap away', async () => {
     const { el } = await render();
-    expect(el.querySelector('.after')?.textContent).toContain('Tudo pronto');
+    expect(el.querySelector('.after')?.textContent).toContain(
+      'diz se este PC e a TV ficaram prontos',
+    );
+    expect(el.querySelector('.after')?.textContent).not.toContain('Tudo pronto');
     expect(el.querySelector('.after')?.textContent).toContain(
       'o app do celular pede uma vez o código',
     );
