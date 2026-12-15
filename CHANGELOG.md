@@ -1,5 +1,94 @@
 # Changelog
 
+## [0.88.0](https://github.com/n33miaz/uniover/compare/v0.87.0...v0.88.0) (2026-12-15)
+
+
+### Features
+
+* **api:** serve versioned apple-touch-icon
+
+
+### Identity 0.48.1
+
+#### Bug Fixes
+
+* **web:** hold app updates during live screen work
+
+
+### Devices 0.75.1
+
+#### Bug Fixes
+
+* **web:** exclude filter controls from live work
+* **web:** hold updates during pc screen probe
+* **web:** keep sent keyboard text out of live work
+* **web:** hold updates while pc text is queued
+
+
+### TV 0.62.0
+
+#### Features
+
+* **web:** centre the ring light at the top
+
+#### Bug Fixes
+
+* **web:** hold app updates during live screen work
+* **web:** free tv keyboard hold once text is sent
+* **web:** narrow live work to unsaved fields
+* **web:** light tv pill half on keyboard focus
+* **web:** quicken tv volume and channel lights
+* **ci:** pin patched base image, track icon source
+
+
+### Training 0.46.7
+
+#### Bug Fixes
+
+* **web:** exclude filter controls from live work
+
+
+### Web 0.82.0
+
+#### Features
+
+* **web:** open the newest page on entry
+* **web:** version icon urls by content hash
+* **web:** fetch manifests network first in sw
+* **web:** show one-time app identity update card
+* **web:** centre the ring light at the top
+
+#### Bug Fixes
+
+* **web:** apply app updates silently
+* **web:** widen module app scope to the origin
+* **web:** open module start on app icon return
+* **web:** hold app updates during live screen work
+* **web:** keep screen on short module app switch
+* **web:** retry reload held by the deploy guard
+* **web:** wait for idle screen before auto update
+* **web:** hold updates over editors and dropdowns
+* **web:** count erased fields and files as in use
+* **web:** free invite secret once form is gone
+* **web:** check module launch path and bfcache
+* **web:** recheck idle, retry held shell reloads
+* **web:** narrow live work to unsaved fields
+* **web:** retry held navigation, quiet swap
+* **web:** recheck unsaved work before auto reload
+* **web:** exclude filter controls from live work
+* **web:** keep old worker while typing during swap
+* **web:** answer busy while visible window in use
+* **web:** keep sent keyboard text out of live work
+* **web:** open links captured by module apps
+* **web:** re-register worker when swap is held
+* **web:** expire held navigation target
+* **web:** never drop links captured by modules
+* **web:** light tv pill half on keyboard focus
+* **web:** quicken tv volume and channel lights
+* **web:** stack qr approval facts on narrow cards
+* **web:** keep the theme button off the card
+* **web:** keep focus in the qr panel after decline
+
 ## [0.87.0](https://github.com/n33miaz/uniover/compare/v0.86.0...v0.87.0) (2026-12-15)
 
 
