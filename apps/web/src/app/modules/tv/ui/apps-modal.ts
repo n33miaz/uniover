@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
 import { controlRanks, movedOrder, movedToOrder } from '../data/tv-order';
+import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { filterApps } from '../data/tv-suggestions';
 import { TvShortcut, shortcutLabel } from '../data/tv-types';
@@ -53,6 +54,7 @@ export const TV_STORE_SEARCH = new InjectionToken<TvStoreSearch | null>('TV_STOR
 export class AppsModal {
   protected readonly store = inject(TvStore);
   protected readonly access = inject(TvAccess);
+  protected readonly prefs = inject(TvPrefs);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   private readonly storeSearch = inject(TV_STORE_SEARCH);

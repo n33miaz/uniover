@@ -251,6 +251,22 @@ describe('base comum do controle', () => {
     expect(prefs.showTouchpad()).toBe(true);
   });
 
+  it('nomes dos apps e logo inteiro ficam no aparelho do dono, fora da base comum', async () => {
+    layouts.set('casa', base('Sala'));
+    selection.setTvs([CASA]);
+    await settle();
+    const saves = vi.mocked(api.saveLayout).mock.calls.length;
+    prefs.set({ showAppNames: true, wholeLogo: true });
+    await settle();
+    expect(prefs.showAppNames()).toBe(true);
+    expect(prefs.wholeLogo()).toBe(true);
+    expect(vi.mocked(api.saveLayout).mock.calls).toHaveLength(saves);
+    prefs.set({ buttonSize: 'compact' });
+    await settle();
+    expect(layouts.get('casa')).not.toHaveProperty('showAppNames');
+    expect(layouts.get('casa')).not.toHaveProperty('wholeLogo');
+  });
+
   it('voltar ao padrão limpa o ajuste da convidada e revela a base atual', async () => {
     layouts.set('casa', base('Sala'));
     TestBed.inject(SessionState).setUser({

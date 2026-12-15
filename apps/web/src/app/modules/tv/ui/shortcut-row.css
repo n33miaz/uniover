@@ -158,6 +158,21 @@ button {
   flex: 0 0 auto;
   scroll-snap-align: start;
 }
+/* O nome do app embaixo do azulejo (escolha da pessoa no painel de apps): uma linha, na largura do azulejo. */
+.caption {
+  display: block;
+  box-sizing: border-box;
+  width: var(--tv-top);
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--a-ink2);
+  font-size: var(--tv-caption-size, 0.7rem);
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /*
  * Centralizada quando cabe, alinhada ao início quando passa da largura: a margem automática do primeiro e do último
  * item divide a sobra e some quando não há sobra. `justify-content: center` cortaria o começo da faixa que rola, e

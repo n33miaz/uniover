@@ -72,11 +72,11 @@
         [attr.aria-disabled]="store.canSend() ? null : 'true'"
         (click)="launch(item)"
       >
-        <app-tv-app-icon [shortcut]="item" [lazy]="true" />
+        <app-tv-app-icon [shortcut]="item" [lazy]="true" [whole]="prefs.wholeLogo()" />
         <span class="name">{{ label(item) }}</span>
       </button>
     } @else {
-      <app-tv-app-icon [shortcut]="item" [lazy]="true" />
+      <app-tv-app-icon [shortcut]="item" [lazy]="true" [whole]="prefs.wholeLogo()" />
       <span class="name">{{ label(item) }}</span>
     }
     @if (access.editShortcuts()) {
@@ -205,4 +205,40 @@
       <span i18n="@@tv.appsmodal.store">Procurar na loja da TV</span>
     </button>
   }
+
+  <!-- O jeito dos ícones: vale só para esta pessoa neste aparelho, então não depende de poder editar os atalhos. -->
+  <div class="ui-group">
+    <label class="ui-row">
+      <span class="ui-row-text">
+        <span id="apps-modal-names" class="ui-row-title" i18n="@@tv.appsmodal.names"
+          >Mostrar o nome do app</span
+        >
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        class="ui-switch"
+        [attr.data-look]="'names'"
+        aria-labelledby="apps-modal-names"
+        [checked]="prefs.showAppNames()"
+        (change)="prefs.set({ showAppNames: $any($event.target).checked })"
+      />
+    </label>
+    <label class="ui-row">
+      <span class="ui-row-text">
+        <span id="apps-modal-whole" class="ui-row-title" i18n="@@tv.appsmodal.whole"
+          >Logo inteiro, sem corte</span
+        >
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        class="ui-switch"
+        [attr.data-look]="'whole'"
+        aria-labelledby="apps-modal-whole"
+        [checked]="prefs.wholeLogo()"
+        (change)="prefs.set({ wholeLogo: $any($event.target).checked })"
+      />
+    </label>
+  </div>
 }
