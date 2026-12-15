@@ -90,8 +90,7 @@
   animation-delay: calc(var(--i, 0) * 24ms);
   transition:
     background-color 160ms ease,
-    transform 160ms ease,
-    box-shadow 160ms ease;
+    transform 160ms ease;
 }
 .day:active {
   transform: scale(0.96);
