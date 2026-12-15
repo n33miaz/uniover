@@ -23,8 +23,10 @@
 # Tree reuse: while that push run has not finished, a green ci-ok that already tested the byte-identical tree (git tree
 # hash of HEAD_SHA) also releases the deploy. The evidence is the artifact `<TREE_ARTIFACT_PREFIX><tree>` that ci-ok
 # uploads after a green summary, from the checked-out commit (the PR's test merge commit). It only counts when the
-# artifact has not expired, its run is the WORKFLOW of this same repository (a fork's run is ignored) and the latest
-# attempt of that run's ci-ok is green. A push run of HEAD_SHA that completed red always wins: the deploy fails.
+# artifact has not expired, its run is the WORKFLOW of this same repository (a fork's run is ignored), the WORKFLOW file
+# at that run's head commit is the same blob as at HEAD_SHA (a pull request that edits it could upload a forged
+# artifact name) and the latest attempt of that run's ci-ok is green. A push run of HEAD_SHA that completed red always
+# wins: the deploy fails.
 set -euo pipefail
 
 check="${CHECK_NAME:-ci-ok}"
@@ -58,17 +60,29 @@ check_state() {
     jq -r --arg name "$check" '(.jobs // []) | map(select(.name == $name)) | if length == 0 then "pending" else (max_by(.id) | .status + " " + (.conclusion // "")) end' | tr -d '\r'
 }
 
+# Blob sha of the workflow file at commit $1, or nothing (also on an API error or a non-file answer).
+workflow_blob() {
+  gh api "repos/$repo/contents/.github/workflows/$workflow?ref=$1" 2>/dev/null |
+    jq -r 'if type == "object" and .type == "file" then (.sha // "") else "" end' 2>/dev/null | tr -d '\r' || true
+}
+
 # Prints the id of a run that proves the tree green (see the header), or nothing. Any API error counts as no proof.
+# The artifact name is chosen by the workflow file the run executed, which a pull request can change: the run only
+# vouches for the tree when the workflow file at its head commit is the same blob as at HEAD_SHA.
 tested_tree_run() {
-  local ids id owner
+  local ids id owner run_head head_blob
+  head_blob=$(workflow_blob "$sha")
+  [[ "$head_blob" =~ ^[0-9a-f]{40}$ ]] || return 0
   ids=$(gh api "repos/$repo/actions/artifacts?name=${artifact_prefix}${tree}&per_page=100" |
     jq -r '(.artifacts // [])[] | select(.expired == false and .workflow_run.repository_id == .workflow_run.head_repository_id) | .workflow_run.id' | tr -d '\r' |
     sort -rnu | sed -n "1,5p") || return 0
   for id in $ids; do
     owner=$(gh api "repos/$repo/actions/runs/$id" |
       jq -r --arg repo "$repo" --arg path ".github/workflows/$workflow" \
-        'if .path == $path and .repository.full_name == $repo and .head_repository.full_name == $repo then "same-repo" else "other" end' | tr -d '\r') || continue
-    [ "$owner" = same-repo ] || continue
+        'if .path == $path and .repository.full_name == $repo and .head_repository.full_name == $repo and ((.head_sha // "") | test("^[0-9a-f]+$")) then "same-repo " + .head_sha else "other" end' | tr -d '\r') || continue
+    [ "${owner%% *}" = same-repo ] || continue
+    run_head="${owner#same-repo }"
+    [ "$(workflow_blob "$run_head")" = "$head_blob" ] || continue
     if [ "$(check_state "$id" 2>/dev/null || true)" = "completed success" ]; then
       echo "$id"
       return 0

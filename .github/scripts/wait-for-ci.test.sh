@@ -51,6 +51,16 @@ gh() {
       ;;
     repos/*/actions/runs/20/jobs\?*) printf '%s\n' "${FAKE_JOBS20:-}" ;;
     repos/*/actions/runs/20) printf '%s\n' "${FAKE_RUN20:-}" ;;
+    # The workflow file blob at HEAD_SHA (FAKE_BLOB_HEAD) and at the head commit of run 20 (FAKE_BLOB_RUN); empty =
+    # API error.
+    repos/*/contents/*\?ref=abc123def456)
+      [ -n "${FAKE_BLOB_HEAD:-}" ] || return 1
+      printf '{"type":"file","sha":"%s"}\n' "$FAKE_BLOB_HEAD"
+      ;;
+    repos/*/contents/*\?ref=aaa)
+      [ -n "${FAKE_BLOB_RUN:-}" ] || return 1
+      printf '{"type":"file","sha":"%s"}\n' "$FAKE_BLOB_RUN"
+      ;;
     *) echo "chamada inesperada: $*" >&2; return 1 ;;
   esac
 }
@@ -160,7 +170,8 @@ fi
 # uploaded the artifact of the tree of HEAD_SHA. Each case changes one piece; `reuse <label> <expected> <states...>`.
 tree_sha=1111111111111111111111111111111111111111
 artifact() { printf '{"total_count":1,"artifacts":[{"id":7,"name":"ci-ok-tree-%s","expired":%s,"workflow_run":{"id":20,"repository_id":1,"head_repository_id":%s,"head_sha":"aaa"}}]}' "$tree_sha" "$1" "$2"; }
-pr_run() { printf '{"id":20,"event":"pull_request","path":"%s","repository":{"full_name":"owner/repo"},"head_repository":{"full_name":"%s"}}' "$1" "$2"; }
+pr_run() { printf '{"id":20,"event":"pull_request","head_sha":"aaa","path":"%s","repository":{"full_name":"owner/repo"},"head_repository":{"full_name":"%s"}}' "$1" "$2"; }
+ci_blob=2222222222222222222222222222222222222222
 reuse() {
   local label="$1" expected="$2"
   shift 2
@@ -173,6 +184,7 @@ reuse() {
   status=0
   FAKE_TREE="${R_TREE-$tree_sha}" FAKE_ARTIFACTS="${R_ARTIFACTS-$(artifact false 1)}" \
     FAKE_RUN20="${R_RUN-$(pr_run .github/workflows/ci.yml owner/repo)}" FAKE_JOBS20="${R_JOBS-$success}" \
+    FAKE_BLOB_HEAD="${R_BLOB_HEAD-$ci_blob}" FAKE_BLOB_RUN="${R_BLOB_RUN-$ci_blob}" \
     FAKE_LOG="$work/log" FAKE_STATES="$work/states" GH_REPO=owner/repo HEAD_SHA=abc123def456 GH_BRANCH=develop \
     POLL_SECONDS=0 TIMEOUT_MINUTES=0 REUSE_TREE="${R_REUSE-on}" bash "$script" > "$work/stdout" 2>&1 || status=$?
   if [ "$status" = "$expected" ]; then
@@ -204,6 +216,20 @@ R_RUN="$(pr_run .github/workflows/other.yml owner/repo)" reuse 'reuse: an artifa
 R_JOBS="$rerun_success" reuse 'reuse: the latest ci-ok attempt of that run decides (green after red)' 0 "$pending"
 R_JOBS='{"total_count":2,"jobs":[{"id":1,"name":"ci-ok","status":"completed","conclusion":"success"},{"id":2,"name":"ci-ok","status":"completed","conclusion":"failure"}]}' \
   reuse 'reuse: a red latest ci-ok attempt of that run does not count' 1 "$pending"
+R_BLOB_RUN=3333333333333333333333333333333333333333 \
+  reuse 'reuse: a run whose ci.yml differs from the one at HEAD_SHA does not count' 1 "$pending"
+total=$((total + 1))
+if grep -q 'contents/.github/workflows/ci.yml?ref=aaa' "$work/log" && grep -q 'contents/.github/workflows/ci.yml?ref=abc123def456' "$work/log"; then
+  echo "ok   - reuse: compares the ci.yml of the run's head commit with the one at HEAD_SHA"
+else
+  echo "FAIL - reuse: compares the ci.yml of the run's head commit with the one at HEAD_SHA"
+  sed 's/^/       /' "$work/log"
+  failures=$((failures + 1))
+fi
+R_BLOB_RUN='' reuse "reuse: an unreadable ci.yml of the run does not count" 1 "$pending"
+R_BLOB_HEAD='' reuse 'reuse: an unreadable ci.yml at HEAD_SHA does not count' 1 "$pending"
+R_RUN='{"id":20,"event":"pull_request","path":".github/workflows/ci.yml","repository":{"full_name":"owner/repo"},"head_repository":{"full_name":"owner/repo"}}' \
+  reuse 'reuse: a run without head_sha does not count' 1 "$pending"
 R_TREE='' reuse 'reuse: unreadable tree keeps waiting for the push run' 1 "$pending"
 R_ARTIFACTS='' reuse 'reuse: artifact search error keeps waiting' 1 "$pending"
 reuse 'reuse: an API error on the push run never reuses' 1
