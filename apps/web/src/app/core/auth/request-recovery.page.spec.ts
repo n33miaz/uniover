@@ -42,4 +42,20 @@ describe('RequestRecoveryPage', () => {
     expect(fixture.nativeElement.textContent).toContain('ainda não está disponível');
     expect(api.requestPasswordRecovery).not.toHaveBeenCalled();
   });
+
+  it('gives the way back the same button treatment, also when recovery is off', async () => {
+    for (const enabled of [true, false]) {
+      api.passwordRecoveryAvailability.mockResolvedValue({ enabled });
+      const fixture = TestBed.createComponent(RequestRecoveryPage);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const back = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('a.back')!;
+      expect(back.textContent?.trim()).toBe('Voltar para Entrar');
+      expect(back.classList.contains('ui-btn')).toBe(true);
+      expect(back.classList.contains('secondary')).toBe(true);
+      expect(back.classList.contains('block')).toBe(true);
+      expect(back.getAttribute('href')).toBe('/entrar');
+    }
+  });
 });

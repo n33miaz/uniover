@@ -27,21 +27,11 @@ app-auth-field {
   font-size: var(--fs-body);
 }
 
-/* Atalhos discretos, lado a lado (um embaixo do outro só se não couberem): texto pequeno, sem competir com o botão. */
-.alt {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  margin: var(--space-3) 0 0;
-  font-size: var(--fs-small);
-}
-
-.alt a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap);
-  padding-inline: var(--space-3);
-  color: var(--a-ink2);
+/* Senha esquecida: botão secundário na largura toda, logo abaixo de "Entrar" (o foco visível vem do estilo global). */
+.forgot {
+  min-height: 48px;
+  margin-top: var(--space-3);
+  font-size: var(--fs-body);
 }
 
 /* Enviando: o botão mantém a cor cheia (o anel precisa de contraste) e o mesmo tamanho. */

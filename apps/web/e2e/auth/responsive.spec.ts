@@ -27,6 +27,9 @@ for (const width of [280, 320]) {
     await page.goto('/entrar');
     await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
     await expectUsableCard(page, 'Entrar');
+    const forgot = page.getByRole('link', { name: 'Esqueci Minha Senha' });
+    await expect(forgot).toBeVisible();
+    expect((await forgot.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     await screenshot(page, info.outputPath(`login-${width}.png`), { fullPage: true });
 
     await page.goto(`/convite#${'a'.repeat(43)}`);
