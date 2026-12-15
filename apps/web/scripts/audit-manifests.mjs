@@ -1,9 +1,11 @@
 // Auditoria dos manifests por módulo: campos, escopo, ícones (existência e dimensões), apple-touch-icon sem
-// alfa e estabilidade de `id` e `scope` contra scripts/manifest-ids.snapshot.json. Uma linha por violação;
+// alfa, URL dos ícones com a versão do conteúdo e estabilidade de `id` e `scope` contra
+// scripts/manifest-ids.snapshot.json. Uma linha por violação;
 // código de saída diferente de zero se houver alguma. É chamada por `npm run audit:pwa`.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkAppIcons } from './app-icons.mjs';
 
 const webRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -135,7 +137,8 @@ export function auditManifests({ publicDir, snapshotFile }) {
         fail(`ícone com src inválido (use caminho absoluto): ${icon.src}`);
         continue;
       }
-      const target = resolve(publicDir, '.' + icon.src);
+      // A URL leva a versão do conteúdo (`?v=`, ver app-icons.mjs); o arquivo é o caminho sem ela.
+      const target = resolve(publicDir, '.' + icon.src.split(/[?#]/, 1)[0]);
       if (!existsSync(target)) {
         fail(`ícone não existe: ${icon.src}`);
         continue;
@@ -207,9 +210,18 @@ export function auditManifests({ publicDir, snapshotFile }) {
   return violations;
 }
 
+/**
+ * Tudo o que a auditoria confere: os manifests e a versão dos ícones (URL com o hash do conteúdo, ver app-icons.mjs).
+ * @param {{ publicDir: string, snapshotFile: string }} options
+ * @returns {string[]}
+ */
+export function auditAll(options) {
+  return [...auditManifests(options), ...checkAppIcons(options.publicDir)];
+}
+
 // Execução direta: node scripts/audit-manifests.mjs
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const violations = auditManifests({
+  const violations = auditAll({
     publicDir: join(webRoot, 'public'),
     snapshotFile: join(webRoot, 'scripts', 'manifest-ids.snapshot.json'),
   });
@@ -217,5 +229,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const line of violations) console.error(`[manifests] ${line}`);
     process.exit(1);
   }
-  console.log('[manifests] ok: manifests, ícones e estabilidade de id/scope conferidos');
+  console.log(
+    '[manifests] ok: manifests, ícones, versão dos ícones e estabilidade de id/scope conferidos',
+  );
 }

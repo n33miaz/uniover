@@ -31,12 +31,20 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-function manifestLinks(pathname) {
+// O apple-touch-icon sai com a versão do conteúdo, lida do app-identity.json do build (como a API faz).
+async function manifestLinks(root, pathname) {
   const slug = pathname.split('/')[1];
   const base = SCOPED_SLUGS.includes(slug) ? `/${slug}` : '';
+  let touch = `${base}/apple-touch-icon.png`;
+  try {
+    const identity = JSON.parse(await readFile(join(root, 'app-identity.json'), 'utf8'));
+    touch = identity[base ? slug : 'root']?.appleTouchIcon ?? touch;
+  } catch {
+    // Build sem o arquivo: o endereço sem versão.
+  }
   return (
     `<link rel="manifest" href="${base}/manifest.webmanifest">` +
-    `<link rel="apple-touch-icon" href="${base}/apple-touch-icon.png">`
+    `<link rel="apple-touch-icon" href="${touch}">`
   );
 }
 
@@ -67,10 +75,11 @@ async function bootVariant(root, pathname) {
 async function sendPage(root, pathname, res, head) {
   const nonce = randomBytes(16).toString('base64');
   const variant = await bootVariant(root, pathname);
+  const links = await manifestLinks(root, pathname);
   const html = (await readFile(join(root, 'index.html'), 'utf8'))
     .replaceAll('__CSP_NONCE__', nonce)
     .replace(/<html(?=[\s>])/i, variant ? `<html data-boot="${variant}"` : '<html')
-    .replace('<!--uniover:manifest-->', manifestLinks(pathname));
+    .replace('<!--uniover:manifest-->', links);
   res.writeHead(200, {
     'content-type': TYPES['.html'],
     'content-security-policy': CSP_TEMPLATE.replace('{nonce}', nonce),

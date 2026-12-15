@@ -6,6 +6,7 @@
     "start": "ng serve",
     "build": "ng build && node scripts/defer-styles.mjs && node scripts/build-sw.mjs",
     "build:icons": "node scripts/build-icons.mjs",
+    "stamp:icons": "node scripts/app-icons.mjs",
     "audit:pwa": "node scripts/audit-pwa.mjs",
     "watch": "ng build --watch --configuration development",
     "serve:dist": "node e2e/server/static-server.mjs 4300",

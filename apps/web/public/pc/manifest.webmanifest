@@ -16,31 +16,31 @@
   "background_color": "#F2F5F1",
   "icons": [
     {
-      "src": "/pc/icons/icon-192.png",
+      "src": "/pc/icons/icon-192.png?v=7c4165433f",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pc/icons/icon-512.png",
+      "src": "/pc/icons/icon-512.png?v=0786f22be8",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pc/icons/maskable-192.png",
+      "src": "/pc/icons/maskable-192.png?v=ab1839e67a",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/pc/icons/maskable-512.png",
+      "src": "/pc/icons/maskable-512.png?v=810405eba3",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/pc/icons/monochrome-512.png",
+      "src": "/pc/icons/monochrome-512.png?v=72f99a24e9",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "monochrome"

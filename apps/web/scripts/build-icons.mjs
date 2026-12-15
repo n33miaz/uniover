@@ -1,10 +1,11 @@
 // Gera os PNGs dos ícones a partir dos SVGs de apps/web/design/icons (sharp). Os PNGs são versionados: o build
 // do app não depende do sharp, e rodar este script de novo sem mexer nos SVGs não altera nenhum arquivo.
-// Uso: node scripts/build-icons.mjs
+// Uso: node scripts/build-icons.mjs (no fim grava a versão do conteúdo nas URLs dos ícones, ver app-icons.mjs)
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { stampAppIcons } from './app-icons.mjs';
 
 const webRoot = fileURLToPath(new URL('..', import.meta.url));
 const designDir = join(webRoot, 'design', 'icons');
@@ -71,3 +72,6 @@ await write(
   join(publicDir, 'favicon-32.png'),
   await render('core-small.svg', 32, { opaque: false }),
 );
+
+// URL nova para cada ícone que mudou: sem isso o app instalado não relê o ícone (ver app-icons.mjs).
+for (const file of stampAppIcons(publicDir)) console.log(`[icons] ${file} (versão dos ícones)`);

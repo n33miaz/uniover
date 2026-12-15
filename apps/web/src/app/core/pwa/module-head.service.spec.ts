@@ -1,6 +1,7 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, Routes, provideRouter } from '@angular/router';
+import identity from '../../../../public/app-identity.json';
 import { ModuleHeadService, moduleScopeOf, tabIconOf } from './module-head.service';
 
 @Component({ template: '' })
@@ -53,10 +54,13 @@ function tabIcons() {
   );
 }
 
+// O ícone da tela de início leva a versão do conteúdo (scripts/app-icons.mjs): é a URL que o iOS grava ao adicionar.
 function expected(prefix: string, name: string) {
+  const key = (prefix.slice(1) || 'root') as keyof typeof identity;
+  expect(identity[key].appleTouchIcon).toMatch(/^\/(\w+\/)?apple-touch-icon\.png\?v=[0-9a-f]{10}$/);
   return {
     manifest: [`${prefix}/manifest.webmanifest`],
-    touchIcon: [`${prefix}/apple-touch-icon.png`],
+    touchIcon: [identity[key].appleTouchIcon],
     title: name,
     appTitle: [name],
   };
