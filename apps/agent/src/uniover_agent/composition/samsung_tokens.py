@@ -29,7 +29,11 @@ def samsung_identity(settings: Settings) -> tuple[str, ...]:
 
     Either one names the TV: the agent learns the identifier after the MAC (or the other way).
     """
-    found = (raw.strip().lower() for raw in (settings.tv_id_hint, settings.tv_mac) if raw)
+    return samsung_identity_of(settings.tv_id_hint, settings.tv_mac)
+
+
+def samsung_identity_of(hint: str | None, mac: str | None) -> tuple[str, ...]:
+    found = (raw.strip().lower() for raw in (hint, mac) if raw)
     return tuple(dict.fromkeys(value for value in found if value))
 
 
@@ -44,6 +48,8 @@ def select_samsung_token(
     slot = samsung_token_name(tv_name)
     active = secrets.get(slot)
     if not identity:
+        # Nothing to compare with yet (a TV set by address only): the slot holds the only token
+        # this TV can have, and the first connection records its TV (`build_samsung_tv`).
         return active, active is not None
     owner = secrets.get(samsung_owner_key(tv_name))
     if active is not None and owner in identity:
@@ -76,4 +82,14 @@ def save_samsung_token(
         secrets.delete(samsung_owner_key(tv_name))
         return
     secrets.set(samsung_owner_key(tv_name), identity[0])
-    secrets.set(samsung_kept_key(tv_name, identity[0]), token)
+    # Under every identifier: the config may later keep only one of them.
+    for key in identity:
+        secrets.set(samsung_kept_key(tv_name, key), token)
+
+
+def set_aside_samsung_token(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> None:
+    """Before another TV takes the slot, a token saved before owners stays with `identity`'s TV."""
+    active = secrets.get(samsung_token_name(tv_name))
+    if active is not None and secrets.get(samsung_owner_key(tv_name)) is None:
+        for key in identity:
+            secrets.set(samsung_kept_key(tv_name, key), active)

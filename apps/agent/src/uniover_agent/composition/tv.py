@@ -69,9 +69,11 @@ from uniover_agent.adapters.tv_volume_check import check_volume
 from uniover_agent.adapters.wol import send_wake_on_lan
 from uniover_agent.composition.samsung_tokens import (
     samsung_identity,
+    samsung_identity_of,
     samsung_token_name,
     save_samsung_token,
     select_samsung_token,
+    set_aside_samsung_token,
 )
 from uniover_agent.composition.system import (
     EXIT_FAILURE,
@@ -504,7 +506,8 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
     # The client name first: it still reads a token saved before names were recorded.
     client_name = resolve_samsung_client_name(secrets, settings.tv_name, settings.tv_client_name)
     identity = samsung_identity(settings)
-    token, _ = select_samsung_token(secrets, settings.tv_name, identity)
+    token, mine = select_samsung_token(secrets, settings.tv_name, identity)
+    mine = mine and bool(identity)  # a TV set by address only has not recorded its token yet
     # Sem token ou com a marca de permissão: a TV precisa do aceite de alguém. A sessão é montada
     # do mesmo jeito (para o app poder pedi-lo), mas nenhuma conexão é tentada antes do pedido.
     marked = secrets.get(samsung_permission_key(settings.tv_name)) is not None
@@ -521,15 +524,28 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
     async def request_token(current: str | None) -> str:
         return await pair_samsung_tv(host, client_name, token=current)
 
+    def keep_token(value: str) -> None:
+        nonlocal token, mine
+        token, mine = value, True
+        ids = samsung_identity_of(known.hint, known.mac) or identity
+        save_samsung_token(secrets, settings.tv_name, ids, value)
+
+    def learn_identity(found: TvIdentity) -> None:
+        remember_tv_identity(known, found)
+        # The TV just opened with this token, so it is that TV's (one saved before tokens
+        # recorded their TV, or a TV set by address only): switching TVs keeps it for this one.
+        if token is not None and not mine and known.matches(found):
+            keep_token(token)
+
     remote = SamsungTvDriver(
         host,
         token,
         client_name,
-        save_token=lambda value: save_samsung_token(secrets, settings.tv_name, identity, value),
+        save_token=keep_token,
         permission_needed=needs_permission,
         request_token=request_token,
         app_ids=tuple(settings.tv_samsung_apps),
-        on_identity=lambda identity: remember_tv_identity(known, identity),
+        on_identity=learn_identity,
     )
 
     def remember_permission(needed: bool) -> None:
@@ -1208,7 +1224,12 @@ async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de coman
         # O mesmo nome de sempre: a TV liga a permissão a ele.
         client_name = resolve_samsung_client_name(secrets, tv_name, settings.tv_client_name)
         identity = samsung_identity(settings) if configured else ()
-        stored, mine = select_samsung_token(secrets, tv_name, identity)
+        if configured:
+            stored, mine = select_samsung_token(secrets, tv_name, identity)
+        else:
+            # Another TV: the configured TV's token is never sent to it, and stays with that TV.
+            set_aside_samsung_token(secrets, tv_name, samsung_identity(settings))
+            stored, mine = None, False
         if if_needed and mine:
             print("A TV Samsung já está pareada.")
             return EXIT_OK
@@ -1332,8 +1353,8 @@ async def tv_find(
 ) -> int:
     """Procura a TV na rede local e grava tipo, endereço e identificador no `agent.toml`.
 
-    Uma TV achada é usada direto; havendo várias, pergunta qual (sem terminal interativo não
-    há como perguntar: falha com a explicação em vez de adivinhar).
+    Uma TV achada é usada direto; havendo várias, pergunta qual. Sem terminal interativo, fica com
+    uma TV que este PC já controlou; sem nenhuma conhecida, falha com a explicação.
     """
     print("Procurando a TV na rede (leva alguns segundos)...")
     tvs = await (find or find_tvs)(kind)
@@ -1376,7 +1397,10 @@ async def tv_find(
         "tv_mac": chosen.mac,
     }
     # The previous TV keeps its record: pointing this PC back at it needs no new search or accept.
-    remember_tvs(config, previous, {key: v for key, v in slot.items() if isinstance(v, str)})
+    try:
+        remember_tvs(config, previous, {key: v for key, v in slot.items() if isinstance(v, str)})
+    except OSError as exc:
+        _log.warning("não consegui gravar a lista de TVs (%s)", type(exc).__name__)
     update_config(config, slot)
     print(f"TV encontrada: {_describe(chosen)}.")
     if chosen.id_hint is None:

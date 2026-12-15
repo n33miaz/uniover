@@ -6,11 +6,16 @@ one of them was the TV this PC already drove.
 """
 
 import json
+import stat
 import tomllib
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from uniover_agent.adapters.known_tvs import current_tv, load_known_tvs, remember_tvs
 from uniover_agent.adapters.tv_discovery import DiscoveredTv
+from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.system import EXIT_OK
 from uniover_agent.composition.tv import tv_find
 
@@ -79,3 +84,45 @@ async def test_without_a_terminal_a_known_tv_is_chosen_among_several(isolated_en
     assert code == EXIT_OK
     slot = saved(isolated_env)
     assert (slot["tv_host"], slot["tv_id_hint"]) == ("192.168.0.55", RAPHAEL.id_hint)
+
+
+async def test_a_tvs_json_that_cannot_be_written_never_loses_the_tv_found(
+    isolated_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: object) -> None:
+        raise PermissionError("tvs.json is read-only")
+
+    seed(isolated_env)
+    monkeypatch.setattr(tv_module, "remember_tvs", refuse)
+    assert await tv_find(find=finder(RAPHAEL)) == EXIT_OK
+    assert saved(isolated_env)["tv_id_hint"] == RAPHAEL.id_hint
+
+
+def test_a_leftover_temporary_file_does_not_block_the_record(tmp_path: Path) -> None:
+    config = tmp_path / "agent.toml"
+    leftover = tmp_path / "tvs.json.tmp"
+    leftover.write_text("", encoding="utf-8")
+    leftover.chmod(stat.S_IREAD)
+    try:
+        remember_tvs(config, {"tv_kind": "roku", "tv_id_hint": "X1"})
+    finally:
+        leftover.chmod(stat.S_IREAD | stat.S_IWRITE)
+    assert [item["tv_id_hint"] for item in load_known_tvs(config)] == ["X1"]
+
+
+def test_a_tv_remembered_by_mac_keeps_one_record_once_its_identifier_is_known(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "agent.toml"
+    remember_tvs(config, {"tv_kind": "samsung", "tv_host": "h", "tv_mac": "AA:BB:CC:DD:EE:FF"})
+    remember_tvs(
+        config,
+        {"tv_kind": "samsung", "tv_host": "h2", "tv_id_hint": "id", "tv_mac": "aa:bb:cc:dd:ee:ff"},
+    )
+    assert [item["tv_host"] for item in load_known_tvs(config)] == ["h2"]
+
+
+def test_an_agent_toml_that_is_not_utf8_counts_as_unreadable(tmp_path: Path) -> None:
+    config = tmp_path / "agent.toml"
+    config.write_bytes(b'tv_kind = "\xff"\n')
+    assert current_tv(config) == {}
