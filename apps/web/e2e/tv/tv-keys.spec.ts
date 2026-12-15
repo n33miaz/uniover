@@ -129,6 +129,63 @@ test('nenhuma tecla de baixo mostra o realce azul do navegador ao tocar, segurar
   expect(focused.ring).not.toBe('none');
 });
 
+const PILL_HALVES = [
+  { label: 'Aumentar o volume', half: 'more' },
+  { label: 'Diminuir o volume', half: 'less' },
+  { label: 'Próximo canal', half: 'more' },
+  { label: 'Canal anterior', half: 'less' },
+] as const;
+
+/** A luz da metade (`.hl`) da pílula da tecla e a sombra interna da própria tecla. */
+const halfLook = (page: Page, label: string, half: 'more' | 'less') =>
+  key(page, label).evaluate((button, which) => {
+    const light = button.closest('.pill')!.querySelector<HTMLElement>(`.hl.${which}`)!;
+    const style = getComputedStyle(light);
+    return {
+      opacity: style.opacity,
+      transform: style.transform,
+      shadow: getComputedStyle(button).boxShadow,
+      pillBorder: getComputedStyle(button.closest('.pill')!).borderTopColor,
+    };
+  }, half);
+
+test('o foco do teclado acende a metade da pílula como o passar do mouse, sem borda', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openTv(page);
+  await page.mouse.move(0, 0);
+  const rest = await halfLook(page, 'Aumentar o volume', 'more');
+  expect(rest.opacity).toBe('0');
+  for (const { label, half } of PILL_HALVES) {
+    // Tab até a metade, como quem usa o teclado.
+    for (let step = 0; step < 40; step++) {
+      await page.keyboard.press('Tab');
+      if (await key(page, label).evaluate((el) => el === document.activeElement)) break;
+    }
+    expect(await key(page, label).evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+    const lit = await halfLook(page, label, half);
+    expect(lit.opacity).toBe('1');
+    expect(lit.transform).toBe('none');
+    expect(lit.shadow).toBe('none');
+    // A linha da pílula não muda de cor só pelo foco.
+    expect(lit.pillBorder).toBe(rest.pillBorder);
+  }
+});
+
+test('o clique do mouse não acende a metade da pílula pelo foco', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openTv(page);
+  await key(page, 'Aumentar o volume').click();
+  await page.mouse.move(0, 0);
+  expect(await key(page, 'Aumentar o volume').evaluate((el) => el.matches(':focus-visible'))).toBe(
+    false,
+  );
+  const after = await halfLook(page, 'Aumentar o volume', 'more');
+  expect(after.opacity).toBe('0');
+  expect(after.shadow).toBe('none');
+});
+
 test('o + do volume tem a mesma animação do − e o voltar mexe só o ícone', async ({ page }) => {
   await openTv(page);
   expect(await iconAnimation(page, 'Aumentar o volume')).toBe('fx-minus');
