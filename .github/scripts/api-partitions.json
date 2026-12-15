@@ -29,6 +29,7 @@
     "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/**",
     "apps/api/tests/UniOver.IntegrationTests/Audit/**",
     "apps/api/tests/UniOver.IntegrationTests/Edge/**",
+    "apps/api/tests/UniOver.IntegrationTests/Guards/**",
     "apps/api/tests/UniOver.IntegrationTests/Idempotency/**",
     "apps/api/tests/UniOver.IntegrationTests/Messaging/**",
     "apps/api/tests/UniOver.IntegrationTests/TestModule/**",
@@ -52,7 +53,8 @@
       "paths": [
         "apps/api/src/Modules/Training/**",
         "apps/api/tests/UniOver.Modules.Training.Tests/**",
-        "apps/api/tests/UniOver.IntegrationTests/Training/**"
+        "apps/api/tests/UniOver.IntegrationTests/Training/**",
+        "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
       ]
     },
     {
@@ -61,7 +63,8 @@
       "paths": [
         "apps/api/src/Modules/Identity/**",
         "apps/api/tests/UniOver.Modules.Identity.Tests/**",
-        "apps/api/tests/UniOver.IntegrationTests/Identity/**"
+        "apps/api/tests/UniOver.IntegrationTests/Identity/**",
+        "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
       ]
     },
     {
@@ -127,7 +130,8 @@
       "name": "guards",
       "namespaces": ["UniOver.IntegrationTests.Guards*"],
       "paths": [
-        "apps/api/tests/UniOver.IntegrationTests/Guards/*Tests.cs",
+        "apps/api/tests/UniOver.IntegrationTests/Guards/**",
+        "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs",
         "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
       ],
       "alsoPaths": ["apps/api/src/**"]
