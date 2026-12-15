@@ -2,15 +2,11 @@ import { DOCUMENT } from '@angular/common';
 import {
   Component,
   DestroyRef,
-  ElementRef,
   InjectionToken,
-  Injector,
-  afterNextRender,
   computed,
   inject,
   output,
   signal,
-  viewChild,
 } from '@angular/core';
 import { ApiProblem } from '../api-problem';
 import { LoadingSkeleton } from '../../../shared/ui/skeleton/loading-skeleton';
@@ -20,13 +16,15 @@ import { AuthService } from '../auth.service';
 import { QrCode } from './qr-code';
 
 /**
- * Em que ponto está a entrada pelo QR: `idle` é fora de jogo (celular, sessão aberta), `ready` é o botão à espera do
- * toque. Com o bloco aberto o QR é trocado sozinho antes de vencer, sem passar por um estado próprio; `error` só aparece
+ * Em que ponto está a entrada pelo QR: `idle` é fora de jogo (celular, sessão aberta ou início automático desligado).
+ * Com o bloco aberto o QR é trocado sozinho antes de vencer, sem passar por um estado próprio; `error` só aparece
  * quando a API falha várias vezes seguidas (e mesmo assim as tentativas continuam, mais espaçadas).
  */
-export type QrPanelPhase = 'idle' | 'ready' | 'starting' | 'waiting' | 'approved' | 'error';
+export type QrPanelPhase = 'idle' | 'starting' | 'waiting' | 'approved' | 'error';
 
 export interface QrPanelConfig {
+  /** O primeiro QR é pedido assim que o bloco pode aparecer; desligado, o bloco fica fora de jogo. */
+  readonly autoStart: boolean;
   /** Intervalo entre duas consultas (24 por minuto cabem folgados no limite da API). */
   readonly pollMs: number;
   /** Espera depois de a API pedir calma (429) antes de consultar ou pedir um QR de novo. */
@@ -47,6 +45,7 @@ export interface QrPanelConfig {
 export const QR_PANEL_CONFIG = new InjectionToken<QrPanelConfig>('QR_PANEL_CONFIG', {
   providedIn: 'root',
   factory: () => ({
+    autoStart: true,
     pollMs: 2_500,
     backoffMs: 10_000,
     renewLeadMs: 5_000,
@@ -73,12 +72,11 @@ interface ShownQr {
  * num celular não há como escanear a própria tela, e cada QR custa uma linha no servidor. Some também para quem já tem
  * sessão.
  *
- * O primeiro QR só é gerado quando a pessoa toca em "Entrar com o celular": antes disso o servidor não é chamado e nenhum
- * QR de entrada fica exposto num computador que outros usam. Aberto, o QR se renova sozinho alguns segundos antes de
- * vencer (pela validade que a API devolve), sem fim, e a barra embaixo dele mostra quanto falta para a troca. Com a aba
- * escondida tudo pausa; ao voltar, se o QR já estiver perto de vencer, outro é pedido na hora. "Fechar" encerra tudo e
- * devolve o botão. O segredo de consulta fica só na memória deste componente (nunca no QR, na URL nem no armazenamento do
- * navegador); quem o tem e consulta recebe a sessão UMA vez.
+ * O primeiro QR é pedido sozinho, assim que o bloco pode aparecer (computador, sessão já verificada e sem entrada). Com a
+ * aba escondida nada é pedido até ela ser vista. O QR se renova sozinho alguns segundos antes de vencer (pela validade que
+ * a API devolve), sem fim, e a barra embaixo dele mostra quanto falta para a troca. Com a aba escondida tudo pausa; ao
+ * voltar, se o QR já estiver perto de vencer, outro é pedido na hora. O segredo de consulta fica só na memória deste
+ * componente (nunca no QR, na URL nem no armazenamento do navegador); quem o tem e consulta recebe a sessão UMA vez.
  */
 @Component({
   selector: 'app-qr-login',
@@ -123,12 +121,8 @@ export class QrLoginPanel {
   private readonly active = computed(
     () => this.phase() === 'starting' || this.phase() === 'waiting' || this.phase() === 'error',
   );
-  private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('close');
-  private readonly injector = inject(Injector);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-
   /**
-   * Cada pedido de QR tem um número; a resposta que chega depois de outro pedido, de "Fechar" ou da destruição se
+   * Cada pedido de QR tem um número; a resposta que chega depois de outro pedido ou da destruição se
    * reconhece por ele e é ignorada.
    */
   private generation = 0;
@@ -158,36 +152,25 @@ export class QrLoginPanel {
     if (!win?.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
     void this.auth.init().then(() => {
       if (this.destroyed || this.auth.status() === 'authenticated') return;
-      this.phase.set('ready');
+      this.start();
     });
   }
 
   /**
-   * "Entrar com o celular": só aqui o primeiro QR é pedido. Se o foco estava no botão (teclado), passa ao "Fechar",
-   * que fica no lugar dele; com o mouse o foco fica onde estava, sem tirar a pessoa do campo nem acender o aviso dele.
+   * Primeiro QR, sem toque e sem mexer no foco (o campo de e-mail segue com ele). Aba escondida: o bloco já aparece
+   * (com o "gerando"), mas nada é pedido; `resume` pede o QR quando ela for vista.
    */
-  protected start(): void {
-    const focusedHere = this.host.nativeElement.contains(this.doc.activeElement);
+  private start(): void {
+    if (!this.config.autoStart) return;
     this.failures = 0;
     this.paused = this.doc.visibilityState === 'hidden';
-    void this.renew();
-    if (!focusedHere) return;
-    afterNextRender(() => this.closeButton()?.nativeElement.focus(), { injector: this.injector });
+    this.phase.set('starting');
+    if (!this.paused) void this.renew();
   }
 
   /** "Tentar de novo" (depois de várias falhas seguidas): pede outro QR na hora, sem esperar o recuo. */
   protected retry(): void {
     void this.renew();
-  }
-
-  /** "Fechar": para as consultas e as trocas, esquece o QR e volta ao botão. */
-  protected stop(): void {
-    this.generation++;
-    this.clearTimers();
-    this.qr.set(null);
-    this.refused.set(false);
-    this.failures = 0;
-    this.phase.set('ready');
   }
 
   /** Pede um QR novo; o que estava na tela continua nela até o novo chegar (ou até vencer de verdade). */

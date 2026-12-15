@@ -11,6 +11,7 @@ describe('QrLoginPanel', () => {
   const auth = { init: vi.fn(), status, signInWithTokens: vi.fn() };
   // Com validade de 10 s e margem de 2 s, cada QR fica 8 s na tela antes da troca.
   const config: QrPanelConfig = {
+    autoStart: true,
     pollMs: 1_000,
     backoffMs: 5_000,
     renewLeadMs: 2_000,
@@ -56,21 +57,16 @@ describe('QrLoginPanel', () => {
     vi.restoreAllMocks();
   });
 
-  /** `open`: toca em "Entrar com o Celular" (quando o botão existe), que é o que pede o primeiro QR. */
-  async function render(open = true) {
+  /** Abre a tela: o primeiro QR é pedido sozinho, sem toque. */
+  async function render() {
     const fixture = TestBed.createComponent(QrLoginPanel);
     const signedIn = vi.fn();
     fixture.componentInstance.signedIn.subscribe(signedIn);
     await settle(fixture);
     const el = fixture.nativeElement as HTMLElement;
-    if (open) {
-      openButton(el)?.click();
-      await settle(fixture);
-    }
     return { fixture, el, signedIn };
   }
 
-  const openButton = (el: HTMLElement) => buttonNamed(el, 'Entrar com o Celular');
   const buttonNamed = (el: HTMLElement, name: string) =>
     [...el.querySelectorAll<HTMLButtonElement>('button')].find(
       (b) => b.textContent?.trim() === name,
@@ -104,35 +100,43 @@ describe('QrLoginPanel', () => {
     expect(el.innerHTML).not.toContain('segredo-de-consulta');
   });
 
-  it('shows only the button and asks nothing of the server until it is tapped', async () => {
+  it('asks for the QR by itself, with no tap, and shows one caption above it', async () => {
     api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo-de-consulta'));
-    const { fixture, el } = await render(false);
+    const { fixture, el } = await render();
 
     expect(fixture.componentInstance.visible()).toBe(true);
-    expect(openButton(el)).toBeDefined();
-    expect(el.querySelector('app-qr-code')).toBeNull();
-    await settle(fixture, 30_000);
-    expect(api.qrStart).not.toHaveBeenCalled();
-    expect(api.qrPoll).not.toHaveBeenCalled();
-
-    // Pelo teclado (foco no botão): o botão sai, e o foco vai para o "Fechar", que fica no lugar dele.
-    openButton(el)!.focus();
-    openButton(el)!.click();
-    await settle(fixture);
     expect(api.qrStart).toHaveBeenCalledTimes(1);
     expect(el.querySelector('app-qr-code svg path')).not.toBeNull();
-    expect(openButton(el)).toBeUndefined();
-    expect(document.activeElement).toBe(buttonNamed(el, 'Fechar'));
+    expect(el.querySelectorAll('button')).toHaveLength(0);
+    expect(text(el)).toBe('Entre com o QR');
+    const caption = el.querySelector('.caption')!;
+    const code = el.querySelector('app-qr-code')!;
+    expect(caption.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('leaves the focus in the field when the button is clicked with the mouse', async () => {
+  it('has no start button, no close button and no hint', async () => {
+    api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo-de-consulta'));
+    const { el } = await render();
+    expect(text(el)).not.toContain('Fechar');
+    expect(text(el)).not.toContain('Entrar com o Celular');
+    expect(text(el)).not.toContain('Escaneie');
+    expect(el.querySelector('.hint')).toBeNull();
+  });
+
+  it('shows the caption and a skeleton while the first QR is on its way', async () => {
+    api.qrStart.mockReturnValue(new Promise(() => undefined));
+    const { el } = await render();
+    expect(el.querySelector('app-loading-skeleton')).not.toBeNull();
+    expect(el.querySelector('.caption')?.textContent?.trim()).toBe('Entre com o QR');
+    expect(el.querySelector('.timer')).not.toBeNull();
+  });
+
+  it('does not take the focus from the field when the QR starts', async () => {
     api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo-de-consulta'));
     const field = document.body.appendChild(document.createElement('input'));
     try {
-      const { fixture, el } = await render(false);
       field.focus();
-      openButton(el)!.click(); // o mousedown do botão não tira o foco do campo
-      await settle(fixture);
+      const { el } = await render();
       expect(el.querySelector('app-qr-code')).not.toBeNull();
       expect(document.activeElement).toBe(field);
     } finally {
@@ -140,32 +144,38 @@ describe('QrLoginPanel', () => {
     }
   });
 
-  it('closing stops the polls and renewals, forgets the QR and brings the button back', async () => {
-    api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo-de-consulta', 60));
-    const idle = vi.getTimerCount();
+  it('stays hidden and asks nothing when automatic start is off', async () => {
+    TestBed.overrideProvider(QR_PANEL_CONFIG, { useValue: { ...config, autoStart: false } });
     const { fixture, el } = await render();
-    await settle(fixture, 1_000);
-    expect(api.qrPoll).toHaveBeenCalledTimes(1);
+    await settle(fixture, 30_000);
+    expect(api.qrStart).not.toHaveBeenCalled();
+    expect(text(el)).toBe('');
+  });
 
-    buttonNamed(el, 'Fechar')!.click();
+  it('asks nothing while the tab is hidden, and asks once when it is seen', async () => {
+    api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo-de-consulta'));
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const { fixture, el } = await render();
+    await settle(fixture, 30_000);
+    expect(api.qrStart).not.toHaveBeenCalled();
+    expect(api.qrPoll).not.toHaveBeenCalled();
+
+    setVisibility('visible');
     await settle(fixture);
-    expect(el.querySelector('app-qr-code')).toBeNull();
-    expect(openButton(el)).toBeDefined();
-    expect(vi.getTimerCount()).toBe(idle);
-    await settle(fixture, 120_000);
-    expect(api.qrPoll).toHaveBeenCalledTimes(1);
     expect(api.qrStart).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('app-qr-code svg path')).not.toBeNull();
   });
 
   it('stays out of the way on a phone (no fine pointer) and for someone who already has a session', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
-    const phone = await render(false);
+    const phone = await render();
+    await settle(phone.fixture, 30_000);
     expect(api.qrStart).not.toHaveBeenCalled();
     expect(text(phone.el)).toBe('');
 
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     status.set('authenticated');
-    const signedAlready = await render(false);
+    const signedAlready = await render();
     expect(api.qrStart).not.toHaveBeenCalled();
     expect(text(signedAlready.el)).toBe('');
   });
@@ -494,8 +504,9 @@ describe('QrLoginPanel', () => {
 
   describe('when the screen goes away', () => {
     it('stops listening to the tab', async () => {
+      api.qrStart.mockReturnValue(new Promise(() => undefined));
       const remove = vi.spyOn(document, 'removeEventListener');
-      const { fixture } = await render(false);
+      const { fixture } = await render();
       fixture.destroy();
       expect(remove).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
     });

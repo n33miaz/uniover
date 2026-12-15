@@ -74,13 +74,12 @@ async function openPhone(
   return { context, page, identity };
 }
 
-/** O QR só existe depois do toque em "Entrar com o Celular" (nada é pedido ao servidor antes). */
+/** O QR chega sozinho, sem toque: basta a tela de entrar estar aberta e à vista. */
 async function openQr(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Entrar com o Celular', exact: true }).click();
   await expect(page.getByRole('img', { name: 'QR para entrar pelo celular' })).toBeVisible();
 }
 
-test.describe('computador: o bloco "Entrar com o Celular"', () => {
+test.describe('computador: o QR na tela de entrar', () => {
   test.use(desktop);
 
   let qr: QrServerMock;
@@ -97,10 +96,16 @@ test.describe('computador: o bloco "Entrar com o Celular"', () => {
     await page.goto('/entrar?next=%2Fconectar');
 
     await openQr(page);
+    expect(qr.requests).toHaveLength(1);
     const code = page.getByRole('img', { name: 'QR para entrar pelo celular' });
     await expect(code).toBeVisible();
     await expect(code.locator('path')).toHaveAttribute('d', /^M\d+ \d+h\d+v1h-\d+z/);
-    await expect(page.getByText('Escaneie com o celular onde você já entrou.')).toBeVisible();
+    // Um só texto sobre o QR; sem botão de abrir, sem "Fechar" e sem "Conectar um PC".
+    await expect(page.getByText('Entre com o QR', { exact: true })).toBeVisible();
+    await expect(page.getByText('Escaneie com o celular')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Fechar' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Entrar com o Celular' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Conectar um PC' })).toHaveCount(0);
     // O segredo de consulta só existe na memória da página: nunca no desenho, na URL nem no texto.
     const secret = qr.requests[0].secret;
     expect(await page.content()).not.toContain(secret);
@@ -239,9 +244,7 @@ test.describe('computador: o bloco "Entrar com o Celular"', () => {
     await page.goto('/conectar');
     const login = page.getByRole('link', { name: 'Entrar', exact: true });
     await expect(login).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Entrar com o Celular', exact: true }),
-    ).toHaveCount(0);
+    await expect(page.getByRole('img', { name: 'QR para entrar pelo celular' })).toHaveCount(0);
     expect(pc.requests.some((r) => r.path.startsWith('/auth/qr'))).toBe(false);
 
     await login.click();
@@ -257,46 +260,45 @@ test.describe('computador: o bloco "Entrar com o Celular"', () => {
     await phone.context.close();
   });
 
-  test('nada é pedido antes do toque; fechar encerra o QR e a aba escondida o pausa', async ({
-    page,
+  test('a aba aberta escondida não pede QR até ser vista; escondida depois, pausa tudo', async ({
+    context,
   }, info) => {
-    await page.goto('/entrar');
-    const open = page.getByRole('button', { name: 'Entrar com o Celular', exact: true });
-    await expect(open).toBeVisible();
-    // Sem toque, nenhum QR (nem consulta) por um bom tempo.
-    await page.waitForTimeout(3_000);
-    expect(pc.requests.some((r) => r.path.startsWith('/auth/qr'))).toBe(false);
-    await expect(page.getByRole('img', { name: 'QR para entrar pelo celular' })).toHaveCount(0);
-    await screenshot(page, info.outputPath('pc-entrar-antes-do-toque.png'));
-
-    await openQr(page);
-    expect(qr.requests).toHaveLength(1);
-    await page.getByRole('button', { name: 'Fechar', exact: true }).click();
-    await expect(page.getByRole('img', { name: 'QR para entrar pelo celular' })).toHaveCount(0);
-    await expect(open).toBeVisible();
-    const qrCalls = () => pc.requests.filter((r) => r.path.startsWith('/auth/qr')).length;
-    const afterClose = qrCalls();
-    await page.waitForTimeout(3_000);
-    expect(qrCalls()).toBe(afterClose);
-
-    // Aba escondida: tudo pausa (nenhuma consulta nem QR novo); de volta, o QR segue na tela e as consultas voltam.
-    await openQr(page);
-    const setVisibility = (state: 'hidden' | 'visible') =>
-      page.evaluate((value) => {
+    const setVisibility = (target: Page, state: 'hidden' | 'visible') =>
+      target.evaluate((value) => {
         Object.defineProperty(document, 'visibilityState', {
           configurable: true,
           get: () => value,
         });
         document.dispatchEvent(new Event('visibilitychange'));
       }, state);
-    await setVisibility('hidden');
+    const qrCalls = () => pc.requests.filter((r) => r.path.startsWith('/auth/qr')).length;
+
+    // Aba aberta já escondida: nenhum QR (nem consulta) até alguém vê-la.
+    const hiddenPage = await context.newPage();
+    await hiddenPage.addInitScript(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    });
+    await hiddenPage.goto('/entrar');
+    await expect(hiddenPage.getByRole('heading', { level: 1, name: 'Entrar', exact: true })).toBeVisible();
+    await hiddenPage.waitForTimeout(3_000);
+    expect(qrCalls()).toBe(0);
+    await setVisibility(hiddenPage, 'visible');
+    await expect(hiddenPage.getByRole('img', { name: 'QR para entrar pelo celular' })).toBeVisible();
+    expect(qr.requests).toHaveLength(1);
+    await hiddenPage.close();
+
+    // Aba à vista, depois escondida: tudo pausa; de volta, o QR segue na tela e as consultas voltam.
+    const page = await context.newPage();
+    await page.goto('/entrar');
+    await openQr(page);
+    await screenshot(page, info.outputPath('pc-entrar-qr-automatico.png'));
+    await setVisibility(page, 'hidden');
     const whileHidden = qrCalls();
     await page.waitForTimeout(3_000);
     expect(qrCalls()).toBe(whileHidden);
-    await setVisibility('visible');
+    await setVisibility(page, 'visible');
     await expect(page.getByRole('img', { name: 'QR para entrar pelo celular' })).toBeVisible();
     await expect.poll(qrCalls, { timeout: 5_000 }).toBeGreaterThan(whileHidden);
-    expect(qr.requests).toHaveLength(2);
   });
 
   test('quem já tem sessão neste computador não vê o bloco nem pede QR', async ({ page }) => {
@@ -338,9 +340,7 @@ test.describe('celular: a tela de confirmar', () => {
       phone.page.getByRole('heading', { level: 1, name: 'Entrar', exact: true }),
     ).toBeVisible();
     // No celular o bloco do QR não aparece: não há como escanear a própria tela.
-    await expect(
-      phone.page.getByRole('button', { name: 'Entrar com o Celular', exact: true }),
-    ).toHaveCount(0);
+    await expect(phone.page.getByText('Entre com o QR')).toHaveCount(0);
     expect(phone.identity.requests.some((r) => r.path === '/auth/qr/start')).toBe(false);
 
     await phone.page.getByLabel('E-mail').fill(GUEST.email);
