@@ -110,7 +110,7 @@ a.ui-btn {
 
 /* Cartão estreito para a letra (celular pequeno ou letra grande do sistema): o valor usa a linha toda, sob o desenho.
    O nome do computador importa na decisão de aprovar o QR: nunca fica truncado. */
-@container (max-width: 12em) {
+@container (max-width: 17.5rem) {
   .facts li {
     grid-template-areas:
       'icon label'
