@@ -39,8 +39,9 @@ RETRY_SECONDS: Final = 5.0
 STATE_CACHE_SECONDS: Final = 1.0
 CONNECT_TIMEOUT_MS: Final = 500
 TRANSIENT_ERRORS: Final = frozenset({ERROR_RATE, ERROR_FAILED, ERROR_NO_DESKTOP})
-# Leituras seguidas de desktop inacessível (a troca em andamento) toleradas antes de desistir.
-STATE_RETRIES: Final = 3
+# Janela, em segundos, de recusas seguidas (a troca de desktop em andamento) tolerada antes de
+# desistir; em tempo, não em contagem, porque o intervalo entre leituras varia.
+STATE_PATIENCE_SECONDS: Final = 2.0
 UNSETTLED_DESKTOP: Final = ""
 
 
@@ -100,7 +101,7 @@ class BrokerClient:
         self._channel: Channel | None = None
         self._blocked_until = 0.0
         self._state: tuple[float, str | None] | None = None
-        self._state_misses = 0
+        self._state_misses_since: float | None = None
         self._warned = False
 
     def _connect(self) -> Channel | None:
@@ -168,11 +169,12 @@ class BrokerClient:
         # Recusa passageira (desktop trocando, limite de taxa, leitura falha): não vale como "sem
         # ajudante", que fecharia a tela no celular por um instante de folga.
         if answer and answer[0].get("error") in TRANSIENT_ERRORS:
-            if self._state_misses < STATE_RETRIES:
-                self._state_misses += 1
+            if self._state_misses_since is None:
+                self._state_misses_since = now
+            if now - self._state_misses_since < STATE_PATIENCE_SECONDS:
                 return UNSETTLED_DESKTOP
         else:
-            self._state_misses = 0
+            self._state_misses_since = None
         name = answer[0].get("desktop") if answer and answer[0].get("ok") else None
         value = name if isinstance(name, str) else None
         self._state = (now, value)

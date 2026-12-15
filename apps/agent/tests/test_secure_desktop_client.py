@@ -252,8 +252,16 @@ def test_screen_state_survives_a_short_desktop_query_failure() -> None:
 
 
 def test_screen_state_locks_when_the_desktop_stays_unreadable() -> None:
-    client = _client(UnreadableDesktop(100))
-    states = [secure_state(lambda: client) for _ in range(5)]
+    now = [0.0]
+    client = bridge.BrokerClient(
+        lambda: (LoopChannel(_session(UnreadableDesktop(100))), SECRET),
+        state_cache_seconds=0,
+        monotonic=lambda: now[0],
+    )
+    states = []
+    for _ in range(12):
+        states.append(secure_state(lambda: client))
+        now[0] += 0.25
     assert states[-1] == STATE_LOCKED
 
 
@@ -648,3 +656,28 @@ def test_desktop_worker_sends_while_a_grab_is_in_flight() -> None:
         gate.set()
         grabber.join(5)
         worker.close()
+
+
+def test_state_tolerates_transient_refusals_for_a_time_window_not_a_count() -> None:
+    # Polls come every 0.25 s: a 1 s desktop switch is 4+ refusals and must not read as "no helper".
+    now = [0.0]
+    session = BrokerSession(
+        SECRET,
+        FakeDesktop(),
+        AuditCounters(),
+        RateLimiter(1e6, 1e6, lambda: 0.0),
+        RateLimiter(1e6, 1e6, lambda: 0.0),
+        RateLimiter(1.0, 0.0, lambda: 0.0),
+    )
+    client = bridge.BrokerClient(
+        lambda: (LoopChannel(session), SECRET),
+        state_cache_seconds=0,
+        monotonic=lambda: now[0],
+    )
+    seen = []
+    for _ in range(6):
+        seen.append(client.desktop())
+        now[0] += 0.25
+    assert seen == [bridge.UNSETTLED_DESKTOP] * 6
+    now[0] += 5.0
+    assert client.desktop() is None
