@@ -27,6 +27,7 @@ from uniover_agent.core import (
     TvSessionManager,
     tv_key_handler,
 )
+from uniover_agent.core.command_runner import CommandRunner, Reply
 from uniover_agent.core.handle_command import FreshKeyHandler, Handler
 from uniover_agent.core.loop_progress import LeastElapsed, LoopProgress
 
@@ -145,6 +146,8 @@ async def test_direct_keys_reach_the_tv_on_time_and_in_order_while_the_main_loop
     sender.join(2)
     await lab.process(dump(envelope("tv.key.v2", {"key": "RIGHT"})))
     await wait_for(lambda: len(lab.remote.keys) == 4)
+    # A resposta de cada tecla sai numa tarefa própria, depois do envio: espera por ela.
+    await wait_for(lambda: len(lab.direct_results) == 2)
 
     assert lab.remote.keys == ["UP", "DOWN", "LEFT", "RIGHT"]
     by_key = {key: (thread, at) for key, thread, at in lab.remote.arrivals}
@@ -159,6 +162,31 @@ async def test_direct_keys_reach_the_tv_on_time_and_in_order_while_the_main_loop
     ]
     # As respostas da nuvem saem pelo transporte do laço principal.
     await wait_for(lambda: len(lab.transport.sent) == 2)
+
+
+async def test_a_direct_key_result_follows_the_send_and_is_awaited_not_assumed(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A resposta de uma tecla sai numa tarefa própria, depois do envio à TV: com ela retida, a
+    # tecla já chegou e o resultado ainda não. Quem afere o resultado tem de esperar por ele.
+    gate = threading.Event()
+    original = CommandRunner.reply_result
+
+    async def held(
+        self: CommandRunner, command: Command, result: CommandResult, reply: Reply | None = None
+    ) -> None:
+        if command.id == "d1":
+            await asyncio.to_thread(gate.wait, 5)
+        await original(self, command, result, reply)
+
+    monkeypatch.setattr(CommandRunner, "reply_result", held)
+    lab.submit_direct("DOWN", "d1")
+    await wait_for(lambda: lab.remote.keys == ["DOWN"])
+
+    assert lab.direct_results == []  # a tecla chegou; o resultado ainda não
+    gate.set()
+    await wait_for(lambda: len(lab.direct_results) == 1)
+    assert [(r.status, r.command_id) for r in lab.direct_results] == [(ResultStatus.OK, "d1")]
 
 
 async def test_a_direct_key_waits_behind_an_earlier_cloud_key_even_with_the_main_loop_blocked(
