@@ -43,6 +43,13 @@ h2 {
   outline: 2px solid var(--a-accent);
   outline-offset: 2px;
 }
+@supports not selector(:has(*)) {
+  .add-photo input:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--a-accent);
+    outline-offset: 2px;
+  }
+}
 .error {
   color: var(--a-bad-ink);
   font-size: var(--fs-small);
