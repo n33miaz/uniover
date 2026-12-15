@@ -92,7 +92,17 @@ Derivados (valem nos dois temas, calculados a partir dos de cima; `apps/web/src/
 | `--a-bad-ink` | `color-mix(in srgb, var(--a-bad) 72%, var(--a-ink))` |
 | `--a-accent-ink` | `color-mix(in srgb, var(--a-accent) 78%, var(--a-ink))` |
 | `--a-ring` | `0 0 0 4px color-mix(in srgb, var(--a-accent) 28%, transparent)` (anel de foco de campo) |
-| `--a-hero` | gradiente `150deg`: acento 17% sobre superfície em 0%, acento 5% em 62%, superfície em 100% (`styles.css:107-112`) |
+
+Degradês (`:root` do `styles.css`). Todos saem do acento e das superfícies, então valem nos dois temas, e levam `var(--in-space,)`: `in oklch` onde o navegador aceita, vazio (mistura comum em sRGB) nos outros.
+
+| Token | Valor | Uso |
+| --- | --- | --- |
+| `--a-hero` | linear `150deg`: acento 22% sobre a superfície em 0%, 9% em 52%, 3% em 100% | Fundo da faixa `.ui-hero` (saudação da Início e o esqueleto dela) |
+| `--a-hero-light` | radial `60% 110% at 86% 0%`: acento 16% até transparente | Luz no canto da cena, `::before` da faixa |
+| `--a-edge` | linear `150deg`: acento 48% sobre `--a-line`, 8% em 60%, 26% no fim | Borda de 1px em degradê. Um nível só: a faixa. Cartões e folhas ficam com fio liso |
+| `--a-grain` e `--grain-alpha` | ruído `feTurbulence` em SVG `data:` de 160px; opacidade `0.07` no claro, `0.1` no escuro | `::after` da faixa, parado, `pointer-events: none`. Só em degradê grande, contra listras |
+| `--a-tile` | linear `145deg`: acento 24% sobre a superfície até `--a-accent-soft` | `.ui-tile.lg` |
+| `--a-well` | radial: `--a-surface-2` em 25% até transparente em 72% | Poço claro atrás de uma figura (mapa do corpo) |
 
 Regras de uso: texto de aviso fica em `--a-ink` (o tom só colore fundo e borda); texto colorido usa a variante `-ink`; fundo suave usa `-soft`. Cores fixas de propósito (não obedecem ao tema): amostras de tema em Ajustes (`apps/web/src/app/modules/settings/appearance.page.css:116`), quadro claro das fotos de exercício (`apps/web/src/app/modules/training/today/workout-day.css:60-72`), o "G" do Google no botão "Continuar com Google" da entrada (quatro cores da marca, sem recolorir: `apps/web/src/app/core/auth/google-mark.ts`), teclas coloridas do controle de TV (vermelho `#d93a3a`, verde `#2e9d4b`, amarelo `#e6b422`, azul `#2f6fdb`: `apps/web/src/app/modules/tv/pages/control.page.css:296-299`).
 
@@ -166,11 +176,17 @@ Cor e força mudam com o tema: `--a-shadow: 23 32 26` e `--shadow-k: 1` no claro
 
 | Token | Valor | Uso |
 | --- | --- | --- |
-| `--shadow-1` | `0 1px 2px rgb(var(--a-shadow) / calc(0.07 * var(--shadow-k))), 0 1px 1px rgb(var(--a-shadow) / calc(0.04 * var(--shadow-k)))` | Repouso (`styles.css:86-88`) |
-| `--shadow-2` | `0 6px 16px -4px rgb(... 0.12 * k), 0 2px 4px rgb(... 0.06 * k)` | Cartão em destaque, hover (`styles.css:89-91`) |
-| `--shadow-3` | `0 -12px 40px -8px rgb(... 0.28 * k), 0 -2px 8px rgb(... 0.1 * k)` | Folha e diálogo (`styles.css:92-94`) |
+| `--shadow-1` | `0 1px 1px` 0.05, `0 2px 3px -1px` 0.05, `0 5px 8px -3px` 0.05 | Repouso |
+| `--shadow-2` | `0 1px 1px` 0.04, `0 3px 4px -1px` 0.05, `0 7px 10px -3px` 0.06, `0 16px 24px -8px` 0.09 | Cartão em destaque, faixa, hover |
+| `--shadow-3` | `0 -1px 2px` 0.06, `0 -4px 8px -2px` 0.08, `0 -12px 24px -6px` 0.12, `0 -28px 56px -12px` 0.2 | Folha e diálogo (para cima) |
+| `--shadow-bar` | `0 -1px 2px` 0.03, `0 -6px 16px -4px` 0.07 | Barra colada embaixo |
+| `--a-glow` | `0 2px 5px -2px` e `0 8px 16px -8px` do acento, força `--glow-mix` (36% no claro, 18% no escuro) | Luz sob `.ui-btn.primary`, somada à sombra |
+| `--a-sheen` | `rgb(255 255 255 / 0.16)` | Fio claro no alto de `.ui-btn.primary` |
 
-Cartões somam `inset 0 1px 0 var(--a-highlight)` à sombra de repouso (`styles.css:337-339`, `850-852`).
+O número depois de cada camada é a força: a cor é sempre `rgb(var(--a-shadow) / calc(força * var(--shadow-k)))`. Camadas curtas somadas deixam a borda nítida e o longe leve.
+
+- Cartões e a faixa somam `inset 0 1px 0 var(--a-highlight)`; a folha soma `0 -1px 0 var(--a-highlight)` por fora do alto.
+- Sombra não leva cor literal nem desfoque próprio e não se anima (`transition` ou `@keyframes`): anima-se `transform` ou `opacity`. Anel liso sem desfoque (`0 0 0 4px` de um token) pode. Guarda: `apps/web/e2e/design/surface-tokens.spec.ts` (Início, Ajustes, Treino, `shared/ui` e folhas globais).
 
 ### 3.7 Movimento
 
@@ -280,7 +296,7 @@ Prefixo `ui-` global (`apps/web/src/styles.css`). Classes locais (`.card`, `.row
 | --- | --- | --- | --- |
 | Neutra (padrão) | `.ui-btn` | Fundo `--a-surface`, borda 1px `--a-line`, texto `--a-ink`, raio `--radius` | `483-505` |
 | Secundária | `.ui-btn.secondary` | Igual à neutra no repouso; só tem estilo de hover (`--a-elev`) | `534-537` |
-| Primária | `.ui-btn.primary` | Fundo e borda `--a-accent`, texto `--a-on-accent`, `--shadow-1`; hover `--shadow-2` | `511-516`, `539-541` |
+| Primária | `.ui-btn.primary` | Fundo e borda `--a-accent`, texto `--a-on-accent`, `--shadow-1` + `--a-glow` + fio `--a-sheen`; hover troca por `--shadow-2`; desabilitada sem sombra | `511-516`, `539-541` |
 | Perigo | `.ui-btn.danger` | Fundo e borda `--a-bad`, texto `--a-on-accent` | `518-522` |
 | Linha toda | `.ui-btn.block` | `display: flex; width: 100%` | `524-527` |
 
@@ -322,7 +338,7 @@ Cartão de módulo na Início: centrado, `min-height: clamp(160px, 42vw, 176px)`
 | Altura máxima | `88dvh` (com teclado: ver 4) |
 | Margem | `auto 0 0` |
 | Raio | `--radius-xl --radius-xl 0 0` |
-| Fundo / sombra | `--a-surface-raised` / `--shadow-3` |
+| Fundo / sombra | `--a-surface-raised` / `--shadow-3` + fio `--a-highlight` |
 | Padding | `--space-2 --gutter`, embaixo `calc(--space-5 + --safe-bottom)` |
 | Fundo atrás (`::backdrop`) | `rgb(8 16 10 / 0.52)` |
 | Alça | 40x5, raio pílula, `--a-line` |

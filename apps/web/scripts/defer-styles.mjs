@@ -22,7 +22,8 @@ const indexFile = join(webRoot, 'dist', 'web', 'browser', 'index.html');
 const BASE_END = '\nh1,\nh2 {';
 /**
  * Do resto do styles.css, só o que o esqueleto e o aviso de falha usam: o brilho (`ui-skeleton` e `ui-wait`, com os
- * quadros-chave e o movimento reduzido), o aviso (`ui-notice`), o botão (`ui-btn`), a faixa da Início (`ui-hero`) e o texto só para leitor de tela.
+ * quadros-chave e o movimento reduzido), o aviso (`ui-notice`), o botão (`ui-btn`), a faixa da Início (`ui-hero`) e o
+ * texto só para leitor de tela.
  * Vão no mesmo <style>, antes da folha externa, que repete as mesmas regras e por isso nunca perde na cascata.
  */
 const KEPT_SELECTOR =
