@@ -15,8 +15,6 @@ const SRC = join(process.cwd(), 'src');
 const HOVER_BASELINE = new Set([
   'app/modules/tv/ui/bottom-keys.css :: .round:is(:hover, .pressed, .lit)',
   'app/modules/tv/ui/bottom-keys.css :: .pill:is(:hover, :has(.pill-btn.pressed), :has(.pill-btn.lit))',
-  'app/modules/videos/video-inbox.page.css :: .btn-action:hover',
-  'app/modules/videos/video-inbox.page.css :: .btn-delete:hover',
 ]);
 
 /** `:focus-within` outlines of modules still to be fixed (issue #1142), keyed by `file :: selector`. */
