@@ -7,22 +7,34 @@ const publicDir = join(__dirname, '..', '..', 'public');
 
 interface ManifestIcon {
   src: string;
+  sizes: string;
 }
 interface Manifest {
   id: string;
   icons: ManifestIcon[];
 }
 
+// O apple-touch-icon sai com a versão do conteúdo (`?v=`), gravada por scripts/app-icons.mjs em app-identity.json.
+const identity = JSON.parse(readFileSync(join(publicDir, 'app-identity.json'), 'utf8')) as Record<
+  string,
+  { appleTouchIcon: string }
+>;
+
 const SCOPES = [
-  { page: '/', manifest: '/manifest.webmanifest', touch: '/apple-touch-icon.png' },
-  { page: '/tv/', manifest: '/tv/manifest.webmanifest', touch: '/tv/apple-touch-icon.png' },
+  { page: '/', manifest: '/manifest.webmanifest', touch: identity['root'].appleTouchIcon },
+  { page: '/tv/', manifest: '/tv/manifest.webmanifest', touch: identity['tv'].appleTouchIcon },
   {
     page: '/treino/',
     manifest: '/treino/manifest.webmanifest',
-    touch: '/treino/apple-touch-icon.png',
+    touch: identity['treino'].appleTouchIcon,
   },
-  { page: '/pc/', manifest: '/pc/manifest.webmanifest', touch: '/pc/apple-touch-icon.png' },
+  { page: '/pc/', manifest: '/pc/manifest.webmanifest', touch: identity['pc'].appleTouchIcon },
 ];
+
+/** Largura e altura do cabeçalho IHDR de um PNG. */
+function pngSize(body: Buffer): string {
+  return `${body.readUInt32BE(16)}x${body.readUInt32BE(20)}`;
+}
 
 test.describe('manifest por módulo', () => {
   for (const scope of SCOPES) {
@@ -44,10 +56,18 @@ test.describe('manifest por módulo', () => {
       expect(response.headers()['content-type']).toContain('application/manifest+json');
       const manifest = (await response.json()) as Manifest;
       expect(manifest.id).toBe(scope.page);
-      for (const url of [...manifest.icons.map((icon) => icon.src), scope.touch]) {
+      // Toda URL de ícone leva a versão do conteúdo: é a mudança de URL que faz o app instalado reler o ícone.
+      for (const icon of manifest.icons) expect(icon.src).toMatch(/\.png\?v=[0-9a-f]{10}$/);
+      expect(scope.touch).toMatch(/\/apple-touch-icon\.png\?v=[0-9a-f]{10}$/);
+      const expected = [
+        ...manifest.icons.map((icon) => ({ url: icon.src, sizes: icon.sizes })),
+        { url: scope.touch, sizes: '180x180' },
+      ];
+      for (const { url, sizes } of expected) {
         const icon = await request.get(url);
         expect(icon.status(), url).toBe(200);
         expect(icon.headers()['content-type'], url).toBe('image/png');
+        expect(pngSize(await icon.body()), url).toBe(sizes);
       }
     });
   }

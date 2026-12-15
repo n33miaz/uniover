@@ -11,6 +11,7 @@ Node `^24.15.0 || ^26`. TypeScript fixado em `~6.0`.
 | `npm run build`         | build de produção em `dist/web/browser`, estilos adiados e service worker (o que a imagem Docker copia)           |
 | `npm run watch`         | `ng build --watch` na configuração de desenvolvimento                                                             |
 | `npm run build:icons`   | regera os PNGs dos ícones a partir dos SVGs de `design/icons` (os PNGs são versionados)                           |
+| `npm run stamp:icons`   | grava o hash do conteúdo nas URLs dos ícones e em `public/app-identity.json` (`build:icons` já o faz)             |
 | `npm run lint`          | variáveis CSS, ESLint (Angular, acessibilidade, i18n, fronteiras entre módulos) e tipos do service worker         |
 | `npm test`              | testes unitários (Vitest, sem watch)                                                                              |
 | `npm run test:ci`       | idem, com cada arquivo isolado (`--isolate`)                                                                      |

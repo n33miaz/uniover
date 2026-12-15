@@ -9,6 +9,9 @@ import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 test.use({ serviceWorkers: 'block' });
 
 const publicDir = join(__dirname, '..', '..', 'public');
+const appIdentity = JSON.parse(
+  readFileSync(join(publicDir, 'app-identity.json'), 'utf8'),
+) as Record<string, { appleTouchIcon: string }>;
 
 interface Scope {
   manifest: string;
@@ -25,7 +28,8 @@ function scopeOf(slug?: string): Scope {
   ) as { name: string };
   return {
     manifest: `${prefix}/manifest.webmanifest`,
-    touchIcon: `${prefix}/apple-touch-icon.png`,
+    // Com a versão do conteúdo (scripts/app-icons.mjs), a mesma que o servidor grava no HTML.
+    touchIcon: appIdentity[slug ?? 'root'].appleTouchIcon,
     name: manifest.name,
   };
 }

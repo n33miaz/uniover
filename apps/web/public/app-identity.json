@@ -1,0 +1,22 @@
+{
+  "root": {
+    "manifest": "/manifest.webmanifest",
+    "appleTouchIcon": "/apple-touch-icon.png?v=3ea881bb24",
+    "identity": "581b7dfb20"
+  },
+  "pc": {
+    "manifest": "/pc/manifest.webmanifest",
+    "appleTouchIcon": "/pc/apple-touch-icon.png?v=89c968549b",
+    "identity": "07adedb095"
+  },
+  "treino": {
+    "manifest": "/treino/manifest.webmanifest",
+    "appleTouchIcon": "/treino/apple-touch-icon.png?v=de4f903230",
+    "identity": "da143873a0"
+  },
+  "tv": {
+    "manifest": "/tv/manifest.webmanifest",
+    "appleTouchIcon": "/tv/apple-touch-icon.png?v=9a86b78fec",
+    "identity": "35150eca91"
+  }
+}

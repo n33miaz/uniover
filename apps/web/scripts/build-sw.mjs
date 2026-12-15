@@ -37,8 +37,14 @@ try {
 
   // As páginas são servidas pela API (com o manifest do módulo e o nonce trocados), então o worker as busca
   // na instalação. O index.html cru do dist não entra no precache; ele só serve para calcular a revisão.
+  // O servidor também grava nelas o apple-touch-icon versionado (app-identity.json): um ícone novo renova as páginas.
   const indexHtml = await readFile(join(distDir, 'index.html'));
-  const revision = createHash('sha256').update(indexHtml).digest('hex').slice(0, 16);
+  const identity = await readFile(join(distDir, 'app-identity.json'));
+  const revision = createHash('sha256')
+    .update(indexHtml)
+    .update(identity)
+    .digest('hex')
+    .slice(0, 16);
   const pages = ['/', ...SCOPED_MODULE_SLUGS.map((slug) => `/${slug}/`)];
 
   const result = await injectManifest({

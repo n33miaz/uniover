@@ -5,6 +5,7 @@ import { Meta, Title } from '@angular/platform-browser';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 import { SCOPED_MODULE_SLUGS, ScopedModuleSlug } from '../modules/module-slugs';
+import { APP_IDENTITIES } from './app-identity';
 
 // Nomes de produto, não texto de tela: não passam pelo i18n. Têm de ser os `name` dos manifests em
 // `public/<módulo>/manifest.webmanifest` (o e2e confere), porque é o que o iOS grava ao "Adicionar à Tela de Início".
@@ -92,7 +93,8 @@ export class ModuleHeadService {
       const prefix = slug ? `/${slug}` : '';
       const name = slug ? MODULE_PRODUCT_NAMES[slug] : ROOT_PRODUCT_NAME;
       this.setLink('manifest', `${prefix}/manifest.webmanifest`);
-      this.setLink('apple-touch-icon', `${prefix}/apple-touch-icon.png`);
+      // Com a versão do conteúdo, como o servidor escreve: um ícone novo é uma URL nova.
+      this.setLink('apple-touch-icon', APP_IDENTITIES[slug ?? 'root'].appleTouchIcon);
       // O ícone da aba (e o que o navegador usa em atalhos e no histórico) também é o do módulo.
       const own = slug ? null : tabIconOf(path);
       const tab = own ? `/${own}` : prefix;
