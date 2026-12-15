@@ -70,6 +70,7 @@ describe('LoginPage', () => {
   const notice = (el: HTMLElement) => el.querySelector<HTMLElement>('app-auth-notice');
 
   it('keeps a single column on a phone, with the forgot-password button under the form and no PC link', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
     const el = await render();
     const layout = el.querySelector('app-auth-layout')!;
     expect(layout.classList.contains('with-aside')).toBe(false);
