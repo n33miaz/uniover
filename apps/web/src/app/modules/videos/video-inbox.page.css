@@ -254,8 +254,10 @@
   cursor: pointer;
 }
 
-.btn-action:hover {
-  background: var(--a-elev);
+@media (hover: hover) {
+  .btn-action:hover {
+    background: var(--a-elev);
+  }
 }
 
 .triage-controls {

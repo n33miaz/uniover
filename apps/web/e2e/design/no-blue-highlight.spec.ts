@@ -286,9 +286,20 @@ async function openPc(page: Page) {
   );
 }
 
+/** Screens that only need the identity mock: open the route and wait for the first heading. */
+function openRoute(path: string) {
+  return async (page: Page) => {
+    await page.goto(path);
+    await expect(page.getByRole('heading').first()).toBeVisible();
+    await settle(page);
+  };
+}
+
 const SURFACES = [
   { name: 'tv', open: openTv, path: '/tv' },
   { name: 'pc', open: openPc, path: '/pc' },
+  { name: 'home', open: openRoute('/'), path: '/' },
+  { name: 'settings', open: openRoute('/ajustes'), path: '/ajustes' },
 ] as const;
 
 test.describe('no default blue highlight', () => {
