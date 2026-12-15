@@ -1,0 +1,32 @@
+# Real screenshots of the browser download warning and of Windows SmartScreen for the /conectar help, taken on a
+# disposable Windows runner (the script changes policies and the root store there). Runs on demand or when the capture
+# script changes; the pictures come out as an artifact to be reviewed and cropped before they go into the page.
+name: capture-download-help
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/capture-download-help.yml
+      - apps/web/scripts/download-help/**
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Capture the download and SmartScreen screens
+        shell: pwsh
+        run: ./apps/web/scripts/download-help/capture.ps1 -Out "$env:RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: download-help
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
