@@ -137,8 +137,10 @@ Com os tempos medidos acima (CI de push de 5,1 min, bundles de 1,8 a 2,9 min, tr
   `HasPendingModelChanges` do CI, não o deploy.
 - O pulo dos bundles supõe que o banco tem tudo do último commit migrado. Depois de o banco voltar no tempo
   (restauração para um ponto anterior no Neon, reset de branch, rollback manual com um `efbundle`), o próximo deploy
-  precisa ser uma execução manual do Deploy (`workflow_dispatch`), que sempre gera e aplica todas as migrations
-  (`ALWAYS_BUILD_EVENTS` do script), ou rodar com `DEPLOY_SKIP_UNCHANGED_MIGRATIONS=off`.
+  precisa aplicar todas as migrations. Uma execução manual do Deploy (`workflow_dispatch`) sempre gera e aplica
+  (`ALWAYS_BUILD_EVENTS` do script), mas só publica no modo contínuo, ou no modo release quando a ponta da branch é o
+  próprio commit da tag (redeploy): a trava de versão do `version` continua valendo e não ganha exceção. Fora desses
+  casos, `DEPLOY_SKIP_UNCHANGED_MIGRATIONS=off` até o próximo deploy terminar o `migrate`.
 - Com o reaproveitamento, o deploy pode terminar antes da execução de push; se ela ficar vermelha depois, o commit
   no ar já passou no CI do PR, e o vermelho aparece no commit e trava a reexecução do mesmo deploy.
 - A espera mais curta consulta mais a API: 1 a 2 chamadas a cada 10 s e até 19 nas três primeiras consultas, que
