@@ -195,18 +195,17 @@ class WindowsApprovalPrompt:
         (padrão: `CLOSE_WAIT_SECONDS`)."""
         closer = self._closer()
         thread = window.thread
-        waited = 0.0
         limit = CLOSE_WAIT_SECONDS if budget is None else budget
-        while thread is not None and thread.is_alive() and waited < limit:
+        # Real-time deadline: a slow closer spends the budget too, not only the waits.
+        deadline = time.monotonic() + limit
+        while thread is not None and thread.is_alive() and time.monotonic() < deadline:
             try:
                 if closer(window.title):
                     thread.join(CLOSE_POLL_SECONDS * 10)
-                    waited += CLOSE_POLL_SECONDS * 10
                     continue
             except Exception:
                 _log.debug("não consegui fechar a janela de aprovação", exc_info=True)
             thread.join(CLOSE_POLL_SECONDS)
-            waited += CLOSE_POLL_SECONDS
 
     def _dismiss_in_background(self, window: _Window) -> None:
         """Fecha a janela numa thread daemon: o laço que chama não espera. O `aclose` espera."""

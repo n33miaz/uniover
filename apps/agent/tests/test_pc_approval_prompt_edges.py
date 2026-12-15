@@ -338,6 +338,32 @@ def test_the_dismiss_gives_up_after_the_wait_limit(monkeypatch: pytest.MonkeyPat
         window.thread.join(_WAIT)
 
 
+def test_the_dismiss_is_bounded_in_real_time_when_the_closer_is_slow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pc_approval_prompt, "CLOSE_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(pc_approval_prompt, "CLOSE_WAIT_SECONDS", 0.3)
+    release = threading.Event()
+    attempts: list[str] = []
+
+    def slow_closer(title: str) -> bool:
+        attempts.append(title)
+        time.sleep(0.4)
+        return False
+
+    prompt = WindowsApprovalPrompt(lambda t, ti, f: 7, slow_closer)
+    window = _Window("UniOver (slow closer)")
+    window.thread = threading.Thread(target=lambda: release.wait(_WAIT), daemon=True)
+    window.thread.start()
+    try:
+        prompt._dismiss(window)
+        # One slow call already spent the whole budget: no second attempt.
+        assert len(attempts) == 1
+    finally:
+        release.set()
+        window.thread.join(_WAIT)
+
+
 def test_a_closer_that_found_the_window_but_the_thread_stays_alive_still_ends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
