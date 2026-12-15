@@ -96,6 +96,14 @@ test.describe('o anel do controle', () => {
     await page.mouse.down();
     // Pressionada: a cor aparece em 60 ms e cresce em 120 ms.
     await expect.poll(duration).toBe('0.06s, 0.12s');
+    // Os tempos vêm das ligações do componente, não do valor padrão do CSS.
+    const bound = await page
+      .locator('app-directional-ring')
+      .evaluate((el) => [
+        el.style.getPropertyValue('--arrow-show-ms'),
+        el.style.getPropertyValue('--arrow-grow-ms'),
+      ]);
+    expect(bound).toEqual(['60ms', '120ms']);
     await page.mouse.up();
   });
   test('não muda de tamanho para ficar no meio', async ({ page }) => {
