@@ -46,13 +46,23 @@ def test_connected_agent_is_green_without_the_seal() -> None:
     assert view.title == "UniOver: conectado - Sala ligada"
 
 
+def test_the_line_under_the_state_says_the_tv_or_what_is_going_on() -> None:
+    def detail(**changes: object) -> str:
+        return view_of(inputs(**changes)).detail
+
+    assert detail(power="on", tv_name="TV da sala") == "TV da sala ligada"
+    assert detail(power="off", tv_name="TV da sala") == "TV da sala desligada"
+    assert detail(connected=False, since=NOW) == "Costuma voltar sozinho"
+    assert detail(update_outcome="updating", update_checked_at=NOW) == "Atualização em andamento"
+
+
 def test_viewing_the_screen_has_its_own_state_icon_and_tooltip() -> None:
     current = inputs(screen_session=VIEWING, power="on", tv_name="Sala")
     view = view_of(current)
 
     assert (view.state, view.attention, view.screen_session) == ("viewing", False, VIEWING)
     assert view.icon_file == "connected.ico"
-    assert view.status_text == "Tela sendo vista"
+    assert (view.status_text, view.detail) == ("Tela sendo vista", "Um aparelho está vendo")
     assert view.title == "UniOver: um aparelho está vendo a tela"
     assert len(view.title) <= 63  # o host corta a legenda em 63 caracteres
     assert status_summary(view, current, None).splitlines() == [
@@ -324,7 +334,7 @@ class TestNetProblem:
         )
 
     @pytest.mark.parametrize(
-        ("problem", "title", "status"),
+        ("problem", "title", "detail"),
         [
             ("no_internet", "UniOver: sem internet em casa", "Sem internet em casa"),
             ("api_down", "UniOver: servidor fora do ar", "Servidor fora do ar"),
@@ -332,12 +342,12 @@ class TestNetProblem:
         ],
     )
     def test_each_reason_names_itself_and_keeps_the_icon(
-        self, problem: str, title: str, status: str
+        self, problem: str, title: str, detail: str
     ) -> None:
         view = view_of(self.drop(problem))
 
         assert view.problem == problem
-        assert (view.title, view.status_text) == (title, status)
+        assert (view.title, view.status_text, view.detail) == (title, "Sem conexão", detail)
         # A cor do ícone continua a do estado: só o texto muda.
         assert view.icon_file == "error.ico"
         assert view.hint
@@ -375,9 +385,10 @@ class TestNetProblem:
     def test_without_a_reason_the_texts_stay_as_they_were(self) -> None:
         view = view_of(self.drop(None))
 
-        assert (view.title, view.status_text, view.hint) == (
+        assert (view.title, view.status_text, view.hint, view.detail) == (
             "UniOver: sem conexão",
             "Sem conexão",
+            "",
             "",
         )
 

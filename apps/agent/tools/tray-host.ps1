@@ -13,6 +13,7 @@ Add-Type -ReferencedAssemblies @('System.Windows.Forms.dll', 'System.Drawing.dll
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 public static class UniOverTrayNative {
@@ -52,90 +53,258 @@ public static class UniOverTrayNative {
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
 }
-public sealed class UniOverMenuColors : ProfessionalColorTable {
-    public Color Surface = Color.White;
-    public Color Selected = Color.FromArgb(232, 241, 233);
-    public Color Border = Color.FromArgb(59, 107, 75);
-    public override Color ToolStripDropDownBackground { get { return Surface; } }
-    public override Color MenuItemSelected { get { return Selected; } }
-    public override Color MenuItemSelectedGradientBegin { get { return Selected; } }
-    public override Color MenuItemSelectedGradientEnd { get { return Selected; } }
-    public override Color MenuItemBorder { get { return Border; } }
-    public override Color ImageMarginGradientBegin { get { return Surface; } }
-    public override Color ImageMarginGradientMiddle { get { return Surface; } }
-    public override Color ImageMarginGradientEnd { get { return Surface; } }
-    public override Color SeparatorDark { get { return Border; } }
-    public override Color SeparatorLight { get { return Surface; } }
-}
-public sealed class UniOverMenuRenderer : ToolStripProfessionalRenderer {
-    public UniOverMenuRenderer(ProfessionalColorTable table) : base(table) { }
-    // The menu items are taller than their natural height, so the text rectangle laid out for the
-    // natural height must be centred again in the real item height.
-    public static Rectangle CenterText(Rectangle text, int itemHeight) {
-        text.Y = (itemHeight - text.Height) / 2;
-        return text;
+// Draws every part of the menu from one set of colours and one scale, in any Windows theme.
+// Sizes are in pixels at 100 percent.
+public sealed class UniOverMenuRenderer : ToolStripRenderer {
+    public Color Surface, Line, Ink, Muted, Accent, Dot, First, FirstHover, Hover, HoverInk;
+    public float Scale = 1f;
+    public bool Keyboard;
+    private static readonly StringFormat Tight = new StringFormat(StringFormat.GenericTypographic) {
+        FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces,
+        LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter
+    };
+    private static void Smooth(Graphics g) {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+    }
+    private static GraphicsPath Rounded(RectangleF r, float radius) {
+        GraphicsPath path = new GraphicsPath();
+        float d = radius * 2;
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+    // Text centred in the height of the box; `lead` is the width kept free before centred text.
+    private float Write(Graphics g, string text, float size, bool bold, Color color, RectangleF box,
+                        bool centred, float spacing, float lead) {
+        using (Font font = new Font("Segoe UI", size * Scale, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush brush = new SolidBrush(color)) {
+            string[] parts = new string[] { text };
+            if (spacing > 0) parts = Array.ConvertAll(text.ToCharArray(), delegate(char c) { return c.ToString(); });
+            float[] widths = Array.ConvertAll(parts, delegate(string part) {
+                return g.MeasureString(part, font, PointF.Empty, Tight).Width + spacing * Scale;
+            });
+            float total = lead;
+            foreach (float width in widths) total += width;
+            float x = box.X + (centred ? Math.Max(0, (box.Width - total) / 2) : 0) + lead;
+            float start = x;
+            for (int i = 0; i < parts.Length; i++) {
+                float room = Math.Min(widths[i] + 1, box.Right - x);
+                if (room > 0) g.DrawString(parts[i], font, brush, new RectangleF(x, box.Y, room, box.Height), Tight);
+                x += widths[i];
+            }
+            return start;
+        }
+    }
+    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { e.Graphics.Clear(Surface); }
+    protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) { }
+    protected override void OnRenderLabelBackground(ToolStripItemRenderEventArgs e) {
+        if (e.Item.AccessibleRole != AccessibleRole.Separator) return;
+        float thick = Math.Max(1, (float)Math.Round(Scale));
+        using (Brush brush = new SolidBrush(Line))
+            e.Graphics.FillRectangle(brush, 8 * Scale, (float)Math.Round(e.Item.Height - 5 * Scale), e.Item.Width - 16 * Scale, thick);
+    }
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) {
+        Graphics g = e.Graphics;
+        GraphicsState saved = g.Save();
+        Smooth(g);
+        bool first = "open".Equals(e.Item.Tag), on = e.Item.Selected;
+        RectangleF row = new RectangleF(0, 0, e.Item.Width, e.Item.Height);
+        using (GraphicsPath path = Rounded(row, 10 * Scale))
+        using (Brush brush = new SolidBrush(on ? (first ? FirstHover : Hover) : (first ? First : Surface)))
+            g.FillPath(brush, path);
+        if (on && Keyboard) {
+            row.Inflate(-Scale, -Scale);
+            using (GraphicsPath path = Rounded(row, 9 * Scale))
+            using (Pen pen = new Pen(Accent, 2 * Scale)) g.DrawPath(pen, path);
+        }
+        g.TranslateTransform(12 * Scale, (e.Item.Height - 20 * Scale) / 2);
+        g.ScaleTransform(Scale, Scale);
+        using (Pen pen = new Pen(on ? HoverInk : Ink, 1.7f)) UniOverMenuGlyph.Draw(g, pen, (string)e.Item.Tag);
+        g.Restore(saved);
     }
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
-        if (e.Item is ToolStripMenuItem) e.TextRectangle = CenterText(e.TextRectangle, e.Item.Height);
-        base.OnRenderItemText(e);
-    }
-}
-// High contrast uses the system renderer, which keeps the same text position, so it centres too.
-public sealed class UniOverSystemMenuRenderer : ToolStripSystemRenderer {
-    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
-        if (e.Item is ToolStripMenuItem)
-            e.TextRectangle = UniOverMenuRenderer.CenterText(e.TextRectangle, e.Item.Height);
-        base.OnRenderItemText(e);
+        Graphics g = e.Graphics;
+        GraphicsState saved = g.Save();
+        Smooth(g);
+        string part = (string)e.Item.Tag, text = e.Item.Text;
+        RectangleF box = new RectangleF(0, 0, e.Item.Width, e.Item.Height);
+        if (part == "heading") Write(g, text, 16.8f, true, Accent, box, true, .336f, 0);
+        else if (part == "caption") Write(g, text, 10.88f, false, Muted, box, true, .653f, 0);
+        else if (part == "detail") Write(g, text, 12.48f, false, Muted, box, true, 0, 0);
+        else if (part == "state") {
+            float x = Write(g, text, 13.6f, true, Ink, box, true, 0, 22 * Scale) - 22 * Scale;
+            using (Brush brush = new SolidBrush(Dot))
+                g.FillEllipse(brush, x, (box.Height - 14 * Scale) / 2, 14 * Scale, 14 * Scale);
+        } else {
+            box = RectangleF.FromLTRB(44 * Scale, 0, box.Right - 12 * Scale, box.Bottom);
+            Write(g, text, 13.6f, part == "open", e.Item.Selected ? HoverInk : Ink, box, false, 0, 0);
+        }
+        g.Restore(saved);
     }
 }
 public static class UniOverMenuGlyph {
-    public static Bitmap Dot(Color color, int size) {
-        Bitmap image = new Bitmap(size, size);
-        using (Graphics g = Graphics.FromImage(image)) {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            int inset = Math.Max(2, size / 5);
-            using (Brush brush = new SolidBrush(color))
-                g.FillEllipse(brush, inset, inset, size - inset * 2, size - inset * 2);
+    // Strokes on a 20 by 20 grid.
+    public static void Draw(Graphics g, Pen pen, string action) {
+        pen.StartCap = pen.EndCap = LineCap.Round;
+        pen.LineJoin = LineJoin.Round;
+        if (action == "stop_screen") {
+            g.DrawRectangle(pen, 3, 4, 14, 9);
+            g.DrawLine(pen, 7, 17, 13, 17);
+            g.DrawLine(pen, 7.5f, 6.5f, 12.5f, 10.5f);
+            g.DrawLine(pen, 12.5f, 6.5f, 7.5f, 10.5f);
+        } else if (action == "open") {
+            g.DrawRectangle(pen, 3, 5.5f, 14, 10);
+            g.DrawLine(pen, 3, 8.5f, 17, 8.5f);
+        } else if (action == "status") {
+            g.DrawEllipse(pen, 3, 3, 14, 14);
+            g.DrawLine(pen, 10, 9, 10, 14);
+            g.DrawLine(pen, 10, 6, 10, 6.5f);
+        } else if (action == "log") {
+            g.DrawRectangle(pen, 4.5f, 2.5f, 11, 15);
+            for (int row = 7; row <= 13; row += 3) g.DrawLine(pen, 7, row, row == 13 ? 11 : 13, row);
+        } else if (action == "update" || action == "restart") {
+            g.DrawArc(pen, 4, 4, 12, 12, 0, 314);
+            g.DrawLines(pen, new PointF[] { new PointF(15.5f, 3), new PointF(15.5f, 6.5f), new PointF(12, 6.5f) });
+            if (action == "update") g.DrawLine(pen, 10, 7, 10, 11);
+        } else if (action == "quit") {
+            g.DrawArc(pen, 4, 3.67f, 12, 12, 228.2f, -276.4f);
+            g.DrawLine(pen, 10, 2.5f, 10, 9.5f);
         }
-        return image;
     }
-    public static Bitmap Action(string action, Color color, int size) {
-        Bitmap image = new Bitmap(size, size);
-        using (Graphics g = Graphics.FromImage(image)) {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float unit = size / 20f;
-            using (Pen pen = new Pen(color, Math.Max(1.5f, 1.7f * unit))) {
-                pen.StartCap = LineCap.Round;
-                pen.EndCap = LineCap.Round;
-                pen.LineJoin = LineJoin.Round;
-                if (action == "stop_screen") {
-                    g.DrawRectangle(pen, 3 * unit, 4 * unit, 14 * unit, 10 * unit);
-                    g.DrawLine(pen, 7 * unit, 17 * unit, 13 * unit, 17 * unit);
-                    g.DrawLine(pen, 7 * unit, 6 * unit, 13 * unit, 12 * unit);
-                    g.DrawLine(pen, 13 * unit, 6 * unit, 7 * unit, 12 * unit);
-                } else if (action == "open") {
-                    g.DrawRectangle(pen, 3 * unit, 5 * unit, 14 * unit, 11 * unit);
-                    g.DrawLine(pen, 3 * unit, 8 * unit, 17 * unit, 8 * unit);
-                } else if (action == "status") {
-                    g.DrawEllipse(pen, 3 * unit, 3 * unit, 14 * unit, 14 * unit);
-                    g.DrawLine(pen, 10 * unit, 9 * unit, 10 * unit, 14 * unit);
-                    g.DrawLine(pen, 10 * unit, 6 * unit, 10 * unit, 6.5f * unit);
-                } else if (action == "log") {
-                    g.DrawRectangle(pen, 4 * unit, 2 * unit, 12 * unit, 16 * unit);
-                    for (int row = 7; row <= 13; row += 3)
-                        g.DrawLine(pen, 7 * unit, row * unit, 13 * unit, row * unit);
-                } else if (action == "update" || action == "restart") {
-                    g.DrawArc(pen, 3 * unit, 3 * unit, 14 * unit, 14 * unit, 35, 285);
-                    g.DrawLine(pen, 15 * unit, 3 * unit, 17 * unit, 7 * unit);
-                    g.DrawLine(pen, 17 * unit, 7 * unit, 13 * unit, 7 * unit);
-                    if (action == "update") g.DrawLine(pen, 10 * unit, 7 * unit, 10 * unit, 13 * unit);
-                } else if (action == "quit") {
-                    g.DrawArc(pen, 3 * unit, 3 * unit, 14 * unit, 14 * unit, 125, 290);
-                    g.DrawLine(pen, 10 * unit, 2 * unit, 10 * unit, 10 * unit);
-                }
-            }
+}
+// A layered window: smooth rounded corners and the soft shadow need transparency per pixel.
+public sealed class UniOverMenu : ContextMenuStrip {
+    public readonly UniOverMenuRenderer Look = new UniOverMenuRenderer();
+    private static readonly Padding Halo = new Padding(20, 14, 20, 26);
+    private const float Radius = 14, ShadowDrop = 6, ShadowBlur = 10, ShadowInk = .16f;
+    private bool queued;
+    private Point pointer;
+    [StructLayout(LayoutKind.Sequential)] private struct Blend { public byte Op, Flags, Alpha, Format; }
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc, IntPtr item);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr item);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
+    [DllImport("user32.dll")] private static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen,
+        IntPtr place, ref Size size, IntPtr source, ref Point origin, int key, ref Blend blend, int flags);
+    public bool Presented;
+    public UniOverMenu() { Renderer = Look; AutoSize = false; DropShadowEnabled = false; }
+    protected override CreateParams CreateParams {
+        get { CreateParams made = base.CreateParams; made.ExStyle |= 0x80000; return made; }
+    }
+    private int Px(float value) { return (int)Math.Round(value * Look.Scale); }
+    // The visible panel inside the window, without the shadow.
+    public Rectangle Panel {
+        get {
+            return Rectangle.FromLTRB(Px(Halo.Left), Px(Halo.Top), Width - Px(Halo.Right), Height - Px(Halo.Bottom));
         }
-        return image;
+    }
+    // One column inside the panel: the stock engine reserves margins and pins the rows to the window edge.
+    private sealed class Column : System.Windows.Forms.Layout.LayoutEngine {
+        public override bool Layout(object container, LayoutEventArgs e) { ((UniOverMenu)container).Stack(); return false; }
+    }
+    private static readonly Column Engine = new Column();
+    public override System.Windows.Forms.Layout.LayoutEngine LayoutEngine { get { return Engine; } }
+    private void Stack() {
+        int x = Px(Halo.Left + 9), y = Px(Halo.Top + 9);
+        foreach (ToolStripItem item in Items) {
+            if (!item.Available) continue;
+            y += item.Margin.Top;
+            // A menu item takes the left padding off its own position (ToolStripMenuItem.SetBounds).
+            SetItemLocation(item, new Point(item is ToolStripMenuItem ? x + Padding.Left : x, y));
+            y += item.Height;
+        }
+        Size = new Size(Px(Halo.Left) + Px(260) + Px(Halo.Right), y + Px(Halo.Bottom + 9));
+    }
+    private float Edge(float x, float y, RectangleF box) {
+        float radius = Radius * Look.Scale;
+        float dx = Math.Abs(x - box.X - box.Width / 2) - box.Width / 2 + radius;
+        float dy = Math.Abs(y - box.Y - box.Height / 2) - box.Height / 2 + radius;
+        float ox = Math.Max(dx, 0), oy = Math.Max(dy, 0);
+        return (float)Math.Sqrt(ox * ox + oy * oy) + Math.Min(Math.Max(dx, dy), 0) - radius;
+    }
+    // Where the window goes; WinForms moves it to the pointer while it opens unless this is set.
+    private Point? place;
+    public Point? Place { get { return place; } set { place = value; if (value.HasValue) Location = value.Value; } }
+    protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified given) {
+        if (place.HasValue) { x = place.Value.X; y = place.Value.Y; given |= BoundsSpecified.Location; }
+        base.SetBoundsCore(x, y, width, height, given);
+    }
+    private static float Share(float value) { return Math.Max(0, Math.Min(1, value)); }
+    public Bitmap Compose() {
+        Rectangle all = new Rectangle(0, 0, Width, Height);
+        Bitmap picture = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
+        DrawToBitmap(picture, all);
+        BitmapData data = picture.LockBits(all, ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+        int[] px = new int[Width * Height];
+        Marshal.Copy(data.Scan0, px, 0, px.Length);
+        RectangleF panel = Panel;
+        float scale = Look.Scale, border = Math.Max(1, (float)Math.Round(scale));
+        for (int i = 0; i < px.Length; i++) {
+            float x = i % Width + .5f, y = i / Width + .5f, far = Edge(x, y, panel);
+            float body = Share(.5f - far), inner = Share(.5f - far - border);
+            float shade = inner == 1 ? 0 : (1 - body) * ShadowInk
+                / (1 + (float)Math.Exp(1.7f * Edge(x, y - ShadowDrop * scale, panel) / (ShadowBlur * scale)));
+            Color ink = Color.FromArgb(px[i]);
+            px[i] = Color.FromArgb((int)Math.Round(255 * (body + shade)),
+                (int)(body * (ink.R * inner + Look.Line.R * (1 - inner))),
+                (int)(body * (ink.G * inner + Look.Line.G * (1 - inner))),
+                (int)(body * (ink.B * inner + Look.Line.B * (1 - inner)))).ToArgb();
+        }
+        Marshal.Copy(px, 0, data.Scan0, px.Length);
+        picture.UnlockBits(data);
+        return picture;
+    }
+    private void Present() {
+        queued = false;
+        if (!Visible) return;
+        using (Bitmap picture = Compose()) {
+            IntPtr screen = GetDC(IntPtr.Zero), memory = CreateCompatibleDC(screen);
+            IntPtr bits = picture.GetHbitmap(Color.FromArgb(0)), before = SelectObject(memory, bits);
+            Size size = picture.Size;
+            Point origin = Point.Empty;
+            Blend blend = new Blend { Alpha = 255, Format = 1 };
+            Presented = UpdateLayeredWindow(Handle, screen, IntPtr.Zero, ref size, memory, ref origin, 0, ref blend, 2);
+            SelectObject(memory, before);
+            DeleteObject(bits);
+            DeleteDC(memory);
+            ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+    protected override void OnInvalidated(InvalidateEventArgs e) {
+        base.OnInvalidated(e);
+        if (queued || !Visible) return;
+        queued = true;
+        BeginInvoke(new MethodInvoker(Present));
+    }
+    protected override void OnOpening(System.ComponentModel.CancelEventArgs e) { Look.Keyboard = false; base.OnOpening(e); }
+    protected override void OnOpened(EventArgs e) { base.OnOpened(e); Present(); }
+    protected override void WndProc(ref Message m) {
+        base.WndProc(ref m);
+        // WM_ACTIVATEAPP: the click went to another application. WinForms only notices on its next message.
+        if (m.Msg == 0x1C && m.WParam == IntPtr.Zero && Visible) Close(ToolStripDropDownCloseReason.AppFocusChange);
+    }
+    // The keyboard shows a ring on the row in focus; moving the mouse takes it away.
+    protected override bool ProcessDialogKey(Keys key) {
+        Look.Keyboard = true;
+        pointer = PointToClient(MousePosition);
+        Invalidate();
+        return base.ProcessDialogKey(key);
+    }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        if (Look.Keyboard && e.Location != pointer) { Look.Keyboard = false; Invalidate(); }
+        base.OnMouseMove(e);
+    }
+    // The shadow belongs to the window but not to the panel: a click there is a click outside.
+    protected override void OnMouseDown(MouseEventArgs e) {
+        if (Panel.Contains(e.Location)) base.OnMouseDown(e);
+        else Close(ToolStripDropDownCloseReason.AppClicked);
     }
 }
 '@
@@ -161,59 +330,35 @@ if (-not $initial.icon -or -not (Test-Path -LiteralPath $initial.icon)) { throw 
 
 $context = New-Object System.Windows.Forms.ApplicationContext
 $icon = New-Object System.Windows.Forms.NotifyIcon
-$menu = New-Object System.Windows.Forms.ContextMenuStrip
-$menu.ShowImageMargin = $true
-$menu.ShowCheckMargin = $false
-$menu.Padding = New-Object System.Windows.Forms.Padding(8)
-$menu.RenderMode = [System.Windows.Forms.ToolStripRenderMode]::Professional
-$colors = New-Object UniOverMenuColors
-$brandedRenderer = New-Object UniOverMenuRenderer($colors)
-$menu.Renderer = $brandedRenderer
-$systemRenderer = New-Object UniOverSystemMenuRenderer
-$heading = New-Object System.Windows.Forms.ToolStripLabel('UniOver')
-$heading.Font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
-$heading.AutoSize = $false
-$heading.Height = 38
-$heading.AccessibleName = 'UniOver'
-[void]$menu.Items.Add($heading)
-$caption = New-Object System.Windows.Forms.ToolStripLabel('AGENTE DESTE PC')
-$caption.AutoSize = $false
-$caption.Font = New-Object System.Drawing.Font('Segoe UI', 8, [System.Drawing.FontStyle]::Regular)
-$caption.Height = 22
+$menu = New-Object UniOverMenu
+# Space above and height of each part, in pixels at 100 percent; the actions are 40 px rows.
+$boxes = @{ heading = 6, 25.2; caption = 2, 16.3; state = 6, 20.6; detail = 0, 18.7; line = 0, 17; split = 0, 9 }
+function Add-Label([string]$Part, [string]$Text) {
+    $label = New-Object System.Windows.Forms.ToolStripLabel($Text)
+    $label.Tag = $Part
+    $label.AutoSize = $false
+    [void]$menu.Items.Add($label)
+    return $label
+}
+function Add-Separator([string]$Part) { (Add-Label $Part '').AccessibleRole = [System.Windows.Forms.AccessibleRole]::Separator }
+[void](Add-Label 'heading' 'UniOver')
+$caption = Add-Label 'caption' 'AGENTE DESTE PC'
 $caption.AccessibleName = 'Agente deste PC'
-[void]$menu.Items.Add($caption)
-$stateLabel = New-Object System.Windows.Forms.ToolStripLabel('Iniciando')
-$stateLabel.AutoSize = $false
-$stateLabel.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
-$stateLabel.Height = 40
-$stateLabel.TextImageRelation = [System.Windows.Forms.TextImageRelation]::ImageBeforeText
-$stateLabel.ImageScaling = [System.Windows.Forms.ToolStripItemImageScaling]::None
-$stateLabel.Margin = New-Object System.Windows.Forms.Padding(4, 4, 4, 8)
+$stateLabel = Add-Label 'state' 'Iniciando'
 $stateLabel.AccessibleName = 'Estado do agente: iniciando'
-[void]$menu.Items.Add($stateLabel)
-# O que fazer quando a rede caiu (sem internet, servidor fora, PC sem rede): o texto vem do agente
-# e o item so aparece quando ha aviso.
-$hintLabel = New-Object System.Windows.Forms.ToolStripLabel('')
-$hintLabel.Font = New-Object System.Drawing.Font('Segoe UI', 8, [System.Drawing.FontStyle]::Regular)
-$hintLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
-$hintLabel.Margin = New-Object System.Windows.Forms.Padding(4, 0, 4, 8)
-$hintLabel.Available = $false
-[void]$menu.Items.Add($hintLabel)
-[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-$actionItems = @()
+# One short line about the state (the TV, or why the connection dropped), written by the agent.
+$detailLabel = Add-Label 'detail' ''
+$detailLabel.Available = $false
+Add-Separator 'line'
 foreach ($entry in $initial.menu) {
     if ($null -eq $entry) {
-        [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+        Add-Separator 'split'
         continue
     }
     $action = [string]$entry.action
     $item = New-Object System.Windows.Forms.ToolStripMenuItem([string]$entry.label)
     $item.Tag = $action
     $item.AutoSize = $false
-    $item.Height = 44
-    $item.ImageScaling = [System.Windows.Forms.ToolStripItemImageScaling]::None
-    $item.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Regular)
-    if ($action -eq 'open') { $item.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold) }
     $item.AccessibleName = [string]$entry.label
     $item.add_Click({
         param($sender, $eventArgs)
@@ -228,7 +373,6 @@ foreach ($entry in $initial.menu) {
         $script:stopItem = $item
     }
     [void]$menu.Items.Add($item)
-    $actionItems += $item
 }
 $icon.ContextMenuStrip = $menu
 $icon.Icon = New-Object System.Drawing.Icon([string]$initial.icon)
@@ -251,77 +395,35 @@ function Get-IconRect {
     return $rect
 }
 
+$lightColors = @{
+    Surface = '#ffffff'; Line = '#d0dad0'; Ink = '#17201a'; HoverInk = '#17201a'; Muted = '#5c6c60'
+    Accent = '#3b6b4b'; First = '#dcebdf'; Hover = '#dcebdf'; FirstHover = '#c9dccd'
+}
+$darkColors = @{
+    Surface = '#181f1a'; Line = '#2f3b33'; Ink = '#e9efea'; HoverInk = '#e9efea'; Muted = '#8fa093'
+    Accent = '#98c4a3'; First = '#243a2b'; Hover = '#243a2b'; FirstHover = '#324b39'
+}
+$systemColors = @{
+    Surface = 'Menu'; Line = 'MenuText'; Ink = 'MenuText'; HoverInk = 'HighlightText'; Muted = 'MenuText'
+    Accent = 'MenuText'; First = 'Menu'; Hover = 'Highlight'; FirstHover = 'Highlight'; Dot = 'Highlight'
+}
+# The state comes as an ASCII code (`code`): Windows PowerShell 5.1 reads this file in the ANSI code page, so
+# an accented text here would never match the UTF-8 text of the JSON.
+$dotColors = @{
+    connected = '#3b6b4b'; reconnecting = '#b7791f'; error = '#b3261e'; updating = '#4776a6'; viewing = '#7b2fbe'
+}
 function Apply-Theme {
-    $high = [System.Windows.Forms.SystemInformation]::HighContrast
     $light = 1
     try {
         $value = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction Stop
         $light = [int]$value.AppsUseLightTheme
     } catch { }
-    if ($high) {
-        $menu.Renderer = $systemRenderer
-        $background = [System.Drawing.SystemColors]::Menu
-        $foreground = [System.Drawing.SystemColors]::MenuText
-        $accent = [System.Drawing.SystemColors]::Highlight
-        $muted = [System.Drawing.SystemColors]::GrayText
-        $statusSurface = [System.Drawing.SystemColors]::Control
-        $statusInk = $foreground
-    } elseif ($light -eq 0) {
-        $menu.Renderer = $brandedRenderer
-        $background = [System.Drawing.ColorTranslator]::FromHtml('#1e2820')
-        $foreground = [System.Drawing.ColorTranslator]::FromHtml('#e9efea')
-        $accent = [System.Drawing.ColorTranslator]::FromHtml('#98c4a3')
-        $muted = [System.Drawing.ColorTranslator]::FromHtml('#b0bdb3')
-        $selected = [System.Drawing.ColorTranslator]::FromHtml('#2f3b33')
-        $statusSurface = [System.Drawing.ColorTranslator]::FromHtml('#29352c')
-        $statusInk = $foreground
-    } else {
-        $menu.Renderer = $brandedRenderer
-        $background = [System.Drawing.ColorTranslator]::FromHtml('#ffffff')
-        $foreground = [System.Drawing.ColorTranslator]::FromHtml('#17201a')
-        $accent = [System.Drawing.ColorTranslator]::FromHtml('#3b6b4b')
-        $muted = [System.Drawing.ColorTranslator]::FromHtml('#46544a')
-        $selected = [System.Drawing.ColorTranslator]::FromHtml('#e8f1e9')
-        $statusSurface = [System.Drawing.ColorTranslator]::FromHtml('#f2f5f1')
-        $statusInk = $foreground
-    }
-    if (-not $high) {
-        $colors.Surface = $background
-        $colors.Selected = $selected
-        $colors.Border = $accent
-    }
-    $menu.BackColor = $background
-    $menu.ForeColor = $foreground
-    $heading.ForeColor = $accent
-    $caption.ForeColor = $muted
-    $hintLabel.ForeColor = $muted
-    $stateLabel.BackColor = $statusSurface
-    $stateLabel.ForeColor = $statusInk
-    $dot = $accent
-    # O estado vem como codigo ASCII (`code`), nao pelo texto acentuado: o Windows PowerShell 5.1 le este arquivo
-    # na pagina de codigo ANSI e um literal com acento nunca casaria com o texto UTF-8 do JSON.
-    if ($script:stateCode -eq 'reconnecting') {
-        $dot = if ($high) { [System.Drawing.SystemColors]::Highlight } else { [System.Drawing.ColorTranslator]::FromHtml('#b7791f') }
-    } elseif ($script:stateCode -eq 'error') {
-        $dot = if ($high) { [System.Drawing.SystemColors]::Highlight } else { [System.Drawing.ColorTranslator]::FromHtml('#b3261e') }
-    } elseif ($script:stateCode -eq 'updating') {
-        $dot = if ($high) { [System.Drawing.SystemColors]::Highlight } else { [System.Drawing.ColorTranslator]::FromHtml('#4776a6') }
-    } elseif ($script:stateCode -eq 'viewing') {
-        $dot = if ($high) { [System.Drawing.SystemColors]::Highlight } else { [System.Drawing.ColorTranslator]::FromHtml('#7b2fbe') }
-    }
-    $glyphSize = [int][Math]::Ceiling(18 * [Math]::Max(96, $script:lastDpi) / 96.0)
-    $previousDot = $stateLabel.Image
-    $stateLabel.Image = [UniOverMenuGlyph]::Dot($dot, $glyphSize)
-    if ($null -ne $previousDot) { $previousDot.Dispose() }
-    foreach ($item in $menu.Items) {
-        if ($item -is [System.Windows.Forms.ToolStripMenuItem]) {
-            $item.BackColor = $background
-            $item.ForeColor = $foreground
-            $previousIcon = $item.Image
-            $item.Image = [UniOverMenuGlyph]::Action([string]$item.Tag, $foreground, $glyphSize)
-            if ($null -ne $previousIcon) { $previousIcon.Dispose() }
-        }
-    }
+    $colors = if ($light -eq 0) { $darkColors } else { $lightColors }
+    $dot = $dotColors[$script:stateCode]
+    $menu.Look.Dot = [System.Drawing.ColorTranslator]::FromHtml($(if ($dot) { $dot } else { $dotColors.connected }))
+    if ([System.Windows.Forms.SystemInformation]::HighContrast) { $colors = $systemColors }
+    foreach ($name in $colors.Keys) { $menu.Look.$name = [System.Drawing.ColorTranslator]::FromHtml($colors[$name]) }
+    $menu.Invalidate()
 }
 
 function Apply-Dpi {
@@ -330,39 +432,41 @@ function Apply-Dpi {
     if ($dpi -eq $script:lastDpi) { return }
     $script:lastDpi = $dpi
     $scale = $dpi / 96.0
-    $heading.Width = [int][Math]::Ceiling(280 * $scale)
-    $heading.Height = [int][Math]::Ceiling(38 * $scale)
-    $caption.Width = [int][Math]::Ceiling(280 * $scale)
-    $caption.Height = [int][Math]::Ceiling(22 * $scale)
-    $stateLabel.Width = [int][Math]::Ceiling(272 * $scale)
-    $stateLabel.Height = [int][Math]::Ceiling(40 * $scale)
+    $menu.SuspendLayout()
+    $menu.Look.Scale = $scale
     foreach ($item in $menu.Items) {
-        if ($item -is [System.Windows.Forms.ToolStripMenuItem]) {
-            $item.Width = [int][Math]::Ceiling(280 * $scale)
-            $item.Height = [int][Math]::Ceiling(44 * $scale)
-        }
+        $box = $boxes[[string]$item.Tag]
+        if ($null -eq $box) { $box = 0, 40 }
+        $item.Margin = New-Object System.Windows.Forms.Padding(0, [int][Math]::Round($box[0] * $scale), 0, 0)
+        $item.Size = New-Object System.Drawing.Size([int][Math]::Round(242 * $scale), [int][Math]::Round($box[1] * $scale))
     }
+    $menu.ResumeLayout($true)
     Apply-Theme
 }
 
+# The panel opens this far from the icon, the taskbar and the screen edges (pixels at 100 percent).
+$menuGap = 8
 function Place-Menu {
     $rect = Get-IconRect
-    if ($null -eq $rect) { return }
+    if ($null -eq $rect) { $menu.Place = $null; return }
     $center = New-Object System.Drawing.Point([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2))
     $work = [System.Windows.Forms.Screen]::FromPoint($center).WorkingArea
-    $size = $menu.GetPreferredSize([System.Drawing.Size]::Empty)
+    $panel = $menu.Panel
+    $gap = [int][Math]::Round($menuGap * $menu.Look.Scale)
     $x = $rect.Left
-    $y = $rect.Top - $size.Height
-    if ($rect.Bottom -le $work.Top + 2) { $y = $rect.Bottom }
-    elseif ($rect.Left -ge $work.Right - 2) { $x = $rect.Left - $size.Width; $y = $rect.Top }
-    elseif ($rect.Right -le $work.Left + 2) { $x = $rect.Right; $y = $rect.Top }
-    $x = [Math]::Max($work.Left, [Math]::Min($x, $work.Right - $size.Width))
-    $y = [Math]::Max($work.Top, [Math]::Min($y, $work.Bottom - $size.Height))
-    $menu.Location = New-Object System.Drawing.Point($x, $y)
+    $y = $rect.Top - $gap - $panel.Height
+    if ($rect.Bottom -le $work.Top + 2) { $y = $rect.Bottom + $gap }
+    elseif ($rect.Left -ge $work.Right - 2) { $x = $rect.Left - $gap - $panel.Width; $y = $rect.Top }
+    elseif ($rect.Right -le $work.Left + 2) { $x = $rect.Right + $gap; $y = $rect.Top }
+    $x = [Math]::Max($work.Left + $gap, [Math]::Min($x, $work.Right - $gap - $panel.Width))
+    $y = [Math]::Max($work.Top + $gap, [Math]::Min($y, $work.Bottom - $gap - $panel.Height))
+    $menu.Place = New-Object System.Drawing.Point(($x - $panel.X), ($y - $panel.Y))
 }
 
-$menu.add_Opening({ $script:menuViewing = $script:viewing })
-$menu.add_Opened({ Place-Menu })
+# The menu gets its place before it shows: it never appears at the pointer and then jumps.
+$menu.add_Opening({ $script:menuViewing = $script:viewing; Place-Menu })
+# An item that appears or leaves while the menu is open keeps it beside the icon.
+$menu.add_SizeChanged({ if ($menu.Visible) { Place-Menu } })
 $icon.add_MouseClick({ param($sender, $eventArgs)
     if ($eventArgs.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
         [Console]::Out.WriteLine('ACTION open')
@@ -481,10 +585,8 @@ $timer.add_Tick({
             $script:stateCode = [string]$view.code
             $stateLabel.Text = [string]$view.status
             $stateLabel.AccessibleName = 'Estado do agente: ' + [string]$view.status
-            $hintLines = @($view.hint | Where-Object { $_ })
-            $hintLabel.Text = $hintLines -join "`r`n"
-            $hintLabel.AccessibleName = $hintLines -join ' '
-            $hintLabel.Available = ($hintLines.Count -gt 0)
+            $detailLabel.Text = [string]$view.detail
+            $detailLabel.Available = [bool]$view.detail
             $script:viewing = [string]$view.viewing
             $script:revision = [string]$view.rev
             # Menu ja aberto quando a visualizacao comecou: o item que surge agora vale para ela.
