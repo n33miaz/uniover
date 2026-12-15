@@ -268,7 +268,15 @@ li p {
   display: inline-flex;
   align-items: center;
   min-height: var(--tap);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-small);
   font-weight: 700;
+  text-underline-offset: 0.2em;
+}
+
+/* O anel do app é o verde de destaque, o mesmo do fundo deste painel no tema claro. */
+.final .ui-btn:focus-visible {
+  outline-color: var(--land-mint);
 }
 
 .proofs a {

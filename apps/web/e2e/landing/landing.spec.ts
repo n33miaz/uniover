@@ -167,6 +167,47 @@ test('movimento reduzido: tudo à vista, nada se mexe sozinho', async ({ page })
   }
 });
 
+for (const width of [360, 390, 820, 1366]) {
+  test(`os links das provas seguem um padrão só em ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page);
+    const links = await page.locator('.proofs a, .links a').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        const text = document.createRange();
+        text.selectNodeContents(node);
+        return {
+          name: node.textContent!.trim(),
+          pattern: [style.fontSize, style.fontWeight, style.textDecorationLine].join(' '),
+          rounded: parseFloat(style.borderTopLeftRadius) > 0,
+          lines: new Set([...text.getClientRects()].map((box) => Math.round(box.top))).size,
+          height: node.getBoundingClientRect().height,
+        };
+      }),
+    );
+    expect(links).toHaveLength(6);
+    for (const link of links) {
+      expect(link.pattern, link.name).toBe('14px 700 underline');
+      expect(link.rounded, link.name).toBe(true);
+      expect(link.lines, link.name).toBe(1);
+      expect(link.height, link.name).toBeGreaterThanOrEqual(43.5);
+    }
+  });
+}
+
+test('o anel de foco dos botões finais é claro sobre o painel escuro', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await open(page);
+  // Uma tecla antes: o foco dado por código só conta como foco de teclado depois dela.
+  await page.keyboard.press('Shift');
+  for (const button of await page.locator('.final .ui-btn').all()) {
+    await button.focus();
+    await expect(button).toHaveCSS('outline-style', 'solid');
+    await expect(button).toHaveCSS('outline-color', 'rgb(152, 196, 163)');
+  }
+});
+
 /** Texto e controles que passam da borda: o `overflow-x: clip` da página esconderia a sobra do `scrollWidth`. */
 async function outside(root: Locator): Promise<string[]> {
   return root.evaluate((node) =>
