@@ -7,8 +7,8 @@
 
 Instalar no Windows pede baixar um `.cmd`, que abre um script oculto e acompanha o andamento numa aba do navegador. São
 três lugares para uma tarefa só, e o processo instalado aparece como PowerShell ou Script Host. O dono escolheu um
-arquivo único, `UniOver-Instalador.exe`, com uma janela que explica, instala, mostra o QR e termina sozinha, e o programa
-instalado com o nome `uniover.exe`. Sem ferramenta paga e sem assinatura paga.
+arquivo único com uma janela que explica, instala, mostra o QR e termina sozinha. O instalador baixado e o programa
+instalado têm o mesmo nome, `uniover.exe`. Sem ferramenta paga e sem assinatura paga.
 
 ## Decisão
 

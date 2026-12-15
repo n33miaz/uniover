@@ -90,11 +90,11 @@ $log.os = "$([Environment]::OSVersion.VersionString) $([System.Windows.Forms.Scr
 try { Invoke-WebRequest $CmdUrl -UseBasicParsing -TimeoutSec 120 | Out-Null } catch { $log.warmup = "$_" }
 $log.policies = (reg query HKLM\SOFTWARE\Policies /s 2>&1 | Out-String)
 
-# A tiny unsigned UniOver-Instalador.exe that does nothing, served over HTTPS under an Internet-zone host name.
+# A tiny unsigned stand-in for the downloaded installer that does nothing, served over HTTPS under an Internet-zone host name.
 $site = Join-Path $work 'site'
 New-Item -ItemType Directory -Force $site | Out-Null
 'class P { static void Main() { } }' | Set-Content (Join-Path $work 'p.cs')
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$site\UniOver-Instalador.exe" (Join-Path $work 'p.cs')
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$site\uniover.exe" (Join-Path $work 'p.cs')
 $hostName = 'downloads.example.com'
 Add-Content "$env:WINDIR\System32\drivers\etc\hosts" "`n127.0.0.1 $hostName"
 & "$env:ProgramFiles\Git\usr\bin\openssl.exe" req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$hostName" `
@@ -102,10 +102,10 @@ Add-Content "$env:WINDIR\System32\drivers\etc\hosts" "`n127.0.0.1 $hostName"
 certutil -f -addstore Root "$work\cert.pem" | Out-Null
 $server = Start-Process python -ArgumentList "$PSScriptRoot\serve.py", $site, "$work\cert.pem", "$work\key.pem" -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds 2
-$exeUrl = "https://$hostName/UniOver-Instalador.exe"
+$exeUrl = "https://$hostName/uniover.exe"
 
 $browsers = @{ edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" }
-$files = @{ cmd = @('conectar-uniover.cmd', $CmdUrl); exe = @('UniOver-Instalador.exe', $exeUrl) }
+$files = @{ cmd = @('conectar-uniover.cmd', $CmdUrl); exe = @('uniover.exe', $exeUrl) }
 foreach ($b in 'edge', 'chrome') {
   foreach ($k in 'cmd', 'exe') {
     $folder = Join-Path $work "dl-$b-$k"

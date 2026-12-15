@@ -1,4 +1,4 @@
-# Builds UniOver-Instalador.exe with the C# compiler that ships with Windows (.NET Framework 4.x): no third-party tool.
+# Builds the downloaded installer, uniover.exe, with the C# compiler that ships with Windows (.NET Framework 4.x): no third-party tool.
 # The program carries install-windows.ps1 and the agent package of this commit (git archive, with the commit id in the
 # zip comment that install-windows.ps1 checks). -Test runs the unit tests; -Smoke runs the built program headless.
 # Somente ASCII; roda no Windows PowerShell 5.1 e no PowerShell 7.
@@ -41,7 +41,7 @@ $info = Join-Path $work 'BuildInfo.cs'
 [assembly: System.Reflection.AssemblyInformationalVersion("$version")]
 namespace UniOver.Installer { static class BuildInfo { public const string Version = "$version"; public const string Commit = "$commit"; public const string Channel = "$channel"; } }
 "@)
-$exe = Join-Path $Output 'UniOver-Instalador.exe'
+$exe = Join-Path $Output 'uniover.exe'
 $icon = Join-Path $repo 'apps\agent\assets\tray\connected.ico'
 $script = Join-Path $repo 'apps\agent\tools\install-windows.ps1'
 Invoke-Checked 'compile' {
@@ -75,5 +75,5 @@ if ($Smoke) {
 }
 
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-[System.IO.File]::WriteAllText("$exe.sha256", "$hash  UniOver-Instalador.exe`n")
-Write-Host ("UniOver-Instalador.exe {0} bytes sha256 {1} commit {2} channel {3}" -f (Get-Item -LiteralPath $exe).Length, $hash, $commit, $channel)
+[System.IO.File]::WriteAllText("$exe.sha256", "$hash  uniover.exe`n")
+Write-Host ("uniover.exe {0} bytes sha256 {1} commit {2} channel {3}" -f (Get-Item -LiteralPath $exe).Length, $hash, $commit, $channel)

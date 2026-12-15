@@ -32,6 +32,7 @@ namespace UniOver.Installer.Tests
                 { "an existing installation is detected in the anchor or the pointer", Installed },
                 { "the program is placed next to the launcher", PlaceNew },
                 { "a running program is moved aside and replaced", PlaceOverRunning },
+                { "the installed program opened by hand is left as it is", PlaceOnItself },
                 { "a failed replacement puts the old program back", PlaceRestoresOldProgram },
                 { "run mode starts the launcher hidden and returns its exit code", RunAgent },
                 { "run mode without a launcher fails", RunAgentMissingLauncher },
@@ -167,7 +168,7 @@ namespace UniOver.Installer.Tests
 
         static void PlaceNew()
         {
-            var source = Path.Combine(Folder("place-src"), "UniOver-Instalador.exe");
+            var source = Path.Combine(Folder("place-src"), "uniover (1).exe");
             File.WriteAllText(source, "new");
             var target = Path.Combine(scratch, "place-new", "uniover.exe");
             Setup.PlaceExecutable(source, target);
@@ -177,7 +178,7 @@ namespace UniOver.Installer.Tests
 
         static void PlaceOverRunning()
         {
-            var source = Path.Combine(Folder("place-src2"), "UniOver-Instalador.exe");
+            var source = Path.Combine(Folder("place-src2"), "uniover.exe");
             File.WriteAllText(source, "new");
             var target = Path.Combine(Folder("place-running"), "uniover.exe");
             File.WriteAllText(target, "old");
@@ -190,9 +191,23 @@ namespace UniOver.Installer.Tests
             Equal("old", File.ReadAllText(target + ".old"), "moved aside");
         }
 
+        static void PlaceOnItself()
+        {
+            var target = Path.Combine(Folder("place-itself"), "uniover.exe");
+            File.WriteAllText(target, "installed");
+            // The installed program opened by hand is both the source and the target, and it is running.
+            using (new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            {
+                Setup.PlaceExecutable(target, target);
+            }
+            Equal("installed", File.ReadAllText(target), "untouched");
+            True(!File.Exists(target + ".old"), "moved aside");
+            True(!File.Exists(target + ".new"), "copied over itself");
+        }
+
         static void PlaceRestoresOldProgram()
         {
-            var source = Path.Combine(Folder("place-src3"), "UniOver-Instalador.exe");
+            var source = Path.Combine(Folder("place-src3"), "uniover.exe");
             File.WriteAllText(source, "new");
             var target = Path.Combine(Folder("place-blocked"), "uniover.exe");
             File.WriteAllText(target, "old");

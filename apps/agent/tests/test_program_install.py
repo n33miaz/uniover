@@ -1,5 +1,5 @@
 # ruff: noqa: E501 - PowerShell scripts as text
-"""Installation made by `UniOver-Instalador.exe`: local package, no browser and `uniover.exe` in the task.
+"""Installation made by the downloaded installer: local package, no browser, installed program in the task.
 
 The functions come from `install-windows.ps1` itself and run in Windows PowerShell 5.1 on temporary
 folders; the Task Scheduler is the fake one of `scheduler_tasks`. Nothing is installed.
@@ -332,6 +332,8 @@ function Get-CimInstance {
     [pscustomobject]@{ ProcessId = 900002; CommandLine = '"C:\a\UniOver\uniover.exe"' }
     [pscustomobject]@{ ProcessId = 900003; CommandLine = 'powershell.exe -File "C:\a\UniOver\launcher.ps1"' }
     [pscustomobject]@{ ProcessId = 900004; CommandLine = '"C:\other\uniover.exe" --run' }
+    [pscustomobject]@{ ProcessId = 900005; CommandLine = '"C:\b\Downloads\uniover.exe"' }
+    [pscustomobject]@{ ProcessId = 900006; CommandLine = '"C:\b\Downloads\uniover (1).exe"' }
 }
 function Stop-ScheduledTask { }
 function Start-Sleep { }

@@ -1,6 +1,6 @@
 name: Windows installer
 
-# Builds UniOver-Instalador.exe (apps/windows-installer, ADR 0039) with the C# compiler that ships with Windows, runs its
+# Builds the downloaded installer, uniover.exe (apps/windows-installer, ADR 0039) with the C# compiler that ships with Windows, runs its
 # unit and smoke tests and reports the file size. Nothing is installed on the runner.
 #
 # - pull_request: build and tests only; the program and the drawn screens stay as artifacts of the run.
@@ -44,17 +44,17 @@ jobs:
       - name: Report the file size
         shell: pwsh
         run: |
-          $file = Get-Item -LiteralPath apps/windows-installer/out/UniOver-Instalador.exe
+          $file = Get-Item -LiteralPath apps/windows-installer/out/uniover.exe
           $hash = (Get-Content -LiteralPath "$($file.FullName).sha256" -Raw).Split(' ')[0]
           $size = '{0:N2} MB ({1} bytes)' -f ($file.Length / 1MB), $file.Length
-          "### UniOver-Instalador.exe`n`n- Size: $size`n- SHA-256: ``$hash``" >> $env:GITHUB_STEP_SUMMARY
-          "::notice title=UniOver-Instalador.exe::$size"
+          "### uniover.exe`n`n- Size: $size`n- SHA-256: ``$hash``" >> $env:GITHUB_STEP_SUMMARY
+          "::notice title=uniover.exe::$size"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-installer
           path: |
-            apps/windows-installer/out/UniOver-Instalador.exe
-            apps/windows-installer/out/UniOver-Instalador.exe.sha256
+            apps/windows-installer/out/uniover.exe
+            apps/windows-installer/out/uniover.exe.sha256
           if-no-files-found: error
           retention-days: 7
           overwrite: true
@@ -90,7 +90,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          exe=UniOver-Instalador.exe
+          exe=uniover.exe
           (cd installer && sha256sum --check --strict "$exe.sha256")
           tag="v$(tr -d '\r\n' < VERSION)"
           # The build is not reproducible byte by byte: a re-run keeps a pair that is already public and consistent.

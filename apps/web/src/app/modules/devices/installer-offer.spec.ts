@@ -9,7 +9,7 @@ import {
 } from './installer-offer';
 
 const EXE_URL =
-  'https://github.com/n33miaz/uniover/releases/latest/download/UniOver-Instalador.exe';
+  'https://github.com/n33miaz/uniover/releases/latest/download/uniover.exe';
 const SHA = 'a'.repeat(64);
 
 describe('readInstallerOffer', () => {
@@ -17,7 +17,7 @@ describe('readInstallerOffer', () => {
     expect(
       readInstallerOffer({
         windows: {
-          file: 'UniOver-Instalador.exe',
+          file: 'uniover.exe',
           url: EXE_URL,
           sha256: SHA,
           checksumUrl: `${EXE_URL}.sha256`,
@@ -25,7 +25,7 @@ describe('readInstallerOffer', () => {
       }),
     ).toEqual({
       kind: 'exe',
-      file: 'UniOver-Instalador.exe',
+      file: 'uniover.exe',
       url: EXE_URL,
       sha256: SHA,
       checksumUrl: `${EXE_URL}.sha256`,
@@ -55,8 +55,8 @@ describe('readInstallerOffer', () => {
       'another host',
       {
         windows: {
-          file: 'UniOver-Instalador.exe',
-          url: 'https://example.com/UniOver-Instalador.exe',
+          file: 'uniover.exe',
+          url: 'https://example.com/uniover.exe',
         },
       },
     ],
@@ -64,8 +64,8 @@ describe('readInstallerOffer', () => {
       'another repository',
       {
         windows: {
-          file: 'UniOver-Instalador.exe',
-          url: 'https://github.com/x/y/releases/latest/download/UniOver-Instalador.exe',
+          file: 'uniover.exe',
+          url: 'https://github.com/x/y/releases/latest/download/uniover.exe',
         },
       },
     ],
@@ -84,7 +84,7 @@ describe('readInstallerOffer', () => {
   it('drops a malformed checksum instead of showing it', () => {
     const offer = readInstallerOffer({
       windows: {
-        file: 'UniOver-Instalador.exe',
+        file: 'uniover.exe',
         url: EXE_URL,
         sha256: 'xyz',
         checksumUrl: 'https://example.com/x',
@@ -111,9 +111,9 @@ describe('InstallerOffers', () => {
     offers.load();
     http
       .expectOne(INSTALLER_OFFER_PATH)
-      .flush({ windows: { file: 'UniOver-Instalador.exe', url: EXE_URL } });
+      .flush({ windows: { file: 'uniover.exe', url: EXE_URL } });
     await Promise.resolve();
-    expect(offers.windows().file).toBe('UniOver-Instalador.exe');
+    expect(offers.windows().file).toBe('uniover.exe');
     http.verify();
   });
 

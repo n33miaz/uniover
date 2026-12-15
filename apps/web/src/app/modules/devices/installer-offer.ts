@@ -28,7 +28,7 @@ export const CMD_OFFER: InstallerOffer = {
 };
 
 const FILES: Readonly<Record<string, InstallerKind>> = {
-  'UniOver-Instalador.exe': 'exe',
+  'uniover.exe': 'exe',
   'conectar-uniover.cmd': 'cmd',
 };
 const RELEASES = 'https://github.com/n33miaz/uniover/releases/';

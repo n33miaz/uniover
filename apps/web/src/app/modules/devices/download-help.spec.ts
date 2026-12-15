@@ -10,7 +10,7 @@ describe('DownloadHelp', () => {
     fixture.componentRef.setInput('kind', kind);
     fixture.componentRef.setInput(
       'file',
-      kind === 'exe' ? 'UniOver-Instalador.exe' : 'conectar-uniover.cmd',
+      kind === 'exe' ? 'uniover.exe' : 'conectar-uniover.cmd',
     );
     fixture.detectChanges();
     return fixture.nativeElement as HTMLElement;
@@ -24,7 +24,7 @@ describe('DownloadHelp', () => {
   it('says the download started and which file to open', () => {
     const el = render('edge');
     expect(el.querySelector('[role="status"]')?.textContent?.trim()).toBe(
-      'Download iniciado. Quando terminar, abra o arquivo UniOver-Instalador.exe.',
+      'Download iniciado. Quando terminar, abra o arquivo uniover.exe.',
     );
   });
 

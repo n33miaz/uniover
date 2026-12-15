@@ -218,7 +218,7 @@ def _task_problem(state: TaskState, anchor: Path, program_works: Callable[[], bo
     uses_powershell = "launcher.ps1" in state.arguments and state.execute.lower().endswith(
         "powershell.exe"
     )
-    # Instalado pelo UniOver-Instalador.exe. Se o programa sumiu ou não roda, o reparo volta ao
+    # Instalado pelo instalador baixado. Se o programa sumiu ou não roda, o reparo volta ao
     # Script Host.
     program = program_path(anchor)
     uses_program = (

@@ -13,7 +13,7 @@ param(
     # Servico do desktop seguro (controle e tela na tela de bloqueio, UAC e Ctrl+Alt+Del; ADR 0036): pede administrador
     # uma vez depois do pareamento. Recusado, a instalacao segue sem ele. So vale no modo automatico (sem -TvHost).
     [ValidateSet('on', 'off')][string]$SecureDesktop = 'on',
-    # Usados pelo UniOver-Instalador.exe: o pacote que ele traz (zip do commit indicado, sem download) e a janela dele no
+    # Usados pelo instalador baixado: o pacote que ele traz (zip do commit indicado, sem download) e a janela dele no
     # lugar da pagina no navegador.
     [string]$Package,
     [string]$Commit,
@@ -81,7 +81,7 @@ $anchor = Join-Path $env:LOCALAPPDATA 'UniOver'
 $pointerFile = Join-Path $anchor 'location.txt'
 $launcher = Join-Path $anchor 'launcher.ps1'
 $launcherVbs = Join-Path $anchor 'launcher.vbs'
-# So existe quando o UniOver-Instalador.exe instalou: ele se copia para ca e a tarefa passa a abri-lo.
+# So existe quando o instalador baixado instalou: ele se copia para ca e a tarefa passa a abri-lo.
 $program = Join-Path $anchor 'uniover.exe'
 $installerUrl = "https://raw.githubusercontent.com/n33miaz/uniover/$Ref/apps/agent/tools/install-windows.ps1"
 $automatic = -not $PSBoundParameters.ContainsKey('TvHost')
@@ -787,7 +787,7 @@ function Register-AgentTask {
     # (o PowerShell direto na tarefa pisca um console). So se o Windows nao tiver o Script Host
     # cai no PowerShell oculto. O padrao do Agendador mata a tarefa depois de 72 h e nao a inicia na bateria: o agente
     # precisa ficar de pe o tempo todo.
-    # Instalado pelo UniOver-Instalador.exe, ela abre o uniover.exe, tambem sem console, que sobe o mesmo lancador.
+    # Instalado pelo instalador baixado, ela abre o programa instalado, tambem sem console, que sobe o mesmo lancador.
     $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
     if (Test-AgentProgram) {
         $action = New-ScheduledTaskAction -Execute $program -Argument '--run'
