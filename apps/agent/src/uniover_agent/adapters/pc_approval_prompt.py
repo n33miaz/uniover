@@ -95,6 +95,22 @@ class _Window:
         self.touched = False
 
 
+def _bounded_close(closer: WindowCloser, title: str, timeout: float) -> bool:
+    """Runs one close attempt in a disposable daemon thread and waits at most `timeout`."""
+    result: list[bool] = []
+
+    def attempt() -> None:
+        try:
+            result.append(bool(closer(title)))
+        except Exception:
+            _log.debug("não consegui fechar a janela de aprovação", exc_info=True)
+
+    worker = threading.Thread(target=attempt, name="uniover-approval-closer", daemon=True)
+    worker.start()
+    worker.join(max(timeout, 0.0))
+    return bool(result and result[0])
+
+
 class WindowsApprovalPrompt:
     """Mostra a janela de verdade, uma por vez. `message_box` e `close_window` são trocáveis: os
     testes nunca abrem janela no desktop do dono."""
@@ -199,12 +215,9 @@ class WindowsApprovalPrompt:
         # Real-time deadline: a slow closer spends the budget too, not only the waits.
         deadline = time.monotonic() + limit
         while thread is not None and thread.is_alive() and time.monotonic() < deadline:
-            try:
-                if closer(window.title):
-                    thread.join(CLOSE_POLL_SECONDS * 10)
-                    continue
-            except Exception:
-                _log.debug("não consegui fechar a janela de aprovação", exc_info=True)
+            if _bounded_close(closer, window.title, deadline - time.monotonic()):
+                thread.join(CLOSE_POLL_SECONDS * 10)
+                continue
             thread.join(CLOSE_POLL_SECONDS)
 
     def _dismiss_in_background(self, window: _Window) -> None:

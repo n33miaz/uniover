@@ -437,7 +437,7 @@ async def test_cancelling_the_question_closes_its_window_too() -> None:
     with pytest.raises(asyncio.CancelledError):
         await asking
 
-    assert release.is_set()
+    assert await asyncio.to_thread(release.wait, 5)  # the close runs in the background
 
 
 async def test_a_window_that_cannot_be_found_does_not_hold_the_exit_forever(
@@ -551,7 +551,7 @@ async def test_a_question_nobody_answers_closes_as_no_answer_and_frees_the_turn(
     answer = await asyncio.wait_for(prompt.ask("iPhone"), 5)
 
     assert answer is None  # sem resposta: nunca vira recusa nem permissão
-    assert release.is_set()
+    assert await asyncio.to_thread(release.wait, 5)  # the close runs in the background
     await prompt.aclose()
 
 

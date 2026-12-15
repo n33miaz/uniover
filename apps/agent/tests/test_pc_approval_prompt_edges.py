@@ -537,3 +537,27 @@ def test_the_real_closer_clicks_no_on_the_window_it_found(
     window, message, button, extra = user32.PostMessageW.call_args.args
     assert (window.value, message, button, extra) == (_HWND, _CLICK_BUTTON, 7, 0)
     assert closer("UniOver (zz)") is False  # the window is gone
+
+
+def test_the_dismiss_returns_within_the_budget_when_the_closer_blocks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pc_approval_prompt, "CLOSE_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(pc_approval_prompt, "CLOSE_WAIT_SECONDS", 0.3)
+    release = threading.Event()
+
+    def blocking_closer(title: str) -> bool:
+        release.wait(_WAIT)
+        return False
+
+    prompt = WindowsApprovalPrompt(lambda t, ti, f: 7, blocking_closer)
+    window = _Window("UniOver (blocking closer)")
+    window.thread = threading.Thread(target=lambda: release.wait(_WAIT), daemon=True)
+    window.thread.start()
+    try:
+        started = time.monotonic()
+        prompt._dismiss(window)
+        assert time.monotonic() - started < 1.5
+    finally:
+        release.set()
+        window.thread.join(_WAIT)
