@@ -47,6 +47,10 @@ export type GuestSummary = Readonly<Schemas['GuestSummary']>;
 export type LoginSession = Readonly<Schemas['SessionSummary']>;
 export type QrLoginStarted = Readonly<Schemas['StartQrLoginResponse']>;
 export type QrLoginPoll = Readonly<Schemas['PollQrLoginResponse']>;
+/** O que a consulta devolve: o estado e, aprovado, a conta que aprovou. Nunca token nem validade. */
+export type QrLoginPollStatus = Readonly<
+  Pick<Schemas['PollQrLoginResponse'], 'status' | 'account'>
+>;
 export type QrLoginInfo = Readonly<Schemas['QrLoginInfoResponse']>;
 /** Desafio de uso único da recuperação; `challenge` nulo quando o token ainda não girou (basta um refresh comum). */
 export type RefreshChallenge = Readonly<Schemas['RefreshChallengeResponse']>;
@@ -84,7 +88,7 @@ export class AuthApi {
     const body: Schemas['LoginRequest'] = {
       email,
       password,
-      ...(factor ? /^\d{6}$/.test(factor) ? { totpCode: factor } : { recoveryCode: factor } : {}),
+      ...(factor ? (/^\d{6}$/.test(factor) ? { totpCode: factor } : { recoveryCode: factor }) : {}),
     };
     return this.openSession('/auth/login', body);
   }
@@ -94,7 +98,9 @@ export class AuthApi {
     return this.send('POST', '/auth/password/recovery', { body });
   }
 
-  passwordRecoveryAvailability(): Promise<Readonly<Schemas['PasswordRecoveryAvailabilityResponse']>> {
+  passwordRecoveryAvailability(): Promise<
+    Readonly<Schemas['PasswordRecoveryAvailabilityResponse']>
+  > {
     return this.send('GET', '/auth/password/recovery/availability');
   }
 
@@ -102,7 +108,7 @@ export class AuthApi {
     const body: Schemas['CompletePasswordRecoveryRequest'] = {
       token,
       newPassword,
-      ...(factor ? /^\d{6}$/.test(factor) ? { totpCode: factor } : { recoveryCode: factor } : {}),
+      ...(factor ? (/^\d{6}$/.test(factor) ? { totpCode: factor } : { recoveryCode: factor }) : {}),
     };
     return this.send('POST', '/auth/password/reset', { body });
   }
@@ -168,7 +174,7 @@ export class AuthApi {
   }
 
   /** Consulta do computador. Aprovado, a resposta traz só a conta que aprovou: nenhuma sessão sai daqui. */
-  qrPoll(secret: string): Promise<QrLoginPoll> {
+  qrPoll(secret: string): Promise<QrLoginPollStatus> {
     const body: Schemas['PollQrLoginRequest'] = { secret };
     return this.send('POST', '/auth/qr/poll', { body });
   }
