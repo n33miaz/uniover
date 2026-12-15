@@ -212,8 +212,17 @@ test.describe('CSS design rules', () => {
       'utf8',
     ).replace(/\s+/g, ' ');
     expect(css).toMatch(
-      /@supports not selector\(:has\(\*\)\) \{ \.add-photo input:focus-visible \{[^}]*opacity: 1;[^}]*outline: /,
+      /@supports not selector\(:has\(\*\)\) \{ \.add-photo input:focus-visible \{[^}]*opacity: 1;[^}]*outline: (?!none\b|0\b)[^;}]+;/,
     );
+    expect(css).toMatch(
+      /@supports not selector\(:has\(\*\)\) \{ \.add-photo input:focus-visible \{[^}]*color: transparent;/,
+    );
+    expect(css).toMatch(
+      /\.add-photo input:focus-visible::file-selector-button \{ visibility: hidden;/,
+    );
+    const fallback = /outline: (?!none\b|0\b)[^;}]+;/;
+    expect(fallback.test('outline: none;')).toBe(false);
+    expect(fallback.test('outline: 0;')).toBe(false);
   });
 
   test('scanner: any-hover is not a hover guard', () => {
