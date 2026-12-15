@@ -254,7 +254,7 @@ def test_a_file_that_vanishes_between_stat_and_read_is_empty_without_a_warning(
     assert caplog.records == []
 
 
-# --- load: defeitos reais (a lista vazia prometida no módulo não vale nestes casos) ---------
+# --- load: entradas que já derrubaram a leitura (OverflowError e RecursionError) -----------
 
 
 def test_a_huge_integer_stamp_is_dropped_without_raising(tmp_path: Path) -> None:
