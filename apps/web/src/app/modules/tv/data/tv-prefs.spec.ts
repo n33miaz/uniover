@@ -70,6 +70,8 @@ describe('TvPrefs', () => {
       vibration: false,
       showNumbers: false,
       showTouchpad: false,
+      showAppNames: false,
+      wholeLogo: false,
       startPage: 'numbers',
       padSpeed: 'fast',
       pillLayout: 'row',
@@ -343,6 +345,22 @@ describe('TvPrefs', () => {
     again.reset();
     expect(again.showNumbers()).toBe(false);
     expect(again.showTouchpad()).toBe(false);
+  });
+
+  it('starts with no app names and the cropped logo, and keeps both once turned on', () => {
+    const prefs = fresh();
+    expect(prefs.showAppNames()).toBe(false);
+    expect(prefs.wholeLogo()).toBe(false);
+    prefs.set({ showAppNames: true });
+    expect(prefs.customized()).toBe(true);
+    prefs.set({ wholeLogo: true });
+    const again = fresh();
+    expect(again.showAppNames()).toBe(true);
+    expect(again.wholeLogo()).toBe(true);
+    again.reset();
+    expect(again.showAppNames()).toBe(false);
+    expect(again.wholeLogo()).toBe(false);
+    expect(again.customized()).toBe(false);
   });
 
   it('switches the vibration choice synchronously with the active account', () => {

@@ -243,6 +243,28 @@ describe('AppIcon', () => {
       expect(host.style.backgroundColor).toBe('');
     });
 
+    it('with `whole`, shows the entire logo with no trim, and goes back to the trimmed one when off', () => {
+      withReader(() => plate());
+      show(makeShortcut(1, { iconDataUri: pngIcon(96, 96) }));
+      loaded();
+      fixture.componentRef.setInput('whole', true);
+      fixture.detectChanges();
+      expect(host.classList.contains('whole')).toBe(true);
+      expect(image()!.style.transform).toBe('');
+      fixture.componentRef.setInput('whole', false);
+      fixture.detectChanges();
+      expect(host.classList.contains('whole')).toBe(false);
+      expect(image()!.style.transform).toBe('scale(1.333) translate(-12.5%, -12.5%)');
+    });
+
+    it('with `whole`, the letter tile and the system app stay as they are', () => {
+      show(makeShortcut(1, { customLabel: 'Sala', iconDataUri: null }));
+      fixture.componentRef.setInput('whole', true);
+      fixture.detectChanges();
+      expect(fallback()).not.toBeNull();
+      expect(host.classList.contains('whole')).toBe(false);
+    });
+
     it('never leaves an empty tile: an image with no ink at all gives way to the initial of the app', () => {
       const reader = vi.fn<IconPixelReader>(() => ({
         data: new Uint8ClampedArray(64 * 64 * 4),

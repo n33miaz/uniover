@@ -45,6 +45,7 @@ export const ICON_PIXEL_READER = new InjectionToken<IconPixelReader>('ICON_PIXEL
   imports: [TvIcon],
   host: {
     '[class.system]': 'systemGlyph() !== null',
+    '[class.whole]': 'showsWhole()',
   },
 })
 export class AppIcon {
@@ -57,6 +58,8 @@ export class AppIcon {
    * ao lado do azulejo, então a inicial basta (e o azulejo fica sem texto).
    */
   readonly showName = input(false);
+  /** O logo inteiro, com folga e sem aparo, em vez de encher o azulejo. Só muda quem mostra a imagem do app. */
+  readonly whole = input(false);
 
   private readonly readPixels = inject(ICON_PIXEL_READER);
 
@@ -88,7 +91,14 @@ export class AppIcon {
     return uri && uri !== this.failed() && this.measuredFit()?.blank !== true ? uri : null;
   });
 
-  protected readonly fit = computed(() => (this.source() ? this.measuredFit() : null));
+  protected readonly showsWhole = computed(
+    () => this.whole() && this.systemGlyph() === null && this.source() !== null,
+  );
+
+  /** O recorte da margem; com o logo inteiro não há recorte. */
+  protected readonly fit = computed(() =>
+    this.source() && !this.whole() ? this.measuredFit() : null,
+  );
 
   /**
    * Marca conhecida sem ícone: a reserva usa uma cor parecida com a da marca (e a tinta que contrasta com ela), nunca

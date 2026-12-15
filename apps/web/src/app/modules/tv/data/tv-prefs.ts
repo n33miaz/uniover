@@ -78,6 +78,10 @@ export interface TvPrefsValue {
    */
   readonly showNumbers: boolean;
   readonly showTouchpad: boolean;
+  /** O nome de cada app embaixo do ícone, na fileira do controle. Como o logo inteiro, é gosto da pessoa neste aparelho. */
+  readonly showAppNames: boolean;
+  /** O logo do app inteiro, com folga em volta, em vez de encher o azulejo e perder as bordas. */
+  readonly wholeLogo: boolean;
   readonly startPage: TvStartPage;
   readonly padSpeed: TvPadSpeed;
   /** Ausente nas escolhas guardadas antes de existir: lê-se como `sides`, a disposição que sempre foi. */
@@ -92,10 +96,16 @@ export interface TvPrefsValue {
 }
 
 /** As escolhas que ficam com a pessoa e o aparelho, fora do documento comum da disposição. */
-export const TV_PERSONAL_KEYS = ['vibration', 'showNumbers', 'showTouchpad'] as const;
+export const TV_PERSONAL_KEYS = [
+  'vibration',
+  'showNumbers',
+  'showTouchpad',
+  'showAppNames',
+  'wholeLogo',
+] as const;
 type TvPersonalKey = (typeof TV_PERSONAL_KEYS)[number];
 
-/** Documento comum; a vibração e as páginas do palco continuam vinculadas à pessoa e ao aparelho. */
+/** Documento comum; a vibração, as páginas do palco e o jeito dos ícones dos apps continuam vinculadas à pessoa e ao aparelho. */
 export type TvLayoutValue = Omit<TvPrefsValue, TvPersonalKey>;
 
 export function tvLayoutCacheKey(tvId: string): string {
@@ -132,6 +142,8 @@ export const TV_PREFS_DEFAULTS: TvPrefsValue = {
   vibration: true,
   showNumbers: false,
   showTouchpad: false,
+  showAppNames: false,
+  wholeLogo: false,
   // A última vista na aba é o que o controle sempre fez; quem quer outra página fixa escolhe.
   startPage: 'last',
   padSpeed: 'normal',
@@ -184,6 +196,8 @@ function parsePrefs(raw: unknown): TvPrefsValue {
     vibration: flag(stored['vibration'], defaults.vibration),
     showNumbers: flag(stored['showNumbers'], defaults.showNumbers),
     showTouchpad: flag(stored['showTouchpad'], defaults.showTouchpad),
+    showAppNames: flag(stored['showAppNames'], defaults.showAppNames),
+    wholeLogo: flag(stored['wholeLogo'], defaults.wholeLogo),
     startPage: oneOf(stored['startPage'], TV_START_PAGES, defaults.startPage),
     padSpeed: oneOf(stored['padSpeed'], TV_PAD_SPEEDS, defaults.padSpeed),
     pillLayout: oneOf(stored['pillLayout'], TV_PILL_LAYOUTS, defaults.pillLayout),
@@ -313,6 +327,8 @@ export class TvPrefs {
   readonly vibration = computed(() => this.value().vibration);
   readonly showNumbers = computed(() => this.value().showNumbers);
   readonly showTouchpad = computed(() => this.value().showTouchpad);
+  readonly showAppNames = computed(() => this.value().showAppNames);
+  readonly wholeLogo = computed(() => this.value().wholeLogo);
   readonly startPage = computed(() => this.value().startPage);
   readonly padSpeed = computed(() => this.value().padSpeed);
   readonly pillLayout = computed(() => this.value().pillLayout);
@@ -640,6 +656,8 @@ function sameAsDefaults(value: TvPrefsValue): boolean {
     value.vibration === defaults.vibration &&
     value.showNumbers === defaults.showNumbers &&
     value.showTouchpad === defaults.showTouchpad &&
+    value.showAppNames === defaults.showAppNames &&
+    value.wholeLogo === defaults.wholeLogo &&
     value.startPage === defaults.startPage &&
     value.padSpeed === defaults.padSpeed &&
     value.pillLayout === defaults.pillLayout &&
