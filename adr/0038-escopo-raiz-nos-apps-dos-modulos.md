@@ -1,4 +1,4 @@
-# 0037. Escopo `/` nos apps instalados dos módulos
+# 0038. Escopo `/` nos apps instalados dos módulos
 
 - **Status:** Proposto
 - **Data:** 14/12/2026

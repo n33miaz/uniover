@@ -139,7 +139,7 @@ test.describe('head por módulo no cliente', () => {
       const manifest = JSON.parse(
         readFileSync(join(publicDir, slug, 'manifest.webmanifest'), 'utf8'),
       ) as { scope: string; start_url: string };
-      // O app instalado do módulo cobre a origem toda: Ajustes, Início e entrada não saem dele (ADR 0037).
+      // O app instalado do módulo cobre a origem toda: Ajustes, Início e entrada não saem dele (ADR 0038).
       expect(manifest.scope).toBe('/');
       const inScope = () => new URL(page.url()).pathname.startsWith(`/${slug}/`);
 
