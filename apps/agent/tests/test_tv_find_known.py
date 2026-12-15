@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from uniover_agent.adapters import known_tvs
 from uniover_agent.adapters.known_tvs import current_tv, load_known_tvs, remember_tvs
 from uniover_agent.adapters.tv_discovery import DiscoveredTv
 from uniover_agent.composition import tv as tv_module
@@ -42,8 +43,8 @@ def finder(*tvs: DiscoveredTv) -> Any:
     return find
 
 
-def seed(path: Path) -> None:
-    path.write_text(ROKU_TOML, encoding="utf-8")
+def seed(path: Path, text: str = ROKU_TOML) -> None:
+    path.write_text(text, encoding="utf-8")
 
 
 def saved(path: Path) -> dict[str, Any]:
@@ -126,3 +127,33 @@ def test_an_agent_toml_that_is_not_utf8_counts_as_unreadable(tmp_path: Path) -> 
     config = tmp_path / "agent.toml"
     config.write_bytes(b'tv_kind = "\xff"\n')
     assert current_tv(config) == {}
+
+
+def test_a_failed_write_leaves_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: object) -> None:
+        raise PermissionError("tvs.json is locked")
+
+    monkeypatch.setattr(known_tvs.os, "replace", refuse)
+    with pytest.raises(PermissionError):
+        remember_tvs(tmp_path / "agent.toml", {"tv_kind": "roku", "tv_id_hint": "X1"})
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_mac_written_with_hyphens_is_the_same_tv(tmp_path: Path) -> None:
+    config = tmp_path / "agent.toml"
+    remember_tvs(config, {"tv_kind": "samsung", "tv_host": "h", "tv_mac": "AA-BB-CC-DD-EE-FF"})
+    remember_tvs(config, {"tv_kind": "samsung", "tv_host": "h2", "tv_mac": "aa:bb:cc:dd:ee:ff"})
+    assert [item["tv_host"] for item in load_known_tvs(config)] == ["h2"]
+
+
+async def test_a_known_tv_saved_with_a_hyphen_mac_is_found_again(isolated_env: Path) -> None:
+    seed(
+        isolated_env,
+        'api_url = "https://a.test"\ntv_kind = "samsung"\ntv_host = "192.168.0.12"\n'
+        'tv_mac = "74-6D-FA-5D-52-08"\n',
+    )
+    moved = DiscoveredTv("192.168.0.55", RAPHAEL.kind, RAPHAEL.ids, RAPHAEL.name)
+    assert await tv_find(find=finder(NEIGHBOUR, moved), interactive=False) == EXIT_OK
+    assert saved(isolated_env)["tv_host"] == "192.168.0.55"
