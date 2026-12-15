@@ -18,6 +18,9 @@
   grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap);
   align-items: center;
   min-height: var(--tap);
+  /* A barra vai de borda a borda (sai da folga da página) e tem a sua: os dois desenhos ficam a 18 px das bordas. */
+  margin-inline: calc(var(--space-4) * -1);
+  padding-inline: var(--home-bar-inset, 8px);
 }
 
 .brand {
@@ -38,7 +41,7 @@
 /* O ponto encosta na borda do conteúdo (mesma margem da engrenagem do outro lado); a coluna segue com 44 px. */
 .agent-slot {
   display: grid;
-  place-items: center end;
+  place-items: center;
   width: var(--tap);
   height: var(--tap);
 }
@@ -48,9 +51,9 @@
   place-items: center;
   width: var(--tap);
   height: var(--tap);
-  /* O alvo de toque tem 44 px, mas o desenho (24 px, o `BRAND_HEADER_ICON_SIZE` que `app-brand-gear` dá à engrenagem,
-     igual ao ícone do UniOver do outro lado) encosta na borda do conteúdo, alinhado aos cartões abaixo. */
-  margin-inline-start: calc((24px - var(--tap)) / 2);
+  /* O desenho da engrenagem não enche a caixa de 24 px como o ícone do outro lado: recua a diferença, para os dois ficarem
+     à mesma distância das bordas. */
+  translate: var(--home-gear-shift, -1.25px) 0;
   border-radius: 50%;
   /* Mesma cor da marca dos ícones pintados da Início (a variante de tinta do verde, que passa de 3:1 no claro e no escuro). */
   color: var(--a-accent-ink);
