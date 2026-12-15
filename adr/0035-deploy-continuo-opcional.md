@@ -168,7 +168,7 @@ Em 15/12, no modo contínuo, um deploy sem fila levou 3,8 min do push ao fim (ex
 | Execução | Total | Onde foi o tempo |
 | --- | --- | --- |
 | 49665586121 | 21,3 min | 10,8 min no `migrate` à espera do `ci-ok` da execução de push; 6,2 min à espera de runner |
-| 49666242599 | 24,3 min | 17,7 min na fila, atrás da execução acima; 3,2 min à espera de runner |
+| 49666242599 | 24,3 min | 17,7 min na fila, atrás da execução acima; 3,3 min à espera de runner |
 | 49668600792 | 31,9 min | 11,1 min na fila; 13,8 min à espera de runner; 2,9 min nos bundles de migration |
 
 Uma espera pelo CI segura também os deploys de trás, porque a fila da produção é única. O `dast` ocupou essa fila por
