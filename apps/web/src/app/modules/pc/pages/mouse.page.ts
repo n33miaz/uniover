@@ -48,8 +48,8 @@ interface Ring {
 }
 
 /**
- * A tela principal do controle do PC: a superfície do touchpad enche tudo o que sobra, e embaixo fica a barra de ações
- * (teclado, Enter, apagar, Esc, Tab, o painel de teclas e os atalhos), sempre à vista. Um dedo move o ponteiro, um toque
+ * A tela principal do controle do PC: a superfície do touchpad enche tudo o que sobra. A barra de ações (Enter, apagar,
+ * Esc, Tab, o painel de teclas e os atalhos) só existe com o teclado do celular aberto, colada nele. Um dedo move o ponteiro, um toque
  * clica, um dedo parado por um instante segura o botão esquerdo (o arrasto termina quando o dedo sai), dois dedos rolam e
  * um toque de dois dedos clica com o botão direito. Os botões Esquerdo, Arrastar e Direito só aparecem se a pessoa os ligar
  * nos ajustes. Enquanto a tela está aberta o aparelho não apaga a tela (onde o navegador permite).
@@ -163,7 +163,7 @@ interface Ring {
     <p id="pad-help" class="sr-only" i18n="@@pc.pad.help">
       Touchpad: deslize um dedo para mover o ponteiro do PC, toque para clicar, mantenha o dedo
       parado para arrastar, deslize dois dedos para rolar e toque com dois dedos para o botão
-      direito. As teclas rápidas ficam na barra abaixo.
+      direito. Enter, Esc, Tab e as outras teclas aparecem com o teclado aberto.
     </p>
 
     @if (prefs.clickButtons()) {
@@ -250,22 +250,25 @@ interface Ring {
       (failed)="fail($event)"
     />
 
-    <app-pc-action-bar
-      (pointerdown)="holdKeyboard()"
-      (click)="keepKeyboard()"
-      [disabled]="!store.canSend()"
-      [typing]="typing()"
-      [panelOpen]="panelOpen()"
-      [panelDisabled]="switcher.active()"
-      [shortcutsOpen]="shortcutsOpen()"
-      [busy]="repeatBusy()"
-      [batched]="store.supportsKeyV2()"
-      (key)="sendKey($event)"
-      (keyRepeat)="sendKeyRepeat($event.key, $event.count)"
-      (keyboard)="openKeyboard()"
-      (panel)="togglePanel()"
-      (shortcuts)="openSheet('shortcuts')"
-    />
+    @if (typing()) {
+      <!-- Only with the phone keyboard open: at rest the keys of the PC are the ones the module shell draws below. -->
+      <app-pc-action-bar
+        (pointerdown)="holdKeyboard()"
+        (click)="keepKeyboard()"
+        [disabled]="!store.canSend()"
+        [typing]="typing()"
+        [panelOpen]="panelOpen()"
+        [panelDisabled]="switcher.active()"
+        [shortcutsOpen]="shortcutsOpen()"
+        [busy]="repeatBusy()"
+        [batched]="store.supportsKeyV2()"
+        (key)="sendKey($event)"
+        (keyRepeat)="sendKeyRepeat($event.key, $event.count)"
+        (keyboard)="openKeyboard()"
+        (panel)="togglePanel()"
+        (shortcuts)="openSheet('shortcuts')"
+      />
+    }
 
     @if (shortcutsOpen()) {
       <app-pc-shortcut-sheet (closed)="shortcutsOpen.set(false)" />
@@ -398,6 +401,10 @@ export class MousePage {
     // A barra do "Trocar janela" ocuparia o lugar do painel: ele fecha quando o Alt é segurado.
     effect(() => {
       if (this.switcher.active()) this.panelOpen.set(false);
+    });
+    // O painel de teclas abre pela barra de ações: sem ela, ninguém teria como fechá-lo.
+    effect(() => {
+      if (!this.typing()) this.panelOpen.set(false);
     });
     effect(() => {
       if (this.prefs.keepAwake()) this.wakeLock.start();

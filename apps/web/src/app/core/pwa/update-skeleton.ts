@@ -165,6 +165,47 @@ export const PAGE_READY_TIMEOUT_MS = 8_000;
               </div>
             </div>
           }
+          @case ('pc') {
+            <div class="bs-variant bs-pc bs-draw" aria-hidden="true">
+              <div class="bs-tv-head">
+                <span class="bs-tv-lead">
+                  <span class="bone ui-skeleton bs-circle"></span>
+                  <span class="bone ui-skeleton bs-circle"></span>
+                </span>
+                <span class="bone ui-skeleton bs-tv-title"></span>
+                <span class="bs-tv-actions">
+                  <span class="bs-tv-state"
+                    ><span class="bone ui-skeleton bs-state-dot"></span
+                  ></span>
+                  <span class="bone ui-skeleton bs-circle"></span>
+                </span>
+              </div>
+              <span class="bone ui-skeleton bs-pc-switch"></span>
+              <span class="bone ui-skeleton bs-pc-pad"></span>
+              <div class="bs-pc-keys">
+                <span class="bs-pc-key">
+                  <span class="bone ui-skeleton bs-pc-round"></span>
+                  <span class="bone ui-skeleton bs-pc-word" i18n="@@pc.keys.keyboard">Teclado</span>
+                </span>
+                <span class="bs-pc-key">
+                  <span class="bone ui-skeleton bs-pc-round"></span>
+                  <span class="bone ui-skeleton bs-pc-word" i18n="@@pc.keys.shortcuts"
+                    >Atalhos</span
+                  >
+                </span>
+                <span class="bs-pc-key">
+                  <span class="bone ui-skeleton bs-pc-round"></span>
+                  <span class="bone ui-skeleton bs-pc-word" i18n="@@pc.keys.media">Mídia</span>
+                </span>
+                <span class="bs-pc-key">
+                  <span class="bone ui-skeleton bs-pc-round"></span>
+                  <span class="bone ui-skeleton bs-pc-word" i18n="@@pc.keys.clipboard"
+                    >Transferência</span
+                  >
+                </span>
+              </div>
+            </div>
+          }
           @case ('training') {
             <div class="bs-variant bs-training bs-draw" aria-hidden="true">
               <div class="bs-topbar">
@@ -805,12 +846,7 @@ export class UpdateSkeleton {
   protected readonly drawing = computed(() => {
     const variant = this.variant();
     if (variant.startsWith('training-')) return 'training';
-    if (
-      variant.startsWith('settings-') ||
-      variant === 'pc' ||
-      variant === 'shopping' ||
-      variant === 'videos'
-    ) {
+    if (variant.startsWith('settings-') || variant === 'shopping' || variant === 'videos') {
       return 'detail';
     }
     if (variant.startsWith('auth-') || variant === 'devices-connect') return 'plain';

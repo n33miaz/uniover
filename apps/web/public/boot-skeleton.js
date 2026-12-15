@@ -49,6 +49,13 @@
   else if (p === '/boas-vindas') v = 'auth-welcome';
   else if (p === '/conectar') v = 'devices-connect';
   document.documentElement.setAttribute('data-boot', v);
+  // O PC da última visita não mostrava a tela: o desenho sai sem a troca Mouse | Tela (ver `pc-look.ts`).
+  try {
+    if (v === 'pc' && localStorage.getItem('uniover.pc.switch') === '0')
+      document.documentElement.setAttribute('data-pc-switch', 'off');
+  } catch {
+    // Sem armazenamento: o desenho comum.
+  }
   // O esqueleto não sai da tela quando algo trava: sem o app ou sem a folha de estilos, ele fica e oferece "Tentar de Novo".
   var giveUp = function () {
     var el = document.getElementById('boot-skeleton');

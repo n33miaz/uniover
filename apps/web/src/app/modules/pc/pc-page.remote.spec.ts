@@ -2,6 +2,7 @@ import { Component, signal, type Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
+import { PcAvailability, parsePcStatus } from '../../core/modules/pc-availability';
 import { PcStore } from './data/pc-store';
 import { PcScreenAccess } from './data/screen-access';
 import { AccountScope } from '../../core/session/account-scope';
@@ -98,11 +99,54 @@ describe('PcPage remote', () => {
     const icons = [...head.querySelectorAll('app-tv-icon')].map((icon) =>
       icon.getAttribute('name'),
     );
-    expect(icons).toEqual(['arrow-back', 'more', 'power']);
+    expect(icons).toEqual(['arrow-back', 'more', 'down', 'power']);
     expect(head.querySelector('app-pc-icon')).toBeNull();
     expect(head.querySelector('.status app-status-dot')).not.toBeNull();
     expect(head.querySelector('h1 .title-text')!.textContent!.trim()).toBe('PC');
     expect(head.querySelector('.name')!.getAttribute('data-size')).toBe('short');
+  });
+
+  describe('the name of the PC in the header', () => {
+    const answer = (body: object) => ({
+      provide: PcAvailability,
+      useValue: {
+        status: signal(
+          parsePcStatus({ available: true, online: true, apps: [], capabilities: [], ...body }),
+        ),
+        capabilities: signal([]),
+      },
+    });
+    const title = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('h1 button.title')!;
+
+    it.each([
+      ['Sala', 'short'],
+      ['Notebook', 'medium'],
+      ['Computador do escritório', 'long'],
+    ])('shows "%s" with the arrow, sized as the TV does', async (name, size) => {
+      const { root } = await open('/pc', [answer({ name })]);
+      expect(title(root).textContent!.trim()).toBe(name);
+      expect(title(root).querySelector('.chevron')!.getAttribute('name')).toBe('down');
+      expect(root.querySelector('.name')!.getAttribute('data-size')).toBe(size);
+    });
+
+    it('falls back to "PC" when the API sends no name', async () => {
+      const { root } = await open('/pc', [answer({ name: '  ' })]);
+      expect(title(root).textContent!.trim()).toBe('PC');
+    });
+
+    it('opens the list of PCs, with the one in use marked', async () => {
+      const pcs = [
+        { name: 'Notebook', online: true, current: true },
+        { name: 'Sala', online: false, current: false },
+      ];
+      const { root, fixture } = await open('/pc', [answer({ name: 'Notebook', pcs })]);
+      title(root).click();
+      fixture.detectChanges();
+      const rows = [...root.querySelectorAll('app-pc-list-sheet li')];
+      expect(rows.map((row) => row.querySelector('b')!.textContent)).toEqual(['Notebook', 'Sala']);
+      expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual(['true', null]);
+      expect(root.querySelector('app-pc-list-sheet')!.textContent).toContain('Conectar Outro PC');
+    });
   });
 
   it('leaves the gestures entry out of the bar and the menu when the guide is switched off', async () => {

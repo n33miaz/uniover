@@ -8,7 +8,8 @@
  * altura; as outras abas têm no mínimo essa e crescem com o conteúdo.
  */
 .pc {
-  --pc-bar: var(--key);
+  /* The bottom keys of the mouse screen: a floating notice sits above them. */
+  --pc-bar: 82px;
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -112,24 +113,6 @@
   }
 }
 
-.loading {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.pad-skeleton {
-  display: block;
-  flex: 1;
-  min-height: 120px;
-  border-radius: 24px;
-}
-.row-skeleton {
-  display: block;
-  height: var(--pc-bar);
-  border-radius: var(--radius);
-}
-
 .empty {
   display: flex;
   flex: 1;
@@ -218,6 +201,32 @@ app-slow-command-notice {
    screens pull up, so its header sits where the TV header sits. */
 .pc.fill > .head {
   padding-top: var(--space-2);
+}
+/* On wide screens the header keeps the width of the TV's, in the middle. */
+.head {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 36rem;
+  margin-inline: auto;
+}
+@media (min-aspect-ratio: 6/5) {
+  .head {
+    max-width: 60rem;
+  }
+}
+/* Still shape in the place of the name, only while nothing is known about it. */
+.title.waiting .label {
+  min-width: 3.5rem;
+  border-radius: var(--radius-xs);
+  background: var(--a-elev);
+  color: transparent;
+}
+.title.waiting .chevron {
+  visibility: hidden;
+}
+/* The outlet only marks the place of the page: as an item it would open a second gap above the pad. */
+router-outlet {
+  display: none;
 }
 /* The state dot in the 44 px box of the TV's state button, with the same nudge towards power (a status, not a button). */
 .head .status[data-phase] {
@@ -313,6 +322,10 @@ app-slow-command-notice {
 }
 .bottom {
   margin-top: auto;
+}
+/* Mouse: the keys bring their own space, so the pad is as far from them as from the switch. */
+.bottom.near {
+  margin-top: calc(var(--space-2) * -1);
 }
 /* While the phone keyboard types on the PC the action bar sits on the keyboard: the bottom keys step aside. */
 :host(:has(app-pc-mouse-page[data-typing])) .bottom {

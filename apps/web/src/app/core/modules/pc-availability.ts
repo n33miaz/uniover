@@ -40,6 +40,30 @@ export interface PcStatus {
    * quem está no PC cancelou no aviso). Só vem por alguns minutos, só se for da contagem mais recente, e uma contagem nova a apaga.
    */
   readonly power?: PcPowerOutcome;
+  /** O nome do PC em uso: o que a pessoa deu ou, sem ele, o do computador. Uma API anterior não o manda. */
+  readonly name?: string;
+  /** Os PCs da pessoa com o controle ligado (o seletor do cabeçalho). */
+  readonly pcs?: readonly PcSummary[];
+}
+
+/** Um PC da pessoa: o nome, se está conectado agora e se é o que o controle usa. */
+export interface PcSummary {
+  readonly name: string;
+  readonly online: boolean;
+  readonly current: boolean;
+}
+
+function parseName(raw: unknown): string | null {
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
+function parsePcs(raw: unknown): readonly PcSummary[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item: unknown): PcSummary[] => {
+    const pc = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const name = parseName(pc['name']);
+    return name ? [{ name, online: pc['online'] === true, current: pc['current'] === true }] : [];
+  });
 }
 
 /** O desfecho de uma contagem que não terminou no pedido; `countdownId` diz de qual contagem, `at` quando aconteceu. */
@@ -93,6 +117,8 @@ export function parsePcStatus(dto: unknown): PcStatus | null {
   const system = body['system'];
   const mouse = parseMouse(body['mouse']);
   const power = parsePower(body['power']);
+  const name = parseName(body['name']);
+  const pcs = parsePcs(body['pcs']);
   return {
     available: body['available'],
     online: body['online'],
@@ -110,6 +136,8 @@ export function parsePcStatus(dto: unknown): PcStatus | null {
     ...(system === 'windows' || system === 'macos' || system === 'linux' ? { system } : {}),
     ...(mouse ? { mouse } : {}),
     ...(power ? { power } : {}),
+    ...(name ? { name } : {}),
+    ...(pcs.length > 0 ? { pcs } : {}),
   };
 }
 

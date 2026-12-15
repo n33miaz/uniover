@@ -68,7 +68,7 @@
 html:not([data-boot]) .bs-boot .bs-home,
 html[data-boot='home'] .bs-boot .bs-home,
 html[data-boot='tv'] .bs-boot .bs-tv,
-html[data-boot='pc'] .bs-boot .bs-detail,
+html[data-boot='pc'] .bs-boot .bs-pc,
 html[data-boot='videos'] .bs-boot .bs-detail,
 html[data-boot='shopping'] .bs-boot .bs-detail,
 html[data-boot^='training-'] .bs-boot .bs-training,
@@ -116,33 +116,6 @@ html[data-boot='shopping'] .bs-settings-data-content .bs-icon,
   display: none;
 }
 
-/* O controle do PC reserva o estado, a área grande do touchpad e a faixa dos botões. */
-html[data-boot='pc'] .bs-detail-cards,
-.bs-root[data-boot-variant='pc'] .bs-detail-cards {
-  display: none;
-}
-html[data-boot='pc'] .bs-route-content,
-.bs-root[data-boot-variant='pc'] .bs-route-content {
-  display: flex;
-  --route-art-height: min(52dvh, 480px);
-}
-html[data-boot='pc'] .bs-route-hero,
-.bs-root[data-boot-variant='pc'] .bs-route-hero,
-html[data-boot='pc'] .bs-route-strip,
-.bs-root[data-boot-variant='pc'] .bs-route-strip {
-  display: flex;
-}
-html[data-boot='pc'] .bs-route-hero > :not(.bs-route-art),
-.bs-root[data-boot-variant='pc'] .bs-route-hero > :not(.bs-route-art),
-html[data-boot='pc'] .bs-route-list,
-.bs-root[data-boot-variant='pc'] .bs-route-list {
-  display: none;
-}
-html[data-boot='pc'] .bs-route-art,
-.bs-root[data-boot-variant='pc'] .bs-route-art {
-  width: 100%;
-  border-radius: 24px;
-}
 .bs-chart {
   min-height: 180px;
 }
@@ -1379,20 +1352,96 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
  * A TV abre parada: as formas não brilham e só o ponto de estado gira (o mesmo arco do "conectando" do controle), na
  * abertura e na atualização. Com movimento reduzido o ponto também fica parado.
  */
-.bs-tv .ui-skeleton {
+.bs-tv .ui-skeleton,
+.bs-pc .ui-skeleton {
   background: var(--skeleton-base, var(--a-elev));
   animation: none;
 }
-.bs-tv .bs-tv-state .bs-state-dot {
+.bs-tv .bs-tv-state .bs-state-dot,
+.bs-pc .bs-tv-state .bs-state-dot {
   box-sizing: border-box;
   border: 2px solid var(--a-line);
   border-top-color: var(--a-ok);
   background: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .bs-tv .bs-tv-state .bs-state-dot {
+  .bs-tv .bs-tv-state .bs-state-dot,
+  .bs-pc .bs-tv-state .bs-state-dot {
     animation: ui-spin 0.9s linear infinite;
   }
+}
+/* O controle do PC: o cabeçalho da TV, a troca Mouse | Tela, a superfície e as quatro teclas, nas medidas da tela pronta. */
+.bs-pc {
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  box-sizing: border-box;
+  padding: var(--module-top) var(--module-right) calc(var(--gutter) + var(--safe-bottom) - 8px)
+    var(--module-left);
+}
+.bs-pc > .bs-tv-head {
+  width: 100%;
+  max-width: 36rem;
+  margin-inline: auto;
+}
+@media (min-aspect-ratio: 6/5) {
+  .bs-pc > .bs-tv-head {
+    max-width: 60rem;
+  }
+}
+.bs-pc-switch {
+  flex: none;
+  align-self: center;
+  width: min(100%, 22rem);
+  height: calc(var(--tap) + 10px);
+  border-radius: var(--radius-pill);
+}
+/* Neste aparelho o PC da última visita não mostra a tela: sem a troca (gravado pela tela, lido pelo boot-skeleton.js). */
+html[data-pc-switch='off'] .bs-pc-switch {
+  display: none;
+}
+.bs-pc-pad {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 120px;
+  border-radius: 24px;
+}
+/* O botão de ajustes, no canto da superfície. */
+.bs-pc-pad::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--space-1) + 2px);
+  right: calc(var(--space-1) + 2px);
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--a-surface) 60%, transparent);
+}
+.bs-pc-keys {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: var(--space-4);
+  padding-bottom: var(--space-1);
+}
+.bs-pc-key {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  min-width: 64px;
+  font-size: var(--fs-small);
+  font-weight: 650;
+}
+.bs-pc-round {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+}
+/* A palavra de verdade, invisível: cada forma nasce com a largura da tecla. */
+.bs-pc-word {
+  min-height: 0;
+  color: transparent;
 }
 /* Fileira de atalhos: quatro azulejos quadrados, centralizados, na altura da fileira real. */
 .bs-tv-shortcuts {
