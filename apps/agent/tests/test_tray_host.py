@@ -316,7 +316,7 @@ def test_the_tray_does_not_renew_from_an_expired_applied_tick(
     acknowledged: list[str] = []
     monkeypatch.setattr(tray_host, "acknowledge_viewing", acknowledged.append)
 
-    tray_host._confirm_applied((_VIEW_ID, 10_000), _VIEW_ID, cast(TrayBeat, indicator))
+    tray_host._confirm_applied((_VIEW_ID, 1, 10_000), (_VIEW_ID, 1), cast(TrayBeat, indicator))
 
     assert indicator.calls == []
     assert acknowledged == []
@@ -330,7 +330,7 @@ def test_the_tray_does_not_renew_for_an_invalid_applied_state(
     acknowledged: list[str] = []
     monkeypatch.setattr(tray_host, "acknowledge_viewing", acknowledged.append)
 
-    tray_host._confirm_applied(("not-hex", 1), _VIEW_ID, cast(TrayBeat, indicator))
+    tray_host._confirm_applied(("not-hex", 1, 1), (_VIEW_ID, 1), cast(TrayBeat, indicator))
 
     assert indicator.calls == []
     assert acknowledged == []
