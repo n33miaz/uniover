@@ -296,19 +296,16 @@ export class TvPrefs {
   /** O apelido aparado; vazio quando não há. */
   readonly name = computed(() => this.value().name.trim());
   /**
-   * O que o cabeçalho mostra: o apelido da própria TV (o que se troca ao renomear), senão o apelido que o antigo campo
-   * da folha guardou neste aparelho, senão o nome curto da TV (`tvTitle`: a marca) e, por último, o nome padrão. O
-   * apelido da TV vem antes porque a folha não tem mais o campo: um apelido antigo na frente não sairia nunca do topo.
+   * O que o cabeçalho mostra, na mesma regra da linha da TV no seletor: o apelido digitado no seletor de TV (`name`, o
+   * que muda ao renomear ali; apagá-lo volta ao resto), senão o nome curto da TV (`tvTitle`: o apelido da TV, senão a
+   * marca) e, por último, o nome padrão.
    */
-  readonly title = computed(() => {
-    const tv = this.selection.selected();
-    return (
-      tv?.nickname?.trim() ||
+  readonly title = computed(
+    () =>
       this.name() ||
-      tvTitle(tv, this.selection.tvs() ?? []) ||
-      this.defaultName
-    );
-  });
+      tvTitle(this.selection.selected(), this.selection.tvs() ?? []) ||
+      this.defaultName,
+  );
   readonly buttonSize = computed(() => this.value().buttonSize);
   readonly keyScale = computed(() => KEY_SCALE[this.buttonSize()]);
   readonly showMedia = computed(() => this.value().showMedia);

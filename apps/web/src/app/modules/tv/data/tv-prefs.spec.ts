@@ -499,14 +499,16 @@ describe('TvPrefs per TV', () => {
     expect(localStorage.getItem(tvPrefsStorageKey(account))).toBe(old);
   });
 
-  it('keeps a nickname saved by the old sheet field, until the TV gets a nickname of its own', () => {
-    const old = JSON.stringify({ name: 'Sala' });
-    const { prefs, selection } = setup(() => localStorage.setItem(tvPrefsStorageKey(account), old));
-    selection.setTvs([{ ...tv('casa', true), nickname: null, standardName: 'TV' }]);
+  it('shows the name typed in the TV switcher on top, even when the TV has a nickname', () => {
+    const { prefs, selection } = setup();
+    selection.setTvs([{ ...tv('casa', true), nickname: 'Sala', standardName: 'TV' }]);
     expect(prefs.title()).toBe('Sala');
-    // Renomear agora é pela TV: o apelido novo vale no topo, mesmo sem campo na folha para apagar o antigo.
-    selection.setTvs([{ ...tv('casa', true), nickname: 'Quarto', standardName: 'TV' }]);
+    // O campo do seletor de TV grava `name`: renomear ali muda o topo.
+    prefs.set({ name: 'Quarto' });
     expect(prefs.title()).toBe('Quarto');
+    // Apagar o campo volta ao apelido da TV.
+    prefs.set({ name: '' });
+    expect(prefs.title()).toBe('Sala');
   });
 
   it('gives every other TV its own choices, and the suggestions removed there stay there', () => {
