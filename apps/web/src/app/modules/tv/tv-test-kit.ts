@@ -108,6 +108,8 @@ export function createFakeTvStore() {
   const selectedTv = computed(
     () => tvs()?.find((tv) => tv.id === selectedId()) ?? tvs()?.[0] ?? null,
   );
+  const canSend = signal(true);
+  const pcOff = signal(false);
   return {
     tvs,
     selectedTv,
@@ -129,12 +131,12 @@ export function createFakeTvStore() {
     linkState: signal<TvLinkState | null>('ready'),
     lastKnownStatus: signal<TvStatus | null>('hot'),
     link: signal<TvLink>('ok'),
-    canSend: signal(true),
+    canSend,
+    keysLive: computed(() => canSend() || pcOff()),
     disabledReason: signal<string | null>(null),
     seenAtText: signal('14:02'),
     agentOffText: signal<string | null>(null),
-    pcOff: signal(false),
-    pcOffSince: signal<string | null>(null),
+    pcOff,
     stateLoading: signal(false),
     shortcutsLoading: signal(false),
     shortcutsFailed: signal(false),

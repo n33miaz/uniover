@@ -70,21 +70,34 @@
   margin-top: -6px;
 }
 
+/* A faixa fina fica colada ao cabeçalho e ao controle: desfaz o vão da coluna dos dois lados. */
+app-tv-status-strip {
+  flex: none;
+  margin-top: -6px;
+}
+app-tv-status-strip + .toast-slot {
+  margin-bottom: -6px;
+}
+
 /*
- * Os controles ficam esmaecidos quando o PC está desligado ou o agente não está pareado. Com o PC desligado,
- * ficam também inertes (ver o `inert` da página) e o selo aparece por cima, no centro da tela.
+ * Controles apagados: sem pareamento, inertes; com o PC desligado, cinza e tracejados (ver `styles.css`) mas tocáveis;
+ * sem rede ou com a TV ligando, só cinza.
  */
-.tv:is(.pc-off, .not-paired) :is(app-tv-control, app-tv-view-only) {
-  opacity: 0.32;
+.tv:is(.pc-off, .waiting, .not-paired) :is(app-tv-control, app-tv-view-only) {
+  opacity: var(--tv-waiting-dim, 0.55);
   filter: grayscale(1);
-  pointer-events: none;
 }
 .tv.pc-off :is(app-tv-control, app-tv-view-only) {
-  transition: opacity var(--dur-base) var(--ease-out);
+  opacity: var(--tv-pc-off-dim, 0.62);
 }
-@media (prefers-reduced-motion: reduce) {
-  .tv.pc-off :is(app-tv-control, app-tv-view-only) {
-    transition: none;
+.tv.not-paired :is(app-tv-control, app-tv-view-only) {
+  opacity: 0.32;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  app-tv-control,
+  app-tv-view-only {
+    transition: opacity var(--dur-base) var(--ease-out);
   }
 }
 

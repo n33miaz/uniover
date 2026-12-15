@@ -108,7 +108,8 @@ const CHANNEL_KEYS: ReadonlySet<TvKey> = new Set<TvKey>(['CHANNEL_UP', 'CHANNEL_
  * Só o código exato `unsupported`: os `*_unsupported` (texto, tela) recusam outra operação e têm
  * o aviso próprio em tv-errors. */
 function isUnsupportedKey(error: unknown): boolean {
-  if (!(error instanceof HttpErrorResponse) || !error.error || typeof error.error !== 'object') return false;
+  if (!(error instanceof HttpErrorResponse) || !error.error || typeof error.error !== 'object')
+    return false;
   return (error.error as { agentError?: unknown }).agentError === UNSUPPORTED_KEY_CODE;
 }
 
@@ -326,12 +327,6 @@ export class TvStore {
     this.currentAccount() && this.link() !== 'offline' ? (this._state()?.link ?? null) : null,
   );
 
-  /** "28/10 19:24" (horário local), desde quando o PC está desligado; `null` se o servidor não sabe. */
-  readonly pcOffSince = computed<string | null>(() => {
-    const since = dayClockText(this._state()?.offlineSince ?? null);
-    return since === '' ? null : since;
-  });
-
   /** "PC Desligado desde 28/10 19:24" (horário local); `null` se o servidor não sabe desde quando. */
   readonly agentOffText = computed<string | null>(() => {
     const since = dayClockText(this._state()?.offlineSince ?? null);
@@ -384,7 +379,7 @@ export class TvStore {
     const state = this._state();
     return this.currentAccount() && state !== null && !state.agentOnline && !!state.offlineSince;
   });
-  /** A tela é a do PC desligado: controles esmaecidos e o selo no centro. */
+  /** A tela é a do PC desligado: teclas cinza e tracejadas, que só tentam de novo, e a faixa no alto. */
   readonly pcOff = computed(() => this.status() === 'pc-off');
 
   /**
@@ -402,6 +397,9 @@ export class TvStore {
       this._state()?.connection !== 'not_paired' &&
       this._state()?.agentOnline !== false,
   );
+
+  /** Os botões respondem ao toque: mandam o comando ou, com o PC desligado, pedem para tentar de novo. */
+  readonly keysLive = computed(() => this.canSend() || this.pcOff());
 
   /**
    * Por que os botões estão desabilitados (sem falsa promessa); `null` quando estão ativos. A leitura sem resposta é a

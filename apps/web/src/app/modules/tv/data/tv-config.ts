@@ -44,6 +44,8 @@ export interface TvConfig {
    */
   readonly textMaxRequests: number;
   readonly textWindowMs: number;
+  /** A volta da borda do anel a cada nova tentativa com o PC desligado; os toques durante ela são absorvidos. */
+  readonly retrySpinMs: number;
   /** Quantas teclas sem resposta ainda cabem antes de a repetição esperar. */
   readonly maxKeysInFlight: number;
 }
@@ -63,6 +65,7 @@ export const TV_CONFIG = new InjectionToken<TvConfig>('TV_CONFIG', {
     textTailMs: 100,
     textMaxRequests: 40,
     textWindowMs: 10_000,
+    retrySpinMs: 1_300,
     maxKeysInFlight: 3,
   }),
 });

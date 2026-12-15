@@ -1,6 +1,7 @@
 <div
   class="ring ui-sweep"
   [class.sweep]="sweeping()"
+  [class.spin]="retry.spinning()"
   (animationend)="sweepEnd($event)"
   role="group"
   aria-label="Setas de direção"

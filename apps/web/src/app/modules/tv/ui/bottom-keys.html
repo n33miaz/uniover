@@ -39,7 +39,7 @@
         [class.open]="keyboardOpen()"
         aria-label="Teclado"
         i18n-aria-label="@@tv.key.keyboard"
-        [class.off]="!store.canSend()"
+        [class.off]="!store.keysLive()"
         (click)="askKeyboard($event)"
       >
         <app-tv-icon name="keyboard" />
@@ -234,8 +234,8 @@
         appPressFx="gear"
         aria-label="Configurações da TV"
         i18n-aria-label="@@tv.key.settings"
-        [class.off]="!store.canSend()"
-        [disabled]="!store.canSend()"
+        [class.off]="!store.keysLive()"
+        [disabled]="!store.keysLive()"
         (click)="openSettings()"
       >
         <app-tv-icon [name]="keyIcons.gear" [fillWhenLit]="true" />

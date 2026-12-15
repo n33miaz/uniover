@@ -505,14 +505,22 @@ describe('TvPage', () => {
       expect(store.wake).toHaveBeenCalled();
     });
 
-    it('offers no retry when the network or the server is the problem, which fix themselves', async () => {
-      for (const status of ['offline'] as const) {
+    it('offers no retry when the network is the problem or the TV is starting, which fix themselves', async () => {
+      for (const [status, text] of [
+        ['offline', 'Sem rede. Visto às 14:02'],
+        ['tv-waking', 'TV ligando'],
+      ] as const) {
         store.status.set(status);
-        store.canSend.set(false);
-        store.disabledReason.set('Sem rede: o controle precisa de internet.');
+        store.canSend.set(status === 'tv-waking');
+        store.disabledReason.set('Um motivo longo.');
         await render();
-        expect(root.querySelector('.reason-row'), status).not.toBeNull();
-        expect(root.querySelector('.reason-row button'), status).toBeNull();
+        const strip = root.querySelector('app-tv-status-strip')!;
+        expect(strip.querySelector('.text')?.textContent, status).toBe(text);
+        expect(strip.querySelector('button'), status).toBeNull();
+        expect(strip.querySelector('.line'), status).not.toBeNull();
+        expect(root.querySelector('.reason-row'), status).toBeNull();
+        expect(root.querySelector('.tv')!.classList.contains('waiting'), status).toBe(true);
+        expect(root.querySelector('.tv')!.classList.contains('pc-off'), status).toBe(false);
       }
     });
 
@@ -535,7 +543,6 @@ describe('TvPage', () => {
       store.tvs.set([makeTv('tv1', { online: false })]);
       store.status.set('pc-off');
       store.pcOff.set(true);
-      store.pcOffSince.set('28/10 19:24');
       store.canSend.set(false);
       store.disabledReason.set('PC Desligado desde 28/10 19:24');
       await render();
@@ -556,36 +563,71 @@ describe('TvPage', () => {
       expect(key.getAttribute('aria-expanded')).toBe('false');
     });
 
-    it('shows the seal with the icon, the title, since when (local time) and only "Tentar de Novo"', async () => {
+    const retryButton = () => root.querySelector<HTMLButtonElement>('app-tv-status-strip button')!;
+    const endSpin = () => {
+      const end = new Event('animationend', { bubbles: true });
+      Object.assign(end, { animationName: '_ngcontent-x_retry-spin' });
+      root.querySelector('.ring')!.dispatchEvent(end);
+    };
+
+    it('shows the strip with the text and "Tentar de Novo", and no line until something is retried', async () => {
       await pcOff();
-      const seal = root.querySelector('.seal')!;
-      expect(seal).not.toBeNull();
+      const strip = root.querySelector('app-tv-status-strip')!;
+      expect(strip.querySelector('.text')?.textContent).toBe('PC desligado');
+      expect(retryButton().textContent?.trim()).toBe('Tentar de Novo');
+      expect(strip.querySelector('.line')).toBeNull();
       expect(root.querySelector('.empty')).toBeNull();
       expect(pairApi.hasPcPairingHistory).not.toHaveBeenCalled();
-      expect(seal.querySelector('app-pc-off-icon')).not.toBeNull();
-      expect(seal.querySelector('h2')?.textContent?.trim()).toBe('PC Desligado');
-      expect(seal.querySelector('.seal-since')?.textContent?.trim()).toBe('desde 28/10 19:24');
-      const buttons = seal.querySelectorAll('button');
-      expect(buttons).toHaveLength(1);
-      expect(buttons[0].textContent?.trim()).toBe('Tentar de Novo');
-    });
 
-    it('dims the controls and makes them inert, and does not repeat the message in the reason row', async () => {
-      await pcOff();
-      expect(root.querySelector('.tv')!.classList.contains('pc-off')).toBe(true);
-      expect(root.querySelector('app-tv-control')!.hasAttribute('inert')).toBe(true);
-      expect(root.querySelector('.reason-row')).toBeNull();
-    });
-
-    it('"Tentar de Novo" reads the state again and tries to wake the remote', async () => {
-      await pcOff();
-      root.querySelector<HTMLButtonElement>('.seal button')!.click();
+      let release!: () => void;
+      store.refresh.mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
+      retryButton().click();
       await render();
-      expect(store.refresh).toHaveBeenCalledTimes(1);
+      expect(strip.querySelector('.line')).not.toBeNull();
+      release();
+      await render();
+      await render();
+      expect(strip.querySelector('.line')).toBeNull();
       expect(store.wake).toHaveBeenCalled();
     });
 
-    it('is the same for who only watches: the seal and the one action, over the shortcuts', async () => {
+    it('keeps the keys alive and does not repeat the message in the reason row', async () => {
+      await pcOff();
+      expect(root.querySelector('.tv')!.classList.contains('pc-off')).toBe(true);
+      expect(root.querySelector('app-tv-control')!.hasAttribute('inert')).toBe(false);
+      expect(byLabel('Mudo').disabled).toBe(false);
+      expect(byLabel('Teclado').classList.contains('off')).toBe(false);
+      expect(root.querySelector<HTMLButtonElement>('.power')!.disabled).toBe(true);
+      expect(root.querySelector('.reason-row')).toBeNull();
+    });
+
+    it('any key retries once while the ring turns, sends nothing, and the next press waits for the turn to end', async () => {
+      await pcOff();
+      const ring = root.querySelector('.ring')!;
+      byLabel('Mudo').click();
+      byLabel('Para cima').click();
+      root.querySelector<HTMLButtonElement>('.ok')!.click();
+      retryButton().click();
+      await render();
+      expect(store.refresh).toHaveBeenCalledTimes(1);
+      expect(ring.classList.contains('spin')).toBe(true);
+
+      // O fim de outra animação (o toque de um ícone, o brilho da borda) não encerra a volta.
+      byLabel('Para cima').dispatchEvent(new Event('animationend', { bubbles: true }));
+      byLabel('Mudo').click();
+      expect(store.refresh).toHaveBeenCalledTimes(1);
+
+      endSpin();
+      await render();
+      expect(ring.classList.contains('spin')).toBe(false);
+      byLabel('Teclado').click();
+      await render();
+      expect(store.refresh).toHaveBeenCalledTimes(2);
+      expect(root.querySelector('app-tv-keyboard')).toBeNull();
+      expect(store.sendKey).not.toHaveBeenCalled();
+    });
+
+    it('is the same for who only watches: the strip, and the shortcuts retry', async () => {
       TestBed.resetTestingModule();
       store = createFakeTvStore();
       TestBed.configureTestingModule({
@@ -601,13 +643,14 @@ describe('TvPage', () => {
       fixture = TestBed.createComponent(TvPage);
       root = fixture.nativeElement as HTMLElement;
       await pcOff();
-      expect(root.querySelector('app-tv-view-only')!.hasAttribute('inert')).toBe(true);
-      expect(root.querySelectorAll('.seal button')).toHaveLength(1);
+      expect(root.querySelector('app-tv-view-only')!.hasAttribute('inert')).toBe(false);
+      retryButton().click();
+      expect(store.refresh).toHaveBeenCalledTimes(1);
     });
 
     it('shows nothing of this in any other case: not for the agent off without a date, not when all is fine', async () => {
       await render();
-      expect(root.querySelector('.seal')).toBeNull();
+      expect(root.querySelector('app-tv-status-strip')).toBeNull();
       expect(root.querySelector('.tv')!.classList.contains('pc-off')).toBe(false);
       expect(root.querySelector('app-tv-control')!.hasAttribute('inert')).toBe(false);
 
@@ -617,7 +660,7 @@ describe('TvPage', () => {
         'O computador que controla a TV está desligado, então os botões não funcionam agora.',
       );
       await render();
-      expect(root.querySelector('.seal')).toBeNull();
+      expect(root.querySelector('app-tv-status-strip')).toBeNull();
       expect(root.querySelector('.reason-row')).not.toBeNull();
     });
 
@@ -637,7 +680,7 @@ describe('TvPage', () => {
       store.disabledReason.set(null);
       await render();
       expect(root.querySelector('.reason-row')).toBeNull();
-      expect(root.querySelector('.seal')).toBeNull();
+      expect(root.querySelector('app-tv-status-strip')).toBeNull();
       expect(root.querySelector('.head app-status-dot svg')!.getAttribute('data-phase')).toBe(
         'connecting',
       );

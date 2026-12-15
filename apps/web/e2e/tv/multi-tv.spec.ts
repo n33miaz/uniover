@@ -318,7 +318,7 @@ test.describe('duas TVs', () => {
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('heading', { level: 1, name: 'Raphael' })).toBeVisible();
     // O controle deve mostrar o estado indisponível da TV escolhida
-    await expect(page.getByRole('heading', { level: 2, name: 'PC Desligado' })).toBeVisible();
+    await expect(page.locator('app-tv-status-strip').getByText('PC desligado')).toBeVisible();
   });
 
   test.describe('foco quando a lista renova com atraso', () => {

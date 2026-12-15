@@ -654,7 +654,9 @@ describe('TvStore', () => {
           text: 'Este aparelho não muda o volume da TV. Use o controle da TV.',
         });
         await store.sendKey('MUTE');
-        expect(store.notice()?.text).toBe('Este aparelho não muda o volume da TV. Use o controle da TV.');
+        expect(store.notice()?.text).toBe(
+          'Este aparelho não muda o volume da TV. Use o controle da TV.',
+        );
       });
 
       it('say in plain words that this TV does not change channels from the app', async () => {
@@ -2918,7 +2920,6 @@ describe('TvStore', () => {
       expect(store.pcOff()).toBe(true);
       expect(store.canSend()).toBe(false);
       expect(store.agentOffText()).toMatch(/^PC Desligado desde \d{2}\/\d{2} \d{2}:\d{2}$/);
-      expect(store.pcOffSince()).toMatch(/^\d{2}\/\d{2} \d{2}:\d{2}$/);
     });
 
     it('an agent out without the "since" keeps the behavior of before (agent off, no seal)', async () => {
@@ -2926,7 +2927,6 @@ describe('TvStore', () => {
       emit('tv.state', { ...pcOff, offlineSince: undefined });
       expect(store.status()).toBe('agent-off');
       expect(store.pcOff()).toBe(false);
-      expect(store.pcOffSince()).toBeNull();
       expect(store.disabledReason()).toContain('computador que controla a TV está desligado');
     });
 
