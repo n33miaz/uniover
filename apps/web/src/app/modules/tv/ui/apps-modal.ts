@@ -17,6 +17,7 @@ import { filterApps } from '../data/tv-suggestions';
 import { TvShortcut, shortcutLabel } from '../data/tv-types';
 import { AppIcon } from './app-icon';
 import { AppsUnavailable } from './apps-unavailable';
+import { PressFx } from '../../../shared/ui/press-fx';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
@@ -45,7 +46,7 @@ export const TV_STORE_SEARCH = new InjectionToken<TvStoreSearch | null>('TV_STOR
  */
 @Component({
   selector: 'app-tv-apps-modal',
-  imports: [AppIcon, AppsUnavailable, NgTemplateOutlet, TvIcon],
+  imports: [AppIcon, AppsUnavailable, NgTemplateOutlet, PressFx, TvIcon],
   templateUrl: './apps-modal.html',
   styleUrl: './apps-modal.css',
 })
@@ -226,7 +227,8 @@ export class AppsModal {
     rects.forEach((rect, index) => {
       if (!rect) return;
       // O lugar de origem da linha arrastada é o dela sem o deslocamento; as outras ficam onde estão.
-      const own = index === selfIndex ? rect.top + rect.height / 2 - offset : rect.top + rect.height / 2;
+      const own =
+        index === selfIndex ? rect.top + rect.height / 2 - offset : rect.top + rect.height / 2;
       const distance = Math.abs(own - center);
       if (distance < best) {
         best = distance;

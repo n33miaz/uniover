@@ -50,6 +50,24 @@ describe('AppsModal', () => {
     expect(root.textContent).not.toContain('Antigo');
   });
 
+  it('lays out each row as handle, arrows, number, icon, name and switch', async () => {
+    const parts = (id: string) =>
+      [...root.querySelector(`[data-row="${id}"]`)!.children].map((el) =>
+        el.matches('app-tv-app-icon') ? 'icon' : el.classList[0],
+      );
+    expect(parts('s1')).toEqual(['grip', 'moves', 'pos', 'icon', 'name', 'ui-switch']);
+    expect(parts('s2')).toEqual(['icon', 'name', 'ui-switch']);
+    expect(root.querySelector('[data-row="s1"]')!.textContent).not.toContain('osição');
+    expect(move('s1', 'up').dataset['fx']).toBe('up');
+    expect(move('s1', 'down').dataset['fx']).toBe('down');
+
+    move('s1', 'down').click();
+    await render();
+    const numbers = [...root.querySelectorAll('#apps-modal-shown + .list .pos')];
+    expect(names('apps-modal-shown')).toEqual(['Netflix', 'Spotify']);
+    expect(numbers.map((el) => el.textContent?.trim())).toEqual(['1', '2']);
+  });
+
   it('has one switch per app, on for the ones on the remote and named by what it does', () => {
     expect(switchOf('s1').checked).toBe(true);
     expect(switchOf('s1').getAttribute('aria-label')).toBe('Ocultar Spotify');
@@ -190,7 +208,7 @@ describe('AppsModal', () => {
   it('has a drag handle on the left of the picture, named with the position, only on movable apps', async () => {
     const grip = root.querySelector<HTMLElement>('[data-grip="s1"]')!;
     expect(grip.getAttribute('aria-label')).toBe('Arrastar Spotify, posição 1 de 2');
-    expect(grip.nextElementSibling?.matches('[data-pos="s1"]')).toBe(true);
+    expect(grip.nextElementSibling?.matches('.moves')).toBe(true);
     expect(root.querySelector('[data-grip="s2"]')).toBeNull();
     await search('net');
     expect(root.querySelector('[data-grip]')).toBeNull();
@@ -232,11 +250,16 @@ describe('AppsModal', () => {
 
   it('does not reorder when the handle is released where it started', async () => {
     const grip = root.querySelector<HTMLElement>('[data-grip="s1"]')!;
-    for (const [id, top] of [['s1', 0], ['s3', 64]] as const) {
+    for (const [id, top] of [
+      ['s1', 0],
+      ['s3', 64],
+    ] as const) {
       root.querySelector<HTMLElement>(`[data-row="${id}"]`)!.getBoundingClientRect = () =>
         ({ top, bottom: top + 60, height: 60, left: 0, right: 100, width: 100 }) as DOMRect;
     }
-    grip.dispatchEvent(new PointerEvent('pointerdown', { clientY: 30, pointerId: 1, bubbles: true }));
+    grip.dispatchEvent(
+      new PointerEvent('pointerdown', { clientY: 30, pointerId: 1, bubbles: true }),
+    );
     grip.dispatchEvent(new PointerEvent('pointerup', { clientY: 32, pointerId: 1, bubbles: true }));
     await render();
     expect(store.reorder).not.toHaveBeenCalled();
