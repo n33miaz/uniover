@@ -11,7 +11,8 @@ import {
 } from '@angular/core';
 
 /**
- * O tipo de animação do ícone ao toque (as regras ficam em `styles.css`, seção "Animação de toque das teclas"). Um ícone
+ * O tipo de animação do ícone ao toque (as regras ficam em `styles.css`, seção "Animação de toque das teclas", e as das
+ * setas `left`/`right` das teclas do PC em `modules/pc/ui/pc-bottom-keys.css`). Um ícone
  * pode trocar a dele pela própria (`TvIcon`, classe `wiggle`).
  */
 export type PressFxKind =
