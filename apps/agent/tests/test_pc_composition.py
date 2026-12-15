@@ -470,6 +470,8 @@ async def test_run_registers_the_pc_use_marker_job_fed_by_the_pc_commands(
         ),
     )
 
+    received: list[dict[str, Any]] = []
+
     async def script(connection: ServerConnection) -> None:
         now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         await connection.send(
@@ -479,7 +481,10 @@ async def test_run_registers_the_pc_use_marker_job_fed_by_the_pc_commands(
                 )
             )
         )
-        await asyncio.sleep(0.4)
+        # Waits for the reply instead of sleeping on the wall clock, which fails under load.
+        async with asyncio.timeout(10):
+            while len([m for m in received if m["type"] == "command.result.v1"]) < 1:
+                received.append(json.loads(await connection.recv()))
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -614,6 +619,7 @@ async def test_the_data_goes_out_before_the_result_of_the_command_that_asked_for
         ),
     )
     ids = [f"0192f1e4-0000-7000-8000-0000000000c{n}" for n in range(3)]
+    received: list[dict[str, Any]] = []
 
     async def script(connection: ServerConnection) -> None:
         now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -622,7 +628,10 @@ async def test_the_data_goes_out_before_the_result_of_the_command_that_asked_for
         await connection.send(
             dump(envelope("pc.clipboard.set.v1", {"text": "do celular"}, ts=now, id=ids[2]))
         )
-        await asyncio.sleep(0.4)
+        # Waits for the replies instead of sleeping on the wall clock, which fails under load.
+        async with asyncio.timeout(10):
+            while len([m for m in received if m["type"] == "command.result.v1"]) < 3:
+                received.append(json.loads(await connection.recv()))
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -639,16 +648,14 @@ async def test_the_data_goes_out_before_the_result_of_the_command_that_asked_for
         )
         assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
 
-    order = [(m["type"], m.get("correlationId")) for m in api.received]
+    order = [(m["type"], m.get("correlationId")) for m in received]
     for request, data in ((ids[0], "pc.media.state.v1"), (ids[1], "pc.clipboard.v1")):
         assert order.index((data, request)) < order.index(("command.result.v1", request))
-    state = next(m for m in api.received if m["type"] == "pc.media.state.v1")
+    state = next(m for m in received if m["type"] == "pc.media.state.v1")
     assert state["body"]["title"] == "Faixa"
-    copied = next(m for m in api.received if m["type"] == "pc.clipboard.v1")
+    copied = next(m for m in received if m["type"] == "pc.clipboard.v1")
     assert copied["body"]["text"] == "copiado no PC"
-    results = {
-        m["correlationId"]: m["body"] for m in api.received if m["type"] == "command.result.v1"
-    }
+    results = {m["correlationId"]: m["body"] for m in received if m["type"] == "command.result.v1"}
     assert all(results[request] == {"ok": True} for request in ids)
     assert clipboard.text == "do celular"
 
