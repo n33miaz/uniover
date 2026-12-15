@@ -112,6 +112,7 @@ export const API_ROUTES: readonly string[] = [
   'identity/auth/password/recovery/availability',
   'identity/auth/password/reset',
   'identity/auth/qr/approve',
+  'identity/auth/qr/confirm',
   'identity/auth/qr/deny',
   'identity/auth/qr/info',
   'identity/auth/qr/poll',
