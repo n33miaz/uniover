@@ -23,6 +23,7 @@ import {
   UPDATE_POLL_MS,
 } from './pwa-update.service';
 import { LIST_CLIENTS_TIMEOUT_MS } from './sw-clients';
+import { SHELL_QUERY_TIMEOUT_MS } from './sw-shell';
 import {
   OTHER_TABS_ANSWER_TIMEOUT_MS,
   OTHER_TABS_STRICT_TIMEOUT_MS,
@@ -42,8 +43,20 @@ class FakeWorker extends EventTarget {
   readonly asked = vi.fn();
   /** Só os pedidos de troca (`SKIP_WAITING`). */
   readonly skips = vi.fn();
+  /** O que o worker diz quando a página pergunta se ele guarda os scripts dela; `null`: não responde. */
+  servesShell: boolean | null = null;
+  readonly shellAsked = vi.fn();
 
   postMessage(message: { type: string }, transfer?: unknown[]): void {
+    if (message.type === 'SERVES_SHELL') {
+      this.shellAsked(message);
+      if (this.servesShell === null) return;
+      (transfer?.[0] as { postMessage(data: unknown): void }).postMessage({
+        type: 'SHELL',
+        serves: this.servesShell,
+      });
+      return;
+    }
     if (message.type !== 'LIST_CLIENTS') {
       this.skips(message);
       return;
@@ -59,6 +72,7 @@ class FakeWorker extends EventTarget {
 }
 
 class FakeRegistration extends EventTarget {
+  active: object | null = null;
   waiting: FakeWorker | null = null;
   installing: FakeWorker | null = null;
   update = vi.fn().mockResolvedValue(undefined);
@@ -119,6 +133,8 @@ describe('PwaUpdateService: troca automática do worker', () => {
       waiting?: boolean;
       controller?: object | null;
       homeOnly?: boolean;
+      /** Um worker já ativo quando o registro resolve (o app já tinha sido aberto antes). */
+      active?: boolean;
       /** A regra antiga (aviso à vista, troca só com uma janela, sem trocar na chegada); os testes antigos a usam. */
       legacy?: boolean;
     } = {},
@@ -126,6 +142,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     const registration = new FakeRegistration();
     const waiting = new FakeWorker();
     if (options.waiting !== false) registration.waiting = waiting;
+    if (options.active) registration.active = {};
     const container = Object.assign(new EventTarget(), {
       controller: options.controller === undefined ? {} : options.controller,
       register: vi.fn().mockResolvedValue(registration),
@@ -839,7 +856,96 @@ describe('PwaUpdateService: troca automática do worker', () => {
     });
   });
 
+  /**
+   * A abertura pela rede traz a página já na versão do worker que espera (ela roda sob o worker antigo até a troca): quando o
+   * worker novo assume, recarregar só repetiria a mesma página.
+   */
+  describe('a página que já abriu na versão nova', () => {
+    let script: HTMLScriptElement;
+
+    beforeEach(() => {
+      // Os scripts de módulo do HTML são lidos quando o serviço nasce: entram antes do `setup`.
+      script = document.createElement('script');
+      script.type = 'module';
+      script.src = '/main-NEW12345.js';
+      document.head.append(script);
+    });
+
+    afterEach(() => script.remove());
+
+    async function swapUntouched(servesShell: boolean | null) {
+      const made = await booted();
+      const reload = stubReload();
+      made.waiting.servesShell = servesShell;
+      navigate();
+      await settle();
+      expect(made.waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+      made.container.controller = made.waiting;
+      await takeOver(made.container);
+      return { ...made, reload };
+    }
+
+    it('swaps the worker without a second reload when the new worker serves this page', async () => {
+      const { reload, waiting, service } = await swapUntouched(true);
+      expect(waiting.shellAsked).toHaveBeenCalledWith({
+        type: 'SERVES_SHELL',
+        scripts: ['/main-NEW12345.js'],
+      });
+      expect(reload).not.toHaveBeenCalled();
+      expect(service.updateReady()).toBe(false);
+      expect(service.showSkeleton()).toBe(false);
+      expect(service.mandatoryReload()).toBe(false);
+    });
+
+    it('still reloads once when the new worker is another version', async () => {
+      const { reload } = await swapUntouched(false);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('reloads once when the new worker does not answer in time (an older worker that does not know the question)', async () => {
+      vi.useFakeTimers();
+      const made = setup();
+      await vi.advanceTimersByTimeAsync(0);
+      navigate();
+      await vi.advanceTimersByTimeAsync(0);
+      const reload = stubReload();
+      navigate();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(made.waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+      made.container.controller = made.waiting;
+      made.container.dispatchEvent(new Event('controllerchange'));
+      await vi.advanceTimersByTimeAsync(SHELL_QUERY_TIMEOUT_MS - 1);
+      expect(reload).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(UPDATE_CACHE_CLEAR_TIMEOUT_MS);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask the worker that did not take over (the swap failed): the existing fallback decides', async () => {
+      vi.useFakeTimers();
+      const made = setup();
+      await vi.advanceTimersByTimeAsync(0);
+      navigate();
+      await vi.advanceTimersByTimeAsync(0);
+      stubReload();
+      navigate();
+      await vi.advanceTimersByTimeAsync(UPDATE_ACTIVATE_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS);
+      expect(made.waiting.shellAsked).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a busca de versão nova', () => {
+    it('searches right at entry when a worker was already active, so a deploy is found on this open', async () => {
+      const { registration } = setup({ waiting: false, active: true });
+      await flush();
+      expect(registration.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not search again at entry on the very first install (the registration already fetched the worker)', async () => {
+      const { registration } = setup({ waiting: false, controller: null });
+      await flush();
+      expect(registration.update).not.toHaveBeenCalled();
+    });
+
     /** Os temporizadores falsos entram antes do serviço: é ele quem arma o intervalo. */
     async function pollingSetup() {
       vi.useFakeTimers();

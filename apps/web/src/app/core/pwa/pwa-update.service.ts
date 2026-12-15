@@ -12,6 +12,7 @@ import { NavigationEnd, Router } from '@angular/router';
 import { registerServiceWorker } from './register-sw';
 import { withScopeSlash } from './scope-location.strategy';
 import { askWorkerForOtherWindows } from './ask-worker-windows';
+import { askWorkerServesShell } from './ask-worker-shell';
 import {
   OTHER_TABS_ANSWER_TIMEOUT_MS,
   answerTabBusyQueries,
@@ -1034,6 +1035,12 @@ export class PwaUpdateService {
     } catch {
       // Um tropeço aqui conta como "não assumiu": o último recurso abaixo decide.
     }
+    // A página abriu pela rede já na versão do worker que acabou de assumir (ver sw-navigation.ts): recarregar só a
+    // repetiria. Fica como está, sem esqueleto e sem segunda recarga; nada a adiar, então nenhum trabalho em curso corre risco.
+    if (tookOver && (await this.newWorkerServesThisPage())) {
+      this.finishWithoutReload();
+      return;
+    }
     // Sem toque, a tela seguiu usável durante a espera pelo worker: o que foi digitado nela para a troca antes de qualquer
     // coisa ser desfeita (o worker antigo e o precache que abre o app sem rede ficam). Com o worker novo no comando, a
     // recarga fica adiada para o próximo momento seguro (tela limpa), como as outras recargas automáticas; sem ele, o worker
@@ -1074,6 +1081,24 @@ export class PwaUpdateService {
     // A recarga vai acontecer: o esqueleto cobre a troca a partir daqui (pelo toque, ele já estava de pé).
     this.applyingUpdate.set(true);
     this.reload();
+  }
+
+  /** O worker no comando guarda os scripts de módulo desta página (ela é da versão dele)? Sem resposta no prazo: não. */
+  private async newWorkerServesThisPage(): Promise<boolean> {
+    const win = this.win;
+    const controller = win?.navigator.serviceWorker?.controller;
+    if (!win || !controller || this.bootScripts.length === 0) return false;
+    const paths = this.bootScripts.map((src) => new URL(src, win.location.href).pathname);
+    return askWorkerServesShell(win, controller, paths);
+  }
+
+  /** A troca terminou sem recarga: a página já é a versão do worker novo. */
+  private finishWithoutReload(): void {
+    this.applying = false;
+    this.applyingUpdate.set(false);
+    this.noticeFromDeferral = false;
+    this.updateReady.set(false);
+    this.cancelDeferral();
   }
 
   /** Sem desfazer nada: há um worker mais novo esperando ou instalando (que a recarga não ativaria)? */
@@ -1305,6 +1330,11 @@ export class PwaUpdateService {
     // register() may resolve after updatefound, so inspect both states already in progress.
     watchInstalling();
     checkWaiting();
+    // Busca de versão nova já na entrada: o registro de um worker já ativo não busca nada sozinho (a primeira instalação, sim).
+    if (registration.active) {
+      this.lastUpdateCheckAt = Date.now();
+      void registration.update().catch(() => undefined);
+    }
     // Pede armazenamento durável para o navegador não limpar a casca e os dados locais por falta de uso.
     void win.navigator.storage?.persist?.().catch(() => undefined);
   }

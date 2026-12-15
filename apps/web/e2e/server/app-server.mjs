@@ -82,13 +82,15 @@ async function sendPage(root, pathname, res, head) {
 /**
  * Cria o servidor (sem ligar a porta). `resolveRoot(req)` diz de qual pasta de build a resposta sai (o e2e de
  * atualização troca de versão no meio do teste); `transformSw(body, req)` pode alterar os bytes do `/sw.js`; `beforeApi(req)` pode atrasar as respostas da API;
- * `beforeAsset(req, pathname)` pode atrasar a entrega de um arquivo estático; `api(req, res, pathname)` pode responder no lugar do 404 padrão (devolve `true` quando respondeu).
+ * `beforeAsset(req, pathname)` pode atrasar a entrega de um arquivo estático; `beforePage(req, pathname)` pode atrasar a
+ * entrega de uma página (o servidor acordando); `api(req, res, pathname)` pode responder no lugar do 404 padrão (devolve `true` quando respondeu).
  */
 export function createAppServer({
   resolveRoot,
   transformSw = (body) => body,
   beforeApi = async () => undefined,
   beforeAsset = async () => undefined,
+  beforePage = async () => undefined,
   api = async () => false,
   assetCache = 'public, max-age=31536000, immutable',
 }) {
@@ -128,6 +130,7 @@ export function createAppServer({
         res.writeHead(req.method === 'GET' || head ? 404 : 405).end();
         return;
       }
+      await beforePage(req, pathname);
       await sendPage(root, pathname, res, head);
     } catch {
       res.writeHead(404).end();

@@ -108,11 +108,14 @@ describe('registerServiceWorker', () => {
     expect(container.register).not.toHaveBeenCalled();
   });
 
-  it('registers /sw.js at the root scope in production', async () => {
+  it('registers /sw.js at the root scope in production, never checking updates through the HTTP cache', async () => {
     const registration = new FakeRegistration();
     const container = stubServiceWorker(registration, null);
     expect(await registerServiceWorker(window, true)).toBe(registration);
-    expect(container.register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
+    expect(container.register).toHaveBeenCalledWith('/sw.js', {
+      scope: '/',
+      updateViaCache: 'none',
+    });
   });
 
   it('reports a failed registration to the caller', async () => {

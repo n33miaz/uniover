@@ -66,6 +66,12 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   O `index.html` cru não entra no precache, porque tem marcadores que só o servidor troca; as páginas `/`, `/tv/`,
   `/treino/` e `/pc/` são buscadas do servidor na instalação, já com o manifest do módulo e o nonce da CSP. Um roteador de
   navegação por escopo mantém o manifest certo ao recarregar dentro de um módulo, online ou offline.
+- **Abertura pela rede primeiro.** A navegação busca a página no servidor com prazo curto
+  (`NAVIGATION_NETWORK_TIMEOUT_MS`, 1,5 s, em `core/pwa/sw-navigation.ts`); sem rede, passado o prazo, com erro 5xx,
+  redirecionamento ou resposta que não é HTML, abre a página do precache do mesmo escopo. A resposta da rede nunca é gravada.
+  Depois de um deploy a página nova abre sob o worker antigo (os arquivos com hash dela vêm da rede); quando o worker novo
+  assume, a página pergunta se ele guarda os scripts dela (`core/pwa/sw-shell.ts`) e, se sim, não recarrega. O registro usa
+  `updateViaCache: 'none'` e busca versão nova já na entrada.
 - **API fora do cache.** `/api/**` usa `NetworkOnly`; escrita offline é da fila do app, não do worker.
 - **Versão nova.** Por padrão a troca é automática e sem aviso nem toque (`SHOW_UPDATE_NOTICE` desligado): o worker novo
   troca (`SKIP_WAITING`) assim que chega, se a tela está limpa (`UnsavedWork`: editor sujo, escrita em voo, treino aberto,

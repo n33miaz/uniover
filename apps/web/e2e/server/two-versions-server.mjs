@@ -9,6 +9,7 @@
 //   /use?v=a|b                 qual versão responde daqui em diante
 //   /sw-delay?ms=N             a versão b só obedece ao SKIP_WAITING depois de N ms (um aparelho lento)
 //   /api-delay?ms=N            a API (que no teste responde 404) demora N ms para responder
+//   /page-delay?ms=N           as páginas (`/`, `/tv/`...) demoram N ms para responder (o servidor acordando)
 //   /me-delay?ms=N             com /owner, só a leitura da conta (/me) demora N ms a mais
 //   /hold-install?on=1|0       segura ou libera o evento install no cenário --first-visit
 //   /owner?on=1                a API passa a responder como o dono já conectado (sessão, conta e estado da TV)
@@ -39,6 +40,7 @@ const state = {
   version: 'a',
   swDelayMs: 0,
   apiDelayMs: 0,
+  pageDelayMs: 0,
   meDelayMs: 0,
   owner: false,
 };
@@ -85,6 +87,7 @@ const app = createAppServer({
   // não guarda, vem da rede, e a rede só tem a versão nova.
   assetCache: 'no-store',
   beforeApi: () => new Promise((done) => setTimeout(done, state.apiDelayMs)),
+  beforePage: () => new Promise((done) => setTimeout(done, state.pageDelayMs)),
   api: ownerApi,
 });
 
@@ -98,6 +101,7 @@ const control = (await import('node:http')).createServer((req, res) => {
   if (url.pathname === '/use') state.version = url.searchParams.get('v') === 'b' ? 'b' : 'a';
   if (url.pathname === '/sw-delay') state.swDelayMs = Number(url.searchParams.get('ms') ?? 0);
   if (url.pathname === '/api-delay') state.apiDelayMs = Number(url.searchParams.get('ms') ?? 0);
+  if (url.pathname === '/page-delay') state.pageDelayMs = Number(url.searchParams.get('ms') ?? 0);
   if (url.pathname === '/me-delay') state.meDelayMs = Number(url.searchParams.get('ms') ?? 0);
   if (url.pathname === '/hold-install' && firstVisitOnly)
     holdInstall(url.searchParams.get('on') === '1');
