@@ -155,7 +155,7 @@ public sealed class AgentDiagnosticsTests(PostgresFixture postgres)
     [Fact]
     public async Task RetentionByTimeAlsoAppliesToAnAgentThatStoppedReporting()
     {
-        // Valores que nenhum outro temporizador da aplicação usa: a espera armada é reconhecida pelo vencimento.
+        // Vencimentos incomuns: a espera armada é reconhecida só pelo vencimento, então outro temporizador com o mesmo valor a confundiria.
         var firstRunDelay = TimeSpan.FromMinutes(17);
         var interval = TimeSpan.FromHours(240);
         var rounds = new PurgeRounds();
