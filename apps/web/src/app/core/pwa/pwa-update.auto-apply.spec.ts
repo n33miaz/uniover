@@ -707,6 +707,33 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(made.service.showSkeleton()).toBe(false);
     });
 
+    it('registers the worker again when the person types right after the old one was dropped, so the app still opens offline', async () => {
+      const reload = stubReload();
+      Object.defineProperty(window, 'fetch', {
+        value: vi.fn().mockResolvedValue({ ok: true }),
+        configurable: true,
+      });
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+      let dirty = false;
+      const made = setup({ legacy: false });
+      made.unsaved.register(() => dirty);
+      // O registro sai e, logo depois, a pessoa começa a digitar.
+      made.registration.unregister.mockImplementation(() => {
+        dirty = true;
+        return Promise.resolve(true);
+      });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(made.container.register).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(
+        UPDATE_ACTIVATE_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS * 4,
+      );
+      expect(made.registration.unregister).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+      expect(made.container.register).toHaveBeenCalledTimes(2);
+    });
+
     it('does not swap when the screen was used while the other windows were being asked', async () => {
       // A outra janela responde "livre", mas enquanto a pergunta corre a pessoa toca na tela.
       stops.push(
