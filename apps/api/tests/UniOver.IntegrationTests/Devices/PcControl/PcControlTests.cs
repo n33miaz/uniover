@@ -167,6 +167,24 @@ public sealed class PcControlTests(PostgresFixture postgres)
         body.GetProperty("apps")[0].EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("id", "label");
     }
 
+    [Fact]
+    public async Task Status_CarriesTheNameOfThePc_AndTheListForTheSwitcher()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectPcAsync(app);
+
+        using var response = await app.App.SendAsync(HttpMethod.Get, "/api/v1/pc/status", bearer: app.Login.AccessToken);
+        var body = await DevicesApp.JsonAsync(response);
+
+        var name = body.GetProperty("name").GetString();
+        name.Should().NotBeNullOrWhiteSpace();
+        var pc = body.GetProperty("pcs").EnumerateArray().Should().ContainSingle().Subject;
+        pc.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("name", "online", "current");
+        pc.GetProperty("name").GetString().Should().Be(name);
+        pc.GetProperty("online").GetBoolean().Should().BeTrue();
+        pc.GetProperty("current").GetBoolean().Should().BeTrue();
+    }
+
     private static async Task<int> StatusAppsAsync(TransportApp app)
     {
         using var response = await app.App.SendAsync(HttpMethod.Get, "/api/v1/pc/status", bearer: app.Login.AccessToken);

@@ -341,7 +341,7 @@ public sealed class PcControlSupportEdgeTests
     {
         var hello = T0.AddSeconds(3);
         var mouse = new PcMouseInfo(true, 10);
-        var c = new PcCandidate(Guid.NewGuid(), "pc", User, T0, true, ["pc.control.v1"], hello, "windows", mouse);
+        var c = new PcCandidate(Guid.NewGuid(), "pc", User, T0, true, ["pc.control.v1"], hello, "windows", mouse, "Notebook");
         var target = PcAgentResolver.Choose([c], User)!;
         target.AgentId.Should().Be(c.AgentId);
         target.Connected.Should().BeTrue();
@@ -349,6 +349,7 @@ public sealed class PcControlSupportEdgeTests
         target.HelloAt.Should().Be(hello);
         target.Os.Should().Be("windows");
         target.Mouse.Should().Be(mouse);
+        target.Name.Should().Be("Notebook");
     }
 
     // ---- PcKeyBudget ----

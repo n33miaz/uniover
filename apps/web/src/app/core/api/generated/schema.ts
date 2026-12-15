@@ -16056,10 +16056,17 @@ export interface components {
       available: boolean;
       capabilities: string[];
       mouse?: null | components['schemas']['PcMouseSettings'];
+      name?: null | string;
       online: boolean;
+      pcs?: null | components['schemas']['PcSummary'][];
       power?: null | components['schemas']['PcPowerNotice'];
       system?: null | string;
       volume?: null | components['schemas']['PcVolumeState'];
+    };
+    PcSummary: {
+      current: boolean;
+      name: string;
+      online: boolean;
     };
     PcTextRequest: {
       epoch?: null | string;

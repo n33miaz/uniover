@@ -255,7 +255,8 @@ internal sealed class PcClipboardInbox(TimeProvider time) : IAgentPresenceListen
 /// uma queda ou de a API reiniciar guarda as de antes), e nada se decide por elas.
 /// </summary>
 internal sealed record PcTarget(
-    Guid AgentId, string Slug, bool Connected, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, string? Os = null, PcMouseInfo? Mouse = null);
+    Guid AgentId, string Slug, bool Connected, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, string? Os = null, PcMouseInfo? Mouse = null,
+    string Name = "");
 
 /// <summary>Um agente ativo com a capacidade do controle do PC, como o resolvedor o vê.</summary>
 internal sealed record PcCandidate(
@@ -267,10 +268,11 @@ internal sealed record PcCandidate(
     IReadOnlyList<string> Capabilities,
     DateTimeOffset? HelloAt = null,
     string? Os = null,
-    PcMouseInfo? Mouse = null);
+    PcMouseInfo? Mouse = null,
+    string Name = "");
 
 /// <summary>Um agente ativo de uma pessoa, como o banco o devolve (a presença nunca entra aqui: é lida a cada pedido).</summary>
-internal sealed record PcAgentRow(Guid Id, string Slug, Guid PairedBy, DateTimeOffset CreatedAt);
+internal sealed record PcAgentRow(Guid Id, string Slug, Guid PairedBy, DateTimeOffset CreatedAt, string Name = "");
 
 /// <summary>
 /// Guarda por poucos segundos a lista dos agentes ativos de cada pessoa, a única leitura de banco do caminho do movimento
@@ -351,27 +353,32 @@ internal sealed class PcAgentRevokedInvalidator(PcTargetCache cache) : IIntegrat
 /// </summary>
 internal sealed class PcAgentResolver(DevicesDbContext db, IAgentPresenceReader presence, PcTargetCache cache)
 {
-    public async Task<PcTarget?> ResolveAsync(Guid userId, CancellationToken cancellationToken)
+    public async Task<PcTarget?> ResolveAsync(Guid userId, CancellationToken cancellationToken) =>
+        Choose(await CandidatesAsync(userId, cancellationToken), userId);
+
+    /// <summary>Os PCs da própria pessoa com o controle ligado, do mais antigo ao mais novo (o cabeçalho do controle os lista).</summary>
+    public async Task<IReadOnlyList<PcCandidate>> CandidatesAsync(Guid userId, CancellationToken cancellationToken)
     {
         if (!cache.TryGet(userId, out var agents))
         {
             agents = await db.Agents.AsNoTracking()
                 .Where(a => a.RevokedAt == null && a.PairedBy == userId)
-                .Select(a => new PcAgentRow(a.Id, a.Slug, a.PairedBy, a.CreatedAt))
+                .Select(a => new PcAgentRow(a.Id, a.Slug, a.PairedBy, a.CreatedAt, a.Name))
                 .ToListAsync(cancellationToken);
             cache.Set(userId, agents);
         }
 
-        var candidates = agents
+        return [.. agents
+            .Where(a => a.PairedBy == userId)
+            .OrderBy(a => a.CreatedAt)
             .Select(a => (Agent: a, Info: presence.Get(a.Slug)))
             .Where(x => x.Info is not null && x.Info.Capabilities.Contains(PcMessages.Capability, StringComparer.Ordinal))
             .Select(x => new PcCandidate(x.Agent.Id, x.Agent.Slug, x.Agent.PairedBy, x.Agent.CreatedAt, x.Info!.Connected, x.Info.Capabilities,
                 // Só vale o `hello` de uma sessão viva: quem está "esperado de volta" ainda não mandou o desta conexão.
                 x.Info.Connected && x.Info.ConnectedSince is not null ? x.Info.HelloAt : null,
                 x.Info.Host?.Os,
-                x.Info.Host?.PcMouse));
-
-        return Choose(candidates, userId);
+                x.Info.Host?.PcMouse,
+                x.Agent.Name))];
     }
 
     /// <summary>
@@ -402,7 +409,7 @@ internal sealed class PcAgentResolver(DevicesDbContext db, IAgentPresenceReader 
             .OrderByDescending(c => c.Connected)
             .ThenBy(c => c.CreatedAt)
             .FirstOrDefault();
-        return chosen is null ? null : new PcTarget(chosen.AgentId, chosen.Slug, chosen.Connected, chosen.Capabilities, chosen.HelloAt, chosen.Os, chosen.Mouse);
+        return chosen is null ? null : new PcTarget(chosen.AgentId, chosen.Slug, chosen.Connected, chosen.Capabilities, chosen.HelloAt, chosen.Os, chosen.Mouse, chosen.Name);
     }
 }
 
