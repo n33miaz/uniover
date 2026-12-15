@@ -268,8 +268,11 @@ def _capture_secure(  # noqa: PLR0913 - pontos de troca para os testes
             # desktop voltou a ser o seguro nesse meio-tempo, a captura local falha: tenta de novo.
             try:
                 return (local or _capture_local)(request, previous_crc)
-            except OSError:
-                pass
+            except OSError as exc:
+                _log.info(
+                    "captura local falhou após o ajudante apontar o desktop do usuário (%s)",
+                    type(exc).__name__,
+                )
         except secure_desktop_client.BrokerBusyError:
             pass
         if clock() >= deadline:

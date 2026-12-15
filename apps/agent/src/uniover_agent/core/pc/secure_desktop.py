@@ -343,7 +343,8 @@ MAX_AUDIT_DESKTOPS: Final = 16
 
 
 class DesktopPort(Protocol):
-    """O que o ajudante faz no desktop de entrada (sempre na mesma thread, já trocada)."""
+    """O que o ajudante faz no desktop de entrada. `current` e `send` correm numa thread presa ao
+    desktop e `grab` noutra, também presa a ele: nunca se supõe uma thread única."""
 
     def current(self) -> str | None:
         """O nome do desktop de entrada (`None`: inacessível)."""
