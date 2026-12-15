@@ -77,6 +77,26 @@ describe('ScreenPage gestures tips', () => {
     expect(localStorage.getItem(screenTipsSeenKey('account-1'))).not.toBeNull();
   });
 
+  it('closes the gestures sheet when the screen leaves the area on show, so the page behind it responds', async () => {
+    const { fixture, root, button } = setup();
+    button()!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(root.querySelector('app-pc-screen-tips-sheet')).not.toBeNull();
+
+    // The module shell hides the screen layer (display:none) instead of destroying it: a modal left open would still
+    // block every other element of the page.
+    fixture.componentRef.setInput('active', false);
+    fixture.detectChanges();
+    expect(root.querySelector('app-pc-screen-tips-sheet')).toBeNull();
+    expect(document.querySelector('dialog[open]')).toBeNull();
+
+    // Back on the screen, the sheet does not come back by itself.
+    fixture.componentRef.setInput('active', true);
+    fixture.detectChanges();
+    expect(root.querySelector('app-pc-screen-tips-sheet')).toBeNull();
+  });
+
   it('keeps the dot away once the account has seen the tips on this device', () => {
     localStorage.setItem(screenTipsSeenKey('account-1'), '1');
     const { button } = setup();

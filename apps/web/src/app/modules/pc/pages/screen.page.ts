@@ -238,6 +238,11 @@ import {
             {{ text }}
           </p>
         }
+        @if (slowOpen()) {
+          <p class="note slow-open" role="status" i18n="@@pc.screen.slow-open">
+            A tela do PC está demorando para abrir. Confira se o PC está ligado; a página continua tentando.
+          </p>
+        }
         @if (showApprovalRetry() && (idleNotice() || reopenBlock())) {
           <button
             type="button"
@@ -376,6 +381,8 @@ export class ScreenPage {
   readonly grow = input(false);
   /** The pause (ms) between two laps of the loading light. */
   readonly sweepGapMs = input(400);
+  /** How long (ms) the warm screen waits for the direct channel with the loading light before it explains the wait. */
+  readonly openingPatienceMs = input(20_000);
   /** How long (ms) the zoom value stays after the last pinch move. */
   readonly zoomBadgeMs = input(900);
   /** Between two laps the light's class comes off for `sweepGapMs`, so the next lap starts again. */
@@ -413,8 +420,20 @@ export class ScreenPage {
     // The monitor list marks the session live, but the image is only there with the first frame.
     if (phase === 'connecting' || this.autoResume() || (phase === 'live' && !this.hasFrame()))
       return true;
-    return this.warm() && phase === 'idle' && !this.canOpen() && this.idleNotice() === null;
+    return this.waitingDirect() && !this.waitedLong();
   });
+  /** Warm, with nothing to tell yet: the page waits for the direct channel of the PC to come up and keeps trying. */
+  private readonly waitingDirect = computed(
+    () =>
+      this.warm() &&
+      this.phase() === 'idle' &&
+      !this.canOpen() &&
+      this.idleNotice() === null &&
+      this.reopenBlock() === null,
+  );
+  /** The wait above went past `openingPatienceMs`: the light stops and the page says the screen is slow to open. */
+  private readonly waitedLong = signal(false);
+  protected readonly slowOpen = computed(() => this.waitingDirect() && this.waitedLong());
   protected readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
   /** The page went to the background with the screen open: it reopens when it is back and the channel is ready. */
   private readonly resumePending = signal(false);
@@ -560,8 +579,17 @@ export class ScreenPage {
     // Shown again: the next frame is asked now instead of at the slow pace.
     effect(() => {
       if (this.active()) untracked(() => this.link?.loop.restart());
-      // Left the screen: a pending tap or drag must not reach the PC after the image is gone.
-      else untracked(() => this.screenInput.settleTouch());
+      // Left the screen: the layer is only hidden, so whatever would still block or cover the page goes away now.
+      else untracked(() => this.resetHiddenLayer());
+    });
+    // Warm and waiting for the direct channel: after `openingPatienceMs` the light gives way to a plain explanation.
+    effect((onCleanup) => {
+      if (!this.waitingDirect()) return;
+      const timer = setTimeout(() => this.waitedLong.set(true), this.openingPatienceMs());
+      onCleanup(() => {
+        clearTimeout(timer);
+        this.waitedLong.set(false);
+      });
     });
     let resumeLocked = false;
     const visibility = () => {
@@ -651,6 +679,17 @@ export class ScreenPage {
   /** Esc: fecha a cobertura em CSS, ou a que ficou só em CSS porque o navegador aceitou o pedido e não entrou. */
   protected exitFullscreenOverlay(): void {
     this.chrome.exitFullscreenOverlay();
+  }
+
+  /**
+   * The module shell hides the screen layer (`display:none`) instead of destroying it. Everything in it that is modal or
+   * full screen ends here, or it would keep blocking the page behind it: a pending tap or drag, the gestures sheet (a
+   * modal dialog) and the full screen (API or CSS). The quick tour is already gated by `active()` in the template.
+   */
+  private resetHiddenLayer(): void {
+    this.screenInput.settleTouch();
+    this.tipsOpen.set(false);
+    this.leaveFullscreen();
   }
 
   private leaveFullscreen(): void {

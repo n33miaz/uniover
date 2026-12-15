@@ -1327,6 +1327,34 @@ describe('Tela do PC (página)', () => {
     expect(root.querySelector('.loading')).toBeNull();
   });
 
+  it('warm, stops the loading light and explains the wait when the direct channel takes longer than openingPatienceMs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { root, fixture, parent, createPeer } = setup({ connected: false });
+    fixture.componentRef.setInput('warm', true);
+    fixture.componentRef.setInput('openingPatienceMs', 5_000);
+    fixture.detectChanges();
+    expect(root.querySelector('.loading')).not.toBeNull();
+    expect(root.querySelector('.slow-open')).toBeNull();
+
+    vi.advanceTimersByTime(4_999);
+    fixture.detectChanges();
+    expect(root.querySelector('.loading')).not.toBeNull();
+
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    expect(root.querySelector('.loading')).toBeNull();
+    expect(root.querySelector('.slow-open')?.textContent).toContain('demorando');
+
+    // The page kept trying: the channel comes up and the screen opens by itself, with the light again.
+    parent.set('sessao-pc');
+    fixture.detectChanges();
+    await flush();
+    fixture.detectChanges();
+    expect(createPeer).toHaveBeenCalledOnce();
+    expect(root.querySelector('.slow-open')).toBeNull();
+    expect(root.querySelector('.loading')).not.toBeNull();
+  });
+
   it('rests the loading light for sweepGapMs after each lap and then starts the next lap', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { root, fixture, open } = setup();
@@ -2552,6 +2580,35 @@ describe('Tela do PC (página)', () => {
       fixture.destroy();
       expect(api.exit).toHaveBeenCalledOnce();
       expect(document.fullscreenElement).toBeNull();
+    });
+
+    it('leaving the area on show ends the API full screen of the hidden screen layer', async () => {
+      const api = installFullscreen();
+      const { fullscreenButton, shell, click, fixture } = await live();
+      click(fullscreenButton());
+      expect(document.fullscreenElement).toBe(shell());
+      fixture.componentRef.setInput('active', false);
+      fixture.detectChanges();
+      expect(api.exit).toHaveBeenCalledOnce();
+      expect(document.fullscreenElement).toBeNull();
+      expect(shell().classList).not.toContain('full');
+    });
+
+    it('leaving the area on show ends the CSS full screen, which does not come back on the next visit', async () => {
+      Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
+      try {
+        const { fullscreenButton, shell, click, fixture } = await live();
+        click(fullscreenButton());
+        expect(shell().classList).toContain('pseudo');
+        fixture.componentRef.setInput('active', false);
+        fixture.detectChanges();
+        fixture.componentRef.setInput('active', true);
+        fixture.detectChanges();
+        expect(shell().classList).not.toContain('full');
+        expect(shell().classList).not.toContain('pseudo');
+      } finally {
+        delete (document as { fullscreenEnabled?: unknown }).fullscreenEnabled;
+      }
     });
 
     it('leaving the page does not touch a full screen that belongs to someone else', async () => {
