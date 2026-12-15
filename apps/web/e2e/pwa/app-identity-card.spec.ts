@@ -70,6 +70,12 @@ test.describe('aviso de nome e ícone novos do app instalado', () => {
     const text = browserName === 'webkit' ? /Remover App/ : /Revisar atualização do app/;
     await expect(card(page)).toContainText(text);
     await expectNoHorizontalScroll(page);
+    // O esqueleto de abertura fica por cima de tudo enquanto se dissolve: a foto espera ele sumir de vez.
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll<HTMLElement>('.bs-root')].every(
+        (el) => getComputedStyle(el).opacity === '0',
+      ),
+    );
     await screenshot(page, testInfo.outputPath(`aviso-${testInfo.project.name}.png`));
 
     await card(page).getByRole('button', { name: 'Entendi' }).click();
