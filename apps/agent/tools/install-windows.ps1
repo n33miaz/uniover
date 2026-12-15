@@ -1120,8 +1120,9 @@ function Write-InstallDiagnosis([string]$Uv) {
 }
 
 function Invoke-AutomaticInstall {
-    # Um link, um QR: depois do aviso do Windows e da aprovacao no celular, tudo termina sozinho. A pagina de
-    # andamento mora na pasta de instalacao: ela e decidida antes de a pagina abrir (sem pergunta: a padrao ou -InstallDir).
+    # Um link, um QR: depois do aviso do Windows e da aprovacao no celular, o resto termina sozinho, menos o controle da
+    # tela de bloqueio (opcional), que pode pedir permissao de novo depois do pareamento. A pagina de andamento mora na
+    # pasta de instalacao: ela e decidida antes de a pagina abrir (sem pergunta: a padrao ou -InstallDir).
     Initialize-InstallFolder
     $script:currentStep = 'prepare'
     Show-Step 'prepare' 'Aceite o aviso do Windows que vai aparecer. Outro pedido, para a tela de bloqueio, pode vir depois do QR.'
