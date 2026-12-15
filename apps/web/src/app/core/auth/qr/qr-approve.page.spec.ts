@@ -55,17 +55,17 @@ describe('QrApprovePage', () => {
   const button = (el: HTMLElement, label: string) =>
     [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === label)!;
 
-  it('shows what is known about the computer, in one title and two lines, and asks for the confirmation', async () => {
+  it('shows what is known about the computer in short wording, one title and two lines, and asks for the confirmation', async () => {
     const { el } = await render();
 
     expect(api.qrInfo).toHaveBeenCalledWith('tok', CODE);
     expect(el.querySelectorAll('h1')).toHaveLength(1);
-    expect(el.querySelector('h1')?.textContent).toBe('Entrar no computador?');
+    expect(el.querySelector('h1')?.textContent).toBe('Entrar no PC?');
     expect(text(el)).toContain('Chrome no Windows');
-    expect(text(el)).toContain('Na mesma rede deste celular');
+    expect(text(el)).toContain('Mesma rede');
     expect(el.querySelector('.device-label')?.textContent).toBe('Computador');
     expect(el.querySelector('.network-label')?.textContent).toBe('Rede');
-    expect(text(el)).toContain('Confirme só se foi você quem abriu o QR.');
+    expect(text(el)).toContain('Só confirme se você abriu o QR.');
     expect(button(el, 'Confirmar')).toBeTruthy();
     expect(button(el, 'Cancelar')).toBeTruthy();
     // Sessão recente: nenhuma senha a pedir.
@@ -76,7 +76,7 @@ describe('QrApprovePage', () => {
     api.qrInfo.mockResolvedValue(info({ sameNetwork: false, userAgent: null }));
     const { el } = await render();
 
-    expect(text(el)).toContain('Em outra rede');
+    expect(text(el)).toContain('Outra rede');
     expect(text(el)).toContain('Computador desconhecido');
     expect(el.querySelector('li.warn')).not.toBeNull();
   });
@@ -140,7 +140,7 @@ describe('QrApprovePage', () => {
 
     expect(text(el)).toContain('Senha incorreta.');
     expect(input().value).toBe('');
-    expect(el.querySelector('h1')?.textContent).toBe('Entrar no computador?');
+    expect(el.querySelector('h1')?.textContent).toBe('Entrar no PC?');
   });
 
   it('reads the requirements again when the session got old between opening and confirming', async () => {
@@ -212,7 +212,7 @@ describe('QrApprovePage', () => {
     const el = harness.routeNativeElement as HTMLElement;
 
     // O título já é o da tela de verdade; o corpo é só a forma (duas linhas, o aviso e os dois botões).
-    expect(el.querySelector('h1')?.textContent).toBe('Entrar no computador?');
+    expect(el.querySelector('h1')?.textContent).toBe('Entrar no PC?');
     expect(el.querySelector('app-loading-frame[aria-busy="true"]')).not.toBeNull();
     expect(el.querySelectorAll('.ui-skeleton').length).toBeGreaterThan(4);
     expect(el.querySelector('.shape')?.getAttribute('aria-hidden')).toBe('true');

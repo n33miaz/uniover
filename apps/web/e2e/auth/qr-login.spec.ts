@@ -159,11 +159,11 @@ test.describe('computador: o QR na tela de entrar', () => {
     const entry = qr.requests[0];
     await phone.page.goto(`/entrar/qr?codigo=${entry.code}`);
     await expect(
-      phone.page.getByRole('heading', { level: 1, name: 'Entrar no computador?' }),
+      phone.page.getByRole('heading', { level: 1, name: 'Entrar no PC?' }),
     ).toBeVisible();
     await expect(phone.page.getByText('Chrome no Windows')).toBeVisible();
-    await expect(phone.page.getByText('Na mesma rede deste celular')).toBeVisible();
-    await expect(phone.page.getByText('Confirme só se foi você quem abriu o QR.')).toBeVisible();
+    await expect(phone.page.getByText('Mesma rede', { exact: true })).toBeVisible();
+    await expect(phone.page.getByText('Só confirme se você abriu o QR.')).toBeVisible();
     await expectNoHorizontalScroll(phone.page);
     for (const name of ['Confirmar', 'Cancelar']) {
       const box = (await phone.page.getByRole('button', { name, exact: true }).boundingBox())!;
@@ -446,7 +446,7 @@ test.describe('celular: a tela de confirmar', () => {
 
     await expect(phone.page).toHaveURL(new RegExp(`/entrar/qr\\?codigo=${code}`));
     await expect(
-      phone.page.getByRole('heading', { level: 1, name: 'Entrar no computador?' }),
+      phone.page.getByRole('heading', { level: 1, name: 'Entrar no PC?' }),
     ).toBeVisible();
     await screenshot(phone.page, info.outputPath('celular-depois-do-login.png'));
     await phone.context.close();
@@ -461,7 +461,7 @@ test.describe('celular: a tela de confirmar', () => {
     const phone = await openPhone(browser, qr, true);
     await phone.page.goto(`/entrar/qr?codigo=${code}`);
 
-    await expect(phone.page.getByText('Em outra rede')).toBeVisible();
+    await expect(phone.page.getByText('Outra rede', { exact: true })).toBeVisible();
     await expect(phone.page.locator('li.warn')).toBeVisible();
     const password = phone.page.getByLabel('Senha', { exact: true });
     await expect(password).toBeVisible();
