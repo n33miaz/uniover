@@ -131,6 +131,17 @@ describe('Medição da tela do PC', () => {
     expect(unsaved.hasUnsaved()).toBe(false);
   });
 
+  it('holds automatic reloads while a measurement runs, and lets go once it stops', async () => {
+    const { fixture, root, open } = setup();
+    const unsaved = TestBed.inject(UnsavedWork);
+    await open();
+    fixture.detectChanges();
+    expect(unsaved.reasons()).toContain('live');
+    root.querySelector<HTMLButtonElement>('button')!.click();
+    fixture.detectChanges();
+    expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
   it('abre outro par via sinalização existente só com ação do dono', async () => {
     const role = signal<'owner' | 'guest'>('guest');
     const { fixture, factory, signaling, peer, measure, open } = setup(role);
