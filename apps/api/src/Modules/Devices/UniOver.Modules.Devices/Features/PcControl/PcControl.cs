@@ -30,7 +30,12 @@ internal sealed record PcStatusResponse(
     PcVolumeState? Volume = null,
     string? System = null,
     PcMouseSettings? Mouse = null,
-    PcPowerNotice? Power = null);
+    PcPowerNotice? Power = null,
+    string? Name = null,
+    IReadOnlyList<PcSummary>? Pcs = null);
+
+/// <summary>Um PC da pessoa, para o seletor do cabeçalho: o nome que ela deu (ou o do computador) e qual deles o controle usa agora.</summary>
+internal sealed record PcSummary(string Name, bool Online, bool Current);
 
 /// <summary>
 /// Os ajustes do mouse do Windows do PC, só lidos pelo agente (capacidade <c>pc.mouse.v1</c>): <c>Acceleration</c> é o "aprimorar a precisão
@@ -485,11 +490,13 @@ internal sealed partial class PcControlHandler(
 
     public async Task<IResult> StatusAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var target = await resolver.ResolveAsync(userId, cancellationToken);
+        var candidates = await resolver.CandidatesAsync(userId, cancellationToken);
+        var target = PcAgentResolver.Choose(candidates, userId);
         return TypedResults.Ok(target is null
             ? new PcStatusResponse(false, false, [], [])
             : new PcStatusResponse(true, target.Connected, apps.Get(target.Slug), OptionalCapabilities(target), VolumeOf(target), SystemFamily(target.Os),
-                target.Mouse is { } mouse ? new PcMouseSettings(mouse.Acceleration, mouse.Speed) : null, powerNotices.Get(target.Slug)));
+                target.Mouse is { } mouse ? new PcMouseSettings(mouse.Acceleration, mouse.Speed) : null, powerNotices.Get(target.Slug),
+                target.Name, [.. candidates.Select(c => new PcSummary(c.Name, c.Connected, c.AgentId == target.AgentId))]));
     }
 
     /// <summary>

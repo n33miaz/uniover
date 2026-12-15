@@ -5208,8 +5208,23 @@
               }
             ]
           },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "online": {
             "type": "boolean"
+          },
+          "pcs": {
+            "items": {
+              "$ref": "#/components/schemas/PcSummary"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "power": {
             "oneOf": [
@@ -5243,6 +5258,25 @@
           "online",
           "apps",
           "capabilities"
+        ],
+        "type": "object"
+      },
+      "PcSummary": {
+        "properties": {
+          "current": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "online",
+          "current"
         ],
         "type": "object"
       },
