@@ -108,7 +108,8 @@
  */
 @media (min-width: 560px) and (max-height: 520px) {
   .stage {
-    --stage-top: var(--space-6);
+    /* Abaixo do botão de canto (a troca de tema da entrada), para ele não cobrir o cartão. */
+    --stage-top: calc(var(--space-3) + var(--tap) + var(--space-2));
     flex-direction: row;
     /* Aqui o eixo principal é o horizontal: marca e cartão ficam juntos no meio, como antes. */
     justify-content: center;
