@@ -17,7 +17,7 @@ import { filterApps } from '../data/tv-suggestions';
 import { TvShortcut, shortcutLabel } from '../data/tv-types';
 import { AppIcon } from './app-icon';
 import { AppsUnavailable } from './apps-unavailable';
-import { TvIcon } from './tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
  * Procurar um app na loja da TV para instalar. A pessoa digita o nome e, se não achou o app entre os instalados, este
