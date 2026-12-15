@@ -15,7 +15,7 @@ import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
-import { DevicesApi } from './devices-api';
+import { type ApprovedPc, DevicesApi } from './devices-api';
 import { MAX_TV_NICKNAME, formatCodeInput, isValidTvNickname, normalizeCode } from './pairing-code';
 
 /** A ação que a API aceita confirmar com a senha: aprovar o pareamento do próprio PC. */
@@ -43,7 +43,7 @@ export class GuestPairSheet {
   readonly initialCode = input('');
   /** A pessoa tem a TV: o PC vira a TV própria dela e a folha pergunta o nome. Sem ela, só o controle do PC. */
   readonly withTv = input(true);
-  readonly done = output<void>();
+  readonly done = output<ApprovedPc>();
   readonly closed = output<void>();
 
   protected readonly maxName = MAX_TV_NICKNAME;
@@ -112,10 +112,13 @@ export class GuestPairSheet {
         (token) => this.authApi.stepUpWithPassword(token, PAIR_SELF_ACTION, this.password()),
         { stepUp: false },
       );
-      await this.api.approveOwn(code, this.withTv() ? this.tvName().trim() || null : null);
+      const pc = await this.api.approveOwn(
+        code,
+        this.withTv() ? this.tvName().trim() || null : null,
+      );
       this.password.set('');
       this.leaving.set(true);
-      leaveDialog(this.dialog().nativeElement, () => this.done.emit());
+      leaveDialog(this.dialog().nativeElement, () => this.done.emit(pc));
     } catch (error) {
       this.error.set(this.errorText(problemOf(error)));
     } finally {

@@ -8,6 +8,12 @@ import { AgentBeacon, readAgentBeacons } from './agent-beacon';
 /** Aparelho pareado, como a API lista (tipo gerado do OpenAPI). */
 export type DeviceAgent = components['schemas']['AgentSummary'];
 
+/** O computador que uma aprovação criou: diz qual esperar na lista, mesmo com outro entrando na mesma hora. */
+export interface ApprovedPc {
+  readonly id: string;
+  readonly name: string;
+}
+
 /**
  * Um aviso de computador. `offline` (o padrão, e o que uma API antiga manda sem `kind`) é uma queda: `recoveredAt`
  * preenchido quer dizer que ele já voltou. `update_failed` é uma falha de atualização: `detectedAt` é a hora da falha e
@@ -105,13 +111,13 @@ export class DevicesApi {
   }
 
   /** Aprova o código e, por padrão, cria a TV já ligada ao computador. Exige a mesma confirmação com passkey usada ao criar uma TV. */
-  async approve(
+  approve(
     userCode: string,
     name: string | null,
     tvName: string | null,
     tvMemberIds: readonly string[],
     createTv?: boolean,
-  ): Promise<void> {
+  ): Promise<ApprovedPc> {
     const body: components['schemas']['ApprovePairingRequest'] = {
       userCode,
       name,
@@ -119,20 +125,20 @@ export class DevicesApi {
       tvMemberIds: [...tvMemberIds],
       ...(createTv === undefined ? {} : { createTv }),
     };
-    await firstValueFrom(this.http.post(`${BASE}/pairing/approve`, body));
+    return firstValueFrom(this.http.post<ApprovedPc>(`${BASE}/pairing/approve`, body));
   }
 
   /**
    * O convidado com a TV aprova o pareamento do PC dele para a PRÓPRIA TV: a TV nasce só com ele (nunca a padrão), com
    * o apelido dado (ou "TV"). Exige a senha reconfirmada pouco antes (ver `AuthApi.stepUpWithPassword`).
    */
-  async approveOwn(userCode: string, tvName: string | null): Promise<void> {
+  approveOwn(userCode: string, tvName: string | null): Promise<ApprovedPc> {
     const body: components['schemas']['ApproveOwnPairingRequest'] = {
       userCode,
       name: null,
       tvName,
     };
-    await firstValueFrom(this.http.post(`${BASE}/pairing/approve-own`, body));
+    return firstValueFrom(this.http.post<ApprovedPc>(`${BASE}/pairing/approve-own`, body));
   }
 
   async deny(userCode: string): Promise<void> {

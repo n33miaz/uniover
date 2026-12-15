@@ -21,7 +21,7 @@ import {
   restoreDialogFocus,
 } from '../../shared/ui/dialog-motion';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
-import { DevicesApi } from './devices-api';
+import { type ApprovedPc, DevicesApi } from './devices-api';
 import {
   MAX_DEVICE_NAME,
   MAX_TV_NICKNAME,
@@ -33,7 +33,8 @@ import {
 
 /** O que a folha avisa à página quando termina. */
 export type PairOutcome =
-  { readonly kind: 'approved'; readonly name: string | null } | { readonly kind: 'denied' };
+  | { readonly kind: 'approved'; readonly name: string | null; readonly pc?: ApprovedPc }
+  | { readonly kind: 'denied' };
 
 /**
  * Folha de pareamento: sobe de baixo, sem botão de fechar (a saída é "Cancelar", Esc ou "Aprovar"). O dono digita
@@ -159,12 +160,10 @@ export class PairSheet {
     // O apelido que o administrador deu à TV; em branco, a API a chama de "TV". O nome do computador nunca vira o da TV.
     const tvName = this.showTvFields() ? this.nickname().trim() || null : null;
     try {
-      if (this.createTv()) {
-        await this.api.approve(code, name, tvName, this.members());
-      } else {
-        await this.api.approve(code, name, null, [], false);
-      }
-      this.leave(() => this.done.emit({ kind: 'approved', name }));
+      const pc = this.createTv()
+        ? await this.api.approve(code, name, tvName, this.members())
+        : await this.api.approve(code, name, null, [], false);
+      this.leave(() => this.done.emit({ kind: 'approved', name, pc }));
     } catch (error) {
       this.error.set(this.approveError(error));
     } finally {
