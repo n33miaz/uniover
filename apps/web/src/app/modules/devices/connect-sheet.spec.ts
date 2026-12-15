@@ -32,11 +32,14 @@ describe('ConnectSheet', () => {
     expect(el.querySelector('h2')?.textContent).toBe('Conectar Este PC');
     expect(steps(el)).toEqual([
       'Baixe e abra o programa neste PC',
-      'Aceite o aviso do Windows (só uma vez)',
+      'Aceite o aviso do Windows',
       'Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.',
     ]);
     expect(el.querySelector('.what-happens')?.textContent).toContain('baixa um arquivo pequeno');
-    expect(el.querySelector('.remove-info')?.textContent).toContain('comando de remoção');
+    expect(el.querySelector('.what-happens')?.textContent).toContain('depois do QR');
+    expect(el.textContent).not.toContain('só uma vez');
+    expect(el.querySelector('.what-happens')?.textContent).not.toContain('uma vez');
+    expect(el.querySelector('.remove-info')?.textContent).toContain('Aplicativos instalados');
     expect(el.querySelector('.tv-note')?.textContent).toContain('uma vez só');
   });
 
