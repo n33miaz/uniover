@@ -31,7 +31,7 @@ que o código é como é, sem precisar adivinhar.
 | [0012](0012-material-de-terceiros.md) | Material de terceiros com licença própria em `assets-third-party/` | Aceito |
 | [0013](0013-fluxo-de-git.md) | Fluxo de git: `develop` e `main` protegidas, Conventional Commits | Substituído por 0019 |
 | [0014](0014-csp-com-nonce.md) | CSP estrita com nonce por requisição, gerado pela API e injetado no `index.html` | Aceito |
-| [0015](0015-recuperacao-do-refresh.md) | Recuperação do refresh cuja resposta se perdeu, com prova da chave do aparelho | Aceito (exceção à detecção de reuso de 0011) |
+| [0015](0015-recuperacao-do-refresh.md) | Recuperação do refresh cuja resposta se perdeu, com prova da chave do aparelho | Aceito (exceção à detecção de reuso de 0011); cadeia substituída por 0037 |
 | [0016](0016-atualizacao-do-agente.md) | Atualização do agente: canal configurável, pacote conferido, prova antes de confiar | Aceito (pontos esclarecidos em 0026) |
 | [0017](0017-instalacao-por-usuario-no-windows.md) | Instalação por usuário e pastas do agente no Windows | Aceito |
 | [0018](0018-manifesto-assinado-do-agente.md) | Manifesto assinado para atualização do agente | Aceito |
@@ -52,3 +52,4 @@ que o código é como é, sem precisar adivinhar.
 | [0034](0034-ver-o-pc-fora-de-casa-pelo-tailscale.md) | Ver o PC fora de casa pelo Tailscale | Aceito |
 | [0035](0035-deploy-continuo-opcional.md) | Deploy contínuo opcional pela `develop` | Proposto |
 | [0036](0036-controle-e-tela-no-desktop-seguro.md) | Controle e tela do PC no desktop seguro (tela de bloqueio, UAC e Ctrl+Alt+Del) | Proposto |
+| [0037](0037-cadeia-curta-na-recuperacao-do-refresh.md) | Cadeia curta de recuperações do refresh | Aceito |

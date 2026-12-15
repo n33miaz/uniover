@@ -173,8 +173,10 @@ public sealed class RefreshToken
     }
 
     /// <summary>
-    /// Girado há pouco, não revogado e ainda sem recuperação: candidato a recuperar (o chamador confere o sucessor, a
-    /// chave da família e a prova). Revogado, nunca girado, fora da janela ou já recuperado não é.
+    /// Girado há pouco e não revogado: candidato a recuperar (o chamador confere o sucessor, a chave da família e a prova).
+    /// Sem recuperação ainda é elegível. O token que o aparelho apresentou numa recuperação anterior (<c>RecoveredBefore</c>)
+    /// também, para a cadeia quando a resposta se perdeu de novo; o sucessor que uma recuperação consumiu
+    /// (<see cref="ConsumedByRecovery"/>) nunca chegou ao aparelho e não é. Revogado, nunca girado ou fora da janela não é.
     /// </summary>
     public RecoveryEligibility Eligibility(DateTimeOffset now, TimeSpan recoveryWindow)
     {
