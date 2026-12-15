@@ -1,5 +1,269 @@
 # Changelog
 
+## [0.87.0](https://github.com/n33miaz/uniover/compare/v0.86.0...v0.87.0) (2026-12-15)
+
+
+### Bug Fixes
+
+* **tv:** ignore outbox stamps in test fingerprint
+* **api:** advance retention test by armed waits
+* **ci:** run openapi contract on api changes
+* **ci:** give route guards their own api part
+* **ci:** run all parts for shared guard helpers
+
+
+### Identity 0.48.0
+
+#### Features
+
+* **web:** rename the pc module to pc
+
+#### Bug Fixes
+
+* **identity:** keep sessions signed in for months
+* **api:** chain refresh recovery after lost reply
+* **api:** open qr sessions only on pc confirmation
+
+
+### Devices 0.75.0
+
+#### Features
+
+* **web:** add gestures sheet to pc screen
+* **web:** pc remote with mouse-first switch
+* **web:** scroll the pc screen with two fingers
+* **web:** share the tv header with the pc remote
+* **web:** pc screen grows, sweeps and shows zoom
+* **web:** rewrite the connector download page
+
+#### Bug Fixes
+
+* **api:** check pc:screen in combined scopes
+* **api:** keep screen scope with tv in validation
+* **api:** isolate agent token check rate limit
+* harden presence revoke close and backup
+* keep revoke close and reinstall recovery safe
+* skip old service start after failed restore
+* **web:** align pc header and hide keys on typing
+* **web:** harden pc screen and remote edge cases
+* **web:** scope power countdown removal
+* **web:** harden pc screen reopen and layout
+* **web:** address pc screen review points
+* **web:** reset pc screen layer when hidden
+* **web:** drop the windows lead on other devices
+* **web:** correct the connector page wording
+* **web:** align permission and removal wording
+* **web:** update connector removal text and test
+
+
+### TV 0.61.0
+
+#### Features
+
+* **web:** add solid tv status dot behind a flag
+* **tv:** add the connect new tv screen
+* **tv:** open the add flow from the tv switcher
+* **tv:** add the how it works step
+* **tv:** rename a tv from the picker
+* **tv:** add connect entry to the remote menu
+* **web:** refine tv remote key presses
+* **web:** even tv pill gaps and filled mute
+* **web:** share the tv header with the pc remote
+* **web:** add tv apps modal and visual sheet
+* **web:** reorder apps by handle and drop borders
+
+#### Bug Fixes
+
+* **web:** center tv ring and soften its light
+* **web:** keep tv ring size when centering it
+* **tv:** restore default keys for guests
+* **tv:** ignore stale layout reads
+* **web:** restore tv ring size on short phones
+* **web:** keep tv ring light tail soft
+* **web:** clamp ring tail and drop unused nudge
+* **tv:** list tvs the pc reached as available
+* **tv:** keep the picker nickname as typed
+* **tv:** keep focus when the pc list reloads
+* **tv:** keep focus when confirm button goes away
+* **tv:** address picker review points
+* **tv:** keep shared layout when renaming early
+* **tv:** handle roku and taken pcs in add flow
+* **tv:** always send pending layout changes
+* **tv:** fit the owner menu with the add row
+* **tv:** address review notes on add flow
+* **tv:** share unconfigured rule in the menu
+* **web:** drive tv keyboard key from panel state
+* **web:** clear tv keyboard key light on close
+* **web:** explain tv keys the device lacks
+* **web:** explain unsupported tv commands
+* **web:** plain text for unsupported tv keys
+* **agent:** keep key retry default for other tvs
+* **web:** keep apk signing errors off the tv text
+* **web:** reconnect the tv of a pc that has one
+* **web:** fail a tv reconnect the api cannot read
+* **web:** speed up tv arrow press highlight
+* **web:** address pc screen review points
+* **web:** prefer tv nickname over old sheet name
+* **web:** let tv switcher rename change the header
+* **web:** keep apps modal app list read quiet
+* **web:** unblock app drag after a lost release
+* **web:** import the tv icon from shared ui
+
+
+### Training 0.46.6
+
+#### Bug Fixes
+
+* **web:** training focus ring on keyboard only
+* **web:** add-photo focus ring without :has()
+* **web:** keep add-photo input transparent
+* **web:** add has() fallback to choice focus ring
+* **web:** cancel pending library url write
+
+
+### Web 0.81.0
+
+#### Features
+
+* **tv:** open the add flow from the tv switcher
+* **tv:** add the how it works step
+* **tv:** rename a tv from the picker
+* **web:** refine tv remote key presses
+* **web:** even tv pill gaps and filled mute
+* **web:** add triage to video inbox items
+* **web:** triage items in the video inbox
+* **web:** add brand state mark and gear turn
+* **web:** wire brand gear and state mark on home
+* **web:** add gestures sheet to pc screen
+* **web:** pc remote with mouse-first switch
+* **web:** scroll the pc screen with two fingers
+* **web:** share the tv header with the pc remote
+* **web:** rename the pc module to pc
+* **web:** pc screen grows, sweeps and shows zoom
+* **web:** show the sign-in qr without a tap
+* **web:** make forgot-password button full-width
+* **web:** add tv apps modal and visual sheet
+* **web:** reorder apps by handle and drop borders
+* **web:** reshape the sign-in page and qr labels
+
+#### Bug Fixes
+
+* **web:** center tv ring and soften its light
+* **web:** keep tv ring size when centering it
+* **tv:** restore default keys for guests
+* **web:** stabilize nightly tv e2e checks
+* **web:** keep tv grid e2e within its timeout
+* **web:** restore tv ring size on short phones
+* **web:** clamp ring tail and drop unused nudge
+* **tv:** address picker review points
+* **web:** clear tv keyboard key light on close
+* remove the browser default blue accent
+* keep autofill cover on focused inputs
+* **web:** guard video triage restore and clips
+* **web:** scope video triage restore per section
+* **web:** harden video triage restore and inputs
+* **web:** cover shared link and clip input races
+* **web:** ignore shifted video triage shortcuts
+* **web:** add-photo focus ring without :has()
+* **web:** keep add-photo input transparent
+* **web:** add has() fallback to choice focus ring
+* **web:** check the state mark size in home e2e
+* **web:** make the state mark a live status
+* **web:** size the home gear like the state mark
+* **web:** turn the gear with the rotate property
+* **web:** keep import focus ring without has
+* **web:** paint the home settings gear
+* **web:** speed up tv arrow press highlight
+* **agent:** reject an invalid tray badge radius
+* **web:** align pc header and hide keys on typing
+* **web:** address pc screen review points
+* **web:** drop the sign-in qr once a session opens
+* **web:** confirm the qr account on the computer
+* **web:** follow a session opened in another tab
+* **web:** add the qr confirm route to telemetry
+* **web:** restart qr panel and flag failed confirm
+* **web:** keep sign-in notices during a refresh
+* **agent:** keep tray arrows inside the icon edge
+* **web:** align permission and removal wording
+* **web:** update connector removal text and test
+* **web:** rename the auth field icon class
+* **web:** keep a focus outline on auth fields
+
+
+### Agent 0.70.0
+
+#### Features
+
+* **contracts:** add secure desktop broker schema
+* **agent:** add secure desktop helper io
+* **agent:** bridge input to the secure desktop
+* **agent:** install the secure desktop service
+* **agent:** approve pc devices without a prompt
+* **agent:** add lid action choices for the pc
+* **agent:** add the pc_device_prompt setting
+* **agent:** two tray colors, spin on update
+* **agent:** smooth tray spin, lower-right cutout
+* **agent:** draw the tray menu as the new panel
+
+#### Bug Fixes
+
+* **tv:** keep livre update off the factory check
+* **agent:** reject version strings with fullmatch
+* **agent:** guard uv folder against file creation
+* **agent:** keep tray running on a bad vpn range
+* **agent:** log tray fallback and bad agent.toml
+* **agent:** keep tray icon on bad agent.toml
+* **agent:** bound publisher test send-start waits
+* **agent:** keep tray stop across brief api drop
+* **agent:** accept bridge args in drill pc input
+* **agent:** make the lid handler async
+* harden presence revoke close and backup
+* keep revoke close and reinstall recovery safe
+* skip old service start after failed restore
+* **agent:** drop non-finite power id stamps
+* **agent:** roku channel keys and cec volume
+* **agent:** one roku key per tap, honour no volume
+* **agent:** keep key retry default for other tvs
+* **agent:** one roku power tap, document switch
+* **agent:** enforce op allowlist before dispatch
+* **agent:** keep each tv record and samsung token
+* **agent:** keep samsung tokens with their own tv
+* **agent:** one mac form, no stray tvs temp file
+* **agent:** truncate tray label at graphemes
+* **agent:** hide zwj-only tray labels
+* **agent:** hide spaced zwj-only device names
+* **agent:** bound power notice close wait
+* **agent:** bound approval close wait in real time
+* **agent:** bound a blocking window closer
+* **agent:** share one bounded dialog closer
+* **agent:** log approval close failures at debug
+* **agent:** close pc screen presence gaps
+* **agent:** fail closed on unreadable screen stop
+* **web:** check the state mark size in home e2e
+* **agent:** end the tray fade on the state icon
+* **agent:** cut every tray tooltip at 63 units
+* **agent:** keep failure marker in tray tooltip
+* **agent:** limit dtls groups for cryptography 51
+* **agent:** apply dtls group patch only once
+* **agent:** wait on late pc composition replies
+* **agent:** center tray menu item text
+* **agent:** center tray text in high contrast
+* **agent:** enlarge the tray updating cutout
+* **agent:** reject an invalid tray badge radius
+* **agent:** keep lock screen input off the capture
+* **agent:** time-based desktop switch tolerance
+* **agent:** recheck desktop against allow list
+* **agent:** copy lock screen without the gil
+* **agent:** clip capture, share one allow list
+* **agent:** make powercfg retry test deterministic
+* **agent:** ignore clicks in clear panel corners
+* **agent:** let clicks through the panel shadow
+* **agent:** keep tray arrows inside the icon edge
+* **agent:** reject tray radii that cut the arrows
+* **agent:** centre the installer progress page
+* **agent:** fit the qr page in short windows
+* **web:** align permission and removal wording
+
 ## [0.86.0](https://github.com/n33miaz/uniover/compare/v0.85.0...v0.86.0) (2026-12-13)
 
 
