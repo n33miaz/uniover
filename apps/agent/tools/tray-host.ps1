@@ -303,7 +303,8 @@ public sealed class UniOverMenu : ContextMenuStrip {
     }
     // The shadow belongs to the window but not to the panel: a click there is a click outside.
     protected override void OnMouseDown(MouseEventArgs e) {
-        if (Panel.Contains(e.Location)) base.OnMouseDown(e);
+        // The rounded corners are transparent: only the rounded shape counts as the panel.
+        if (Panel.Contains(e.Location) && Edge(e.X + .5f, e.Y + .5f, Panel) <= .5f) base.OnMouseDown(e);
         else Close(ToolStripDropDownCloseReason.AppClicked);
     }
 }
