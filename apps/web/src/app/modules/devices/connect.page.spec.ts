@@ -121,6 +121,7 @@ describe('ConnectPage', () => {
     const { el } = await render(IPHONE);
     expect(el.querySelector('a.download')).toBeNull();
     expect(el.querySelector('ol.steps')).toBeNull();
+    expect(el.querySelector('.lead')).toBeNull();
     expect(el.querySelector('.not-windows')?.textContent).toContain(
       'Abra esta página no computador com Windows que você quer conectar.',
     );

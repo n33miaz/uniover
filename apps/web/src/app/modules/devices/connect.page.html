@@ -1,9 +1,11 @@
 <app-auth-layout [attr.data-screen-ready]="'devices-connect'">
   <div class="pane">
     <h1 i18n="@@devices.connect-page.title">Conectar Este PC</h1>
-    <p class="lead" i18n="@@devices.connect-page.lead">
-      Instale o programa do UniOver para usar este computador e a TV pelo celular.
-    </p>
+    @if (windowsPc) {
+      <p class="lead" i18n="@@devices.connect-page.lead">
+        Instale o programa do UniOver para usar este computador e a TV pelo celular.
+      </p>
+    }
 
     @if (signedIn()) {
       <p class="who ui-notice ok" role="status">
