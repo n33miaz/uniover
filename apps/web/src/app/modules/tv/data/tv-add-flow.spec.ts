@@ -255,6 +255,19 @@ describe('TvAddFlowState', () => {
     flow.ngOnDestroy();
   });
 
+  it('shows a retryable failure, not done, when a known Samsung permission cannot be read', async () => {
+    await mount();
+    api.permissionNeeded.mockRejectedValueOnce(new Error('500'));
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    await acceptAll();
+    expect(flow.step()).toBe('accept');
+    expect(flow.phase()).toBe('failed');
+    expect(flow.failure()).toBe('failed');
+    api.permissionNeeded.mockResolvedValue(false);
+    await flow.accept();
+    expect(flow.step()).toBe('done');
+  });
+
   it('reconnects a known Android TV without a new code', async () => {
     await mount([ANDROID]);
     flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
@@ -560,7 +573,7 @@ describe('TvAddFlowState', () => {
     void flow.accept();
     flow.back();
     flow.back();
-    flow.pc.set({ slug: 'pc-quarto', name: 'pc-do-quarto', online: true });
+    flow.pc.set(flow.pcs()!.find((pc) => pc.slug === 'pc-casa')!);
     await flow.scan();
     api.create.mockResolvedValue({ id: 'outra' });
     void flow.accept();
