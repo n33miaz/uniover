@@ -462,6 +462,22 @@ describe('PcLiveKeyboard', () => {
     expect(store.sendText).not.toHaveBeenCalled();
   });
 
+  it('holds automatic reloads while a long dictation waits for its final text, and not with the field idle', async () => {
+    const unsaved = TestBed.inject(UnsavedWork);
+    store.capabilities.set([PC_CLIPBOARD_CAPABILITY]);
+    expect(unsaved.hasUnsaved()).toBe(false);
+    const dictated = 'Esta frase ditada pelo teclado tem mais de quarenta caracteres.';
+    field.dispatchEvent(new CompositionEvent('compositionstart'));
+    compose(dictated);
+    await flush();
+    expect(store.writeClipboard).not.toHaveBeenCalled();
+    expect(unsaved.reasons()).toEqual(['live']);
+    field.dispatchEvent(new CompositionEvent('compositionend', { data: dictated }));
+    await flush();
+    expect(store.writeClipboard).toHaveBeenCalledOnce();
+    expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
   it('sends iPhone insertText events as they arrive without composition', async () => {
     for (const [index, letter] of Array.from('ola').entries()) {
       field.value += letter;
@@ -755,7 +771,7 @@ describe('PcLiveKeyboard: round two', () => {
   });
 
   describe('the keyboard mode follows the system', () => {
-    it('text left in the field after the mode ends does not hold updates: it already reached the PC', () => {
+    it('text left in the field after the mode ends does not hold updates: it already reached the PC', async () => {
       TestBed.inject(LiveScreenWork).start();
       const unsaved = TestBed.inject(UnsavedWork);
       fixture.componentInstance.open();
@@ -763,6 +779,7 @@ describe('PcLiveKeyboard: round two', () => {
       field.blur();
       expect(fixture.componentInstance.active).toBe(false);
       expect(store.sendText).toHaveBeenCalledWith('abc');
+      await flush();
       expect(unsaved.reasons()).not.toContain('live');
     });
 
