@@ -293,11 +293,10 @@ async function gotoRoute(page: Page, path: string) {
     return;
   }
   // A home só mostra o cartão do PC depois que /api/v1/pc/status responde: a espera começa antes do goto.
-  const pcStatus = page.waitForResponse(
-    (res) => new URL(res.url()).pathname === '/api/v1/pc/status',
-  );
-  await page.goto(path);
-  await pcStatus;
+  await Promise.all([
+    page.waitForResponse((res) => new URL(res.url()).pathname === '/api/v1/pc/status'),
+    page.goto(path),
+  ]);
 }
 
 /** Screens that only need the identity mock: open the route and wait for the first heading. */
