@@ -325,7 +325,37 @@ def test_the_image_handed_to_pystray_is_the_frame_closest_to_the_tray_size() -> 
 GENERATOR = assets_dir().parents[1] / "tools" / "build_tray_icons.mjs"
 
 
-def run_generator(workdir: Path, badge: str | None) -> subprocess.CompletedProcess[str]:
+# Stand-in for the image library of the web app, which the agent job does not install: it answers the size
+# asked and returns marked bytes, enough to see the generator run to the end and write every icon.
+SHARP_STUB = r"""
+module.exports = (input, options = {}) => {
+  const text = input.toString();
+  const drawn = /<svg[^>]*\swidth="(\d+)/.exec(text);
+  const size = drawn
+    ? Math.round((Number(drawn[1]) * (options.density ?? 72)) / 72)
+    : Number(text.slice('stub:'.length));
+  const image = {
+    ensureAlpha: () => image,
+    composite: () => image,
+    png: () => image,
+    toBuffer: async () => Buffer.from(`stub:${size}`),
+    metadata: async () => ({ width: size, height: size }),
+  };
+  return image;
+};
+"""
+
+
+def sharp_stub(folder: Path) -> Path:
+    module = folder / "node_modules" / "sharp"
+    module.mkdir(parents=True)
+    (module / "index.js").write_text(SHARP_STUB, encoding="utf-8")
+    return folder / "package.json"
+
+
+def run_generator(
+    workdir: Path, badge: str | None, sharp_from: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     """Roda o gerador sobre uma cópia dos SVGs e dos .ico em `workdir`, não sobre a versionada."""
     tools = workdir / "apps" / "agent" / "tools"
     tray = workdir / "apps" / "agent" / "assets" / "tray"
@@ -334,6 +364,8 @@ def run_generator(workdir: Path, badge: str | None) -> subprocess.CompletedProce
     shutil.copy(GENERATOR, tools / GENERATOR.name)
     web = str(assets_dir().parents[2] / "web" / "package.json")
     env = {**os.environ, "UNIOVER_SHARP_FROM": os.environ.get("UNIOVER_SHARP_FROM", web)}
+    if sharp_from is not None:
+        env["UNIOVER_SHARP_FROM"] = str(sharp_from)
     env.pop("UNIOVER_BADGE", None)
     if badge is not None:
         env["UNIOVER_BADGE"] = badge
@@ -369,11 +401,11 @@ def test_the_icon_generator_accepts_a_radius_that_fits_the_arrows(
     value: str | None, tmp_path: Path
 ) -> None:
     """O padrão e os extremos da faixa que cabe no desenho (17 a 38) geram os .ico sem erro."""
-    done = run_generator(tmp_path, value)
+    done = run_generator(tmp_path, value, sharp_stub(tmp_path / "stub"))
 
     assert done.returncode == 0, done.stderr
     copied = tmp_path / "apps" / "agent" / "assets" / "tray"
-    assert (copied / "connected.ico").is_file()
+    assert b"stub:16" in (copied / "connected.ico").read_bytes()
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
