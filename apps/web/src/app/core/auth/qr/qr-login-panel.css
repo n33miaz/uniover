@@ -30,6 +30,11 @@
   justify-content: center;
 }
 
+/* Só recebe o foco por código (depois de "Não Sou Eu"): não é um ponto de parada nem leva contorno. */
+.stage:focus {
+  outline: none;
+}
+
 .caption {
   margin: 0;
   color: var(--a-ink);

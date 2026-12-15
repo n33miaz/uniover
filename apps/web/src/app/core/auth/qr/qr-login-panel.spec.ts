@@ -296,6 +296,25 @@ describe('QrLoginPanel', () => {
     expect(api.qrPoll).toHaveBeenLastCalledWith('segundo');
   });
 
+  it('"Não Sou Eu" keeps the keyboard focus inside the panel', async () => {
+    api.qrStart
+      .mockResolvedValueOnce(started('CODE1234CODE1234', 'primeiro'))
+      .mockResolvedValueOnce(started('OTHER567OTHER567', 'segundo'));
+    api.qrPoll.mockResolvedValueOnce(approved);
+    const { fixture, el } = await render();
+    await settle(fixture, 1_000);
+
+    const decline = buttonNamed(el, 'Não Sou Eu')!;
+    decline.focus();
+    expect(document.activeElement).toBe(decline);
+    decline.click();
+    await settle(fixture);
+
+    expect(buttonNamed(el, 'Não Sou Eu')).toBeUndefined();
+    expect(el.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it('when the browser already holds a session, the confirmation opens nothing and the session is re-read', async () => {
     api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo'));
     api.qrPoll.mockResolvedValueOnce(approved);
