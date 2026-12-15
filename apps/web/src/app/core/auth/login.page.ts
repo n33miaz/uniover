@@ -23,11 +23,19 @@ import { AuthService } from './auth.service';
 import { createCountdown, describeWait, formatCountdown } from './countdown';
 import { SessionState } from '../session/session-state';
 import { safeNextUrl } from './next-url';
+import { GoogleMark } from './google-mark';
 import { ThemeToggle } from './theme-toggle';
 
 type LoginError =
-  'invalid' | 'bad-request' | 'network' | 'failed' | 'locked' | 'rate-limited' | 'paused' |
-  'factor-required' | 'factor-invalid';
+  | 'invalid'
+  | 'bad-request'
+  | 'network'
+  | 'failed'
+  | 'locked'
+  | 'rate-limited'
+  | 'paused'
+  | 'factor-required'
+  | 'factor-invalid';
 
 /**
  * Tela de entrada. A mensagem de erro é a mesma para e-mail inexistente e senha errada (a API também não
@@ -39,7 +47,7 @@ type LoginError =
  */
 @Component({
   selector: 'app-login-page',
-  imports: [AuthLayout, AuthField, AuthNotice, QrLoginPanel, RouterLink, ThemeToggle],
+  imports: [AuthLayout, AuthField, AuthNotice, QrLoginPanel, RouterLink, ThemeToggle, GoogleMark],
   templateUrl: './login.page.html',
   styleUrl: './login.page.css',
 })
@@ -115,9 +123,17 @@ export class LoginPage {
           $localize`:@@auth.login.error.invalid-detail:Confira os dados e tente de novo.`,
         );
       case 'factor-required':
-        return this.plain('warn', 'lock', $localize`:@@auth.login.factor-required:Informe o código do autenticador ou um código de recuperação.`);
+        return this.plain(
+          'warn',
+          'lock',
+          $localize`:@@auth.login.factor-required:Informe o código do autenticador ou um código de recuperação.`,
+        );
       case 'factor-invalid':
-        return this.plain('bad', 'alert-circle', $localize`:@@auth.login.factor-invalid:Código inválido. Confira e tente novamente.`);
+        return this.plain(
+          'bad',
+          'alert-circle',
+          $localize`:@@auth.login.factor-invalid:Código inválido. Confira e tente novamente.`,
+        );
       case 'bad-request':
         return this.plain(
           'bad',
