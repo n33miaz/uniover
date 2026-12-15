@@ -222,6 +222,16 @@ test.describe('CSS design rules', () => {
     expect(fallback.test('outline: 0;')).toBe(false);
   });
 
+  test('import button keeps a keyboard focus ring where :has() is unsupported', () => {
+    const css = readFileSync(join(SRC, 'app/modules/videos/video-inbox.page.css'), 'utf8').replace(
+      /\s+/g,
+      ' ',
+    );
+    expect(css).toMatch(
+      /@supports not selector\(:has\(\*\)\) \{ \.import-btn input:focus-visible \{[^}]*outline: (?!none\b|0\b)[^;}]+;/,
+    );
+  });
+
   for (const file of ['measurements-sheet.css', 'profile-sheet.css']) {
     test(`${file} keeps a keyboard focus ring where :has() is unsupported`, () => {
       const css = readFileSync(join(SRC, 'app/modules/training/body', file), 'utf8').replace(

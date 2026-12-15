@@ -283,6 +283,7 @@
 }
 
 .import-btn {
+  position: relative;
   margin-top: var(--space-3);
   min-height: var(--tap);
 }
@@ -290,6 +291,25 @@
 .import-btn:has(:focus-visible) {
   outline: 2px solid var(--a-accent);
   outline-offset: 1px;
+}
+
+/* Without :has() the hidden file input becomes a transparent overlay while keyboard-focused and draws the ring. */
+@supports not selector(:has(*)) {
+  .import-btn input:focus-visible {
+    inset: 0;
+    width: auto;
+    height: auto;
+    margin: 0;
+    clip-path: none;
+    color: transparent;
+    background: transparent;
+    outline: 2px solid var(--a-accent);
+    outline-offset: 1px;
+  }
+
+  .import-btn input:focus-visible::file-selector-button {
+    visibility: hidden;
+  }
 }
 
 .import-btn--busy {
