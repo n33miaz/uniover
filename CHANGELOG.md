@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.89.0](https://github.com/n33miaz/uniover/compare/v0.88.0...v0.89.0) (2026-12-15)
+
+
+### Features
+
+* **installer:** add the guided windows installer
+
+
+### Bug Fixes
+
+* **installer:** draw the logo and pairing code
+* **installer:** decode the logo from the icon
+
+
+### Devices 0.76.0
+
+#### Features
+
+* **web:** guide the install on the connect page
+* **web:** show the real Edge download screens
+
+#### Bug Fixes
+
+* **web:** stop treating TV browsers as phones
+* **web:** correct the removal note in the sheet
+* **api:** send the pc name in its status
+* **web:** open the pc remote in its final place
+* **web:** correct connect page details
+* **installer:** name the download uniover.exe
+* **web:** reach the pc key row by keyboard
+
+
+### Web 0.83.0
+
+#### Features
+
+* **web:** guide the install on the connect page
+* **web:** show the real Edge download screens
+* **web:** add the public presentation page
+
+#### Bug Fixes
+
+* **web:** correct the removal note in the sheet
+* **web:** enlarge sign-in qr and even divider gap
+* **api:** send the pc name in its status
+* **web:** open the pc remote in its final place
+* **web:** correct connect page details
+* **installer:** name the download uniover.exe
+* **web:** let the drawn phones take touches
+* **web:** reach the pc key row by keyboard
+* **web:** draw pc sub-pages with the app header
+
+
+### Agent 0.71.0
+
+#### Features
+
+* **agent:** support installs by uniover.exe
+
+#### Bug Fixes
+
+* **agent:** use uniover.exe only when it runs
+* **installer:** name the download uniover.exe
+
 ## [0.88.0](https://github.com/n33miaz/uniover/compare/v0.87.0...v0.88.0) (2026-12-15)
 
 
