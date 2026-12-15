@@ -8,7 +8,7 @@ import { DevicesApi, type DeviceAgent } from './devices-api';
 import { DownloadHelp } from './download-help';
 import { type InstallerOffer, InstallerOffers } from './installer-offer';
 import { PC_WATCH_CONFIG, watchNewPc } from './pc-watch';
-import { type DesktopSystem, browserName, desktopSystem } from './windows-pc';
+import { type DesktopSystem, browserName, desktopSystem, isPhone } from './windows-pc';
 
 /** Caminho desta página, para o endereço que a pessoa leva do celular (ou de outro computador) ao PC. */
 const PAGE_PATH = '/conectar';
@@ -41,7 +41,9 @@ export class ConnectPage {
   private readonly session = inject(SessionState);
   private readonly openedAt = Date.now();
 
-  protected readonly phone = desktopSystem(navigator) === null;
+  /** Celular ou TV: nada se instala aqui, a página manda abrir no computador. */
+  protected readonly notDesktop = desktopSystem(navigator) === null;
+  protected readonly phone = isPhone(navigator);
   protected readonly browser = browserName(navigator);
   protected readonly system = signal<DesktopSystem>(desktopSystem(navigator) ?? 'windows');
   protected readonly others = computed(() => SYSTEMS.filter((s) => s.id !== this.system()));
@@ -77,7 +79,7 @@ export class ConnectPage {
     const config = inject(PC_WATCH_CONFIG);
     const doc = inject(DOCUMENT);
     effect((onCleanup) => {
-      if (this.phone || !this.signedIn() || this.connectedPc()) return;
+      if (this.notDesktop || !this.signedIn() || this.connectedPc()) return;
       const stop = watchNewPc({
         ...config,
         list: () => devices.list(),
