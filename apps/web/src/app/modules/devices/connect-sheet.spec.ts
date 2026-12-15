@@ -47,7 +47,12 @@ describe('ConnectSheet', () => {
     );
     expect(el.textContent).not.toContain('só uma vez');
     expect(el.querySelector('.remove-info')?.textContent).toContain('Aplicativos instalados');
-    expect(el.querySelector('.remove-info')?.textContent).toContain('energia e de rede do PC');
+    // A remoção não desfaz os ajustes de energia e de rede que a instalação fez: a folha diz isso.
+    const removal = el.querySelector('.remove-info')?.textContent?.replace(/\s+/g, ' ');
+    expect(removal).toContain(
+      'mudanças de energia e de rede feitas na instalação não são desfeitas',
+    );
+    expect(removal).not.toContain('continuam como estão');
     expect(el.querySelector('.tv-note')?.textContent).toContain('uma vez só');
   });
 

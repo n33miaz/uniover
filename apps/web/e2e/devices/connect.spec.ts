@@ -115,6 +115,10 @@ test.describe('conectar este PC', () => {
 
       const sheet = page.getByRole('dialog', { name: 'Conectar Este PC' });
       await expect(sheet).toBeVisible();
+      // A ação principal fica à vista sem rolar a folha, com o nome numa linha só.
+      const action = sheet.getByRole('link', { name: 'Baixar para Windows' });
+      await expect(action).toBeInViewport({ ratio: 1 });
+      expect((await action.boundingBox())!.height).toBeLessThanOrEqual(48);
       await expect(sheet.getByRole('listitem')).toHaveText([
         'Baixe e abra o arquivo neste PC',
         'Permita no Windows',
