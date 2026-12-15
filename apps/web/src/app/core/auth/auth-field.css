@@ -86,7 +86,7 @@ label {
   transform: translate(0, calc(-50% - 1.75rem)) scale(0.75);
 }
 
-.lead {
+.field-icon {
   --glyph-size: 1.25rem;
   position: absolute;
   top: 50%;
@@ -113,7 +113,7 @@ label {
   outline: none;
 }
 
-.ui-input:focus ~ .lead {
+.ui-input:focus ~ .field-icon {
   color: var(--a-accent-ink);
 }
 
@@ -126,7 +126,7 @@ label {
 }
 
 .ui-input[aria-invalid='true'] ~ label,
-.ui-input[aria-invalid='true'] ~ .lead {
+.ui-input[aria-invalid='true'] ~ .field-icon {
   color: var(--a-bad-ink);
 }
 
@@ -200,7 +200,7 @@ label {
 @media (prefers-reduced-motion: reduce) {
   .ui-input,
   label,
-  .lead,
+  .field-icon,
   .toggle {
     transition: none;
   }
