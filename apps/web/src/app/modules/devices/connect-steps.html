@@ -1,0 +1,199 @@
+@switch (phase()) {
+  @case ('download') {
+    <section class="phase">
+      <h1 tabindex="-1" i18n="@@devices.connect-page.download-title">Espere o Download</h1>
+      <ul class="todo">
+        <li i18n="@@devices.connect-page.download-click">
+          Clique na seta de downloads, no alto do navegador.
+        </li>
+        <li i18n="@@devices.connect-page.download-shows">
+          A lista mostra <strong>{{ offer().file }}</strong> enquanto ele baixa.
+        </li>
+        <li i18n="@@devices.connect-page.download-where">
+          Ao terminar, ele fica na pasta <strong>Downloads</strong>.
+        </li>
+      </ul>
+      <app-download-help [from]="'browser'" [kind]="offer().kind" [browser]="browser()" />
+      <button
+        type="button"
+        class="next primary ui-btn block"
+        (click)="next.emit()"
+        i18n="@@devices.connect-page.download-next"
+      >
+        Já Baixou
+      </button>
+    </section>
+  }
+  @case ('open') {
+    <section class="phase">
+      <h1 tabindex="-1" i18n="@@devices.connect-page.open-title">Abra o Arquivo</h1>
+      <ul class="todo">
+        <li i18n="@@devices.connect-page.open-click">
+          Na lista de downloads, clique em <strong>{{ offer().file }}</strong>.
+        </li>
+        <li i18n="@@devices.connect-page.open-folder">
+          Se a lista fechou, abra a pasta <strong>Downloads</strong>.
+        </li>
+      </ul>
+      <app-download-help [from]="'windows'" [kind]="offer().kind" [browser]="browser()" />
+      <button
+        type="button"
+        class="next primary ui-btn block"
+        (click)="next.emit()"
+        i18n="@@devices.connect-page.open-next"
+      >
+        Já Abri
+      </button>
+    </section>
+  }
+  @case ('install') {
+    <section class="phase">
+      <h1 tabindex="-1" i18n="@@devices.connect-page.install-title">Instale o UniOver</h1>
+      <ul class="todo">
+        @if (offer().kind === 'exe') {
+          <li i18n="@@devices.connect-page.install-start">
+            Na janela do UniOver, clique em <strong>Instalar</strong>.
+          </li>
+        }
+        <li i18n="@@devices.connect-page.install-allow">
+          No pedido de permissão do Windows, clique em <strong>Sim</strong>.
+        </li>
+        <li i18n="@@devices.connect-page.install-wait">
+          Espere o QR aparecer. Na primeira vez leva alguns minutos.
+        </li>
+      </ul>
+      <button
+        type="button"
+        class="next primary ui-btn block"
+        (click)="next.emit()"
+        i18n="@@devices.connect-page.install-next"
+      >
+        O QR Apareceu
+      </button>
+    </section>
+  }
+  @case ('approve') {
+    <section class="phase">
+      <h1 tabindex="-1" i18n="@@devices.connect-page.approve-title">Aprove Este Computador</h1>
+      @if (approver()) {
+        @if (searching()) {
+          <div class="waiting" aria-hidden="true"><i></i><i></i><i></i></div>
+        }
+        <p class="lead" i18n="@@devices.connect-page.approve-here">
+          O código aparece junto do QR, na janela do UniOver.
+        </p>
+        <button
+          type="button"
+          class="approve primary ui-btn block"
+          (click)="approve.emit()"
+          i18n="@@devices.connect-page.approve-open"
+        >
+          Aprovar com o Código
+        </button>
+        <p class="or" i18n="@@devices.connect-page.approve-or-phone">
+          Ou aponte a câmera do celular para o QR e toque em <strong>Aprovar</strong>.
+        </p>
+      } @else {
+        <ul class="todo">
+          <li i18n="@@devices.connect-page.approve-scan">
+            Use um celular que já entrou no UniOver.
+          </li>
+          <li i18n="@@devices.connect-page.approve-tap">
+            Aponte a câmera para o QR e toque em <strong>Aprovar</strong>.
+          </li>
+          @if (!signedIn()) {
+            <li i18n="@@devices.connect-page.approve-sign-in">
+              Sem o celular por perto, entre na sua conta aqui e aprove com o código.
+            </li>
+          }
+        </ul>
+      }
+      @if (!canWatch()) {
+        <button
+          type="button"
+          class="next ui-btn block"
+          [class.primary]="!approver()"
+          (click)="next.emit()"
+          i18n="@@devices.connect-page.approve-next"
+        >
+          Já Aprovei
+        </button>
+      }
+    </section>
+  }
+  @case ('approved') {
+    <section class="phase">
+      @if (pc()) {
+        <h1 tabindex="-1" i18n="@@devices.connect-page.approved-title">Computador Aprovado</h1>
+      } @else {
+        <h1 tabindex="-1" i18n="@@devices.connect-page.almost-title">Falta Pouco</h1>
+      }
+      @if (canWatch()) {
+        @if (searching()) {
+          <div class="waiting" aria-hidden="true"><i></i><i></i><i></i></div>
+          @if (pc(); as waiting) {
+            <p class="lead" i18n="@@devices.connect-page.approved-waiting">
+              Esperando <strong>{{ waiting.name }}</strong> se conectar. A janela do UniOver termina
+              sozinha.
+            </p>
+          } @else {
+            <p class="lead" i18n="@@devices.connect-page.almost-waiting">
+              Esperando o computador se conectar. A janela do UniOver termina sozinha.
+            </p>
+          }
+        }
+      } @else {
+        <p class="lead" i18n="@@devices.connect-page.almost">
+          A janela do UniOver termina sozinha. Depois, use o computador pelo celular.
+        </p>
+        @if (signedIn()) {
+          <a class="primary ui-btn block" routerLink="/" i18n="@@devices.connect-page.open-app"
+            >Abrir o UniOver</a
+          >
+        } @else {
+          <a
+            class="primary ui-btn block"
+            routerLink="/entrar"
+            [queryParams]="{ next: '/conectar' }"
+            i18n="@@devices.connect-page.login"
+            >Entrar</a
+          >
+        }
+      }
+    </section>
+  }
+  @case ('connected') {
+    <section class="phase finished">
+      <div class="seal" aria-hidden="true">
+        <span class="halo"></span>
+        <svg viewBox="0 0 64 64" focusable="false">
+          <circle cx="32" cy="32" r="32" />
+          <path [attr.d]="'m19 33 9 9 17-19'" />
+        </svg>
+      </div>
+      <h1 tabindex="-1" i18n="@@devices.connect-page.connected-title">
+        {{ pc()?.name }} Está Conectado
+      </h1>
+      <dl class="after">
+        <div>
+          <dt i18n="@@devices.connect-page.after-phone">No celular</dt>
+          <dd i18n="@@devices.connect-page.after-phone-text">
+            Abra o UniOver: o computador já está ligado à sua conta.
+          </dd>
+        </div>
+        <div>
+          <dt i18n="@@devices.connect-page.after-pc">No computador</dt>
+          <dd i18n="@@devices.connect-page.after-pc-text">
+            Pode fechar a janela. O UniOver fica perto do relógio e inicia com o Windows.
+          </dd>
+        </div>
+      </dl>
+      <a
+        class="devices primary ui-btn block"
+        routerLink="/ajustes/dispositivos"
+        i18n="@@devices.connect-page.open-devices"
+        >Ver Dispositivos</a
+      >
+    </section>
+  }
+}
