@@ -11,13 +11,20 @@
         i18n="@@devices.connect-page.open-devices"
         >Ver Dispositivos</a
       >
-    } @else if (phone) {
+    } @else if (notDesktop) {
       <h1 i18n="@@devices.connect-page.phone-title">Abra no Computador</h1>
       <div class="not-windows ui-notice" role="status">
-        <p i18n="@@devices.connect-page.phone">
-          Abra esta página no computador com Windows que você quer conectar. Neste celular, você
-          aprova o computador pelo app depois.
-        </p>
+        @if (phone) {
+          <p i18n="@@devices.connect-page.phone">
+            Abra esta página no computador com Windows que você quer conectar. Neste celular, você
+            aprova o computador pelo app depois.
+          </p>
+        } @else {
+          <p i18n="@@devices.connect-page.tv">
+            Abra esta página no computador com Windows que você quer conectar. Depois, aprove o
+            computador pelo app no celular.
+          </p>
+        }
       </div>
       <ng-container *ngTemplateOutlet="addressBlock" />
     } @else {
@@ -101,7 +108,7 @@
               @if (offer().kind === 'cmd') {
                 <ng-container i18n="@@devices.connect-page.step-scan-browser"
                   >O QR abre numa página do navegador.</ng-container
-                >
+                >&ngsp;
               }
               <ng-container i18n="@@devices.connect-page.step-scan-text"
                 >Use um celular que já entrou no UniOver e toque em
@@ -116,11 +123,11 @@
             @if (system() === 'mac') {
               <ng-container i18n="@@devices.connect-page.no-mac"
                 >Ainda não há programa para Mac.</ng-container
-              >
+              >&ngsp;
             } @else {
               <ng-container i18n="@@devices.connect-page.no-linux"
                 >Ainda não há programa para Linux.</ng-container
-              >
+              >&ngsp;
             }
             <ng-container i18n="@@devices.connect-page.windows-only"
               >Por enquanto, o UniOver funciona em computadores com Windows 10 ou 11.</ng-container

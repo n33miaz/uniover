@@ -1,7 +1,60 @@
-import { CONNECTOR_URL, browserName, desktopSystem, isPhone, isWindowsPc } from './windows-pc';
+import {
+  CONNECTOR_URL,
+  browserName,
+  desktopSystem,
+  isPhone,
+  isTvBrowser,
+  isWindowsPc,
+} from './windows-pc';
 
 const WINDOWS_CHROME =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+
+const TV_BROWSERS: readonly (readonly [string, string])[] = [
+  [
+    'Android TV',
+    'Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 Chrome/130.0 Safari/537.36',
+  ],
+  [
+    'Sony',
+    'Mozilla/5.0 (Linux; Android 12; BRAVIA 4K VH2 Build/STT1) AppleWebKit/537.36 Chrome/130.0 Safari/537.36',
+  ],
+  [
+    'Chromecast',
+    'Mozilla/5.0 (Linux; Android 12; Chromecast Build/STTE) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36',
+  ],
+  [
+    'Fire TV',
+    'Mozilla/5.0 (Linux; Android 9; AFTMM Build/PS7) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36',
+  ],
+  [
+    'Samsung',
+    'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 Version/6.0 TV Safari/537.36',
+  ],
+  ['LG', 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 Chrome/94.0 Safari/537.36'],
+];
+
+describe('isTvBrowser', () => {
+  it.each(TV_BROWSERS)(
+    'says yes for %s, which is neither phone nor computer',
+    (_name, userAgent) => {
+      expect(isTvBrowser({ userAgent })).toBe(true);
+      expect(isPhone({ userAgent })).toBe(false);
+      expect(desktopSystem({ userAgent })).toBeNull();
+    },
+  );
+
+  it.each([
+    ['Windows', WINDOWS_CHROME],
+    [
+      'Android phone',
+      'Mozilla/5.0 (Linux; Android 14; SM-S711B) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36',
+    ],
+    ['Linux', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36'],
+  ])('says no for %s', (_name, userAgent) => {
+    expect(isTvBrowser({ userAgent })).toBe(false);
+  });
+});
 
 describe('isWindowsPc', () => {
   it('recognizes desktop browsers on Windows', () => {

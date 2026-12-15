@@ -69,6 +69,10 @@ h1 {
 }
 
 /* Mac e Linux ainda sem programa; conectado: o aviso fica no lugar do botão de baixar. */
+.unavailable {
+  text-align: center;
+}
+
 .unavailable p {
   margin: 0;
   text-wrap: pretty;

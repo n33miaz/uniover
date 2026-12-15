@@ -18,6 +18,8 @@ const MAC =
 
 const LINUX =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+const ANDROID_TV =
+  'Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 const EXE_URL =
   'https://github.com/n33miaz/uniover/releases/latest/download/UniOver-Instalador.exe';
 const EXE_OFFER = {
@@ -233,6 +235,27 @@ describe('ConnectPage', () => {
       'Abra esta página no computador com Windows que você quer conectar.',
     );
     expect(el.querySelector('.not-windows')?.textContent).toContain('aprova o computador pelo app');
+    expect(el.querySelector('.address')?.textContent?.trim()).toBe(`${location.host}/conectar`);
+  });
+
+  it('keeps a space between the sentences of a step and of the notice', async () => {
+    const { el, fixture } = await render();
+    expect(texts(el, 'ol.steps .step-text').at(-1)).toContain('navegador. Use um celular');
+    el.querySelector<HTMLButtonElement>('.others button')!.click();
+    fixture.detectChanges();
+    expect(texts(el, '.unavailable p')).toEqual([
+      'Ainda não há programa para Mac. Por enquanto, o UniOver funciona em computadores com Windows 10 ou 11.',
+    ]);
+  });
+
+  it('on a TV sends the person to the computer without calling the TV a phone', async () => {
+    const { el } = await render(ANDROID_TV);
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Abra no Computador');
+    expect(el.querySelector('a.download')).toBeNull();
+    expect(el.querySelector('.not-windows')?.textContent).toContain(
+      'Abra esta página no computador com Windows que você quer conectar.',
+    );
+    expect(el.querySelector('.not-windows')?.textContent).not.toContain('Neste celular');
     expect(el.querySelector('.address')?.textContent?.trim()).toBe(`${location.host}/conectar`);
   });
 
