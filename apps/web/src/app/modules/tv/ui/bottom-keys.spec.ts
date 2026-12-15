@@ -5,6 +5,7 @@ import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { BottomKeys, TV_KEY_ICONS, TV_VOLUME_DASHES, TvKeyIcons } from './bottom-keys';
+import { TV_QUICK_LIGHT, TvQuickLight } from './quick-light';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 
 describe('BottomKeys', () => {
@@ -125,6 +126,67 @@ describe('BottomKeys', () => {
     home.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button: 0 }));
     fixture.detectChanges();
     expect(home.querySelector('app-tv-icon')!.classList).toContain('lit');
+  });
+});
+
+describe('BottomKeys pill light', () => {
+  const PILL_KEYS = ['Aumentar o volume', 'Diminuir o volume', 'Próximo canal', 'Canal anterior'];
+
+  function setup(light?: TvQuickLight): HTMLElement {
+    const store = createFakeTvStore();
+    store.tvs.set([makeTv('a')]);
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: TvStore, useValue: store },
+        {
+          provide: TvAccess,
+          useValue: { settings: signal(true), text: signal(true), control: signal(true) },
+        },
+        ...(light ? [{ provide: TV_QUICK_LIGHT, useValue: light }] : []),
+      ],
+    });
+    const fixture = TestBed.createComponent(BottomKeys);
+    fixture.detectChanges();
+    flush = () => fixture.detectChanges();
+    return fixture.nativeElement;
+  }
+  let flush: () => void;
+  const key = (root: HTMLElement, label: string) =>
+    root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it.each(PILL_KEYS)('holds %s 60 ms after release and fades it over 180 ms', (label) => {
+    const button = key(setup(), label);
+    button.click();
+    flush();
+    expect(button.style.getPropertyValue('--press-fade-ms')).toBe('180ms');
+    vi.advanceTimersByTime(59);
+    flush();
+    expect(button.classList).toContain('lit');
+    vi.advanceTimersByTime(1);
+    flush();
+    expect(button.classList).not.toContain('lit');
+  });
+
+  it('takes every time of both pills from the shared quick light', () => {
+    const root = setup({ showMs: 11, growMs: 22, holdMs: 33, fadeMs: 44 });
+    const pills = [...root.querySelectorAll<HTMLElement>('.pill')];
+    expect(pills).toHaveLength(2);
+    for (const pill of pills) {
+      expect(pill.style.getPropertyValue('--press-show-ms')).toBe('11ms');
+      expect(pill.style.getPropertyValue('--press-grow-ms')).toBe('22ms');
+      expect(pill.style.getPropertyValue('--press-fade-ms')).toBe('44ms');
+    }
+    expect(key(root, 'Próximo canal').style.getPropertyValue('--press-fade-ms')).toBe('44ms');
+  });
+
+  it('keeps the default light on the round, mute and keyboard keys', () => {
+    const root = setup();
+    for (const label of ['Voltar', 'Início da TV', 'Mudo', 'Teclado']) {
+      expect(key(root, label).style.getPropertyValue('--press-fade-ms')).toBe('900ms');
+    }
   });
 });
 

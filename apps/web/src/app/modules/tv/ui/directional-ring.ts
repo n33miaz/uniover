@@ -3,6 +3,7 @@ import { TvStore } from '../data/tv-store';
 import { KeyButton } from '../input/key-button';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { TvIcon } from '../../../shared/ui/tv-icon';
+import { TV_QUICK_LIGHT } from './quick-light';
 
 /**
  * Anel direcional: quatro setores (cada um com a área de toque do anel inteiro, recortada em triângulo) e o OK
@@ -30,6 +31,7 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
 })
 export class DirectionalRing {
   private readonly store = inject(TvStore);
+  private readonly quick = inject(TV_QUICK_LIGHT);
   /** Duração da volta do brilho na borda. */
   readonly sweepMs = input(950);
   /** Duração do esmaecer do brilho depois da volta (ele continua deslizando enquanto some). */
@@ -44,13 +46,13 @@ export class DirectionalRing {
     transform: (deg: number) => Math.min(360, Math.max(GLOW_TAIL_MIN_DEG, deg)),
   });
   /** Tempo para a cor da seta aparecer ao toque. */
-  readonly arrowShowMs = input(60);
+  readonly arrowShowMs = input(this.quick.showMs);
   /** Tempo para a cor da seta crescer até o setor inteiro. */
-  readonly arrowGrowMs = input(120);
+  readonly arrowGrowMs = input(this.quick.growMs);
   /** Quanto a cor da seta fica depois de soltar. */
-  readonly arrowHoldMs = input(60);
+  readonly arrowHoldMs = input(this.quick.holdMs);
   /** Duração do esmaecer da cor da seta. */
-  readonly arrowFadeMs = input(180);
+  readonly arrowFadeMs = input(this.quick.fadeMs);
   protected readonly sweeping = signal(false);
 
   constructor() {

@@ -30,8 +30,7 @@ button:is(:disabled, .off) {
   display: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .round,
-  .pill-btn {
+  .round {
     transition:
       transform 160ms var(--ease-out),
       border-color var(--press-fade-ms, 900ms) var(--ease-out),
@@ -39,19 +38,6 @@ button:is(:disabled, .off) {
   }
   .round:is(:hover, .pressed, .lit) {
     transition-duration: 160ms, 200ms, 200ms;
-  }
-  /* Na pílula só a borda acompanha o toque: o fundo dela troca na hora com o tema, sem esmaecer por baixo do texto. */
-  .pill {
-    transition: border-color var(--press-fade-ms, 900ms) var(--ease-out);
-  }
-  .pill:is(:hover, :has(.pill-btn.pressed), :has(.pill-btn.lit)) {
-    transition-duration: 200ms;
-  }
-  .pill-btn app-tv-icon {
-    transition: scale 200ms var(--ease-out);
-  }
-  .pill-btn.pressed app-tv-icon {
-    scale: 0.93;
   }
   /* Número novo do volume e troca dos ícones de reprodução. */
   .level strong[data-move] {
@@ -104,11 +90,6 @@ button:is(:disabled, .off) {
   .pill-btn:not(:disabled):hover {
     color: var(--a-accent-ink);
   }
-  .pill:has(.more:not(:disabled):hover) .hl.more,
-  .pill:has(.less:not(:disabled):hover) .hl.less {
-    opacity: 1;
-    transform: none;
-  }
   .aux:not(:disabled, .off):hover {
     border-color: var(--a-accent);
   }
@@ -119,24 +100,7 @@ button:is(:disabled, .off) {
   border-color: var(--a-accent);
   box-shadow: var(--a-ring);
 }
-/*
- * Foco do teclado na pílula: sem fio nem fundo; a metade em foco acende a mesma luz do passar do mouse (`.hl`, mesma
- * transformação, opacidade, tempo e curva), um pouco mais forte para achar o foco. Fora do bloco de hover, para valer
- * também no toque; `:focus-visible` não liga após clique ou toque.
- */
-.pill-btn:focus-visible {
-  /* Transparente: some na tela, mas o modo de alto contraste o troca por uma cor do sistema. */
-  outline: 2px solid transparent;
-  outline-offset: -2px;
-}
-.pill:has(.more:focus-visible) .hl.more,
-.pill:has(.less:focus-visible) .hl.less {
-  --hl:
-    color-mix(in srgb, var(--a-accent) var(--pill-focus-tone, 24%), transparent) 0,
-    color-mix(in srgb, var(--a-accent) 34%, transparent) 100%;
-  opacity: 1;
-  transform: none;
-}
+
 .pill-btn:disabled {
   opacity: 0.38;
 }
@@ -277,41 +241,6 @@ button:is(:disabled, .off) {
 .pill .level {
   position: relative;
   z-index: 1;
-}
-/*
- * Realce ao passar o mouse na pílula: nasce no centro exato da pílula (o meio do nível) e cresce até a ponta do botão
- * (+ para cima, − para baixo; deitada, para os lados), transparente no centro e mais forte na ponta. Cada metade é uma
- * faixa da própria pílula (`.hl`), e não do botão, para começar no meio dela e não na borda do botão.
- */
-.hl {
-  --hl:
-    transparent 0, color-mix(in srgb, var(--a-accent) 12%, transparent) 45%,
-    color-mix(in srgb, var(--a-accent) 34%, transparent) 100%;
-  position: absolute;
-  left: 0;
-  right: 0;
-  opacity: 0;
-  pointer-events: none;
-  transform: scaleY(0);
-}
-.hl.more {
-  top: 0;
-  bottom: 50%;
-  transform-origin: 50% 100%;
-  background: linear-gradient(to top, var(--hl));
-}
-.hl.less {
-  top: 50%;
-  bottom: 0;
-  transform-origin: 50% 0;
-  background: linear-gradient(to bottom, var(--hl));
-}
-@media (prefers-reduced-motion: no-preference) {
-  .hl {
-    transition:
-      transform 320ms var(--ease-out),
-      opacity 240ms ease-out;
-  }
 }
 .pill.volume.muted .level strong {
   color: var(--a-ink3);
@@ -474,24 +403,6 @@ button:is(:disabled, .off) {
   right: auto;
   width: calc(var(--level, 0) * 100%);
   height: auto;
-}
-/* Deitada, o + fica à direita e o − à esquerda: o realce cresce do centro para os lados. */
-.bottom[data-pills='row'] .hl {
-  top: 0;
-  bottom: 0;
-  transform: scaleX(0);
-}
-.bottom[data-pills='row'] .hl.more {
-  left: 50%;
-  right: 0;
-  transform-origin: 0 50%;
-  background: linear-gradient(to right, var(--hl));
-}
-.bottom[data-pills='row'] .hl.less {
-  left: 0;
-  right: 50%;
-  transform-origin: 100% 50%;
-  background: linear-gradient(to left, var(--hl));
 }
 
 /* Paisagem: no controle de duas colunas, esta fileira é o segundo bloco da direita (o host não tem caixa, então ela é item da grade da página). */

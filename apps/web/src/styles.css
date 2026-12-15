@@ -1178,8 +1178,8 @@ html:has(> body > #boot-skeleton) {
   :is(app-tv-bottom-keys, app-number-pad) [data-fx]:is(.pressed, .lit)::after {
     transform: none;
     transition:
-      opacity 140ms ease-out,
-      transform 280ms var(--ease-out);
+      opacity var(--press-show-ms, 140ms) ease-out,
+      transform var(--press-grow-ms, 280ms) var(--ease-out);
   }
 }
 

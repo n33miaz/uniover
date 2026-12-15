@@ -73,6 +73,9 @@
     aria-label="Volume"
     i18n-aria-label="@@tv.volume.label"
     [style.--level]="volumePercent() / 100"
+    [style.--press-show-ms]="quick.showMs + 'ms'"
+    [style.--press-grow-ms]="quick.growMs + 'ms'"
+    [style.--press-fade-ms]="quick.fadeMs + 'ms'"
   >
     <span class="hl more" aria-hidden="true"></span>
     <span class="hl less" aria-hidden="true"></span>
@@ -83,6 +86,8 @@
             type="button"
             class="pill-btn more"
             [appPressFx]="volumeFx.more"
+            [pressHoldMs]="quick.holdMs"
+            [pressFadeMs]="quick.fadeMs"
             [appKey]="'VOLUME_UP'"
             [repeat]="true"
             (keySent)="volumeSent($event)"
@@ -122,6 +127,8 @@
             type="button"
             class="pill-btn less"
             [appPressFx]="volumeFx.less"
+            [pressHoldMs]="quick.holdMs"
+            [pressFadeMs]="quick.fadeMs"
             [appKey]="'VOLUME_DOWN'"
             [repeat]="true"
             (keySent)="volumeSent($event)"
@@ -137,7 +144,15 @@
 </ng-template>
 
 <ng-template #channelPill>
-  <div class="pill" role="group" aria-label="Canal" i18n-aria-label="@@tv.channel.label">
+  <div
+    class="pill"
+    role="group"
+    aria-label="Canal"
+    i18n-aria-label="@@tv.channel.label"
+    [style.--press-show-ms]="quick.showMs + 'ms'"
+    [style.--press-grow-ms]="quick.growMs + 'ms'"
+    [style.--press-fade-ms]="quick.fadeMs + 'ms'"
+  >
     <span class="hl more" aria-hidden="true"></span>
     <span class="hl less" aria-hidden="true"></span>
     @for (part of pillParts(); track part) {
@@ -147,6 +162,8 @@
             type="button"
             class="pill-btn more"
             appPressFx="up"
+            [pressHoldMs]="quick.holdMs"
+            [pressFadeMs]="quick.fadeMs"
             [appKey]="'CHANNEL_UP'"
             aria-label="Próximo canal"
             i18n-aria-label="@@tv.key.channel-up"
@@ -164,6 +181,8 @@
             type="button"
             class="pill-btn less"
             appPressFx="down"
+            [pressHoldMs]="quick.holdMs"
+            [pressFadeMs]="quick.fadeMs"
             [appKey]="'CHANNEL_DOWN'"
             aria-label="Canal anterior"
             i18n-aria-label="@@tv.key.channel-down"
