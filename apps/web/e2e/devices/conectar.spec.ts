@@ -12,7 +12,6 @@ const IPHONE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 const MAC_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
-const STEP_TITLES = ['Abra o arquivo baixado', 'Permita no Windows', 'Aponte o celular para o QR'];
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -65,9 +64,9 @@ test.describe('página pública /conectar', () => {
       expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await expect(page.locator('.file')).toHaveText('conectar-uniover.cmd · Windows 10 ou 11');
 
-      // Uma só ação principal na tela; os passos combinam com o arquivo oferecido (o conector, até o .exe sair).
+      // Uma só ação principal na tela, e só o primeiro passo.
+      await expect(page.getByText('Passo 1 de 6 · Abrir a Página')).toBeVisible();
       await expect(page.locator('.ui-btn.primary')).toHaveCount(1);
-      await expect(page.locator('ol.steps .step-title')).toHaveText(STEP_TITLES);
       await expect(page.locator('.others button')).toHaveText(['Mac', 'Linux']);
 
       // O que será instalado e como conferir o arquivo ficam recolhidos e abrem com um toque.
@@ -96,15 +95,25 @@ test.describe('página pública /conectar', () => {
       await expect(page.locator('app-download-help')).toHaveCount(0);
       const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
       expect(download.suggestedFilename()).toBe('conectar-uniover.cmd');
-      const help = page.locator('app-download-help');
+      await expect(page.getByText('Passo 2 de 6 · Baixar')).toBeVisible();
       await expect(page.getByText('Download iniciado.')).toBeVisible();
-      await expect(help.locator('summary')).toHaveText(['O Chrome Avisou?', 'O Windows Avisou?']);
-      await help.getByText('O Windows Avisou?').click();
-      await expect(help.getByText('Mais informações', { exact: false })).toBeVisible();
-      await expect(help.getByText('Executar assim mesmo', { exact: false })).toBeVisible();
+      await page.getByText('O Chrome Avisou?').click();
+      await expect(page.getByText('Confirme em Manter mesmo assim.')).toBeVisible();
+      await settle(page);
       await expectNoHorizontalScroll(page);
       const after = await new AxeBuilder({ page }).analyze();
       expect(seriousViolations(after.violations)).toEqual([]);
+
+      // Os passos seguintes avançam pelo botão, e recarregar volta ao mesmo passo.
+      await page.getByRole('button', { name: 'Já Baixou' }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Abra o Arquivo' })).toBeFocused();
+      await page.getByRole('button', { name: 'Já Abri' }).click();
+      await page.reload();
+      await expect(page.getByText('Passo 4 de 6 · Instalar')).toBeVisible();
+      await page.getByRole('button', { name: 'O QR Apareceu' }).click();
+      await expect(page.getByRole('button', { name: 'Aprovar com o Código' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Já Aprovei' }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Falta Pouco' })).toBeVisible();
     });
 
     test('sem login oferece Entrar (e voltar aqui), além do download sem conta', async ({
@@ -129,12 +138,17 @@ test.describe('página pública /conectar', () => {
       await expect(page.locator('app-shell')).toHaveCount(0);
       await expect(page.getByText(`Você entrou como ${identity.owner.displayName}.`)).toBeVisible();
       await expect(page.getByRole('link', { name: 'Entrar' })).toHaveCount(0);
-      await expect(page.locator('ol.steps .step-title')).toHaveText(STEP_TITLES);
+      // O aviso sai da vista sozinho e continua para o leitor de tela.
+      await expect(page.locator('.who p')).toHaveClass(/ui-visually-hidden/, { timeout: 8_000 });
+
+      await page.getByRole('button', { name: 'Já Tenho o Arquivo' }).click();
+      await page.getByRole('button', { name: 'Já Abri' }).click();
+      await page.getByRole('button', { name: 'O QR Apareceu' }).click();
       await expect
         .poll(() => devices.requests.filter((r) => r.path === '/agents').length)
         .toBeGreaterThan(0);
 
-      // O celular aprova: o computador novo é oferecido pelo nome, sem recarregar nem trocar a tela.
+      // O celular aprova: o computador novo é oferecido pelo nome, sem recarregar a página nem mudar o passo.
       devices.agents.push(
         storedAgent({
           name: 'Computador da Sala',
@@ -145,14 +159,17 @@ test.describe('página pública /conectar', () => {
       const use = page.getByRole('button', { name: 'É Este Computador' });
       await expect(use).toBeVisible({ timeout: 15_000 });
       await expect(use).toHaveAccessibleDescription(/Computador da Sala acabou de ser aprovado/);
-      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toBeVisible();
+      expect((await use.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect(page.getByText('Passo 5 de 6 · Aprovar')).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      await settle(page);
+      const asking = await new AxeBuilder({ page }).analyze();
+      expect(seriousViolations(asking.violations)).toEqual([]);
       await use.click();
       await expect(
         page.getByRole('heading', { level: 1, name: 'Computador da Sala Está Conectado' }),
       ).toBeFocused();
-      await expect(
-        page.getByRole('status').filter({ hasText: 'Computador da Sala' }),
-      ).toBeVisible();
+      await expect(page.getByText('Passo 6 de 6 · Pronto')).toBeVisible();
       await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toHaveCount(0);
       await expect(page.getByRole('link', { name: 'Ver Dispositivos' })).toHaveAttribute(
         'href',
@@ -163,6 +180,66 @@ test.describe('página pública /conectar', () => {
       await screenshot(page, info.outputPath('conectar-conectado.png'));
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(seriousViolations(violations)).toEqual([]);
+    });
+  });
+
+  test.describe('aprovar na própria página', () => {
+    test.use({ userAgent: WINDOWS_UA });
+
+    test('com o código do PC, espera aquele computador e só oferece outro que entrar', async ({
+      page,
+    }) => {
+      identity.loggedIn = true;
+      identity.stepUpValid = true;
+      devices.openCodes.add('BCDF2345');
+      await page.goto('/conectar');
+      await page.getByRole('button', { name: 'Já Tenho o Arquivo' }).click();
+      await page.getByRole('button', { name: 'Já Abri' }).click();
+      await page.getByRole('button', { name: 'O QR Apareceu' }).click();
+      await page.getByRole('button', { name: 'Aprovar com o Código' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Conectar Computador' });
+      await expect(sheet.getByRole('button', { name: 'Aprovar' })).toBeDisabled();
+      await sheet.getByLabel('Código do computador').fill('bcdf2345');
+      await sheet.getByRole('button', { name: 'Aprovar' }).click();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Computador Aprovado' }),
+      ).toBeVisible();
+
+      // Há sempre saída daqui, também depois de recarregar.
+      await page.reload();
+      await page.getByRole('button', { name: 'Voltar' }).click();
+      await expect(page.getByRole('button', { name: 'Aprovar com o Código' })).toBeVisible();
+
+      const createdAt = new Date(Date.now() + 1_000).toISOString();
+      devices.agents.push(storedAgent({ id: 'other', name: 'PC do Vizinho', createdAt }));
+      await expect(page.getByText('PC do Vizinho acabou de ser aprovado')).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Aprove Este Computador' }),
+      ).toBeVisible();
+      devices.agents[0].connected = true;
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'PC de casa Está Conectado' }),
+      ).toBeVisible({ timeout: 15_000 });
+    });
+  });
+
+  test.describe('com movimento reduzido', () => {
+    test.use({ userAgent: WINDOWS_UA });
+
+    test('a troca de passo não anima nada', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto('/conectar');
+      await page.getByRole('button', { name: 'Já Tenho o Arquivo' }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Abra o Arquivo' })).toBeVisible();
+      expect(
+        await page.evaluate(
+          () =>
+            getComputedStyle(document.querySelector('.phase')!).animationName +
+            getComputedStyle(document.querySelector('app-connect-progress i')!).transitionDuration,
+        ),
+      ).toBe('none0s');
     });
   });
 
