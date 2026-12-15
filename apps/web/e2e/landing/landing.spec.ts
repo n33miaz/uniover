@@ -123,12 +123,32 @@ test('PC: deslizar na área de toque leva o ponteiro e o toque clica', async ({ 
   expect(after.y).toBeLessThan(before.y - 10);
 });
 
+test('o toque no meio de cada controle das cenas chega ao próprio controle', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const missed = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('app-landing-phone button:enabled')]
+      .filter((button) => {
+        button.scrollIntoView({ block: 'center' });
+        const box = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return !button.contains(hit);
+      })
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent!.trim()),
+  );
+  expect(missed).toEqual([]);
+});
+
 test('com movimento, cada cena se apresenta e só transform e opacity animam', async ({ page }) => {
   await open(page);
   expect(['opacity', 'transform']).toEqual(expect.arrayContaining(await animatedProperties(page)));
   await tv(page).getByRole('button', { name: 'OK' }).scrollIntoViewIfNeeded();
   await expect(tv(page).getByRole('status')).not.toHaveText('Em foco: Filmes');
-  await tv(page).getByRole('button', { name: 'Direita' }).click();
+  // Ponteiro de verdade no centro da tecla: o `click()` calcula outro ponto para um botão dentro de camadas 3D.
+  await page.waitForTimeout(4000);
+  const key = (await tv(page).getByRole('button', { name: 'OK' }).boundingBox())!;
+  await page.mouse.click(key.x + key.width / 2, key.y + key.height / 2);
+  await expect(tv(page).getByRole('status')).toHaveText(/^Aberto: /);
   expect(['opacity', 'transform']).toEqual(expect.arrayContaining(await animatedProperties(page)));
 });
 

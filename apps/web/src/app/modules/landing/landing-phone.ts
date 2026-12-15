@@ -18,6 +18,8 @@ import { Component, input } from '@angular/core';
       width: 236px;
       box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
       padding: 8px;
+      /* Só a tela recebe o toque: no Safari as camadas do corpo tomariam o lugar dos botões. */
+      pointer-events: none;
       transform-style: preserve-3d;
       transform: rotateX(var(--rx)) rotateY(var(--ry));
       transition: transform var(--dur-slow) var(--ease-out);
@@ -43,6 +45,7 @@ import { Component, input } from '@angular/core';
       background: var(--a-bg);
       /* Acima do corpo: no mesmo plano, o aparelho inclinado tomaria o toque dos botões. */
       transform: translateZ(1px);
+      pointer-events: auto;
     }
     .screen::before {
       content: '';
