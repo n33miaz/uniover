@@ -20,7 +20,7 @@ export class TrainingScene {
   private readonly view = inject(InView);
   protected readonly sets = Array.from({ length: SETS }, (_, at) => at);
   protected readonly ticks = Array.from({ length: 60 }, (_, at) => at);
-  protected readonly kg = signal(40);
+  protected readonly kg = signal(60);
   protected readonly reps = signal(10);
   protected readonly log = signal<readonly string[]>([]);
   protected readonly rest = signal<{ left: number; total: number } | null>(null);

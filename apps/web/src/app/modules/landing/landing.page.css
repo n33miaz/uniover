@@ -7,7 +7,7 @@
   --land-mint: #98c4a3;
   --land-sage: #3b6b4b;
   --land-sky: color-mix(in srgb, var(--land-sage) 45%, #3f6f86);
-  --land-sand: color-mix(in srgb, var(--land-sage) 35%, #a67c3d);
+  --land-sand: color-mix(in srgb, var(--land-sage) 12%, #b98a45);
 
   display: block;
 }
@@ -123,6 +123,8 @@ h2 {
 }
 
 .slab {
+  --a-bg: linear-gradient(160deg, var(--land-glow), var(--land-night) 70%);
+
   height: 100%;
 }
 
@@ -148,22 +150,22 @@ h2 {
 }
 
 .tv {
-  --z: 96px;
+  --z: 72px;
 
-  top: 24px;
+  top: 34px;
 }
 
 .pc {
-  --z: 64px;
+  --z: 54px;
 
-  top: 168px;
+  top: 172px;
   animation-delay: 120ms;
 }
 
 .treino {
-  --z: 32px;
+  --z: 36px;
 
-  top: 312px;
+  top: 310px;
   animation-delay: 240ms;
 }
 
