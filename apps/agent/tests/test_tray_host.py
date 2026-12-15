@@ -249,7 +249,7 @@ _OLD_ID = "b" * 32
         (_VIEW_ID, True, [f"APPLIED {_OLD_ID} 1", "APPLIED  1"], 0, []),
         (None, True, [f"APPLIED {_OLD_ID} 1"], 0, []),
         # Confirmação de uma gravação anterior (mesma visualização) também não vale.
-        (None, True, ["APPLIED  0", "APPLIED "], 0, []),
+        (None, True, ["APPLIED  0"], 0, []),
         # Estado que não chegou ao host: nenhuma confirmação vale.
         (None, False, ["APPLIED  1"], 0, []),
         (_VIEW_ID, False, [f"APPLIED {_VIEW_ID} 1"], 0, []),

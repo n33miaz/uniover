@@ -397,6 +397,20 @@ async def test_a_stop_after_the_last_poll_of_a_session_that_ran_out_reaches_the_
     assert viewing_of(screens[2]).id != first.id
 
 
+async def test_an_unreadable_stop_state_does_not_open_the_touch_controls(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    live = lab.service._current
+    assert live is not None
+    assert lab.service._screen_open_for(live)
+
+    keeper.failed.add(viewing_of(screens[0]).id)
+
+    assert not lab.service._screen_open_for(live)
+
+
 async def test_a_failed_stop_check_is_logged_without_the_exception_message(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
     caplog: pytest.LogCaptureFixture,
