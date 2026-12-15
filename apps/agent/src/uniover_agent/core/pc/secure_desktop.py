@@ -58,7 +58,11 @@ class ProtocolError(Exception):
 
 
 class UserDesktopError(Exception):
-    """O desktop de entrada voltou a ser o do usuário antes de o ajudante agir."""
+    """O desktop de entrada é o do usuário (ou voltou a ser antes de o ajudante agir)."""
+
+
+class OtherDesktopError(Exception):
+    """O desktop de entrada não está na lista de permitidos (`SECURE_DESKTOPS`)."""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -341,6 +345,15 @@ ERROR_OTHER_DESKTOP: Final = "other_desktop"
 MAX_AUDIT_DESKTOPS: Final = 16
 
 
+def require_secure(name: str, allowed: frozenset[str] = SECURE_DESKTOPS) -> None:
+    """A única regra de onde agir: vale na resposta do ajudante e de novo em cada thread."""
+    desktop = name.lower()
+    if desktop == USER_DESKTOP:
+        raise UserDesktopError
+    if desktop not in allowed:  # lista de permitidos: nunca age em outro
+        raise OtherDesktopError
+
+
 # ---------------------------------------------------------------------------------------------
 # O ajudante: um pedido de cada vez, por conexão
 # ---------------------------------------------------------------------------------------------
@@ -410,14 +423,16 @@ class BrokerSession:
                 self.audit.desktops.add(desktop)
         if isinstance(request, StateRequest):
             return {"ok": True, "desktop": desktop}, b"", True
-        if desktop == USER_DESKTOP:
+        try:
+            require_secure(desktop, self.secure_desktops)
+            if isinstance(request, InputRequest):
+                return self._input(request)
+            if isinstance(request, CaptureRequest):
+                return self._capture(request)
+        except UserDesktopError:
             return self._refuse(ERROR_USER_DESKTOP)
-        if desktop not in self.secure_desktops:  # lista de permitidos: nunca age em outro
+        except OtherDesktopError:
             return self._refuse(ERROR_OTHER_DESKTOP)
-        if isinstance(request, InputRequest):
-            return self._input(request)
-        if isinstance(request, CaptureRequest):
-            return self._capture(request)
         return {"ok": False, "error": ERROR_PROTOCOL}, b"", False
 
     def _take(self, limiter: RateLimiter, amount: float = 1.0) -> bool:
@@ -446,8 +461,8 @@ class BrokerSession:
             return self._refuse(ERROR_RATE)
         try:
             sent = self.desktop.send(request.events)
-        except UserDesktopError:
-            return self._refuse(ERROR_USER_DESKTOP)
+        except UserDesktopError, OtherDesktopError:
+            raise
         except Exception:
             return self._refuse(ERROR_FAILED)
         with self.lock:
@@ -460,8 +475,8 @@ class BrokerSession:
             return self._refuse(ERROR_RATE)
         try:
             width, height, pixels = self.desktop.grab(request)
-        except UserDesktopError:
-            return self._refuse(ERROR_USER_DESKTOP)
+        except UserDesktopError, OtherDesktopError:
+            raise
         except Exception:
             return self._refuse(ERROR_FAILED)
         sides_ok = 0 < width <= MAX_CAPTURE_SIDE and 0 < height <= MAX_CAPTURE_SIDE

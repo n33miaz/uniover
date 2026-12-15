@@ -502,9 +502,14 @@ def test_serve_refuses_a_request_body_before_reading_it() -> None:
 
 
 @pytest.mark.parametrize("operation", ["send", "grab"])
-@pytest.mark.parametrize("seen", ["Default", None])
-def test_desktop_worker_acts_only_on_a_secure_desktop(operation: str, seen: str | None) -> None:
-    # The input desktop may switch between the broker's check and the queued job.
+@pytest.mark.parametrize(
+    ("seen", "error"),
+    [("Default", "user_desktop"), ("ScreenSaver", "other_desktop"), (None, "failed")],
+)
+def test_desktop_worker_acts_only_on_a_secure_desktop(
+    operation: str, seen: str | None, error: str
+) -> None:
+    # The broker saw Winlogon; the input desktop may switch before the queued job runs.
     class Tracker:
         def follow(self) -> str | None:
             return seen
@@ -522,7 +527,12 @@ def test_desktop_worker_acts_only_on_a_secure_desktop(operation: str, seen: str 
         touched.append("grab")
         return 1, 1, b"\0\0\0"
 
-    worker = win.DesktopWorker(Tracker(), send, grab)  # type: ignore[arg-type]
+    worker = win.DesktopWorker(
+        Tracker(),  # type: ignore[arg-type]
+        send,
+        grab,
+        capture_tracker=Tracker(),  # type: ignore[arg-type]
+    )
     session = _session(FakeDesktop())
     session.authenticated = True
     session.desktop.send = worker.send  # type: ignore[method-assign]
@@ -538,7 +548,7 @@ def test_desktop_worker_acts_only_on_a_secure_desktop(operation: str, seen: str 
         worker.close()
     assert touched == []
     assert keep
-    assert reply == {"ok": False, "error": "user_desktop" if seen else "failed"}
+    assert reply == {"ok": False, "error": error}
 
 
 # --- a entrada não espera a captura (o travamento na tela de bloqueio) ------------------------
