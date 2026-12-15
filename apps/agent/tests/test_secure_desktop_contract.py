@@ -13,7 +13,7 @@ import json
 import textwrap
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, cast, get_args
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -270,7 +270,7 @@ def parse_request_with(old: str, new: str) -> Callable[[Mapping[str, Any]], obje
     assert source.count(old) == 1
     namespace = dict(vars(inspect.getmodule(parse_request)))
     exec(compile(source.replace(old, new), "<mutated parse_request>", "exec"), namespace)  # noqa: S102 - fonte do próprio repositório
-    return namespace["parse_request"]
+    return cast("Callable[[Mapping[str, Any]], object]", namespace["parse_request"])
 
 
 def test_an_operation_with_its_own_field_is_refused_before_dispatch() -> None:
