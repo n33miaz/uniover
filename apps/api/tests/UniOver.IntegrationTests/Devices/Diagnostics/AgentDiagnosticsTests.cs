@@ -155,48 +155,63 @@ public sealed class AgentDiagnosticsTests(PostgresFixture postgres)
     [Fact]
     public async Task RetentionByTimeAlsoAppliesToAnAgentThatStoppedReporting()
     {
-        var rounds = new RoundCounter();
+        // Valores que nenhum outro temporizador da aplicação usa: a espera armada é reconhecida pelo vencimento.
+        var firstRunDelay = TimeSpan.FromMinutes(17);
+        var interval = TimeSpan.FromHours(240);
+        var rounds = new PurgeRounds();
         await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions
         {
-            // Primeira rodada nos 10 minutos e a seguinte só 10 dias depois: a segunda é a que já enxerga o evento como vencido.
-            ExtraSettings = new Dictionary<string, string?> { ["AuditPurge:FirstRunDelayMinutes"] = "10", ["AuditPurge:IntervalHours"] = "240" },
+            // Primeira rodada nos 17 minutos e a seguinte só 10 dias depois: a segunda é a que já enxerga o evento como vencido.
+            ExtraSettings = new Dictionary<string, string?> { ["AuditPurge:FirstRunDelayMinutes"] = "17", ["AuditPurge:IntervalHours"] = "240" },
             ConfigureServices = services => services.AddSingleton(rounds.Job),
         });
         await using var agent = await app.ConnectAsync();
         await agent.SendTextAsync(agent.Envelope("agent.diagnostics.v1", Batch(Event(Guid.NewGuid(), app.App.Time.GetUtcNow(), detail: "abandonado"))));
         await WaitForCountAsync(app, 1);
 
-        // O relógio falso só dispara uma espera que já foi armada. Avançar uma vez e esperar em tempo real perde a rodada
-        // quando o serviço ainda não armou a espera seguinte; por isso o relógio anda um dia por checagem até a segunda
-        // rodada começar. O relógio só sobe, então toda rodada lê uma hora igual ou posterior ao vencimento da espera.
-        await TransportApp.WaitUntilAsync(() =>
-        {
-            if (rounds.Count < 2)
-            {
-                app.App.Time.Advance(TimeSpan.FromDays(1));
-            }
+        // O relógio falso só dispara uma espera que já foi armada, e cada avanço vai exatamente até o vencimento dela:
+        // nenhuma rodada lê uma hora intermediária e nenhuma espera fica para trás do relógio.
+        await WaitForArmedWaitAsync(app, firstRunDelay, "o serviço armar a primeira espera");
+        app.App.Time.Advance(firstRunDelay);
+        await TransportApp.WaitUntilAsync(() => rounds.Count >= 1, "a primeira rodada periódica começar");
+        (await CountAsync(app)).Should().Be(1, "na primeira rodada o evento ainda está dentro dos 7 dias");
 
-            return rounds.Count >= 2;
-        }, "a segunda rodada periódica começar");
+        // Pior ordem, fixada de propósito: a primeira rodada segue aberta e a espera seguinte ainda não existe. Avançar o
+        // relógio agora perderia a segunda rodada (a falha do Nightly); o avanço só vem depois da espera armada.
+        rounds.ReleaseFirst();
+        await WaitForArmedWaitAsync(app, interval, "o serviço armar a espera do intervalo");
+        app.App.Time.Advance(interval);
+        await TransportApp.WaitUntilAsync(() => rounds.Count >= 2, "a segunda rodada periódica começar");
 
-        // A contagem fica por último na fila de limpezas: quando ela roda, a limpeza dos diagnósticos já terminou.
+        // A trava fica por último na fila de limpezas: quando ela roda, a limpeza dos diagnósticos já terminou.
         (await CountAsync(app)).Should().Be(0, "a limpeza periódica apaga o vencido sem novo envio");
     }
 
-    /// <summary>Limpeza extra, a última da fila: só conta quantas vezes a rodada periódica passou por ela.</summary>
-    private sealed class RoundCounter
+    /// <summary>O serviço de limpeza já armou uma espera com este vencimento (o relógio falso guarda cada temporizador criado).</summary>
+    private static Task WaitForArmedWaitAsync(TransportApp app, TimeSpan due, string what) =>
+        TransportApp.WaitUntilAsync(() => app.App.Time.CreatedTimers.Any(t => t.Due == due), what);
+
+    /// <summary>Limpeza extra, a última da fila: conta as rodadas e segura a primeira até <see cref="ReleaseFirst"/>.</summary>
+    private sealed class PurgeRounds
     {
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _count;
 
-        public RoundCounter() => Job = new AuditPurgeJob("test_round_counter", (_, _) =>
+        public PurgeRounds() => Job = new AuditPurgeJob("test_purge_rounds", async (_, cancellationToken) =>
         {
-            Interlocked.Increment(ref _count);
-            return Task.FromResult(0L);
+            if (Interlocked.Increment(ref _count) == 1)
+            {
+                await _released.Task.WaitAsync(cancellationToken);
+            }
+
+            return 0L;
         });
 
         public AuditPurgeJob Job { get; }
 
         public int Count => Volatile.Read(ref _count);
+
+        public void ReleaseFirst() => _released.TrySetResult();
     }
 
     [Fact]
