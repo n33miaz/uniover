@@ -134,6 +134,7 @@
 
 /* Terminou: o cartão ganha a cor cheia do acento, um pulso curto e o texto "Descanso terminou". */
 .over {
+  position: relative;
   border-color: var(--a-accent);
   background: var(--a-accent);
   color: var(--a-on-accent);
@@ -154,15 +155,23 @@
 
 @keyframes done {
   from {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--a-accent) 55%, transparent);
+    opacity: 0.55;
   }
   to {
-    box-shadow: 0 0 0 16px transparent;
+    opacity: 0;
+    transform: scale(1.06, 1.12);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .over {
-    animation: done 200ms var(--ease-out) 1;
+  .over::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--a-accent);
+    pointer-events: none;
+    animation: done 200ms var(--ease-out) both;
   }
 }

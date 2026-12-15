@@ -39,7 +39,7 @@ p {
   width: calc((100% - 12px) / 3);
   border-radius: inherit;
   background: var(--a-surface);
-  box-shadow: 0 1px 4px #0002;
+  box-shadow: var(--shadow-1);
   transition: transform 220ms var(--ease-out);
 }
 .tabs:has(button:nth-of-type(2)[aria-pressed='true']) .tab-indicator {
@@ -63,7 +63,7 @@ p {
 .periods button[aria-pressed='true'] {
   color: var(--a-ink);
   background: var(--a-surface);
-  box-shadow: 0 1px 4px #0002;
+  box-shadow: var(--shadow-1);
 }
 .tabs button:focus-visible {
   outline-offset: -3px;

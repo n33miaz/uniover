@@ -2,7 +2,7 @@
   display: contents;
 }
 
-/* Saudação: faixa suave com a hora do dia desenhada ao fundo. */
+/* Saudação: a faixa (fundo, borda, sombra e grão) é a `ui-hero` do styles.css, com a hora do dia desenhada ao fundo. */
 .hero {
   position: relative;
   display: grid;
@@ -11,13 +11,6 @@
   gap: var(--space-3);
   min-height: clamp(136px, 21vw, 172px);
   padding: clamp(var(--space-5), 3vw, var(--space-6));
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--a-accent) 22%, var(--a-line));
-  border-radius: var(--radius-xl);
-  background: var(--a-hero);
-  box-shadow:
-    var(--shadow-2),
-    inset 0 1px 0 var(--a-highlight);
 }
 
 /* A cena tem proporção 3:2; a altura acompanha a largura para ela ficar no alto, acima da saudação. */

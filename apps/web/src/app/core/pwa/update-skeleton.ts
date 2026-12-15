@@ -82,7 +82,7 @@ export const PAGE_READY_TIMEOUT_MS = 8_000;
           @case ('home') {
             <div class="bs-variant bs-page bs-home bs-draw" aria-hidden="true">
               <span class="bone ui-skeleton bs-brand"></span>
-              <div class="bs-home-hero">
+              <div class="bs-home-hero ui-hero">
                 <span class="bs-hero-actions">
                   <span class="bone ui-skeleton bs-gear"></span>
                   <span class="bone ui-skeleton bs-dot"></span>

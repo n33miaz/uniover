@@ -1231,10 +1231,6 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
   gap: var(--space-3);
   min-height: clamp(136px, 21vw, 172px);
   padding: clamp(var(--space-5), 3vw, var(--space-6));
-  border: 1px solid color-mix(in srgb, var(--a-accent) 22%, var(--a-line));
-  border-radius: var(--radius-xl);
-  background: var(--a-hero);
-  box-shadow: var(--shadow-2);
 }
 .bs-home-hero-text {
   display: flex;

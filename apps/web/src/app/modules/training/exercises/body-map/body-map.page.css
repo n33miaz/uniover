@@ -113,8 +113,7 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-3) var(--space-2);
   overflow: hidden;
-  background:
-    radial-gradient(ellipse at 50% 42%, var(--a-surface-2) 25%, transparent 72%), var(--a-surface);
+  background: var(--a-well), var(--a-surface);
 }
 
 .legend {
