@@ -88,6 +88,10 @@ def clean_name(name: str | None, fallback: str = "um aparelho") -> str:
         ch for ch in (name or "") if unicodedata.category(ch)[0] != "C" or ch in " \t\u200d\u200c"
     )
     text = _SPACES.sub(" ", text).strip()[:MAX_NAME].strip()
+    # Se só sobraram caracteres de formatação (ZWJ/ZWNJ etc.), o resultado é invisível:
+    # usar o fallback para não mostrar legenda vazia na bandeja.
+    if text and all(unicodedata.category(ch)[0] == "C" for ch in text):
+        return fallback
     return text or fallback
 
 

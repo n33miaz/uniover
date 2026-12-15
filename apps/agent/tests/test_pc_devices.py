@@ -349,6 +349,7 @@ async def test_a_store_that_cannot_load_or_save_does_not_break_the_decision() ->
         ("", "um aparelho"),
         (None, "um aparelho"),
         ("x" * 200, "x" * 60),
+        ("\u200d\u200c", "um aparelho"),  # only ZWJ/ZWNJ -> fallback (invisible)
     ],
 )
 def test_the_name_the_owner_sees_is_cleaned(raw: str | None, expected: str) -> None:
