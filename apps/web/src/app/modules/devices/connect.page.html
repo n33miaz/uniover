@@ -1,19 +1,10 @@
 <app-auth-layout [attr.data-screen-ready]="'devices-connect'">
-  <div class="pane">
-    @if (connectedPc(); as pc) {
-      <h1 tabindex="-1" i18n="@@devices.connect-page.connected-title">
-        {{ pc.name }} Está Conectado
-      </h1>
-      <p class="connected ui-notice ok" role="status" i18n="@@devices.connect-page.connected">
-        {{ pc.name }} já está ligado à sua conta. Abra o UniOver no celular para usar.
-      </p>
-      <a
-        class="devices primary ui-btn block"
-        routerLink="/ajustes/dispositivos"
-        i18n="@@devices.connect-page.open-devices"
-        >Ver Dispositivos</a
-      >
-    } @else if (notDesktop) {
+  <div class="pane" [class.moved]="moved()" [class.back]="moved() === 'back'">
+    @if (system() === 'windows' && !notDesktop) {
+      <app-connect-progress [phase]="phase()" />
+    }
+
+    @if (notDesktop) {
       <h1 i18n="@@devices.connect-page.phone-title">Abra no Computador</h1>
       <div class="not-windows ui-notice" role="status">
         @if (phone) {
@@ -29,6 +20,19 @@
         }
       </div>
       <ng-container *ngTemplateOutlet="addressBlock" />
+    } @else if (underway()) {
+      <app-connect-steps
+        [phase]="phase()"
+        [offer]="offer()"
+        [browser]="browser"
+        [pc]="pc()"
+        [signedIn]="signedIn()"
+        [approver]="approver() !== null"
+        [canWatch]="canWatch()"
+        [searching]="canWatch() && !stopped()"
+        (next)="next()"
+        (approve)="approving.set(true)"
+      />
     } @else {
       <h1 tabindex="-1">
         @switch (system()) {
@@ -59,57 +63,14 @@
           <span class="file-name">{{ offer().file }}</span> ·
           <span i18n="@@devices.connect-page.windows-versions">Windows 10 ou 11</span>
         </p>
-
-        @if (downloaded(); as got) {
-          <app-download-help [from]="'browser'" [kind]="got.kind" [browser]="browser" />
-          <app-download-help [from]="'windows'" [kind]="got.kind" [browser]="browser" />
-        }
-
-        <ol class="steps" aria-label="Passos" i18n-aria-label="@@devices.connect-page.steps">
-          <li>
-            <span class="step-title" i18n="@@devices.connect-page.step-open"
-              >Abra o arquivo baixado</span
-            >
-            <span class="step-text" i18n="@@devices.connect-page.step-open-text"
-              >Ele fica nos downloads do navegador.</span
-            >
-          </li>
-          @if (offer().kind === 'exe') {
-            <li>
-              <span class="step-title" i18n="@@devices.connect-page.step-follow"
-                >Siga a janela do UniOver</span
-              >
-              <span class="step-text" i18n="@@devices.connect-page.step-follow-text"
-                >Ela diz o que será instalado antes de começar.</span
-              >
-            </li>
-          } @else {
-            <li>
-              <span class="step-title" i18n="@@devices.connect-page.step-windows"
-                >Permita no Windows</span
-              >
-              <span class="step-text" i18n="@@devices.connect-page.step-windows-text"
-                >No pedido de permissão, clique em <strong>Sim</strong>.</span
-              >
-            </li>
-          }
-          <li>
-            <span class="step-title" i18n="@@devices.connect-page.step-scan"
-              >Aponte o celular para o QR</span
-            >
-            <span class="step-text">
-              @if (offer().kind === 'cmd') {
-                <ng-container i18n="@@devices.connect-page.step-scan-browser"
-                  >O QR abre numa página do navegador.</ng-container
-                >&ngsp;
-              }
-              <ng-container i18n="@@devices.connect-page.step-scan-text"
-                >Use um celular que já entrou no UniOver e toque em
-                <strong>Aprovar</strong>.</ng-container
-              >
-            </span>
-          </li>
-        </ol>
+        <button
+          type="button"
+          class="have-file text-link"
+          (click)="haveFile()"
+          i18n="@@devices.connect-page.have-file"
+        >
+          Já Tenho o Arquivo
+        </button>
       } @else {
         <div class="unavailable ui-notice" role="status">
           <p>
@@ -213,13 +174,46 @@
     }
 
     <app-connect-news
-      [pcs]="connectedPc() ? [] : newPcs()"
-      [stopped]="signedIn() && stopped()"
+      [pcs]="news()"
+      [stopped]="stopNotice()"
       (chosen)="confirm($event)"
       (retry)="lookAgain()"
     />
 
-    @if (!signedIn()) {
+    @if (underway()) {
+      <p class="again">
+        @if (phase() === 'download') {
+          <a
+            class="text-link"
+            [attr.href]="offer().url"
+            [attr.download]="offer().file"
+            i18n="@@devices.connect-page.download-again"
+            >Baixar de Novo</a
+          >
+        }
+        @if (canGoBack()) {
+          <button
+            type="button"
+            class="go-back text-link"
+            (click)="back()"
+            i18n="@@devices.connect-page.back"
+          >
+            Voltar
+          </button>
+        }
+        @if (phase() === 'approved' || phase() === 'connected') {
+          <button type="button" class="restart text-link" (click)="restart()">
+            @if (phase() === 'approved') {
+              <span i18n="@@devices.connect-page.start-over">Começar de Novo</span>
+            } @else {
+              <span i18n="@@devices.connect-page.restart">Conectar Outro Computador</span>
+            }
+          </button>
+        }
+      </p>
+    }
+
+    @if (!signedIn() && (phase() === 'start' || phase() === 'approve')) {
       <p class="login">
         <a
           routerLink="/entrar"
@@ -242,6 +236,18 @@
     }
   </div>
 </app-auth-layout>
+
+@if (approving()) {
+  @if (approver() === 'owner') {
+    <app-pair-sheet (done)="onPaired($event)" (closed)="approving.set(false)" />
+  } @else if (approver() === 'guest') {
+    <app-guest-pair-sheet
+      [withTv]="guestHasTv()"
+      (done)="onApproved($event)"
+      (closed)="approving.set(false)"
+    />
+  }
+}
 
 <ng-template #addressBlock>
   <p class="address-label" i18n="@@devices.connect-page.address">Endereço desta página</p>

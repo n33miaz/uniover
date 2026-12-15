@@ -40,7 +40,8 @@ h1 {
   margin-right: var(--space-1);
 }
 
-.others button {
+.others button,
+.text-link {
   min-height: var(--tap);
   padding: 0 var(--space-2);
   border: 0;
@@ -53,12 +54,13 @@ h1 {
   cursor: pointer;
 }
 
-/* O título só recebe o foco por código, ao trocar de sistema: sem anel. */
+/* O título só recebe o foco por código, ao mudar de passo ou de sistema: sem anel. */
 h1[tabindex='-1']:focus {
   outline: none;
 }
 
-.others button:focus-visible {
+.others button:focus-visible,
+.text-link:focus-visible {
   outline: 2px solid var(--a-accent);
   outline-offset: 2px;
   border-radius: var(--radius-xs);
@@ -74,67 +76,8 @@ h1[tabindex='-1']:focus {
   text-wrap: pretty;
 }
 
-.connected {
-  margin: 0 0 var(--space-4);
-  text-align: center;
-  text-wrap: pretty;
-}
-
 a.ui-btn {
   text-decoration: none;
-}
-
-/* Passos numerados por contador (o número é enfeite; a lista ordenada já diz a ordem aos leitores de tela). */
-.steps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  margin: var(--space-6) 0 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: step;
-}
-
-.steps li {
-  display: grid;
-  grid-template-columns: 32px 1fr;
-  column-gap: var(--space-3);
-  row-gap: 2px;
-  counter-increment: step;
-}
-
-.steps li::before {
-  display: grid;
-  grid-row: span 2;
-  align-self: start;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-pill);
-  background: var(--a-accent);
-  color: var(--a-on-accent);
-  content: counter(step);
-  font-size: var(--fs-small);
-  font-weight: 750;
-}
-
-.step-title {
-  align-self: center;
-  min-height: 32px;
-  padding-top: 4px;
-  font-weight: 650;
-}
-
-.step-text {
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
-.step-text strong {
-  color: var(--a-ink);
-  font-weight: 650;
 }
 
 /* O que o programa faz e por que é seguro: linhas recolhidas, abertas com um toque. */
@@ -142,7 +85,7 @@ a.ui-btn {
   border-bottom: 1px solid var(--a-line);
 }
 
-.more:first-of-type {
+.others + .more {
   margin-top: var(--space-4);
   border-top: 1px solid var(--a-line);
 }
@@ -271,6 +214,24 @@ a.ui-btn {
   color: var(--a-ink2);
 }
 
+.have-file {
+  display: block;
+  margin: var(--space-2) auto 0;
+}
+
+.again {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: var(--space-3);
+  margin: var(--space-1) 0 0;
+}
+
+.again a {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* Os avisos passageiros flutuam no pé da tela: somem sem empurrar o botão que a pessoa ia tocar. */
 .notices {
   position: fixed;
@@ -283,4 +244,26 @@ a.ui-btn {
   max-width: 24rem;
   margin: 0 auto;
   pointer-events: none;
+}
+
+/* De volta ao primeiro passo, ele entra pelo lado de onde se veio; a primeira abertura não se anima. */
+.moved > :is(h1, .download, .file, .have-file, .others, .more) {
+  animation: phase-in 240ms var(--ease-out) backwards;
+}
+
+.back {
+  --enter: -16px;
+}
+
+@keyframes phase-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--enter, 16px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moved > * {
+    animation: none;
+  }
 }
