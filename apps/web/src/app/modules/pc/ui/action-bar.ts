@@ -1,6 +1,14 @@
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { modifierLabel } from '../data/pc-key-label';
-import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  input,
+  output,
+  viewChild,
+} from '@angular/core';
 import { PcArmed } from '../data/pc-armed';
 import { PC_MODIFIERS, type PcKey, type PcModifier } from '../data/pc-types';
 import { tick } from '../input/haptics';
@@ -105,6 +113,7 @@ import { PcRepeat } from './pc-repeat';
         {{ tabText }}
       </button>
       <button
+        #more
         type="button"
         class="key"
         [class.on]="panelOpen()"
@@ -165,6 +174,19 @@ export class PcActionBar {
   readonly keyboard = output<void>();
 
   private readonly pcStatus = inject(PcAvailability).status;
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly more = viewChild.required<ElementRef<HTMLButtonElement>>('more');
+
+  /** Takes the focus to the first key that can be used. */
+  focusFirst(): void {
+    this.host.nativeElement.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }
+
+  /** Takes the focus to the key that opens the panel (it has just been closed from inside). */
+  focusPanelKey(): void {
+    this.more().nativeElement.focus();
+  }
 
   protected label(modifier: PcModifier): string {
     return modifierLabel(modifier, this.pcStatus()?.system);

@@ -6,6 +6,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   afterNextRender,
   computed,
   effect,
@@ -40,6 +41,9 @@ const ERROR_MS = 4_000;
 /** Quanto tempo o anel de um toque fica na tela. */
 const RING_MS = 450;
 
+/** What belongs to typing: with a physical keyboard, the mode lasts while the focus is in any of these. */
+const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel, .echo';
+
 interface Ring {
   readonly id: number;
   readonly x: number;
@@ -59,6 +63,7 @@ interface Ring {
   host: {
     '[attr.data-typing]': 'typing() ? "" : null',
     '[class.screen-probe]': 'screenProbe()',
+    '(focusout)': 'onFocusOut($event)',
   },
   imports: [
     PcActionBar,
@@ -146,6 +151,7 @@ interface Ring {
           class="overlay"
           (pointerdown)="holdKeyboard()"
           (click)="keepKeyboard()"
+          (keydown.escape)="leavePanel()"
           [disabled]="!store.canSend()"
           [busy]="repeatBusy()"
           [moreKeys]="moreKeys()"
@@ -163,7 +169,8 @@ interface Ring {
     <p id="pad-help" class="sr-only" i18n="@@pc.pad.help">
       Touchpad: deslize um dedo para mover o ponteiro do PC, toque para clicar, mantenha o dedo
       parado para arrastar, deslize dois dedos para rolar e toque com dois dedos para o botão
-      direito. Enter, Esc, Tab e as outras teclas aparecem com o teclado aberto.
+      direito. Enter, Esc, Tab e as outras teclas aparecem com o teclado aberto. Com um teclado
+      físico, abra o Teclado e aperte Esc para ir do campo até elas.
     </p>
 
     @if (prefs.clickButtons()) {
@@ -248,6 +255,7 @@ interface Ring {
       [disabled]="!store.canSend()"
       (typing)="typing.set($event)"
       (failed)="fail($event)"
+      (escaped)="enterKeys()"
     />
 
     @if (typing()) {
@@ -313,6 +321,9 @@ export class MousePage {
   /** O teclado do celular está aberto (o campo escondido tem o foco). */
   protected readonly typing = signal(false);
   private readonly keyboard = viewChild.required(PcLiveKeyboard);
+  private readonly actionBar = viewChild(PcActionBar);
+  private readonly keyPanel = viewChild(PcKeyPanel, { read: ElementRef<HTMLElement> });
+  private readonly injector = inject(Injector);
   /** O eco do que se digitou no PC nesta sessão de digitação (vem do campo; nada guardado). */
   protected readonly echo = computed(() => this.keyboard().echo());
   protected readonly hideTypedLabel = $localize`:@@pc.echo.hide:Esconder o que digito`;
@@ -592,6 +603,31 @@ export class MousePage {
   protected togglePanel(): void {
     if (this.switcher.active()) return;
     this.panelOpen.set(!this.panelOpen());
+    // The field before the panel keeps Tab for the PC, so a physical keyboard is taken into the panel it opened.
+    if (this.panelOpen() && this.keyboard().keysFocused) {
+      afterNextRender(
+        () => this.keyPanel()?.nativeElement.querySelector('button:not(:disabled)')?.focus(),
+        { injector: this.injector },
+      );
+    }
+  }
+
+  /** Esc in the field: Tab goes to the PC there, so this is how a physical keyboard reaches the row of keys. */
+  protected enterKeys(): void {
+    this.keyboard().handOver(() => this.actionBar()?.focusFirst());
+  }
+
+  /** Esc in the panel closes it and goes back to the key that opened it. */
+  protected leavePanel(): void {
+    this.keyboard().handOver(() => this.actionBar()?.focusPanelKey());
+    this.panelOpen.set(false);
+  }
+
+  /** The row stays while the focus moves between the field and the keys, and leaves when it goes anywhere else. */
+  protected onFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (next instanceof Element && next.closest(TYPING_PARTS)) return;
+    this.keyboard().leaveKeys();
   }
 
   /** O botão "Alt+Tab" do painel: segura o Alt e dá o primeiro Tab; com o Alt segurado, solta. */

@@ -803,6 +803,25 @@ describe('PcLiveKeyboard: round two', () => {
       expect(document.activeElement).toBe(field);
     });
 
+    it('Esc asks to leave the field and sends nothing; the mode lasts until the focus leaves the keys', () => {
+      const asked = vi.fn();
+      fixture.componentInstance.escaped.subscribe(asked);
+      fixture.componentInstance.open();
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(asked).toHaveBeenCalledOnce();
+      expect(store.sendKey).not.toHaveBeenCalled();
+
+      fixture.componentInstance.handOver(() => field.blur());
+      expect(fixture.componentInstance.active).toBe(true);
+      // Using a key does not pull the focus back to the field, where Tab would go to the PC.
+      fixture.componentInstance.restore();
+      expect(document.activeElement).not.toBe(field);
+
+      fixture.componentInstance.leaveKeys();
+      expect(fixture.componentInstance.active).toBe(false);
+      expect(typingStates).toEqual([true, false]);
+    });
+
     describe('the hold lasts as long as the touch', () => {
       beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
       afterEach(() => vi.useRealTimers());

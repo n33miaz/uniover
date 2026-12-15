@@ -208,6 +208,7 @@ describe('MousePage', () => {
     const help = root.querySelector('#pad-help')!.textContent ?? '';
     expect(help).toContain('Touchpad');
     expect(help).toContain('teclado aberto');
+    expect(help).toContain('aperte Esc');
   });
 
   it('one finger sliding moves the pointer and never clicks', () => {
@@ -993,6 +994,32 @@ describe('MousePage', () => {
       expect(row()).toBeNull();
       tab.click();
       expect(document.activeElement).not.toBe(field);
+    });
+
+    it('with a physical keyboard, Esc goes from the field to the row, which stays while the focus is in it', () => {
+      const field = root.querySelector<HTMLTextAreaElement>('app-pc-live-keyboard textarea')!;
+      const esc = () =>
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      tapKeyboard();
+      settle();
+      esc();
+      settle();
+      expect(document.activeElement).toBe(root.querySelector('app-pc-action-bar button'));
+      expect(store.sendKey).not.toHaveBeenCalled();
+
+      bar('Esc (Escape)').focus();
+      bar('Esc (Escape)').click();
+      settle();
+      expect(store.sendKey).toHaveBeenCalledOnce();
+      expect(document.activeElement).toBe(bar('Esc (Escape)'));
+
+      field.focus();
+      settle();
+      expect(row()).not.toBeNull();
+      esc();
+      pad().focus();
+      settle();
+      expect(row()).toBeNull();
     });
 
     it('opening the shortcuts sheet or the settings closes the keyboard mode', async () => {
