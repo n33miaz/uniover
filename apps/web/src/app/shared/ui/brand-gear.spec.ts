@@ -57,6 +57,70 @@ describe('BrandGear', () => {
   });
 });
 
+describe('BrandGear inside its link', () => {
+  afterEach(() => vi.useRealTimers());
+
+  @Component({
+    imports: [BrandGear],
+    template: `<a href="/ajustes"><app-brand-gear /></a>`,
+  })
+  class LinkHost {}
+
+  const render = () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const fixture = TestBed.createComponent(LinkHost);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const link = root.querySelector('a')!;
+    const gear = root.querySelector('app-brand-gear')!;
+    const press = (key: string, repeat = false) => {
+      // O foco mora no link: a tecla nasce nele e nunca desce até a engrenagem.
+      link.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true }));
+      vi.advanceTimersByTime(0);
+      fixture.detectChanges();
+    };
+    return { fixture, gear, press };
+  };
+
+  it('turns on Enter and on Space pressed on the link, and on no other key', () => {
+    const { fixture, gear, press } = render();
+    const turnMs = TestBed.inject(BRAND_STATE_MOTION).turnMs;
+    press('Tab');
+    expect(gear.classList.contains('fx')).toBe(false);
+    for (const key of ['Enter', ' ']) {
+      press(key);
+      expect(gear.classList.contains('fx'), key).toBe(true);
+      vi.advanceTimersByTime(turnMs);
+      fixture.detectChanges();
+      expect(gear.classList.contains('fx'), key).toBe(false);
+    }
+  });
+
+  it('does not restart the turn while the key is held, and stops listening when it leaves', () => {
+    const { fixture, gear, press } = render();
+    press('Enter', true);
+    expect(gear.classList.contains('fx')).toBe(false);
+    fixture.destroy();
+    press('Enter');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('BrandGear soft background', () => {
+  const styles = (): string =>
+    (BrandGear as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
+
+  it('fades a round background in and out in the approved times, set by the motion token', () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.detectChanges();
+    const gear: HTMLElement = fixture.nativeElement.querySelector('app-brand-gear');
+    expect(gear.style.getPropertyValue('--brand-glow-in-ms')).toBe('140ms');
+    expect(gear.style.getPropertyValue('--brand-glow-out-ms')).toBe('900ms');
+    expect(styles()).toMatch(/border-radius:\s*50%/);
+    expect(styles()).toContain('cubic-bezier(0.22, 0.8, 0.24, 1)');
+  });
+});
+
 describe('BrandGear pointer styles', () => {
   const styles = (): string =>
     (BrandGear as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('');
