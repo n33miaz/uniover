@@ -663,6 +663,25 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
+    it('holds the reload when the person types while the new worker is taking over, and reloads once the screen is clean', async () => {
+      const reload = stubReload();
+      let dirty = false;
+      const made = setup({ legacy: false });
+      made.unsaved.register(() => dirty);
+      await settle();
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+      // A tela segue usável enquanto o worker novo não assume: a pessoa começa a digitar.
+      dirty = true;
+      await takeOver(made.container);
+      expect(reload).not.toHaveBeenCalled();
+      expect(made.service.showSkeleton()).toBe(false);
+
+      dirty = false;
+      navigate();
+      await settle();
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
     it('does not swap when the screen was used while the other windows were being asked', async () => {
       // A outra janela responde "livre", mas enquanto a pergunta corre a pessoa toca na tela.
       stops.push(
