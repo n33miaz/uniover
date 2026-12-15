@@ -14,6 +14,7 @@ import { RouterLink } from '@angular/router';
 import { AuthLayout } from '../../core/auth/auth-layout';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
+import { ConnectNews } from './connect-news';
 import { DevicesApi, type DeviceAgent } from './devices-api';
 import { DownloadHelp } from './download-help';
 import { type InstallerOffer, InstallerOffers } from './installer-offer';
@@ -38,11 +39,12 @@ const SYSTEMS: readonly { readonly id: DesktopSystem; readonly name: string }[] 
  * três passos que combinam com esse arquivo e, recolhidos, o que será instalado e como conferir o arquivo. Ao baixar,
  * mostra como guardar o arquivo no navegador em uso e passar pelo aviso do Windows, com capturas reais. Mac e Linux
  * dizem que ainda não há programa, sem oferecer download. Com a conta aberta, a página pergunta pelos computadores da
- * conta e vira o estado "conectado" sozinha quando o novo aparece. Fica fora da casca e sem guarda de login.
+ * conta e oferece pelo nome o novo que se conectar: a API não diz de quem ele é, então só vira o estado "conectado" quando
+ * a pessoa confirma. Fica fora da casca e sem guarda de login.
  */
 @Component({
   selector: 'app-connect-page',
-  imports: [AuthLayout, RouterLink, NgTemplateOutlet, DownloadHelp],
+  imports: [AuthLayout, RouterLink, NgTemplateOutlet, ConnectNews, DownloadHelp],
   templateUrl: './connect.page.html',
   styleUrl: './connect.page.css',
 })
@@ -63,6 +65,10 @@ export class ConnectPage {
   /** O arquivo que a pessoa baixou: a ajuda segue esse, mesmo que a oferta mude depois. */
   protected readonly downloaded = signal<InstallerOffer | null>(null);
   protected readonly connectedPc = signal<DeviceAgent | null>(null);
+  /** Os computadores que se conectaram depois da abertura, para a pessoa dizer se algum é o dela. */
+  protected readonly newPcs = signal<readonly DeviceAgent[]>([]);
+  /** A vigia chegou ao limite de tempo; a pessoa pode religá-la. */
+  protected readonly stopped = signal(false);
 
   protected readonly hashCommand = computed(
     () => `Get-FileHash $HOME\\Downloads\\${this.offer().file}`,
@@ -91,13 +97,14 @@ export class ConnectPage {
     const config = inject(PC_WATCH_CONFIG);
     const doc = inject(DOCUMENT);
     effect((onCleanup) => {
-      if (this.notDesktop || !this.signedIn() || this.connectedPc()) return;
+      if (this.notDesktop || !this.signedIn() || this.connectedPc() || this.stopped()) return;
       const stop = watchNewPc({
         ...config,
         list: () => devices.list(),
         doc,
         openedAt: this.openedAt,
-        found: (agent) => this.connectedPc.set(agent),
+        others: (agents) => this.newPcs.set(agents.filter((a) => a.connected)),
+        expired: () => this.stopped.set(true),
       });
       onCleanup(stop);
     });
@@ -105,7 +112,21 @@ export class ConnectPage {
 
   protected choose(system: DesktopSystem): void {
     this.system.set(system);
-    // O botão tocado sai da lista; o foco vai ao título, já com o texto do sistema novo.
+    this.focusTitle();
+  }
+
+  protected confirm(pc: DeviceAgent): void {
+    this.connectedPc.set(pc);
+    this.focusTitle();
+  }
+
+  protected lookAgain(): void {
+    this.stopped.set(false);
+    this.focusTitle();
+  }
+
+  /** O botão tocado sai da tela; o foco vai ao título, já com o texto novo. */
+  private focusTitle(): void {
     afterNextRender(() => this.title()?.nativeElement.focus(), { injector: this.injector });
   }
 

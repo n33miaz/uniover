@@ -1,7 +1,9 @@
 <app-auth-layout [attr.data-screen-ready]="'devices-connect'">
   <div class="pane">
     @if (connectedPc(); as pc) {
-      <h1 i18n="@@devices.connect-page.connected-title">{{ pc.name }} Está Conectado</h1>
+      <h1 #title tabindex="-1" i18n="@@devices.connect-page.connected-title">
+        {{ pc.name }} Está Conectado
+      </h1>
       <p class="connected ui-notice ok" role="status" i18n="@@devices.connect-page.connected">
         {{ pc.name }} já está ligado à sua conta. Abra o UniOver no celular para usar.
       </p>
@@ -218,6 +220,13 @@
         </details>
       }
     }
+
+    <app-connect-news
+      [pcs]="connectedPc() ? [] : newPcs()"
+      [stopped]="signedIn() && stopped()"
+      (chosen)="confirm($event)"
+      (retry)="lookAgain()"
+    />
 
     @if (!signedIn()) {
       <p class="login">
