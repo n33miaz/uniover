@@ -286,10 +286,24 @@ async function openPc(page: Page) {
   );
 }
 
+/** Abre a rota; na home, espera a resposta de status do PC que libera o cartão do PC. */
+async function gotoRoute(page: Page, path: string) {
+  if (path !== '/') {
+    await page.goto(path);
+    return;
+  }
+  // A home só mostra o cartão do PC depois que /api/v1/pc/status responde: a espera começa antes do goto.
+  const pcStatus = page.waitForResponse(
+    (res) => new URL(res.url()).pathname === '/api/v1/pc/status',
+  );
+  await page.goto(path);
+  await pcStatus;
+}
+
 /** Screens that only need the identity mock: open the route and wait for the first heading. */
 function openRoute(path: string) {
   return async (page: Page) => {
-    await page.goto(path);
+    await gotoRoute(page, path);
     await expect(page.getByRole('heading').first()).toBeVisible();
     await settle(page);
   };
@@ -338,7 +352,7 @@ test.describe('no default blue highlight', () => {
       for (let index = 0; index < total; index++) {
         // Fresh load: the previous tap may have opened a sheet, toggled a setting or moved to another route.
         if (index > 0) {
-          await page.goto(surface.path);
+          await gotoRoute(page, surface.path);
           if (surface.name === 'tv') {
             // Hundreds of reloads in one run: a slower machine needs more than the default 5 s for the stream to open.
             await expect
