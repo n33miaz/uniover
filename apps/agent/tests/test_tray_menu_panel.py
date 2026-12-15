@@ -195,6 +195,14 @@ def test_the_menu_closes_on_escape_and_on_any_click_outside(tmp_path: Path) -> N
         [void][UniOverTest.Win]::SendMessage($menu.Handle, 0x1C, [IntPtr]::Zero, [IntPtr]1234)
         Say "other-app $($menu.Visible)"
         Open-Menu
+        # Where a real click lands: the panel takes it, its shadow and clear corners let it through.
+        $s = $menu.RectangleToScreen($menu.Panel)
+        $spots = @(@(($s.Left + 130), ($s.Top + 200)), @(($s.Left + 130), ($s.Bottom + 4)),
+            @(($s.Left + 1), ($s.Top + 1)), @(($s.Left + 130), ($menu.Bottom - 1)),
+            @(($s.Left - 10), ($s.Top + 50)))
+        Say ((@($spots | ForEach-Object {
+            if ([UniOverTest.Win]::Ours($_[0], $_[1])) { 'menu' } else { 'through' }
+        })) -join ' ')
         Send-Mouse 0x201 100 300
         Say "inside $($menu.Visible)"
         Send-Mouse 0x201 5 300
@@ -208,6 +216,7 @@ def test_the_menu_closes_on_escape_and_on_any_click_outside(tmp_path: Path) -> N
     assert said == [
         "escape False",
         "other-app False",
+        "menu through through through through",
         "inside True",
         "shadow False",
         "corner False",
