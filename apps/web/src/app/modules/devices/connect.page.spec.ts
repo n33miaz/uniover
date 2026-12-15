@@ -212,7 +212,7 @@ describe('ConnectPage', () => {
     expect(el.querySelector('a.download')).not.toBeNull();
   });
 
-  it('turns into the connected state by itself when the new computer appears', async () => {
+  it('turns into the connected state only when the person confirms the new computer by name', async () => {
     signIn();
     devices.list.mockResolvedValueOnce([]).mockResolvedValue([
       {
@@ -226,8 +226,15 @@ describe('ConnectPage', () => {
     const { el, fixture } = await render();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(el.querySelector('h1')?.textContent?.trim()).toBe('Computador da Sala Está Conectado');
+      expect(el.querySelector('app-connect-news p')?.textContent).toContain('Computador da Sala');
     });
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Instale no Seu PC');
+    expect(el.querySelector('a.download')).not.toBeNull();
+    el.querySelector<HTMLButtonElement>('app-connect-news button')!.click();
+    await fixture.whenStable();
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Computador da Sala Está Conectado');
+    expect(document.activeElement).toBe(el.querySelector('h1'));
+    expect(el.querySelector('app-connect-news p')).toBeNull();
     expect(el.querySelector('[role="status"].connected')?.textContent).toContain(
       'Computador da Sala',
     );
@@ -235,6 +242,21 @@ describe('ConnectPage', () => {
     expect(el.querySelector<HTMLAnchorElement>('a.devices')?.getAttribute('href')).toBe(
       '/ajustes/dispositivos',
     );
+  });
+
+  it('says when it stopped looking for the computer and looks again when asked', async () => {
+    TestBed.overrideProvider(PC_WATCH_CONFIG, { useValue: { intervalMs: 5, maxMs: 30 } });
+    signIn();
+    const { el, fixture } = await render();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.textContent).toContain('A página parou de procurar o computador.');
+    });
+    const asked = devices.list.mock.calls.length;
+    el.querySelector<HTMLButtonElement>('app-connect-news button')!.click();
+    await fixture.whenStable();
+    expect(el.textContent).not.toContain('A página parou de procurar');
+    expect(devices.list.mock.calls.length).toBeGreaterThan(asked);
   });
 
   it('on a phone sends the person to the computer, with the address to open there', async () => {

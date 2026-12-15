@@ -122,7 +122,7 @@ test.describe('página pública /conectar', () => {
       await expect(page).toHaveURL(/\/entrar\?next=%2Fconectar$/);
     });
 
-    test('logado mostra quem é e vira "conectado" sozinho quando o PC novo aparece', async ({
+    test('logado mostra quem é e, com o PC novo confirmado pelo nome, vira "conectado"', async ({
       page,
     }, info) => {
       identity.loggedIn = true;
@@ -136,7 +136,7 @@ test.describe('página pública /conectar', () => {
         .poll(() => devices.requests.filter((r) => r.path === '/agents').length)
         .toBeGreaterThan(0);
 
-      // O celular aprova: o computador novo aparece na conta, sem recarregar a página.
+      // O celular aprova: o computador novo é oferecido pelo nome, sem recarregar nem trocar a tela.
       devices.agents.push(
         storedAgent({
           name: 'Computador da Sala',
@@ -144,11 +144,14 @@ test.describe('página pública /conectar', () => {
           createdAt: new Date().toISOString(),
         }),
       );
+      const use = page.getByRole('button', { name: 'É Este Computador' });
+      await expect(use).toBeVisible({ timeout: 15_000 });
+      await expect(use).toHaveAccessibleDescription(/Computador da Sala acabou de ser aprovado/);
+      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toBeVisible();
+      await use.click();
       await expect(
         page.getByRole('heading', { level: 1, name: 'Computador da Sala Está Conectado' }),
-      ).toBeVisible({
-        timeout: 15_000,
-      });
+      ).toBeFocused();
       await expect(
         page.getByRole('status').filter({ hasText: 'Computador da Sala' }),
       ).toBeVisible();
