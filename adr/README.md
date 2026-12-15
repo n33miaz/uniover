@@ -54,3 +54,4 @@ que o código é como é, sem precisar adivinhar.
 | [0036](0036-controle-e-tela-no-desktop-seguro.md) | Controle e tela do PC no desktop seguro (tela de bloqueio, UAC e Ctrl+Alt+Del) | Proposto |
 | [0037](0037-cadeia-curta-na-recuperacao-do-refresh.md) | Cadeia curta de recuperações do refresh | Aceito |
 | [0038](0038-escopo-raiz-nos-apps-dos-modulos.md) | Escopo `/` nos apps instalados dos módulos | Proposto |
+| [0039](0039-instalador-guiado-do-windows.md) | Instalador guiado do Windows num único arquivo | Aceito |
