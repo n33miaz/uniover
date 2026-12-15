@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { ClockService } from '../../../../core/time/clock.service';
 import { AppIcon } from '../../ui/app-icon';
-import { TvIcon } from '../../ui/tv-icon';
+import { TvIcon } from '../../../../shared/ui/tv-icon';
 import { LivreAppRow, PREVIEW_MAX_TILES, gradientCss, previewClock } from '../data/livre-config';
 import { LivreConfig } from '../data/livre-types';
 

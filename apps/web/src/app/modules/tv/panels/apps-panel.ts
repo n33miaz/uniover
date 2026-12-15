@@ -18,7 +18,7 @@ import { appsAvailability } from '../data/tv-apps-availability';
 import { AppIcon } from '../ui/app-icon';
 import { AppPicker } from '../ui/app-picker';
 import { AppsUnavailable } from '../ui/apps-unavailable';
-import { TvIcon } from '../ui/tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 import { AppsTile, TileMove } from './apps-tile';
 
 /** Tamanho máximo do nome próprio, o mesmo da API. */

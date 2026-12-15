@@ -19,7 +19,7 @@ import { pickSuggestions, suggestionCapacity } from '../data/tv-suggestions';
 import { TvShortcut, shortcutLabel } from '../data/tv-types';
 import { AppIcon } from './app-icon';
 import { AppsUnavailable } from './apps-unavailable';
-import { TvIcon } from './tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /** O pedido de abrir uma sugestão: o app e o botão tocado, para o painel devolver o foco a ele ao fechar. */
 export interface TvSuggestionRequest {

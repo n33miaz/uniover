@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { TvStore } from '../data/tv-store';
 import { KeyButton } from '../input/key-button';
 import { PressFx } from '../../../shared/ui/press-fx';
-import { TvIcon } from './tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
  * Anel direcional: quatro setores (cada um com a área de toque do anel inteiro, recortada em triângulo) e o OK
@@ -92,7 +92,7 @@ export class DirectionalRing {
   }
 }
 
-/** O nome do esmaecer do brilho em `directional-ring.css`: o último a terminar. */
+/** O nome do esmaecer do brilho compartilhado (`styles.css`, "Border sweep"): o último a terminar. */
 const RING_SWEEP_OUT = 'ring-sweep-out';
 
 /** A menor cauda que ainda cabe antes da primeira parada fixa do degradê (360 - 320 graus, mais uma folga). */

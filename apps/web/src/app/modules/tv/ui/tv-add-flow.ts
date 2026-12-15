@@ -19,7 +19,7 @@ import {
   AddStep,
   TvAddFlowState,
 } from '../data/tv-add-flow';
-import { TvIcon } from './tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /** As teclas que andam numa lista de opções (`radiogroup`): a seta para baixo ou para a direita vai à próxima. */
 const NEXT_KEYS = ['ArrowDown', 'ArrowRight'];

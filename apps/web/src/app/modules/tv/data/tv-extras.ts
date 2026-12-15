@@ -1,4 +1,4 @@
-import type { TvIconName } from '../ui/tv-icon';
+import type { TvIconName } from '../../../shared/ui/tv-icon';
 import { TvKey, TvSummary } from './tv-types';
 
 /** Cor de uma tecla colorida: o botão mostra um disco dela, sem texto. */

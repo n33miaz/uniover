@@ -33,9 +33,9 @@ import {
   type PcBottomKey,
 } from './ui/pc-bottom-keys';
 import { PcIcon } from './ui/pc-icon';
-import { StatusDot } from '../tv/ui/status-dot';
-import { TvIcon } from '../tv/ui/tv-icon';
-import type { TvPhase } from '../tv/data/tv-status';
+import { StatusDot } from '../../shared/ui/status-dot';
+import { TvIcon } from '../../shared/ui/tv-icon';
+import type { TvPhase } from '../../shared/ui/status-phase';
 import { PressFx } from '../../shared/ui/press-fx';
 import { PcSheet } from './ui/pc-sheet';
 import { PcShortcutSheet } from './ui/shortcut-sheet';

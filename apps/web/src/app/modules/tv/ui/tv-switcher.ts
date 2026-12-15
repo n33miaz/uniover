@@ -24,8 +24,8 @@ import {
 import { TvStatus, TvStore } from '../data/tv-store';
 import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
 import { TvLinkState, TvSummary } from '../data/tv-types';
-import { StatusDot } from './status-dot';
-import { TvIcon } from './tv-icon';
+import { StatusDot } from '../../../shared/ui/status-dot';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 type FocusTarget = { type: 'tv'; id: string } | { type: 'hidden-toggle' } | { type: 'connect' };
 

@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import type { TvPhase } from '../data/tv-status';
+import type { TvPhase } from './status-phase';
 import {
   STATUS_DOT_FOUR_COLORS,
   STATUS_DOT_THREE_COLORS,
@@ -54,7 +54,9 @@ describe('StatusDot', () => {
     ];
 
     function useLook(look: StatusDotLook) {
-      TestBed.configureTestingModule({ providers: [{ provide: TV_STATUS_DOT_LOOK, useValue: look }] });
+      TestBed.configureTestingModule({
+        providers: [{ provide: TV_STATUS_DOT_LOOK, useValue: look }],
+      });
     }
 
     it('is off by default, so today shapes stay', () => {
@@ -82,7 +84,10 @@ describe('StatusDot', () => {
     it('groups the phases into three colours', () => {
       useLook({ solid: true, colors: STATUS_DOT_THREE_COLORS });
       const colors = Object.fromEntries(
-        phases.map((phase) => [phase, render(phase).querySelector('svg.dot')!.getAttribute('data-color')]),
+        phases.map((phase) => [
+          phase,
+          render(phase).querySelector('svg.dot')!.getAttribute('data-color'),
+        ]),
       );
 
       expect(colors).toEqual({
