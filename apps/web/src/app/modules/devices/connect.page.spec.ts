@@ -103,6 +103,7 @@ describe('ConnectPage', () => {
     expect(safe).toContain('repositório público');
     expect(safe).toContain('se você recusar, o resto funciona');
     expect(safe).toContain('Aplicativos instalados');
+    expect(safe).toContain('energia e de rede do PC continuam como estão');
     expect(safe).not.toContain('instalacao.log');
   });
 
