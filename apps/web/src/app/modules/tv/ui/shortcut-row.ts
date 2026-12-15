@@ -76,7 +76,7 @@ export class ShortcutRow {
   private readonly store = inject(TvStore);
   /** O ADB da TV pede permissão: os azulejos mostram um sinal discreto (a folha pede, e "Agora não" não esconde isto). */
   protected readonly needsPermission = inject(TvAdbPermission).needs;
-  private readonly prefs = inject(TvPrefs);
+  protected readonly prefs = inject(TvPrefs);
   private readonly top = viewChild.required<ElementRef<HTMLElement>>('top');
   /** Só quem edita os atalhos fixa apps: para os outros a dica não manda abrir o painel para fixar. */
   protected readonly canEdit = inject(TvAccess).editShortcuts;

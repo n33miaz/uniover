@@ -59,6 +59,32 @@ describe('ShortcutRow', () => {
     }
   });
 
+  it('writes the app names under the tiles only when the person turned them on', () => {
+    const prefs = TestBed.inject(TvPrefs);
+    const captions = () =>
+      [...root.querySelectorAll('.caption')].map((el) => el.textContent?.trim());
+    expect(captions()).toEqual([]);
+    expect(root.querySelector('.fallback.named')).not.toBeNull();
+
+    prefs.set({ showAppNames: true });
+    fixture.detectChanges();
+    expect(captions().slice(0, 2)).toEqual(['Atalho 1', 'Sala']);
+    // O botão já tem o nome: a legenda é só para os olhos, e o azulejo sem ícone não o escreve duas vezes.
+    expect(root.querySelector('.caption')!.getAttribute('aria-hidden')).toBe('true');
+    expect(root.querySelector('.fallback.named')).toBeNull();
+    expect(names()).toEqual(['Atalho 1', 'Sala']);
+  });
+
+  it('shows the whole logo at once when the person asks for it', () => {
+    fixture.componentRef.setInput('shortcuts', [makeShortcut(1, { iconDataUri: pngIcon(96, 96) })]);
+    fixture.detectChanges();
+    const tile = () => root.querySelector('.shortcut app-tv-app-icon')!;
+    expect(tile().classList.contains('whole')).toBe(false);
+    TestBed.inject(TvPrefs).set({ wholeLogo: true });
+    fixture.detectChanges();
+    expect(tile().classList.contains('whole')).toBe(true);
+  });
+
   it('gives every tile the same square shape, a banner included: none is marked as wide', () => {
     fixture.componentRef.setInput('shortcuts', [
       makeShortcut(1, { tvLabel: 'CineVS', iconDataUri: pngIcon(320, 180) }),

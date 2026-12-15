@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../core/session/session-state';
 import { TvStore } from '../data/tv-store';
-import { FakeTvStore, createFakeTvStore, makeShortcut } from '../tv-test-kit';
+import { TvPrefs } from '../data/tv-prefs';
+import { FakeTvStore, createFakeTvStore, makeShortcut, pngIcon } from '../tv-test-kit';
 import { AppsModal, TV_STORE_SEARCH } from './apps-modal';
 
 describe('AppsModal', () => {
@@ -73,6 +74,25 @@ describe('AppsModal', () => {
     expect(switchOf('s1').getAttribute('aria-label')).toBe('Ocultar Spotify');
     expect(switchOf('s2').checked).toBe(false);
     expect(switchOf('s2').getAttribute('aria-label')).toBe('Mostrar YouTube');
+  });
+
+  it('offers the app names and the whole logo, both off, and applies them at once', async () => {
+    store.shortcuts.set([makeShortcut(1, { tvLabel: 'Spotify', iconDataUri: pngIcon(96, 96) })]);
+    await render();
+    const prefs = TestBed.inject(TvPrefs);
+    const look = (name: string) => root.querySelector<HTMLInputElement>(`[data-look="${name}"]`)!;
+    const title = (name: string) =>
+      root.querySelector(`#${look(name).getAttribute('aria-labelledby')}`)!.textContent?.trim();
+    expect(title('names')).toBe('Mostrar o nome do app');
+    expect(title('whole')).toBe('Logo inteiro, sem corte');
+    expect([look('names').checked, look('whole').checked]).toEqual([false, false]);
+
+    look('names').click();
+    look('whole').click();
+    await render();
+    expect([prefs.showAppNames(), prefs.wholeLogo()]).toEqual([true, true]);
+    expect(root.querySelector('.row app-tv-app-icon')!.classList.contains('whole')).toBe(true);
+    localStorage.clear();
   });
 
   it('hides and shows an app with its switch, and the switch keeps the focus', async () => {
@@ -399,7 +419,7 @@ describe('AppsModal without permission to edit the shortcuts', () => {
 
   it('shows no switch and no arrow, only the apps', async () => {
     const { root } = await open('tv:launch');
-    expect(root.querySelectorAll('.ui-switch, .move')).toHaveLength(0);
+    expect(root.querySelectorAll('.row .ui-switch, .move')).toHaveLength(0);
     expect(root.querySelectorAll('.row')).toHaveLength(3);
   });
 

@@ -24,12 +24,24 @@
               [attr.aria-disabled]="canSend() ? null : 'true'"
               (click)="open.emit(shortcut)"
             >
-              <app-tv-app-icon [shortcut]="shortcut" [showName]="true" />
+              <app-tv-app-icon
+                [shortcut]="shortcut"
+                [showName]="!prefs.showAppNames()"
+                [whole]="prefs.wholeLogo()"
+              />
             </button>
           } @else {
             <span class="shortcut still" role="img" [attr.aria-label]="name" [attr.title]="name">
-              <app-tv-app-icon [shortcut]="shortcut" [showName]="true" />
+              <app-tv-app-icon
+                [shortcut]="shortcut"
+                [showName]="!prefs.showAppNames()"
+                [whole]="prefs.wholeLogo()"
+              />
             </span>
+          }
+          @if (prefs.showAppNames()) {
+            <!-- Só para os olhos: o nome já é o nome acessível do azulejo. -->
+            <span class="caption" aria-hidden="true">{{ name }}</span>
           }
         </li>
       }
@@ -51,6 +63,11 @@
           >
             <app-tv-icon name="plus" />
           </button>
+          @if (prefs.showAppNames()) {
+            <span class="caption" aria-hidden="true" i18n="@@tv.shortcuts.pick-caption"
+              >Adicionar</span
+            >
+          }
         </li>
       }
     </ul>
@@ -82,9 +99,16 @@
             [attr.aria-haspopup]="'dialog'"
             (click)="suggestApp(app, $event)"
           >
-            <app-tv-app-icon [shortcut]="app" [showName]="true" />
+            <app-tv-app-icon
+              [shortcut]="app"
+              [showName]="!prefs.showAppNames()"
+              [whole]="prefs.wholeLogo()"
+            />
             <span class="mark" aria-hidden="true"><app-tv-icon name="plus" /></span>
           </button>
+          @if (prefs.showAppNames()) {
+            <span class="caption" aria-hidden="true">{{ label(app) }}</span>
+          }
         </li>
       }
     </ul>

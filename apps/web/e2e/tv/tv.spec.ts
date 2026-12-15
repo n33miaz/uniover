@@ -2130,6 +2130,44 @@ test.describe('painel Apps', () => {
     expect(tv.count(`/shortcuts/${youtube.id}/launch`)).toBe(0);
   });
 
+  test('nome embaixo do ícone e logo inteiro: desligados de início, valem na hora e ficam guardados', async ({
+    page,
+  }) => {
+    tv.shortcuts[0] = { ...tv.shortcuts[0], tvLabel: 'CineVS', iconDataUri: ICONS.banner };
+    await openTv(page);
+    const row = page.getByRole('list', { name: 'Atalhos de apps' });
+    const image = row.locator('app-tv-app-icon img').first();
+    const fitOf = () => image.evaluate((el) => getComputedStyle(el).objectFit);
+    await expect(row.locator('.caption')).toHaveCount(0);
+    expect(await fitOf()).toBe('cover');
+
+    await openApps(page);
+    const dialog = appsDialog(page);
+    const names = dialog.getByRole('switch', { name: 'Mostrar o nome do app' });
+    const whole = dialog.getByRole('switch', { name: 'Logo inteiro, sem corte' });
+    await expect(names).not.toBeChecked();
+    await expect(whole).not.toBeChecked();
+    await names.click();
+    await whole.click();
+    const modalImage = dialog.locator('.row app-tv-app-icon img').first();
+    expect(await modalImage.evaluate((el) => getComputedStyle(el).objectFit)).toBe('contain');
+    await settleMotion(page);
+    await expectNoSeriousViolations(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    const check = async () => {
+      await expect(row.locator('.caption').first()).toHaveText('CineVS');
+      await expect(row.locator('.caption').last()).toHaveText('Adicionar');
+      await expect.poll(fitOf).toBe('contain');
+      expect(await image.evaluate((el) => getComputedStyle(el).transform)).toBe('none');
+      await expectNoHorizontalScroll(page);
+    };
+    await check();
+    await page.reload();
+    await check();
+  });
+
   test('sem a lista da TV: estado vazio diz por que e "Buscar apps da TV" mostra o resultado', async ({
     page,
   }, info) => {
