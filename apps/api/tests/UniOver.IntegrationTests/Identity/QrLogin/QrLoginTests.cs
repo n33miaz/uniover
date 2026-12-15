@@ -414,7 +414,7 @@ public sealed class QrLoginTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task ConcurrentPolls_DeliverTheSessionExactlyOnce()
+    public async Task ConcurrentConfirms_DeliverTheSessionExactlyOnce()
     {
         await using var app = await IdentityApp.StartAsync(postgres, Options());
         var guest = await NewGuestAsync(app);

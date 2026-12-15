@@ -60,7 +60,8 @@ internal static class PublicRoutes
 
         // Entrada pelo QR: o computador que mostra o QR ainda não tem sessão. `start` só cria um pedido (limite por IP baixo, teto de
         // pedidos abertos); `poll` se autentica pelo segredo de consulta (32 bytes aleatórios, só o hash no banco, no corpo), que só
-        // o navegador que pediu conhece, e entrega a sessão uma única vez depois que o celular logado confirma.
+        // o navegador que pediu conhece. O poll só mostra a conta aprovada; a sessão sai uma única vez, em `confirm`, depois que o celular
+        // logado aprova.
         new("POST", "/api/v1/identity/auth/qr/start", "computador pede um QR de entrada: ainda não existe sessão"),
         new("POST", "/api/v1/identity/auth/qr/poll", "computador consulta o QR com o segredo de consulta (aprovado, só vê a conta)"),
         new("POST", "/api/v1/identity/auth/qr/confirm", "computador confirma a conta mostrada e recebe a sessão com o segredo de consulta"),
