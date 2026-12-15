@@ -287,7 +287,7 @@
   min-height: var(--tap);
 }
 
-.import-btn:focus-within {
+.import-btn:has(:focus-visible) {
   outline: 2px solid var(--a-accent);
   outline-offset: 1px;
 }
