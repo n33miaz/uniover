@@ -6,6 +6,12 @@ import { ConnectPage } from './connect.page';
 
 const WINDOWS =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari/604.1';
+const MAC =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/605.1.15';
+
+const STEP_TITLES = ['Abra o arquivo baixado', 'Permita no Windows', 'Aprove pelo celular'];
 
 describe('ConnectPage', () => {
   const auth = { init: vi.fn() };
@@ -18,38 +24,66 @@ describe('ConnectPage', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  async function render() {
+  async function render(userAgent = WINDOWS) {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
     const fixture = TestBed.createComponent(ConnectPage);
     await fixture.whenStable();
-    return fixture.nativeElement as HTMLElement;
+    return { fixture, el: fixture.nativeElement as HTMLElement };
   }
 
-  it('on Windows offers the download, the three steps, what happens, remove info and the exact buttons of the warnings', async () => {
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS);
-    const el = await render();
+  const texts = (el: HTMLElement, selector: string) =>
+    Array.from(el.querySelectorAll(selector)).map((n) => n.textContent?.replace(/\s+/g, ' ').trim());
+
+  it('on Windows has one main action: the download of the connector', async () => {
+    const { el } = await render();
     const link = el.querySelector<HTMLAnchorElement>('a.download')!;
     expect(link.textContent?.trim()).toBe('Baixar o Programa');
     expect(link.getAttribute('href')).toBe('/conectar/conectar-uniover.cmd');
     expect(link.getAttribute('download')).toBe('conectar-uniover.cmd');
-    expect(Array.from(el.querySelectorAll('ol > li')).map((li) => li.textContent?.trim())).toEqual([
-      'Abra o arquivo baixado',
-      'Aceite o aviso do Windows (só uma vez)',
-      'Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.',
-    ]);
-    expect(el.querySelector('.what-happens')?.textContent).toContain('baixa um arquivo pequeno');
-    expect(el.querySelector('.remove-info')?.textContent).toContain('comando de remoção');
-    expect(el.querySelector('.after')?.textContent).toContain('ficam prontos sozinhos');
-    expect(Array.from(el.querySelectorAll('.warnings strong')).map((s) => s.textContent)).toEqual([
+    expect(el.querySelectorAll('.ui-btn.primary')).toHaveLength(1);
+    expect(el.querySelector('.lead')?.textContent).toContain('este computador e a TV pelo celular');
+  });
+
+  it('explains the three steps with the exact buttons of the real warnings', async () => {
+    const { el } = await render();
+    expect(texts(el, 'ol.steps > li .step-title')).toEqual(STEP_TITLES);
+    const [open, allow, approve] = texts(el, 'ol.steps > li .step-text');
+    expect(open).toContain('Se o navegador avisar, clique em Manter e depois em Manter mesmo assim.');
+    expect(allow).toContain('O Windows protegeu o computador');
+    expect(allow).toContain('Mais informações e em Executar assim mesmo');
+    expect(allow).toContain('clique em Sim');
+    expect(approve).toContain('toque em Aprovar');
+    expect(texts(el, 'ol.steps strong')).toEqual([
       'Manter',
       'Manter mesmo assim',
       'Mais informações',
       'Executar assim mesmo',
+      'Sim',
     ]);
+    expect(el.querySelector('.why-warnings')?.textContent).toContain('programas pouco baixados');
+    // O instalador pode pedir permissão de novo (tela de bloqueio): nada de prometer "só uma vez".
+    expect(el.textContent).not.toContain('só uma vez');
+  });
+
+  it('says what happens at the end and keeps what it does and why it is safe one tap away', async () => {
+    const { el } = await render();
+    expect(el.querySelector('.after')?.textContent).toContain('Tudo pronto');
+    expect(el.querySelector('.after')?.textContent).toContain('o app do celular pede uma vez o código');
+    expect(texts(el, 'details.more > summary')).toEqual(['O Que o Programa Faz', 'Por Que É Seguro']);
+    for (const details of Array.from(el.querySelectorAll('details.more'))) {
+      expect((details as HTMLDetailsElement).open).toBe(false);
+    }
+    const [does, safe] = texts(el, 'details.more');
+    expect(does).toContain('Inicia sozinho quando você entra no Windows');
+    expect(does).toContain('Na tomada, o PC não entra em suspensão');
+    expect(safe).toContain('Só funciona depois que você aprova este PC no celular');
+    expect(safe).toContain('repositório público');
+    expect(safe).toContain('se você recusar, o resto funciona');
+    expect(safe).toContain('instalacao.log');
   });
 
   it('without a session offers to sign in and come back, besides the download without an account', async () => {
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS);
-    const el = await render();
+    const { el } = await render();
     expect(auth.init).toHaveBeenCalledOnce();
     expect(el.querySelector('.who')).toBeNull();
     expect(el.querySelector('a.download')).not.toBeNull();
@@ -59,7 +93,6 @@ describe('ConnectPage', () => {
   });
 
   it('with a session says who it is, keeps the download and hides the sign in', async () => {
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS);
     TestBed.inject(SessionState).setToken('token', 600);
     TestBed.inject(SessionState).setUser({
       id: 'guest-1',
@@ -68,22 +101,44 @@ describe('ConnectPage', () => {
       role: 'guest',
       permissions: ['module:tv'],
     });
-    const el = await render();
+    const { el } = await render();
     expect(el.querySelector('.who')?.textContent).toContain('Você entrou como Raphael.');
     expect(el.querySelector('.login')).toBeNull();
     expect(el.querySelector('a.download')).not.toBeNull();
-    expect(Array.from(el.querySelectorAll('ol > li')).map((li) => li.textContent?.trim())).toEqual([
-      'Abra o arquivo baixado',
-      'Aceite o aviso do Windows (só uma vez)',
-      'Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.',
-    ]);
-    expect(el.querySelector('.what-happens')?.textContent).toContain('baixa um arquivo pequeno');
-    expect(el.querySelector('.remove-info')?.textContent).toContain('comando de remoção');
+    expect(texts(el, 'ol.steps > li .step-title')).toEqual(STEP_TITLES);
   });
 
-  it('on other systems only says the connector is for a Windows PC', async () => {
-    const el = await render();
+  it('on a phone sends the person to the Windows computer, with the address to open there', async () => {
+    const { el } = await render(IPHONE);
     expect(el.querySelector('a.download')).toBeNull();
-    expect(el.textContent).toContain('Este programa é para PC com Windows. Abra esta página nele.');
+    expect(el.querySelector('ol.steps')).toBeNull();
+    expect(el.querySelector('.not-windows')?.textContent).toContain(
+      'Abra esta página no computador com Windows que você quer conectar.',
+    );
+    expect(el.querySelector('.not-windows')?.textContent).toContain('aprova o computador pelo app');
+    expect(el.querySelector('.address')?.textContent?.trim()).toBe(`${location.host}/conectar`);
+  });
+
+  it('on another computer says the program is only for Windows', async () => {
+    const { el } = await render(MAC);
+    expect(el.querySelector('a.download')).toBeNull();
+    expect(el.querySelector('.not-windows')?.textContent).toContain(
+      'O programa é só para Windows. Abra esta página num computador com Windows.',
+    );
+    expect(el.querySelector('.address')?.textContent?.trim()).toBe(`${location.host}/conectar`);
+  });
+
+  it('copies the address and says so', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { el, fixture } = await render(IPHONE);
+    const copy = el.querySelector<HTMLButtonElement>('button.copy')!;
+    expect(copy.textContent?.trim()).toBe('Copiar Endereço');
+    copy.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/conectar`);
+    expect(el.querySelector('.copied')?.textContent).toContain('Endereço copiado.');
+    Reflect.deleteProperty(navigator, 'clipboard');
   });
 });
