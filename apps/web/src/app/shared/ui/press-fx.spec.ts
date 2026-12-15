@@ -1,14 +1,24 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PressFx, PRESS_LIGHT } from './press-fx';
-import { TvIcon } from '../../modules/tv/ui/tv-icon';
+import { TvIcon } from './tv-icon';
 
 @Component({
   imports: [PressFx, TvIcon],
-  template: `<button type="button" appPressFx="up" aria-label="Up" i18n-aria-label="@@test.press-fx.up">
+  template: `<button
+      type="button"
+      appPressFx="up"
+      aria-label="Up"
+      i18n-aria-label="@@test.press-fx.up"
+    >
       <app-tv-icon name="up" />
     </button>
-    <button type="button" appPressFx="more" aria-label="More" i18n-aria-label="@@test.press-fx.more">
+    <button
+      type="button"
+      appPressFx="more"
+      aria-label="More"
+      i18n-aria-label="@@test.press-fx.more"
+    >
       <app-tv-icon name="more" />
     </button>`,
 })

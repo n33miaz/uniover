@@ -2,7 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 import { ControlRank } from '../data/tv-order';
 import { TvShortcut, shortcutLabel } from '../data/tv-types';
 import { AppIcon } from '../ui/app-icon';
-import { TvIcon } from '../ui/tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
  * Alfinete (24x24, contorno; cheio quando `filled`) para "no controle". O conjunto de ícones do controle não tem um, e

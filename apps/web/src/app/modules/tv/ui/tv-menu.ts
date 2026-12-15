@@ -8,7 +8,7 @@ import { TvRoundKeys } from '../data/tv-round-keys';
 import { TvStore } from '../data/tv-store';
 import { TvSelection } from '../data/tv-selection';
 import { tvHasLivre } from '../livre/data/livre-types';
-import { TvIcon } from './tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
  * O que o menu pede à tela (o menu fecha antes): abrir o painel Apps, o Mais botões, a folha Personalizar, a de limpar a TV

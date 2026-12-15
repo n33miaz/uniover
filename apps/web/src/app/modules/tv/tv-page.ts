@@ -43,7 +43,7 @@ import { PairingNotice } from './ui/pairing-notice';
 import { PcOffSeal } from './ui/pc-off-seal';
 import { PressFx } from '../../shared/ui/press-fx';
 import { StatusIndicator } from './ui/status-indicator';
-import { TvIcon } from './ui/tv-icon';
+import { TvIcon } from '../../shared/ui/tv-icon';
 import { TvPanel } from './ui/tv-panel';
 import { TvToast } from './ui/tv-toast';
 

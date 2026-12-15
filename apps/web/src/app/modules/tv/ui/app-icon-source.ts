@@ -1,5 +1,5 @@
 import type { TvShortcut } from '../data/tv-types';
-import type { TvIconName } from './tv-icon';
+import type { TvIconName } from '../../../shared/ui/tv-icon';
 
 /** O que o azulejo precisa saber de um atalho; `iconDataUri` pode faltar em linhas guardadas antes dos ícones. */
 export type AppIconSubject = Pick<TvShortcut, 'package' | 'position' | 'customLabel' | 'tvLabel'> &

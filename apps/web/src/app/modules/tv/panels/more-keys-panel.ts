@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { KeyButton } from '../input/key-button';
 import { TV_SWATCH_COLORS } from '../data/tv-extras';
 import { TvRoundKeys } from '../data/tv-round-keys';
-import { TvIcon } from '../ui/tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
  * Painel "Mais botões": as teclas que a TV tem e que Personalizar deixou fora da tela principal. Cada uma é uma tecla de

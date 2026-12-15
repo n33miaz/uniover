@@ -5,7 +5,7 @@ import { TvStore } from '../data/tv-store';
 import { TvShortcut } from '../data/tv-types';
 import { vibrate } from '../input/key-button';
 import { ShortcutRow, TvPickRequest, TvSuggestionRequest } from '../ui/shortcut-row';
-import { TvIcon } from '../ui/tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
  * O lugar do controle para quem pode ver a TV mas não controlá-la (tem `module:tv`, não tem `tv:control`): a mesma

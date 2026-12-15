@@ -23,7 +23,7 @@ import {
 } from '../../../shared/ui/dialog-motion';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { leaveSheet } from './sheet-motion';
-import { TvIcon } from './tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
  * Janela de desligar: abre no centro, sem título visível nem botão de fechar (a saída é tocar fora ou Esc), com até

@@ -5,7 +5,7 @@ import { TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
-import { TvIcon, TvIconName } from './tv-icon';
+import { TvIcon, TvIconName } from '../../../shared/ui/tv-icon';
 import { TvMenu, TvMenuChoice } from './tv-menu';
 
 describe('TvMenu', () => {

@@ -1,5 +1,5 @@
 import { Component, input, output } from '@angular/core';
-import { PcOffIcon } from './pc-off-icon';
+import { PcOffIcon } from '../../../shared/ui/pc-off-icon';
 
 /** O selo no centro da tela quando o PC está confirmado desligado: o aviso, desde quando e o botão de tentar de novo. */
 @Component({

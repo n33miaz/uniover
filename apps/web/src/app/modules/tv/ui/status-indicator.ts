@@ -17,7 +17,7 @@ import {
   statusLabel,
 } from '../data/tv-status';
 import { TvStore } from '../data/tv-store';
-import { StatusDot } from './status-dot';
+import { StatusDot } from '../../../shared/ui/status-dot';
 
 let nextIndicatorId = 0;
 

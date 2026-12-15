@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { TvStore } from '../data/tv-store';
-import { TvIcon } from './tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /** Quanto o dedo precisa arrastar o puxador para o painel fechar. */
 const DRAG_CLOSE_PX = 72;

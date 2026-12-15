@@ -19,7 +19,7 @@ import { TvStore } from '../data/tv-store';
 import { TvKind } from '../data/tv-types';
 import { KeyButton, vibrate } from '../input/key-button';
 import { PressFx, PressFxKind } from '../../../shared/ui/press-fx';
-import { TvIcon, TvIconName } from './tv-icon';
+import { TvIcon, TvIconName } from '../../../shared/ui/tv-icon';
 
 /** As partes de uma pílula: o botão que aumenta, o nível (ou o rótulo) e o botão que diminui. */
 type PillPart = 'more' | 'level' | 'less';

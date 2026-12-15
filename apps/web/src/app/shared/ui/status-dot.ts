@@ -1,5 +1,5 @@
 import { Component, InjectionToken, computed, inject, input } from '@angular/core';
-import { TvPhase } from '../data/tv-status';
+import { TvPhase } from './status-phase';
 import { PcOffIcon } from './pc-off-icon';
 
 /** As cores do ponto liso: verde funciona, amarelo ainda não respondeu, vermelho precisa de você, cinza desligado. */

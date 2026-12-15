@@ -1,3 +1,4 @@
+import type { TvPhase } from '../../../shared/ui/status-phase';
 import type { TvStatus } from './tv-store';
 import type { TvLinkState } from './tv-types';
 
@@ -76,16 +77,7 @@ export type TvIndicator =
   | 'offline'
   | 'repair-failed';
 
-/** Fase visual do ponto: cor e forma. Cada fase tem uma forma própria, para a cor não ser a única pista. */
-export type TvPhase =
-  | 'connected'
-  | 'sleeping'
-  | 'connecting'
-  | 'no-reply'
-  | 'agent-off'
-  | 'pc-off'
-  | 'offline'
-  | 'attention';
+export type { TvPhase };
 
 /** Aviso do vigia que marca atenção: o reparo automático do controle não deu certo. */
 export const WATCHDOG_REPAIR_FAILED = 'repair_failed';

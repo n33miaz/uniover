@@ -7,7 +7,7 @@ import {
   samsungIconSource,
   systemAppGlyph,
 } from './app-icon-source';
-import { TvIcon } from './tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 import {
   IconPixelReader,
   cachedIconFit,

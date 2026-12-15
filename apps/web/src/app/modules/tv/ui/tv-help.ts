@@ -1,7 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TvHelpGuides } from '../data/tv-help-guides';
-import { TvIcon } from './tv-icon';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
  * O conteúdo da folha "Ajuda" (vai dentro de um `TvPanel`): uma linha para cada guia que a conta pode abrir. Abrir um guia
