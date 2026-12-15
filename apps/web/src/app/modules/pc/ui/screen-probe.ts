@@ -19,6 +19,7 @@ import {
   gatherDirectIce,
 } from '../../../core/direct/direct-channel';
 import { PcAvailability } from '../../../core/modules/pc-availability';
+import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import {
@@ -94,11 +95,12 @@ const DIRECT_LOST = $localize`:@@pc.screenProbe.directLost:O canal direto do pon
     @if (!supported()) {
       <p i18n="@@pc.screenProbe.unavailable">A medição de tela não está disponível neste PC.</p>
     } @else {
-      <!-- Largura e quadros são ajustes da medição, não trabalho que uma recarga perderia (data-live-work="off"). -->
-      <div class="controls" [attr.data-live-work]="'off'">
+      <!-- Largura e quadros são ajustes da medição, não trabalho que uma recarga perderia (data-live-work="off");
+           a medição em curso se registra no construtor. -->
+      <div class="controls">
         <label>
           <span i18n="@@pc.screenProbe.width">Largura (px)</span>
-          <select #width [disabled]="running()">
+          <select #width [attr.data-live-work]="'off'" [disabled]="running()">
             <option value="960">960</option>
             <option value="1280" selected>1280</option>
             <option value="1920">1920</option>
@@ -106,7 +108,7 @@ const DIRECT_LOST = $localize`:@@pc.screenProbe.directLost:O canal direto do pon
         </label>
         <label>
           <span i18n="@@pc.screenProbe.fps">Quadros/s</span>
-          <select #fps [disabled]="running()">
+          <select #fps [attr.data-live-work]="'off'" [disabled]="running()">
             <option value="3">3</option>
             <option value="5">5</option>
             <option value="8" selected>8</option>
@@ -194,6 +196,8 @@ export class PcScreenProbe {
   protected readonly showTable = signal(false);
 
   constructor() {
+    // A medição em curso (o canal e o resultado só existem na memória) é uso ao vivo: nenhuma recarga automática a corta.
+    registerUnsavedWork(() => this.running(), 'live');
     this.direct.pointerRtt.pipe(takeUntilDestroyed()).subscribe(({ sessionId, milliseconds }) => {
       if (this.run?.parentSessionId === sessionId)
         this.run.stats?.pointerRtt(milliseconds, performance.now());
