@@ -119,7 +119,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               <app-tv-icon name="more" />
             </button>
           </div>
-          <div class="name" data-size="short">
+          <div class="name" [attr.data-size]="'short'">
             <h1>
               <span class="title plain"
                 ><span class="label"
@@ -235,6 +235,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
                 [active]="onScreen()"
                 [warm]="true"
                 [fit]="landscape()"
+                [grow]="onScreen() && keysHidden() && !landscape()"
               />
             }
           }

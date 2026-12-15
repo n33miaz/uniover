@@ -1,9 +1,10 @@
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   ElementRef,
+  LOCALE_ID,
   computed,
   effect,
   input,
@@ -66,7 +67,7 @@ import {
  */
 @Component({
   selector: 'app-pc-screen-page',
-  imports: [QuickTour, PcLiveKeyboard, PcScreenControls, ScreenTipsSheet],
+  imports: [NgTemplateOutlet, QuickTour, PcLiveKeyboard, PcScreenControls, ScreenTipsSheet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Esc fecha a cobertura em CSS (o recuo do iPhone) e a que ficou só em CSS porque o navegador não entrou na tela cheia
   // dele, como ele mesmo faz quando entrou (o Safari não dá foco ao botão tocado).
@@ -92,26 +93,8 @@ import {
         [class.full]="fullscreen() !== 'off'"
         [class.fit]="fit()"
         [class.pseudo]="fullscreen() === 'css'"
+        [class.grow]="grow()"
       >
-        @if (monitors().length > 1) {
-          <div
-            class="monitors"
-            role="group"
-            aria-label="Monitores"
-            i18n-aria-label="@@pc.screen.monitors"
-            (pointerdown)="holdKeyboard()"
-          >
-            @for (item of monitors(); track item.id; let index = $index) {
-              <button
-                type="button"
-                [attr.aria-pressed]="item.id === monitorId()"
-                (click)="selectMonitor(item.id); keepKeyboard()"
-              >
-                <span i18n="@@pc.screen.monitor">Monitor {{ index + 1 }}</span>
-              </button>
-            }
-          </div>
-        }
         @if (access.touch() && hasFrame()) {
           <div
             class="tools"
@@ -161,10 +144,19 @@ import {
         }
         <div class="frame" [style.--ratio]="ratio()">
           @if (loading()) {
-            <!-- The TV ring's turning light, over the dimmed last image (or the empty frame): the screen is on its way. -->
+            <!-- The TV ring's light (shared border sweep) laps the border of the screen area until the first image. -->
             <div class="loading" role="status">
-              <span class="sweep" aria-hidden="true"></span>
+              <span class="edge" aria-hidden="true"
+                ><span
+                  class="ui-sweep sweep-still"
+                  [class.sweep]="!sweepResting()"
+                  (animationend)="sweepLap($event)"
+                ></span
+              ></span>
               <span class="loading-text" i18n="@@pc.screen.loading">Abrindo a tela do PC</span>
+              @if (monitors().length > 1 && !hasFrame()) {
+                <ng-container [ngTemplateOutlet]="monitorDots" />
+              }
             </div>
           }
           <div
@@ -197,8 +189,36 @@ import {
                 </svg>
               }
             </div>
+            @if (zoomBadge(); as zoom) {
+              <!-- The zoom value, at the top centre of the image only while the fingers pinch. -->
+              <span class="zoom-badge" aria-hidden="true">{{ zoom }}</span>
+            }
+            @if (monitors().length > 1 && hasFrame()) {
+              <ng-container [ngTemplateOutlet]="monitorDots" />
+            }
           </div>
         </div>
+        <!-- The other monitors: numbered dots in the bottom right corner of the image, or of the loading box before it. -->
+        <ng-template #monitorDots>
+          <div
+            class="monitors"
+            role="group"
+            aria-label="Monitores"
+            i18n-aria-label="@@pc.screen.monitors"
+            (pointerdown)="holdKeyboard(); $event.stopPropagation()"
+          >
+            @for (item of monitors(); track item.id; let index = $index) {
+              <button
+                type="button"
+                [attr.aria-pressed]="item.id === monitorId()"
+                [attr.aria-label]="monitorLabel(index + 1)"
+                (click)="selectMonitor(item.id); keepKeyboard()"
+              >
+                {{ index + 1 }}
+              </button>
+            }
+          </div>
+        </ng-template>
         @if (notice(); as text) {
           <p class="note notice" role="status">{{ text }}</p>
         }
@@ -352,6 +372,39 @@ export class ScreenPage {
   readonly warm = input(false);
   /** The host gives the screen a fixed box (the phone lying sideways): the image fits its width and height, as in full screen. */
   readonly fit = input(false);
+  /** The bottom keys are put away: the screen area grows down to the bottom edge (animated, none with reduced motion). */
+  readonly grow = input(false);
+  /** The pause (ms) between two laps of the loading light. */
+  readonly sweepGapMs = input(400);
+  /** How long (ms) the zoom value stays after the last pinch move. */
+  readonly zoomBadgeMs = input(900);
+  /** Between two laps the light's class comes off for `sweepGapMs`, so the next lap starts again. */
+  protected readonly sweepResting = signal(false);
+  private sweepTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly zoomShown = signal(false);
+  private zoomTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly zoomFormat = new Intl.NumberFormat(inject(LOCALE_ID), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  protected readonly zoomBadge = computed(() =>
+    this.zoomShown() ? `${this.zoomFormat.format(this.screenInput.scale())}x` : null,
+  );
+  protected monitorLabel(index: number): string {
+    return $localize`:@@pc.screen.monitor:Monitor ${index}:index:`;
+  }
+
+  /** One lap of the loading light ended: rest a moment and, if the image is still on its way, lap again. */
+  protected sweepLap(event: AnimationEvent): void {
+    if (event.target !== event.currentTarget || !event.animationName.endsWith('ring-sweep-out'))
+      return;
+    this.sweepResting.set(true);
+    if (this.sweepTimer !== null) clearTimeout(this.sweepTimer);
+    this.sweepTimer = setTimeout(() => {
+      this.sweepTimer = null;
+      this.sweepResting.set(false);
+    }, this.sweepGapMs());
+  }
   /** The loading light: opening, reopening after a lock, or (warm) waiting for the direct channel. */
   protected readonly loading = computed(() => {
     const phase = this.phase();
@@ -546,7 +599,21 @@ export class ScreenPage {
     const pageShow = () => this.leaving.set(false);
     this.doc.defaultView?.addEventListener('pagehide', pageHide);
     this.doc.defaultView?.addEventListener('pageshow', pageShow);
+    // Each pinch move shows the zoom value; it goes away by itself `zoomBadgeMs` after the last one.
+    effect(() => {
+      if (this.screenInput.pinchTick() === 0) return;
+      untracked(() => {
+        this.zoomShown.set(true);
+        if (this.zoomTimer !== null) clearTimeout(this.zoomTimer);
+        this.zoomTimer = setTimeout(() => {
+          this.zoomTimer = null;
+          this.zoomShown.set(false);
+        }, this.zoomBadgeMs());
+      });
+    });
     inject(DestroyRef).onDestroy(() => {
+      if (this.sweepTimer !== null) clearTimeout(this.sweepTimer);
+      if (this.zoomTimer !== null) clearTimeout(this.zoomTimer);
       this.doc.removeEventListener('visibilitychange', visibility);
       this.doc.removeEventListener('fullscreenchange', fullscreenChange);
       this.doc.removeEventListener('webkitfullscreenchange', fullscreenChange);

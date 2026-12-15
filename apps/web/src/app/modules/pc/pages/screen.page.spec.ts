@@ -650,9 +650,27 @@ describe('Tela do PC (página)', () => {
     expect(group.getAttribute('role')).toBe('group');
     expect(group.getAttribute('aria-label')).toBe('Monitores');
     const buttons = [...group.querySelectorAll<HTMLButtonElement>('button')];
-    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Monitor 1', 'Monitor 2']);
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['1', '2']);
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Monitor 1', 'Monitor 2']);
     expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
     expect(requests()[0]['monitor']).toBe(7);
+  });
+
+  it('keeps the monitor dots reachable while loading and moves them onto the image with the first frame', async () => {
+    const { fixture, peer, root, action } = setup();
+    action().click();
+    await flush();
+    peer.channel.receive(JSON.stringify(TWO_MONITORS));
+    fixture.detectChanges();
+    expect(root.querySelector('.loading .monitors')).not.toBeNull();
+    expect(root.querySelector('.stage .monitors')).toBeNull();
+
+    peer.channel.receive(jpegFrame(1));
+    await flush();
+    fixture.detectChanges();
+    expect(root.querySelector('.loading')).toBeNull();
+    expect(root.querySelectorAll('.monitors')).toHaveLength(1);
+    expect(root.querySelector('.stage .monitors')).not.toBeNull();
   });
 
   it('switching monitor resets the frame, uses that monitor width and keeps a single request in flight', async () => {
@@ -1309,6 +1327,41 @@ describe('Tela do PC (página)', () => {
     expect(root.querySelector('.loading')).toBeNull();
   });
 
+  it('rests the loading light for sweepGapMs after each lap and then starts the next lap', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { root, fixture, open } = setup();
+    fixture.componentRef.setInput('sweepGapMs', 250);
+    await open();
+    const light = () => root.querySelector<HTMLElement>('.loading .edge .ui-sweep')!;
+    const lapEnd = (name: string) => {
+      const event = new Event('animationend');
+      Object.defineProperty(event, 'animationName', { value: name });
+      light().dispatchEvent(event);
+      fixture.detectChanges();
+    };
+    expect(light().classList).toContain('sweep');
+    // The fade-in phase ending is not the end of a lap.
+    lapEnd('ring-sweep-in');
+    expect(light().classList).toContain('sweep');
+    lapEnd('ring-sweep-out');
+    expect(light().classList).not.toContain('sweep');
+    vi.advanceTimersByTime(249);
+    fixture.detectChanges();
+    expect(light().classList).not.toContain('sweep');
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    expect(light().classList).toContain('sweep');
+  });
+
+  it('grows the screen area only when the host asks for it', () => {
+    const { root, fixture } = setup();
+    const shell = () => root.querySelector('.shell')!;
+    expect(shell().classList).not.toContain('grow');
+    fixture.componentRef.setInput('grow', true);
+    fixture.detectChanges();
+    expect(shell().classList).toContain('grow');
+  });
+
   it('reopens after the background even when the direct channel is still reconnecting at that moment', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { fixture, createPeer, parent, open } = setup();
@@ -1843,6 +1896,29 @@ describe('Tela do PC (página)', () => {
     }
 
     beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+
+    it('shows the zoom value while the fingers pinch and hides it zoomBadgeMs after the last move', async () => {
+      const { fire, fixture, root } = await touching();
+      fixture.componentRef.setInput('zoomBadgeMs', 500);
+      fixture.detectChanges();
+      const badge = () => root.querySelector<HTMLElement>('.stage .zoom-badge');
+      expect(badge()).toBeNull();
+      // Opening the fingers from 100 to 200 px apart: 2x.
+      fire('pointerdown', 300, 200, 1);
+      fire('pointerdown', 400, 200, 2);
+      fire('pointermove', 200, 200, 1);
+      fixture.detectChanges();
+      expect(badge()?.textContent?.trim()).toMatch(/^2[.,]0x$/);
+      expect(badge()?.getAttribute('aria-hidden')).toBe('true');
+      fire('pointerup', 200, 200, 1);
+      fire('pointerup', 400, 200, 2);
+      vi.advanceTimersByTime(499);
+      fixture.detectChanges();
+      expect(badge()).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      fixture.detectChanges();
+      expect(badge()).toBeNull();
+    });
 
     it('a tap sends one tap at the point, relative to the monitor and with the size the app saw', async () => {
       const { fire, direct } = await touching();
