@@ -440,15 +440,22 @@ describe('AuthApi', () => {
       expect(lastCall().headers['X-UniOver-Device-Key']).toBe('chave-publica-2');
     });
 
-    it('the QR poll keeps the pair only when the poll came back approved with a token', async () => {
+    it('the QR poll opens no session (no key); the confirmation keeps the pair only when it came back with a token', async () => {
       create.mockResolvedValue(pending('chave-qr'));
-      fetchFn.mockResolvedValueOnce(reply(200, { status: 'pending', accessToken: null }));
+      fetchFn.mockResolvedValueOnce(
+        reply(200, { status: 'approved', account: { displayName: 'A', email: 'a@b.c' } }),
+      );
       await api().qrPoll('segredo');
+      expect(lastCall().headers['X-UniOver-Device-Key']).toBeUndefined();
+      expect(create).not.toHaveBeenCalled();
+
+      fetchFn.mockResolvedValueOnce(reply(200, { status: 'expired' }));
+      await api().qrConfirm('segredo');
       expect(lastCall().headers['X-UniOver-Device-Key']).toBe('chave-qr');
       expect(commit).not.toHaveBeenCalled();
 
       fetchFn.mockResolvedValueOnce(reply(200, { status: 'approved', ...tokens }));
-      await api().qrPoll('segredo');
+      await api().qrConfirm('segredo');
       expect(create).toHaveBeenCalledTimes(1);
       expect(commit).toHaveBeenCalledTimes(1);
     });

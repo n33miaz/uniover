@@ -6,9 +6,13 @@ import { AuthService } from '../auth.service';
 import { QR_PANEL_CONFIG, QrLoginPanel, QrPanelConfig } from './qr-login-panel';
 
 describe('QrLoginPanel', () => {
-  const api = { qrStart: vi.fn(), qrPoll: vi.fn() };
+  const api = { qrStart: vi.fn(), qrPoll: vi.fn(), qrConfirm: vi.fn() };
   const status = signal<'anonymous' | 'pending' | 'authenticated'>('anonymous');
-  const auth = { init: vi.fn(), status, signInWithTokens: vi.fn() };
+  const auth = { init: vi.fn(), status, signInWithTokens: vi.fn(), renew: vi.fn() };
+  const approved = {
+    status: 'approved',
+    account: { displayName: 'Ana Souza', email: 'ana@exemplo.com' },
+  };
   // Com validade de 10 s e margem de 2 s, cada QR fica 8 s na tela antes da troca.
   const config: QrPanelConfig = {
     autoStart: true,
@@ -39,6 +43,8 @@ describe('QrLoginPanel', () => {
     stubMedia();
     api.qrStart.mockReset();
     api.qrPoll.mockReset().mockResolvedValue({ status: 'pending' });
+    api.qrConfirm.mockReset().mockResolvedValue({ status: 'approved', accessToken: 'jwt', expiresIn: 600 });
+    auth.renew.mockReset().mockResolvedValue('renewed');
     auth.init.mockReset().mockResolvedValue(undefined);
     auth.signInWithTokens.mockReset().mockResolvedValue(undefined);
     status.set('anonymous');
@@ -197,30 +203,92 @@ describe('QrLoginPanel', () => {
     expect(api.qrPoll.mock.calls.length).toBe(polls);
   });
 
-  it('polls with the secret, and on approval opens the session once and stops everything', async () => {
+  it('polls with the secret and, on approval, shows the account and opens nothing until the computer confirms', async () => {
     api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo-de-consulta'));
     const idle = vi.getTimerCount();
     const { fixture, el, signedIn } = await render();
 
     await settle(fixture, 1_000);
     expect(api.qrPoll).toHaveBeenCalledWith('segredo-de-consulta');
-    expect(signedIn).not.toHaveBeenCalled();
 
-    api.qrPoll.mockResolvedValue({ status: 'approved', accessToken: 'jwt', expiresIn: 600 });
+    api.qrPoll.mockResolvedValue(approved);
     await settle(fixture, 1_000);
 
-    expect(auth.signInWithTokens).toHaveBeenCalledTimes(1);
-    expect(auth.signInWithTokens).toHaveBeenCalledWith({ accessToken: 'jwt', expiresIn: 600 });
-    expect(signedIn).toHaveBeenCalledTimes(1);
-    expect(text(el)).toContain('Pronto, entrando');
-    expect(bar(el)).toBeNull();
-    expect(vi.getTimerCount()).toBe(idle);
-
-    // Terminou: nenhuma consulta nem QR novo depois, nem quando a validade do QR passaria.
+    // Who approved is on the screen; no session yet, no more polls or new QRs while the person reads it.
+    expect(text(el)).toContain('Ana Souza');
+    expect(text(el)).toContain('ana@exemplo.com');
+    expect(el.querySelector('app-qr-code')).toBeNull();
+    expect(api.qrConfirm).not.toHaveBeenCalled();
+    expect(auth.signInWithTokens).not.toHaveBeenCalled();
+    expect(signedIn).not.toHaveBeenCalled();
     const polls = api.qrPoll.mock.calls.length;
     await settle(fixture, 60_000);
     expect(api.qrPoll.mock.calls.length).toBe(polls);
     expect(api.qrStart).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(idle);
+
+    buttonNamed(el, 'Confirmar Entrada')!.click();
+    await settle(fixture);
+
+    expect(api.qrConfirm).toHaveBeenCalledExactlyOnceWith('segredo-de-consulta');
+    expect(auth.signInWithTokens).toHaveBeenCalledExactlyOnceWith({ accessToken: 'jwt', expiresIn: 600 });
+    expect(signedIn).toHaveBeenCalledTimes(1);
+    expect(text(el)).toContain('Pronto, entrando');
+    expect(vi.getTimerCount()).toBe(idle);
+  });
+
+  it('"Não Sou Eu" opens nothing and shows a fresh QR', async () => {
+    api.qrStart
+      .mockResolvedValueOnce(started('CODE1234CODE1234', 'primeiro'))
+      .mockResolvedValueOnce(started('OTHER567OTHER567', 'segundo'));
+    api.qrPoll.mockResolvedValueOnce(approved);
+    const { fixture, el, signedIn } = await render();
+    await settle(fixture, 1_000);
+
+    buttonNamed(el, 'Não Sou Eu')!.click();
+    await settle(fixture);
+
+    expect(api.qrConfirm).not.toHaveBeenCalled();
+    expect(signedIn).not.toHaveBeenCalled();
+    expect(api.qrStart).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('app-qr-code svg path')).not.toBeNull();
+    await settle(fixture, 1_000);
+    expect(api.qrPoll).toHaveBeenLastCalledWith('segundo');
+  });
+
+  it('when the browser already holds a session, the confirmation opens nothing and the session is re-read', async () => {
+    api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo'));
+    api.qrPoll.mockResolvedValueOnce(approved);
+    api.qrConfirm.mockRejectedValue(new ApiProblem(409, 'qr-session-open', 'x'));
+    const { fixture, el, signedIn } = await render();
+    await settle(fixture, 1_000);
+
+    buttonNamed(el, 'Confirmar Entrada')!.click();
+    await settle(fixture);
+
+    expect(auth.signInWithTokens).not.toHaveBeenCalled();
+    expect(signedIn).not.toHaveBeenCalled();
+    expect(auth.renew).toHaveBeenCalledTimes(1);
+    expect(text(el)).toBe('');
+    await settle(fixture, 30_000);
+    expect(api.qrStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('a confirmation that comes too late gets a fresh QR instead of a dead end', async () => {
+    api.qrStart
+      .mockResolvedValueOnce(started('CODE1234CODE1234', 'primeiro'))
+      .mockResolvedValueOnce(started('OTHER567OTHER567', 'segundo'));
+    api.qrPoll.mockResolvedValueOnce(approved);
+    api.qrConfirm.mockResolvedValue({ status: 'expired' });
+    const { fixture, el, signedIn } = await render();
+    await settle(fixture, 1_000);
+
+    buttonNamed(el, 'Confirmar Entrada')!.click();
+    await settle(fixture);
+
+    expect(signedIn).not.toHaveBeenCalled();
+    expect(api.qrStart).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('app-qr-code svg path')).not.toBeNull();
   });
 
   describe('automatic renewal', () => {
@@ -402,13 +470,61 @@ describe('QrLoginPanel', () => {
       api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'primeiro'));
       let answer: (value: unknown) => void = () => undefined;
       api.qrPoll.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-      const { fixture, signedIn } = await render();
+      const { fixture, el, signedIn } = await render();
       await settle(fixture, 1_000);
 
       setVisibility('hidden');
-      answer({ status: 'approved', accessToken: 'jwt', expiresIn: 600 });
+      answer(approved);
       await settle(fixture);
-      expect(signedIn).toHaveBeenCalledTimes(1);
+      setVisibility('visible');
+      await settle(fixture);
+      expect(text(el)).toContain('Ana Souza');
+      expect(signedIn).not.toHaveBeenCalled();
+      expect(api.qrStart).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['expired', 'denied'])(
+      'does not ask for a new QR while hidden when a poll already on its way answers %s',
+      async (answerStatus) => {
+        api.qrStart
+          .mockResolvedValueOnce(started('CODE1234CODE1234', 'primeiro'))
+          .mockResolvedValueOnce(started('OTHER567OTHER567', 'segundo'));
+        let answer: (value: unknown) => void = () => undefined;
+        api.qrPoll.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+        const { fixture, el } = await render();
+        await settle(fixture, 1_000);
+
+        setVisibility('hidden');
+        answer({ status: answerStatus });
+        await settle(fixture, 30_000);
+        expect(api.qrStart).toHaveBeenCalledTimes(1);
+
+        setVisibility('visible');
+        await settle(fixture);
+        expect(api.qrStart).toHaveBeenCalledTimes(2);
+        expect(el.querySelector('app-qr-code svg path')).not.toBeNull();
+        if (answerStatus === 'denied') expect(text(el)).toContain('Recusado no celular');
+      },
+    );
+
+    it('coming back while the first QR is still on its way waits for it instead of asking twice', async () => {
+      let deliver: (value: unknown) => void = () => undefined;
+      api.qrStart.mockReturnValueOnce(new Promise((resolve) => (deliver = resolve)));
+      const { fixture, el } = await render();
+      expect(api.qrStart).toHaveBeenCalledTimes(1);
+
+      setVisibility('hidden');
+      await settle(fixture, 1_000);
+      setVisibility('visible');
+      await settle(fixture);
+      expect(api.qrStart).toHaveBeenCalledTimes(1);
+
+      deliver(started('CODE1234CODE1234', 'primeiro'));
+      await settle(fixture);
+      expect(el.querySelector('app-qr-code svg path')).not.toBeNull();
+      await settle(fixture, 1_000);
+      expect(api.qrPoll).toHaveBeenCalledWith('primeiro');
+      expect(api.qrStart).toHaveBeenCalledTimes(1);
     });
   });
 

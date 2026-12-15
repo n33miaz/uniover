@@ -167,10 +167,19 @@ export class AuthApi {
     return this.send('POST', '/auth/qr/start');
   }
 
-  /** Consulta do computador. Aprovado, a resposta traz o token de acesso e o cookie de refresh já vem junto. */
+  /** Consulta do computador. Aprovado, a resposta traz só a conta que aprovou: nenhuma sessão sai daqui. */
   qrPoll(secret: string): Promise<QrLoginPoll> {
     const body: Schemas['PollQrLoginRequest'] = { secret };
-    return this.openSession('/auth/qr/poll', body);
+    return this.send('POST', '/auth/qr/poll', { body });
+  }
+
+  /**
+   * Quem está no computador confirmou a conta mostrada: a resposta traz o token de acesso e o cookie de refresh vem junto.
+   * 409 se este navegador já tem uma sessão viva (o cookie dela fica como está).
+   */
+  qrConfirm(secret: string): Promise<QrLoginPoll> {
+    const body: Schemas['PollQrLoginRequest'] = { secret };
+    return this.openSession('/auth/qr/confirm', body);
   }
 
   /** O celular (logado) vê o que o computador informou antes de confirmar. */
