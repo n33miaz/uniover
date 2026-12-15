@@ -138,4 +138,49 @@ describe('DirectionalRing', () => {
       expect(button.hasAttribute('disabled')).toBe(true);
     }
   });
+
+  describe('arrow press highlight', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('keeps the arrow lit 60 ms after release and fades it over 180 ms', () => {
+      const up = byLabel('Para cima');
+      up.dispatchEvent(new Event('pointerdown'));
+      up.click();
+      fixture.detectChanges();
+      expect(up.style.getPropertyValue('--press-fade-ms')).toBe('180ms');
+
+      vi.advanceTimersByTime(59);
+      fixture.detectChanges();
+      expect(up.classList).toContain('lit');
+      vi.advanceTimersByTime(1);
+      fixture.detectChanges();
+      expect(up.classList).not.toContain('lit');
+    });
+
+    it('a repeated tap restarts the hold and a finger moving to another arrow leaves only that one lit', () => {
+      const up = byLabel('Para cima');
+      const right = byLabel('Para a direita');
+      up.click();
+      vi.advanceTimersByTime(40);
+      up.click();
+      vi.advanceTimersByTime(40);
+      fixture.detectChanges();
+      expect(up.classList).toContain('lit');
+
+      up.dispatchEvent(new Event('pointerleave'));
+      right.dispatchEvent(new Event('pointerdown'));
+      vi.advanceTimersByTime(60);
+      fixture.detectChanges();
+      expect(up.classList).not.toContain('lit');
+      expect(right.classList).toContain('lit');
+    });
+
+    it('the OK key keeps the default press timing', () => {
+      const ok = root.querySelector<HTMLButtonElement>('.ok')!;
+      ok.click();
+      fixture.detectChanges();
+      expect(ok.style.getPropertyValue('--press-fade-ms')).toBe('900ms');
+    });
+  });
 });

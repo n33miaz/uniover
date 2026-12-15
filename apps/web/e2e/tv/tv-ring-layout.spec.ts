@@ -84,6 +84,20 @@ async function sizeWithOldRule(page: Page): Promise<number> {
 }
 
 test.describe('o anel do controle', () => {
+  test('a cor da seta aparece e some rápido', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
+    await openTv(page);
+    const up = page.locator('app-directional-ring .seg.up');
+    const duration = () => up.evaluate((el) => getComputedStyle(el, '::before').transitionDuration);
+    // Parada: esmaece em 180 ms (opacidade) e volta ao tamanho de saída sem demora.
+    expect(await duration()).toBe('0.18s, 0s');
+    const box = (await up.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 24);
+    await page.mouse.down();
+    // Pressionada: a cor aparece em 60 ms e cresce em 120 ms.
+    await expect.poll(duration).toBe('0.06s, 0.12s');
+    await page.mouse.up();
+  });
   test('não muda de tamanho para ficar no meio', async ({ page }) => {
     await openTv(page);
     const current = (await gaps(page)).ring;
