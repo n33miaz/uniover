@@ -936,6 +936,132 @@ def test_client_refuses_a_pipe_not_owned_by_system(monkeypatch: pytest.MonkeyPat
         win._kernel32.CloseHandle(server)
 
 
+def _synthetic_screen(width: int, height: int) -> int:
+    """A memory context that stands for the screen: black, with a few known pixels."""
+    gdi = ctypes.WinDLL("gdi32")
+    gdi.SetPixelV.argtypes = (wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.COLORREF)
+    display = win._gdi32.CreateDCW("DISPLAY", None, None, None)
+    screen = win._gdi32.CreateCompatibleDC(display)
+    bitmap = win._gdi32.CreateCompatibleBitmap(display, width, height)
+    win._gdi32.DeleteDC(display)
+    # `copy_screen` deletes the context; the small bitmap goes with the test process.
+    assert win._gdi32.SelectObject(screen, bitmap)
+    assert win._gdi32.PatBlt(screen, 0, 0, width, height, win._BLACKNESS)
+    for x, y, color in ((1, 1, 0x0000FF), (2, 1, 0x00FF00), (1, 2, 0xFF0000)):  # 0x00BBGGRR
+        assert gdi.SetPixelV(screen, x, y, color)
+    return int(screen)
+
+
+@windows_only
+def test_grab_copies_the_requested_area_as_rgb(monkeypatch: pytest.MonkeyPatch) -> None:
+    from uniover_agent.core.pc.secure_desktop import CaptureRequest  # noqa: PLC0415
+
+    monkeypatch.setattr(win, "_open_screen", lambda: _synthetic_screen(4, 3))
+    red, green, blue, black = b"\xff\0\0", b"\0\xff\0", b"\0\0\xff", b"\0\0\0"
+    assert win.grab_rgb(CaptureRequest(1, 1, 4, 3)) == (
+        3,
+        2,
+        red + green + black + blue + black * 2,
+    )
+    # An area that starts before the screen comes black there instead of failing.
+    assert win.grab_rgb(CaptureRequest(-1, 1, 2, 2)) == (3, 1, black * 2 + red)
+
+
+@windows_only
+@pytest.mark.parametrize(
+    "step", ["CreateCompatibleBitmap", "CreateCompatibleDC", "SelectObject", "BitBlt", "GetDIBits"]
+)
+def test_failed_grab_raises_and_frees_what_it_opened(
+    monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    from uniover_agent.core.pc.secure_desktop import CaptureRequest  # noqa: PLC0415
+
+    screen = _synthetic_screen(4, 3)
+    opened: list[int] = [screen]
+    freed: list[int] = []
+
+    def record(name: str, into: list[int], *, result: bool) -> None:
+        real = getattr(win._gdi32, name)
+
+        def call(*args: Any) -> Any:
+            value = real(*args)
+            into.append(value if result else args[0])
+            assert value
+            return value
+
+        monkeypatch.setattr(win._gdi32, name, call)
+
+    record("CreateCompatibleBitmap", opened, result=True)
+    record("CreateCompatibleDC", opened, result=True)
+    record("DeleteDC", freed, result=False)
+    record("DeleteObject", freed, result=False)
+    monkeypatch.setattr(win, "_open_screen", lambda: screen)
+    monkeypatch.setattr(win._gdi32, step, lambda *_args: 0)
+    with pytest.raises(OSError, match=step):
+        win.grab_rgb(CaptureRequest(0, 0, 4, 3))
+    assert sorted(freed) == sorted(opened)
+
+
+@windows_only
+def test_input_does_not_wait_for_the_native_screen_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time  # noqa: PLC0415
+
+    from PIL import Image, ImageGrab  # noqa: PLC0415
+
+    from uniover_agent.core.pc.secure_desktop import CaptureRequest, InputEvent  # noqa: PLC0415
+
+    class Tracker:
+        def follow(self) -> str:
+            return "Winlogon"
+
+        def release(self) -> None:
+            return None
+
+    copying = threading.Event()
+    started: list[float] = []
+    sent: list[float] = []
+    hold_ms = 400
+
+    def slow_copy(library: Any) -> None:
+        # A native call made the way `library` makes its own: it keeps or releases the GIL alike.
+        started.append(time.perf_counter())
+        copying.set()
+        library._FuncPtr(("Sleep", win._kernel32))(hold_ms)
+
+    real_copy = win._gdi32.BitBlt
+
+    def copy(*args: Any) -> Any:
+        slow_copy(win._gdi32)
+        return real_copy(*args)
+
+    def pillow_grab(**_kwargs: Any) -> Image.Image:
+        slow_copy(ctypes.PyDLL("gdi32"))  # Pillow holds the GIL through BitBlt and GetDIBits
+        return Image.new("RGB", (4, 3))
+
+    def send(_events: object) -> int:
+        sent.append(time.perf_counter())
+        return 1
+
+    monkeypatch.setattr(win, "_open_screen", lambda: _synthetic_screen(4, 3))
+    monkeypatch.setattr(win._gdi32, "BitBlt", copy)
+    monkeypatch.setattr(ImageGrab, "grab", pillow_grab)
+    worker = win.DesktopWorker(
+        Tracker(),  # type: ignore[arg-type]
+        send,
+        win.grab_rgb,
+        capture_tracker=Tracker(),  # type: ignore[arg-type]
+    )
+    grabber = threading.Thread(target=worker.grab, args=(CaptureRequest(0, 0, 4, 3),))
+    grabber.start()
+    try:
+        assert copying.wait(5)
+        worker.send([InputEvent("keyboard", 0, vk=65)])
+        assert (sent[0] - started[0]) * 1000 < hold_ms / 2
+    finally:
+        grabber.join(5)
+        worker.close()
+
+
 @windows_only
 def test_desktop_thread_sees_the_user_desktop_and_refuses_to_act_there() -> None:
     from uniover_agent.core.pc.secure_desktop import (  # noqa: PLC0415
