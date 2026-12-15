@@ -1033,6 +1033,8 @@ export class PwaUpdateService {
     const holdForWork = (newShellReady: boolean): void => {
       this.applying = false;
       if (newShellReady && this.win) this.deferReload(this.win, AUTO_APPLY_KEY, false);
+      // O registro já saiu e a recarga ficou para depois: sem worker o app não abre offline, então registra de novo.
+      if (this.win && this.enabled && !this.registration) void this.register(this.win);
     };
     if (typedMeanwhile()) {
       holdForWork(tookOver);
