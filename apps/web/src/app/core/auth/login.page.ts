@@ -5,8 +5,10 @@ import {
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -140,6 +142,7 @@ export class LoginPage {
   });
 
   private leaving = signal(false);
+  private navigation: Promise<boolean> | null = null;
   protected readonly sending = computed(() => this.busy() || this.leaving());
 
   constructor() {
@@ -150,9 +153,12 @@ export class LoginPage {
       if (pointer?.matches) this.emailField().focus();
     });
     inject(DestroyRef).onDestroy(() => this.wait.stop());
-    // Quem já tem sessão (cookie válido) não precisa digitar nada.
-    void this.auth.init().then(() => {
-      if (this.auth.status() === 'authenticated') void this.leave();
+    // Quem já tem sessão (cookie válido) não precisa digitar nada, nem quando ela se confirma depois (conferência que
+    // demorou, entrada em outra aba): o destino abre assim que a sessão aparece.
+    const checked = signal(false);
+    void this.auth.init().then(() => checked.set(true));
+    effect(() => {
+      if (checked() && this.auth.status() === 'authenticated') untracked(() => void this.leave());
     });
   }
 
@@ -259,11 +265,22 @@ export class LoginPage {
         };
   }
 
+  /** Uma navegação só, venha de onde vier o aviso (senha, QR ou sessão que se confirmou). */
   private leave(): Promise<boolean> {
     const next = safeNextUrl(
       this.route.snapshot.queryParamMap.get('next'),
       this.doc.defaultView?.location.origin ?? 'http://localhost',
     );
-    return this.router.navigateByUrl(next ?? '/', { replaceUrl: true });
+    this.navigation ??= this.router.navigateByUrl(next ?? '/', { replaceUrl: true }).then(
+      (done) => {
+        if (!done) this.navigation = null;
+        return done;
+      },
+      (error: unknown) => {
+        this.navigation = null;
+        throw error;
+      },
+    );
+    return this.navigation;
   }
 }

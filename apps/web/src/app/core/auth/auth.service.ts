@@ -46,6 +46,13 @@ export interface AuthConfig {
   readonly userMinGapMs: number;
 }
 
+/**
+ * Canal entre as abas do mesmo navegador: quem entra avisa as outras, que dividem o cookie de refresh e o conferem. Só o
+ * aviso viaja, nunca o token.
+ */
+export const SESSION_CHANNEL = 'uniover-session';
+const SIGNED_IN = 'signed-in';
+
 export const AUTH_CONFIG = new InjectionToken<AuthConfig>('AUTH_CONFIG', {
   providedIn: 'root',
   factory: () => ({
@@ -113,6 +120,7 @@ export class AuthService {
   private forbiddenGapMs = this.config.userMinGapMs;
   /** Muda ao encerrar a sessão: uma leitura que volta depois disso não pode devolver a conta que acabou de sair. */
   private sessionEpoch = 0;
+  private readonly channel: BroadcastChannel | null;
 
   constructor() {
     const onForeground = () => {
@@ -133,7 +141,14 @@ export class AuthService {
     this.doc.addEventListener('visibilitychange', onForeground);
     this.win?.addEventListener('pageshow', onPageShow);
     this.win?.addEventListener('online', onOnline);
+    // Outra aba entrou: esta, ainda sem sessão (ou sem confirmar a dela), confere o cookie que agora existe.
+    this.channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(SESSION_CHANNEL) : null;
+    this.channel?.addEventListener('message', (event) => {
+      const status = this.session.status();
+      if (event.data === SIGNED_IN && (status === 'anonymous' || status === 'pending')) void this.renew();
+    });
     inject(DestroyRef).onDestroy(() => {
+      this.channel?.close();
       this.doc.removeEventListener('visibilitychange', onForeground);
       this.win?.removeEventListener('pageshow', onPageShow);
       this.win?.removeEventListener('online', onOnline);
@@ -172,6 +187,7 @@ export class AuthService {
     this.session.setToken(tokens.accessToken, tokens.expiresIn);
     this.scheduleRenewal(tokens.expiresIn);
     this.stopPendingRetry();
+    this.channel?.postMessage(SIGNED_IN);
     await this.loadUser(tokens.accessToken);
   }
 

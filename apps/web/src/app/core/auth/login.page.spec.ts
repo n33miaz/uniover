@@ -5,6 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { SessionState } from '../session/session-state';
 import { ApiProblem, networkProblem } from './api-problem';
 import { AuthApi } from './auth-api';
+import { AuthService } from './auth.service';
 import { LoginPage } from './login.page';
 
 @Component({ template: '' })
@@ -412,6 +413,20 @@ describe('LoginPage', () => {
   it('skips the form for someone whose refresh cookie is still valid', async () => {
     api.refresh.mockResolvedValue({ accessToken: 't', expiresIn: 600 });
     await render('/entrar?next=%2Ftv');
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/tv'));
+  });
+
+  it('follows the next path when a session that was still unconfirmed turns out to be open', async () => {
+    api.refresh.mockRejectedValue(networkProblem());
+    await render('/entrar?next=%2Ftv');
+    await TestBed.inject(AuthService).init();
+    await harness.fixture.whenStable();
+    const session = TestBed.inject(SessionState);
+    expect(session.status()).toBe('pending');
+    expect(TestBed.inject(Router).url).toBe('/entrar?next=%2Ftv');
+
+    session.setToken('t', 600);
+    harness.fixture.detectChanges();
     await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/tv'));
   });
 });
