@@ -11,11 +11,6 @@ h1 {
   text-wrap: balance;
 }
 
-.who {
-  margin: 0 0 var(--space-4);
-  text-align: center;
-}
-
 .download {
   text-decoration: none;
 }
@@ -266,14 +261,6 @@ h1[tabindex='-1']:focus {
   margin-top: var(--space-3);
 }
 
-.copied {
-  min-height: 1.5em;
-  margin: var(--space-2) 0 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  text-align: center;
-}
-
 .login {
   margin: var(--space-4) 0 0;
   text-align: center;
@@ -286,4 +273,18 @@ h1[tabindex='-1']:focus {
   min-height: var(--tap);
   padding-inline: var(--space-3);
   color: var(--a-ink2);
+}
+
+/* Os avisos passageiros flutuam no pé da tela: somem sem empurrar o botão que a pessoa ia tocar. */
+.notices {
+  position: fixed;
+  right: var(--gutter);
+  bottom: calc(var(--safe-bottom) + var(--space-4));
+  left: var(--gutter);
+  z-index: 1;
+  display: grid;
+  gap: var(--space-2);
+  max-width: 24rem;
+  margin: 0 auto;
+  pointer-events: none;
 }

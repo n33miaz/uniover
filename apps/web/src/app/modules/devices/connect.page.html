@@ -46,16 +46,6 @@
         }
       </h1>
 
-      @if (signedIn()) {
-        <p class="who ui-notice ok" role="status">
-          @if (accountName(); as name) {
-            <span i18n="@@devices.connect-page.signed-in-as">Você entrou como {{ name }}.</span>
-          } @else {
-            <span i18n="@@devices.connect-page.signed-in">Você entrou na sua conta.</span>
-          }
-        </p>
-      }
-
       @if (system() === 'windows') {
         <a
           class="download primary ui-btn block"
@@ -239,6 +229,17 @@
       </p>
     }
   </div>
+
+  <div class="notices" role="status" [attr.aria-atomic]="false">
+    @if (welcome(); as text) {
+      <app-transient-notice class="who" [text]="text" />
+    }
+    @for (said of [notice()]; track said) {
+      @if (said) {
+        <app-transient-notice class="said" [text]="said.text" />
+      }
+    }
+  </div>
 </app-auth-layout>
 
 <ng-template #addressBlock>
@@ -253,10 +254,5 @@
     >
       Copiar Endereço
     </button>
-    <p class="copied" role="status">
-      @if (copied()) {
-        <span i18n="@@devices.connect-page.copied">Endereço copiado.</span>
-      }
-    </p>
   }
 </ng-template>
