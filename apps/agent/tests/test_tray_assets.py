@@ -122,8 +122,8 @@ def hole(image: Image.Image) -> tuple[int, int]:
 
 
 def cutout_centre(size: int) -> int:
-    """O centro do recorte (e das setas), a 50/64 do lado: fica vazio entre as duas setas."""
-    return int(size * 50 / 64)
+    """O centro do recorte (e das setas), a 44/64 do lado: fica vazio entre as duas setas."""
+    return int(size * 44 / 64)
 
 
 @pytest.mark.parametrize("name", SPIN)
@@ -134,7 +134,7 @@ def test_while_updating_the_cutout_runs_to_the_lower_right_edge(name: str) -> No
         assert alpha(image, centre_of_cutout, centre_of_cutout) == 0, (name, size)
         # O recorte é transparente no canto e chega à borda direita e à borda de baixo.
         assert alpha(image, size - 1, size - 1) == 0, (name, size)
-        # Entre as setas e a borda (a 14,8 do centro, de raio 17) o recorte chega à borda direita
+        # Entre as setas e a borda (a 20,5 do centro, de raio 25) o recorte chega à borda direita
         # e, na coluna do centro, à de baixo.
         centre = round(size * 57 / 64)
         if size >= 32:
@@ -175,9 +175,9 @@ def test_the_cutout_opens_gradually() -> None:
 @pytest.mark.parametrize("name", FADE)
 def test_every_fade_frame_opens_the_hole_in_the_lower_right_only(name: str) -> None:
     for size, image in frames(assets_dir() / f"{name}.ico").items():
-        # O centro do recorte já é (quase) transparente no primeiro quadro da abertura.
+        # O centro do recorte já é bem transparente no primeiro quadro da abertura.
         centre = cutout_centre(size)
-        assert alpha(image, centre, centre) < 32, (name, size)
+        assert alpha(image, centre, centre) < 64, (name, size)
         # Os outros três cantos do selo seguem cheios e verdes.
         edge = size // 8 + 1
         for x, y in ((edge, edge), (edge, size - size // 6), (size - size // 6, edge)):
@@ -188,7 +188,7 @@ def test_every_fade_frame_opens_the_hole_in_the_lower_right_only(name: str) -> N
 def test_every_spin_frame_is_the_same_drawing_turned_by_one_step() -> None:
     """Os 18 quadros saem de um desenho só: as setas giram 10 graus por quadro, nunca saltam."""
     images = [frames(assets_dir() / f"{n}.ico")[256] for n in SPIN]
-    # Em 256 px o recorte tem centro em 200 e raio 68: só as setas ficam opacas a menos de 60
+    # Em 256 px o recorte tem centro em 176 e raio 100: só as setas ficam opacas a menos de 60
     # do centro, então o selo parado em volta não entra na conta.
     centre, reach = cutout_centre(256), 60
 
@@ -207,6 +207,27 @@ def test_every_spin_frame_is_the_same_drawing_turned_by_one_step() -> None:
         assert before != after
         overlap = len(before & after) / max(len(before | after), 1)
         assert 0.7 < overlap < 0.98, overlap
+
+
+@pytest.mark.parametrize("size", [16, 20, 24])
+def test_the_cutout_and_the_arrows_are_big_enough_to_read_in_the_tray(size: int) -> None:
+    """No tamanho real da bandeja o recorte ocupa boa parte do ícone e as setas têm mais de 1 px."""
+    resting = frames(assets_dir() / "connected.ico")[size]
+    turning = frames(assets_dir() / "updating-00.ico")[size]
+    # Pixels que o recorte apagou (sem as setas, que são verdes como o selo): antes ~10%.
+    erased = sum(
+        1
+        for x in range(size)
+        for y in range(size)
+        if alpha(resting, x, y) > 200 and alpha(turning, x, y) < 64
+    )
+    assert erased / (size * size) >= 0.17, (size, erased / (size * size))
+    # Espessura das setas: opacidade somada do centro à borda, à direita e abaixo (antes < 1,3 px).
+    centre = cutout_centre(size)
+    thick_row = sum(alpha(turning, x, centre) for x in range(centre + 1, size)) / 255
+    thick_col = sum(alpha(turning, centre, y) for y in range(centre + 1, size)) / 255
+    assert thick_row >= 1.4, (size, thick_row)
+    assert thick_col >= 1.4, (size, thick_col)
 
 
 def test_every_icon_the_tray_can_ask_for_exists() -> None:
