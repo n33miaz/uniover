@@ -95,6 +95,8 @@ export interface MockQrRequest {
   readonly secret: string;
   readonly userAgent: string;
   status: 'pending' | 'approved' | 'denied' | 'consumed';
+  /** Instante (relógio do teste, em ms) em que o pedido vence; sem ele (pedido semeado pelo teste), não vence. */
+  readonly expiresAt?: number;
   /** Quem confirmou: a sessão do celular (o computador passa a ser esta conta). */
   approver?: { role: 'owner' | 'guest'; guest?: MockGuest };
 }
@@ -471,13 +473,11 @@ export async function mockIdentityApi(
       return json(route, 200, { enabled: true });
     }
 
-    if (
-      method === 'POST' &&
-      ['/auth/login', '/auth/qr/confirm', '/guest-invites/accept'].includes(path)
-    ) {
+    // Uma entrada que deu certo (senha, QR confirmado, convite) traz um cookie novo; a que falhou deixa o antigo.
+    const opened = () => {
       mock.deviceKey = headers['x-uniover-device-key'] ?? null;
       rotationLost = false;
-    }
+    };
 
     if (method === 'POST' && path === '/auth/login') {
       if (!hasClientHeader) return problem(route, 400, 'validation-failed', 'Cabeçalho ausente.');
@@ -494,6 +494,7 @@ export async function mockIdentityApi(
       }
       mock.role = isOwner ? 'owner' : 'guest';
       mock.loggedIn = true;
+      opened();
       return json(route, 200, tokenBody());
     }
 
@@ -574,6 +575,7 @@ export async function mockIdentityApi(
       });
       mock.role = 'guest';
       mock.loggedIn = true;
+      opened();
       return json(route, 200, tokenBody());
     }
 
@@ -585,6 +587,7 @@ export async function mockIdentityApi(
         secret: randomBytes(32).toString('base64url'),
         userAgent: headers['user-agent'] ?? '',
         status: 'pending',
+        expiresAt: Date.now() + mock.qr.expiresIn * 1_000,
       };
       mock.qr.requests.push(entry);
       return json(route, 200, {
@@ -597,7 +600,11 @@ export async function mockIdentityApi(
     if (method === 'POST' && (path === '/auth/qr/poll' || path === '/auth/qr/confirm')) {
       if (!hasClientHeader) return problem(route, 400, 'validation-failed', 'Cabeçalho ausente.');
       const entry = mock.qr.requests.find((r) => r.secret === body?.['secret']);
-      if (!entry || entry.status === 'consumed') return json(route, 200, { status: 'expired' });
+      // Como a API: vencido, o pedido não vale mais, nem aprovado (uma confirmação tardia vê "expirou").
+      const late = entry?.expiresAt !== undefined && Date.now() >= entry.expiresAt;
+      if (!entry || entry.status === 'consumed' || late) {
+        return json(route, 200, { status: 'expired' });
+      }
       if (entry.status === 'pending') return json(route, 200, { status: 'pending' });
       if (entry.status === 'denied') return json(route, 200, { status: 'denied' });
       // Aprovado: a consulta só mostra QUEM aprovou; a sessão sai da confirmação feita no computador.
@@ -615,6 +622,7 @@ export async function mockIdentityApi(
       mock.role = entry.approver?.role ?? 'owner';
       if (guest && !mock.guests.some((g) => g.id === guest.id)) mock.guests.push(guest);
       mock.loggedIn = true;
+      opened();
       return json(route, 200, { status: 'approved', ...tokenBody() });
     }
 
