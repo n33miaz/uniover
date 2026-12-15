@@ -375,7 +375,10 @@ export class VideoInboxPage implements OnInit {
     return this.saveTriage(id, () => ({ triage }));
   }
 
-  /** Saves the chosen decision and shows the stored one again when the save does not go through. */
+  /**
+   * Saves the chosen decision and shows the stored one again when the save does not go through.
+   * The native select already shows the choice, so a failed save rolls it back on purpose.
+   */
   protected async decideFromSelect(id: string, select: HTMLSelectElement): Promise<void> {
     await this.decide(id, select.value as TriageDecision);
     const stored = this.items().find((item) => item.id === id);
@@ -397,6 +400,8 @@ export class VideoInboxPage implements OnInit {
       input.reportValidity();
       return;
     }
+    // Only the `clips` parsed above are saved; text typed while the save runs is never written,
+    // and the field keeps it instead of being reset to the stored ranges.
     const submittedValue = input.value;
     void this.saveTriage(id, () => ({ clips })).then(() => {
       if (input.value !== submittedValue) return;
@@ -449,6 +454,7 @@ export class VideoInboxPage implements OnInit {
       event.ctrlKey ||
       event.altKey ||
       event.metaKey ||
+      event.shiftKey ||
       target?.closest(
         'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]',
       )
@@ -465,15 +471,15 @@ export class VideoInboxPage implements OnInit {
       else void this.toggleUse(item.id, key === 'v' ? 'video' : 'text');
     } else if (key === 'j' || key === 'k') {
       event.preventDefault();
-      const items = this.visibleItems();
-      const index = items.indexOf(item) + (key === 'j' ? 1 : -1);
-      this.cards()[index]?.nativeElement.focus();
+      const cards = this.cards();
+      const index = this.visibleItems().indexOf(item) + (key === 'j' ? 1 : -1);
+      // The first and last cards keep the focus: there is no wrap-around.
+      if (index >= 0 && index < cards.length) cards[index].nativeElement.focus();
     }
   }
 
-  /** The card that left the list hands the selection and focus to the one now at its position. */
-  private advanceFrom(index: number, remaining: readonly TriagedVideoInboxItem[]): void {
-    const next = remaining[Math.min(index, remaining.length - 1)];
+  /** The card that left the list hands the selection and focus to the next one (or the previous one). */
+  private advanceTo(next: TriagedVideoInboxItem | undefined): void {
     this.selectedId.set(next?.id ?? null);
     if (!next) return;
     afterNextRender(
@@ -495,11 +501,15 @@ export class VideoInboxPage implements OnInit {
       const updated = await this.inboxService.updateTriage(id, update);
       if (updated && this.activeAccountId() === accountId) {
         const wasActive = this.activeItem()?.id === id;
-        const index = this.visibleItems().findIndex((item) => item.id === id);
+        const before = this.visibleItems();
+        const index = before.findIndex((item) => item.id === id);
         this.items.update((items) => items.map((item) => (item.id === id ? updated : item)));
         const remaining = this.visibleItems();
         if (wasActive && index >= 0 && !remaining.some((item) => item.id === id)) {
-          this.advanceFrom(index, remaining);
+          // Neighbours are picked by identity, so a reordered list cannot hand focus to another card.
+          const stillVisible = (candidate: TriagedVideoInboxItem | undefined) =>
+            candidate && remaining.find((item) => item.id === candidate.id);
+          this.advanceTo(stillVisible(before[index + 1]) ?? stillVisible(before[index - 1]));
         }
       }
     } catch {
