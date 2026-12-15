@@ -74,13 +74,31 @@ self.addEventListener('activate', (event) => {
 });
 cleanupOutdatedCaches();
 
-// Registrada antes do precache para vencer a rota padrão do Workbox: lê o manifest do precache (ou da rede) e
-// injeta `background_color` do tema atual sem alterar o arquivo guardado em cache.
+/**
+ * Rede primeiro, precache só sem rede (ou com erro do servidor). Para o manifest e os ícones versionados: o navegador
+ * relê o manifest do app instalado ao abri-lo e, se o nome ou os ícones mudaram, oferece a atualização do app. Um
+ * manifest velho do precache esconderia a mudança até o worker novo assumir; um ícone velho entregue para a URL nova
+ * (`?v=` de outro conteúdo) ficaria gravado no app instalado, porque desde o Chrome 144 o ícone só é relido quando a URL
+ * muda. `no-cache` revalida o cache HTTP no servidor (ETag) em vez de usar uma cópia guardada.
+ */
+async function networkFirst(request: Request, pathname: string): Promise<Response> {
+  try {
+    const response = await fetch(request, { cache: 'no-cache' });
+    if (response.ok || response.type === 'opaque') return response;
+    return (await matchPrecache(pathname)) ?? response;
+  } catch (error) {
+    const cached = await matchPrecache(pathname);
+    if (cached) return cached;
+    throw error;
+  }
+}
+
+// Registradas antes do precache para vencer a rota padrão do Workbox. O manifest vem da rede (precache sem rede) e ganha
+// o `background_color` do tema atual sem alterar o arquivo guardado em cache.
 registerRoute(
   ({ url }) => url.origin === self.location.origin && url.pathname.endsWith('.webmanifest'),
   async ({ request, url }) => {
-    const cached = await matchPrecache(url.pathname);
-    const response = cached ?? (await fetch(request));
+    const response = await networkFirst(request, url.pathname);
     if (!response.ok || response.type === 'opaque') return response;
     return modifyManifestResponse(response);
   },
@@ -105,6 +123,16 @@ for (const slug of SCOPED_MODULE_SLUGS) {
   );
 }
 registerRoute(new NavigationRoute(createNavigationHandler('/', navigation), { denylist }));
+
+// Ícones dos manifests e o apple-touch-icon com a versão do conteúdo na URL (`?v=`, scripts/app-icons.mjs). O precache
+// guarda o mesmo arquivo sem a versão: serve só sem rede.
+registerRoute(
+  ({ url }) =>
+    url.origin === self.location.origin &&
+    url.searchParams.has('v') &&
+    url.pathname.endsWith('.png'),
+  ({ request, url }) => networkFirst(request, url.pathname),
+);
 
 // A casca: JS/CSS/fontes com hash e as páginas `/`, `/tv/`, `/treino/` e `/pc/` (o build as acrescenta; elas vêm
 // do servidor, já com o manifest do módulo e o nonce da CSP trocados). O `index.html` cru não entra.
