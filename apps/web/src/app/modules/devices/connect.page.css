@@ -11,10 +11,6 @@ h1 {
   text-wrap: balance;
 }
 
-.download {
-  text-decoration: none;
-}
-
 .file {
   margin: var(--space-2) 0 0;
   color: var(--a-ink2);
@@ -84,7 +80,7 @@ h1[tabindex='-1']:focus {
   text-wrap: pretty;
 }
 
-.devices {
+a.ui-btn {
   text-decoration: none;
 }
 

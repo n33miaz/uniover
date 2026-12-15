@@ -2,14 +2,13 @@ import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   DestroyRef,
-  type ElementRef,
+  ElementRef,
   Injector,
   afterNextRender,
   computed,
   effect,
   inject,
   signal,
-  viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthLayout } from '../../core/auth/auth-layout';
@@ -57,15 +56,16 @@ export class ConnectPage {
   private readonly offers = inject(InstallerOffers);
   private readonly session = inject(SessionState);
   private readonly openedAt = Date.now();
+  private readonly doc = inject(DOCUMENT);
   private readonly injector = inject(Injector);
-  private readonly title = viewChild<ElementRef<HTMLElement>>('title');
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   /** Celular ou TV: nada se instala aqui, a página manda abrir no computador. */
   protected readonly notDesktop = desktopSystem(navigator) === null;
   protected readonly phone = isPhone(navigator);
   protected readonly browser = browserName(navigator);
   protected readonly system = signal<DesktopSystem>(desktopSystem(navigator) ?? 'windows');
-  protected readonly others = computed(() => SYSTEMS.filter((s) => s.id !== this.system()));
+  protected readonly otherSystems = computed(() => SYSTEMS.filter((s) => s.id !== this.system()));
   protected readonly offer = this.offers.windows;
   /** O arquivo que a pessoa baixou: a ajuda segue esse, mesmo que a oferta mude depois. */
   protected readonly downloaded = signal<InstallerOffer | null>(null);
@@ -114,13 +114,12 @@ export class ConnectPage {
 
     const devices = inject(DevicesApi);
     const config = inject(PC_WATCH_CONFIG);
-    const doc = inject(DOCUMENT);
     effect((onCleanup) => {
       if (this.notDesktop || !this.signedIn() || this.connectedPc() || this.stopped()) return;
       const stop = watchNewPc({
         ...config,
         list: () => devices.list(),
-        doc,
+        doc: this.doc,
         openedAt: this.openedAt,
         others: (agents) => this.newPcs.set(agents.filter((a) => a.connected)),
         expired: () => this.stopped.set(true),
@@ -132,9 +131,7 @@ export class ConnectPage {
   /** O clique em baixar: o navegador guarda o arquivo e a página mostra o que fazer se aparecer um aviso. */
   protected startDownload(): void {
     this.downloaded.set(this.offer());
-    this.notice.set({
-      text: $localize`:@@devices.connect-page.download-started:Download iniciado.`,
-    });
+    this.say($localize`:@@devices.connect-page.download-started:Download iniciado.`);
   }
 
   protected choose(system: DesktopSystem): void {
@@ -152,18 +149,28 @@ export class ConnectPage {
     this.focusTitle();
   }
 
-  /** O botão tocado sai da tela; o foco vai ao título, já com o texto novo. */
+  /** O botão tocado sai da tela; o foco que se perderia vai ao título. Foco em outro lugar fica onde está. */
   private focusTitle(): void {
-    afterNextRender(() => this.title()?.nativeElement.focus(), { injector: this.injector });
+    afterNextRender(
+      () => {
+        const active = this.doc.activeElement;
+        if (!active || active === this.doc.body)
+          this.host.nativeElement.querySelector<HTMLElement>('h1')?.focus();
+      },
+      { injector: this.injector },
+    );
   }
-
   /** Copia o endereço desta página; recusado pelo navegador, o endereço continua à vista para digitar. */
   protected async copyAddress(): Promise<void> {
     try {
       await navigator.clipboard.writeText(this.fullAddress);
-      this.notice.set({ text: $localize`:@@devices.connect-page.copied:Endereço copiado.` });
+      this.say($localize`:@@devices.connect-page.copied:Endereço copiado.`);
     } catch {
       this.notice.set(null);
     }
+  }
+
+  private say(text: string): void {
+    this.notice.set({ text });
   }
 }
