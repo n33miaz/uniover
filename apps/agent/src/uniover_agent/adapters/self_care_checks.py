@@ -27,9 +27,11 @@ from typing import Final
 from uniover_agent.adapters import current_pointer
 from uniover_agent.adapters.housekeeping import STANDARD_FOLDERS, tidy
 from uniover_agent.adapters.installation import (
+    PROGRAM_ARGUMENTS,
     TASK_NAME,
     _powershell,
     _register_launcher_task,
+    program_path,
 )
 from uniover_agent.adapters.process import run_hidden
 from uniover_agent.core.self_care import Check, CheckResult
@@ -118,6 +120,8 @@ class TaskState:
 
 
 _QUERY_SCRIPT = (
+    # Sem isto a resposta sai na página de código do console e um caminho com acento volta trocado.
+    "try{[Console]::OutputEncoding=[Text.Encoding]::UTF8}catch{};"
     "$ErrorActionPreference='Stop';"
     "$t=Get-ScheduledTask -TaskName $env:UNIOVER_TASK -ErrorAction SilentlyContinue;"
     "if(-not $t){'{\"present\":false}';exit 0};"
@@ -185,7 +189,14 @@ def _task_problem(state: TaskState, anchor: Path) -> str | None:
     uses_powershell = "launcher.ps1" in state.arguments and state.execute.lower().endswith(
         "powershell.exe"
     )
-    if not uses_script_host and not uses_powershell:
+    # Instalado pelo UniOver-Instalador.exe. Se o programa sumiu, o reparo volta ao Script Host.
+    program = program_path(anchor)
+    uses_program = (
+        os.path.normcase(state.execute) == os.path.normcase(program)
+        and state.arguments.strip() == PROGRAM_ARGUMENTS
+        and program.is_file()
+    )
+    if not uses_script_host and not uses_powershell and not uses_program:
         return "a tarefa de início automático não aponta mais para o lançador do UniOver"
     if state.triggers < 1:
         return "a tarefa de início automático ficou sem gatilho"

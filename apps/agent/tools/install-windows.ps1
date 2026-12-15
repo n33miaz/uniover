@@ -13,6 +13,11 @@ param(
     # Servico do desktop seguro (controle e tela na tela de bloqueio, UAC e Ctrl+Alt+Del; ADR 0036): pede administrador
     # uma vez depois do pareamento. Recusado, a instalacao segue sem ele. So vale no modo automatico (sem -TvHost).
     [ValidateSet('on', 'off')][string]$SecureDesktop = 'on',
+    # Usados pelo UniOver-Instalador.exe: o pacote que ele traz (zip do commit indicado, sem download) e a janela dele no
+    # lugar da pagina no navegador.
+    [string]$Package,
+    [string]$Commit,
+    [switch]$NoBrowser,
     [switch]$Uninstall
 )
 
@@ -76,6 +81,8 @@ $anchor = Join-Path $env:LOCALAPPDATA 'UniOver'
 $pointerFile = Join-Path $anchor 'location.txt'
 $launcher = Join-Path $anchor 'launcher.ps1'
 $launcherVbs = Join-Path $anchor 'launcher.vbs'
+# So existe quando o UniOver-Instalador.exe instalou: ele se copia para ca e a tarefa passa a abri-lo.
+$program = Join-Path $anchor 'uniover.exe'
 $installerUrl = "https://raw.githubusercontent.com/n33miaz/uniover/$Ref/apps/agent/tools/install-windows.ps1"
 $automatic = -not $PSBoundParameters.ContainsKey('TvHost')
 $tvKindGiven = $PSBoundParameters.ContainsKey('TvKind')
@@ -240,6 +247,7 @@ function Write-Page([string]$Title, [string]$Message, [string]$Step = '', [strin
 }
 
 function Open-Page {
+    if ($NoBrowser) { return }
     try {
         Start-Process -FilePath $pageFile
     }
@@ -259,7 +267,9 @@ function Stop-Agent {
             $_.CommandLine -like "*$base\app*" -or
             # Layout antigo: sem isto o agente de antes continua vivo ao lado do novo.
             $_.CommandLine -like "*$base\agent-src*" -or
-            $_.CommandLine -like "*$base\venv*"
+            $_.CommandLine -like "*$base\venv*" -or
+            # O programa instalado e o lancador dele ficam na pasta fixa. A janela do instalador (sem --run) continua.
+            (($Package -or $Uninstall) -and ($_.CommandLine -like "*$program*--run*" -or $_.CommandLine -like "*$anchor\launcher.ps1*"))
         )
     }
     foreach ($process in $mine) {
@@ -607,19 +617,29 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
     $oldFolder = $Destination + '.previous'
     New-Item -ItemType Directory -Path $temporary -Force | Out-Null
     try {
-        try {
-            $reply = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/n33miaz/uniover/commits/$Ref" -Headers @{ 'User-Agent' = 'uniover-installer' }
+        if ($Package) {
+            $reply = @{ sha = $Commit }
         }
-        catch {
-            throw 'Nao consegui buscar a versao mais nova do UniOver. Confira a internet e tente de novo.'
+        else {
+            try {
+                $reply = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/n33miaz/uniover/commits/$Ref" -Headers @{ 'User-Agent' = 'uniover-installer' }
+            }
+            catch {
+                throw 'Nao consegui buscar a versao mais nova do UniOver. Confira a internet e tente de novo.'
+            }
         }
         if ($reply.sha -notmatch '^[0-9a-f]{40}$') {
             throw 'O servidor de downloads nao informou uma versao valida do UniOver.'
         }
         $sha = $reply.sha
         $address = "https://github.com/n33miaz/uniover/archive/$sha.zip"
-        Write-Host 'Baixando o UniOver...'
-        Invoke-WebRequest -UseBasicParsing -Uri $address -OutFile $zip
+        if ($Package) {
+            Copy-Item -LiteralPath $Package -Destination $zip
+        }
+        else {
+            Write-Host 'Baixando o UniOver...'
+            Invoke-WebRequest -UseBasicParsing -Uri $address -OutFile $zip
+        }
         # O pacote tem o codigo da versao gravado nele: um pacote de outra versao, ou que nao veio inteiro, nao passa.
         if ((Get-ZipComment $zip) -ne $sha) {
             throw 'O pacote baixado nao e da versao esperada. A instalacao atual ficou como estava.'
@@ -726,8 +746,12 @@ function Register-AgentTask {
     # (o PowerShell direto na tarefa pisca um console). So se o Windows nao tiver o Script Host
     # cai no PowerShell oculto. O padrao do Agendador mata a tarefa depois de 72 h e nao a inicia na bateria: o agente
     # precisa ficar de pe o tempo todo.
+    # Instalado pelo UniOver-Instalador.exe, ela abre o uniover.exe, tambem sem console, que sobe o mesmo lancador.
     $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
-    if ((Test-Path -LiteralPath $wscript) -and (Test-Path -LiteralPath $launcherVbs)) {
+    if (Test-Path -LiteralPath $program -PathType Leaf) {
+        $action = New-ScheduledTaskAction -Execute $program -Argument '--run'
+    }
+    elseif ((Test-Path -LiteralPath $wscript) -and (Test-Path -LiteralPath $launcherVbs)) {
         $action = New-ScheduledTaskAction -Execute $wscript -Argument ('//B //Nologo "' + $launcherVbs + '"')
     }
     else {
@@ -793,7 +817,7 @@ O que tem aqui (voce nao precisa mexer em nada):
   tv        a chave de acesso a sua TV
   icons     as figuras dos apps da TV
 
-Se algo nao funcionar, rode de novo o arquivo conectar-uniover.cmd.
+Se algo nao funcionar, rode de novo o instalador do UniOver.
 Para remover, execute o instalador com -Uninstall e, se quiser, apague esta pasta.
 '@
     [System.IO.File]::WriteAllText((Join-Path $base 'LEIA-ME.txt'), $readme, [System.Text.UTF8Encoding]::new($false))
@@ -860,6 +884,7 @@ if ($Uninstall) {
     }
     Remove-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $launcherVbs -Force -ErrorAction SilentlyContinue
+    foreach ($file in @($program, "$program.old", "$program.new")) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $fallback -Force -ErrorAction SilentlyContinue
     Cleanup-OldStartupShortcuts -IncludeCurrent
     Write-Host 'O UniOver foi desligado: ele nao inicia mais com o Windows e parou de funcionar neste computador.'

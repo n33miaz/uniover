@@ -21,7 +21,8 @@ $ProgressPreference = 'SilentlyContinue'
 
 # Itens que o UniOver cria na pasta de instalacao. So estes saem, um a um; qualquer outra coisa fica.
 $OwnedItems = @('app', 'app.previous', 'app.staging', 'runtime', 'config', 'logs', 'web', 'venv', 'agent-src',
-    'launcher.ps1', 'launcher.vbs', 'run-agent.ps1', 'run-agent.fallback.ps1', 'location.txt', 'README.txt')
+    'launcher.ps1', 'launcher.vbs', 'run-agent.ps1', 'run-agent.fallback.ps1', 'location.txt', 'README.txt',
+    'uniover.exe', 'uniover.exe.old', 'uniover.exe.new')
 
 function Expand-Text([string]$Text) {
     # Textos das janelas ficam em ASCII no arquivo: \uXXXX vira o caractere e \n vira quebra de linha.
@@ -214,9 +215,12 @@ function Stop-InstalledProcesses([string]$Base) {
         $_.CommandLine -and ($_.ProcessId -ne $PID) -and (
             $_.CommandLine -like "*$Base\launcher.ps1*" -or $_.CommandLine -like "*$Base\run-agent.ps1*" -or
             $_.CommandLine -like "*$Base\runtime*" -or $_.CommandLine -like "*$Base\app\*" -or
-            $_.CommandLine -like "*$Base\agent-src*" -or $_.CommandLine -like "*$Base\venv*")
+            $_.CommandLine -like "*$Base\agent-src*" -or $_.CommandLine -like "*$Base\venv*" -or
+            $_.CommandLine -like "*$Base\uniover.exe*")
     }
     foreach ($process in $mine) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+    # Um programa que ainda esta saindo nao pode ser apagado.
+    foreach ($process in $mine) { Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
 }
 
 function Remove-StartupApproval([string]$FileName) {
@@ -310,6 +314,8 @@ function Invoke-Uninstall {
         }
     }
     Stop-InstalledProcesses $base
+    # O lancador e o uniover.exe ficam na pasta fixa mesmo quando os dados estao em outra.
+    if ($anchor -ine $base) { Stop-InstalledProcesses $anchor }
     Remove-SecureDesktopService $base
     foreach ($task in $taskNames) {
         if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
@@ -325,8 +331,8 @@ function Invoke-Uninstall {
         Remove-OwnedItems $base
         if ($anchor -ine $base) { Remove-OwnedItems $anchor }
     } else {
-        # So o lancador sai; configuracao, pareamento e logs ficam (sem -ForceRemoveFolder nada e perguntado).
-        foreach ($name in @('launcher.ps1', 'launcher.vbs', 'run-agent.fallback.ps1')) {
+        # So o lancador e o uniover.exe saem; configuracao, pareamento e logs ficam (sem -ForceRemoveFolder nada e perguntado).
+        foreach ($name in @('launcher.ps1', 'launcher.vbs', 'run-agent.fallback.ps1', 'uniover.exe', 'uniover.exe.old', 'uniover.exe.new')) {
             $path = Join-Path $anchor $name
             if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-OwnedTree $path $anchor }
         }
