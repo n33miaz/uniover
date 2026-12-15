@@ -18,12 +18,19 @@ navegador sobre o app. O dono pediu mais de uma vez que a barra nunca apareça n
   mudança de `id` ou `scope` ainda exige um ADR.
 - Os manifests pedem `launch_handler` `focus-existing`: tocar no ícone com a janela já aberta foca a janela, e o app
   leva à tela inicial do módulo.
+- Com `focus-existing` e escopo `/`, o navegador também entrega ao app aberto qualquer link do site que ele capture
+  (no computador, com "abrir links compatíveis" ligado), sem navegar: o endereço chega só pelo `launchQueue`. O app
+  trata como ícone apenas o `start_url` do próprio módulo, que segue a regra acima. Qualquer outro endereço do site
+  (redefinição de senha, convite, uma tela de outro módulo) é aberto: na mesma janela com a tela limpa, ou numa janela
+  nova se a tela guarda trabalho em curso. Isso vale mesmo com a volta à tela inicial desligada.
 
 ## Consequências
 
 - O app de um módulo nunca mostra a barra do navegador, em nenhuma tela nem depois de uma recarga.
 - No Android, quatro apps instalados cobrem a origem inteira. Desde o Android 12, um link do UniOver vindo de outro
   app abre no navegador padrão (o domínio não é verificado), então não aparece escolha entre os apps.
+- No computador, com mais de um app instalado aberto, um link capturado abre no app que o navegador escolher. O
+  endereço é aberto, mas a janela pode ser a de outro módulo.
 - O Android aplica o escopo novo quando o Chrome atualiza o app instalado (na abertura, em até um dia). O iOS só o
   lê ao instalar, então lá é preciso adicionar o ícone de novo.
 

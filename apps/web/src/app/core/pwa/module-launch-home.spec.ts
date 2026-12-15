@@ -162,10 +162,11 @@ describe('ModuleLaunchHome', () => {
     setup();
     expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBeNull();
     consumer?.({ targetURL: 'http://localhost/ajustes?uniover_app=tv' });
-    expect(navigate).not.toHaveBeenCalled();
+    // Não é o ícone do módulo: é um endereço como outro qualquer, aberto como link, e a janela segue sem módulo.
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/ajustes?uniover_app=tv');
     expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBeNull();
     leaveAndReturn(5_000);
-    expect(navigate).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledOnce();
   });
 
   it('also goes home when the page comes back from the back/forward cache without a visibility change', () => {
@@ -248,6 +249,70 @@ describe('ModuleLaunchHome', () => {
     unsaved.register(() => true, 'live');
     leaveAndReturn(5_000);
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  describe('a link the installed app captured (scope "/" with focus-existing hands it only to launchQueue)', () => {
+    let consumer: ((params: { targetURL?: string }) => void) | undefined;
+
+    function captureLinks(at = 'http://localhost/tv') {
+      vi.spyOn(window, 'location', 'get').mockReturnValue(new URL(at) as unknown as Location);
+      Object.defineProperty(window, 'launchQueue', {
+        value: { setConsumer: (fn: typeof consumer) => (consumer = fn) },
+        configurable: true,
+      });
+    }
+
+    it.each([
+      '/redefinir-senha?token=abc',
+      '/convite?token=xyz#topo',
+      '/treino/historico',
+      '/treino/?uniover_app=treino',
+    ])('opens %s in the TV app window instead of dropping it', (link) => {
+      sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
+      url = '/tv';
+      captureLinks();
+      setup();
+      consumer?.({ targetURL: `http://localhost${link}` });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(link);
+      // A janela segue sendo a do app da TV: a volta pelo ícone ainda leva à TV.
+      expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBe('tv');
+    });
+
+    it('opens the link in a new window when this one holds work, so nothing is lost', () => {
+      sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
+      captureLinks();
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const { unsaved } = setup();
+      unsaved.register(() => true, 'live');
+      consumer?.({ targetURL: 'http://localhost/redefinir-senha?token=abc' });
+      expect(navigate).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledExactlyOnceWith(
+        'http://localhost/redefinir-senha?token=abc',
+        '_blank',
+        'noopener',
+      );
+    });
+
+    it('leaves alone the launch of the address already shown (a cold start through a link) and other origins', () => {
+      captureLinks('http://localhost/convite?token=xyz');
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      setup();
+      consumer?.({ targetURL: 'http://localhost/convite?token=xyz' });
+      consumer?.({ targetURL: 'https://example.com/convite' });
+      consumer?.({ targetURL: 'http://[' });
+      consumer?.({});
+      expect(navigate).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('opens captured links even with the return-home rule switched off', () => {
+      captureLinks();
+      setup({ enabled: false });
+      consumer?.({ targetURL: 'http://localhost/redefinir-senha?token=abc' });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/redefinir-senha?token=abc');
+      consumer?.({ targetURL: 'http://localhost/tv/?uniover_app=tv' });
+      expect(navigate).toHaveBeenCalledOnce();
+    });
   });
 
   it('does nothing when the rule is switched off', () => {
