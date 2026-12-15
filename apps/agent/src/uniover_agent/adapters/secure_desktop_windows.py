@@ -33,12 +33,11 @@ from typing import Any, Final
 from uniover_agent.core.pc.secure_desktop import (
     NO_SESSION,
     SECRET_BYTES,
-    USER_DESKTOP,
     CaptureRequest,
     DesktopTracker,
     InputEvent,
     PeerFacts,
-    UserDesktopError,
+    require_secure,
 )
 
 _log = logging.getLogger(__name__)
@@ -183,8 +182,7 @@ class _Lane:
         name = self.tracker.follow()
         if name is None:
             raise OSError("desktop de entrada inacessível")
-        if name.lower() == USER_DESKTOP:
-            raise UserDesktopError
+        require_secure(name)
 
     def close(self) -> None:
         self._jobs.put(None)
