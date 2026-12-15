@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { LiveScreenWork } from '../../../core/pwa/live-screen-work';
+import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcArmed } from '../data/pc-armed';
 import { PcInput } from '../data/pc-input';
 import { PcStore } from '../data/pc-store';
@@ -753,6 +755,17 @@ describe('PcLiveKeyboard: round two', () => {
   });
 
   describe('the keyboard mode follows the system', () => {
+    it('text left in the field after the mode ends does not hold updates: it already reached the PC', () => {
+      TestBed.inject(LiveScreenWork).start();
+      const unsaved = TestBed.inject(UnsavedWork);
+      fixture.componentInstance.open();
+      type(SENTINEL + 'abc');
+      field.blur();
+      expect(fixture.componentInstance.active).toBe(false);
+      expect(store.sendText).toHaveBeenCalledWith('abc');
+      expect(unsaved.reasons()).not.toContain('live');
+    });
+
     it('a blur that is not a touch on the screen keys (Done on iOS) ends the mode', () => {
       fixture.componentInstance.open();
       expect(fixture.componentInstance.active).toBe(true);
