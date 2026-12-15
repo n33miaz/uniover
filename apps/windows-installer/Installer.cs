@@ -142,13 +142,18 @@ namespace UniOver.Installer
             }
         }
 
-        // Icon.ToBitmap turns the PNG frames of the icon into noise; DrawIcon does not.
+        // Every frame of the icon is a PNG, which Icon.ToBitmap and DrawIcon draw as noise: decode the 64-pixel frame itself.
         static Bitmap Logo()
         {
-            var image = new Bitmap(32, 32);
-            using (var icon = LoadIcon(32))
-            using (var g = Graphics.FromImage(image)) g.DrawIcon(icon, new Rectangle(0, 0, 32, 32));
-            return image;
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("uniover.ico"))
+            using (var reader = new BinaryReader(stream))
+            {
+                var data = reader.ReadBytes((int)stream.Length);
+                int count = BitConverter.ToUInt16(data, 4), entry = 6;
+                for (int i = 0; i < count && data[entry] != 64; i++) entry = 6 + 16 * i;
+                using (var frame = new MemoryStream(data, BitConverter.ToInt32(data, entry + 12), BitConverter.ToInt32(data, entry + 8)))
+                using (var image = new Bitmap(frame)) return new Bitmap(image, 32, 32);
+            }
         }
 
         void ShowWelcome()
