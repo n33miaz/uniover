@@ -43,11 +43,14 @@ export interface BrandStateMotion {
   readonly fadeMs: number;
   readonly spinMs: number;
   readonly turnMs: number;
+  /** O fundo redondo e suave atrás da engrenagem ao toque: quanto leva para aparecer e para sumir. */
+  readonly glowInMs: number;
+  readonly glowOutMs: number;
 }
 
 export const BRAND_STATE_MOTION = new InjectionToken<BrandStateMotion>('BRAND_STATE_MOTION', {
   providedIn: 'root',
-  factory: () => ({ fadeMs: 320, spinMs: 2200, turnMs: 480 }),
+  factory: () => ({ fadeMs: 320, spinMs: 2200, turnMs: 480, glowInMs: 140, glowOutMs: 900 }),
 });
 
 /** O tamanho do ícone do UniOver e o da engrenagem no topo da Início: o mesmo, para ficarem alinhados ao título. */

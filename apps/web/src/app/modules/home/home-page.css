@@ -51,9 +51,6 @@
   place-items: center;
   width: var(--tap);
   height: var(--tap);
-  /* O desenho da engrenagem não enche a caixa de 24 px como o ícone do outro lado: recua a diferença, para os dois ficarem
-     à mesma distância das bordas. */
-  translate: var(--home-gear-shift, -1.25px) 0;
   border-radius: 50%;
   /* Mesma cor da marca dos ícones pintados da Início (a variante de tinta do verde, que passa de 3:1 no claro e no escuro). */
   color: var(--a-accent-ink);
