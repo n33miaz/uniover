@@ -1,7 +1,7 @@
 <app-auth-layout [attr.data-screen-ready]="'devices-connect'">
   <div class="pane">
     @if (connectedPc(); as pc) {
-      <h1 #title tabindex="-1" i18n="@@devices.connect-page.connected-title">
+      <h1 tabindex="-1" i18n="@@devices.connect-page.connected-title">
         {{ pc.name }} Está Conectado
       </h1>
       <p class="connected ui-notice ok" role="status" i18n="@@devices.connect-page.connected">
@@ -30,7 +30,7 @@
       </div>
       <ng-container *ngTemplateOutlet="addressBlock" />
     } @else {
-      <h1 #title tabindex="-1">
+      <h1 tabindex="-1">
         @switch (system()) {
           @case ('mac') {
             <ng-container i18n="@@devices.connect-page.title-mac">Instale no Seu Mac</ng-container>
@@ -132,7 +132,7 @@
 
       <div class="others">
         <span class="others-label" i18n="@@devices.connect-page.others">Outros sistemas</span>
-        @for (other of others(); track other.id) {
+        @for (other of otherSystems(); track other.id) {
           <button type="button" class="link" (click)="choose(other.id)">{{ other.name }}</button>
         }
       </div>
