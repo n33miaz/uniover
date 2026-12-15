@@ -97,11 +97,9 @@ test.describe('página pública /conectar', () => {
       const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
       expect(download.suggestedFilename()).toBe('conectar-uniover.cmd');
       const help = page.locator('app-download-help');
-      await expect(
-        help.getByText('Download iniciado. Quando terminar, abra o arquivo conectar-uniover.cmd.'),
-      ).toBeVisible();
-      await expect(help.getByRole('heading', { name: 'Se o Chrome Avisar' })).toBeVisible();
-      await expect(help.getByRole('heading', { name: 'Se o Windows Avisar' })).toBeVisible();
+      await expect(page.getByText('Download iniciado.')).toBeVisible();
+      await expect(help.locator('summary')).toHaveText(['O Chrome Avisou?', 'O Windows Avisou?']);
+      await help.getByText('O Windows Avisou?').click();
       await expect(help.getByText('Mais informações', { exact: false })).toBeVisible();
       await expect(help.getByText('Executar assim mesmo', { exact: false })).toBeVisible();
       await expectNoHorizontalScroll(page);
@@ -175,8 +173,8 @@ test.describe('página pública /conectar', () => {
       await page.goto('/conectar');
       await page.getByRole('link', { name: 'Baixar para Windows' }).click();
       const help = page.locator('app-download-help');
-      await expect(help.getByRole('heading', { name: 'Se o Edge Avisar' })).toBeVisible();
-      const shot = help.getByRole('img', { name: 'Captura real do aviso do navegador' });
+      await help.getByText('O Edge Avisou?').click();
+      const shot = help.getByRole('img', { name: 'Captura real do aviso' });
       await shot.scrollIntoViewIfNeeded();
       await expect
         .poll(() => shot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
