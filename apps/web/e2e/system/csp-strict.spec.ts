@@ -79,7 +79,7 @@ test.describe('CSP estrita: nenhuma violação de estilo nas telas lazy', () => 
     expect(violations, 'violações de CSP').toEqual([]);
   });
 
-  test('Controle do PC: as folhas de ajustes e de atalhos e a aba Atalhos, sem folha em linha', async ({
+  test('PC: as folhas de ajustes e de atalhos e a aba Atalhos, sem folha em linha', async ({
     page,
     context,
     violations,

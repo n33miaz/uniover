@@ -47,7 +47,7 @@ const PAGE_TITLES: Readonly<Record<string, string>> = {
 
 async function openPc(page: Page, path = '/pc') {
   await page.goto(path);
-  const title = PAGE_TITLES[path.split('?')[0]] ?? 'Controle do PC';
+  const title = PAGE_TITLES[path.split('?')[0]] ?? 'PC';
   await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
   await expect(status(page)).toHaveText('Conectado');
   await settle(page);
@@ -95,7 +95,7 @@ test.describe('Início', () => {
     pc.status = { available: true, online: true, apps: [] };
     await page.goto('/');
     await expect(card).not.toContainText('Em Breve');
-    await card.getByRole('link', { name: 'Controle do PC: Abrir controle' }).click();
+    await card.getByRole('link', { name: 'PC: Abrir controle' }).click();
     await expect(page).toHaveURL(/\/pc\/$/);
     await expect(status(page)).toHaveText('Conectado');
   });
@@ -1291,7 +1291,7 @@ test.describe('Atalhos', () => {
     await page.getByRole('link', { name: 'Voltar ao Início' }).click();
     await page
       .locator('article[data-module="pc"]')
-      .getByRole('link', { name: 'Controle do PC: Abrir controle' })
+      .getByRole('link', { name: 'PC: Abrir controle' })
       .click();
     await expect(status(page)).toHaveText('Conectado');
     await expect(page.locator('.armed')).toHaveCount(0);

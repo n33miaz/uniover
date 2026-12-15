@@ -56,7 +56,7 @@ describe('PeoplePermissionPicker', () => {
       'TV',
       'Treino',
       'Compras',
-      'Controle do PC',
+      'PC',
     ]);
     expect(options().map((o) => o.text)).toEqual([
       'Ver a TV',

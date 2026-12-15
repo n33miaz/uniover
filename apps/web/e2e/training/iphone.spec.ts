@@ -130,7 +130,7 @@ test.describe('convidado que só tem o Treino', () => {
       'Treino',
       'Rede da Casa',
       'Backup de Fotos',
-      'Controle do PC',
+      'PC',
     ]);
     await page.locator('article[data-module="training"] a.card-link').click();
     await expect(page).toHaveURL(/\/treino\/$/);
@@ -312,7 +312,7 @@ test.describe('convidado sem nenhum módulo liberado', () => {
       await expect(page.locator('article.card h3')).toHaveText([
         'Rede da Casa',
         'Backup de Fotos',
-        'Controle do PC',
+        'PC',
       ]);
     }
     await expect(page.locator('article.card a')).toHaveCount(0);

@@ -19,7 +19,7 @@ const PLANNED = [
   'Rede da Casa',
   'Backup de Fotos',
   'Avisos',
-  'Controle do PC',
+  'PC',
 ];
 const MODULE_COUNT = 5 + PLANNED.length;
 const status = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
@@ -138,7 +138,9 @@ test.describe('início e navegação', () => {
       );
     }
     expect(
-      stops.filter((id) => id && !['connect-pc', 'tv', 'training', 'shopping', 'videos'].includes(id)),
+      stops.filter(
+        (id) => id && !['connect-pc', 'tv', 'training', 'shopping', 'videos'].includes(id),
+      ),
     ).toEqual([]);
   });
 
@@ -424,13 +426,7 @@ test.describe('início e navegação', () => {
     await page.getByRole('button', { name: 'Editar' }).click();
     await sheet.locator('li', { hasText: 'Treino' }).getByRole('switch').uncheck();
     await sheet.getByRole('button', { name: 'Concluir' }).click();
-    await expect(titles).toHaveText([
-      'Conectar o PC',
-      'TV',
-      'Compras',
-      'Vídeos',
-      ...PLANNED,
-    ]);
+    await expect(titles).toHaveText(['Conectar o PC', 'TV', 'Compras', 'Vídeos', ...PLANNED]);
 
     // Um módulo em breve também pode ser ocultado.
     await page.getByRole('button', { name: 'Editar' }).click();

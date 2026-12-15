@@ -118,7 +118,7 @@ describe('HomePage', () => {
     'Rede da Casa',
     'Backup de Fotos',
     'Avisos',
-    'Controle do PC',
+    'PC',
   ];
   const WORKING = ['TV', 'Treino', 'Compras', 'Vídeos'];
   /** O administrador libera estes "em breve" para a Início (por padrão nenhum aparece). */
@@ -498,7 +498,7 @@ describe('HomePage', () => {
     expect(el.querySelector('.grid')?.classList.contains('guest-grid')).toBe(true);
     showSoon(['pc', 'network', 'backup']);
     await fixture.whenStable();
-    expect(titles(el)).toEqual(['Treino', 'Rede da Casa', 'Backup de Fotos', 'Controle do PC']);
+    expect(titles(el)).toEqual(['Treino', 'Rede da Casa', 'Backup de Fotos', 'PC']);
     el.querySelector<HTMLButtonElement>('button.edit')!.click();
     await fixture.whenStable();
     expect(el.querySelectorAll('app-home-edit-sheet [data-id]')).toHaveLength(4);
@@ -609,12 +609,12 @@ describe('HomePage', () => {
     await fixture.whenStable();
     expect(el.querySelector('app-home-edit-sheet')).toBeNull();
     // Com PC conectado, "Controle do PC" está disponível e aparece na grade.
-    expect(titles(el)).toEqual([...WORKING, 'Controle do PC']);
+    expect(titles(el)).toEqual([...WORKING, 'PC']);
 
     await press('button.edit');
     await press('.moves .down');
     await press('.done'); // Concluir
-    expect(titles(el)).toEqual(['Treino', 'TV', 'Compras', 'Vídeos', 'Controle do PC']);
+    expect(titles(el)).toEqual(['Treino', 'TV', 'Compras', 'Vídeos', 'PC']);
     expect(JSON.parse(localStorage.getItem(KEY)!)[0].id).toBe('training');
   });
 
@@ -661,7 +661,7 @@ describe('HomePage', () => {
       expect(card(el).querySelector('a.card-link')?.getAttribute('href')).toBe('/pc');
       // O cartão ativo entra junto dos que funcionam, antes de qualquer "em breve".
       // WORKING agora inclui 'Vídeos'.
-      expect(titles(el)).toEqual([...WORKING, 'Controle do PC']);
+      expect(titles(el)).toEqual([...WORKING, 'PC']);
     });
 
     it('never shows the card as planned between the remembered "yes" and the API answer', async () => {
@@ -722,7 +722,7 @@ describe('HomePage', () => {
       expect(card(el).querySelector('app-home-soon-badge')).toBeNull();
       const link = card(el).querySelector('a.card-link')!;
       expect(link.getAttribute('href')).toBe('/pc');
-      expect(link.getAttribute('aria-label')).toBe('Controle do PC: Abrir controle');
+      expect(link.getAttribute('aria-label')).toBe('PC: Abrir controle');
     });
 
     it('follows the PC as it appears while the screen is open', async () => {
