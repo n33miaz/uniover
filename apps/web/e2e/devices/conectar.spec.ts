@@ -7,8 +7,11 @@ import { DevicesMock, mockDevicesApi } from './devices-mock';
 const WINDOWS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const GUEST_ID = '00000000-0000-4000-8000-000000000051';
-const SCAN_STEP =
-  'Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.';
+const IPHONE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+const MAC_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+const STEP_TITLES = ['Abra o arquivo baixado', 'Permita no Windows', 'Aprove pelo celular'];
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -57,22 +60,40 @@ test.describe('página pública /conectar', () => {
       await expect(link).toHaveAttribute('download', 'conectar-uniover.cmd');
       expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
-      await expect(page.getByText('Abra o arquivo baixado')).toBeVisible();
-      await expect(page.getByText(SCAN_STEP)).toBeVisible();
-      await expect(page.getByText('baixa um arquivo pequeno')).toBeVisible();
-      await expect(page.getByText('o comando de remoção fica no arquivo')).toBeVisible();
-      // Na TV Android o código é digitado no celular; nada de janela no PC.
-      await expect(page.getByText('o app do celular pede o código que a TV mostrar')).toBeVisible();
+      // Uma só ação principal na tela.
+      await expect(page.locator('.ui-btn.primary')).toHaveCount(1);
+      await expect(page.locator('ol.steps .step-title')).toHaveText(STEP_TITLES);
       for (const text of [
         'Manter',
         'Manter mesmo assim',
         'Mais informações',
         'Executar assim mesmo',
+        'Sim',
       ]) {
         await expect(
-          page.locator('.warnings strong', { hasText: new RegExp(`^${text}$`) }),
+          page.locator('ol.steps strong', { hasText: new RegExp(`^${text}$`) }),
         ).toBeVisible();
       }
+      await expect(page.getByText('programas pouco baixados')).toBeVisible();
+      // Na TV Android o código é digitado no celular; nada de janela no PC.
+      await expect(
+        page.getByText('o app do celular pede uma vez o código que a TV mostrar'),
+      ).toBeVisible();
+
+      // O que o programa faz e por que é seguro ficam recolhidos e abrem com um toque.
+      const safe = page.locator('details.more', { hasText: 'Por Que É Seguro' });
+      await expect(safe.getByText('o comando de remoção fica no arquivo')).toBeHidden();
+      await safe.locator('summary').click();
+      await expect(safe.getByText('o comando de remoção fica no arquivo')).toBeVisible();
+      expect((await safe.locator('summary').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      const does = page.locator('details.more', { hasText: 'O Que o Programa Faz' });
+      await does.locator('summary').click();
+      await expect(does.getByText('Inicia sozinho quando você entra no Windows')).toBeVisible();
+
+      // O bloco fica centrado na janela.
+      const card = (await page.locator('app-auth-layout .card').boundingBox())!;
+      const width = page.viewportSize()!.width;
+      expect(Math.abs(card.x - (width - card.x - card.width))).toBeLessThanOrEqual(2);
 
       // Nenhuma chamada à API de dispositivos: a página é pública.
       expect(devices.requests).toHaveLength(0);
@@ -108,7 +129,7 @@ test.describe('página pública /conectar', () => {
       await expect(page.locator('app-shell')).toHaveCount(0);
       await expect(page.getByText(`Você entrou como ${identity.owner.displayName}.`)).toBeVisible();
       await expect(page.getByRole('link', { name: 'Entrar' })).toHaveCount(0);
-      await expect(page.getByText(SCAN_STEP)).toBeVisible();
+      await expect(page.locator('ol.steps .step-title')).toHaveText(STEP_TITLES);
       await expectNoHorizontalScroll(page);
       await settle(page);
       await screenshot(page, info.outputPath('conectar-logado.png'));
@@ -117,18 +138,53 @@ test.describe('página pública /conectar', () => {
     });
   });
 
-  test('fora do Windows explica que é para o PC e não oferece o download', async ({
-    page,
-  }, info) => {
-    await page.goto('/conectar');
-    await expect(page.getByRole('heading', { level: 1, name: 'Conectar Este PC' })).toBeVisible();
-    await expect(
-      page.getByText('Este programa é para PC com Windows. Abra esta página nele.'),
-    ).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Baixar o Programa' })).toHaveCount(0);
-    await expectNoHorizontalScroll(page);
-    await settle(page);
-    await screenshot(page, info.outputPath('conectar-other.png'));
+  test.describe('em outro computador', () => {
+    test.use({
+      userAgent: MAC_UA,
+      viewport: { width: 1366, height: 768 },
+      isMobile: false,
+      hasTouch: false,
+    });
+
+    test('fora do Windows explica que é para o PC e não oferece o download', async ({
+      page,
+    }, info) => {
+      await page.goto('/conectar');
+      await expect(page.getByRole('heading', { level: 1, name: 'Conectar Este PC' })).toBeVisible();
+      await expect(
+        page.getByText(
+          'O programa é só para Windows. Abra esta página num computador com Windows.',
+        ),
+      ).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Baixar o Programa' })).toHaveCount(0);
+      await expect(page.locator('.address')).toHaveText(/\/conectar$/);
+      await expectNoHorizontalScroll(page);
+      await settle(page);
+      await screenshot(page, info.outputPath('conectar-other.png'));
+    });
+  });
+
+  test.describe('no celular', () => {
+    test.use({ userAgent: IPHONE_UA, viewport: { width: 390, height: 664 } });
+
+    test('manda abrir no computador com Windows e mostra o endereço desta página', async ({
+      page,
+    }, info) => {
+      await page.goto('/conectar');
+      await expect(page.getByRole('heading', { level: 1, name: 'Conectar Este PC' })).toBeVisible();
+      await expect(
+        page.getByText('Abra esta página no computador com Windows que você quer conectar.', {
+          exact: false,
+        }),
+      ).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Baixar o Programa' })).toHaveCount(0);
+      await expect(page.locator('.address')).toHaveText(/\/conectar$/);
+      await expectNoHorizontalScroll(page);
+      await settle(page);
+      await screenshot(page, info.outputPath('conectar-phone.png'));
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(seriousViolations(violations)).toEqual([]);
+    });
   });
 
   test('a tela de login leva a ela, discretamente', async ({ page }) => {

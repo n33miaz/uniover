@@ -30,14 +30,18 @@
 
       <ol class="steps" aria-label="Passos" i18n-aria-label="@@devices.connect-page.steps">
         <li>
-          <span class="step-title" i18n="@@devices.connect-page.step-open">Abra o arquivo baixado</span>
+          <span class="step-title" i18n="@@devices.connect-page.step-open"
+            >Abra o arquivo baixado</span
+          >
           <span class="step-text" i18n="@@devices.connect-page.step-open-text"
             >Ele fica nos downloads do navegador. Se o navegador avisar, clique em
             <strong>Manter</strong> e depois em <strong>Manter mesmo assim</strong>.</span
           >
         </li>
         <li>
-          <span class="step-title" i18n="@@devices.connect-page.step-windows">Permita no Windows</span>
+          <span class="step-title" i18n="@@devices.connect-page.step-windows"
+            >Permita no Windows</span
+          >
           <span class="step-text" i18n="@@devices.connect-page.step-windows-text"
             >Se aparecer “O Windows protegeu o computador”, clique em
             <strong>Mais informações</strong> e em <strong>Executar assim mesmo</strong>. No pedido
@@ -45,7 +49,9 @@
           >
         </li>
         <li>
-          <span class="step-title" i18n="@@devices.connect-page.step-scan">Aprove pelo celular</span>
+          <span class="step-title" i18n="@@devices.connect-page.step-scan"
+            >Aprove pelo celular</span
+          >
           <span class="step-text" i18n="@@devices.connect-page.step-scan-text"
             >Abre uma página com um QR. Aponte a câmera de um celular que já entrou no UniOver (o
             seu ou o de quem administra) e toque em Aprovar.</span
@@ -118,7 +124,7 @@
         }
       </div>
       <p class="address-label" i18n="@@devices.connect-page.address">Endereço desta página</p>
-      <p class="address" translate="no">{{ address }}</p>
+      <p class="address">{{ address }}</p>
       @if (canCopy) {
         <button
           type="button"

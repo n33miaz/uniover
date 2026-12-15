@@ -32,7 +32,9 @@ describe('ConnectPage', () => {
   }
 
   const texts = (el: HTMLElement, selector: string) =>
-    Array.from(el.querySelectorAll(selector)).map((n) => n.textContent?.replace(/\s+/g, ' ').trim());
+    Array.from(el.querySelectorAll(selector)).map((n) =>
+      n.textContent?.replace(/\s+/g, ' ').trim(),
+    );
 
   it('on Windows has one main action: the download of the connector', async () => {
     const { el } = await render();
@@ -48,7 +50,9 @@ describe('ConnectPage', () => {
     const { el } = await render();
     expect(texts(el, 'ol.steps > li .step-title')).toEqual(STEP_TITLES);
     const [open, allow, approve] = texts(el, 'ol.steps > li .step-text');
-    expect(open).toContain('Se o navegador avisar, clique em Manter e depois em Manter mesmo assim.');
+    expect(open).toContain(
+      'Se o navegador avisar, clique em Manter e depois em Manter mesmo assim.',
+    );
     expect(allow).toContain('O Windows protegeu o computador');
     expect(allow).toContain('Mais informações e em Executar assim mesmo');
     expect(allow).toContain('clique em Sim');
@@ -68,8 +72,13 @@ describe('ConnectPage', () => {
   it('says what happens at the end and keeps what it does and why it is safe one tap away', async () => {
     const { el } = await render();
     expect(el.querySelector('.after')?.textContent).toContain('Tudo pronto');
-    expect(el.querySelector('.after')?.textContent).toContain('o app do celular pede uma vez o código');
-    expect(texts(el, 'details.more > summary')).toEqual(['O Que o Programa Faz', 'Por Que É Seguro']);
+    expect(el.querySelector('.after')?.textContent).toContain(
+      'o app do celular pede uma vez o código',
+    );
+    expect(texts(el, 'details.more > summary')).toEqual([
+      'O Que o Programa Faz',
+      'Por Que É Seguro',
+    ]);
     for (const details of Array.from(el.querySelectorAll('details.more'))) {
       expect((details as HTMLDetailsElement).open).toBe(false);
     }
