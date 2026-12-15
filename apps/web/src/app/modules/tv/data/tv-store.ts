@@ -278,10 +278,6 @@ export class TvStore {
   readonly notice = computed(() => (this.currentAccount() ? this._notice() : null));
   readonly inFlightKeys = computed(() => (this.currentAccount() ? this._inFlightKeys() : 0));
   /**
-   * Quantos passos de volume a TV confirmou desde o último toque (mais menos menos), por poucos segundos. Só serve à
-   * pílula de volume quando o agente não consegue ler o nível: é o retorno do toque, nunca um número do volume.
-   */
-  /**
    * Quantos comandos o controle já despachou (tecla, atalho de app, limpeza, desligar), desde que a página nasceu. Só
    * cresce (a troca de conta não o zera): quem olha compara com o valor de quando começou, e o ponto de estado do
    * cabeçalho dá uma piscada curta a cada mudança. Conta o pedido saindo, não a resposta: a falha tem o aviso dela.
@@ -1416,7 +1412,6 @@ export class TvStore {
     }
     return true;
   }
-
 
   private ticket(): number {
     return ++this.stateClock;
