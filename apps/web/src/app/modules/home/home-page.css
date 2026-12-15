@@ -56,7 +56,7 @@
   color: var(--a-accent-ink);
 }
 
-/* O ícone do UniOver informa o estado (o mesmo selo da bandeja do PC). Só a conexão em andamento pulsa de leve, para
+/* O ícone do UniOver informa o estado (o selo do app, com o mesmo desenho base e as cores da bandeja do PC). Só a conexão em andamento pulsa de leve, para
    não parecer um alerta nem disputar atenção com a saudação. */
 .agent-status.connecting {
   animation: agent-connect 1.8s ease-in-out infinite;

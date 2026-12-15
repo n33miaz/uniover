@@ -233,6 +233,21 @@ def test_the_cutout_and_the_arrows_are_big_enough_to_read_in_the_tray(size: int)
     assert thick_col >= 1.4, (size, thick_col)
 
 
+@pytest.mark.parametrize("size", [16, 20, 24])
+@pytest.mark.parametrize("name", SPIN)
+def test_no_arrow_pixel_is_cut_by_the_icon_edge(name: str, size: int) -> None:
+    """Ponta de seta que passa da borda sai cortada e deixa pixels opacos na última linha ou coluna.
+
+    O recorte corre até a borda: só as setas sujam esse trecho, e a ponta que termina antes, como o
+    desenho pede, só cobre parte do último pixel.
+    """
+    image = frames(assets_dir() / f"{name}.ico")[size]
+    # Só o trecho em que o recorte chega à borda (os cantos do selo fora dele continuam opacos).
+    last, inside = size - 1, range(size // 2, int(size * 0.84))
+    edge = [alpha(image, last, i) for i in inside] + [alpha(image, i, last) for i in inside]
+    assert max(edge) <= 215, (name, size, max(edge))
+
+
 def test_every_icon_the_tray_can_ask_for_exists() -> None:
     now = datetime.now(UTC)
     names = {
@@ -288,21 +303,52 @@ def test_the_image_handed_to_pystray_is_the_frame_closest_to_the_tray_size() -> 
     assert frame(folder / "error.ico", 1000).size == (256, 256)
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
-@pytest.mark.parametrize("value", ["", "  ", "abc", "0", "-3", "NaN", "Infinity"])
-def test_the_icon_generator_rejects_an_invalid_badge_radius(value: str, tmp_path: Path) -> None:
-    script = assets_dir().parents[1] / "tools" / "build_tray_icons.mjs"
-    before = {p.name: p.stat().st_mtime_ns for p in assets_dir().glob("*.ico")}
+GENERATOR = assets_dir().parents[1] / "tools" / "build_tray_icons.mjs"
 
-    done = subprocess.run(  # noqa: S603
-        ["node", str(script)],  # noqa: S607
-        env={**os.environ, "UNIOVER_BADGE": value},
+
+def run_generator(workdir: Path, badge: str | None) -> subprocess.CompletedProcess[str]:
+    """Roda o gerador sobre uma cópia dos SVGs e dos .ico em `workdir`, não sobre a versionada."""
+    tools = workdir / "apps" / "agent" / "tools"
+    tray = workdir / "apps" / "agent" / "assets" / "tray"
+    tools.mkdir(parents=True)
+    shutil.copytree(assets_dir(), tray)
+    shutil.copy(GENERATOR, tools / GENERATOR.name)
+    web = str(assets_dir().parents[2] / "web" / "package.json")
+    env = {**os.environ, "UNIOVER_SHARP_FROM": os.environ.get("UNIOVER_SHARP_FROM", web)}
+    env.pop("UNIOVER_BADGE", None)
+    if badge is not None:
+        env["UNIOVER_BADGE"] = badge
+    return subprocess.run(  # noqa: S603
+        ["node", str(tools / GENERATOR.name)],  # noqa: S607
+        env=env,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=120,
         check=False,
     )
 
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
+@pytest.mark.parametrize(
+    "value", ["", "  ", "abc", "0", "-3", "NaN", "Infinity", "5", "5.9", "69", "200"]
+)
+def test_the_icon_generator_rejects_an_invalid_badge_radius(value: str, tmp_path: Path) -> None:
+    before = {p.name: p.stat().st_mtime_ns for p in assets_dir().glob("*.ico")}
+
+    done = run_generator(tmp_path, value)
+
     assert done.returncode != 0
-    assert "UNIOVER_BADGE must be a finite positive number" in done.stderr
+    assert "UNIOVER_BADGE must be a number from 6 to 68" in done.stderr
+    copied = tmp_path / "apps" / "agent" / "assets" / "tray"
+    assert not [p for p in copied.glob("*.ico") if p.stat().st_mtime_ns > max(before.values())]
     assert before == {p.name: p.stat().st_mtime_ns for p in assets_dir().glob("*.ico")}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
+def test_the_icon_generator_reproduces_the_committed_icons(tmp_path: Path) -> None:
+    done = run_generator(tmp_path, None)
+
+    assert done.returncode == 0, done.stderr
+    copied = tmp_path / "apps" / "agent" / "assets" / "tray"
+    for ico in assets_dir().glob("*.ico"):
+        assert (copied / ico.name).read_bytes() == ico.read_bytes(), ico.name
