@@ -143,7 +143,6 @@ def test_an_isolated_folder_never_touches_the_machine_wide_task_or_power_plan(
 UPDATE_TESTS_RUN = (
     "test_an_isolated_folder_never_touches_the_machine_wide_task_or_power_plan",
     "test_a_failed_powercfg_does_not_mark_the_adjustment_as_done_and_is_retried_next_start",
-    "test_a_held_failure_counter_does_not_keep_the_power_retry_from_being_marked_done",
 )
 
 # Plugin do pytest filho: anota a variável da migração que sobrou depois do teardown de um teste.
@@ -407,6 +406,9 @@ def watch_counter_removal(monkeypatch: pytest.MonkeyPatch, *, held: bool) -> lis
 def test_a_failed_powercfg_does_not_mark_the_adjustment_as_done_and_is_retried_next_start(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: bool
 ) -> None:
+    # No caso `held`, o contador da tentativa anterior acabou de ser gravado: antivírus ou indexador
+    # o seguram e a remoção falha com `PermissionError`. O `powercfg` já funcionou: a marca tem de
+    # ser gravada mesmo assim.
     base = installed_pc(tmp_path, monkeypatch)
     system = FakeSystem(power_code=1)
     forbid_real_system(monkeypatch, system)
@@ -428,27 +430,6 @@ def test_a_failed_powercfg_does_not_mark_the_adjustment_as_done_and_is_retried_n
     system.calls.clear()
     migrate_layout()
     assert "powercfg.exe" not in system.names(), "feito de verdade: não repete"
-
-
-def test_a_held_failure_counter_does_not_keep_the_power_retry_from_being_marked_done(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # O contador da tentativa anterior acabou de ser gravado: antivírus ou indexador o seguram e a
-    # remoção falha com `PermissionError`. O `powercfg` já funcionou: a marca tem de ser gravada.
-    base = installed_pc(tmp_path, monkeypatch)
-    system = FakeSystem(power_code=1)
-    forbid_real_system(monkeypatch, system)
-    marker = base / "runtime" / "power-settings"
-    migrate_layout()
-    assert not marker.exists()
-    system.calls.clear()
-    system.power_code = 0
-    watch_counter_removal(monkeypatch, held=True)
-
-    migrate_layout()
-
-    assert system.names().count("powercfg.exe") == 2
-    assert marker.read_text(encoding="ascii") == installation.POWER_SETTINGS_VERSION
 
 
 def test_a_launcher_swap_blocked_by_another_process_does_not_skip_the_power_retry(
