@@ -15,6 +15,8 @@ from uniover_agent.adapters.process import popen_hidden, run_hidden
 
 # Versão do lançador sem console que a tarefa usa; subir o número reaponta as tarefas já instaladas.
 LAUNCHER_TASK_VERSION = "wscript-3-startup-names"
+# Como a tarefa chama o `uniover.exe`: sem janela, ele sobe o lançador e fica de pé com ele.
+PROGRAM_ARGUMENTS = "--run"
 # Versão do ajuste de energia sem administrador; subir o número aplica de novo.
 POWER_SETTINGS_VERSION = "ac-never-sleep-1"
 # Quantas inicializações tentam o ajuste de energia se o `powercfg` falhar; depois o agente desiste.
@@ -248,6 +250,31 @@ def _wscript() -> str:
     return os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "wscript.exe")
 
 
+def program_path(anchor: Path) -> Path:
+    """O `uniover.exe` que o UniOver-Instalador.exe deixa ao lado do lançador; o `.cmd` não o cria.
+
+    Se ele existe e roda, a tarefa abre o programa; senão vale o Script Host.
+    """
+    return anchor / "uniover.exe"
+
+
+def _program_works(anchor: Path, root: Path) -> bool:
+    """O `uniover.exe` existe e roda neste PC? (Antivírus ou política podem barrá-lo.)"""
+    program = program_path(anchor)
+    if not program.is_file():
+        return False
+    probe = root / "runtime" / "program-probe.txt"
+    try:
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        done = run_hidden([str(program), "--check", str(probe)], check=False, timeout=20)
+        return done.returncode == 0
+    except OSError, subprocess.TimeoutExpired:
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            probe.unlink(missing_ok=True)
+
+
 def _write_launcher_vbs(root: Path, log_root: Path) -> bool:
     """Grava `launcher.vbs` por troca; o texto é sempre o mesmo, então repetir é inofensivo."""
     destination = root / "launcher.vbs"
@@ -278,7 +305,11 @@ TASK_TRIGGERS_AND_SETTINGS = (
 
 
 def launcher_task_script(
-    root: Path, name: str = TASK_NAME, previous_name: str | None = None
+    root: Path,
+    name: str = TASK_NAME,
+    previous_name: str | None = None,
+    *,
+    program: bool = False,
 ) -> str:
     """Script (PowerShell 5.1, sem administrador) que deixa a tarefa do agente robusta.
 
@@ -296,13 +327,14 @@ def launcher_task_script(
     if not _valid_windows_name(name) or not _valid_windows_name(previous_name):
         raise ValueError("nome invalido para a tarefa do Windows")
 
-    vbs = str(root / "launcher.vbs").replace("'", "''")
-    wscript = _wscript().replace("'", "''")
+    execute = str(program_path(root)) if program else _wscript()
+    arguments = PROGRAM_ARGUMENTS if program else f'//B //Nologo "{root / "launcher.vbs"}"'
+    execute, arguments = execute.replace("'", "''"), arguments.replace("'", "''")
     old_name = previous_name.replace("'", "''")
     lines = (
         "$ErrorActionPreference='Stop'",
-        f"$exe='{wscript}'",
-        f"$arg='//B //Nologo \"{vbs}\"'",
+        f"$exe='{execute}'",
+        f"$arg='{arguments}'",
         f"$name='{name}'",
         f"$oldName='{old_name}'",
         "try {",
@@ -414,7 +446,8 @@ def _register_launcher_task(
     root = root if root is not None else anchor
     if not os.path.exists(_wscript()) or not _write_launcher_vbs(anchor, root):
         return False
-    if not _windows_script_host_works(root):
+    program = _program_works(anchor, root)
+    if not program and not _windows_script_host_works(root):
         _note(root, "tarefa mantida: o Windows Script Host não executou o script de prova")
         return False
     try:
@@ -427,7 +460,7 @@ def _register_launcher_task(
                 "-WindowStyle",
                 "Hidden",
                 "-Command",
-                launcher_task_script(anchor, name, previous_name),
+                launcher_task_script(anchor, name, previous_name, program=program),
             ],
             check=False,
             capture_output=True,
@@ -624,7 +657,7 @@ def _write_readme(root: Path) -> None:
         "  web       a pagina de conexao\n"
         "  tv        a chave de acesso a sua TV\n"
         "  icons     as figuras dos apps da TV\n\n"
-        "Se algo nao funcionar, rode de novo o arquivo conectar-uniover.cmd.\n"
+        "Se algo nao funcionar, rode de novo o instalador do UniOver.\n"
         "Para remover, execute o instalador com -Uninstall e, se quiser, apague esta pasta.\n"
     )
     try:

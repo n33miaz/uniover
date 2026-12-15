@@ -659,6 +659,7 @@ def _run_cleanup(
                         "function Unregister-ScheduledTask {}",
                         "$launcher = Join-Path $base 'launcher.ps1'",
                         "$launcherVbs = Join-Path $base 'launcher.vbs'",
+                        "$program = Join-Path $base 'uniover.exe'",
                         "$fallback = Join-Path $base 'run-agent.fallback.ps1'",
                         "$Uninstall = $true",
                         "$block = $ast.Find({ param($node) "
