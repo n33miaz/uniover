@@ -13,64 +13,9 @@
 }
 
 /*
- * O brilho que dá uma volta na borda ao entrar no controle e ao trocar de TV: um degradê cônico claro que aparece, dá a
- * volta e, ainda deslizando cada vez mais devagar, esmaece até sumir (nunca apaga de uma vez). Fica por baixo do disco,
- * então só a borda brilha. Três animações: a entrada (`ring-sweep-in`), o giro, que dura a volta mais o esmaecer, e o
- * esmaecer (`ring-sweep-out`), que começa perto do fim da volta e é o último a terminar.
+ * O brilho que dá uma volta na borda ao entrar no controle e ao trocar de TV é o `ui-sweep` compartilhado (`styles.css`,
+ * "Border sweep"): fica por baixo do disco, então só a borda brilha.
  */
-.ring::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  opacity: 0;
-  /* A cauda é longa (`--ring-glow-tail`, 190 graus) e a ponta se abre em vez de cortar seca: a luz é maior e se desfaz aos poucos.
-     `--ring-glow-peak` (55 %) é quanto de branco o meio da luz leva; `--ring-glow-blur` (2 px), o quanto ela se espalha. */
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg calc(360deg - var(--ring-glow-tail, 190deg)),
-    color-mix(in srgb, #fff var(--ring-glow-peak, 55%), var(--a-accent)) 320deg,
-    #fff 346deg,
-    transparent 360deg
-  );
-  filter: blur(var(--ring-glow-blur, 2px));
-  pointer-events: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .ring.sweep::before {
-    animation:
-      ring-sweep-in 160ms ease-out both,
-      ring-sweep-turn calc(var(--ring-sweep-ms, 950ms) + var(--ring-fade-ms, 1100ms))
-        cubic-bezier(0.3, 0.1, 0.2, 1) both,
-      ring-sweep-out var(--ring-fade-ms, 1100ms) cubic-bezier(0.4, 0, 0.6, 1)
-        calc(var(--ring-sweep-ms, 950ms) * 0.8) forwards;
-  }
-}
-@keyframes ring-sweep-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes ring-sweep-turn {
-  from {
-    transform: rotate(-40deg);
-  }
-  /* Uma volta e a luz para (e some) no canto superior esquerdo: a ponta termina a uns 48 graus antes do topo. */
-  to {
-    transform: rotate(var(--ring-sweep-end, 320deg));
-  }
-}
-@keyframes ring-sweep-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
 
 .disk {
   position: absolute;
