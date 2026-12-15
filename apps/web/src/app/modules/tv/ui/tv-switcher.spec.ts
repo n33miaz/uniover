@@ -3,6 +3,7 @@ import { provideRouter } from '@angular/router';
 import { SessionState } from '../../../core/session/session-state';
 import { hiddenInfo } from '../data/tv-hidden';
 import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
+import { TvSelection } from '../data/tv-selection';
 import { linkLabel } from '../data/tv-status';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
@@ -554,6 +555,20 @@ describe('TvSwitcher', () => {
       typeInto(root.querySelector<HTMLInputElement>('#tv-switcher-name')!, 'Sala');
       expect(titles()[0]).toBe('Sala');
       expect(titles()[1]).toBe('Quarto');
+    });
+
+    it('renames the header too, so the row and the top of the remote agree', () => {
+      mount();
+      const named = { ...CASA, nickname: 'Sala', standardName: 'TV' };
+      store.tvs.set([named, AMIGO]);
+      TestBed.inject(TvSelection).setTvs([named, AMIGO]);
+      const prefs = TestBed.inject(TvPrefs);
+      fixture.detectChanges();
+      rows()[0].click();
+      fixture.detectChanges();
+      typeInto(root.querySelector<HTMLInputElement>('#tv-switcher-name')!, 'Quarto');
+      expect(titles()[0]).toBe('Quarto');
+      expect(prefs.title()).toBe('Quarto');
     });
 
     it('sends the typed nickname when the field or the sheet closes', () => {
