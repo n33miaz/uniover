@@ -41,18 +41,59 @@ suíte não roda.
 - `Modules__Identity__TotpKey`: chave aleatória de **32 bytes em base64**, guardada como segredo no ambiente da API.
   Sem ela, o cadastro do autenticador fica indisponível. Preserve a mesma chave entre deploys; perdê-la impede
   validar os autenticadores já cadastrados.
-- `Modules__Identity__RecoveryEmail__Enabled=true` ativa o envio de links de redefinição pelo Resend. Deixe
-  desligado até verificar o domínio do remetente e configurar os três valores abaixo. A página de recuperação
-  consulta a disponibilidade e não oferece envio enquanto o recurso estiver desligado.
-- `Modules__Identity__RecoveryEmail__ApiKey`: chave da API do Resend, como segredo.
-- `Modules__Identity__RecoveryEmail__From`: remetente pertencente ao domínio verificado, por exemplo
-  `UniOver <conta@dominio.example>`.
+- `Modules__Identity__RecoveryEmail__Enabled=true` ativa o envio de links de redefinição. Deixe desligado até
+  configurar e testar o provedor. A página de recuperação consulta a disponibilidade e não oferece envio enquanto
+  o recurso estiver desligado.
+- `Modules__Identity__RecoveryEmail__Provider`: `Gmail` para envio pela Gmail API por HTTPS, ou `Resend` (padrão).
+  O valor vem só da configuração. SMTP não funciona no Render Free.
+- Para `Gmail`: `Modules__Identity__RecoveryEmail__GmailClientId`, `Modules__Identity__RecoveryEmail__GmailClientSecret`
+  e `Modules__Identity__RecoveryEmail__GmailRefreshToken`, os dois últimos como segredos. O escopo é somente
+  `https://www.googleapis.com/auth/gmail.send`.
+- Para `Resend`: `Modules__Identity__RecoveryEmail__ApiKey` como segredo, e o domínio do remetente verificado.
+- `Modules__Identity__RecoveryEmail__From`: no Gmail, o endereço exato da conta que concedeu acesso, sem nome de
+  exibição; no Resend, um remetente do domínio verificado, por exemplo `UniOver <conta@dominio.example>`.
 - `Modules__Identity__RecoveryEmail__AppBaseUrl`: origem HTTPS pública do aplicativo, sem caminho, consulta ou
   fragmento; o link acrescenta `/redefinir-senha#token=...`.
 
 A resposta ao pedido de recuperação é sempre neutra, inclusive para endereço desconhecido. O link vence em
-20 minutos e só pode ser usado uma vez. O Resend precisa permanecer no plano gratuito para esta instalação;
-confira o limite do plano antes de habilitar o envio.
+20 minutos e só pode ser usado uma vez. Falhas do provedor aparecem no log só como código de status ou código
+OAuth; endereço, link e credenciais nunca são registrados.
+
+### Configurar o envio pelo Gmail
+
+1. No Google Cloud Console, crie um projeto (sem faturamento) e ative a **Gmail API**.
+2. Em **Google Auth Platform**, configure a tela de consentimento como tipo **Externo**, com o escopo
+   `gmail.send` apenas.
+3. Em **Clientes**, crie um cliente OAuth do tipo **Aplicativo da Web** e registre como URI de redirecionamento
+   `https://developers.google.com/oauthplayground`. Anote o ID e o segredo do cliente.
+4. Publique o aplicativo (**Em produção**) antes de gerar o token. Em **Teste**, o token de atualização expira em
+   7 dias. Em produção sem verificação, o Google mostra o aviso de aplicativo não verificado; com o próprio dono
+   como único usuário, basta aceitá-lo.
+5. No OAuth 2.0 Playground, em configurações, marque **Use your own OAuth credentials** com o ID e o segredo,
+   autorize `https://www.googleapis.com/auth/gmail.send` com a conta remetente e troque o código por tokens. Copie
+   o *refresh token*.
+6. No painel do host, grave os nomes acima (Provider=`Gmail`, os três `Gmail*`, `From`, `AppBaseUrl`) e só por
+   último `Enabled=true`. Reinicie o serviço e peça uma recuperação para uma conta de teste.
+
+Se o log registrar `invalid_grant`, a autorização foi revogada ou venceu: gere outro token de atualização (passo 5)
+e troque `GmailRefreshToken`.
+
+Limites, conforme a documentação oficial do Google:
+
+- Token em modo **Teste** com tipo de usuário externo: expira em 7 dias, salvo quando os escopos pedidos são só nome,
+  e-mail e perfil, o que não vale para `gmail.send`
+  (<https://developers.google.com/identity/protocols/oauth2#expiration>).
+- O mesmo trecho lista outras causas de invalidação: sem uso por seis meses, troca de senha da conta Google quando
+  o token tem escopo do Gmail, revogação pelo usuário e mais de 100 tokens por conta e cliente.
+- Cota da API: `messages.send` custa 100 unidades; o limite é de 6.000 unidades por minuto por usuário, cerca de
+  60 envios por minuto; acima disso a API responde `403` ou `429`
+  (<https://developers.google.com/workspace/gmail/api/reference/quota>).
+- Limite diário de envio de uma conta `@gmail.com`: a página de limites do Gmail cita 500 e-mails por dia e 500
+  destinatários por mensagem como gatilho do bloqueio
+  (<https://support.google.com/mail/answer/22839>); contas Workspace têm limite próprio. Cada recuperação usa um
+  destinatário.
+
+O `Resend` precisa permanecer no plano gratuito para esta instalação.
 
 ## Persistência por módulo
 

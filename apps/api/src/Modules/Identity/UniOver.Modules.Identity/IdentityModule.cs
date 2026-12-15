@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.BuildingBlocks.Web;
@@ -69,10 +70,15 @@ public static class IdentityModule
 
         services.AddOptions<PasswordRecoveryEmailOptions>()
             .Bind(configuration.GetSection(IdentityModuleOptions.SectionName + ":RecoveryEmail"))
-            .Validate(o => o.IsValid(), "RecoveryEmail exige chave, remetente e URL HTTPS quando habilitado.")
+            .Validate(o => o.IsValid(), "RecoveryEmail exige provedor, credenciais, remetente e URL HTTPS quando habilitado.")
             .ValidateOnStart();
-        services.AddHttpClient<IRecoveryEmailSender, ResendRecoveryEmailSender>(client =>
-            client.Timeout = TimeSpan.FromSeconds(8));
+        services.AddHttpClient<ResendRecoveryEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(8));
+        services.AddHttpClient<GmailRecoveryEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(12));
+        services.AddSingleton<GmailAccessTokenCache>();
+        services.AddTransient<IRecoveryEmailSender>(sp =>
+            sp.GetRequiredService<IOptions<PasswordRecoveryEmailOptions>>().Value.UsesGmail
+                ? sp.GetRequiredService<GmailRecoveryEmailSender>()
+                : sp.GetRequiredService<ResendRecoveryEmailSender>());
         services.AddSingleton<RecoveryEmailQueue>();
         services.AddSingleton<IHostedService, RecoveryEmailWorker>();
 
