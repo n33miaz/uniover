@@ -114,7 +114,7 @@ async function reloadWith(
 
 /**
  * As medidas dos nomes recarregam a tela uma vez por nome, e cada `settle` esperaria a volta do brilho do anel
- * (`ring-sweep-*`, quase 2 s), que não muda o layout do cabeçalho: sem movimento a volta não toca.
+ * (`ring-sweep-*`, 2,5 s), que não muda o layout do cabeçalho: sem movimento a volta não toca.
  */
 async function stillForTitleMeasures(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });

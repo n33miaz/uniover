@@ -891,11 +891,14 @@ html:has(> body > #boot-skeleton) {
  */
 
 /*
- * Border sweep (shared by the TV ring and the PC screen loading): a light that sweeps once around the border of the
- * element with `ui-sweep` and, still sliding slower and slower, fades out (never switches off at once). The element is
- * positioned; its `::before` carries the light. `.sweep` plays one lap; the page takes it off and on again to repeat.
- * Knobs: `--ring-sweep-ms` (950 ms lap), `--ring-fade-ms` (1100 ms fade), `--ring-sweep-end` (320 deg), `--ring-glow-tail`
- * (190 deg), `--ring-glow-peak` (55 %), `--ring-glow-blur` (2 px), `--sweep-inset` (0) and `--sweep-radius` (50 %).
+ * Border sweep (shared by the TV ring and the PC screen loading): a light that is born at the centre of the top, goes
+ * once around the border of the element with `ui-sweep` and dies back at the centre of the top. It fades in and out over
+ * the same time and curve, inside the lap. The element is positioned; its `::before` carries the light. `.sweep` plays
+ * one lap; the page takes it off and on again to repeat. These defaults are the only copy of the look.
+ * Knobs: `--ring-sweep-ms` (2500 ms, the whole lap), `--ring-in-ms` and `--ring-fade-ms` (1000 ms each, the fade in at
+ * its start and the fade out at its end), `--ring-sweep-start` (14 deg) and `--ring-sweep-end` (374 deg): the brightest
+ * point sits at 346 deg of the gradient, so both put it at 12 o'clock. `--ring-glow-tail` (230 deg), `--ring-glow-peak`
+ * (35 %), `--ring-glow-blur` (3 px), `--sweep-inset` (0) and `--sweep-radius` (50 %).
  * Reduced motion: no lap; with `.sweep-still` the light stands where a lap would end.
  */
 .ui-sweep::before {
@@ -906,28 +909,27 @@ html:has(> body > #boot-skeleton) {
   opacity: 0;
   background: conic-gradient(
     from 0deg,
-    transparent 0deg calc(360deg - var(--ring-glow-tail, 190deg)),
-    color-mix(in srgb, #fff var(--ring-glow-peak, 55%), var(--a-accent)) 320deg,
+    transparent 0deg calc(360deg - var(--ring-glow-tail, 230deg)),
+    color-mix(in srgb, #fff var(--ring-glow-peak, 35%), var(--a-accent)) 320deg,
     #fff 346deg,
     transparent 360deg
   );
-  filter: blur(var(--ring-glow-blur, 2px));
+  filter: blur(var(--ring-glow-blur, 3px));
   pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   .ui-sweep.sweep::before {
     animation:
-      ring-sweep-in 160ms ease-out both,
-      ring-sweep-turn calc(var(--ring-sweep-ms, 950ms) + var(--ring-fade-ms, 1100ms))
-        cubic-bezier(0.3, 0.1, 0.2, 1) both,
-      ring-sweep-out var(--ring-fade-ms, 1100ms) cubic-bezier(0.4, 0, 0.6, 1)
-        calc(var(--ring-sweep-ms, 950ms) * 0.8) forwards;
+      ring-sweep-in var(--ring-in-ms, 1000ms) cubic-bezier(0.4, 0, 0.6, 1) both,
+      ring-sweep-turn var(--ring-sweep-ms, 2500ms) cubic-bezier(0.45, 0, 0.55, 1) both,
+      ring-sweep-out var(--ring-fade-ms, 1000ms) cubic-bezier(0.4, 0, 0.6, 1)
+        calc(var(--ring-sweep-ms, 2500ms) - var(--ring-fade-ms, 1000ms)) forwards;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .ui-sweep.sweep-still::before {
     opacity: 0.8;
-    transform: rotate(var(--ring-sweep-end, 320deg));
+    transform: rotate(var(--ring-sweep-end, 374deg));
   }
 }
 @keyframes ring-sweep-in {
@@ -940,11 +942,10 @@ html:has(> body > #boot-skeleton) {
 }
 @keyframes ring-sweep-turn {
   from {
-    transform: rotate(-40deg);
+    transform: rotate(var(--ring-sweep-start, 14deg));
   }
-  /* One lap, and the light stops (and fades) at the top left: its tip ends about 48 degrees before the top. */
   to {
-    transform: rotate(var(--ring-sweep-end, 320deg));
+    transform: rotate(var(--ring-sweep-end, 374deg));
   }
 }
 @keyframes ring-sweep-out {
