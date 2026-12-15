@@ -91,7 +91,8 @@ Render, medida consultando o `/health/version` a cada 5 s, levou 63 s e 128 s em
   [wait-for-ci.sh](../.github/scripts/wait-for-ci.sh) aceita essa prova, enquanto a execução de push não terminou,
   quando: a árvore do commit de produção é a mesma (mesmo hash, logo bytes idênticos, inclusive o `ci.yml` que rodou),
   o artefato não expirou, a execução é do `ci.yml` deste repositório com a cabeça no mesmo repositório (fork não
-  vale) e a última tentativa do `ci-ok` dela está verde. Uma execução de push do mesmo commit que terminou vermelha
+  vale), o `ci.yml` no commit de cabeça dela é o mesmo blob do `ci.yml` do commit de produção e a última tentativa do
+  `ci-ok` dela está verde. Uma execução de push do mesmo commit que terminou vermelha
   sempre vence. Sem prova, vale a espera de antes.
 - **O `deploy` consulta o `/health/version` a cada 5 s desde o hook**, sem a pausa fixa: só o commit deste push
   confirma a troca, então a versão anterior nunca passa por nova. A espera do CI consulta a cada 10 s.
@@ -109,10 +110,11 @@ as duas bases só diferem se a `develop` andou e voltou ao mesmo conteúdo, e os
 conteúdo daqueles caminhos é o mesmo da base. A exceção são os pulos que dependem do evento ou do nome da branch de
 origem: o PR de versão do release-please pula o `e2e-smoke`, que a execução de push roda, então esse PR não publica a
 prova e o push espera o próprio CI. A prova vem só de execuções deste repositório: num fork, quem abre o PR
-controla o que a execução sobe. Quem tem escrita no repositório pode forjar o artefato com um `ci.yml` alterado, mas
-essa pessoa já pode alterar o próprio `deploy.yml`, que roda a partir da árvore publicada: a trava protege de
-acidente (CI vermelho, re-run vermelho), não de quem tem escrita. A execução de push continua rodando e o resultado
-dela fica no commit.
+controla o que a execução sobe. O mesmo vale para um PR do próprio repositório: a execução de pull request roda o
+`ci.yml` do PR, que escolhe o nome do artefato. Por isso a prova só vale quando o `ci.yml` no commit de cabeça da
+execução é o mesmo blob do `ci.yml` do commit de produção: quem só pode abrir branches não forja a prova de uma árvore
+com outro `ci.yml`, e um `ci.yml` forjado que entre na árvore publicada já comprometeria a execução de push também. A
+execução de push continua rodando e o resultado dela fica no commit.
 
 ### Tempo esperado do merge até o ar
 
@@ -133,10 +135,15 @@ Com os tempos medidos acima (CI de push de 5,1 min, bundles de 1,8 a 2,9 min, tr
   duração do CI de push (5 a 10 min, conforme as partes de integração da API).
 - Uma mudança de modelo sem migration fora de `Persistence/` não gera bundles; quem a barra são os testes
   `HasPendingModelChanges` do CI, não o deploy.
+- O pulo dos bundles supõe que o banco tem tudo do último commit migrado. Depois de o banco voltar no tempo
+  (restauração para um ponto anterior no Neon, reset de branch, rollback manual com um `efbundle`), o próximo deploy
+  precisa ser uma execução manual do Deploy (`workflow_dispatch`), que sempre gera e aplica todas as migrations
+  (`ALWAYS_BUILD_EVENTS` do script), ou rodar com `DEPLOY_SKIP_UNCHANGED_MIGRATIONS=off`.
 - Com o reaproveitamento, o deploy pode terminar antes da execução de push; se ela ficar vermelha depois, o commit
   no ar já passou no CI do PR, e o vermelho aparece no commit e trava a reexecução do mesmo deploy.
-- A espera mais curta consulta mais a API: 1 a 2 chamadas a cada 10 s e até 13 nas três primeiras consultas, que
-  procuram a prova da árvore (a lista de artefatos e até cinco execuções, com duas chamadas cada), dentro do limite de
+- A espera mais curta consulta mais a API: 1 a 2 chamadas a cada 10 s e até 19 nas três primeiras consultas, que
+  procuram a prova da árvore (o `ci.yml` do commit, a lista de artefatos e até cinco execuções, com três chamadas
+  cada), dentro do limite de
   1.000 por hora do token do workflow em esperas de até cerca de 50 min.
 
 ### Alternativas consideradas
