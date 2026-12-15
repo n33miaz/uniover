@@ -157,6 +157,17 @@ describe('PairSheet', () => {
     expect(api.approve).toHaveBeenCalledWith('BCDF2345', null, null, []);
   });
 
+  it('hands over the approved computer, so the page waits for that one', async () => {
+    const pc = { id: 'pc-9', name: 'PC de casa' };
+    api.approve.mockResolvedValue(pc);
+    const { button, type, outcomes } = await render();
+    await type('BCDF2345');
+    button('Aprovar').click();
+    await vi.waitFor(() =>
+      expect(outcomes).toEqual([{ kind: 'approved', name: 'PC de casa', pc }]),
+    );
+  });
+
   it('blocks an invalid name', async () => {
     const { el, name, button, type } = await render();
     await type('BCDF2345');
