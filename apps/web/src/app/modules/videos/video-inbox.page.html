@@ -69,9 +69,11 @@
           (input)="setFilter('search', search.value)"
         />
         @for (menu of filterMenus; track menu.key) {
+          <!-- Filtro da lista: não é trabalho que uma recarga perderia (data-live-work="off"). -->
           <select
             #filter
             class="add-input"
+            [attr.data-live-work]="'off'"
             [attr.aria-label]="menu.label"
             (change)="setFilter(menu.key, $any(filter.value))"
           >

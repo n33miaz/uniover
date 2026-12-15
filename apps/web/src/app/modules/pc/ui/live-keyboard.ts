@@ -82,10 +82,13 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
   selector: 'app-pc-live-keyboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <!-- O texto vai ao PC enquanto é digitado: o que sobra no campo não é trabalho que uma recarga perderia
+      (data-live-work="off"), e o campo fica sempre na tela. -->
     <textarea
       #field
       rows="1"
       class="field"
+      [attr.data-live-work]="'off'"
       autocomplete="off"
       [attr.autocapitalize]="'off'"
       [attr.autocorrect]="'off'"
