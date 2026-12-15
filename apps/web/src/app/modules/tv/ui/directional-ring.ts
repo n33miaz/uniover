@@ -24,6 +24,8 @@ import { TvIcon } from './tv-icon';
     '[style.--ring-fade-ms]': 'sweepFadeMs() + "ms"',
     '[style.--ring-sweep-end]': 'sweepEndDeg() + "deg"',
     '[style.--ring-glow-tail]': 'glowTailDeg() + "deg"',
+    '[style.--arrow-show-ms]': 'arrowShowMs() + "ms"',
+    '[style.--arrow-grow-ms]': 'arrowGrowMs() + "ms"',
   },
 })
 export class DirectionalRing {
@@ -41,6 +43,14 @@ export class DirectionalRing {
   readonly glowTailDeg = input(190, {
     transform: (deg: number) => Math.min(360, Math.max(GLOW_TAIL_MIN_DEG, deg)),
   });
+  /** Tempo para a cor da seta aparecer ao toque. */
+  readonly arrowShowMs = input(60);
+  /** Tempo para a cor da seta crescer até o setor inteiro. */
+  readonly arrowGrowMs = input(120);
+  /** Quanto a cor da seta fica depois de soltar. */
+  readonly arrowHoldMs = input(60);
+  /** Duração do esmaecer da cor da seta. */
+  readonly arrowFadeMs = input(180);
   protected readonly sweeping = signal(false);
 
   constructor() {

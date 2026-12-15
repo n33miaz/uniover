@@ -158,8 +158,8 @@
 }
 
 /*
- * Toque numa seta: a cor cresce do centro do ícone da seta (não do triângulo inteiro de uma vez), fica alguns instantes
- * (`lit`) e esmaece devagar (`--press-fade-ms`). Fica por baixo do ícone, recortada pelo setor.
+ * Toque numa seta: a cor cresce do centro do ícone da seta (não do triângulo inteiro de uma vez), fica um instante
+ * (`lit`) e esmaece rápido (`--press-fade-ms`, vinda do componente). Fica por baixo do ícone, recortada pelo setor.
  */
 .seg::before {
   content: '';
@@ -188,14 +188,14 @@
   .seg::before {
     transform: scale(0.12);
     transition:
-      opacity var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1),
-      transform 0s linear var(--press-fade-ms, 900ms);
+      opacity var(--press-fade-ms, 180ms) cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0s linear var(--press-fade-ms, 180ms);
   }
   .seg:is(.pressed, .lit)::before {
     transform: none;
     transition:
-      opacity 140ms ease-out,
-      transform 320ms var(--ease-out);
+      opacity var(--arrow-show-ms, 60ms) ease-out,
+      transform var(--arrow-grow-ms, 120ms) var(--ease-out);
   }
   /* Ao passar o mouse a seta chega um pouco para o lado dela e o círculo do ícone se acende, devagar e sem rebote. */
   .glyph {
@@ -276,7 +276,7 @@
   .ok {
     transition:
       transform 180ms var(--ease-out),
-      filter var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1);
+      filter var(--press-fade-ms, 180ms) cubic-bezier(0.4, 0, 0.2, 1);
   }
   .ok.pressed {
     transform: scale(0.95);

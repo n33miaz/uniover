@@ -1,5 +1,6 @@
 import {
   DestroyRef,
+  computed,
   Directive,
   ElementRef,
   InjectionToken,
@@ -71,7 +72,7 @@ export const TV_PRESS_STILL = new InjectionToken<ReadonlySet<PressFxKind>>('TV_P
     '[attr.data-fx]': 'appPressFx() || "pop"',
     '[class.fx]': 'playing()',
     '[class.lit]': 'lit()',
-    '[style.--press-fade-ms]': 'light.fadeMs + "ms"',
+    '[style.--press-fade-ms]': 'fadeMs() + "ms"',
     '(pointerdown)': 'onPointerDown($event)',
     '(pointerup)': 'dim()',
     '(pointercancel)': 'dim()',
@@ -83,7 +84,13 @@ export const TV_PRESS_STILL = new InjectionToken<ReadonlySet<PressFxKind>>('TV_P
 })
 export class PressFx {
   readonly appPressFx = input<PressFxKind | ''>('');
+  /** Troca o `holdMs` padrão só nesta tecla (o anel das setas usa um toque mais curto). */
+  readonly pressHoldMs = input<number | null>(null);
+  /** Troca o `fadeMs` padrão só nesta tecla. */
+  readonly pressFadeMs = input<number | null>(null);
   protected readonly light = inject(TV_PRESS_LIGHT);
+  protected readonly holdMs = computed(() => this.pressHoldMs() ?? this.light.holdMs);
+  protected readonly fadeMs = computed(() => this.pressFadeMs() ?? this.light.fadeMs);
   private readonly still = inject(TV_PRESS_STILL);
   protected readonly playing = signal(false);
   protected readonly lit = signal(false);
@@ -124,7 +131,7 @@ export class PressFx {
   /** O toque acabou (clique, ou o dedo saiu para virar a página): a cor fica `holdMs` e então esmaece. */
   protected dim(): void {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.lit.set(false), this.light.holdMs);
+    this.timer = setTimeout(() => this.lit.set(false), this.holdMs());
   }
 
   protected play(): void {
