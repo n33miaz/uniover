@@ -76,6 +76,11 @@ namespace UniOver.Installer
         // uniover.exe.old (removed by the next install or by the uninstaller) and keeps running until the agent restarts.
         public static void PlaceExecutable(string source, string target)
         {
+            PlaceExecutable(source, target, File.Move);
+        }
+
+        public static void PlaceExecutable(string source, string target, Action<string, string> move)
+        {
             if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) return;
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             var fresh = target + ".new";
@@ -90,8 +95,14 @@ namespace UniOver.Installer
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             if (File.Exists(old)) File.Delete(old);
-            File.Move(target, old);
-            File.Move(fresh, target);
+            move(target, old);
+            try { move(fresh, target); }
+            catch
+            {
+                // Without this the task would point at a program that is no longer there.
+                if (!File.Exists(target)) move(old, target);
+                throw;
+            }
         }
 
         // What the scheduled task runs: the stable launcher, hidden, as a child of this process, so the agent shows up

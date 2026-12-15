@@ -741,6 +741,47 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
     }
 }
 
+function Test-AgentProgram {
+    # O uniover.exe existe e roda neste PC? Politica ou antivirus podem barra-lo com o arquivo no lugar. A mesma prova de
+    # _program_works (installation.py): --check, sem janela e com prazo.
+    if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { return $false }
+    $probe = Join-Path $anchor 'program-probe.txt'
+    $process = $null
+    try {
+        $start = [System.Diagnostics.ProcessStartInfo]::new($program, '--check "' + $probe + '"')
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $process = [System.Diagnostics.Process]::Start($start)
+        if (-not $process.WaitForExit(20000)) {
+            $process.Kill()
+            return $false
+        }
+        return $process.ExitCode -eq 0
+    }
+    catch { return $false }
+    finally {
+        if ($process) { $process.Dispose() }
+        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Assert-AgentStarted {
+    # Start-ScheduledTask so faz o pedido: se o Windows conseguiu abrir o programa da tarefa aparece no estado dela.
+    # Terminar com 0 tambem vale (o lancador sai quando outra instancia ja esta de pe).
+    for ($try = 0; $try -lt 30; $try++) {
+        $state = [string](Get-ScheduledTask -TaskName $taskName -ErrorAction Stop).State
+        if ($state -eq 'Running') { return }
+        $result = [long](Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop).LastTaskResult
+        if ($state -eq 'Ready') {
+            if ($result -eq 0) { return }
+            # 267009 rodando, 267011 ainda nao rodou, 267045 na fila: segue esperando. O resto e falha.
+            if (@(267009, 267011, 267045) -notcontains $result) { break }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    throw 'O UniOver foi instalado, mas o Windows nao conseguiu inicia-lo. Reinicie o computador e abra o instalador de novo.'
+}
+
 function Register-AgentTask {
     # A tarefa abre o launcher.vbs pelo WScript, que nao tem console: o PowerShell nasce oculto e nada pisca no logon
     # (o PowerShell direto na tarefa pisca um console). So se o Windows nao tiver o Script Host
@@ -748,7 +789,7 @@ function Register-AgentTask {
     # precisa ficar de pe o tempo todo.
     # Instalado pelo UniOver-Instalador.exe, ela abre o uniover.exe, tambem sem console, que sobe o mesmo lancador.
     $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
-    if (Test-Path -LiteralPath $program -PathType Leaf) {
+    if (Test-AgentProgram) {
         $action = New-ScheduledTaskAction -Execute $program -Argument '--run'
     }
     elseif ((Test-Path -LiteralPath $wscript) -and (Test-Path -LiteralPath $launcherVbs)) {
@@ -1211,6 +1252,7 @@ function Invoke-AutomaticInstall {
     Register-AgentTask
     Cleanup-OldStartupShortcuts
     Start-ScheduledTask -TaskName $taskName
+    Assert-AgentStarted
 
     # Chegou aqui: versao nova instalada, ambiente preparado, pareamento feito. O ambiente guardado pode sair.
     Remove-EnvironmentBackup
@@ -1320,6 +1362,7 @@ if ($answer -match '^[sS]') {
     Register-AgentTask
     Cleanup-OldStartupShortcuts
     Start-ScheduledTask -TaskName $taskName
+    Assert-AgentStarted
     Remove-EnvironmentBackup
     Write-InstallDiagnosis $uv
     Write-Host 'Pronto: o UniOver ja esta funcionando e vai iniciar sozinho.'

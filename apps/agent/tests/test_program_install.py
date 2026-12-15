@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from uniover_agent.adapters import installation
+from uniover_agent.adapters import installation, self_care_checks
 from uniover_agent.adapters.self_care_checks import TaskState, query_task, startup_task_check
 
 from .scheduler_tasks import SchedulerTasks
@@ -88,16 +88,31 @@ def test_no_browser_keeps_the_page_closed(tmp_path: Path, no_browser: str, opene
 # ---- the startup task ----------------------------------------------------------------------------
 
 
+def working_program(folder: Path) -> None:
+    """A real `uniover.exe` that answers `--check` with success, from the compiler of Windows."""
+    compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    source = folder / "program.cs"
+    source.write_text("class P { static int Main() { return 0; } }", encoding="ascii")
+    subprocess.run(  # noqa: S603 - compiler that ships with Windows, on the test's own source
+        [str(compiler), "/nologo", f"/out:{folder / 'uniover.exe'}", str(source)],
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+
+
 def register_from_script(tmp_path: Path, name: str, anchor: Path) -> TaskState:
     """`Register-AgentTask` of the script, against the fake scheduler."""
-    quoted = str(anchor).replace("'", "''")
     body = (
-        f"$taskName = '{name}'; $previousTaskName = $taskName; $anchor = '{quoted}'\n"
+        f"$taskName = '{name}'; $previousTaskName = $taskName; $anchor = $env:UNIOVER_TEST_ANCHOR\n"
         "$program = Join-Path $anchor 'uniover.exe'\n"
         "$launcher = Join-Path $anchor 'launcher.ps1'; $launcherVbs = Join-Path $anchor 'launcher.vbs'\n"
         "Register-AgentTask"
     )
-    done = run(tmp_path, body, b"", "Register-AgentTask")
+    with pytest.MonkeyPatch.context() as patch:
+        # Through the environment: the rehearsal script is ASCII and the folder may have accents.
+        patch.setenv("UNIOVER_TEST_ANCHOR", str(anchor))
+        done = run(tmp_path, body, b"", "Register-AgentTask", "Test-AgentProgram")
     assert done.returncode == 0, done.stderr
     state = query_task(name)
     assert state is not None
@@ -116,21 +131,63 @@ def anchor(tmp_path: Path) -> Path:
 def test_the_script_and_the_agent_agree_on_a_task_that_opens_the_program(
     tmp_path: Path, anchor: Path, scheduler_tasks: SchedulerTasks
 ) -> None:
-    # The rehearsal script is written in ASCII, so this folder has no accent.
-    folder = anchor.rename(tmp_path / "UniOver-local")
-    (folder / "uniover.exe").write_bytes(b"MZ")
+    working_program(anchor)
     name = scheduler_tasks.name()
-    state = register_from_script(tmp_path, name, folder)
-    assert (state.execute, state.arguments) == (str(folder / "uniover.exe"), "--run")
-    result = asyncio.run(startup_task_check(tmp_path / "dados", folder, name=name).run())
+    state = register_from_script(tmp_path, name, anchor)
+    assert (state.execute, state.arguments) == (str(anchor / "uniover.exe"), "--run")
+    result = asyncio.run(startup_task_check(tmp_path / "dados", anchor, name=name).run())
     assert result.ok, result.detail
+    assert not list(anchor.glob("*probe*"))
+
+
+def test_the_script_keeps_the_script_host_when_the_program_does_not_run(
+    tmp_path: Path, anchor: Path, scheduler_tasks: SchedulerTasks
+) -> None:
+    (anchor / "uniover.exe").write_bytes(b"not a program")
+    state = register_from_script(tmp_path, scheduler_tasks.name(), anchor)
+    assert state.execute.lower().endswith("wscript.exe")
+    assert state.arguments == f'//B //Nologo "{anchor / "launcher.vbs"}"'
+
+
+@pytest.mark.parametrize(
+    ("states", "result", "starts"),
+    [
+        (["Running"], 267009, True),
+        (["Ready", "Queued", "Running"], 267011, True),
+        (["Ready"], 0, True),
+        (["Ready"], 2147942593, False),
+        (["Ready"], 267011, False),
+    ],
+)
+def test_ready_is_only_said_when_the_task_really_started(
+    tmp_path: Path, states: list[str], result: int, starts: bool
+) -> None:
+    listed = ", ".join(f"'{state}'" for state in states)
+    body = f"""
+$script:states = @({listed}); $script:reads = 0
+function Get-ScheduledTask {{ param($TaskName, $ErrorAction)
+    $i = [Math]::Min($script:reads, $script:states.Count - 1); $script:reads++
+    [pscustomobject]@{{ State = $script:states[$i] }} }}
+function Get-ScheduledTaskInfo {{ param($TaskName, $ErrorAction) [pscustomobject]@{{ LastTaskResult = [uint32]{result} }} }}
+function Start-Sleep {{ }}
+Assert-AgentStarted
+"""
+    done = run(tmp_path, body, b"", "Assert-AgentStarted")
+    assert (done.returncode == 0) is starts, done.stderr
+
+
+def test_both_install_modes_check_the_start_before_saying_ready() -> None:
+    script = INSTALLER.read_text(encoding="utf-8")
+    call = "Start-ScheduledTask -TaskName $taskName\n"
+    checked = re.findall(re.escape(call) + r" +Assert-AgentStarted\n", script)
+    assert len(checked) == script.count("    Register-AgentTask\n") == 2
 
 
 def test_an_install_without_the_program_keeps_the_script_host_task(
     tmp_path: Path, scheduler_tasks: SchedulerTasks
 ) -> None:
-    folder = tmp_path / "UniOver-local"
-    folder.mkdir()
+    folder = tmp_path / "Jo\u00e3o" / "UniOver-local"
+    folder.mkdir(parents=True)
     (folder / "launcher.vbs").write_text("' v\n", encoding="ascii")
     state = register_from_script(tmp_path, scheduler_tasks.name(), folder)
     assert state.execute.lower().endswith("wscript.exe")
@@ -165,8 +222,15 @@ def test_a_file_that_is_not_a_program_is_not_trusted(tmp_path: Path, anchor: Pat
 
 
 async def test_the_task_of_a_program_that_is_gone_or_elsewhere_is_repaired(
-    tmp_path: Path, anchor: Path
+    tmp_path: Path, anchor: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(
+        self_care_checks,
+        "_program_works",
+        lambda folder, _root: (folder / "uniover.exe").is_file(),
+        raising=False,
+    )
+
     async def detail(execute: str, arguments: str = "--run") -> tuple[bool, str]:
         state = TaskState(True, True, execute, arguments, 2)
         check = startup_task_check(tmp_path, anchor, name="teste", query=lambda _name: state)
@@ -180,6 +244,60 @@ async def test_the_task_of_a_program_that_is_gone_or_elsewhere_is_repaired(
     assert (await detail(str(program).upper()))[0]
     assert not (await detail(str(program), ""))[0]
     assert not (await detail(str(tmp_path / "uniover.exe")))[0]
+
+
+async def test_the_task_of_a_program_that_does_not_run_is_not_healthy(
+    tmp_path: Path, anchor: Path
+) -> None:
+    program = anchor / "uniover.exe"
+    program.write_bytes(b"not a program")
+    state = TaskState(True, True, str(program), "--run", 2)
+    check = startup_task_check(tmp_path, anchor, name="teste", query=lambda _name: state)
+    result = await check.run()
+    assert not result.ok and result.fixable
+
+
+async def test_the_program_is_probed_again_only_after_a_change_a_repair_or_a_while(
+    tmp_path: Path, anchor: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probes: list[Path] = []
+    now = [1000.0]
+
+    def probe(folder: Path, _root: Path) -> bool:
+        probes.append(folder)
+        return True
+
+    monkeypatch.setattr(self_care_checks, "_program_works", probe, raising=False)
+    monkeypatch.setattr(self_care_checks, "_powershell_run", lambda *_args: None)
+    program = anchor / "uniover.exe"
+    program.write_bytes(b"MZ")
+    os.utime(program, ns=(10**18, 10**18))
+    state = TaskState(True, True, str(program), "--run", 2)
+    check = startup_task_check(
+        tmp_path,
+        anchor,
+        name="teste",
+        query=lambda _name: state,
+        register=lambda *_args: True,
+        clock=lambda: now[0],
+    )
+
+    async def probed() -> int:
+        assert (await check.run()).ok
+        return len(probes)
+
+    assert await probed() == 1
+    assert await probed() == 1
+    os.utime(program, ns=(2 * 10**18, 2 * 10**18))
+    assert await probed() == 2
+    program.write_bytes(b"MZ, longer")
+    os.utime(program, ns=(2 * 10**18, 2 * 10**18))
+    assert await probed() == 3
+    assert check.repair is not None
+    await check.repair()
+    assert await probed() == 4
+    now[0] += self_care_checks.PROGRAM_PROBE_SECONDS
+    assert await probed() == 5
 
 
 # ---- uninstall -----------------------------------------------------------------------------------

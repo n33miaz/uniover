@@ -32,6 +32,7 @@ namespace UniOver.Installer.Tests
                 { "an existing installation is detected in the anchor or the pointer", Installed },
                 { "the program is placed next to the launcher", PlaceNew },
                 { "a running program is moved aside and replaced", PlaceOverRunning },
+                { "a failed replacement puts the old program back", PlaceRestoresOldProgram },
                 { "run mode starts the launcher hidden and returns its exit code", RunAgent },
                 { "run mode without a launcher fails", RunAgentMissingLauncher },
             };
@@ -187,6 +188,30 @@ namespace UniOver.Installer.Tests
             }
             Equal("new", File.ReadAllText(target), "replaced");
             Equal("old", File.ReadAllText(target + ".old"), "moved aside");
+        }
+
+        static void PlaceRestoresOldProgram()
+        {
+            var source = Path.Combine(Folder("place-src3"), "UniOver-Instalador.exe");
+            File.WriteAllText(source, "new");
+            var target = Path.Combine(Folder("place-blocked"), "uniover.exe");
+            File.WriteAllText(target, "old");
+            bool failed = false;
+            using (new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            {
+                try
+                {
+                    Setup.PlaceExecutable(source, target, delegate(string from, string to)
+                    {
+                        if (from == target + ".new") throw new IOException("blocked");
+                        File.Move(from, to);
+                    });
+                }
+                catch (IOException error) { failed = error.Message == "blocked"; }
+            }
+            True(failed, "the failure of the second move must reach the caller");
+            True(File.Exists(target), "no program was left in place");
+            Equal("old", File.ReadAllText(target), "restored");
         }
 
         static void RunAgent()
