@@ -100,7 +100,7 @@ Degradês (`:root` do `styles.css`). Todos saem do acento e das superfícies, en
 | `--a-hero` | linear `150deg`: acento 22% sobre a superfície em 0%, 9% em 52%, 3% em 100% | Fundo da faixa `.ui-hero` (saudação da Início e o esqueleto dela) |
 | `--a-hero-light` | radial `60% 110% at 86% 0%`: acento 16% até transparente | Luz no canto da cena, `::before` da faixa |
 | `--a-edge` | linear `150deg`: acento 48% sobre `--a-line`, 8% em 60%, 26% no fim | Borda de 1px em degradê. Um nível só: a faixa. Cartões e folhas ficam com fio liso |
-| `--a-grain` e `--grain-alpha` | ruído `feTurbulence` em SVG `data:` de 160px; opacidade `0.07` no claro, `0.1` no escuro | `::after` da faixa, parado, `pointer-events: none`. Só em degradê grande, contra listras |
+| `--a-grain` e `--grain-alpha` | ruído `feTurbulence` em SVG `data:` de 160px; opacidade `0.3` em `mix-blend-mode: overlay` (textura sem acinzentar o verde) | `::after` da faixa, parado, `pointer-events: none`. Só em degradê grande, contra listras |
 | `--a-tile` | linear `145deg`: acento 24% sobre a superfície até `--a-accent-soft` | `.ui-tile.lg` |
 | `--a-well` | radial: `--a-surface-2` em 25% até transparente em 72% | Poço claro atrás de uma figura (mapa do corpo) |
 
