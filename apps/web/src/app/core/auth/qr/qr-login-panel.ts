@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import {
   Component,
   DestroyRef,
+  ElementRef,
   InjectionToken,
   computed,
   effect,
@@ -98,6 +99,7 @@ export class QrLoginPanel {
   private readonly api = inject(AuthApi);
   private readonly auth = inject(AuthService);
   private readonly doc = inject(DOCUMENT);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly config = inject(QR_PANEL_CONFIG);
 
   /** A sessão foi aberta (para a tela decidir o destino: a de entrada segue para o `next`). */
@@ -230,6 +232,9 @@ export class QrLoginPanel {
   /** "Não Sou Eu": nada é aberto e outro QR vem na hora (a aprovação esquecida vence sozinha no servidor). */
   protected decline(): void {
     if (this.phase() !== 'confirm') return;
+    // Os botões somem com a troca de tela: quem usa o teclado fica no bloco, no palco, em vez de cair no corpo da página.
+    const root = this.host.nativeElement;
+    if (root.contains(this.doc.activeElement)) root.querySelector<HTMLElement>('.stage')?.focus();
     this.qr.set(null);
     void this.renew();
   }

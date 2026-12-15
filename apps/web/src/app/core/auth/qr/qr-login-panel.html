@@ -1,6 +1,6 @@
 @if (visible()) {
   <div class="qr">
-    <div class="stage">
+    <div class="stage" tabindex="-1">
       @switch (phase()) {
         @case ('waiting') {
           <p class="caption" i18n="@@auth.qr.caption">Entre com o QR</p>

@@ -52,8 +52,7 @@ test.describe('tela de entrada: aparência', () => {
     // Com texto, continua em cima depois de perder o foco.
     await field.fill('ana@example.com');
     await password(page).focus();
-    await page.waitForTimeout(300);
-    expect(Math.abs((await middle(label)) - box.y)).toBeLessThan(3);
+    await expect.poll(async () => Math.abs((await middle(label)) - box.y)).toBeLessThan(3);
     // O da senha, vazio, também subiu (foco), e o do e-mail não voltou para dentro.
     const passwordBox = (await password(page).boundingBox())!;
     await expect
@@ -76,7 +75,7 @@ test.describe('tela de entrada: aparência', () => {
     expect(border.width).toBe('2px');
   });
 
-  test('o rótulo anda em 200 ms com a curva de saída, para no movimento reduzido e sobe no autopreenchimento', async ({
+  test('o rótulo anda em 200 ms com a curva de saída, para no movimento reduzido e tem a regra de autopreenchimento que sobe o rótulo', async ({
     page,
   }) => {
     await openLogin(page);
@@ -93,7 +92,7 @@ test.describe('tela de entrada: aparência', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect.poll(async () => (await motion()).duration.split(', ')[0]).toBe('0s');
 
-    // O navegador preenche o campo sem evento de digitação: a regra de autopreenchimento também sobe o rótulo.
+    // O navegador não deixa simular o autopreenchimento: confere que a folha de estilos tem a regra que sobe o rótulo.
     const autofillLifts = await page.evaluate(() =>
       [...document.styleSheets].some((sheet) =>
         [...sheet.cssRules].some(
@@ -106,6 +105,24 @@ test.describe('tela de entrada: aparência', () => {
       ),
     );
     expect(autofillLifts).toBe(true);
+  });
+
+  test('em janela de paisagem curta o botão de tema não cobre o cartão', async ({ page }) => {
+    for (const size of [
+      { width: 560, height: 400 },
+      { width: 640, height: 360 },
+      { width: 900, height: 500 },
+    ]) {
+      await page.setViewportSize(size);
+      await openLogin(page);
+      const toggle = (await page.getByRole('button', { name: /Usar tema/ }).boundingBox())!;
+      const card = (await page.locator('app-auth-layout .card').boundingBox())!;
+      const apart =
+        toggle.y + toggle.height <= card.y ||
+        toggle.x + toggle.width <= card.x ||
+        card.x + card.width <= toggle.x;
+      expect(apart, `${size.width}x${size.height}`).toBe(true);
+    }
   });
 
   test('o botão de tema troca claro e escuro e a escolha volta depois de recarregar', async ({
