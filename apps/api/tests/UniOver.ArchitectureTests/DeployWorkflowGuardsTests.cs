@@ -68,7 +68,7 @@ public partial class DeployWorkflowTests
         notify.Should().NotContain("uses:", "só o gh que já vem no runner: nenhuma ação de terceiros no job que escreve em issues");
         notify.Should().NotContain("secrets.", "o token do próprio workflow basta");
         notify.Should().NotContain("persist-credentials").And.NotContain("checkout");
-        foreach (var job in new[] { "version", "migrate", "deploy", "dast", "release", "sign_agent_manifest", "publish", "launcher", "web-assets" })
+        foreach (var job in new[] { "version", "migrate", "deploy", "dast", "release", "sign_agent_manifest", "publish", "launcher", "web-assets", "windows-installer" })
         {
             Regex.IsMatch(notify, @"needs: \[[^\]]*\b" + job + @"\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().BeTrue($"o aviso precisa esperar o job {job}");
         }
@@ -324,7 +324,7 @@ public partial class DeployWorkflowTests
         var line = notify[start..notify.IndexOf(")\n", start, StringComparison.Ordinal)]["pairs=(".Length..];
 
         // Cada item é "job:$RESULTADO" entre aspas, separado por espaço: dois itens colados viram um só no shell.
-        string[] jobs = ["version", "migrate", "deploy", "dast", "release", "sign-agent-manifest", "publish", "launcher", "web-assets"];
+        string[] jobs = ["version", "migrate", "deploy", "dast", "release", "sign-agent-manifest", "publish", "launcher", "web-assets", "windows-installer"];
         var expected = jobs.Select(job => $"\"{job}:${job.Replace('-', '_').ToUpperInvariant()}_RESULT\"");
         line.Split(' ').Should().Equal(expected);
         notify.Should().Contain($"required={jobs.Length}");
