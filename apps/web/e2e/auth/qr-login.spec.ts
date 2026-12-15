@@ -85,7 +85,10 @@ async function openPhone(
  * Aprovado no celular, o computador mostra a conta e só entra depois de um clique ali: quem está diante dele confere
  * que é a própria conta.
  */
-async function confirmOnPc(page: Page, account: { displayName: string; email: string }): Promise<void> {
+async function confirmOnPc(
+  page: Page,
+  account: { displayName: string; email: string },
+): Promise<void> {
   const button = page.getByRole('button', { name: 'Confirmar Entrada' });
   await expect(button).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(account.displayName, { exact: true })).toBeVisible();
