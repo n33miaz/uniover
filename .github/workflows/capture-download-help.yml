@@ -1,14 +1,10 @@
 # Real screenshots of the browser download warning and of Windows SmartScreen for the /conectar help, taken on a
-# disposable Windows runner (the script changes policies and the root store there). Runs on demand or when the capture
-# script changes; the pictures come out as an artifact to be reviewed and cropped before they go into the page.
+# disposable Windows runner (the script changes policies and the root store there). Runs on demand only; the pictures come
+# out as an artifact to be reviewed and cropped before they go into the page.
 name: capture-download-help
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - .github/workflows/capture-download-help.yml
-      - apps/web/scripts/download-help/**
 
 permissions:
   contents: read
