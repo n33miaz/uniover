@@ -1,6 +1,9 @@
 <app-auth-layout [attr.data-screen-ready]="'devices-connect'">
   <div class="pane">
     <h1 i18n="@@devices.connect-page.title">Conectar Este PC</h1>
+    <p class="lead" i18n="@@devices.connect-page.lead">
+      Instale o programa do UniOver para usar este computador e a TV pelo celular.
+    </p>
 
     @if (signedIn()) {
       <p class="who ui-notice ok" role="status">
@@ -21,49 +24,116 @@
         i18n="@@devices.connect.download"
         >Baixar o Programa</a
       >
-
-      <p class="what-happens" i18n="@@devices.connect-page.what-happens">
-        O que acontece: baixa um arquivo pequeno que instala o UniOver só para o seu usuário do
-        Windows, pede uma permissão do Windows uma vez e abre uma página com o QR.
+      <p class="file" i18n="@@devices.connect-page.file">
+        Arquivo pequeno: conectar-uniover.cmd, para Windows.
       </p>
 
-      <ol class="steps">
-        <li i18n="@@devices.connect-page.step-open">Abra o arquivo baixado</li>
-        <li i18n="@@devices.connect-page.step-windows">Aceite o aviso do Windows (só uma vez)</li>
-        <li i18n="@@devices.connect-page.step-scan">
-          Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.
+      <ol class="steps" aria-label="Passos" i18n-aria-label="@@devices.connect-page.steps">
+        <li>
+          <span class="step-title" i18n="@@devices.connect-page.step-open">Abra o arquivo baixado</span>
+          <span class="step-text" i18n="@@devices.connect-page.step-open-text"
+            >Ele fica nos downloads do navegador. Se o navegador avisar, clique em
+            <strong>Manter</strong> e depois em <strong>Manter mesmo assim</strong>.</span
+          >
+        </li>
+        <li>
+          <span class="step-title" i18n="@@devices.connect-page.step-windows">Permita no Windows</span>
+          <span class="step-text" i18n="@@devices.connect-page.step-windows-text"
+            >Se aparecer “O Windows protegeu o computador”, clique em
+            <strong>Mais informações</strong> e em <strong>Executar assim mesmo</strong>. No pedido
+            de permissão do Windows, clique em <strong>Sim</strong>.</span
+          >
+        </li>
+        <li>
+          <span class="step-title" i18n="@@devices.connect-page.step-scan">Aprove pelo celular</span>
+          <span class="step-text" i18n="@@devices.connect-page.step-scan-text"
+            >Abre uma página com um QR. Aponte a câmera de um celular que já entrou no UniOver (o
+            seu ou o de quem administra) e toque em Aprovar.</span
+          >
         </li>
       </ol>
 
-      <p class="remove-info" i18n="@@devices.connect-page.remove-info">
-        Para remover: o comando de remoção fica no arquivo instalacao.log, na pasta de logs do
-        UniOver (suas configurações ficam guardadas).
+      <p class="why-warnings" i18n="@@devices.connect-page.why-warnings">
+        Esses avisos são o padrão do Windows e do navegador para programas pouco baixados, como
+        este.
       </p>
 
       <p class="after" i18n="@@devices.connect-page.after">
-        Pronto: a TV e o início com o Windows ficam prontos sozinhos. Na TV Android, o app do
-        celular pede o código que a TV mostrar, uma vez só.
+        No fim, a página mostra “Tudo pronto”: este PC e a TV já estão no UniOver. Na TV Android, o
+        app do celular pede uma vez o código que a TV mostrar.
       </p>
 
-      <section class="warnings" aria-labelledby="connect-warnings">
-        <h2 id="connect-warnings" class="ui-section-label" i18n="@@devices.connect-page.warnings">
-          Se aparecer um aviso
-        </h2>
-        <ul class="ui-plain">
-          <li i18n="@@devices.connect-page.warning-browser">
-            <span class="where">Edge ou Chrome</span>
-            <span><strong>Manter</strong> → <strong>Manter mesmo assim</strong></span>
+      <details class="more">
+        <summary i18n="@@devices.connect-page.does">O Que o Programa Faz</summary>
+        <ul>
+          <li i18n="@@devices.connect-page.does-pair">
+            Liga este PC à sua conta, para você usá-lo pelo celular.
           </li>
-          <li i18n="@@devices.connect-page.warning-smartscreen">
-            <span class="where">Windows</span>
-            <span><strong>Mais informações</strong> → <strong>Executar assim mesmo</strong></span>
+          <li i18n="@@devices.connect-page.does-tv">
+            Procura a TV na rede de casa e a deixa pronta para o controle.
+          </li>
+          <li i18n="@@devices.connect-page.does-start">
+            Inicia sozinho quando você entra no Windows, fica perto do relógio e se atualiza
+            sozinho.
+          </li>
+          <li i18n="@@devices.connect-page.does-power">
+            Na tomada, o PC não entra em suspensão, para continuar ao alcance do celular (a tela
+            ainda apaga).
           </li>
         </ul>
-      </section>
+      </details>
+
+      <details class="more">
+        <summary i18n="@@devices.connect-page.safe">Por Que É Seguro</summary>
+        <ul>
+          <li i18n="@@devices.connect-page.safe-approve">
+            Só funciona depois que você aprova este PC no celular, com a sua conta.
+          </li>
+          <li i18n="@@devices.connect-page.safe-admin">
+            A permissão de administrador é usada para os ajustes de energia e de rede e para o
+            controle na tela de bloqueio. Esse último pedido pode vir depois do QR; se você recusar,
+            o resto funciona.
+          </li>
+          <li i18n="@@devices.connect-page.safe-open">
+            O código do UniOver é aberto: o arquivo baixa o instalador do repositório público do
+            projeto.
+          </li>
+          <li i18n="@@devices.connect-page.remove-info">
+            Para remover: o comando de remoção fica no arquivo instalacao.log, na pasta de logs do
+            UniOver (suas configurações ficam guardadas).
+          </li>
+        </ul>
+      </details>
     } @else {
-      <p class="windows-only ui-notice" role="status" i18n="@@devices.connect-page.windows-only">
-        Este programa é para PC com Windows. Abra esta página nele.
-      </p>
+      <div class="not-windows ui-notice" role="status">
+        @if (phone) {
+          <p i18n="@@devices.connect-page.phone">
+            Abra esta página no computador com Windows que você quer conectar. Neste celular, você
+            aprova o computador pelo app depois.
+          </p>
+        } @else {
+          <p i18n="@@devices.connect-page.windows-only">
+            O programa é só para Windows. Abra esta página num computador com Windows.
+          </p>
+        }
+      </div>
+      <p class="address-label" i18n="@@devices.connect-page.address">Endereço desta página</p>
+      <p class="address" translate="no">{{ address }}</p>
+      @if (canCopy) {
+        <button
+          type="button"
+          class="copy ui-btn block"
+          (click)="copyAddress()"
+          i18n="@@devices.connect-page.copy"
+        >
+          Copiar Endereço
+        </button>
+        <p class="copied" role="status">
+          @if (copied()) {
+            <span i18n="@@devices.connect-page.copied">Endereço copiado.</span>
+          }
+        </p>
+      }
     }
 
     @if (!signedIn()) {
