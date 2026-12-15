@@ -57,6 +57,11 @@ export const AUTO_APPLY_IDLE_WAIT_MS = new InjectionToken<number>('AUTO_APPLY_ID
   providedIn: 'root',
   factory: () => AUTO_APPLY_IDLE_MS,
 });
+/**
+ * Uma navegação segurada por trabalho em curso abre sozinha quando o trabalho acaba, mas só até este tempo depois do toque.
+ * Mais tarde, a recarga fica na tela atual: pular para uma tela tocada há minutos surpreenderia a pessoa.
+ */
+export const HELD_NAVIGATION_RESUME_MS = 60_000;
 /** O que conta como a pessoa usando a tela (a rolagem de qualquer lista chega pela captura na janela). */
 const USE_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
 /** Ligada, a troca automática só acontece na tela inicial (as outras telas esperam a volta a ela). Desligada por padrão. */
@@ -252,6 +257,8 @@ export class PwaUpdateService {
   private readonly router = inject(Router);
   /** Para onde a recarga vai quando a recuperação nasceu de uma navegação que falhou (senão, recarrega onde está). */
   private resumeUrl: string | undefined;
+  /** Quando o destino acima foi guardado (vale por `HELD_NAVIGATION_RESUME_MS`). */
+  private resumeAt = 0;
   private readonly watchedWorkers = new WeakSet<ServiceWorker>();
   private readonly bootRefreshing = signal(false);
 
@@ -703,8 +710,10 @@ export class PwaUpdateService {
     )
       return false;
     // Só caminhos do próprio app: nada de `//host` nem de esquema.
-    if (target && target.startsWith('/') && !target.startsWith('//'))
+    if (target && target.startsWith('/') && !target.startsWith('//')) {
       this.resumeUrl = withScopeSlash(target);
+      this.resumeAt = Date.now();
+    }
     if (this.deferred !== undefined && !waitingGuardOnly) {
       // Outra tentativa de navegar, vinda da pessoa: é um momento seguro para conferir. Se ainda assim há trabalho, a
       // navegação não vai acontecer e o aviso diz por quê.
@@ -1326,10 +1335,12 @@ export class PwaUpdateService {
       if (!win || !location) throw new Error('Janela indisponível para recarregar.');
       writeStamp(win, UPDATE_REFRESHING_KEY);
       const current = `${location.pathname}${location.search}${location.hash}`;
-      const target = this.resumeUrl ?? withScopeSlash(current);
-      // Sem destino guardado, recarrega o endereço atual; se ele for a raiz de um módulo sem a barra final, vai para a
-      // forma com barra, que fica dentro do escopo do app instalado.
-      if (this.resumeUrl || target !== current) location.assign(target);
+      const resume =
+        Date.now() - this.resumeAt <= HELD_NAVIGATION_RESUME_MS ? this.resumeUrl : undefined;
+      const target = resume ?? withScopeSlash(current);
+      // Sem destino guardado (ou guardado há tempo demais), recarrega o endereço atual; se ele for a raiz de um módulo sem a
+      // barra final, vai para a forma com barra, que fica dentro do escopo do app instalado.
+      if (resume || target !== current) location.assign(target);
       else location.reload();
     } catch {
       // Só mostra erro se o recarregamento em si falhou; senão o toque sempre termina numa página nova.

@@ -7,6 +7,7 @@ import {
   AUTO_APPLY_HOME_ONLY,
   AUTO_APPLY_IDLE_MS,
   AUTO_APPLY_RETRY_MS,
+  HELD_NAVIGATION_RESUME_MS,
   AUTO_APPLY_KEY,
   AUTO_APPLY_ON_ARRIVAL,
   AUTO_APPLY_SINGLE_WINDOW_ONLY,
@@ -951,6 +952,31 @@ describe('PwaUpdateService: troca automática do worker', () => {
         expect(assign.mock.calls[0][0]).toContain('/ajustes');
       },
     );
+
+    it('reloads in place instead of jumping to a screen tapped long ago once the work ends', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const { service, unsaved } = setup({ waiting: false, legacy: false });
+      await vi.advanceTimersByTimeAsync(0);
+      const assign = vi.fn();
+      const reload = vi.fn();
+      vi.spyOn(window, 'location', 'get').mockReturnValue({
+        ...window.location,
+        pathname: '/tv',
+        search: '',
+        hash: '',
+        reload,
+        assign,
+      } as Location);
+      let working = true;
+      unsaved.register(() => working, 'live');
+      expect(service.recoverFromStaleShell('/ajustes')).toBe(true);
+      await vi.advanceTimersByTimeAsync(HELD_NAVIGATION_RESUME_MS);
+      expect(assign).not.toHaveBeenCalled();
+      working = false;
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
+      expect(assign.mock.calls.flat()).not.toContain('/ajustes');
+      expect(reload.mock.calls.length + assign.mock.calls.length).toBe(1);
+    });
 
     it('keeps asking to save or discard when there is a dirty editor, not the held notice', async () => {
       const { service, unsaved } = setup({ waiting: false });
