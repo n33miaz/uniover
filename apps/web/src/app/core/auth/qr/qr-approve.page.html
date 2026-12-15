@@ -1,7 +1,7 @@
 <app-auth-layout [attr.data-screen-ready]="'auth-qr'">
   @switch (view()) {
     @case ('ready') {
-      <h1 i18n="@@auth.qr-approve.title">Entrar no computador?</h1>
+      <h1 i18n="@@auth.qr-approve.title">Entrar no PC?</h1>
 
       <ul class="facts ui-plain">
         <li>
@@ -13,18 +13,14 @@
           <app-auth-glyph [name]="info()?.sameNetwork ? 'check-circle' : 'alert-circle'" />
           <span class="network-label" i18n="@@auth.qr-approve.network-label">Rede</span>
           @if (info()?.sameNetwork) {
-            <span class="network-value" i18n="@@auth.qr-approve.same-network"
-              >Na mesma rede deste celular</span
-            >
+            <span class="network-value" i18n="@@auth.qr-approve.same-network">Mesma rede</span>
           } @else {
-            <span class="network-value" i18n="@@auth.qr-approve.other-network">Em outra rede</span>
+            <span class="network-value" i18n="@@auth.qr-approve.other-network">Outra rede</span>
           }
         </li>
       </ul>
 
-      <p class="caution" i18n="@@auth.qr-approve.caution">
-        Confirme só se foi você quem abriu o QR.
-      </p>
+      <p class="caution" i18n="@@auth.qr-approve.caution">Só confirme se você abriu o QR.</p>
 
       @if (needsPassword()) {
         <app-auth-field
@@ -117,7 +113,7 @@
       </p>
     }
     @default {
-      <h1 i18n="@@auth.qr-approve.loading-title">Entrar no computador?</h1>
+      <h1 i18n="@@auth.qr-approve.loading-title">Entrar no PC?</h1>
       <app-qr-approve-skeleton />
     }
   }

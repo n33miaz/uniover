@@ -23,6 +23,7 @@ import { AuthService } from './auth.service';
 import { createCountdown, describeWait, formatCountdown } from './countdown';
 import { SessionState } from '../session/session-state';
 import { safeNextUrl } from './next-url';
+import { ThemeToggle } from './theme-toggle';
 
 type LoginError =
   'invalid' | 'bad-request' | 'network' | 'failed' | 'locked' | 'rate-limited' | 'paused' |
@@ -38,7 +39,7 @@ type LoginError =
  */
 @Component({
   selector: 'app-login-page',
-  imports: [AuthLayout, AuthField, AuthNotice, QrLoginPanel, RouterLink],
+  imports: [AuthLayout, AuthField, AuthNotice, QrLoginPanel, RouterLink, ThemeToggle],
   templateUrl: './login.page.html',
   styleUrl: './login.page.css',
 })
@@ -57,6 +58,8 @@ export class LoginPage {
   private readonly qr = viewChild(QrLoginPanel);
   protected readonly hasQr = computed(() => this.qr()?.visible() ?? false);
 
+  /** "Criar Conta" ou "Continuar com Google" foi tocado: ainda não existem, a tela só avisa que vêm aí. */
+  protected readonly soon = signal(false);
   protected readonly email = signal('');
   protected readonly password = signal('');
   protected readonly factor = signal('');

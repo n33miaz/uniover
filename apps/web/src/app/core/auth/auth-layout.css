@@ -12,6 +12,7 @@
  * clarão suave do acento no alto, só para a tela não ser uma folha lisa.
  */
 .stage {
+  position: relative;
   --stage-top: clamp(var(--space-4), calc((100dvh - 664px) * 0.6 + 16px), 7rem);
   display: flex;
   flex-direction: column;

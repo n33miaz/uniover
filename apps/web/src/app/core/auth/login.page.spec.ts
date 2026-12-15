@@ -45,6 +45,12 @@ describe('LoginPage', () => {
     return harness.routeNativeElement as HTMLElement;
   }
 
+  // A tela usa o tema do sistema (troca de tema): a consulta simulada também aceita ouvintes.
+  const media = (matches: boolean) => ({
+    matches,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  });
   const field = (el: HTMLElement, id: string) => el.querySelector<HTMLInputElement>(`#${id}`)!;
   const type = (el: HTMLElement, id: string, value: string) => {
     const input = field(el, id);
@@ -72,7 +78,7 @@ describe('LoginPage', () => {
   const notice = (el: HTMLElement) => el.querySelector<HTMLElement>('app-auth-notice');
 
   it('keeps a single column on a phone, with a discreet forgot-password link under the form and no PC link', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('matchMedia', () => media(false));
     const el = await render();
     const layout = el.querySelector('app-auth-layout')!;
     expect(layout.classList.contains('with-aside')).toBe(false);
@@ -90,7 +96,7 @@ describe('LoginPage', () => {
   });
 
   it('puts the QR beside the form on a computer and asks for it with no tap, with no PC link or close button', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('matchMedia', () => media(true));
     const qrStart = vi.fn().mockReturnValue(new Promise(() => undefined));
     Object.assign(api, { qrStart });
     try {
@@ -142,13 +148,13 @@ describe('LoginPage', () => {
   });
 
   it('focuses the e-mail field on a mouse device', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('matchMedia', () => media(true));
     const el = await render();
     expect(document.activeElement).toBe(field(el, 'login-email'));
   });
 
   it('never steals focus on a touch screen (the keyboard would cover the page before it is read)', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('matchMedia', () => media(false));
     const el = await render();
     expect(document.activeElement).not.toBe(field(el, 'login-email'));
   });
@@ -436,7 +442,7 @@ describe('LoginPage', () => {
   });
 
   it('switches the theme from the page with the saved appearance choice', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('matchMedia', () => media(false));
     const el = await render();
     const appearance = TestBed.inject(AppearanceService);
     const theme = el.querySelector<HTMLButtonElement>('app-theme-toggle button')!;

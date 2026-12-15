@@ -1,11 +1,9 @@
-/* Título centrado, como nas outras telas de entrada; os rótulos e os campos seguem à esquerda, na largura toda. */
-h1 {
-  margin-bottom: var(--space-6);
-  font-size: var(--auth-title);
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  text-align: center;
-  text-wrap: balance;
+/* Troca de tema no canto de cima da tela, fora do cartão (a moldura reserva o lugar). */
+app-theme-toggle {
+  position: absolute;
+  top: calc(var(--space-3) + env(safe-area-inset-top));
+  right: max(var(--space-3), env(safe-area-inset-right));
+  z-index: 1;
 }
 
 form {
@@ -27,11 +25,71 @@ app-auth-field {
   font-size: var(--fs-body);
 }
 
-/* Senha esquecida: botão secundário na largura toda, logo abaixo de "Entrar" (o foco visível vem do estilo global). */
+/* Senha esquecida: link discreto, centrado sob "Entrar", com 44 px de toque (o foco visível vem do estilo global). */
 .forgot {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: var(--tap);
+  margin: var(--space-1) auto 0;
+  padding-inline: var(--space-3);
+  border-radius: var(--radius);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--a-ink2) 40%, transparent);
+  text-underline-offset: 4px;
+}
+
+@media (hover: hover) {
+  .forgot:hover {
+    color: var(--a-accent-ink);
+  }
+}
+
+/* "ou" entre dois fios: separa a entrada por senha dos outros caminhos. */
+.or {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+  color: var(--a-ink3);
+  font-size: var(--fs-small);
+}
+
+.or::before,
+.or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--a-line);
+}
+
+.others {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.others .ui-btn {
   min-height: 48px;
+}
+
+.google {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.soon {
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+
+.soon:not(:empty) {
   margin-top: var(--space-3);
-  font-size: var(--fs-body);
 }
 
 /* Enviando: o botão mantém a cor cheia (o anel precisa de contraste) e o mesmo tamanho. */
@@ -47,21 +105,12 @@ app-auth-field {
 
 /* Paisagem curta: o cartão aperta, para o formulário caber na altura. */
 @media (min-width: 560px) and (max-height: 520px) {
-  h1 {
-    margin-bottom: var(--space-4);
-    font-size: 1.5rem;
-  }
-
   app-auth-field {
     margin-bottom: var(--space-3);
   }
 }
 
 @media (max-height: 700px) {
-  h1 {
-    margin-bottom: var(--space-4);
-  }
-
   app-auth-field {
     margin-bottom: var(--space-3);
   }

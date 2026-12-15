@@ -8,12 +8,13 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { AuthGlyph } from './auth-glyph';
+import { AuthGlyph, AuthGlyphName } from './auth-glyph';
 import { MAX_EMAIL_LENGTH } from './auth-validation';
 import { MAX_PASSWORD_LENGTH } from './password-strength';
 
 /**
- * Campo das telas de entrada: rótulo sempre visível, entrada de 48 px, mensagem de erro ligada ao campo e, na
+ * Campo das telas de entrada: rótulo flutuante sempre visível (dentro do contorno quando vazio, na borda com foco ou
+ * texto), entrada de 56 px, mensagem de erro ligada ao campo e, na
  * senha, o botão de mostrar/ocultar (44 px) e o aviso de Caps Lock. O conteúdo projetado fica logo abaixo do campo
  * (dicas, requisitos); quem projeta liga os próprios ids em `describedBy`.
  *
@@ -62,6 +63,11 @@ export class AuthField {
   protected readonly maxLength = computed(
     () => this.maxChars() ?? (this.isPassword() ? MAX_PASSWORD_LENGTH : MAX_EMAIL_LENGTH),
   );
+  /** Desenho à esquerda do campo: envelope no e-mail, cadeado na senha; texto livre fica sem. */
+  protected readonly leadIcon = computed<AuthGlyphName | null>(() => {
+    if (this.isPassword()) return 'lock';
+    return this.isEmail() ? 'mail' : null;
+  });
   protected readonly isInvalid = computed(() => this.invalid() || !!this.error());
   protected readonly errorId = computed(() => `${this.fieldId()}-error`);
   protected readonly description = computed(() => {
