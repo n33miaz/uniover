@@ -243,14 +243,16 @@ _OLD_ID = "b" * 32
         # `READY` e a gravação do estado, sozinhos, não provam que o ícone mudou.
         (None, True, ["ACTION status"], 0, []),
         (_VIEW_ID, True, ["ACTION status"], 0, []),
-        (None, True, ["APPLIED "], 1, []),
-        (_VIEW_ID, True, [f"APPLIED {_VIEW_ID}"], 1, [_VIEW_ID]),
+        (None, True, ["APPLIED  1"], 1, []),
+        (_VIEW_ID, True, [f"APPLIED {_VIEW_ID} 1"], 1, [_VIEW_ID]),
         # Confirmação de outra visualização, ou de antes de ela começar, não vale.
-        (_VIEW_ID, True, [f"APPLIED {_OLD_ID}", "APPLIED "], 0, []),
-        (None, True, [f"APPLIED {_OLD_ID}"], 0, []),
+        (_VIEW_ID, True, [f"APPLIED {_OLD_ID} 1", "APPLIED  1"], 0, []),
+        (None, True, [f"APPLIED {_OLD_ID} 1"], 0, []),
+        # Confirmação de uma gravação anterior (mesma visualização) também não vale.
+        (None, True, ["APPLIED  0", "APPLIED "], 0, []),
         # Estado que não chegou ao host: nenhuma confirmação vale.
-        (None, False, ["APPLIED "], 0, []),
-        (_VIEW_ID, False, [f"APPLIED {_VIEW_ID}"], 0, []),
+        (None, False, ["APPLIED  1"], 0, []),
+        (_VIEW_ID, False, [f"APPLIED {_VIEW_ID} 1"], 0, []),
     ],
     ids=[
         "ocioso-sem-confirmacao",
@@ -259,6 +261,7 @@ _OLD_ID = "b" * 32
         "vendo-confirmado",
         "identificador-antigo",
         "visualizacao-encerrada",
+        "gravacao-antiga",
         "ocioso-estado-preso",
         "vendo-estado-preso",
     ],
@@ -341,6 +344,7 @@ def test_a_stream_of_confirmations_does_not_hold_back_the_refresh(
 ) -> None:
     monkeypatch.setenv(DRILL_ENV, "1")
     monkeypatch.setattr(tray_host, "_REFRESH_SECONDS", 0.05)
+    state = tmp_path / "runtime" / "tray-host-state.json"
     refreshed = threading.Event()
     refreshes: list[None] = []
 
@@ -350,7 +354,11 @@ def test_a_stream_of_confirmations_does_not_hold_back_the_refresh(
         # Mais rápidas que o intervalo de atualização, até a terceira volta acontecer.
         while not refreshed.is_set() and time.monotonic() < deadline:
             time.sleep(0.005)
-            yield "APPLIED \n"
+            try:
+                revision = json.loads(state.read_text(encoding="utf-8"))["rev"]
+            except OSError, ValueError:
+                continue
+            yield f"APPLIED  {revision}\n"
 
     monkeypatch.setattr(tray_host, "popen_hidden", lambda *_, **__: _TalkingHost(chatter()))
     view = TrayView("connected", False, "UniOver")
@@ -387,7 +395,9 @@ def test_the_host_script_confirms_only_after_the_icon_took_the_state() -> None:
     cleared = script.index("$script:lastState = ''\n            $view")
     icon = script.index("$icon.Icon = $replacement")
     applied = script.index("$script:lastState = $raw")
-    confirmed = script.index("[Console]::Out.WriteLine('APPLIED ' + $script:viewing)")
+    confirmed = script.index(
+        "[Console]::Out.WriteLine('APPLIED ' + $script:viewing + ' ' + $script:revision)"
+    )
     assert cleared < icon < applied < confirmed
 
 
@@ -403,7 +413,9 @@ def test_the_host_script_does_not_confirm_a_state_the_shell_refused() -> None:
     )
     accepted = script.index("$script:lastState = $raw")
     pending = script.index("if ($raw -ne $script:lastState) { return }")
-    confirmed = script.index("[Console]::Out.WriteLine('APPLIED ' + $script:viewing)")
+    confirmed = script.index(
+        "[Console]::Out.WriteLine('APPLIED ' + $script:viewing + ' ' + $script:revision)"
+    )
     assert icon < native < accepted < pending < confirmed
     assert "Flags = NifIcon | NifTip" in script
 
@@ -434,11 +446,12 @@ def test_a_slow_refresh_keeps_only_the_latest_confirmation_and_preserves_actions
         assert refresh_started.wait(2)
         now = 2.0
         for _ in range(20):
-            yield f"APPLIED {_VIEW_ID}\n"
-        yield f"APPLIED {_OLD_ID}\n"
+            yield f"APPLIED {_VIEW_ID} 1\n"
+        yield f"APPLIED {_OLD_ID} 1\n"
         yield f"ACTION stop_screen {_VIEW_ID}\n"
         now = 3.0
-        yield f"APPLIED {_VIEW_ID}\n"
+        # A gravação da atualização lenta é a 2: só a confirmação dela renova a prova de vida.
+        yield f"APPLIED {_VIEW_ID} 2\n"
         yield "ACTION quit\n"
         burst_read.set()
 
@@ -532,10 +545,11 @@ async def test_a_viewing_starts_only_after_the_visual_host_applies_it(
             except OSError, ValueError:
                 continue
             received.add(viewing)
+            revision = json.loads(state.read_text(encoding="utf-8")).get("rev")
             if not viewing or visual == "confirma":
-                yield f"APPLIED {viewing}\n"
+                yield f"APPLIED {viewing} {revision}\n"
             elif visual == "identificador-antigo":
-                yield f"APPLIED {_OLD_ID}\n"
+                yield f"APPLIED {_OLD_ID} {revision}\n"
             # travado: com a visualização no arquivo, nada mais sai.
 
     monkeypatch.setattr(tray_host, "popen_hidden", lambda *_, **__: _TalkingHost(timer(), closed))
@@ -766,10 +780,10 @@ $timer.add_Tick({
     assert "READY" in lines
     assert [line for line in lines if line.startswith(("TICK ", "APPLIED "))] == [
         "TICK 1",
-        f"APPLIED {_VIEW_ID}",
+        f"APPLIED {_VIEW_ID} 0",
         "TICK 2",
         "TICK 3",
-        f"APPLIED {_VIEW_ID}",
+        f"APPLIED {_VIEW_ID} 0",
         "TICK 4",
     ], result
 
@@ -790,6 +804,7 @@ class _SwapRecorder:
         *,
         balloon: dict[str, str] | None = None,
         exit_host: bool = False,
+        revision: int = 0,
         record: object = None,
     ) -> bool:
         carries = balloon is not None if self.field == "balloon" else exit_host
