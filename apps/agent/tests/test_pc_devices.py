@@ -350,6 +350,10 @@ async def test_a_store_that_cannot_load_or_save_does_not_break_the_decision() ->
         (None, "um aparelho"),
         ("x" * 200, "x" * 60),
         ("\u200d\u200c", "um aparelho"),  # only ZWJ/ZWNJ -> fallback (invisible)
+        ("\u200d \u200c", "um aparelho"),  # ZWJ/ZWNJ separated by a space
+        (" \u200d\t\u200c ", "um aparelho"),  # ZWJ/ZWNJ around whitespace
+        ("\u200d" * 70, "um aparelho"),
+        ("\U0001f468\u200d\U0001f469", "\U0001f468\u200d\U0001f469"),  # emoji joiners preserved
     ],
 )
 def test_the_name_the_owner_sees_is_cleaned(raw: str | None, expected: str) -> None:
