@@ -8,7 +8,7 @@ script="$here/plan-api-parts.sh"
 failures=0
 total=0
 
-all_parts="training,identity,tv,pc-control,devices,shopping,agent-protocol,rest"
+all_parts="training,identity,tv,pc-control,devices,shopping,agent-protocol,guards,rest"
 
 work="$here/.tmp-plan-api-parts-test-$$"
 mkdir "$work"
@@ -66,44 +66,50 @@ check "" "mudança em documentação, versão e scripts de release" \
   "README.md" "VERSION" "adr/0024-modulo-shopping.md" ".github/scripts/release-gate.sh"
 
 # Módulo único
-check "tv,agent-protocol" "módulo único: código de produção de TV" \
+check "tv,agent-protocol,guards" "módulo único: código de produção de TV" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/Adapters/TvPresenceListener.cs"
 check "tv" "módulo único: teste de integração de TV" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvLinkRebindRaceTests.cs"
 check "tv" "módulo único: teste unitário de TV" \
   "apps/api/tests/UniOver.Modules.Tv.Tests/Adapters/TvPresenceListenerTests.cs"
-check "training,agent-protocol" "módulo único: Training" \
+check "training,agent-protocol,guards" "módulo único: Training" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/Features/Sessions/StartSession.cs"
 check "identity" "módulo único: teste de Identity" \
   "apps/api/tests/UniOver.Modules.Identity.Tests/UserTests.cs"
 check "$all_parts" "Identity de produção é compartilhado: roda todas as partes" \
   "apps/api/src/Modules/Identity/UniOver.Modules.Identity/Domain/User.cs"
-check "shopping,agent-protocol" "módulo único: Shopping" \
+check "shopping,agent-protocol,guards" "módulo único: Shopping" \
   "apps/api/src/Modules/Shopping/UniOver.Modules.Shopping/Domain/ShoppingCategories.cs"
 check "shopping" "módulo único: contrato embutido de Shopping" \
   "contracts/shopping/categories.json"
-check "pc-control,agent-protocol" "módulo único: PcControl em Devices não puxa o restante de devices" \
+check "pc-control,agent-protocol,guards" "módulo único: PcControl em Devices não puxa o restante de devices" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcRtc.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/PcRtcTests.cs"
 check "devices" "módulo único: teste de integração de Beacons em Devices não puxa pc-control" \
   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/BeaconTests.cs"
-check "rest" "parte rest isolada: testes de Guards e Edge" \
+check "rest" "parte rest isolada: teste de Edge" \
+  "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
+check "guards" "parte guards isolada: teste de Guards" \
+  "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs"
+check "guards,rest" "testes de Guards e Edge rodam guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
+check "tv,agent-protocol,guards" "módulo único: arquivo do módulo TV roda a varredura de rotas" \
+  "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs"
 
 # Vários módulos
-check "training,tv,agent-protocol" "vários módulos: TV e Training em ordem canônica e sem repetição" \
+check "training,tv,agent-protocol,guards" "vários módulos: TV e Training em ordem canônica e sem repetição" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs" \
   "apps/web/src/app/app.ts" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/TrainingModule.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvApp.cs"
-check "identity,pc-control,shopping,agent-protocol" "vários módulos: teste de Identity, PcControl e Shopping" \
+check "identity,pc-control,shopping,agent-protocol,guards" "vários módulos: teste de Identity, PcControl e Shopping" \
   "apps/api/tests/UniOver.IntegrationTests/Shopping/ShoppingEndpointsTests.cs" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcMessages.cs" \
   "apps/api/tests/UniOver.Modules.Identity.Tests/IdentityModuleTests.cs"
-check "pc-control,devices,agent-protocol" "código comum interno de Devices seleciona pc-control e devices" \
+check "pc-control,devices,agent-protocol,guards" "código comum interno de Devices seleciona pc-control e devices" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Domain/Agent.cs"
-check "pc-control,devices,agent-protocol" "rota nova em módulo também confere o contrato OpenAPI" \
+check "pc-control,devices,agent-protocol,guards" "rota nova em módulo também confere o contrato OpenAPI" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/Agents/AgentTokenCheckEndpoint.cs"
 
 check "$all_parts" "fixture compartilhada de Devices (TransportApp) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/TransportApp.cs"
@@ -151,7 +157,7 @@ check "tv,devices" "renomeação entre módulos considera origem e destino"   "a
 total=$((total + 1))
 : > "$work/output"
 GITHUB_OUTPUT="$work/output" bash "$script" $'./apps\\api\\src\\Modules\\Tv\\UniOver.Modules.Tv\\TvModule.cs\r' > /dev/null
-if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv,agent-protocol' "$work/output"; then
+if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv,agent-protocol,guards' "$work/output"; then
   echo "ok   - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT"
 else
   echo "FAIL - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT: '$(cat "$work/output")'"
@@ -206,7 +212,7 @@ check_ns() {
 
 check_ns ok "namespace novo de Devices pertence a uma parte" 'namespace UniOver.IntegrationTests.Devices.Novo;'
 check_ns ok "subnamespace de PcControl fica só em pc-control" 'namespace UniOver.IntegrationTests.Devices.PcControl.Novo;'
-check_ns ok "namespace declarado para o rest é aceito" 'namespace UniOver.IntegrationTests.Guards;'
+check_ns ok "namespace declarado para o rest é aceito" 'namespace UniOver.IntegrationTests.Edge;'
 check_ns fail "acusa namespace sem partição" 'namespace UniOver.IntegrationTests.Novo;' \
   'UniOver.IntegrationTests.Novo: sem partição'
 check_ns fail "acusa namespace em bloco, com BOM" $'\xef\xbb\xbfnamespace UniOver.IntegrationTests.Novo\n{\n}' \
