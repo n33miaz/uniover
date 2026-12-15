@@ -206,6 +206,16 @@ test.describe('CSS design rules', () => {
     ).toEqual([]);
   });
 
+  test('add-photo keeps a keyboard focus ring where :has() is unsupported', () => {
+    const css = readFileSync(
+      join(SRC, 'app/modules/training/body/photo-panel.css'),
+      'utf8',
+    ).replace(/\s+/g, ' ');
+    expect(css).toMatch(
+      /@supports not selector\(:has\(\*\)\) \{ \.add-photo input:focus-visible \{[^}]*opacity: 1;[^}]*outline: /,
+    );
+  });
+
   test('scanner: any-hover is not a hover guard', () => {
     const css = '@media (any-hover: hover) { button:hover { color: red; } }';
     expect(scanText('x.css', css).hover).toHaveLength(1);
