@@ -142,10 +142,10 @@ export class AuthService {
     this.win?.addEventListener('pageshow', onPageShow);
     this.win?.addEventListener('online', onOnline);
     // Outra aba entrou: esta, ainda sem sessão (ou sem confirmar a dela), confere o cookie que agora existe.
-    this.channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(SESSION_CHANNEL) : null;
+    this.channel =
+      typeof BroadcastChannel === 'function' ? new BroadcastChannel(SESSION_CHANNEL) : null;
     this.channel?.addEventListener('message', (event) => {
-      const status = this.session.status();
-      if (event.data === SIGNED_IN && (status === 'anonymous' || status === 'pending')) void this.renew();
+      if (event.data === SIGNED_IN) this.followSignIn();
     });
     inject(DestroyRef).onDestroy(() => {
       this.channel?.close();
@@ -166,9 +166,10 @@ export class AuthService {
   }
 
   async login(email: string, password: string, factor?: string): Promise<void> {
-    const tokens = factor === undefined
-      ? await this.api.login(email, password)
-      : await this.api.login(email, password, factor);
+    const tokens =
+      factor === undefined
+        ? await this.api.login(email, password)
+        : await this.api.login(email, password, factor);
     await this.signInWithTokens(tokens);
   }
 
@@ -368,6 +369,24 @@ export class AuthService {
     clearTimeout(timer);
   }
 
+  /**
+   * Outra aba entrou. Uma renovação em voo pode ter saído antes do cookie novo (e voltar com um 401 velho): o aviso
+   * espera ela terminar e, se a sessão ainda não abriu, confere o cookie de novo. Sem renovação em voo e sem a primeira
+   * confirmação feita (`unknown`), nada a fazer: ela ainda vai ler o cookie.
+   */
+  private followSignIn(): void {
+    const status = this.session.status();
+    if (status === 'authenticated') return;
+    const inFlight = this.renewing;
+    if (!inFlight) {
+      if (status !== 'unknown') void this.renew();
+      return;
+    }
+    void inFlight.then(() => {
+      if (this.session.status() !== 'authenticated') void this.renew();
+    });
+  }
+
   private origin(): string {
     return this.win?.location.origin ?? 'http://localhost';
   }
@@ -462,7 +481,11 @@ export class AuthService {
     try {
       return await this.settled(this.api.refresh(), true);
     } catch (error) {
-      if (!(error instanceof ApiProblem && error.status === 409 && error.kind === 'refresh-conflict'))
+      if (!(
+        error instanceof ApiProblem &&
+        error.status === 409 &&
+        error.kind === 'refresh-conflict'
+      ))
         throw error;
       // Duas abas giraram o cookie juntas: o cookie novo já está no navegador.
       await sleep(this.config.conflictRetryMs);
