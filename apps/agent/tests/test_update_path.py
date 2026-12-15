@@ -387,8 +387,25 @@ def test_power_settings_that_need_admin_are_skipped_quietly_and_logged(
     assert (base / "app" / "tools" / "run-agent.ps1").exists()
 
 
+def watch_counter_removal(monkeypatch: pytest.MonkeyPatch, *, held: bool) -> list[str]:
+    """Records each removal of the failed attempts counter; `held` refuses it, as an antivirus."""
+    unlink = Path.unlink
+    requested: list[str] = []
+
+    def watched(path: Path, missing_ok: bool = False) -> None:
+        if path.name == "power-settings.failures":
+            requested.append(path.name)
+            if held:
+                raise PermissionError(32, "file in use", str(path))
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", watched)
+    return requested
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["free", "held"])
 def test_a_failed_powercfg_does_not_mark_the_adjustment_as_done_and_is_retried_next_start(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: bool
 ) -> None:
     base = installed_pc(tmp_path, monkeypatch)
     system = FakeSystem(power_code=1)
@@ -400,12 +417,14 @@ def test_a_failed_powercfg_does_not_mark_the_adjustment_as_done_and_is_retried_n
     assert not marker.exists(), "o ajuste falhou: não pode constar como feito"
     system.calls.clear()
     system.power_code = 0  # na próxima inicialização o powercfg funciona
+    removals = watch_counter_removal(monkeypatch, held=held)
 
     migrate_layout()
 
     assert system.names().count("powercfg.exe") == 2, "tentou de novo"
     assert marker.read_text(encoding="ascii") == installation.POWER_SETTINGS_VERSION
-    assert not (base / "runtime" / "power-settings.failures").exists()
+    # Windows may keep the counter for a moment, so the request is checked and not the file.
+    assert removals, "a successful retry must discard the counter"
     system.calls.clear()
     migrate_layout()
     assert "powercfg.exe" not in system.names(), "feito de verdade: não repete"
@@ -424,14 +443,7 @@ def test_a_held_failure_counter_does_not_keep_the_power_retry_from_being_marked_
     assert not marker.exists()
     system.calls.clear()
     system.power_code = 0
-    unlink = Path.unlink
-
-    def held(self: Path, missing_ok: bool = False) -> None:
-        if self.name == "power-settings.failures":
-            raise PermissionError(32, "arquivo em uso por outro processo", str(self))
-        unlink(self, missing_ok=missing_ok)
-
-    monkeypatch.setattr(Path, "unlink", held)
+    watch_counter_removal(monkeypatch, held=True)
 
     migrate_layout()
 
