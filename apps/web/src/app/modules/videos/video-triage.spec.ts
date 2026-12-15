@@ -3,6 +3,7 @@ import { type VideoInboxItem, withTriage } from './video-inbox.model';
 import {
   DEFAULT_TRIAGE_FILTERS,
   filterInbox,
+  formatClips,
   formatClipTime,
   formatTriageText,
   parseClips,
@@ -184,6 +185,9 @@ describe('video inbox triage', () => {
       { start: 0, end: 12.5 },
       { start: 20, end: 30 },
     ]);
+    const tiny = [{ start: 0.0000001, end: 5 }];
+    expect(formatClips(tiny)).toBe('1e-7-5');
+    expect(parseClips(formatClips(tiny))).toEqual(tiny);
     for (const bad of ['0-1e308', '0-1e25', '0-0.04, 10-20', '5-5', '3-1', 'a-b', '1-2-3']) {
       expect(parseClips(bad), bad).toBeNull();
     }

@@ -341,6 +341,17 @@ describe('VideoInboxPage', () => {
       ]);
     });
 
+    for (const key of ['L', 'J']) {
+      const shifted = new KeyboardEvent('keydown', {
+        key,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      expect(earlier.dispatchEvent(shifted)).toBe(true);
+    }
+    expect(document.activeElement).toBe(earlier);
+
     harness.detectChanges();
     const search = el.querySelector('input[type="search"]')!;
     press(search, 'l');
@@ -378,6 +389,26 @@ describe('VideoInboxPage', () => {
         { id: 'c', triage: 'transcribe' },
       ]);
     });
+  });
+
+  it('moves the active item to the previous card when the last one leaves the list', async () => {
+    for (const [id, timestamp] of [
+      ['a', 2],
+      ['b', 1],
+    ] as const) {
+      await inboxService.captureShare({ url: `https://youtu.be/${id}`, timestamp }, 'manual', id);
+    }
+    const { harness, el } = await open();
+    const cards = () => [...el.querySelectorAll<HTMLElement>('.item-card')];
+
+    cards()[1].focus();
+    cards()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }));
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(cards()).toHaveLength(1);
+    });
+    await vi.waitFor(() => expect(document.activeElement).toBe(cards()[0]));
+    expect(cards()[0].dataset['id']).toBe('a');
   });
 
   it('shows the stored decision again when saving it fails', async () => {

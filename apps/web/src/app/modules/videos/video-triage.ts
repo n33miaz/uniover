@@ -79,6 +79,8 @@ export function parseClips(text: string): VideoClip[] | null {
   if (!text.trim()) return [];
   const clips: VideoClip[] = [];
   for (const range of text.split(',')) {
+    // Exponents stay accepted: formatClips writes bounds below 1e-6 as `1e-7`, and the field must
+    // read back what it shows. isClipRange still caps every bound at MAX_CLIP_SECONDS.
     const match = /^\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*-\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*$/.exec(
       range,
     );
