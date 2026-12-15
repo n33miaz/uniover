@@ -30,6 +30,7 @@ from uniover_agent.adapters.installation import (
     PROGRAM_ARGUMENTS,
     TASK_NAME,
     _powershell,
+    _program_works,
     _register_launcher_task,
     program_path,
 )
@@ -51,6 +52,9 @@ RECHECK_SECONDS: Final = 20.0
 CONNECTION_GRACE_SECONDS: Final = 10 * 60.0
 RESTART_SPACING_SECONDS: Final = 3 * 3600.0
 TV_CLOSED_RUNS: Final = 3
+# Por quanto tempo vale a prova do `uniover.exe` com o mesmo arquivo: uma política ou um antivírus
+# pode passar a barrá-lo sem mexer nele.
+PROGRAM_PROBE_SECONDS: Final = 6 * 3600.0
 _VERSION = re.compile(r"[0-9a-f]{40}")
 
 
@@ -176,7 +180,32 @@ def query_task(task: str = TASK_NAME) -> TaskState | None:
     )
 
 
-def _task_problem(state: TaskState, anchor: Path) -> str | None:
+class _ProgramProbe:
+    """`_program_works`, repetida só se o arquivo mudou, após um reparo ou passado o prazo."""
+
+    def __init__(self, anchor: Path, root: Path, clock: Callable[[], float]) -> None:
+        self._anchor, self._root, self._clock = anchor, root, clock
+        self._seen: tuple[tuple[str, int, int], float, bool] | None = None
+
+    def forget(self) -> None:
+        self._seen = None
+
+    def works(self) -> bool:
+        program = program_path(self._anchor)
+        try:
+            found = program.stat()
+        except OSError:
+            return False
+        key, now = (str(program), found.st_size, found.st_mtime_ns), self._clock()
+        seen = self._seen
+        if seen is not None and seen[0] == key and now - seen[1] < PROGRAM_PROBE_SECONDS:
+            return seen[2]
+        result = _program_works(self._anchor, self._root)
+        self._seen = (key, now, result)
+        return result
+
+
+def _task_problem(state: TaskState, anchor: Path, program_works: Callable[[], bool]) -> str | None:
     if not state.present:
         return "a tarefa de início automático não existe mais"
     if not state.enabled:
@@ -189,12 +218,13 @@ def _task_problem(state: TaskState, anchor: Path) -> str | None:
     uses_powershell = "launcher.ps1" in state.arguments and state.execute.lower().endswith(
         "powershell.exe"
     )
-    # Instalado pelo UniOver-Instalador.exe. Se o programa sumiu, o reparo volta ao Script Host.
+    # Instalado pelo UniOver-Instalador.exe. Se o programa sumiu ou não roda, o reparo volta ao
+    # Script Host.
     program = program_path(anchor)
     uses_program = (
         os.path.normcase(state.execute) == os.path.normcase(program)
         and state.arguments.strip() == PROGRAM_ARGUMENTS
-        and program.is_file()
+        and program_works()
     )
     if not uses_script_host and not uses_powershell and not uses_program:
         return "a tarefa de início automático não aponta mais para o lançador do UniOver"
@@ -203,13 +233,14 @@ def _task_problem(state: TaskState, anchor: Path) -> str | None:
     return None
 
 
-def startup_task_check(
+def startup_task_check(  # noqa: PLR0913 - injectable seams for the tests
     root: Path,
     anchor: Path,
     *,
     name: str = TASK_NAME,
     query: Callable[[str], TaskState | None] = query_task,
     register: Callable[[Path, Path, str], bool] | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Check:
     """A tarefa que abre o agente no logon existe, está ativa e aponta para o lançador.
 
@@ -221,6 +252,7 @@ def startup_task_check(
         return _register_launcher_task(anchor_dir, root_dir, name=task)
 
     do_register = register or register_task
+    probe = _ProgramProbe(anchor, root, clock)
 
     async def run() -> CheckResult:
         state = await _in_thread(lambda: query(name))
@@ -235,13 +267,14 @@ def startup_task_check(
                 "faltam arquivos de inicialização: " + ", ".join(launcher_missing),
                 fixable=True,
             )
-        problem = _task_problem(state, anchor)
+        problem = await _in_thread(lambda: _task_problem(state, anchor, probe.works))
         if problem is not None:
             return CheckResult(False, problem, fixable=True)
         return CheckResult(True, "início automático em ordem")
 
     async def repair() -> str | None:
         def work() -> str | None:
+            probe.forget()
             app_tools = current_pointer.current_app(root) / "tools"
             for item in ("launcher.ps1", "launcher.vbs"):
                 source = app_tools / item
