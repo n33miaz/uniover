@@ -1031,6 +1031,13 @@ export class PwaUpdateService {
         return;
       }
     }
+    // Sem toque, a tela seguiu usável durante a espera pelo worker e pelos caches: o que foi digitado nela segura a recarga,
+    // que fica adiada para o próximo momento seguro (tela limpa), como as outras recargas automáticas.
+    if (automatic && this.unsaved.hasUnsaved()) {
+      this.applying = false;
+      if (this.win) this.deferReload(this.win, AUTO_APPLY_KEY, false);
+      return;
+    }
     // A recarga vai acontecer: o esqueleto cobre a troca a partir daqui (pelo toque, ele já estava de pé).
     this.applyingUpdate.set(true);
     this.reload();
