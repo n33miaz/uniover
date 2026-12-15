@@ -11,7 +11,13 @@ from collections.abc import Callable
 from getpass import getuser
 from typing import Final
 
-from uniover_agent.adapters.pc_dialog import Dialog, close_dialog, show_dialog, uses_portuguese
+from uniover_agent.adapters.pc_dialog import (
+    BoundedCloser,
+    Dialog,
+    close_dialog,
+    show_dialog,
+    uses_portuguese,
+)
 from uniover_agent.adapters.pc_input_guard import GUARD, InputGuard
 from uniover_agent.core.pc.devices import clean_name
 from uniover_agent.ports.pc_devices import ApprovalScope
@@ -93,22 +99,6 @@ class _Window:
         self.dismissed = False
         # Entrada remota chegou à tela com a janela aberta: a resposta não vale.
         self.touched = False
-
-
-def _bounded_close(closer: WindowCloser, title: str, timeout: float) -> bool:
-    """Runs one close attempt in a disposable daemon thread and waits at most `timeout`."""
-    result: list[bool] = []
-
-    def attempt() -> None:
-        try:
-            result.append(bool(closer(title)))
-        except Exception:
-            _log.debug("não consegui fechar a janela de aprovação", exc_info=True)
-
-    worker = threading.Thread(target=attempt, name="uniover-approval-closer", daemon=True)
-    worker.start()
-    worker.join(max(timeout, 0.0))
-    return bool(result and result[0])
 
 
 class WindowsApprovalPrompt:
@@ -209,13 +199,13 @@ class WindowsApprovalPrompt:
     def _dismiss(self, window: _Window, budget: float | None = None) -> None:
         """Clica em "Não" na janela (tentando até ela existir). Nunca bloqueia mais que `budget`
         (padrão: `CLOSE_WAIT_SECONDS`)."""
-        closer = self._closer()
+        closer = BoundedCloser(self._closer(), "uniover-approval-closer")
         thread = window.thread
         limit = CLOSE_WAIT_SECONDS if budget is None else budget
         # Real-time deadline: a slow closer spends the budget too, not only the waits.
         deadline = time.monotonic() + limit
         while thread is not None and thread.is_alive() and time.monotonic() < deadline:
-            if _bounded_close(closer, window.title, deadline - time.monotonic()):
+            if closer(window.title, deadline - time.monotonic()):
                 thread.join(CLOSE_POLL_SECONDS * 10)
                 continue
             thread.join(CLOSE_POLL_SECONDS)

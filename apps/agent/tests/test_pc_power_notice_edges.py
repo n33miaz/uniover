@@ -580,3 +580,36 @@ def test_the_wait_is_bounded_in_real_time_when_the_closer_is_slow(
     assert len(calls) == 1
     box.respond(box.shown[0][1], 1)
     _wait_all()
+
+
+def test_a_closer_that_blocks_forever_cannot_hang_the_dismiss(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pc_power_notice, "CLOSE_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr(pc_power_notice, "CLOSE_POLL_SECONDS", 0.05)
+    box = ScriptedBox()
+    forever = threading.Event()
+    calls: list[str] = []
+
+    def blocked_closer(title: str) -> bool:
+        calls.append(title)
+        forever.wait()
+        return False
+
+    notice = WindowsPowerNotice(box, blocked_closer, now=lambda: _NOW)
+    notice.show("cid", "SHUTDOWN", 30, lambda: None)
+    assert box.opened.wait(5)
+    started = time.monotonic()
+    notice.close("cid")
+    dismissers = [t for t in threading.enumerate() if t.name == "uniover-power-notice-close"]
+    for dismisser in dismissers:
+        dismisser.join(3)
+    try:
+        assert not any(t.is_alive() for t in dismissers)
+        assert time.monotonic() - started < 2
+        # Um fechador ainda preso não ganha uma segunda thread.
+        assert len(calls) == 1
+    finally:
+        forever.set()
+        box.respond(box.shown[0][1], 1)
+        _wait_all()
