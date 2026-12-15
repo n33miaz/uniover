@@ -78,20 +78,24 @@
   list-style: none;
 }
 
-/* A linha é um cartão baixo: ícone, nome (duas linhas no máximo), setas e interruptor, todos com alvo de 44 px ou mais. */
+/*
+ * A linha é um cartão baixo: alça, setas empilhadas, número, ícone, nome (duas linhas no máximo) e interruptor. As setas
+ * dividem a altura da linha (44 x 24 px cada); a alça e as teclas do teclado fazem o mesmo com alvo maior.
+ */
 .row {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 60px;
-  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2);
+  min-height: 54px;
+  padding: 2px var(--space-2);
   border: 1px solid var(--a-line);
   border-radius: var(--radius);
   background: var(--a-surface);
   transition: opacity var(--dur-base) var(--ease-out);
 }
 .row app-tv-app-icon {
-  --tile: 44px;
+  --tile: 40px;
+  --tile-radius: 10px;
 }
 .row.off app-tv-app-icon {
   opacity: 0.55;
@@ -111,38 +115,48 @@
   color: var(--a-ink2);
 }
 
-/* As setas de ordem: uma cápsula macia com as duas, haste e ponta arredondadas; apagada (mas focável) na ponta. */
+/*
+ * As setas de ordem: uma cápsula macia com as duas, uma sobre a outra; apagada (mas focável) na ponta. A luz do toque é a das
+ * teclas da TV (`styles.css`, "Luz de toque").
+ */
 .moves {
   display: flex;
+  flex-direction: column;
   flex: none;
   overflow: hidden;
-  border-radius: var(--radius-pill);
+  border-radius: 14px;
   background: var(--a-surface-2);
 }
 .move {
   display: grid;
   place-items: center;
   width: var(--tap);
-  height: var(--tap);
+  height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--a-accent-ink);
+  color: var(--a-ink2);
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 .move app-tv-icon {
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
+}
+.move.lit {
+  color: var(--a-ink);
 }
 .move[aria-disabled='true'] {
   color: var(--a-ink3);
   opacity: 0.5;
   cursor: default;
 }
-.move:not([aria-disabled='true']):active {
-  background: var(--a-accent-soft);
+.move[aria-disabled='true']::after {
+  display: none;
+}
+.move[aria-disabled='true'] app-tv-icon {
+  animation: none;
 }
 @media (hover: hover) and (pointer: fine) {
   .move:hover:not([aria-disabled='true']) {
@@ -150,7 +164,7 @@
   }
 }
 
-/* A alça de arrastar, à esquerda da foto, e o número do lugar do app na fileira. */
+/* A alça de arrastar, no começo da linha, e o número do lugar do app na fileira. */
 .grip {
   display: grid;
   flex: none;
@@ -186,7 +200,7 @@
 }
 .pos {
   flex: none;
-  min-width: 1.6ch;
+  min-width: 22px;
   color: var(--a-ink2);
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
@@ -256,7 +270,7 @@
   border-radius: var(--radius);
 }
 .loading .line {
-  height: 60px;
+  height: 54px;
   border-radius: var(--radius);
 }
 
@@ -278,7 +292,4 @@
 }
 .open[aria-disabled='true'] {
   opacity: 0.5;
-}
-.open app-tv-app-icon {
-  --tile: 44px;
 }

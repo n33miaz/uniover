@@ -1,6 +1,6 @@
 <!--
-  Uma linha por app, a mesma nas duas seções: o ícone, o nome, as setas de ordem (só em quem está na fileira e sem busca)
-  e o interruptor que oculta ou mostra. Quem não edita os atalhos vê só o ícone e o nome.
+  Uma linha por app, a mesma nas duas seções: a alça, as setas de ordem e o número (só em quem está na fileira; a alça e
+  as setas, sem busca), o ícone, o nome e o interruptor que oculta ou mostra. Quem não edita os atalhos vê só o ícone e o nome.
 -->
 <ng-template #row let-item let-movable="movable">
   <li
@@ -30,6 +30,36 @@
       >
         <app-tv-icon name="grip" />
       </button>
+      <span class="moves">
+        <!--
+          Apagado, mas focável, na ponta da fileira (`aria-disabled` em vez de `disabled`): mover o app até o fim
+          desliga o botão que a pessoa acabou de usar, e com `disabled` o foco cairia no `document.body`.
+        -->
+        <button
+          type="button"
+          class="move"
+          appPressFx="up"
+          [attr.data-move]="'up'"
+          [attr.data-for]="item.id"
+          [attr.aria-label]="moveLabel(item, true)"
+          [attr.aria-disabled]="canMove(item, -1) ? null : 'true'"
+          (click)="move(item, -1)"
+        >
+          <app-tv-icon name="arrow-up" />
+        </button>
+        <button
+          type="button"
+          class="move"
+          appPressFx="down"
+          [attr.data-move]="'down'"
+          [attr.data-for]="item.id"
+          [attr.aria-label]="moveLabel(item, false)"
+          [attr.aria-disabled]="canMove(item, 1) ? null : 'true'"
+          (click)="move(item, 1)"
+        >
+          <app-tv-icon name="arrow-down" />
+        </button>
+      </span>
     }
     @if (ranks().get(item.id); as rank) {
       <span class="pos" [attr.data-pos]="item.id" aria-hidden="true">{{ rank.index + 1 }}</span>
@@ -50,36 +80,6 @@
       <span class="name">{{ label(item) }}</span>
     }
     @if (access.editShortcuts()) {
-      @if (movable) {
-        <span class="moves">
-          <!--
-            Apagado, mas focável, na ponta da fileira (`aria-disabled` em vez de `disabled`): mover o app até o fim
-            desliga o botão que a pessoa acabou de usar, e com `disabled` o foco cairia no `document.body`.
-          -->
-          <button
-            type="button"
-            class="move"
-            [attr.data-move]="'up'"
-            [attr.data-for]="item.id"
-            [attr.aria-label]="moveLabel(item, true)"
-            [attr.aria-disabled]="canMove(item, -1) ? null : 'true'"
-            (click)="move(item, -1)"
-          >
-            <app-tv-icon name="arrow-up" />
-          </button>
-          <button
-            type="button"
-            class="move"
-            [attr.data-move]="'down'"
-            [attr.data-for]="item.id"
-            [attr.aria-label]="moveLabel(item, false)"
-            [attr.aria-disabled]="canMove(item, 1) ? null : 'true'"
-            (click)="move(item, 1)"
-          >
-            <app-tv-icon name="arrow-down" />
-          </button>
-        </span>
-      }
       <input
         type="checkbox"
         role="switch"
@@ -99,7 +99,9 @@
     <!-- O teto da primeira leitura venceu: nada de brilho em laço nem cartão vazio, uma frase e a nova tentativa. -->
     <div class="empty">
       <app-tv-icon name="apps" />
-      <p class="empty-title" i18n="@@tv.apps.unavailable-title">Não Foi Possível Carregar os Apps</p>
+      <p class="empty-title" i18n="@@tv.apps.unavailable-title">
+        Não Foi Possível Carregar os Apps
+      </p>
       <!-- Apagado, mas focável, enquanto pede de novo: o foco de quem tocou não se perde. -->
       <button
         type="button"

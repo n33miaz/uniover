@@ -1145,17 +1145,17 @@ html:has(> body > #boot-skeleton) {
 }
 
 /*
- * Luz de toque das teclas da TV (botões redondos, mudo, Teclado, pílulas e números): a cor da paleta cresce do centro da
+ * Luz de toque das teclas da TV (botões redondos, mudo, Teclado, pílulas, números e setas de ordem dos apps): a cor da paleta cresce do centro da
  * tecla, fica alguns instantes depois do toque (`lit`, da diretiva `appPressFx`) e esmaece devagar (`--press-fade-ms`),
  * sem apagar de repente. Ao apagar a cor esmaece no lugar; o tamanho só volta ao ponto de partida depois, já invisível.
  * Quem pediu menos movimento vê a cor acender e apagar, sem crescer nem esmaecer. As setas do anel têm a sua (a cor
  * nasce no ícone da seta).
  */
-:is(app-tv-bottom-keys, app-number-pad) [data-fx] {
+:is(app-tv-bottom-keys, app-number-pad, app-tv-apps-modal) [data-fx] {
   position: relative;
   isolation: isolate;
 }
-:is(app-tv-bottom-keys, app-number-pad) [data-fx]::after {
+:is(app-tv-bottom-keys, app-number-pad, app-tv-apps-modal) [data-fx]::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -1165,17 +1165,17 @@ html:has(> body > #boot-skeleton) {
   opacity: 0;
   pointer-events: none;
 }
-:is(app-tv-bottom-keys, app-number-pad) [data-fx]:is(.pressed, .lit)::after {
+:is(app-tv-bottom-keys, app-number-pad, app-tv-apps-modal) [data-fx]:is(.pressed, .lit)::after {
   opacity: 1;
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(app-tv-bottom-keys, app-number-pad) [data-fx]::after {
+  :is(app-tv-bottom-keys, app-number-pad, app-tv-apps-modal) [data-fx]::after {
     transform: scale(0.2);
     transition:
       opacity var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1),
       transform 0s linear var(--press-fade-ms, 900ms);
   }
-  :is(app-tv-bottom-keys, app-number-pad) [data-fx]:is(.pressed, .lit)::after {
+  :is(app-tv-bottom-keys, app-number-pad, app-tv-apps-modal) [data-fx]:is(.pressed, .lit)::after {
     transform: none;
     transition:
       opacity var(--press-show-ms, 140ms) ease-out,
