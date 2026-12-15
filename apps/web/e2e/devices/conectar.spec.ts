@@ -131,10 +131,10 @@ test.describe('página pública /conectar', () => {
     await screenshot(page, info.outputPath('conectar-other.png'));
   });
 
-  test('a tela de login leva a ela, discretamente', async ({ page }) => {
-    await page.goto('/entrar');
-    await page.getByRole('link', { name: 'Conectar um PC' }).click();
+  test('abre direto pelo endereço, sem passar pela tela de login', async ({ page }) => {
+    await page.goto('/conectar');
     await expect(page).toHaveURL(/\/conectar$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Conectar Este PC' })).toBeVisible();
   });
 });
 

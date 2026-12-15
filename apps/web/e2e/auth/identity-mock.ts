@@ -473,7 +473,7 @@ export async function mockIdentityApi(
 
     if (
       method === 'POST' &&
-      ['/auth/login', '/auth/qr/poll', '/guest-invites/accept'].includes(path)
+      ['/auth/login', '/auth/qr/confirm', '/guest-invites/accept'].includes(path)
     ) {
       mock.deviceKey = headers['x-uniover-device-key'] ?? null;
       rotationLost = false;
@@ -594,16 +594,25 @@ export async function mockIdentityApi(
         expiresIn: mock.qr.expiresIn,
       });
     }
-    if (method === 'POST' && path === '/auth/qr/poll') {
+    if (method === 'POST' && (path === '/auth/qr/poll' || path === '/auth/qr/confirm')) {
       if (!hasClientHeader) return problem(route, 400, 'validation-failed', 'Cabeçalho ausente.');
       const entry = mock.qr.requests.find((r) => r.secret === body?.['secret']);
       if (!entry || entry.status === 'consumed') return json(route, 200, { status: 'expired' });
       if (entry.status === 'pending') return json(route, 200, { status: 'pending' });
       if (entry.status === 'denied') return json(route, 200, { status: 'denied' });
-      // Aprovado: este computador vira uma sessão da MESMA conta que confirmou, uma vez só.
+      // Aprovado: a consulta só mostra QUEM aprovou; a sessão sai da confirmação feita no computador.
+      const guest = entry.approver?.guest;
+      if (path === '/auth/qr/poll') {
+        const account = guest ?? OWNER;
+        return json(route, 200, {
+          status: 'approved',
+          account: { displayName: account.displayName, email: account.email },
+        });
+      }
+      // Como a API: o cookie de uma sessão viva neste navegador nunca é trocado pelo do QR.
+      if (mock.loggedIn) return problem(route, 409, 'qr-session-open', 'Já há uma sessão.');
       entry.status = 'consumed';
       mock.role = entry.approver?.role ?? 'owner';
-      const guest = entry.approver?.guest;
       if (guest && !mock.guests.some((g) => g.id === guest.id)) mock.guests.push(guest);
       mock.loggedIn = true;
       return json(route, 200, { status: 'approved', ...tokenBody() });

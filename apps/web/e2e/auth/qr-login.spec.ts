@@ -1,7 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Browser, BrowserContext, Page } from '@playwright/test';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
-import { GUEST, IdentityMock, QrServerMock, mockIdentityApi, newQrServer } from './identity-mock';
+import {
+  GUEST,
+  IdentityMock,
+  OWNER,
+  QrServerMock,
+  mockIdentityApi,
+  newQrServer,
+} from './identity-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -74,6 +81,18 @@ async function openPhone(
   return { context, page, identity };
 }
 
+/**
+ * Aprovado no celular, o computador mostra a conta e só entra depois de um clique ali: quem está diante dele confere
+ * que é a própria conta.
+ */
+async function confirmOnPc(page: Page, account: { displayName: string; email: string }): Promise<void> {
+  const button = page.getByRole('button', { name: 'Confirmar Entrada' });
+  await expect(button).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(account.displayName, { exact: true })).toBeVisible();
+  await expect(page.getByText(account.email, { exact: true })).toBeVisible();
+  await button.click();
+}
+
 /** O QR chega sozinho, sem toque: basta a tela de entrar estar aberta e à vista. */
 async function openQr(page: Page): Promise<void> {
   await expect(page.getByRole('img', { name: 'QR para entrar pelo celular' })).toBeVisible();
@@ -129,7 +148,7 @@ test.describe('computador: o QR na tela de entrar', () => {
     expect(seriousViolations(results.violations)).toEqual([]);
   });
 
-  test('o celular confirma e o computador entra sozinho, seguindo para o destino', async ({
+  test('o celular confirma, o computador mostra a conta e entra com um clique, seguindo para o destino', async ({
     page,
     browser,
   }, info) => {
@@ -158,7 +177,16 @@ test.describe('computador: o QR na tela de entrar', () => {
     ).toBeVisible();
     await screenshot(phone.page, info.outputPath('celular-liberado.png'));
 
-    // O computador consulta, recebe a sessão e vai para o destino (sem digitar nada).
+    // O computador mostra quem aprovou e ainda não entrou: falta o clique de quem está diante dele.
+    await expect(page.getByRole('button', { name: 'Confirmar Entrada' })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(pc.loggedIn).toBe(false);
+    await expect(page).toHaveURL(/\/entrar\?next=/);
+    await screenshot(page, info.outputPath('pc-confirmar-conta.png'));
+    await confirmOnPc(page, GUEST);
+
+    // Confirmado, recebe a sessão e vai para o destino (sem digitar senha).
     await expect(page).toHaveURL(/\/conectar$/, { timeout: 15_000 });
     expect(pc.loggedIn).toBe(true);
     expect(entry.status).toBe('consumed');
@@ -177,8 +205,69 @@ test.describe('computador: o QR na tela de entrar', () => {
     await phone.page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
     await phone.page.getByRole('button', { name: 'Confirmar', exact: true }).click();
 
+    // Nada muda no computador sem a confirmação de quem está nele, que vê a conta antes.
+    await expect(page.getByRole('button', { name: 'Confirmar Entrada' })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(pc.loggedIn).toBe(false);
+    await confirmOnPc(page, GUEST);
     await expect.poll(() => pc.role, { timeout: 15_000 }).toBe('guest');
     await expect.poll(() => pc.loggedIn, { timeout: 15_000 }).toBe(true);
+    await phone.context.close();
+  });
+
+  test('"Não Sou Eu" no computador não entra e mostra outro QR', async ({ page, browser }) => {
+    const phone = await openPhone(browser, qr, true, 'guest');
+    await page.goto('/entrar');
+    await openQr(page);
+    await phone.page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
+    await phone.page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+
+    await page.getByRole('button', { name: 'Não Sou Eu' }).click({ timeout: 15_000 });
+    await expect(page.getByRole('img', { name: 'QR para entrar pelo celular' })).toBeVisible();
+    expect(qr.requests).toHaveLength(2);
+    expect(pc.loggedIn).toBe(false);
+    expect(pc.requests.some((r) => r.path === '/auth/qr/confirm')).toBe(false);
+    await phone.context.close();
+  });
+
+  test('uma consulta aprovada que chega depois da entrada com senha não troca a conta', async ({
+    page,
+    browser,
+  }) => {
+    const phone = await openPhone(browser, qr, true, 'guest');
+    await page.goto('/entrar');
+    await openQr(page);
+    await phone.page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
+    await phone.page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+    await expect(phone.page.getByRole('heading', { name: 'Computador Liberado' })).toBeVisible();
+
+    // A próxima consulta fica presa no caminho enquanto a pessoa entra com a própria senha.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let held: () => void = () => undefined;
+    const caught = new Promise<void>((resolve) => (held = resolve));
+    await page.route('**/api/v1/identity/auth/qr/poll', async (route) => {
+      held();
+      await gate;
+      await route.fallback();
+    });
+    await caught;
+    await page.getByLabel('E-mail').fill(OWNER.email);
+    await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/entrar/, { timeout: 15_000 });
+
+    const polls = () => pc.requests.filter((r) => r.path === '/auth/qr/poll').length;
+    const pollsBefore = polls();
+    release();
+    await expect.poll(polls, { timeout: 15_000 }).toBeGreaterThan(pollsBefore);
+    const refreshesBefore = pc.refreshCalls;
+    await page.reload();
+    await expect.poll(() => pc.refreshCalls, { timeout: 15_000 }).toBeGreaterThan(refreshesBefore);
+    await expect(page).not.toHaveURL(/\/entrar/);
+    expect(pc.role).toBe('owner');
+    expect(pc.requests.some((r) => r.path === '/auth/qr/confirm')).toBe(false);
     await phone.context.close();
   });
 
@@ -253,6 +342,7 @@ test.describe('computador: o QR na tela de entrar', () => {
 
     await phone.page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
     await phone.page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+    await confirmOnPc(page, GUEST);
 
     await expect(page).toHaveURL(/\/conectar$/, { timeout: 15_000 });
     await expect(page.getByText(`Você entrou como ${GUEST.displayName}.`)).toBeVisible();
