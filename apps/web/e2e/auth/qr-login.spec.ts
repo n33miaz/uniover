@@ -276,14 +276,21 @@ test.describe('computador: o QR na tela de entrar', () => {
     // Aba aberta já escondida: nenhum QR (nem consulta) até alguém vê-la.
     const hiddenPage = await context.newPage();
     await hiddenPage.addInitScript(() => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'hidden',
+      });
     });
     await hiddenPage.goto('/entrar');
-    await expect(hiddenPage.getByRole('heading', { level: 1, name: 'Entrar', exact: true })).toBeVisible();
+    await expect(
+      hiddenPage.getByRole('heading', { level: 1, name: 'Entrar', exact: true }),
+    ).toBeVisible();
     await hiddenPage.waitForTimeout(3_000);
     expect(qrCalls()).toBe(0);
     await setVisibility(hiddenPage, 'visible');
-    await expect(hiddenPage.getByRole('img', { name: 'QR para entrar pelo celular' })).toBeVisible();
+    await expect(
+      hiddenPage.getByRole('img', { name: 'QR para entrar pelo celular' }),
+    ).toBeVisible();
     expect(qr.requests).toHaveLength(1);
     await hiddenPage.close();
 
