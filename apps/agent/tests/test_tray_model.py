@@ -90,6 +90,14 @@ def test_the_viewing_tooltip_truncates_at_grapheme_boundaries_with_emoji() -> No
     assert family_grapheme in view.title
 
 
+def test_the_viewing_tooltip_drops_a_zwj_sequence_that_does_not_fit() -> None:
+    family = "\U0001f468‍\U0001f469‍\U0001f467‍\U0001f466"
+    view = view_of(inputs(screen_session=VIEWING, screen_device_name="x" * 36 + family))
+
+    # A plain slice at the limit would leave "x" * 36 + man + ZWJ (half a family).
+    assert view.title == "UniOver: tela vista por " + "x" * 36
+
+
 def test_the_viewing_tooltip_names_the_device() -> None:
     view = view_of(inputs(screen_session=VIEWING, screen_device_name="Celular da sala"))
 
