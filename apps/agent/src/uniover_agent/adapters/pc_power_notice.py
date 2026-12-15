@@ -1,6 +1,5 @@
 """Local notice and cancel button for a shutdown or restart countdown."""
 
-import contextlib
 import logging
 import secrets
 import sys
@@ -10,7 +9,13 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Final
 
-from uniover_agent.adapters.pc_dialog import Dialog, close_dialog, show_dialog, uses_portuguese
+from uniover_agent.adapters.pc_dialog import (
+    BoundedCloser,
+    Dialog,
+    close_dialog,
+    show_dialog,
+    uses_portuguese,
+)
 
 __all__ = ["WindowsPowerNotice", "notice_text", "power_dialog", "show_dialog"]
 
@@ -161,13 +166,12 @@ class WindowsPowerNotice:
 
     def _dismiss(self, window: _Window) -> None:
         """Clica em "OK" na janela, tentando por um instante até ela existir."""
-        closer = self._closer()
+        closer = BoundedCloser(self._closer(), "uniover-power-notice-closer")
         thread = window.thread
         # Prazo em tempo real: um fechador lento também gasta o prazo, não só as esperas.
         deadline = time.monotonic() + CLOSE_WAIT_SECONDS
         while thread is not None and thread.is_alive() and time.monotonic() < deadline:
-            with contextlib.suppress(Exception):
-                if closer(window.title):
-                    thread.join(CLOSE_POLL_SECONDS * 10)
-                    continue
+            if closer(window.title, deadline - time.monotonic()):
+                thread.join(CLOSE_POLL_SECONDS * 10)
+                continue
             thread.join(CLOSE_POLL_SECONDS)
