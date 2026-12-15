@@ -46,32 +46,31 @@ async function iconAnimation(page: Page, label: string): Promise<string> {
   });
 }
 
-test('as pílulas têm quatro vãos iguais (borda, ícone, texto, ícone, borda) e a altura dos redondos', async ({
+test('as pílulas têm os ícones à mesma distância das pontas, os rótulos na mesma altura e a altura dos redondos', async ({
   page,
 }) => {
-  // O número novo entra deslizando 6 px (`level-in`): medido no meio da entrada, o vão de baixo dele sairia menor.
+  // O número novo entra deslizando 6 px (`level-in`): medido no meio da entrada, ele sairia do centro.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openTv(page);
   await emitSse(page, 'tv.state', { ...tv.state, volume: 23 });
   await expect(page.locator('app-tv-bottom-keys .level strong')).toHaveText('23');
+  await expect(page.getByText('VOL', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('CH', { exact: true })).toHaveCount(1);
   const pills = await page.evaluate(() => {
     const grid = document.querySelector('app-tv-bottom-keys .round-grid')!.getBoundingClientRect();
     return [...document.querySelectorAll<HTMLElement>('app-tv-bottom-keys .pill')].map((pill) => {
       const box = pill.getBoundingClientRect();
-      // O desenho (sem o traço), não o quadro de 24 do ícone; o texto pelas caixas dele.
+      // O desenho (sem o traço), não o quadro de 24 do ícone.
       const [top, bottom] = [...pill.querySelectorAll('.pill-btn svg path')].map((path) =>
         path.getBoundingClientRect(),
       );
-      const text = [...pill.querySelectorAll('.level > *')].map((el) => el.getBoundingClientRect());
-      const textTop = Math.min(...text.map((r) => r.top));
-      const textBottom = Math.max(...text.map((r) => r.bottom));
+      const label = pill.querySelector('.level > *')!.getBoundingClientRect();
       return {
-        gaps: [
-          top.top - box.top - 1,
-          textTop - top.bottom,
-          bottom.top - textBottom,
-          box.bottom - 1 - bottom.bottom,
-        ],
+        top: top.top + top.height / 2 - box.top,
+        bottom: box.bottom - (bottom.top + bottom.height / 2),
+        widths: [top.width, bottom.width],
+        label: label.top + label.height / 2,
+        middle: box.top + box.height / 2,
         heightDiff: Math.abs(box.height - grid.height),
         buttons: [...pill.querySelectorAll('.pill-btn')].map(
           (b) => b.getBoundingClientRect().height,
@@ -80,11 +79,29 @@ test('as pílulas têm quatro vãos iguais (borda, ícone, texto, ícone, borda)
     });
   });
   expect(pills).toHaveLength(2);
-  for (const { gaps, heightDiff, buttons } of pills) {
-    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(0.6);
+  expect(Math.abs(pills[0].label - pills[1].label)).toBeLessThanOrEqual(0.5);
+  for (const { top, bottom, widths, label, middle, heightDiff, buttons } of pills) {
+    expect(Math.abs(top - 28)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(bottom - 28)).toBeLessThanOrEqual(0.5);
+    for (const width of widths) expect(Math.abs(width - 20)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(label - middle)).toBeLessThanOrEqual(0.5);
     expect(heightDiff).toBeLessThan(0.5);
     for (const height of buttons) expect(height).toBeGreaterThanOrEqual(44);
   }
+});
+
+test('o mudo ativo mostra o alto-falante com o x', async ({ page }) => {
+  await openTv(page);
+  const mute = key(page, 'Mudo');
+  const cross = mute.locator('.state.on path:not(.inner)');
+  await expect(mute).toHaveAttribute('aria-pressed', 'false');
+  await expect(cross).toHaveCSS('opacity', '1');
+  await expect(mute.locator('.state.on')).toHaveCSS('opacity', '0');
+  await mute.click();
+  await expect(mute).toHaveAttribute('aria-pressed', 'true');
+  await expect(mute.locator('.state.on')).toHaveCSS('opacity', '1');
+  await expect(mute.locator('.state.off')).toHaveCSS('opacity', '0');
+  await expect(cross).toHaveAttribute('d', /M16 9\.5l4\.5 5 M20\.5 9\.5l-4\.5 5$/);
 });
 
 test('nenhuma tecla de baixo mostra o realce azul do navegador ao tocar, segurar ou focar', async ({

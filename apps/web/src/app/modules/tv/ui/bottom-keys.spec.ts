@@ -1,7 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TvAccess } from '../data/tv-access';
-import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { BottomKeys, TV_KEY_ICONS, TV_VOLUME_DASHES, TvKeyIcons } from './bottom-keys';
@@ -109,6 +108,27 @@ describe('BottomKeys', () => {
     const plus = button('Aumentar o volume').getAttribute('data-fx');
     expect(plus).toBe(button('Diminuir o volume').getAttribute('data-fx'));
     expect(plus).toBe('minus');
+  });
+
+  it('writes only the number on the volume pill and CH on the channel pill', () => {
+    store.state.set({ ...store.state()!, volume: 23 });
+    fixture.detectChanges();
+    const labels = [...root.querySelectorAll('.pill .level')].map((el) => el.textContent?.trim());
+    expect(labels).toEqual(['23', 'CH']);
+    expect(level().getAttribute('aria-label')).toBe('Volume 23');
+  });
+
+  it('draws the sound waves with mute off and the cross with mute on', async () => {
+    const shown = (state: string) =>
+      button('Mudo').querySelector(`.state.${state} path:not(.inner)`)!.getAttribute('d');
+    expect(button('Mudo').classList).not.toContain('active');
+    expect(shown('off')).toContain('a4 4 0 0 1 0 5.4');
+    button('Mudo').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(button('Mudo').classList).toContain('active');
+    expect(button('Mudo').getAttribute('aria-pressed')).toBe('true');
+    expect(shown('on')).toContain('M16 9.5l4.5 5 M20.5 9.5l-4.5 5');
   });
 
   it('wiggles the back key icon, not the previous key one', () => {
@@ -253,17 +273,6 @@ describe('BottomKeys key look', () => {
     expect(muted().querySelector('path.inner')).not.toBeNull();
     // The speaker shown while mute is off stays an outline.
     expect(icon('Mudo', '.state.off').classList).not.toContain('filled');
-  });
-
-  it('crops the pill end icons to their drawing on the side pills only', () => {
-    const { fixture, icon } = setup();
-    expect((icon('Aumentar o volume') as HTMLElement).style.marginBlock).toBe(
-      '-0.3125em -0.3125em',
-    );
-    expect((icon('Próximo canal') as HTMLElement).style.marginBlock).toBe('-0.53125em -0.59375em');
-    TestBed.inject(TvPrefs).set({ pillLayout: 'row' });
-    fixture.detectChanges();
-    expect((icon('Aumentar o volume') as HTMLElement).style.marginBlock).toBe('');
   });
 });
 

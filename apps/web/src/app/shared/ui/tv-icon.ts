@@ -140,7 +140,7 @@ const PATHS: Record<TvIconName, string> = {
   grip: '',
   'arrow-up': 'M12 19V6 M6.5 11.5L12 6l5.5 5.5',
   'arrow-down': 'M12 5v13 M6.5 12.5L12 18l5.5-5.5',
-  minus: 'M5 12h14',
+  minus: 'M6 12h12',
   previous: 'M7 5v14 M19 5l-9 7 9 7z',
   next: 'M17 5v14 M5 5l9 7-9 7z',
   input: 'M4 12h12 M12 7l5 5-5 5 M20 4v16',
@@ -245,20 +245,9 @@ const INNERS: Partial<Record<TvIconName, string>> = {
   'gear-4': GEARS['4'],
 };
 
-/**
- * Onde o desenho começa e termina na altura (em unidades do quadro de 24, sem o traço): `crop` corta o vazio de cima e
- * de baixo, para quem alinha pelo desenho e não pelo quadro (as pontas das pílulas).
- */
-const SPANS: Partial<Record<TvIconName, readonly [number, number]>> = {
-  plus: [5, 19],
-  minus: [12, 12],
-  up: [8.5, 14.5],
-  down: [9.5, 15.5],
-};
-
 @Component({
   selector: 'app-tv-icon',
-  host: { '[class.filled]': 'filled()', '[style.margin-block]': 'cropMargin()' },
+  host: { '[class.filled]': 'filled()' },
   template: `
     <svg
       viewBox="0 0 24 24"
@@ -393,15 +382,6 @@ export class TvIcon {
   readonly fillWhenLit = input(false);
   /** Deixa o miolo pintado enquanto valer (o mudo ativo), além do tempo aceso. */
   readonly filled = input(false);
-  /** Ocupa na altura só o desenho, não o quadro inteiro (onde o desenho tem a medida em `SPANS`). */
-  readonly crop = input(false);
-
-  /** A margem que corta o vazio: o ícone mede 1,5em, então cada unidade do quadro vale 1/16 em. */
-  protected cropMargin(): string | null {
-    const span = this.crop() ? SPANS[this.name()] : undefined;
-    return span ? `${-span[0] / 16}em ${(span[1] - 24) / 16}em` : null;
-  }
-
   protected inner(): string | null {
     return this.fillWhenLit() || this.filled() ? (INNERS[this.name()] ?? null) : null;
   }

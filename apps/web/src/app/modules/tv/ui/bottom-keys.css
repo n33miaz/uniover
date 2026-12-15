@@ -234,9 +234,6 @@ button:is(:disabled, .off) {
 .pill.volume.muted::before {
   background: color-mix(in srgb, var(--a-ink3) 45%, var(--a-surface));
 }
-.pill.volume .cap {
-  color: var(--a-ink);
-}
 .pill-btn,
 .pill .level {
   position: relative;
@@ -265,11 +262,10 @@ button:is(:disabled, .off) {
  * alinham com a primeira e a última fileira. Cada botão nunca fica abaixo do alvo de toque.
  */
 /*
- * O ícone fica no centro exato do botão (como texto, ele sentava na linha de base e subia uns 4 px). Em pé, os quatro
- * vãos da pílula ficam iguais (borda e ícone de cima, ícone e texto, texto e ícone de baixo, ícone e borda) sem mudar a
- * altura dela, que segue a dos redondos: cada ícone ocupa só o desenho (`TvIcon.crop`), o nível abraça o texto e os
- * dois botões dividem o que sobra por igual. O botão avança `--reach` por baixo do nível (sem desenho ali, o nível
- * deixa o toque passar): o alvo nunca fica abaixo de 44 px. Deitada, ver "Pílulas em fileira".
+ * Em pé, o ícone fica à mesma distância da ponta da pílula em cima e embaixo (`--pill-icon-inset`) e os dois botões dividem
+ * por igual o que o nível deixa: o rótulo cai no meio exato da pílula, então o número e o CH ficam na mesma altura. O botão
+ * avança `--reach` por baixo do nível (sem desenho ali, o nível deixa o toque passar): o alvo nunca fica abaixo de 44 px.
+ * Deitada, o ícone fica no centro do botão (ver "Pílulas em fileira").
  */
 .pill-btn {
   display: grid;
@@ -280,13 +276,33 @@ button:is(:disabled, .off) {
   background: transparent;
 }
 [data-pills='sides'] .pill {
+  /* O tamanho do desenho (sem o traço) e a distância da ponta da pílula ao centro dele; seguem o tamanho escolhido. */
+  --icon: calc(var(--pill-icon-size, 20px) * var(--key-scale));
+  --icon-inset: calc(var(--pill-icon-inset, 28px) * var(--key-scale));
   min-height: calc(var(--tap) * 2 + 44px * var(--key-scale) + 2px);
 }
+[data-pills='sides'] .pill-btn {
+  flex-basis: 0;
+  /* O quadro do ícone tem o dobro do desenho (12 de 24 unidades); o 1 px é a borda da pílula. */
+  --edge: calc(var(--icon-inset) - var(--icon) - 1px);
+}
+/* As setas do canal são desenhadas meia unidade fora do meio do quadro, para o lado da ponta. */
+[data-pills='sides'] .pill:not(.volume) .pill-btn {
+  --edge: calc(var(--icon-inset) - var(--icon) - 1px + var(--icon) / 24);
+}
+[data-pills='sides'] .pill-btn app-tv-icon {
+  width: calc(var(--icon) * 2);
+  height: calc(var(--icon) * 2);
+}
 [data-pills='sides'] .pill-btn.more {
+  place-items: start center;
+  padding-top: var(--edge);
   margin-bottom: calc(-1 * var(--reach, 8px));
   padding-bottom: var(--reach, 8px);
 }
 [data-pills='sides'] .pill-btn.less {
+  place-items: end center;
+  padding-bottom: var(--edge);
   margin-top: calc(-1 * var(--reach, 8px));
   padding-top: var(--reach, 8px);
 }
@@ -324,7 +340,6 @@ button:is(:disabled, .off) {
 .level-skeleton {
   width: calc(1.6rem * var(--key-scale));
   height: calc(1.15rem * var(--key-scale));
-  margin-top: 2px;
   border-radius: 6px;
   background: var(--a-elev);
 }
