@@ -15,18 +15,16 @@ export const PC_WATCH_CONFIG = new InjectionToken<PcWatchConfig>('PC_WATCH_CONFI
 });
 
 /**
- * O computador que acabou de se ligar à conta: online, não revogado e que não estava na primeira resposta ou foi criado
- * depois que a página abriu (a pessoa pode ter entrado na conta com a instalação já em curso).
+ * Os computadores que apareceram depois que a página abriu: não revogados e fora da primeira resposta, ou criados depois
+ * da abertura (a pessoa pode ter entrado na conta com a instalação já em curso). Ligados ou ainda não.
  */
-export function justConnected(
+export function newPcs(
   agents: readonly DeviceAgent[],
   known: ReadonlySet<string>,
   openedAt: number,
-): DeviceAgent | null {
-  return (
-    agents.find(
-      (a) => a.connected && !a.revoked && (!known.has(a.id) || Date.parse(a.createdAt) >= openedAt),
-    ) ?? null
+): readonly DeviceAgent[] {
+  return agents.filter(
+    (a) => !a.revoked && (!known.has(a.id) || Date.parse(a.createdAt) >= openedAt),
   );
 }
 
@@ -34,11 +32,23 @@ export interface PcWatch extends PcWatchConfig {
   readonly list: () => Promise<readonly DeviceAgent[]>;
   readonly doc: EventTarget & { readonly visibilityState: DocumentVisibilityState };
   readonly openedAt: number;
-  readonly found: (agent: DeviceAgent) => void;
+  /** O computador que a pessoa aprovou ou confirmou: só ele termina a espera. */
+  readonly expected?: () => string | null;
+  /** O computador esperado se conectou; a vigia já parou. */
+  readonly found?: (agent: DeviceAgent) => void;
+  /**
+   * Os outros computadores novos, a cada consulta. A API não diz de quem é cada um: pode ser o de outra pessoa, então quem
+   * recebe pergunta antes de usar.
+   */
+  readonly others: (agents: readonly DeviceAgent[]) => void;
+  /** A conta não lista computadores: daqui não sai mais resposta. */
+  readonly refused?: () => void;
+  /** O limite de tempo passou sem o computador esperado. */
+  readonly expired?: () => void;
 }
 
 /**
- * Pergunta pelos computadores da conta até o novo aparecer. A volta da aba ao primeiro plano consulta na hora, porque o
+ * Pergunta pelos computadores da conta até o esperado se conectar. A volta da aba ao primeiro plano consulta na hora, porque o
  * navegador espaça os temporizadores de uma aba oculta. Para sozinho no achado, no limite de tempo e numa recusa da API
  * (401/403: a conta não lista computadores). Devolve a função que para.
  */
@@ -52,14 +62,21 @@ export function watchNewPc(watch: PcWatch): () => void {
     try {
       const agents = await watch.list();
       known ??= new Set(agents.map((a) => a.id));
-      const agent = stopped ? null : justConnected(agents, known, watch.openedAt);
+      if (stopped) return;
+      const expected = watch.expected?.() ?? null;
+      const agent = agents.find((a) => a.id === expected && a.connected && !a.revoked);
       if (agent) {
         stop();
-        watch.found(agent);
+        watch.found?.(agent);
+        return;
       }
+      watch.others(newPcs(agents, known, watch.openedAt).filter((a) => a.id !== expected));
     } catch (error) {
-      if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403))
+      if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
+        const running = !stopped;
         stop();
+        if (running) watch.refused?.();
+      }
     } finally {
       busy = false;
     }
@@ -68,7 +85,10 @@ export function watchNewPc(watch: PcWatch): () => void {
     if (watch.doc.visibilityState === 'visible') void check();
   };
   const timer = setInterval(() => void check(), watch.intervalMs);
-  const limit = setTimeout(() => stop(), watch.maxMs);
+  const limit = setTimeout(() => {
+    stop();
+    watch.expired?.();
+  }, watch.maxMs);
   watch.doc.addEventListener('visibilitychange', onVisible);
   function stop() {
     stopped = true;

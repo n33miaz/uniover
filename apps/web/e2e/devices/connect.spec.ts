@@ -117,7 +117,8 @@ test.describe('conectar este PC', () => {
       await expect(sheet).toBeVisible();
       // A ação principal fica à vista sem rolar a folha, com o nome numa linha só.
       const action = sheet.getByRole('link', { name: 'Baixar para Windows' });
-      await expect(action).toBeInViewport({ ratio: 1 });
+      // O WebKit arredonda a borda em 1/64 px e devolve 0,99994 com o botão inteiro na tela.
+      await expect(action).toBeInViewport({ ratio: 0.999 });
       expect((await action.boundingBox())!.height).toBeLessThanOrEqual(48);
       await expect(sheet.getByRole('listitem')).toHaveText([
         'Baixe e abra o arquivo neste PC',
