@@ -11,57 +11,117 @@ import { join, relative, resolve } from 'node:path';
 
 /**
  * Templates whose editable fields outside a `<form>` deliberately count as live work: what is typed there is lost on a
- * reload until it is saved or sent. The number is how many such fields the template has.
+ * reload until it is saved or sent. `fields` names each of them (see `identify`), in template order.
  */
-const COUNTS_AS_WORK: Readonly<Record<string, { fields: number; reason: string }>> = {
-  'core/auth/auth-field.html': { fields: 1, reason: 'sign-in and account fields, not yet sent' },
+const COUNTS_AS_WORK: Readonly<Record<string, { fields: readonly string[]; reason: string }>> = {
+  'core/auth/auth-field.html': {
+    fields: ['input [attr.id]=fieldId()'],
+    reason: 'sign-in and account fields, not yet sent',
+  },
   'modules/pc/pages/clipboard.page.ts': {
-    fields: 1,
+    fields: ['textarea i18n-aria-label=@@pc.clipboard.write-label'],
     reason: 'text for the PC clipboard, emptied once sent',
   },
   'modules/shopping/shopping-details.page.html': {
-    fields: 1,
+    fields: ['input #file'],
     reason: 'file picked for import, cleared once read',
   },
-  'modules/training/body/energy-panel.ts': { fields: 1, reason: 'daily goal not yet saved' },
+  'modules/training/body/energy-panel.ts': {
+    fields: ['input id=body-daily-goal'],
+    reason: 'daily goal not yet saved',
+  },
   'modules/training/body/measurements-sheet.ts': {
-    fields: 3,
+    fields: ['input [id]=dateId', 'input [id]=fieldId(item.key)', 'input [id]=fatId'],
     reason: 'measurements not yet saved',
   },
   'modules/training/body/photo-panel.ts': {
-    fields: 1,
+    fields: ['input (change)=add($event)'],
     reason: 'photo picked, cleared once uploaded',
   },
-  'modules/training/body/profile-sheet.ts': { fields: 2, reason: 'profile not yet saved' },
+  'modules/training/body/profile-sheet.ts': {
+    fields: ['input [id]=heightId', 'input [id]=birthId'],
+    reason: 'profile not yet saved',
+  },
   'modules/training/body/assessments/assessment-import.page.ts': {
-    fields: 9,
+    fields: [
+      'input id=assessment-file',
+      "input [id]='type-' + candidate.key",
+      "input [id]='value-' + candidate.key",
+      "input [name]='unit-' + candidate.key",
+      "select [id]='kind-' + candidate.key",
+      "select [id]='side-' + candidate.key",
+      "input [id]='method-' + candidate.key",
+      "input [id]='source-' + candidate.key",
+      "input [id]='field-' + candidate.key",
+    ],
     reason: 'imported assessment under review, not yet saved',
   },
   'modules/training/body/weight/weight-sheet.ts': {
-    fields: 2,
+    fields: ['input [id]=weightId', 'input [id]=dateId'],
     reason: 'weight entry not yet saved',
   },
   'modules/training/exercises/detail/detail.page.html': {
-    fields: 1,
+    fields: ['input id=step-input'],
     reason: 'load step not yet saved',
   },
-  'modules/training/foods/food-diary.page.ts': { fields: 14, reason: 'diary entry not yet saved' },
-  'modules/training/progress/goals/goal-sheet.ts': { fields: 1, reason: 'goal not yet saved' },
+  'modules/training/foods/food-diary.page.ts': {
+    fields: [
+      'input id=entry-time',
+      'input id=quantity',
+      'input id=own-name',
+      'input id=own-brand',
+      'input id=own-kcal',
+      'input id=own-protein',
+      'input id=own-carbs',
+      'input id=own-fat',
+      'input id=free-name',
+      'input id=free-kcal',
+      'input id=free-protein',
+      'input id=free-carbs',
+      'input id=free-fat',
+      'input id=entry-note',
+    ],
+    reason: 'diary entry not yet saved',
+  },
+  'modules/training/progress/goals/goal-sheet.ts': {
+    fields: ['input [id]=inputId'],
+    reason: 'goal not yet saved',
+  },
   'modules/training/today/routine-picker-sheet.ts': {
-    fields: 4,
+    fields: ['input #goal', 'input #from', 'input #to', 'textarea #note'],
     reason: 'routine choice not yet saved',
   },
-  'modules/training/today/set-fields.ts': { fields: 1, reason: 'set note not yet saved' },
-  'modules/training/today/stepper.ts': { fields: 1, reason: 'set value not yet saved' },
+  'modules/training/today/set-fields.ts': {
+    fields: ['textarea [id]=noteId'],
+    reason: 'set note not yet saved',
+  },
+  'modules/training/today/stepper.ts': {
+    fields: ['input #field'],
+    reason: 'set value not yet saved',
+  },
   'modules/tv/livre/ui/livre-background-tab.html': {
-    fields: 1,
+    fields: ['input (change)=pickPhoto($event)'],
     reason: 'image picked, cleared once uploaded',
   },
-  'modules/tv/ui/power-sheet.html': { fields: 1, reason: 'power schedule not yet saved' },
-  'modules/tv/ui/tv-add-flow.html': { fields: 2, reason: 'pairing code and name not yet sent' },
-  'modules/tv/ui/tv-switcher.html': { fields: 1, reason: 'TV name not yet saved' },
+  'modules/tv/ui/power-sheet.html': {
+    fields: ['input id=power-day-time'],
+    reason: 'power schedule not yet saved',
+  },
+  'modules/tv/ui/tv-add-flow.html': {
+    fields: ['input id=tv-add-code', 'input id=tv-add-nick'],
+    reason: 'pairing code and name not yet sent',
+  },
+  'modules/tv/ui/tv-switcher.html': {
+    fields: ['input id=tv-switcher-name'],
+    reason: 'TV name not yet saved',
+  },
   'modules/videos/video-inbox.page.html': {
-    fields: 4,
+    fields: [
+      'input (change)=importExport($event)',
+      'textarea #text',
+      'select #decision',
+      'input #clips',
+    ],
     reason: 'import file, decisions text and per-item choices not yet saved',
   },
 };
@@ -96,41 +156,81 @@ const VOID_ELEMENTS = new Set([
   'embed',
   'track',
 ]);
-const TAG = /<(\/?)([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+/** A comment (skipped, so a tag inside it never counts) or a tag, in document order. */
+const TOKEN = /<!--[\s\S]*?(?:--!?>|$)|<(\/?)([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+const ATTRIBUTE = /([^\s=/"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
 
-function hasAttribute(attrs: string, name: string): boolean {
-  return new RegExp(`(?:^|\\s)${name}(?:\\s|=|/|$)`).test(attrs);
+type Attributes = ReadonlyMap<string, string>;
+
+function parseAttributes(source: string): Attributes {
+  return new Map(
+    Array.from(source.matchAll(ATTRIBUTE), ([, name, double, single]) => [
+      name,
+      (double ?? single ?? '').replace(/\s+/g, ' ').trim(),
+    ]),
+  );
 }
 
-function isCountedField(name: string, attrs: string): boolean {
+/**
+ * The value an attribute has at runtime: the static one, or the literal of a binding (`[attr.x]="'off'"`). `null` when it is
+ * absent, `undefined` when it is bound to an expression whose value the template does not tell.
+ */
+function knownValue(attrs: Attributes, name: string): string | null | undefined {
+  const bound = attrs.get(`[attr.${name}]`) ?? attrs.get(`[${name}]`);
+  if (bound !== undefined) return /^'([^']*)'$/.exec(bound)?.[1];
+  return attrs.get(name) ?? null;
+}
+
+/** Same rules as the selectors of `LiveScreenWork`; a value the template does not tell counts. */
+function isCountedField(name: string, attrs: Attributes): boolean {
   if (name === 'textarea' || name === 'select') return true;
   if (name === 'input') {
-    const literal = /(?:^|\s)type="([^"]*)"/.exec(attrs);
-    const type = literal ? literal[1] : '';
-    return COUNTED_INPUT_TYPES.has(type) && !attrs.includes('searchbox');
+    const type = (knownValue(attrs, 'type') ?? '').toLowerCase();
+    const search = (type === '' || type === 'text') && knownValue(attrs, 'role') === 'searchbox';
+    return COUNTED_INPUT_TYPES.has(type) && !search;
   }
-  return /(?:^|\s)contenteditable(?!="false")/.test(attrs);
+  const editable = knownValue(attrs, 'contenteditable');
+  return editable !== null && editable !== 'false';
 }
 
-/** The editable fields of a template that are outside a `<form>` and carry no `data-live-work` decision. */
+/** What names a field inside its template, best first; `#` is its template reference. */
+const IDENTITY = [
+  /^(?:id|\[id\]|\[attr\.id\])$/,
+  /^(?:name|\[name\])$/,
+  /^#/,
+  /^i18n-aria-label$/,
+  /^\((?:change|input)\)$/,
+];
+
+/** With none of them, every attribute is the name: changing the field asks for a new review. */
+function identify(name: string, attrs: Attributes): string {
+  const entries = Array.from(attrs, ([attr, value]) => (value ? `${attr}=${value}` : attr));
+  const best = IDENTITY.map((pattern) =>
+    entries.find((entry) => pattern.test(entry.split('=')[0])),
+  ).find((entry) => entry !== undefined);
+  return `${name} ${best ?? entries.join(' ')}`;
+}
+
+/** The editable fields of a template that are outside a `<form>` and carry no `data-live-work="off"`, by identity. */
 function undecidedFields(template: string): string[] {
-  const html = template.replace(/<!--[\s\S]*?-->/g, '');
-  const stack: { name: string; attrs: string }[] = [];
+  const stack: { name: string; attrs: Attributes }[] = [];
   const found: string[] = [];
-  for (const match of html.matchAll(TAG)) {
-    const [, closing, rawName, attrs] = match;
+  for (const [, closing, rawName, source] of template.matchAll(TOKEN)) {
+    if (rawName === undefined) continue;
     const name = rawName.toLowerCase();
     if (closing) {
       while (stack.length > 0 && stack.pop()?.name !== name);
       continue;
     }
-    if (isCountedField(name, attrs) && !hasAttribute(attrs, 'readonly')) {
+    const attrs = parseAttributes(source);
+    if (isCountedField(name, attrs) && !attrs.has('readonly')) {
       const inForm = stack.some((open) => open.name === 'form');
-      const decided = [{ attrs }, ...stack].some((open) => open.attrs.includes('data-live-work'));
-      if (!inForm && !decided)
-        found.push(`<${name} ${attrs.trim().split(/\s+/).slice(0, 3).join(' ')}>`);
+      const decided = [{ attrs }, ...stack].some(
+        (open) => knownValue(open.attrs, 'data-live-work') === 'off',
+      );
+      if (!inForm && !decided) found.push(identify(name, attrs));
     }
-    if (!VOID_ELEMENTS.has(name) && !attrs.trimEnd().endsWith('/')) stack.push({ name, attrs });
+    if (!VOID_ELEMENTS.has(name) && !source.trimEnd().endsWith('/')) stack.push({ name, attrs });
   }
   return found;
 }
@@ -170,6 +270,37 @@ describe('every editable field that stays on screen has a live-work decision', (
     expect(undecidedFields('<input role="searchbox" />')).toEqual([]);
   });
 
+  it('takes only the exact search role, as the safety net does', () => {
+    expect(undecidedFields(`<input [attr.role]="'searchbox'" />`)).toEqual([]);
+    expect(undecidedFields('<input class="searchbox" />')).toHaveLength(1);
+    expect(undecidedFields('<input role="searchbox-like" />')).toHaveLength(1);
+    expect(undecidedFields('<input [attr.role]="role()" />')).toHaveLength(1);
+    expect(undecidedFields('<input type="email" role="searchbox" />')).toHaveLength(1);
+  });
+
+  it('takes only an exact "off" as a decision, on the field or around it', () => {
+    expect(undecidedFields('<input data-live-work="on" />')).toHaveLength(1);
+    expect(undecidedFields('<input data-live-work />')).toHaveLength(1);
+    expect(undecidedFields('<input [attr.data-live-work]="mode()" />')).toHaveLength(1);
+    expect(undecidedFields('<input title="data-live-work" />')).toHaveLength(1);
+    expect(undecidedFields('<div data-live-work="on"><input /></div>')).toHaveLength(1);
+  });
+
+  it('skips comments, whatever they hold, and reads what comes after them', () => {
+    expect(undecidedFields('<!-- <input /> --><input id="a" />')).toEqual(['input id=a']);
+    expect(undecidedFields('<!<!-- x -->-- <input id="a" />')).toEqual(['input id=a']);
+    expect(undecidedFields('<!-- <form> --!><input id="a" />')).toEqual(['input id=a']);
+    expect(undecidedFields('<!-- never closed <input />')).toEqual([]);
+  });
+
+  it('names each field, so one swapped for another does not pass as reviewed', () => {
+    expect(undecidedFields('<input id="a" /><input [id]="b" /><textarea #c></textarea>')).toEqual([
+      'input id=a',
+      'input [id]=b',
+      'textarea #c',
+    ]);
+  });
+
   it('matches the reviewed list of fields that count as work', () => {
     const root = resolve(process.cwd(), 'src/app');
     const undecided: Record<string, string[]> = {};
@@ -177,14 +308,11 @@ describe('every editable field that stays on screen has a live-work decision', (
       const fields = undecidedFields(template);
       if (fields.length > 0) undecided[file] = fields;
     }
-    const counts = Object.fromEntries(
-      Object.entries(undecided).map(([file, fields]) => [file, fields.length]),
-    );
-    const decided = Object.fromEntries(
+    const reviewed = Object.fromEntries(
       Object.entries(COUNTS_AS_WORK).map(([file, decision]) => [file, decision.fields]),
     );
     // A new field outside a form: mark it `data-live-work="off"` if it is not work (a filter, text already sent), or add
     // it to `COUNTS_AS_WORK` with the reason it is.
-    expect(counts, JSON.stringify(undecided, null, 2)).toEqual(decided);
+    expect(undecided).toEqual(reviewed);
   });
 });
