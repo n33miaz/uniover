@@ -5,15 +5,16 @@ import { BRAND_MARK } from './brand-mark';
  * Como o ícone do UniOver mostra o estado do agente, no mesmo estilo do ícone da bandeja do PC (`apps/agent/tools/
  * build_tray_icons.mjs`), com geometria própria e separada de propósito (o recorte da bandeja é maior): verde
  * conectado, vermelho sem conexão e, atualizando, um recorte circular no canto inferior direito, aberto até a borda,
- * com duas setas que giram. `unknown` só existe aqui (a Início ainda não sabe): o selo fica cinza.
+ * com duas setas que giram; reconectando, o mesmo desenho em vermelho. `unknown` só existe aqui (a Início ainda não sabe): o selo fica cinza.
  */
-export type BrandState = 'connected' | 'error' | 'updating' | 'unknown';
+export type BrandState = 'connected' | 'error' | 'updating' | 'reconnecting' | 'unknown';
 
 /** As cores do selo por estado; as duas primeiras são as mesmas dos `.ico` da bandeja. */
 export const BRAND_STATE_COLORS: Readonly<Record<BrandState, string>> = {
   connected: '#1F8A4C',
   error: '#B71C1C',
   updating: '#1F8A4C',
+  reconnecting: '#B71C1C',
   unknown: '#6B7280',
 };
 
@@ -37,7 +38,7 @@ export const BRAND_CUTOUT = {
   arrowHeadStroke: 7.2,
 } as const;
 
-/** Tempos do ícone (ms): o recorte abrindo e fechando, uma meia volta das setas e o giro da engrenagem ao toque. */
+/** Tempos do ícone (ms): o recorte abrindo e fechando, uma volta inteira das setas e o giro da engrenagem ao toque. */
 export interface BrandStateMotion {
   readonly fadeMs: number;
   readonly spinMs: number;
@@ -46,7 +47,7 @@ export interface BrandStateMotion {
 
 export const BRAND_STATE_MOTION = new InjectionToken<BrandStateMotion>('BRAND_STATE_MOTION', {
   providedIn: 'root',
-  factory: () => ({ fadeMs: 320, spinMs: 1400, turnMs: 480 }),
+  factory: () => ({ fadeMs: 320, spinMs: 2200, turnMs: 480 }),
 });
 
 /** O tamanho do ícone do UniOver e o da engrenagem no topo da Início: o mesmo, para ficarem alinhados ao título. */

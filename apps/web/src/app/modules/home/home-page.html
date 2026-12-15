@@ -17,7 +17,7 @@
             [class.ok]="agent.tone === 'ok'"
             [class.warn]="agent.tone === 'warn'"
             [class.connecting]="agent.tone === 'connecting'"
-            [state]="brandStateOfTone(agent.tone)"
+            [state]="agentState()"
             [label]="agent.label"
           />
         }
