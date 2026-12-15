@@ -116,7 +116,7 @@ def test_the_card_sits_in_the_middle_of_the_window_with_centred_text() -> None:
     steps = _rule(".steps")
     assert "width:fit-content" in steps and "margin:0 auto 16px" in steps
     assert "text-align:left" in steps
-    # Janela baixa (1366x768): o QR e as etapas encolhem para o cartão inteiro caber e ficar no meio.
+    # Janela baixa (1366x768): o QR e as etapas encolhem para o cartão caber e ficar no meio.
     short = PAGE_STYLE.split("@media (max-height: 820px){", 1)[1]
     assert ".qr img{width:min(100%,200px)" in short
     assert ".steps li{padding:6px 0}" in short
