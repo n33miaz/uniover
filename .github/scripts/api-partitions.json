@@ -35,13 +35,10 @@
     "apps/api/tests/UniOver.IntegrationTests/TestModule/**",
     "apps/api/tests/UniOver.IntegrationTests/HostEndpointsTests.cs",
     "apps/api/tests/UniOver.ArchitectureTests/**",
-    "contracts/agent/examples/**",
-    "contracts/http/openapi.json",
     "contracts/boot-variants.json"
   ],
   "restNamespaces": [
     "UniOver.IntegrationTests",
-    "UniOver.IntegrationTests.AgentProtocol*",
     "UniOver.IntegrationTests.Audit*",
     "UniOver.IntegrationTests.Edge*",
     "UniOver.IntegrationTests.Guards*",
@@ -117,6 +114,16 @@
         "apps/api/tests/UniOver.IntegrationTests/Shopping/**",
         "contracts/shopping/**"
       ]
+    },
+    {
+      "name": "agent-protocol",
+      "namespaces": ["UniOver.IntegrationTests.AgentProtocol*"],
+      "paths": [
+        "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/**",
+        "contracts/agent/examples/**",
+        "contracts/http/openapi.json"
+      ],
+      "alsoPaths": ["apps/api/src/**"]
     }
   ]
 }

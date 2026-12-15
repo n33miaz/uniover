@@ -10,6 +10,9 @@
 #   3. Caminho que casa com `paths` (e não com `exclude`) de uma ou mais partes, ou com `restPaths`, seleciona essas partes.
 #   4. Qualquer outro caminho dentro de `scope` (infra compartilhada, SharedKernel, BuildingBlocks, Host,
 #      Directory.Packages.props, scripts de teste ou módulo novo ainda sem mapeamento) seleciona todas as partes.
+#   5. Caminho que casa com `alsoPaths` de uma parte soma essa parte ao que as regras 3 e 4 escolheram. Não conta
+#      como mapeamento: o caminho sem outra parte continua selecionando todas (regra 4). Serve à parte que confere a
+#      superfície HTTP inteira (o contrato OpenAPI), que qualquer código de produção da API pode mudar.
 #
 # Saída (também gravada em GITHUB_OUTPUT quando definido):
 #   has_parts=true|false
@@ -86,7 +89,8 @@ out=$(jq -rn --slurpfile cfg "$cfg" --arg files "$raw_files" '
             | .name
           ] + (if matches_any($f; $rest_paths) then ["rest"] else [] end)
         ) as $hit |
-        if ($hit | length) > 0 then . + $hit else . + $all_names end
+        [ $parts[] | select(matches_any($f; .alsoPaths // [])) | .name ] as $also |
+        if ($hit | length) > 0 then . + $hit + $also else . + $all_names end
       end
     )
   ) as $picked |

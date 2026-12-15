@@ -8,7 +8,7 @@ script="$here/plan-api-parts.sh"
 failures=0
 total=0
 
-all_parts="training,identity,tv,pc-control,devices,shopping,rest"
+all_parts="training,identity,tv,pc-control,devices,shopping,agent-protocol,rest"
 
 work="$here/.tmp-plan-api-parts-test-$$"
 mkdir "$work"
@@ -66,23 +66,23 @@ check "" "mudança em documentação, versão e scripts de release" \
   "README.md" "VERSION" "adr/0024-modulo-shopping.md" ".github/scripts/release-gate.sh"
 
 # Módulo único
-check "tv" "módulo único: código de produção de TV" \
+check "tv,agent-protocol" "módulo único: código de produção de TV" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/Adapters/TvPresenceListener.cs"
 check "tv" "módulo único: teste de integração de TV" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvLinkRebindRaceTests.cs"
 check "tv" "módulo único: teste unitário de TV" \
   "apps/api/tests/UniOver.Modules.Tv.Tests/Adapters/TvPresenceListenerTests.cs"
-check "training" "módulo único: Training" \
+check "training,agent-protocol" "módulo único: Training" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/Features/Sessions/StartSession.cs"
 check "identity" "módulo único: teste de Identity" \
   "apps/api/tests/UniOver.Modules.Identity.Tests/UserTests.cs"
 check "$all_parts" "Identity de produção é compartilhado: roda todas as partes" \
   "apps/api/src/Modules/Identity/UniOver.Modules.Identity/Domain/User.cs"
-check "shopping" "módulo único: Shopping" \
+check "shopping,agent-protocol" "módulo único: Shopping" \
   "apps/api/src/Modules/Shopping/UniOver.Modules.Shopping/Domain/ShoppingCategories.cs"
 check "shopping" "módulo único: contrato embutido de Shopping" \
   "contracts/shopping/categories.json"
-check "pc-control" "módulo único: PcControl em Devices não puxa o restante de devices" \
+check "pc-control,agent-protocol" "módulo único: PcControl em Devices não puxa o restante de devices" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcRtc.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/PcRtcTests.cs"
 check "devices" "módulo único: teste de integração de Beacons em Devices não puxa pc-control" \
@@ -92,17 +92,19 @@ check "rest" "parte rest isolada: testes de Guards e Edge" \
   "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
 
 # Vários módulos
-check "training,tv" "vários módulos: TV e Training em ordem canônica e sem repetição" \
+check "training,tv,agent-protocol" "vários módulos: TV e Training em ordem canônica e sem repetição" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs" \
   "apps/web/src/app/app.ts" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/TrainingModule.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvApp.cs"
-check "identity,pc-control,shopping" "vários módulos: teste de Identity, PcControl e Shopping" \
+check "identity,pc-control,shopping,agent-protocol" "vários módulos: teste de Identity, PcControl e Shopping" \
   "apps/api/tests/UniOver.IntegrationTests/Shopping/ShoppingEndpointsTests.cs" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcMessages.cs" \
   "apps/api/tests/UniOver.Modules.Identity.Tests/IdentityModuleTests.cs"
-check "pc-control,devices" "código comum interno de Devices seleciona pc-control e devices" \
+check "pc-control,devices,agent-protocol" "código comum interno de Devices seleciona pc-control e devices" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Domain/Agent.cs"
+check "pc-control,devices,agent-protocol" "rota nova em módulo também confere o contrato OpenAPI" \
+  "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/Agents/AgentTokenCheckEndpoint.cs"
 
 check "$all_parts" "fixture compartilhada de Devices (TransportApp) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/TransportApp.cs"
 check "$all_parts" "fixture compartilhada de Devices (DevicesApp) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Pairing/DevicesApp.cs"
@@ -110,6 +112,8 @@ check "$all_parts" "fixture compartilhada de Devices (FakeAgent) roda todas as p
 check "$all_parts" "fixture compartilhada de Devices (SseReader) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/SseReader.cs"
 check "$all_parts" "padrão seguro: teste novo em pasta de Devices sem partição roda todas"   "apps/api/tests/UniOver.IntegrationTests/Devices/Novo/NovoTests.cs"
 check "devices" "teste na raiz de Devices continua só em devices"   "apps/api/tests/UniOver.IntegrationTests/Devices/AgentOutageTests.cs"
+check "agent-protocol,rest" "teste do contrato roda agent-protocol e o rest que usa RepositoryRoot" \
+  "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/OpenApiContractTests.cs"
 
 # Código compartilhado / infra da API -> todas as partes
 check "$all_parts" "compartilhado: Directory.Packages.props" "apps/api/Directory.Packages.props"
@@ -125,9 +129,9 @@ check "$all_parts" "compartilhado: infraestrutura de IntegrationTests" \
 check "$all_parts" "compartilhado: schema do agente embutido (envelope)" "contracts/agent/envelope.schema.json"
 check "$all_parts" "compartilhado: schema do agente embutido (mensagem)" "contracts/agent/messages/tv.state.v1.schema.json"
 check "$all_parts" "compartilhado: modules.json embutido no Host" "modules.json"
-check "rest" "paridade: openapi.json só roda rest" "contracts/http/openapi.json"
+check "agent-protocol" "paridade: openapi.json só roda agent-protocol" "contracts/http/openapi.json"
 check "rest" "paridade: boot-variants.json só roda rest" "contracts/boot-variants.json"
-check "rest" "paridade: exemplos do agente só rodam rest" "contracts/agent/examples/valid/x.json"
+check "agent-protocol" "paridade: exemplos do agente só rodam agent-protocol" "contracts/agent/examples/valid/x.json"
 check "" "fora do escopo: asyncapi.yaml do agente" "contracts/agent/asyncapi.yaml"
 check "$all_parts" "compartilhado: api-partitions.json" ".github/scripts/api-partitions.json"
 check "$all_parts" "compartilhado: run-api-tests.sh" ".github/scripts/run-api-tests.sh"
@@ -147,7 +151,7 @@ check "tv,devices" "renomeação entre módulos considera origem e destino"   "a
 total=$((total + 1))
 : > "$work/output"
 GITHUB_OUTPUT="$work/output" bash "$script" $'./apps\\api\\src\\Modules\\Tv\\UniOver.Modules.Tv\\TvModule.cs\r' > /dev/null
-if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv' "$work/output"; then
+if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv,agent-protocol' "$work/output"; then
   echo "ok   - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT"
 else
   echo "FAIL - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT: '$(cat "$work/output")'"
