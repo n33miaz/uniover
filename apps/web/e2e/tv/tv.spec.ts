@@ -1890,12 +1890,21 @@ test.describe('painel Apps', () => {
     await openApps(page);
     const dialog = appsDialog(page);
 
-    // Só quem está no controle tem as setas, e os dois botões são alvos de 44 px (medidos com a entrada das linhas parada).
+    // Só quem está no controle tem as setas. Empilhadas, cada uma tem 44 px de largura e 24 de altura (medidas com a entrada
+    // das linhas parada); a alça ao lado faz o mesmo com 44 px de altura.
     await expect(dialog.locator('[data-move]')).toHaveCount(6);
     await expect(dialog.getByRole('button', { name: /^(Subir|Descer) Beta/ })).toHaveCount(0);
     await settleMotion(page);
-    await expectTargetSize(button(dialog, 'Subir Gama'));
-    await expectTargetSize(button(dialog, 'Descer Gama'));
+    const up = (await button(dialog, 'Subir Gama').boundingBox())!;
+    const down = (await button(dialog, 'Descer Gama').boundingBox())!;
+    for (const arrow of [up, down]) {
+      expect(arrow.width).toBeGreaterThanOrEqual(43.5);
+      expect(arrow.height).toBeGreaterThanOrEqual(24);
+    }
+    expect(down.x).toBe(up.x);
+    expect(Math.abs(down.y - (up.y + up.height))).toBeLessThanOrEqual(0.5);
+    const firstRow = (await dialog.locator('.row').first().boundingBox())!;
+    expect(Math.abs(firstRow.height - 54)).toBeLessThanOrEqual(0.5);
     await expectNoHorizontalScroll(page);
     await screenshot(page, `test-results/tv-apps-reorder-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
@@ -3367,7 +3376,7 @@ test.describe('ícones dos apps', () => {
       await expectNoHorizontalScroll(page);
     });
 
-    test('cada linha de quem edita tem as setas de 44 px e o interruptor, e a busca segue valendo', async ({
+    test('cada linha de quem edita tem as setas empilhadas e o interruptor, e a busca segue valendo', async ({
       page,
     }) => {
       tv.shortcuts = iconShortcuts();
@@ -3381,9 +3390,11 @@ test.describe('ícones dos apps', () => {
         const row = rows.nth(index);
         await row.scrollIntoViewIfNeeded();
         const card = (await row.boundingBox())!;
-        // As duas setas são alvos de 44 px; o interruptor fica inteiro dentro da linha.
+        // As duas setas medem 44 x 24 px, uma sobre a outra; o interruptor fica inteiro dentro da linha.
         for (const control of [row.locator('.move').first(), row.locator('.move').last()]) {
-          await expectTargetSize(control);
+          const box = (await control.boundingBox())!;
+          expect(box.width).toBeGreaterThanOrEqual(43.5);
+          expect(box.height).toBeGreaterThanOrEqual(24);
           const controlBox = (await control.boundingBox())!;
           expect(controlBox.x, 'seta dentro da linha').toBeGreaterThanOrEqual(card.x - 0.5);
           expect(controlBox.x + controlBox.width, 'seta dentro da linha').toBeLessThanOrEqual(
