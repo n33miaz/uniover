@@ -29,7 +29,6 @@
     "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/**",
     "apps/api/tests/UniOver.IntegrationTests/Audit/**",
     "apps/api/tests/UniOver.IntegrationTests/Edge/**",
-    "apps/api/tests/UniOver.IntegrationTests/Guards/**",
     "apps/api/tests/UniOver.IntegrationTests/Idempotency/**",
     "apps/api/tests/UniOver.IntegrationTests/Messaging/**",
     "apps/api/tests/UniOver.IntegrationTests/TestModule/**",
@@ -41,7 +40,6 @@
     "UniOver.IntegrationTests",
     "UniOver.IntegrationTests.Audit*",
     "UniOver.IntegrationTests.Edge*",
-    "UniOver.IntegrationTests.Guards*",
     "UniOver.IntegrationTests.Idempotency*",
     "UniOver.IntegrationTests.Infrastructure*",
     "UniOver.IntegrationTests.Messaging*",
@@ -122,6 +120,14 @@
         "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/**",
         "contracts/agent/examples/**",
         "contracts/http/openapi.json"
+      ],
+      "alsoPaths": ["apps/api/src/**"]
+    },
+    {
+      "name": "guards",
+      "namespaces": ["UniOver.IntegrationTests.Guards*"],
+      "paths": [
+        "apps/api/tests/UniOver.IntegrationTests/Guards/**"
       ],
       "alsoPaths": ["apps/api/src/**"]
     }
