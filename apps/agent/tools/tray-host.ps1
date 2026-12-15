@@ -67,6 +67,19 @@ public sealed class UniOverMenuColors : ProfessionalColorTable {
     public override Color SeparatorDark { get { return Border; } }
     public override Color SeparatorLight { get { return Surface; } }
 }
+public sealed class UniOverMenuRenderer : ToolStripProfessionalRenderer {
+    public UniOverMenuRenderer(ProfessionalColorTable table) : base(table) { }
+    // The menu items are taller than their natural height, so the text rectangle laid out for the
+    // natural height must be centred again in the real item height.
+    public static Rectangle CenterText(Rectangle text, int itemHeight) {
+        text.Y = (itemHeight - text.Height) / 2;
+        return text;
+    }
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
+        if (e.Item is ToolStripMenuItem) e.TextRectangle = CenterText(e.TextRectangle, e.Item.Height);
+        base.OnRenderItemText(e);
+    }
+}
 public static class UniOverMenuGlyph {
     public static Bitmap Dot(Color color, int size) {
         Bitmap image = new Bitmap(size, size);
@@ -146,7 +159,7 @@ $menu.ShowCheckMargin = $false
 $menu.Padding = New-Object System.Windows.Forms.Padding(8)
 $menu.RenderMode = [System.Windows.Forms.ToolStripRenderMode]::Professional
 $colors = New-Object UniOverMenuColors
-$brandedRenderer = New-Object System.Windows.Forms.ToolStripProfessionalRenderer($colors)
+$brandedRenderer = New-Object UniOverMenuRenderer($colors)
 $menu.Renderer = $brandedRenderer
 $heading = New-Object System.Windows.Forms.ToolStripLabel('UniOver')
 $heading.Font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)

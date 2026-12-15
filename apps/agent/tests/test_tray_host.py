@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -129,6 +130,51 @@ def test_the_host_script_is_ascii_only_and_picks_the_dot_color_by_state_code() -
         assert f"$script:stateCode -eq '{code}'" in text
     assert "StartsWith(" not in text
     assert "$script:stateCode = [string]$view.code" in text
+
+
+def test_the_menu_renderer_centres_the_item_text_in_the_taller_item() -> None:
+    text = tray_host.host_script().read_text(encoding="ascii")
+
+    assert "UniOverMenuRenderer : ToolStripProfessionalRenderer" in text
+    assert "protected override void OnRenderItemText" in text
+    assert "New-Object UniOverMenuRenderer($colors)" in text
+    assert "New-Object System.Windows.Forms.ToolStripProfessionalRenderer" not in text
+
+
+@pytest.mark.skipif(os.name != "nt", reason="WinForms existe só no Windows")
+@pytest.mark.parametrize(("scale", "height"), [(100, 44), (150, 66)])
+def test_the_menu_text_rectangle_is_centred_at_100_and_150_percent(
+    tmp_path: Path, scale: int, height: int
+) -> None:
+    powershell = shutil.which("powershell") or shutil.which("pwsh")
+    if powershell is None:
+        pytest.skip("PowerShell ausente")
+    source = tray_host.host_script().read_text(encoding="ascii")
+    start = source.index("Add-Type -ReferencedAssemblies")
+    end = source.index("\n'@", start) + 3
+    probe = tmp_path / "probe.ps1"
+    probe.write_text(
+        "Add-Type -AssemblyName System.Windows.Forms\n"
+        "Add-Type -AssemblyName System.Drawing\n"
+        + source[start:end]
+        + "\n$box = New-Object System.Drawing.Rectangle(34, 3, 90, 20)\n"
+        + f"$r = [UniOverMenuRenderer]::CenterText($box, {height})\n"
+        "'{0} {1}' -f $r.Y, $r.Height\n",
+        encoding="ascii",
+    )
+    done = subprocess.run(  # noqa: S603 - fixed arguments
+        [powershell, "-NoProfile", "-NonInteractive", "-File", str(probe)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert done.stdout.split() == [str((height - 20) // 2), "20"], (
+        scale,
+        done.stderr,
+        done.returncode,
+    )
 
 
 def test_host_state_tells_the_script_which_viewing_the_stop_item_ends(tmp_path: Path) -> None:
