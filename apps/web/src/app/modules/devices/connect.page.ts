@@ -1,5 +1,15 @@
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import {
+  Component,
+  type ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthLayout } from '../../core/auth/auth-layout';
 import { AuthService } from '../../core/auth/auth.service';
@@ -40,6 +50,8 @@ export class ConnectPage {
   private readonly offers = inject(InstallerOffers);
   private readonly session = inject(SessionState);
   private readonly openedAt = Date.now();
+  private readonly injector = inject(Injector);
+  private readonly title = viewChild<ElementRef<HTMLElement>>('title');
 
   /** Celular ou TV: nada se instala aqui, a página manda abrir no computador. */
   protected readonly notDesktop = desktopSystem(navigator) === null;
@@ -93,6 +105,8 @@ export class ConnectPage {
 
   protected choose(system: DesktopSystem): void {
     this.system.set(system);
+    // O botão tocado sai da lista; o foco vai ao título, já com o texto do sistema novo.
+    afterNextRender(() => this.title()?.nativeElement.focus(), { injector: this.injector });
   }
 
   /** Copia o endereço desta página; recusado pelo navegador, o endereço continua à vista para digitar. */

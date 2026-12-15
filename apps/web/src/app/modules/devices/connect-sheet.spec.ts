@@ -84,7 +84,7 @@ describe('ConnectSheet', () => {
     expect(el.querySelector('a.primary')?.getAttribute('href')).toBe(url);
     expect(el.querySelector('.file')?.textContent).toContain('UniOver-Instalador.exe');
     expect(steps(el)[1]).toBe('Siga a janela do UniOver');
-    expect(el.querySelector('.remove-info')?.textContent).toContain('"UniOver"');
+    expect(el.querySelector('.remove-info')?.textContent).toContain('"UniOver Agent"');
   });
 
   it('on the phone shows the address to open on the PC and copies it', async () => {

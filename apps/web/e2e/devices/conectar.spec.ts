@@ -145,7 +145,7 @@ test.describe('página pública /conectar', () => {
         }),
       );
       await expect(
-        page.getByRole('heading', { level: 1, name: 'Este PC Está Conectado' }),
+        page.getByRole('heading', { level: 1, name: 'Computador da Sala Está Conectado' }),
       ).toBeVisible({
         timeout: 15_000,
       });

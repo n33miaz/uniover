@@ -105,6 +105,7 @@ describe('ConnectPage', () => {
     ]);
     const [installed, check] = texts(el, 'details.more');
     expect(installed).toContain('uniover.exe');
+    expect(installed).toContain('Aplicativos instalados, UniOver Agent.');
     expect(check).toContain('ab'.repeat(32));
     expect(check).toContain('Get-FileHash');
     expect(el.querySelector<HTMLAnchorElement>('details.more a.checksum')?.href).toBe(
@@ -165,6 +166,17 @@ describe('ConnectPage', () => {
     expect(el.querySelector('a.download')).not.toBeNull();
   });
 
+  it('moves keyboard focus to the page title after switching system', async () => {
+    const { el, fixture } = await render();
+    const button = el.querySelectorAll<HTMLButtonElement>('.others button')[0];
+    button.focus();
+    button.click();
+    await fixture.whenStable();
+    const title = el.querySelector('h1');
+    expect(title?.textContent?.trim()).toBe('Instale no Seu Mac');
+    expect(document.activeElement).toBe(title);
+  });
+
   it.each([
     [MAC, 'Instale no Seu Mac', 'Ainda não há programa para Mac.'],
     [LINUX, 'Instale no Seu Computador', 'Ainda não há programa para Linux.'],
@@ -214,7 +226,7 @@ describe('ConnectPage', () => {
     const { el, fixture } = await render();
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(el.querySelector('h1')?.textContent?.trim()).toBe('Este PC Está Conectado');
+      expect(el.querySelector('h1')?.textContent?.trim()).toBe('Computador da Sala Está Conectado');
     });
     expect(el.querySelector('[role="status"].connected')?.textContent).toContain(
       'Computador da Sala',
