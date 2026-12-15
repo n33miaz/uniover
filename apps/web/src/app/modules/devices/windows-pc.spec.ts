@@ -46,7 +46,10 @@ describe('isPhone', () => {
       'Android',
       'Mozilla/5.0 (Linux; Android 14; SM-S711B) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36',
     ],
-    ['old iPad', 'Mozilla/5.0 (iPad; CPU OS 12_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'],
+    [
+      'old iPad',
+      'Mozilla/5.0 (iPad; CPU OS 12_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148',
+    ],
     ['Windows Phone', 'Mozilla/5.0 (Windows Phone 10.0; Android 6.0.1) Edge/15.15254'],
   ])('says yes for %s', (_name, userAgent) => {
     expect(isPhone({ userAgent })).toBe(true);
