@@ -71,6 +71,8 @@ def _use_classic_dtls_groups(aiortc_dtls: Any) -> None:
     from OpenSSL import SSL  # noqa: PLC0415 - carregado junto com o aiortc
 
     original = aiortc_dtls.RTCCertificate._create_ssl_context
+    if getattr(original, "_classic_dtls_groups", False):
+        return
 
     def create_context(self: Any, *args: Any, **kwargs: Any) -> Any:
         context = original(self, *args, **kwargs)
@@ -78,6 +80,7 @@ def _use_classic_dtls_groups(aiortc_dtls: Any) -> None:
             raise DirectUnavailable("grupos DTLS não aceitos pelo OpenSSL")
         return context
 
+    create_context._classic_dtls_groups = True  # type: ignore[attr-defined]
     aiortc_dtls.RTCCertificate._create_ssl_context = create_context
 
 
