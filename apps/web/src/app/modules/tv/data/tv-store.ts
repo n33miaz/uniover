@@ -94,6 +94,11 @@ const EXPIRED_KEYS_TO_WARN = 3;
 const EXPIRED_KEYS_WINDOW_MS = 5000;
 // O vigia do agente tem 4 min para religar o controle; o aviso dura um pouco mais que isso.
 const REPAIR_NOTE_MAX_MS = 5 * 60_000;
+/**
+ * A leitura de rotina dos apps (ao abrir o modal) pede à TV no máximo uma vez neste intervalo, por TV; "Atualizar lista"
+ * pede sempre.
+ */
+export const QUIET_SHORTCUTS_REFRESH_MS = 5 * 60_000;
 /** O código com que o agente recusa uma tecla que a TV (ou o aparelho ligado a ela) não tem. */
 const UNSUPPORTED_KEY_CODE = 'unsupported';
 const VOLUME_KEYS: ReadonlySet<TvKey> = new Set<TvKey>(['VOLUME_UP', 'VOLUME_DOWN', 'MUTE']);
@@ -462,6 +467,8 @@ export class TvStore {
    * ele continua o mesmo: uma resposta da TV anterior nunca cai na atual.
    */
   private epoch = 0;
+  /** Quando a lista de apps foi pedida à TV pela última vez, por TV (limita a leitura de rotina ao abrir o modal). */
+  private readonly shortcutsAskedAt = new Map<string, number>();
   /** Numera, na ordem em que acontecem, os pedidos ao servidor e os estados que chegam pelo fluxo. */
   private stateClock = 0;
   /** O número do que o estado atual reflete: resposta ou falha de um pedido anterior a ele não o altera mais. */
@@ -1048,14 +1055,30 @@ export class TvStore {
     }
   }
 
-  async refreshShortcuts(options: { quiet?: boolean } = {}): Promise<boolean> {
+  /**
+   * Pede à TV a lista de apps de novo. `quiet` é a leitura de rotina (ao abrir o modal de apps): sem aviso nenhum, nem
+   * de sucesso nem de falha, sem o fluxo da permissão do ADB, sem pedir enquanto a permissão falta e no máximo uma vez
+   * a cada `quietIntervalMs` por TV. Sem `quiet` é o "Atualizar lista" da pessoa, que pede sempre.
+   */
+  async refreshShortcuts(
+    options: { quiet?: boolean; quietIntervalMs?: number } = {},
+  ): Promise<boolean> {
     const epoch = this.begin();
     if (!this.canSend() || !this.access.launch() || this.account === null || this.listFirst()) {
       return false;
     }
+    const quiet = options.quiet === true;
+    const tvKey = this.selection.selected()?.id ?? '';
+    const now = Date.now();
+    if (quiet) {
+      const last = this.shortcutsAskedAt.get(tvKey);
+      const interval = options.quietIntervalMs ?? QUIET_SHORTCUTS_REFRESH_MS;
+      if (this.adbPermission.needs() || (last !== undefined && now - last < interval)) return false;
+    }
+    this.shortcutsAskedAt.set(tvKey, now);
     const done = this.slow.begin('tv');
     // O aceite na TV pode chegar pelo fluxo antes da resposta recusada: a prova já sai armada daqui.
-    this.adbPermission.arm();
+    if (!quiet) this.adbPermission.arm();
     const asked = this.ticket();
     try {
       await this.api.refreshShortcuts();
@@ -1070,8 +1093,8 @@ export class TvStore {
       }
       return true;
     } catch (error) {
-      if (!this.live(epoch)) {
-        this.adbPermission.disarm();
+      if (!this.live(epoch) || quiet) {
+        if (!quiet) this.adbPermission.disarm();
         return false;
       }
       // Atualizar lista é o pedido da pessoa que faz a TV mostrar o aviso: aceitar lá é o próximo passo.

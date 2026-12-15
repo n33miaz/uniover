@@ -71,7 +71,7 @@ export class AppsModal {
   private dragPointer = -1;
 
   constructor() {
-    // O modal nasce a cada vez que abre: a lista de apps da TV é lida de novo toda vez (sem aviso de "atualizada").
+    // O modal nasce a cada vez que abre: pede à TV a lista de apps em silêncio (a loja limita a uma vez por intervalo).
     if (this.access.launch()) void this.store.refreshShortcuts({ quiet: true });
   }
 
