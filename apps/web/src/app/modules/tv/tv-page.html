@@ -7,6 +7,7 @@
   [attr.data-screen-ready]="store.loading() ? null : 'tv'"
   [attr.inert]="panel() === 'keyboard' ? '' : null"
   [class.pc-off]="store.pcOff()"
+  [class.waiting]="strip() !== null && !store.pcOff()"
   [class.not-paired]="notPaired()"
 >
   <!-- Quem usa leitor de tela ouve uma frase só enquanto o esqueleto está na tela. -->
@@ -108,13 +109,20 @@
 
   <!--
     O motivo dos botões apagados é de quem tem algum botão: o controle, o desligar ou os atalhos que abrem apps. Com o
-    agente fora do ar a ação é tentar de novo; sem rede ou com o servidor acordando o controle volta sozinho. Com o PC
-    confirmado desligado o aviso é o selo no centro (abaixo), e esta linha não repete o mesmo recado.
+    agente fora do ar a ação é tentar de novo. PC desligado, sem rede e TV ligando têm a faixa fina, e esta linha não repete o
+    mesmo recado.
   -->
-  @if (
+  @if (access.view() && !needsSetup && strip(); as text) {
+    <app-tv-status-strip
+      [phase]="stripPhase()"
+      [text]="text"
+      [canRetry]="store.pcOff()"
+      [busy]="!store.pcOff() || tries.retrying()"
+      (retry)="tries.press()"
+    />
+  } @else if (
     access.view() &&
       !needsSetup &&
-      !store.pcOff() &&
       !notPaired() &&
       (access.control() || access.power() || access.launch()) &&
       store.disabledReason();
@@ -123,7 +131,12 @@
     <div class="reason-row" [attr.data-link]="store.link()">
       <p class="reason">{{ reason }}</p>
       @if (canRetry()) {
-        <button type="button" class="retry ui-btn" [disabled]="retrying()" (click)="retry()">
+        <button
+          type="button"
+          class="retry ui-btn"
+          [disabled]="tries.retrying()"
+          (click)="tries.run()"
+        >
           <span i18n="@@tv.reason.retry">Tentar de Novo</span>
         </button>
       }
@@ -167,10 +180,10 @@
       }
     </section>
   } @else {
-    <!-- Com o PC desligado os controles ficam esmaecidos e inertes (nada neles funcionaria); o selo fala por eles. -->
+    <!-- Com o PC desligado as teclas seguem tocáveis: cada toque tenta de novo. -->
     @if (access.control()) {
       <app-tv-control
-        [attr.inert]="store.pcOff() ? '' : null"
+        appPcOffPress
         [keyboardOpen]="panel() === 'keyboard'"
         (openKeyboard)="open('keyboard', $event)"
         (suggest)="openSuggestion($event)"
@@ -178,13 +191,10 @@
       />
     } @else {
       <app-tv-view-only
-        [attr.inert]="store.pcOff() ? '' : null"
+        appPcOffPress
         (suggest)="openSuggestion($event)"
         (pick)="openPicker($event)"
       />
-    }
-    @if (store.pcOff()) {
-      <app-tv-pc-off-seal [since]="store.pcOffSince()" [retrying]="retrying()" (retry)="retry()" />
     }
     @if (notPaired()) {
       <app-tv-pairing-notice [owner]="isOwner()" (pair)="pairOpen.set(true)" />

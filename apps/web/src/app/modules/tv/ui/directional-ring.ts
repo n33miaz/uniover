@@ -1,4 +1,6 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { TV_CONFIG } from '../data/tv-config';
+import { TvRetry } from '../data/tv-retry';
 import { TvStore } from '../data/tv-store';
 import { KeyButton } from '../input/key-button';
 import { PressFx } from '../../../shared/ui/press-fx';
@@ -27,12 +29,15 @@ import { TV_QUICK_LIGHT } from './quick-light';
     '[style.--ring-sweep-start]': 'withUnit(sweepStartDeg(), "deg")',
     '[style.--ring-sweep-end]': 'withUnit(sweepEndDeg(), "deg")',
     '[style.--ring-glow-tail]': 'withUnit(glowTailDeg(), "deg")',
+    '[style.--retry-spin-ms]': 'retrySpinMs + "ms"',
     '[style.--arrow-show-ms]': 'arrowShowMs() + "ms"',
     '[style.--arrow-grow-ms]': 'arrowGrowMs() + "ms"',
   },
 })
 export class DirectionalRing {
   private readonly store = inject(TvStore);
+  protected readonly retry = inject(TvRetry);
+  protected readonly retrySpinMs = inject(TV_CONFIG).retrySpinMs;
   private readonly quick = inject(TV_QUICK_LIGHT);
   /** Duração da volta do brilho na borda. */
   readonly sweepMs = input<number | null>(null);
@@ -96,14 +101,17 @@ export class DirectionalRing {
    */
   protected sweepEnd(event: AnimationEvent): void {
     // O Angular prefixa os nomes das animações do componente (`_ngcontent-..._ring-sweep-out`): vale o fim do nome.
-    if (event.target === event.currentTarget && event.animationName.endsWith(RING_SWEEP_OUT)) {
-      this.sweeping.set(false);
-    }
+    if (event.target !== event.currentTarget) return;
+    if (event.animationName.endsWith(RING_SWEEP_OUT)) this.sweeping.set(false);
+    if (event.animationName.endsWith(RETRY_SPIN)) this.retry.spinEnded();
   }
 }
 
 /** O nome do esmaecer do brilho compartilhado (`styles.css`, "Border sweep"): o último a terminar. */
 const RING_SWEEP_OUT = 'ring-sweep-out';
+
+/** A volta da borda a cada tentativa com o PC desligado (`directional-ring.css`). */
+const RETRY_SPIN = 'retry-spin';
 
 /** A menor cauda que ainda cabe antes da primeira parada fixa do degradê (360 - 320 graus, mais uma folga). */
 const GLOW_TAIL_MIN_DEG = 45;

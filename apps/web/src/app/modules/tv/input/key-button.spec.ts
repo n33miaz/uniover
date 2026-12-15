@@ -44,7 +44,9 @@ describe('KeyButton', () => {
     inFlightKeys.set(0);
     sendKey.mockReset().mockResolvedValue(true);
     TestBed.configureTestingModule({
-      providers: [{ provide: TvStore, useValue: { canSend, inFlightKeys, sendKey } }],
+      providers: [
+        { provide: TvStore, useValue: { canSend, keysLive: canSend, inFlightKeys, sendKey } },
+      ],
     });
     fixture = TestBed.createComponent(Host);
     fixture.detectChanges();

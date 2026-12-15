@@ -1,7 +1,7 @@
 <section class="view">
   <app-tv-shortcut-row
     [shortcuts]="shortcuts()"
-    [canSend]="store.canSend()"
+    [canSend]="store.keysLive()"
     [launchable]="canLaunch()"
     (open)="openShortcut($event)"
     (suggest)="suggest.emit($event)"

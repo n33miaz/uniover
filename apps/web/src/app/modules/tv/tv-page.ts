@@ -39,7 +39,10 @@ import { TvPickRequest, TvSuggestionRequest } from './ui/shortcut-row';
 import { AppsModal } from './ui/apps-modal';
 import { TvShortcut, shortcutLabel } from './data/tv-types';
 import { PairingNotice } from './ui/pairing-notice';
-import { PcOffSeal } from './ui/pc-off-seal';
+import { PcOffPress } from './input/pc-off-press';
+import { StatusStrip } from './ui/status-strip';
+import { TvRetry } from './data/tv-retry';
+import { deriveIndicator, indicatorPhase, stripText } from './data/tv-status';
 import { PressFx } from '../../shared/ui/press-fx';
 import { StatusIndicator } from './ui/status-indicator';
 import { TvIcon } from '../../shared/ui/tv-icon';
@@ -74,7 +77,8 @@ const TITLE_MEDIUM_MAX = 12;
   imports: [
     RouterLink,
     AppsModal,
-    PcOffSeal,
+    PcOffPress,
+    StatusStrip,
     PairingNotice,
     TvToast,
     SlowCommandNotice,
@@ -139,8 +143,15 @@ export class TvPage {
   private suggestionWantsPicker = false;
   /** O seletor de apps aberto (o atalho a trocar, ou nenhum, e o botão tocado), ou nada. */
   protected readonly picker = signal<TvPickRequest | null>(null);
-  /** Pedindo de novo o estado ao agente (o botão "Tentar de novo" fica ocupado até voltar). */
-  protected readonly retrying = signal(false);
+  /** O "Tentar de Novo" (da linha do motivo, da faixa e das teclas com o PC desligado). */
+  protected readonly tries = inject(TvRetry);
+  /** A frase da faixa fina; `null` nos estados sem ela. */
+  protected readonly strip = computed(() =>
+    stripText(this.store.status(), this.store.seenAtText()),
+  );
+  protected readonly stripPhase = computed(() =>
+    indicatorPhase(deriveIndicator(this.store.status(), null)),
+  );
   /** O título que abriu Personalizar, para devolver o foco a ele (o Safari não foca botão ao toque). */
   private customizeOpener: HTMLElement | null = null;
   /** Painel flutuante aberto no momento (um por vez). */
@@ -486,18 +497,6 @@ export class TvPage {
     afterNextRender(() => this.picker.set({ replacing: null, opener: request.opener }), {
       injector: this.injector,
     });
-  }
-
-  /** Lê o estado de novo e tenta acordar o controle: o que a pessoa faria à mão com o agente fora do ar. */
-  protected async retry(): Promise<void> {
-    if (this.retrying()) return;
-    this.retrying.set(true);
-    try {
-      await this.store.refresh();
-      await this.store.wake();
-    } finally {
-      this.retrying.set(false);
-    }
   }
 
   /** A folha de limpar saiu: o foco volta ao botão dos três pontos, de onde ela veio. */

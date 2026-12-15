@@ -642,8 +642,8 @@ test.describe('sem rede', () => {
   }, info) => {
     await openTv(page);
     await context.setOffline(true);
-    const row = page.locator('.reason-row');
-    await expect(row.getByText(/Sem rede: o controle precisa de internet/)).toBeVisible();
+    const row = page.locator('app-tv-status-strip');
+    await expect(row.getByText(/^Sem rede\. Visto às \d{2}:\d{2}$/)).toBeVisible();
     await expect(row.getByRole('button')).toHaveCount(0);
     for (const name of ['OK', 'Mudo', 'Desligar a TV']) {
       await expect(button(page, name)).toBeDisabled();
