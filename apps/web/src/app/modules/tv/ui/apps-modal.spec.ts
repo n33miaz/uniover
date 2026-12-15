@@ -242,6 +242,21 @@ describe('AppsModal', () => {
     expect(store.reorder).not.toHaveBeenCalled();
   });
 
+  it('starts a new drag when the release of the previous one never reached the handle', async () => {
+    const press = (id: string, pointerId: number) =>
+      root
+        .querySelector<HTMLElement>(`[data-grip="${id}"]`)!
+        .dispatchEvent(
+          new PointerEvent('pointerdown', { clientY: 30, pointerId, button: 0, bubbles: true }),
+        );
+    press('s1', 1);
+    await render();
+    press('s3', 2);
+    await render();
+    expect(root.querySelector('[data-row="s1"]')?.classList.contains('dragging')).toBe(false);
+    expect(root.querySelector('[data-row="s3"]')?.classList.contains('dragging')).toBe(true);
+  });
+
   it('draws no border around the app picture and keeps no default focus outline on its controls', () => {
     const icon = root.querySelector<HTMLElement>('app-tv-app-icon')!;
     const edge = getComputedStyle(icon).outlineColor;

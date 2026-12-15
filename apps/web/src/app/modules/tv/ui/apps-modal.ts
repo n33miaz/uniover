@@ -184,7 +184,9 @@ export class AppsModal {
   }
 
   protected dragStart(event: PointerEvent, item: TvShortcut): void {
-    if (event.button > 0 || this.dragId() !== null) return;
+    if (event.button > 0) return;
+    // Um arrasto anterior cuja soltura não chegou à alça (sem captura do ponteiro) não pode travar os próximos.
+    if (this.dragId() !== null) this.dragCancel();
     event.preventDefault();
     try {
       (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
