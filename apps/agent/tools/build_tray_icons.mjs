@@ -16,14 +16,17 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// O raio do recorte (`UNIOVER_BADGE`) é validado antes de qualquer outra coisa: vazio, não numérico, zero ou negativo
-// dariam um desenho vazio ou NaN, e o script pararia sem escrever nenhum .ico.
+// O raio do recorte (`UNIOVER_BADGE`) é validado antes de qualquer outra coisa: o centro fica em `64 + OVERSHOOT - raio`,
+// então com raio até 5 o recorte cai fora do desenho e com 69 ou mais apaga quase todo o selo. Fora de `BADGE_MIN` a
+// `BADGE_MAX` (ou vazio, não numérico), o script para sem escrever nenhum .ico.
 const BADGE_RADIUS = 25;
+const BADGE_MIN = 6;
+const BADGE_MAX = 68;
 function badgeRadius(raw) {
   if (raw === undefined) return BADGE_RADIUS;
   const radius = raw.trim() === '' ? Number.NaN : Number(raw);
-  if (!Number.isFinite(radius) || radius <= 0) {
-    throw new Error(`UNIOVER_BADGE must be a finite positive number, got "${raw}"`);
+  if (!Number.isFinite(radius) || radius < BADGE_MIN || radius > BADGE_MAX) {
+    throw new Error(`UNIOVER_BADGE must be a number from ${BADGE_MIN} to ${BADGE_MAX}, got "${raw}"`);
   }
   return radius;
 }
@@ -58,18 +61,28 @@ const ARROW_STROKE = new Map([
 const ARROW_STROKE_MASTER = 3.8;
 const ARROW_REACH = 0.58; // raio do arco / raio do recorte
 const ARROW_SWEEP = 130;
+// A ponta e as quinas da seta nunca passam de `EDGE_MARGIN` unidades antes da borda do desenho (64): as setas giram, então
+// em algum quadro a quina externa da ponta aponta para a borda direita ou inferior e seria cortada.
+const EDGE_MARGIN = 0.75;
 
 function geometry(size, radius = BADGE) {
   const centre = 64 + OVERSHOOT - radius;
   const stroke = ARROW_STROKE.get(size) ?? ARROW_STROKE_MASTER;
+  // O alcance da quina externa da ponta é o raio do arco mais a meia base; se passar do que cabe até a borda, o arco e a
+  // ponta encolhem juntos, metade do excesso cada um (só o arco encolhendo deixaria a quina interna cobrir o centro).
+  const reach = radius * ARROW_REACH;
+  const headNatural = stroke * 1.05;
+  const excess = Math.max(0, reach + headNatural - (64 - EDGE_MARGIN - centre));
+  const headScale = (headNatural - excess / 2) / headNatural;
+  const headHalf = headNatural * headScale;
   return {
     cutout: { x: centre, y: centre, radius },
     arrows: {
-      radius: radius * ARROW_REACH,
+      radius: Math.max(reach - excess / 2, stroke),
       stroke,
       sweep: ARROW_SWEEP,
-      headLength: stroke * 1.4,
-      headHalf: stroke * 1.05,
+      headLength: stroke * 1.4 * headScale,
+      headHalf,
     },
   };
 }
