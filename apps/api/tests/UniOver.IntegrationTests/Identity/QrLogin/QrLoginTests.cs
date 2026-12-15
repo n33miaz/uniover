@@ -47,6 +47,9 @@ public sealed class QrLoginTests(PostgresFixture postgres)
     private static Task<HttpResponseMessage> PollRawAsync(IdentityApp app, string secret, string ip = Pc, string agent = PcAgent) =>
         app.SendAsync(HttpMethod.Post, QrRoutes.Poll, new { secret }, forwardedFor: ip, userAgent: agent);
 
+    private static Task<HttpResponseMessage> ConfirmRawAsync(IdentityApp app, string secret, string? cookie = null) =>
+        app.SendAsync(HttpMethod.Post, QrRoutes.Confirm, new { secret }, cookie: cookie, forwardedFor: Pc, userAgent: PcAgent);
+
     private static Task<HttpResponseMessage> InfoAsync(IdentityApp app, string? bearer, string code, string ip = Phone) =>
         app.SendAsync(HttpMethod.Post, QrRoutes.Info, new { code }, bearer, forwardedFor: ip, userAgent: PhoneAgent);
 
@@ -83,7 +86,8 @@ public sealed class QrLoginTests(PostgresFixture postgres)
         using var approve = await ApproveAsync(app, guest.Login.AccessToken, code);
         approve.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        using var poll = await PollRawAsync(app, secret);
+        (await PollAsync(app, secret)).GetProperty("status").GetString().Should().Be("approved");
+        using var poll = await ConfirmRawAsync(app, secret);
         poll.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await IdentityApp.JsonAsync(poll);
         body.GetProperty("status").GetString().Should().Be("approved");
@@ -120,14 +124,63 @@ public sealed class QrLoginTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Poll_AfterApproval_ShowsTheAccount_ButOpensNoSessionUntilThePcConfirms()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres, Options());
+        var guest = await NewGuestAsync(app);
+        var (code, secret, _) = await StartAsync(app);
+        (await ApproveAsync(app, guest.Login.AccessToken, code)).Dispose();
+
+        using var poll = await PollRawAsync(app, secret);
+        IdentityApp.Cookies(poll).Should().BeEmpty("a late poll answer must never write a session cookie");
+        var body = await IdentityApp.JsonAsync(poll);
+        body.GetProperty("status").GetString().Should().Be("approved");
+        (body.TryGetProperty("accessToken", out var token) ? token.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null);
+        var account = body.GetProperty("account");
+        account.GetProperty("email").GetString().Should().Be(guest.Email);
+        account.GetProperty("displayName").GetString().Should().NotBeNullOrWhiteSpace();
+
+        // Nothing was consumed: the PC can still confirm, and only the confirmation opens the session.
+        (await PollAsync(app, secret)).GetProperty("status").GetString().Should().Be("approved");
+        using var confirm = await ConfirmRawAsync(app, secret);
+        confirm.StatusCode.Should().Be(HttpStatusCode.OK);
+        IdentityApp.Cookies(confirm).Should().ContainSingle(c => c.Name == "uo_rt");
+    }
+
+    [Fact]
+    public async Task Confirm_WhenTheBrowserAlreadyHoldsALiveSession_KeepsItsCookieAndOpensNothing()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres, Options());
+        var guest = await NewGuestAsync(app);
+        var (code, secret, _) = await StartAsync(app);
+        (await ApproveAsync(app, guest.Login.AccessToken, code)).Dispose();
+
+        // The PC signed in with a password in the meantime: its refresh cookie travels with the confirmation.
+        var owner = await app.LoginAsync();
+        using var confirm = await ConfirmRawAsync(app, secret, cookie: "uo_rt=" + owner.RefreshSecret);
+        confirm.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        IdentityApp.Cookies(confirm).Should().BeEmpty();
+
+        await using var db = app.Db();
+        (await db.QrLoginRequests.SingleAsync(Ct)).ConsumedAt.Should().BeNull();
+        (await db.RefreshTokens.CountAsync(t => t.UserId == guest.UserId && t.Ip == Pc, Ct)).Should().Be(0);
+        using var refreshed = await app.RefreshRawAsync(owner.RefreshSecret);
+        refreshed.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // A dead cookie (signed out) does not block the confirmation.
+        using var stale = await ConfirmRawAsync(app, secret, cookie: "uo_rt=unknown" + Guid.NewGuid().ToString("N"));
+        stale.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task Audit_RecordsBothSides_CorrelatedByTheRequestId_WithoutSecrets()
     {
         await using var app = await IdentityApp.StartAsync(postgres, Options());
         var guest = await NewGuestAsync(app);
         var (code, secret, _) = await StartAsync(app);
         (await ApproveAsync(app, guest.Login.AccessToken, code)).Dispose();
-        var polled = await PollAsync(app, secret);
-        var access = polled.GetProperty("accessToken").GetString()!;
+        using var confirmed = await ConfirmRawAsync(app, secret);
+        var access = (await IdentityApp.JsonAsync(confirmed)).GetProperty("accessToken").GetString()!;
 
         await using var db = app.Db();
         var request = await db.QrLoginRequests.SingleAsync(Ct);
@@ -371,7 +424,7 @@ public sealed class QrLoginTests(PostgresFixture postgres)
         var statuses = await Task.WhenAll(
             Enumerable.Range(0, 8).Select(async _ =>
             {
-                using var response = await PollRawAsync(app, secret);
+                using var response = await ConfirmRawAsync(app, secret);
                 var body = await IdentityApp.JsonAsync(response);
                 return (Status: body.GetProperty("status").GetString(), Cookies: IdentityApp.Cookies(response).Count);
             }));
@@ -400,7 +453,8 @@ public sealed class QrLoginTests(PostgresFixture postgres)
             await db.Users.Where(u => u.Id == guest.UserId).ExecuteUpdateAsync(s => s.SetProperty(u => u.DisabledAt, now), Ct);
         }
 
-        using var poll = await PollRawAsync(app, secret);
+        (await PollAsync(app, secret)).GetProperty("status").GetString().Should().Be("denied");
+        using var poll = await ConfirmRawAsync(app, secret);
         var body = await IdentityApp.JsonAsync(poll);
         body.GetProperty("status").GetString().Should().Be("denied");
         IdentityApp.Cookies(poll).Should().BeEmpty();
@@ -574,7 +628,7 @@ public sealed class QrLoginTests(PostgresFixture postgres)
         using var approve = await ApproveAsync(app, owner.AccessToken, code);
         approve.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        using var poll = await PollRawAsync(app, secret);
+        using var poll = await ConfirmRawAsync(app, secret);
         var access = (await IdentityApp.JsonAsync(poll)).GetProperty("accessToken").GetString()!;
         using var me = await app.GetAsync("/api/v1/identity/me", bearer: access);
         (await IdentityApp.JsonAsync(me)).GetProperty("role").GetString().Should().Be("owner");
@@ -586,6 +640,7 @@ internal static class QrRoutes
 {
     public const string Start = "/api/v1/identity/auth/qr/start";
     public const string Poll = "/api/v1/identity/auth/qr/poll";
+    public const string Confirm = "/api/v1/identity/auth/qr/confirm";
     public const string Info = "/api/v1/identity/auth/qr/info";
     public const string Approve = "/api/v1/identity/auth/qr/approve";
     public const string Deny = "/api/v1/identity/auth/qr/deny";

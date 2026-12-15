@@ -95,6 +95,14 @@ internal static class IdentityProblems
             title: "Esta é a última passkey: cadastre outra antes de remover.",
             type: ProblemDetailsExtensions.TypeBase + LastPasskeyType);
 
+    public const string QrSessionOpenType = "qr-session-open";
+
+    public static IResult QrSessionAlreadyOpen() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Este navegador já tem uma sessão aberta.",
+            type: ProblemDetailsExtensions.TypeBase + QrSessionOpenType);
+
     public static IResult PasskeyRegistrationFailed() =>
         Results.Problem(
             statusCode: StatusCodes.Status400BadRequest,

@@ -14,22 +14,50 @@ namespace UniOver.Modules.Identity.Features.QrLogin;
 internal static class PollQrLoginEndpoint
 {
     /// <summary>
-    /// Anônima: a credencial é o segredo de consulta (32 bytes aleatórios, só o hash no banco), no corpo e nunca na URL. Um
-    /// segredo que não existe, que venceu ou que já recebeu a sessão respondem igual (<c>expired</c>).
+    /// Anônimas: a credencial é o segredo de consulta (32 bytes aleatórios, só o hash no banco), no corpo e nunca na URL. Um
+    /// segredo que não existe, que venceu ou que já recebeu a sessão respondem igual (<c>expired</c>). A consulta só informa
+    /// o estado (e, aprovado, a conta que aprovou); a sessão sai apenas da confirmação feita no próprio computador, que
+    /// nunca troca o cookie de uma sessão que este navegador já tem.
     /// </summary>
-    public static void MapPollQrLogin(this IEndpointRouteBuilder group) =>
-        group.MapPost("/auth/qr/poll", HandleAsync)
+    public static void MapPollQrLogin(this IEndpointRouteBuilder group)
+    {
+        group.MapPost("/auth/qr/poll", PollAsync)
             .AllowAnonymous()
             .RequireRateLimiting(RateLimitPolicies.QrPoll)
             .Produces<PollQrLoginResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
+        group.MapPost("/auth/qr/confirm", ConfirmAsync)
+            .AllowAnonymous()
+            .RequireRateLimiting(RateLimitPolicies.QrPoll)
+            .Produces<PollQrLoginResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+    }
+
+    private static Task<IResult> PollAsync(
+        HttpContext http,
+        PollQrLoginRequest? request,
+        PollQrLoginHandler handler,
+        AuthCookieWriter cookies,
+        CancellationToken cancellationToken) =>
+        HandleAsync(http, request, handler, cookies, confirm: false, cancellationToken);
+
+    private static Task<IResult> ConfirmAsync(
+        HttpContext http,
+        PollQrLoginRequest? request,
+        PollQrLoginHandler handler,
+        AuthCookieWriter cookies,
+        CancellationToken cancellationToken) =>
+        HandleAsync(http, request, handler, cookies, confirm: true, cancellationToken);
 
     private static async Task<IResult> HandleAsync(
         HttpContext http,
         PollQrLoginRequest? request,
         PollQrLoginHandler handler,
         AuthCookieWriter cookies,
+        bool confirm,
         CancellationToken cancellationToken)
     {
         if (!IdentityProblems.HasClientHeader(http.Request))
@@ -47,29 +75,42 @@ internal static class PollQrLoginEndpoint
 
         // Sem rastro em cache: a resposta pode trazer um token de acesso.
         http.Response.Headers.CacheControl = "no-store";
-        var result = await handler.HandleAsync(new PollQrLoginCommand(request!.Secret!, ClientInfo.From(http)), cancellationToken);
-        if (result.Status != QrLoginStatuses.Approved)
+        http.Request.Cookies.TryGetValue(AuthCookieWriter.RefreshCookieName, out var current);
+        var command = new PollQrLoginCommand(request!.Secret!, ClientInfo.From(http), confirm ? current ?? string.Empty : null);
+        var result = await handler.HandleAsync(command, cancellationToken);
+        if (result.Status == QrLoginStatuses.SessionOpen)
         {
-            return TypedResults.Ok(new PollQrLoginResponse(result.Status));
+            return IdentityProblems.QrSessionAlreadyOpen();
         }
 
-        cookies.AppendRefresh(http.Response, result.RefreshSecret!, result.RefreshMaxAge);
+        if (result.RefreshSecret is null)
+        {
+            return TypedResults.Ok(new PollQrLoginResponse(result.Status, Account: result.Account));
+        }
+
+        cookies.AppendRefresh(http.Response, result.RefreshSecret, result.RefreshMaxAge);
         return TypedResults.Ok(new PollQrLoginResponse(result.Status, result.AccessToken, result.ExpiresInSeconds));
     }
 }
 
-internal sealed record PollQrLoginCommand(string Secret, ClientInfo Client);
+/// <summary><c>CurrentRefresh</c> nulo: só consulta. Preenchido (vazio se não há cookie): a confirmação do computador.</summary>
+internal sealed record PollQrLoginCommand(string Secret, ClientInfo Client, string? CurrentRefresh = null)
+{
+    public bool Confirm => CurrentRefresh is not null;
+}
 
 internal sealed record PollQrLoginResult(
     string Status,
     string? AccessToken = null,
     int ExpiresInSeconds = 0,
     string? RefreshSecret = null,
-    TimeSpan RefreshMaxAge = default);
+    TimeSpan RefreshMaxAge = default,
+    QrLoginAccountResponse? Account = null);
 
 /// <summary>
-/// A consulta do computador. Quando o celular já confirmou, a sessão sai daqui UMA vez, do mesmo jeito que no login
-/// (uma família de refresh nova, com o IP e o aparelho do COMPUTADOR), e o pedido deixa de valer.
+/// A consulta e a confirmação do computador. Com o celular já de acordo, a consulta mostra QUAL conta aprovou, sem abrir
+/// nada: quem está no computador confere e confirma. Só então a sessão sai, UMA vez, do mesmo jeito que no login (uma
+/// família de refresh nova, com o IP e o aparelho do COMPUTADOR), e o pedido deixa de valer.
 /// </summary>
 internal sealed class PollQrLoginHandler(
     IdentityDbContext db,
@@ -113,11 +154,23 @@ internal sealed class PollQrLoginHandler(
         var userId = request.ApprovedBy!.Value;
         var account = await db.Users
             .Where(u => u.Id == userId)
-            .Select(u => new { u.Role, u.DisabledAt, u.PausedAt })
+            .Select(u => new { u.Role, u.DisabledAt, u.PausedAt, u.DisplayName, u.Email })
             .SingleOrDefaultAsync(cancellationToken);
         if (account is null || account.DisabledAt is not null || account.PausedAt is not null)
         {
             return Of(QrLoginStatuses.Denied);
+        }
+
+        if (!command.Confirm)
+        {
+            return new PollQrLoginResult(
+                QrLoginStatuses.Approved, Account: new QrLoginAccountResponse(account.DisplayName, account.Email));
+        }
+
+        // Este navegador já tem uma sessão viva (outra entrada terminou antes): o cookie dela não é trocado pelo do QR.
+        if (await HasLiveSessionAsync(command.CurrentRefresh, now, cancellationToken))
+        {
+            return Of(QrLoginStatuses.SessionOpen);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -151,5 +204,12 @@ internal sealed class PollQrLoginHandler(
             (int)settings.AccessLifetime.TotalSeconds,
             secret,
             expiresAt - now);
+    }
+
+    private async Task<bool> HasLiveSessionAsync(string? secret, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var hash = SecretTokens.Hash(secret);
+        return hash is not null && await db.RefreshTokens.AnyAsync(
+            t => t.TokenHash == hash && t.RevokedAt == null && t.ExpiresAt > now, cancellationToken);
     }
 }
