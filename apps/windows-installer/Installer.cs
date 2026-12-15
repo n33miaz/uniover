@@ -100,7 +100,7 @@ namespace UniOver.Installer
             ClientSize = new Size(460, 660);
             var page = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(32, 28, 32, 20) };
             var brand = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 14) };
-            brand.Controls.Add(new PictureBox { Image = LoadIcon(32).ToBitmap(), Size = new Size(32, 32), Margin = new Padding(0, 0, 10, 0) });
+            brand.Controls.Add(new PictureBox { Image = Logo(), Size = new Size(32, 32), Margin = new Padding(0, 0, 10, 0) });
             brand.Controls.Add(new Label { Text = "UniOver", AutoSize = true, Font = new Font("Segoe UI Semibold", 13f), Margin = new Padding(0, 4, 0, 0) });
             title = NewLabel(new Font("Segoe UI Semibold", 16f), Ink, 6);
             message = NewLabel(Font, Muted, 14);
@@ -115,8 +115,7 @@ namespace UniOver.Installer
             qr = new PictureBox { Size = new Size(220, 220), SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding((ContentWidth - 220) / 2, 0, 0, 4) };
             code = NewLabel(new Font("Consolas", 15f, FontStyle.Bold), Ink, 12);
             code.TextAlign = ContentAlignment.MiddleCenter;
-            code.AutoSize = false;
-            code.Size = new Size(ContentWidth, 30);
+            code.MinimumSize = new Size(ContentWidth, 0);
             bar = new ProgressBar { Style = ProgressBarStyle.Marquee, Width = ContentWidth, Height = 6, Margin = new Padding(0, 4, 0, 14) };
             primary = new Button { Width = ContentWidth, Height = 44, FlatStyle = FlatStyle.Flat, BackColor = Green, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11f), Margin = new Padding(0, 8, 0, 0) };
             primary.FlatAppearance.BorderSize = 0;
@@ -141,6 +140,15 @@ namespace UniOver.Installer
             {
                 return stream == null ? SystemIcons.Application : new Icon(stream, size, size);
             }
+        }
+
+        // Icon.ToBitmap turns the PNG frames of the icon into noise; DrawIcon does not.
+        static Bitmap Logo()
+        {
+            var image = new Bitmap(32, 32);
+            using (var icon = LoadIcon(32))
+            using (var g = Graphics.FromImage(image)) g.DrawIcon(icon, new Rectangle(0, 0, 32, 32));
+            return image;
         }
 
         void ShowWelcome()
@@ -317,9 +325,25 @@ namespace UniOver.Installer
             {
                 form.Show(PageStatus.Parse(File.ReadAllText(args[i], Encoding.UTF8)));
                 Save(form, Path.Combine(args[1], Path.GetFileNameWithoutExtension(args[i]) + ".png"));
+                if (form.code.Text.Length > 0 && !HasInk(form.code)) return 1;
             }
             form.Close();
             return 0;
+        }
+
+        static bool HasInk(Control control)
+        {
+            if (!control.Visible || control.Width == 0 || control.Height == 0) return false;
+            var parent = control.Parent;
+            using (var image = new Bitmap(parent.Width, parent.Height))
+            {
+                parent.DrawToBitmap(image, new Rectangle(Point.Empty, parent.Size));
+                var area = Rectangle.Intersect(control.Bounds, new Rectangle(Point.Empty, parent.Size));
+                for (int y = area.Top; y < area.Bottom; y++)
+                    for (int x = area.Left; x < area.Right; x++)
+                        if (image.GetPixel(x, y).GetBrightness() < 0.4f) return true;
+            }
+            return false;
         }
 
         void ShowProgressLayout()
