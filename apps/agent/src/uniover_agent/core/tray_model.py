@@ -54,17 +54,23 @@ _STATE_TEXT: Final[dict[TrayState, str]] = {
     "updating": "atualizando",
     "viewing": "tela sendo vista",
 }
+# A linha curta sob o estado, no menu ("conectado" diz a TV; uma queda explicada, o motivo).
+_STATE_DETAIL: Final[dict[TrayState, str]] = {
+    "reconnecting": "Costuma voltar sozinho",
+    "updating": "Atualização em andamento",
+    "viewing": "Um aparelho está vendo",
+}
 _VIEWING_TITLE: Final = "UniOver: um aparelho está vendo a tela"
 # Uma queda mais curta que isto não ganha motivo: um tropeço de DNS não vira "sem internet".
 NET_PROBLEM_AFTER: Final = timedelta(seconds=60)
-# Motivo da queda, curto (cabe na legenda do ícone, cortada em 63 caracteres, e na linha de estado
-# do menu). A cor do ícone continua a do estado: só o texto fica mais preciso.
+# Motivo da queda, curto (cabe na legenda do ícone, cortada em 63 caracteres, e na linha sob o
+# estado, no menu). A cor do ícone continua a do estado: só o texto fica mais preciso.
 _PROBLEM_TEXT: Final[dict[NetProblem, str]] = {
     "no_internet": "sem internet em casa",
     "api_down": "servidor fora do ar",
     "no_network": "PC sem rede",
 }
-# O que fazer, em português simples (menu e item "Status").
+# O que fazer, em português simples (item "Status").
 _PROBLEM_HINT: Final[dict[NetProblem, str]] = {
     "no_internet": (
         "A internet de casa caiu. Para o celular voltar a controlar já, ligue-o ao PC por cabo "
@@ -110,12 +116,13 @@ class TrayView:
     problem: NetProblem | None = None
     # A visualização que o "Parar de mostrar a tela" encerra; nulo esconde o item do menu.
     screen_session: str | None = None
+    # A linha curta sob o estado, no menu; vazia não aparece.
+    detail: str = ""
 
     @property
     def status_text(self) -> str:
-        """A linha de estado do menu: o motivo da queda, quando há, no lugar do estado."""
-        text = _PROBLEM_TEXT[self.problem] if self.problem else _STATE_TEXT[self.state]
-        return text[:1].upper() + text[1:]
+        """A linha de estado do menu."""
+        return _STATE_TEXT[self.state].capitalize()
 
     @property
     def hint(self) -> str:
@@ -244,12 +251,24 @@ def tooltip(
     return _truncate_to_utf16_graphemes(head + suffix, TOOLTIP_LIMIT).rstrip()
 
 
+def state_detail(state: TrayState, problem: NetProblem | None, inputs: TrayInputs) -> str:
+    if problem:
+        text = _PROBLEM_TEXT[problem]
+        return text[:1].upper() + text[1:]
+    return _tv_text(inputs) if state == "connected" else _STATE_DETAIL.get(state, "")
+
+
 def view_of(inputs: TrayInputs) -> TrayView:
     state = decide_state(inputs)
     attention = needs_attention(inputs)
     problem = net_problem(state, inputs)
     return TrayView(
-        state, attention, tooltip(state, attention, inputs, problem), problem, inputs.screen_session
+        state,
+        attention,
+        tooltip(state, attention, inputs, problem),
+        problem,
+        inputs.screen_session,
+        state_detail(state, problem, inputs),
     )
 
 

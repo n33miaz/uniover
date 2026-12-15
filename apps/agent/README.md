@@ -710,7 +710,9 @@ janela, faz `uv sync --no-dev` e `uv run --no-dev`; se o agente cair, volta com 
 (verde conectado, laranja reconectando, vermelho sem conexão, azul atualizando, roxo enquanto um aparelho vê a tela do
 PC). Quando algo pede atenção (hoje, uma
 atualização que falhou) um selo vermelho-alaranjado aparece no canto inferior direito, recortando o disco, sem mudar a cor dele. A dica traz o
-estado e o nome da TV. O menu tem Abrir UniOver, Status, Ver Registro, Atualizar Agora, Reiniciar e Sair.
+estado e o nome da TV. O menu tem Abrir UniOver, Status, Ver Registro, Atualizar Agora, Reiniciar e Sair; no alto, o
+estado e uma linha curta (a TV, ou o motivo da queda; o que fazer está em **Status**). Ele abre junto ao ícone, segue o
+tema do Windows ao vivo e fecha no Esc ou ao clicar fora; setas e Enter escolhem um item.
 O supervisor abre a bandeja em toda instalação Windows, com TV Samsung, Android ou sem TV configurada. O atalho
 **UniOver** na pasta Inicializar faz a entrada aparecer no Gerenciador de Tarefas e pede o ícone no logon.
 Desabilitar essa entrada impede o ícone no próximo logon; a tarefa do Agendador ainda inicia o supervisor e o

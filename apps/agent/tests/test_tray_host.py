@@ -4,7 +4,6 @@ import asyncio
 import io
 import json
 import os
-import shutil
 import subprocess
 import threading
 import time
@@ -79,35 +78,22 @@ def test_an_update_that_ends_disconnected_never_closes_through_green(
     assert data["icon"].endswith("error.ico")
 
 
-def test_host_state_names_the_drop_reason_and_the_advice_in_short_lines(tmp_path: Path) -> None:
+def test_host_state_carries_the_state_and_its_short_line(tmp_path: Path) -> None:
     state = tmp_path / "state.json"
-    tray_host._write_state(
-        state, TrayView("error", False, "UniOver: sem internet em casa", "no_internet"), tmp_path
+    view = TrayView(
+        "error",
+        False,
+        "UniOver: sem internet em casa",
+        "no_internet",
+        detail="Sem internet em casa",
     )
+    tray_host._write_state(state, view, tmp_path)
 
     data = json.loads(state.read_text(encoding="utf-8"))
-    assert data["status"] == "Sem internet em casa"
+    assert (data["status"], data["detail"]) == ("Sem conexão", "Sem internet em casa")
     # A cor do ponto e o ícone seguem o estado de sempre.
     assert data["code"] == "error"
     assert data["icon"].endswith("error.ico")
-    assert len(data["hint"]) > 1
-    assert all(len(line) <= 46 for line in data["hint"])
-    assert "cabo USB" in " ".join(data["hint"])
-
-
-def test_host_state_without_a_reason_has_no_advice(tmp_path: Path) -> None:
-    state = tmp_path / "state.json"
-    tray_host._write_state(state, TrayView("reconnecting", False, "UniOver"), tmp_path)
-
-    data = json.loads(state.read_text(encoding="utf-8"))
-    assert (data["status"], data["hint"]) == ("Reconectando", [])
-
-
-def test_the_host_script_shows_the_advice_only_when_there_is_one() -> None:
-    text = tray_host.host_script().read_text(encoding="ascii")
-
-    assert "$hintLabel.Available = $false" in text
-    assert "$hintLabel.Available = ($hintLines.Count -gt 0)" in text
 
 
 @pytest.mark.parametrize("state", ["connected", "reconnecting", "error", "updating"])
@@ -126,91 +112,10 @@ def test_the_host_script_is_ascii_only_and_picks_the_dot_color_by_state_code() -
     script = tray_host.host_script().read_bytes()
     assert all(byte < 0x80 for byte in script), "tray-host.ps1 deve ser ASCII puro"
     text = script.decode("ascii")
-    for code in ("reconnecting", "error", "updating", "viewing"):
-        assert f"$script:stateCode -eq '{code}'" in text
+    for code in ("connected", "reconnecting", "error", "updating", "viewing"):
+        assert f"{code} = '#" in text
     assert "StartsWith(" not in text
     assert "$script:stateCode = [string]$view.code" in text
-
-
-def test_the_menu_uses_the_centring_renderers_in_every_theme() -> None:
-    text = tray_host.host_script().read_text(encoding="ascii")
-
-    assert "UniOverMenuRenderer : ToolStripProfessionalRenderer" in text
-    assert "UniOverSystemMenuRenderer : ToolStripSystemRenderer" in text
-    assert "New-Object UniOverMenuRenderer($colors)" in text
-    assert "$menu.Renderer = $systemRenderer" in text
-    assert "ToolStripRenderMode]::System" not in text
-
-
-_PROBE = """
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-{block}
-$bitmap = New-Object System.Drawing.Bitmap(200, 100)
-$g = [System.Drawing.Graphics]::FromImage($bitmap)
-$font = New-Object System.Drawing.Font('Segoe UI', {points})
-$box = [System.Windows.Forms.TextRenderer]::MeasureText('Open UniOver', $font)
-$renderers = @(
-    (New-Object UniOverMenuRenderer((New-Object UniOverMenuColors))),
-    (New-Object UniOverSystemMenuRenderer)
-)
-$method = [System.Windows.Forms.ToolStripRenderer].GetMethod(
-    'OnRenderItemText', [System.Reflection.BindingFlags]'Instance,NonPublic')
-foreach ($renderer in $renderers) {{
-    $item = New-Object System.Windows.Forms.ToolStripMenuItem('Open UniOver')
-    $item.Height = {height}
-    # The rectangle as the stock layout leaves it: near the top of the taller item.
-    $rect = New-Object System.Drawing.Rectangle(34, 1, $box.Width, $box.Height)
-    $e = New-Object System.Windows.Forms.ToolStripItemTextRenderEventArgs(
-        $g, $item, 'Open UniOver', $rect, [System.Drawing.Color]::Black, $font,
-        [System.Windows.Forms.TextFormatFlags]::Left)
-    $method.Invoke($renderer, [object[]]@($e.psobject.BaseObject)) | Out-Null
-    '{{0}} {{1}} {{2}}' -f $renderer.GetType().Name, $e.TextRectangle.Y, $box.Height
-}}
-"""
-
-
-@pytest.mark.skipif(os.name != "nt", reason="WinForms existe só no Windows")
-@pytest.mark.parametrize(
-    ("scale", "height"), [(100, 44), (125, 55), (150, 66)], ids=["100", "125", "150"]
-)
-def test_both_menu_renderers_centre_the_text_they_draw(
-    tmp_path: Path, scale: int, height: int
-) -> None:
-    powershell = shutil.which("powershell") or shutil.which("pwsh")
-    if powershell is None:
-        pytest.skip("PowerShell ausente")
-    source = tray_host.host_script().read_text(encoding="ascii")
-    start = source.index("Add-Type -ReferencedAssemblies")
-    end = source.index("\n'@", start) + 3
-    probe = tmp_path / "probe.ps1"
-    probe.write_text(
-        _PROBE.format(block=source[start:end], points=9 * scale / 100, height=height),
-        encoding="ascii",
-    )
-    done = subprocess.run(  # noqa: S603 - fixed arguments
-        [
-            powershell,
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(probe),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-
-    rows = [line.split() for line in done.stdout.splitlines() if line.startswith("UniOver")]
-    assert [row[0] for row in rows] == ["UniOverMenuRenderer", "UniOverSystemMenuRenderer"], (
-        done.stdout,
-        done.stderr,
-    )
-    for name, top, text_height in rows:
-        assert int(top) == (height - int(text_height)) // 2, (name, scale, done.stdout)
 
 
 def test_host_state_tells_the_script_which_viewing_the_stop_item_ends(tmp_path: Path) -> None:
