@@ -1,0 +1,54 @@
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { TV_CONFIG } from './tv-config';
+import { TvStore } from './tv-store';
+
+/**
+ * O "Tentar de Novo" da tela: lê o estado outra vez e tenta acordar o controle. Com o PC desligado qualquer tecla faz o
+ * mesmo, e a borda do anel dá uma volta por pedido: o que se toca durante a volta é absorvido, sem fila.
+ */
+@Injectable({ providedIn: 'root' })
+export class TvRetry {
+  private readonly store = inject(TvStore);
+  private readonly spinMs = inject(TV_CONFIG).retrySpinMs;
+  private readonly _retrying = signal(false);
+  private readonly _spinning = signal(false);
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Um pedido em andamento. */
+  readonly retrying = this._retrying.asReadonly();
+  /** A volta da borda em andamento. */
+  readonly spinning = this._spinning.asReadonly();
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+  }
+
+  async run(): Promise<void> {
+    if (this._retrying()) return;
+    this._retrying.set(true);
+    try {
+      await this.store.refresh();
+      await this.store.wake();
+    } finally {
+      this._retrying.set(false);
+    }
+  }
+
+  /** Um toque com o PC desligado (uma tecla, o OK ou o "Tentar de Novo" da faixa). */
+  press(): void {
+    if (this._spinning()) return;
+    this._spinning.set(true);
+    // Sem anel na tela, ou com menos movimento, não há fim de animação: o tempo fecha a volta.
+    this.timer = setTimeout(() => this.spinEnded(), this.spinMs + SPIN_GRACE_MS);
+    void this.run();
+  }
+
+  /** A borda terminou a volta: o próximo toque já vale. */
+  spinEnded(): void {
+    clearTimeout(this.timer);
+    this._spinning.set(false);
+  }
+}
+
+/** Folga do tempo de reserva, para o fim da animação chegar primeiro quando ela existe. */
+const SPIN_GRACE_MS = 150;

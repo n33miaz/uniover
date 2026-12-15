@@ -14,13 +14,13 @@ const CLICK_ECHO_MS = 500;
  * querer. Com `repeat`, segurar o botão repete a tecla a cada ~250 ms (a primeira vez ao passar o tempo de espera)
  * até soltar ou falhar; o clique que o navegador gera ao soltar, depois de repetir, é ignorado para a tecla não
  * sair uma vez a mais. Teclado e leitor de tela chegam como clique e mandam a tecla uma vez. O botão fica
- * desabilitado quando o controle não pode mandar comandos. O estado (volume, conexão) nunca muda por aqui: só pelo
+ * desabilitado quando o controle não pode mandar comandos (com o PC desligado ele segue tocável: ver `PcOffPress`). O estado (volume, conexão) nunca muda por aqui: só pelo
  * que o servidor informa.
  */
 @Directive({
   selector: '[appKey]',
   host: {
-    '[attr.disabled]': 'store.canSend() ? null : ""',
+    '[attr.disabled]': 'store.keysLive() ? null : ""',
     '[class.pressed]': 'pressed()',
     '(pointerdown)': 'onPointerDown($event)',
     '(pointerup)': 'onPointerEnd()',

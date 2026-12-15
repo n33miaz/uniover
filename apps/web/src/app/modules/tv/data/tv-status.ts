@@ -33,6 +33,24 @@ export function statusLabel(status: TvStatus): string {
   }
 }
 
+/**
+ * O texto da faixa fina do alto do controle; `null` nos estados que não a usam (os demais avisos têm a linha do motivo).
+ */
+export function stripText(status: TvStatus, seenAt: string | null): string | null {
+  switch (status) {
+    case 'pc-off':
+      return $localize`:@@tv.strip.pc-off:PC desligado`;
+    case 'offline':
+      return seenAt
+        ? $localize`:@@tv.strip.offline-seen:Sem rede. Visto às ${seenAt}:time:`
+        : $localize`:@@tv.strip.offline:Sem rede`;
+    case 'tv-waking':
+      return $localize`:@@tv.strip.waking:TV ligando`;
+    default:
+      return null;
+  }
+}
+
 /** A frase do elo entre a tela, o PC e a TV; sem um valor que se conheça, diz que não há confirmação. */
 export function linkLabel(state: TvLinkState | null): string {
   switch (state) {

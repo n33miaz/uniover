@@ -1032,6 +1032,14 @@ html:has(> body > #boot-skeleton) {
     transform: rotate(var(--ring-sweep-end, 374deg));
   }
 }
+/* Teclas da TV com o PC desligado: tracejadas, para se ver que esperam o PC. O foco do teclado mantém o contorno dele. */
+.tv.pc-off
+  :is(app-tv-control, app-tv-view-only)
+  :is(.pill, button:not(.seg, .pill-btn)):not(:focus-visible) {
+  outline: 1px dashed var(--a-ink3);
+  outline-offset: -1px;
+}
+
 @keyframes ring-sweep-in {
   from {
     opacity: 0;

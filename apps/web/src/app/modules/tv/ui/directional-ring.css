@@ -17,6 +17,27 @@
  * "Border sweep"): fica por baixo do disco, então só a borda brilha.
  */
 
+/* Cada tentativa com o PC desligado gira a borda uma vez, por baixo do disco: as setas ficam no lugar. */
+@media (prefers-reduced-motion: no-preference) {
+  .ring.spin {
+    isolation: isolate;
+  }
+  .ring.spin::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 50%;
+    background: inherit;
+    animation: retry-spin var(--retry-spin-ms, 1300ms) cubic-bezier(0.45, 0, 0.55, 1);
+  }
+}
+@keyframes retry-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .disk {
   position: absolute;
   inset: 5px;

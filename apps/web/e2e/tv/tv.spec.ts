@@ -1144,7 +1144,7 @@ test.describe('ponto de estado clicável', () => {
     await openTv(page);
     await context.setOffline(true);
     await expect(statusDot(page, 'Sem rede')).toBeVisible();
-    await expect(page.getByText(/Sem rede: o controle precisa de internet/)).toBeVisible();
+    await expect(page.getByText(/^Sem rede\. Visto às \d{2}:\d{2}$/)).toBeVisible();
     await expect(button(page, 'OK')).toBeDisabled();
     await expect(button(page, 'Desligar a TV')).toBeDisabled();
     await statusDot(page).click();
@@ -2033,10 +2033,7 @@ test.describe('painel Apps', () => {
     const dialog = appsDialog(page);
     const names = dialog.locator('.row .name');
     await expect(names).toHaveText(['Câmera da sala', 'Filmes', 'Jogos']);
-    await expect(dialog.getByRole('heading', { level: 3 })).toHaveText([
-      'No controle',
-      'Ocultos',
-    ]);
+    await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['No controle', 'Ocultos']);
 
     const search = dialog.getByRole('searchbox', { name: 'Buscar app' });
     await search.fill('CAMERA');
@@ -2048,10 +2045,7 @@ test.describe('painel Apps', () => {
 
     // A busca mantém as duas seções e tira as setas (os vizinhos estariam escondidos pelo filtro).
     await search.fill('exemplo');
-    await expect(dialog.getByRole('heading', { level: 3 })).toHaveText([
-      'No controle',
-      'Ocultos',
-    ]);
+    await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['No controle', 'Ocultos']);
     await expect(names).toHaveText(['Câmera da sala', 'Filmes', 'Jogos']);
     await expect(dialog.locator('[data-move]')).toHaveCount(0);
     await settleMotion(page);
@@ -2084,10 +2078,7 @@ test.describe('painel Apps', () => {
 
     await openApps(page);
     const dialog = appsDialog(page);
-    await expect(dialog.getByRole('heading', { level: 3 })).toHaveText([
-      'No controle',
-      'Ocultos',
-    ]);
+    await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['No controle', 'Ocultos']);
     await expect(dialog.locator('.row .name')).toHaveText([
       'CineVS',
       'Spotify',
@@ -3810,53 +3801,6 @@ test.describe('verde primeiro e por último', () => {
 });
 
 test.describe('PC Desligado', () => {
-  test('selo no centro, controles esmaecidos e só "Tentar de Novo"; some quando o PC volta', async ({
-    page,
-  }, info) => {
-    await openTv(page);
-    tv.state = PC_OFF_STATE;
-    await emitSse(page, 'tv.state', tv.state);
-
-    const seal = page.getByRole('region', { name: 'PC Desligado' });
-    await expect(seal).toBeVisible();
-    await expect(seal).toContainText(/desde \d{2}\/\d{2} \d{2}:\d{2}/);
-    await expect(seal.getByRole('button')).toHaveCount(1);
-    await expect(seal.getByRole('button', { name: 'Tentar de Novo' })).toBeVisible();
-    // O mesmo ícone do monitor dormindo no ponto do cabeçalho, que continua tocável.
-    const dot = statusDot(page, 'PC Desligado');
-    await expect(dot).toBeVisible();
-    await expect(dot.locator('app-pc-off-icon')).toHaveCount(1);
-    // Os controles ficam esmaecidos e inertes, e a linha de aviso não repete o recado.
-    await expect(page.locator('app-tv-control')).toHaveCSS('opacity', '0.32');
-    await expect(page.locator('app-tv-control')).toHaveAttribute('inert', '');
-    await expect(button(page, 'Desligar a TV')).toBeDisabled();
-    await expect(page.locator('.reason-row')).toHaveCount(0);
-    // O selo fica no centro da tela.
-    const box = (await seal.boundingBox())!;
-    const viewport = page.viewportSize()!;
-    expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(2);
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-    await expectNoHorizontalScroll(page);
-    await expectNoVerticalScroll(page);
-    await expectNoSeriousViolations(page);
-    await screenshot(page, `test-results/tv-pc-off-${info.project.name}.png`);
-
-    // Tentar de Novo lê o estado de novo; com o PC de volta o selo some e o controle volta.
-    const states = () =>
-      tv.requests.filter((r) => r.method === 'GET' && r.path === '/state').length;
-    const before = states();
-    await seal.getByRole('button', { name: 'Tentar de Novo' }).click();
-    await expect.poll(states).toBeGreaterThan(before);
-    await expect(seal).toBeVisible();
-    tv.state = { ...HOT_STATE };
-    await seal.getByRole('button', { name: 'Tentar de Novo' }).click();
-    await expect(seal).toHaveCount(0);
-    await expect(statusDot(page, 'Conectada')).toBeVisible();
-    await expect(button(page, 'OK')).toBeEnabled();
-    await expect(page.locator('app-tv-control')).toHaveCSS('opacity', '1');
-  });
-
   test('o toque no ponto abre o detalhe curto com o "desde quando" e a mesma ação', async ({
     page,
   }) => {
