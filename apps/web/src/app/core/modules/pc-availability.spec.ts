@@ -5,6 +5,18 @@ import { SessionState } from '../session/session-state';
 import { PC_STATUS_PATH, PcAvailability, parsePcStatus } from './pc-availability';
 
 describe('parsePcStatus', () => {
+  it('reads the name of the PC and the list of PCs, and drops what is not one', () => {
+    const base = { available: true, online: true, apps: [] };
+    const read = parsePcStatus({
+      ...base,
+      name: ' Notebook ',
+      pcs: [{ name: 'Notebook', online: true, current: true }, { name: '' }, null, 7],
+    });
+    expect(read?.name).toBe('Notebook');
+    expect(read?.pcs).toEqual([{ name: 'Notebook', online: true, current: true }]);
+    expect(parsePcStatus({ ...base, name: 3, pcs: 'x' })).not.toHaveProperty('name');
+  });
+
   it('reads a well-formed answer', () => {
     expect(
       parsePcStatus({ available: true, online: false, apps: [{ id: 'notas', label: 'Notas' }] }),

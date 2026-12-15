@@ -1,0 +1,80 @@
+/* Same boxes and gaps as the mouse screen (pc-page.css, mouse.page.css and pc-bottom-keys.css). */
+:host {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+}
+/* Still shapes, as on the TV remote: the light on the border and the state dot are what moves. */
+.ui-skeleton {
+  background: var(--skeleton-base, var(--a-elev));
+  animation: none;
+}
+.switch {
+  box-sizing: border-box;
+  align-self: center;
+  width: min(100%, 22rem);
+  height: calc(var(--tap) + 10px);
+  border-radius: var(--radius-pill);
+}
+.pad {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 120px;
+  overflow: hidden;
+  border-radius: 24px;
+}
+.surface,
+.edge,
+.ui-sweep {
+  position: absolute;
+  inset: 0;
+}
+.surface {
+  border-radius: inherit;
+}
+.edge {
+  padding: 3px;
+  overflow: hidden;
+  border-radius: inherit;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.ui-sweep {
+  --sweep-inset: -100%;
+  --sweep-radius: 0;
+}
+.settings {
+  position: absolute;
+  top: calc(var(--space-1) + 2px);
+  right: calc(var(--space-1) + 2px);
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--a-surface) 60%, transparent);
+}
+.keys {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-4);
+  padding-bottom: var(--space-1);
+}
+.key {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  min-width: 64px;
+  font-size: var(--fs-small);
+  font-weight: 650;
+}
+.round {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+}
+.word {
+  min-height: 0;
+  color: transparent;
+}

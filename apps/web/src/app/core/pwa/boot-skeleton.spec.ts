@@ -316,7 +316,7 @@ describe('boot skeleton', () => {
   const VARIANTS: readonly (readonly [BootVariant, string, string?])[] = [
     ['home', '/'],
     ['tv', '/tv/'],
-    ['pc', '/pc', 'detail'],
+    ['pc', '/pc'],
     ['shopping', '/compras', 'detail'],
     ['videos', '/videos', 'detail'],
     ['training-today', '/treino/', 'training'],
@@ -444,9 +444,23 @@ describe('boot skeleton', () => {
     }
   });
 
+  it('draws the PC with the boxes of the remote: TV header, switch, pad and four keys', () => {
+    const doc = new DOMParser().parseFromString(INDEX, 'text/html');
+    const pc = doc.querySelector('#boot-skeleton > .bs-pc')!;
+    expect([...pc.children].map((child) => child.className.split(' ').at(-1))).toEqual([
+      'bs-tv-head',
+      'bs-pc-switch',
+      'bs-pc-pad',
+      'bs-pc-keys',
+    ]);
+    expect(pc.querySelectorAll('.bs-pc-round')).toHaveLength(4);
+    expect(BOOT_CSS).toContain("html[data-pc-switch='off'] .bs-pc-switch");
+    expect(BOOT_SELECTOR).toContain("'uniover.pc.switch'");
+  });
+
   it('keeps a distinct visible composition for each training and settings destination', () => {
     for (const [variant] of VARIANTS.filter(
-      ([name]) => name !== 'home' && name !== 'tv' && name !== 'settings',
+      ([name]) => name !== 'home' && name !== 'tv' && name !== 'pc' && name !== 'settings',
     )) {
       expect(BOOT_CSS).toContain(`data-boot='${variant}'`);
       expect(BOOT_CSS).toContain(`data-boot-variant='${variant}'`);

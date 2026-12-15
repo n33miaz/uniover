@@ -367,10 +367,7 @@ test.describe('com o teclado aberto a área segura não é somada duas vezes', (
     await settle(page);
     const inset = insetOf(info);
     await simulateInset(page, inset);
-    await page
-      .locator('app-pc-action-bar')
-      .getByRole('button', { name: 'Teclado', exact: true })
-      .click();
+    await page.locator('app-pc-bottom-keys [data-key="keyboard"]').click();
     await expect(page.getByLabel('Digitar no PC')).toBeFocused();
     await cover(page);
     await expectSafeBottomCollapsed(page);

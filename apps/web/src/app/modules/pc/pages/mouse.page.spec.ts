@@ -49,9 +49,47 @@ describe('MousePage', () => {
 
   afterEach(() => fixture.destroy());
 
+  /** The keyboard key of the module shell: it opens the phone keyboard, and only then the row of keys exists. */
+  const tapKeyboard = () => fixture.componentInstance.openKeyboard();
+  const barKey = (name: string) => {
+    if (!root.querySelector('app-pc-action-bar')) {
+      tapKeyboard();
+      fixture.detectChanges();
+    }
+    return root.querySelector<HTMLButtonElement>(`app-pc-action-bar button[aria-label="${name}"]`)!;
+  };
+
+  it('never draws the row of keys at rest, in any state of the PC; it comes and goes with the phone keyboard', () => {
+    const row = () => root.querySelector('app-pc-action-bar');
+    prefs.set({ clickButtons: false });
+    for (const phase of ['loading', 'offline', 'unavailable', 'ready'] as const) {
+      store.phase.set(phase);
+      fixture.detectChanges();
+      expect(row(), phase).toBeNull();
+      expect(root.querySelector('.buttons'), phase).toBeNull();
+    }
+    window.dispatchEvent(new Event('orientationchange'));
+    fixture.detectChanges();
+    expect(row()).toBeNull();
+    tapKeyboard();
+    fixture.detectChanges();
+    expect(row()).not.toBeNull();
+    tapKeyboard();
+    fixture.detectChanges();
+    expect(row()).toBeNull();
+  });
+
+  it('closes the panel of keys with the keyboard: without the row nothing could close it', () => {
+    barKey('Mais teclas').click();
+    fixture.detectChanges();
+    expect(root.querySelector('app-pc-key-panel')).not.toBeNull();
+    tapKeyboard();
+    fixture.detectChanges();
+    expect(root.querySelector('app-pc-key-panel')).toBeNull();
+  });
+
   describe('Backspace held down on a PC with pc.key.v2 (real pending counts)', () => {
-    const erase = () =>
-      root.querySelector<HTMLButtonElement>('app-pc-action-bar [aria-label="Apagar"]')!;
+    const erase = () => barKey('Apagar');
     const down = () => erase().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     const up = () => erase().dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
     const flushAll = async () => {
@@ -117,9 +155,7 @@ describe('MousePage', () => {
       store.capabilities.set(['pc.key.v2']);
       store.heldKeys.set(['ALT']);
       fixture.detectChanges();
-      const more = root.querySelector<HTMLButtonElement>(
-        'app-pc-action-bar [aria-label="Mais teclas"]',
-      )!;
+      const more = barKey('Mais teclas');
       expect(more.disabled).toBe(true);
       more.click();
       fixture.detectChanges();
@@ -129,8 +165,7 @@ describe('MousePage', () => {
       expect(more.disabled).toBe(false);
     });
 
-    const bar = (name: string) =>
-      root.querySelector<HTMLButtonElement>(`app-pc-action-bar [aria-label="${name}"]`)!;
+    const bar = barKey;
     const panelButton = (selector: string) => root.querySelector<HTMLButtonElement>(selector);
 
     it('a PC without pc.key.v2 has no button for the new keys in the panel', () => {
@@ -172,7 +207,7 @@ describe('MousePage', () => {
     expect(pad().getAttribute('aria-labelledby')).toBe('pad-help');
     const help = root.querySelector('#pad-help')!.textContent ?? '';
     expect(help).toContain('Touchpad');
-    expect(help).toContain('barra');
+    expect(help).toContain('teclado aberto');
   });
 
   it('one finger sliding moves the pointer and never clicks', () => {
@@ -650,8 +685,7 @@ describe('MousePage', () => {
   });
 
   describe('the echo of what is typed', () => {
-    const bar = (name: string) =>
-      root.querySelector<HTMLButtonElement>(`app-pc-action-bar button[aria-label="${name}"]`)!;
+    const bar = barKey;
     const field = () => root.querySelector<HTMLTextAreaElement>('app-pc-live-keyboard textarea')!;
     const echo = () => root.querySelector<HTMLElement>('.echo');
     const line = () => root.querySelector<HTMLElement>('.echo-line');
@@ -666,7 +700,7 @@ describe('MousePage', () => {
 
     it('appears above the bar only while typing, and shows the text and the keys', async () => {
       expect(echo()).toBeNull();
-      bar('Teclado').click();
+      tapKeyboard();
       fixture.detectChanges();
       // Nada digitado ainda: a faixa já está à vista e diz onde as letras vão aparecer.
       expect(echo()?.textContent).toContain('O que você digitar aparece aqui');
@@ -683,22 +717,22 @@ describe('MousePage', () => {
     });
 
     it('goes away and is emptied when the keyboard closes', async () => {
-      bar('Teclado').click();
+      tapKeyboard();
       type('abc');
       await flush();
       fixture.detectChanges();
       expect(line()?.textContent).toContain('abc');
-      bar('Teclado').click();
+      tapKeyboard();
       fixture.detectChanges();
       expect(echo()).toBeNull();
-      bar('Teclado').click();
+      tapKeyboard();
       fixture.detectChanges();
       expect(line()).toBeNull();
       expect(echo()?.textContent).not.toContain('abc');
     });
 
     it('one touch hides it without closing the phone keyboard, and the choice is kept', async () => {
-      bar('Teclado').click();
+      tapKeyboard();
       type('abc');
       await flush();
       fixture.detectChanges();
@@ -720,7 +754,7 @@ describe('MousePage', () => {
     });
 
     it('keeps the end of a long text in the line, where the last letter typed is', async () => {
-      bar('Teclado').click();
+      tapKeyboard();
       type('a'.repeat(30) + 'fim');
       await flush();
       fixture.detectChanges();
@@ -735,13 +769,13 @@ describe('MousePage', () => {
   });
 
   describe('action bar and key panel', () => {
-    const bar = (name: string) =>
-      root.querySelector<HTMLButtonElement>(`app-pc-action-bar button[aria-label="${name}"]`)!;
+    const bar = barKey;
     const panelKey = (name: string) =>
       [...root.querySelectorAll<HTMLButtonElement>('app-pc-key-panel button')].find(
         (b) => b.textContent?.trim() === name || b.getAttribute('aria-label') === name,
       )!;
     const settle = () => fixture.detectChanges();
+    const row = () => root.querySelector('app-pc-action-bar');
     /** As teclas saem em fila, uma por vez: deixa a resposta de cada uma voltar. */
     const flush = async () => {
       for (let round = 0; round < 8; round++) await Promise.resolve();
@@ -893,45 +927,47 @@ describe('MousePage', () => {
       expect(store.sendKey).toHaveBeenCalled();
     });
 
-    it('with the PC away the bar stays drawn but off, and sends nothing', () => {
+    it('when the PC goes away while typing, the row leaves with the keyboard', () => {
+      bar('Teclado');
       store.phase.set('offline');
       settle();
-      const buttons = [...root.querySelectorAll<HTMLButtonElement>('app-pc-action-bar button')];
-      expect(buttons).toHaveLength(7);
-      expect(buttons.every((b) => b.disabled)).toBe(true);
+      expect(row()).toBeNull();
+      expect(store.sendKey).not.toHaveBeenCalled();
     });
 
     it('the keyboard button opens the phone keyboard on the hidden field and closes it again', () => {
       const field = root.querySelector<HTMLTextAreaElement>('app-pc-live-keyboard textarea')!;
-      expect(bar('Teclado').getAttribute('aria-pressed')).toBe('false');
-      bar('Teclado').click();
+      expect(row()).toBeNull();
+      tapKeyboard();
       expect(document.activeElement).toBe(field);
       settle();
       expect(bar('Teclado').getAttribute('aria-pressed')).toBe('true');
-      bar('Teclado').click();
+      tapKeyboard();
       settle();
       expect(document.activeElement).not.toBe(field);
-      expect(bar('Teclado').getAttribute('aria-pressed')).toBe('false');
+      expect(row()).toBeNull();
     });
 
     it('touching a key of the bar keeps the phone keyboard open', () => {
       const field = root.querySelector<HTMLTextAreaElement>('app-pc-live-keyboard textarea')!;
-      bar('Teclado').click();
+      tapKeyboard();
+      settle();
       // O toque na tecla avisa antes de o foco sair, e o clique o devolve.
       bar('Tab').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
       field.blur();
       bar('Tab').click();
       expect(document.activeElement).toBe(field);
-      // Fechado de propósito, tocar numa tecla não o reabre.
-      bar('Teclado').click();
+      // Fechado de propósito, tocar numa tecla (ainda à vista neste quadro) não o reabre.
+      const tab = bar('Tab');
+      tapKeyboard();
       expect(document.activeElement).not.toBe(field);
-      bar('Tab').click();
+      tab.click();
       expect(document.activeElement).not.toBe(field);
     });
 
     it('the keyboard button closes the keyboard even if the touch took the focus away first', () => {
       const field = root.querySelector<HTMLTextAreaElement>('app-pc-live-keyboard textarea')!;
-      bar('Teclado').click();
+      tapKeyboard();
       settle();
       expect(bar('Teclado').getAttribute('aria-pressed')).toBe('true');
       // Android: o toque tira o foco do campo antes do clique.
@@ -939,7 +975,7 @@ describe('MousePage', () => {
       field.blur();
       bar('Teclado').click();
       settle();
-      expect(bar('Teclado').getAttribute('aria-pressed')).toBe('false');
+      expect(row()).toBeNull();
       expect(document.activeElement).not.toBe(field);
     });
 
@@ -949,30 +985,29 @@ describe('MousePage', () => {
       expect(event.defaultPrevented).toBe(true);
     });
 
-    it('when the system closes the keyboard, the button goes back to normal and a bar key does not reopen it', () => {
+    it('when the system closes the keyboard, the row goes away and a late touch on its key does not reopen it', () => {
       const field = root.querySelector<HTMLTextAreaElement>('app-pc-live-keyboard textarea')!;
-      bar('Teclado').click();
-      settle();
+      const tab = bar('Tab');
       field.blur();
       settle();
-      expect(bar('Teclado').getAttribute('aria-pressed')).toBe('false');
-      bar('Tab').click();
+      expect(row()).toBeNull();
+      tab.click();
       expect(document.activeElement).not.toBe(field);
     });
 
     it('opening the shortcuts sheet or the settings closes the keyboard mode', async () => {
-      bar('Teclado').click();
+      tapKeyboard();
       settle();
       expect(bar('Teclado').getAttribute('aria-pressed')).toBe('true');
       bar('Atalhos').click();
       await fixture.whenStable();
       settle();
-      expect(bar('Teclado').getAttribute('aria-pressed')).toBe('false');
+      expect(row()).toBeNull();
     });
 
     it('with the keyboard open, the armed keys get a row above the bar', () => {
       expect(root.querySelector('app-pc-action-bar .mods')).toBeNull();
-      bar('Teclado').click();
+      tapKeyboard();
       settle();
       const mods = [...root.querySelectorAll<HTMLButtonElement>('app-pc-action-bar .mods button')];
       expect(mods.map((b) => b.textContent?.trim())).toEqual(['Ctrl', 'Shift', 'Alt', 'Win']);

@@ -44,7 +44,8 @@ describe('PcPage', () => {
     open('loading');
     expect(status().textContent?.trim()).toBe('Conectando');
     expect(root.querySelector('.loading')?.getAttribute('aria-busy')).toBe('true');
-    expect(root.querySelectorAll('.loading .ui-skeleton').length).toBe(2);
+    expect(root.querySelector('.loading .pad .surface.ui-skeleton')).not.toBeNull();
+    expect(root.querySelector('.loading .edge .ui-sweep.sweep-still')).not.toBeNull();
     expect(root.querySelector('router-outlet')).toBeNull();
   });
 

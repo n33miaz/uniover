@@ -17,9 +17,9 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { SlowCommandNotice } from '../../core/connectivity/slow-command-notice';
-import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { PcArmed } from './data/pc-armed';
 import { PcDirect } from './data/pc-direct';
+import { PcLook } from './data/pc-look';
 import { PcStore } from './data/pc-store';
 import { PcSwitcherBar } from './ui/switcher-bar';
 import { PcScreenAccess } from './data/screen-access';
@@ -37,6 +37,8 @@ import { StatusDot } from '../../shared/ui/status-dot';
 import { TvIcon } from '../../shared/ui/tv-icon';
 import type { TvPhase } from '../../shared/ui/status-phase';
 import { PressFx } from '../../shared/ui/press-fx';
+import { PcListSheet } from './ui/pc-list-sheet';
+import { PcLoading } from './ui/pc-loading';
 import { PcSheet } from './ui/pc-sheet';
 import { PcShortcutSheet } from './ui/shortcut-sheet';
 import { ScreenTipsSheet } from './ui/screen-tips-sheet';
@@ -47,6 +49,9 @@ import type { PcIconName } from './ui/pc-icon';
 
 /** The three-dots menu: what the bottom keys leave out, plus the rarely used pages. */
 type PcMenuItem = PcBottomKey | 'apps' | 'fullscreen' | 'options';
+/** How many letters of the name fit whole and at the middle size: the TV header's limits. */
+const TITLE_SHORT_MAX = 6;
+const TITLE_MEDIUM_MAX = 12;
 import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 
 /**
@@ -63,7 +68,8 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
   imports: [
     RouterLink,
     RouterOutlet,
-    Skeleton,
+    PcListSheet,
+    PcLoading,
     PcSwitcherBar,
     SlowCommandNotice,
     PcBottomKeys,
@@ -86,7 +92,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
     <section
       #screen
       class="pc"
-      [class.fill]="fill() || store.phase() === 'loading'"
+      [class.fill]="filled()"
       [attr.data-phase]="store.phase()"
       [style.--pc-h]="height() === null ? null : height() + 'px'"
       [style.--pc-tabs]="tabsHeight() === null ? null : tabsHeight() + 'px'"
@@ -119,13 +125,22 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               <app-tv-icon name="more" />
             </button>
           </div>
-          <div class="name" [attr.data-size]="'short'">
+          <div class="name" [attr.data-size]="titleSize()">
             <h1>
-              <span class="title plain"
-                ><span class="label"
-                  ><span class="title-text" i18n="@@pc.header.title">PC</span></span
-                ></span
+              <!-- The TV's title: the name with the loose arrow beside it, which opens the list of PCs. -->
+              <button
+                type="button"
+                class="title switcher"
+                [class.waiting]="titleWaiting()"
+                [attr.aria-haspopup]="'dialog'"
+                [attr.title]="switchHint"
+                (click)="pcsOpen.set(true)"
               >
+                <span class="label"
+                  ><span class="title-text">{{ title() }}</span
+                  ><app-tv-icon class="chevron" name="down"
+                /></span>
+              </button>
             </h1>
           </div>
           <div class="actions">
@@ -189,10 +204,11 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 
       @switch (store.phase()) {
         @case ('loading') {
-          <div class="loading" aria-busy="true">
-            <span appSkeleton class="pad-skeleton"></span>
-            <span appSkeleton class="row-skeleton"></span>
-          </div>
+          <app-pc-loading
+            class="loading"
+            [withSwitch]="remote() && look.expectsSwitch()"
+            [keys]="remote() && !onScreen() ? bottomKeys() : []"
+          />
         }
         @case ('unavailable') {
           <div class="empty">
@@ -244,6 +260,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       @if (remote() && store.phase() === 'ready') {
         <app-pc-bottom-keys
           class="bottom"
+          [class.near]="!onScreen()"
           [keys]="bottomKeys()"
           [marked]="gesturesFresh() ? ['gestures'] : []"
           [disabled]="!store.canSend()"
@@ -274,6 +291,9 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
           </ul>
         </app-pc-sheet>
       }
+      @if (pcsOpen()) {
+        <app-pc-list-sheet [title]="title()" (closed)="pcsOpen.set(false)" />
+      }
       @if (powerOpen()) {
         <app-pc-sheet [heading]="powerHeading" (closed)="powerOpen.set(false)">
           <app-pc-power-page [compact]="true" />
@@ -287,10 +307,10 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       }
 
       <!-- Com o Alt segurado a barra do "Trocar janela" acompanha qualquer aba: ninguém fica sem como soltá-lo. -->
-      <app-pc-switcher-bar class="switcher" [class.float]="fill()" />
+      <app-pc-switcher-bar class="switcher" [class.float]="filled()" />
 
       @if (!pageToast() && store.notice(); as notice) {
-        <div class="notice ui-notice bad" role="alert" [class.float]="fill()">
+        <div class="notice ui-notice bad" role="alert" [class.float]="filled()">
           <span>{{ notice.message }}</span>
           @if (canRetryDeviceApproval(notice.kind)) {
             <button
@@ -312,6 +332,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 export class PcPage {
   protected readonly store = inject(PcStore);
   protected readonly direct = inject(PcDirect);
+  protected readonly look = inject(PcLook);
   private readonly doc = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   private watch: ViewportWatch | null = null;
@@ -340,6 +361,10 @@ export class PcPage {
     const primary = this.router.parseUrl(this.url()).root.children['primary'];
     return `/${primary?.segments.map((segment) => segment.path).join('/') ?? ''}`;
   });
+  /** The remote has the full height from its first frame, before the page inside it says so. */
+  protected readonly filled = computed(
+    () => this.fill() || this.remote() || this.store.phase() === 'loading',
+  );
   /** The PC screen is the area on show (its layer is visible and refreshes at full rate). */
   protected readonly onScreen = computed(() => this.path() === '/pc/tela');
   /** Mouse or screen: the remote with its own header, switch and bottom keys. Sub-pages use the app header. */
@@ -357,6 +382,19 @@ export class PcPage {
   protected readonly keysHidden = signal(true);
   protected readonly menuOpen = signal(false);
   protected readonly powerOpen = signal(false);
+  protected readonly pcsOpen = signal(false);
+  /** The name of the PC in use (the person's, or the computer's); without one, "PC". */
+  protected readonly title = computed(() => this.look.name() ?? $localize`:@@pc.header.title:PC`);
+  /** Nothing is known about the name yet: the title keeps its place as a shape. */
+  protected readonly titleWaiting = computed(
+    () => this.store.phase() === 'loading' && this.look.name() === null,
+  );
+  protected readonly titleSize = computed<'short' | 'medium' | 'long'>(() => {
+    const letters = this.title().length;
+    if (letters <= TITLE_SHORT_MAX) return 'short';
+    return letters <= TITLE_MEDIUM_MAX ? 'medium' : 'long';
+  });
+  protected readonly switchHint = $localize`:@@pc.header.switch:Ver seus PCs`;
   protected readonly shortcutsOpen = signal(false);
   protected readonly padTipsOpen = signal(false);
   private readonly configuredKeys = inject(PC_BOTTOM_KEYS);
