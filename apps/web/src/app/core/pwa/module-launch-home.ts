@@ -83,7 +83,8 @@ function moduleOf(url: string | undefined | null, base: string): ScopedModuleSlu
  *   computador), a janela recebe o endereço do `start_url` e o app navega para a tela inicial do módulo.
  * - No celular (Android e iOS) o toque no ícone só traz a janela de volta. Ali vale a volta da janela: se ela ficou fora de
  *   vista pelo menos `MODULE_HOME_AFTER_HIDDEN_MS`, o app vai para a tela inicial do módulo.
- * - Um link do site entregue pelo `launchQueue` que não é o ícone do módulo é aberto (`openLink`), nunca descartado.
+ * - Um link do site entregue pelo `launchQueue` que não é o ícone do módulo é aberto (`openLink`), nunca descartado: se o
+ *   navegador recusar a janela nova, ele abre no próximo toque da pessoa.
  *
  * Nunca por cima de trabalho em curso (`UnsavedWork`: editor sujo, escrita em voo, treino aberto, fila enviando, segredo
  * só na memória, uso ao vivo), nunca nas telas de entrada e segurança (`MODULE_HOME_EXEMPT_ROUTES`) e nunca depois de a
@@ -106,12 +107,27 @@ export class ModuleLaunchHome {
   private fileClickAt: number | null = null;
   /** A janela saiu de vista para escolher um arquivo ou foto: a volta não muda a tela. */
   private pickingFile = false;
+  /**
+   * Links cuja janela nova o navegador recusou (sem um toque, ele pode bloquear o `window.open`). Só na memória: um deles pode
+   * ser o de uma redefinição de senha.
+   */
+  private refusedLinks: string[] = [];
 
   start(): void {
     const win = this.win;
     if (this.started || !win) return;
     this.started = true;
-    if (this.enabled) this.rememberLaunch(moduleOf(win.location.href, win.location.href));
+    // Mesmo com a regra desligada: é o que distingue o ícone deste módulo de um link para outro.
+    this.rememberLaunch(moduleOf(win.location.href, win.location.href));
+    const onRetry = () => {
+      if (this.refusedLinks.length > 0) setTimeout(() => this.retryLink(win));
+    };
+    win.addEventListener('click', onRetry, true);
+    const stopHolding = this.unsaved.register(() => this.refusedLinks.length > 0, 'live');
+    this.destroyRef.onDestroy(() => {
+      win.removeEventListener('click', onRetry, true);
+      stopHolding();
+    });
 
     // Com `focus-existing` e escopo `/`, o navegador traz a janela aberta e entrega o endereço só aqui, sem navegar: o
     // ícone do próprio módulo segue a regra da tela inicial, e qualquer outro endereço (um link de redefinição de senha, de
@@ -121,9 +137,8 @@ export class ModuleLaunchHome {
       const slug = moduleOf(params.targetURL, win.location.href);
       const own = this.launchedModule(win);
       if (slug && (own === null || own === slug)) {
-        if (!this.enabled) return;
         this.rememberLaunch(slug);
-        if (!this.unsaved.hasUnsaved()) this.goHome(slug);
+        if (this.enabled && !this.hasWork()) this.goHome(slug);
         return;
       }
       this.openLink(win, params.targetURL);
@@ -139,7 +154,7 @@ export class ModuleLaunchHome {
       this.hiddenAt = null;
       this.pickingFile = false;
       if (since === null || picking || Date.now() - since < this.afterHiddenMs) return;
-      if (!this.standalone(win) || this.unsaved.hasUnsaved()) return;
+      if (!this.standalone(win) || this.hasWork()) return;
       const slug = this.launchedModule(win);
       if (slug) this.goHome(slug);
     };
@@ -174,8 +189,8 @@ export class ModuleLaunchHome {
 
   /**
    * Abre um endereço do site que o app instalado capturou. Com a tela limpa, navega dentro desta janela; com trabalho em
-   * curso, abre outra janela, para nada se perder. O endereço que a janela já mostra (a abertura a frio por um link) e os de
-   * outra origem ficam como estão.
+   * curso, abre outra janela, para nada se perder; recusada a janela, o link fica guardado para o próximo toque. O endereço
+   * que a janela já mostra (a abertura a frio por um link) e os de outra origem ficam como estão.
    */
   private openLink(win: Window, target: string | undefined): void {
     if (!target) return;
@@ -186,11 +201,48 @@ export class ModuleLaunchHome {
       return;
     }
     if (url.origin !== win.location.origin || url.href === win.location.href) return;
-    if (this.unsaved.hasUnsaved()) {
-      win.open(url.href, '_blank', 'noopener');
-      return;
+    if (!this.hasWork()) {
+      void this.router.navigateByUrl(`${url.pathname}${url.search}${url.hash}`);
+    } else if (!this.openWindow(win, url.href)) {
+      this.refusedLinks.push(url.href);
     }
-    void this.router.navigateByUrl(`${url.pathname}${url.search}${url.hash}`);
+  }
+
+  /**
+   * Abre numa janela nova; `false` se o navegador a recusou. Sem `noopener`: com ele o `window.open` devolve `null` mesmo quando
+   * abre, e a recusa passaria despercebida. O que ele evitaria é desfeito aqui: a referência a esta janela e a cópia do
+   * `sessionStorage` dela.
+   */
+  private openWindow(win: Window, href: string): boolean {
+    const opened = win.open(href, '_blank');
+    if (!opened) return false;
+    opened.opener = null;
+    try {
+      opened.sessionStorage.clear();
+    } catch {
+      // Sem armazenamento não há cópia a limpar.
+    }
+    return true;
+  }
+
+  /**
+   * Logo depois de um toque (que autoriza a janela nova, e cujo próprio efeito vem antes), tenta de novo o link mais antigo.
+   * Recusado outra vez, ele abre aqui se o trabalho já acabou, ou segue guardado.
+   */
+  private retryLink(win: Window): void {
+    const href = this.refusedLinks.shift();
+    if (href && !this.openWindow(win, href)) this.openLink(win, href);
+  }
+
+  /** Há trabalho em curso além dos links guardados (que seguram a recarga, mas não a navegação dentro do app). */
+  private hasWork(): boolean {
+    const links = this.refusedLinks;
+    this.refusedLinks = [];
+    try {
+      return this.unsaved.hasUnsaved();
+    } finally {
+      this.refusedLinks = links;
+    }
   }
 
   private goHome(slug: ScopedModuleSlug): void {
