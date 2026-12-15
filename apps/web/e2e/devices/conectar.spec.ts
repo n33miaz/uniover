@@ -82,9 +82,9 @@ test.describe('página pública /conectar', () => {
 
       // O que o programa faz e por que é seguro ficam recolhidos e abrem com um toque.
       const safe = page.locator('details.more', { hasText: 'Por Que É Seguro' });
-      await expect(safe.getByText('o comando de remoção fica no arquivo')).toBeHidden();
+      await expect(safe.getByText('Aplicativos instalados')).toBeHidden();
       await safe.locator('summary').click();
-      await expect(safe.getByText('o comando de remoção fica no arquivo')).toBeVisible();
+      await expect(safe.getByText('Aplicativos instalados')).toBeVisible();
       expect((await safe.locator('summary').boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const does = page.locator('details.more', { hasText: 'O Que o Programa Faz' });
       await does.locator('summary').click();

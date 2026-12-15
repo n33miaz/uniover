@@ -195,6 +195,7 @@ h1 + .not-windows {
   font-weight: 650;
   text-align: center;
   overflow-wrap: anywhere;
+  -webkit-user-select: all;
   user-select: all;
 }
 

@@ -40,6 +40,7 @@ describe('ConnectSheet', () => {
     expect(el.textContent).not.toContain('só uma vez');
     expect(el.querySelector('.what-happens')?.textContent).not.toContain('uma vez');
     expect(el.querySelector('.remove-info')?.textContent).toContain('Aplicativos instalados');
+    expect(el.querySelector('.remove-info')?.textContent).toContain('energia e de rede do PC');
     expect(el.querySelector('.tv-note')?.textContent).toContain('uma vez só');
   });
 
