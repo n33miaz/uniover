@@ -1021,21 +1021,39 @@ export class PwaUpdateService {
     } catch {
       // Um tropeço aqui conta como "não assumiu": o último recurso abaixo decide.
     }
+    // Sem toque, a tela seguiu usável durante a espera pelo worker: o que foi digitado nela para a troca antes de qualquer
+    // coisa ser desfeita (o worker antigo e o precache que abre o app sem rede ficam). Com o worker novo no comando, a
+    // recarga fica adiada para o próximo momento seguro (tela limpa), como as outras recargas automáticas; sem ele, o worker
+    // novo segue esperando e a troca automática tenta de novo depois da guarda.
+    const typedMeanwhile = () => automatic && this.unsaved.hasUnsaved();
+    const holdForWork = (newShellReady: boolean): void => {
+      this.applying = false;
+      if (newShellReady && this.win) this.deferReload(this.win, AUTO_APPLY_KEY, false);
+    };
+    if (typedMeanwhile()) {
+      holdForWork(tookOver);
+      return;
+    }
     await this.clearRuntimeCaches();
+    let reloadReady = tookOver;
     if (!tookOver) {
       // Desfazer o registro e o precache quebra os pedaços das outras abas: só com uma aba aberta (ver `otherTabsMayBeOpen`).
       const others = await this.otherTabsMayBeOpen();
-      const outcome = others ? this.pendingWorkerOutcome() : await this.dropStaleWorker();
+      const outcome = others
+        ? this.pendingWorkerOutcome()
+        : await this.dropStaleWorker(() => !typedMeanwhile());
+      reloadReady = outcome !== 'kept';
+      if (outcome === 'kept' && typedMeanwhile()) {
+        holdForWork(false);
+        return;
+      }
       if (outcome === 'kept') {
         this.failUpdate(others);
         return;
       }
     }
-    // Sem toque, a tela seguiu usável durante a espera pelo worker e pelos caches: o que foi digitado nela segura a recarga,
-    // que fica adiada para o próximo momento seguro (tela limpa), como as outras recargas automáticas.
-    if (automatic && this.unsaved.hasUnsaved()) {
-      this.applying = false;
-      if (this.win) this.deferReload(this.win, AUTO_APPLY_KEY, false);
+    if (typedMeanwhile()) {
+      holdForWork(reloadReady);
       return;
     }
     // A recarga vai acontecer: o esqueleto cobre a troca a partir daqui (pelo toque, ele já estava de pé).
@@ -1190,8 +1208,11 @@ export class PwaUpdateService {
    *
    * Devolve o que aconteceu: `dropped` (registro e precache desfeitos, a recarga vem da rede), `nothing-newer` (não há
    * worker mais novo, o atual é o certo) ou `kept` (há um mais novo, mas o antigo ficou: uma recarga devolveria a casca antiga).
+   * `stillWanted` é conferido logo antes de desfazer o registro, na mesma tarefa: se não vale mais, nada é desfeito (`kept`).
    */
-  private async dropStaleWorker(): Promise<'dropped' | 'nothing-newer' | 'kept'> {
+  private async dropStaleWorker(
+    stillWanted: () => boolean = () => true,
+  ): Promise<'dropped' | 'nothing-newer' | 'kept'> {
     const win = this.win;
     const registration = this.registration;
     if (!win || !registration) return 'nothing-newer';
@@ -1207,7 +1228,7 @@ export class PwaUpdateService {
           .catch(() => false),
         UPDATE_CACHE_CLEAR_TIMEOUT_MS,
       );
-      if (!reachable) return 'kept';
+      if (!reachable || !stillWanted()) return 'kept';
       await this.withTimeout(registration.unregister(), UPDATE_CACHE_CLEAR_TIMEOUT_MS);
       // Sem registro, `checkForUpdate` registra de novo (a recarga que segue também o faz).
       this.registration = undefined;
