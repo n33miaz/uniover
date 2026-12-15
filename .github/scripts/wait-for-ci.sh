@@ -12,6 +12,7 @@
 #   POLL_SECONDS      pausa entre consultas (padrão: 30).
 #   REUSE_TREE        on (padrão) ou off: aceitar um ci-ok verde que já testou a mesma árvore (ver abaixo).
 #   REUSE_POLLS       em quantas das primeiras consultas procurar essa árvore testada (padrão: 3).
+#   WAIT_CI           on (default) or off: whether an unfinished push run holds the deploy (see below).
 #   TREE_ARTIFACT_PREFIX  prefixo do artefato que o ci-ok verde publica com a árvore testada (padrão: ci-ok-tree-).
 #
 # Saída: termina 0 quando o check completa com sucesso; termina 1 quando completa com outra conclusão,
@@ -27,6 +28,10 @@
 # at that run's head commit is the same blob as at HEAD_SHA (a pull request that edits it could upload a forged
 # artifact name) and the latest attempt of that run's ci-ok is green. A push run of HEAD_SHA that completed red always
 # wins: the deploy fails.
+#
+# WAIT_CI=off: the push run is queried once and only a ci-ok that already completed red stops the deploy. An unfinished
+# or missing push run releases it with a notice, and an API error with a warning: the commit can go live before its own
+# push run ends, and the check that vouches for it is the pull request run.
 set -euo pipefail
 
 check="${CHECK_NAME:-ci-ok}"
@@ -38,6 +43,7 @@ timeout_minutes="${TIMEOUT_MINUTES:-50}"
 poll_seconds="${POLL_SECONDS:-30}"
 reuse_tree="${REUSE_TREE:-on}"
 reuse_polls="${REUSE_POLLS:-3}"
+wait_ci="${WAIT_CI:-on}"
 artifact_prefix="${TREE_ARTIFACT_PREFIX:-ci-ok-tree-}"
 
 if [ -z "$repo" ] || [ -z "$sha" ] || [ -z "$branch" ]; then
@@ -50,6 +56,12 @@ if [[ ! "$timeout_minutes" =~ ^[0-9]+$ || ! "$poll_seconds" =~ ^[0-9]+$ || ! "$r
 fi
 case "$reuse_tree" in on | off) ;; *)
   echo "::error::REUSE_TREE deve ser on ou off, veio '${reuse_tree}'."
+  exit 1
+  ;;
+esac
+
+case "$wait_ci" in on | off) ;; *)
+  echo "::error::WAIT_CI must be on or off, got '${wait_ci}'."
   exit 1
   ;;
 esac
@@ -91,7 +103,7 @@ tested_tree_run() {
 }
 
 tree=""
-if [ "$reuse_tree" = on ]; then
+if [ "$wait_ci" = on ] && [ "$reuse_tree" = on ]; then
   tree=$(gh api "repos/$repo/git/commits/$sha" | jq -r '.tree.sha // empty' | tr -d '\r') || tree=""
   if [[ ! "$tree" =~ ^[0-9a-f]{40}$ ]]; then
     echo "Árvore do commit ${sha:0:12} não lida: sem reaproveitamento, só a execução de push vale."
@@ -101,7 +113,9 @@ fi
 
 deadline=$(( $(date +%s) + timeout_minutes * 60 ))
 attempt=0
-echo "Aguardando o check '${check}' do commit ${sha:0:12} (prazo: ${timeout_minutes} min)."
+if [ "$wait_ci" = on ]; then
+  echo "Aguardando o check '${check}' do commit ${sha:0:12} (prazo: ${timeout_minutes} min)."
+fi
 while :; do
   attempt=$((attempt + 1))
   state=""
@@ -115,6 +129,14 @@ while :; do
     elif ! state=$(check_state "$run_id"); then
       state=""
     fi
+  fi
+  if [ "$wait_ci" = off ] && [ "${state%% *}" != completed ]; then
+    if [ -n "$state" ]; then
+      echo "::notice::WAIT_CI=off: '${check}' of the push run of commit ${sha:0:12} has not finished; the deploy goes on without waiting for it."
+    else
+      echo "::warning::WAIT_CI=off: the push run of commit ${sha:0:12} could not be read; the deploy goes on without knowing its '${check}'."
+    fi
+    exit 0
   fi
   # Only while the push run is known and not finished: a red push run is never overridden, an API error never reuses.
   if [ -n "$tree" ] && [ "$attempt" -le "$reuse_polls" ] && [ -n "$state" ] && [ "${state%% *}" != completed ]; then

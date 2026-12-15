@@ -9,6 +9,9 @@ name: Deploy
 #   o CI roda e espera o ci-ok do commit (ou de um CI verde na mesma árvore, .github/scripts/wait-for-ci.sh) antes de
 #   aplicar, deploy o reconfere antes do hook, as migrations seguem antes do código novo e a fila é a mesma (nunca cancela). Release, launcher, manifesto do agente, publish e web-assets seguem
 #   exclusivos do commit de release (ou da execução manual com versão nova): agentes e "latest" só mudam em releases.
+# - Two repository variables shorten a continuous deploy. DEPLOY_WAIT_CI=off (default `on`): migrate and deploy query the
+#   push run once and only a ci-ok that already completed red stops them, so a commit can go live before its own push run
+#   ends. DEPLOY_DAST=release (default `always`): the scan runs only on release deploys.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
 #   renomear coluna só em duas etapas, depois que nenhum código a usa.
@@ -187,13 +190,13 @@ jobs:
       - name: Conferir a versão da publicação
         if: steps.new.outputs.publish == 'true' && steps.new.outputs.kind == 'release'
         run: node scripts/release-version.mjs --verify
-      # Continuous deploy: nothing migrates or goes live with a red CI, on any path (plain push, release or manual). This
+      # Continuous deploy: nothing migrates or goes live with a CI already red, on any path (push, release or manual). This
       # step only records that requirement; the wait itself runs in migrate, after the bundles are built, so the build
       # overlaps the CI run (ADR 0035, addendum). In release mode it is skipped and the flow stays as before.
       - name: Registrar que este push exige o ci-ok verde (deploy contínuo)
         id: ci
         if: steps.new.outputs.publish == 'true' && (vars.DEPLOY_MODE || 'release') == 'continuous'
-        run: echo "Continuous deploy, migrate waits for a green ci-ok of this tree before touching the database."
+        run: echo "Continuous deploy, migrate checks the ci-ok of this commit before touching the database."
 
   migrate:
     name: migrate
@@ -274,7 +277,8 @@ jobs:
         working-directory: apps/api
         run: bash scripts/build-bundles.sh
       # The CI wait of continuous mode, after the build so both run at the same time. A green ci-ok of the push run of this
-      # commit, or of a same-repository CI run that tested the identical tree, releases it; a red push run fails it.
+      # commit, or of a same-repository CI run that tested the identical tree, releases it; a red push run fails it. With
+      # DEPLOY_WAIT_CI=off an unfinished push run releases it too.
       # "Re-run failed jobs" reuses the outputs of version, so the step follows ci_required (recorded by version for this
       # push, whatever DEPLOY_MODE says now) or continuous mode.
       - name: Esperar o ci-ok do commit antes de migrar (deploy contínuo)
@@ -283,6 +287,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           POLL_SECONDS: ${{ vars.DEPLOY_CI_POLL_SECONDS || 10 }}
           REUSE_TREE: ${{ vars.DEPLOY_REUSE_CI_TREE || 'on' }}
+          WAIT_CI: ${{ vars.DEPLOY_WAIT_CI || 'on' }}
         run: |
           if [[ ! "$POLL_SECONDS" =~ ^[1-9][0-9]{0,2}$ ]]; then
             echo "::warning::intervalo '$POLL_SECONDS' fora de 1 a 999 s: usando 10."
@@ -471,6 +476,7 @@ jobs:
           TIMEOUT_MINUTES: 10
           POLL_SECONDS: ${{ vars.DEPLOY_CI_POLL_SECONDS || 10 }}
           REUSE_TREE: ${{ vars.DEPLOY_REUSE_CI_TREE || 'on' }}
+          WAIT_CI: ${{ vars.DEPLOY_WAIT_CI || 'on' }}
         run: |
           if [[ ! "$POLL_SECONDS" =~ ^[1-9][0-9]{0,2}$ ]]; then
             echo "::warning::intervalo '$POLL_SECONDS' fora de 1 a 999 s: usando 10."
@@ -551,10 +557,11 @@ jobs:
           echo "PWA e API respondendo."
 
   # Varredura passiva da superfície pública (o ZAP não autentica). Só roda se o código foi mesmo publicado.
+  # DEPLOY_DAST=release skips it on continuous deploys, where it holds the production queue; any other value scans them.
   dast:
     name: dast
-    needs: deploy
-    if: needs.deploy.outputs.deployed == 'true'
+    needs: [deploy, version]
+    if: needs.deploy.outputs.deployed == 'true' && ((vars.DEPLOY_DAST || 'always') != 'release' || needs.version.outputs.kind == 'release')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -864,8 +871,9 @@ jobs:
   # succeed comments on it and closes it. Runs cancelled or skipped for another reason leave the issue alone. It runs only
   # on the production branch (the channel one) and, as it depends on channel, only when the gate let the run proceed; a
   # common merge never gets here in release mode, and a continuous deploy closes it once version/migrate/deploy/dast
-  # succeed. It is the only job with permission on issues: no checkout, no secrets and no third-party action; the issue
-  # text carries only job names, the commit, the deployed version and the run link.
+  # succeed (without dast when DEPLOY_DAST=release skips it; an issue opened by dast then waits for a green scan). It is
+  # the only job with permission on issues: no checkout, no secrets and no third-party action; the issue text carries only
+  # job names, the commit, the deployed version and the run link.
   # Every opening and every failure comment mentions the owner (repository variable ALERT_MENTION or, without it, the
   # repository owner): the mention is what makes GitHub send a notification and an e-mail. A failure of gate or channel
   # itself also notifies.
@@ -964,10 +972,16 @@ jobs:
           number=$(gh issue list --state open --limit 100 --json number,title \
             | jq -r --arg title "$title" --arg legacy "$legacy_title" 'map(select(.title == $title or .title == $legacy)) | first | .number // empty')
           # No deploy contínuo a cadeia do Release é pulada de propósito: a issue fecha com a cadeia principal verde.
+          # required-successes:begin
           required=10
           if [ "$KIND" = continuous ]; then
             required=4
           fi
+          # DEPLOY_DAST=release skips the scan of a continuous deploy: version, migrate and deploy are the whole chain.
+          if [ "$KIND" = continuous ] && [ "$DAST_RESULT" = skipped ]; then
+            required=3
+          fi
+          # required-successes:end
           version_note=""
           if [ -n "$DEPLOY_VERSION" ]; then
             version_note=" (version $DEPLOY_VERSION)"

@@ -4,6 +4,7 @@
 - **Data:** 13/12/2026
 - **Adendo:** 14/12/2026 — deploy em cerca de cinco minutos (seção no fim). O adendo substitui o trecho da Decisão em que
   o `version` espera o `ci-ok` antes de migrar: a espera passou para o `migrate`.
+- **Adendo:** 15/12/2026 — deploy sem esperas (última seção): a espera do CI e a varredura passam a ser opcionais.
 
 ## Contexto
 
@@ -156,3 +157,43 @@ Com os tempos medidos acima (CI de push de 5,1 min, bundles de 1,8 a 2,9 min, tr
   e o build concorrente disputaria os mesmos arquivos de saída; não medido, fica para depois.
 - **Disparar o hook do Render antes do CI terminar:** o código entraria no ar antes do CI verde e antes das
   migrations.
+
+## Adendo (15/12/2026): deploy sem esperas
+
+### Medição de partida
+
+Em 15/12, no modo contínuo, um deploy sem fila levou 3,8 min do push ao fim (execução 49664324612, de 22:33:10 a
+22:36:55 UTC). Outros três levaram de 21 a 32 min:
+
+| Execução | Total | Onde foi o tempo |
+| --- | --- | --- |
+| 49665586121 | 21,3 min | 10,8 min no `migrate` à espera do `ci-ok` da execução de push; 6,2 min à espera de runner |
+| 49666242599 | 24,3 min | 17,7 min na fila, atrás da execução acima; 3,2 min à espera de runner |
+| 49668600792 | 31,9 min | 11,1 min na fila; 13,8 min à espera de runner; 2,9 min nos bundles de migration |
+
+Uma espera pelo CI segura também os deploys de trás, porque a fila da produção é única. O `dast` ocupou essa fila por
+1,3 a 2,1 min em cada execução, contando a espera pelo runner.
+
+### Decisão
+
+- **`DEPLOY_WAIT_CI`** (`on` por padrão, ou `off`; outro valor é erro). Com `off`, o `migrate` e o `deploy` consultam a
+  execução de push uma única vez. Se o `ci-ok` dela já terminou sem sucesso, o deploy falha como antes. Se ela ainda não
+  terminou ou nem começou, o deploy segue com um aviso; se a consulta falhar, segue com um alerta na execução.
+- **`DEPLOY_DAST`** (`always` por padrão, ou `release`). Com `release`, o `dast` roda só nas publicações de versão e o
+  deploy contínuo libera a fila logo depois do `deploy`. Outro valor mantém a varredura em todo deploy.
+- O `notify` conta três jobs, e não quatro, para fechar a issue quando o deploy contínuo pulou o `dast`. Uma issue
+  aberta pelo próprio `dast` só fecha depois de uma varredura verde.
+- Continuam iguais: as migrations antes do código novo, a ordem de release, launcher, manifesto e `publish`, e a fila
+  que nunca cancela.
+
+### Consequências
+
+- **Com `DEPLOY_WAIT_CI=off`, um commit pode migrar o banco e entrar no ar antes de a própria execução de push
+  terminar.** A conferência passa a ser a execução do pull request. Ela pode ter testado uma `develop` mais antiga: dois
+  pull requests verdes que só quebram juntos chegam à produção, e o vermelho aparece depois, no commit. Um push direto,
+  sem pull request, entra sem CI nenhum.
+- Um `ci-ok` vermelho que chega depois do deploy não desfaz nada. Ele barra a reexecução daquele deploy; a correção é um
+  commit novo, e uma migration já aplicada só se corrige com outra migration.
+- Com `off`, `DEPLOY_REUSE_CI_TREE` e `DEPLOY_CI_POLL_SECONDS` não têm efeito.
+- Com `DEPLOY_DAST=release`, um problema que só a varredura passiva vê fica no ar até a versão seguinte.
+- As duas variáveis valem a partir dos próximos jobs; apagá-las volta ao comportamento anterior, sem mudança de código.

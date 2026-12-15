@@ -107,7 +107,11 @@ ADR 0019; `continuous` publica a web e a API em todo push verde na branch de pro
 `X.Y.Z-dev.<execução>`, com as migrations antes do código novo. Nos dois modos o Release, o manifesto
 assinado e a atualização dos agentes continuam exclusivos das versões. O CI verde é conferido de novo
 logo antes de migrar e do deploy hook, e a imagem guarda os arquivos com hash do build que está no ar
-que batem com a revisão do sw.js dele (`RETAIN_LIVE_URL`, `RETAIN_LIVE_SECONDS`). Veja o [ADR 0035](adr/0035-deploy-continuo-opcional.md).
+que batem com a revisão do sw.js dele (`RETAIN_LIVE_URL`, `RETAIN_LIVE_SECONDS`). Duas variáveis encurtam o deploy contínuo. `DEPLOY_WAIT_CI` (`on`
+por padrão): com `off`, o deploy consulta a execução de push uma vez, só para se ela já terminou vermelha, e um
+commit pode entrar no ar antes de a própria execução de push terminar; a conferência é a execução do pull
+request. `DEPLOY_DAST` (`always` por padrão): com `release`, a varredura de segurança roda só nas versões.
+Veja o [ADR 0035](adr/0035-deploy-continuo-opcional.md).
 
 ## Segurança
 

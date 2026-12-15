@@ -158,6 +158,39 @@ describe('CI re-check after a partial re-run', () => {
     assert.equal(condition(checkout), condition(recheck));
   });
 
+  test('both CI checks take the wait switch from DEPLOY_WAIT_CI, on by default', () => {
+    for (const [name, marker] of rechecks) {
+      const step = stepAndPrevious(job(name), marker).previous;
+      assert.match(step, /^ {10}WAIT_CI: \$\{\{ vars\.DEPLOY_WAIT_CI \|\| 'on' \}\}$/m, `${name} passes WAIT_CI`);
+    }
+    const calls = workflow.match(/^ +bash \.github\/scripts\/wait-for-ci\.sh$/gm);
+    assert.equal(calls.length, rechecks.length, 'no other step calls the script');
+  });
+
+  test('DEPLOY_DAST=release keeps the scan out of continuous deploys; every other value scans each deploy', () => {
+    const dast = job('dast');
+    assert.match(dast, /^ {4}needs: \[deploy, version\]$/m, 'the condition can only read the outputs of needed jobs');
+    const when = dast.match(/^ {4}if: (.+)$/m)[1];
+    const runs = (setting, kind, deployed = 'true') =>
+      evaluate(when, { 'vars.DEPLOY_DAST': setting, 'needs.version.outputs.kind': kind, 'needs.deploy.outputs.deployed': deployed });
+    for (const [setting, kind, expected] of [
+      ['', 'continuous', true], ['', 'release', true],
+      ['always', 'continuous', true], ['always', 'release', true],
+      ['release', 'continuous', false], ['release', 'release', true],
+      ['typo', 'continuous', true],
+    ]) {
+      assert.equal(runs(setting, kind), expected, `DEPLOY_DAST='${setting}', ${kind} deploy`);
+      assert.equal(runs(setting, kind, ''), false, 'nothing was deployed, nothing to scan');
+    }
+  });
+
+  test('only the alert depends on the scan, so skipping it skips nothing else', () => {
+    const dependents = [...workflow.matchAll(/^ {2}([A-Za-z_-]+):\n(?: {4}.*\n)*? {4}needs: (.*)$/gm)]
+      .filter(([, , needs]) => /\bdast\b/.test(needs))
+      .map(([, name]) => name);
+    assert.deepEqual(dependents, ['notify']);
+  });
+
   test('only the alert depends on the Windows installer, which runs after the Release is public', () => {
     const installer = job('windows-installer');
     assert.match(installer, /^ {4}needs: publish$/m);
