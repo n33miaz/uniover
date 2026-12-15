@@ -404,6 +404,31 @@ def test_capture_secure_locks_when_rejections_outlast_the_patience() -> None:
     assert 1.0 <= now[0] < 1.1
 
 
+def test_capture_secure_keeps_the_local_failure_as_the_cause() -> None:
+    from uniover_agent.adapters.pc_screen_worker import (  # noqa: PLC0415
+        DesktopLockedError,
+        FrameRequest,
+        _capture_secure,
+    )
+
+    request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
+    client = _client(FakeDesktop("Default"))  # the helper keeps pointing at the user desktop
+    now = [0.0]
+
+    def pause(seconds: float) -> None:
+        now[0] += seconds
+
+    def local(_request: FrameRequest, _crc: int | None) -> Any:
+        raise OSError("screen grab failed")
+
+    with pytest.raises(DesktopLockedError) as raised:
+        _capture_secure(
+            request, None, lambda: client, pause, local, clock=lambda: now[0], patience=0.2
+        )
+    assert isinstance(raised.value.__cause__, OSError)
+    assert str(raised.value.__cause__) == "screen grab failed"
+
+
 def test_capture_secure_rides_out_a_lock_screen_transition() -> None:
     # Clock to password box: the helper refused several grabs in a row; 3 x 50 ms closed the screen.
     from uniover_agent.adapters.pc_screen_worker import FrameRequest, _capture_secure  # noqa: PLC0415
@@ -549,6 +574,30 @@ def test_desktop_worker_acts_only_on_a_secure_desktop(
     assert touched == []
     assert keep
     assert reply == {"ok": False, "error": error}
+    assert session.audit.input_batches == session.audit.captures == 0
+    assert session.audit.rejected == {error: 1}
+
+
+def test_desktop_worker_follows_the_allow_list_it_was_given() -> None:
+    class Tracker:
+        def follow(self) -> str:
+            return "Screen-saver"
+
+        def release(self) -> None:
+            return None
+
+    worker = win.DesktopWorker(
+        Tracker(),  # type: ignore[arg-type]
+        len,
+        lambda _request: (1, 1, b"\0\0\0"),
+        capture_tracker=Tracker(),  # type: ignore[arg-type]
+        secure_desktops=frozenset({"screen-saver"}),
+    )
+    try:
+        assert worker.send([InputEvent("keyboard", 0, vk=65)]) == 1
+        assert worker.grab(CaptureRequest(0, 0, 1, 1)) == (1, 1, b"\0\0\0")
+    finally:
+        worker.close()
 
 
 # --- a entrada não espera a captura (o travamento na tela de bloqueio) ------------------------
@@ -651,7 +700,15 @@ def test_desktop_worker_sends_while_a_grab_is_in_flight() -> None:
         grab,
         capture_tracker=Tracker(),  # type: ignore[arg-type]
     )
-    grabber = threading.Thread(target=worker.grab, args=(CaptureRequest(0, 0, 1, 1),))
+    grabbed: list[object] = []
+
+    def run_grab() -> None:
+        try:
+            grabbed.append(worker.grab(CaptureRequest(0, 0, 1, 1)))
+        except Exception as exc:  # checked below, on the test thread
+            grabbed.append(exc)
+
+    grabber = threading.Thread(target=run_grab)
     grabber.start()
     try:
         assert grabbing.wait(5)
@@ -666,6 +723,8 @@ def test_desktop_worker_sends_while_a_grab_is_in_flight() -> None:
         gate.set()
         grabber.join(5)
         worker.close()
+    assert not grabber.is_alive()
+    assert grabbed == [(1, 1, b"\0\0\0")]
 
 
 def test_state_tolerates_transient_refusals_for_a_time_window_not_a_count() -> None:

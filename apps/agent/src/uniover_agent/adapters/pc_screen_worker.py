@@ -258,6 +258,7 @@ def _capture_secure(  # noqa: PLR0913 - pontos de troca para os testes
         metrics = ctypes.windll.user32.GetSystemMetrics
         left, top, right, bottom = 0, 0, metrics(0), metrics(1)
     shot = None
+    local_error: OSError | None = None
     deadline = clock() + patience
     while True:
         try:
@@ -269,6 +270,7 @@ def _capture_secure(  # noqa: PLR0913 - pontos de troca para os testes
             try:
                 return (local or _capture_local)(request, previous_crc)
             except OSError as exc:
+                local_error = exc
                 _log.info(
                     "captura local falhou após o ajudante apontar o desktop do usuário (%s)",
                     type(exc).__name__,
@@ -276,7 +278,8 @@ def _capture_secure(  # noqa: PLR0913 - pontos de troca para os testes
         except secure_desktop_client.BrokerBusyError:
             pass
         if clock() >= deadline:
-            raise DesktopLockedError from None
+            # A última falha da captura local fica como causa: o log não é o único rastro dela.
+            raise DesktopLockedError from local_error
         pause(SECURE_CAPTURE_RETRY_SECONDS)
     if shot is None:
         raise DesktopLockedError

@@ -229,7 +229,17 @@ def _admit(  # noqa: PLR0913, PLR0917 - as partes do ajudante, montadas em `run_
         return
     _log.info("cliente pid %s conectado", facts.pid)
     secret, worker, events, captures, states = parts
-    broker = BrokerSession(secret, worker, audit, events, captures, states, lock=shared)
+    # Uma lista só: o pedido e a thread do desktop conferem a mesma.
+    broker = BrokerSession(
+        secret,
+        worker,
+        audit,
+        events,
+        captures,
+        states,
+        secure_desktops=worker.secure_desktops,
+        lock=shared,
+    )
     threading.Thread(target=_serve, args=(channel, broker, shared, slots), daemon=True).start()
 
 

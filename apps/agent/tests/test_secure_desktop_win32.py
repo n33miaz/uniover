@@ -957,6 +957,7 @@ def test_grab_copies_the_requested_area_as_rgb(monkeypatch: pytest.MonkeyPatch) 
     from uniover_agent.core.pc.secure_desktop import CaptureRequest  # noqa: PLC0415
 
     monkeypatch.setattr(win, "_open_screen", lambda: _synthetic_screen(4, 3))
+    monkeypatch.setattr(win, "_screen_bounds", lambda: (0, 0, 4, 3))
     red, green, blue, black = b"\xff\0\0", b"\0\xff\0", b"\0\0\xff", b"\0\0\0"
     assert win.grab_rgb(CaptureRequest(1, 1, 4, 3)) == (
         3,
@@ -965,6 +966,27 @@ def test_grab_copies_the_requested_area_as_rgb(monkeypatch: pytest.MonkeyPatch) 
     )
     # An area that starts before the screen comes black there instead of failing.
     assert win.grab_rgb(CaptureRequest(-1, 1, 2, 2)) == (3, 1, black * 2 + red)
+
+
+@windows_only
+def test_grab_reads_only_inside_the_virtual_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    from uniover_agent.core.pc.secure_desktop import CaptureRequest  # noqa: PLC0415
+
+    # The source surface is larger than the screen: what lies past the screen must stay black.
+    monkeypatch.setattr(win, "_open_screen", lambda: _synthetic_screen(4, 3))
+    monkeypatch.setattr(win, "_screen_bounds", lambda: (0, 0, 2, 2))
+    red, black = b"\xff\0\0", b"\0\0\0"
+    assert win.grab_rgb(CaptureRequest(0, 0, 3, 3)) == (3, 3, black * 4 + red + black * 4)
+    # Wholly off the screen: no copy at all, all black.
+    copies: list[object] = []
+
+    def copy(*args: object) -> int:
+        copies.append(args)
+        return 1
+
+    monkeypatch.setattr(win._gdi32, "BitBlt", copy)
+    assert win.grab_rgb(CaptureRequest(2, 2, 4, 3)) == (2, 1, black * 2)
+    assert copies == []
 
 
 @windows_only
@@ -996,6 +1018,7 @@ def test_failed_grab_raises_and_frees_what_it_opened(
     record("DeleteDC", freed, result=False)
     record("DeleteObject", freed, result=False)
     monkeypatch.setattr(win, "_open_screen", lambda: screen)
+    monkeypatch.setattr(win, "_screen_bounds", lambda: (0, 0, 4, 3))
     monkeypatch.setattr(win._gdi32, step, lambda *_args: 0)
     with pytest.raises(OSError, match=step):
         win.grab_rgb(CaptureRequest(0, 0, 4, 3))
@@ -1043,6 +1066,7 @@ def test_input_does_not_wait_for_the_native_screen_copy(monkeypatch: pytest.Monk
         return 1
 
     monkeypatch.setattr(win, "_open_screen", lambda: _synthetic_screen(4, 3))
+    monkeypatch.setattr(win, "_screen_bounds", lambda: (0, 0, 4, 3))
     monkeypatch.setattr(win._gdi32, "BitBlt", copy)
     monkeypatch.setattr(ImageGrab, "grab", pillow_grab)
     worker = win.DesktopWorker(
@@ -1051,7 +1075,15 @@ def test_input_does_not_wait_for_the_native_screen_copy(monkeypatch: pytest.Monk
         win.grab_rgb,
         capture_tracker=Tracker(),  # type: ignore[arg-type]
     )
-    grabber = threading.Thread(target=worker.grab, args=(CaptureRequest(0, 0, 4, 3),))
+    grabbed: list[object] = []
+
+    def run_grab() -> None:
+        try:
+            grabbed.append(worker.grab(CaptureRequest(0, 0, 4, 3)))
+        except Exception as exc:  # checked below, on the test thread
+            grabbed.append(exc)
+
+    grabber = threading.Thread(target=run_grab)
     grabber.start()
     try:
         assert copying.wait(5)
@@ -1060,6 +1092,11 @@ def test_input_does_not_wait_for_the_native_screen_copy(monkeypatch: pytest.Monk
     finally:
         grabber.join(5)
         worker.close()
+    # The grab must finish, and finish well: a failed copy must not pass as a fast input.
+    assert not grabber.is_alive()
+    assert len(grabbed) == 1
+    assert not isinstance(grabbed[0], Exception), grabbed[0]
+    assert grabbed[0][:2] == (4, 3)  # type: ignore[index]
 
 
 @windows_only
