@@ -394,11 +394,17 @@ test.describe('tela do PC (/pc/tela)', () => {
       const directTouch = page.getByRole('button', { name: 'Toque direto' });
       const scroll = page.getByRole('button', { name: 'Rolar' });
 
-      // Inicia navegação por teclado nos botões de monitor.
-      await monitor1.focus();
-      await expect(monitor1).toBeFocused();
+      // Inicia navegação por teclado na ferramenta de toque (acima da imagem).
+      await directTouch.focus();
+      await expect(directTouch).toBeFocused();
 
-      // Tab avança para o Monitor 2.
+      // Tab avança para o botão de rolar.
+      await page.keyboard.press('Tab');
+      await expect(scroll).toBeFocused();
+
+      // Tab avança para os pontos dos monitores, no canto da imagem.
+      await page.keyboard.press('Tab');
+      await expect(monitor1).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(monitor2).toBeFocused();
 
@@ -406,14 +412,6 @@ test.describe('tela do PC (/pc/tela)', () => {
       await page.keyboard.press('Enter');
       await expect(monitor2).toHaveAttribute('aria-pressed', 'true');
       await expect(monitor1).toHaveAttribute('aria-pressed', 'false');
-
-      // Tab avança para a ferramenta de toque.
-      await page.keyboard.press('Tab');
-      await expect(directTouch).toBeFocused();
-
-      // Tab avança para o botão de rolar.
-      await page.keyboard.press('Tab');
-      await expect(scroll).toBeFocused();
 
       // Tab avança para o campo de digitar no PC (o teclado e a tela cheia moram nas teclas de baixo e no menu).
       await page.keyboard.press('Tab');

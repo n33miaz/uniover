@@ -34,6 +34,10 @@ export class ScreenInput {
   private readonly zoom = signal({ scale: 1, panX: 0, panY: 0 });
 
   readonly zoomed = computed(() => this.zoom().scale > 1);
+  /** The local zoom factor of the image (1 to 4). */
+  readonly scale = computed(() => this.zoom().scale);
+  /** Counts the pinch moves: the page shows the zoom value while it keeps changing. */
+  readonly pinchTick = signal(0);
   readonly viewTransform = computed(() => {
     const { scale, panX, panY } = this.zoom();
     return scale === 1 ? null : `translate(${panX}px, ${panY}px) scale(${scale})`;
@@ -176,6 +180,7 @@ export class ScreenInput {
   private pinchView(factor: number, center: TouchPoint, dx: number, dy: number): void {
     this.view.pinch(factor, center, dx, dy);
     this.syncZoom();
+    this.pinchTick.update((tick) => tick + 1);
   }
 
   private syncZoom(): void {

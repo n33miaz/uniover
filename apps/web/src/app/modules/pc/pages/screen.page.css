@@ -34,8 +34,9 @@
   min-width: 0;
 }
 /*
- * Loading: the frame keeps the image's shape (or 16:9 before the first one) and a soft light turns over it, the same turn
- * as the TV ring. Reduced motion: the light stands still and only the text says it is opening.
+ * Loading: the frame keeps the image's shape (or 16:9 before the first one) and the TV ring's light (the shared border
+ * sweep, `ui-sweep` in styles.css) laps its border, again and again with a short rest, until the first image. `.edge` is
+ * the border band the light shows through. Reduced motion: the light stands still on the border.
  */
 .loading {
   position: relative;
@@ -54,15 +55,21 @@
   z-index: 1;
   background: rgb(0 0 0 / 0.35);
 }
-.sweep {
+.edge {
   position: absolute;
-  inset: -50%;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0 70%,
-    color-mix(in srgb, var(--a-accent) 35%, transparent) 88%,
-    transparent 100%
-  );
+  inset: 0;
+  padding: 3px;
+  border-radius: inherit;
+  overflow: hidden;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.edge .ui-sweep {
+  --sweep-inset: -100%;
+  --sweep-radius: 0;
+  position: absolute;
+  inset: 0;
 }
 .loading-text {
   position: relative;
@@ -76,16 +83,8 @@
   line-height: 1.4;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .sweep {
-    animation: pc-sweep 1.4s linear infinite;
-  }
   .loading {
     animation: pc-loading-in 240ms var(--ease-out) both;
-  }
-}
-@keyframes pc-sweep {
-  to {
-    transform: rotate(1turn);
   }
 }
 @keyframes pc-loading-in {
@@ -176,13 +175,60 @@ canvas {
   stroke-width: 1.5;
   pointer-events: none;
 }
+/* The other monitor: small numbered dots in the bottom right corner of the image (only with two or more). */
 .monitors {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  z-index: 2;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
   gap: var(--space-2);
 }
-.monitors button,
+.monitors button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.7);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.45);
+  color: #fff;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+/* A 40 px touch target around the small dot. */
+.monitors button::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.monitors button[aria-pressed='true'] {
+  border-color: var(--a-accent);
+  background: var(--a-accent);
+  color: var(--a-on-accent, #fff);
+}
+/* The zoom value: top centre of the image, only while the fingers pinch. */
+.zoom-badge {
+  position: absolute;
+  top: var(--space-2);
+  left: 50%;
+  z-index: 2;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: var(--fs-small);
+  font-weight: 700;
+  line-height: 1.4;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
 .action {
   min-height: 44px;
   padding: 0 var(--space-4);
@@ -194,10 +240,6 @@ canvas {
   font-weight: 650;
   cursor: pointer;
   touch-action: manipulation;
-}
-.monitors button[aria-pressed='true'] {
-  background: var(--a-accent-soft);
-  border-color: var(--a-accent);
 }
 button:focus-visible {
   outline: 3px solid var(--a-accent);
@@ -257,5 +299,36 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
   .tips-open {
     transition: none;
+  }
+}
+
+/*
+ * The bottom keys put away (`grow`): the screen area grows down to the bottom edge, its rounded bottom going all the way
+ * down; the image stays on top. Animated with the keys' slide (none with reduced motion).
+ */
+.shell {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.frame {
+  flex-grow: 0;
+  min-height: 0;
+}
+.shell.grow .frame {
+  flex-grow: 1;
+}
+.shell.grow .frame {
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--a-surface);
+}
+.shell.grow .stage {
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .frame {
+    transition: flex-grow 260ms var(--ease-out);
   }
 }
