@@ -938,18 +938,26 @@ async def volume_session(
 
 
 def hold_agent_message(
-    monkeypatch: pytest.MonkeyPatch, held: Callable[[dict[str, Any]], bool]
+    monkeypatch: pytest.MonkeyPatch,
+    held: Callable[[dict[str, Any]], bool],
+    limit: float = 10.0,
 ) -> asyncio.Event:
     """Segura no agente o envio das mensagens `held` até o evento devolvido abrir.
 
     Imita a máquina carregada sem relógio de parede: a mensagem só sai quando o teste deixa, depois
-    de qualquer prazo fixo que o servidor falso desse a ela."""
+    de qualquer prazo fixo que o servidor falso desse a ela.
+    Se o evento não abre em `limit` segundos,
+    o envio falha com uma mensagem clara em vez de travar a execução."""
     gate = asyncio.Event()
     original = ClientConnection.send
 
     async def send(self: ClientConnection, message: Any, *args: Any, **kwargs: Any) -> None:
         if isinstance(message, str) and held(json.loads(message)):
-            await gate.wait()
+            try:
+                async with asyncio.timeout(limit):
+                    await gate.wait()
+            except TimeoutError:
+                raise AssertionError(f"held message never released: {message[:80]}") from None
         await original(self, message, *args, **kwargs)
 
     monkeypatch.setattr(ClientConnection, "send", send)
@@ -974,6 +982,15 @@ def open_when_the_server_reads(
         return raw
 
     monkeypatch.setattr(ServerConnection, "recv", recv)
+
+
+async def test_a_held_message_that_is_never_released_fails_instead_of_hanging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hold_agent_message(monkeypatch, lambda m: True, limit=0.05)
+    with pytest.raises(AssertionError, match="never released"):
+        async with asyncio.timeout(5):
+            await ClientConnection.send(object(), json.dumps({"type": "x"}))  # type: ignore[arg-type]
 
 
 VOLUME_LISTING = frozenset(
