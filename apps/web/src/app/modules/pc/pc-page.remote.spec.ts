@@ -91,6 +91,20 @@ describe('PcPage remote', () => {
     },
   );
 
+  it('draws the TV remote header: the TV icons, the TV state dot and the short name PC', async () => {
+    const { root } = await open('/pc');
+    const head = root.querySelector<HTMLElement>('header.head')!;
+    expect(head.style.getPropertyValue('--items')).toBe('2');
+    const icons = [...head.querySelectorAll('app-tv-icon')].map((icon) =>
+      icon.getAttribute('name'),
+    );
+    expect(icons).toEqual(['arrow-back', 'more', 'power']);
+    expect(head.querySelector('app-pc-icon')).toBeNull();
+    expect(head.querySelector('.status app-status-dot')).not.toBeNull();
+    expect(head.querySelector('h1 .title-text')!.textContent!.trim()).toBe('PC');
+    expect(head.querySelector('.name')!.getAttribute('data-size')).toBe('short');
+  });
+
   it('leaves the gestures entry out of the bar and the menu when the guide is switched off', async () => {
     const { fixture, root } = await open('/pc/mouse', [
       { provide: PC_BOTTOM_KEYS, useValue: ['keyboard', 'shortcuts', 'media', 'gestures'] },
