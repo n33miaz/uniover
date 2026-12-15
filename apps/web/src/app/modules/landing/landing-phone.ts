@@ -16,6 +16,7 @@ import { Component, input } from '@angular/core';
     :host {
       position: relative;
       width: 236px;
+      box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
       padding: 8px;
       transform-style: preserve-3d;
       transform: rotateX(var(--rx)) rotateY(var(--ry));
@@ -40,6 +41,8 @@ import { Component, input } from '@angular/core';
       padding: 30px 14px 16px;
       border-radius: 32px;
       background: var(--a-bg);
+      /* Acima do corpo: no mesmo plano, o aparelho inclinado tomaria o toque dos botões. */
+      transform: translateZ(1px);
     }
     .screen::before {
       content: '';

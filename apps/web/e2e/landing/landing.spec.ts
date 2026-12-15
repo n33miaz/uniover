@@ -92,10 +92,10 @@ test.describe('cenas pelo teclado', () => {
     const scene = training(page);
     await scene.getByRole('button', { name: 'Aumentar a carga' }).focus();
     await page.keyboard.press('Enter');
-    await expect(scene.getByText('42,5', { exact: true })).toBeVisible();
+    await expect(scene.getByText('62,5', { exact: true })).toBeVisible();
     await scene.getByRole('button', { name: 'Concluir Série' }).focus();
     await page.keyboard.press('Enter');
-    await expect(scene.getByRole('listitem').first()).toContainText('42,5 kg x 10');
+    await expect(scene.getByRole('listitem').first()).toContainText('62,5 kg x 10');
     const skip = scene.getByRole('button', { name: 'Pular Descanso' });
     await expect(skip).toBeFocused();
     await expect(scene.getByRole('timer')).toHaveText('0:30');
