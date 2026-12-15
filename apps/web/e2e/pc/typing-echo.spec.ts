@@ -100,10 +100,7 @@ async function openTyping(page: Page): Promise<void> {
     'Conectado',
   );
   await settle(page);
-  await page
-    .locator('app-pc-action-bar')
-    .getByRole('button', { name: 'Teclado', exact: true })
-    .click();
+  await page.locator('app-pc-bottom-keys [data-key="keyboard"]').click();
   await expect(page.getByLabel('Digitar no PC')).toBeFocused();
 }
 
@@ -136,10 +133,7 @@ test.describe('o eco do que se digita no PC fica à vista com o teclado do celul
         'Conectado',
       );
       await settle(page);
-      await page
-        .locator('app-pc-action-bar')
-        .getByRole('button', { name: 'Teclado', exact: true })
-        .click();
+      await page.locator('app-pc-bottom-keys [data-key="keyboard"]').click();
       const field = page.getByLabel('Digitar no PC');
       await expect(field).toBeFocused();
       await openPhoneKeyboard(page, info, reveal);

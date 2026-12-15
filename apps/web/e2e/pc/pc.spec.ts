@@ -33,6 +33,22 @@ test.beforeEach(async ({ context, page }) => {
 /** The round keys at the bottom of the remote (left to right: Teclado, Atalhos, Mídia, Transferência). */
 const bottomKey = (page: Page, key: 'keyboard' | 'shortcuts' | 'media' | 'clipboard') =>
   page.locator(`app-pc-bottom-keys [data-key="${key}"]`);
+/** The row of keys (Enter, Apagar, Esc, Tab, Mais teclas) only exists with the phone keyboard open. */
+async function openKeys(page: Page) {
+  if ((await page.locator('app-pc-action-bar').count()) > 0) return;
+  await bottomKey(page, 'keyboard').click();
+  await expect(page.locator('app-pc-action-bar')).toBeVisible();
+}
+
+/** Closes the phone keyboard: the row goes away and the bottom keys come back. */
+async function closeKeys(page: Page) {
+  await page
+    .locator('app-pc-action-bar')
+    .getByRole('button', { name: 'Teclado', exact: true })
+    .click();
+  await expect(page.locator('app-pc-action-bar')).toHaveCount(0);
+}
+
 const status = (page: Page) => page.getByRole('status').filter({ hasText: /Conectado|Sem/ });
 
 /** The remote draws its own header; each sub-page has the app header with its own title. */
@@ -316,6 +332,7 @@ test.describe('Mouse', () => {
     await page.setViewportSize({ width: 360, height: 740 });
     await page.emulateMedia({ colorScheme: 'dark' });
     await openPc(page);
+    await openKeys(page);
     const bar = page.getByRole('group', { name: 'Teclas rápidas', exact: true });
     const boxes = await bar.evaluate((el) =>
       [...el.children].map((key) => {
@@ -412,9 +429,7 @@ test.describe('Tela do mouse', () => {
   }) => {
     await openPc(page);
     const pad = async () => (await page.locator('.pad').boundingBox())!;
-    const barBottom = async () =>
-      (await page.locator('app-pc-action-bar').boundingBox())!.y +
-      (await page.locator('app-pc-action-bar').boundingBox())!.height;
+    const barBottom = async () => (await pad()).y + (await pad()).height;
     const tabsTop = async () => (await page.locator('app-pc-bottom-keys').boundingBox())!.y;
 
     // Sem o aviso de versão: pelo menos 400 px de superfície no celular compacto (390x664 mede 414 px com o cabeçalho
@@ -464,7 +479,8 @@ test.describe('Tela do mouse', () => {
 
   test('os sete botões da barra cabem lado a lado e têm 44 px', async ({ page }) => {
     await openPc(page);
-    const buttons = page.locator('app-pc-action-bar button');
+    await openKeys(page);
+    const buttons = page.locator('app-pc-action-bar .bar button');
     await expect(buttons).toHaveCount(7);
     for (const box of await buttons.evaluateAll((nodes) =>
       nodes.map((node) => node.getBoundingClientRect().toJSON()),
@@ -477,6 +493,7 @@ test.describe('Tela do mouse', () => {
 
   test('Enter, apagar, Esc e Tab saem da própria tela do mouse', async ({ page }) => {
     await openPc(page);
+    await openKeys(page);
     await page.getByRole('button', { name: 'Enter', exact: true }).click();
     await page.getByRole('button', { name: 'Apagar', exact: true }).click();
     await page.getByRole('button', { name: 'Esc (Escape)', exact: true }).click();
@@ -489,6 +506,7 @@ test.describe('Tela do mouse', () => {
   test('segurar apagar repete, e soltar para (nunca fica apagando)', async ({ page }) => {
     const posts = trackPosts(page, pc);
     await openPc(page);
+    await openKeys(page);
     const erase = page.getByRole('button', { name: 'Apagar', exact: true });
     const box = (await erase.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -508,6 +526,7 @@ test.describe('Tela do mouse', () => {
     page,
   }) => {
     await openPc(page);
+    await openKeys(page);
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     const panel = page.getByRole('group', { name: 'Mais teclas' }).last();
     await expect(panel).toBeVisible();
@@ -526,6 +545,7 @@ test.describe('Tela do mouse', () => {
 
   test('o painel aberto não deixa nenhum controle atrás da barra de abas', async ({ page }) => {
     await openPc(page);
+    await openKeys(page);
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     await page.getByRole('button', { name: 'Fn' }).click();
     await pushPageDown(page);
@@ -928,10 +948,7 @@ test.describe('Gestos', () => {
 test.describe('Digitação ao vivo', () => {
   /** Abre o teclado do celular (o foco nasce no toque do botão) e devolve o campo escondido. */
   async function openKeyboard(page: Page) {
-    await page
-      .locator('app-pc-action-bar')
-      .getByRole('button', { name: 'Teclado', exact: true })
-      .click();
+    await openKeys(page);
     const field = page.getByLabel('Digitar no PC');
     await expect(field).toBeFocused();
     return field;
@@ -1109,10 +1126,8 @@ test.describe('Digitação ao vivo', () => {
       .getByRole('button', { name: 'Teclado', exact: true });
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await expect(field).not.toBeFocused();
-    // Fechado de propósito, uma tecla da barra não o reabre.
-    await page.getByRole('button', { name: 'Tab', exact: true }).click();
+    // Fechado de propósito: a barra sai junto e nada o reabre.
+    await expect(toggle).toHaveCount(0);
     await expect(field).not.toBeFocused();
   });
 
@@ -1123,9 +1138,7 @@ test.describe('Digitação ao vivo', () => {
     const field = await openKeyboard(page);
     // Acabado o toque no botão do teclado, perder o foco é o sistema.
     await field.evaluate((element) => (element as HTMLElement).blur());
-    await expect(
-      page.locator('app-pc-action-bar').getByRole('button', { name: 'Teclado', exact: true }),
-    ).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('app-pc-action-bar')).toHaveCount(0);
   });
 
   test('uma tecla que falha com texto esperando atrás avisa que o texto não foi enviado e recomeça o campo', async ({
@@ -1239,6 +1252,7 @@ test.describe('Atalhos', () => {
 
   test('as teclas armadas no painel valem para a tecla seguinte e se soltam', async ({ page }) => {
     await openPc(page);
+    await openKeys(page);
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     const panel = page.getByRole('group', { name: 'Mais teclas' }).last();
     await panel.getByRole('button', { name: 'Ctrl', exact: true }).click();
@@ -1252,6 +1266,7 @@ test.describe('Atalhos', () => {
     page,
   }) => {
     await openPc(page);
+    await openKeys(page);
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     await page
       .getByRole('group', { name: 'Mais teclas' })
@@ -1259,6 +1274,7 @@ test.describe('Atalhos', () => {
       .getByRole('button', { name: 'Win', exact: true })
       .click();
     // Na folha do raio.
+    await closeKeys(page);
     const sheet = await openSheet(page);
     await expect(sheet.getByRole('button', { name: 'Soltar Win' })).toBeVisible();
     await sheet.locator('[data-shortcut="find"]').first().click();
@@ -1266,12 +1282,15 @@ test.describe('Atalhos', () => {
     await expect(sheet.locator('app-pc-armed-pills .pill')).toHaveCount(0);
     await sheet.getByRole('button', { name: 'Fechar', exact: true }).click();
 
-    // Na folha dos Atalhos, e a pílula solta a tecla (o painel de teclas segue aberto na tela do mouse).
+    // Na folha dos Atalhos, e a pílula solta a tecla.
+    await openKeys(page);
+    await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     await page
       .getByRole('group', { name: 'Mais teclas' })
       .last()
       .getByRole('button', { name: 'Win', exact: true })
       .click();
+    await closeKeys(page);
     await bottomKey(page, 'shortcuts').click();
     const shortcuts = page.getByRole('dialog', { name: 'Atalhos' });
     const pill = shortcuts.locator('app-pc-armed-pills .pill');
@@ -1281,7 +1300,9 @@ test.describe('Atalhos', () => {
     await shortcuts.getByRole('button', { name: 'Fechar', exact: true }).click();
     await expect(shortcuts).toHaveCount(0);
 
-    // Sair do módulo solta o que ficou armado (a folha fechou sobre o mouse, com o painel de teclas ainda aberto).
+    // Sair do módulo solta o que ficou armado.
+    await openKeys(page);
+    await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     await page
       .getByRole('group', { name: 'Mais teclas' })
       .last()
@@ -1315,13 +1336,12 @@ test.describe('Atalhos', () => {
     await expect(sheet).toHaveCount(0);
   });
 
-  test('a folha fecha pelo Esc e o botão do raio volta ao normal', async ({ page }) => {
+  test('a folha fecha pelo Esc e as teclas de baixo seguem à mão', async ({ page }) => {
     await openPc(page);
-    const open = page.getByRole('button', { name: 'Atalhos', exact: true }).first();
     const sheet = await openSheet(page);
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
-    await expect(open).toHaveAttribute('aria-expanded', 'false');
+    await expect(bottomKey(page, 'shortcuts')).toBeEnabled();
   });
 
   test('Arrastar vive na folha: trava o botão esquerdo até soltar, e fechar a folha não o solta', async ({
@@ -1500,6 +1520,7 @@ test.describe('Mídia', () => {
 
   test('uma tecla armada no mouse não vira Ctrl+J no Vídeo', async ({ page }) => {
     await openPc(page);
+    await openKeys(page);
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     await page
       .getByRole('group', { name: 'Mais teclas' })
@@ -1507,6 +1528,7 @@ test.describe('Mídia', () => {
       .getByRole('button', { name: 'Ctrl', exact: true })
       .click();
     await expect(page.locator('.armed')).toContainText('Ctrl');
+    await closeKeys(page);
     await bottomKey(page, 'media').click();
     await mode(page, 'Vídeo').click();
     await page.getByRole('button', { name: 'Voltar 10 segundos' }).click();
@@ -1946,6 +1968,7 @@ test.describe('Teclas do pc.key.v2', () => {
     }) => {
       const posts = trackPosts(page, pc);
       await openPc(page);
+      await openKeys(page);
       await holdDown(page, page.getByRole('button', { name: 'Apagar', exact: true }));
       await expect.poll(() => keyBodies().length).toBeGreaterThanOrEqual(3);
       await page.mouse.up();
@@ -1969,6 +1992,7 @@ test.describe('Teclas do pc.key.v2', () => {
 
     test('uma seta segurada no painel também repete em lotes', async ({ page }) => {
       await openPc(page);
+      await openKeys(page);
       await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
       const panel = page.getByRole('group', { name: 'Mais teclas' }).last();
       await holdDown(page, panel.getByRole('button', { name: 'Seta para a direita' }));
@@ -1985,6 +2009,7 @@ test.describe('Teclas do pc.key.v2', () => {
     test('um agente antigo segue com uma tecla por pedido, sem nenhum repeat', async ({ page }) => {
       pc.status = { ...READY, apps: [...READY.apps] };
       await openPc(page);
+      await openKeys(page);
       await holdDown(page, page.getByRole('button', { name: 'Apagar', exact: true }));
       await expect.poll(() => keyBodies().length).toBeGreaterThanOrEqual(3);
       await page.mouse.up();
@@ -1998,6 +2023,7 @@ test.describe('Teclas do pc.key.v2', () => {
     test('um agente antigo não vê o botão dos dígitos', async ({ page }) => {
       pc.status = { ...READY, apps: [...READY.apps] };
       await openPc(page);
+      await openKeys(page);
       await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
       await expect(page.getByRole('group', { name: 'Mais teclas' }).last()).toBeVisible();
       await expect(page.locator('[data-more-toggle]')).toHaveCount(0);
@@ -2007,6 +2033,7 @@ test.describe('Teclas do pc.key.v2', () => {
       page,
     }) => {
       await openPc(page);
+      await openKeys(page);
       await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
       await page.locator('[data-more-toggle]').click();
       await expect(
@@ -2078,6 +2105,7 @@ test.describe('Teclas do pc.key.v2', () => {
       page,
     }) => {
       await openPc(page);
+      await openKeys(page);
       await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
       await page.locator('[data-more-toggle]').click();
       await page.locator('[data-switch-window]').click();
@@ -2146,9 +2174,11 @@ test.describe('Teclas do pc.key.v2', () => {
     }) => {
       await openPc(page);
       await holdAlt(page);
+      await openKeys(page);
       const more = page.getByRole('button', { name: 'Mais teclas', exact: true });
       await expect(more).toBeDisabled();
       await bar(page).getByRole('button', { name: 'Soltar' }).click();
+      await openKeys(page);
       await expect(more).toBeEnabled();
     });
 
@@ -2310,10 +2340,7 @@ test.describe('Texto colado longo num PC com área de transferência', () => {
   };
 
   async function openKeyboard(page: Page) {
-    await page
-      .locator('app-pc-action-bar')
-      .getByRole('button', { name: 'Teclado', exact: true })
-      .click();
+    await openKeys(page);
     const field = page.getByLabel('Digitar no PC');
     await expect(field).toBeFocused();
     return field;
@@ -2432,19 +2459,19 @@ test.describe('Texto e cliques do pc.text.v2 e do pc.click.v2', () => {
 
   /** Arma o Ctrl pelo painel de teclas e fecha o painel, que cobriria a superfície do toque. */
   async function armCtrl(page: Page) {
+    const closed = (await page.locator('app-pc-action-bar').count()) === 0;
+    await openKeys(page);
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     const panel = page.getByRole('group', { name: 'Mais teclas' }).last();
     await panel.getByRole('button', { name: 'Ctrl', exact: true }).click();
     await expect(page.locator('.armed')).toContainText('Ctrl');
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     await expect(panel).toBeHidden();
+    if (closed) await closeKeys(page);
   }
 
   async function openKeyboard(page: Page) {
-    await page
-      .locator('app-pc-action-bar')
-      .getByRole('button', { name: 'Teclado', exact: true })
-      .click();
+    await openKeys(page);
     const field = page.getByLabel('Digitar no PC');
     await expect(field).toBeFocused();
     return field;
