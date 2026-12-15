@@ -251,7 +251,7 @@ def _wscript() -> str:
 
 
 def program_path(anchor: Path) -> Path:
-    """O `uniover.exe` que o UniOver-Instalador.exe deixa ao lado do lançador; o `.cmd` não o cria.
+    """O programa instalado que o instalador baixado deixa ao lado do lançador; o `.cmd` não o cria.
 
     Se ele existe e roda, a tarefa abre o programa; senão vale o Script Host.
     """

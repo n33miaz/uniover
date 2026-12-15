@@ -760,7 +760,7 @@ jobs:
       contents: write
     uses: ./.github/workflows/web-assets.yml
 
-  # UniOver-Instalador.exe and its SHA-256, attached after the Release is public (ADR 0039). Only notify depends on this job:
+  # The downloaded installer (uniover.exe) and its SHA-256, attached after the Release is public (ADR 0039). Only notify depends on this job:
   # a failure opens the alert and holds neither the Release nor the agents' update.
   windows-installer:
     name: windows-installer
