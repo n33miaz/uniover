@@ -177,7 +177,11 @@ $pageStyle = @(
     'border-top-color:var(--accent);background:var(--accent-soft)}}',
     '.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);',
     'white-space:nowrap}',
-    '.foot{margin:0;color:var(--ink2);font-size:.9rem}'
+    '.foot{margin:0;color:var(--ink2);font-size:.9rem}',
+    '@media (max-height: 820px){body{padding:16px}.card{padding:20px 24px}',
+    '.brand,.lead,.qr{margin-bottom:12px}.qr img{width:min(100%,200px);padding:8px;',
+    'margin-bottom:8px}.code{font-size:1.8rem}.hint{margin-bottom:10px}',
+    '.steps li{padding:6px 0}}'
 ) -join ''
 
 # As etapas que a pessoa ve, na ordem (as mesmas chaves e nomes de STEPS no agente).
