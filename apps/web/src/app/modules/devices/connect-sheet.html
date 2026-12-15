@@ -7,7 +7,8 @@
 
   <p class="what-happens" i18n="@@devices.connect.what-happens">
     O que acontece: baixa um arquivo pequeno que instala o UniOver só para o seu usuário do Windows,
-    pede uma permissão do Windows uma vez e abre uma página com o QR.
+    pede permissão do Windows e abre uma página com o QR. Outro pedido, para a tela de bloqueio,
+    pode vir depois do QR.
   </p>
 
   <ol class="steps">
@@ -18,15 +19,16 @@
         No PC, abra o endereço abaixo e baixe o programa
       </li>
     }
-    <li i18n="@@devices.connect.step-windows">Aceite o aviso do Windows (só uma vez)</li>
+    <li i18n="@@devices.connect.step-windows">Aceite o aviso do Windows</li>
     <li i18n="@@devices.connect.step-scan">
       Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.
     </li>
   </ol>
 
   <p class="remove-info" i18n="@@devices.connect.remove-info">
-    Para remover: o comando de remoção fica no arquivo instalacao.log, na pasta de logs do UniOver
-    (suas configurações ficam guardadas).
+    Para remover: Configurações do Windows, Aplicativos, Aplicativos instalados, "UniOver Agent". O
+    Windows pode pedir permissão para tirar o controle da tela de bloqueio. Suas configurações ficam
+    guardadas.
   </p>
 
   @if (!windowsPc) {

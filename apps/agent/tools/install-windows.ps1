@@ -1095,15 +1095,15 @@ function Write-InstallDiagnosis([string]$Uv) {
 }
 
 function Invoke-AutomaticInstall {
-    # Um link, um QR: depois do aviso do Windows (uma vez) e da aprovacao no celular, tudo termina sozinho. A pagina de
+    # Um link, um QR: depois do aviso do Windows e da aprovacao no celular, tudo termina sozinho. A pagina de
     # andamento mora na pasta de instalacao: ela e decidida antes de a pagina abrir (sem pergunta: a padrao ou -InstallDir).
     Initialize-InstallFolder
     $script:currentStep = 'prepare'
-    Show-Step 'prepare' 'Aceite o aviso do Windows que vai aparecer (s&oacute; desta vez). Depois disso, nada mais &eacute; perguntado neste PC.'
+    Show-Step 'prepare' 'Aceite o aviso do Windows que vai aparecer. Outro pedido, para a tela de bloqueio, pode vir depois do QR.'
     Open-Page
 
-    # A unica janela que aparece e o pedido de permissao do Windows, uma vez, logo no comeco: depois dele a pessoa so
-    # precisa do celular, e nenhuma atualizacao pede de novo.
+    # O pedido de permissao do Windows vem logo no comeco; um segundo (tela de bloqueio) pode vir depois do QR.
+    # Nenhuma atualizacao pede de novo.
     $system = Set-SystemSettings
     Show-Step 'prepare' 'Preparando este computador. Na primeira vez leva alguns minutos; em seguida aparece aqui um QR para o seu celular.'
 

@@ -65,6 +65,9 @@ describe('ConnectPage', () => {
       'Sim',
     ]);
     expect(el.querySelector('.why-warnings')?.textContent).toContain('programas pouco baixados');
+    expect(el.querySelector('.why-warnings')?.textContent).toContain(
+      'do navegador e do SmartScreen',
+    );
     // O instalador pode pedir permissão de novo (tela de bloqueio): nada de prometer "só uma vez".
     expect(el.textContent).not.toContain('só uma vez');
   });
@@ -96,10 +99,11 @@ describe('ConnectPage', () => {
     const [does, safe] = texts(el, 'details.more');
     expect(does).toContain('Inicia sozinho quando você entra no Windows');
     expect(does).toContain('Na tomada, o PC não entra em suspensão');
-    expect(safe).toContain('Só funciona depois que você aprova este PC no celular');
+    expect(safe).toContain('Só funciona depois que alguém com conta no UniOver aprova este PC');
     expect(safe).toContain('repositório público');
     expect(safe).toContain('se você recusar, o resto funciona');
-    expect(safe).toContain('instalacao.log');
+    expect(safe).toContain('Aplicativos instalados');
+    expect(safe).not.toContain('instalacao.log');
   });
 
   it('without a session offers to sign in and come back, besides the download without an account', async () => {
