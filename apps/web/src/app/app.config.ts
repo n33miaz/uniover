@@ -17,6 +17,7 @@ import { AuthService } from './core/auth/auth.service';
 import { connectivityInterceptor } from './core/connectivity/connectivity.interceptor';
 import { resumeRetryInterceptor } from './core/connectivity/resume-retry.interceptor';
 import { watchKeyboardInset } from './core/layout/keyboard-inset';
+import { AppIdentityNotice } from './core/pwa/app-identity-notice';
 import { ChunkAwareErrorHandler, recoverFromChunkNavigationError } from './core/pwa/chunk-error';
 import { InstallPromptCapture } from './core/pwa/install-prompt-capture';
 import { ModuleHeadService } from './core/pwa/module-head.service';
@@ -76,6 +77,8 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => inject(LiveScreenWork).start()),
     // No app instalado de um módulo, o toque no ícone leva sempre à tela inicial do módulo.
     provideAppInitializer(() => inject(ModuleLaunchHome).start()),
+    // No app instalado cujo nome ou ícone mudou desde a última abertura: aviso de uma vez (ver AppIdentityNotice).
+    provideAppInitializer(() => inject(AppIdentityNotice).start()),
     // Confirma a sessão pelo cookie de refresh sem segurar a primeira tela (o guarda espera, com limite de tempo).
     provideAppInitializer(() => {
       void inject(AuthService).init();
