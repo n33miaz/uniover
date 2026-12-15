@@ -165,6 +165,8 @@ jobs:
         run: bash .github/scripts/release-publish.test.sh
       - name: Testar a seleção de partes da API
         run: bash .github/scripts/plan-api-parts.test.sh
+      - name: Testar os caminhos da rodada noturna
+        run: bash .github/scripts/nightly-paths.test.sh
       - name: Testar a conferência de termos
         run: python3 .github/scripts/check-terms.test.py
       - name: Testar a checagem dos ADRs

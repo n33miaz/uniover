@@ -26,6 +26,7 @@ on:
       - ".github/scripts/plan-matrices.sh"
       - ".github/scripts/run-api-tests.sh"
       - ".github/scripts/check-api-parts.sh"
+      - "apps/web/src/app/shared/ui/tv-icon.ts"
 
 permissions:
   contents: read

@@ -130,7 +130,7 @@ class AppTileTest {
     @Test
     fun `the system glyphs are the same drawing as the controller in the app`() {
         // Uma fonte só: os `ic_*.xml` do launcher e o `tv-icon.ts` do app levam o mesmo caminho.
-        val web = listOf(File("../../web/src/app/modules/tv/ui/tv-icon.ts"), File("apps/web/src/app/modules/tv/ui/tv-icon.ts"))
+        val web = listOf(File("../../web/src/app/shared/ui/tv-icon.ts"), File("apps/web/src/app/shared/ui/tv-icon.ts"))
             .firstOrNull { it.isFile }
         assertTrue("o tv-icon.ts do app precisa estar ao lado (o repositório inteiro)", web != null)
         val source = web!!.readText()
