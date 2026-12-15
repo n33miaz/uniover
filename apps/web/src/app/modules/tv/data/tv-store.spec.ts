@@ -12,6 +12,7 @@ import { TvApi } from './tv-api';
 import { TvSelection } from './tv-selection';
 import {
   ICONS_CACHE_MAX_CHARS,
+  QUIET_SHORTCUTS_REFRESH_MS,
   TvStore,
   isValidTvText,
   tvIconsCacheKey,
@@ -1873,6 +1874,25 @@ describe('TvStore', () => {
       expect(store.notice()?.text).toBe('Lista de apps atualizada.');
     });
 
+    it('a quiet refresh fails without a notice', async () => {
+      await started();
+      api.refreshShortcuts.mockRejectedValueOnce(problem(502, 'command-failed'));
+      await expect(store.refreshShortcuts({ quiet: true })).resolves.toBe(false);
+      expect(store.notice()).toBeNull();
+    });
+
+    it('asks the TV for its apps quietly at most once per interval, a tap on refresh always', async () => {
+      await started();
+      await store.refreshShortcuts({ quiet: true });
+      await expect(store.refreshShortcuts({ quiet: true })).resolves.toBe(false);
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(1);
+      await store.refreshShortcuts();
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(2);
+      vi.setSystemTime(Date.now() + QUIET_SHORTCUTS_REFRESH_MS);
+      await expect(store.refreshShortcuts({ quiet: true })).resolves.toBe(true);
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(3);
+    });
+
     it('renames and hides, replacing the item with what the API returned', async () => {
       await started();
       api.updateShortcut.mockResolvedValueOnce(shortcut(1, { customLabel: 'Sala' }));
@@ -2026,6 +2046,24 @@ describe('TvStore', () => {
       await expect(store.refreshShortcuts()).resolves.toBe(true);
       expect(permission.needs()).toBe(false);
       expect(permission.sheetOpen()).toBe(false);
+    });
+
+    it('a quiet refresh (opening the apps) that is refused shows nothing and opens no sheet', async () => {
+      await started();
+      api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+      await expect(store.refreshShortcuts({ quiet: true })).resolves.toBe(false);
+      await flush();
+      expect(store.notice()).toBeNull();
+      expect(permission.sheetOpen()).toBe(false);
+      expect(permission.waiting()).toBe(false);
+    });
+
+    it('a quiet refresh does not ask the TV again while the permission is missing', async () => {
+      await started();
+      permission.denied();
+      permission.dismiss();
+      await expect(store.refreshShortcuts({ quiet: true })).resolves.toBe(false);
+      expect(api.refreshShortcuts).not.toHaveBeenCalled();
     });
   });
 
