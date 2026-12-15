@@ -16,6 +16,19 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// O raio do recorte (`UNIOVER_BADGE`) é validado antes de qualquer outra coisa: vazio, não numérico, zero ou negativo
+// dariam um desenho vazio ou NaN, e o script pararia sem escrever nenhum .ico.
+const BADGE_RADIUS = 25;
+function badgeRadius(raw) {
+  if (raw === undefined) return BADGE_RADIUS;
+  const radius = raw.trim() === '' ? Number.NaN : Number(raw);
+  if (!Number.isFinite(radius) || radius <= 0) {
+    throw new Error(`UNIOVER_BADGE must be a finite positive number, got "${raw}"`);
+  }
+  return radius;
+}
+const BADGE = badgeRadius(process.env.UNIOVER_BADGE);
+
 const require = createRequire(process.env.UNIOVER_SHARP_FROM ?? new URL('../../web/package.json', import.meta.url));
 const sharp = require('sharp');
 
@@ -31,9 +44,9 @@ const MASTER = 'tray-64.svg';
 const BASE_DISC = '#1F8A4C';
 const STATES = { connected: '#1F8A4C', error: '#B71C1C' };
 // O recorte e as setas, em unidades do desenho mestre de 64. O raio do recorte é um parâmetro (`UNIOVER_BADGE`, padrão
-// `BADGE_RADIUS`); o centro acompanha o raio para o recorte sempre passar `OVERSHOOT` unidades da borda e abrir até o
-// fim do ícone, no canto inferior direito.
-const BADGE_RADIUS = 25;
+// `BADGE_RADIUS`, 25); o centro acompanha o raio para o recorte sempre passar `OVERSHOOT` unidades da borda e abrir até o
+// fim do ícone, no canto inferior direito. Este desenho é só da bandeja: o selo do app web (`brand-state.ts`) tem
+// geometria própria e menor, de propósito, e não acompanha este raio.
 const OVERSHOOT = 5;
 // Traço das setas por tamanho: nos desenhos de 16, 20 e 24 px o traço é mais grosso (em unidades de 64) para valer 1,6 a
 // 1,9 px na grade; do 32 em diante vale o do mestre. `sweep`: graus de cada arco; a ponta é proporcional ao traço.
@@ -46,7 +59,7 @@ const ARROW_STROKE_MASTER = 3.8;
 const ARROW_REACH = 0.58; // raio do arco / raio do recorte
 const ARROW_SWEEP = 130;
 
-function geometry(size, radius = Number(process.env.UNIOVER_BADGE ?? BADGE_RADIUS)) {
+function geometry(size, radius = BADGE) {
   const centre = 64 + OVERSHOOT - radius;
   const stroke = ARROW_STROKE.get(size) ?? ARROW_STROKE_MASTER;
   return {

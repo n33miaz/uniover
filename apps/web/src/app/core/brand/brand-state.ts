@@ -2,9 +2,10 @@ import { InjectionToken } from '@angular/core';
 import { BRAND_MARK } from './brand-mark';
 
 /**
- * Como o ícone do UniOver mostra o estado do agente, igual ao ícone da bandeja do PC (`apps/agent/tools/
- * build_tray_icons.mjs`): verde conectado, vermelho sem conexão e, atualizando, um recorte circular no canto inferior
- * direito, aberto até a borda, com duas setas que giram. `unknown` só existe aqui (a Início ainda não sabe): o selo fica cinza.
+ * Como o ícone do UniOver mostra o estado do agente, no mesmo estilo do ícone da bandeja do PC (`apps/agent/tools/
+ * build_tray_icons.mjs`), com geometria própria e separada de propósito (o recorte da bandeja é maior): verde
+ * conectado, vermelho sem conexão e, atualizando, um recorte circular no canto inferior direito, aberto até a borda,
+ * com duas setas que giram. `unknown` só existe aqui (a Início ainda não sabe): o selo fica cinza.
  */
 export type BrandState = 'connected' | 'error' | 'updating' | 'unknown';
 
@@ -17,7 +18,8 @@ export const BRAND_STATE_COLORS: Readonly<Record<BrandState, string>> = {
 };
 
 /**
- * O recorte e as setas na grade de 512 (o desenho da bandeja em 64, vezes 8, em `build_tray_icons.mjs`): o centro do
+ * O recorte e as setas na grade de 512, um desenho separado do da bandeja (`build_tray_icons.mjs`, que tem recorte
+ * maior): o centro do
  * recorte fica perto do canto inferior direito e o raio passa da borda, então ele corta o canto e vai até o fim do
  * ícone. As duas setas são iguais, uma girada 180 graus da outra.
  */

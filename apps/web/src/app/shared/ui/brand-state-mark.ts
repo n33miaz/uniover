@@ -11,7 +11,7 @@ import {
 import { BRAND_MARK } from '../../core/brand/brand-mark';
 
 /**
- * O ícone oficial do UniOver com o estado do agente: o mesmo selo da bandeja do PC (verde, vermelho e, atualizando, o
+ * O ícone oficial do UniOver com o estado do agente: o selo no estilo da bandeja do PC, com geometria própria (verde, vermelho e, atualizando, o
  * recorte no canto inferior direito, aberto até a borda, com as duas setas girando; o recorte abre e fecha suave). Tem o tamanho de `--brand-icon-size` (24 px) e a
  * altura da linha do título quando posto numa grade com `align-items: center`.
  */
