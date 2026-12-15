@@ -57,11 +57,38 @@ def _host_addresses(use_ipv4: bool, use_ipv6: bool) -> list[str]:
     return pc_direct_network.direct_host_addresses(use_ipv4, use_ipv6, _host_extra_ranges.get())
 
 
+_DTLS_GROUPS: Final = b"X25519:P-256:P-384"
+
+
+def _use_classic_dtls_groups(aiortc_dtls: Any) -> None:
+    """Limita os grupos de troca de chaves do DTLS aos clássicos.
+
+    O `aiortc` lê 1500 bytes do OpenSSL por vez e manda como um datagrama. Com o OpenSSL 4 o
+    ClientHello com a troca de chaves híbrida (pós-quântica) passa de 1500 bytes num registro só:
+    o registro era cortado no meio, o par descartava o resto e o canal não abria. Sem o grupo
+    híbrido o ClientHello volta a caber num datagrama.
+    """
+    from OpenSSL import SSL  # noqa: PLC0415 - carregado junto com o aiortc
+
+    original = aiortc_dtls.RTCCertificate._create_ssl_context
+
+    def create_context(self: Any, *args: Any, **kwargs: Any) -> Any:
+        context = original(self, *args, **kwargs)
+        if not SSL._lib.SSL_CTX_set1_curves_list(context._context, _DTLS_GROUPS):  # type: ignore[attr-defined]
+            raise DirectUnavailable("grupos DTLS não aceitos pelo OpenSSL")
+        return context
+
+    aiortc_dtls.RTCCertificate._create_ssl_context = create_context
+
+
 def _import_aiortc() -> Any:
     if importlib.util.find_spec("av") is None:
         pc_direct_stub_av.install()
     import aioice.ice  # noqa: PLC0415 - carregado sob demanda, junto com o aiortc
     import aiortc  # noqa: PLC0415 - carregado sob demanda (cerca de 1 s)
+    import aiortc.rtcdtlstransport  # noqa: PLC0415
+
+    _use_classic_dtls_groups(aiortc.rtcdtlstransport)
 
     # Aplica o filtro do agente à coleta de candidatos do aioice.
     aioice.ice.get_host_addresses = _host_addresses
