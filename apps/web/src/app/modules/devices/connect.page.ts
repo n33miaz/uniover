@@ -129,6 +129,14 @@ export class ConnectPage {
     });
   }
 
+  /** O clique em baixar: o navegador guarda o arquivo e a página mostra o que fazer se aparecer um aviso. */
+  protected startDownload(): void {
+    this.downloaded.set(this.offer());
+    this.notice.set({
+      text: $localize`:@@devices.connect-page.download-started:Download iniciado.`,
+    });
+  }
+
   protected choose(system: DesktopSystem): void {
     this.system.set(system);
     this.focusTitle();

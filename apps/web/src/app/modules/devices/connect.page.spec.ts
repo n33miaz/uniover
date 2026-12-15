@@ -152,7 +152,11 @@ describe('ConnectPage', () => {
     link.addEventListener('click', (event) => event.preventDefault());
     link.click();
     fixture.detectChanges();
-    expect(el.querySelector('app-download-help')?.textContent).toContain('conectar-uniover.cmd');
+    expect(el.querySelector('.said')?.textContent).toContain('Download iniciado.');
+    expect(texts(el, 'app-download-help summary')).toEqual([
+      'O Chrome Avisou?',
+      'O Windows Avisou?',
+    ]);
   });
 
   it('lists the other systems and shows each one with the same structure, without a fake download', async () => {
