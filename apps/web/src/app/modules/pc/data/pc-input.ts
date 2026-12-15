@@ -1,5 +1,6 @@
 import { Injectable, computed, effect, inject, untracked } from '@angular/core';
 import { PcAvailability } from '../../../core/modules/pc-availability';
+import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
 import { tick } from '../input/haptics';
 import { LiveTyper, type TextDiff } from '../input/live-typing';
@@ -76,6 +77,8 @@ export class PcInput {
   );
 
   constructor() {
+    // O que espera na fila ou está a caminho do PC só existe na memória: uma recarga automática o perderia.
+    registerUnsavedWork(() => this.pending > 0, 'live');
     effect(() => {
       const current = this.session.accountId();
       untracked(() => {

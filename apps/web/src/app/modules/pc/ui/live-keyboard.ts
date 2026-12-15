@@ -13,6 +13,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcArmed } from '../data/pc-armed';
 import type { PcFailure } from '../data/pc-failure';
 import { MAX_KEYS_IN_FLIGHT, PcInput, type InputKind } from '../data/pc-input';
@@ -82,8 +83,8 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
   selector: 'app-pc-live-keyboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <!-- O texto vai ao PC enquanto é digitado: o que sobra no campo não é trabalho que uma recarga perderia
-      (data-live-work="off"), e o campo fica sempre na tela. -->
+    <!-- O texto vai ao PC enquanto é digitado e o campo fica sempre na tela: o que sobra nele já chegou e não conta como
+      trabalho (data-live-work="off"). O que ainda não saiu conta pela fila (PcInput) e pela composição em curso. -->
     <textarea
       #field
       rows="1"
@@ -165,6 +166,12 @@ export class PcLiveKeyboard {
 
   constructor() {
     afterNextRender(() => this.reset());
+    // Um ditado longo espera o valor final para ser colado de uma vez: até lá o texto só existe no campo.
+    registerUnsavedWork(
+      () =>
+        this.composing && fieldState(this.field().nativeElement.value).typed !== this.mirror.typed,
+      'live',
+    );
     // Sem PC o campo desliga e o teclado fecha: o modo teclado acaba.
     effect(() => {
       if (this.disabled() && this.wanted) {

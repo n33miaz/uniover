@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { PcArmed } from './pc-armed';
@@ -162,6 +163,26 @@ describe('PcInput', () => {
     input.sendKey('BACKSPACE');
     input.sendKey('BACKSPACE');
     expect(input.pending).toBe(3);
+  });
+
+  it('holds automatic reloads while typed text is queued or on its way, and lets go once the PC has it', async () => {
+    const unsaved = TestBed.inject(UnsavedWork);
+    expect(unsaved.hasUnsaved()).toBe(false);
+    const answers: (() => void)[] = [];
+    store.sendText.mockImplementation(
+      () => new Promise((resolve) => answers.push(() => resolve(null))),
+    );
+    input.edit({ erase: 0, insert: 'a' });
+    input.edit({ erase: 0, insert: 'bc' });
+    expect(unsaved.reasons()).toEqual(['live']);
+    answers[0]();
+    await flush();
+    // The first request ended, but the rest of the text has only just left.
+    expect(store.sendText).toHaveBeenLastCalledWith('bc');
+    expect(unsaved.reasons()).toEqual(['live']);
+    answers[1]();
+    await flush();
+    expect(unsaved.hasUnsaved()).toBe(false);
   });
 
   it('what is still waiting never reaches the PC of the next person when the account changes', async () => {
