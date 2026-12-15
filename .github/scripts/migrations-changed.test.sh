@@ -75,7 +75,7 @@ expect() {
   shift 4
   total=$((total + 1))
   : > "$work/output"
-  (cd "$repo" && env -u GITHUB_EVENT_NAME FAKE_DIR="$FAKE_DIR" GH_REPO=owner/repo GH_BRANCH=develop CURRENT_RUN_ID=999 HEAD_SHA="$sha" \
+  (cd "$repo" && env -u GITHUB_EVENT_NAME -u ALWAYS_BUILD_EVENTS FAKE_DIR="$FAKE_DIR" GH_REPO=owner/repo GH_BRANCH=develop CURRENT_RUN_ID=999 HEAD_SHA="$sha" \
     GITHUB_OUTPUT="$work/output" "$@" bash "$script") > "$work/stdout" 2>&1 || status=$?
   got="$(cat "$work/output")"
   if [ "$status" = 0 ] && [ "$got" = "build=$build
@@ -163,6 +163,8 @@ new_case; runs "5:$web1"; migrate_job 5 success
 expect 'a push run still skips unchanged migrations' false "$web1" "$web1" GITHUB_EVENT_NAME=push
 new_case; runs "5:$web1"; migrate_job 5 success
 expect 'ALWAYS_BUILD_EVENTS lists the events that always build' true "" "$web1" GITHUB_EVENT_NAME=push 'ALWAYS_BUILD_EVENTS=push workflow_dispatch'
+new_case; runs "5:$web1"; migrate_job 5 success
+expect 'an empty ALWAYS_BUILD_EVENTS keeps the default (a manual run builds)' true "" "$web1" GITHUB_EVENT_NAME=workflow_dispatch ALWAYS_BUILD_EVENTS=
 
 new_case; runs "5:$web1"; migrate_job 5 success
 expect 'the run list is bound to the branch and completed runs' false "$web1" "$web1"
@@ -216,7 +218,7 @@ fi
 for bad in SKIP_UNCHANGED=maybe MAX_RUNS=0; do
   total=$((total + 1))
   status=0
-  (cd "$repo" && env -u GITHUB_EVENT_NAME FAKE_DIR="$FAKE_DIR" GH_REPO=owner/repo GH_BRANCH=develop HEAD_SHA="$head" GITHUB_OUTPUT="$work/output" \
+  (cd "$repo" && env -u GITHUB_EVENT_NAME -u ALWAYS_BUILD_EVENTS FAKE_DIR="$FAKE_DIR" GH_REPO=owner/repo GH_BRANCH=develop HEAD_SHA="$head" GITHUB_OUTPUT="$work/output" \
     "$bad" bash "$script") > /dev/null 2>&1 || status=$?
   if [ "$status" = 1 ]; then
     echo "ok   - invalid $bad fails"
