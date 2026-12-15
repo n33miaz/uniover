@@ -10,8 +10,9 @@ import { TV_QUICK_LIGHT } from './quick-light';
  * redondo no centro. A borda é um degradê da cor de destaque da paleta ativa. Os setores são botões de verdade,
  * então teclado e leitor de tela os alcançam; segurar uma seta repete a tecla.
  *
- * Ao entrar no controle e a cada troca de TV, um brilho dá **uma** volta pela borda (`sweepMs`, classe `sweep`) e, sem
- * parar de deslizar, esmaece devagar (`sweepFadeMs`) em vez de apagar de uma vez. A chegada da lista de TVs e cada
+ * Ao entrar no controle e a cada troca de TV, um brilho dá **uma** volta pela borda (classe `sweep`): nasce e some no
+ * centro do topo, com a entrada e a saída iguais. É o mesmo brilho da moldura do PC: sem valor nas entradas abaixo valem
+ * os padrões compartilhados (`styles.css`, "Border sweep"). A chegada da lista de TVs e cada
  * atualização dela (a mesma TV num objeto novo) fazem parte da mesma visita: não recomeçam a volta. Quem pediu menos
  * movimento não vê o brilho (a regra só existe com `prefers-reduced-motion: no-preference`).
  */
@@ -21,10 +22,11 @@ import { TV_QUICK_LIGHT } from './quick-light';
   templateUrl: './directional-ring.html',
   styleUrl: './directional-ring.css',
   host: {
-    '[style.--ring-sweep-ms]': 'sweepMs() + "ms"',
-    '[style.--ring-fade-ms]': 'sweepFadeMs() + "ms"',
-    '[style.--ring-sweep-end]': 'sweepEndDeg() + "deg"',
-    '[style.--ring-glow-tail]': 'glowTailDeg() + "deg"',
+    '[style.--ring-sweep-ms]': 'withUnit(sweepMs(), "ms")',
+    '[style.--ring-fade-ms]': 'withUnit(sweepFadeMs(), "ms")',
+    '[style.--ring-sweep-start]': 'withUnit(sweepStartDeg(), "deg")',
+    '[style.--ring-sweep-end]': 'withUnit(sweepEndDeg(), "deg")',
+    '[style.--ring-glow-tail]': 'withUnit(glowTailDeg(), "deg")',
     '[style.--arrow-show-ms]': 'arrowShowMs() + "ms"',
     '[style.--arrow-grow-ms]': 'arrowGrowMs() + "ms"',
   },
@@ -33,17 +35,20 @@ export class DirectionalRing {
   private readonly store = inject(TvStore);
   private readonly quick = inject(TV_QUICK_LIGHT);
   /** Duração da volta do brilho na borda. */
-  readonly sweepMs = input(950);
-  /** Duração do esmaecer do brilho depois da volta (ele continua deslizando enquanto some). */
-  readonly sweepFadeMs = input(1100);
-  /** Ângulo em que a volta termina e a luz some: 320 graus deixa a ponta no canto superior esquerdo. */
-  readonly sweepEndDeg = input(320);
+  readonly sweepMs = input<number | null>(null);
+  /** Duração do esmaecer do brilho no fim da volta (ele continua deslizando enquanto some). */
+  readonly sweepFadeMs = input<number | null>(null);
+  /** Giro em que a volta começa; o ponto mais forte da luz fica 14 graus antes do topo com giro zero. */
+  readonly sweepStartDeg = input<number | null>(null);
+  /** Giro em que a volta termina e a luz some. */
+  readonly sweepEndDeg = input<number | null>(null);
   /**
    * Comprimento da cauda da luz, em graus do anel: maior, a luz ocupa mais da borda. Fica entre 45 e 360 graus: abaixo
    * de 45 a cauda passaria das paradas fixas do degradê (320 e 346 graus) e viraria um degrau seco.
    */
-  readonly glowTailDeg = input(190, {
-    transform: (deg: number) => Math.min(360, Math.max(GLOW_TAIL_MIN_DEG, deg)),
+  readonly glowTailDeg = input(null, {
+    transform: (deg: number | null) =>
+      deg === null ? null : Math.min(360, Math.max(GLOW_TAIL_MIN_DEG, deg)),
   });
   /** Tempo para a cor da seta aparecer ao toque. */
   readonly arrowShowMs = input(this.quick.showMs);
@@ -54,6 +59,9 @@ export class DirectionalRing {
   /** Duração do esmaecer da cor da seta. */
   readonly arrowFadeMs = input(this.quick.fadeMs);
   protected readonly sweeping = signal(false);
+  /** Sem valor, a variável nem é escrita: vale o padrão compartilhado. */
+  protected readonly withUnit = (value: number | null, unit: string) =>
+    value === null ? null : value + unit;
 
   constructor() {
     // Só a troca de uma TV conhecida por outra recomeça a volta; a primeira volta sai ao entrar, venha a lista quando vier.

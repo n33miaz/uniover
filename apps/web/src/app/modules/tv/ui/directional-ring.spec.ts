@@ -3,6 +3,14 @@ import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { DirectionalRing } from './directional-ring';
 
+const SWEEP_KNOBS = [
+  '--ring-sweep-ms',
+  '--ring-fade-ms',
+  '--ring-sweep-start',
+  '--ring-sweep-end',
+  '--ring-glow-tail',
+];
+
 describe('DirectionalRing', () => {
   let store: FakeTvStore;
   let root: HTMLElement;
@@ -44,11 +52,24 @@ describe('DirectionalRing', () => {
     expect(store.sendKey).toHaveBeenCalledWith('OK');
   });
 
-  it('ends the border light turn in the top-left corner, with a long fading tail, by default', () => {
-    const host = root.style;
-    expect(host.getPropertyValue('--ring-sweep-end')).toBe('320deg');
-    expect(host.getPropertyValue('--ring-glow-tail')).toBe('190deg');
-    expect(host.getPropertyValue('--ring-fade-ms')).toBe('1100ms');
+  it('leaves the border light to the defaults shared with the PC screen', () => {
+    for (const knob of SWEEP_KNOBS) expect(root.style.getPropertyValue(knob)).toBe('');
+  });
+
+  it('takes its own border light values when they are given', () => {
+    fixture.componentRef.setInput('sweepMs', 1000);
+    fixture.componentRef.setInput('sweepFadeMs', 300);
+    fixture.componentRef.setInput('sweepStartDeg', 20);
+    fixture.componentRef.setInput('sweepEndDeg', 380);
+    fixture.componentRef.setInput('glowTailDeg', 90);
+    fixture.detectChanges();
+    expect(SWEEP_KNOBS.map((knob) => root.style.getPropertyValue(knob))).toEqual([
+      '1000ms',
+      '300ms',
+      '20deg',
+      '380deg',
+      '90deg',
+    ]);
   });
 
   it.each([
