@@ -89,13 +89,17 @@ check "devices" "módulo único: teste de integração de Beacons em Devices nã
   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/BeaconTests.cs"
 check "rest" "parte rest isolada: teste de Edge" \
   "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
-check "guards" "parte guards isolada: teste de Guards" \
+check "guards,rest" "parte guards isolada: teste de Guards" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs"
-check "$all_parts" "helper compartilhado de Guards seleciona todas as partes" \
-  "apps/api/tests/UniOver.IntegrationTests/Guards/RouteInspector.cs"
-check "$all_parts" "helper novo em Guards seleciona todas as partes" \
+check "guards,rest" "helper de Guards (GuardHost) roda guards e rest" \
+  "apps/api/tests/UniOver.IntegrationTests/Guards/GuardHost.cs"
+check "guards,rest" "helper novo em Guards roda guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/NovoHelper.cs"
-check "tv,guards" "mapa de permissões de TV roda tv e guards" \
+check "guards,rest" "teste de Guards roda guards e rest" \
+  "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs"
+check "training,guards" "mapa de permissões de Training roda training e guards" \
+  "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs"
+check "training,identity,tv,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
 check "guards,rest" "testes de Guards e Edge rodam guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs" \
