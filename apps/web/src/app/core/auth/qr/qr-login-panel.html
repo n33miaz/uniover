@@ -39,6 +39,14 @@
               <span>{{ approver()?.email }}</span>
             </p>
           </div>
+          @if (confirmFailed()) {
+            <p class="state" role="alert">
+              <app-auth-glyph name="alert-circle" />
+              <span i18n="@@auth.qr.confirm-failed"
+                >Não foi possível confirmar. Tente de novo.</span
+              >
+            </p>
+          }
           <button
             type="button"
             class="ui-btn primary block"

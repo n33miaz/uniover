@@ -111,6 +111,8 @@ export class QrLoginPanel {
   protected readonly refused = signal(false);
   /** Quem aprovou no celular (só na fase `confirm`). */
   protected readonly approver = signal<QrApprover | null>(null);
+  /** "Confirmar Entrada" falhou (rede, 429, 5xx): o aviso fica até o próximo clique. */
+  protected readonly confirmFailed = signal(false);
 
   protected readonly link = computed(() => this.qr()?.link ?? '');
   /** Quanto falta para a troca do QR, de 100 (acabou de chegar) a 0 (vai ser trocado). */
@@ -165,12 +167,19 @@ export class QrLoginPanel {
     // Só em computador; sem `matchMedia` (ambiente sem tela) o bloco nem tenta.
     if (!win?.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
     // `pending` (a conferência da sessão não respondeu) não prova que a pessoa saiu: o QR aparece e some se a sessão se abrir.
+    let checked = false;
     void this.auth.init().then(() => {
+      checked = true;
       if (this.destroyed || this.auth.status() === 'authenticated') return;
       this.start();
     });
     effect(() => {
-      if (this.auth.status() === 'authenticated') untracked(() => this.close());
+      const status = this.auth.status();
+      untracked(() => {
+        if (status === 'authenticated') this.close();
+        // A sessão que se abriu por outro caminho acabou (a renovação recusou) e a tela segue no login: o QR volta.
+        else if (status === 'anonymous' && checked && this.phase() === 'idle') this.start();
+      });
     });
   }
 
@@ -189,6 +198,7 @@ export class QrLoginPanel {
     const qr = this.qr();
     if (this.phase() !== 'confirm' || !qr) return;
     const mine = ++this.generation;
+    this.confirmFailed.set(false);
     this.phase.set('approved');
     try {
       const result = await this.api.qrConfirm(qr.secret);
@@ -212,6 +222,7 @@ export class QrLoginPanel {
         void this.auth.renew();
         return;
       }
+      this.confirmFailed.set(true);
       this.phase.set('confirm');
     }
   }
@@ -352,6 +363,7 @@ export class QrLoginPanel {
         this.generation++;
         this.clearTimers();
         this.approver.set(result.account);
+        this.confirmFailed.set(false);
         this.phase.set('confirm');
         return;
       }

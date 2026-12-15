@@ -43,7 +43,9 @@ describe('QrLoginPanel', () => {
     stubMedia();
     api.qrStart.mockReset();
     api.qrPoll.mockReset().mockResolvedValue({ status: 'pending' });
-    api.qrConfirm.mockReset().mockResolvedValue({ status: 'approved', accessToken: 'jwt', expiresIn: 600 });
+    api.qrConfirm
+      .mockReset()
+      .mockResolvedValue({ status: 'approved', accessToken: 'jwt', expiresIn: 600 });
     auth.renew.mockReset().mockResolvedValue('renewed');
     auth.init.mockReset().mockResolvedValue(undefined);
     auth.signInWithTokens.mockReset().mockResolvedValue(undefined);
@@ -203,6 +205,41 @@ describe('QrLoginPanel', () => {
     expect(api.qrPoll.mock.calls.length).toBe(polls);
   });
 
+  it('comes back with a fresh QR when a session that opened elsewhere ends again', async () => {
+    api.qrStart
+      .mockResolvedValueOnce(started('CODE1234CODE1234', 'primeiro'))
+      .mockResolvedValueOnce(started('OTHER567OTHER567', 'segundo'));
+    status.set('pending');
+    const { fixture, el } = await render();
+    expect(api.qrStart).toHaveBeenCalledTimes(1);
+
+    status.set('authenticated');
+    await settle(fixture);
+    expect(text(el)).toBe('');
+
+    // A later refresh is refused: the page stays on sign-in, so the QR comes back by itself.
+    status.set('anonymous');
+    await settle(fixture);
+    expect(api.qrStart).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('app-qr-code svg path')).not.toBeNull();
+    await settle(fixture, 1_000);
+    expect(api.qrPoll).toHaveBeenLastCalledWith('segundo');
+  });
+
+  it('asks for one QR only when the first session check ends signed out', async () => {
+    api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo'));
+    status.set('pending');
+    let checked: () => void = () => undefined;
+    auth.init.mockReturnValue(new Promise<void>((resolve) => (checked = resolve)));
+    const { fixture } = await render();
+    expect(api.qrStart).not.toHaveBeenCalled();
+
+    status.set('anonymous');
+    checked();
+    await settle(fixture);
+    expect(api.qrStart).toHaveBeenCalledTimes(1);
+  });
+
   it('polls with the secret and, on approval, shows the account and opens nothing until the computer confirms', async () => {
     api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo-de-consulta'));
     const idle = vi.getTimerCount();
@@ -231,7 +268,10 @@ describe('QrLoginPanel', () => {
     await settle(fixture);
 
     expect(api.qrConfirm).toHaveBeenCalledExactlyOnceWith('segredo-de-consulta');
-    expect(auth.signInWithTokens).toHaveBeenCalledExactlyOnceWith({ accessToken: 'jwt', expiresIn: 600 });
+    expect(auth.signInWithTokens).toHaveBeenCalledExactlyOnceWith({
+      accessToken: 'jwt',
+      expiresIn: 600,
+    });
     expect(signedIn).toHaveBeenCalledTimes(1);
     expect(text(el)).toContain('Pronto, entrando');
     expect(vi.getTimerCount()).toBe(idle);
@@ -272,6 +312,28 @@ describe('QrLoginPanel', () => {
     expect(text(el)).toBe('');
     await settle(fixture, 30_000);
     expect(api.qrStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the confirmation fails, keeps the account on screen and clears the notice on the next try', async () => {
+    api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo'));
+    api.qrPoll.mockResolvedValueOnce(approved);
+    api.qrConfirm.mockRejectedValueOnce(new ApiProblem(0, 'network', 'x'));
+    const { fixture, el, signedIn } = await render();
+    await settle(fixture, 1_000);
+
+    buttonNamed(el, 'Confirmar Entrada')!.click();
+    await settle(fixture);
+
+    expect(signedIn).not.toHaveBeenCalled();
+    expect(el.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      'Não foi possível confirmar. Tente de novo.',
+    );
+    expect(text(el)).toContain('Ana Souza');
+
+    buttonNamed(el, 'Confirmar Entrada')!.click();
+    await settle(fixture);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(signedIn).toHaveBeenCalledTimes(1);
   });
 
   it('a confirmation that comes too late gets a fresh QR instead of a dead end', async () => {
