@@ -3,13 +3,14 @@
 import asyncio
 import json
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
+from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.server import ServerConnection
 
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
@@ -884,8 +885,35 @@ async def volume_session(
         ),
     )
 
+    received: list[dict[str, Any]] = []
+    announces = "pc.volume.v1" in features
+
+    async def read_until(connection: ServerConnection, done: Callable[[], bool]) -> None:
+        # Espera as mensagens em vez de dormir no relógio de parede, que falha sob carga.
+        async with asyncio.timeout(10):
+            while not done():
+                received.append(json.loads(await connection.recv()))
+
+    def states() -> list[int]:
+        return [m["body"]["level"] for m in received if m["type"] == "pc.volume.state.v1"]
+
+    def results() -> int:
+        return len([m for m in received if m["type"] == "command.result.v1"])
+
     async def script(connection: ServerConnection) -> None:
-        await asyncio.sleep(0.5)  # o `hello` e a consulta de `features` (o hello se repete)
+        # O `hello` com o zoom (listado nos dois casos) e, se a API listou o volume, o nível de
+        # antes do comando: só então o comando sai, para o primeiro aviso ser o de antes.
+        await read_until(
+            connection,
+            lambda: (
+                any(
+                    m["type"] == "agent.hello.v1"
+                    and "pc.pointer.zoom.v1" in m["body"]["capabilities"]
+                    for m in received
+                )
+                and (not announces or bool(states()))
+            ),
+        )
         now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         vol_id = "0192f1e4-0000-7000-8000-0000000000e1"
         zoom_id = "0192f1e4-0000-7000-8000-0000000000e2"
@@ -893,7 +921,8 @@ async def volume_session(
         await connection.send(
             dump(envelope("pc.pointer.zoom.v1", {"steps": 2}, ts=now, id=zoom_id))
         )
-        await asyncio.sleep(0.6)
+        # Os dois resultados e, se a API listou o volume, o nível de depois do comando.
+        await read_until(connection, lambda: results() >= 2 and (not announces or 65 in states()))
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -905,7 +934,73 @@ async def volume_session(
         )
         assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
     assert ("zoom", 2) in pc_input.calls
-    return list(api.received)
+    return [*received, *api.received]
+
+
+def hold_agent_message(
+    monkeypatch: pytest.MonkeyPatch, held: Callable[[dict[str, Any]], bool]
+) -> asyncio.Event:
+    """Segura no agente o envio das mensagens `held` até o evento devolvido abrir.
+
+    Imita a máquina carregada sem relógio de parede: a mensagem só sai quando o teste deixa, depois
+    de qualquer prazo fixo que o servidor falso desse a ela."""
+    gate = asyncio.Event()
+    original = ClientConnection.send
+
+    async def send(self: ClientConnection, message: Any, *args: Any, **kwargs: Any) -> None:
+        if isinstance(message, str) and held(json.loads(message)):
+            await gate.wait()
+        await original(self, message, *args, **kwargs)
+
+    monkeypatch.setattr(ClientConnection, "send", send)
+    return gate
+
+
+def open_when_the_server_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    gate: asyncio.Event,
+    after: Callable[[dict[str, Any]], bool] | None = None,
+) -> None:
+    """Abre `gate` quando o servidor falso lê a mensagem `after` (sem ela: assim que ele pede para
+    ler). Um roteiro que só lê depois de fechar a conexão nunca recebe o que ficou segurado."""
+    original = ServerConnection.recv
+
+    async def recv(self: ServerConnection, *args: Any, **kwargs: Any) -> Any:
+        if after is None:
+            gate.set()
+        raw = await original(self, *args, **kwargs)
+        if after is not None and isinstance(raw, str) and after(json.loads(raw)):
+            gate.set()
+        return raw
+
+    monkeypatch.setattr(ServerConnection, "recv", recv)
+
+
+VOLUME_LISTING = frozenset(
+    {"agent.diagnostics.v1", "pc.key.v2", "pc.pointer.zoom.v1", "pc.volume.v1"}
+)
+
+
+async def test_the_volume_state_that_comes_after_the_result_still_reaches_the_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # O nível de depois do comando só sai quando a API já leu o resultado: o roteiro tem de esperar
+    # pela mensagem, não por um tempo fixo (que sob carga acaba antes de ela chegar).
+    gate = hold_agent_message(
+        monkeypatch, lambda m: m["type"] == "pc.volume.state.v1" and m["body"]["level"] == 65
+    )
+    open_when_the_server_reads(
+        monkeypatch,
+        gate,
+        lambda m: (
+            m["type"] == "command.result.v1"
+            and m["correlationId"] == "0192f1e4-0000-7000-8000-0000000000e1"
+        ),
+    )
+    audio = FakeAudio(level=40)
+    received = await volume_session(monkeypatch, VOLUME_LISTING, audio)
+    states = [m["body"] for m in received if m["type"] == "pc.volume.state.v1"]
+    assert [(s["level"], s["muted"]) for s in states] == [(40, False), (65, False)]
 
 
 async def test_the_volume_state_is_sent_only_after_the_api_lists_pc_volume(
@@ -995,9 +1090,15 @@ async def test_a_held_modifier_is_let_go_when_the_connection_drops_and_old_keys_
     assert batches[-1] == [alt_up], "a soltura foi a última coisa enviada ao teclado"
 
 
-async def test_run_declares_nothing_when_the_control_is_off() -> None:
+async def control_off_session() -> list[dict[str, Any]]:
+    """Roda o agente com o controle do PC desligado; devolve o que a API recebeu antes de fechar."""
+
+    received: list[dict[str, Any]] = []
+
     async def script(connection: ServerConnection) -> None:
-        await asyncio.sleep(0.2)
+        # Espera o `hello` em vez de dormir no relógio de parede, que falha sob carga.
+        async with asyncio.timeout(10):
+            received.append(json.loads(await connection.recv()))
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -1007,8 +1108,24 @@ async def test_run_declares_nothing_when_the_control_is_off() -> None:
             api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True, pc_control=False
         )
         assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
-    assert "pc.control.v1" not in api.received[0]["body"]["capabilities"]
-    assert all(m["type"] != "pc.apps.v1" for m in api.received)
+    return [*received, *api.received]
+
+
+async def test_run_declares_nothing_when_the_control_is_off() -> None:
+    received = await control_off_session()
+    assert "pc.control.v1" not in received[0]["body"]["capabilities"]
+    assert all(m["type"] != "pc.apps.v1" for m in received)
+
+
+async def test_run_declares_nothing_even_when_the_hello_comes_late(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # O `hello` só sai quando a API já espera por ele: o roteiro tem de lê-lo antes de fechar.
+    gate = hold_agent_message(monkeypatch, lambda m: m["type"] == "agent.hello.v1")
+    open_when_the_server_reads(monkeypatch, gate)
+    received = await control_off_session()
+    assert [m["type"] for m in received[:1]] == ["agent.hello.v1"]
+    assert "pc.control.v1" not in received[0]["body"]["capabilities"]
 
 
 async def test_the_api_confirmation_reaches_the_outcomes_waiting_for_it() -> None:
