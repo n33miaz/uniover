@@ -1,0 +1,55 @@
+<div class="head">
+  <img src="/tv/favicon.svg" width="72" height="72" alt="" />
+  <h2 id="tv" tabindex="-1" i18n="@@landing.tv.title">TV</h2>
+  <p class="lead" i18n="@@landing.tv.lead">
+    O celular vira o controle. Aperte uma seta e olhe a TV.
+  </p>
+</div>
+
+<div class="stage">
+  <div class="device" aria-hidden="true">
+    <div class="tv">
+      <div class="glass">
+        @for (app of apps; track app; let i = $index) {
+          <span class="tile" [class]="'tile hue-' + (i % 3)" [class.lit]="i === focus()">{{
+            app
+          }}</span>
+        }
+        <span class="focus" [style.--column]="column()" [style.--row]="row()"></span>
+        <div class="app" [class.open]="open()">
+          <svg viewBox="0 0 48 48"><path [attr.d]="'M17 12v24l19-12z'" /></svg>
+          <strong>{{ apps[focus()] }}</strong>
+        </div>
+      </div>
+    </div>
+    <div class="stand"></div>
+  </div>
+
+  <app-landing-phone class="remote" [rx]="tilt()[0]" [ry]="tilt()[1]">
+    <span class="wave" #wave></span>
+    <div class="ring">
+      @for (arrow of arrows; track arrow.key) {
+        <button
+          type="button"
+          class="arrow"
+          [class]="'arrow ' + arrow.key"
+          [attr.aria-label]="arrow.label"
+          (click)="press(arrow.key)"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="'M6 15l6-6 6 6'" /></svg>
+        </button>
+      }
+      <button type="button" class="ok" (click)="press('ok')" i18n="@@landing.tv.ok">OK</button>
+    </div>
+    <button type="button" class="ui-btn block" (click)="press('back')" i18n="@@landing.tv.back">
+      Voltar
+    </button>
+  </app-landing-phone>
+</div>
+
+<p class="status" role="status">{{ status() }}</p>
+<ul class="more ui-plain">
+  <li i18n="@@landing.tv.more-volume">Volume e canais</li>
+  <li i18n="@@landing.tv.more-apps">Apps da TV</li>
+  <li i18n="@@landing.tv.more-keyboard">Teclado do celular</li>
+</ul>

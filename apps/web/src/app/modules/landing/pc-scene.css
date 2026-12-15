@@ -1,0 +1,248 @@
+.device {
+  transform: rotateY(-9deg);
+}
+
+.monitor {
+  padding: 1.6%;
+  border-radius: 18px;
+  background: var(--land-shell);
+  box-shadow: 0 40px 70px -30px color-mix(in srgb, var(--a-accent) 70%, transparent);
+}
+
+.desk {
+  position: relative;
+  aspect-ratio: 5 / 3;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: 8px;
+  background:
+    radial-gradient(60% 80% at 85% 100%, var(--land-sage), transparent),
+    radial-gradient(70% 90% at 20% 0%, var(--land-sky), transparent), var(--land-glow);
+  color: var(--land-ink);
+  font-size: max(9px, 2cqw);
+}
+
+.desk svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.spot {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  place-content: center;
+  border-radius: 1.4cqw;
+  font-weight: 700;
+}
+
+.spot.hot {
+  background: rgb(255 255 255 / 0.28);
+}
+
+.spot svg {
+  width: 4.5cqw;
+}
+
+.icon svg {
+  width: 8cqw;
+  fill: var(--land-sand);
+}
+
+.play {
+  border-radius: 50%;
+  background: var(--a-accent);
+  color: var(--a-on-accent);
+}
+
+.play.hot {
+  background: var(--land-mint);
+  color: var(--land-night);
+}
+
+.window {
+  position: absolute;
+  inset: 7cqw 6cqw 12cqw 26cqw;
+  padding: 3cqw;
+  border-radius: 1.6cqw;
+  background: var(--land-night);
+  opacity: 0;
+  transform: scale(0.5) translate(-60%, -10%);
+  transition:
+    transform var(--dur-slow) var(--ease-out),
+    opacity var(--dur-base) linear;
+}
+
+.window.open {
+  opacity: 1;
+  transform: none;
+}
+
+.window strong {
+  font-size: 1.4em;
+}
+
+.photos {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 1.4cqw;
+  height: 28cqw;
+  margin-top: 3cqw;
+}
+
+.photos i {
+  border-radius: 1cqw;
+  background:
+    radial-gradient(circle at 72% 28%, var(--land-ink) 8%, transparent 9%),
+    linear-gradient(155deg, transparent 55%, var(--land-sage) 56%),
+    linear-gradient(205deg, var(--land-sky) 52%, var(--land-glow) 53%);
+}
+
+.photos i:first-child {
+  grid-row: span 2;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1.4cqw;
+  height: 30cqw;
+}
+
+.bars i {
+  width: 3cqw;
+  height: 9cqw;
+  border-radius: 1cqw;
+  background: var(--land-mint);
+  transform: scaleY(0.2);
+  transform-origin: bottom;
+}
+
+.playing i {
+  animation: bar 0.5s ease-in-out infinite alternate;
+}
+
+.playing i:nth-child(3n) {
+  animation-duration: 0.36s;
+}
+
+.playing i:nth-child(2n) {
+  animation-duration: 0.42s;
+}
+
+@keyframes bar {
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.taskbar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 5cqw;
+  background: rgb(8 16 10 / 0.6);
+}
+
+.pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 5cqw;
+  color: var(--land-night);
+  transform: translate(calc(var(--x) * 1cqw), calc(var(--y) * 1cqw));
+  transition: transform 90ms linear;
+}
+
+.pointer svg {
+  display: block;
+  fill: var(--land-ink);
+  stroke-width: 1.4;
+}
+
+.ripple {
+  position: absolute;
+  inset: -3cqw auto auto -3cqw;
+  width: 7cqw;
+  height: 7cqw;
+  border: 0.8cqw solid var(--land-ink);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.neck {
+  width: 12%;
+  height: 34px;
+  margin: 0 auto;
+  background: var(--land-shell);
+}
+
+.foot {
+  width: 34%;
+  height: 10px;
+  margin: 0 auto;
+  border-radius: var(--radius-pill);
+  background: var(--land-shell);
+}
+
+.pad {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 300px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid var(--a-accent);
+  border-radius: 22px;
+  background: var(--a-surface);
+  color: var(--a-ink2);
+  cursor: grab;
+  touch-action: none;
+}
+
+.pad svg {
+  width: 84px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+  transition: opacity var(--dur-base) linear;
+}
+
+.pad .away {
+  opacity: 0.2;
+}
+
+.finger {
+  position: absolute;
+  top: -27px;
+  left: -27px;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--a-accent);
+  opacity: 0;
+  transform: translate(var(--fx, 0), var(--fy, 0));
+}
+
+.finger.on {
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .window,
+  .pointer,
+  .pad svg {
+    transition: none;
+  }
+
+  .playing i {
+    animation: none;
+    transform: scaleY(0.7);
+  }
+}

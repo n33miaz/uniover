@@ -37,6 +37,11 @@ export const routes: Routes = [
     loadComponent: () => import('./modules/devices/connect.page').then((m) => m.ConnectPage),
   },
   {
+    // A apresentação do app, para quem ainda não tem conta: fora da casca, sem guarda e sem falar com a API.
+    path: 'conhecer',
+    loadComponent: () => import('./modules/landing/landing.page').then((m) => m.LandingPage),
+  },
+  {
     // O convite chega por link, sem sessão: fica fora da casca e do guarda de login.
     path: 'convite',
     loadComponent: () => import('./core/auth/accept-invite.page').then((m) => m.AcceptInvitePage),

@@ -47,7 +47,7 @@
   else if (p === '/redefinir-senha') v = 'auth-reset';
   else if (p === '/convite') v = 'auth-invite';
   else if (p === '/boas-vindas') v = 'auth-welcome';
-  else if (p === '/conectar') v = 'devices-connect';
+  else if (p === '/conectar' || p === '/conhecer') v = 'devices-connect';
   document.documentElement.setAttribute('data-boot', v);
   // O PC da última visita não mostrava a tela: o desenho sai sem a troca Mouse | Tela (ver `pc-look.ts`).
   try {

@@ -80,7 +80,9 @@ export const appConfig: ApplicationConfig = {
     // No app instalado cujo nome ou ícone mudou desde a última abertura: aviso de uma vez (ver AppIdentityNotice).
     provideAppInitializer(() => inject(AppIdentityNotice).start()),
     // Confirma a sessão pelo cookie de refresh sem segurar a primeira tela (o guarda espera, com limite de tempo).
+    // A apresentação pública não usa a conta nem chama a API; quem sai dela para outra tela confere ali (`init` é um só).
     provideAppInitializer(() => {
+      if (inject(DOCUMENT).location.pathname.startsWith('/conhecer')) return;
       void inject(AuthService).init();
     }),
     // Liga a fila offline da conta em uso (cada conta tem a sua) e a segue a cada troca de conta: sobe o que ficou pendente
