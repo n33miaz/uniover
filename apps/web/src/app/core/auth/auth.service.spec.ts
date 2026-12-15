@@ -6,7 +6,7 @@ import { MODULE_PREFS_KEY } from '../modules/module-prefs';
 import { SessionState } from '../session/session-state';
 import { ApiProblem, networkProblem } from './api-problem';
 import { AuthApi, TokenResponse } from './auth-api';
-import { AuthService } from './auth.service';
+import { AuthService, SESSION_CHANNEL } from './auth.service';
 import { DEVICE_KEYS } from './device-keys';
 import { REFRESH_MARKER } from './refresh-marker';
 import { StepUpService } from './step-up/step-up.service';
@@ -512,6 +512,29 @@ describe('AuthService', () => {
       expect(session().bearer()).toBe('eyJ.secret.token');
       const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
       expect(stored).not.toContain('eyJ');
+    });
+
+    it('a signed-out tab picks up a sign-in done in another tab of the same browser', async () => {
+      api.refresh.mockRejectedValueOnce(problem(401));
+      await service().init();
+      expect(service().status()).toBe('anonymous');
+
+      // Other tab: it signs in and tells the tabs that share its cookie, never the token itself.
+      const heard: unknown[] = [];
+      const other = new BroadcastChannel(SESSION_CHANNEL);
+      other.onmessage = (event) => heard.push(event.data);
+      try {
+        await service().signInWithTokens(tokens('eyJ.esta-aba.token'));
+        await vi.waitFor(() => expect(heard).toEqual(['signed-in']));
+        session().clear('anonymous');
+
+        api.refresh.mockResolvedValue(tokens('da-outra-aba'));
+        other.postMessage('signed-in');
+        await vi.waitFor(() => expect(service().status()).toBe('authenticated'));
+        expect(session().bearer()).toBe('da-outra-aba');
+      } finally {
+        other.close();
+      }
     });
 
     it('signInWithTokens opens the session of an entry done elsewhere (the QR confirmed on the phone), in memory only', async () => {
