@@ -89,8 +89,6 @@ export const TV_TEXT_MAX = 200;
  * O último estado visto da TV. Cada conta guarda o seu (`tvStateCacheKey`): a chave sem conta, de antes, não dizia de quem
  * era o estado, e a TV padrão é a mesma para todas as contas, então a conta seguinte a receberia. Hoje ela só se descarta.
  */
-/** Quanto tempo o "+1 / -1" do volume sem leitura fica na pílula depois do último toque. */
-const VOLUME_NUDGE_MS = 2500;
 /** Teclas descartadas por chegarem velhas ao PC: tantas, dentro desta janela, viram um aviso. */
 const EXPIRED_KEYS_TO_WARN = 3;
 const EXPIRED_KEYS_WINDOW_MS = 5000;
@@ -232,7 +230,6 @@ export class TvStore {
   private readonly _streamStatus = signal<TvStreamStatus>('connecting');
   private readonly _notice = signal<TvNotice | null>(null);
   private readonly _inFlightKeys = signal(0);
-  private readonly _volumeNudge = signal(0);
   private readonly _sent = signal(0);
   private readonly _cleaning = signal(false);
   private readonly _lastCleanup = signal<TvLastCleanup | null>(null);
@@ -290,7 +287,6 @@ export class TvStore {
    * cabeçalho dá uma piscada curta a cada mudança. Conta o pedido saindo, não a resposta: a falha tem o aviso dela.
    */
   readonly sentCount = this._sent.asReadonly();
-  readonly volumeNudge = computed(() => (this.currentAccount() ? this._volumeNudge() : 0));
   /** Há uma limpeza da TV em andamento (leva alguns segundos): um pedido por vez, e o resto do controle segue. */
   readonly cleaning = computed(() => this.currentAccount() && this._cleaning());
   readonly lastCleanup = computed(() => (this.currentAccount() ? this._lastCleanup() : null));
@@ -582,7 +578,6 @@ export class TvStore {
     this.doc.removeEventListener('pointerdown', this.onTouch, { capture: true });
     this.doc.removeEventListener('keydown', this.onTouch, { capture: true });
     clearTimeout(this.noticeTimer);
-    clearTimeout(this.nudgeTimer);
     clearTimeout(this.watchdogTimer);
     // Ao sair, o erro de uma leitura sem resposta não fica para a próxima vez que a tela abrir.
     this.stateWatch.done();
@@ -790,7 +785,6 @@ export class TvStore {
     try {
       await this.api.sendKey(key);
       if (this.live(epoch) && this._notice()?.kind === 'error') this.clearNotice();
-      if (this.live(epoch)) this.nudgeVolume(key);
       return true;
     } catch (error) {
       if (this.live(epoch)) {
@@ -1386,9 +1380,6 @@ export class TvStore {
     this._lastPowerSchedule.set(null);
     this._powerScheduleLoaded.set(false);
     this._inFlightKeys.set(0);
-    this._volumeNudge.set(0);
-    clearTimeout(this.nudgeTimer);
-    this.nudgeTimer = undefined;
     this.reorderBase = null;
     this.reorderWanted = null;
     this.reorderRun = null;
@@ -1426,15 +1417,6 @@ export class TvStore {
     return true;
   }
 
-  private nudgeTimer: ReturnType<typeof setTimeout> | undefined;
-
-  /** Conta o passo de volume confirmado e o apaga depois de `VOLUME_NUDGE_MS` sem novos toques. */
-  private nudgeVolume(key: TvKey): void {
-    if (key !== 'VOLUME_UP' && key !== 'VOLUME_DOWN') return;
-    this._volumeNudge.update((steps) => steps + (key === 'VOLUME_UP' ? 1 : -1));
-    clearTimeout(this.nudgeTimer);
-    this.nudgeTimer = setTimeout(() => this._volumeNudge.set(0), VOLUME_NUDGE_MS);
-  }
 
   private ticket(): number {
     return ++this.stateClock;
