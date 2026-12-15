@@ -1,6 +1,6 @@
 name: Windows installer
 
-# Builds UniOver-Instalador.exe (apps/windows-installer, ADR 0038) with the C# compiler that ships with Windows, runs its
+# Builds UniOver-Instalador.exe (apps/windows-installer, ADR 0039) with the C# compiler that ships with Windows, runs its
 # unit and smoke tests and reports the file size. Nothing is installed on the runner.
 #
 # - pull_request: build and tests only; the program and the drawn screens stay as artifacts of the run.
