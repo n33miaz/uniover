@@ -190,8 +190,9 @@ class _Lane:
 
 class DesktopWorker:
     """O que toca o desktop roda em threads sem janelas, presas ao desktop de entrada. Com
-    `capture_tracker`, a captura tem a thread dela: a entrada (e o `state`) não espera um quadro
-    inteiro (dezenas de ms numa tela cheia) para chegar à tela de bloqueio."""
+    `capture_tracker`, a captura tem a thread dela: a entrada (e o `state`) não espera a cópia da
+    tela (dezenas de ms numa tela cheia), que roda sem o GIL. A conversão para RGB ainda o segura
+    por alguns ms."""
 
     def __init__(
         self,
@@ -241,17 +242,20 @@ def send_events(events: Sequence[InputEvent]) -> int:
 
 
 def grab_rgb(request: CaptureRequest) -> tuple[int, int, bytes]:
-    from PIL import ImageGrab  # noqa: PLC0415
+    """O recorte pelo `copy_screen`, e não pelo `ImageGrab`: o Pillow segura o GIL durante a cópia
+    inteira da tela, e a thread da entrada esperaria por ela."""
+    from PIL import Image  # noqa: PLC0415
 
-    bbox = (request.left, request.top, request.right, request.bottom)
-    with ImageGrab.grab(bbox=bbox, all_screens=True) as image:
-        rgb = image.convert("RGB")
-        return rgb.width, rgb.height, rgb.tobytes()
+    width, height = request.right - request.left, request.bottom - request.top
+    pixels = copy_screen(request.left, request.top, width, height)
+    with Image.frombuffer("RGB", (width, height), pixels, "raw", "BGRX", 0, 1) as image:
+        return width, height, image.tobytes()
 
 
 if sys.platform == "win32":
     _user32 = ctypes.WinDLL("user32", use_last_error=True)
     _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
     _advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     _wtsapi32 = ctypes.WinDLL("wtsapi32", use_last_error=True)
 
@@ -309,6 +313,18 @@ if sys.platform == "win32":
         _rest = ctypes.c_uint64 * 6, ctypes.c_size_t * 4
         _fields_ = (("BasicLimitInformation", _BasicLimit), ("Io", _rest[0]), ("Memory", _rest[1]))
 
+    class _BitmapHeader(ctypes.Structure):
+        _fields_ = (
+            ("biSize", DWORD),
+            ("biWidth", wintypes.LONG),
+            ("biHeight", wintypes.LONG),
+            ("biPlanes", wintypes.WORD),
+            ("biBitCount", wintypes.WORD),
+            *((field, DWORD) for field in ("biCompression", "biSizeImage")),
+            *((field, wintypes.LONG) for field in ("biXPelsPerMeter", "biYPelsPerMeter")),
+            *((field, DWORD) for field in ("biClrUsed", "biClrImportant")),
+        )
+
     class _Luid(ctypes.Structure):
         _fields_ = (("LowPart", DWORD), ("HighPart", wintypes.LONG))
 
@@ -317,6 +333,7 @@ if sys.platform == "win32":
 
     _RW = (HANDLE, ctypes.c_void_p, DWORD, ctypes.POINTER(DWORD), ctypes.c_void_p)
     _V, _W = ctypes.c_void_p, wintypes.LPCWSTR
+    _INT = ctypes.c_int
     _sigs: list[tuple[Any, tuple[Any, ...], Any]] = [
         (_kernel32.WTSGetActiveConsoleSessionId, (), DWORD),
         (_kernel32.ProcessIdToSessionId, (DWORD, ctypes.POINTER(DWORD)), BOOL),
@@ -387,6 +404,19 @@ if sys.platform == "win32":
             (HANDLE, ctypes.c_int, _V, DWORD, ctypes.POINTER(DWORD)),
             BOOL,
         ),
+        (_gdi32.CreateDCW, (_W, _W, _W, _V), HANDLE),
+        (_gdi32.CreateCompatibleDC, (HANDLE,), HANDLE),
+        (_gdi32.CreateCompatibleBitmap, (HANDLE, _INT, _INT), HANDLE),
+        (_gdi32.SelectObject, (HANDLE, HANDLE), HANDLE),
+        (_gdi32.PatBlt, (HANDLE, _INT, _INT, _INT, _INT, DWORD), BOOL),
+        (_gdi32.BitBlt, (HANDLE, *[_INT] * 4, HANDLE, _INT, _INT, DWORD), BOOL),
+        (
+            _gdi32.GetDIBits,
+            (HANDLE, HANDLE, DWORD, DWORD, _V, ctypes.POINTER(_BitmapHeader), DWORD),
+            _INT,
+        ),
+        (_gdi32.DeleteObject, (HANDLE,), BOOL),
+        (_gdi32.DeleteDC, (HANDLE,), BOOL),
     ]
     for _fn, _args, _res in _sigs:
         _fn.argtypes, _fn.restype = _args, _res
@@ -418,11 +448,49 @@ if sys.platform == "win32":
     _FILE_ATTRIBUTE_NORMAL: Final = 0x80
     _SE_KERNEL_OBJECT: Final = 6
     _OWNER_INFO: Final = 0x1
+    _SRCCOPY: Final = 0x00CC0020
+    _BLACKNESS: Final = 0x00000042
 
     def _check(ok: object, what: str) -> None:
         if not ok:
             error = ctypes.get_last_error()
             raise OSError(error, f"{what}: {ctypes.FormatError(error)}")
+
+    def _open_screen() -> int | None:
+        """O contexto da tela do desktop da thread."""
+        return _gdi32.CreateDCW("DISPLAY", None, None, None)  # type: ignore[no-any-return]
+
+    def copy_screen(left: int, top: int, width: int, height: int) -> bytearray:
+        """O recorte em BGRX, de cima para baixo; fora da tela fica preto."""
+        pixels = bytearray(width * height * 4)
+        view = (ctypes.c_char * len(pixels)).from_buffer(pixels)
+        header = _BitmapHeader(
+            biSize=ctypes.sizeof(_BitmapHeader),
+            biWidth=width,
+            biHeight=-height,
+            biPlanes=1,
+            biBitCount=32,
+        )
+        with contextlib.ExitStack() as cleanup:
+            screen = _open_screen()
+            _check(screen, "CreateDC")
+            cleanup.callback(_gdi32.DeleteDC, screen)
+            bitmap = _gdi32.CreateCompatibleBitmap(screen, width, height)
+            _check(bitmap, "CreateCompatibleBitmap")
+            cleanup.callback(_gdi32.DeleteObject, bitmap)
+            # Criado por último: sai primeiro e solta o bitmap, que preso a ele não seria apagado.
+            memory = _gdi32.CreateCompatibleDC(screen)
+            _check(memory, "CreateCompatibleDC")
+            cleanup.callback(_gdi32.DeleteDC, memory)
+            previous = _gdi32.SelectObject(memory, bitmap)
+            _check(previous, "SelectObject")
+            _check(_gdi32.PatBlt(memory, 0, 0, width, height, _BLACKNESS), "PatBlt")
+            copied = _gdi32.BitBlt(memory, 0, 0, width, height, screen, left, top, _SRCCOPY)
+            _check(copied, "BitBlt")
+            _gdi32.SelectObject(memory, previous)
+            lines = _gdi32.GetDIBits(memory, bitmap, 0, height, view, ctypes.byref(header), 0)
+            _check(lines == height, "GetDIBits")
+        return pixels
 
     def _sid_text(sid: int | None) -> str:
         text = wintypes.LPWSTR()
