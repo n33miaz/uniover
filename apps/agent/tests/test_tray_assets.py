@@ -233,19 +233,38 @@ def test_the_cutout_and_the_arrows_are_big_enough_to_read_in_the_tray(size: int)
     assert thick_col >= 1.4, (size, thick_col)
 
 
-@pytest.mark.parametrize("size", [16, 20, 24])
+@pytest.mark.parametrize("size", sorted(SIZES))
 @pytest.mark.parametrize("name", SPIN)
 def test_no_arrow_pixel_is_cut_by_the_icon_edge(name: str, size: int) -> None:
     """Ponta de seta que passa da borda sai cortada e deixa pixels opacos na última linha ou coluna.
 
     O recorte corre até a borda: só as setas sujam esse trecho, e a ponta que termina antes, como o
-    desenho pede, só cobre parte do último pixel.
+    desenho pede, só cobre parte do último pixel. Não precisa de Node: lê só os .ico versionados,
+    então também reprova ícone desatualizado ou cortado onde o gerador não roda.
     """
     image = frames(assets_dir() / f"{name}.ico")[size]
     # Só o trecho em que o recorte chega à borda (os cantos do selo fora dele continuam opacos).
     last, inside = size - 1, range(size // 2, int(size * 0.84))
     edge = [alpha(image, last, i) for i in inside] + [alpha(image, i, last) for i in inside]
     assert max(edge) <= 215, (name, size, max(edge))
+
+
+@pytest.mark.parametrize("size", sorted(SIZES))
+@pytest.mark.parametrize("name", SPIN)
+def test_every_spin_frame_has_the_open_cutout_and_both_arrows(name: str, size: int) -> None:
+    """O recorte abre até o canto e as duas setas estão lá: ícone velho ou sem setas reprova."""
+    image = frames(assets_dir() / f"{name}.ico")[size]
+    resting = frames(assets_dir() / "connected.ico")[size]
+    assert alpha(image, size - 1, size - 1) < 64
+    opaque = sum(
+        1
+        for x in range(size // 2, size)
+        for y in range(size // 2, size)
+        if alpha(image, x, y) > 128 and alpha(resting, x, y) > 128
+    )
+    # Com as setas fora do lugar o trecho do recorte ficaria vazio ou o selo, intacto.
+    assert opaque >= size * size * 0.01, (name, size, opaque)
+    assert opaque <= size * size * 0.25, (name, size, opaque)
 
 
 def test_every_icon_the_tray_can_ask_for_exists() -> None:
@@ -345,7 +364,48 @@ def test_the_icon_generator_rejects_an_invalid_badge_radius(value: str, tmp_path
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
+@pytest.mark.parametrize("value", ["6", "10", "16", "39", "40", "50", "68"])
+def test_the_icon_generator_rejects_a_radius_that_cuts_the_arrows(
+    value: str, tmp_path: Path
+) -> None:
+    """Raio de 6 a 68 que joga a ponta de alguma seta para fora do desenho também é recusado."""
+    done = run_generator(tmp_path, value)
+
+    assert done.returncode != 0
+    assert "puts the arrows outside the icon" in done.stderr, done.stderr
+    copied = tmp_path / "apps" / "agent" / "assets" / "tray"
+    assert [p.read_bytes() for p in sorted(copied.glob("*.ico"))] == [
+        p.read_bytes() for p in sorted(assets_dir().glob("*.ico"))
+    ]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
+@pytest.mark.parametrize("value", ["17", "25", "38"])
+def test_the_icon_generator_accepts_a_radius_whose_arrows_fit(value: str, tmp_path: Path) -> None:
+    done = run_generator(tmp_path, value)
+
+    assert "UNIOVER_BADGE" not in done.stderr, done.stderr
+
+
+def sharp_is_resolvable() -> bool:
+    """O `sharp` do app web só existe onde alguém rodou `npm ci`; os jobs do agente não rodam."""
+    node = shutil.which("node")
+    if node is None:
+        return False
+    web = os.environ.get(
+        "UNIOVER_SHARP_FROM", str(assets_dir().parents[2] / "web" / "package.json")
+    )
+    script = "require('node:module').createRequire(process.argv[1]).resolve('sharp')"
+    done = subprocess.run(  # noqa: S603
+        [node, "-e", script, web], capture_output=True, timeout=60, check=False
+    )
+    return done.returncode == 0
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
 def test_the_icon_generator_reproduces_the_committed_icons(tmp_path: Path) -> None:
+    if not sharp_is_resolvable():
+        pytest.skip("o pacote sharp não está instalado (npm ci em apps/web ou UNIOVER_SHARP_FROM)")
     done = run_generator(tmp_path, None)
 
     assert done.returncode == 0, done.stderr

@@ -16,9 +16,9 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// O raio do recorte (`UNIOVER_BADGE`) é validado antes de qualquer outra coisa: o centro fica em `64 + OVERSHOOT - raio`,
-// então com raio até 5 o recorte cai fora do desenho e com 69 ou mais apaga quase todo o selo. Fora de `BADGE_MIN` a
-// `BADGE_MAX` (ou vazio, não numérico), o script para sem escrever nenhum .ico.
+// O raio do recorte (`UNIOVER_BADGE`) é validado antes de qualquer outra coisa: o centro fica em `64 + OVERSHOOT - raio`.
+// Fora de `BADGE_MIN` a `BADGE_MAX` (ou vazio, não numérico), o script para sem escrever nenhum .ico; dentro dessa faixa,
+// `assertArrowsFit` ainda recusa o raio cujas setas passam de qualquer borda do desenho (na prática, de 17 a 38).
 const BADGE_RADIUS = 25;
 const BADGE_MIN = 6;
 const BADGE_MAX = 68;
@@ -31,9 +31,6 @@ function badgeRadius(raw) {
   return radius;
 }
 const BADGE = badgeRadius(process.env.UNIOVER_BADGE);
-
-const require = createRequire(process.env.UNIOVER_SHARP_FROM ?? new URL('../../web/package.json', import.meta.url));
-const sharp = require('sharp');
 
 const assets = fileURLToPath(new URL('../assets/tray/', import.meta.url));
 const SIZES = [16, 20, 24, 32, 40, 48, 64, 256];
@@ -86,6 +83,35 @@ function geometry(size, radius = BADGE) {
     },
   };
 }
+
+// Quanto cada seta alcança a partir do centro do recorte, contorno incluído: o arco (raio mais meio traço), a base da ponta
+// (raio mais a meia base) e a ponta (hipotenusa). As setas giram, então em algum quadro esse alcance aponta para cada borda.
+function reachOf({ arrows }) {
+  const outline = (arrows.stroke * 0.25) / 2;
+  return Math.max(
+    arrows.radius + arrows.stroke / 2,
+    arrows.radius + arrows.headHalf + outline,
+    Math.hypot(arrows.radius, arrows.headLength) + outline,
+  );
+}
+// O contorno da ponta passa até 0,1 unidade (0,02 px a 16 px) do `EDGE_MARGIN`; além disso o desenho é cortado.
+const EDGE_TOLERANCE = 0.1;
+// Recusa o raio cujas setas saem do desenho de 64 por qualquer borda, em qualquer tamanho, antes de carregar o `sharp`.
+function assertArrowsFit(radius) {
+  for (const size of [...ARROW_STROKE.keys(), 0]) {
+    const geo = geometry(size, radius);
+    const reach = reachOf(geo);
+    const { x } = geo.cutout;
+    if (x + reach > 64 + EDGE_TOLERANCE || x - reach < -EDGE_TOLERANCE) {
+      throw new Error(`UNIOVER_BADGE ${radius} puts the arrows outside the icon at ${size || 'master'} px (reach ${reach.toFixed(2)} from ${x})`);
+    }
+  }
+}
+assertArrowsFit(BADGE);
+
+const require = createRequire(process.env.UNIOVER_SHARP_FROM ?? new URL('../../web/package.json', import.meta.url));
+const sharp = require('sharp');
+
 const SPIN_FRAMES = 18;
 // Quanto do recorte já está aberto em cada quadro de abertura (do mais fechado ao mais aberto).
 const FADE_STEPS = [0.3, 0.62, 0.86];
