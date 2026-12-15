@@ -56,7 +56,7 @@ RUN dotnet publish apps/api/src/UniOver.Host -c Release -o /out \
     && rm -rf /out/wwwroot
 
 # --- Etapa 3: runtime mínimo, sem shell, usuário não root ---
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled@sha256:2721816bf06e13da5a162a9e3ee759ae475697f75730e25cca647976034896e0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled@sha256:b0d2fb5222beaf8dd6501192a8cafbef42a04fcfcc72602ecd4c4e756aacc2fb AS final
 # O Host lê wwwroot e appsettings.json do diretório atual.
 WORKDIR /app
 COPY --from=api /out ./
