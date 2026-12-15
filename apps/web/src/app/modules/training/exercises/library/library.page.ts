@@ -262,6 +262,8 @@ export class ExerciseLibraryPage {
    * escrita não corre contra o toque que leva à ficha. Quem voltar a esta entrada pelo histórico a traz com os filtros.
    */
   private mirror(): void {
+    // Uma escrita imediata cancela a que ainda esperava a digitação; sem isso o relógio ficaria sem dono e sobreviveria à tela.
+    clearTimeout(this.searchTimer);
     this.searchTimer = undefined;
     const query = new URLSearchParams();
     for (const [name, value] of Object.entries(toQueryParams(this.params()))) {
