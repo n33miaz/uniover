@@ -63,6 +63,27 @@ test.describe('tela de entrada: estrutura', () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test('"Esqueci Minha Senha" é um botão de largura toda abaixo de "Entrar", e não há "Conectar um PC"', async ({
+    page,
+  }) => {
+    await openLogin(page);
+    const forgot = page.getByRole('link', { name: 'Esqueci Minha Senha' });
+    const enter = await submit(page).boundingBox();
+    const box = await forgot.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(48);
+    expect(box!.y).toBeGreaterThan(enter!.y + enter!.height - 1);
+    expect(Math.abs(box!.width - enter!.width)).toBeLessThan(2);
+    await expect(page.getByText('Conectar um PC')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Fechar' })).toHaveCount(0);
+
+    // Teclado: com o foco no botão, o contorno aparece (o Safari não percorre links com Tab por padrão).
+    await page.keyboard.press('Shift');
+    await forgot.focus();
+    await expect(forgot).toBeFocused();
+    const outline = await forgot.evaluate((node) => getComputedStyle(node).outlineStyle);
+    expect(outline).not.toBe('none');
+  });
+
   test('o campo de entrada de cada controle tem pelo menos 44 px de toque', async ({ page }) => {
     await openLogin(page);
     for (const control of [

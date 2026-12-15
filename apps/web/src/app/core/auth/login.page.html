@@ -88,11 +88,12 @@
       </button>
     </form>
 
-    <!-- Atalhos discretos: a senha esquecida e, para quem está no PC sem conta, o conector (baixado sem entrar). -->
-    <p class="alt">
-      <a routerLink="/recuperar-senha" i18n="@@auth.login.forgot-password">Esqueci Minha Senha</a>
-      <a routerLink="/conectar" i18n="@@auth.login.connect-pc">Conectar um PC</a>
-    </p>
+    <a
+      class="forgot ui-btn secondary block"
+      routerLink="/recuperar-senha"
+      i18n="@@auth.login.forgot-password"
+      >Esqueci Minha Senha</a
+    >
   </div>
 
   <!-- No computador, a outra forma de entrar: o QR que o celular confirma (o bloco some sozinho em celular). -->

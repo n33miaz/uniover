@@ -10,6 +10,9 @@ for (const width of [280, 320]) {
     await page.goto('/recuperar-senha');
     await expect(page.getByRole('heading', { name: 'Recuperar Senha' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Enviar Link' })).toBeVisible();
+    const back = page.getByRole('link', { name: 'Voltar para Entrar' });
+    await expect(back).toBeVisible();
+    expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     await expectNoHorizontalScroll(page);
   });
 
@@ -23,3 +26,18 @@ for (const width of [280, 320]) {
     await expectNoHorizontalScroll(page);
   });
 }
+
+test('sem e-mail de recuperação, a mensagem e o botão de voltar continuam legíveis', async ({
+  page,
+  context,
+}) => {
+  await mockIdentityApi(context);
+  await context.route('**/api/v1/identity/auth/password/recovery/availability', (route) =>
+    route.fulfill({ json: { enabled: false } }),
+  );
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/recuperar-senha');
+  await expect(page.getByText('ainda não está disponível')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Voltar para Entrar' })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+});

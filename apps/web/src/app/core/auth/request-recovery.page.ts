@@ -29,7 +29,7 @@ import { isPlausibleEmail } from './auth-validation';
             i18n="@@auth.recovery.send">Enviar Link</button>
         </form>
       }
-      <p class="back"><a routerLink="/entrar" i18n="@@auth.recovery.back">Voltar para Entrar</a></p>
+      <a class="back ui-btn secondary block" routerLink="/entrar" i18n="@@auth.recovery.back">Voltar para Entrar</a>
     </app-auth-layout>
   `,
   styles: `
@@ -43,7 +43,7 @@ import { isPlausibleEmail } from './auth-validation';
     }
     form { display: flex; flex-direction: column; gap: var(--space-4); }
     p { line-height: 1.5; }
-    .back { text-align: center; margin-top: var(--space-4); }
+    .back { min-height: 48px; margin-top: var(--space-4); }
     button { min-height: 48px; }
   `,
 })
