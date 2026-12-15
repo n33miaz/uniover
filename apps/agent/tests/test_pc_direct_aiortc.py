@@ -523,3 +523,15 @@ async def test_the_description_of_a_peer_without_states_never_fails() -> None:
     assert peer.close_info() == (
         "evento: estado closed; connectionState n/d; iceConnectionState n/d; sctp n/d"
     )
+
+
+def test_classic_dtls_groups_patch_is_applied_once() -> None:
+    class Certificate:
+        def _create_ssl_context(self) -> Any:
+            return SimpleNamespace(_context=None)
+
+    fake = SimpleNamespace(RTCCertificate=Certificate)
+    pc_direct_aiortc._use_classic_dtls_groups(fake)
+    first = Certificate._create_ssl_context
+    pc_direct_aiortc._use_classic_dtls_groups(fake)
+    assert Certificate._create_ssl_context is first
