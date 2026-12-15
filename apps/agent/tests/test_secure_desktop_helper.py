@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 import types
 from collections.abc import Sequence
 from typing import Any
@@ -12,6 +13,7 @@ import pytest
 from uniover_agent import adapters
 from uniover_agent.composition import secure_desktop
 from uniover_agent.composition.system import EXIT_FAILURE
+from uniover_agent.core.pc.secure_desktop import AuditCounters, RateLimiter
 
 
 class _HaltError(Exception):
@@ -117,6 +119,40 @@ def test_helper_exits_when_a_privilege_stays(fake_win: _FakeWin) -> None:
     fake_win.keep_failing = True
     assert secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001") == EXIT_FAILURE
     assert fake_win.calls == [("drop", ())]
+
+
+def test_admitted_session_checks_the_worker_allow_list(
+    fake_win: _FakeWin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The request check and the desktop thread check must read one list, never two.
+    served: list[Any] = []
+    done = threading.Event()
+
+    def serve(_channel: object, broker: Any, *_rest: object) -> None:
+        served.append(broker)
+        done.set()
+
+    monkeypatch.setattr(secure_desktop, "admit_peer", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(secure_desktop, "_serve", serve)
+    monkeypatch.setattr(
+        fake_win, "client_facts", lambda _handle: types.SimpleNamespace(pid=7), raising=False
+    )
+    allowed = frozenset({"screen-saver"})
+    worker = types.SimpleNamespace(secure_desktops=allowed)
+    shared = threading.Lock()
+    limiter = RateLimiter(1.0, 1.0, lambda: 0.0)
+    secure_desktop._admit(
+        fake_win,
+        100,
+        1,
+        "S-1-5-21-1-2-3-1001",
+        AuditCounters(),
+        shared,
+        threading.BoundedSemaphore(1),
+        (b"s" * 32, worker, limiter, limiter, limiter),
+    )
+    assert done.wait(5)
+    assert served[0].secure_desktops is allowed
 
 
 def test_helper_refuses_another_session(fake_win: _FakeWin) -> None:

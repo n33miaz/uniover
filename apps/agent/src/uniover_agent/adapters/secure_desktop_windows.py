@@ -33,6 +33,7 @@ from typing import Any, Final
 from uniover_agent.core.pc.secure_desktop import (
     NO_SESSION,
     SECRET_BYTES,
+    SECURE_DESKTOPS,
     CaptureRequest,
     DesktopTracker,
     InputEvent,
@@ -158,8 +159,9 @@ def to_raw(event: InputEvent) -> Any:
 class _Lane:
     """Uma thread sem janelas, presa ao desktop de entrada, que roda um trabalho de cada vez."""
 
-    def __init__(self, tracker: DesktopTracker, name: str) -> None:
+    def __init__(self, tracker: DesktopTracker, name: str, allowed: frozenset[str]) -> None:
         self.tracker = tracker
+        self.allowed = allowed
         self._jobs: Queue[tuple[Callable[[], Any], Future[Any]] | None] = Queue()
         threading.Thread(target=self._run, name=name, daemon=True).start()
 
@@ -182,7 +184,7 @@ class _Lane:
         name = self.tracker.follow()
         if name is None:
             raise OSError("desktop de entrada inacessível")
-        require_secure(name)
+        require_secure(name, self.allowed)
 
     def close(self) -> None:
         self._jobs.put(None)
@@ -192,7 +194,7 @@ class DesktopWorker:
     """O que toca o desktop roda em threads sem janelas, presas ao desktop de entrada. Com
     `capture_tracker`, a captura tem a thread dela: a entrada (e o `state`) não espera a cópia da
     tela (dezenas de ms numa tela cheia), que roda sem o GIL. A conversão para RGB ainda o segura
-    por alguns ms."""
+    por alguns ms. `secure_desktops` é a mesma lista que o `BrokerSession` confere."""
 
     def __init__(
         self,
@@ -200,12 +202,16 @@ class DesktopWorker:
         send: Callable[[Sequence[InputEvent]], int],
         grab: Callable[[CaptureRequest], tuple[int, int, bytes]],
         capture_tracker: DesktopTracker | None = None,
+        secure_desktops: frozenset[str] = SECURE_DESKTOPS,
     ) -> None:
         self._send = send
         self._grab = grab
-        self._input = _Lane(tracker, "desktop-input")
+        self.secure_desktops = secure_desktops
+        self._input = _Lane(tracker, "desktop-input", secure_desktops)
         self._capture = (
-            self._input if capture_tracker is None else _Lane(capture_tracker, "desktop-capture")
+            self._input
+            if capture_tracker is None
+            else _Lane(capture_tracker, "desktop-capture", secure_desktops)
         )
 
     def current(self) -> str | None:
@@ -450,6 +456,10 @@ if sys.platform == "win32":
     _OWNER_INFO: Final = 0x1
     _SRCCOPY: Final = 0x00CC0020
     _BLACKNESS: Final = 0x00000042
+    _SM_XVIRTUALSCREEN: Final = 76
+    _SM_YVIRTUALSCREEN: Final = 77
+    _SM_CXVIRTUALSCREEN: Final = 78
+    _SM_CYVIRTUALSCREEN: Final = 79
 
     def _check(ok: object, what: str) -> None:
         if not ok:
@@ -460,9 +470,22 @@ if sys.platform == "win32":
         """O contexto da tela do desktop da thread."""
         return _gdi32.CreateDCW("DISPLAY", None, None, None)  # type: ignore[no-any-return]
 
+    def _screen_bounds() -> tuple[int, int, int, int]:
+        """A tela virtual (todos os monitores): esquerda, topo, direita e base."""
+        metric = _user32.GetSystemMetrics
+        left, top = metric(_SM_XVIRTUALSCREEN), metric(_SM_YVIRTUALSCREEN)
+        return left, top, left + metric(_SM_CXVIRTUALSCREEN), top + metric(_SM_CYVIRTUALSCREEN)
+
     def copy_screen(left: int, top: int, width: int, height: int) -> bytearray:
-        """O recorte em BGRX, de cima para baixo; fora da tela fica preto."""
+        """O recorte em BGRX, de cima para baixo; fora da tela fica preto.
+
+        A origem é recortada à tela virtual antes do `BitBlt`: o que ele lê fora da tela não é
+        garantido, e o resto do recorte fica com o preto do `PatBlt`."""
         pixels = bytearray(width * height * 4)
+        screen_left, screen_top, screen_right, screen_bottom = _screen_bounds()
+        source_left, source_top = max(left, screen_left), max(top, screen_top)
+        source_right = min(left + width, screen_right)
+        source_bottom = min(top + height, screen_bottom)
         view = (ctypes.c_char * len(pixels)).from_buffer(pixels)
         header = _BitmapHeader(
             biSize=ctypes.sizeof(_BitmapHeader),
@@ -485,8 +508,19 @@ if sys.platform == "win32":
             previous = _gdi32.SelectObject(memory, bitmap)
             _check(previous, "SelectObject")
             _check(_gdi32.PatBlt(memory, 0, 0, width, height, _BLACKNESS), "PatBlt")
-            copied = _gdi32.BitBlt(memory, 0, 0, width, height, screen, left, top, _SRCCOPY)
-            _check(copied, "BitBlt")
+            if source_left < source_right and source_top < source_bottom:
+                copied = _gdi32.BitBlt(
+                    memory,
+                    source_left - left,
+                    source_top - top,
+                    source_right - source_left,
+                    source_bottom - source_top,
+                    screen,
+                    source_left,
+                    source_top,
+                    _SRCCOPY,
+                )
+                _check(copied, "BitBlt")
             _gdi32.SelectObject(memory, previous)
             lines = _gdi32.GetDIBits(memory, bitmap, 0, height, view, ctypes.byref(header), 0)
             _check(lines == height, "GetDIBits")

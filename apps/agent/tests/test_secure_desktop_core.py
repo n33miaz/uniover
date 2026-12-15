@@ -37,6 +37,7 @@ from uniover_agent.core.pc.secure_desktop import (
     InputEvent,
     InputRequest,
     Launch,
+    OtherDesktopError,
     PeerFacts,
     ProtocolError,
     RateLimiter,
@@ -563,13 +564,17 @@ class UnnamedDict(dict[int, str]):
 
 
 class RacingDesktop(FakeDesktop):
-    """O desktop de entrada volta a ser o do usuário entre a checagem e a ação."""
+    """O desktop de entrada muda entre a checagem e a ação (por padrão, volta ao do usuário)."""
+
+    def __init__(self, name: str, error: type[Exception] = UserDesktopError) -> None:
+        super().__init__(name)
+        self.error = error
 
     def send(self, events: Sequence[InputEvent]) -> int:
-        raise UserDesktopError
+        raise self.error
 
     def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
-        raise UserDesktopError
+        raise self.error
 
 
 class BrokenGrab(FakeDesktop):
@@ -603,6 +608,17 @@ def test_desktop_switch_during_action_is_user_desktop() -> None:
     assert session.handle(capture_message((0, 0, 2, 2)))[0]["error"] == ERROR_USER_DESKTOP
     assert session.audit.input_batches == session.audit.captures == 0
     assert session.audit.rejected == {ERROR_USER_DESKTOP: 2}
+
+
+def test_desktop_switch_during_action_to_another_desktop_is_refused() -> None:
+    session = _ready(RacingDesktop("Winlogon", OtherDesktopError))
+    key = [InputEvent("keyboard", 0, vk=0x41)]
+    refused = ({"ok": False, "error": ERROR_OTHER_DESKTOP}, b"", True)
+    assert session.handle(input_message(key)) == refused
+    assert session.handle(capture_message((0, 0, 2, 2))) == refused
+    assert session.audit.input_batches == session.audit.input_events == 0
+    assert session.audit.captures == 0
+    assert session.audit.rejected == {ERROR_OTHER_DESKTOP: 2}
 
 
 @pytest.mark.parametrize("pixels", [None, b"\x00" * 11])
