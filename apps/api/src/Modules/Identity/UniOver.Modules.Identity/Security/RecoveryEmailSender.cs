@@ -106,14 +106,18 @@ internal sealed partial class GmailRecoveryEmailSender(
             var html = $"<p>Recebemos um pedido de nova senha. O link vale por 20 minutos.</p><p><a href=\"{HtmlEncoder.Default.Encode(url)}\">Escolher outra senha</a></p><p>Se não foi você, ignore este e-mail.</p>";
             var mime = $"From: {settings.From}\r\nTo: {email}\r\nSubject: Redefinir a senha do UniOver\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{Convert.ToBase64String(Encoding.UTF8.GetBytes(html))}\r\n";
             var raw = Convert.ToBase64String(Encoding.UTF8.GetBytes(mime)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-            using var request = new HttpRequestMessage(HttpMethod.Post, "https://gmail.googleapis.com/gmail/v1/users/me/messages/send");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            request.Content = JsonContent.Create(new { raw });
-            using var response = await http.SendAsync(request, cancellationToken);
-            if (response.IsSuccessStatusCode) return true;
+            var status = await PostAsync(raw, accessToken, cancellationToken);
+            if (status == 401)
+            {
+                // O Google pode invalidar o access token antes do vencimento anunciado: renova e tenta uma vez.
+                tokens.Invalidate();
+                accessToken = await tokens.GetAsync(RefreshAsync, cancellationToken);
+                if (accessToken is null) return false;
+                status = await PostAsync(raw, accessToken, cancellationToken);
+                if (status == 401) tokens.Invalidate();
+            }
+            if (status is >= 200 and < 300) return true;
 
-            var status = (int)response.StatusCode;
-            if (status == 401) tokens.Invalidate();
             if (status is 403 or 429)
                 LogQuota(status);
             else
@@ -126,7 +130,16 @@ internal sealed partial class GmailRecoveryEmailSender(
         catch (JsonException) { LogUnreadable(); return false; }
     }
 
-    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Gmail recovery send refused with status {Status}; the sending quota may be exhausted.")]
+    private async Task<int> PostAsync(string raw, string accessToken, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://gmail.googleapis.com/gmail/v1/users/me/messages/send");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        request.Content = JsonContent.Create(new { raw });
+        using var response = await http.SendAsync(request, cancellationToken);
+        return (int)response.StatusCode;
+    }
+
+    [LoggerMessage(EventId = 1,Level = LogLevel.Warning, Message = "Gmail recovery send refused with status {Status}; the sending quota may be exhausted.")]
     private partial void LogQuota(int status);
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Gmail recovery send failed with status {Status}.")]

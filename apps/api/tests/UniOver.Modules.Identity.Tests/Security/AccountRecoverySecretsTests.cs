@@ -172,6 +172,31 @@ public sealed class AccountRecoverySecretsTests
         Assert.DoesNotContain("short", logged, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task GmailRefreshesARejectedAccessTokenAndRetriesOnce(int rejections, bool delivered)
+    {
+        var tokenCalls = 0;
+        var authorizations = new List<string?>();
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.Host == "oauth2.googleapis.com")
+            {
+                tokenCalls++;
+                return Task.FromResult(Json(System.Net.HttpStatusCode.OK, "{\"access_token\":\"t" + tokenCalls + "\",\"expires_in\":3600}"));
+            }
+            authorizations.Add(request.Headers.Authorization?.ToString());
+            return Task.FromResult(new HttpResponseMessage(authorizations.Count <= rejections
+                ? System.Net.HttpStatusCode.Unauthorized : System.Net.HttpStatusCode.OK));
+        }));
+        var sender = new GmailRecoveryEmailSender(http, Options.Create(GmailSettings()), new GmailAccessTokenCache(),
+            NullLogger<GmailRecoveryEmailSender>.Instance);
+
+        Assert.Equal(delivered, await sender.TrySendAsync("owner@example.test", "reset-token", CancellationToken.None));
+        Assert.Equal(["Bearer t1", "Bearer t2"], authorizations);
+    }
+
     [Fact]
     public async Task GmailTimeoutReturnsFalse()
     {
