@@ -18,9 +18,11 @@
     @for (step of browserSteps(); track $index) {
       <li>
         <span class="text">{{ step.text }}</span>
-        @if (step.image; as src) {
+        @if (step.image; as shot) {
           <img
-            [src]="src"
+            [src]="shot.src"
+            [attr.width]="shot.width"
+            [attr.height]="shot.height"
             alt="Captura real do aviso do navegador"
             i18n-alt="@@devices.download-help.browser-alt"
             [attr.loading]="'lazy'"
@@ -35,9 +37,11 @@
     @for (step of windowsSteps(); track $index) {
       <li>
         <span class="text">{{ step.text }}</span>
-        @if (step.image; as src) {
+        @if (step.image; as shot) {
           <img
-            [src]="src"
+            [src]="shot.src"
+            [attr.width]="shot.width"
+            [attr.height]="shot.height"
             alt="Captura real do aviso do Windows"
             i18n-alt="@@devices.download-help.windows-alt"
             [attr.loading]="'lazy'"

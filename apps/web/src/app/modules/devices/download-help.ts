@@ -2,15 +2,30 @@ import { Component, computed, input } from '@angular/core';
 import type { InstallerKind } from './installer-offer';
 import type { BrowserName } from './windows-pc';
 
+/** Uma captura real servida pelo site, com o tamanho dela (o espaço fica reservado antes de a imagem chegar). */
+export interface HelpShot {
+  readonly src: string;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** Um passo da ajuda: o texto com os botões exatos e, quando há, a captura real da tela em que ele acontece. */
 export interface HelpStep {
   readonly text: string;
-  readonly image: string | null;
+  readonly image: HelpShot | null;
 }
 
 /** Capturas reais (navegador e Windows), feitas pelo workflow `capture-download-help` e servidas em `/conectar/ajuda/`. */
-const SHOTS: ReadonlySet<string> = new Set<string>([]);
-const shot = (name: string) => (SHOTS.has(name) ? `/conectar/ajuda/${name}.webp` : null);
+const SHOTS: Readonly<Record<string, readonly [width: number, height: number]>> = {
+  'edge-cmd-1': [360, 146],
+  'edge-exe-1': [500, 306],
+  'edge-exe-2': [360, 526],
+};
+
+function shot(name: string): HelpShot | null {
+  const size = SHOTS[name];
+  return size ? { src: `/conectar/ajuda/${name}.webp`, width: size[0], height: size[1] } : null;
+}
 
 const BROWSERS: Readonly<Record<Exclude<BrowserName, 'other'>, string>> = {
   edge: 'Edge',
@@ -21,10 +36,16 @@ const BROWSERS: Readonly<Record<Exclude<BrowserName, 'other'>, string>> = {
 /** Os passos de cada navegador para guardar um arquivo pouco baixado, com os nomes dos botões em português. */
 function browserSteps(browser: BrowserName, kind: InstallerKind): readonly HelpStep[] {
   const texts: Readonly<Record<BrowserName, readonly string[]>> = {
-    edge: [
-      $localize`:@@devices.download-help.edge-1:Na lista de downloads, clique em ••• ao lado do arquivo e depois em Manter.`,
-      $localize`:@@devices.download-help.edge-2:Clique em Mostrar mais e em Manter mesmo assim.`,
-    ],
+    // O Edge avisa de um jeito para o script (um botão na própria lista) e de outro para o programa (menu e confirmação).
+    edge:
+      kind === 'cmd'
+        ? [
+            $localize`:@@devices.download-help.edge-cmd-1:Na lista de downloads, clique em Manter, abaixo do nome do arquivo.`,
+          ]
+        : [
+            $localize`:@@devices.download-help.edge-1:Na lista de downloads, passe o mouse no arquivo, clique em ••• e depois em Manter.`,
+            $localize`:@@devices.download-help.edge-2:Clique na seta ao lado de Excluir e depois em Manter mesmo assim.`,
+          ],
     chrome: [
       $localize`:@@devices.download-help.chrome-1:Na lista de downloads, clique em Manter ao lado do arquivo.`,
       $localize`:@@devices.download-help.chrome-2:Confirme em Manter mesmo assim.`,
