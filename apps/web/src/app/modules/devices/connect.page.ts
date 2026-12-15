@@ -1,6 +1,7 @@
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   Component,
+  DestroyRef,
   type ElementRef,
   Injector,
   afterNextRender,
@@ -19,10 +20,14 @@ import { DevicesApi, type DeviceAgent } from './devices-api';
 import { DownloadHelp } from './download-help';
 import { type InstallerOffer, InstallerOffers } from './installer-offer';
 import { PC_WATCH_CONFIG, watchNewPc } from './pc-watch';
+import { TransientNotice } from './transient-notice';
 import { type DesktopSystem, browserName, desktopSystem, isPhone } from './windows-pc';
 
 /** Caminho desta página, para o endereço que a pessoa leva do celular (ou de outro computador) ao PC. */
 const PAGE_PATH = '/conectar';
+
+/** O leitor de tela precisa deste instante para conhecer a região dos avisos antes do primeiro texto. */
+const REGION_MS = 100;
 
 /** Onde conferir o código do release e ler o conector antes de abrir. */
 const REPO = 'https://github.com/n33miaz/uniover';
@@ -44,7 +49,7 @@ const SYSTEMS: readonly { readonly id: DesktopSystem; readonly name: string }[] 
  */
 @Component({
   selector: 'app-connect-page',
-  imports: [AuthLayout, RouterLink, NgTemplateOutlet, ConnectNews, DownloadHelp],
+  imports: [AuthLayout, RouterLink, NgTemplateOutlet, ConnectNews, DownloadHelp, TransientNotice],
   templateUrl: './connect.page.html',
   styleUrl: './connect.page.css',
 })
@@ -80,18 +85,32 @@ export class ConnectPage {
   protected readonly address = `${location.host}${PAGE_PATH}`;
   private readonly fullAddress = `${location.origin}${PAGE_PATH}`;
   protected readonly canCopy = typeof navigator.clipboard?.writeText === 'function';
-  protected readonly copied = signal(false);
 
   /** Há conta aberta (também a sessão ainda por confirmar, sem rede): a página mostra quem é em vez de pedir a entrada. */
   protected readonly signedIn = computed(
     () => this.session.status() === 'authenticated' || this.session.status() === 'pending',
   );
-  protected readonly accountName = computed(() => this.session.user()?.displayName ?? null);
+  /** A página já apareceu: só então entra um aviso, numa região que o leitor de tela já conhece. */
+  private readonly drawn = signal(false);
+  protected readonly welcome = computed(() => {
+    if (!this.drawn() || this.notDesktop || this.connectedPc() || !this.signedIn()) return null;
+    const name = this.session.user()?.displayName;
+    return name
+      ? $localize`:@@devices.connect-page.signed-in-as:Você entrou como ${name}:name:.`
+      : $localize`:@@devices.connect-page.signed-in:Você entrou na sua conta.`;
+  });
+  /** O aviso do que acabou de acontecer; sai da vista sozinho. */
+  protected readonly notice = signal<{ readonly text: string } | null>(null);
 
   constructor() {
     // Só descobre se há sessão (renovando o cookie); nunca leva a outra tela, porque a página é pública.
     void inject(AuthService).init();
     this.offers.load();
+    const destroyRef = inject(DestroyRef);
+    afterNextRender(() => {
+      const timer = setTimeout(() => this.drawn.set(true), REGION_MS);
+      destroyRef.onDestroy(() => clearTimeout(timer));
+    });
 
     const devices = inject(DevicesApi);
     const config = inject(PC_WATCH_CONFIG);
@@ -134,9 +153,9 @@ export class ConnectPage {
   protected async copyAddress(): Promise<void> {
     try {
       await navigator.clipboard.writeText(this.fullAddress);
-      this.copied.set(true);
+      this.notice.set({ text: $localize`:@@devices.connect-page.copied:Endereço copiado.` });
     } catch {
-      this.copied.set(false);
+      this.notice.set(null);
     }
   }
 }

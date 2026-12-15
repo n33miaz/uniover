@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
 import { ConnectPage } from './connect.page';
+import { CONNECT_VISIT_CONFIG } from './connect-visit';
 import { DevicesApi } from './devices-api';
 import { INSTALLER_OFFER_PATH, InstallerOffers } from './installer-offer';
 import { PC_WATCH_CONFIG } from './pc-watch';
@@ -44,6 +45,10 @@ describe('ConnectPage', () => {
         provideHttpClientTesting(),
         { provide: AuthService, useValue: auth },
         { provide: DevicesApi, useValue: devices },
+        {
+          provide: CONNECT_VISIT_CONFIG,
+          useValue: { noticeMs: 40, awayMs: 10, keepMs: 60_000 },
+        },
         { provide: PC_WATCH_CONFIG, useValue: { intervalMs: 5, maxMs: 5_000 } },
       ],
     });
@@ -204,10 +209,20 @@ describe('ConnectPage', () => {
     expect(devices.list).not.toHaveBeenCalled();
   });
 
-  it('with a session says who it is, keeps the download and hides the sign in', async () => {
+  it('with a session says who it is in a region already on the page, keeps the download and hides the sign in', async () => {
     signIn();
-    const { el } = await render();
-    expect(el.querySelector('.who')?.textContent).toContain('Você entrou como Raphael.');
+    const { el, fixture } = await render();
+    const region = el.querySelector('.notices[role="status"]');
+    expect(region).not.toBeNull();
+    expect(el.querySelector('.who')).toBeNull();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(region!.querySelector('.who')?.textContent).toContain('Você entrou como Raphael.');
+    });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(region!.querySelector('.who p')?.classList).toContain('ui-visually-hidden');
+    });
     expect(el.querySelector('.login')).toBeNull();
     expect(el.querySelector('a.download')).not.toBeNull();
   });
@@ -303,7 +318,7 @@ describe('ConnectPage', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(writeText).toHaveBeenCalledWith(`${location.origin}/conectar`);
-    expect(el.querySelector('.copied')?.textContent).toContain('Endereço copiado.');
+    expect(el.querySelector('.said')?.textContent).toContain('Endereço copiado.');
     Reflect.deleteProperty(navigator, 'clipboard');
   });
 });
