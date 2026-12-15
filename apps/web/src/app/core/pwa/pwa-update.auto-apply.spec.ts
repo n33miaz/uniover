@@ -26,6 +26,7 @@ import {
   OTHER_TABS_ANSWER_TIMEOUT_MS,
   OTHER_TABS_STRICT_TIMEOUT_MS,
   answerTabBusyQueries,
+  askOtherTabsInUse,
 } from './tab-busy';
 import { installFakeMessageChannel } from './sw-clients-test-kit';
 import { installFakeBroadcastChannel } from './tab-busy-test-kit';
@@ -1051,5 +1052,32 @@ describe('PwaUpdateService: troca automática com a aba à vista', () => {
 
   it('checks for a new version every minute by default', () => {
     expect(UPDATE_POLL_MS).toBe(60_000);
+  });
+
+  it('answers busy to an automatic swap from another window while this visible window is in use, and free once idle or hidden', async () => {
+    const restoreChannel = installFakeBroadcastChannel();
+    try {
+      // Fora da tela inicial com a opção só-na-inicial: esta janela não troca sozinha, só responde.
+      boot(true, '/tv');
+      await vi.advanceTimersByTimeAsync(0);
+      // Um botão do controle remoto, sem comando em voo: nada a salvar, mas a pessoa está usando esta janela.
+      window.dispatchEvent(new Event('pointerdown'));
+      const inUse = askOtherTabsInUse(window, 1, OTHER_TABS_ANSWER_TIMEOUT_MS, 'tab-hidden');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await inUse).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_IDLE_MS);
+      const idle = askOtherTabsInUse(window, 1, OTHER_TABS_ANSWER_TIMEOUT_MS, 'tab-hidden');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await idle).toBe(false);
+
+      window.dispatchEvent(new Event('keydown'));
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      const hidden = askOtherTabsInUse(window, 1, OTHER_TABS_ANSWER_TIMEOUT_MS, 'tab-hidden');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await hidden).toBe(false);
+    } finally {
+      restoreChannel();
+    }
   });
 });

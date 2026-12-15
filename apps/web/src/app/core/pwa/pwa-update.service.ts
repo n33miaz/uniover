@@ -424,10 +424,14 @@ export class PwaUpdateService {
       for (const type of USE_EVENTS) win.removeEventListener(type, onUse, useOptions);
     });
     // As outras abas perguntam, antes de um toque delas, se esta tem trabalho não salvo.
-    // A pergunta do toque só conta o que pede confirmação; a da troca automática (`strict`) conta qualquer trabalho em curso.
+    // A pergunta do toque só conta o que pede confirmação; a da troca automática (`strict`) conta qualquer trabalho em curso
+    // e também a janela à vista em uso: a troca pedida por outra janela recarrega esta na hora (`onControllerChange`), então
+    // vale para todas a mesma regra de esperar `AUTO_APPLY_IDLE_WAIT_MS` sem uso.
     this.destroyRef.onDestroy(
       answerTabBusyQueries(win, (strict) =>
-        strict ? this.unsaved.hasUnsaved() : this.unsaved.needsConfirmation(),
+        strict
+          ? this.unsaved.hasUnsaved() || !this.screenIdle(win)
+          : this.unsaved.needsConfirmation(),
       ),
     );
     const container = win.navigator.serviceWorker;
