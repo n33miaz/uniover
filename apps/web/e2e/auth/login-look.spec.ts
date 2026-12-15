@@ -88,7 +88,7 @@ test.describe('tela de entrada: aparência', () => {
       });
     const moving = await motion();
     expect(moving.duration.split(', ')[0]).toBe('0.2s');
-    expect(moving.easing.split(', ')[0]).toBe('cubic-bezier(0, 0, 0.2, 1)');
+    expect(moving.easing.startsWith('cubic-bezier(0, 0, 0.2, 1)')).toBe(true);
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect.poll(async () => (await motion()).duration.split(', ')[0]).toBe('0s');
