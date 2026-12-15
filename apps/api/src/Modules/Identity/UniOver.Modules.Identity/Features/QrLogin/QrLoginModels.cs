@@ -11,13 +11,18 @@ internal sealed record StartQrLoginResponse(
 internal sealed record PollQrLoginRequest(string? Secret);
 
 /// <summary>
-/// <c>status</c>: <c>pending</c>, <c>approved</c> (traz o token de acesso; o refresh vai no cookie), <c>denied</c> ou
-/// <c>expired</c>. Texto fixo, que o app compara.
+/// <c>status</c>: <c>pending</c>, <c>approved</c>, <c>denied</c> ou <c>expired</c>. Texto fixo, que o app compara. Na
+/// consulta, <c>approved</c> traz só a <c>account</c> que aprovou; na confirmação, traz o token de acesso (o refresh vai
+/// no cookie).
 /// </summary>
 internal sealed record PollQrLoginResponse(
     string Status,
     string? AccessToken = null,
-    [property: JsonNumberHandling(JsonNumberHandling.Strict)] int? ExpiresIn = null);
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] int? ExpiresIn = null,
+    QrLoginAccountResponse? Account = null);
+
+/// <summary>A conta que aprovou no celular, para quem está no computador conferir antes de entrar.</summary>
+internal sealed record QrLoginAccountResponse(string DisplayName, string Email);
 
 internal sealed record QrLoginCodeRequest(string? Code);
 
@@ -39,6 +44,9 @@ internal static class QrLoginStatuses
     public const string Approved = "approved";
     public const string Denied = "denied";
     public const string Expired = "expired";
+
+    /// <summary>Só interno: a confirmação chegou com uma sessão viva no navegador (a borda responde 409).</summary>
+    public const string SessionOpen = "session-open";
 }
 
 internal static class QrLoginVerifications

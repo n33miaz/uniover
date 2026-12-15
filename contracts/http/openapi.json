@@ -5617,6 +5617,16 @@
               "string"
             ]
           },
+          "account": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/QrLoginAccountResponse"
+              }
+            ]
+          },
           "expiresIn": {
             "format": "int32",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -6344,6 +6354,21 @@
         "required": [
           "purchase",
           "pickedTotal"
+        ],
+        "type": "object"
+      },
+      "QrLoginAccountResponse": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "displayName",
+          "email"
         ],
         "type": "object"
       },
@@ -11787,6 +11812,71 @@
         },
         "tags": [
           "DecideQrLoginEndpoints"
+        ]
+      }
+    },
+    "/api/v1/identity/auth/qr/confirm": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PollQrLoginRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PollQrLoginResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "PollQrLoginEndpoint"
         ]
       }
     },

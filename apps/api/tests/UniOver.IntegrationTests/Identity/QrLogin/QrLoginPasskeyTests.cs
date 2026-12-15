@@ -117,7 +117,7 @@ public sealed class QrLoginPasskeyTests(PostgresFixture postgres)
         confirm.StatusCode.Should().Be(HttpStatusCode.OK);
         (await PostAsync(app, QrRoutes.Approve, new { code }, owner.AccessToken)).Dispose();
 
-        using var poll = await PostAsync(app, QrRoutes.Poll, new { secret });
+        using var poll = await PostAsync(app, QrRoutes.Confirm, new { secret });
         var pc = new LoggedIn(
             (await IdentityApp.JsonAsync(poll)).GetProperty("accessToken").GetString()!, string.Empty, null!, default);
 
