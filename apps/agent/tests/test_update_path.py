@@ -518,10 +518,10 @@ def test_the_real_launcher_swap_works_in_task_scheduler_and_rolls_back_on_failur
     old_action = f'wscript.exe|//B //Nologo "{old_script}"'
     assert actions() == [old_action]
 
-    # Falha: um caractere que o XML da tarefa não admite; a tarefa volta ao que era.
+    # Falha: um caractere que o XML da tarefa não admite; a tarefa volta ao que era (rollback).
     broken = new_root / "x\x01y"
     failed = powershell(launcher_task_script(broken, name))
-    assert failed.returncode in (3, 4), failed.stderr
+    assert failed.returncode == 3, failed.stderr
     assert actions() == [old_action]
 
     # Sucesso: a ação, os gatilhos (logon + repetição) e o reinício por falha são trocados.

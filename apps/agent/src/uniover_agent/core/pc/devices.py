@@ -82,7 +82,11 @@ def clean_name(name: str | None, fallback: str = "um aparelho") -> str:
     """O nome do aparelho como o dono o vê: sem controle, sem formatação invisível, sem excesso.
 
     `fallback` é o que volta quando nada sobra do nome."""
-    text = "".join(ch for ch in (name or "") if unicodedata.category(ch)[0] != "C" or ch in " \t")
+    # Preservar ZWJ (U+200D) e ZWNJ (U+200C) que são essenciais para sequências de emoji
+    # (ex.: família 👨‍👩‍👧‍👦, tons de pele 👋🏻). Ambos têm categoria Cf mas não são "controle".
+    text = "".join(
+        ch for ch in (name or "") if unicodedata.category(ch)[0] != "C" or ch in " \t\u200d\u200c"
+    )
     text = _SPACES.sub(" ", text).strip()[:MAX_NAME].strip()
     return text or fallback
 

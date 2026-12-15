@@ -17,7 +17,7 @@ def test_powershell_resolves_the_scheduler_cmdlets_to_the_fake_module() -> None:
         "(Get-Command Register-ScheduledTask).Module.Path"
     )
 
-    paths = shown.stdout.split()
+    paths = shown.stdout.splitlines()
     assert len(paths) == 2, shown.stderr
     for path in paths:
         assert Path(path).is_relative_to(FAKE_MODULES)

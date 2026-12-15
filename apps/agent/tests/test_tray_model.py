@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
+import grapheme  # type: ignore[import-untyped]
 import pytest
 
 from uniover_agent.core.tray_model import (
@@ -58,6 +59,35 @@ def test_the_viewing_tooltip_fits_the_windows_host_with_a_long_unicode_name() ->
     view = view_of(inputs(screen_session=VIEWING, screen_device_name="A" + letter * 59))
 
     assert view.title == "UniOver: tela vista por A" + letter * 19
+
+
+def test_the_viewing_tooltip_truncates_at_grapheme_boundaries_with_emoji() -> None:
+    # Emoji with skin tone modifier: 👋 + 🏻 = 2 code points, 1 grapheme
+    wave = "\U0001f44b\U0001f3fb"
+    # Flag: 🇧 + 🇷 = 2 code points, 1 grapheme
+    flag = "\U0001f1e7\U0001f1f7"
+    # ZWJ sequence: 👨 + ZWJ + 👩 + ZWJ + 👧 + ZWJ + 👦 = multiple code points, 1 grapheme
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466"
+    # Combining character: e + ́ = 2 code points, 1 grapheme
+    e_acute = "e\u0301"
+
+    # Use enough e_acute to exceed the 63 UTF-16 limit (prefix 23 + wave 4 + flag 4 +
+    # family 11 = 42, leaving 21 for e_acute = 10 graphemes. Use 15 to force truncation
+    # at 10.)
+    name = wave + flag + family + e_acute * 15
+    view = view_of(inputs(screen_session=VIEWING, screen_device_name=name))
+
+    # Should not split any grapheme cluster; truncates at 10 e_acute (62 UTF-16 total)
+    expected = "UniOver: tela vista por " + wave + flag + family + e_acute * 10
+    assert view.title == expected
+    # Verify UTF-16 length is within limit
+    utf16_len = len(view.title.encode("utf-16-le")) // 2
+    assert utf16_len <= 63
+    # Verify no grapheme was split
+    list(grapheme.graphemes(view.title))
+    # The family should be one grapheme, not split
+    family_grapheme = "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466"
+    assert family_grapheme in view.title
 
 
 def test_the_viewing_tooltip_names_the_device() -> None:

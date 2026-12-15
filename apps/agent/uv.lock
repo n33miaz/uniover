@@ -506,6 +506,12 @@ wheels = [
 ]
 
 [[package]]
+name = "grapheme"
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/e7/bbaab0d2a33e07c8278910c1d0d8d4f3781293dfbc70b5c38197159046bf/grapheme-0.6.0.tar.gz", hash = "sha256:44c2b9f21bbe77cfb05835fec230bd435954275267fea1858013b102f8603cca", size = 207306, upload-time = "2020-03-07T17:13:55.492Z" }
+
+[[package]]
 name = "grimp"
 version = "3.20"
 source = { registry = "https://pypi.org/simple" }
@@ -1493,6 +1499,7 @@ dependencies = [
     { name = "androidtvremote2" },
     { name = "cryptography" },
     { name = "dnspython" },
+    { name = "grapheme" },
     { name = "httpx" },
     { name = "ifaddr" },
     { name = "jsonschema" },
@@ -1527,6 +1534,7 @@ requires-dist = [
     { name = "androidtvremote2", specifier = "==0.3.3" },
     { name = "cryptography", specifier = ">=50.0.2,<51" },
     { name = "dnspython", specifier = "==2.9.2" },
+    { name = "grapheme", specifier = "<=0.6.0" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "ifaddr", specifier = ">=0.2" },
     { name = "jsonschema", specifier = ">=4.26.0" },
