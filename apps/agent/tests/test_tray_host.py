@@ -136,7 +136,7 @@ def test_the_host_script_binds_the_stop_to_the_viewing_the_menu_showed() -> None
     # Escondido até haver alguém vendo; o identificador é o de quando o menu abriu.
     assert "$item.Available = $false" in script
     assert "$script:stopItem.Available = [bool]$script:viewing" in script
-    assert "$menu.add_Opening({ $script:menuViewing = $script:viewing })" in script
+    assert "$menu.add_Opening({ $script:menuViewing = $script:viewing; Place-Menu })" in script
     assert "$command += ' ' + $script:menuViewing" in script
 
 
