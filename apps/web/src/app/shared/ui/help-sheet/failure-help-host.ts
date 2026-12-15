@@ -1,5 +1,5 @@
 import { Component, DestroyRef, computed, inject } from '@angular/core';
-import { NavigationStart, Router } from '@angular/router';
+import { NavigationEnd, NavigationStart, Router } from '@angular/router';
 import { FailureHelpService } from './failure-help.service';
 import { HelpSheet } from './help-sheet';
 
@@ -28,7 +28,8 @@ export class FailureHelpHost {
   constructor() {
     // Mudar de tela deixa a folha de ajuda para trás: ela falava da tela anterior e "Tentar de Novo" agiria fora dela.
     const subscription = inject(Router).events.subscribe((event) => {
-      if (event instanceof NavigationStart) this.help.close();
+      // Também ao fim: uma falha que se resolve no meio da troca abre a folha depois do primeiro fechamento.
+      if (event instanceof NavigationStart || event instanceof NavigationEnd) this.help.close();
     });
     inject(DestroyRef).onDestroy(() => subscription.unsubscribe());
   }

@@ -381,14 +381,13 @@ test.describe('tela de entrada: acessibilidade (axe, qualquer gravidade)', () =>
       await expectNoA11yViolations(page);
     });
 
-    test(`sem rede, com o aviso global da conexão, no tema ${scheme}`, async ({ page }) => {
+    test(`sem rede, no tema ${scheme}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await openLogin(page);
       await dropConnection(page, '/auth/login');
       await fill(page);
       await submit(page).click();
       await expect(page.getByRole('alert')).toContainText('Sem conexão com o servidor');
-      // O aviso global fica acima da tela de entrada: ele não pode criar violação (marcos, regiões).
       await expectNoA11yViolations(page);
     });
 

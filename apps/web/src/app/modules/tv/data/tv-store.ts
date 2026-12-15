@@ -74,7 +74,6 @@ const RETRYABLE_FAILURES: ReadonlySet<TvFailureKind> = new Set<TvFailureKind>([
   'timeout',
   'agent-reconnecting',
   'command-failed',
-  'rate-limited',
   'unknown',
 ]);
 
@@ -1191,9 +1190,11 @@ export class TvStore {
   private async runReorder(): Promise<boolean> {
     const epoch = this.begin();
     const done = this.slow.begin('tv');
+    let sent: readonly string[] = [];
     try {
       while (this.reorderWanted) {
         const ids = this.reorderWanted;
+        sent = ids;
         this.reorderWanted = null;
         const confirmedNow = await this.api.reorderShortcuts(ids);
         // Trocou de TV no meio do envio: a ordem confirmada é a da outra, e o estado de ordem já foi zerado na troca.
@@ -1218,7 +1219,7 @@ export class TvStore {
       this.reorderWanted = null;
       this.heldShortcuts = null;
       if (base) this.applyShortcuts(base);
-      this.reportReorderFailure(error);
+      this.reportReorderFailure(error, sent);
       void this.resyncShortcuts();
       return false;
     } finally {
@@ -1229,7 +1230,7 @@ export class TvStore {
   }
 
   /** Falha de rede, de sessão ou de limite diz a causa; qualquer outra diz só o que importa aqui: não foi salvo. */
-  private reportReorderFailure(error: unknown): void {
+  private reportReorderFailure(error: unknown, ids: readonly string[]): void {
     const failure = describeFailure(error);
     const known =
       failure.kind === 'network' || failure.kind === 'session' || failure.kind === 'rate-limited';
@@ -1238,6 +1239,13 @@ export class TvStore {
       detail: known
         ? failure.message
         : $localize`:@@tv.apps.reorder-failed:Não foi possível salvar a nova ordem. Ela voltou ao que era.`,
+      retry:
+        RETRYABLE_FAILURES.has(failure.kind) && this.canEditShortcuts()
+          ? this.guardRetry(
+              () => void this.reorder(ids),
+              () => this.canEditShortcuts(),
+            )
+          : undefined,
     });
   }
 
@@ -1548,7 +1556,7 @@ export class TvStore {
       this.openHelp({
         kind: failure.help,
         detail: failure.message,
-        retry: offer ? this.guardRetry(offer) : undefined,
+        retry: offer ? this.guardRetry(offer, canRetry) : undefined,
       });
     }
     return failure;
@@ -1598,10 +1606,19 @@ export class TvStore {
   }
 
   /** Repete só se a TV e a conta ainda são as do pedido que falhou e o controle segue aberto. */
-  private guardRetry(retry: () => void): () => void {
+  private guardRetry(
+    retry: () => void,
+    canRetry: () => boolean = () => this.canSend(),
+  ): () => void {
     const epoch = this.begin();
     return () => {
-      if (this.started && this.live(epoch)) retry();
+      if (!this.started || !this.live(epoch)) return;
+      // Sem rede ou com o PC fora depois que a folha abriu: a ação sairia calada, então a folha diz o motivo.
+      if (!canRetry()) {
+        this.blocked();
+        return;
+      }
+      retry();
     };
   }
 

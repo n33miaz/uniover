@@ -2090,6 +2090,17 @@ describe('TvStore', () => {
       expect(api.shortcuts).toHaveBeenCalledTimes(2);
     });
 
+    it('a failed reorder offers "Tentar de Novo", which sends the same order again', async () => {
+      api.reorderShortcuts.mockRejectedValueOnce(problem(504));
+      await expect(store.reorder(['s2', 's1', 's3'])).resolves.toBe(false);
+      expect(help()?.canRetry).toBe(true);
+      api.reorderShortcuts.mockResolvedValueOnce(confirmed('s2', 's1', 's3'));
+      TestBed.inject(FailureHelpService).retry();
+      await flush();
+      expect(api.reorderShortcuts).toHaveBeenCalledTimes(2);
+      expect(api.reorderShortcuts).toHaveBeenLastCalledWith(['s2', 's1', 's3']);
+    });
+
     it('says the real cause when it is the network, the session or the limit', async () => {
       for (const [error, title, text] of [
         [problem(0), 'Sem Internet', 'Sem conexão com o servidor.'],
@@ -3137,6 +3148,34 @@ describe('TvStore', () => {
       await store.sendKey('OK');
       expect(help()?.help.title).toBe('PC Desligado');
       expect(help()?.canRetry).toBe(false);
+    });
+
+    it('does not offer "Tentar de Novo" for the limit, which the server just refused', async () => {
+      await started();
+      api.sendKey.mockRejectedValueOnce(problem(429));
+      await store.sendKey('OK');
+      expect(help()?.help.title).toBe('Toques Demais');
+      expect(help()?.canRetry).toBe(false);
+    });
+
+    it('a stale shortcut says to refresh the list instead of "try again"', async () => {
+      await started();
+      api.sendKey.mockRejectedValueOnce(problem(409, 'shortcut-disabled'));
+      await store.sendKey('OK');
+      expect(help()?.help.title).toBe('Lista Desatualizada');
+      expect(help()?.help.fix).toBe('Atualize a lista de atalhos.');
+    });
+
+    it('a retry after the connection dropped says why instead of doing nothing', async () => {
+      await started();
+      api.sendKey.mockRejectedValueOnce(problem(504, 'agent-timeout'));
+      await store.sendKey('OK');
+      expect(help()?.canRetry).toBe(true);
+      online.set(false);
+      service().retry();
+      await flush();
+      expect(api.sendKey).toHaveBeenCalledTimes(1);
+      expect(help()?.help.title).toBe('Sem Internet');
     });
 
     it.each([

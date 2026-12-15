@@ -31,6 +31,7 @@ const CASES: readonly (readonly [string, HttpErrorResponse, TvFailureContext?])[
   ['502 unreachable', problem(502, { agentError: 'TV_UNREACHABLE' })],
   ['502 adb unreachable', problem(502, { agentError: 'adb_unreachable' })],
   ['502 idle', problem(502, { agentError: 'adb_idle' })],
+  ['502 unauthorized', problem(502, { agentError: 'adb_unauthorized' })],
   ['502 identity', problem(502, { agentError: 'adb_identity' })],
   ['502 report missing', problem(502, { agentError: 'cleanup_report_missing' })],
   ['502 device changed', problem(502, { agentError: 'adb_device_changed' })],

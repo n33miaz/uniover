@@ -14,6 +14,9 @@ export type FailureHelpKind =
   | 'tv-off'
   | 'timeout'
   | 'rate-limited'
+  | 'stale'
+  | 'busy'
+  | 'unavailable'
   | 'unknown';
 
 export interface FailureHelp {
@@ -61,6 +64,21 @@ export const FAILURE_HELP: Readonly<Record<FailureHelpKind, FailureHelp>> = {
     title: $localize`:@@help.rate-limited.title:Toques Demais`,
     message: $localize`:@@help.rate-limited.message:Foram toques demais em pouco tempo.`,
     fix: $localize`:@@help.rate-limited.fix:Espere um pouco antes de pedir de novo.`,
+  },
+  stale: {
+    title: $localize`:@@help.stale.title:Lista Desatualizada`,
+    message: $localize`:@@help.stale.message:Este atalho mudou.`,
+    fix: $localize`:@@help.stale.fix:Atualize a lista de atalhos.`,
+  },
+  busy: {
+    title: $localize`:@@help.busy.title:Em Andamento`,
+    message: $localize`:@@help.busy.message:Outra ação ainda está em andamento.`,
+    fix: $localize`:@@help.busy.fix:Espere ela terminar.`,
+  },
+  unavailable: {
+    title: $localize`:@@help.unavailable.title:Não Disponível`,
+    message: $localize`:@@help.unavailable.message:A TV não aceitou isso.`,
+    fix: $localize`:@@help.unavailable.fix:Escolha outra opção.`,
   },
   unknown: {
     title: $localize`:@@help.unknown.title:Não Deu Certo`,

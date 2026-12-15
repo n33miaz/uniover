@@ -179,8 +179,8 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
   const make = (
     kind: TvFailureKind,
     message: string,
-    retry: number | null = null,
-    help: FailureHelpKind = 'unknown',
+    retry: number | null,
+    help: FailureHelpKind,
   ): TvFailure => ({
     kind,
     message,
@@ -199,7 +199,12 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
 
   switch (problem.status) {
     case 400:
-      return make('invalid', $localize`:@@tv.error.invalid:A TV não aceitou. Tente de novo.`);
+      return make(
+        'invalid',
+        $localize`:@@tv.error.invalid:A TV não aceitou. Tente de novo.`,
+        null,
+        'unavailable',
+      );
     case 401:
       return make(
         'session',
@@ -213,22 +218,30 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
       return make(
         'not-found',
         $localize`:@@tv.error.not-found:Este atalho não existe mais. Atualize a lista.`,
+        null,
+        'stale',
       );
     case 409:
       if (problem.kind === 'settings-unsupported') {
         return make(
           'unsupported',
           $localize`:@@tv.error.settings-unsupported:Esta TV não abre essa tela pelo app.`,
+          null,
+          'unavailable',
         );
       }
       return problem.kind === 'cleanup-in-progress'
         ? make(
             'cleanup-busy',
             $localize`:@@tv.error.cleanup-busy:A limpeza já está em andamento.`,
+            null,
+            'busy',
           )
         : make(
             'shortcut-disabled',
             $localize`:@@tv.error.shortcut-disabled:Este app não está mais instalado na TV. Atualize a lista.`,
+            null,
+            'stale',
           );
     case 429: {
       const seconds = problem.retryAfterSeconds;
@@ -242,9 +255,10 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
     case 502: {
       const code = agentErrorOf(error);
       // Falta a permissão do ADB na TV: a tela abre a folha que a pede (e não só um erro).
-      if (code === 'adb_unauthorized') return make('adb-permission', adbPermissionMessage());
+      if (code === 'adb_unauthorized')
+        return make('adb-permission', adbPermissionMessage(), null, 'unknown');
       if (code === 'adb_device_changed') {
-        return make('adb-device-changed', adbDeviceChangedMessage());
+        return make('adb-device-changed', adbDeviceChangedMessage(), null, 'unknown');
       }
       const failed = commandFailedMessage(code, context);
       return make('command-failed', failed.message, null, failed.help);
@@ -254,6 +268,8 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
         ? make(
             'not-configured',
             $localize`:@@tv.error.not-configured:Nenhum computador foi configurado para controlar a TV.`,
+            null,
+            'pc-off',
           )
         : isStalled(error)
           ? make(
@@ -287,6 +303,11 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
         'timeout',
       );
     default:
-      return make('unknown', $localize`:@@tv.error.unknown:Não foi possível falar com a TV agora.`);
+      return make(
+        'unknown',
+        $localize`:@@tv.error.unknown:Não foi possível falar com a TV agora.`,
+        null,
+        'unknown',
+      );
   }
 }

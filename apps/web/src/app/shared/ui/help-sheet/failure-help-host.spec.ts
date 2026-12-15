@@ -82,6 +82,32 @@ describe('FailureHelpHost', () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
+  it('also drops a sheet opened in the middle of the navigation', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          {
+            path: 'outra',
+            children: [],
+            canActivate: [
+              () => {
+                TestBed.inject(FailureHelpService).open({
+                  kind: 'timeout',
+                  retry: () => undefined,
+                });
+                return true;
+              },
+            ],
+          },
+        ]),
+      ],
+    });
+    const { el, settle } = await render();
+    await TestBed.inject(Router).navigateByUrl('/outra');
+    await settle();
+    expect(el.querySelector('dialog')).toBeNull();
+  });
+
   describe('a new failure while the sheet is still going down', () => {
     let finish!: () => void;
     let finished!: Promise<void>;

@@ -1564,6 +1564,7 @@ test.describe('aviso passageiro', () => {
     expect(second).toBe('Algumas teclas foram ignoradas.');
     // O mesmo aviso repetido não recomeça nem empilha: o texto e o elemento continuam.
     await keyButton(page, 'Mudo').click();
+    await expect.poll(() => tv.count('/keys')).toBe(4);
     await expect(toast).toHaveText(second);
     await expect(toast).toHaveCount(1);
     await expect(toast).toHaveAttribute('data-mark', 'first');

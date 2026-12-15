@@ -1268,9 +1268,7 @@ test.describe('erros de comando', () => {
     tv.commandFailure = { status: 503, kind: 'agent-offline' };
     await button(page, 'OK').click();
     const help = helpSheet(page, 'PC Desligado');
-    await expect(help.getByRole('alert')).toHaveText(
-      'O PC está desligado ou sem internet.',
-    );
+    await expect(help.getByRole('alert')).toHaveText('O PC está desligado ou sem internet.');
     await expect(help.getByText('Ligue o PC e espere ele conectar.')).toBeVisible();
     await closeHelp(page, 'PC Desligado');
     await expect(statusDot(page, 'Computador desligado')).toBeVisible();
@@ -1343,7 +1341,9 @@ test.describe('desligar', () => {
     await button(page, 'Desligar a TV').click();
     await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheet).toHaveCount(0);
-    await expect(page.getByText('A TV deve desligar. Só o controle original a liga.')).toBeVisible();
+    await expect(
+      page.getByText('A TV deve desligar. Só o controle original a liga.'),
+    ).toBeVisible();
     expect(tv.count('/power/off')).toBe(1);
     expect(tv.keysSent()).not.toContain('POWER');
     expect(identity.requests.some((r) => r.path.startsWith('/step-up'))).toBe(false);
@@ -1434,9 +1434,7 @@ test.describe('desligar com leitura', () => {
     };
     await openTv(page);
     await turnOff(page);
-    await expect(sheetOf(page).getByRole('alert')).toHaveText(
-      'Veja se a TV desligou.',
-    );
+    await expect(sheetOf(page).getByRole('alert')).toHaveText('Veja se a TV desligou.');
     await expect(sheetOf(page)).toBeVisible();
     expect(tv.powerOffModes()).toEqual(['safe']);
   });
@@ -1447,7 +1445,9 @@ test.describe('desligar com leitura', () => {
     await button(page, 'Desligar a TV').click();
     await expect(sheetOf(page)).not.toContainText('O app só desliga se a TV estiver ligada');
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
-    await expect(page.getByText('A TV deve desligar. Só o controle original a liga.')).toBeVisible();
+    await expect(
+      page.getByText('A TV deve desligar. Só o controle original a liga.'),
+    ).toBeVisible();
     expect(tv.powerOffModes()).toEqual([null]);
   });
 });
@@ -1576,7 +1576,7 @@ test.describe('limpar a TV', () => {
     expect(tv.count('/cleanup')).toBe(1);
   });
 
-  test('o resultado só diz o que foi medido: sem memória, só os apps; sem nada, "Nada para fechar."', async ({
+  test('uma limpeza sem etapas falhas vira só "TV limpa."; com etapas falhas abre a folha de ajuda', async ({
     page,
   }) => {
     await openTv(page);
@@ -1584,9 +1584,10 @@ test.describe('limpar a TV', () => {
     await clean(page);
     await expect(notice(page)).toHaveText('TV limpa.');
 
-    tv.cleanupResult = { ...tv.cleanupResult, closedApps: 0, freedMb: 2, failedSteps: [] };
+    tv.cleanupResult = { ...tv.cleanupResult, closedApps: 0, freedMb: 2, failedSteps: ['go-home'] };
     await clean(page);
-    await expect(notice(page)).toHaveText('TV limpa.');
+    const help = page.getByRole('dialog', { name: 'Não Deu Certo' });
+    await expect(help).toContainText('A limpeza terminou, mas algumas etapas não deram certo.');
     expect(tv.count('/cleanup')).toBe(2);
   });
 
@@ -3877,9 +3878,7 @@ test.describe('verde primeiro e por último', () => {
     tv.commandFailure = { status: 503, kind: 'agent-offline', extra: { reconnecting: true } };
     await button(page, 'Aumentar o volume').click();
     await expect(
-      page
-        .getByRole('dialog', { name: 'Sem Resposta' })
-        .getByText('O PC está reconectando.'),
+      page.getByRole('dialog', { name: 'Sem Resposta' }).getByText('O PC está reconectando.'),
     ).toBeVisible();
     await expect(statusDot(page, 'Conectada')).toBeVisible();
     await expect(page.locator('.seal')).toHaveCount(0);
