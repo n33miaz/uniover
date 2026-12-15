@@ -81,5 +81,31 @@ expect_read 'human comment quoting an old record does not block closing' 0 0 "$(
 expect_read 'workflow comment with another job keeps the alert open' 1 0 "$(issue_json "$migrate" app/github-actions "$signing" github-actions)" "${continuous[@]}"
 expect_read 'issue body written by a person is not a record' 0 0 "$(issue_json "$signing" someone '' '')" "${continuous[@]}"
 
+# How many jobs must succeed before the alert closes: the block between the required-successes markers of notify.
+required_block="$(sed -n '/# required-successes:begin/,/# required-successes:end/p' "$workflow" | sed 's/^          //')"
+# expect_required <description> <expected count> <KIND> <DAST_RESULT>
+expect_required() {
+  local label="$1" expected="$2" required='' KIND="$3" DAST_RESULT="$4"
+  eval "$required_block"
+  total=$((total + 1))
+  if [ "$required" = "$expected" ]; then
+    echo "ok   - $label"
+  else
+    echo "FAIL - $label: expected $expected, got '$required'"
+    failures=$((failures + 1))
+  fi
+}
+
+expect_required 'a release counts the ten jobs' 10 release success
+expect_required 'a release never closes the alert without the scan' 10 release skipped
+expect_required 'a continuous deploy with the scan counts four jobs' 4 continuous success
+expect_required 'a continuous deploy that skipped the scan (DEPLOY_DAST=release) counts three' 3 continuous skipped
+expect_required 'a failed scan still counts in a continuous deploy' 4 continuous failure
+
+no_scan=(version:success migrate:success deploy:success dast:skipped release:skipped sign-agent-manifest:skipped publish:skipped launcher:skipped web-assets:skipped)
+scan='@owner the deploy of commit abc123 on branch develop failed in job(s): dast. Run: https://x/runs/3'
+expect 'a continuous deploy without the scan closes an alert opened by migrate' 0 "$migrate" "${no_scan[@]}"
+expect 'a continuous deploy without the scan keeps an alert opened by the scan' 1 "$scan" "${no_scan[@]}"
+
 echo "$((total - failures))/$total casos passaram."
 [ "$failures" -eq 0 ]

@@ -234,5 +234,68 @@ R_TREE='' reuse 'reuse: unreadable tree keeps waiting for the push run' 1 "$pend
 R_ARTIFACTS='' reuse 'reuse: artifact search error keeps waiting' 1 "$pending"
 reuse 'reuse: an API error on the push run never reuses' 1
 
+# WAIT_CI=off: one query of the push run, no waiting. Only a ci-ok that already completed red stops the deploy.
+# no_wait <label> <expected exit> <expected annotation or -> <WAIT_CI> <states...>; it also checks that the push run was
+# queried exactly once and that no tree proof was looked up.
+no_wait() {
+  local label="$1" expected="$2" annotation="$3" wait_ci="$4" queries
+  shift 4
+  total=$((total + 1))
+  printf '' > "$work/states"
+  for state in "$@"; do
+    printf '%s\n' "$state" >> "$work/states"
+  done
+  : > "$work/log"
+  status=0
+  FAKE_TREE="$tree_sha" FAKE_ARTIFACTS='' FAKE_LOG="$work/log" FAKE_STATES="$work/states" GH_REPO=owner/repo \
+    HEAD_SHA=abc123def456 GH_BRANCH=develop POLL_SECONDS=0 TIMEOUT_MINUTES=0 WAIT_CI="$wait_ci" \
+    bash "$script" > "$work/stdout" 2>&1 || status=$?
+  queries=$(grep -c 'actions/workflows/ci.yml/runs?' "$work/log" || true)
+  if [ "$status" = "$expected" ] && [ "$queries" = 1 ] && ! grep -q 'git/commits/' "$work/log" \
+    && { [ "$annotation" = - ] || grep -q "^::$annotation::" "$work/stdout"; }; then
+    echo "ok   - $label"
+  else
+    echo "FAIL - $label: expected exit $expected, got $status after $queries push run queries"
+    sed 's/^/       /' "$work/stdout"
+    failures=$((failures + 1))
+  fi
+}
+
+no_wait 'no wait: a commit without a push run yet is released at once' 0 notice off "$pending" "$failure"
+no_wait 'no wait: a queued ci-ok is released at once' 0 notice off "$queued" "$failure"
+no_wait 'no wait: an in-progress ci-ok is released at once' 0 notice off "$in_progress" "$failure"
+no_wait 'no wait: a push run without the ci-ok job yet is released at once' 0 notice off "$no_job" "$failure"
+no_wait 'no wait: a green ci-ok is released' 0 - off "$success"
+no_wait 'no wait: a ci-ok that completed red fails' 1 error off "$failure" "$success"
+no_wait 'no wait: a cancelled ci-ok fails' 1 error off "$cancelled" "$success"
+no_wait 'no wait: an API error on the runs query is released with a warning' 0 warning off
+no_wait 'no wait: an unreadable jobs answer is released with a warning' 0 warning off 'not json'
+
+# WAIT_CI=on, and an empty WAIT_CI, keep waiting: a pending push run is not released and a later green one is.
+wait_on() {
+  local label="$1" value="$2"
+  export WAIT_CI="$value"
+  expect "$label: pending does not release" 1 0 "$pending"
+  expect "$label: waits until green" 0 1 "$pending" "$in_progress" "$success"
+  unset WAIT_CI
+}
+wait_on 'WAIT_CI=on' on
+wait_on 'empty WAIT_CI' ''
+
+# Any other value fails before the API is queried.
+for value in no OFF; do
+  total=$((total + 1))
+  printf '%s\n' "$success" > "$work/states"
+  export WAIT_CI="$value"
+  run 0
+  unset WAIT_CI
+  if [ "$status" = 1 ] && [ ! -s "$work/log" ] && grep -q '::error::WAIT_CI' "$work/stdout"; then
+    echo "ok   - invalid WAIT_CI '$value' fails before querying"
+  else
+    echo "FAIL - invalid WAIT_CI '$value' fails before querying (exit $status)"
+    failures=$((failures + 1))
+  fi
+done
+
 echo "$((total - failures))/$total casos passaram."
 [ "$failures" -eq 0 ]
