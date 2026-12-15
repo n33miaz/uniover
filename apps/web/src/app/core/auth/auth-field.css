@@ -103,14 +103,15 @@ label {
   padding-inline-end: 52px;
 }
 
-/* Foco: a borda passa ao acento com um halo leve (sem o contorno global, que somado ficava pesado). */
+/* Foco: a borda passa ao acento com um halo leve de 4 px colado nela (o contorno de foco, no lugar do anel global). */
 .ui-input:focus {
   border-color: var(--a-accent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--a-accent) 12%, transparent);
+  box-shadow: none;
 }
 
 .ui-input:focus-visible {
-  outline: none;
+  outline: 4px solid color-mix(in srgb, var(--a-accent) 12%, transparent);
+  outline-offset: 0;
 }
 
 .ui-input:focus ~ .field-icon {
@@ -121,8 +122,8 @@ label {
   border-color: var(--a-bad);
 }
 
-.ui-input[aria-invalid='true']:focus {
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--a-bad) 12%, transparent);
+.ui-input[aria-invalid='true']:focus-visible {
+  outline-color: color-mix(in srgb, var(--a-bad) 12%, transparent);
 }
 
 .ui-input[aria-invalid='true'] ~ label,
@@ -131,15 +132,10 @@ label {
 }
 
 /* Campo preenchido pelo navegador: a sombra interna cobre o azul do Chrome com a cor do cartão (o campo é
-   transparente sobre ele), e o halo do foco continua por fora. */
-.ui-input:-webkit-autofill {
-  box-shadow: 0 0 0 100rem var(--a-surface) inset;
-}
-
+   transparente sobre ele); o halo do foco é o contorno, por fora. */
+.ui-input:-webkit-autofill,
 .ui-input:-webkit-autofill:focus {
-  box-shadow:
-    0 0 0 100rem var(--a-surface) inset,
-    0 0 0 4px color-mix(in srgb, var(--a-accent) 12%, transparent);
+  box-shadow: 0 0 0 100rem var(--a-surface) inset;
 }
 
 /* 44 px de toque dentro do campo de 48 px: sobra um fio de cada lado. */
