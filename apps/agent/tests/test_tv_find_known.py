@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import known_tvs
 from uniover_agent.adapters.known_tvs import current_tv, load_known_tvs, remember_tvs
 from uniover_agent.adapters.tv_discovery import DiscoveredTv
 from uniover_agent.composition import tv as tv_module
@@ -135,7 +134,7 @@ def test_a_failed_write_leaves_no_temporary_file(
     def refuse(*_args: object) -> None:
         raise PermissionError("tvs.json is locked")
 
-    monkeypatch.setattr(known_tvs.os, "replace", refuse)
+    monkeypatch.setattr("uniover_agent.adapters.known_tvs.os.replace", refuse)
     with pytest.raises(PermissionError):
         remember_tvs(tmp_path / "agent.toml", {"tv_kind": "roku", "tv_id_hint": "X1"})
     assert list(tmp_path.iterdir()) == []
