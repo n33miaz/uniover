@@ -199,7 +199,12 @@ class WindowsApprovalPrompt:
     def _dismiss(self, window: _Window, budget: float | None = None) -> None:
         """Clica em "Não" na janela (tentando até ela existir). Nunca bloqueia mais que `budget`
         (padrão: `CLOSE_WAIT_SECONDS`)."""
-        closer = BoundedCloser(self._closer(), "uniover-approval-closer")
+        closer = BoundedCloser(
+            self._closer(),
+            "uniover-approval-closer",
+            _log,
+            "não consegui fechar a janela de aprovação",
+        )
         thread = window.thread
         limit = CLOSE_WAIT_SECONDS if budget is None else budget
         # Real-time deadline: a slow closer spends the budget too, not only the waits.
