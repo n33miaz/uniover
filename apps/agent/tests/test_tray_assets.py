@@ -325,8 +325,8 @@ def test_the_image_handed_to_pystray_is_the_frame_closest_to_the_tray_size() -> 
 GENERATOR = assets_dir().parents[1] / "tools" / "build_tray_icons.mjs"
 
 
-# Stand-in for the image library of the web app, which the agent job does not install: it answers the size
-# asked and returns marked bytes, enough to see the generator run to the end and write every icon.
+# Stand-in for the image library of the web app, which the agent job does not install.
+# It answers the size asked and returns marked bytes, so the generator runs to the end.
 SHARP_STUB = r"""
 module.exports = (input, options = {}) => {
   const text = input.toString();
