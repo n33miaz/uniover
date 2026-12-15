@@ -193,6 +193,19 @@ public sealed class UniOverMenu : ContextMenuStrip {
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
     [DllImport("user32.dll")] private static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen,
         IntPtr place, ref Size size, IntPtr source, ref Point origin, int key, ref Blend blend, int flags);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after,
+        int x, int y, int width, int height, int flags);
+    // The shadow has its own window under the panel: layered and transparent, so every click on it
+    // reaches the window under it. A shadow pixel of the menu's own window would take the click.
+    private sealed class Shade : NativeWindow {
+        public Shade() {
+            CreateParams made = new CreateParams();
+            made.Style = unchecked((int)0x80000000);
+            made.ExStyle = 0x80000 | 0x20 | 0x80 | 0x8 | 0x8000000;
+            CreateHandle(made);
+        }
+    }
+    private Shade shade;
     public bool Presented;
     public UniOverMenu() { Renderer = Look; AutoSize = false; DropShadowEnabled = false; }
     protected override CreateParams CreateParams {
@@ -237,7 +250,9 @@ public sealed class UniOverMenu : ContextMenuStrip {
         base.SetBoundsCore(x, y, width, height, given);
     }
     private static float Share(float value) { return Math.Max(0, Math.Min(1, value)); }
-    public Bitmap Compose() {
+    // What the user sees: the panel over its shadow.
+    public Bitmap Compose() { return Compose(true, true); }
+    public Bitmap Compose(bool withPanel, bool withShadow) {
         Rectangle all = new Rectangle(0, 0, Width, Height);
         Bitmap picture = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
         DrawToBitmap(picture, all);
@@ -249,10 +264,11 @@ public sealed class UniOverMenu : ContextMenuStrip {
         for (int i = 0; i < px.Length; i++) {
             float x = i % Width + .5f, y = i / Width + .5f, far = Edge(x, y, panel);
             float body = Share(.5f - far), inner = Share(.5f - far - border);
-            float shade = inner == 1 ? 0 : (1 - body) * ShadowInk
+            float under = body == 1 || !withShadow ? 0 : ShadowInk
                 / (1 + (float)Math.Exp(1.7f * Edge(x, y - ShadowDrop * scale, panel) / (ShadowBlur * scale)));
+            if (!withPanel) body = 0;
             Color ink = Color.FromArgb(px[i]);
-            px[i] = Color.FromArgb((int)Math.Round(255 * (body + shade)),
+            px[i] = Color.FromArgb((int)Math.Round(255 * (body + (1 - body) * under)),
                 (int)(body * (ink.R * inner + Look.Line.R * (1 - inner))),
                 (int)(body * (ink.G * inner + Look.Line.G * (1 - inner))),
                 (int)(body * (ink.B * inner + Look.Line.B * (1 - inner)))).ToArgb();
@@ -261,21 +277,41 @@ public sealed class UniOverMenu : ContextMenuStrip {
         picture.UnlockBits(data);
         return picture;
     }
+    private static bool Show(IntPtr window, Bitmap picture) {
+        IntPtr screen = GetDC(IntPtr.Zero), memory = CreateCompatibleDC(screen);
+        IntPtr bits = picture.GetHbitmap(Color.FromArgb(0)), before = SelectObject(memory, bits);
+        Size size = picture.Size;
+        Point origin = Point.Empty;
+        Blend blend = new Blend { Alpha = 255, Format = 1 };
+        bool shown = UpdateLayeredWindow(window, screen, IntPtr.Zero, ref size, memory, ref origin, 0, ref blend, 2);
+        SelectObject(memory, before);
+        DeleteObject(bits);
+        DeleteDC(memory);
+        ReleaseDC(IntPtr.Zero, screen);
+        return shown;
+    }
     private void Present() {
         queued = false;
         if (!Visible) return;
-        using (Bitmap picture = Compose()) {
-            IntPtr screen = GetDC(IntPtr.Zero), memory = CreateCompatibleDC(screen);
-            IntPtr bits = picture.GetHbitmap(Color.FromArgb(0)), before = SelectObject(memory, bits);
-            Size size = picture.Size;
-            Point origin = Point.Empty;
-            Blend blend = new Blend { Alpha = 255, Format = 1 };
-            Presented = UpdateLayeredWindow(Handle, screen, IntPtr.Zero, ref size, memory, ref origin, 0, ref blend, 2);
-            SelectObject(memory, before);
-            DeleteObject(bits);
-            DeleteDC(memory);
-            ReleaseDC(IntPtr.Zero, screen);
+        if (shade == null) shade = new Shade();
+        using (Bitmap panel = Compose(true, false)) using (Bitmap shadow = Compose(false, true)) {
+            Presented = Show(Handle, panel) & Show(shade.Handle, shadow);
         }
+        FollowShade();
+    }
+    // Right under the menu, at its place: SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW.
+    private void FollowShade() {
+        if (shade != null && Visible) SetWindowPos(shade.Handle, Handle, Left, Top, 0, 0, 0x1 | 0x10 | 0x40);
+    }
+    protected override void OnLocationChanged(EventArgs e) { base.OnLocationChanged(e); FollowShade(); }
+    // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW.
+    protected override void OnClosed(ToolStripDropDownClosedEventArgs e) {
+        if (shade != null) SetWindowPos(shade.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x1 | 0x2 | 0x4 | 0x10 | 0x80);
+        base.OnClosed(e);
+    }
+    protected override void Dispose(bool disposing) {
+        if (shade != null) { shade.DestroyHandle(); shade = null; }
+        base.Dispose(disposing);
     }
     protected override void OnInvalidated(InvalidateEventArgs e) {
         base.OnInvalidated(e);

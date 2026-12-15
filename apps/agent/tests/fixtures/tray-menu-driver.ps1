@@ -8,6 +8,15 @@ namespace UniOverTest {
     public static class Win {
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr p, IntPtr l);
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr w, uint m, IntPtr p, IntPtr l);
+        // The window a click at this point of the screen would reach.
+        [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+        [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr w, out int process);
+        // True when a click at this point would go to a window of this process (the menu or its shadow).
+        public static bool Ours(int x, int y) {
+            int process;
+            GetWindowThreadProcessId(WindowFromPoint(new System.Drawing.Point(x, y)), out process);
+            return process == System.Diagnostics.Process.GetCurrentProcess().Id;
+        }
 
 
         // Another application on the desktop: its window has its own thread and message loop.
