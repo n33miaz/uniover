@@ -19,6 +19,13 @@ const HOVER_BASELINE = new Set([
   'app/modules/videos/video-inbox.page.css :: .btn-delete:hover',
 ]);
 
+/** `:focus-within` outlines of modules still to be fixed (issue #1142), keyed by `file :: selector`. */
+const FOCUS_WITHIN_BASELINE = new Set([
+  'app/modules/tv/panels/apps-panel.css :: .search:focus-within',
+  'app/modules/tv/ui/bottom-keys.css :: .pill:focus-within',
+  'app/modules/videos/video-inbox.page.css :: .import-btn:focus-within',
+]);
+
 function cssFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -58,9 +65,9 @@ function splitSelectors(header: string): string[] {
   return parts;
 }
 
-/** A selector that targets `:focus` without the `:focus-visible` or `:focus-within` refinements. */
+/** A selector that targets `:focus` or `:focus-within` (both show on mouse and touch focus too). */
 function isPlainFocus(selector: string): boolean {
-  return /:focus(?![\w-])/.test(selector);
+  return /:focus(?![\w-])|:focus-within/.test(selector);
 }
 
 function scan(file: string): { hover: string[]; outline: string[] } {
@@ -82,6 +89,7 @@ function scanText(rel: string, source: string): { hover: string[]; outline: stri
       rule &&
       /^outline(-color|-style|-width)?:/.test(decl) &&
       !/^outline[^:]*:\s*(none|0)\b/.test(decl) &&
+      !FOCUS_WITHIN_BASELINE.has(`${rel} :: ${rule.header}`) &&
       splitSelectors(rule.header).some(isPlainFocus)
     ) {
       outline.push(
@@ -189,6 +197,15 @@ test.describe('CSS design rules', () => {
   });
 
   // Regressions for the scanner itself: each of these slipped through before.
+  test('scanner: an outline on :focus-within is flagged, :has(:focus-visible) is not', () => {
+    expect(scanText('x.css', '.a:focus-within { outline: 2px solid red; }').outline).toHaveLength(
+      1,
+    );
+    expect(
+      scanText('x.css', '.a:has(input:focus-visible) { outline: 2px solid red; }').outline,
+    ).toEqual([]);
+  });
+
   test('scanner: any-hover is not a hover guard', () => {
     const css = '@media (any-hover: hover) { button:hover { color: red; } }';
     expect(scanText('x.css', css).hover).toHaveLength(1);
