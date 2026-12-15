@@ -1528,7 +1528,7 @@ class PcDirectService:
         try:
             return bool(current.hold.asked())
         except Exception:
-            return False
+            return True  # estado ilegível: tratar como parado, nunca liberar o toque
 
     def _on_absolute(self, session: _Session, data: dict[str, Any], now: float) -> None:
         """Uma posição absoluta do dedo sobre a imagem da tela (`s` crescente, sem resposta)."""
