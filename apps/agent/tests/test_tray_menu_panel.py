@@ -1,6 +1,5 @@
 """The right-click menu of the tray icon, drawn and driven on the real host script."""
 
-import json
 from pathlib import Path
 
 import pytest
@@ -200,9 +199,19 @@ def test_the_menu_closes_on_escape_and_on_any_click_outside(tmp_path: Path) -> N
         Say "inside $($menu.Visible)"
         Send-Mouse 0x201 5 300
         Say "shadow $($menu.Visible)"
+        Open-Menu
+        # Inside the panel's square bounds, but in the transparent rounded corner.
+        Send-Mouse 0x201 ($menu.Panel.X + 1) ($menu.Panel.Y + 1)
+        Say "corner $($menu.Visible)"
         """,
     )
-    assert said == ["escape False", "other-app False", "inside True", "shadow False"]
+    assert said == [
+        "escape False",
+        "other-app False",
+        "inside True",
+        "shadow False",
+        "corner False",
+    ]
 
 
 def test_arrows_walk_the_rows_and_enter_runs_the_one_in_focus(tmp_path: Path) -> None:
@@ -315,24 +324,43 @@ def test_a_long_tv_name_stays_inside_the_panel(tmp_path: Path) -> None:
         view,
         """
         Open-Menu
-        Say "$($detailLabel.Width) $(Get-Ink (Get-Picture) $detailLabel.Bounds)"
+        $p = Get-Picture
+        $b = $detailLabel.Bounds
+        $ink = (Get-Ink $p $b).Split(' ')
+        # The last few columns of the text: an ellipsis has ink only near the baseline.
+        $tailWidth = [int](6 * $script:testDpi / 96)
+        $tail = New-Object System.Drawing.Rectangle(($b.X + [int]$ink[2] - $tailWidth + 1), $b.Y,
+            $tailWidth, $b.Height)
+        Say "$($b.Width) $($ink -join ' ') $(Get-Ink $p $tail)"
         """,
     )
-    width, left, _, right, _ = map(int, said[0].split())
+    width, left, top, right, bottom, _, tail_top, _, _ = map(int, said[0].split())
     assert 0 <= left < right < width
+    assert tail_top > top + (bottom - top) // 2, said
 
 
 def test_the_menu_entries_come_in_the_approved_order(tmp_path: Path) -> None:
-    drive_menu(tmp_path, VIEWING, "Open-Menu")
-    menu = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))["menu"]
-    assert [entry and entry["label"] for entry in menu] == [
-        "Parar de mostrar a tela",
-        "Abrir UniOver",
-        "Status",
-        "Ver Registro",
-        None,
-        "Atualizar Agora",
-        "Reiniciar",
-        None,
-        "Sair",
+    said = drive_menu(
+        tmp_path,
+        VIEWING,
+        """
+        Open-Menu
+        $shown = $menu.Items | Where-Object { $_.Available } | ForEach-Object {
+            if ($_ -is [System.Windows.Forms.ToolStripSeparator]) { '-' }
+            elseif ($_ -is [System.Windows.Forms.ToolStripMenuItem]) { "$($_.Tag)=$($_.Text)" }
+            else { [string]$_.Tag }
+        }
+        Say ($shown -join ',')
+        """,
+    )
+    assert said == [
+        "heading,caption,state,detail,line,stop_screen=Parar de mostrar a tela,open=Abrir UniOver,"
+        "status=Status,log=Ver Registro,split,update=Atualizar Agora,restart=Reiniciar,split,"
+        "quit=Sair"
     ]
+
+
+def test_a_folder_with_an_apostrophe_still_drives_the_menu(tmp_path: Path) -> None:
+    folder = tmp_path / "O'Brien"
+    folder.mkdir()
+    assert drive_menu(folder, VIEWING, 'Open-Menu\nSay "open $($menu.Visible)"') == ["open True"]

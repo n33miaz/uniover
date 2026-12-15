@@ -91,6 +91,11 @@ def _run_on_private_desktop(command: str, timeout: float) -> None:
         user32.CloseDesktop(desktop)
 
 
+def literal(path: Path) -> str:
+    """The path for the inside of a single-quoted PowerShell literal."""
+    return str(path).replace("'", "''")
+
+
 def drive_menu(  # noqa: PLR0913 - the scene and the steps
     folder: Path,
     view: TrayView,
@@ -115,7 +120,7 @@ def drive_menu(  # noqa: PLR0913 - the scene and the steps
         _PRELUDE.replace("@LIGHT@", str(int(light)))
         .replace("@DPI@", str(scale * 96 // 100))
         .replace("@ICON@", ", ".join(map(str, icon)))
-        .replace("@OUT@", str(out))
+        .replace("@OUT@", literal(out))
     )
     run = "[System.Windows.Forms.Application]::Run($context)"
     for old, new in (
@@ -136,8 +141,9 @@ def drive_menu(  # noqa: PLR0913 - the scene and the steps
     target.write_text(host, encoding="utf-8-sig")
     _run_on_private_desktop(
         f'"{POWERSHELL}" -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass '
-        f"-Command \"try {{ & '{target}' -StatePath '{state}' *> '{log}' }} "
-        f"catch {{ ($_ | Out-String) + $_.ScriptStackTrace >> '{log}' }}\"",
+        f"-Command \"try {{ & '{literal(target)}' -StatePath '{literal(state)}' "
+        f"*> '{literal(log)}' }} "
+        f"catch {{ ($_ | Out-String) + $_.ScriptStackTrace >> '{literal(log)}' }}\"",
         timeout=60,
     )
     said = out.read_text(encoding="utf-8").splitlines() if out.exists() else []
@@ -148,4 +154,5 @@ def drive_menu(  # noqa: PLR0913 - the scene and the steps
 
 def picture_steps(target: Path) -> str:
     """Steps that open the menu and save what it draws."""
-    return f"Open-Menu\n$p = Get-Picture\n$p.Save('{target}')\nSay \"$($p.Width) $($p.Height)\""
+    save = f"$p.Save('{literal(target)}')"
+    return f'Open-Menu\n$p = Get-Picture\n{save}\nSay "$($p.Width) $($p.Height)"'

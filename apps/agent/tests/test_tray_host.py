@@ -114,6 +114,7 @@ def test_the_host_script_is_ascii_only_and_picks_the_dot_color_by_state_code() -
     text = script.decode("ascii")
     for code in ("connected", "reconnecting", "error", "updating", "viewing"):
         assert f"{code} = '#" in text
+    assert "$dot = $dotColors[$script:stateCode]" in text
     assert "StartsWith(" not in text
     assert "$script:stateCode = [string]$view.code" in text
 
