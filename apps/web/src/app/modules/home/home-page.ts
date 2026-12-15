@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { canUseModule } from '../../core/auth/guest-home';
-import { brandStateOfTone } from '../../core/brand/brand-state';
+import { BrandState, brandStateOfTone } from '../../core/brand/brand-state';
 import { ModulePrefs, WidgetPref } from '../../core/modules/module-prefs';
 import { ModuleDefinition, ModuleRegistry, ModuleStatus } from '../../core/modules/module-registry';
 import { SessionState } from '../../core/session/session-state';
@@ -188,7 +188,6 @@ export class HomePage {
    * Estado curto do agente DESTA conta: sem agente vinculado ou sem estado confirmado não há ponto (nem reserva de espaço
    * que sugira um computador pareado). Só a leitura em andamento, ainda sem estado, mostra a bolinha pulsando.
    */
-  protected readonly brandStateOfTone = brandStateOfTone;
 
   protected readonly agentIndicator = computed<InfoChip | null>(() => {
     const status = this.status();
@@ -215,6 +214,14 @@ export class HomePage {
         tone: 'warn',
       };
     return null;
+  });
+
+  /** Sem resposta do serviço, o app segue tentando sozinho: setas vermelhas girando, e não o selo vermelho parado. */
+  protected readonly agentState = computed<BrandState>(() => {
+    const { agent, serviceDown } = this.status();
+    return serviceDown && agent !== 'online'
+      ? 'reconnecting'
+      : brandStateOfTone(this.agentIndicator()?.tone);
   });
 
   /**

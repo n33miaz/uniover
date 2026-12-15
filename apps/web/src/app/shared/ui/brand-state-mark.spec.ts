@@ -70,6 +70,28 @@ describe('BrandStateMark', () => {
     }
   });
 
+  it('turns the arrows at a steady pace, one full turn every 2.2 s', () => {
+    const { marks } = setup();
+    const { styles: list } = (BrandStateMark as unknown as { ɵcmp: { styles: string[] } }).ɵcmp;
+    const styles = list.join('\n');
+    expect(marks()[0].style.getPropertyValue('--brand-spin-ms')).toBe('2200ms');
+    expect(styles).toMatch(/brand-spin-ms, 2200ms\)\s+linear\s+infinite/);
+    expect(styles).toContain('rotate(360deg)');
+  });
+
+  it('reconnecting opens the same cutout on the red badge, with the arrows turning', () => {
+    const { fixture, marks } = setup();
+    fixture.componentInstance.state.set('reconnecting');
+    fixture.detectChanges();
+    expect(marks()[0].classList.contains('open')).toBe(true);
+    for (const arc of Array.from(marks()[0].querySelectorAll('.spin .arc'))) {
+      expect(arc.getAttribute('stroke')).toBe(BRAND_STATE_COLORS.error);
+    }
+    expect(marks()[0].querySelector('.badge rect')!.getAttribute('fill')).toBe(
+      BRAND_STATE_COLORS.error,
+    );
+  });
+
   it('puts the cutout in the lower-right corner and runs it past the edge', () => {
     expect(BRAND_CUTOUT.x + BRAND_CUTOUT.radius).toBeGreaterThan(512);
     expect(BRAND_CUTOUT.y + BRAND_CUTOUT.radius).toBeGreaterThan(512);

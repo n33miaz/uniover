@@ -27,7 +27,7 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
     '[attr.data-state]': 'state()',
     '[style.--brand-fade-ms]': 'motion.fadeMs + "ms"',
     '[style.--brand-spin-ms]': 'motion.spinMs + "ms"',
-    '[class.open]': 'state() === "updating"',
+    '[class.open]': 'state() === "updating" || state() === "reconnecting"',
   },
   template: `
     <svg class="badge" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
@@ -130,13 +130,13 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
       :host {
         transition: --brand-open var(--brand-fade-ms, 320ms) var(--ease-out, ease-out);
       }
-      /* As duas setas são iguais: meia volta basta, devagar no começo, rápida no meio e devagar no fim. */
+      /* Uma volta inteira no mesmo passo, sem pausa nem arranque. */
       :host(.open) .spin {
-        animation: brand-spin var(--brand-spin-ms, 1400ms) ease-in-out infinite;
+        animation: brand-spin var(--brand-spin-ms, 2200ms) linear infinite;
       }
       @keyframes brand-spin {
         to {
-          transform: rotate(180deg);
+          transform: rotate(360deg);
         }
       }
     }

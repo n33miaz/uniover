@@ -161,9 +161,11 @@ describe('HomePage', () => {
     const offline = (await render()).el.querySelector<HTMLElement>('.agent-status')!;
     expect(offline.classList.contains('warn')).toBe(true);
     expect(offline.getAttribute('aria-label')).toBe('Computador desligado');
+    expect(offline.getAttribute('data-state')).toBe('error');
 
     status.set({ ...status(), agent: 'unknown', serviceDown: true });
     const unavailable = (await render()).el.querySelector<HTMLElement>('.agent-status')!;
+    expect(unavailable.getAttribute('data-state')).toBe('reconnecting');
     expect(unavailable.classList.contains('warn')).toBe(true);
     expect(unavailable.getAttribute('aria-label')).toBe('Computador sem resposta');
   });
