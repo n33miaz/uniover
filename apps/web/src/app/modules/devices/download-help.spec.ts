@@ -49,6 +49,34 @@ describe('DownloadHelp', () => {
     );
   });
 
+  it('shows the real Edge screens that match the file', () => {
+    const images = (el: HTMLElement) =>
+      Array.from(el.querySelectorAll<HTMLImageElement>('ol.browser img')).map((i) => [
+        i.getAttribute('src'),
+        i.getAttribute('width'),
+        i.getAttribute('height'),
+      ]);
+    const exe = render('edge', 'exe');
+    expect(images(exe)).toEqual([
+      ['/conectar/ajuda/edge-exe-1.webp', '500', '306'],
+      ['/conectar/ajuda/edge-exe-2.webp', '360', '526'],
+    ]);
+    expect(texts(exe, 'ol.browser .text')).toEqual([
+      'Na lista de downloads, passe o mouse no arquivo, clique em ••• e depois em Manter.',
+      'Clique na seta ao lado de Excluir e depois em Manter mesmo assim.',
+    ]);
+    const cmd = render('edge', 'cmd');
+    expect(images(cmd)).toEqual([['/conectar/ajuda/edge-cmd-1.webp', '360', '146']]);
+    expect(texts(cmd, 'ol.browser .text')).toEqual([
+      'Na lista de downloads, clique em Manter, abaixo do nome do arquivo.',
+    ]);
+  });
+
+  it('shows no picture where there is no real capture', () => {
+    expect(render('chrome').querySelectorAll('img')).toHaveLength(0);
+    expect(render('edge').querySelectorAll('ol.windows img')).toHaveLength(0);
+  });
+
   it('keeps a plain text step, without pictures, for another browser', () => {
     const el = render('other');
     expect(texts(el, 'h2')[0]).toBe('Se o Navegador Avisar');

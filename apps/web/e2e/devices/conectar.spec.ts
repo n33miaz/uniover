@@ -7,6 +7,7 @@ import { DevicesMock, mockDevicesApi, storedAgent } from './devices-mock';
 const WINDOWS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const GUEST_ID = '00000000-0000-4000-8000-000000000051';
+const EDGE_UA = `${WINDOWS_UA} Edg/130.0.0.0`;
 const IPHONE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 const MAC_UA =
@@ -161,6 +162,23 @@ test.describe('página pública /conectar', () => {
       await screenshot(page, info.outputPath('conectar-conectado.png'));
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(seriousViolations(violations)).toEqual([]);
+    });
+  });
+
+  test.describe('no Windows com o Edge', () => {
+    test.use({ userAgent: EDGE_UA });
+
+    test('a ajuda mostra a captura real do aviso e ela cabe no cartão', async ({ page }) => {
+      await page.goto('/conectar');
+      await page.getByRole('link', { name: 'Baixar para Windows' }).click();
+      const help = page.locator('app-download-help');
+      await expect(help.getByRole('heading', { name: 'Se o Edge Avisar' })).toBeVisible();
+      const shot = help.getByRole('img', { name: 'Captura real do aviso do navegador' });
+      await shot.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() => shot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+        .toBe(360);
+      await expectNoHorizontalScroll(page);
     });
   });
 
