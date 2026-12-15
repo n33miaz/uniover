@@ -1,0 +1,208 @@
+/* Os passos depois do primeiro. O título é o mesmo da página (as variáveis vêm do cartão). */
+h1 {
+  margin: 0 0 var(--space-5);
+  font-size: var(--auth-title);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* O título só recebe o foco por código, ao mudar de passo: sem anel. */
+h1:focus {
+  outline: none;
+}
+
+a.ui-btn {
+  text-decoration: none;
+}
+
+/* Um passo por vez. As linhas do passo são curtas: um ponto do acento e o texto. */
+.todo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  line-height: 1.45;
+  list-style: none;
+}
+
+.todo li {
+  position: relative;
+  padding-left: var(--space-5);
+  text-wrap: pretty;
+}
+
+.todo li::before {
+  position: absolute;
+  top: 0.5em;
+  left: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--a-accent);
+  content: '';
+}
+
+strong {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.next,
+.approve {
+  margin-top: var(--space-5);
+}
+
+.lead,
+.or {
+  margin: 0;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.lead + a {
+  margin-top: var(--space-5);
+}
+
+.or {
+  margin-top: var(--space-4);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+/* A espera: três pontos que respiram em sequência; parados com "reduzir movimento". */
+.waiting {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-5);
+}
+
+.waiting i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--a-accent);
+  animation: wait 1.4s ease-in-out infinite;
+}
+
+.waiting i:nth-child(2) {
+  animation-delay: 180ms;
+}
+
+.waiting i:nth-child(3) {
+  animation-delay: 360ms;
+}
+
+/* Conectado: o selo, o que fazer em cada aparelho e uma ação. */
+.seal {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  margin: var(--space-2) auto var(--space-4);
+}
+
+.seal svg {
+  position: relative;
+  display: block;
+  fill: var(--a-accent);
+}
+
+.seal path {
+  fill: none;
+  stroke: var(--a-on-accent);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.halo {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--a-accent);
+  opacity: 0;
+}
+
+.finished h1 {
+  overflow-wrap: anywhere;
+}
+
+.after {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+}
+
+.after dt {
+  font-weight: 700;
+}
+
+.after dd {
+  margin: 2px 0 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* A troca de passo desliza para o lado em que se anda (`--enter` vem da página); a primeira abertura não se anima. */
+:host-context(.moved) .phase {
+  animation: phase-in 240ms var(--ease-out) backwards;
+}
+
+:host-context(.moved) .seal svg {
+  animation: seal-in 280ms var(--ease-out) backwards;
+}
+
+:host-context(.moved) .halo {
+  animation: halo-out 280ms 120ms ease-out;
+}
+
+@keyframes phase-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--enter, 16px));
+  }
+}
+
+@keyframes seal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+@keyframes halo-out {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+
+@keyframes wait {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  30% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host-context(.moved) .phase,
+  :host-context(.moved) .seal svg,
+  :host-context(.moved) .halo,
+  .waiting i {
+    animation: none;
+  }
+}
