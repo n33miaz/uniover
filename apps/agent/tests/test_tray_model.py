@@ -447,3 +447,17 @@ def test_every_tooltip_fits_the_host_limit_of_63_utf16_units() -> None:
         )
 
         assert len(view.title.encode("utf-16-le")) // 2 <= 63, view.title
+
+
+def test_failed_update_marker_survives_a_long_tv_name() -> None:
+    view = view_of(
+        inputs(
+            power="on",
+            tv_name="Televisão da sala de reuniões do segundo andar",
+            update_outcome="failed",
+            update_checked_at=NOW,
+        )
+    )
+
+    assert view.title.endswith("atenção: falha na atualização"), view.title
+    assert len(view.title.encode("utf-16-le")) // 2 <= 63

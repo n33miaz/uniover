@@ -223,7 +223,7 @@ def _truncate_to_utf16_graphemes(text: str, limit: int) -> str:
 def tooltip(
     state: TrayState, attention: bool, inputs: TrayInputs, problem: NetProblem | None = None
 ) -> str:
-    """Texto do balãozinho ao parar o mouse; o Windows corta em 127 caracteres, então fica curto."""
+    """Texto do balãozinho ao parar o mouse; o host corta em TOOLTIP_LIMIT unidades UTF-16."""
     text = f"UniOver: {_PROBLEM_TEXT[problem] if problem else _STATE_TEXT[state]}"
     if state == "viewing":
         # O nome vem do aparelho: sem controle nem formatação invisível; vazio fica a legenda
@@ -236,9 +236,12 @@ def tooltip(
             text = _VIEWING_TITLE
     if state == "connected":
         text += f" - {_tv_text(inputs)}"
+    suffix = ""
     if attention and state != "viewing":  # o ícone não desenha o aviso: a legenda diz
-        text += " - atenção: falha na atualização"
-    return _truncate_to_utf16_graphemes(text, TOOLTIP_LIMIT).rstrip()
+        suffix = " - atenção: falha na atualização"
+    room = max(0, TOOLTIP_LIMIT - len(suffix.encode("utf-16-le")) // 2)  # o aviso nunca é cortado
+    head = _truncate_to_utf16_graphemes(text, room).rstrip()
+    return _truncate_to_utf16_graphemes(head + suffix, TOOLTIP_LIMIT).rstrip()
 
 
 def view_of(inputs: TrayInputs) -> TrayView:
