@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
-import { DevicesMock, mockDevicesApi } from './devices-mock';
+import { DevicesMock, mockDevicesApi, storedAgent } from './devices-mock';
 
 const WINDOWS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -11,7 +11,7 @@ const IPHONE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 const MAC_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
-const STEP_TITLES = ['Abra o arquivo baixado', 'Permita no Windows', 'Aprove pelo celular'];
+const STEP_TITLES = ['Abra o arquivo baixado', 'Permita no Windows', 'Aponte o celular para o QR'];
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -48,54 +48,43 @@ test.describe('página pública /conectar', () => {
   test.describe('no Windows', () => {
     test.use({ userAgent: WINDOWS_UA });
 
-    test('sem login: baixa o conector e mostra os passos e os botões dos avisos', async ({
+    test('sem login: baixa o arquivo oferecido, mostra os passos e, ao baixar, a ajuda dos avisos', async ({
       page,
     }, info) => {
       await page.goto('/conectar');
       await expect(page).toHaveURL(/\/conectar$/);
-      await expect(page.getByRole('heading', { level: 1, name: 'Conectar Este PC' })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Instale no Seu PC' }),
+      ).toBeVisible();
+      await expect(page.getByText('pelo celular.')).toHaveCount(0);
 
-      const link = page.getByRole('link', { name: 'Baixar o Programa' });
+      const link = page.getByRole('link', { name: 'Baixar para Windows' });
       await expect(link).toHaveAttribute('href', '/conectar/conectar-uniover.cmd');
       await expect(link).toHaveAttribute('download', 'conectar-uniover.cmd');
       expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect(page.locator('.file')).toHaveText('conectar-uniover.cmd · Windows 10 ou 11');
 
-      // Uma só ação principal na tela.
+      // Uma só ação principal na tela; os passos combinam com o arquivo oferecido (o conector, até o .exe sair).
       await expect(page.locator('.ui-btn.primary')).toHaveCount(1);
       await expect(page.locator('ol.steps .step-title')).toHaveText(STEP_TITLES);
-      for (const text of [
-        'Manter',
-        'Manter mesmo assim',
-        'Mais informações',
-        'Executar assim mesmo',
-        'Sim',
-      ]) {
-        await expect(
-          page.locator('ol.steps strong', { hasText: new RegExp(`^${text}$`) }),
-        ).toBeVisible();
-      }
-      await expect(page.getByText('programas pouco baixados')).toBeVisible();
-      // Na TV Android o código é digitado no celular; nada de janela no PC.
-      await expect(
-        page.getByText('o app do celular pede uma vez o código que a TV mostrar'),
-      ).toBeVisible();
+      await expect(page.locator('.others button')).toHaveText(['Mac', 'Linux']);
 
-      // O que o programa faz e por que é seguro ficam recolhidos e abrem com um toque.
-      const safe = page.locator('details.more', { hasText: 'Por Que É Seguro' });
-      await expect(safe.getByText('Aplicativos instalados')).toBeHidden();
-      await safe.locator('summary').click();
-      await expect(safe.getByText('Aplicativos instalados')).toBeVisible();
-      expect((await safe.locator('summary').boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      const does = page.locator('details.more', { hasText: 'O Que o Programa Faz' });
-      await does.locator('summary').click();
-      await expect(does.getByText('Inicia sozinho quando você entra no Windows')).toBeVisible();
+      // O que será instalado e como conferir o arquivo ficam recolhidos e abrem com um toque.
+      const installed = page.locator('details.more', { hasText: 'O Que Será Instalado' });
+      await expect(installed.getByText('Aplicativos instalados')).toBeHidden();
+      await installed.locator('summary').click();
+      await expect(installed.getByText('Aplicativos instalados')).toBeVisible();
+      expect((await installed.locator('summary').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      const check = page.locator('details.more', { hasText: 'Conferir o Arquivo' });
+      await check.locator('summary').click();
+      await expect(check.getByText('Bloco de Notas')).toBeVisible();
 
       // O bloco fica centrado na janela.
       const card = (await page.locator('app-auth-layout .card').boundingBox())!;
       const width = page.viewportSize()!.width;
       expect(Math.abs(card.x - (width - card.x - card.width))).toBeLessThanOrEqual(2);
 
-      // Nenhuma chamada à API de dispositivos: a página é pública.
+      // Nenhuma chamada à API de dispositivos sem conta: a página é pública.
       expect(devices.requests).toHaveLength(0);
       await expectNoHorizontalScroll(page);
       await settle(page);
@@ -103,8 +92,20 @@ test.describe('página pública /conectar', () => {
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(seriousViolations(violations)).toEqual([]);
 
+      await expect(page.locator('app-download-help')).toHaveCount(0);
       const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
       expect(download.suggestedFilename()).toBe('conectar-uniover.cmd');
+      const help = page.locator('app-download-help');
+      await expect(
+        help.getByText('Download iniciado. Quando terminar, abra o arquivo conectar-uniover.cmd.'),
+      ).toBeVisible();
+      await expect(help.getByRole('heading', { name: 'Se o Chrome Avisar' })).toBeVisible();
+      await expect(help.getByRole('heading', { name: 'Se o Windows Avisar' })).toBeVisible();
+      await expect(help.getByText('Mais informações', { exact: false })).toBeVisible();
+      await expect(help.getByText('Executar assim mesmo', { exact: false })).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      const after = await new AxeBuilder({ page }).analyze();
+      expect(seriousViolations(after.violations)).toEqual([]);
     });
 
     test('sem login oferece Entrar (e voltar aqui), além do download sem conta', async ({
@@ -113,26 +114,51 @@ test.describe('página pública /conectar', () => {
       await page.goto('/conectar');
       const login = page.getByRole('link', { name: 'Entrar' });
       await expect(login).toHaveAttribute('href', '/entrar?next=%2Fconectar');
-      await expect(page.getByRole('link', { name: 'Baixar o Programa' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toBeVisible();
       await expect(page.getByText('Você entrou como')).toHaveCount(0);
 
       await login.click();
       await expect(page).toHaveURL(/\/entrar\?next=%2Fconectar$/);
     });
 
-    test('logado mostra quem é, não pede para entrar e abre fora da casca do app', async ({
+    test('logado mostra quem é e vira "conectado" sozinho quando o PC novo aparece', async ({
       page,
     }, info) => {
       identity.loggedIn = true;
       await page.goto('/conectar');
-      await expect(page.getByRole('link', { name: 'Baixar o Programa' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toBeVisible();
       await expect(page.locator('app-shell')).toHaveCount(0);
       await expect(page.getByText(`Você entrou como ${identity.owner.displayName}.`)).toBeVisible();
       await expect(page.getByRole('link', { name: 'Entrar' })).toHaveCount(0);
       await expect(page.locator('ol.steps .step-title')).toHaveText(STEP_TITLES);
+      await expect
+        .poll(() => devices.requests.filter((r) => r.path === '/agents').length)
+        .toBeGreaterThan(0);
+
+      // O celular aprova: o computador novo aparece na conta, sem recarregar a página.
+      devices.agents.push(
+        storedAgent({
+          name: 'Computador da Sala',
+          connected: true,
+          createdAt: new Date().toISOString(),
+        }),
+      );
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Este PC Está Conectado' }),
+      ).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Computador da Sala' }),
+      ).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Ver Dispositivos' })).toHaveAttribute(
+        'href',
+        '/ajustes/dispositivos',
+      );
       await expectNoHorizontalScroll(page);
       await settle(page);
-      await screenshot(page, info.outputPath('conectar-logado.png'));
+      await screenshot(page, info.outputPath('conectar-conectado.png'));
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(seriousViolations(violations)).toEqual([]);
     });
@@ -146,21 +172,32 @@ test.describe('página pública /conectar', () => {
       hasTouch: false,
     });
 
-    test('fora do Windows explica que é para o PC e não oferece o download', async ({
+    test('no Mac mostra a mesma estrutura, diz que ainda não há programa e não oferece download', async ({
       page,
     }, info) => {
       await page.goto('/conectar');
-      await expect(page.getByRole('heading', { level: 1, name: 'Conectar Este PC' })).toBeVisible();
       await expect(
-        page.getByText(
-          'O programa é só para Windows. Abra esta página num computador com Windows.',
-        ),
+        page.getByRole('heading', { level: 1, name: 'Instale no Seu Mac' }),
       ).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Baixar o Programa' })).toHaveCount(0);
+      await expect(
+        page.getByText('Ainda não há programa para Mac.', { exact: false }),
+      ).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toHaveCount(0);
       await expect(page.locator('.address')).toHaveText(/\/conectar$/);
+      await expect(page.locator('.others button')).toHaveText(['Windows', 'Linux']);
       await expectNoHorizontalScroll(page);
       await settle(page);
       await screenshot(page, info.outputPath('conectar-other.png'));
+
+      await page.locator('.others button', { hasText: 'Linux' }).click();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Instale no Seu Computador' }),
+      ).toBeVisible();
+      await expect(
+        page.getByText('Ainda não há programa para Linux.', { exact: false }),
+      ).toBeVisible();
+      await page.locator('.others button', { hasText: 'Windows' }).click();
+      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toBeVisible();
     });
   });
 
@@ -171,13 +208,15 @@ test.describe('página pública /conectar', () => {
       page,
     }, info) => {
       await page.goto('/conectar');
-      await expect(page.getByRole('heading', { level: 1, name: 'Conectar Este PC' })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Abra no Computador' }),
+      ).toBeVisible();
       await expect(
         page.getByText('Abra esta página no computador com Windows que você quer conectar.', {
           exact: false,
         }),
       ).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Baixar o Programa' })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toHaveCount(0);
       await expect(page.locator('.address')).toHaveText(/\/conectar$/);
       await expectNoHorizontalScroll(page);
       await settle(page);
@@ -190,7 +229,8 @@ test.describe('página pública /conectar', () => {
   test('abre direto pelo endereço, sem passar pela tela de login', async ({ page }) => {
     await page.goto('/conectar');
     await expect(page).toHaveURL(/\/conectar$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Conectar Este PC' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page).not.toHaveURL(/\/entrar/);
   });
 });
 

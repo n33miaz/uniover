@@ -1,0 +1,52 @@
+<section class="help" aria-labelledby="download-help-title">
+  <p class="started ui-notice ok" role="status">
+    <span id="download-help-title" i18n="@@devices.download-help.started"
+      >Download iniciado. Quando terminar, abra o arquivo {{ file() }}.</span
+    >
+  </p>
+
+  <h2>
+    @if (browserLabel(); as name) {
+      <ng-container i18n="@@devices.download-help.browser-title"
+        >Se o {{ name }} Avisar</ng-container
+      >
+    } @else {
+      <ng-container i18n="@@devices.download-help.other-title">Se o Navegador Avisar</ng-container>
+    }
+  </h2>
+  <ol class="browser">
+    @for (step of browserSteps(); track $index) {
+      <li>
+        <span class="text">{{ step.text }}</span>
+        @if (step.image; as src) {
+          <img
+            [src]="src"
+            alt="Captura real do aviso do navegador"
+            i18n-alt="@@devices.download-help.browser-alt"
+            [attr.loading]="'lazy'"
+          />
+        }
+      </li>
+    }
+  </ol>
+
+  <h2 i18n="@@devices.download-help.windows-title">Se o Windows Avisar</h2>
+  <ol class="windows">
+    @for (step of windowsSteps(); track $index) {
+      <li>
+        <span class="text">{{ step.text }}</span>
+        @if (step.image; as src) {
+          <img
+            [src]="src"
+            alt="Captura real do aviso do Windows"
+            i18n-alt="@@devices.download-help.windows-alt"
+            [attr.loading]="'lazy'"
+          />
+        }
+      </li>
+    }
+  </ol>
+  <p class="why" i18n="@@devices.download-help.why">
+    Esses avisos aparecem para programas pouco baixados e sem assinatura paga, como este.
+  </p>
+</section>

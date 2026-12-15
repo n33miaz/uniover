@@ -1,12 +1,21 @@
-import { Component, ElementRef, afterNextRender, inject, output, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  afterNextRender,
+  inject,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
-import { CONNECTOR_URL, isWindowsPc } from './windows-pc';
+import { InstallerOffers } from './installer-offer';
+import { isWindowsPc } from './windows-pc';
 
 /**
  * Folha "Conectar este PC": o mesmo caminho único do instalador (um link no PC, um QR no celular, o resto sozinho).
- * No próprio PC com Windows, o botão baixa o conector; em outro aparelho (o celular, quase sempre), a folha mostra o
+ * No próprio PC com Windows, o botão baixa o arquivo que o release oferece; em outro aparelho (o celular, quase sempre), a folha mostra o
  * endereço para abrir no PC, com o botão de copiar. Sobe de baixo, sem botão de fechar redondo (a saída é "Fechar",
  * Esc ou o toque no fundo) e desce antes de avisar a página, que a tira do DOM. Baixar não fecha a folha: o dono ainda
  * precisa dos passos na tela enquanto abre o arquivo.
@@ -23,7 +32,8 @@ export class ConnectSheet {
 
   readonly closed = output<void>();
 
-  protected readonly connectorUrl = CONNECTOR_URL;
+  /** O arquivo que o release oferece (o instalador guiado ou, até ele sair, o conector), como na página `/conectar`. */
+  protected readonly offer = inject(InstallerOffers).windows;
   protected readonly windowsPc = isWindowsPc(navigator);
   /** A página pública que o PC abre: baixa o conector e mostra os avisos do navegador. */
   protected readonly pageUrl = `${this.document.location.origin}/conectar`;
@@ -31,6 +41,7 @@ export class ConnectSheet {
   private readonly leaving = signal(false);
 
   constructor() {
+    inject(InstallerOffers).load();
     afterNextRender(() => {
       // showModal prende o foco na folha, deixa o resto da tela inerte e trata o Esc.
       const dialog = this.dialog().nativeElement;

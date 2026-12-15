@@ -5,34 +5,34 @@
     Um link no PC e um QR no celular. O resto (TV, início automático) termina sozinho.
   </p>
 
-  <p class="what-happens" i18n="@@devices.connect.what-happens">
-    O que acontece: baixa um arquivo pequeno que instala o UniOver só para o seu usuário do Windows,
-    pede permissão do Windows e abre uma página com o QR. Outro pedido, para a tela de bloqueio,
-    pode vir depois do QR.
-  </p>
-
   <ol class="steps">
     @if (windowsPc) {
-      <li i18n="@@devices.connect.step-open">Baixe e abra o programa neste PC</li>
+      <li i18n="@@devices.connect.step-open">Baixe e abra o arquivo neste PC</li>
     } @else {
       <li i18n="@@devices.connect.step-open-on-pc">
         No PC, abra o endereço abaixo e baixe o programa
       </li>
     }
-    <li i18n="@@devices.connect.step-windows">Aceite o aviso do Windows</li>
-    <li i18n="@@devices.connect.step-scan">
-      Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.
-    </li>
+    @if (offer().kind === 'exe') {
+      <li i18n="@@devices.connect.step-follow">Siga a janela do UniOver</li>
+    } @else {
+      <li i18n="@@devices.connect.step-windows">Permita no Windows</li>
+    }
+    <li i18n="@@devices.connect.step-scan">Aponte o celular para o QR</li>
   </ol>
 
   <p class="remove-info" i18n="@@devices.connect.remove-info">
-    Para remover: Configurações do Windows, Aplicativos, Aplicativos instalados (no Windows 10, Aplicativos
-    e recursos), "UniOver Agent". O Windows pode pedir permissão para tirar o controle da tela de
-    bloqueio. Suas configurações ficam guardadas, e as de energia e de rede do PC continuam como
-    estão.
+    Para remover: Configurações do Windows, Aplicativos, Aplicativos instalados (no Windows 10,
+    Aplicativos e recursos), "{{ offer().kind === 'exe' ? 'UniOver' : 'UniOver Agent' }}". O Windows
+    pode pedir permissão para tirar o controle da tela de bloqueio. Suas configurações ficam
+    guardadas, e as de energia e de rede do PC continuam como estão.
   </p>
 
-  @if (!windowsPc) {
+  @if (windowsPc) {
+    <p class="file">
+      {{ offer().file }} · <span i18n="@@devices.connect.windows-versions">Windows 10 ou 11</span>
+    </p>
+  } @else {
     <div class="address">
       <code class="url">{{ pageUrl }}</code>
       <button type="button" class="secondary ui-btn copy" (click)="copy()">
@@ -64,11 +64,10 @@
     @if (windowsPc) {
       <a
         class="download primary ui-btn"
-        [attr.href]="connectorUrl"
-        download="conectar-uniover.cmd"
-        i18n-download="@@devices.connect.download-file"
-        i18n="@@devices.connect.download"
-        >Baixar o Programa</a
+        [attr.href]="offer().url"
+        [attr.download]="offer().file"
+        i18n="@@devices.connect.download-windows"
+        >Baixar para Windows</a
       >
     }
   </div>

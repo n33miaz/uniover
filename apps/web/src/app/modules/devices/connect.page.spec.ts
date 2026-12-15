@@ -1,8 +1,13 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
 import { ConnectPage } from './connect.page';
+import { DevicesApi } from './devices-api';
+import { INSTALLER_OFFER_PATH, InstallerOffers } from './installer-offer';
+import { PC_WATCH_CONFIG } from './pc-watch';
 
 const WINDOWS =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -11,15 +16,34 @@ const IPHONE =
 const MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/605.1.15';
 
-const STEP_TITLES = ['Abra o arquivo baixado', 'Permita no Windows', 'Aprove pelo celular'];
+const LINUX =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+const EXE_URL =
+  'https://github.com/n33miaz/uniover/releases/latest/download/UniOver-Instalador.exe';
+const EXE_OFFER = {
+  kind: 'exe',
+  file: 'UniOver-Instalador.exe',
+  url: EXE_URL,
+  sha256: 'ab'.repeat(32),
+  checksumUrl: `${EXE_URL}.sha256`,
+} as const;
 
 describe('ConnectPage', () => {
   const auth = { init: vi.fn() };
+  const devices = { list: vi.fn() };
 
   beforeEach(() => {
     auth.init.mockReset().mockResolvedValue(undefined);
+    devices.list.mockReset().mockResolvedValue([]);
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: AuthService, useValue: auth }],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: auth },
+        { provide: DevicesApi, useValue: devices },
+        { provide: PC_WATCH_CONFIG, useValue: { intervalMs: 5, maxMs: 5_000 } },
+      ],
     });
   });
   afterEach(() => vi.restoreAllMocks());
@@ -36,76 +60,124 @@ describe('ConnectPage', () => {
       n.textContent?.replace(/\s+/g, ' ').trim(),
     );
 
-  it('on Windows has one main action: the download of the connector', async () => {
+  function signIn() {
+    TestBed.inject(SessionState).setToken('token', 600);
+    TestBed.inject(SessionState).setUser({
+      id: 'guest-1',
+      email: 'g@example.com',
+      displayName: 'Raphael',
+      role: 'guest',
+      permissions: ['module:tv'],
+    });
+  }
+
+  it('on Windows has one main action, the file name and the Windows versions, without the old lead', async () => {
     const { el } = await render();
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Instale no Seu PC');
     const link = el.querySelector<HTMLAnchorElement>('a.download')!;
-    expect(link.textContent?.trim()).toBe('Baixar o Programa');
+    expect(link.textContent?.trim()).toBe('Baixar para Windows');
     expect(link.getAttribute('href')).toBe('/conectar/conectar-uniover.cmd');
     expect(link.getAttribute('download')).toBe('conectar-uniover.cmd');
     expect(el.querySelectorAll('.ui-btn.primary')).toHaveLength(1);
-    expect(el.querySelector('.lead')?.textContent).toContain('este computador e a TV pelo celular');
+    expect(texts(el, '.file')).toEqual(['conectar-uniover.cmd · Windows 10 ou 11']);
+    expect(el.textContent).not.toContain('pelo celular.');
+    expect(el.querySelector('.lead')).toBeNull();
   });
 
-  it('explains the three steps with the exact buttons of the real warnings', async () => {
+  it('asks the site which file the release offers', async () => {
+    await render();
+    TestBed.inject(HttpTestingController).expectOne(INSTALLER_OFFER_PATH);
+  });
+
+  it('offers the installer with the guided steps and both program names when it is published', async () => {
+    TestBed.inject(InstallerOffers).windows.set(EXE_OFFER);
     const { el } = await render();
-    expect(texts(el, 'ol.steps > li .step-title')).toEqual(STEP_TITLES);
-    const [open, allow, approve] = texts(el, 'ol.steps > li .step-text');
-    expect(open).toContain(
-      'Se o navegador avisar, clique em Manter e depois em Manter mesmo assim.',
-    );
-    expect(allow).toContain('O Windows protegeu o computador');
-    expect(allow).toContain('Mais informações e em Executar assim mesmo');
-    expect(allow).toContain('clique em Sim');
-    expect(approve).toContain('toque em Aprovar');
-    expect(texts(el, 'ol.steps strong')).toEqual([
-      'Manter',
-      'Manter mesmo assim',
-      'Mais informações',
-      'Executar assim mesmo',
-      'Sim',
+    const link = el.querySelector<HTMLAnchorElement>('a.download')!;
+    expect(link.getAttribute('href')).toBe(EXE_URL);
+    expect(link.getAttribute('download')).toBe('UniOver-Instalador.exe');
+    expect(texts(el, '.file')).toEqual(['UniOver-Instalador.exe · Windows 10 ou 11']);
+    expect(texts(el, 'ol.steps > li .step-title')).toEqual([
+      'Abra o arquivo baixado',
+      'Siga a janela do UniOver',
+      'Aponte o celular para o QR',
     ]);
-    expect(el.querySelector('.why-warnings')?.textContent).toContain('programas pouco baixados');
-    expect(el.querySelector('.why-warnings')?.textContent).toContain(
-      'do navegador e do SmartScreen',
+    const [installed, check] = texts(el, 'details.more');
+    expect(installed).toContain('uniover.exe');
+    expect(check).toContain('ab'.repeat(32));
+    expect(check).toContain('Get-FileHash');
+    expect(el.querySelector<HTMLAnchorElement>('details.more a.checksum')?.href).toBe(
+      `${EXE_URL}.sha256`,
     );
-    // O instalador pode pedir permissão de novo (tela de bloqueio): nada de prometer "só uma vez".
-    expect(el.textContent).not.toContain('só uma vez');
   });
 
-  it('never calls the code open source, only public', async () => {
+  it('with the connector script keeps the steps of a script: the Windows permission and the QR in the browser', async () => {
     const { el } = await render();
-    const text = (el.textContent ?? '').replace(/\s+/g, ' ');
-    expect(text).not.toMatch(/código aberto/i);
-    expect(text).not.toMatch(/código[^.]{0,40} é aberto/i);
-    expect(text).toContain('O código do UniOver é público e pode ser lido');
+    expect(texts(el, 'ol.steps > li .step-title')).toEqual([
+      'Abra o arquivo baixado',
+      'Permita no Windows',
+      'Aponte o celular para o QR',
+    ]);
+    const [, check] = texts(el, 'details.more');
+    expect(check).toContain('Bloco de Notas');
+    expect(el.textContent).not.toContain('uniover.exe');
   });
 
-  it('says what happens at the end and keeps what it does and why it is safe one tap away', async () => {
+  it('keeps what will be installed and how to check the file one tap away', async () => {
     const { el } = await render();
-    expect(el.querySelector('.after')?.textContent).toContain(
-      'diz se este PC e a TV ficaram prontos',
-    );
-    expect(el.querySelector('.after')?.textContent).not.toContain('Tudo pronto');
-    expect(el.querySelector('.after')?.textContent).toContain(
-      'o app do celular pede uma vez o código',
-    );
     expect(texts(el, 'details.more > summary')).toEqual([
-      'O Que o Programa Faz',
-      'Por Que É Seguro',
+      'O Que Será Instalado',
+      'Conferir o Arquivo',
     ]);
     for (const details of Array.from(el.querySelectorAll('details.more'))) {
       expect((details as HTMLDetailsElement).open).toBe(false);
     }
-    const [does, safe] = texts(el, 'details.more');
-    expect(does).toContain('Inicia sozinho quando você entra no Windows');
-    expect(does).toContain('Na tomada, o PC não entra em suspensão');
-    expect(safe).toContain('Só funciona depois que alguém com conta no UniOver aprova este PC');
-    expect(safe).toContain('repositório público');
-    expect(safe).toContain('se você recusar, o resto funciona');
-    expect(safe).toContain('Aplicativos instalados');
-    expect(safe).toContain('energia e de rede do PC continuam como estão');
-    expect(safe).not.toContain('instalacao.log');
+    const [installed] = texts(el, 'details.more');
+    expect(installed).toContain('só para a sua conta do Windows');
+    expect(installed).toContain('Aplicativos instalados');
+    expect(el.textContent).not.toMatch(/código aberto/i);
   });
+
+  it('shows the download help only after the download starts, for the file that was downloaded', async () => {
+    const { el, fixture } = await render();
+    expect(el.querySelector('app-download-help')).toBeNull();
+    const link = el.querySelector<HTMLAnchorElement>('a.download')!;
+    link.addEventListener('click', (event) => event.preventDefault());
+    link.click();
+    fixture.detectChanges();
+    expect(el.querySelector('app-download-help')?.textContent).toContain('conectar-uniover.cmd');
+  });
+
+  it('lists the other systems and shows each one with the same structure, without a fake download', async () => {
+    const { el, fixture } = await render();
+    expect(texts(el, '.others button')).toEqual(['Mac', 'Linux']);
+    el.querySelectorAll<HTMLButtonElement>('.others button')[0].click();
+    fixture.detectChanges();
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Instale no Seu Mac');
+    expect(el.querySelector('a.download')).toBeNull();
+    expect(el.querySelector('.unavailable')?.textContent).toContain(
+      'Ainda não há programa para Mac.',
+    );
+    expect(texts(el, '.others button')).toEqual(['Windows', 'Linux']);
+    el.querySelectorAll<HTMLButtonElement>('.others button')[0].click();
+    fixture.detectChanges();
+    expect(el.querySelector('a.download')).not.toBeNull();
+  });
+
+  it.each([
+    [MAC, 'Instale no Seu Mac', 'Ainda não há programa para Mac.'],
+    [LINUX, 'Instale no Seu Computador', 'Ainda não há programa para Linux.'],
+  ])(
+    'on another computer starts at its own system and says plainly there is no program yet',
+    async (ua, title, notice) => {
+      const { el } = await render(ua);
+      expect(el.querySelector('h1')?.textContent?.trim()).toBe(title);
+      expect(el.querySelector('a.download')).toBeNull();
+      expect(el.querySelector('ol.steps')).toBeNull();
+      expect(el.querySelector('.unavailable')?.textContent).toContain(notice);
+      expect(el.querySelector('.unavailable')?.textContent).toContain('Windows 10 ou 11');
+      expect(el.querySelector('.address')?.textContent?.trim()).toBe(`${location.host}/conectar`);
+    },
+  );
 
   it('without a session offers to sign in and come back, besides the download without an account', async () => {
     const { el } = await render();
@@ -115,42 +187,52 @@ describe('ConnectPage', () => {
     const login = el.querySelector<HTMLAnchorElement>('.login a')!;
     expect(login.textContent?.trim()).toBe('Entrar');
     expect(login.getAttribute('href')).toBe('/entrar?next=%2Fconectar');
+    expect(devices.list).not.toHaveBeenCalled();
   });
 
   it('with a session says who it is, keeps the download and hides the sign in', async () => {
-    TestBed.inject(SessionState).setToken('token', 600);
-    TestBed.inject(SessionState).setUser({
-      id: 'guest-1',
-      email: 'g@example.com',
-      displayName: 'Raphael',
-      role: 'guest',
-      permissions: ['module:tv'],
-    });
+    signIn();
     const { el } = await render();
     expect(el.querySelector('.who')?.textContent).toContain('Você entrou como Raphael.');
     expect(el.querySelector('.login')).toBeNull();
     expect(el.querySelector('a.download')).not.toBeNull();
-    expect(texts(el, 'ol.steps > li .step-title')).toEqual(STEP_TITLES);
   });
 
-  it('on a phone sends the person to the Windows computer, with the address to open there', async () => {
+  it('turns into the connected state by itself when the new computer appears', async () => {
+    signIn();
+    devices.list.mockResolvedValueOnce([]).mockResolvedValue([
+      {
+        id: 'pc-1',
+        name: 'Computador da Sala',
+        connected: true,
+        revoked: false,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    const { el, fixture } = await render();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('h1')?.textContent?.trim()).toBe('Este PC Está Conectado');
+    });
+    expect(el.querySelector('[role="status"].connected')?.textContent).toContain(
+      'Computador da Sala',
+    );
+    expect(el.querySelector('a.download')).toBeNull();
+    expect(el.querySelector<HTMLAnchorElement>('a.devices')?.getAttribute('href')).toBe(
+      '/ajustes/dispositivos',
+    );
+  });
+
+  it('on a phone sends the person to the computer, with the address to open there', async () => {
     const { el } = await render(IPHONE);
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Abra no Computador');
     expect(el.querySelector('a.download')).toBeNull();
     expect(el.querySelector('ol.steps')).toBeNull();
-    expect(el.querySelector('.lead')).toBeNull();
+    expect(el.querySelector('.others')).toBeNull();
     expect(el.querySelector('.not-windows')?.textContent).toContain(
       'Abra esta página no computador com Windows que você quer conectar.',
     );
     expect(el.querySelector('.not-windows')?.textContent).toContain('aprova o computador pelo app');
-    expect(el.querySelector('.address')?.textContent?.trim()).toBe(`${location.host}/conectar`);
-  });
-
-  it('on another computer says the program is only for Windows', async () => {
-    const { el } = await render(MAC);
-    expect(el.querySelector('a.download')).toBeNull();
-    expect(el.querySelector('.not-windows')?.textContent).toContain(
-      'O programa é só para Windows. Abra esta página num computador com Windows.',
-    );
     expect(el.querySelector('.address')?.textContent?.trim()).toBe(`${location.host}/conectar`);
   });
 

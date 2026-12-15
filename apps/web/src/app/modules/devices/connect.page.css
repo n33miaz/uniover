@@ -1,9 +1,9 @@
 /*
- * Título, frase de abertura, nota do arquivo e entrada centrados, como nas outras telas fora da casca; passos e listas
+ * Título, nota do arquivo, outros sistemas e entrada centrados, como nas outras telas fora da casca; passos e listas
  * ficam à esquerda (texto de leitura) na largura toda do cartão. Uma só ação principal: o botão de baixar.
  */
 h1 {
-  margin: 0 0 var(--space-2);
+  margin: 0 0 var(--space-5);
   font-size: var(--auth-title);
   font-weight: 750;
   letter-spacing: -0.02em;
@@ -11,22 +11,9 @@ h1 {
   text-wrap: balance;
 }
 
-.lead {
-  margin: 0 0 var(--space-5);
-  color: var(--a-ink2);
-  text-align: center;
-  text-wrap: pretty;
-}
-
 .who {
   margin: 0 0 var(--space-4);
   text-align: center;
-}
-
-/* Fora do Windows não há frase de abertura: o aviso logo abaixo do título ganha o respiro dela. */
-h1 + .who,
-h1 + .not-windows {
-  margin-top: var(--space-4);
 }
 
 .download {
@@ -38,6 +25,63 @@ h1 + .not-windows {
   color: var(--a-ink2);
   font-size: var(--fs-small);
   text-align: center;
+}
+
+.file-name {
+  color: var(--a-ink);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+/* Outros sistemas: uma linha discreta entre os passos e o que fica recolhido. */
+.others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: var(--space-1);
+  margin: var(--space-5) 0 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+.others-label {
+  margin-right: var(--space-1);
+}
+
+.others button {
+  min-height: var(--tap);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--a-accent-ink);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.others button:focus-visible {
+  outline: 2px solid var(--a-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+/* Mac e Linux ainda sem programa; conectado: o aviso fica no lugar do botão de baixar. */
+.unavailable p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.connected {
+  margin: 0 0 var(--space-4);
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.devices {
+  text-decoration: none;
 }
 
 /* Passos numerados por contador (o número é enfeite; a lista ordenada já diz a ordem aos leitores de tela). */
@@ -93,25 +137,6 @@ h1 + .not-windows {
   font-weight: 650;
 }
 
-.why-warnings {
-  margin: var(--space-4) 0 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
-.after {
-  margin: var(--space-4) 0 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--a-accent-soft);
-  color: var(--a-accent-ink);
-  font-size: var(--fs-small);
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
 /* O que o programa faz e por que é seguro: linhas recolhidas, abertas com um toque. */
 .more {
   border-bottom: 1px solid var(--a-line);
@@ -158,6 +183,35 @@ h1 + .not-windows {
   border-radius: var(--radius-xs);
 }
 
+.more p {
+  margin: 0 0 var(--space-3);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.code {
+  display: block;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-xs);
+  background: var(--a-surface-2);
+  color: var(--a-ink);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.checksum {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  margin-bottom: var(--space-2);
+  color: var(--a-accent-ink);
+  font-size: var(--fs-small);
+  font-weight: 650;
+}
+
 .more ul {
   display: flex;
   flex-direction: column;
@@ -169,7 +223,7 @@ h1 + .not-windows {
   line-height: 1.5;
 }
 
-/* Fora do Windows: o aviso, o endereço desta página para abrir no PC e o botão de copiar. */
+/* Celular, Mac e Linux: o aviso, o endereço desta página para abrir no PC e o botão de copiar. */
 .not-windows {
   text-align: center;
 }

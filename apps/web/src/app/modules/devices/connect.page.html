@@ -1,148 +1,217 @@
 <app-auth-layout [attr.data-screen-ready]="'devices-connect'">
   <div class="pane">
-    <h1 i18n="@@devices.connect-page.title">Conectar Este PC</h1>
-    @if (windowsPc) {
-      <p class="lead" i18n="@@devices.connect-page.lead">
-        Instale o programa do UniOver para usar este computador e a TV pelo celular.
+    @if (connectedPc(); as pc) {
+      <h1 i18n="@@devices.connect-page.connected-title">Este PC Está Conectado</h1>
+      <p class="connected ui-notice ok" role="status" i18n="@@devices.connect-page.connected">
+        {{ pc.name }} já está ligado à sua conta. Abra o UniOver no celular para usar.
       </p>
-    }
-
-    @if (signedIn()) {
-      <p class="who ui-notice ok" role="status">
-        @if (accountName(); as name) {
-          <span i18n="@@devices.connect-page.signed-in-as">Você entrou como {{ name }}.</span>
-        } @else {
-          <span i18n="@@devices.connect-page.signed-in">Você entrou na sua conta.</span>
-        }
-      </p>
-    }
-
-    @if (windowsPc) {
       <a
-        class="download primary ui-btn block"
-        [attr.href]="connectorUrl"
-        download="conectar-uniover.cmd"
-        i18n-download="@@devices.connect.download-file"
-        i18n="@@devices.connect.download"
-        >Baixar o Programa</a
+        class="devices primary ui-btn block"
+        routerLink="/ajustes/dispositivos"
+        i18n="@@devices.connect-page.open-devices"
+        >Ver Dispositivos</a
       >
-      <p class="file" i18n="@@devices.connect-page.file">
-        Arquivo pequeno: conectar-uniover.cmd, para Windows.
-      </p>
-
-      <ol class="steps" aria-label="Passos" i18n-aria-label="@@devices.connect-page.steps">
-        <li>
-          <span class="step-title" i18n="@@devices.connect-page.step-open"
-            >Abra o arquivo baixado</span
-          >
-          <span class="step-text" i18n="@@devices.connect-page.step-open-text"
-            >Ele fica nos downloads do navegador. Se o navegador avisar, clique em
-            <strong>Manter</strong> e depois em <strong>Manter mesmo assim</strong>.</span
-          >
-        </li>
-        <li>
-          <span class="step-title" i18n="@@devices.connect-page.step-windows"
-            >Permita no Windows</span
-          >
-          <span class="step-text" i18n="@@devices.connect-page.step-windows-text"
-            >Se aparecer “O Windows protegeu o computador”, clique em
-            <strong>Mais informações</strong> e em <strong>Executar assim mesmo</strong>. No pedido
-            de permissão do Windows, clique em <strong>Sim</strong>.</span
-          >
-        </li>
-        <li>
-          <span class="step-title" i18n="@@devices.connect-page.step-scan"
-            >Aprove pelo celular</span
-          >
-          <span class="step-text" i18n="@@devices.connect-page.step-scan-text"
-            >Abre uma página com um QR. Aponte a câmera de um celular que já entrou no UniOver (o
-            seu ou o de quem administra) e toque em Aprovar.</span
-          >
-        </li>
-      </ol>
-
-      <p class="why-warnings" i18n="@@devices.connect-page.why-warnings">
-        Os avisos do navegador e do SmartScreen são o padrão para programas pouco baixados, como
-        este.
-      </p>
-
-      <p class="after" i18n="@@devices.connect-page.after">
-        No fim, a página diz se este PC e a TV ficaram prontos ou o que falta. Na TV Android, o app
-        do celular pede uma vez o código que a TV mostrar.
-      </p>
-
-      <details class="more">
-        <summary i18n="@@devices.connect-page.does">O Que o Programa Faz</summary>
-        <ul>
-          <li i18n="@@devices.connect-page.does-pair">
-            Liga este PC à sua conta, para você usá-lo pelo celular.
-          </li>
-          <li i18n="@@devices.connect-page.does-tv">
-            Procura a TV na rede de casa e a deixa pronta para o controle.
-          </li>
-          <li i18n="@@devices.connect-page.does-start">
-            Inicia sozinho quando você entra no Windows, fica perto do relógio e se atualiza
-            sozinho.
-          </li>
-          <li i18n="@@devices.connect-page.does-power">
-            Na tomada, o PC não entra em suspensão, para continuar ao alcance do celular (a tela
-            ainda apaga).
-          </li>
-        </ul>
-      </details>
-
-      <details class="more">
-        <summary i18n="@@devices.connect-page.safe">Por Que É Seguro</summary>
-        <ul>
-          <li i18n="@@devices.connect-page.safe-approve">
-            Só funciona depois que alguém com conta no UniOver aprova este PC no celular.
-          </li>
-          <li i18n="@@devices.connect-page.safe-admin">
-            A permissão de administrador é usada para os ajustes de energia e de rede e para o
-            controle na tela de bloqueio. Esse último pedido pode vir depois do QR; se você recusar,
-            o resto funciona.
-          </li>
-          <li i18n="@@devices.connect-page.safe-open">
-            O código do UniOver é público e pode ser lido: o arquivo baixa o instalador do
-            repositório público do projeto.
-          </li>
-          <li i18n="@@devices.connect-page.remove-info">
-            Para remover: Configurações do Windows, Aplicativos, Aplicativos instalados (no Windows
-            10, Aplicativos e recursos), "UniOver Agent". O Windows pode pedir permissão para tirar
-            o controle da tela de bloqueio. Suas configurações ficam guardadas, e as de energia e de
-            rede do PC continuam como estão.
-          </li>
-        </ul>
-      </details>
-    } @else {
+    } @else if (phone) {
+      <h1 i18n="@@devices.connect-page.phone-title">Abra no Computador</h1>
       <div class="not-windows ui-notice" role="status">
-        @if (phone) {
-          <p i18n="@@devices.connect-page.phone">
-            Abra esta página no computador com Windows que você quer conectar. Neste celular, você
-            aprova o computador pelo app depois.
-          </p>
-        } @else {
-          <p i18n="@@devices.connect-page.windows-only">
-            O programa é só para Windows. Abra esta página num computador com Windows.
-          </p>
-        }
+        <p i18n="@@devices.connect-page.phone">
+          Abra esta página no computador com Windows que você quer conectar. Neste celular, você
+          aprova o computador pelo app depois.
+        </p>
       </div>
-      <p class="address-label" i18n="@@devices.connect-page.address">Endereço desta página</p>
-      <p class="address">{{ address }}</p>
-      @if (canCopy) {
-        <button
-          type="button"
-          class="copy ui-btn block"
-          (click)="copyAddress()"
-          i18n="@@devices.connect-page.copy"
-        >
-          Copiar Endereço
-        </button>
-        <p class="copied" role="status">
-          @if (copied()) {
-            <span i18n="@@devices.connect-page.copied">Endereço copiado.</span>
+      <ng-container *ngTemplateOutlet="addressBlock" />
+    } @else {
+      <h1>
+        @switch (system()) {
+          @case ('mac') {
+            <ng-container i18n="@@devices.connect-page.title-mac">Instale no Seu Mac</ng-container>
+          }
+          @case ('linux') {
+            <ng-container i18n="@@devices.connect-page.title-linux"
+              >Instale no Seu Computador</ng-container
+            >
+          }
+          @default {
+            <ng-container i18n="@@devices.connect-page.title">Instale no Seu PC</ng-container>
+          }
+        }
+      </h1>
+
+      @if (signedIn()) {
+        <p class="who ui-notice ok" role="status">
+          @if (accountName(); as name) {
+            <span i18n="@@devices.connect-page.signed-in-as">Você entrou como {{ name }}.</span>
+          } @else {
+            <span i18n="@@devices.connect-page.signed-in">Você entrou na sua conta.</span>
           }
         </p>
+      }
+
+      @if (system() === 'windows') {
+        <a
+          class="download primary ui-btn block"
+          [attr.href]="offer().url"
+          [attr.download]="offer().file"
+          (click)="downloaded.set(offer())"
+          i18n="@@devices.connect-page.download"
+          >Baixar para Windows</a
+        >
+        <p class="file">
+          <span class="file-name">{{ offer().file }}</span> ·
+          <span i18n="@@devices.connect-page.windows-versions">Windows 10 ou 11</span>
+        </p>
+
+        @if (downloaded(); as got) {
+          <app-download-help [kind]="got.kind" [file]="got.file" [browser]="browser" />
+        }
+
+        <ol class="steps" aria-label="Passos" i18n-aria-label="@@devices.connect-page.steps">
+          <li>
+            <span class="step-title" i18n="@@devices.connect-page.step-open"
+              >Abra o arquivo baixado</span
+            >
+            <span class="step-text" i18n="@@devices.connect-page.step-open-text"
+              >Ele fica nos downloads do navegador.</span
+            >
+          </li>
+          @if (offer().kind === 'exe') {
+            <li>
+              <span class="step-title" i18n="@@devices.connect-page.step-follow"
+                >Siga a janela do UniOver</span
+              >
+              <span class="step-text" i18n="@@devices.connect-page.step-follow-text"
+                >Ela diz o que será instalado antes de começar.</span
+              >
+            </li>
+          } @else {
+            <li>
+              <span class="step-title" i18n="@@devices.connect-page.step-windows"
+                >Permita no Windows</span
+              >
+              <span class="step-text" i18n="@@devices.connect-page.step-windows-text"
+                >No pedido de permissão, clique em <strong>Sim</strong>.</span
+              >
+            </li>
+          }
+          <li>
+            <span class="step-title" i18n="@@devices.connect-page.step-scan"
+              >Aponte o celular para o QR</span
+            >
+            <span class="step-text">
+              @if (offer().kind === 'cmd') {
+                <ng-container i18n="@@devices.connect-page.step-scan-browser"
+                  >O QR abre numa página do navegador.</ng-container
+                >
+              }
+              <ng-container i18n="@@devices.connect-page.step-scan-text"
+                >Use um celular que já entrou no UniOver e toque em
+                <strong>Aprovar</strong>.</ng-container
+              >
+            </span>
+          </li>
+        </ol>
+      } @else {
+        <div class="unavailable ui-notice" role="status">
+          <p>
+            @if (system() === 'mac') {
+              <ng-container i18n="@@devices.connect-page.no-mac"
+                >Ainda não há programa para Mac.</ng-container
+              >
+            } @else {
+              <ng-container i18n="@@devices.connect-page.no-linux"
+                >Ainda não há programa para Linux.</ng-container
+              >
+            }
+            <ng-container i18n="@@devices.connect-page.windows-only"
+              >Por enquanto, o UniOver funciona em computadores com Windows 10 ou 11.</ng-container
+            >
+          </p>
+        </div>
+        <ng-container *ngTemplateOutlet="addressBlock" />
+      }
+
+      <div class="others">
+        <span class="others-label" i18n="@@devices.connect-page.others">Outros sistemas</span>
+        @for (other of others(); track other.id) {
+          <button type="button" class="link" (click)="choose(other.id)">{{ other.name }}</button>
+        }
+      </div>
+
+      @if (system() === 'windows') {
+        <details class="more">
+          <summary i18n="@@devices.connect-page.installed">O Que Será Instalado</summary>
+          <ul>
+            @if (offer().kind === 'exe') {
+              <li i18n="@@devices.connect-page.installed-exe">
+                O programa uniover.exe, só para a sua conta do Windows.
+              </li>
+            } @else {
+              <li i18n="@@devices.connect-page.installed-cmd">
+                O programa do UniOver, só para a sua conta do Windows.
+              </li>
+            }
+            <li i18n="@@devices.connect-page.installed-tv">
+              Ele procura a TV na rede de casa e a deixa pronta para o controle.
+            </li>
+            <li i18n="@@devices.connect-page.installed-start">
+              Inicia com o Windows, fica perto do relógio e se atualiza sozinho.
+            </li>
+            <li i18n="@@devices.connect-page.installed-power">
+              Na tomada, o PC não entra em suspensão (a tela ainda apaga).
+            </li>
+            <li i18n="@@devices.connect-page.installed-admin">
+              Pede permissão de administrador para energia, rede e a tela de bloqueio. Se você
+              recusar, o resto funciona.
+            </li>
+            <li>
+              <ng-container i18n="@@devices.connect-page.installed-remove"
+                >Para remover: Configurações, Aplicativos, Aplicativos instalados,</ng-container
+              >
+              {{ offer().kind === 'exe' ? 'UniOver' : 'UniOver Agent' }}.
+            </li>
+          </ul>
+        </details>
+
+        <details class="more">
+          <summary i18n="@@devices.connect-page.check">Conferir o Arquivo</summary>
+          @if (offer().kind === 'exe') {
+            <p i18n="@@devices.connect-page.check-exe">
+              Cada versão sai no GitHub com o código SHA-256 do arquivo.
+            </p>
+            @if (offer().sha256; as sha) {
+              <code class="code sha">{{ sha }}</code>
+            }
+            <p i18n="@@devices.connect-page.check-exe-command">
+              Para comparar, rode no PowerShell:
+            </p>
+            <code class="code">{{ hashCommand() }}</code>
+            <a
+              class="checksum"
+              [href]="offer().checksumUrl ?? releasesUrl"
+              target="_blank"
+              [attr.rel]="'noopener'"
+              i18n="@@devices.connect-page.check-exe-link"
+              >Ver o Código no GitHub</a
+            >
+            <p i18n="@@devices.connect-page.check-exe-publisher">
+              O Windows mostra “Fornecedor desconhecido” porque o programa ainda não tem assinatura
+              paga.
+            </p>
+          } @else {
+            <p i18n="@@devices.connect-page.check-cmd">
+              É um arquivo de texto: abra com o Bloco de Notas para ler antes de executar. Ele baixa
+              o instalador do repositório público do projeto.
+            </p>
+            <a
+              class="checksum"
+              [href]="cmdSourceUrl"
+              target="_blank"
+              [attr.rel]="'noopener'"
+              i18n="@@devices.connect-page.check-cmd-link"
+              >Ver o Arquivo no GitHub</a
+            >
+          }
+        </details>
       }
     }
 
@@ -158,3 +227,23 @@
     }
   </div>
 </app-auth-layout>
+
+<ng-template #addressBlock>
+  <p class="address-label" i18n="@@devices.connect-page.address">Endereço desta página</p>
+  <p class="address">{{ address }}</p>
+  @if (canCopy) {
+    <button
+      type="button"
+      class="copy ui-btn block"
+      (click)="copyAddress()"
+      i18n="@@devices.connect-page.copy"
+    >
+      Copiar Endereço
+    </button>
+    <p class="copied" role="status">
+      @if (copied()) {
+        <span i18n="@@devices.connect-page.copied">Endereço copiado.</span>
+      }
+    </p>
+  }
+</ng-template>

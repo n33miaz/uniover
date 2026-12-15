@@ -1,38 +1,67 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthLayout } from '../../core/auth/auth-layout';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
-import { CONNECTOR_URL, isPhone, isWindowsPc } from './windows-pc';
+import { DevicesApi, type DeviceAgent } from './devices-api';
+import { DownloadHelp } from './download-help';
+import { type InstallerOffer, InstallerOffers } from './installer-offer';
+import { PC_WATCH_CONFIG, watchNewPc } from './pc-watch';
+import { type DesktopSystem, browserName, desktopSystem } from './windows-pc';
 
 /** Caminho desta página, para o endereço que a pessoa leva do celular (ou de outro computador) ao PC. */
 const PAGE_PATH = '/conectar';
 
+/** Onde conferir o código do release e ler o conector antes de abrir. */
+const REPO = 'https://github.com/n33miaz/uniover';
+
+const SYSTEMS: readonly { readonly id: DesktopSystem; readonly name: string }[] = [
+  { id: 'windows', name: 'Windows' },
+  { id: 'mac', name: 'Mac' },
+  { id: 'linux', name: 'Linux' },
+];
+
 /**
- * Página pública `/conectar`: quem está no PC (inclusive sem conta) baixa o conector e vê os três passos, com os botões
- * exatos que o navegador e o Windows mostram ao abrir um arquivo .cmd e ao pedir permissão de administrador. Uma ação
- * principal (baixar); o que o programa faz e por que é seguro ficam a um toque, recolhidos. Fica fora da casca e sem
- * guarda de login. Quem já entrou vê com qual conta está; quem não entrou pode entrar (e volta aqui) ou seguir sem
- * conta e usar o QR que o conector mostra, lido pelo celular de quem administra. Fora do Windows explica que o
- * programa vai no computador com Windows e mostra o endereço desta página para abrir lá.
+ * Página pública `/conectar`: "Instale no Seu PC" com a mesma estrutura para Windows, Mac e Linux. O Windows tem uma ação
+ * principal (baixar o arquivo que o release oferece: o instalador guiado ou, até ele sair, o conector), o nome do arquivo,
+ * três passos que combinam com esse arquivo e, recolhidos, o que será instalado e como conferir o arquivo. Ao baixar,
+ * mostra como guardar o arquivo no navegador em uso e passar pelo aviso do Windows, com capturas reais. Mac e Linux
+ * dizem que ainda não há programa, sem oferecer download. Com a conta aberta, a página pergunta pelos computadores da
+ * conta e vira o estado "conectado" sozinha quando o novo aparece. Fica fora da casca e sem guarda de login.
  */
 @Component({
   selector: 'app-connect-page',
-  imports: [AuthLayout, RouterLink],
+  imports: [AuthLayout, RouterLink, NgTemplateOutlet, DownloadHelp],
   templateUrl: './connect.page.html',
   styleUrl: './connect.page.css',
 })
 export class ConnectPage {
-  protected readonly connectorUrl = CONNECTOR_URL;
-  protected readonly windowsPc = isWindowsPc(navigator);
-  protected readonly phone = isPhone(navigator);
+  private readonly offers = inject(InstallerOffers);
+  private readonly session = inject(SessionState);
+  private readonly openedAt = Date.now();
+
+  protected readonly phone = desktopSystem(navigator) === null;
+  protected readonly browser = browserName(navigator);
+  protected readonly system = signal<DesktopSystem>(desktopSystem(navigator) ?? 'windows');
+  protected readonly others = computed(() => SYSTEMS.filter((s) => s.id !== this.system()));
+  protected readonly offer = this.offers.windows;
+  /** O arquivo que a pessoa baixou: a ajuda segue esse, mesmo que a oferta mude depois. */
+  protected readonly downloaded = signal<InstallerOffer | null>(null);
+  protected readonly connectedPc = signal<DeviceAgent | null>(null);
+
+  protected readonly hashCommand = computed(
+    () => `Get-FileHash $HOME\\Downloads\\${this.offer().file}`,
+  );
+  protected readonly releasesUrl = `${REPO}/releases/latest`;
+  protected readonly cmdSourceUrl = `${REPO}/blob/main/apps/web/public/conectar/conectar-uniover.cmd`;
+
   /** O endereço mostrado (sem o esquema, mais curto de digitar) e o copiado (completo). */
   protected readonly address = `${location.host}${PAGE_PATH}`;
   private readonly fullAddress = `${location.origin}${PAGE_PATH}`;
   protected readonly canCopy = typeof navigator.clipboard?.writeText === 'function';
   protected readonly copied = signal(false);
 
-  private readonly session = inject(SessionState);
   /** Há conta aberta (também a sessão ainda por confirmar, sem rede): a página mostra quem é em vez de pedir a entrada. */
   protected readonly signedIn = computed(
     () => this.session.status() === 'authenticated' || this.session.status() === 'pending',
@@ -42,6 +71,26 @@ export class ConnectPage {
   constructor() {
     // Só descobre se há sessão (renovando o cookie); nunca leva a outra tela, porque a página é pública.
     void inject(AuthService).init();
+    this.offers.load();
+
+    const devices = inject(DevicesApi);
+    const config = inject(PC_WATCH_CONFIG);
+    const doc = inject(DOCUMENT);
+    effect((onCleanup) => {
+      if (this.phone || !this.signedIn() || this.connectedPc()) return;
+      const stop = watchNewPc({
+        ...config,
+        list: () => devices.list(),
+        doc,
+        openedAt: this.openedAt,
+        found: (agent) => this.connectedPc.set(agent),
+      });
+      onCleanup(stop);
+    });
+  }
+
+  protected choose(system: DesktopSystem): void {
+    this.system.set(system);
   }
 
   /** Copia o endereço desta página; recusado pelo navegador, o endereço continua à vista para digitar. */
