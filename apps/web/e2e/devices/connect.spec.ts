@@ -116,11 +116,11 @@ test.describe('conectar este PC', () => {
       const sheet = page.getByRole('dialog', { name: 'Conectar Este PC' });
       await expect(sheet).toBeVisible();
       await expect(sheet.getByRole('listitem')).toHaveText([
-        'Baixe e abra o programa neste PC',
-        'Aceite o aviso do Windows',
-        'Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.',
+        'Baixe e abra o arquivo neste PC',
+        'Permita no Windows',
+        'Aponte o celular para o QR',
       ]);
-      const link = sheet.getByRole('link', { name: 'Baixar o Programa' });
+      const link = sheet.getByRole('link', { name: 'Baixar para Windows' });
       await expect(link).toHaveAttribute('href', '/conectar/conectar-uniover.cmd');
       await expect(link).toHaveAttribute('download', 'conectar-uniover.cmd');
       const box = await link.boundingBox();

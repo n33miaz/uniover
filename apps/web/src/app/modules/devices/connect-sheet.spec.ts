@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ConnectSheet } from './connect-sheet';
+import { InstallerOffers } from './installer-offer';
 
 const WINDOWS =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -8,7 +11,11 @@ const ANDROID =
   'Mozilla/5.0 (Linux; Android 14; SM-S711B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
 
 describe('ConnectSheet', () => {
-  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+  beforeEach(() =>
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    }),
+  );
   afterEach(() => vi.restoreAllMocks());
 
   async function render(userAgent = WINDOWS) {
@@ -31,14 +38,14 @@ describe('ConnectSheet', () => {
     expect(dialog.getAttribute('aria-labelledby')).toBe('connect-title');
     expect(el.querySelector('h2')?.textContent).toBe('Conectar Este PC');
     expect(steps(el)).toEqual([
-      'Baixe e abra o programa neste PC',
-      'Aceite o aviso do Windows',
-      'Escaneie o QR com o celular. O celular pede sua passkey e, sem passkey, oferece criar uma.',
+      'Baixe e abra o arquivo neste PC',
+      'Permita no Windows',
+      'Aponte o celular para o QR',
     ]);
-    expect(el.querySelector('.what-happens')?.textContent).toContain('baixa um arquivo pequeno');
-    expect(el.querySelector('.what-happens')?.textContent).toContain('depois do QR');
+    expect(el.querySelector('.file')?.textContent?.trim()).toBe(
+      'conectar-uniover.cmd · Windows 10 ou 11',
+    );
     expect(el.textContent).not.toContain('só uma vez');
-    expect(el.querySelector('.what-happens')?.textContent).not.toContain('uma vez');
     expect(el.querySelector('.remove-info')?.textContent).toContain('Aplicativos instalados');
     expect(el.querySelector('.remove-info')?.textContent).toContain('energia e de rede do PC');
     expect(el.querySelector('.tv-note')?.textContent).toContain('uma vez só');
@@ -52,10 +59,27 @@ describe('ConnectSheet', () => {
   it('on the Windows PC downloads the connector file from the site', async () => {
     const { el } = await render();
     const link = el.querySelector<HTMLAnchorElement>('a.primary')!;
-    expect(link.textContent?.trim()).toBe('Baixar o Programa');
+    expect(link.textContent?.trim()).toBe('Baixar para Windows');
     expect(link.getAttribute('href')).toBe('/conectar/conectar-uniover.cmd');
     expect(link.getAttribute('download')).toBe('conectar-uniover.cmd');
     expect(el.querySelector('.address')).toBeNull();
+  });
+
+  it('offers the guided installer, its steps and its name in Installed Apps once the release has it', async () => {
+    const url =
+      'https://github.com/n33miaz/uniover/releases/latest/download/UniOver-Instalador.exe';
+    TestBed.inject(InstallerOffers).windows.set({
+      kind: 'exe',
+      file: 'UniOver-Instalador.exe',
+      url,
+      sha256: null,
+      checksumUrl: null,
+    });
+    const { el } = await render();
+    expect(el.querySelector('a.primary')?.getAttribute('href')).toBe(url);
+    expect(el.querySelector('.file')?.textContent).toContain('UniOver-Instalador.exe');
+    expect(steps(el)[1]).toBe('Siga a janela do UniOver');
+    expect(el.querySelector('.remove-info')?.textContent).toContain('"UniOver"');
   });
 
   it('on the phone shows the address to open on the PC and copies it', async () => {

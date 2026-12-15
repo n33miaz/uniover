@@ -16,5 +16,32 @@ export function isPhone(env: { readonly userAgent: string }): boolean {
   return /\b(Android|iPhone|iPad|iPod)\b|\bMobile\b/.test(env.userAgent) && !isWindowsPc(env);
 }
 
+/** Os sistemas de computador que a página `/conectar` trata, cada um com o seu título e os seus detalhes. */
+export type DesktopSystem = 'windows' | 'mac' | 'linux';
+
+/**
+ * O sistema do computador em que a página abriu, ou `null` no celular. Um agente de usuário desconhecido fica no Windows,
+ * o único sistema com programa hoje (a pessoa ainda troca em "Outros sistemas").
+ */
+export function desktopSystem(env: { readonly userAgent: string }): DesktopSystem | null {
+  if (isPhone(env)) return null;
+  if (isWindowsPc(env)) return 'windows';
+  if (/\bMacintosh\b|\bMac OS X\b/.test(env.userAgent)) return 'mac';
+  if (/\bLinux\b|\bX11\b|\bCrOS\b/.test(env.userAgent)) return 'linux';
+  return 'windows';
+}
+
+/** Os navegadores cujos avisos de download a página mostra passo a passo; o resto recebe só o texto. */
+export type BrowserName = 'edge' | 'chrome' | 'firefox' | 'other';
+
+/** O navegador pelo agente de usuário. Opera e outros derivados do Chrome têm avisos próprios: ficam em `other`. */
+export function browserName(env: { readonly userAgent: string }): BrowserName {
+  const ua = env.userAgent;
+  if (/\bEdg\//.test(ua)) return 'edge';
+  if (/\bFirefox\//.test(ua)) return 'firefox';
+  if (/\b(OPR|Opera|Vivaldi|YaBrowser|SamsungBrowser)\//.test(ua)) return 'other';
+  return /\bChrome\//.test(ua) ? 'chrome' : 'other';
+}
+
 /** Caminho do conector que o site serve (ver `public/conectar`). */
 export const CONNECTOR_URL = '/conectar/conectar-uniover.cmd';

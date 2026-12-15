@@ -1,0 +1,56 @@
+/* Ajuda depois do clique em baixar: aviso curto, dois grupos de passos e as capturas na largura do cartão. */
+:host {
+  display: block;
+  margin-top: var(--space-4);
+}
+
+.started {
+  margin: 0;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+h2 {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: var(--fs-body, 1rem);
+  font-weight: 700;
+}
+
+ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+}
+
+li::marker {
+  color: var(--a-ink);
+  font-weight: 700;
+}
+
+.text {
+  display: block;
+  text-wrap: pretty;
+}
+
+/* Captura real: fundo neutro, borda fina e cantos do cartão; nunca esticada além do tamanho dela. */
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-top: var(--space-2);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-xs);
+}
+
+.why {
+  margin: var(--space-3) 0 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
