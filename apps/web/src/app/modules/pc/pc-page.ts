@@ -33,6 +33,9 @@ import {
   type PcBottomKey,
 } from './ui/pc-bottom-keys';
 import { PcIcon } from './ui/pc-icon';
+import { StatusDot } from '../tv/ui/status-dot';
+import { TvIcon } from '../tv/ui/tv-icon';
+import type { TvPhase } from '../tv/data/tv-status';
 import { PressFx } from '../../shared/ui/press-fx';
 import { PcSheet } from './ui/pc-sheet';
 import { PcShortcutSheet } from './ui/shortcut-sheet';
@@ -65,6 +68,8 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
     SlowCommandNotice,
     PcBottomKeys,
     PcIcon,
+    TvIcon,
+    StatusDot,
     PressFx,
     PcSheet,
     PcShortcutSheet,
@@ -87,31 +92,42 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       [style.--pc-tabs]="tabsHeight() === null ? null : tabsHeight() + 'px'"
     >
       @if (remote()) {
-        <!-- Like the TV: back and the menu on the left, the name in the middle, the state dot and power on the right. -->
-        <header class="head">
+        <!--
+          The TV remote header (shared stylesheet and the TV icons and status dot): back and the menu on the left, the
+          name in the middle of the screen, the state dot and power on the right.
+        -->
+        <header class="head" [style.--items]="2">
           <div class="lead">
             <a
               routerLink="/"
-              class="circle"
-              [appPressFx]="'back'"
+              class="circle back"
+              appPressFx="back"
               aria-label="Voltar ao Início"
               i18n-aria-label="@@pc.header.back"
             >
-              <app-pc-icon name="back" />
+              <app-tv-icon name="arrow-back" />
             </a>
             <button
               type="button"
               class="circle bare"
-              [appPressFx]="'more'"
+              appPressFx="more"
               [attr.aria-haspopup]="'dialog'"
               aria-label="Mais opções"
               i18n-aria-label="@@pc.header.menu"
               (click)="menuOpen.set(true)"
             >
-              <app-pc-icon name="more" />
+              <app-tv-icon name="more" />
             </button>
           </div>
-          <h1 class="name" i18n="@@pc.header.title">Controle do PC</h1>
+          <div class="name" data-size="short">
+            <h1>
+              <span class="title plain"
+                ><span class="label"
+                  ><span class="title-text" i18n="@@pc.header.title">PC</span></span
+                ></span
+              >
+            </h1>
+          </div>
           <div class="actions">
             <p
               class="status"
@@ -120,20 +136,20 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               [attr.data-transport]="store.phase() === 'ready' ? direct.mode() : null"
               [attr.title]="statusHint()"
             >
-              <span class="dot" aria-hidden="true"></span>
-              <span class="label">{{ statusLabel() }}</span>
+              <app-status-dot [phase]="dotPhase()" />
+              <span class="ui-visually-hidden">{{ statusLabel() }}</span>
             </p>
             <button
               type="button"
               class="circle power"
-              [appPressFx]="'power'"
+              appPressFx="power"
               [attr.aria-haspopup]="'dialog'"
               aria-label="Energia do PC"
               i18n-aria-label="@@pc.header.power"
               [disabled]="store.phase() !== 'ready'"
               (click)="powerOpen.set(true)"
             >
-              <app-pc-icon name="power" />
+              <app-tv-icon name="power" />
             </button>
           </div>
         </header>
@@ -290,7 +306,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       <app-slow-command-notice [module]="'pc'" />
     </section>
   `,
-  styleUrl: './pc-page.css',
+  styleUrls: ['../../shared/ui/remote-header.css', './pc-page.css'],
 })
 export class PcPage {
   protected readonly store = inject(PcStore);
@@ -376,6 +392,20 @@ export class PcPage {
     if (this.onScreen()) items.push('fullscreen');
     items.push('options');
     return items;
+  });
+
+  /** The PC state drawn with the TV's dot: connected, connecting, PC off, or no PC set up. */
+  protected readonly dotPhase = computed<TvPhase>(() => {
+    switch (this.store.phase()) {
+      case 'ready':
+        return 'connected';
+      case 'loading':
+        return 'connecting';
+      case 'offline':
+        return 'pc-off';
+      default:
+        return 'agent-off';
+    }
   });
 
   protected readonly statusLabel = computed(() => {

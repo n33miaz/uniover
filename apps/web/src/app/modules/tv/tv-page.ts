@@ -101,7 +101,7 @@ const TITLE_MEDIUM_MAX = 12;
     MoreKeysPanel,
   ],
   templateUrl: './tv-page.html',
-  styleUrl: './tv-page.css',
+  styleUrls: ['../../shared/ui/remote-header.css', './tv-page.css'],
 })
 export class TvPage {
   protected readonly store = inject(TvStore);
