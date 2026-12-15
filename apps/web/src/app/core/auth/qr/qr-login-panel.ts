@@ -19,10 +19,17 @@ import { QrCode } from './qr-code';
 
 /**
  * Em que ponto está a entrada pelo QR: `idle` é fora de jogo (celular, sessão aberta ou início automático desligado).
+ * `confirm`: o celular aprovou e a tela mostra QUAL conta, esperando o clique de quem está no computador.
  * Com o bloco aberto o QR é trocado sozinho antes de vencer, sem passar por um estado próprio; `error` só aparece
  * quando a API falha várias vezes seguidas (e mesmo assim as tentativas continuam, mais espaçadas).
  */
-export type QrPanelPhase = 'idle' | 'starting' | 'waiting' | 'approved' | 'error';
+export type QrPanelPhase = 'idle' | 'starting' | 'waiting' | 'confirm' | 'approved' | 'error';
+
+/** A conta que aprovou no celular, como a API a descreve. */
+export interface QrApprover {
+  readonly displayName: string;
+  readonly email: string;
+}
 
 export interface QrPanelConfig {
   /** O primeiro QR é pedido assim que o bloco pode aparecer; desligado, o bloco fica fora de jogo. */
@@ -70,7 +77,8 @@ interface ShownQr {
 
 /**
  * Entrada pelo celular, como o WhatsApp Web: o computador mostra um QR, o celular onde a pessoa já entrou o escaneia e
- * confirma, e este navegador recebe a sessão sozinho. O bloco só aparece em computador (ponteiro preciso com `hover`):
+ * aprova; este navegador mostra QUAL conta aprovou e só entra depois de um clique aqui (assim ninguém por perto põe o
+ * computador na conta dele sem que quem está diante da tela concorde). O bloco só aparece em computador (ponteiro preciso com `hover`):
  * num celular não há como escanear a própria tela, e cada QR custa uma linha no servidor. Some também para quem já tem
  * sessão.
  *
@@ -101,6 +109,8 @@ export class QrLoginPanel {
   private readonly now = signal(Date.now());
   /** O celular recusou o QR anterior: o aviso fica sobre o QR novo até a próxima troca. */
   protected readonly refused = signal(false);
+  /** Quem aprovou no celular (só na fase `confirm`). */
+  protected readonly approver = signal<QrApprover | null>(null);
 
   protected readonly link = computed(() => this.qr()?.link ?? '');
   /** Quanto falta para a troca do QR, de 100 (acabou de chegar) a 0 (vai ser trocado). */
@@ -131,6 +141,8 @@ export class QrLoginPanel {
   private destroyed = false;
   /** Aba escondida: nada novo é agendado (o que já estava a caminho termina, para não perder uma aprovação). */
   private paused = false;
+  /** Número do pedido de QR em trânsito (a volta à aba espera por ele em vez de pedir outro). */
+  private requesting: number | null = null;
   /** Falhas seguidas ao pedir QR (zera no primeiro que chega). */
   private failures = 0;
   /** O próximo passo (consultar, trocar o QR ou tentar de novo): um só temporizador por vez. */
@@ -168,7 +180,47 @@ export class QrLoginPanel {
     this.generation++;
     this.clearTimers();
     this.qr.set(null);
+    this.approver.set(null);
     this.phase.set('idle');
+  }
+
+  /** "Confirmar Entrada": só aqui a sessão é aberta, com a conta que a tela mostrou. */
+  protected async confirm(): Promise<void> {
+    const qr = this.qr();
+    if (this.phase() !== 'confirm' || !qr) return;
+    const mine = ++this.generation;
+    this.phase.set('approved');
+    try {
+      const result = await this.api.qrConfirm(qr.secret);
+      if (mine !== this.generation) return;
+      if (result.status !== 'approved' || !result.accessToken) {
+        // Venceu ou foi revogada enquanto a pessoa lia: um QR novo, sem beco sem saída.
+        return void this.renew(result.status === 'denied');
+      }
+      await this.auth.signInWithTokens({
+        accessToken: result.accessToken,
+        expiresIn: Number(result.expiresIn ?? 0),
+      });
+      if (!this.destroyed) this.signedIn.emit();
+    } catch (error) {
+      if (mine !== this.generation) return;
+      if (error instanceof ApiProblem && error.status === 409) {
+        // Este navegador já tem uma sessão (outra entrada chegou antes): ela vale, o QR some.
+        this.qr.set(null);
+        this.approver.set(null);
+        this.phase.set('idle');
+        void this.auth.renew();
+        return;
+      }
+      this.phase.set('confirm');
+    }
+  }
+
+  /** "Não Sou Eu": nada é aberto e outro QR vem na hora (a aprovação esquecida vence sozinha no servidor). */
+  protected decline(): void {
+    if (this.phase() !== 'confirm') return;
+    this.qr.set(null);
+    void this.renew();
   }
 
   /**
@@ -192,20 +244,32 @@ export class QrLoginPanel {
   private async renew(refused = false): Promise<void> {
     const mine = ++this.generation;
     this.clearTimer();
+    this.approver.set(null);
     if (!this.validQr()) {
       this.qr.set(null);
       this.stopTicker();
       if (this.phase() !== 'error') this.phase.set('starting');
     }
+    // Aba escondida (uma consulta já em trânsito voltou vencida ou recusada): sem QR na memória, `resume` pede outro.
+    if (this.paused) {
+      this.qr.set(null);
+      this.stopTicker();
+      this.refused.set(refused);
+      if (this.phase() !== 'error') this.phase.set('starting');
+      return;
+    }
     let started: QrLoginStarted;
+    this.requesting = mine;
     try {
       started = await this.api.qrStart();
     } catch (error) {
       if (mine !== this.generation) return;
+      this.requesting = null;
       this.failed(error);
       return;
     }
     if (mine !== this.generation) return;
+    this.requesting = null;
 
     this.failures = 0;
     this.refused.set(refused);
@@ -283,15 +347,12 @@ export class QrLoginPanel {
     try {
       const result = await this.api.qrPoll(qr.secret);
       if (mine !== this.generation) return;
-      if (result.status === 'approved') {
+      if (result.status === 'approved' && result.account) {
+        // Nada se abre ainda: a conta vai para a tela e a pessoa no computador confirma (ou recusa).
         this.generation++;
         this.clearTimers();
-        this.phase.set('approved');
-        await this.auth.signInWithTokens({
-          accessToken: result.accessToken ?? '',
-          expiresIn: Number(result.expiresIn ?? 0),
-        });
-        if (!this.destroyed) this.signedIn.emit();
+        this.approver.set(result.account);
+        this.phase.set('confirm');
         return;
       }
       // Recusado no celular: o aviso aparece sobre um QR novo, sem beco sem saída.
@@ -317,7 +378,8 @@ export class QrLoginPanel {
   private resume(): void {
     if (!this.paused) return;
     this.paused = false;
-    if (!this.active()) return;
+    // O primeiro QR (ou a troca) ainda está a caminho: a resposta dele segue o fluxo, sem um segundo pedido.
+    if (!this.active() || this.requesting === this.generation) return;
     const qr = this.qr();
     if (!qr || Date.now() >= qr.renewAt) {
       this.failures = 0;

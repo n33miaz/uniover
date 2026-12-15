@@ -29,6 +29,33 @@
             <span class="timer-fill" [style.--qr-left]="remaining() / 100"></span>
           </div>
         }
+        @case ('confirm') {
+          <!-- O celular aprovou: a conta aparece aqui e só um clique neste computador abre a sessão. -->
+          <p class="caption" i18n="@@auth.qr.confirm-caption">Aprovado no celular</p>
+          <div class="account" role="status">
+            <app-auth-glyph name="check-circle" />
+            <p class="who">
+              <strong>{{ approver()?.displayName }}</strong>
+              <span>{{ approver()?.email }}</span>
+            </p>
+          </div>
+          <button
+            type="button"
+            class="ui-btn primary block"
+            (mousedown)="$event.preventDefault()"
+            (click)="confirm()"
+          >
+            <span i18n="@@auth.qr.confirm">Confirmar Entrada</span>
+          </button>
+          <button
+            type="button"
+            class="ui-btn secondary block"
+            (mousedown)="$event.preventDefault()"
+            (click)="decline()"
+          >
+            <span i18n="@@auth.qr.not-me">Não Sou Eu</span>
+          </button>
+        }
         @case ('approved') {
           <p class="state ok" role="status">
             <app-auth-glyph name="check-circle" />

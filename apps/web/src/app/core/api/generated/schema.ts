@@ -2107,6 +2107,72 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/identity/auth/qr/confirm': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: {
+        content: {
+          'application/json': null | components['schemas']['PollQrLoginRequest'];
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['PollQrLoginResponse'];
+          };
+        };
+        /** @description Bad Request */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Conflict */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Too Many Requests */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/identity/auth/qr/deny': {
     parameters: {
       query?: never;
@@ -16082,6 +16148,7 @@ export interface components {
     };
     PollQrLoginResponse: {
       accessToken?: null | string;
+      account?: null | components['schemas']['QrLoginAccountResponse'];
       /** Format: int32 */
       expiresIn?: null | number | string;
       status: string;
@@ -16250,6 +16317,10 @@ export interface components {
       /** Format: double */
       pickedTotal: number | string;
       purchase: components['schemas']['PurchaseResponse'];
+    };
+    QrLoginAccountResponse: {
+      displayName: string;
+      email: string;
     };
     QrLoginCodeRequest: {
       code: null | string;
