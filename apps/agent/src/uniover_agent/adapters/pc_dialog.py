@@ -1,7 +1,7 @@
 """Native Windows dialogs for PC consent and the power countdown."""
 
-import contextlib
 import ctypes as c
+import logging
 import math
 import sys
 import threading
@@ -31,11 +31,20 @@ WindowCloser = Callable[[str], bool]
 
 class BoundedCloser:
     """Chama o fechador numa thread daemon e espera no máximo `timeout`. Enquanto a tentativa
-    anterior segue presa, não abre outra thread: devolve falso."""
+    anterior segue presa, não abre outra thread: devolve falso. Com `log`, uma falha do
+    fechador vira um registro de depuração com `failure` como mensagem."""
 
-    def __init__(self, closer: WindowCloser, name: str) -> None:
+    def __init__(
+        self,
+        closer: WindowCloser,
+        name: str,
+        log: logging.Logger | None = None,
+        failure: str = "could not close the window",
+    ) -> None:
         self._closer = closer
         self._name = name
+        self._log = log
+        self._failure = failure
         self._worker: threading.Thread | None = None
 
     def __call__(self, title: str, timeout: float) -> bool:
@@ -45,8 +54,11 @@ class BoundedCloser:
 
         def attempt() -> None:
             # Janela ainda não existe ou o fechador falhou: a próxima volta tenta de novo.
-            with contextlib.suppress(Exception):
+            try:
                 result.append(bool(self._closer(title)))
+            except Exception:
+                if self._log is not None:
+                    self._log.debug(self._failure, exc_info=True)
 
         self._worker = threading.Thread(target=attempt, name=self._name, daemon=True)
         self._worker.start()

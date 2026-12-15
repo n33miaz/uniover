@@ -315,6 +315,33 @@ def test_a_closer_that_raises_is_retried_until_the_window_goes_away(
     assert not window.thread.is_alive()
 
 
+def test_a_closer_failure_is_logged_at_debug(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(pc_approval_prompt, "CLOSE_POLL_SECONDS", 0.01)
+    release = threading.Event()
+    attempts: list[str] = []
+
+    def closer(title: str) -> bool:
+        attempts.append(title)
+        if len(attempts) < 2:
+            raise OSError("user32 unavailable")
+        release.set()
+        return True
+
+    prompt = WindowsApprovalPrompt(lambda t, ti, f: 7, closer)
+    window = _Window("UniOver (log)")
+    window.thread = threading.Thread(target=lambda: release.wait(_WAIT), daemon=True)
+    window.thread.start()
+    with caplog.at_level("DEBUG", logger=pc_approval_prompt.__name__):
+        prompt._dismiss(window)
+    failures = [r for r in caplog.records if r.name == pc_approval_prompt.__name__ and r.exc_info]
+    assert len(failures) == 1
+    exc_info = failures[0].exc_info
+    assert exc_info is not None
+    assert isinstance(exc_info[1], OSError)
+
+
 def test_the_dismiss_gives_up_after_the_wait_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pc_approval_prompt, "CLOSE_POLL_SECONDS", 0.001)
     monkeypatch.setattr(pc_approval_prompt, "CLOSE_WAIT_SECONDS", 0.05)
