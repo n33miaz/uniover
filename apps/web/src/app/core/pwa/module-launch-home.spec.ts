@@ -278,19 +278,68 @@ describe('ModuleLaunchHome', () => {
       expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBe('tv');
     });
 
+    /** A window the browser agreed to open: a copy of this one's session storage and a reference back to it. */
+    const openedWindow = () => ({ opener: window as unknown, sessionStorage: { clear: vi.fn() } });
+    const LINK = 'http://localhost/redefinir-senha?token=abc';
+    /** The next tap of the person, and what the app does right after it. */
+    function tap() {
+      document.body.click();
+      vi.advanceTimersByTime(0);
+    }
+
     it('opens the link in a new window when this one holds work, so nothing is lost', () => {
       sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
       captureLinks();
-      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const opened = openedWindow();
+      const open = vi.spyOn(window, 'open').mockReturnValue(opened as unknown as Window);
       const { unsaved } = setup();
       unsaved.register(() => true, 'live');
-      consumer?.({ targetURL: 'http://localhost/redefinir-senha?token=abc' });
+      consumer?.({ targetURL: LINK });
       expect(navigate).not.toHaveBeenCalled();
-      expect(open).toHaveBeenCalledExactlyOnceWith(
-        'http://localhost/redefinir-senha?token=abc',
-        '_blank',
-        'noopener',
-      );
+      // With `noopener` the browser answers `null` even when it opens, and a refusal would go unnoticed.
+      expect(open).toHaveBeenCalledExactlyOnceWith(LINK, '_blank');
+      expect(opened.opener).toBeNull();
+      expect(opened.sessionStorage.clear).toHaveBeenCalledOnce();
+    });
+
+    it('keeps a link whose new window the browser refused and opens it on the next tap', () => {
+      vi.useFakeTimers();
+      captureLinks();
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const { unsaved } = setup();
+      const endWork = unsaved.register(() => true, 'form');
+      consumer?.({ targetURL: LINK });
+      consumer?.({ targetURL: 'http://localhost/convite?token=xyz' });
+      expect(navigate).not.toHaveBeenCalled();
+      // A reload would drop the links, which live only in memory: they hold it even after the work ends.
+      endWork();
+      expect(unsaved.reasons()).toEqual(['live']);
+
+      open.mockClear().mockReturnValue(openedWindow() as unknown as Window);
+      tap();
+      expect(open).toHaveBeenCalledExactlyOnceWith(LINK, '_blank');
+      tap();
+      expect(open).toHaveBeenLastCalledWith('http://localhost/convite?token=xyz', '_blank');
+      expect(unsaved.hasUnsaved()).toBe(false);
+      tap();
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('with every new window refused, keeps the link until the work ends and then opens it here', () => {
+      vi.useFakeTimers();
+      captureLinks();
+      vi.spyOn(window, 'open').mockReturnValue(null);
+      const { unsaved } = setup();
+      const endWork = unsaved.register(() => true, 'form');
+      consumer?.({ targetURL: LINK });
+      tap();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(unsaved.reasons()).toContain('live');
+      endWork();
+      tap();
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/redefinir-senha?token=abc');
+      expect(unsaved.hasUnsaved()).toBe(false);
     });
 
     it('leaves alone the launch of the address already shown (a cold start through a link) and other origins', () => {
@@ -303,6 +352,15 @@ describe('ModuleLaunchHome', () => {
       consumer?.({});
       expect(navigate).not.toHaveBeenCalled();
       expect(open).not.toHaveBeenCalled();
+    });
+
+    it('opens a link to another module with the return-home rule switched off', () => {
+      captureLinks('http://localhost/tv/?uniover_app=tv');
+      setup({ enabled: false });
+      consumer?.({ targetURL: 'http://localhost/tv/?uniover_app=tv' });
+      expect(navigate).not.toHaveBeenCalled();
+      consumer?.({ targetURL: 'http://localhost/treino/?uniover_app=treino' });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/treino/?uniover_app=treino');
     });
 
     it('opens captured links even with the return-home rule switched off', () => {
