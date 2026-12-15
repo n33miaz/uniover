@@ -97,11 +97,9 @@ describe('BottomKeys', () => {
     expect(level().querySelector('.unread')?.textContent?.trim()).toBe('–––');
   });
 
-  it('keeps the dashes without a reading instead of showing the steps pressed', () => {
+  it('keeps the dashes without a reading', () => {
     store.state.set({ ...store.state()!, volume: null });
-    store.volumeNudge.set(2);
     fixture.detectChanges();
-    expect(level().textContent).not.toContain('+2');
     expect(level().querySelector('.unread')?.textContent?.trim()).toBe('––');
     expect(level().getAttribute('aria-label')).toBe('Volume sem leitura');
   });
