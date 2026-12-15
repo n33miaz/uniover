@@ -1,5 +1,4 @@
-<div class="field">
-  <label [attr.for]="fieldId()">{{ label() }}</label>
+<div class="field" [class.has-icon]="!!leadIcon()">
   <div class="control">
     <input
       #control
@@ -17,6 +16,7 @@
       [attr.maxlength]="maxLength()"
       required
       [value]="value()"
+      placeholder=" "
       [attr.aria-invalid]="isInvalid() ? 'true' : null"
       [attr.aria-describedby]="description()"
       (input)="onInput($event)"
@@ -24,6 +24,11 @@
       (keyup)="checkCapsLock($event)"
       (blur)="onBlur()"
     />
+    <!-- Depois do campo: o estado dele (foco, texto, autopreenchimento) é que sobe o rótulo para a borda, só com CSS. -->
+    <label [attr.for]="fieldId()">{{ label() }}</label>
+    @if (leadIcon(); as icon) {
+      <span class="lead" aria-hidden="true"><app-auth-glyph [name]="icon" /></span>
+    }
     @if (isPassword()) {
       <!-- Sem roubar o foco do campo: a tela do celular não fecha o teclado ao revelar a senha. -->
       <button
