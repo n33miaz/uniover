@@ -1,6 +1,9 @@
 """Os `.ico` da bandeja: duas cores, as voltas de "atualizando" e quadros próprios em 16, 20, 24."""
 
+import os
+import shutil
 import struct
+import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
@@ -283,3 +286,23 @@ def test_the_image_handed_to_pystray_is_the_frame_closest_to_the_tray_size() -> 
     assert frame(folder / "connected.ico", 24).size == (24, 24)
     assert frame(folder / "connected.ico", 22).size in {(20, 20), (24, 24)}
     assert frame(folder / "error.ico", 1000).size == (256, 256)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
+@pytest.mark.parametrize("value", ["", "  ", "abc", "0", "-3", "NaN", "Infinity"])
+def test_the_icon_generator_rejects_an_invalid_badge_radius(value: str, tmp_path: Path) -> None:
+    script = assets_dir().parents[1] / "tools" / "build_tray_icons.mjs"
+    before = {p.name: p.stat().st_mtime_ns for p in assets_dir().glob("*.ico")}
+
+    done = subprocess.run(  # noqa: S603
+        ["node", str(script)],  # noqa: S607
+        env={**os.environ, "UNIOVER_BADGE": value},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert done.returncode != 0
+    assert "UNIOVER_BADGE must be a finite positive number" in done.stderr
+    assert before == {p.name: p.stat().st_mtime_ns for p in assets_dir().glob("*.ico")}
