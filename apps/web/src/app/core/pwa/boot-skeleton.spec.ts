@@ -5,6 +5,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SETTINGS_ROUTES } from '../../settings.routes';
+import { PC_ROUTES } from '../../modules/pc/pc.routes';
 import { TRAINING_ROUTES } from '../../modules/training/training.routes';
 import { BootVariant, bootVariantFor } from './boot-variant';
 import { PwaUpdateService } from './pwa-update.service';
@@ -317,6 +318,7 @@ describe('boot skeleton', () => {
     ['home', '/'],
     ['tv', '/tv/'],
     ['pc', '/pc'],
+    ['pc-page', '/pc/midia', 'detail'],
     ['shopping', '/compras', 'detail'],
     ['videos', '/videos', 'detail'],
     ['training-today', '/treino/', 'training'],
@@ -456,6 +458,21 @@ describe('boot skeleton', () => {
     expect(pc.querySelectorAll('.bs-pc-round')).toHaveLength(4);
     expect(BOOT_CSS).toContain("html[data-pc-switch='off'] .bs-pc-switch");
     expect(BOOT_SELECTOR).toContain("'uniover.pc.switch'");
+  });
+
+  it('draws the remote only on the remote: the sub-pages of the PC start with the app header', () => {
+    for (const path of ['/pc', '/pc/', '/pc/mouse', '/pc/teclado', '/pc/tela']) {
+      expect(runBootSelector(path), path).toBe('pc');
+      expect(bootVariantFor(path), path).toBe('pc');
+    }
+    const pages = (PC_ROUTES[0].children ?? []).filter((route) => route.data);
+    expect(pages.length).toBeGreaterThan(5);
+    for (const route of pages) {
+      const path = `/pc/${route.path!.replace(':app', 'vlc')}`;
+      expect(runBootSelector(path), path).toBe('pc-page');
+      expect(bootVariantFor(path), path).toBe('pc-page');
+    }
+    expect(BOOT_CSS).toContain("html[data-boot='pc-page'] .bs-boot .bs-detail");
   });
 
   it('keeps a distinct visible composition for each training and settings destination', () => {

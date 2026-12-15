@@ -846,7 +846,12 @@ export class UpdateSkeleton {
   protected readonly drawing = computed(() => {
     const variant = this.variant();
     if (variant.startsWith('training-')) return 'training';
-    if (variant.startsWith('settings-') || variant === 'shopping' || variant === 'videos') {
+    if (
+      variant.startsWith('settings-') ||
+      variant === 'pc-page' ||
+      variant === 'shopping' ||
+      variant === 'videos'
+    ) {
       return 'detail';
     }
     if (variant.startsWith('auth-') || variant === 'devices-connect') return 'plain';
@@ -1061,6 +1066,7 @@ export class UpdateSkeleton {
     const pathname = this.win?.location.pathname ?? '/';
     const variant = bootVariantFor(pathname);
     if (variant === 'tv') return tvScreenMarker(pathname);
+    if (variant === 'pc-page') return 'pc';
     if (variant.startsWith('training-')) return 'training';
     if (
       variant === 'settings-system' ||

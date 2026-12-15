@@ -69,6 +69,7 @@ html:not([data-boot]) .bs-boot .bs-home,
 html[data-boot='home'] .bs-boot .bs-home,
 html[data-boot='tv'] .bs-boot .bs-tv,
 html[data-boot='pc'] .bs-boot .bs-pc,
+html[data-boot='pc-page'] .bs-boot .bs-detail,
 html[data-boot='videos'] .bs-boot .bs-detail,
 html[data-boot='shopping'] .bs-boot .bs-detail,
 html[data-boot^='training-'] .bs-boot .bs-training,
@@ -114,6 +115,34 @@ html[data-boot='shopping'] .bs-settings-data-content,
 html[data-boot='shopping'] .bs-settings-data-content .bs-icon,
 .bs-root[data-boot-variant='shopping'] .bs-settings-data-content .bs-icon {
   display: none;
+}
+
+/* As páginas do PC fora do controle (Mídia, Mais opções, Energia...): a barra do app, uma área grande e a faixa. */
+html[data-boot='pc-page'] .bs-detail-cards,
+.bs-root[data-boot-variant='pc-page'] .bs-detail-cards {
+  display: none;
+}
+html[data-boot='pc-page'] .bs-route-content,
+.bs-root[data-boot-variant='pc-page'] .bs-route-content {
+  display: flex;
+  --route-art-height: min(52dvh, 480px);
+}
+html[data-boot='pc-page'] .bs-route-hero,
+.bs-root[data-boot-variant='pc-page'] .bs-route-hero,
+html[data-boot='pc-page'] .bs-route-strip,
+.bs-root[data-boot-variant='pc-page'] .bs-route-strip {
+  display: flex;
+}
+html[data-boot='pc-page'] .bs-route-hero > :not(.bs-route-art),
+.bs-root[data-boot-variant='pc-page'] .bs-route-hero > :not(.bs-route-art),
+html[data-boot='pc-page'] .bs-route-list,
+.bs-root[data-boot-variant='pc-page'] .bs-route-list {
+  display: none;
+}
+html[data-boot='pc-page'] .bs-route-art,
+.bs-root[data-boot-variant='pc-page'] .bs-route-art {
+  width: 100%;
+  border-radius: 24px;
 }
 
 .bs-chart {
