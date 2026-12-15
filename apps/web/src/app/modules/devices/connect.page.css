@@ -23,6 +23,12 @@ h1 {
   text-align: center;
 }
 
+/* Fora do Windows não há frase de abertura: o aviso logo abaixo do título ganha o respiro dela. */
+h1 + .who,
+h1 + .not-windows {
+  margin-top: var(--space-4);
+}
+
 .download {
   text-decoration: none;
 }
