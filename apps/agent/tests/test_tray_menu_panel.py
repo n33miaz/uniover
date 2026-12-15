@@ -45,7 +45,8 @@ def test_the_panel_has_the_approved_size_rows_and_centred_icons(tmp_path: Path, 
     )
     k = scale / 100
     width, height = map(int, said[0].split())
-    assert (width, height) == (260 * k, pytest.approx(388 * k, abs=1))
+    assert width == 260 * k
+    assert height == pytest.approx(388 * k, abs=1)
     rows = [line.split() for line in said[1:]]
     assert [row[0] for row in rows] == ROWS
     for name, *numbers in rows:
