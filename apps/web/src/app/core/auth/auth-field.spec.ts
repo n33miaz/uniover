@@ -231,7 +231,7 @@ describe('AuthField', () => {
 
     it('shows a leading icon for e-mail and password, and none for free text', () => {
       const { fixture, host, el } = setup('email');
-      const lead = () => el.querySelector('.lead');
+      const lead = () => el.querySelector('.field-icon');
       expect(lead()?.getAttribute('aria-hidden')).toBe('true');
       expect(el.querySelector('.field')?.classList.contains('has-icon')).toBe(true);
       host.kind.set('password');

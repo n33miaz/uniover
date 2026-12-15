@@ -27,7 +27,7 @@
     <!-- Depois do campo: o estado dele (foco, texto, autopreenchimento) é que sobe o rótulo para a borda, só com CSS. -->
     <label [attr.for]="fieldId()">{{ label() }}</label>
     @if (leadIcon(); as icon) {
-      <span class="lead" aria-hidden="true"><app-auth-glyph [name]="icon" /></span>
+      <span class="field-icon" aria-hidden="true"><app-auth-glyph [name]="icon" /></span>
     }
     @if (isPassword()) {
       <!-- Sem roubar o foco do campo: a tela do celular não fecha o teclado ao revelar a senha. -->
