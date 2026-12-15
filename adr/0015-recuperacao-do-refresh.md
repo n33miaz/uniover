@@ -1,6 +1,6 @@
 # 0015. Recuperação do refresh cuja resposta se perdeu, com prova da chave do aparelho
 
-- **Status:** Aceito (exceção à detecção de reuso de 0011)
+- **Status:** Aceito (exceção à detecção de reuso de 0011); a regra "sem cadeia" foi substituída por [0037](0037-cadeia-curta-na-recuperacao-do-refresh.md)
 - **Data:** 31/10/2026
 
 ## Contexto
@@ -37,13 +37,9 @@ falha revoga a família como antes.
   **antes** de a assinatura ser conferida: vale uma vez, errar o gasta.
 - **Janela de minutos, configurável.** O token precisa ter girado há no máximo `RefreshRecoverySeconds` (padrão 600,
   teto de 3600; 0 desliga). Depois disso, reuso comum: revoga.
-- **Cadeia curta de recuperações, cada uma com prova nova.** O token apresentado e o sucessor que a recuperação
-  consumiu ficam marcados (`recovered_at`). O sucessor consumido (uso e recuperação no mesmo instante) nunca chegou ao
-  aparelho e nunca recupera. O apresentado pode recuperar de novo quando a resposta da recuperação também se perdeu: a API
-  segue os sucessores consumidos por recuperações até o primeiro sem uso, no máximo `RefreshRecoveryChainLimit` elos
-  (padrão 5; 0 volta à regra de uma só). Atualizado em 14/12/2026: o iPhone que alterna a tela várias vezes em poucos
-  segundos, somado a reinícios da API, perdia duas respostas seguidas e saía da conta sozinho. O fim da cadeia precisa
-  estar sem uso, sem revogação e sem vencimento; se alguém o usou num refresh comum, o token antigo foi copiado de verdade.
+- **No máximo uma recuperação por token girado, sem cadeia.** O token apresentado e o sucessor que a recuperação
+  consumiu ficam marcados (`recovered_at`) e não recuperam de novo. O sucessor precisa estar sem uso, sem revogação e
+  sem vencimento; se alguém o usou, o token antigo foi copiado de verdade.
 - **Tudo sob a trava da família.** Rotação, recuperação, emissão do desafio, "Sair", revogação de sessão e revogação de
   convidado passam pela mesma trava advisory transacional por família. Assim um refresh em voo termina antes da
   revogação, que alcança o sucessor dele, ou começa depois e encontra tudo revogado.
@@ -60,8 +56,7 @@ falha revoga a família como antes.
 
 - O convidado no iPhone volta a renovar depois de uma resposta perdida, mesmo com a página descartada e recarregada,
   desde que volte dentro da janela e o IndexedDB ainda guarde a chave.
-- Respostas perdidas seguidas (a da renovação e as das recuperações) só derrubam a sessão depois do teto da cadeia; cada
-  elo exige desafio e assinatura novos, então quem tem só o cookie continua revogando a família.
+- Duas respostas perdidas seguidas (a da renovação e a da recuperação) derrubam a sessão: é o preço de não haver cadeia.
 - Quem roubar o cookie sem a chave continua revogando a família ao usá-lo depois de girado. Quem roubar o cookie **e**
   controlar um script na página consegue pedir assinaturas (a chave não sai, mas assina); a CSP estrita do
   [0014](0014-csp-com-nonce.md) é a defesa dessa parte.

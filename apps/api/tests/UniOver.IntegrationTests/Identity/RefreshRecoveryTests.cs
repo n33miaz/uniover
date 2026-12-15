@@ -228,6 +228,27 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Recovery_ChainLimitTwo_AllowsTwoChainedRecoveriesAndRevokesOnTheNext()
+    {
+        await using var scene = await LostResponse.StartAsync(
+            postgres, new Dictionary<string, string?> { ["Modules:Identity:RefreshRecoveryChainLimit"] = "2" });
+        var app = scene.App;
+
+        // Uma recuperação inicial e duas encadeadas (o limite), cada uma com a resposta perdida.
+        for (var i = 0; i < 3; i++)
+        {
+            using var ok = await app.RecoverAsync(scene.OldSecret, scene.Device);
+            ok.StatusCode.Should().Be(HttpStatusCode.OK, $"a recuperação {i + 1} cabe no limite");
+            app.Time.Advance(TimeSpan.FromSeconds(30));
+        }
+
+        using var over = await app.ChallengeRawAsync(scene.OldSecret);
+
+        over.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await AssertFamilyRevokedAsync(app, RecoveryDenials.Chained);
+    }
+
+    [Fact]
     public async Task Recovery_AfterTheSessionWasUsedNormally_AnOldRecoveredTokenStillRevokes()
     {
         await using var scene = await LostResponse.StartAsync(postgres);
