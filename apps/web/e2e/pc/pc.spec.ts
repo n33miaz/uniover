@@ -1931,6 +1931,60 @@ test.describe('Estados', () => {
   });
 });
 
+test('a physical keyboard alone reaches every key of the row and closes it', async ({ page }) => {
+  await openPc(page);
+  const row = page.locator('app-pc-action-bar');
+  const key = (name: string) => row.getByRole('button', { name, exact: true });
+  const field = page.getByLabel('Digitar no PC');
+  /** Tab moves between the keys in order, so the steps between two of them are fixed. */
+  const tabTo = async (name: string, step: 'Tab' | 'Shift+Tab' = 'Tab') => {
+    for (let i = 0; i < 12; i++) {
+      if (await key(name).evaluate((el) => el === document.activeElement)) return;
+      await page.keyboard.press(step);
+    }
+    await expect(key(name)).toBeFocused();
+  };
+
+  await bottomKey(page, 'keyboard').focus();
+  await page.keyboard.press('Enter');
+  await expect(field).toBeFocused();
+  await expect(row).toBeVisible();
+
+  // Esc leaves the field for the first key and does not go to the PC.
+  await page.keyboard.press('Escape');
+  await expect(key('Ctrl')).toBeFocused();
+  expect(pc.sent('/key')).toEqual([]);
+
+  // Using a key keeps the focus on it.
+  await tabTo('Esc (Escape)');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => pc.sent('/key')).toEqual([{ key: 'ESCAPE' }]);
+  await expect(key('Esc (Escape)')).toBeFocused();
+
+  // The panel opens with the focus inside it, and Esc goes back to its key.
+  await tabTo('Mais teclas');
+  await page.keyboard.press('Enter');
+  const panel = page.locator('app-pc-key-panel');
+  await expect(panel.locator('button:focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(key('Mais teclas')).toBeFocused();
+
+  // Back to the field, where Tab still goes to the PC, and out again.
+  await tabTo('Ctrl', 'Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect.poll(() => pc.sent('/key')).toEqual([{ key: 'ESCAPE' }, { key: 'TAB' }]);
+  await expect(field).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await tabTo('Teclado');
+  await page.keyboard.press('Enter');
+  await expect(row).toHaveCount(0);
+  await expect(bottomKey(page, 'keyboard')).toBeVisible();
+});
+
 test.describe('Teclas do pc.key.v2', () => {
   /** O agente declarou `pc.key.v2`: a tela repete em lotes, segura o Alt e mostra as teclas novas. */
   test.beforeEach(() => {
@@ -2178,6 +2232,8 @@ test.describe('Teclas do pc.key.v2', () => {
       const more = page.getByRole('button', { name: 'Mais teclas', exact: true });
       await expect(more).toBeDisabled();
       await bar(page).getByRole('button', { name: 'Soltar' }).click();
+      // The tap takes the focus: the row leaves with the phone keyboard before it can be opened again.
+      await expect(page.locator('app-pc-action-bar')).toHaveCount(0);
       await openKeys(page);
       await expect(more).toBeEnabled();
     });

@@ -123,6 +123,8 @@ export class PcLiveKeyboard {
    * lá; aqui entra "parte do texto pode não ter chegado" ou "não foi enviado".
    */
   readonly failed = output<string>();
+  /** Esc on a physical keyboard: the person wants to leave the field, where Tab goes to the PC, for the on-screen keys. */
+  readonly escaped = output<void>();
 
   protected composing = false;
   private readonly doc = inject(DOCUMENT);
@@ -137,6 +139,8 @@ export class PcLiveKeyboard {
    * não é o sistema. Segurar Apagar ou uma seta por muito tempo não pode fechar o teclado.
    */
   private holding = false;
+  /** Esc took the focus to the on-screen keys: the mode stays on, and using a key does not pull the focus back. */
+  private handedOver = false;
   /** Pediram para recomeçar o campo durante uma composição: espera o fim dela (recomeçar no meio a corromperia). */
   private resetPending = false;
   /** A largura da janela na última medida (mudou: o aparelho girou). */
@@ -176,6 +180,7 @@ export class PcLiveKeyboard {
     effect(() => {
       if (this.disabled() && this.wanted) {
         this.wanted = false;
+        this.handedOver = false;
         this.clearEcho();
         this.typing.emit(false);
       }
@@ -226,6 +231,7 @@ export class PcLiveKeyboard {
    * foco volta no clique (`restore`). Vale até o toque terminar (soltar ou cancelar) ou o clique, e não por um tempo fixo.
    */
   holdFocus(): void {
+    this.handedOver = false;
     if (this.holding) return;
     this.holding = true;
     const win = this.doc.defaultView;
@@ -284,9 +290,27 @@ export class PcLiveKeyboard {
    * mesmo toque, e o teclado segue aberto para a pessoa continuar digitando.
    */
   restore(): void {
-    if (this.wanted && !this.focused) this.field().nativeElement.focus();
+    if (this.wanted && !this.focused && !this.handedOver) this.field().nativeElement.focus();
     // O clique é o fim do toque nas teclas da tela.
     this.releaseHold();
+  }
+
+  /** A physical keyboard is using the on-screen keys (see `handOver`). */
+  get keysFocused(): boolean {
+    return this.handedOver;
+  }
+
+  /** Runs `focusKeys`, which takes the focus to the on-screen keys, without ending the mode. */
+  handOver(focusKeys: () => void): void {
+    if (!this.wanted) return;
+    this.handedOver = true;
+    focusKeys();
+    if (this.focused) this.handedOver = false;
+  }
+
+  /** The focus left the on-screen keys for somewhere other than the field: the mode ends, as when the field loses it. */
+  leaveKeys(): void {
+    if (this.handedOver && !this.holding) this.endMode();
   }
 
   /**
@@ -339,6 +363,7 @@ export class PcLiveKeyboard {
   private endMode(): void {
     if (!this.wanted) return;
     this.wanted = false;
+    this.handedOver = false;
     this.clearEcho();
     this.typing.emit(false);
   }
@@ -406,10 +431,12 @@ export class PcLiveKeyboard {
 
   protected onInput(event?: Event, compositionEnded = false): void {
     const input = event as InputEvent | undefined;
-    const composing = this.composing || input?.isComposing || input?.inputType === 'insertCompositionText';
+    const composing =
+      this.composing || input?.isComposing || input?.inputType === 'insertCompositionText';
     const field = this.field().nativeElement;
     const { diff, after } = fieldDiff(this.mirror, field.value, !composing);
-    const nextMirror = composing && !compositionEnded ? { ...after, padding: this.mirror.padding } : after;
+    const nextMirror =
+      composing && !compositionEnded ? { ...after, padding: this.mirror.padding } : after;
     if (this.resetPending || (diff.erase === 0 && diff.insert === '')) {
       this.mirror = nextMirror;
       this.lastValue = field.value;
@@ -466,6 +493,8 @@ export class PcLiveKeyboard {
     } else if (event.key === 'Tab') {
       event.preventDefault();
       this.press('TAB');
+    } else if (event.key === 'Escape') {
+      this.escaped.emit();
     } else if (event.key === 'Backspace' && this.caretAtStart()) {
       event.preventDefault();
       this.phoneBackspace(event.repeat);
@@ -482,7 +511,12 @@ export class PcLiveKeyboard {
     ) {
       event.preventDefault();
       this.press('ENTER');
-    } else if (type === 'deleteContentBackward' && !isComposing && !this.composing && this.caretAtStart()) {
+    } else if (
+      type === 'deleteContentBackward' &&
+      !isComposing &&
+      !this.composing &&
+      this.caretAtStart()
+    ) {
       event.preventDefault();
       this.phoneBackspace(false);
     }
@@ -494,6 +528,7 @@ export class PcLiveKeyboard {
    * teclado aberto o que se digita vai ao PC e tem de aparecer no eco.
    */
   protected onFocus(): void {
+    this.handedOver = false;
     if (!this.wanted && !this.disabled()) {
       this.wanted = true;
       this.shrunk = false;
@@ -515,7 +550,7 @@ export class PcLiveKeyboard {
       // continua descartado até o recomeço rodar, que roda mesmo que o fim da composição nunca chegue.
       if (this.resetPending) this.deferReset();
     }
-    if (this.wanted && !this.holding) this.endMode();
+    if (this.wanted && !this.holding && !this.handedOver) this.endMode();
   }
 
   private caretAtStart(): boolean {
