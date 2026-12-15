@@ -6,7 +6,7 @@
 // verde ganha um recorte circular no canto inferior direito, aberto até a borda (o fundo da barra aparece por ele), com
 // duas setas iguais e simétricas que giram: `updating-00` a `updating-17` são as posições (10 graus cada; como as duas
 // setas são iguais, meia volta basta) e `updating-fade-1` a `-3` são o recorte abrindo (o agente toca na ordem inversa
-// para fechar). Todos os quadros saem do mesmo desenho parametrizado (`CUTOUT`, `ARROWS`, `overlay`). Cada .ico leva as oito resoluções que o Windows pede nas escalas
+// para fechar). Todos os quadros saem do mesmo desenho parametrizado (`geometry`, `arrow`, `overlay`). Cada .ico leva as oito resoluções que o Windows pede nas escalas
 // de 100% a 400% (16, 20, 24, 32, 40, 48, 64 e 256 px). 16, 20 e 24 têm desenho próprio na grade do pixel e entram sem
 // reamostrar; as demais saem do desenho mestre de 64. Os .ico são versionados: o agente instalado não depende de Node, e
 // rodar este script de novo sem mexer nos SVGs não altera nenhum arquivo.
@@ -30,25 +30,50 @@ const MASTER = 'tray-64.svg';
 // A cor com que os SVGs vêm desenhados (estado "conectado"); cada estado troca só o fundo.
 const BASE_DISC = '#1F8A4C';
 const STATES = { connected: '#1F8A4C', error: '#B71C1C' };
-// O recorte e as setas, em unidades do desenho mestre de 64: o centro do recorte fica perto do canto inferior direito e
-// o raio passa da borda, então o recorte corta o canto e vai até o fim do ícone.
-const CUTOUT = { x: 50, y: 50, radius: 17 };
-// `sweep`: graus de cada arco; `head`: comprimento e meia-largura da ponta (triangular, simétrica em torno da tangente).
-const ARROWS = { radius: 9, stroke: 3.2, sweep: 130, headLength: 4.6, headHalf: 3.4 };
+// O recorte e as setas, em unidades do desenho mestre de 64. O raio do recorte é um parâmetro (`UNIOVER_BADGE`, padrão
+// `BADGE_RADIUS`); o centro acompanha o raio para o recorte sempre passar `OVERSHOOT` unidades da borda e abrir até o
+// fim do ícone, no canto inferior direito.
+const BADGE_RADIUS = 25;
+const OVERSHOOT = 5;
+// Traço das setas por tamanho: nos desenhos de 16, 20 e 24 px o traço é mais grosso (em unidades de 64) para valer 1,6 a
+// 1,9 px na grade; do 32 em diante vale o do mestre. `sweep`: graus de cada arco; a ponta é proporcional ao traço.
+const ARROW_STROKE = new Map([
+  [16, 6.6],
+  [20, 5.8],
+  [24, 5.2],
+]);
+const ARROW_STROKE_MASTER = 3.8;
+const ARROW_REACH = 0.58; // raio do arco / raio do recorte
+const ARROW_SWEEP = 130;
+
+function geometry(size, radius = Number(process.env.UNIOVER_BADGE ?? BADGE_RADIUS)) {
+  const centre = 64 + OVERSHOOT - radius;
+  const stroke = ARROW_STROKE.get(size) ?? ARROW_STROKE_MASTER;
+  return {
+    cutout: { x: centre, y: centre, radius },
+    arrows: {
+      radius: radius * ARROW_REACH,
+      stroke,
+      sweep: ARROW_SWEEP,
+      headLength: stroke * 1.4,
+      headHalf: stroke * 1.05,
+    },
+  };
+}
 const SPIN_FRAMES = 18;
 // Quanto do recorte já está aberto em cada quadro de abertura (do mais fechado ao mais aberto).
 const FADE_STEPS = [0.3, 0.62, 0.86];
 
-function polar(angle, radius) {
+function polar(CUTOUT, angle, radius) {
   const rad = (angle * Math.PI) / 180;
   return [CUTOUT.x + radius * Math.cos(rad), CUTOUT.y + radius * Math.sin(rad)];
 }
 
 // Uma seta no sentido horário: arco de traço redondo e ponta triangular com a base no fim do arco.
-function arrow(start) {
+function arrow({ cutout: CUTOUT, arrows: ARROWS }, start) {
   const end = start + ARROWS.sweep;
-  const [x0, y0] = polar(start, ARROWS.radius);
-  const [x1, y1] = polar(end, ARROWS.radius);
+  const [x0, y0] = polar(CUTOUT, start, ARROWS.radius);
+  const [x1, y1] = polar(CUTOUT, end, ARROWS.radius);
   const rad = (end * Math.PI) / 180;
   const tangent = [-Math.sin(rad), Math.cos(rad)];
   const normal = [Math.cos(rad), Math.sin(rad)];
@@ -60,18 +85,20 @@ function arrow(start) {
   return (
     `<path d="M${f(x0)} ${f(y0)}A${ARROWS.radius} ${ARROWS.radius} 0 0 1 ${f(x1)} ${f(y1)}" fill="none" ` +
     `stroke-width="${ARROWS.stroke}" stroke-linecap="round"/>` +
-    `<path d="M${f(tip[0])} ${f(tip[1])}L${f(bx0)} ${f(by0)}L${f(bx1)} ${f(by1)}Z" stroke-width="0.9" stroke-linejoin="round"/>`
+    `<path d="M${f(tip[0])} ${f(tip[1])}L${f(bx0)} ${f(by0)}L${f(bx1)} ${f(by1)}Z" stroke-width="${(ARROWS.stroke * 0.25).toFixed(2)}" stroke-linejoin="round"/>`
   );
 }
 
 // O recorte (máscara de apagar) e as setas na cor do estado, já na escala `open` (0 a 1) e girando `angle` graus.
 function overlay(size, color, open, angle) {
+  const geo = geometry(size);
+  const CUTOUT = geo.cutout;
   const r = (CUTOUT.radius * open).toFixed(3);
   const hole = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}"><circle cx="${CUTOUT.x}" cy="${CUTOUT.y}" r="${r}"/></svg>`;
   const arrows =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}">` +
     `<g fill="${color}" stroke="${color}" opacity="${open}" transform="translate(${CUTOUT.x} ${CUTOUT.y}) scale(${open}) ` +
-    `rotate(${angle}) translate(${-CUTOUT.x} ${-CUTOUT.y})">${arrow(0)}${arrow(180)}</g></svg>`;
+    `rotate(${angle}) translate(${-CUTOUT.x} ${-CUTOUT.y})">${arrow(geo, 0)}${arrow(geo, 180)}</g></svg>`;
   return { hole, arrows };
 }
 
