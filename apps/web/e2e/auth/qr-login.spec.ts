@@ -311,6 +311,22 @@ test.describe('computador: o QR na tela de entrar', () => {
     await expect(page.getByRole('img', { name: 'QR para entrar pelo celular' })).toBeVisible();
   });
 
+  test('um QR que já venceu não abre no celular', async ({ page, browser }) => {
+    qr.expiresIn = 6;
+    const phone = await openPhone(browser, qr, true);
+    await page.goto('/entrar');
+    await openQr(page);
+    const code = qr.requests[0].code;
+    await expect.poll(() => qr.requests.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+    await expect
+      .poll(() => Date.now() >= (qr.requests[0].expiresAt ?? 0), { timeout: 5_000 })
+      .toBe(true);
+
+    await phone.page.goto(`/entrar/qr?codigo=${code}`);
+    await expect(phone.page.getByRole('heading', { level: 1, name: 'QR Vencido' })).toBeVisible();
+    await phone.context.close();
+  });
+
   test('um QR que já foi confirmado não vale de novo no celular', async ({ page, browser }) => {
     const phone = await openPhone(browser, qr, true);
     await page.goto('/entrar');

@@ -696,7 +696,8 @@ export async function mockIdentityApi(
     // Entrada pelo QR, lado do celular (com sessão): ver, confirmar e recusar.
     if (method === 'POST' && path.startsWith('/auth/qr/')) {
       const entry = mock.qr.requests.find((r) => r.code === body?.['code']);
-      if (!entry || entry.status !== 'pending') {
+      const late = entry?.expiresAt !== undefined && Date.now() >= entry.expiresAt;
+      if (!entry || entry.status !== 'pending' || late) {
         return problem(route, 410, 'qr-invalid', 'Este QR não vale mais.');
       }
       if (path === '/auth/qr/info') {
