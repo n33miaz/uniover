@@ -511,13 +511,18 @@ test.describe('casca offline e service worker', () => {
     await expect(manifest).toHaveAttribute('href', '/manifest.webmanifest');
   });
 
-  test('versão nova do service worker mostra o aviso e atualiza ao aceitar', async ({
+  test('versão nova do service worker mostra o aviso e, ao aceitar, troca o worker sem recarregar a mesma casca', async ({
     page,
     context,
     baseURL,
   }) => {
     // O aviso só aparece com a regra antiga ligada (o padrão é atualizar sozinho, sem aviso).
-    await context.addInitScript(() => localStorage.setItem('uniover.update.tap-notice', '1'));
+    await context.addInitScript(() => {
+      localStorage.setItem('uniover.update.tap-notice', '1');
+      navigator.serviceWorker?.addEventListener('controllerchange', () =>
+        sessionStorage.setItem('e2e.swapped', '1'),
+      );
+    });
     await page.goto('/');
     await waitForServiceWorkerControl(page);
     const banner = status(page, 'Nova versão disponível');
@@ -533,15 +538,17 @@ test.describe('casca offline e service worker', () => {
     await settle(page);
     await screenshot(page, 'test-results/update-banner.png');
 
+    // O worker novo guarda a mesma casca (só os bytes do sw.js mudaram): ele assume e a página fica como está. A troca
+    // para um build novo, que recarrega, é coberta em `e2e/update/stale-shell.spec.ts`.
     const before = await page.evaluate(() => performance.timeOrigin);
     await banner.getByRole('button', { name: 'Atualizar' }).click();
     await expect
-      .poll(() => page.evaluate(() => performance.timeOrigin).catch(() => before), {
-        message: 'a página recarregou',
+      .poll(() => page.evaluate(() => sessionStorage.getItem('e2e.swapped')), {
+        message: 'o worker novo assumiu',
       })
-      .not.toBe(before);
-    await waitForServiceWorkerControl(page);
+      .toBe('1');
     await expect(banner).toHaveCount(0);
+    expect(await page.evaluate(() => performance.timeOrigin), 'sem recarga').toBe(before);
     await expect(blocks(page)).toHaveCount(MODULE_COUNT);
   });
 });

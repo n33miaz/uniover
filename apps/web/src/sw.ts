@@ -2,7 +2,6 @@
 import {
   PrecacheEntry,
   cleanupOutdatedCaches,
-  createHandlerBoundToURL,
   matchPrecache,
   precacheAndRoute,
 } from 'workbox-precaching';
@@ -12,6 +11,8 @@ import { CacheFirst } from 'workbox-strategies';
 import { SCOPED_MODULE_SLUGS } from './app/core/modules/module-slugs';
 import { createClaimPolicy } from './app/core/pwa/sw-claim';
 import { LIST_CLIENTS_MESSAGE, answerClientsQuery } from './app/core/pwa/sw-clients';
+import { NavigationDeps, createNavigationHandler } from './app/core/pwa/sw-navigation';
+import { SHELL_QUERY_MESSAGE, answerShellQuery, precachedPaths } from './app/core/pwa/sw-shell';
 import { THEME_BAR_COLORS, getStoredTheme } from './app/core/pwa/theme-db';
 import { EXERCISE_ART_CACHE } from './app/modules/training/illustrations/illustration-cache';
 
@@ -46,6 +47,9 @@ declare const self: ServiceWorkerGlobalScope & {
 // própria recarga (PwaUpdateService) e busca na rede os pedaços que faltarem, onde a imagem do servidor guarda os
 // arquivos com hash das últimas versões.
 const claim = createClaimPolicy();
+// A casca deste worker (lida uma vez: o build injeta a lista aqui) e os caminhos dela, para a página saber se é desta versão.
+const shell = self.__WB_MANIFEST;
+const shellPaths = precachedPaths(shell, self.location.href);
 self.addEventListener('install', () => claim.onInstall(self.registration.active !== null));
 self.addEventListener('message', (event) => {
   const type = (event.data as { type?: string } | undefined)?.type;
@@ -54,6 +58,11 @@ self.addEventListener('message', (event) => {
     const source = event.source;
     const askerId = source && 'id' in source ? source.id : null;
     event.waitUntil(answerClientsQuery(self, askerId, event.ports[0]));
+    return;
+  }
+  // A página aberta pela rede pergunta, depois que este worker assume, se ele guarda os scripts dela (ver sw-shell.ts).
+  if (type === SHELL_QUERY_MESSAGE) {
+    answerShellQuery(shellPaths, (event.data as { scripts?: unknown }).scripts, event.ports[0]);
     return;
   }
   if (type !== 'SKIP_WAITING') return;
@@ -77,9 +86,29 @@ registerRoute(
   },
 );
 
+const denylist = [/^\/api(\/|$)/, /^\/health(\/|$)/, /^\/openapi/, /^\/conectar\/.+\.cmd$/];
+
+// Abertura pela rede primeiro (a versão mais nova já na entrada), com prazo curto e a página do precache do mesmo escopo
+// como reserva (ver sw-navigation.ts). Registrada antes do precache: as páginas `/`, `/tv/`... estão nele, e a rota do
+// precache as serviria do cache antes de a navegação chegar aqui. Um roteador por escopo: dentro de /tv/ a página servida offline continua sendo a
+// que traz o manifest da TV, senão "Adicionar à Tela de Início" a partir dali instalaria o app da raiz.
+const navigation: NavigationDeps = {
+  fetch: (request) => fetch(request),
+  matchPrecache: (url) => matchPrecache(url),
+};
+for (const slug of SCOPED_MODULE_SLUGS) {
+  registerRoute(
+    new NavigationRoute(createNavigationHandler(`/${slug}/`, navigation), {
+      allowlist: [new RegExp(`^/${slug}(/|$)`)],
+      denylist,
+    }),
+  );
+}
+registerRoute(new NavigationRoute(createNavigationHandler('/', navigation), { denylist }));
+
 // A casca: JS/CSS/fontes com hash e as páginas `/`, `/tv/`, `/treino/` e `/pc/` (o build as acrescenta; elas vêm
 // do servidor, já com o manifest do módulo e o nonce da CSP trocados). O `index.html` cru não entra.
-precacheAndRoute(self.__WB_MANIFEST);
+precacheAndRoute(shell);
 
 // A API não passa pelo worker: sem rota para `/api/`, ele não responde e o navegador busca direto na rede (nada fica em
 // cache). Responder aqui, mesmo só repassando, prendia o worker a cada pedido em aberto, e o fluxo de eventos
@@ -95,17 +124,3 @@ registerRoute(
     plugins: [new ExpirationPlugin({ maxEntries: 400, maxAgeSeconds: 90 * 24 * 60 * 60 })],
   }),
 );
-
-const denylist = [/^\/api(\/|$)/, /^\/health(\/|$)/, /^\/openapi/, /^\/conectar\/.+\.cmd$/];
-
-// Um roteador de navegação por escopo: dentro de /tv/ a página servida offline continua sendo a que traz o
-// manifest da TV, senão "Adicionar à Tela de Início" a partir dali instalaria o app da raiz.
-for (const slug of SCOPED_MODULE_SLUGS) {
-  registerRoute(
-    new NavigationRoute(createHandlerBoundToURL(`/${slug}/`), {
-      allowlist: [new RegExp(`^/${slug}(/|$)`)],
-      denylist,
-    }),
-  );
-}
-registerRoute(new NavigationRoute(createHandlerBoundToURL('/'), { denylist }));
