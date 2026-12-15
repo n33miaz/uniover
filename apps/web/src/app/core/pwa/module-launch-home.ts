@@ -83,6 +83,7 @@ function moduleOf(url: string | undefined | null, base: string): ScopedModuleSlu
  *   computador), a janela recebe o endereço do `start_url` e o app navega para a tela inicial do módulo.
  * - No celular (Android e iOS) o toque no ícone só traz a janela de volta. Ali vale a volta da janela: se ela ficou fora de
  *   vista pelo menos `MODULE_HOME_AFTER_HIDDEN_MS`, o app vai para a tela inicial do módulo.
+ * - Um link do site entregue pelo `launchQueue` que não é o ícone do módulo é aberto (`openLink`), nunca descartado.
  *
  * Nunca por cima de trabalho em curso (`UnsavedWork`: editor sujo, escrita em voo, treino aberto, fila enviando, segredo
  * só na memória, uso ao vivo), nunca nas telas de entrada e segurança (`MODULE_HOME_EXEMPT_ROUTES`) e nunca depois de a
@@ -108,17 +109,26 @@ export class ModuleLaunchHome {
 
   start(): void {
     const win = this.win;
-    if (this.started || !win || !this.enabled) return;
+    if (this.started || !win) return;
     this.started = true;
-    this.rememberLaunch(moduleOf(win.location.href, win.location.href));
+    if (this.enabled) this.rememberLaunch(moduleOf(win.location.href, win.location.href));
 
+    // Com `focus-existing` e escopo `/`, o navegador traz a janela aberta e entrega o endereço só aqui, sem navegar: o
+    // ícone do próprio módulo segue a regra da tela inicial, e qualquer outro endereço (um link de redefinição de senha, de
+    // convite, de outro módulo) é aberto, com ou sem a regra ligada (ADR 0038).
     const queue = (win as Window & { launchQueue?: LaunchQueue }).launchQueue;
     queue?.setConsumer((params) => {
       const slug = moduleOf(params.targetURL, win.location.href);
-      if (!slug) return;
-      this.rememberLaunch(slug);
-      if (!this.unsaved.hasUnsaved()) this.goHome(slug);
+      const own = this.launchedModule(win);
+      if (slug && (own === null || own === slug)) {
+        if (!this.enabled) return;
+        this.rememberLaunch(slug);
+        if (!this.unsaved.hasUnsaved()) this.goHome(slug);
+        return;
+      }
+      this.openLink(win, params.targetURL);
     });
+    if (!this.enabled) return;
 
     const doc = win.document;
     // A volta conta uma vez, venha ela pelo `visibilitychange` ou pelo `pageshow` de uma página restaurada do cache de
@@ -160,6 +170,27 @@ export class ModuleLaunchHome {
       win.removeEventListener('pageshow', onPageShow);
       win.removeEventListener('click', onClick, true);
     });
+  }
+
+  /**
+   * Abre um endereço do site que o app instalado capturou. Com a tela limpa, navega dentro desta janela; com trabalho em
+   * curso, abre outra janela, para nada se perder. O endereço que a janela já mostra (a abertura a frio por um link) e os de
+   * outra origem ficam como estão.
+   */
+  private openLink(win: Window, target: string | undefined): void {
+    if (!target) return;
+    let url: URL;
+    try {
+      url = new URL(target, win.location.href);
+    } catch {
+      return;
+    }
+    if (url.origin !== win.location.origin || url.href === win.location.href) return;
+    if (this.unsaved.hasUnsaved()) {
+      win.open(url.href, '_blank', 'noopener');
+      return;
+    }
+    void this.router.navigateByUrl(`${url.pathname}${url.search}${url.hash}`);
   }
 
   private goHome(slug: ScopedModuleSlug): void {
