@@ -4,9 +4,11 @@ import {
   DestroyRef,
   InjectionToken,
   computed,
+  effect,
   inject,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { ApiProblem } from '../api-problem';
 import { LoadingSkeleton } from '../../../shared/ui/skeleton/loading-skeleton';
@@ -150,10 +152,23 @@ export class QrLoginPanel {
     const win = this.doc.defaultView;
     // Só em computador; sem `matchMedia` (ambiente sem tela) o bloco nem tenta.
     if (!win?.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
+    // `pending` (a conferência da sessão não respondeu) não prova que a pessoa saiu: o QR aparece e some se a sessão se abrir.
     void this.auth.init().then(() => {
       if (this.destroyed || this.auth.status() === 'authenticated') return;
       this.start();
     });
+    effect(() => {
+      if (this.auth.status() === 'authenticated') untracked(() => this.close());
+    });
+  }
+
+  /** A sessão se abriu por outro caminho (renovação tardia, outra aba): o QR não serve mais e nada novo é pedido. */
+  private close(): void {
+    if (this.phase() === 'idle' || this.phase() === 'approved') return;
+    this.generation++;
+    this.clearTimers();
+    this.qr.set(null);
+    this.phase.set('idle');
   }
 
   /**

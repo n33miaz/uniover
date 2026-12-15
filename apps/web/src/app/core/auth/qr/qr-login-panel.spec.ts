@@ -7,7 +7,7 @@ import { QR_PANEL_CONFIG, QrLoginPanel, QrPanelConfig } from './qr-login-panel';
 
 describe('QrLoginPanel', () => {
   const api = { qrStart: vi.fn(), qrPoll: vi.fn() };
-  const status = signal<'anonymous' | 'authenticated'>('anonymous');
+  const status = signal<'anonymous' | 'pending' | 'authenticated'>('anonymous');
   const auth = { init: vi.fn(), status, signInWithTokens: vi.fn() };
   // Com validade de 10 s e margem de 2 s, cada QR fica 8 s na tela antes da troca.
   const config: QrPanelConfig = {
@@ -178,6 +178,23 @@ describe('QrLoginPanel', () => {
     const signedAlready = await render();
     expect(api.qrStart).not.toHaveBeenCalled();
     expect(text(signedAlready.el)).toBe('');
+  });
+
+  it('still shows the QR while the session check is unresolved (pending), and drops it once the session turns out to be open', async () => {
+    api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo'));
+    status.set('pending');
+    const { fixture, el } = await render();
+    expect(api.qrStart).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('app-qr-code svg path')).not.toBeNull();
+
+    status.set('authenticated');
+    await settle(fixture, 1_000);
+    expect(el.querySelector('app-qr-code')).toBeNull();
+    expect(text(el)).toBe('');
+    const polls = api.qrPoll.mock.calls.length;
+    await settle(fixture, 30_000);
+    expect(api.qrStart).toHaveBeenCalledTimes(1);
+    expect(api.qrPoll.mock.calls.length).toBe(polls);
   });
 
   it('polls with the secret, and on approval opens the session once and stops everything', async () => {
