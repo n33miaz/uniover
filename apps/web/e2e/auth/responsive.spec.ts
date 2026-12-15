@@ -66,9 +66,7 @@ for (const width of [280, 320]) {
 
     identity.owner.confirmed = true;
     await page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Entrar no PC?' }),
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Entrar no PC?' })).toBeVisible();
     await expectUsableCard(page, 'Confirmar');
     await expect(page.locator('.device')).toHaveText('Windows');
     const deviceStyle = await page.locator('.device').evaluate((device) => {
