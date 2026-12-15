@@ -1,7 +1,7 @@
 <app-auth-layout [attr.data-screen-ready]="'devices-connect'">
   <div class="pane">
     @if (connectedPc(); as pc) {
-      <h1 i18n="@@devices.connect-page.connected-title">Este PC Está Conectado</h1>
+      <h1 i18n="@@devices.connect-page.connected-title">{{ pc.name }} Está Conectado</h1>
       <p class="connected ui-notice ok" role="status" i18n="@@devices.connect-page.connected">
         {{ pc.name }} já está ligado à sua conta. Abra o UniOver no celular para usar.
       </p>
@@ -28,7 +28,7 @@
       </div>
       <ng-container *ngTemplateOutlet="addressBlock" />
     } @else {
-      <h1>
+      <h1 #title tabindex="-1">
         @switch (system()) {
           @case ('mac') {
             <ng-container i18n="@@devices.connect-page.title-mac">Instale no Seu Mac</ng-container>
@@ -170,11 +170,8 @@
               Pede permissão de administrador para energia, rede e a tela de bloqueio. Se você
               recusar, o resto funciona.
             </li>
-            <li>
-              <ng-container i18n="@@devices.connect-page.installed-remove"
-                >Para remover: Configurações, Aplicativos, Aplicativos instalados,</ng-container
-              >
-              {{ offer().kind === 'exe' ? 'UniOver' : 'UniOver Agent' }}.
+            <li i18n="@@devices.connect-page.installed-remove">
+              Para remover: Configurações, Aplicativos, Aplicativos instalados, UniOver Agent.
             </li>
           </ul>
         </details>

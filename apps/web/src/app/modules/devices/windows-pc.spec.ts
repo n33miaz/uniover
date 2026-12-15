@@ -32,6 +32,14 @@ const TV_BROWSERS: readonly (readonly [string, string])[] = [
     'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 Version/6.0 TV Safari/537.36',
   ],
   ['LG', 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 Chrome/94.0 Safari/537.36'],
+  [
+    'Mi Box 4',
+    'Mozilla/5.0 (Linux; Android 9; MIBOX4 Build/PI) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36',
+  ],
+  [
+    'Smart TV with a space',
+    'Mozilla/5.0 (Linux; Android 9; Smart TV Build/PI) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36',
+  ],
 ];
 
 describe('isTvBrowser', () => {
@@ -119,6 +127,21 @@ describe('isPhone', () => {
 });
 
 describe('desktopSystem', () => {
+  const MACINTOSH =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15';
+
+  it('treats an iPad that says Macintosh as a tablet', () => {
+    const env = { userAgent: MACINTOSH, maxTouchPoints: 5 };
+    expect(isPhone(env)).toBe(true);
+    expect(desktopSystem(env)).toBeNull();
+  });
+
+  it.each([0, 1])('keeps a Macintosh with %i touch points as a Mac', (maxTouchPoints) => {
+    const env = { userAgent: MACINTOSH, maxTouchPoints };
+    expect(isPhone(env)).toBe(false);
+    expect(desktopSystem(env)).toBe('mac');
+  });
+
   it.each([
     ['windows', WINDOWS_CHROME],
     ['mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15'],

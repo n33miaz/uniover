@@ -12,19 +12,22 @@ export function isWindowsPc(env: { readonly userAgent: string }): boolean {
  * dizem "Android" ou "Linux", mas não são nem o celular que aprova nem um computador que instala.
  */
 export function isTvBrowser(env: { readonly userAgent: string }): boolean {
-  return /\b(Android ?TV|Google ?TV|Smart-?TV|BRAVIA|Chromecast|CrKey|MiTV|MIBOX|AFT\w+)\b/i.test(
+  return /\b(Android ?TV|Google ?TV|Smart[- ]?TV|BRAVIA|Chromecast|CrKey|MiTV|MIBOX\w*|AFT\w+)\b/i.test(
     env.userAgent,
   );
 }
 
 /**
- * Se o navegador é de um celular ou tablet (Android, iPhone, iPad que ainda se anuncia como tal): a página explica que
- * o programa vai no computador e que o celular aprova depois. O iPad recente se diz Mac e cai no caso "outro
- * computador", cujo texto também serve.
+ * Se o navegador é de um celular ou tablet (Android, iPhone, iPad): a página explica que o programa vai no computador e
+ * que o celular aprova depois. O iPad recente se diz Mac; o que o separa do Mac é a tela de toque.
  */
-export function isPhone(env: { readonly userAgent: string }): boolean {
+export function isPhone(env: {
+  readonly userAgent: string;
+  readonly maxTouchPoints?: number;
+}): boolean {
+  const ipadAsMac = /\bMacintosh\b/.test(env.userAgent) && (env.maxTouchPoints ?? 0) > 1;
   return (
-    /\b(Android|iPhone|iPad|iPod)\b|\bMobile\b/.test(env.userAgent) &&
+    (ipadAsMac || /\b(Android|iPhone|iPad|iPod)\b|\bMobile\b/.test(env.userAgent)) &&
     !isWindowsPc(env) &&
     !isTvBrowser(env)
   );
@@ -37,7 +40,10 @@ export type DesktopSystem = 'windows' | 'mac' | 'linux';
  * O sistema do computador em que a página abriu, ou `null` no celular e na TV. Um agente de usuário desconhecido fica no Windows,
  * o único sistema com programa hoje (a pessoa ainda troca em "Outros sistemas").
  */
-export function desktopSystem(env: { readonly userAgent: string }): DesktopSystem | null {
+export function desktopSystem(env: {
+  readonly userAgent: string;
+  readonly maxTouchPoints?: number;
+}): DesktopSystem | null {
   if (isPhone(env) || isTvBrowser(env)) return null;
   if (isWindowsPc(env)) return 'windows';
   if (/\bMacintosh\b|\bMac OS X\b/.test(env.userAgent)) return 'mac';
