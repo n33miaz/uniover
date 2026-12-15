@@ -364,6 +364,19 @@ def test_the_icon_generator_rejects_an_invalid_badge_radius(value: str, tmp_path
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
+@pytest.mark.parametrize("value", [None, "17", "25", "38"])
+def test_the_icon_generator_accepts_a_radius_that_fits_the_arrows(
+    value: str | None, tmp_path: Path
+) -> None:
+    """O padrão e os extremos da faixa que cabe no desenho (17 a 38) geram os .ico sem erro."""
+    done = run_generator(tmp_path, value)
+
+    assert done.returncode == 0, done.stderr
+    copied = tmp_path / "apps" / "agent" / "assets" / "tray"
+    assert (copied / "connected.ico").is_file()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
 @pytest.mark.parametrize("value", ["6", "10", "16", "39", "40", "50", "68"])
 def test_the_icon_generator_rejects_a_radius_that_cuts_the_arrows(
     value: str, tmp_path: Path
