@@ -61,7 +61,9 @@ async function expectMark(page: Page) {
   // A engrenagem do outro lado tem o mesmo tamanho, para as duas ficarem alinhadas ao título.
   const gear = await page
     .locator('.hero-settings app-home-glyph')
-    .evaluate((glyph) => glyph.getBoundingClientRect().toJSON() as { width: number; height: number });
+    .evaluate(
+      (glyph) => glyph.getBoundingClientRect().toJSON() as { width: number; height: number },
+    );
   expect({ width: gear.width, height: gear.height }).toEqual({ width: 24, height: 24 });
 }
 const stateReads = () =>
@@ -127,6 +129,23 @@ test.describe('Início: estado real da casa', () => {
     await expect(indicator(page)).toHaveClass(/\bwarn\b/);
     await expectMark(page);
     await expect(page.locator('.chips')).toHaveCount(0);
+  });
+
+  test('sem resposta as setas giram, e com movimento reduzido ficam paradas', async ({
+    context,
+    page,
+  }) => {
+    await context.route('**/api/v1/tv/state', (route) => route.abort('connectionrefused'));
+    await openHome(page, 'light');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(indicator(page)).toHaveAttribute('data-state', 'reconnecting');
+    const turns = () =>
+      page
+        .locator('.agent-status .arrows')
+        .evaluate((arrows) => arrows.getAnimations({ subtree: true }).length);
+    await expect.poll(turns).toBe(1);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(turns).toBe(0);
   });
 
   test('segue o agente em tempo real pelo fluxo, sem exibir o vigia', async ({ page }) => {
