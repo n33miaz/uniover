@@ -4,7 +4,7 @@
 # The baseline is the commit of the most recent run of the deploy workflow on this branch whose `migrate` job (latest
 # attempt) succeeded: the database already holds every migration of that commit. A rebase merge pushes several commits
 # at once, so comparing with HEAD^ is not enough; the diff goes from that baseline to HEAD_SHA. Any doubt builds:
-# skipping disabled, no baseline, an API error, a baseline that is not an ancestor of HEAD_SHA, or a changed path that
+# skipping disabled, a manual run (ALWAYS_BUILD_EVENTS), no baseline, an API error, a baseline that is not an ancestor of HEAD_SHA, or a changed path that
 # can alter what the bundles apply (MIGRATION_PATHS).
 #
 # Input (environment):
@@ -16,6 +16,9 @@
 #   DEPLOY_WORKFLOW   workflow file (default: deploy.yml).
 #   MIGRATE_JOB       job that applies the migrations (default: migrate).
 #   SKIP_UNCHANGED    on (default) or off: off always builds.
+#   GITHUB_EVENT_NAME event of the run (set by Actions).
+#   ALWAYS_BUILD_EVENTS  space-separated events that always build (default: workflow_dispatch, the manual run used
+#                     after the database moved back, e.g. a point-in-time restore).
 #   MAX_RUNS          how many recent completed runs to look at (default: 30).
 #   MIGRATION_PATHS   extended regular expressions, one per line, of the paths that require the bundles (default below; includes the CI workflow and the integration-test selector).
 #   GITHUB_OUTPUT     receives build=true|false and baseline=<sha or empty>.
@@ -29,6 +32,8 @@ workflow="${DEPLOY_WORKFLOW:-deploy.yml}"
 migrate_job="${MIGRATE_JOB:-migrate}"
 skip_unchanged="${SKIP_UNCHANGED:-on}"
 max_runs="${MAX_RUNS:-30}"
+event="${GITHUB_EVENT_NAME:-}"
+always_build_events="${ALWAYS_BUILD_EVENTS-workflow_dispatch}"
 output="${GITHUB_OUTPUT:-/dev/stdout}"
 default_paths='^apps/api/src/Modules/[^/]+/[^/]+/Persistence/
 ^apps/api/src/Modules/[^/]+/[^/]+/[^/]+\.csproj$
@@ -57,7 +62,14 @@ if [[ ! "$max_runs" =~ ^[1-9][0-9]*$ ]]; then
   exit 1
 fi
 case "$skip_unchanged" in
-  on) ;;
+  on)
+    # After the database moved back (point-in-time restore, branch reset, manual rollback) the deploy history no
+    # longer says what it holds: a manual run is the way to apply every migration again.
+    if [ -n "$event" ] && [[ " $always_build_events " == *" $event "* ]]; then
+      echo "Execução '${event}' (ALWAYS_BUILD_EVENTS): os bundles são gerados e aplicados."
+      decide true ""
+    fi
+    ;;
   off)
     echo "SKIP_UNCHANGED=off: os bundles são gerados e aplicados."
     decide true ""

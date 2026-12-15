@@ -75,7 +75,7 @@ expect() {
   shift 4
   total=$((total + 1))
   : > "$work/output"
-  (cd "$repo" && env FAKE_DIR="$FAKE_DIR" GH_REPO=owner/repo GH_BRANCH=develop CURRENT_RUN_ID=999 HEAD_SHA="$sha" \
+  (cd "$repo" && env -u GITHUB_EVENT_NAME FAKE_DIR="$FAKE_DIR" GH_REPO=owner/repo GH_BRANCH=develop CURRENT_RUN_ID=999 HEAD_SHA="$sha" \
     GITHUB_OUTPUT="$work/output" "$@" bash "$script") > "$work/stdout" 2>&1 || status=$?
   got="$(cat "$work/output")"
   if [ "$status" = 0 ] && [ "$got" = "build=$build
@@ -155,6 +155,15 @@ else
   failures=$((failures + 1))
 fi
 
+# A manual run is the procedure after the database moved back (point-in-time restore, branch reset, manual rollback):
+# the deploy history no longer says what the database holds, so it always applies every migration.
+new_case; runs "5:$web1"; migrate_job 5 success
+expect 'a manual run (workflow_dispatch) always builds' true "" "$web1" GITHUB_EVENT_NAME=workflow_dispatch
+new_case; runs "5:$web1"; migrate_job 5 success
+expect 'a push run still skips unchanged migrations' false "$web1" "$web1" GITHUB_EVENT_NAME=push
+new_case; runs "5:$web1"; migrate_job 5 success
+expect 'ALWAYS_BUILD_EVENTS lists the events that always build' true "" "$web1" GITHUB_EVENT_NAME=push 'ALWAYS_BUILD_EVENTS=push workflow_dispatch'
+
 new_case; runs "5:$web1"; migrate_job 5 success
 expect 'the run list is bound to the branch and completed runs' false "$web1" "$web1"
 total=$((total + 1))
@@ -207,7 +216,7 @@ fi
 for bad in SKIP_UNCHANGED=maybe MAX_RUNS=0; do
   total=$((total + 1))
   status=0
-  (cd "$repo" && env FAKE_DIR="$FAKE_DIR" GH_REPO=owner/repo GH_BRANCH=develop HEAD_SHA="$head" GITHUB_OUTPUT="$work/output" \
+  (cd "$repo" && env -u GITHUB_EVENT_NAME FAKE_DIR="$FAKE_DIR" GH_REPO=owner/repo GH_BRANCH=develop HEAD_SHA="$head" GITHUB_OUTPUT="$work/output" \
     "$bad" bash "$script") > /dev/null 2>&1 || status=$?
   if [ "$status" = 1 ]; then
     echo "ok   - invalid $bad fails"
