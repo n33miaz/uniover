@@ -68,10 +68,10 @@ atualização só aparece depois de um deploy de verdade.
 
 ### Medição de partida
 
-Antes da mudança, um deploy levava 11,9 min do push ao fim, com o serviço no ar aos 10,7 min. O `version` levava 5,3 min,
+Em 14/12, medido na execução 49339320782 (push de `5a83f6bc`), um deploy levava 11,9 min do push ao fim, com o serviço no ar aos 10,7 min. O `version` levava 5,3 min,
 dos quais 5,1 esperando o `ci-ok` da execução de push; o `migrate` 3,5 min (bundles 2,85 min); o `deploy` 1,6 min, quase
 todo a pausa fixa de 90 s antes de consultar o `/health/version`; o `dast` 1,1 min depois do deploy. A troca real no
-Render, medida consultando o `/health/version` a cada 5 s, levou de 63 s a 128 s.
+Render, medida consultando o `/health/version` a cada 5 s, levou 63 s e 128 s em dois deploys de 14/12.
 
 ### Decisão
 
@@ -128,7 +128,7 @@ Com os tempos medidos acima (CI de push de 5,1 min, bundles de 1,8 a 2,9 min, tr
 ### Consequências
 
 - O tempo de cinco minutos depende do reaproveitamento, e ele só acontece quando o último CI verde do PR rodou sobre a
-  `develop` em que o PR entra. Com a `develop` andando, poucos PRs chegam nessa situação: integrar o PR atualizado
+  `develop` em que o PR entra. Em 14/12, 3 dos 20 últimos merges estavam nessa situação: integrar o PR atualizado
   (rebase sobre a `develop` e CI verde antes do merge) é o que leva o caso comum a cinco minutos. Sem isso, o piso é a
   duração do CI de push (5 a 10 min, conforme as partes de integração da API).
 - Uma mudança de modelo sem migration fora de `Persistence/` não gera bundles; quem a barra são os testes
