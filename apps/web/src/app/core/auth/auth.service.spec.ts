@@ -207,7 +207,10 @@ describe('AuthService', () => {
       expect(api.refreshChallenge).toHaveBeenCalledTimes(1);
       expect(deviceKeys.sign).toHaveBeenCalledWith(MESSAGE);
       expect(api.refresh).toHaveBeenCalledTimes(2);
-      expect(api.refresh).toHaveBeenLastCalledWith({ challenge: 'id1.nonce1', proof: 'assinatura' });
+      expect(api.refresh).toHaveBeenLastCalledWith({
+        challenge: 'id1.nonce1',
+        proof: 'assinatura',
+      });
       expect(service().status()).toBe('authenticated');
       expect(marked).toBe(false);
     });
@@ -534,6 +537,33 @@ describe('AuthService', () => {
         expect(session().bearer()).toBe('da-outra-aba');
       } finally {
         other.close();
+      }
+    });
+
+    it('a sign-in notice that arrives while the first refresh is in flight is not lost', async () => {
+      // The first refresh left before the other tab's cookie existed: its 401 is stale.
+      let refuse: (error: unknown) => void = () => undefined;
+      api.refresh.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+      const init = service().init();
+      expect(service().status()).toBe('unknown');
+
+      const other = new BroadcastChannel(SESSION_CHANNEL);
+      const probe = new BroadcastChannel(SESSION_CHANNEL);
+      const heard: unknown[] = [];
+      probe.onmessage = (event) => heard.push(event.data);
+      try {
+        other.postMessage('signed-in');
+        await vi.waitFor(() => expect(heard).toEqual(['signed-in']));
+
+        api.refresh.mockResolvedValue(tokens('da-outra-aba'));
+        refuse(problem(401));
+        await init;
+        await vi.waitFor(() => expect(service().status()).toBe('authenticated'));
+        expect(session().bearer()).toBe('da-outra-aba');
+        expect(api.refresh).toHaveBeenCalledTimes(2);
+      } finally {
+        other.close();
+        probe.close();
       }
     });
 
