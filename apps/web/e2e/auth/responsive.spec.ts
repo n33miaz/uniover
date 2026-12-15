@@ -90,3 +90,56 @@ for (const width of [280, 320]) {
     }
   });
 }
+
+for (const width of [320, 340]) {
+  test(`aprovação por QR empilha o valor sob o desenho em ${width} px`, async ({
+    page,
+    context,
+  }) => {
+    const qr = newQrServer();
+    qr.requests.push({
+      code: 'Qr1aaaaaaaaaaaaa',
+      secret: 'segredo-do-pc',
+      userAgent: 'Windows',
+      status: 'pending',
+    });
+    const identity = await mockIdentityApi(context, { qr });
+    identity.loggedIn = true;
+    identity.owner.confirmed = true;
+    await page.setViewportSize({ width, height: 568 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Entrar no PC?' })).toBeVisible();
+    const glyph = await page.locator('.facts li app-auth-glyph').first().boundingBox();
+    const value = await page.locator('.device').boundingBox();
+    expect(glyph).not.toBeNull();
+    expect(value).not.toBeNull();
+    // Empilhado: o valor começa sob o desenho, na mesma coluna, em vez de ao lado dele.
+    expect(value!.x).toBeLessThan(glyph!.x + glyph!.width);
+  });
+}
+
+test('aprovação por QR em 360 px mostra o valor inteiro dentro da linha', async ({
+  page,
+  context,
+}) => {
+  const qr = newQrServer();
+  qr.requests.push({
+    code: 'Qr1aaaaaaaaaaaaa',
+    secret: 'segredo-do-pc',
+    userAgent: 'Windows',
+    status: 'pending',
+  });
+  const identity = await mockIdentityApi(context, { qr });
+  identity.loggedIn = true;
+  identity.owner.confirmed = true;
+  await page.setViewportSize({ width: 360, height: 568 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Entrar no PC?' })).toBeVisible();
+  const row = (await page.locator('.facts li').first().boundingBox())!;
+  const value = (await page.locator('.device').boundingBox())!;
+  expect(value.x).toBeGreaterThanOrEqual(row.x);
+  expect(value.x + value.width).toBeLessThanOrEqual(row.x + row.width);
+  await expectNoHorizontalScroll(page);
+});
