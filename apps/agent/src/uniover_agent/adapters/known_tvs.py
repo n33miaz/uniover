@@ -10,6 +10,8 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+from uniover_agent.core.tv.locator import normalize_id
+
 TV_FIELDS = ("tv_kind", "tv_host", "tv_id_hint", "tv_mac")
 TvRecord = dict[str, str]
 
@@ -18,15 +20,10 @@ def known_tvs_path(config: Path) -> Path:
     return config.with_name("tvs.json")
 
 
-def tv_key(record: TvRecord) -> str | None:
-    """A TV's stable key: its identifier, else its MAC (an address alone is not a TV)."""
-    raw = record.get("tv_id_hint") or record.get("tv_mac")
-    return raw.strip().lower() if raw else None
-
-
 def tv_ids(record: TvRecord) -> set[str]:
-    """Every identifier of a TV (identifier and MAC): either one names it."""
-    return {raw.strip().lower() for field in ("tv_id_hint", "tv_mac") if (raw := record.get(field))}
+    """Every identifier of a TV (identifier and MAC, in one form): either one names it."""
+    found = (normalize_id(raw) for field in ("tv_id_hint", "tv_mac") if (raw := record.get(field)))
+    return {value for value in found if value}
 
 
 def current_tv(config: Path) -> TvRecord:
@@ -66,8 +63,11 @@ def remember_tvs(config: Path, *records: TvRecord) -> None:
         known.append({field: record[field] for field in TV_FIELDS if record.get(field)})
     path = known_tvs_path(config)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # A temporary file of its own: a leftover or another `tv-find` never blocks the write.
     handle, temporary = tempfile.mkstemp(prefix=path.name, suffix=".tmp", dir=path.parent)
-    with os.fdopen(handle, "w", encoding="utf-8") as stream:
-        stream.write(json.dumps({"tvs": known}, indent=2) + "\n")
-    os.replace(temporary, path)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps({"tvs": known}, indent=2) + "\n")
+        os.replace(temporary, path)
+    except OSError:
+        Path(temporary).unlink(missing_ok=True)
+        raise

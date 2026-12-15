@@ -27,7 +27,7 @@ from uniover_agent.adapters.known_tvs import (
     current_tv,
     load_known_tvs,
     remember_tvs,
-    tv_key,
+    tv_ids,
 )
 from uniover_agent.adapters.local_config import ConfigValue, update_config
 from uniover_agent.adapters.tv_adb import AdbTv, locate_adb
@@ -157,6 +157,7 @@ from uniover_agent.core.tv.livre import (
     tv_livre_handler,
     tv_livre_photo_handler,
 )
+from uniover_agent.core.tv.locator import normalize_id
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY, TvPairing
 from uniover_agent.core.tv.wake_settings import WakeSettingsCheck
 from uniover_agent.ports import (
@@ -1315,9 +1316,9 @@ async def _ask_line(prompt: str) -> str:
 def _known_among(tvs: Sequence[DiscoveredTv], known: Sequence[TvRecord]) -> DiscoveredTv | None:
     """The first found TV this PC drove before, in `known` order (the current TV comes first)."""
     for record in known:
-        key = tv_key(record)
-        match = next((tv for tv in tvs if key in {i.lower() for i in tv.ids}), None)
-        if key is not None and match is not None:
+        ids = tv_ids(record)
+        match = next((tv for tv in tvs if ids & {normalize_id(i) for i in tv.ids}), None)
+        if match is not None:
             return match
     return None
 
