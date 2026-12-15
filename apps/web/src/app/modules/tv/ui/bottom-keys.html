@@ -94,7 +94,7 @@
             aria-label="Aumentar o volume"
             i18n-aria-label="@@tv.key.volume-up"
           >
-            <app-tv-icon name="plus" [crop]="!rowPills()" />
+            <app-tv-icon name="plus" />
           </button>
         }
         @case ('level') {
@@ -104,7 +104,6 @@
             [class.known]="volumeKnown()"
             [attr.aria-label]="volumeLabel()"
           >
-            <span class="cap" aria-hidden="true" i18n="@@tv.volume.cap">VOL</span>
             @if (volumeText() !== '') {
               <!-- Cada número novo é um elemento novo: a entrada (de baixo ao subir, de cima ao descer) toca a cada troca. -->
               @for (text of [volumeText()]; track text) {
@@ -135,7 +134,7 @@
             aria-label="Diminuir o volume"
             i18n-aria-label="@@tv.key.volume-down"
           >
-            <app-tv-icon name="minus" [crop]="!rowPills()" />
+            <app-tv-icon name="minus" />
           </button>
         }
       }
@@ -168,7 +167,7 @@
             aria-label="Próximo canal"
             i18n-aria-label="@@tv.key.channel-up"
           >
-            <app-tv-icon name="up" [crop]="!rowPills()" />
+            <app-tv-icon name="up" />
           </button>
         }
         @case ('level') {
@@ -187,7 +186,7 @@
             aria-label="Canal anterior"
             i18n-aria-label="@@tv.key.channel-down"
           >
-            <app-tv-icon name="down" [crop]="!rowPills()" />
+            <app-tv-icon name="down" />
           </button>
         }
       }
