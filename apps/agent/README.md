@@ -745,9 +745,10 @@ agente para manter o controle disponível. Para interromper o início do agente,
   abrir quando a bandeja reserva assume. Quem fechou o ícone, ou desabilitou a entrada de inicialização, precisa abrir
   o atalho **UniOver** do menu Iniciar antes de ver a tela. Na bandeja reserva, o Windows pode aceitar a atualização do
   ícone mesmo quando o menu **Parar de mostrar a tela** deixa de responder.
-- **Balão do Windows sozinho só em dois casos:** falha de atualização, uma vez por resultado
-  (`runtime\tray-notified.json`), e quando um aparelho começa a ver a tela (uma sessão que volta em até 30 s é a mesma
-  visualização). Atualizar, conectar, reiniciar e o resto não abrem balão.
+- **Nenhum balão do Windows abre sozinho.** A tela sendo vista e a falha de atualização aparecem na legenda do ícone e
+  no menu. Só abre balão o que a pessoa pede no menu: **Status** e **Ver Registro** quando ainda não há registro. Os
+  balões automáticos (falha de atualização e começo de uma visualização) dependem de uma opção só no código,
+  `TrayEnv.automatic_balloons`, desligada por padrão.
 - **Todo erro vai para o diagnóstico.** Falha de atualização (`update.failed`, `update.rejected`, `update.sync_failed`,
   `update.rollback_failed`, em severidade `error`, escritas pelo agente e pelo supervisor) e falhas do próprio ícone
   (componente `tray`) entram na fila `runtime\diagnostics.jsonl`, vão para "Erros dos Agentes" em Sistema e geram o

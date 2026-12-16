@@ -6,9 +6,12 @@ quando avisar.
 - "Sair" só fecha o ícone. Deixa `runtime\tray-closed` (para o supervisor não o reabrir sozinho) e
   para o ícone; o agente não é tocado. O ícone volta pelo atalho "UniOver Agente" do menu Iniciar ou
   no próximo logon.
-- Sozinho, o balão do Windows só aparece em dois casos: numa falha de atualização, uma vez por
-  resultado (a lembrança fica em `runtime\tray-notified.json`, então reabrir o ícone não repete o
-  aviso), e quando um aparelho começa a ver a tela do PC.
+- Nenhum balão do Windows abre sozinho: a tela sendo vista e a falha de atualização aparecem na
+  legenda do ícone e no menu. Só abre balão o que a pessoa pede no menu ("Status" e "Ver Registro"
+  sem registro).
+- `TrayEnv.automatic_balloons` (desligado) liga os dois balões automáticos: a falha de atualização,
+  uma vez por resultado (a lembrança fica em `runtime\tray-notified.json`, então reabrir o ícone não
+  repete o aviso), e o começo de uma visualização da tela.
 - "Parar de mostrar a tela" pede o fim da visualização que o menu mostrava, nunca de outra.
 - Qualquer erro do próprio ícone vira ocorrência de diagnóstico (componente `tray`), que o agente
   envia à API.
@@ -69,6 +72,9 @@ class TrayEnv:
     record: Callable[[str, Severity, str], None]
     site_url: str
     version: Callable[[], str | None] = lambda: None
+    # Balões que ninguém pediu (tela sendo vista, falha de atualização). Os do menu não dependem
+    # disto.
+    automatic_balloons: bool = False
 
 
 class TrayController:
@@ -112,7 +118,7 @@ class TrayController:
         if action == "stop_screen":
             if screen_session and env.stop_screen(screen_session):
                 self._stopped_screen = screen_session
-                # O aparelho que pedir a tela de novo começa outra visualização, com aviso.
+                # O aparelho que pedir a tela de novo começa outra visualização.
                 self._viewing_seen = None
                 self._viewing_session = None
         elif action == "open":
@@ -144,7 +150,7 @@ class TrayController:
     # ------------------------------------------------------------------------------------
 
     def refresh(self, *, announce: bool = True) -> TrayView:
-        """Lê o estado, decide o ícone e, numa falha de atualização nova, abre o balão (uma vez).
+        """Lê o estado e decide o ícone; só com `automatic_balloons` ligado abre balão.
 
         `announce=False` é a primeira leitura, antes de o ícone existir: o balão fica para a
         próxima, senão a falha de uma atualização feita no logon (a mais comum) seria dada como
@@ -155,6 +161,8 @@ class TrayController:
         inputs = env.read_inputs(now)
         view = view_of(inputs)
         self.inputs, self.view = inputs, view
+        if not env.automatic_balloons:
+            return view
         if announce:
             self._notify_viewing(inputs.screen_session, now)
             self._maybe_notify(inputs, now)
