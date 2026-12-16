@@ -104,7 +104,7 @@ registerRoute(
   },
 );
 
-const denylist = [/^\/api(\/|$)/, /^\/health(\/|$)/, /^\/openapi/, /^\/conectar\/.+\.cmd$/];
+const denylist = [/^\/api(\/|$)/, /^\/health(\/|$)/, /^\/openapi/, /^\/conectar\/.+\.(cmd|exe)$/];
 
 // Abertura pela rede primeiro (a versão mais nova já na entrada), com prazo curto e a página do precache do mesmo escopo
 // como reserva (ver sw-navigation.ts). Registrada antes do precache: as páginas `/`, `/tv/`... estão nele, e a rota do

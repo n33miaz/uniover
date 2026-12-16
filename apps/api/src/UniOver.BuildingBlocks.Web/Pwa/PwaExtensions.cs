@@ -190,13 +190,14 @@ public static class PwaExtensions
 
     /// <summary>
     /// Arquivos estáticos do PWA, exceto o <c>index.html</c>, que só sai pelo endpoint de fallback. O conector do PC
-    /// (<c>/conectar/*.cmd</c>) tem tipo que o servidor não conhece e daria 404: sai como download.
+    /// (<c>/conectar/*.cmd</c>) e o instalador (<c>/conectar/uniover.exe</c>) têm tipo que o servidor não conhece e daria 404: sai como download.
     /// </summary>
     public static IApplicationBuilder UseUniOverStaticFiles(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
         var types = new FileExtensionContentTypeProvider();
         types.Mappings[".cmd"] = "application/octet-stream";
+        types.Mappings[".exe"] = "application/octet-stream";
         return app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = new IndexHidingFileProvider(app.Environment.WebRootFileProvider),
