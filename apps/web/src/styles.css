@@ -183,7 +183,13 @@
     color-mix(in srgb, var(--a-accent) 6%, transparent) 42%,
     transparent 76%
   );
-  /* Borda dos controles de toque (o círculo da TV e as áreas de toque): acento cheio, clareia e volta no fim. */
+  /* Borda do círculo da TV: acento cheio só no alto, clara do meio para baixo e sem voltar, igual dos dois lados. */
+  --a-ring-rim: linear-gradient(
+    180deg var(--in-space,),
+    var(--a-accent),
+    color-mix(in srgb, var(--a-accent) 26%, var(--a-accent-soft)) 50%
+  );
+  /* Borda das áreas de toque da TV e do PC: acento cheio, clareia e volta no fim. */
   --a-rim: linear-gradient(
     135deg var(--in-space,),
     var(--a-accent),

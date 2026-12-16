@@ -104,7 +104,8 @@ Degradês (`:root` do `styles.css`). Todos saem do acento e das superfícies, en
 | `--a-tile` | linear `145deg`: acento 24% sobre a superfície até `--a-accent-soft` | `.ui-tile.lg` |
 | `--a-well` | radial: `--a-surface-2` em 25% até transparente em 72% | Poço claro atrás de uma figura (mapa do corpo) |
 | `--a-page-light` | radial `90% 46% at 50% 0%`: acento 18%, 6% em 42%, transparente em 76% | Clarão no alto da página de entrada (`auth-layout.css`), sobre `--a-bg` |
-| `--a-rim` | linear `135deg`: acento; acento 26% sobre `--a-accent-soft` em 68%; acento 62% no fim | Borda dos controles de toque: o círculo da TV e as áreas de toque da TV e do PC |
+| `--a-rim` | linear `135deg`: acento; acento 26% sobre `--a-accent-soft` em 68%; acento 62% no fim | Borda das áreas de toque da TV e do PC |
+| `--a-ring-rim` | linear `180deg`: acento no alto; acento 26% sobre `--a-accent-soft` de 50% até o fim | Borda do círculo da TV |
 | `--a-frame` | linear `160deg`: acento 12% sobre a superfície, 4% em 55%, `--a-bg` no fim | Quadro vazio à espera da imagem (a tela do PC) |
 
 Um degradê novo usa um destes tokens. Só três lugares escrevem o próprio, sempre com `var(--in-space,)` e cores de variáveis: o `styles.css` (brilho de espera e luz que dá a volta na borda), a luz das pílulas da TV (`pill-light.css`) e as cenas da apresentação (`modules/landing`, com a paleta noturna `--land-*` nos dois temas). Ficam como estão os que são dado ou desenho: papel de parede que a pessoa escolhe (Livre), amostra "Automático" em Ajustes, contagem do "Permitir" da TV, os fios entre as teclas do círculo, os desenhos de contorno duro das cenas (a foto do PC e as capas da TV: depois de `transparent`, o Chromium erra o matiz de uma borda dura em `oklch`) e as máscaras. O grão entra na faixa, no clarão da entrada e na faixa da apresentação, nos dois últimos com máscara, só onde há luz. Guarda: `apps/web/e2e/design/surface-tokens.spec.ts`.
