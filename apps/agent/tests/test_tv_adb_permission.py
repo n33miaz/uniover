@@ -34,6 +34,7 @@ from uniover_agent.core import (
     tv_presence_handler,
     user_initiated,
 )
+from uniover_agent.core.tv.prompt_lease import PromptLeases
 from uniover_agent.ports import (
     AdbDeviceChanged,
     AdbIdentityUnconfirmed,
@@ -93,6 +94,9 @@ class Home:
         self.mac: str | None = MAC
         self.reads = 0  # quantas vezes o MAC foi lido
         self.active = True  # alguém usa a TV pelo app agora (a janela de 60 s)
+        # O celular está na tela de espera (relógio parado: a concessão não vence nos testes).
+        self.leases = PromptLeases(lambda: 0.0)
+        self.leases.grant("tela", 30)
 
     def write_key(self, data: bytes = KEY) -> None:
         (self.android / "adbkey").write_bytes(data)
@@ -117,6 +121,7 @@ class Home:
     ) -> AdbTv:
         # Sem a espera do aceite (`pairing_watch_seconds=0`), salvo nos testes dela.
         extra.setdefault("pairing_watch_seconds", 0.0)
+        extra.setdefault("leases", self.leases)
         extra.setdefault("settle_seconds", 0.0)  # sem reler o estado, salvo nos testes disso
         return AdbTv(
             ADB,

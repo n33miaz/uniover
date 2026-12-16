@@ -25,7 +25,7 @@ from uniover_agent.composition.tv import TvSetup, build_tv, samsung_permission_k
 from uniover_agent.config import Settings
 from uniover_agent.core import EnvelopeFactory, EnvelopeGate, TvSessionManager
 from uniover_agent.core.tv.session import TvSessionError
-from uniover_agent.ports import TvUnreachable
+from uniover_agent.ports import TvPermissionNeeded, TvUnreachable
 
 from .support import AGENT_ID
 from .test_tv_samsung import FakeSamsungClient, power_on
@@ -96,12 +96,12 @@ async def test_an_accept_after_the_short_wait_brings_the_remote_back(
     driver = driver_for(saved)
     changes: list[bool] = []
     driver.on_permission(changes.append)
-    with pytest.raises(TvUnreachable):
+    with pytest.raises(TvPermissionNeeded):
         await driver.connect()
     assert not tv.sockets[0].closed  # o aviso segue na tela: a conexão dele também
     tv.accept()
     await until(lambda: saved == ["novo"])
-    assert changes == []
+    await until(lambda: changes == [True, False])
     assert len(tv.sockets) == 1
     await driver.connect()
     assert driver.connected
@@ -111,12 +111,12 @@ async def test_an_accept_after_the_short_wait_brings_the_remote_back(
 async def test_nobody_accepting_shows_the_prompt_only_once(monkeypatch: pytest.MonkeyPatch) -> None:
     tv = Tv(monkeypatch)
     driver = driver_for([])
-    with pytest.raises(TvUnreachable):
+    with pytest.raises(TvPermissionNeeded):
         await driver.connect()
     await driver.aclose()
     assert tv.sockets[0].closed
-    # Logo em seguida a TV não é tocada: a próxima tentativa tem hora marcada.
-    with pytest.raises(TvUnreachable):
+    # Depois disso a TV não é mais tocada: só o celular na tela de espera pede de novo.
+    with pytest.raises(TvPermissionNeeded):
         await driver.connect()
     assert len(tv.sockets) == 1
 
@@ -196,46 +196,35 @@ def service(store: FakeSecretStore) -> TvSetup:
     return setup
 
 
-async def test_the_service_continues_the_request_the_install_left_unanswered(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_tv_pair_for_samsung_never_contacts_the_tv(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    asked: list[str | None] = []
-    accepted = False
-
-    async def pair(host: str, name: str, *, token: str | None = None, **_kw: Any) -> str:
-        del host, name
-        asked.append(token)
-        if not accepted:
-            raise SamsungPairingError("ninguém aceitou", unanswered=True)
-        return "novo"
-
-    async def reachable(_self: SamsungTvDriver) -> bool:
-        return True
-
-    monkeypatch.setattr(tv_module, "pair_samsung_tv", pair)
-    monkeypatch.setattr(SamsungTvDriver, "reachable", reachable)
-    store = FakeSecretStore()
-    assert await tv_pair(settings(), None, None, None, store, if_needed=True) != 0
-    assert store.get(samsung_permission_key("sala")) == "unanswered"
-
-    accepted = True  # a pessoa tocou em Permitir depois que o instalador desistiu
-    setup = service(store)
-    for step in setup.after_hello:
-        await step()
-    await until(lambda: store.get(samsung_token_name("sala")) == "novo")
-    assert asked == [None, None]
-    assert store.get(samsung_permission_key("sala")) is None
-    for close in setup.closers:
-        await close()
-
-
-async def test_a_restart_does_not_ask_the_tv_again(monkeypatch: pytest.MonkeyPatch) -> None:
     asked = 0
 
     async def pair(*_args: Any, **_kw: Any) -> str:
         nonlocal asked
         asked += 1
-        raise SamsungPairingError("ninguém aceitou", unanswered=True)
+        return "novo"
+
+    monkeypatch.setattr(tv_module, "pair_samsung_tv", pair)
+    store = FakeSecretStore()
+    assert await tv_pair(settings(), None, None, None, store, if_needed=True) == 0
+    assert await tv_pair(settings(), None, None, None, store, code_on_phone=True) == 9
+    assert asked == 0
+    assert store.get(samsung_permission_key("sala")) == "needed"
+    assert store.get(samsung_token_name("sala")) is None
+    assert "celular" in capsys.readouterr().out
+
+
+async def test_a_leftover_unanswered_mark_never_asks_the_tv(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = 0
+
+    async def pair(*_args: Any, **_kw: Any) -> str:
+        nonlocal asked
+        asked += 1
+        raise SamsungPairingError("ninguém aceitou")
 
     async def reachable(_self: SamsungTvDriver) -> bool:
         return True
@@ -251,14 +240,18 @@ async def test_a_restart_does_not_ask_the_tv_again(monkeypatch: pytest.MonkeyPat
         await asyncio.sleep(0.02)
         for close in setup.closers:
             await close()
-    assert asked == 1
-    assert store.get(samsung_permission_key("sala")) == "needed"
+    assert asked == 0
+    assert store.get(samsung_permission_key("sala")) == "unanswered"
 
 
-async def test_if_needed_asks_again_when_the_tv_forgot_the_token(
+async def test_if_needed_does_not_touch_the_tv_that_forgot_the_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    asked = 0
+
     async def pair(*_args: Any, **_kw: Any) -> str:
+        nonlocal asked
+        asked += 1
         return "novo"
 
     monkeypatch.setattr(tv_module, "pair_samsung_tv", pair)
@@ -266,5 +259,6 @@ async def test_if_needed_asks_again_when_the_tv_forgot_the_token(
     store.set(samsung_token_name("sala"), "velho")
     store.set(samsung_permission_key("sala"), "needed")
     assert await tv_pair(settings(), None, None, None, store, if_needed=True) == 0
-    assert store.get(samsung_token_name("sala")) == "novo"
-    assert store.get(samsung_permission_key("sala")) is None
+    assert asked == 0
+    assert store.get(samsung_token_name("sala")) == "velho"
+    assert store.get(samsung_permission_key("sala")) == "needed"

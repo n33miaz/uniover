@@ -91,10 +91,17 @@ def test_adb_is_wired_with_one_line_and_the_text_handler_is_not_replaced(
     assert {"tv.apps.refresh.v1", "tv.app.launch.v1"} <= set(setup.handlers)
     assert len(setup.prepare) == 2  # o ADB e o TV Livre
     assert len(setup.after_hello) == 1
-    # Tempos das teclas, relógio do laço, anunciante, temporizador da limpeza e laço do modo foco.
-    assert len(setup.background) == 5
+    # Tempos das teclas, relógio do laço, anunciante, temporizador da limpeza, laço do modo foco
+    # e o vencimento das concessões da tela de espera.
+    assert len(setup.background) == 6
     # A capacidade só vem depois do teste de conexão (passo de preparação).
-    assert setup.capabilities == ["tv.remote", "tv.kind.android", *ANDROID_KEYS]
+    assert setup.capabilities == [
+        "tv.remote",
+        "tv.kind.android",
+        *ANDROID_KEYS[:3],
+        "tv.permission.lease.v1",
+        *ANDROID_KEYS[3:],
+    ]
 
 
 def test_without_the_adb_nothing_of_it_is_registered(
@@ -123,7 +130,9 @@ async def test_capability_is_declared_when_the_adb_answers(
     assert setup.capabilities == [
         "tv.remote",
         "tv.kind.android",
-        *ANDROID_KEYS,
+        *ANDROID_KEYS[:3],
+        "tv.permission.lease.v1",
+        *ANDROID_KEYS[3:],
         "tv.adb",
         "tv.presence.v1",
         "tv.settings.open.v1",
@@ -154,7 +163,9 @@ async def test_capability_is_still_declared_when_the_tv_is_off_right_now(
     assert setup.capabilities == [
         "tv.remote",
         "tv.kind.android",
-        *ANDROID_KEYS,
+        *ANDROID_KEYS[:3],
+        "tv.permission.lease.v1",
+        *ANDROID_KEYS[3:],
         "tv.adb",
         "tv.presence.v1",
         "tv.settings.open.v1",
@@ -238,6 +249,14 @@ async def test_a_tap_reaches_the_real_adb_marked_but_the_startup_never_connects(
     assert not setup.activity.recent()  # o `wake` também vem do servidor: não prova ninguém na TV
     handler = setup.handlers["tv.apps.refresh.v1"]
     refresh = Command("0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8ea1", "tv.apps.refresh.v1", {})
+    # O celular está na tela de espera: sem essa concessão o toque nunca abriria o aviso da TV.
+    await setup.handlers["tv.permission.lease.v1"](
+        Command(
+            "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8ea2",
+            "tv.permission.lease.v1",
+            {"leaseId": "tela", "seconds": 30},
+        )
+    )
     # Como o `ProcessMessage` executa um comando: numa tarefa própria (`_execute_detached`). A marca
     # de pedido da pessoa tem de chegar ao `AdbTv` por dentro dela.
     await asyncio.ensure_future(handler(refresh))
@@ -365,7 +384,7 @@ def test_an_adb_tv_cannot_be_built_without_the_permission_gate() -> None:
         AdbTv(Path("adb"), TV_HOST, 5555)  # type: ignore[call-arg]
 
 
-async def test_the_volume_diagnostic_runs_with_the_gate_and_as_a_users_request(
+async def test_the_volume_diagnostic_runs_with_the_gate_and_never_as_a_prompting_request(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     fake_exe = tmp_path / "platform-tools" / "adb.exe"
@@ -383,7 +402,8 @@ async def test_the_volume_diagnostic_runs_with_the_gate_and_as_a_users_request(
     kind, adb, marked = seen[0]
     assert kind == "android"
     assert isinstance(adb, AdbTv)  # com a trava: nunca um `AdbTv` solto
-    assert marked  # o comando é um pedido de quem o roda
+    # No terminal não há celular na tela de espera: o diagnóstico nunca abre o aviso da TV.
+    assert not marked
 
 
 @pytest.mark.parametrize(

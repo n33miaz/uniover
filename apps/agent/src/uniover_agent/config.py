@@ -188,9 +188,9 @@ class Settings(BaseSettings):
     # Sem `adb` ou `aapt2` (e sem caminho configurado), o agente baixa os dois da Google para a
     # pasta de instalação, em segundo plano. `false` desliga o download (a procura continua).
     android_tools_download: bool = True
-    # Samsung: quantas vezes o agente continua, ao partir, o pedido de permissão da instalação que
-    # ninguém aceitou a tempo (cada uma mostra o aviso na TV por até um minuto). 0 não continua.
-    tv_permission_follow_ups: int = Field(default=1, ge=0, le=3)
+    # Quanto tempo, no máximo, uma concessão da tela de espera do celular vale sem ser renovada
+    # (`tv.permission.lease.v1`): é o que deixa a TV mostrar um aviso. O app renova antes de vencer.
+    tv_permission_lease_max_seconds: float = Field(default=30.0, gt=0, le=120)
     # De que ramo do repositório o agente se atualiza (`develop` hoje; `main` quando a publicação
     # voltar).
     update_channel: str = DEFAULT_CHANNEL

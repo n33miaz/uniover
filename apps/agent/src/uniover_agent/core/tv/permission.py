@@ -4,7 +4,8 @@ A TV Samsung mostra "Permitir" na tela na primeira vez e liga a resposta ao nome
 token. Se ela esquecer (permissão revogada ou vencida), reconectar faria o aviso aparecer de novo
 sem ninguém ter pedido. Por isso o agente, ao perceber isso, **para de tentar** e avisa a API
 (`tv.permission.v1` com `needed`); só o pedido explícito da pessoa (`tv.permission.request.v1`,
-disparado pelo botão "Pedir Agora" do app) volta a falar com a TV nesse estado.
+disparado pelo botão "Pedir Agora" do app, com o celular na tela de espera) volta a falar com a TV
+nesse estado.
 
 O gerenciador de sessão continua o único dono do canal da TV: o pedido roda com a sessão fechada
 (`while_closed`).
@@ -18,6 +19,7 @@ from typing import Final, Protocol
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.handle_command import Handler
+from uniover_agent.core.tv.prompt_lease import PromptLeases, screen_required_result
 from uniover_agent.ports import Transport, TransportError
 
 _log = logging.getLogger(__name__)
@@ -47,20 +49,15 @@ class PermissionSession(Protocol):
 
 
 class TvPermission:
-    def __init__(  # noqa: PLR0913 - as portas e o pedido herdado da instalação
+    def __init__(
         self,
         driver: PermissionDriver,
         session: PermissionSession,
         transport: Transport,
         envelopes: EnvelopeFactory,
-        *,
-        follow_ups: int = 0,
-        on_follow_up: Callable[[], None] = lambda: None,
+        leases: PromptLeases,
     ) -> None:
-        """`follow_ups`: quantas vezes continuar, sozinho, o pedido da instalação que ninguém
-        aceitou a tempo. A pessoa já pediu ao instalar; quem aceitou depois conecta sem aviso."""
-        self._follow_ups = follow_ups
-        self._on_follow_up = on_follow_up
+        self._leases = leases
         self._driver = driver
         self._session = session
         self._transport = transport
@@ -95,17 +92,6 @@ class TvPermission:
         """A API recém-conectada não conhece o estado: informa o atual depois do `hello`."""
         await self._send(self._driver.permission_needed)
 
-    async def follow_up(self) -> None:
-        """Continua o pedido que a instalação deixou sem resposta (uma vez por partida)."""
-        if not self._follow_ups or self.in_progress or not self._driver.permission_needed:
-            return
-        if not await self._driver.reachable() or self.in_progress:
-            return  # TV desligada: o próximo `hello` tenta de novo
-        attempts, self._follow_ups = self._follow_ups, 0
-        # Antes do pedido: reiniciar o agente não pode fazer o aviso voltar a cada partida.
-        self._on_follow_up()
-        self._running = asyncio.get_running_loop().create_task(self._ask(attempts))
-
     def handler(self) -> Handler:
         """`tv.permission.request.v1`: pede o aviso na TV e responde logo, sem esperar o aceite."""
 
@@ -118,6 +104,9 @@ class TvPermission:
             )
             if self.in_progress:
                 return busy
+            # Sem celular na tela de espera a TV nem é consultada: o aviso seria de ninguém.
+            if not self._leases.active:
+                return screen_required_result(command.id)
             if not await self._driver.reachable():
                 return CommandResult(
                     command.id,
@@ -134,11 +123,9 @@ class TvPermission:
 
         return handle
 
-    async def _ask(self, attempts: int = 1) -> None:
+    async def _ask(self) -> None:
         try:
-            for _ in range(attempts):
-                if await self._session.while_closed(self._driver.request_permission):
-                    return
+            await self._session.while_closed(self._driver.request_permission)
         except Exception:
             _log.exception("falha ao pedir a permissão à TV")
 

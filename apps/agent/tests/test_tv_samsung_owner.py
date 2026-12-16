@@ -42,7 +42,7 @@ class FakePairing:
         return self.result
 
 
-async def test_if_needed_pairs_when_the_token_belongs_to_another_tv(
+async def test_if_needed_leaves_to_the_phone_when_the_token_belongs_to_another_tv(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     pairing = FakePairing("token-b")
@@ -53,23 +53,25 @@ async def test_if_needed_pairs_when_the_token_belongs_to_another_tv(
     assert await tv_pair(settings_for(TV_B), None, None, secrets=store, if_needed=True) == 0
     assert "já está pareada" not in capsys.readouterr().out
     # TV A's token is never offered to TV B; it stays in the vault for when TV A comes back.
-    assert pairing.offered == [None]
-    assert (store.get("samsung:tv"), store.get("samsung-owner:tv")) == ("token-b", TV_B)
+    # TV B is not asked here either: the phone on the waiting screen does it.
+    assert pairing.offered == []
+    assert store.get("samsung-permission:tv") == "needed"
     assert store.get(f"samsung:tv@{TV_A}") == "token-a"
 
 
-async def test_if_needed_checks_a_token_of_unknown_tv_on_the_tv_itself(
+async def test_if_needed_leaves_a_token_of_unknown_tv_to_the_phone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A token saved before tokens recorded their TV: the TV that still knows it connects with no
-    # prompt, so offering it costs nothing on the right TV and only the wrong one asks for "Allow".
+    # A token saved before tokens recorded their TV: the wrong TV would ask for "Allow" with nobody
+    # warned, so it is only offered with a phone on the waiting screen.
     pairing = FakePairing("token-a")
     monkeypatch.setattr(tv_module, "pair_samsung_tv", pairing)
     store = FakeSecretStore()
     store.set("samsung:tv", "token-a")
     assert await tv_pair(settings_for(TV_B), None, None, secrets=store, if_needed=True) == 0
-    assert pairing.offered == ["token-a"]
-    assert store.get("samsung-owner:tv") == TV_B
+    assert pairing.offered == []
+    assert store.get("samsung:tv") == "token-a"
+    assert store.get("samsung-permission:tv") == "needed"
 
 
 async def test_if_needed_restores_the_token_of_a_tv_paired_before(
@@ -118,7 +120,7 @@ async def test_pairing_another_host_never_sends_the_configured_tvs_token(
     code = await tv_pair(settings_for(TV_A), "192.168.0.99", None, secrets=store, if_needed=True)
     assert code == 0
     assert "já está pareada" not in capsys.readouterr().out
-    assert pairing.offered == [None]
+    assert pairing.offered == []
     assert store.get(f"samsung:tv@{TV_A}") == "token-a"
 
 
@@ -130,7 +132,7 @@ async def test_pairing_another_host_keeps_a_token_saved_before_owners_for_the_co
     store = FakeSecretStore()
     store.set("samsung:tv", "token-a")
     assert await tv_pair(settings_for(TV_A), "192.168.0.99", None, secrets=store) == 0
-    assert pairing.offered == [None]
+    assert pairing.offered == []
     assert store.get(f"samsung:tv@{TV_A}") == "token-a"
 
 

@@ -183,6 +183,7 @@ from uniover_agent.core.tv.livre import NOTICE_CAPABILITY as LIVRE_NOTICE_CAPABI
 from uniover_agent.core.tv.livre import SLEEP_NO_INSTALL_CAPABILITY
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY
 from uniover_agent.core.tv.presence import TvProbeResult
+from uniover_agent.core.tv.prompt_lease import LEASE_CAPABILITY
 from uniover_agent.core.tv.relocator import (
     DEFAULT_FAILURES,
     DEFAULT_FAST_WINDOW_SECONDS,
@@ -241,6 +242,7 @@ API_LISTED_CAPABILITIES = frozenset(
         HANDOVER_CAPABILITY,
         PAIR_CAPABILITY,
         PRESENCE_CAPABILITY,
+        LEASE_CAPABILITY,
         SETTINGS_OPEN_CAPABILITY,
         TEXT_CAPABILITY,
         ADB_REBIND_CAPABILITY,

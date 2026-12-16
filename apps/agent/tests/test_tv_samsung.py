@@ -42,6 +42,7 @@ from uniover_agent.core import (
     TvSessionManager,
 )
 from uniover_agent.core.tv.handlers import unsupported_handler
+from uniover_agent.core.tv.prompt_lease import PromptGuard
 from uniover_agent.core.tv.samsung_apps import SamsungTvApps
 from uniover_agent.core.tv.session import POWER_REPEAT_SECONDS
 from uniover_agent.ports import TvUnreachable
@@ -905,7 +906,7 @@ def test_samsung_configuration_selects_its_capabilities_without_adb(
             "tv.key.v3",
         ]
         + [f"tv.key.{key}" for key in SAMSUNG_OPTIONAL_KEYS]
-        + ["tv.discovery.v1"]
+        + ["tv.permission.lease.v1", "tv.discovery.v1"]
     )
     assert setup.capabilities == expected
     assert envelopes.hello("0.1.0", tuple(setup.capabilities))["body"]["capabilities"] == expected
@@ -1018,21 +1019,21 @@ async def test_samsung_link_launch_is_explicitly_unsupported(
     assert (result.status, result.code) == (ResultStatus.REJECTED, "unsupported")
 
 
-async def test_samsung_pair_saves_only_the_token_in_the_credential_store(
+async def test_samsung_pair_command_asks_nothing_on_the_tv(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    async def pair(host: str, name: str, token: str | None = None) -> str:
-        assert (host, name) == ("192.168.0.11", "UniOver")
-        return "token-secreto"
+    async def never(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("only the phone makes the TV ask")
 
-    monkeypatch.setattr(tv_module, "pair_samsung_tv", pair)
+    monkeypatch.setattr(tv_module, "pair_samsung_tv", never)
     store = FakeSecretStore()
+    store.set("samsung:sala", "token-secreto")
     with caplog.at_level(logging.DEBUG):
         assert await tv_pair(Settings(), "192.168.0.11", "sala", "samsung", store) == 0
     captured = capsys.readouterr()
-    assert store.get("samsung:sala") == "token-secreto"
+    assert "celular" in captured.out
     assert "token-secreto" not in captured.out
     assert "token-secreto" not in captured.err
     assert "token-secreto" not in caplog.text
@@ -1050,7 +1051,9 @@ async def test_samsung_pair_does_not_wait_for_a_slow_close(
     monkeypatch.setattr(samsung_pairing, "SAMSUNG_CLOSE_TIMEOUT_SECONDS", 0.01)
     started = time.monotonic()
     with caplog.at_level(logging.WARNING):
-        result = await pair_samsung_tv("192.168.0.11", "UniOver", factory=factory(client))
+        result = await pair_samsung_tv(
+            "192.168.0.11", "UniOver", guard=PromptGuard.at_terminal(), factory=factory(client)
+        )
     assert result == "token-novo"
     assert time.monotonic() - started < 0.08
     assert "falha ao fechar o canal Samsung depois do pareamento" in caplog.text

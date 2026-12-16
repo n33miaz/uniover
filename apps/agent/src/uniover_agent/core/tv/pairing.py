@@ -6,6 +6,10 @@ um código de 6 caracteres) e, depois que a pessoa o digita, `tv.pair.v1` com `c
 conclui). Nada aqui roda sozinho: sem o primeiro toque o agente nunca fala com a porta de
 pareamento da TV, e o código nunca vai para o registro, para a auditoria nem para uma mensagem.
 
+O código só aparece na TV com o celular na tela de espera (uma concessão viva): sem ela o pedido é
+recusado sem falar com a TV, e quando a concessão acaba o código que ainda não foi digitado é
+cancelado. Um código já enviado termina por conta própria.
+
 O pareamento em si é o `pair_tv` do adaptador; este serviço só o deixa esperar o código vindo do app
 em vez de uma janela do Windows.
 """
@@ -17,6 +21,12 @@ from typing import Final
 
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.handle_command import Handler
+from uniover_agent.core.tv.prompt_lease import (
+    PERMISSION_SCREEN_MESSAGE,
+    PERMISSION_SCREEN_REQUIRED,
+    PermissionScreenRequired,
+    PromptLeases,
+)
 from uniover_agent.core.tv.session import TvSessionError
 from uniover_agent.ports import TvPairingFailed
 
@@ -42,7 +52,7 @@ PairRun = Callable[[Callable[[], Awaitable[str]]], Awaitable[None]]
 
 
 class TvPairing:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - todas são configuração independente
         self,
         run: PairRun,
         on_paired: Callable[[], Awaitable[None]],
@@ -50,12 +60,18 @@ class TvPairing:
         code_seconds: float = DEFAULT_CODE_SECONDS,
         step_seconds: float = DEFAULT_STEP_SECONDS,
         lock_seconds: float = DEFAULT_LOCK_SECONDS,
+        leases: PromptLeases | None = None,
     ) -> None:
         self._run = run
         self._on_paired = on_paired
         self._code_seconds = code_seconds
         self._step_seconds = step_seconds
         self._lock_seconds = lock_seconds
+        self._leases = leases
+        # O código já foi enviado à TV: o fim da concessão não corta mais o pareamento.
+        self._submitted = False
+        if leases is not None:
+            leases.on_end(self._lease_ended)
         self._lock = asyncio.Lock()
         # A reabertura da sessão depois de pareada roda à parte: o app já recebeu a resposta.
         self._reopen: asyncio.Task[None] | None = None
@@ -111,14 +127,30 @@ class TvPairing:
         self._failure = None
         return CommandResult(command.id, ResultStatus.OK)
 
+    def _lease_ended(self) -> None:
+        """A tela de espera fechou: o código que ninguém digitou ainda deixa de ser esperado."""
+        task = self._task
+        if task is None or task.done() or self._submitted:
+            return
+        self._failure = (PERMISSION_SCREEN_REQUIRED, PERMISSION_SCREEN_MESSAGE)
+        task.cancel()
+
     async def _cancel(self) -> None:
         task, self._task = self._task, None
         self._code = None
+        self._submitted = False
         if task is not None and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
     async def _start(self, command: Command) -> CommandResult:
+        if self._leases is None or not self._leases.active:
+            return CommandResult(
+                command.id,
+                ResultStatus.REJECTED,
+                PERMISSION_SCREEN_MESSAGE,
+                PERMISSION_SCREEN_REQUIRED,
+            )
         # Um pedido novo vale mais que o código anterior (a TV o descartou ou a pessoa pediu outro).
         await self._cancel()
         loop = asyncio.get_running_loop()
@@ -148,6 +180,8 @@ class TvPairing:
     async def _pair(self, ask_code: Callable[[], Awaitable[str]]) -> None:
         try:
             await self._run(ask_code)
+        except PermissionScreenRequired:
+            self._failure = (PERMISSION_SCREEN_REQUIRED, PERMISSION_SCREEN_MESSAGE)
         except TvPairingFailed as exc:
             self._failure = (exc.reason, str(exc))
         except TimeoutError:
@@ -166,6 +200,7 @@ class TvPairing:
             failure, self._failure = self._failure, None
             self._task = None
             self._code = None
+            self._submitted = False
             if failure is not None:
                 return CommandResult(command.id, ResultStatus.FAILED, failure[1], failure[0])
             return CommandResult(
@@ -175,6 +210,7 @@ class TvPairing:
                 PAIR_NOT_STARTED,
             )
         if not pending.done():
+            self._submitted = True
             pending.set_result(code)
         try:
             await asyncio.wait_for(asyncio.shield(task), self._step_seconds)
@@ -189,6 +225,7 @@ class TvPairing:
         failure, self._failure = self._failure, None
         self._task = None
         self._code = None
+        self._submitted = False
         if failure is not None:
             return CommandResult(command.id, ResultStatus.FAILED, failure[1], failure[0])
         # Pareou: responde já e reabre a sessão em seguida (o app confere o resultado pelo estado).

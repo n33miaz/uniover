@@ -74,11 +74,6 @@ class ReportsPowerMode(Protocol):
 class ReopensItself(Protocol):
     """Driver que separa a TV que ainda não ficou pronta da que pede algo à pessoa (a Samsung)."""
 
-    @property
-    def reconnect_in(self) -> float | None:
-        """Segundos até a próxima abertura automática; `None` se não há o que tentar de novo."""
-        ...
-
     def reopen_due(self, *, returned: bool) -> bool:
         """A TV respondeu à sondagem: cabe abrir sozinho? `returned`: ela estava desligada ou fora
         da rede na sondagem anterior."""

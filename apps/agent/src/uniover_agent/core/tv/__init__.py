@@ -36,6 +36,15 @@ from uniover_agent.core.tv.icons import AppIconPublisher, IconResolver
 from uniover_agent.core.tv.light_settings import TvLightSettings, can_restrict_background
 from uniover_agent.core.tv.locator import Located, TvIdentity, TvKnown, TvLocator
 from uniover_agent.core.tv.permission import PERMISSION_CAPABILITY, TvPermission
+from uniover_agent.core.tv.prompt_lease import (
+    LEASE_CAPABILITY,
+    LEASE_TYPE,
+    PERMISSION_SCREEN_REQUIRED,
+    PermissionScreenRequired,
+    PromptGuard,
+    PromptLeases,
+    tv_permission_lease_handler,
+)
 from uniover_agent.core.tv.relocator import TvRelocator
 from uniover_agent.core.tv.samsung_apps import SamsungTvApps
 from uniover_agent.core.tv.samsung_maintenance import (
@@ -75,7 +84,10 @@ __all__ = [
     "CLEANUP_IN_PROGRESS",
     "DEFAULT_LINK_SCHEMES",
     "DISCOVERY_CAPABILITY",
+    "LEASE_CAPABILITY",
+    "LEASE_TYPE",
     "PERMISSION_CAPABILITY",
+    "PERMISSION_SCREEN_REQUIRED",
     "POWER_OFF_CAPABILITY",
     "PRESENCE_CAPABILITY",
     "PRESENCE_TYPE",
@@ -95,7 +107,10 @@ __all__ = [
     "IconResolver",
     "Located",
     "PackageLauncher",
+    "PermissionScreenRequired",
     "PowerOffResult",
+    "PromptGuard",
+    "PromptLeases",
     "SamsungMaintenance",
     "SamsungMaintenanceScheduler",
     "SamsungTvApps",
@@ -129,6 +144,7 @@ __all__ = [
     "tv_cleanup_skipped_handler",
     "tv_discover_handler",
     "tv_key_handler",
+    "tv_permission_lease_handler",
     "tv_power_off_handler",
     "tv_presence_handler",
     "tv_settings_open_handler",
