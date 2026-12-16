@@ -863,6 +863,14 @@ class TvSessionManager:
                 self._set_connection("hibernating")
             return await action()
 
+    async def permission_granted(self) -> None:
+        """A TV aceitou o UniOver: reabre a sessão sem tecla, para o controle voltar sozinho."""
+        self._reopened_unattended = False
+        try:
+            await self.reopen_unattended()
+        except TvSessionError as exc:
+            _log.info("a TV aceitou o UniOver; a sessão não abriu (%s)", exc.code)
+
     async def pairing_done(self) -> None:
         """O pareamento pedido pelo app deu certo: reabre a sessão para ver se a TV aceita.
 

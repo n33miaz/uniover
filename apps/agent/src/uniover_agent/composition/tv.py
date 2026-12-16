@@ -474,6 +474,12 @@ def samsung_permission_key(tv_name: str) -> str:
     return f"samsung-permission:{tv_name}"
 
 
+# Valores da marca acima. `unanswered` é o do `tv-pair`: a TV mostrou o aviso e ninguém o aceitou a
+# tempo, então o agente continua aquele pedido ao partir (`tv_permission_follow_ups`).
+PERMISSION_MARK_NEEDED = "needed"
+PERMISSION_MARK_UNANSWERED = "unanswered"
+
+
 def resolve_samsung_client_name(secrets: SecretStore, tv_name: str, legacy_name: str) -> str:
     """O nome do cliente na TV, sempre o mesmo depois de escolhido.
 
@@ -491,7 +497,7 @@ def resolve_samsung_client_name(secrets: SecretStore, tv_name: str, legacy_name:
     return name
 
 
-def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
+def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
     settings: Settings,
     clock: Clock,
     transport: Transport,
@@ -511,7 +517,8 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
     mine = mine and bool(identity)  # a TV set by address only has not recorded its token yet
     # Sem token ou com a marca de permissão: a TV precisa do aceite de alguém. A sessão é montada
     # do mesmo jeito (para o app poder pedi-lo), mas nenhuma conexão é tentada antes do pedido.
-    marked = secrets.get(samsung_permission_key(settings.tv_name)) is not None
+    mark = secrets.get(samsung_permission_key(settings.tv_name))
+    marked = mark is not None
     needs_permission = token is None or marked
     if token is None:
         _log.warning(
@@ -551,7 +558,7 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
 
     def remember_permission(needed: bool) -> None:
         if needed:
-            secrets.set(permission_key, "needed")
+            secrets.set(permission_key, PERMISSION_MARK_NEEDED)
         else:
             secrets.delete(permission_key)
 
@@ -588,7 +595,32 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
         apps, lambda: manager.snapshot().connection == "hot", monotonic=clock.monotonic
     )
     manager.subscribe(announcer.on_state)
-    permission = TvPermission(remote, manager, transport, envelopes)
+    unanswered = mark == PERMISSION_MARK_UNANSWERED
+    permission = TvPermission(
+        remote,
+        manager,
+        transport,
+        envelopes,
+        follow_ups=settings.tv_permission_follow_ups if unanswered else 0,
+        on_follow_up=lambda: secrets.set(permission_key, PERMISSION_MARK_NEEDED),
+    )
+    reopening: set[asyncio.Task[None]] = set()
+
+    def reopen_when_granted(needed: bool) -> None:
+        if needed:
+            return
+        task = asyncio.get_running_loop().create_task(manager.permission_granted())
+        reopening.add(task)
+        task.add_done_callback(reopening.discard)
+
+    remote.on_permission(reopen_when_granted)
+
+    async def stop_reopening() -> None:
+        pending = list(reopening)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+
     # Só leituras e fechamento pelo REST da TV, nunca o canal do controle: a manutenção não pode
     # causar o aviso "Permitir". O foco real é desconhecido, então ela protege o último app aberto
     # pelo UniOver e o que o estado da sessão apontar, além do que a própria TV diz estar visível.
@@ -651,12 +683,12 @@ def build_samsung_tv(  # noqa: PLR0913 - idem `build_tv`
             *key_capabilities(SAMSUNG_OPTIONAL_KEYS),
         ],
         background=[announcer.run, maintenance_scheduler.run, timings.run, loop_progress.run],
-        after_hello=[permission.announce, announcer.after_hello],
+        after_hello=[permission.announce, permission.follow_up, announcer.after_hello],
         # O pedido responde em segundos, mas não pode segurar a recepção enquanto a TV é consultada.
         background_commands={"tv.permission.request.v1"},
         known=known,
         cleanup_scheduler=maintenance_scheduler,
-        closers=[timings.aclose],
+        closers=[timings.aclose, permission.aclose, remote.aclose, stop_reopening],
     )
 
 
@@ -1193,7 +1225,7 @@ async def _ask_tv_code() -> str:
     return await asyncio.to_thread(input, "Digite o código da TV: ")
 
 
-async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de comando e os testes
+async def tv_pair(  # noqa: PLR0911, PLR0912, PLR0913, PLR0917 - espelha a linha de comando e os testes
     settings: Settings,
     host: str | None,
     name: str | None,
@@ -1231,7 +1263,8 @@ async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de coman
             # Another TV: the configured TV's token is never sent to it, and stays with that TV.
             set_aside_samsung_token(secrets, tv_name, samsung_identity(settings))
             stored, mine = None, False
-        if if_needed and mine:
+        # With the mark, the TV stopped knowing the token: "already paired" would be false.
+        if if_needed and mine and secrets.get(samsung_permission_key(tv_name)) is None:
             print("A TV Samsung já está pareada.")
             return EXIT_OK
         print(f"Pareando com a TV Samsung em {tv_host}. Se ela mostrar um aviso, aceite em 60 s.")
@@ -1241,6 +1274,8 @@ async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de coman
             save_samsung_token(secrets, tv_name, identity, token)
             secrets.delete(samsung_permission_key(tv_name))
         except SamsungPairingError as exc:
+            if exc.unanswered and configured:
+                secrets.set(samsung_permission_key(tv_name), PERMISSION_MARK_UNANSWERED)
             print(f"Falha no pareamento da TV Samsung: {exc}", file=sys.stderr)
             return EXIT_FAILURE
         print("TV Samsung pareada. Token guardado no Cofre de Credenciais.")
