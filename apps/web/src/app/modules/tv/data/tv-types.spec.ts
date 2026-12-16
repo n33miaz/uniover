@@ -451,6 +451,9 @@ describe('tvSupports', () => {
     const samsung = tv({ kind: 'samsung', capabilities: ['tv.remote', 'tv.kind.samsung'] });
     expect(tvSupports(samsung, 'cleanup')).toBe(false);
     expect(tvSupports(samsung, 'text')).toBe(false);
+    expect(
+      tvSupports({ ...samsung, capabilities: [...samsung.capabilities, 'tv.text.v1'] }, 'text'),
+    ).toBe(true);
     expect(tvSupports(samsung, 'apps')).toBe(true);
   });
 
