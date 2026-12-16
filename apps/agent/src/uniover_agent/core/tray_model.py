@@ -2,7 +2,7 @@
 
 Duas cores: verde (conectado, ou alguém vendo a tela) e vermelho (reconectando ou sem conexão).
 Ao atualizar, o selo ganha um recorte com duas setas que giram. A falha de atualização aparece na
-legenda e no balão, não no ícone.
+legenda e no menu, não no ícone.
 """
 
 import math
@@ -28,7 +28,8 @@ RECONNECT_GRACE: Final = timedelta(minutes=3)
 HEARTBEAT_STALE: Final = timedelta(minutes=5)
 # Resultados da atualização que pedem atenção do dono (o selo aparece enquanto valerem).
 ATTENTION_OUTCOMES: Final = frozenset({"failed", "blocked", "rolled_back"})
-# Só estes resultados abrem o balão do Windows: o resto é a rotina e não interrompe ninguém.
+# Com os balões automáticos ligados (`TrayEnv.automatic_balloons`, desligado por padrão), só estes
+# resultados abrem o balão do Windows: o resto é a rotina e não interrompe ninguém.
 BALLOON_OUTCOMES: Final = frozenset({"failed", "rolled_back"})
 # Uma falha mais velha que isto não vira balão num ícone que acabou de abrir.
 BALLOON_FRESH_FOR: Final = timedelta(hours=24)

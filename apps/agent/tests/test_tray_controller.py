@@ -1,4 +1,4 @@
-"""O que cada item do menu da bandeja faz: "Sair" fecha só o ícone, e o balão é só para falha."""
+"""O que cada item do menu da bandeja faz: "Sair" fecha só o ícone, e nenhum balão abre sozinho."""
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -40,9 +40,11 @@ class World:
         self.stop_requests: list[str] = []
         # Falso: aquela visualização já tinha acabado quando o pedido chegou.
         self.stop_reaches = True
+        # Nulo: o padrão do `TrayEnv`, o mesmo do ícone de verdade.
+        self.automatic_balloons: bool | None = None
 
     def env(self) -> TrayEnv:
-        return TrayEnv(
+        env = TrayEnv(
             base=self.base,
             now=lambda: self.now,
             read_inputs=lambda _: self.inputs,
@@ -55,6 +57,9 @@ class World:
             site_url="https://uniover.example",
             version=lambda: "b" * 40,
         )
+        if self.automatic_balloons is not None:
+            env.automatic_balloons = self.automatic_balloons
+        return env
 
     def _notify(self, message: str, title: str) -> bool:
         if self.deliver:
@@ -84,6 +89,11 @@ class World:
 @pytest.fixture
 def world(tmp_path: Path) -> World:
     return World(tmp_path)
+
+
+@pytest.fixture
+def automatic_balloons(world: World) -> None:
+    world.automatic_balloons = True
 
 
 def test_open_goes_to_the_site(world: World) -> None:
@@ -119,7 +129,7 @@ def test_update_and_restart_leave_the_flags_the_supervisor_reads(world: World) -
     controller.handle("restart")
 
     assert world.runtime_files() == {"update-now", "restart-now"}
-    # Pedir atualização não abre balão: o aviso do Windows é só para falha.
+    # Pedir atualização não abre balão: quem pediu já sabe.
     assert world.balloons == []
 
 
@@ -155,6 +165,43 @@ def test_an_unknown_item_is_a_diagnostic_too(world: World) -> None:
     assert world.records[0][:2] == ("tray.action_failed", "error")
 
 
+class TestNothingOpensByItself:
+    """O padrão: a legenda e o menu contam, e nenhum balão interrompe quem usa o PC."""
+
+    def test_a_new_viewing_opens_no_balloon_and_the_caption_tells(self, world: World) -> None:
+        controller = world.controller()
+        controller.refresh(announce=False)
+        world.viewing(FIRST)
+        view = controller.refresh()
+
+        assert world.balloons == []
+        assert view.title == "UniOver: um aparelho está vendo a tela"
+        # É o que mostra o "Parar de mostrar a tela" no menu.
+        assert view.screen_session == FIRST
+
+    def test_a_failed_update_opens_no_balloon_and_the_caption_tells(self, world: World) -> None:
+        world.inputs = replace(world.inputs, update_outcome="failed", update_checked_at=NOW)
+        controller = world.controller()
+        controller.refresh(announce=False)
+        view = controller.refresh()
+
+        assert world.balloons == []
+        assert view.attention
+        assert view.title.endswith("atenção: falha na atualização")
+        assert world.runtime_files() == set()
+
+    def test_the_status_the_person_asks_for_still_opens(self, world: World) -> None:
+        world.inputs = replace(world.inputs, update_outcome="failed", update_checked_at=NOW)
+        world.viewing(FIRST)
+        world.controller().handle("status")
+
+        ((message, title),) = world.balloons
+        assert title == "UniOver"
+        assert "Tela: um aparelho está vendo" in message
+        assert "Atualização: falhou; veja o registro" in message
+
+
+@pytest.mark.usefixtures("automatic_balloons")
 class TestViewingBalloon:
     def test_it_opens_once_when_viewing_starts(self, world: World) -> None:
         controller = world.controller()
@@ -258,6 +305,7 @@ class TestViewingBalloon:
         assert world.balloons == [BALLOON]
 
 
+@pytest.mark.usefixtures("automatic_balloons")
 class TestStopSharingTheScreen:
     def test_it_asks_to_end_the_viewing_and_leaves_the_tray_and_agent_alone(
         self, world: World
@@ -331,6 +379,7 @@ class TestStopSharingTheScreen:
         assert world.balloons == [BALLOON]
 
 
+@pytest.mark.usefixtures("automatic_balloons")
 class TestUpdateFailureBalloon:
     @staticmethod
     def failed(world: World, when: datetime = NOW) -> None:
