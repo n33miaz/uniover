@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
-import { DevicesMock, mockDevicesApi, storedAgent } from './devices-mock';
+import { DevicesMock, mockDevicesApi, pinConnectorOffer, storedAgent } from './devices-mock';
 
 const WINDOWS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -23,6 +23,7 @@ let devices: DevicesMock;
 test.beforeEach(async ({ context }) => {
   identity = await mockIdentityApi(context);
   devices = await mockDevicesApi(context, identity);
+  await pinConnectorOffer(context);
 });
 
 function seriousViolations(violations: { id: string; impact?: string | null }[]) {
@@ -46,6 +47,21 @@ function seedGuest(permissions: string[]) {
 }
 
 test.describe('página pública /conectar', () => {
+  test.describe('com o instalador publicado', () => {
+    test.use({ userAgent: WINDOWS_UA });
+
+    test('oferece o uniover.exe baixado do próprio site, sem passar pelo GitHub', async ({
+      page,
+      context,
+    }) => {
+      await context.unroute('**/conectar/instalador.json');
+      await page.goto('/conectar');
+      const link = page.getByRole('link', { name: 'Baixar para Windows' });
+      await expect(link).toHaveAttribute('href', '/conectar/uniover.exe');
+      await expect(page.locator('.file')).toContainText('uniover.exe');
+    });
+  });
+
   test.describe('no Windows', () => {
     test.use({ userAgent: WINDOWS_UA });
 

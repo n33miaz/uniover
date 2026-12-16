@@ -1,6 +1,9 @@
 {
   "windows": {
-    "file": "conectar-uniover.cmd",
-    "url": "/conectar/conectar-uniover.cmd"
+    "file": "uniover.exe",
+    "url": "/conectar/uniover.exe",
+    "sha256": "d4ddf3eff98d2e84d9600a5420cf3ea5fe3f9c8127725d21b2e5fa074b8652e9",
+    "source": "https://github.com/n33miaz/uniover/releases/download/v0.89.0/uniover.exe",
+    "checksumUrl": "https://github.com/n33miaz/uniover/releases/download/v0.89.0/uniover.exe.sha256"
   }
 }

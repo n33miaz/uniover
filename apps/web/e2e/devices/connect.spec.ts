@@ -10,7 +10,7 @@ import {
   waitForServiceWorkerControl,
 } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
-import { DevicesMock, mockDevicesApi } from './devices-mock';
+import { DevicesMock, mockDevicesApi, pinConnectorOffer } from './devices-mock';
 
 const WINDOWS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -26,6 +26,7 @@ let devices: DevicesMock;
 test.beforeEach(async ({ context }) => {
   identity = await mockIdentityApi(context);
   devices = await mockDevicesApi(context, identity);
+  await pinConnectorOffer(context);
 });
 
 function seriousViolations(violations: { id: string; impact?: string | null }[]) {

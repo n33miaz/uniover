@@ -8,6 +8,9 @@ COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
 COPY apps/web/ ./
 RUN npm run build
+# O instalador guiado sai do próprio site (/conectar/uniover.exe): o anexo do release fixado em instalador.json, conferido
+# pelo SHA-256 dele; qualquer diferença para o build. Fica fora do dist (não entra no precache nem no web-assets).
+RUN node scripts/fetch-installer.mjs public/conectar/instalador.json /installer
 
 # --- Etapa 1b: os arquivos com hash das últimas versões ---
 # Uma página aberta (ou um aparelho sem service worker ativo) ainda pede os pedaços de código da versão que carregou; sem eles
@@ -64,6 +67,7 @@ COPY --from=api /out ./
 # precache são só os da versão atual: os retidos servem a quem ainda carrega uma casca antiga, não entram no precache.
 COPY --from=retained /retained ./wwwroot
 COPY --from=web /src/apps/web/dist/web/browser ./wwwroot
+COPY --from=web /installer/ ./wwwroot/conectar/
 ENV PORT=10000
 EXPOSE 10000
 USER $APP_UID
