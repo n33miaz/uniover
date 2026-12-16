@@ -80,7 +80,7 @@ test.describe('a folha de permissão ao entrar', () => {
     await expect(sheet(page)).toBeVisible();
     await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Permissão da TV');
     await expect(sheet(page)).toContainText(
-      'Na próxima vez que a TV mostrar um pedido do UniOver, escolha Permitir. É uma vez só.',
+      'A TV vai mostrar um pedido do UniOver quando você tocar em Pedir Agora. Escolha Permitir nela. É uma vez só.',
     );
     // Modal: o resto do app fica inerte até a resposta.
     await expect(page.getByRole('link', { name: /TV/ }).first()).not.toBeFocused();
@@ -101,6 +101,11 @@ test.describe('a folha de permissão ao entrar', () => {
       tv.requests.find((r) => r.path === '/permission/request')?.tvId,
       'o pedido vai pela TV do Raphael',
     ).toBe(RAPHAEL.id);
+    const order = tv.requests.filter((r) => r.path.startsWith('/permission/'));
+    expect(
+      order.map((r) => (r.path === '/permission/lease' ? r.body?.['active'] : 'pedido')),
+      'o aval do celular abre antes do pedido e acaba depois do aceite',
+    ).toEqual([true, 'pedido', false]);
     await sheet(page).getByRole('button', { name: 'Fechar' }).click();
     await expect(sheet(page)).toBeHidden();
   });

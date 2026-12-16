@@ -195,6 +195,7 @@ function requiredPermission(method: string, path: string): string | null {
   }
   if (method === 'GET' && path === '/permission') return 'module:tv';
   if (method === 'POST' && path === '/permission/request') return 'tv:control';
+  if (method === 'POST' && path === '/permission/lease') return 'tv:control';
   if (method === 'GET' && path === '/cleanup/latest') return 'tv:control';
   if (
     method === 'POST' &&
@@ -427,6 +428,10 @@ export async function mockTvApi(context: BrowserContext, identity: IdentityMock)
         )
         .map((tv) => ({ tvId: tv.id, name: tv.name }));
       return json(route, 200, { items });
+    }
+    // O aval do celular enquanto a tela que avisa do pedido está à vista (`active: false` o encerra).
+    if (method === 'POST' && path === '/permission/lease') {
+      return json(route, 200, { supported: true, seconds: 15 });
     }
     if (method === 'POST' && path === '/permission/request' && chosen) {
       if (mock.permissionAnswer === 'unsupported') {

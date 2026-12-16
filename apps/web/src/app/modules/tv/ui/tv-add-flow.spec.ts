@@ -250,6 +250,7 @@ describe('TvAddFlow', () => {
     expect(permission.ask).toHaveBeenCalledWith('nova');
     expect(permission.waitForGrant).toHaveBeenCalledWith(expect.any(Function), {
       timeoutMs: 60_000,
+      stop: expect.any(Function),
     });
     expect(text()).toContain('Aceite o aviso na TV');
     expect(root.querySelector('.ring')?.textContent?.trim()).toBe('60');
@@ -260,6 +261,7 @@ describe('TvAddFlow', () => {
     await toAccept();
     expect(permission.waitForGrant).toHaveBeenCalledWith(expect.any(Function), {
       timeoutMs: 5000,
+      stop: expect.any(Function),
     });
     expect(root.querySelector('.ring')?.textContent?.trim()).toBe('5');
   });
