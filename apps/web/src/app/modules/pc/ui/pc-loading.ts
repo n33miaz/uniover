@@ -32,7 +32,6 @@ import { PC_KEY_LOOK, type PcBottomKey } from './pc-bottom-keys';
           (animationend)="lap($event)"
         ></span
       ></span>
-      <span class="settings"></span>
     </span>
     @if (keys().length > 0) {
       <span class="keys" aria-hidden="true">

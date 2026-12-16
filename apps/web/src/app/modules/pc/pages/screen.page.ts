@@ -44,13 +44,10 @@ import {
   parseViewerMessage,
   type ScreenViewerFrame,
 } from '../data/screen-viewer';
-import { SCREEN_TIPS_CONFIG, screenTips } from '../data/screen-tips';
-import { PcScreenTipsSeen } from '../data/screen-tips-seen';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { ScreenInput } from '../input/screen-input';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcScreenControls } from '../ui/screen-controls';
-import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
 import { ScreenPageChrome } from './screen-page-chrome';
 import { ScreenPageNotices } from './screen-page-notices';
 import {
@@ -67,7 +64,7 @@ import {
  */
 @Component({
   selector: 'app-pc-screen-page',
-  imports: [NgTemplateOutlet, QuickTour, PcLiveKeyboard, PcScreenControls, ScreenTipsSheet],
+  imports: [NgTemplateOutlet, QuickTour, PcLiveKeyboard, PcScreenControls],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Esc fecha a cobertura em CSS (o recuo do iPhone) e a que ficou só em CSS porque o navegador não entrou na tela cheia
   // dele, como ele mesmo faz quando entrou (o Safari não dá foco ao botão tocado).
@@ -270,24 +267,6 @@ import {
             Ver a tela
           </button>
         }
-        @if (tipsConfig.enabled && !warm()) {
-          <!-- Os gestos ficam sempre à mão (o aviso do tour some com os dias); o ponto marca quem ainda não os viu. -->
-          <button
-            type="button"
-            class="tips-open"
-            [class.fresh]="tipsFresh()"
-            (pointerdown)="holdKeyboard()"
-            (click)="openTips()"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path [attr.d]="'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v5M12 8h.01'" />
-            </svg>
-            <span i18n="@@pc.screen.tips.open">Gestos</span>
-          </button>
-        }
-        @if (tipsOpen()) {
-          <app-pc-screen-tips-sheet [tips]="tips()" (closed)="tipsOpen.set(false)" />
-        }
         <!-- O mesmo campo do Mouse: o que se digita vai ao PC na hora e nada fica guardado. Aqui não há eco: o texto aparece na
            própria imagem do PC. -->
         <app-pc-live-keyboard
@@ -434,15 +413,10 @@ export class ScreenPage {
   /** The wait above went past `openingPatienceMs`: the light stops and the page says the screen is slow to open. */
   private readonly waitedLong = signal(false);
   protected readonly slowOpen = computed(() => this.waitingDirect() && this.waitedLong());
-  protected readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
   /** The page went to the background with the screen open: it reopens when it is back and the channel is ready. */
   private readonly resumePending = signal(false);
   /** The document is going away (`pagehide`): the warm screen must not open a session that would outlive it. */
   private readonly leaving = signal(false);
-  protected readonly tipsOpen = signal(false);
-  protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
-  private readonly tipsSeen = inject(PcScreenTipsSeen);
-  readonly tipsFresh = this.tipsSeen.fresh;
   protected readonly retryingApproval = signal(false);
   protected readonly directBlock = computed<DirectOfferRefusal | null>(() => {
     const storeKind = this.store.notice()?.kind;
@@ -688,7 +662,6 @@ export class ScreenPage {
    */
   private resetHiddenLayer(): void {
     this.screenInput.settleTouch();
-    this.tipsOpen.set(false);
     this.leaveFullscreen();
   }
 
@@ -845,12 +818,6 @@ export class ScreenPage {
 
   protected toggleMode(): void {
     this.screenInput.toggleMode();
-  }
-
-  openTips(): void {
-    if (!this.tipsConfig.enabled) return;
-    this.tipsSeen.markSeen();
-    this.tipsOpen.set(true);
   }
 
   protected toggleScroll(): void {
