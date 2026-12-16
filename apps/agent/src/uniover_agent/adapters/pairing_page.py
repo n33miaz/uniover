@@ -204,8 +204,7 @@ def pairing_page_html(link: str, user_code: str, *, installing: bool = False) ->
     )
     return page_html(
         "Ligue este PC ao seu celular",
-        "Aponte a câmera do celular em que você já entrou no UniOver e toque em Aprovar. "
-        "O resto termina sozinho.",
+        "Aponte a câmera do celular em que você já entrou no UniOver. O resto termina sozinho.",
         steps=step_states("phone") if installing else None,
         body=body,
         refresh=True,
@@ -217,9 +216,9 @@ def connected_page_html() -> str:
     return page_html("PC conectado", "Este PC já está ligado ao UniOver.", tone="ok")
 
 
-def progress_page_html(message: str, step: str = "phone") -> str:
+def progress_page_html(message: str, step: str = "phone", title: str = "Conectando este PC") -> str:
     """Página de andamento da instalação: se recarrega sozinha até alguém a trocar pela seguinte."""
-    return page_html("Conectando este PC", message, steps=step_states(step), refresh=True)
+    return page_html(title, message, steps=step_states(step), refresh=True)
 
 
 def failed_page_html() -> str:
@@ -241,9 +240,11 @@ def write_connected_page(path: Path) -> None:
     _write(path, connected_page_html())
 
 
-def write_progress_page(path: Path, message: str, step: str = "phone") -> None:
+def write_progress_page(
+    path: Path, message: str, step: str = "phone", title: str = "Conectando este PC"
+) -> None:
     """Mostra o andamento da instalação na mesma página que o navegador já tem aberta."""
-    _write(path, progress_page_html(message, step))
+    _write(path, progress_page_html(message, step, title))
 
 
 def write_failed_page(path: Path) -> None:
@@ -278,9 +279,18 @@ def can_open_browser() -> bool:
 
 def open_connection_page(path: Path) -> None:
     """Abre a página no navegador padrão, sem depender da rede."""
+    _open(str(path), path.resolve().as_uri())
+
+
+def open_site(url: str) -> None:
+    """Abre o endereço do app no navegador padrão da pessoa."""
+    _open(url, url)
+
+
+def _open(target: str, url: str) -> None:
     if sys.platform == "win32":
         startfile = getattr(os, "startfile", None)
         if startfile is not None:
-            startfile(str(path))
+            startfile(target)
             return
-    webbrowser.open(path.resolve().as_uri(), new=1)
+    webbrowser.open(url, new=1)

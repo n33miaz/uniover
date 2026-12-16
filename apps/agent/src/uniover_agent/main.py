@@ -84,6 +84,11 @@ def _parser() -> argparse.ArgumentParser:
         "restart",
         help="pede ao supervisor que reinicie o agente (a bandeja continua; sem matar processo)",
     )
+    pair_parser.add_argument(
+        "--no-site",
+        action="store_true",
+        help="na instalação, só o QR: não abre a página de conectar no navegador",
+    )
     tv_parser = sub.add_parser("tv-pair", help="pareia o agente com a TV (código mostrado na tela)")
     tv_parser.add_argument("--kind", choices=("android", "samsung", "roku"), help="tipo da TV")
     tv_parser.add_argument("--host", help="endereço IP da TV (padrão: UNIOVER_TV_HOST)")
@@ -334,6 +339,7 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
                     if_needed=args.if_needed,
                     no_browser=args.no_browser,
                     installing=args.installing,
+                    site=not args.no_site,
                 )
             )
         if command == "restart":

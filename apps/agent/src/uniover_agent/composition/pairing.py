@@ -14,16 +14,18 @@ from uniover_agent.adapters.pairing_http import HttpPairingClient, probe_api
 from uniover_agent.adapters.pairing_page import (
     can_open_browser,
     open_connection_page,
+    open_site,
     write_connected_page,
     write_failed_page,
     write_pairing_page,
     write_progress_page,
 )
 from uniover_agent.adapters.qr_terminal import render_ascii, render_for
+from uniover_agent.adapters.site_link import SiteLink
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.composition.system import _NOT_PAIRED, EXIT_FAILURE, EXIT_OK, agent_version
 from uniover_agent.config import Settings, config_path, connection_page_path, require_api_url
-from uniover_agent.core import PairAgent
+from uniover_agent.core import PairAgent, PairedAgent
 from uniover_agent.ports import (
     PairingDenied,
     PairingError,
@@ -34,6 +36,9 @@ from uniover_agent.ports import (
 )
 
 _log = logging.getLogger("uniover_agent")
+
+# Quantas vezes a instalação troca sozinha um código vencido (cada um vale 10 min).
+_RENEWALS = 11
 
 
 def _sanitize(text: str, pattern: str, limit: int, fallback: str) -> str:
@@ -80,6 +85,32 @@ def _update_page(write: Callable[[Path], None]) -> None:
         _log.warning("não consegui atualizar a página do QR (%s)", type(exc).__name__)
 
 
+async def _pair_renewing(
+    use_case: PairAgent, info: PairingInfo, show: Callable[[PairingTicket], None], renewals: int
+) -> PairedAgent:
+    """Código vencido na instalação: pede outro e o mostra no lugar, sem a pessoa fazer nada."""
+    for _ in range(renewals):
+        try:
+            return await use_case(info, show)
+        except PairingExpired:
+            _log.info("o código venceu; mostrando um novo")
+    return await use_case(info, show)
+
+
+async def _open_site_link(api_url: str, use_case: PairAgent) -> SiteLink | None:
+    """Abre a página já com a conta aberta neste PC para ligá-lo sem QR; sem ela, o QR serve."""
+    if not can_open_browser():
+        return None
+    link = SiteLink(api_url, use_case.claim)
+    try:
+        url = await link.open()
+        if url is not None:
+            open_site(url)
+    except OSError as exc:
+        _log.warning("não consegui abrir a página de conectar (%s)", type(exc).__name__)
+    return link
+
+
 async def pair(  # noqa: PLR0913 - o instalador soma uma opção a cada passo
     settings: Settings,
     open_store: StoreFactory,
@@ -88,6 +119,7 @@ async def pair(  # noqa: PLR0913 - o instalador soma uma opção a cada passo
     if_needed: bool = False,
     no_browser: bool = False,
     installing: bool = False,
+    site: bool = True,
 ) -> int:
     api_url = require_api_url(settings)
     store = open_store()
@@ -95,6 +127,8 @@ async def pair(  # noqa: PLR0913 - o instalador soma uma opção a cada passo
         print("Este PC já está pareado com o UniOver.")
         return EXIT_OK
     use_case = PairAgent(HttpPairingClient(api_url), store, SystemClock())
+
+    site_link: SiteLink | None = None
 
     def show(ticket: PairingTicket) -> None:
         link = approval_link(api_url, ticket.user_code)
@@ -115,7 +149,11 @@ async def pair(  # noqa: PLR0913 - o instalador soma uma opção a cada passo
         print("Aguardando a aprovação...")
 
     try:
-        paired = await use_case(pairing_info(name), show)
+        if installing and site:
+            site_link = await _open_site_link(api_url, use_case)
+        paired = await _pair_renewing(
+            use_case, pairing_info(name), show, _RENEWALS if installing else 0
+        )
     except PairingExpired:
         _update_page(write_failed_page)
         print("O código venceu. Rode `uniover-agent pair` de novo.", file=sys.stderr)
@@ -129,12 +167,18 @@ async def pair(  # noqa: PLR0913 - o instalador soma uma opção a cada passo
             _update_page(write_failed_page)
         print(f"Falha no pareamento: {exc}", file=sys.stderr)
         return EXIT_FAILURE
+    finally:
+        if site_link is not None:
+            await site_link.close()
 
     if installing:
         # O instalador ainda tem a TV e a tarefa pela frente e é ele quem escreve o "Pronto".
         _update_page(
             lambda page: write_progress_page(
-                page, "PC conectado ao seu celular. Agora procurando a TV…", "tv"
+                page,
+                "Este PC já está na sua conta. Agora procurando a TV…",
+                "tv",
+                f"{paired.name or socket.gethostname()} conectado",
             )
         )
     else:

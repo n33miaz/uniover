@@ -67,6 +67,8 @@ class PollSlowDown:
 class PollApproved:
     agent_id: str
     device_token: str
+    # O nome com que o computador ficou na conta; a API anterior não o manda.
+    agent_name: str | None = None
 
     def __repr__(self) -> str:
         return f"PollApproved(agent_id={self.agent_id!r})"
@@ -79,3 +81,5 @@ class PairingClient(Protocol):
     async def start(self, info: PairingInfo) -> PairingTicket: ...
 
     async def poll(self, ticket: PairingTicket) -> PollResult: ...
+
+    async def claim(self, ticket: PairingTicket, link: str) -> None: ...
