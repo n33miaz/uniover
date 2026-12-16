@@ -466,6 +466,8 @@ test.describe('menu dos três pontos', () => {
   test('a escolha de Personalizar é da conta: outra pessoa neste aparelho abre com os padrões e o dono a encontra de volta', async ({
     page,
   }) => {
+    // Três entradas e três aberturas da TV: no WebKit da esteira passa rente ao limite de 30 s.
+    test.slow();
     const guestEmail = GUEST.email;
     identity.guests.push({
       id: '00000000-0000-4000-8000-000000000071',
