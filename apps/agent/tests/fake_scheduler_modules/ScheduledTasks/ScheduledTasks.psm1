@@ -55,14 +55,22 @@ function New-ScheduledTaskTrigger {
 function New-ScheduledTaskSettingsSet {
     [CmdletBinding()] param(
         $ExecutionTimeLimit, [switch]$AllowStartIfOnBatteries, [switch]$DontStopIfGoingOnBatteries,
-        [string]$MultipleInstances, [switch]$StartWhenAvailable, [int]$RestartCount, $RestartInterval
+        [string]$MultipleInstances, [switch]$StartWhenAvailable, [int]$RestartCount, $RestartInterval,
+        [int]$Priority = 7
     )
     [pscustomobject]@{
+        Priority = $Priority
         ExecutionTimeLimit = (Format-FakeSpan $ExecutionTimeLimit)
         MultipleInstances = $MultipleInstances
         RestartCount = $RestartCount
         RestartInterval = (Format-FakeSpan $RestartInterval)
     }
+}
+
+function Assert-FakePriority($Settings) {
+    # The real scheduler refuses 0 and 1 to a standard user; tests choose the lowest value accepted.
+    $lowest = if ($env:UNIOVER_FAKE_LOWEST_PRIORITY) { [int]$env:UNIOVER_FAKE_LOWEST_PRIORITY } else { 2 }
+    if ($null -ne $Settings -and $null -ne $Settings.Priority -and [int]$Settings.Priority -lt $lowest) { throw 'access denied (0x80070005)' }
 }
 
 function New-ScheduledTaskPrincipal {
@@ -91,6 +99,7 @@ function Register-ScheduledTask {
     if ((Test-Path -LiteralPath (Get-FakeFile $TaskName)) -and -not $Force) {
         throw "task already exists: $TaskName"
     }
+    Assert-FakePriority $Settings
     Save-FakeTask $TaskName $Action $Trigger $Settings $Principal 'Ready'
 }
 
@@ -112,6 +121,7 @@ function Set-ScheduledTask {
     $new = if ($PSBoundParameters.ContainsKey('Action')) { $Action } else { $task.Actions }
     $trg = if ($PSBoundParameters.ContainsKey('Trigger')) { $Trigger } else { $task.Triggers }
     $set = if ($PSBoundParameters.ContainsKey('Settings')) { $Settings } else { $task.Settings }
+    Assert-FakePriority $Settings
     Save-FakeTask $task.TaskName $new $trg $set $task.Principal $task.State
 }
 

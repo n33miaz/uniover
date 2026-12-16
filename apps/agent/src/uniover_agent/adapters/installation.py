@@ -13,8 +13,6 @@ from uniover_agent.adapters import current_pointer
 from uniover_agent.adapters.file_swap import replace_file
 from uniover_agent.adapters.process import popen_hidden, run_hidden
 
-# Versão do lançador sem console que a tarefa usa; subir o número reaponta as tarefas já instaladas.
-LAUNCHER_TASK_VERSION = "wscript-3-startup-names"
 # Como a tarefa chama o `uniover.exe`: sem janela, ele sobe o lançador e fica de pé com ele.
 PROGRAM_ARGUMENTS = "--run"
 # Versão do ajuste de energia sem administrador; subir o número aplica de novo.
@@ -53,6 +51,28 @@ def _startup_names() -> tuple[str, str]:
 
 
 STARTUP_APP_NAME, TASK_NAME = _startup_names()
+
+# Prioridade da tarefa no Agendador: 1 é a classe alta (0 é tempo real e pode travar mouse e
+# teclado; 7, o padrão do Windows, deixa CPU, memória e E/S baixas em tudo que a tarefa abre).
+DEFAULT_TASK_PRIORITY = 1
+# O Windows recusa 0 e 1 a quem não é administrador (acesso negado, medido): a seguinte aceita vale.
+TASK_PRIORITY_FALLBACKS = (2, 4, 7)
+
+
+def _task_priority() -> int:
+    """A prioridade pedida, do mesmo arquivo dos rótulos; fora de 1 a 7 vale o padrão."""
+    path = Path(__file__).resolve().parents[3] / "tools" / "windows-startup.json"
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))["scheduled_task_priority"]
+    except OSError, ValueError, KeyError, TypeError:
+        return DEFAULT_TASK_PRIORITY
+    valid = type(value) is int and 1 <= value <= TASK_PRIORITY_FALLBACKS[-1]
+    return value if valid else DEFAULT_TASK_PRIORITY
+
+
+TASK_PRIORITY = _task_priority()
+# Versão da tarefa registrada; mudar (o número ou a prioridade) refaz as tarefas já instaladas.
+LAUNCHER_TASK_VERSION = f"wscript-4-priority-{TASK_PRIORITY}"
 
 # Mesmo texto de `tools/launcher.vbs` (um teste confere): o WScript não tem console e `Run(..., 0)`
 # cria o PowerShell já oculto, então nada pisca no logon. Escrito daqui para não depender de a
@@ -301,6 +321,7 @@ TASK_TRIGGERS_AND_SETTINGS = (
     " -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries"
     " -MultipleInstances IgnoreNew -StartWhenAvailable"
     " -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)"
+    " -Priority $pr"
 )
 
 
@@ -331,6 +352,14 @@ def launcher_task_script(
     arguments = PROGRAM_ARGUMENTS if program else f'//B //Nologo "{root / "launcher.vbs"}"'
     execute, arguments = execute.replace("'", "''"), arguments.replace("'", "''")
     old_name = previous_name.replace("'", "''")
+    wanted = (TASK_PRIORITY, *(p for p in TASK_PRIORITY_FALLBACKS if p > TASK_PRIORITY))
+    each_priority = f"foreach ($pr in @({','.join(map(str, wanted))})) {{ try {{"
+    # Recusada (ou lida de volta diferente), tenta a próxima; só a última recusa é uma falha.
+    next_priority = (
+        "if ([int](Get-ScheduledTask -TaskName $name).Settings.Priority -ne $pr)"
+        " { throw 'prioridade' }; break"
+        f" }} catch {{ if ($pr -eq {wanted[-1]}) {{ throw }} }} }}"
+    )
     lines = (
         "$ErrorActionPreference='Stop'",
         f"$exe='{execute}'",
@@ -339,14 +368,16 @@ def launcher_task_script(
         f"$oldName='{old_name}'",
         "try {",
         "$a=New-ScheduledTaskAction -Execute $exe -Argument $arg",
-        TASK_TRIGGERS_AND_SETTINGS,
         "$task=Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue",
         "if ($task) {",
         "$old=@($task.Actions)",
         "$oldT=@($task.Triggers)",
         "$oldS=$task.Settings",
         "try {",
+        each_priority,
+        TASK_TRIGGERS_AND_SETTINGS,
         "Set-ScheduledTask -TaskName $name -Action $a -Trigger $t -Settings $s|Out-Null",
+        next_priority,
         "$read=Get-ScheduledTask -TaskName $name",
         "$now=@($read.Actions)",
         "if ($now.Count -ne 1 -or $now[0].Execute -ne $exe -or $now[0].Arguments -ne $arg)"
@@ -361,8 +392,11 @@ def launcher_task_script(
         "} else {",
         "$p=New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive"
         " -RunLevel Limited",
+        each_priority,
+        TASK_TRIGGERS_AND_SETTINGS,
         "Register-ScheduledTask -TaskName $name -Action $a -Trigger $t -Principal $p"
         " -Settings $s -Force|Out-Null",
+        next_priority,
         "}",
         "$read=Get-ScheduledTask -TaskName $name",
         "$now=@($read.Actions)",

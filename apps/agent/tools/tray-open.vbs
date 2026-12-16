@@ -24,4 +24,10 @@ If fso.FileExists(flag) Then fso.DeleteFile flag, True
 Set signal = fso.CreateTextFile(request, True)
 If Not signal Is Nothing Then signal.Close
 launcher = shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\UniOver\launcher.vbs"
+' Quem abriu, para a linha de partida do registro: a entrada de inicializacao usa a pasta runtime; o menu Iniciar, a base.
+If LCase(Right(shell.CurrentDirectory, 8)) = "\runtime" Then
+  shell.Environment("PROCESS")("UNIOVER_STARTED_BY") = "startup_entry"
+Else
+  shell.Environment("PROCESS")("UNIOVER_STARTED_BY") = "click"
+End If
 If fso.FileExists(launcher) Then shell.Run "wscript.exe """ & launcher & """", 0, False

@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import os
 import sys
@@ -229,12 +230,22 @@ def _other_instance_owns() -> bool:
     return True
 
 
+def _hurry_start() -> None:
+    """Na entrada do Windows, carrega em classe alta; `_keep_responsive` a desfaz ao servir."""
+    with contextlib.suppress(Exception):
+        from uniover_agent.adapters import windows_scheduling  # noqa: PLC0415
+
+        if os.environ.pop(windows_scheduling.START_BOOST_VARIABLE, "") == "1":
+            windows_scheduling.set_start_priority(high=True)
+
+
 def _keep_responsive() -> None:
     """A tarefa agendada dá ao agente e a quem o vigia CPU, memória e E/S baixas: devolve ao
     normal. Uma falha aqui (ctypes, Windows antigo) nunca impede a partida."""
     try:
         from uniover_agent.adapters import windows_scheduling  # noqa: PLC0415
 
+        windows_scheduling.set_start_priority(high=False)
         windows_scheduling.keep_agent_responsive()
     except Exception:
         logging.getLogger("uniover_agent").warning(
@@ -247,6 +258,8 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
 ) -> int:
     args = _parser().parse_args(argv)
     command = args.command or "run"
+    if command == "run":
+        _hurry_start()
     if command == "presence-service":
         # O serviço roda como LocalService: nada da pasta do usuário (migração, configuração,
         # cofre).

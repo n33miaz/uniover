@@ -43,6 +43,15 @@ $env:UV_NO_DEV = '1'
 # nao muda nada; o codigo do proprio agente e compilado pelo auto-diagnostico da candidata, que importa tudo.
 $env:UV_COMPILE_BYTECODE = '1'
 
+# Partida pelo lancador (e nao um reinicio por atualizacao ou queda): CPU em classe alta ate o agente conectar.
+$script:startTrigger = [string]$env:UNIOVER_START_TRIGGER
+Remove-Item -LiteralPath 'Env:UNIOVER_START_TRIGGER' -ErrorAction SilentlyContinue
+$script:startOpen = [bool]$script:startTrigger
+if ($script:startOpen) {
+    try { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'High' } catch { }
+    $env:UNIOVER_START_BOOST = '1'
+}
+
 function Get-WindowsStartupNames {
     # Os dois rotulos vivem no mesmo arquivo que o instalador e o agente Python leem.
     $names = @{ startup_app_name = 'UniOver'; scheduled_task_name = 'UniOver' }
@@ -1135,6 +1144,99 @@ function Test-OwnerStalled {
     return $false
 }
 
+function Get-ConnectedTime {
+    # Quando o agente desta volta conectou (runtime\connected.json); nulo enquanto nao conectou.
+    try {
+        $text = [System.IO.File]::ReadAllText((Join-Path $runtime 'connected.json'))
+        if ($text -notmatch '"connectedAt"\s*:\s*"([^"]+)"') { return $null }
+        $at = ConvertTo-UtcTime $Matches[1]
+        if ($null -ne $at -and $at -ge $script:started.ToUniversalTime()) { return $at }
+    } catch { }
+    return $null
+}
+
+function Complete-Start {
+    # Fecha a partida uma vez, quando o agente conecta (ou depois de $startLimitSeconds): devolve as prioridades ao normal e
+    # grava a linha com os segundos desde a entrada no Windows, o numero que acompanha a partida.
+    if (-not $script:startOpen) { return }
+    $connected = Get-ConnectedTime
+    if ($null -eq $connected -and ((Get-Date) - $script:started).TotalSeconds -lt $startLimitSeconds) { return }
+    $script:startOpen = $false
+    Remove-Item -LiteralPath 'Env:UNIOVER_START_BOOST' -ErrorAction SilentlyContinue
+    $own = [System.Diagnostics.Process]::GetCurrentProcess()
+    try { $own.PriorityClass = 'Normal' } catch { }
+    try {
+        if ($env:UNIOVER_LAUNCHER_PROCESS -match '^(\d+):(\d+)$') {
+            $launcher = [System.Diagnostics.Process]::GetProcessById([int]$Matches[1])
+            if ($launcher.StartTime.ToFileTimeUtc() -eq [long]$Matches[2]) { $launcher.PriorityClass = 'Normal' }
+        }
+    } catch { }
+    try {
+        $logon = Get-LogonTime
+        if ($null -eq $logon) { return }
+        $culture = [System.Globalization.CultureInfo]::InvariantCulture
+        $since = { param($at) if ($null -eq $at) { '-' } else { [Math]::Round(($at.ToUniversalTime() - $logon.ToUniversalTime()).TotalSeconds, 1).ToString($culture) } }
+        $trigger = $script:startTrigger
+        # A repeticao da tarefa (10 min) so sobe alguem longe da entrada no Windows; perto dela, e o gatilho de entrada.
+        if ($trigger -eq 'task') { $trigger = $(if (($own.StartTime - $logon).TotalSeconds -le 300) { 'task_sign_in' } else { 'task_repeat' }) }
+        $mode = $(if ($script:fastStart) { 'agent_first' } else { 'sync_first' })
+        Write-SupLog 'INFO' ('partida: trigger=' + $trigger + ' mode=' + $mode + ' supervisor_s=' + (& $since $own.StartTime) + ' agent_s=' + (& $since $script:started) + ' connected_s=' + (& $since $connected))
+    } catch { }
+}
+
+# --- Ambiente pronto: runtime\env-ready.txt ------------------------------------------------------------------------------
+# Gravado depois de um `uv sync` completo e apagado antes do proximo, ou se o agente cair logo: enquanto ele confere com a versao,
+# o uv.lock e os executaveis do ambiente, a partida sobe o agente primeiro e o sync e a atualizacao vem depois de ele conectar.
+$envReadyFile = Join-Path $runtime 'env-ready.txt'
+function Get-EnvironmentMark {
+    try {
+        $venv = Get-VenvDir
+        $sha = Get-Version
+        if (-not $sha) { return '' }
+        foreach ($needed in @('pyvenv.cfg', 'Scripts\python.exe', 'Scripts\uniover-agent.exe')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $venv $needed) -PathType Leaf)) { return '' }
+        }
+        $lock = [System.IO.File]::ReadAllBytes((Join-Path $source 'uv.lock'))
+        $hash = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($lock)) -replace '-', ''
+        return ($sha + '|' + $venv + '|' + $hash)
+    } catch { return '' }
+}
+
+function Clear-EnvironmentReady { Remove-Item -LiteralPath $envReadyFile -Force -ErrorAction SilentlyContinue }
+
+function Save-EnvironmentReady {
+    $mark = Get-EnvironmentMark
+    if ($mark) { try { [System.IO.File]::WriteAllText($envReadyFile, $mark, [System.Text.Encoding]::UTF8) } catch { Clear-EnvironmentReady } }
+}
+
+function Test-EnvironmentReady {
+    # Uma versao em prova (ou o que sobrou dela) sempre passa pelo sync primeiro.
+    if (Test-Path -LiteralPath $trial) { return $false }
+    $mark = Get-EnvironmentMark
+    if (-not $mark) { return $false }
+    try { return ([System.IO.File]::ReadAllText($envReadyFile, [System.Text.Encoding]::UTF8) -ceq $mark) } catch { return $false }
+}
+
+function Test-EnvironmentDrift([string]$Uv) {
+    # O sync que a partida adiou, so como conferencia: o agente esta usando o ambiente. So o codigo 1 ("precisa mudar") conta; um
+    # uv que nao conhece --check (2) ou um prazo estourado nao derruba um agente que conectou.
+    $run = Invoke-Bounded $Uv ('sync --frozen --check --project "' + $source + '" --quiet --no-dev') 120
+    return (-not $run.TimedOut -and $run.ExitCode -eq 1)
+}
+
+function Initialize-Session {
+    # O que a partida nao precisa esperar: com o ambiente pronto roda depois de o agente subir.
+    if ($script:sessionReady) { return }
+    $script:sessionReady = $true
+    # A troca atomica: o custo da compilacao fica aqui e, se ela faltar, o log diz desde o inicio.
+    $null = Initialize-AtomicMove
+    Remove-StaleChildOutputs
+    Update-AnchorLauncher
+    Ensure-TrayShortcut
+    Ensure-UninstallEntry
+    Touch-Alive
+}
+
 function Wait-Lap([double]$Seconds, [string]$Uv) {
     # A espera de uma volta, em fatias curtas: quem pede o icone de volta pelo atalho do menu Iniciar (que apaga o
     # tray-closed) nao espera os 15 s da volta.
@@ -1142,6 +1244,7 @@ function Wait-Lap([double]$Seconds, [string]$Uv) {
     while ((Get-Date) -lt $end) {
         $left = ($end - (Get-Date)).TotalMilliseconds
         Start-Sleep -Milliseconds ([int][Math]::Min(1000, [Math]::Max(50, $left)))
+        Complete-Start
         if ($null -eq $script:tray -or $script:tray.HasExited) { Update-Tray $Uv }
     }
 }
@@ -1201,7 +1304,8 @@ function Ensure-TrayShortcut {
             $link = $shell.CreateShortcut($path)
             $link.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
             $link.Arguments = $wanted
-            $link.WorkingDirectory = $base
+            # O tray-open.vbs distingue por esta pasta a entrada de inicializacao de um clique no menu Iniciar.
+            $link.WorkingDirectory = $(if ($folder -eq $startup) { $runtime } else { $base })
             $link.Description = 'Mostrar o icone do UniOver na bandeja'
             if (Test-Path -LiteralPath $icon) { $link.IconLocation = $icon + ',0' }
             $link.Save()
@@ -2012,6 +2116,10 @@ $keptRetrySeconds = Get-Setting 'UNIOVER_SUPERVISOR_KEPT_RETRY_SECONDS' 1800
 # Um agente que passa disto de pe nao esta em laco de quedas rapidas (a baliza de "abriu" volta a valer).
 $stableSeconds = Get-Setting 'UNIOVER_SUPERVISOR_STABLE_SECONDS' 60
 # Com o agente de pe por tanto tempo, o supervisor confere a versao do uv (uma vez por execucao).
+# Partida com o ambiente pronto: sem conexao ate aqui, a conferencia do ambiente e a atualizacao rodam assim mesmo.
+$lateUpdateSeconds = Get-Setting 'UNIOVER_SUPERVISOR_LATE_UPDATE_SECONDS' 60
+# Sem conexao ate aqui, a partida e fechada (prioridade normal) e a linha sai sem o tempo de conexao.
+$startLimitSeconds = Get-Setting 'UNIOVER_SUPERVISOR_START_LIMIT_SECONDS' 300
 $uvCheckAfterSeconds = Get-Setting 'UNIOVER_SUPERVISOR_UV_CHECK_SECONDS' 60
 
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
@@ -2034,14 +2142,14 @@ $startupNames = Get-WindowsStartupNames
 Remove-Item -LiteralPath (Join-Path $runtime 'handover-sha.txt') -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $runtime 'handover-exit') -Force -ErrorAction SilentlyContinue
 Write-SupLog 'INFO' 'supervisor iniciado'
-# A troca atomica e preparada ja na subida: o custo da compilacao fica aqui e, se ela faltar, o log diz desde o inicio.
-$null = Initialize-AtomicMove
 Touch-Alive
-Remove-StaleChildOutputs
-Update-AnchorLauncher
-Ensure-TrayShortcut
-Ensure-UninstallEntry
 Ensure-TvUseMarker
+# So na partida pelo lancador, que acabou de encerrar qualquer sobra: nos reinicios o sync continua vindo primeiro.
+$script:fastStart = ($script:startOpen -and (Test-EnvironmentReady))
+$script:sessionReady = $false
+if (-not $script:fastStart) { Initialize-Session }
+$fastPass = $script:fastStart
+$afterConnect = $script:fastStart
 Touch-Alive
 $wait = 5
 $syncFalls = 0
@@ -2101,8 +2209,17 @@ while ($true) {
         # reinicio continua valendo para encerra-lo.
         $script:restartPending = $true
     }
+    elseif ($fastPass -and -not $rollbackReady) {
+        $script:syncedVersion = Get-Version
+        $script:syncReal = $true
+        $script:noSyncLaunch = $true
+        $late = (Get-Date).AddSeconds($lateUpdateSeconds)
+        if ($nextUpdate -lt $late) { $nextUpdate = $late }
+    }
     elseif (-not $script:ownedElsewhere) {
+        Clear-EnvironmentReady
         $synced = Sync-Agent $uv $rollbackReady
+        if ($synced -and $script:syncReal) { Save-EnvironmentReady }
         # `syncedVersion` (UV_NO_SYNC do update) so com sync real desta versao: falha ou ambiente apenas mantido o limpam.
         # `noSyncLaunch` (agente e icone) vale tambem com o ambiente mantido: o sync acabou de rodar, com prazo.
         $script:syncedVersion = $null
@@ -2113,7 +2230,7 @@ while ($true) {
     # (sem o sync bom, sem UV_NO_SYNC: o `uv run` sincroniza sozinho, com prazo).
     $updated = $false
     $forceUpdate = Test-Path (Join-Path $runtime 'update-now')
-    $updateDue = ((Get-Date) -ge $nextUpdate -or $forceUpdate)
+    $updateDue = (-not $fastPass -and ((Get-Date) -ge $nextUpdate -or $forceUpdate))
     if ($synced -and -not (Test-EnvironmentSynced) -and $updateDue) {
         # Ambiente apenas MANTIDO (o sync estourou o prazo ou faltou espaco): o `self-update` rodaria um sync implicito, sem
         # --frozen e sem prazo proprio alem dos 40 min, com o agente fora do ar por tras. Nesta volta o agente sobe primeiro e
@@ -2167,7 +2284,7 @@ while ($true) {
     # O icone sobe depois do sync: antes, ele prenderia o executavel que o sync troca. Daqui em diante as esperas tambem o
     # vigiam.
     $script:trayWatch = $uv
-    Update-Tray $uv
+    if (-not $fastPass) { Update-Tray $uv }
     Ensure-AgentPulse
     $arguments = 'run --project "' + $source + '" --no-dev uniover-agent run'
     # Os caminhos desta partida; a conferencia dos sobreviventes junta a eles os de cada versao valida do ponteiro, porque uma
@@ -2176,6 +2293,8 @@ while ($true) {
     $process = Start-Hidden $uv $arguments ([bool]$script:noSyncLaunch)
     $started = Get-Date
     Write-SupLog 'INFO' ('agente iniciado (pid ' + $process.Id + ')')
+    if ($fastPass) { Initialize-Session; Update-Tray $uv }
+    $fastPass = $false
     # Num laco de quedas rapidas o "abriu" de cada volta apagaria no servidor a falha da volta anterior: so o primeiro conta.
     # Uma partida normal respeita a janela de 10 minutos; so a que vem depois de uma falha avisada fura a janela, para apagar a falha.
     if ($script:fastExits -lt 1) {
@@ -2198,6 +2317,18 @@ while ($true) {
         Touch-Alive
         Complete-UpdateWindow
         $lap = Get-Date
+        if ($afterConnect -and ($null -ne (Get-ConnectedTime) -or ($lap - $started).TotalSeconds -ge $lateUpdateSeconds)) {
+            $afterConnect = $false
+            if (Test-EnvironmentDrift $uv) {
+                Write-SupLog 'WARNING' 'o ambiente Python nao confere com o uv.lock; reinicio o agente com o sync completo'
+                Set-StopReason 'restart'
+                $pendingRoots = @{}
+                Stop-TrackedAgent $process $pendingRoots
+                $restartForUpdate = $true
+                break
+            }
+            if (-not $timedOutRecently) { $nextUpdate = Get-Date }
+        }
         # Com o agente de pe ha um minuto: confere a versao do uv (uma vez), sem atrasar nada.
         if (-not $script:uvChecked -and (($lap - $started).TotalSeconds -ge $uvCheckAfterSeconds)) { Test-UvVersion $uv }
         # Depois de quedas rapidas, o agente que se firmou conta como recuperado: o "abriu" apaga no servidor a falha antiga.
@@ -2279,6 +2410,10 @@ while ($true) {
     $seconds = ((Get-Date) - $started).TotalSeconds
     $code = $null
     try { $code = $process.ExitCode } catch { }
+    # Uma partida sem sync que nao se firmou: a proxima volta prepara o ambiente primeiro, como sempre.
+    if ($afterConnect -or $hung -or (-not $restartForUpdate -and $seconds -lt $stableSeconds)) { Clear-EnvironmentReady }
+    if ($afterConnect -and $code -eq $ownedElsewhereCode) { $afterConnect = $false; continue }
+    $afterConnect = $false
     # Codigo 5: outro agente ja e dono desta instalacao (uma execucao manual aberta, um processo antigo que sobreviveu).
     # Nao e queda: nao conta contra a versao em prova, nao entra na fila de diagnostico e a espera e fixa e calma.
     if (-not $restartForUpdate -and -not $hung -and $code -eq $ownedElsewhereCode) {

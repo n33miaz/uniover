@@ -26,6 +26,7 @@ from uniover_agent.core.connection import (
     NETWORK_WAKE_MIN_SECONDS,
     OUTAGE_SUMMARY_SECONDS,
     RECANDIDACY_LIMIT,
+    RECENT_CONNECTION_SECONDS,
     STOP_CREDENTIAL_REJECTED,
     STOP_DUPLICATE,
     STOP_HANDOVER,
@@ -247,8 +248,10 @@ async def test_reconnects_with_growing_backoff_without_attempt_limit() -> None:
     transport = FakeTransport()
     transport.connect_error = TransportError("sem rede")
     harness = Harness(transport)
-    await harness.run_until(lambda: len(harness.clock.sleeps) >= 8)
-    assert harness.clock.sleeps[:8] == [1, 2, 4, 8, 16, 30, 30, 30]
+    # Nunca conectou: espera curta nos primeiros 10 min (a rede pode estar subindo), depois cresce.
+    await harness.run_until(lambda: sum(harness.clock.sleeps) >= RECENT_CONNECTION_SECONDS + 90)
+    assert harness.clock.sleeps[:8] == [1, 2, 4, 5, 5, 5, 5, 5]
+    assert harness.clock.sleeps[-3:] == [30, 30, 30]
 
 
 async def test_recent_connection_caps_reconnect_backoff_at_five_seconds() -> None:
@@ -1041,21 +1044,21 @@ async def test_a_hundred_failures_in_a_row_write_only_a_few_lines(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     clock = FakeClock()
-    lines, _ = await _recover(Outage(100), clock, caplog)
+    lines, _ = await _recover(Outage(140), clock, caplog)
 
-    # O recuo segue o de sempre, uma espera por falha.
-    assert clock.sleeps == [1, 2, 4, 8, 16] + [30] * 95
+    # Uma espera por falha: curta nos primeiros 10 min sem conexão, depois o recuo de sempre.
+    assert clock.sleeps == [1, 2, 4] + [5] * 119 + [30] * 18
     assert lines[:2] == ["conexão perdida após 0.0 s: sem rede", "reconectando em 1.0 s"]
-    # Cerca de 48 minutos de queda, com um resumo a cada 5 minutos ou pouco mais.
+    # Cerca de 19 minutos de queda, com um resumo a cada 5 minutos ou pouco mais.
     summaries = lines[2:-1]
-    assert 8 <= len(summaries) <= sum(clock.sleeps) // OUTAGE_SUMMARY_SECONDS
+    assert 3 <= len(summaries) <= sum(clock.sleeps) // OUTAGE_SUMMARY_SECONDS
     assert all(line.startswith("ainda sem conexão há ") for line in summaries)
     assert summaries[0] == (
-        "ainda sem conexão há 301 s (tentativas sem sucesso: 15; último status: sem rede)"
+        "ainda sem conexão há 302 s (tentativas sem sucesso: 63; último status: sem rede)"
     )
     assert lines[-1] == (
         f"conexão restabelecida após {sum(clock.sleeps):.0f} s de queda "
-        "(tentativas sem sucesso: 100; último status: sem rede)"
+        "(tentativas sem sucesso: 140; último status: sem rede)"
     )
 
 
@@ -1063,7 +1066,7 @@ async def test_the_return_from_a_long_outage_records_one_diagnostic(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     clock = FakeClock()
-    _, events = await _recover(Outage(20), clock, caplog)
+    _, events = await _recover(Outage(70), clock, caplog)
 
     assert sum(clock.sleeps) >= LONG_OUTAGE_SECONDS
     (event,) = events
@@ -1074,7 +1077,7 @@ async def test_the_return_from_a_long_outage_records_one_diagnostic(
     )
     assert event.detail == (
         f"conexão restabelecida após {sum(clock.sleeps):.0f} s de queda "
-        "(tentativas sem sucesso: 20; último status: sem rede)"
+        "(tentativas sem sucesso: 70; último status: sem rede)"
     )
 
 
@@ -1095,7 +1098,7 @@ async def test_the_return_from_a_short_outage_logs_the_duration_without_a_diagno
 async def test_a_repeated_unexpected_failure_writes_its_traceback_once_per_outage(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    _, events = await _recover(Outage(20, RuntimeError("detalhe interno")), FakeClock(), caplog)
+    _, events = await _recover(Outage(70, RuntimeError("detalhe interno")), FakeClock(), caplog)
 
     traced = [record for record in caplog.records if record.exc_info]
     assert [record.message for record in traced] == ["falha inesperada na conexão; reconectando"]
