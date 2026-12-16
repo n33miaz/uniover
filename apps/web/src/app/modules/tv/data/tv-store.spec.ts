@@ -2158,7 +2158,7 @@ describe('TvStore', () => {
       expect(help()).toBeNull(); // nem a folha de ajuda
     });
 
-    it('opens it for the other ADB actions too (cleanup), and after "Agora não" shows only the short error', async () => {
+    it('opens it for the other ADB actions too (cleanup), and after "Agora não" a refused launch offers the retry', async () => {
       await started();
       api.cleanup.mockRejectedValueOnce(unauthorized());
       await store.cleanup();
@@ -2166,9 +2166,21 @@ describe('TvStore', () => {
       permission.dismiss();
       api.launch.mockRejectedValueOnce(unauthorized());
       await store.launch(shortcut(1));
-      // Depois de "Agora não": só o aviso curto, e a folha não volta.
+      // Depois de "Agora não": a folha de ajuda abre com o botão "Tentar de Novo"
       expect(permission.sheetOpen()).toBe(false);
-      expect(help()?.help.message).toBe('A TV ainda não liberou o app. Toque em Atualizar lista.');
+      expect(help()).not.toBeNull();
+      expect(help()?.help.message).toBe(
+        'A TV ainda não liberou o app. Toque em Tentar de Novo e aceite na TV.',
+      );
+      expect(help()?.canRetry).toBe(true);
+
+      // Usar o retry chama refreshShortcuts (barulhento), não launch de novo
+      api.refreshShortcuts.mockResolvedValueOnce(undefined);
+      api.shortcuts.mockResolvedValueOnce([shortcut(1)]);
+      TestBed.inject(FailureHelpService).retry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(1);
+      expect(api.launch).toHaveBeenCalledTimes(1); // só o launch original
     });
 
     it('keeps the plain error for failures that are not about the permission', async () => {
@@ -2242,16 +2254,64 @@ describe('TvStore', () => {
       expect(store.notice()).toBeNull();
     });
 
-    it('with no screen to host the sheet, the short error shows instead of nothing', async () => {
+    it('with no screen to host the sheet, the help sheet shows with the retry button', async () => {
       permission.detach();
       await started();
       api.launch.mockRejectedValueOnce(unauthorized());
       await store.launch(shortcut(1));
-      expect(help()?.help.message).toBe('A TV ainda não liberou o app. Toque em Atualizar lista.');
+      // Sem tela para hospedar a folha de permissão: a folha de ajuda abre com "Tentar de Novo"
+      expect(help()).not.toBeNull();
+      expect(help()?.help.message).toBe(
+        'A TV ainda não liberou o app. Toque em Tentar de Novo e aceite na TV.',
+      );
+      expect(help()?.canRetry).toBe(true);
+      // Limpa a folha para provar que a segunda falha a abre de novo
+      TestBed.inject(FailureHelpService).close();
       api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
       await store.refreshShortcuts();
       expect(help()).not.toBeNull();
+      expect(help()?.help.message).toBe(
+        'A TV ainda não liberou o app. Toque em Tentar de Novo e aceite na TV.',
+      );
+      expect(help()?.canRetry).toBe(true);
       permission.attach();
+    });
+
+    it('an account with control but without tv:launch, refused with adb_unauthorized, gets the help sheet with canRetry false', async () => {
+      const permService = TestBed.inject(TvPermissionService);
+      const adbPermission = TestBed.inject(TvAdbPermission);
+      adbPermission.detach();
+      const waiting = [{ tvId: 'tv-a', name: 'Sala' }];
+      permService.pending.set(waiting);
+      permService.dismiss('tv-a');
+      TestBed.inject(SessionState).setUser({
+        id: ACCOUNT,
+        email: 'guest@example.com',
+        displayName: 'guest',
+        role: 'guest',
+        permissions: ['module:tv', 'tv:control'],
+      });
+      TestBed.tick();
+      const down = { ...hot, connection: 'disconnected', power: 'unknown' };
+      api.tvs.mockResolvedValue([
+        {
+          id: 'tv-a',
+          name: 'Sala',
+          isDefault: true,
+          agentSlug: 'sala',
+          kind: 'samsung',
+          online: true,
+          capabilities: [],
+        },
+      ]);
+      await started();
+      emit('tv.state', down);
+      api.sendKey.mockRejectedValueOnce(unauthorized());
+      await store.sendKey('OK');
+      expect(permService.current()).toBeNull();
+      expect(help()?.help.message).toBe('A TV ainda não liberou o app.');
+      expect(help()?.canRetry).toBe(false);
+      adbPermission.attach();
     });
 
     it('a refresh that works clears the need', async () => {

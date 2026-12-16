@@ -661,7 +661,8 @@ test.describe('capacidades da TV', () => {
     await menuDialog(page).getByRole('button', { name: 'Apps da TV', exact: true }).click();
     await expect(apps).toBeVisible();
     await expect(apps.getByRole('button', { name: 'Limpar a TV' })).toHaveCount(0);
-    await expect(apps.getByRole('button', { name: 'Atualizar lista' })).toBeVisible();
+    // O modal Apps atualiza a lista automaticamente ao abrir; não há botão "Atualizar lista".
+    await expect(apps.getByRole('button', { name: 'Atualizar lista' })).toHaveCount(0);
   });
 
   test('os botões extras: Personalizar escolhe, a grade se completa e o resto fica em Mais botões', async ({
