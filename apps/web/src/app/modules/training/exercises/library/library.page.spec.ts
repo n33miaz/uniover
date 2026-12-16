@@ -6,11 +6,42 @@ import { TrainingSync } from '../../data/sync/training-sync';
 import { localExercise } from '../../data/sync/training-test-kit';
 import type { LocalSession, LocalSet } from '../../data/sessions/session';
 import { catalog, eventually, setupScreen } from '../../shell/screen-test-kit';
-import { ExerciseLibraryPage, PAGE_SIZE } from './library.page';
+import { ExerciseLibraryPage, PAGE_SIZE, SEARCH_URL_DELAY_MS } from './library.page';
 
 const AT = 1_760_000_000_000;
 
 describe('ExerciseLibraryPage', () => {
+  // An address write that outlives the page fires after jsdom is gone and fails the whole run.
+  const addressWrites = new Set<unknown>();
+
+  beforeEach(() => {
+    addressWrites.clear();
+    const set = globalThis.setTimeout;
+    const clear = globalThis.clearTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+      if (ms !== SEARCH_URL_DELAY_MS) return set(handler, ms);
+      const id = set(() => {
+        addressWrites.delete(id);
+        handler();
+      }, ms);
+      addressWrites.add(id);
+      return id;
+    }) as typeof setTimeout);
+    vi.spyOn(globalThis, 'clearTimeout').mockImplementation((id) => {
+      addressWrites.delete(id);
+      clear(id);
+    });
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.mocked(globalThis.setTimeout).mockRestore();
+    vi.mocked(globalThis.clearTimeout).mockRestore();
+    const pending = [...addressWrites] as ReturnType<typeof setTimeout>[];
+    pending.forEach((id) => clearTimeout(id));
+    expect(pending, 'address writes left pending after the page was destroyed').toHaveLength(0);
+  });
+
   async function open(url = '/treino/exercicios', rows = catalog()) {
     const kit = await setupScreen([{ path: 'treino/exercicios', component: ExerciseLibraryPage }]);
     await kit.trainingDb.exercises.bulkPut(rows);

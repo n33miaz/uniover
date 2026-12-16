@@ -39,7 +39,7 @@ import { TrainingRowsSkeleton } from '../../shell/training-rows-skeleton';
 /** Quantas linhas a lista mostra de cada vez; o resto vem em "Mostrar mais". */
 export const PAGE_SIZE = 50;
 /** Espera depois da última tecla antes de gravar a busca no endereço. */
-const SEARCH_URL_DELAY_MS = 300;
+export const SEARCH_URL_DELAY_MS = 300;
 /** Espera depois da última tecla antes de reler o catálogo: digitar não refaz a leitura do banco a cada letra. */
 export const SEARCH_QUERY_DELAY_MS = 150;
 
