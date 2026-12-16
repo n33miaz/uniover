@@ -326,3 +326,39 @@ def test_no_program_is_captured_outside_the_protected_functions(tmp_path: Path) 
         "protegida Invoke-Checked",
         "protegida Invoke-Native",
     ], done.stdout + done.stderr
+
+
+# --- O que a página final diz da TV --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("outcome", "title", "action"),
+    [
+        ("$true 1 'samsung'", "Falta a permiss&atilde;o na TV", "Pedir Agora"),
+        ("$true 1 'roku'", "A TV ainda n&atilde;o respondeu", "abra o conector de novo"),
+        ("$true 0 'samsung'", "Tudo pronto", "Use o controle pelo celular"),
+        ("$true 8 'android'", "Falta s&oacute; a TV", "digit&aacute;-lo"),
+        ("$false 0 ''", "PC pronto, TV n&atilde;o encontrada", "Ligue a TV na mesma rede"),
+    ],
+)
+def test_the_last_page_says_which_part_of_the_tv_is_missing(
+    tmp_path: Path, outcome: str, title: str, action: str
+) -> None:
+    body = (
+        "function Write-Page([string]$Title, [string]$Message) { "
+        "[Console]::WriteLine($Title + '|' + $Message) }\n"
+        f"Show-TvOutcome (Get-TvState {outcome})\n"
+    )
+    done = run(tmp_path, body)
+    assert done.returncode == 0, done.stderr
+    shown_title, _, message = done.stdout.strip().partition("|")
+    assert shown_title == title
+    assert action in message
+
+
+def test_the_install_takes_the_tv_outcome_from_the_pairing_result() -> None:
+    text = INSTALLER.read_text(encoding="utf-8")
+    automatic = text[text.index("function Invoke-AutomaticInstall") :]
+    pairing = automatic.index("uniover-agent tv-pair --if-needed")
+    assert pairing < automatic.index("Get-TvState $true $LASTEXITCODE $kind")
+    assert "Show-TvOutcome $tvState" in automatic
