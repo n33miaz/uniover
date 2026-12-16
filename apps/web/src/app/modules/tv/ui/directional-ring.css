@@ -200,7 +200,7 @@
 }
 
 .seg:disabled {
-  opacity: 0.4;
+  opacity: var(--tv-key-off-dim, 0.4);
   cursor: default;
 }
 
@@ -232,8 +232,8 @@
 }
 
 .ok:disabled {
-  background: var(--a-elev);
-  color: var(--a-ink3);
+  background: var(--tv-ok-off-bg, var(--a-elev));
+  color: var(--tv-ok-off-ink, var(--a-ink3));
   cursor: default;
 }
 

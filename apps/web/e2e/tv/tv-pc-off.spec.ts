@@ -90,6 +90,9 @@ test('PC desligado: a faixa fica colada ao cabeçalho e ao controle, sem empurra
   await expect(key(page, 'Desligar a TV')).toBeDisabled();
   await expectNoHorizontalScroll(page);
   await expectNoSeriousViolations(page);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expectNoSeriousViolations(page);
+  await page.emulateMedia({ colorScheme: 'light' });
   await screenshot(page, `test-results/tv-pc-off-${info.project.name}.png`);
 });
 
@@ -140,4 +143,21 @@ test('TV ligando: a faixa avisa sem ação, e as teclas cinza seguem mandando', 
   await expect(key(page, 'Mudo')).toHaveCSS('outline-style', 'none');
   await expect(key(page, 'Mudo')).toBeEnabled();
   await expectNoSeriousViolations(page);
+});
+
+test('sem rede: as teclas desativadas não somam o próprio esmaecido ao do controle', async ({
+  page,
+  context,
+}) => {
+  await openTv(page, HOT_STATE);
+  await context.setOffline(true);
+  await expect(strip(page).getByText(/^Sem rede\. Visto às \d{2}:\d{2}$/)).toBeVisible();
+  await expect(control(page)).toHaveCSS('opacity', '0.55');
+  for (const name of ['Mudo', 'Para cima', 'Aumentar o volume']) {
+    await expect(key(page, name)).toBeDisabled();
+    await expect(key(page, name)).toHaveCSS('opacity', '1');
+  }
+  await expect(page.locator('.shortcuts .shortcut').first()).toHaveCSS('opacity', '1');
+  await context.setOffline(false);
+  await expect(key(page, 'Mudo')).toBeEnabled();
 });
