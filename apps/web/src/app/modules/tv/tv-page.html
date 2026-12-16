@@ -122,7 +122,8 @@
       (retry)="tries.press()"
     />
   } @else if (
-    access.view() &&
+    notices.tvReasonRow &&
+      access.view() &&
       !needsSetup &&
       !notPaired() &&
       (access.control() || access.power() || access.launch()) &&

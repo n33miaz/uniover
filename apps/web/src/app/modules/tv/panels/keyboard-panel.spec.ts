@@ -147,8 +147,9 @@ describe('KeyboardPanel', () => {
   it('keeps the text and shows a quiet error, then tries again on the next change', async () => {
     store.sendText.mockResolvedValueOnce({
       kind: 'timeout',
-      message: 'A TV não respondeu a tempo. Tente de novo.',
+      message: 'A TV não respondeu a tempo.',
       retryAfterSeconds: null,
+      help: 'timeout',
     });
     await type('bat');
     await pause();
@@ -297,7 +298,12 @@ describe('KeyboardPanel', () => {
 
   it('keeps holding when the text did not reach the TV', async () => {
     const unsaved = TestBed.inject(UnsavedWork);
-    store.sendText.mockResolvedValue({ kind: 'timeout', message: '', retryAfterSeconds: null });
+    store.sendText.mockResolvedValue({
+      kind: 'timeout',
+      message: '',
+      retryAfterSeconds: null,
+      help: 'timeout',
+    });
     await type('oi');
     await pause();
     expect(unsaved.reasons()).toContain('live');

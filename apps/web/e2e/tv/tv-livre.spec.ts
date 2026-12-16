@@ -191,7 +191,9 @@ test.describe('a entrada no menu da TV', () => {
     await sleepButton(sheet).click();
     await expect(sheet).toHaveCount(0);
     await expect.poll(() => livre.to('POST', '/sleep').length).toBe(1);
-    expect(livre.requests.filter((request) => request.method === 'GET' && request.path === '/sleep')).toEqual([]);
+    expect(
+      livre.requests.filter((request) => request.method === 'GET' && request.path === '/sleep'),
+    ).toEqual([]);
   });
 
   test('a Samsung, que não roda o TV Livre, não mostra o Modo Dormir', async ({ page }) => {
@@ -749,7 +751,7 @@ test.describe('erros', () => {
   test('a primeira leitura que falha mostra uma frase e "Tentar de Novo"', async ({ page }) => {
     livre.failures['/'] = { status: 503, kind: 'agent-offline' };
     await page.goto('/tv/livre');
-    await expect(page.getByRole('alert')).toContainText('computador que controla a TV');
+    await expect(page.getByRole('alert')).toContainText('O PC está desligado ou sem internet');
     delete livre.failures['/'];
     await button(page, 'Tentar de Novo').click();
     await expect(tabs(page)).toBeVisible();

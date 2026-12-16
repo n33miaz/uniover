@@ -14,6 +14,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ControlPage } from './pages/control.page';
 import { ViewOnlyPage } from './pages/view-only.page';
 import { TV_PANEL_PARAM, TvPanelName, panelFromParam } from './data/tv-panels';
+import { FULL_WIDTH_NOTICES } from '../../core/connectivity/full-width-notices';
 import { SlowCommandNotice } from '../../core/connectivity/slow-command-notice';
 import { SessionState } from '../../core/session/session-state';
 import { TvApi } from './data/tv-api';
@@ -112,6 +113,8 @@ export class TvPage {
   /** O que a conta pode fazer na TV: o que ela não pode, a tela não mostra. */
   protected readonly access = inject(TvAccess);
   protected readonly roundKeys = inject(TvRoundKeys);
+  /** A linha do motivo abaixo do título é um aviso de largura total: a chave dela decide se aparece. */
+  protected readonly notices = inject(FULL_WIDTH_NOTICES);
   private readonly helpGuides = inject(TvHelpGuides);
   /** Quem administra pode escolher o computador da TV; o convidado só sabe que falta configurar. */
   private readonly session = inject(SessionState);

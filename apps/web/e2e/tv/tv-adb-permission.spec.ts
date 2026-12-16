@@ -97,10 +97,13 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await expect(shortcut(page, 'Atalho 1, precisa de permissão')).toBeVisible();
     tv.commandFailure = UNAUTHORIZED;
     await shortcut(page, 'Atalho 2, precisa de permissão').click();
-    await expect(page.getByRole('alert')).toHaveText(
-      'A TV ainda não liberou o UniOver. Toque em Atualizar lista.',
+    // Sem a folha da permissão, a folha de ajuda explica o que fazer.
+    const help = page.getByRole('dialog', { name: 'Não Deu Certo' });
+    await expect(help.getByRole('alert')).toHaveText(
+      'A TV ainda não liberou o app. Toque em Atualizar lista.',
     );
     await expect(sheet(page)).toBeHidden();
+    await help.getByRole('button', { name: 'Fechar' }).click();
   });
 
   test('Pedir na TV deixa o recado fixo até o aceite, e depois prova a permissão uma vez', async ({

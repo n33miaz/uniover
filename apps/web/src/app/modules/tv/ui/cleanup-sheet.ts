@@ -8,6 +8,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { cleanupReasonText } from '../../../shared/tv-cleanup-text';
+import { freedMegabytes } from '../data/tv-cleanup';
 import { TvStore } from '../data/tv-store';
 import { clockText } from '../data/tv-types';
 import {
@@ -49,10 +50,11 @@ export class CleanupSheet {
       const reason = cleanupReasonText(result.reason);
       return $localize`:@@tv.cleanup.last-skipped:Limpeza pulada: ${reason}:reason:.`;
     }
-    const freed = result.freedMb ?? 0;
-    return freed >= 1
-      ? $localize`:@@tv.cleanup.last-result:Limpeza feita às ${clockText(result.at)}:time:, liberou ${freed}:mb: MB.`
-      : $localize`:@@tv.cleanup.last-done:Limpeza feita às ${clockText(result.at)}:time:.`;
+    // Os números moram aqui, não no aviso passageiro: aqui eles são lidos com calma.
+    const freed = freedMegabytes(result);
+    return freed === null
+      ? $localize`:@@tv.cleanup.last-done:Limpeza feita às ${clockText(result.at)}:time:.`
+      : $localize`:@@tv.cleanup.last-result:Limpeza feita às ${clockText(result.at)}:time:, liberou ${freed}:mb: MB.`;
   });
 
   readonly closed = output<void>();

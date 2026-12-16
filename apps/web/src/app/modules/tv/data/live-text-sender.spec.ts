@@ -3,7 +3,12 @@ import { TvFailure } from './tv-errors';
 
 describe('FullTextSender', () => {
   it('sends the whole text through the store and returns what the store says', async () => {
-    const failure: TvFailure = { kind: 'timeout', message: 'x', retryAfterSeconds: null };
+    const failure: TvFailure = {
+      kind: 'timeout',
+      message: 'x',
+      retryAfterSeconds: null,
+      help: 'timeout',
+    };
     const sendText = vi.fn<(text: string) => Promise<TvFailure | null>>();
     sendText.mockResolvedValueOnce(null).mockResolvedValueOnce(failure);
     const sender = new FullTextSender({ sendText });

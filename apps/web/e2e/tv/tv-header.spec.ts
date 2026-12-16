@@ -1443,13 +1443,20 @@ test.describe('folha de desligar', () => {
     await powerDialog(page).getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(powerDialog(page)).toHaveCount(0);
     await expect(
-      page.getByText('Pedido de desligar enviado. A TV só volta com o controle original.'),
+      page.getByText('A TV deve desligar. Só o controle original a liga.'),
     ).toBeVisible();
     expect(tv.count('/power/off')).toBe(1);
   });
 });
 
 test.describe('aviso passageiro', () => {
+  /**
+   * O aviso de sucesso: abrir um app deixa "App aberto na TV." na tela. (O erro de um comando abre a folha de ajuda, não
+   * o aviso passageiro.)
+   */
+  const launchApp = (page: Page, n = 1) =>
+    page.getByRole('button', { name: `Atalho ${n}`, exact: true }).click();
+
   /** Observa a saída do aviso sem depender do quadro em que o executor olha: se recebeu a classe, se animou e se saiu. */
   async function watchToastLeave(page: Page) {
     return page.evaluate(async () => {
@@ -1502,7 +1509,7 @@ test.describe('aviso passageiro', () => {
     );
     test.skip(!startingStyle, 'este navegador não tem @starting-style: o aviso só aparece');
 
-    // Observador armado antes de a tecla falhar (ver a folha de desligar): não depende do quadro em que o teste olha.
+    // Observador armado antes de o app abrir (ver a folha de desligar): não depende do quadro em que o teste olha.
     await page.evaluate(() => {
       const w = window as unknown as { __runs: string[] };
       w.__runs = [];
@@ -1515,8 +1522,7 @@ test.describe('aviso passageiro', () => {
         true,
       );
     });
-    tv.commandFailure = { status: 504, kind: 'agent-timeout' };
-    await keyButton(page, 'Mudo').click();
+    await launchApp(page);
     await expect(page.locator('.toast')).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => (window as unknown as { __runs: string[] }).__runs))
@@ -1536,8 +1542,7 @@ test.describe('aviso passageiro', () => {
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openTv(page);
-    tv.commandFailure = { status: 504, kind: 'agent-timeout' };
-    await keyButton(page, 'Mudo').click();
+    await launchApp(page);
     const toast = page.locator('.toast');
     await expect(toast).toBeVisible();
     const state = (await page.locator('.head').boundingBox())!;
@@ -1564,23 +1569,30 @@ test.describe('aviso passageiro', () => {
     page,
   }) => {
     await openTv(page);
-    tv.commandFailure = { status: 504, kind: 'agent-timeout' };
-    await keyButton(page, 'Mudo').click();
+    await launchApp(page);
     const toast = page.locator('.toast');
     await expect(toast).toHaveCount(1);
     const first = (await toast.textContent())!.trim();
+    expect(first).toBe('App aberto na TV.');
     // Marca o elemento: se o aviso seguinte criasse outro, a marca sumiria (e o anterior ficaria saindo por baixo).
     await toast.evaluate((el) => (el.dataset['mark'] = 'first'));
 
-    tv.commandFailure = { status: 500, kind: 'internal' };
-    await keyButton(page, 'Mudo').click();
+    // Três teclas que o PC descartou por atraso viram outro aviso (o único de erro que sobrou no aviso passageiro).
+    tv.commandFailure = {
+      status: 502,
+      kind: 'command-failed',
+      extra: { agentError: 'expired' },
+    };
+    for (let i = 0; i < 3; i++) await keyButton(page, 'Mudo').click();
     await expect(toast).not.toHaveText(first);
     await expect(toast).toHaveCount(1);
     await expect(toast).toHaveAttribute('data-mark', 'first');
 
     const second = (await toast.textContent())!.trim();
+    expect(second).toBe('Algumas teclas foram ignoradas.');
+    // O mesmo aviso repetido não recomeça nem empilha: o texto e o elemento continuam.
     await keyButton(page, 'Mudo').click();
-    await expect.poll(() => tv.count('/keys')).toBe(3);
+    await expect.poll(() => tv.count('/keys')).toBe(4);
     await expect(toast).toHaveText(second);
     await expect(toast).toHaveCount(1);
     await expect(toast).toHaveAttribute('data-mark', 'first');
@@ -1591,8 +1603,7 @@ test.describe('aviso passageiro', () => {
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openTv(page);
-    tv.commandFailure = { status: 504, kind: 'agent-timeout' };
-    await keyButton(page, 'Mudo').click();
+    await launchApp(page);
     const toast = page.locator('.toast');
     await expect(toast).toBeVisible();
     expect(
