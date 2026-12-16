@@ -713,7 +713,8 @@ Windows (UAC), uma vez, logo no começo. O modo automático:
    `tools\platform-tools`, aceito só com a assinatura digital válida da Google). Sem `adb` a instalação segue: o
    controle funciona e a lista de apps fica para depois;
 5. **liga o PC ao celular**: a página mostra o QR e o código; o celular aprova (já pareado, não repete);
-6. **acha a TV** na rede (`tv-find`) e, na Samsung, pede o "Permitir" na tela da TV. Na Android TV o código de 6
+6. **acha a TV** na rede (`tv-find`). Nada aparece na TV nesta hora: na Samsung o celular abre a tela que avisa do
+   "Permitir" e só então a TV pergunta (`tv-pair` devolve o código 9). Na Android TV o código de 6
    caracteres que a TV mostra é digitado **no app do celular** (aviso "TV não pareada" na tela da TV), nunca numa janela
    no PC (`tv-pair --code-on-phone` devolve o código 8 e o instalador mostra o que falta);
 7. cria a tarefa **UniOver** (ao entrar no Windows, sem janela, sem perguntar) que roda o
