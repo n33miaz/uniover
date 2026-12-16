@@ -15,6 +15,8 @@ export interface TvConfig {
   readonly hibernateMinutes: number;
   /** Intervalo do pedido de "aquecer" enquanto a tela está visível. */
   readonly wakeIntervalMs: number;
+  /** Com o PC no ar e a TV sem conexão: intervalo da conferência de "falta a permissão na TV?", com a tela visível. */
+  readonly permissionCheckMs: number;
   /** Espaço mínimo entre dois sinais de presença ("alguém acabou de tocar na tela"): o agente só abre ADB sozinho logo depois de um. */
   readonly presenceMinIntervalMs: number;
   /**
@@ -57,6 +59,7 @@ export const TV_CONFIG = new InjectionToken<TvConfig>('TV_CONFIG', {
     readTimeoutMs: 8_000,
     hibernateMinutes: 5,
     wakeIntervalMs: 120_000,
+    permissionCheckMs: 15_000,
     presenceMinIntervalMs: 5_000,
     presenceMaxWaitMs: 1_500,
     repeatDelayMs: 400,

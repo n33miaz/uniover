@@ -8,6 +8,7 @@ import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
 import { SessionState } from '../../../core/session/session-state';
 import { StreamEvent, StreamService } from '../../../core/sse/stream.service';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
+import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { TvAccess } from './tv-access';
 import { TvApi, tvEventsPath } from './tv-api';
 import { TvDirect } from './tv-direct';
@@ -51,6 +52,7 @@ import {
  * é "ainda não sei" (sem leitura, reconectando, servidor acordando): a tela o mostra verde, como o controle pronto.
  * `unresponsive` é a leitura que passou do prazo sem resposta; `pc-off` é o computador do agente CONFIRMADO desligado
  * (fora da graça de presença da API, com o "desde quando" conhecido); `agent-off`, o agente fora sem esse detalhe.
+ * `permission-needed` é o PC no ar e a TV achada, sem o "Permitir" de ninguém na tela dela.
  * `tv-waking` é a TV ligando: o agente abre a sessão e ela ainda não respondeu (não é erro: o comando espera).
  */
 export type TvStatus =
@@ -62,6 +64,7 @@ export type TvStatus =
   | 'pc-off'
   | 'agent-off'
   | 'tv-unreachable'
+  | 'permission-needed'
   | 'hot'
   | 'hibernating'
   | 'tv-waking';
@@ -214,6 +217,8 @@ export class TvStore {
   private readonly session = inject(SessionState);
   /** A falta de permissão do ADB abre a folha que a pede, em vez de só mostrar o erro. */
   private readonly adbPermission = inject(TvAdbPermission);
+  /** As TVs da conta que ainda esperam o "Permitir" na tela delas. */
+  private readonly permission = inject(TvPermissionService);
 
   private readonly _state = signal<TvState | null>(null);
   private readonly _seenAt = signal<number | null>(null);
@@ -339,6 +344,12 @@ export class TvStore {
     return this.connectivity.serverState() === 'waking' ? 'waking' : 'ok';
   });
 
+  /** A TV em uso está entre as que a API diz que ainda precisam do "Permitir". */
+  private readonly permissionMissing = computed(() => {
+    const id = this.selection.selected()?.id;
+    return id !== undefined && this.permission.pending().some((tv) => tv.tvId === id);
+  });
+
   /** O que o último estado recebido diz (`null` se nunca chegou um); vale também sem rede, como "visto às". */
   readonly lastKnownStatus = computed<TvStatus | null>(() => {
     if (!this.currentAccount()) return null;
@@ -347,7 +358,10 @@ export class TvStore {
     if (!state.agentOnline) return 'agent-off';
     // O agente está no ar e disse que não tem sessão com a TV: quem não alcança a TV é o PC (TV desligada, fora da rede
     // dele ou em outra rede). Não é "computador desligado".
-    if (state.connection === 'disconnected') return 'tv-unreachable';
+    // Se a TV só espera o "Permitir" na tela dela, o que falta é isso, e não a rede.
+    if (state.connection === 'disconnected') {
+      return this.permissionMissing() ? 'permission-needed' : 'tv-unreachable';
+    }
     if (state.connection === 'not_paired') return 'not-paired';
     if (state.connection === 'waking') return 'tv-waking';
     if (state.connection === 'unknown') return 'loading';
@@ -414,6 +428,8 @@ export class TvStore {
           return $localize`:@@tv.reason.waking:TV ligando… Os botões já funcionam e esperam a TV responder.`;
         case 'tv-unreachable':
           return $localize`:@@tv.reason.tv-unreachable:Não alcançamos a TV`;
+        case 'permission-needed':
+          return $localize`:@@tv.reason.permission-needed:Falta escolher Permitir na tela da TV.`;
         default:
           return null;
       }
@@ -486,6 +502,8 @@ export class TvStore {
   private expiredKeys: number[] = [];
   private expiredWarned = false;
   private watchdogTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Ligado só enquanto o PC está no ar e a TV não: confere se o que falta é a permissão. */
+  private permissionTimer: ReturnType<typeof setInterval> | undefined;
 
   /** Esconder a aba para o despertar; voltar é com a carência (abaixo), que junta os avisos da volta numa leitura só. */
   private readonly onVisibility = () => {
@@ -650,6 +668,39 @@ export class TvStore {
     this.streamSub?.unsubscribe();
     this.streamSub = null;
     this.disarmWake();
+    this.stopPermissionWatch();
+  }
+
+  /**
+   * O PC no ar e a TV sem conexão pode ser só a falta do "Permitir" na tela dela (o caso de logo depois de instalar). A
+   * lista é lida na hora e de tempos em tempos, porque o PC pode avisar disso depois de avisar que está sem a TV. Quando
+   * a TV conecta, uma última leitura tira a folha que ainda estiver aberta sem ninguém ter pedido nada.
+   */
+  private watchPermission(): void {
+    const state = this._state();
+    const missing = this.connected && !!state?.agentOnline && state.connection === 'disconnected';
+    if (!missing) {
+      const wasMissing = this.permissionTimer !== undefined;
+      this.stopPermissionWatch();
+      if (wasMissing && this.permission.pending().length > 0) void this.permission.refresh();
+      return;
+    }
+    if (this.permissionTimer !== undefined) return;
+    void this.permission.refresh();
+    this.permissionTimer = setInterval(() => {
+      if (this.visible() && this.link() === 'ok') void this.permission.refresh();
+    }, this.config.permissionCheckMs);
+  }
+
+  private stopPermissionWatch(): void {
+    clearInterval(this.permissionTimer);
+    this.permissionTimer = undefined;
+  }
+
+  /** Abre a folha que faz a TV mostrar o pedido, também para quem a tinha adiado. */
+  askPermission(): void {
+    const tv = this.selection.selected();
+    if (tv && this.access.control()) this.permission.reopen(tv.id);
   }
 
   /** Busca de novo o estado e os atalhos (abertura da tela, volta da rede, volta de aba oculta). */
@@ -1303,6 +1354,7 @@ export class TvStore {
     this._state.set(stamp < this.linkVoidedAt && state.link ? { ...state, link: null } : state);
     this._seenAt.set(Date.now());
     if (state.agentOnline) this._notConfigured.set(false);
+    this.watchPermission();
     this.persist();
   }
 

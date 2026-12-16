@@ -505,6 +505,21 @@ describe('TvPage', () => {
       expect(store.wake).toHaveBeenCalled();
     });
 
+    it('when only the accept on the TV is missing the action asks the TV, not a new search', async () => {
+      store.status.set('permission-needed');
+      store.canSend.set(true);
+      store.disabledReason.set('Falta escolher Permitir na tela da TV.');
+      await render();
+      const row = root.querySelector('.reason-row')!;
+      expect(row.querySelector('.reason')?.textContent).toContain('Permitir');
+      const buttons = row.querySelectorAll<HTMLButtonElement>('button');
+      expect(Array.from(buttons, (button) => button.textContent?.trim())).toEqual(['Pedir Agora']);
+      buttons[0].click();
+      await render();
+      expect(store.askPermission).toHaveBeenCalledTimes(1);
+      expect(store.refresh).not.toHaveBeenCalled();
+    });
+
     it('offers no retry when the network is the problem or the TV is starting, which fix themselves', async () => {
       for (const [status, text] of [
         ['offline', 'Sem rede. Visto às 14:02'],

@@ -21,6 +21,7 @@ const ALL: TvStatus[] = [
   'unresponsive',
   'pc-off',
   'tv-unreachable',
+  'permission-needed',
 ];
 
 const INDICATORS: TvIndicator[] = [
@@ -30,6 +31,7 @@ const INDICATORS: TvIndicator[] = [
   'waking',
   'unresponsive',
   'tv-unreachable',
+  'permission-needed',
   'agent-off',
   'pc-off',
   'not-configured',
@@ -80,6 +82,7 @@ describe('deriveIndicator', () => {
     ['not-paired', 'not-paired'],
     ['offline', 'offline'],
     ['tv-unreachable', 'tv-unreachable'],
+    ['permission-needed', 'permission-needed'],
   ])('%s becomes %s when the watchdog has nothing to say', (status, expected) => {
     expect(deriveIndicator(status, null)).toBe(expected);
   });
@@ -115,6 +118,7 @@ describe('indicatorPhase', () => {
       waking: 'connecting',
       unresponsive: 'no-reply',
       'tv-unreachable': 'no-reply',
+      'permission-needed': 'attention',
       'agent-off': 'agent-off',
       'pc-off': 'pc-off',
       'not-configured': 'attention',

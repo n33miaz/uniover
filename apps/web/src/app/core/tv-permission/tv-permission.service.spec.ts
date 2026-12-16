@@ -57,6 +57,39 @@ describe('TvPermissionService', () => {
     expect(service.pending()).toEqual([]);
   });
 
+  it('reopen brings back the sheet of that TV, ahead of the others, after Depois', async () => {
+    create();
+    const read = service.refresh();
+    http.expectOne('/api/v1/tv/permission').flush({
+      items: [
+        { tvId: 'tv-1', name: 'Sala' },
+        { tvId: 'tv-2', name: 'Quarto' },
+      ],
+    });
+    await read;
+    service.dismiss('tv-2');
+    expect(service.current()?.tvId).toBe('tv-1');
+    service.reopen('tv-2');
+    expect(service.current()?.tvId).toBe('tv-2');
+    expect(sessionStorage.getItem(TV_PERMISSION_DISMISSED_KEY)).toBe('[]');
+  });
+
+  it('does not change the list under a sheet that is waiting for the accept', async () => {
+    vi.useFakeTimers();
+    create();
+    service.pending.set([{ tvId: 'tv-2', name: 'Quarto' }]);
+    const granted = service.waitForGrant(async () => false, { intervalMs: 10 });
+    await service.refresh();
+    http.expectNone('/api/v1/tv/permission');
+    expect(service.current()?.tvId).toBe('tv-2');
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(granted).resolves.toBe(true);
+    const read = service.refresh();
+    http.expectOne('/api/v1/tv/permission').flush({ items: [] });
+    await read;
+    expect(service.current()).toBeNull();
+  });
+
   it('Depois hides the TV for this visit only, and remembers it in the tab', async () => {
     create();
     const read = service.refresh();

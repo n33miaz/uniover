@@ -200,6 +200,11 @@ export class TvPage {
     );
   });
 
+  /** O que falta é o "Permitir" na TV: a ação é fazer a TV mostrar o pedido, de quem controla. */
+  protected readonly canAskPermission = computed(
+    () => this.store.status() === 'permission-needed' && this.access.control(),
+  );
+
   /** Há um desligamento agendado (esperando ou já disparando): o botão de energia ganha o relógio miúdo. */
   protected readonly scheduled = computed(() => {
     const active = this.store.powerSchedule();
