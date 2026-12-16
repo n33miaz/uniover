@@ -120,7 +120,7 @@ test.describe('CSP estrita: nenhuma violação de estilo nas telas lazy', () => 
     await shortcuts.getByRole('button', { name: 'Fechar', exact: true }).click();
     await expect(shortcuts).toHaveCount(0);
 
-    await page.getByRole('link', { name: 'Atalhos' }).click();
+    await page.goto('/pc/atalhos');
     await expect(page).toHaveURL(/\/pc\/atalhos$/);
     await expect(page.locator('[data-shortcut="copy"]').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
