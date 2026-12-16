@@ -30,6 +30,20 @@ public partial class DeployWorkflowTests
         return text[start..end];
     }
 
+    /// <summary>The text of the step with this <c>id</c>, up to the next step of the same job.</summary>
+    private static string Step(string job, string id)
+    {
+        var text = Job(job);
+        var marker = text.IndexOf($"\n        id: {id}\n", StringComparison.Ordinal);
+        marker.Should().BeGreaterThan(0, $"the {job} job needs the step {id}");
+        var start = text.LastIndexOf("\n      - ", marker, StringComparison.Ordinal);
+        var end = text.IndexOf("\n      - ", marker, StringComparison.Ordinal);
+        return text[start..(end < 0 ? text.Length : end)];
+    }
+
+    /// <summary>The version stage of gate runs only on the production branch and never in the alert drill.</summary>
+    private const string VersionStage = "\n        if: steps.ref.outputs.ref == github.ref_name && !inputs.alert_drill\n";
+
     [Fact]
     public void ThePrerequisites_AreCheckedFirstInTheMigrateJob_BeforeAnythingTouchesTheDatabase()
     {
@@ -68,13 +82,27 @@ public partial class DeployWorkflowTests
         notify.Should().NotContain("uses:", "só o gh que já vem no runner: nenhuma ação de terceiros no job que escreve em issues");
         notify.Should().NotContain("secrets.", "o token do próprio workflow basta");
         notify.Should().NotContain("persist-credentials").And.NotContain("checkout");
-        foreach (var job in new[] { "version", "migrate", "deploy", "dast", "release", "sign_agent_manifest", "publish", "launcher", "web-assets", "windows-installer" })
+        foreach (var job in new[] { "gate", "migrate", "deploy", "dast", "release", "sign_agent_manifest", "publish", "launcher", "web-assets", "windows-installer" })
         {
             Regex.IsMatch(notify, @"needs: \[[^\]]*\b" + job + @"\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().BeTrue($"o aviso precisa esperar o job {job}");
         }
 
-        notify.Should().Contain("always()", "roda também quando um job anterior falhou");
-        notify.Should().Contain("needs.channel.outputs.ref == github.ref_name", "só na branch de produção");
+        notify.Should().Contain(
+            "\n    if: ${{ always() && (needs.gate.result == 'failure' || inputs.alert_drill || needs.gate.outputs.ref == github.ref_name && (contains(needs.*.result, 'failure') || needs.deploy.outputs.alert_open != 'false' || github.run_attempt > 1)) }}\n",
+            "it runs after a failure of any stage or job, in the drill, and on the production branch unless a first attempt succeeded with no alert open");
+        Step("deploy", "alert").Should().Contain("if: needs.gate.outputs.kind == 'continuous' && steps.hook.outputs.deployed == 'true'",
+            "only a continuous deploy that went live may report that no alert is open");
+        Job("deploy").Should().Contain("alert_open: ${{ steps.alert.outputs.open }}");
+
+        // gate, channel and version are stages of one job: each result still reaches the notice, and a failure keeps its name.
+        Job("gate").Should().Contain("channel_result: ${{ steps.ref.outcome }}")
+            .And.Contain("version_result: ${{ steps.version.outcome }}")
+            .And.Contain("failed_stage: ${{ steps.gate.outcome != 'success' && 'gate' || steps.ref.outcome != 'success' && 'channel' || 'version' }}");
+        Step("gate", "version").Should().Contain(VersionStage);
+        notify.Should().Contain("VERSION_RESULT: ${{ needs.gate.outputs.version_result }}")
+            .And.Contain("CHANNEL_RESULT: ${{ needs.gate.outputs.channel_result }}")
+            .And.Contain("FAILED_STAGE: ${{ needs.gate.outputs.failed_stage }}")
+            .And.Contain("[ \"$GATE_RESULT\" = \"failure\" ] && failed=\"$failed ${FAILED_STAGE:-gate}\"");
         notify.Should().Contain("title=\"Deploy failed\"").And.Contain("gh issue close");
         notify.Should().Contain("body=\"@$MENTION ", "a menção é o que faz o GitHub notificar o dono, na abertura e em cada comentário");
         notify.Should().Contain("github.repository_owner");
@@ -83,7 +111,9 @@ public partial class DeployWorkflowTests
     [Fact]
     public void TheAlertDrill_NeverPublishes_NorTouchesTheRealIssue()
     {
-        Job("version").Should().Contain("&& !inputs.alert_drill", "o ensaio pula version e, com ele, tudo o que publica");
+        Step("gate", "new").Should().Contain(VersionStage, "o ensaio pula a etapa version e, com ela, tudo o que publica");
+        Job("gate").Should().Contain("\n      publish: ${{ steps.new.outputs.publish }}\n", "only the step the drill skips can allow a publication");
+        Job("migrate").Should().Contain("\n    needs: gate\n    if: needs.gate.outputs.publish == 'true'\n");
         Workflow().Should().Contain("inputs.alert_drill && 'deploy-alert-drill' || 'deploy-production'", "o ensaio não toma o lugar de uma publicação na fila");
         Job("alert-drill").Should().NotContain("secrets.").And.NotContain("environment:");
         Job("notify").Should().Contain("title=\"Deploy alert drill\"", "the drill uses another issue and never comments on or closes the real one");
@@ -145,21 +175,23 @@ public partial class DeployWorkflowTests
     [Fact]
     public void TheContinuousCiGuard_CoversEveryPublishingPath_BeforeMigrate()
     {
-        var version = Job("version");
+        var version = Job("gate");
 
         var verify = version.IndexOf("- name: Conferir a versão da publicação", StringComparison.Ordinal);
         var record = version.IndexOf("- name: Registrar que este push exige o ci-ok verde", StringComparison.Ordinal);
         record.Should().BeGreaterThan(verify, "o guarda vem depois de decidir se há publicação e de conferir a versão");
-        var step = version[record..];
+        var step = Step("gate", "ci");
         step.Should().Contain("id: ci", "ci_required vem da conclusão deste passo");
         step.Should().Contain("steps.new.outputs.publish == 'true'", "push comum, release e execução manual publicam por aqui");
         step.Should().Contain("(vars.DEPLOY_MODE || 'release') == 'continuous'", "no modo release o comportamento não muda");
         step.Should().NotContain("release_commit", "um assunto `chore: release` não dispensa o CI verde");
         version.Should().Contain("ci_required: ${{ steps.ci.conclusion == 'success' }}");
+        version.Should().Contain("\n      publish: ${{ steps.new.outputs.publish }}\n", "migrate is released by the version stage, not by the first stage");
+        Step("gate", "new").Should().Contain(VersionStage, "only the production branch decides a version to publish");
 
         // The wait itself runs in migrate, after the bundle build (which overlaps the CI run) and before applying.
         var migrate = Job("migrate");
-        migrate.Should().Contain("needs: version").And.Contain("needs.version.outputs.publish == 'true'");
+        migrate.Should().Contain("\n    needs: gate\n").And.Contain("\n    if: needs.gate.outputs.publish == 'true'\n");
         var build = migrate.IndexOf("bash scripts/build-bundles.sh", StringComparison.Ordinal);
         var wait = migrate.IndexOf("bash .github/scripts/wait-for-ci.sh", StringComparison.Ordinal);
         var apply = migrate.IndexOf("bash scripts/migrate-all.sh", StringComparison.Ordinal);
@@ -169,7 +201,7 @@ public partial class DeployWorkflowTests
     }
 
     /// <summary>
-    /// "Re-run failed jobs" reuses the outputs of the version job from the first attempt, so the CI approval it holds can be
+    /// "Re-run failed jobs" reuses the outputs of the gate job from the first attempt, so the CI approval it holds can be
     /// stale: a newer CI attempt on the same commit may have turned red. Each step that changes production asks again.
     /// </summary>
     [Theory]
@@ -200,7 +232,7 @@ public partial class DeployWorkflowTests
             job.Should().NotContain("checks: read", "o ci-ok é lido da execução do ci.yml, não da API de check-runs do commit");
         }
 
-        Job("version").Should().NotContain("wait-for-ci.sh", "version só registra a exigência; quem consulta o CI é migrate");
+        Job("gate").Should().NotContain("wait-for-ci.sh", "gate só registra a exigência; quem consulta o CI é migrate");
     }
 
     [Fact]
@@ -216,8 +248,9 @@ public partial class DeployWorkflowTests
     [Fact]
     public void EveryProductionRefTheWorkflowAccepts_HasAPushTriggeredCi()
     {
-        var channelRefs = Regex.Match(Job("channel"), @"case ""\$ref"" in (?<refs>[a-z|]+\))", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Groups["refs"].Value.TrimEnd(')').Split('|');
-        channelRefs.Should().NotBeEmpty();
+        var channelRefs = Regex.Match(Step("gate", "ref"), @"case ""\$ref"" in (?<refs>[a-z|]+\))", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Groups["refs"].Value.TrimEnd(')').Split('|');
+        channelRefs.Should().BeEquivalentTo(["main", "develop", "homolog"]);
+        Step("gate", "ref").Should().Contain("git show refs/remotes/origin/main:apps/agent/tools/update-channel.json", "the production branch is read from main, whatever branch was pushed");
         var ci = File.ReadAllText(Path.GetFullPath(Path.Combine(ModuleDiscovery.ApiRoot, "..", "..", ".github", "workflows", "ci.yml")));
         var push = ci[ci.IndexOf("\n  push:\n", StringComparison.Ordinal)..];
         var pushBranches = Regex.Match(push, @"branches: \[(?<b>[^\]]*)\]", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Groups["b"].Value
@@ -232,7 +265,7 @@ public partial class DeployWorkflowTests
         var text = Workflow();
 
         Regex.Matches(text, "issues: write", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().ContainSingle();
-        foreach (var job in new[] { "channel", "version", "migrate", "deploy", "dast", "launcher", "notify" })
+        foreach (var job in new[] { "gate", "migrate", "deploy", "dast", "launcher", "notify" })
         {
             Job(job).Should().NotContain("contents: write", $"o job {job} não escreve no repositório");
         }
@@ -250,12 +283,12 @@ public partial class DeployWorkflowTests
         var release = Job("release");
         var launcher = Job("launcher");
 
-        launcher.Should().Contain("needs: [deploy, version]").And.Contain("needs.deploy.outputs.deployed == 'true'")
-            .And.Contain("needs.version.outputs.kind == 'release'", "o launcher só existe em publicação de release");
+        launcher.Should().Contain("needs: [deploy, gate]").And.Contain("needs.deploy.outputs.deployed == 'true'")
+            .And.Contain("needs.gate.outputs.kind == 'release'", "o launcher só existe em publicação de release");
         launcher.Should().Contain("actions/upload-artifact@").And.Contain("name: launcher-assets");
-        release.Should().Contain("needs: [deploy, launcher, version]").And.Contain("actions/download-artifact@")
+        release.Should().Contain("needs: [deploy, launcher, gate]").And.Contain("actions/download-artifact@")
             .And.Contain("name: launcher-assets")
-            .And.Contain("needs.version.outputs.kind == 'release'", "o Release só existe em publicação de release");
+            .And.Contain("needs.gate.outputs.kind == 'release'", "o Release só existe em publicação de release");
         string[] commands =
         [
             "sha256sum --check --strict uniover-launcher.apk.sha256",
@@ -272,6 +305,7 @@ public partial class DeployWorkflowTests
             previous = position;
         }
 
+        Job("gate").Should().Contain("\n      kind: ${{ steps.new.outputs.kind }}\n", "the kind both jobs read comes from the version stage");
         release.Should().NotContain("--draft=false", "quem publica é o job publish, depois do manifesto");
     }
 
