@@ -119,6 +119,13 @@ describe('screenTips', () => {
     expect(tip?.icon).toBe('two-tap');
   });
 
+  it('tells in both modes that the empty part moves the image, but not on the mouse surface', () => {
+    const gestures = (tips: ReturnType<typeof screenTips>) => tips.map((tip) => tip.gesture);
+    expect(gestures(screenTips('direct', true))).toContain('Começar na parte preta');
+    expect(gestures(screenTips('pad', true))).toContain('Começar na parte preta');
+    expect(gestures(screenTips('pad', true, false))).not.toContain('Começar na parte preta');
+  });
+
   it('keeps only the buttons when the PC does not take touch', () => {
     expect(screenTips('direct', false).map((tip) => tip.icon)).toEqual(['keyboard', 'full']);
   });

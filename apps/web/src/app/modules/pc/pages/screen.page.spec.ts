@@ -2214,6 +2214,63 @@ describe('Tela do PC (página)', () => {
       expect(direct.sendAbsolute).not.toHaveBeenCalled();
     });
 
+    /** A frame of 400 x 600 around the image of 400 x 225: the rest is the empty part. */
+    function tallFrame(root: HTMLElement): HTMLElement {
+      const frame = root.querySelector<HTMLElement>('.frame')!;
+      Object.defineProperty(frame, 'clientWidth', { value: 400, configurable: true });
+      Object.defineProperty(frame, 'clientHeight', { value: 600, configurable: true });
+      return frame;
+    }
+    const resetButton = (root: HTMLElement) =>
+      [...root.querySelectorAll<HTMLButtonElement>('.tools button')].find((b) =>
+        b.textContent?.includes('Zoom 1x'),
+      );
+
+    for (const mode of ['direct', 'pad'] as const) {
+      it(`a finger on the empty part moves the image and sends nothing to the PC (${mode})`, async () => {
+        const { fire, direct, store, fixture, root } = await touching();
+        const frame = tallFrame(root);
+        expect(frame.classList).toContain('live');
+        if (mode === 'pad') root.querySelector<HTMLButtonElement>('.tools button')!.click();
+        fire('pointerdown', 200, 300);
+        fire('pointerup', 200, 300);
+        fire('pointerdown', 200, 300);
+        fire('pointermove', 240, 450);
+        fire('pointerup', 240, 450);
+        vi.advanceTimersByTime(1000);
+        fixture.detectChanges();
+        const view = root.querySelector<HTMLElement>('.view')!;
+        expect(view.style.transform).toBe('translate(40px, 150px) scale(1)');
+        expect(direct.command).not.toHaveBeenCalled();
+        expect(direct.sendAbsolute).not.toHaveBeenCalled();
+        expect(store.movePointer).not.toHaveBeenCalled();
+        expect(store.beginGesture).not.toHaveBeenCalled();
+        expect(store.click).not.toHaveBeenCalled();
+
+        resetButton(root)!.click();
+        fixture.detectChanges();
+        expect(view.style.transform).toBe('');
+        expect(resetButton(root)).toBeUndefined();
+      });
+    }
+
+    it('a tap on the moved image sends the pixel under the finger', async () => {
+      const { fire, direct, root } = await touching();
+      tallFrame(root);
+      fire('pointerdown', 200, 300);
+      fire('pointermove', 240, 450);
+      fire('pointerup', 240, 450);
+      fire('pointerdown', 40 + 100, 150 + 112.5);
+      fire('pointerup', 40 + 100, 150 + 112.5);
+      vi.advanceTimersByTime(400);
+      expect(direct.command).toHaveBeenCalledOnce();
+      expect(direct.command.mock.calls[0][1]).toMatchObject({
+        u: 16384,
+        v: 32768,
+        action: 'CLICK',
+      });
+    });
+
     it('the mode button says which mode is on, in Portuguese', async () => {
       const { fixture, root } = await touching();
       const button = root.querySelector<HTMLButtonElement>('.tools button')!;

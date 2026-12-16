@@ -9,6 +9,7 @@ import {
   ScreenTouch,
   tapTarget,
   type TouchPoint,
+  type ViewRect,
 } from '../data/screen-touch';
 import type { ScreenFrameView } from '../data/screen-connection-state';
 import { PadGesture } from './pad-gesture';
@@ -17,7 +18,10 @@ interface ScreenInputOptions {
   readonly access: PcScreenAccess;
   readonly store: PcStore;
   readonly direct: DirectChannel;
+  /** The image at rest: the touch is measured from its top left corner. */
   readonly stage: () => HTMLElement | undefined;
+  /** The window the image moves in. */
+  readonly frame: () => HTMLElement | undefined;
   readonly hasFrame: () => boolean;
   readonly touchReady: () => boolean;
   readonly painted: () => ScreenFrameView | null;
@@ -31,16 +35,17 @@ export class ScreenInput {
   readonly scrolling = signal(true);
   readonly notice = signal<string | null>(null);
   private readonly view = new ImageView(1, 1);
-  private readonly zoom = signal({ scale: 1, panX: 0, panY: 0 });
+  private readonly zoom = signal({ scale: 1, panX: 0, panY: 0, changed: false });
 
-  readonly zoomed = computed(() => this.zoom().scale > 1);
+  /** The image is zoomed or moved: "Zoom 1x" brings it back. */
+  readonly changed = computed(() => this.zoom().changed);
   /** The local zoom factor of the image (1 to 4). */
   readonly scale = computed(() => this.zoom().scale);
   /** Counts the pinch moves: the page shows the zoom value while it keeps changing. */
   readonly pinchTick = signal(0);
   readonly viewTransform = computed(() => {
-    const { scale, panX, panY } = this.zoom();
-    return scale === 1 ? null : `translate(${panX}px, ${panY}px) scale(${scale})`;
+    const { scale, panX, panY, changed } = this.zoom();
+    return changed ? `translate(${panX}px, ${panY}px) scale(${scale})` : null;
   });
 
   private readonly touch = new ScreenTouch(
@@ -48,6 +53,7 @@ export class ScreenInput {
       tap: (button, action, at) => this.tapAt(button, action, at),
       drag: (at) => this.dragTo(at),
       pinch: (factor, center, dx, dy) => this.pinchView(factor, center, dx, dy),
+      pan: (dx, dy) => this.panView(dx, dy),
       scroll: (dx, dy) => this.options.store.scrollPointer(dx, dy),
     },
     DEFAULT_SCREEN_TOUCH,
@@ -74,6 +80,8 @@ export class ScreenInput {
   }
 
   resetZoom(): void {
+    // A tap that still waited would be sent to another point of the image.
+    if (this.view.changed) this.touch.discardPending();
     this.view.reset();
     this.syncZoom();
   }
@@ -85,12 +93,15 @@ export class ScreenInput {
     const at = this.pointOf(event);
     if (!at) return;
     const id = event.pointerId ?? 0;
-    if (this.mode() === 'pad') {
+    const moved = this.syncStage();
+    const onImage = this.view.contains(at);
+    // In touchpad mode the image is the touchpad; a gesture that starts on the empty part moves the image, as in direct touch.
+    if (this.mode() === 'pad' && !this.touch.active && (onImage || this.pad.active)) {
       if (!this.pad.active) this.options.store.beginGesture();
       this.pad.down(id, at.x, at.y, event.timeStamp);
     } else {
-      if (this.syncStage() || !this.options.touchReady()) return;
-      this.touch.down(id, at.x, at.y, event.timeStamp);
+      if (moved || !this.options.touchReady()) return;
+      this.touch.down(id, at.x, at.y, event.timeStamp, onImage);
     }
   }
 
@@ -98,13 +109,13 @@ export class ScreenInput {
     const at = this.pointOf(event);
     if (!at) return;
     const id = event.pointerId ?? 0;
-    if (this.mode() === 'pad') this.pad.move(id, at.x, at.y, event.timeStamp);
+    if (this.padOwnsTouch()) this.pad.move(id, at.x, at.y, event.timeStamp);
     else this.touch.move(id, at.x, at.y);
   }
 
   onUp(event: PointerEvent): void {
     const id = event.pointerId ?? 0;
-    if (this.mode() === 'pad') {
+    if (this.padOwnsTouch()) {
       this.pad.up(id, event.timeStamp);
       if (!this.pad.active) this.options.store.endGesture();
     } else {
@@ -126,12 +137,30 @@ export class ScreenInput {
   syncStage(): boolean {
     const stage = this.options.stage();
     if (!stage || stage.clientWidth <= 0 || stage.clientHeight <= 0) return false;
-    const size = this.view.size;
-    if (size.width === stage.clientWidth && size.height === stage.clientHeight) return false;
-    const moved = this.view.resize(stage.clientWidth, stage.clientHeight);
+    const { clientWidth: width, clientHeight: height } = stage;
+    const frame = this.frameAround(stage);
+    if (this.view.fits(width, height, frame)) return false;
+    const moved = this.view.resize(width, height, frame);
     this.syncZoom();
     if (moved) this.settleTouch();
     return moved;
+  }
+
+  private padOwnsTouch(): boolean {
+    return this.mode() === 'pad' && !this.touch.active;
+  }
+
+  /** The inside of the frame, seen from the top left corner of the image at rest. */
+  private frameAround(stage: HTMLElement): ViewRect {
+    const frame = this.options.frame();
+    if (!frame || frame.clientWidth <= 0 || frame.clientHeight <= 0)
+      return { left: 0, top: 0, width: stage.clientWidth, height: stage.clientHeight };
+    return {
+      left: -stage.offsetLeft,
+      top: -stage.offsetTop,
+      width: frame.clientWidth,
+      height: frame.clientHeight,
+    };
   }
 
   private pointOf(event: PointerEvent): TouchPoint | null {
@@ -183,8 +212,14 @@ export class ScreenInput {
     this.pinchTick.update((tick) => tick + 1);
   }
 
+  private panView(dx: number, dy: number): void {
+    this.view.move(dx, dy);
+    this.syncZoom();
+  }
+
   private syncZoom(): void {
-    this.zoom.set({ scale: this.view.scale, panX: this.view.panX, panY: this.view.panY });
+    const { scale, panX, panY, changed } = this.view;
+    this.zoom.set({ scale, panX, panY, changed });
   }
 
   private refusal(error: unknown): string {
