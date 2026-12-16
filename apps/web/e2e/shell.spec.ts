@@ -477,12 +477,13 @@ test.describe('casca offline e service worker', () => {
     await expect(page.locator('.brand')).toBeVisible();
     await expect(agentIndicator(page)).toHaveCount(0);
     await expect(blocks(page)).toHaveCount(MODULE_COUNT);
-    await expect(status(page, 'Sem conexão')).toBeVisible();
+    // Sem faixa de conexão no topo: a falta de rede só aparece na tela que precisa do servidor.
+    await expect(status(page, 'Sem conexão')).toHaveCount(0);
     await expect(status(page, 'Acordando')).toHaveCount(0);
     await expectNoHorizontalScroll(page);
 
     await context.setOffline(false);
-    await expect(status(page, 'Sem conexão')).toBeHidden();
+    await expect(blocks(page)).toHaveCount(MODULE_COUNT);
   });
 
   test('recarregar /tv/ com o worker no controle mantém o manifest da TV, online e offline', async ({
