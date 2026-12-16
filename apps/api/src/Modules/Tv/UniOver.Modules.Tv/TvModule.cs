@@ -75,6 +75,8 @@ public static class TvModule
         // fluxo ao vivo tem política própria, por causa do cookie de bilhete. A política por permissão já inclui o papel
         // conhecido e a conta ativa. As demais rotas da API ficam na política padrão, que é só do administrador.
         services.AddAuthorizationBuilder()
+            .AddPolicy(TvAuth.PermissionLease, policy => policy
+                .RequireAnyPermission(AccessPermissions.TvControl, AccessPermissions.TvLaunch))
             .AddPolicy(TvAuth.StreamPolicy, policy => policy
                 .AddAuthenticationSchemes(UniOverAuth.StreamScheme)
                 .RequirePermission(AccessPermissions.TvModule)

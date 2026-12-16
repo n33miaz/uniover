@@ -95,6 +95,7 @@ internal static class AgentMessageDirections
         AgentMessageTypes.TvPairV1,
         AgentMessageTypes.TvAdbRebindV1,
         AgentMessageTypes.TvPermissionRequestV1,
+        AgentMessageTypes.TvPermissionLeaseV1,
         AgentMessageTypes.TvLivrePhotoV1,
         AgentMessageTypes.TvLivreV1,
         AgentMessageTypes.TvPowerOffV1,

@@ -140,7 +140,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
             foreach (var route in TvPermissionMap.Routes)
             {
                 var (status, refusal) = await CallAsync(app, route, guest.Login.AccessToken, ticket);
-                var allowed = permissions.Contains(route.Permission);
+                var allowed = route.IsOpenTo(permissions);
                 if (allowed != TvPermissionMap.Reached(status) || (!allowed && status != HttpStatusCode.Forbidden))
                 {
                     mistakes.Add($"{label} em {route}: respondeu {(int)status} e {(allowed ? "devia passar" : "devia ser 403")}");

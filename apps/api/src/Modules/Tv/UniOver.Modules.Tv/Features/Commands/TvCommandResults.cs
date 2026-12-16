@@ -26,6 +26,9 @@ internal static class TvProblems
     public const string ShortcutDisabledType = "shortcut-disabled";
     public const string InternalType = "internal-error";
 
+    public const string PermissionScreenRequiredDetail =
+        "Abra de novo o UniOver no celular e tente outra vez: a TV só mostra o pedido com a tela de espera aberta.";
+
     /// <summary>Status, tipo e título de uma falha. Separado de <see cref="Fail"/> para ser testado sem HTTP.</summary>
     public static (int Status, string Type, string Title) Describe(TvSendStatus status) => status switch
     {
@@ -58,8 +61,14 @@ internal static class TvProblems
             extensions = new Dictionary<string, object?> { ["reconnecting"] = true, ["stalled"] = true };
         }
 
+        // Agente novo com página antiga (sem a tela de espera): o pedido não chega à TV e a pessoa precisa saber o que fazer.
+        var detail = outcome.Status == TvSendStatus.CommandFailed
+            && string.Equals(outcome.ErrorCode, TvAgentCodes.PermissionScreenRequired, StringComparison.Ordinal)
+            ? PermissionScreenRequiredDetail
+            : null;
+
         return Results.Problem(
-            statusCode: status, title: title, type: ProblemDetailsExtensions.TypeBase + type, extensions: extensions);
+            statusCode: status, title: title, detail: detail, type: ProblemDetailsExtensions.TypeBase + type, extensions: extensions);
     }
 
     public static IResult Unauthenticated() =>

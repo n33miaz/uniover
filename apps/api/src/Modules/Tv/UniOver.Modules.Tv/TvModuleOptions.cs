@@ -74,6 +74,12 @@ public sealed class TvModuleOptions
     /// </summary>
     public int InboxRetentionDays { get; set; } = 37;
 
+    /// <summary>
+    /// Quanto tempo, em segundos, cada aviso de tela de espera aberta vale para o agente. O app o renova antes de vencer; se
+    /// ele some (aba fechada, rede caída), o agente deixa de aceitar pedidos à TV quando o prazo acaba. De 5 a 120.
+    /// </summary>
+    public int PermissionLeaseSeconds { get; set; } = 15;
+
     public SseStreamOptions Sse { get; set; } = new();
 
     public TimeSpan InboxRetention => TimeSpan.FromDays(InboxRetentionDays);
@@ -113,6 +119,7 @@ public sealed class TvModuleOptions
             && options.PowerOffStartupWindowMinutes is >= 0 and <= 60
             && options.PowerOffStartupPollSeconds is >= 1 and <= 600
             && options.InboxRetentionDays is > TvDirectUsed.RetentionDays and <= 3650
+            && options.PermissionLeaseSeconds is >= 5 and <= 120
             && options.Sse.IsValid();
     }
 }
