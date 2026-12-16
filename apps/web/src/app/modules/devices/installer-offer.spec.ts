@@ -106,7 +106,7 @@ describe('the installer the site publishes', () => {
   it('is served by the site and copied from one version, because the checksum only matches that file', () => {
     expect(published.url).toBe('/conectar/uniover.exe');
     expect(published.source).toMatch(
-      /^https:\/\/github\.com\/n33miaz\/uniover\/releases\/download\/v\d+\.\d+\.\d+\/uniover\.exe$/,
+      /^https:\/\/github\.com\/n33miaz\/uniover\/releases\/download\/v\d+\.\d+\.\d+\/uniover(?:-[0-9a-f]{9})?\.exe$/,
     );
     expect(published.checksumUrl).toBe(`${published.source}.sha256`);
   });
