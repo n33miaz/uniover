@@ -44,9 +44,9 @@ class SiteLink:
         """Começa a escutar; devolve o endereço da página ou `None` sem porta livre na faixa."""
         for port in ports:
             try:
-                self._server = await asyncio.start_server(
-                    self._serve, _HOST, port, limit=_LIMIT, reuse_address=False
-                )
+                # Default reuse_address=True on Unix reuses the port after close; on Windows it
+                # stays False so another process cannot take the same port.
+                self._server = await asyncio.start_server(self._serve, _HOST, port, limit=_LIMIT)
             except OSError:
                 continue
             self._port = port
