@@ -187,7 +187,7 @@ async def test_an_already_paired_android_tv_still_counts_as_paired(
 
 def test_the_automatic_installer_reads_the_tv_pairing_outcome_by_exit_code() -> None:
     text = INSTALLER.read_text(encoding="ascii")
-    assert f"{EXIT_TV_CODE_ON_PHONE} {{ 'phone' }}" in text
+    assert f"if ($ExitCode -eq {EXIT_TV_CODE_ON_PHONE}) {{ return 'phone' }}" in text
 
 
 def test_the_tv_code_window_is_no_longer_used_by_the_automatic_installer() -> None:
