@@ -1,4 +1,4 @@
-import { BrowserContext } from '@playwright/test';
+import { BrowserContext, Locator } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -15,12 +15,14 @@ export const INSTALLER: PublishedInstaller = JSON.parse(
 ).windows;
 
 /**
- * Interrompe o pedido do instalador, que só existe na imagem publicada: nenhum teste baixa um programa de verdade. A página
- * fica onde está, como num download. O WebKit não avisa o download de toda resposta simulada, então os testes
- * conferem o pedido (`page.waitForRequest(INSTALLER.url)`).
+ * Clica no link do instalador sem baixar nada: o arquivo só existe na imagem publicada, e o download de um link da mesma
+ * origem não passa pelas rotas simuladas. A página trata o clique normalmente; só a ação padrão do navegador é cancelada.
  */
-export async function mockInstallerDownload(context: BrowserContext): Promise<void> {
-  await context.route(INSTALLER.url, (route) => route.abort('aborted'));
+export async function clickInstallerLink(link: Locator): Promise<void> {
+  await link.evaluate((a) =>
+    a.addEventListener('click', (event) => event.preventDefault(), { once: true }),
+  );
+  await link.click();
 }
 
 /** O site sem a descrição do instalador: a página volta ao conector que ela mesma serve. */
