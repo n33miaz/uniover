@@ -542,12 +542,15 @@ async def test_a_viewing_starts_only_after_the_visual_host_applies_it(
     def timer() -> Iterator[str]:
         yield "READY\n"
         while not closed.wait(0.01):
+            # Uma leitura só: a visualização e a gravação vêm do mesmo estado, e a leitura que
+            # cai na troca do arquivo é refeita na volta seguinte.
             try:
-                viewing = json.loads(state.read_text(encoding="utf-8"))["viewing"] or ""
+                snapshot = json.loads(state.read_text(encoding="utf-8"))
             except OSError, ValueError:
                 continue
+            viewing = snapshot["viewing"] or ""
+            revision = snapshot.get("rev")
             received.add(viewing)
-            revision = json.loads(state.read_text(encoding="utf-8")).get("rev")
             if not viewing or visual == "confirma":
                 yield f"APPLIED {viewing} {revision}\n"
             elif visual == "identificador-antigo":
@@ -603,6 +606,30 @@ async def test_a_viewing_starts_only_after_the_visual_host_applies_it(
         closed.set()
         indicator.withdraw()
     assert not host.is_alive()
+
+
+@windows_only
+@pytest.mark.usefixtures("private_screen_names")
+@pytest.mark.parametrize("visual", ["travado", "identificador-antigo", "confirma"])
+async def test_the_visual_host_survives_a_state_file_being_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, visual: str
+) -> None:
+    # Windows refuses a read that lands on the replace of the file. Every other read is refused
+    # here, so the case does not depend on timing.
+    read_text = Path.read_text
+    reads = 0
+
+    def read_during_replaces(path: Path, *args: Any, **kwargs: Any) -> str:
+        nonlocal reads
+        if path.name == "tray-host-state.json":
+            reads += 1
+            if reads % 2 == 0:
+                raise PermissionError(13, "Permission denied", str(path))
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_during_replaces)
+    await test_a_viewing_starts_only_after_the_visual_host_applies_it(tmp_path, monkeypatch, visual)
+    assert reads >= 2
 
 
 def test_host_state_recovers_when_windows_briefly_locks_the_file(
