@@ -27,6 +27,7 @@ import {
 } from './tv-errors';
 import { ReadWatch } from './tv-read-watch';
 import { withOrder } from './tv-order';
+import { controllableTv } from './tv-hidden';
 import { powerOffNotice } from './tv-power';
 import { TvSelection } from './tv-selection';
 import {
@@ -319,6 +320,18 @@ export class TvStore {
   );
   /** Há mais de uma TV: só então o título vira seletor. */
   readonly multiple = this.selection.multiple;
+
+  /**
+   * Com a TV em uso fora do alcance (o PC dela desligado ou sem a TV), a primeira outra TV que responde: quem trocou de
+   * computador continua na TV do antigo, que segue sendo a padrão. É só uma oferta: a troca é da pessoa (`selectTv`).
+   */
+  readonly otherTv = computed<TvSummary | null>(() => {
+    const status = this.status();
+    if (status !== 'agent-off' && status !== 'pc-off' && status !== 'tv-unreachable') return null;
+    const current = this.selection.selected()?.id;
+    if (current === undefined) return null;
+    return this.tvs()?.find((tv) => tv.id !== current && controllableTv(tv)) ?? null;
+  });
 
   /** Hora (HH:MM) em que esta tela recebeu o último estado; é o "visto às" mostrado sem rede. */
   readonly seenAtText = computed(() => (this.currentAccount() ? clockText(this._seenAt()) : null));

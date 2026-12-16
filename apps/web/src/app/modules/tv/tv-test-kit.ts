@@ -114,6 +114,7 @@ export function createFakeTvStore() {
     tvs,
     selectedTv,
     multiple: computed(() => (tvs()?.length ?? 0) > 1),
+    otherTv: signal<TvSummary | null>(null),
     safePowerOff: signal(false),
     canSchedulePowerOff: signal(false),
     powerSchedule: signal<TvPowerSchedule | null>(null),

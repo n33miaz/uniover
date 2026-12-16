@@ -619,6 +619,61 @@ describe('TvStore', () => {
       });
     });
 
+    describe('the account has the TV of another PC', () => {
+      const tv = (id: string, overrides: Partial<TvSummary> = {}): TvSummary => ({
+        id,
+        name: id,
+        isDefault: false,
+        agentSlug: id,
+        kind: 'samsung',
+        online: true,
+        capabilities: [],
+        ...overrides,
+      });
+      const oldPc = tv('old', { isDefault: true, online: false });
+      const newPc = tv('new');
+      const off = { ...hot, agentOnline: false };
+
+      it('keeps the default TV of the PC that is off, and offers the one that answers', async () => {
+        api.tvs.mockResolvedValue([oldPc, newPc]);
+        api.state.mockResolvedValue(parseState(off));
+        await started();
+        expect(store.status()).toBe('agent-off');
+        expect(store.selectedTv()?.id).toBe('old');
+        expect(store.otherTv()?.id).toBe('new');
+
+        api.state.mockResolvedValue(parseState(hot));
+        store.selectTv('new');
+        await flush();
+        expect(store.status()).toBe('hot');
+        expect(store.otherTv()).toBeNull();
+      });
+
+      it('finds the TV of a PC installed while the remote was already open', async () => {
+        api.tvs.mockResolvedValue([oldPc]);
+        api.state.mockResolvedValue(parseState(off));
+        await started();
+        expect(store.otherTv()).toBeNull();
+        api.tvs.mockResolvedValue([oldPc, newPc]);
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(store.selectedTv()?.id).toBe('old');
+        expect(store.otherTv()?.id).toBe('new');
+      });
+
+      it('offers nothing while the TV in use answers, nor a TV that is out of reach too', async () => {
+        api.tvs.mockResolvedValue([tv('old', { isDefault: true }), newPc]);
+        await started();
+        expect(store.status()).toBe('hot');
+        expect(store.otherTv()).toBeNull();
+
+        api.tvs.mockResolvedValue([oldPc, tv('new', { link: 'tv_unresponsive' })]);
+        await store.refreshTvs();
+        emit('tv.state', off);
+        expect(store.status()).toBe('agent-off');
+        expect(store.otherTv()).toBeNull();
+      });
+    });
+
     it('applies shortcut lists and ignores events it cannot read', async () => {
       await started();
       emit('tv.shortcuts', [shortcut(3), shortcut(1)]);
