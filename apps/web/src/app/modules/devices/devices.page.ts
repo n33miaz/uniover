@@ -13,6 +13,7 @@ import { AgentAlert, DeviceAgent, DeviceTv, DevicesApi, MaintenanceAction } from
 import { GuestPairSheet } from './guest-pair-sheet';
 import { InstallerOffers } from './installer-offer';
 import { PairOutcome, PairSheet } from './pair-sheet';
+import { ScanConnect } from './scan-connect';
 import { formatCodeInput } from './pairing-code';
 import { isWindowsPc } from './windows-pc';
 
@@ -42,7 +43,7 @@ const outdatedText = () =>
 @Component({
   selector: 'app-devices-page',
   host: { 'data-screen-ready': 'settings-data' },
-  imports: [PairSheet, ConnectSheet, AgentLogSheet, GuestPairSheet, LoadingSkeleton],
+  imports: [PairSheet, ConnectSheet, AgentLogSheet, GuestPairSheet, LoadingSkeleton, ScanConnect],
   templateUrl: './devices.page.html',
   styleUrl: './devices.page.css',
 })
@@ -81,6 +82,8 @@ export class DevicesPage {
   /** O mesmo convidado aprova o PC dele sozinho (a API confere a permissão, a senha recente e o limite). */
   protected readonly canPairSelf = !this.canManage && this.canDownload;
   protected readonly guestPairing = signal(false);
+  /** O código que a câmera do celular trouxe: conecta sem botão (`ScanConnect`). */
+  protected readonly scanned = signal<string | null>(null);
   private readonly installers = inject(InstallerOffers);
   protected readonly offer = this.installers.windows;
   protected readonly loadingLabel = $localize`:@@devices.loading:Carregando os computadores…`;
@@ -120,8 +123,10 @@ export class DevicesPage {
       const raw = params.get(CODE_PARAM);
       if (raw === null) return;
       this.dropCodeFromUrl();
-      if (this.canManage && raw.trim()) this.openPair(formatCodeInput(raw));
-      else if (this.canPairSelf && raw.trim()) this.openGuestPair(formatCodeInput(raw));
+      if (raw.trim() && (this.canManage || this.canPairSelf)) {
+        this.closeSheets();
+        this.scanned.set(formatCodeInput(raw));
+      }
     });
   }
 
@@ -558,6 +563,24 @@ export class DevicesPage {
     return tv.online
       ? $localize`:@@devices.tv.online:Online`
       : $localize`:@@devices.tv.offline:Sem Conexão`;
+  }
+
+  /** A API não sabe de quem é o computador: a pessoa confere e confirma na folha de sempre. */
+  protected confirmScanned(code: string): void {
+    this.scanned.set(null);
+    if (this.canManage) this.openPair(code);
+    else this.openGuestPair(code);
+  }
+
+  protected onScanChanged(): void {
+    if (this.canManage) void this.load();
+  }
+
+  private closeSheets(): void {
+    this.say(null);
+    this.pairing.set(false);
+    this.guestPairing.set(false);
+    this.connecting.set(false);
   }
 
   protected openPair(code = ''): void {

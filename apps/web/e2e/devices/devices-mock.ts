@@ -1,4 +1,5 @@
 import { BrowserContext, Route } from '@playwright/test';
+import { ConnectHub, mockConnectApi } from './connect-mock';
 import { missingIdempotencyKey } from '../idempotency-guard';
 import { IdentityMock } from '../auth/identity-mock';
 
@@ -152,6 +153,8 @@ export interface DevicesMock {
   maintenanceProblem: { status: number; kind: string } | null;
   /** Quantos computadores ativos o convidado pode ter (a API real: 2). */
   guestLimit: number;
+  /** A página de conectar e a leitura do QR; por padrão a API pede a confirmação de sempre. */
+  readonly connect: ConnectHub;
 }
 
 /** Código que a API simulada responde com 429 e `Retry-After: 7`. */
@@ -182,6 +185,7 @@ function problem(
 export async function mockDevicesApi(
   context: BrowserContext,
   identity: IdentityMock,
+  connect = new ConnectHub(),
 ): Promise<DevicesMock> {
   const mock: DevicesMock = {
     requests: [],
@@ -193,6 +197,7 @@ export async function mockDevicesApi(
     log: { text: DEFAULT_LOG },
     maintenanceProblem: null,
     guestLimit: 2,
+    connect,
   };
 
   await context.route('**/api/v1/devices/**', async (route) => {
@@ -447,5 +452,6 @@ export async function mockDevicesApi(
     return route.fulfill({ status: 404 });
   });
 
+  await mockConnectApi(context, connect);
   return mock;
 }
