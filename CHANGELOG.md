@@ -1,5 +1,79 @@
 # Changelog
 
+## [0.89.3](https://github.com/n33miaz/uniover/compare/v0.89.2...v0.89.3) (2026-12-16)
+
+
+### Features
+
+* **installer:** use the app icon in uniover.exe
+
+
+### Devices 0.78.0
+
+#### Features
+
+* **web:** move the pc image over a black frame
+* **api:** link the signed-in page to its pc
+* **contracts:** add the samsung text capability
+* **contracts:** add tv permission screen lease
+* **api:** pass the tv waiting screen to the pc
+
+
+### TV 0.64.0
+
+#### Features
+
+* **tv:** open help sheet on failed actions
+* **web:** show samsung keyboard and app icons
+* **contracts:** add tv permission screen lease
+* **api:** pass the tv waiting screen to the pc
+* **web:** hold the tv waiting screen while asking
+
+#### Bug Fixes
+
+* **tv:** ask for the missing tv permission
+* **tv:** offer the tv of another pc when one is off
+* **web:** let the tv be asked again after a no
+
+
+### Web 0.85.0
+
+#### Features
+
+* **web:** add depth and real logos to landing
+* **web:** add failure help sheet
+* **tv:** open help sheet on failed actions
+* **web:** move the pc image over a black frame
+* **api:** link the signed-in page to its pc
+* **contracts:** add the samsung text capability
+* **web:** show samsung keyboard and app icons
+* **contracts:** add tv permission screen lease
+* **web:** hold the tv waiting screen while asking
+
+#### Bug Fixes
+
+* **tv:** ask for the missing tv permission
+
+
+### Agent 0.72.0
+
+#### Features
+
+* **agent:** join the signed-in page on install
+* **contracts:** add the samsung text capability
+* **agent:** start faster after windows sign-in
+* **contracts:** add tv permission screen lease
+
+#### Bug Fixes
+
+* **agent:** pair a new android tv from the app
+* **agent:** name the missing tv permission
+* **agent:** reuse local ports after a close
+* **agent:** keep the samsung remote connected
+* **agent:** open no pc balloon on its own
+* **agent:** bring back samsung volume and typing
+* **agent:** ask on the tv only with a phone there
+
 ## [0.89.2](https://github.com/n33miaz/uniover/compare/v0.89.1...v0.89.2) (2026-12-16)
 
 
