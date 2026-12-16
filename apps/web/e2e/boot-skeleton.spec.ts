@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { Page } from '@playwright/test';
 import { mockIdentityApi } from './auth/identity-mock';
 import { expect, test } from './fixtures';
 
@@ -9,6 +10,13 @@ const html = readFileSync(resolve(process.cwd(), 'src/index.html'), 'utf8').repl
 );
 const styles = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
 const skeletonStyles = readFileSync(resolve(process.cwd(), 'src/boot-skeleton.css'), 'utf8');
+
+/** Um aparelho com conta: sem a dica dela, a raiz é a apresentação e o desenho da Início não aparece. */
+const withAccount = (page: Page) =>
+  page.addInitScript(
+    (id) => localStorage.setItem('uniover.account-id', id),
+    '0192f1e4-0000-7000-8000-0000000000a1',
+  );
 
 const variants = [
   'home',
@@ -244,6 +252,7 @@ test.describe('abertura da página de verdade', () => {
       await route.fallback();
     });
 
+    await withAccount(page);
     await page.goto('/', { waitUntil: 'commit' });
     // O primeiro quadro com a folha ainda na rede: a forma dos ossos vem do próprio HTML.
     await page.locator('#boot-skeleton .bs-home .bone').first().waitFor({ state: 'visible' });

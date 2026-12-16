@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard } from './core/auth/auth.guard';
+import { authGuard, visitorGuard } from './core/auth/auth.guard';
 import { moduleGuard } from './core/auth/role.guard';
 import { welcomeGuard } from './core/auth/welcome.guard';
 
@@ -67,6 +67,13 @@ export const routes: Routes = [
     path: 'boas-vindas',
     canMatch: [authGuard],
     loadComponent: () => import('./core/auth/welcome.page').then((m) => m.WelcomePage),
+  },
+  {
+    // Quem não entrou e abre a raiz do site vê a apresentação; qualquer outro endereço protegido segue pedindo o login.
+    path: '',
+    pathMatch: 'full',
+    canMatch: [visitorGuard],
+    loadComponent: () => import('./modules/landing/landing.page').then((m) => m.LandingPage),
   },
   {
     path: '',

@@ -23,3 +23,13 @@ export const authGuard: CanMatchFn = async (_route, segments) => {
   if (auth.status() !== 'anonymous') return true;
   return auth.loginUrlTree(target);
 };
+
+/**
+ * A raiz do site para quem não entrou: só `anonymous` vê a apresentação. Com a sessão confirmada, ou ainda por confirmar
+ * (sem rede, servidor dormindo), a rota não casa e a busca segue até a casca.
+ */
+export const visitorGuard: CanMatchFn = async () => {
+  const auth = inject(AuthService);
+  await auth.init();
+  return auth.status() === 'anonymous';
+};

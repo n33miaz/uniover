@@ -64,10 +64,11 @@ test.beforeEach(async ({ context }) => {
 });
 
 test.describe('entrada e sessão', () => {
-  test('sem sessão vai para a tela de entrada; entrar leva ao Início e nada de token fica guardado', async ({
+  test('sem sessão a raiz leva à tela de entrada pelo botão; entrar leva ao Início e nada de token fica guardado', async ({
     page,
   }, info) => {
     await page.goto('/');
+    await page.getByRole('link', { name: 'Entrar', exact: true }).first().click();
     await expect(page).toHaveURL(/\/entrar$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
     // No celular o campo não ganha foco sozinho (o teclado cobriria a tela antes de ela ser lida).

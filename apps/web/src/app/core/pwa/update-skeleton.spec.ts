@@ -22,8 +22,12 @@ function addReadyMarker(value: string): void {
 }
 
 describe('UpdateSkeleton', () => {
+  // Um aparelho com conta: sem a dica dela, a raiz leva o desenho das páginas públicas.
+  beforeEach(() => localStorage.setItem('uniover.account-id', 'conta'));
+
   afterEach(() => {
     vi.useRealTimers();
+    localStorage.removeItem('uniover.account-id');
     sessionStorage.clear();
     document.querySelectorAll('[data-test-screen-marker]').forEach((element) => element.remove());
     document.documentElement.removeAttribute('data-screen-timeout');
@@ -294,21 +298,24 @@ describe('UpdateSkeleton', () => {
   it.each([
     ['/tv/internet', 'tv-offline-guide'],
     ['/tv/configurar', 'tv-setup-guide'],
-  ])('leaves the skeleton when %s opens directly and publishes its own marker', async (path, marker) => {
-    vi.useFakeTimers();
-    history.pushState({}, '', path);
-    sessionStorage.setItem('uniover.update.refreshing', String(Date.now()));
-    const { service, fixture } = setup();
-    fixture.detectChanges();
-    await TestBed.inject(Router).navigateByUrl(path);
-    addReadyMarker(marker);
-    await Promise.resolve();
-    fixture.detectChanges();
-    expect(service.showSkeleton()).toBe(false);
-    vi.advanceTimersByTime(PAGE_READY_TIMEOUT_MS);
-    fixture.detectChanges();
-    expect(document.documentElement.getAttribute('data-screen-timeout')).toBeNull();
-  });
+  ])(
+    'leaves the skeleton when %s opens directly and publishes its own marker',
+    async (path, marker) => {
+      vi.useFakeTimers();
+      history.pushState({}, '', path);
+      sessionStorage.setItem('uniover.update.refreshing', String(Date.now()));
+      const { service, fixture } = setup();
+      fixture.detectChanges();
+      await TestBed.inject(Router).navigateByUrl(path);
+      addReadyMarker(marker);
+      await Promise.resolve();
+      fixture.detectChanges();
+      expect(service.showSkeleton()).toBe(false);
+      vi.advanceTimersByTime(PAGE_READY_TIMEOUT_MS);
+      fixture.detectChanges();
+      expect(document.documentElement.getAttribute('data-screen-timeout')).toBeNull();
+    },
+  );
 
   it('keeps the destination skeleton and records the reason when no screen marker arrives in time', async () => {
     vi.useFakeTimers();

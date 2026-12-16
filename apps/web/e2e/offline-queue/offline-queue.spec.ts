@@ -91,8 +91,7 @@ async function mockOrdersApi(context: BrowserContext): Promise<OrdersServer> {
 }
 
 async function signIn(page: Page) {
-  await page.goto('/');
-  await expect(page).toHaveURL(/\/entrar$/);
+  await page.goto('/entrar');
   await page.getByLabel('E-mail').fill(OWNER.email);
   await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();

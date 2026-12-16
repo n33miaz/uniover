@@ -4,7 +4,7 @@ import { provideRouter, RouteConfigLoadStart, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { IDBFactory as FakeIDBFactory, IDBKeyRange as FakeIDBKeyRange } from 'fake-indexeddb';
 import { routes } from './app.routes';
-import { ApiProblem } from './core/auth/api-problem';
+import { ApiProblem, networkProblem } from './core/auth/api-problem';
 import { AuthApi } from './core/auth/auth-api';
 import { OFFLINE_DB_FACTORY, OfflineDb } from './core/offline-queue/offline-db';
 import { FakeAccountScope } from './core/offline-queue/queue-test-kit';
@@ -168,6 +168,77 @@ describe('app routes', () => {
     const route = routes.find((candidate) => candidate.path === 'videos/compartilhar');
     expect(route?.canMatch).toBeUndefined();
     expect(route?.canActivate).toBeUndefined();
+  });
+});
+
+describe('the site root', () => {
+  const api = { refresh: vi.fn(), me: vi.fn(), sessions: vi.fn() };
+
+  async function go(url: string) {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl(url);
+    return { url: TestBed.inject(Router).url, root: harness.routeNativeElement as HTMLElement };
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    api.refresh.mockReset().mockRejectedValue(new ApiProblem(401, '', 'x'));
+    api.me.mockReset().mockResolvedValue({ id: '1', email: 'a@b.c', displayName: 'Alice' });
+    api.sessions.mockReset().mockResolvedValue([]);
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(routes),
+        { provide: AuthApi, useValue: api },
+        { provide: AccountScope, useValue: new FakeAccountScope() },
+        ...inMemoryDatabases(),
+        {
+          provide: LiveHomeStatus,
+          useValue: {
+            status: signal<HomeStatus>({
+              userName: null,
+              agent: 'unknown',
+              watcher: 'unknown',
+              serviceDown: false,
+              agentLinked: null,
+            }),
+            loading: signal(false),
+            watch: () => () => undefined,
+          },
+        },
+      ],
+    });
+  });
+
+  afterEach(() => localStorage.clear());
+
+  it.each(['/', '/?uniover_app=root'])('shows the presentation to a visitor at %s', async (url) => {
+    const { url: landed, root } = await go(url);
+    expect(landed).toBe(url);
+    expect(root.matches('app-landing-page')).toBe(true);
+    // The opening skeleton leaves when the page announces the drawing of its address.
+    expect(root.querySelector('[data-screen-ready="home"]')).not.toBeNull();
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+    expect(api.me).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['/tv', '/entrar?next=%2Ftv'],
+    ['/ajustes/perfil', '/entrar?next=%2Fajustes%2Fperfil'],
+  ])('still sends a visitor at %s to sign-in', async (url, landed) => {
+    expect((await go(url)).url).toBe(landed);
+  });
+
+  it('keeps Início for a signed-in account', async () => {
+    api.refresh.mockResolvedValue({ accessToken: 't', expiresIn: 600 });
+    const { url, root } = await go('/');
+    expect(url).toBe('/');
+    expect(root.querySelector('app-home-page')).not.toBeNull();
+  });
+
+  it('keeps the shell while the session is not confirmed', async () => {
+    api.refresh.mockRejectedValue(networkProblem());
+    const { root } = await go('/');
+    expect(root.matches('app-shell')).toBe(true);
   });
 });
 

@@ -1,6 +1,7 @@
-import { Component, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, inject, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { BRAND_MARK } from '../../core/brand/brand-mark';
+import { bootVariantFor } from '../../core/pwa/boot-variant';
 import { prefersCalm } from './in-view';
 import { LandingPhone } from './landing-phone';
 import { PcScene } from './pc-scene';
@@ -12,8 +13,9 @@ const FILES = `${REPO}/blob/develop/`;
 const API = `${FILES}apps/api/`;
 
 /**
- * Página pública `/conhecer`: apresenta a TV, o PC e o Treino com uma cena que a pessoa usa ali mesmo. Fica fora da casca,
- * não pede conta e não fala com a API (o `app.config.ts` nem confere a sessão aqui); os dados das cenas são de mentira.
+ * Página pública `/conhecer`, e também a raiz do site para quem não entrou: apresenta a TV, o PC e o Treino com uma cena que
+ * a pessoa usa ali mesmo. Fica fora da casca, não pede conta e não fala com a API (em `/conhecer` nem a sessão é conferida;
+ * na raiz, só o guarda a confere); os dados das cenas são de mentira.
  */
 @Component({
   selector: 'app-landing-page',
@@ -22,6 +24,8 @@ const API = `${FILES}apps/api/`;
   styleUrl: './landing.page.css',
 })
 export class LandingPage {
+  /** O esqueleto de abertura sai quando a página anuncia o desenho do endereço em que está. */
+  protected readonly ready = bootVariantFor(inject(Router).url);
   protected readonly mark = BRAND_MARK;
   protected readonly repo = REPO;
   protected readonly policy = `${FILES}SECURITY.md`;

@@ -49,7 +49,14 @@
   else if (p === '/convite') v = 'auth-invite';
   else if (p === '/boas-vindas') v = 'auth-welcome';
   else if (p === '/conectar' || p === '/conhecer') v = 'devices-connect';
+  // A raiz num aparelho sem conta é a apresentação: o desenho da Início não aparece antes dela (ver `boot-variant.ts`).
+  try {
+    if (p === '/' && !localStorage.getItem('uniover.account-id')) v = 'devices-connect';
+  } catch {
+    // Sem armazenamento: o desenho do endereço.
+  }
   document.documentElement.setAttribute('data-boot', v);
+  document.documentElement.setAttribute('data-boot-chosen', '');
   // O PC da última visita não mostrava a tela: o desenho sai sem a troca Mouse | Tela (ver `pc-look.ts`).
   try {
     if (v === 'pc' && localStorage.getItem('uniover.pc.switch') === '0')
