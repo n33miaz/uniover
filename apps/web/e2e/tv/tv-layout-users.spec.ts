@@ -234,8 +234,8 @@ test('older explicit choices stay editable and both optional pages work after op
   await page.getByRole('button', { name: /, personalizar/i }).click();
   const customize = page.getByRole('dialog', { name: 'Personalizar' });
   await customize.getByText('Restaurar padrão', { exact: true }).click();
-  const numbers = customize.getByRole('switch', { name: 'Habilitar teclado numérico' });
-  const touchpad = customize.getByRole('switch', { name: 'Habilitar touchpad' });
+  const numbers = customize.getByRole('switch', { name: 'Teclado numérico', exact: true });
+  const touchpad = customize.getByRole('switch', { name: 'Touchpad', exact: true });
   await expect(numbers).not.toBeChecked();
   await expect(touchpad).not.toBeChecked();
   await numbers.check();

@@ -470,11 +470,13 @@ test.describe('controle: tela única, sem abas', () => {
     await page.clock.install();
     await openTv(page);
     const ring = page.locator('app-directional-ring .ring');
+    // A classe inteira: `\bsweep\b` também casaria com a base `ui-sweep`, que o anel tem sempre.
+    const sweeping = /(^|\s)sweep(\s|$)/;
     await page.clock.runFor(3000);
-    await expect(ring).not.toHaveClass(/\bsweep\b/);
+    await expect(ring).not.toHaveClass(sweeping);
     await emitSse(page, 'tv.state', tv.state);
     await page.clock.runFor(100);
-    await expect(ring).not.toHaveClass(/\bsweep\b/);
+    await expect(ring).not.toHaveClass(sweeping);
   });
 
   test('a tecla tocada fica pintada alguns instantes e esmaece, com a cor nascendo no ícone', async ({
@@ -484,15 +486,16 @@ test.describe('controle: tela única, sem abas', () => {
     await openTv(page);
     const up = button(page, 'Para cima');
     const box = (await up.boundingBox())!;
+    // A luz das setas fica só 60 ms depois de soltar: com o relógio parado, o tempo anda só pelos `runFor`.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.14);
     await expect.poll(() => tv.keysSent()).toEqual(['UP']);
+    await page.clock.runFor(40);
     await expect(up).toHaveClass(/\blit\b/);
     // A cor cresce do centro do ícone da seta, nunca do triângulo inteiro de uma vez.
     const origin = await up.evaluate((el) => getComputedStyle(el, '::before').transformOrigin);
     expect(origin).not.toBe(await up.evaluate((el) => getComputedStyle(el).transformOrigin));
-    await page.clock.runFor(1200);
-    await expect(up).toHaveClass(/\blit\b/);
-    await page.clock.runFor(600);
+    await page.clock.runFor(100);
     await expect(up).not.toHaveClass(/\blit\b/);
   });
 
@@ -1812,7 +1815,7 @@ test.describe('painel flutuante: comportamento comum', () => {
 });
 
 test.describe('painel Apps', () => {
-  test('lista os apps em duas seções; o interruptor oculta e mostra, e "Atualizar lista" pede de novo', async ({
+  test('lista os apps em duas seções; o interruptor oculta e mostra, e abrir o painel pede a lista à TV', async ({
     page,
   }, info) => {
     await openTv(page);
@@ -1846,10 +1849,10 @@ test.describe('painel Apps', () => {
     await expectChipNames(page, ['Atalho 1', 'Atalho 2', 'Atalho 3']);
     await expect(dialog.getByRole('heading', { level: 3, name: 'Ocultos' })).toHaveCount(0);
 
-    await button(dialog, 'Atualizar lista').click();
+    // Não há botão de atualizar: abrir o painel pediu a lista uma vez, em silêncio (sem aviso).
+    await expect(button(dialog, 'Atualizar lista')).toHaveCount(0);
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
-    // Com o painel aberto, o aviso aparece dentro dele (o aviso da tela ficaria atrás do fundo).
-    await expect(dialog.getByText('Lista de apps atualizada.')).toBeVisible();
+    await expect(dialog.getByText('Lista de apps atualizada.')).toHaveCount(0);
 
     // Abrir um app é pela fileira: o pedido sai e o aviso aparece na tela do controle.
     await page.keyboard.press('Escape');
@@ -2178,9 +2181,12 @@ test.describe('painel Apps', () => {
     await screenshot(page, `test-results/tv-apps-empty-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
 
+    // Abrir o painel já pediu a lista em silêncio; o botão é um segundo pedido, o da pessoa, com aviso.
+    await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
+    await expect(dialog.getByText('Lista de apps atualizada.')).toHaveCount(0);
     // A TV informa os apps: a lista aparece no lugar do estado vazio.
     await dialog.getByRole('button', { name: 'Buscar apps da TV' }).click();
-    await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
+    await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(2);
     await expect(dialog.getByText('Lista de apps atualizada.')).toBeVisible();
     await emitSse(page, 'tv.shortcuts', SHORTCUTS);
     await expect(dialog.locator('.row .name')).toHaveCount(3);
@@ -3350,7 +3356,7 @@ test.describe('ícones dos apps', () => {
       await rows.nth(5).scrollIntoViewIfNeeded();
       await expect(rows.nth(5).locator('.fallback')).toBeVisible();
       const side = await expectSameSquares(dialog.locator('.row app-tv-app-icon'));
-      expect(side, 'ícone da linha').toBeGreaterThanOrEqual(43.5);
+      expect(Math.abs(side - 40), 'ícone da linha').toBeLessThanOrEqual(0.5);
 
       for (let index = 0; index < 7; index++) {
         const row = rows.nth(index);
@@ -3526,7 +3532,7 @@ test.describe('ícones dos apps', () => {
       `rolagem de 100 ícones (${info.project.name}): ${frames.steps} passos em ${Math.round(frames.total)} ms, pior quadro ${Math.round(frames.worst)} ms`,
     );
     expect(frames.worst, 'maior intervalo entre quadros durante a rolagem').toBeLessThan(1_000);
-    const lastItem = dialog.locator('.item').last();
+    const lastItem = dialog.locator('.row').last();
     await expect.poll(() => imageLoaded(lastItem.locator('img')), { timeout: 15_000 }).toBe(true);
 
     // O que o navegador guarda: ícones só até o teto, e o estado intacto e pequeno.
@@ -3589,10 +3595,10 @@ test.describe('ícones dos apps', () => {
 
       await openApps(page);
       const dialog = appsDialog(page);
-      await expect(dialog.locator('.item')).toHaveCount(6);
+      await expect(dialog.locator('.row')).toHaveCount(6);
       for (const index of [0, 1, 2]) {
         await expect
-          .poll(() => imageLoaded(dialog.locator('.item').nth(index).locator('img')))
+          .poll(() => imageLoaded(dialog.locator('.row').nth(index).locator('img')))
           .toBe(true);
       }
       // As imagens do painel carregam perto da tela: espera a quebrada cair no azulejo antes de medir.
@@ -3607,33 +3613,19 @@ test.describe('ícones dos apps', () => {
       await expectNoSeriousViolations(page);
       await expectNoHorizontalScroll(page);
 
-      await button(dialog, 'Editar').click();
-      await expect(dialog.getByRole('heading', { level: 3, name: 'Todos os apps' })).toBeVisible();
-      await settleMotion(page);
-      await print('apps-edit');
-      await expectNoSeriousViolations(page);
-      await expectNoHorizontalScroll(page);
-
-      await button(dialog, 'Renomear CineVS').click();
-      await expect(dialog.locator('.edit-head img')).toHaveCount(1);
-      await settleMotion(page);
-      await print('apps-rename');
-      await expectNoSeriousViolations(page);
-      await dialog.getByRole('button', { name: 'Cancelar' }).click();
-
-      // Tirar um app do controle e voltar: as duas seções, com o de fora igual aos outros.
-      await button(dialog, 'Tirar Atalho 5 do controle').click();
-      await expect(button(dialog, 'Fixar Atalho 5 no controle')).toBeVisible();
-      await button(dialog, 'Concluir').click();
-      await expect(
-        dialog.getByRole('heading', { level: 3, name: 'Fora do controle' }),
-      ).toBeVisible();
+      // Tirar um app do controle pelo interruptor da linha: as duas seções, com o de fora igual aos outros.
+      await dialog.getByRole('switch', { name: 'Ocultar Atalho 5' }).click();
+      await expect(dialog.getByRole('switch', { name: 'Mostrar Atalho 5' })).toBeVisible();
+      await expect(dialog.getByRole('heading', { level: 3, name: 'Ocultos' })).toBeVisible();
       await settleMotion(page);
       await print('apps-sections');
       await expectNoSeriousViolations(page);
 
-      await dialog.getByRole('searchbox', { name: 'Buscar app' }).fill('o');
-      await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(0);
+      // A busca filtra dentro das seções (a sem resultado some) e tira as setas de ordem.
+      await dialog.getByRole('searchbox', { name: 'Buscar app' }).fill('Atalho 5');
+      await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Ocultos']);
+      await expect(dialog.locator('.row')).toHaveCount(1);
+      await expect(dialog.locator('[data-move]')).toHaveCount(0);
       await settleMotion(page);
       await print('apps-search');
       await expectNoSeriousViolations(page);
@@ -3641,7 +3633,7 @@ test.describe('ícones dos apps', () => {
 
       // Sem lista: o estado vazio com o botão que pede a lista à TV.
       await emitSse(page, 'tv.shortcuts', []);
-      await expect(dialog.getByText('Ainda não temos a lista de apps da TV')).toBeVisible();
+      await expect(dialog.getByText('A TV ainda não informou os apps instalados.')).toBeVisible();
       await settleMotion(page);
       await print('apps-empty');
       await expectNoSeriousViolations(page);

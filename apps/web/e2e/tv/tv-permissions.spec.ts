@@ -283,18 +283,18 @@ test.describe('(b) abrir apps e editar atalhos, sem controle', () => {
     expect(tv.denied).toEqual([]);
   });
 
-  test('o painel Apps: abre, atualiza a lista e edita; não limpa a TV', async ({ page }, info) => {
+  test('o painel Apps: abre, pede a lista à TV e edita; não limpa a TV', async ({ page }, info) => {
     await openTvAs(page, LAUNCH_AND_EDIT);
     await openMenuRow(page, 'Apps da TV');
     const apps = page.getByRole('dialog', { name: 'Apps da TV' });
     await expect(apps).toBeVisible();
     await expect(apps.getByRole('button', { name: 'Limpar a TV' })).toHaveCount(0);
-    await expect(apps.getByRole('button', { name: 'Atualizar lista' })).toBeVisible();
+    await expect(apps.getByRole('button', { name: 'Atualizar lista' })).toHaveCount(0);
     await expect(apps.getByRole('switch', { name: 'Ocultar Atalho 1' })).toBeVisible();
     await expect(apps.locator('.row')).toHaveCount(3);
     await shoot(page, 'b-painel', info.project.name);
 
-    await apps.getByRole('button', { name: 'Atualizar lista' }).click();
+    // Não há botão de atualizar: abrir o painel já pede a lista à TV.
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
 
     // Editar: ocultar/mostrar e mudar a ordem, que a permissão de editar cobre.
@@ -418,7 +418,8 @@ test.describe('(d) tudo, como o dono', () => {
     const apps = page.getByRole('dialog', { name: 'Apps da TV' });
     // Limpar a TV é item do menu, não do painel de apps (nem do dono).
     await expect(apps.getByRole('button', { name: 'Limpar a TV' })).toHaveCount(0);
-    await expect(apps.getByRole('button', { name: 'Atualizar lista' })).toBeVisible();
+    await expect(apps.getByRole('button', { name: 'Atualizar lista' })).toHaveCount(0);
+    await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
     await expect(apps.getByRole('switch', { name: 'Ocultar Atalho 1' })).toBeVisible();
     expect(tv.denied).toEqual([]);
   });
