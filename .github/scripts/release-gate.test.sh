@@ -8,6 +8,26 @@ gate="$here/release-gate.sh"
 failures=0
 total=0
 
+# The fake gh: the branch tip is FAKE_TIP (empty = API error) and FAKE_TIP_RUNS the ids of its Deploy runs, separated by
+# commas (unset = API error). No call reaches the GitHub API.
+gh() {
+  case "$2" in
+    repos/owner/repo/git/ref/heads/develop)
+      [ -n "${FAKE_TIP:-}" ] || return 1
+      printf '{"object":{"sha":"%s"}}' "$FAKE_TIP"
+      ;;
+    repos/owner/repo/actions/workflows/deploy.yml/runs\?head_sha="${FAKE_TIP:-}"\&event=push\&branch=develop*)
+      [ -n "${FAKE_TIP_RUNS+x}" ] || return 1
+      jq -n --argjson ids "[$FAKE_TIP_RUNS]" '{workflow_runs: [$ids[] | {id: .}]}'
+      ;;
+    *) return 1 ;;
+  esac
+}
+export -f gh
+export GH_REPO=owner/repo GH_BRANCH=develop CURRENT_RUN_ID=50
+export HEAD_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+newer=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
 # Espelho da triagem do grupo de concorrência do deploy.yml: o push entra na fila da produção quando o assunto
 # tem o prefixo `chore: release ` (sem distinguir maiúsculas de minúsculas) ou quando o modo é continuous.
 queue_of() {
@@ -83,6 +103,26 @@ check true true push 'chore: release 0.78.4' 'modo vazio: release publica' ''
 check false false push 'fix(web): algo' 'modo vazio: commit comum não publica' ''
 check true true push 'chore: release 0.78.4' 'modo ausente: release publica' '<unset>'
 check false false push 'fix(web): algo' 'modo ausente: commit comum não publica' '<unset>'
+
+# Superseded pushes: a continuous push that is no longer the tip stops green when the tip has a newer Deploy run.
+export FAKE_TIP="$newer" FAKE_TIP_RUNS=51
+check false false push 'fix(web): algo' 'superseded: a continuous push that is not the tip stops green' continuous
+check false false push 'chore: release 0.79.0-rc.1' 'superseded: a subject that is not an exact release is a common push' continuous
+check true true push 'chore: release 0.79.0' 'superseded: a release is never dropped' continuous
+check true true push 'chore: release 0.79.0' 'superseded: a release in release mode is never dropped' release
+check true true workflow_dispatch '' 'superseded: a manual run and the alert drill are never dropped' continuous
+SKIP_SUPERSEDED=off check true false push 'fix(web): algo' 'superseded: SKIP_SUPERSEDED=off deploys each push' continuous
+SKIP_SUPERSEDED=nope check true false push 'fix(web): algo' 'superseded: an invalid SKIP_SUPERSEDED deploys' continuous
+SKIP_SUPERSEDED='' check false false push 'fix(web): algo' 'superseded: an empty SKIP_SUPERSEDED is on' continuous
+CURRENT_RUN_ID='' GITHUB_RUN_ID='' check true false push 'fix(web): algo' 'superseded: without the run id the push deploys' continuous
+FAKE_TIP_RUNS='' check true false push 'fix(web): algo' 'superseded: a tip without a Deploy run ([skip ci]) does not hold this one' continuous
+FAKE_TIP_RUNS=49 check true false push 'fix(web): algo' 'superseded: an older run of the tip commit does not count' continuous
+FAKE_TIP="$HEAD_SHA" check true false push 'fix(web): algo' 'superseded: the tip itself deploys' continuous
+FAKE_TIP='' check true false push 'fix(web): algo' 'superseded: an unreadable tip deploys' continuous
+FAKE_TIP=null check true false push 'fix(web): algo' 'superseded: an unexpected tip deploys' continuous
+unset FAKE_TIP_RUNS
+check true false push 'fix(web): algo' 'superseded: an unreadable run list deploys' continuous
+unset FAKE_TIP
 
 # fails <mensagem> <fila> <descrição> [modo]: no push, o gate termina com erro (o notify avisa) em vez de responder publish
 fails() {

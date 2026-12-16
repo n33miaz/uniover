@@ -9,6 +9,10 @@
 #   DEPLOY_MODE   `release` (padrão) ou `continuous` (a variável de repositório, mesma triagem do deploy.yml):
 #                 no modo contínuo todo push publica; no release só o commit de release. Outro valor falha.
 #
+#   SKIP_SUPERSEDED  on (default) or off: whether a continuous push that is no longer the tip of the branch stops here.
+#   GH_TOKEN, GH_REPO, HEAD_SHA, GH_BRANCH, CURRENT_RUN_ID, DEPLOY_WORKFLOW  used only by that check (defaults: the
+#                 GITHUB_* variables of the run and deploy.yml; the token needs contents: read and actions: read).
+#
 # Saída: imprime `publish=true|false` e `release_commit=true|false` e, se GITHUB_OUTPUT existir, grava as
 # mesmas linhas nele. `release_commit` diz se a execução tenta uma publicação de release (assunto de release
 # ou execução manual); no modo contínuo, um push comum publica como pré-versão dev (o job version decide o
@@ -20,7 +24,10 @@
 #     ou se DEPLOY_MODE é `continuous`.
 #   - qualquer outro evento não publica; evento vazio falha.
 #   - no push, quem publica precisa estar na fila da produção. Os demais pushes encerram com publish=false.
-# A checagem é só pelo assunto; a validação de VERSION, tags e metadados continua no job version do Deploy.
+#   - a continuous push (never a release, a manual run or the drill) whose commit is no longer the tip of the branch
+#     ends with publish=false, green, so several merges in a row deploy once. Only when the tip has a newer Deploy run of
+#     its own: a tip pushed with [skip ci] has none. An unreadable tip or run list deploys as before.
+# A checagem é só pelo assunto; a validação de VERSION, tags e metadados continua na etapa version do Deploy.
 set -euo pipefail
 
 RELEASE_SUBJECT='^chore: release [0-9]+\.[0-9]+\.[0-9]+$'
@@ -45,6 +52,20 @@ if [ -z "$event" ]; then
   echo "::error::EVENT_NAME vazio: o gate não sabe de que evento veio a execução."
   exit 1
 fi
+
+# Succeeds and prints the tip of the branch when a newer Deploy run will publish it instead of this commit. Any doubt
+# (API error, unexpected answer, no such run) fails, and this run goes on.
+superseded_by() {
+  local repo="${GH_REPO:-${GITHUB_REPOSITORY:-}}" sha="${HEAD_SHA:-${GITHUB_SHA:-}}" branch="${GH_BRANCH:-${GITHUB_REF_NAME:-}}"
+  local run="${CURRENT_RUN_ID:-${GITHUB_RUN_ID:-}}" workflow="${DEPLOY_WORKFLOW:-deploy.yml}" tip newer
+  [ -n "$repo" ] && [ -n "$sha" ] && [ -n "$branch" ] && [[ "$run" =~ ^[0-9]+$ ]] || return 1
+  tip=$(gh api "repos/$repo/git/ref/heads/$branch" | jq -r '.object.sha // empty' | tr -d '\r') || return 1
+  [[ "$tip" =~ ^[0-9a-f]{40}$ ]] && [ "$tip" != "$sha" ] || return 1
+  newer=$(gh api "repos/$repo/actions/workflows/$workflow/runs?head_sha=$tip&event=push&branch=$branch&per_page=20" |
+    jq -r --argjson run "$run" '[.workflow_runs[] | select(.id > $run)] | length' | tr -d '\r') || return 1
+  [[ "$newer" =~ ^[1-9][0-9]*$ ]] || return 1
+  echo "$tip"
+}
 
 queue="${PRODUCTION_QUEUE:-}"
 
@@ -77,7 +98,24 @@ case "$event" in
     ;;
 esac
 
-if [ "$publish" = "true" ]; then
+superseded=""
+if [ "$event" = push ] && [ "$publish" = true ] && [ "$release_commit" = false ]; then
+  case "${SKIP_SUPERSEDED:-on}" in
+    on)
+      if superseded=$(superseded_by); then
+        publish=false
+      else
+        superseded=""
+      fi
+      ;;
+    off) ;;
+    *) echo "::warning::SKIP_SUPERSEDED must be on or off, got '${SKIP_SUPERSEDED}': this push deploys." ;;
+  esac
+fi
+
+if [ -n "$superseded" ]; then
+  echo "::notice::this commit is no longer the tip of the branch: the deploy of ${superseded:0:12} carries it, nothing is published here."
+elif [ "$publish" = "true" ]; then
   if [ "$release_commit" = "true" ]; then
     echo "::notice::o commit de head é um release (ou a execução é manual): a publicação de release segue."
   else

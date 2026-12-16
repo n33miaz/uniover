@@ -15,6 +15,8 @@
 #   CURRENT_RUN_ID    this run, never its own baseline (default: GITHUB_RUN_ID).
 #   DEPLOY_WORKFLOW   workflow file (default: deploy.yml).
 #   MIGRATE_JOB       job that applies the migrations (default: migrate).
+#   STOP_STEP         step of that job that runs only when it stopped without migrating, because a newer commit had
+#                     cancelled its CI: such a job ends green but is no baseline (default: Stop without migrating (superseded)).
 #   SKIP_UNCHANGED    on (default) or off: off always builds.
 #   GITHUB_EVENT_NAME event of the run (set by Actions).
 #   ALWAYS_BUILD_EVENTS  space-separated events that always build (default: workflow_dispatch, the manual run used
@@ -31,6 +33,7 @@ branch="${GH_BRANCH:-${GITHUB_REF_NAME:-}}"
 current_run="${CURRENT_RUN_ID:-${GITHUB_RUN_ID:-}}"
 workflow="${DEPLOY_WORKFLOW:-deploy.yml}"
 migrate_job="${MIGRATE_JOB:-migrate}"
+stop_step="${STOP_STEP:-Stop without migrating (superseded)}"
 skip_unchanged="${SKIP_UNCHANGED:-on}"
 max_runs="${MAX_RUNS:-30}"
 event="${GITHUB_EVENT_NAME:-}"
@@ -92,7 +95,7 @@ while read -r run_id run_sha; do
   [ -n "$run_id" ] || continue
   [ "$run_id" != "$current_run" ] || continue
   if ! state=$(gh api "repos/$repo/actions/runs/$run_id/jobs?filter=latest&per_page=100" |
-    jq -r --arg name "$migrate_job" '(.jobs // []) | map(select(.name == $name)) | if length == 0 then "" else (max_by(.id) | .conclusion // "") end' | tr -d '\r'); then
+    jq -r --arg name "$migrate_job" --arg stop "$stop_step" '(.jobs // []) | map(select(.name == $name)) | if length == 0 then "" else (max_by(.id) | if any(.steps[]?; .name == $stop and .conclusion == "success") then "stopped" else (.conclusion // "") end) end' | tr -d '\r'); then
     echo "::warning::não foi possível ler os jobs da execução ${run_id}: os bundles são gerados e aplicados."
     decide true ""
   fi

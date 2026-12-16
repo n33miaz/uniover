@@ -107,5 +107,34 @@ scan='@owner the deploy of commit abc123 on branch develop failed in job(s): das
 expect 'a continuous deploy without the scan closes an alert opened by migrate' 0 "$migrate" "${no_scan[@]}"
 expect 'a continuous deploy without the scan keeps an alert opened by the scan' 1 "$scan" "${no_scan[@]}"
 
+# The step of the deploy job that looks for an open alert (between the alert-open markers). Only a list that was read and
+# has no alert says open=false, which is what lets a good deploy skip notify.
+export -f gh
+export gh_status gh_output
+open_block="$(sed -n '/# alert-open:begin/,/# alert-open:end/p' "$workflow" | sed 's/^          //')"
+# expect_open <description> <expected output line, empty when the step fails> <gh exit status> <gh output>
+expect_open() {
+  local label="$1" expected="$2" got
+  gh_status="$3"
+  gh_output="$4"
+  total=$((total + 1))
+  # A shell of its own: `set -e` inside the step would not stop an eval that is part of an || list.
+  got="$(GITHUB_OUTPUT=/dev/stdout bash -c "$open_block" 2> /dev/null)" || true
+  if [ -n "$open_block" ] && [ "$got" = "$expected" ]; then
+    echo "ok   - $label"
+  else
+    echo "FAIL - $label: expected '$expected', got '$got'"
+    failures=$((failures + 1))
+  fi
+}
+expect_open 'no open issue: no alert' open=false 0 '[]'
+expect_open 'other open issues: no alert' open=false 0 '[{"title":"Nightly run failed"},{"title":"Deploy failed again?"}]'
+expect_open 'an open alert is found' open=true 0 '[{"title":"x"},{"title":"Deploy failed"}]'
+expect_open 'an open alert with the previous title is found' open=true 0 '[{"title":"Publicação falhou"}]'
+expect_open 'a failed read says nothing' '' 1 ''
+expect_open 'a failed read that printed an empty list says nothing' '' 1 '[]'
+expect_open 'an unexpected answer says nothing' '' 0 '{"message":"nope"}'
+expect_open 'an empty answer is not "no alert"' open=true 0 ''
+
 echo "$((total - failures))/$total casos passaram."
 [ "$failures" -eq 0 ]
