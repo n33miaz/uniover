@@ -1,5 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
+import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import {
   ADB_CLEARED_MS,
   ADB_CONFIRM_POLL_MS,
@@ -37,6 +40,13 @@ describe('TvAdbPermission', () => {
     state: ReturnType<typeof vi.fn<() => Promise<TvState>>>;
   };
 
+  /** Ordem do que aconteceu com o aval do celular. */
+  let order: string[];
+  let lost: ReturnType<typeof signal<boolean>>;
+  let onLost: (() => void) | undefined;
+  let release: ReturnType<typeof vi.fn>;
+  const leases = { hold: vi.fn() };
+
   /** O que o agente conta no estado que a tela lê. */
   const agentSays = (adbPermission: TvState['adbPermission'], reason: string | null = null) =>
     api.state.mockResolvedValue({ ...HOT, adbPermission, adbPermissionReason: reason });
@@ -44,12 +54,29 @@ describe('TvAdbPermission', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     localStorage.clear();
+    order = [];
+    lost = signal(false);
+    onLost = undefined;
+    release = vi.fn(() => order.push('release'));
+    leases.hold.mockReset().mockImplementation(async (_tv: unknown, cb?: () => void) => {
+      order.push(`lease:${permission.phase()}`);
+      onLost = cb;
+      return { lost: lost.asReadonly(), release };
+    });
     api = {
-      refreshShortcuts: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      refreshShortcuts: vi.fn<() => Promise<void>>().mockImplementation(async () => {
+        order.push('request');
+      }),
       rebindAdb: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
       state: vi.fn<() => Promise<TvState>>().mockResolvedValue(HOT),
     };
-    TestBed.configureTestingModule({ providers: [{ provide: TvApi, useValue: api }] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: TvApi, useValue: api },
+        { provide: TvPromptLease, useValue: leases },
+        { provide: WAIT_FOR_PAINT, useValue: () => Promise.resolve() },
+      ],
+    });
     permission = TestBed.inject(TvAdbPermission);
     permission.attach(); // a tela do controle hospeda a folha
   });
@@ -227,6 +254,52 @@ describe('TvAdbPermission', () => {
       expect(permission.done()).toBe(false);
     });
 
+    it('holds the lease and the notice until the proof answers, then releases', async () => {
+      api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+      let answer!: () => void;
+      api.refreshShortcuts.mockImplementationOnce(
+        () => new Promise<void>((resolve) => (answer = resolve)),
+      );
+      agentSays('pending');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(0);
+      permission.observe('granted');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(2);
+      expect(release).not.toHaveBeenCalled();
+      expect(permission.waiting()).toBe(true);
+      permission.observe('granted'); // a repetição do estado não solta nada
+      expect(release).not.toHaveBeenCalled();
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(permission.waiting()).toBe(false);
+      expect(permission.done()).toBe(true);
+    });
+
+    it('releases the lease when the proof makes the TV ask again', async () => {
+      api.refreshShortcuts.mockRejectedValue(unauthorized());
+      agentSays('pending');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(0);
+      permission.observe('granted');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(permission.needs()).toBe(true);
+    });
+
+    it('leaving the screen during the proof releases the lease', async () => {
+      api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+      api.refreshShortcuts.mockImplementationOnce(() => new Promise<void>(() => undefined));
+      agentSays('pending');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(0);
+      permission.observe('granted');
+      await vi.advanceTimersByTimeAsync(0);
+      permission.reset();
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
     it('a prompt that another device asked for is never followed by a proof from this one', async () => {
       permission.observe('pending');
       permission.observe('granted');
@@ -282,7 +355,9 @@ describe('TvAdbPermission', () => {
       const first = permission.ask();
       void permission.ask();
       expect(permission.asking()).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
       expect(api.refreshShortcuts).toHaveBeenCalledTimes(1);
+      expect(leases.hold).toHaveBeenCalledOnce();
       finish();
       await first;
     });
@@ -604,5 +679,96 @@ describe('TvAdbPermission', () => {
     permission.confirmed();
     expect(permission.needs()).toBe(false);
     expect(permission.waiting()).toBe(false);
+  });
+
+  describe('phone lease', () => {
+    const lastIndex = (label: string) => order.lastIndexOf(label);
+
+    it('the asking text is the phase when the lease opens, then the request goes out', async () => {
+      permission.denied();
+      await permission.ask();
+      expect(order.slice(0, 2)).toEqual(['lease:asking', 'request']);
+    });
+
+    it('holds the lease while the prompt waits for the accept and ends it on the grant', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+      agentSays('pending');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(permission.waiting()).toBe(true);
+      expect(release).not.toHaveBeenCalled();
+      permission.observe('granted');
+      await vi.advanceTimersByTimeAsync(0); // a prova responde: só então o aval acaba
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('ends the lease when nobody accepts, on "Agora não" and when the sheet says nothing showed', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+      agentSays('pending');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(ADB_WAIT_MS + 10);
+      expect(permission.phase()).toBe('expired');
+      expect(release).toHaveBeenCalledOnce();
+      permission.dismiss();
+      expect(lastIndex('release')).toBeGreaterThanOrEqual(0);
+    });
+
+    it('ends the lease on a non-permission failure', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockRejectedValueOnce(failure(503, 'agent-offline'));
+      await permission.ask();
+      expect(permission.phase()).toBe('unreachable');
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('ends the lease when the TV already had the permission', async () => {
+      permission.denied();
+      await permission.ask();
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('ends the lease when the sheet says the TV showed nothing', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+      agentSays('missing', 'tv_refused');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(CONFIRM_TOTAL_MS + 10);
+      expect(permission.phase()).toBe('noprompt');
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('a lost lease (tab in the background) stops the wait and brings back the expired sheet', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+      agentSays('pending');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(permission.waiting()).toBe(true);
+      lost.set(true);
+      onLost?.();
+      expect(permission.waiting()).toBe(false);
+      expect(permission.sheetOpen()).toBe(true);
+      expect(permission.phase()).toBe('expired');
+    });
+
+    it('asks nothing when the lease is born lost', async () => {
+      permission.denied();
+      lost.set(true);
+      await permission.ask();
+      expect(api.refreshShortcuts).not.toHaveBeenCalled();
+    });
+
+    it('a plain refresh that fails for lack of permission takes no lease: only the sheet asks', () => {
+      expect(permission.prompted()).toBe(true);
+      expect(leases.hold).not.toHaveBeenCalled();
+    });
+
+    it('the same-TV confirmation also asks under a lease', async () => {
+      permission.denied();
+      await permission.confirmSameTv();
+      expect(order.slice(0, 2)).toEqual(['lease:asking', 'request']);
+    });
   });
 });

@@ -39,6 +39,11 @@ function agentErrorOf(error: unknown): string | null {
   return null;
 }
 
+/** O agente recusou o comando porque a TV Samsung esqueceu o UniOver e ninguém escolheu "Permitir" nela ainda. */
+export function isPermissionNeeded(error: unknown): boolean {
+  return agentErrorOf(error) === 'tv_permission_needed';
+}
+
 /** Tecla recebida tarde: a pessoa já seguiu adiante, então não vira aviso na tela. */
 export function isExpiredInput(error: unknown): boolean {
   return agentErrorOf(error) === 'expired';

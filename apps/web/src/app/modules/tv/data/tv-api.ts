@@ -172,7 +172,9 @@ export class TvApi {
     // pedido da nuvem sai na hora, sem esperar nada.
     if (this.direct.canUse() && (await this.direct.command('tv.key.v3', { key }))) return;
     const body: components['schemas']['SendKeyRequest'] = { key, direction: null };
-    await this.direct.trackCloud(firstValueFrom(this.http.post(`${BASE}/keys`, body, this.target())));
+    await this.direct.trackCloud(
+      firstValueFrom(this.http.post(`${BASE}/keys`, body, this.target())),
+    );
   }
 
   /** Abre na TV a tela de rede ou as configurações (lista fechada); só por toque da pessoa, nunca sozinho. */
@@ -184,7 +186,9 @@ export class TvApi {
   async sendText(text: string): Promise<void> {
     if (this.direct.canUse() && (await this.direct.command('tv.text.v1', { text }))) return;
     const body: components['schemas']['SendTextRequest'] = { text };
-    await this.direct.trackCloud(firstValueFrom(this.http.post(`${BASE}/text`, body, this.target())));
+    await this.direct.trackCloud(
+      firstValueFrom(this.http.post(`${BASE}/text`, body, this.target())),
+    );
   }
 
   /**

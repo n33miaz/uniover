@@ -147,11 +147,12 @@ export class TvPermissionService {
 
   /**
    * Espera o aceite: confere de tempos em tempos se a TV deixou de precisar. `true` quando ela passou a reconhecer o
-   * UniOver; `false` se o tempo acabou (ninguém aceitou na TV). `stillNeeded` diz de onde ler o estado.
+   * UniOver; `false` se o tempo acabou (ninguém aceitou na TV) ou se `stop` passou a valer (o aval do celular acabou).
+   * `stillNeeded` diz de onde ler o estado.
    */
   async waitForGrant(
     stillNeeded: () => Promise<boolean>,
-    options: { intervalMs?: number; timeoutMs?: number } = {},
+    options: { intervalMs?: number; timeoutMs?: number; stop?: () => boolean } = {},
   ): Promise<boolean> {
     const interval = options.intervalMs ?? GRANT_POLL_MS;
     const deadline = Date.now() + (options.timeoutMs ?? GRANT_TIMEOUT_MS);
@@ -159,6 +160,7 @@ export class TvPermissionService {
     try {
       while (Date.now() < deadline) {
         await new Promise<void>((resolve) => setTimeout(resolve, interval));
+        if (options.stop?.()) return false;
         if (!(await stillNeeded())) return true;
       }
       return false;
@@ -178,5 +180,6 @@ function askFailure(error: unknown): PermissionAsk {
       : null;
   if (agentError === 'tv_unreachable') return 'unreachable';
   if (agentError === 'permission_in_progress') return 'busy';
+  // `permission_screen_required` (sem aval vivo) e qualquer outro código: a folha oferece tentar de novo.
   return 'failed';
 }

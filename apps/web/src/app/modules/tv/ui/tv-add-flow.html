@@ -382,6 +382,23 @@
             </button>
           }
         }
+        @case ('asking') {
+          <p class="wait" role="status">
+            <span class="ui-spinner"></span>
+            @if (flow.tv()?.kind === 'android' && flow.codeOk()) {
+              <span i18n="@@tv.add.code.connecting">Falando com a TV...</span>
+            } @else if (flow.tv()?.kind === 'android') {
+              <span i18n="@@tv.add.code.asking"
+                >A TV vai mostrar um código na tela. Digite-o aqui.</span
+              >
+            } @else {
+              <span i18n="@@tv.add.allow.asking"
+                >A TV vai mostrar um aviso do UniOver. Com o controle remoto da TV, escolha
+                <b>Permitir</b>.</span
+              >
+            }
+          </p>
+        }
         @default {
           <p class="wait" role="status">
             <span class="ui-spinner"></span

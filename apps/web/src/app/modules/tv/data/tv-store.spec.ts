@@ -641,6 +641,47 @@ describe('TvStore', () => {
         expect(help()).toBeNull();
       });
 
+      it('a command refused with tv_permission_needed reads the list and opens the sheet at once, even after "Depois"', async () => {
+        const needed = new HttpErrorResponse({
+          status: 502,
+          error: { type: `${PROBLEM}command-failed`, agentError: 'tv_permission_needed' },
+        });
+        permission.dismiss('tv-a');
+        await started();
+        emit('tv.state', { ...hot });
+        refresh.mockImplementation(async () => permission.pending.set(waiting));
+        api.sendKey.mockRejectedValue(needed);
+        await store.sendKey('OK');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(refresh).toHaveBeenCalled();
+        expect(permission.current()).toEqual(waiting[0]);
+        expect(help()).toBeNull();
+      });
+
+      it('a tv_permission_needed answer the list does not confirm falls back to the help sheet', async () => {
+        const needed = new HttpErrorResponse({
+          status: 502,
+          error: { type: `${PROBLEM}command-failed`, agentError: 'tv_permission_needed' },
+        });
+        await started();
+        emit('tv.state', { ...hot });
+        api.sendKey.mockRejectedValue(needed);
+        await store.sendKey('OK');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(permission.current()).toBeNull();
+        expect(help()).not.toBeNull();
+      });
+
+      it('nothing asks the TV by itself when the sheet opens', async () => {
+        permission.pending.set(waiting);
+        const ask = vi.spyOn(permission, 'ask');
+        await started();
+        emit('tv.state', down);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(permission.current()).toEqual(waiting[0]);
+        expect(ask).not.toHaveBeenCalled();
+      });
+
       it('an account that cannot ask the TV reads what is missing in the help sheet', async () => {
         TestBed.inject(SessionState).setUser({
           id: ACCOUNT,

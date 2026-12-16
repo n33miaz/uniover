@@ -1,17 +1,40 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TvPermissionSheet } from './tv-permission-sheet';
 import { PermissionAsk, TvPermissionService } from './tv-permission.service';
+import { TvPromptLease } from './tv-prompt-lease';
 
 describe('TvPermissionSheet', () => {
   const service = { ask: vi.fn(), waitForGrant: vi.fn(), stillPending: vi.fn() };
+  const leases = { hold: vi.fn() };
+  /** Ordem do que aconteceu: o texto na tela, o aval, o pedido. */
+  let order: string[];
+  let lost: ReturnType<typeof signal<boolean>>;
+  let onLost: (() => void) | undefined;
+  let release: ReturnType<typeof vi.fn>;
+
+  const providers = () => [
+    { provide: TvPermissionService, useValue: service },
+    { provide: TvPromptLease, useValue: leases },
+  ];
 
   beforeEach(() => {
-    service.ask.mockReset().mockResolvedValue('asked' satisfies PermissionAsk);
+    order = [];
+    lost = signal(false);
+    release = vi.fn(() => order.push('release'));
+    onLost = undefined;
+    leases.hold.mockReset().mockImplementation(async (_tv: string, cb?: () => void) => {
+      order.push(`lease:${document.querySelector('#tv-permission-text')?.textContent?.trim()}`);
+      onLost = cb;
+      return { lost: lost.asReadonly(), release };
+    });
+    service.ask.mockReset().mockImplementation(async () => {
+      order.push('request');
+      return 'asked' satisfies PermissionAsk;
+    });
     service.waitForGrant.mockReset().mockResolvedValue(true);
     service.stillPending.mockReset().mockResolvedValue(true);
-    TestBed.configureTestingModule({
-      providers: [{ provide: TvPermissionService, useValue: service }],
-    });
+    TestBed.configureTestingModule({ providers: providers() });
   });
 
   async function render(options: { showName?: boolean } = {}) {
@@ -45,7 +68,7 @@ describe('TvPermissionSheet', () => {
     expect(dialog.hasAttribute('open')).toBe(true);
     expect(el.querySelector('h2')?.textContent?.trim()).toBe('Permissão da TV');
     expect(el.querySelector('#tv-permission-text')?.textContent?.trim()).toBe(
-      'Na próxima vez que a TV mostrar um pedido do UniOver, escolha Permitir. É uma vez só.',
+      'A TV vai mostrar um pedido do UniOver quando você tocar em Pedir Agora. Escolha Permitir nela. É uma vez só.',
     );
     expect(button('Pedir Agora')).toBeDefined();
     expect(button('Depois')).toBeDefined();
@@ -56,9 +79,7 @@ describe('TvPermissionSheet', () => {
   it('shows the TV name only when there are several in the queue', async () => {
     expect((await render()).el.querySelector('.tv-name')).toBeNull();
     TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      providers: [{ provide: TvPermissionService, useValue: service }],
-    });
+    TestBed.configureTestingModule({ providers: providers() });
     const { el } = await render({ showName: true });
     expect(el.querySelector('.tv-name')?.textContent?.trim()).toBe('Raphael');
   });
@@ -167,5 +188,87 @@ describe('TvPermissionSheet', () => {
     await settle();
     expect(later).toEqual([1]);
     expect(closed).toEqual([false]);
+  });
+
+  const WAITING = 'A TV vai mostrar um pedido do UniOver. Escolha Permitir nela.';
+
+  it('puts the waiting text on screen first, then opens the lease, then asks the TV', async () => {
+    const { button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    expect(order.slice(0, 2)).toEqual([`lease:${WAITING}`, 'request']);
+    expect(leases.hold).toHaveBeenCalledWith('tv-2', expect.any(Function));
+  });
+
+  it('holds the lease while waiting and releases it on grant', async () => {
+    let finish!: (granted: boolean) => void;
+    service.waitForGrant.mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)));
+    const { button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    expect(release).not.toHaveBeenCalled();
+    finish(true);
+    await settle();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('releases the lease when the request fails, and when nobody accepts', async () => {
+    service.ask.mockResolvedValueOnce('failed');
+    const { el, button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    expect(release).toHaveBeenCalledOnce();
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Não Deu Certo');
+    service.waitForGrant.mockResolvedValueOnce(false);
+    button('Tentar de Novo').click();
+    await settle();
+    expect(release).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Sem Resposta');
+  });
+
+  it('releases the lease when the person leaves while waiting', async () => {
+    service.waitForGrant.mockReturnValue(new Promise<boolean>(() => undefined));
+    const { button, settle, later } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    button('Depois').click();
+    await settle();
+    expect(release).toHaveBeenCalled();
+    expect(later).toEqual([1]);
+  });
+
+  it('a lost lease (tab in the background) stops the wait and offers Tentar de Novo', async () => {
+    let stop!: () => boolean;
+    service.waitForGrant.mockImplementation((_check: unknown, options: { stop: () => boolean }) => {
+      stop = options.stop;
+      return new Promise<boolean>(() => undefined);
+    });
+    const { el, button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    expect(stop()).toBe(false);
+    lost.set(true);
+    onLost?.();
+    await settle();
+    expect(stop()).toBe(true);
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Sem Resposta');
+    expect(button('Tentar de Novo')).toBeDefined();
+  });
+
+  it('asks nothing when the lease is already lost', async () => {
+    lost.set(true);
+    const { el, button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    expect(service.ask).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledOnce();
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Sem Resposta');
+    expect(button('Tentar de Novo')).toBeDefined();
+  });
+
+  it('nothing reaches the TV nor the lease without the tap', async () => {
+    await render();
+    expect(leases.hold).not.toHaveBeenCalled();
+    expect(service.ask).not.toHaveBeenCalled();
   });
 });

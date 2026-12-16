@@ -1,5 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
+import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { SessionState } from '../../../core/session/session-state';
 import { TvApi } from './tv-api';
 import { TvSelection } from './tv-selection';
@@ -59,6 +61,8 @@ export class TvAdbPermission {
   private readonly doc = inject(DOCUMENT);
   private readonly selection = inject(TvSelection);
   private readonly session = inject(SessionState);
+  private readonly leases = inject(TvPromptLease);
+  private readonly paint = inject(WAIT_FOR_PAINT);
 
   /** O ADB da TV está pedindo permissão: os atalhos mostram um sinal discreto. */
   readonly needs = signal(false);
@@ -84,10 +88,17 @@ export class TvAdbPermission {
   private hosts = 0;
   private sawPending = false;
   private proofsLeft = 0;
+  /** A prova do aceite está a caminho (com o aval de pé e o recado à vista). */
+  private proving = false;
   private pollTimer: ReturnType<typeof setInterval> | undefined;
   private expireTimer: ReturnType<typeof setTimeout> | undefined;
   private doneTimer: ReturnType<typeof setTimeout> | undefined;
   private clearedTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * O aval do celular do pedido da pessoa ("Pedir na TV"): vale do toque até o aceite, o fim do aviso ou o "Agora não". Sem
+   * ele o agente só usa uma permissão já provada: o pedido que faz o aviso aparecer na TV é só este.
+   */
+  private lease: PromptLeaseHandle | null = null;
   /** O recado do registro apagado já foi dado para este motivo (o estado repete o motivo a cada mensagem). */
   private clearedTold = false;
 
@@ -160,6 +171,7 @@ export class TvAdbPermission {
   /** Algo que usa o ADB deu certo: a permissão está valendo. */
   confirmed(): void {
     this.proofsLeft = 0;
+    this.releaseLease();
     this.needs.set(false);
     if (this.waiting()) this.endWaiting();
     this.sheetOpen.set(false);
@@ -253,25 +265,57 @@ export class TvAdbPermission {
 
   private async request(): Promise<void> {
     this.arm();
+    // O texto do que vai aparecer na TV já está à vista (fase `asking`) quando o aval abre e o pedido sai.
+    await this.paint();
+    this.releaseLease();
+    const lease = await this.leases.hold(this.selection.tvId() ?? undefined, () =>
+      this.lostLease(),
+    );
+    this.lease = lease;
+    if (lease.lost() || this.phase() !== 'asking') {
+      if (!lease.lost()) this.releaseLease(); // a folha mudou enquanto o aval abria ("Agora não", sair da tela)
+      return;
+    }
     try {
       await this.api.refreshShortcuts();
+      if (lease.lost()) return;
       // A TV já guardava a permissão: não houve aviso, e o pedido já a provou.
       this.granted(false);
     } catch (error) {
+      if (lease.lost()) return;
       const failure = describeFailure(error);
       if (failure.kind === 'adb-permission') {
         // A folha segue "pedindo" até o agente contar o aviso (`pending`) ou o intervalo acabar.
         this.prompted();
       } else {
         this.disarm();
+        this.releaseLease();
         this.phase.set(this.failurePhase(failure.kind));
       }
     }
   }
 
+  private releaseLease(): void {
+    this.proving = false;
+    this.lease?.release();
+    this.lease = null;
+  }
+
+  /** A tela foi para o fundo (ou a página fechou): o aval acabou e a espera para; a folha oferece pedir de novo. */
+  private lostLease(): void {
+    this.lease = null;
+    this.proving = false;
+    this.proofsLeft = 0;
+    this.stopConfirming();
+    this.endWaiting();
+    this.needs.set(true);
+    this.open('expired');
+  }
+
   /** "Agora não": cala a folha por 24 h nesta TV, neste aparelho. */
   dismiss(): void {
     this.rememberDismissal();
+    this.releaseLease();
     this.proofsLeft = 0;
     this.stopConfirming();
     this.sheetOpen.set(false);
@@ -281,6 +325,7 @@ export class TvAdbPermission {
   /** O que sobrou ao sair da tela: tempos e recado. */
   reset(): void {
     this.deferred = false;
+    this.releaseLease();
     this.proofsLeft = 0;
     this.stopConfirming();
     this.stopWaiting();
@@ -300,30 +345,52 @@ export class TvAdbPermission {
   }
 
   private granted(prove = true): void {
+    // A prova está a caminho: o aval e o recado ficam até ela responder (ela pode fazer a TV pedir de novo).
+    if (this.proving) return;
     const wasWaiting = this.waiting();
+    if (wasWaiting && prove && this.proofsLeft > 0) {
+      this.proofsLeft -= 1;
+      this.proving = true;
+      this.stopConfirming();
+      void this.prove();
+      return;
+    }
+    this.releaseLease();
     this.stopConfirming();
     this.needs.set(false);
     this.sheetOpen.set(false);
     this.phase.set('intro');
     if (wasWaiting) this.endWaiting();
     if (wasWaiting || !prove) this.showDone();
-    if (wasWaiting && prove && this.proofsLeft > 0) {
-      this.proofsLeft -= 1;
-      void this.prove();
-    } else {
-      // Sem aviso à espera não há o que provar: a prova armada no toque não fica para um aceite de outro aparelho.
-      this.proofsLeft = 0;
-    }
+    // Sem aviso à espera não há o que provar: a prova armada no toque não fica para um aceite de outro aparelho.
+    this.proofsLeft = 0;
   }
 
-  /** A continuação do toque: um pedido de lista que, depois do aceite, prova a permissão para os atalhos. */
+  /**
+   * A continuação do toque: um pedido de lista que, depois do aceite, prova a permissão para os atalhos. Sem "Sempre
+   * permitir" a TV pode pedir de novo aqui, por isso ele sai com o aval ainda de pé e com o recado ainda à vista; só a
+   * resposta (ou a falha, ou a saída da tela) solta tudo.
+   */
   private async prove(): Promise<void> {
+    let again = false;
     try {
       await this.api.refreshShortcuts();
     } catch (error) {
       // Se a TV voltar a pedir (aceitou sem marcar Sempre permitir), o estado `pending` traz o recado de novo.
-      if (describeFailure(error).kind === 'adb-permission') this.needs.set(true);
+      again = describeFailure(error).kind === 'adb-permission';
     }
+    if (!this.proving) return; // a tela saiu, o aval acabou ou o prazo venceu enquanto a prova ia
+    this.proving = false;
+    this.releaseLease();
+    if (again) {
+      this.needs.set(true);
+      return;
+    }
+    this.needs.set(false);
+    this.sheetOpen.set(false);
+    this.phase.set('intro');
+    this.endWaiting();
+    this.showDone();
   }
 
   private startWaiting(): void {
@@ -359,6 +426,7 @@ export class TvAdbPermission {
   /** O prazo do aceite acabou sem a TV aceitar: a folha volta, agora dizendo isso (foi um pedido da pessoa). */
   private expire(): void {
     if (!this.waiting()) return;
+    this.releaseLease();
     this.proofsLeft = 0; // sem aceite não há o que provar
     this.endWaiting();
     this.needs.set(true);
@@ -405,6 +473,7 @@ export class TvAdbPermission {
 
   /** O pedido não mostrou aviso na TV: a folha diz isso, ou, se ela não pode abrir agora, quem chamou mostra o erro. */
   private unconfirmed(onUnconfirmed?: () => void): void {
+    this.releaseLease();
     this.needs.set(true);
     if (this.hosts > 0 && !this.blockedByModal()) {
       this.open('noprompt');

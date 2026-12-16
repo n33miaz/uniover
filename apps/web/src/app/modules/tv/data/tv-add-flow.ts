@@ -1,7 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { isStepUpRequired, problemOf } from '../../../core/auth/api-problem';
+import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
+import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { AddFoundTv, AddPc, AddScanStatus, AddTvKind, TvAddApi } from './tv-add-api';
 import { cleanPairCode, isPairCode, pairFailureOf } from './tv-pair';
 import { TV_NAME_MAX, TvPrefs } from './tv-prefs';
@@ -26,6 +28,9 @@ export type AddFailure =
 
 /** Quanto o aviso "Permitir" fica na TV Samsung: o agente espera até 60 s (`SAMSUNG_PERMISSION_TIMEOUT_SECONDS`). */
 export const ALLOW_SECONDS = 60;
+
+/** O aval abriu já perdido (a tela foi para o fundo): nada foi pedido à TV. */
+class LeaseLost extends Error {}
 
 /** O nome de cada tipo de TV quando ela não disse o dela. */
 export const ADD_KIND_LABELS: Readonly<Record<AddTvKind, string>> = {
@@ -55,6 +60,8 @@ export const ADD_KIND_ACCEPT: Readonly<Record<AddTvKind, 'code' | 'allow' | 'non
 export class TvAddFlowState implements OnDestroy {
   private readonly api = inject(TvAddApi);
   private readonly permission = inject(TvPermissionService);
+  private readonly leases = inject(TvPromptLease);
+  private readonly paint = inject(WAIT_FOR_PAINT);
   private readonly store = inject(TvStore);
   private readonly prefs = inject(TvPrefs);
 
@@ -106,10 +113,16 @@ export class TvAddFlowState implements OnDestroy {
   /** O pedido de código da Android TV (`pair(false)`) ainda sem resposta. */
   private requestingCode = false;
   private timer: ReturnType<typeof setInterval> | null = null;
+  /**
+   * O aval do celular: vale do pedido do aviso (ou do código) até o aceite, a falha, o "voltar" ou a saída. Na Android TV
+   * ele passa pela digitação do código, e só acaba quando o pareamento termina.
+   */
+  private lease: PromptLeaseHandle | null = null;
 
   ngOnDestroy(): void {
     this.run++;
     this.stopTimer();
+    this.dropLease();
     this.dropPair();
     this.code.set('');
   }
@@ -230,19 +243,27 @@ export class TvAddFlowState implements OnDestroy {
     const run = ++this.run;
     this.tracked.set(false);
     this.phase.set('asking');
-    const outcome = await this.send(run, () => this.permission.ask(id));
+    const outcome = await this.send(run, async () => {
+      // O texto do que vai aparecer na TV já está à vista quando o aval abre e o aviso é pedido.
+      const lease = await this.openLease(run, id);
+      return lease ? this.permission.ask(id) : ('failed' as const);
+    });
     if (run !== this.run) return;
     if (outcome !== 'asked' && outcome !== 'busy') {
+      this.dropLease();
       this.fail(outcome === 'unreachable' || outcome === 'unsupported' ? outcome : 'failed');
       return;
     }
     this.phase.set('waiting');
     this.startTimer();
+    const lease = this.lease;
     const granted = await this.permission.waitForGrant(this.stillNeeded(id, run), {
       timeoutMs: this.allowSeconds * 1000,
+      stop: () => lease?.lost() === true,
     });
     if (run !== this.run) return;
     this.stopTimer();
+    this.dropLease();
     if (granted) this.step.set('done');
     else this.phase.set(this.tracked() ? 'expired' : 'confirm');
   }
@@ -252,6 +273,7 @@ export class TvAddFlowState implements OnDestroy {
     if (!this.canConfirm()) return;
     this.run++;
     this.stopTimer();
+    this.dropLease();
     this.step.set('done');
   }
 
@@ -264,9 +286,20 @@ export class TvAddFlowState implements OnDestroy {
     this.phase.set('asking');
     this.requestingCode = !withCode;
     try {
-      await this.send(run, () => this.api.pair(id, code));
+      await this.send(run, async () => {
+        // O texto do que vai aparecer na TV já está à vista; o aval abre antes do código e segue até o fim do pareamento.
+        if (!withCode || !this.lease || this.lease.lost()) {
+          if (!(await this.openLease(run, id))) throw new LeaseLost();
+        }
+        return this.api.pair(id, code);
+      });
     } catch (error) {
       if (run !== this.run) return;
+      this.dropLease();
+      if (error instanceof LeaseLost) {
+        this.fail('code');
+        return;
+      }
       const why = pairFailureOf(error);
       this.fail(why === 'forbidden' ? 'failed' : why);
       return;
@@ -278,8 +311,10 @@ export class TvAddFlowState implements OnDestroy {
       }
     }
     if (run !== this.run) return;
-    if (withCode) this.step.set('done');
-    else this.phase.set('code');
+    if (withCode) {
+      this.dropLease();
+      this.step.set('done');
+    } else this.phase.set('code');
   }
 
   /** Guarda o código digitado já limpo e devolve o texto que o campo deve mostrar. */
@@ -293,6 +328,7 @@ export class TvAddFlowState implements OnDestroy {
     this.run++;
     this.busy = false;
     this.stopTimer();
+    this.dropLease();
     this.dropPair();
     this.code.set('');
     const step = this.step();
@@ -365,6 +401,50 @@ export class TvAddFlowState implements OnDestroy {
     } finally {
       if (run === this.run) this.busy = false;
     }
+  }
+
+  /**
+   * Abre o aval depois de o texto novo ir à tela. `null` se a vez mudou, ou se o aval já nasceu perdido (aba no fundo):
+   * então nada é pedido à TV.
+   */
+  private async openLease(run: number, tvId: string): Promise<PromptLeaseHandle | null> {
+    await this.paint();
+    if (run !== this.run) return null;
+    this.dropLease();
+    // Se o aval já nasce perdido, `lease` ainda não existe aqui: o retorno abaixo trata esse caso.
+    const made: { lease?: PromptLeaseHandle } = {};
+    const lease = await this.leases.hold(tvId, () => {
+      if (made.lease !== undefined && this.lease === made.lease) this.lose();
+    });
+    made.lease = lease;
+    if (run !== this.run) {
+      lease.release();
+      return null;
+    }
+    this.lease = lease;
+    return lease.lost() ? null : lease;
+  }
+
+  private dropLease(): void {
+    this.lease?.release();
+    this.lease = null;
+  }
+
+  /**
+   * A tela foi para o fundo (ou a página fechou): o aval acabou e a espera para. A Samsung mostra o aviso vencido, com
+   * "Tentar de novo"; a Android TV, o código que perdeu a vez.
+   */
+  private lose(): void {
+    if (this.step() !== 'accept') return;
+    const phase = this.phase();
+    if (phase !== 'asking' && phase !== 'waiting' && phase !== 'code') return;
+    this.run++;
+    this.busy = false;
+    this.stopTimer();
+    this.dropLease();
+    this.code.set('');
+    if (ADD_KIND_ACCEPT[this.tv()?.kind ?? 'samsung'] === 'code') this.fail('code');
+    else this.phase.set('expired');
   }
 
   private fail(why: AddFailure): void {

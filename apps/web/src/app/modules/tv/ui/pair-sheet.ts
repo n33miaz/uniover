@@ -8,7 +8,10 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
+import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvApi } from '../data/tv-api';
+import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
 import { TvPairFailure, cleanPairCode, isPairCode, pairFailureOf } from '../data/tv-pair';
 import {
@@ -60,9 +63,14 @@ function failurePhase(failure: TvPairFailure): PairPhase {
 export class PairSheet {
   private readonly api = inject(TvApi);
   private readonly store = inject(TvStore);
+  private readonly selection = inject(TvSelection);
+  private readonly leases = inject(TvPromptLease);
+  private readonly paint = inject(WAIT_FOR_PAINT);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
   private leaving = false;
+  /** O aval do celular: vale do pedido do código até concluir, falhar ou fechar a folha. */
+  private lease: PromptLeaseHandle | null = null;
 
   readonly closed = output<void>();
 
@@ -90,13 +98,34 @@ export class PairSheet {
     if (this.busy() || this.leaving) return;
     this.code.set('');
     this.phase.set('asking');
+    // O texto do que vai aparecer na TV já está à vista quando o aval abre e o código é pedido.
+    await this.paint();
+    if (this.leaving) return;
+    this.dropLease();
+    const lease = await this.leases.hold(this.selection.tvId() ?? undefined, () =>
+      this.lostLease(),
+    );
+    this.lease = lease;
+    if (this.leaving) {
+      this.dropLease();
+      return;
+    }
+    if (lease.lost()) {
+      this.lostLease();
+      return;
+    }
     try {
       await this.api.pair();
     } catch (error) {
-      if (!this.leaving) this.phase.set(failurePhase(pairFailureOf(error)));
+      if (this.lease === lease) this.dropLease();
+      if (!this.leaving && !lease.lost()) this.phase.set(failurePhase(pairFailureOf(error)));
       return;
     }
     if (this.leaving) return;
+    if (lease.lost()) {
+      this.lostLease();
+      return;
+    }
     this.phase.set('entry');
     // O campo recém-aparecido já recebe o foco: a pessoa olha a TV e digita.
     queueMicrotask(() => this.dialog().nativeElement.querySelector<HTMLElement>('input')?.focus());
@@ -118,13 +147,18 @@ export class PairSheet {
     try {
       await this.api.pair(this.code());
     } catch (error) {
+      this.dropLease();
       if (!this.leaving) this.phase.set(failurePhase(pairFailureOf(error)));
       return;
     } finally {
       // O código serviu ou não: de qualquer jeito não fica na folha.
       this.code.set('');
     }
-    // A TV aceitou o código; a sessão reabre à parte. Só vale "pareada" quando o estado sai de "não pareada".
+    // Perdeu o aval no meio (aba no fundo): o código já foi dado como vencido, a folha oferece pedir outro.
+    if (this.leaving || this.lease?.lost()) return;
+    // A TV aceitou o código: nada mais vai aparecer nela por aqui, o aval termina.
+    this.dropLease();
+    // A sessão reabre à parte. Só vale "pareada" quando o estado sai de "não pareada".
     const confirmed = await this.confirmed();
     if (!this.leaving) this.phase.set(confirmed ? 'done' : 'unconfirmed');
   }
@@ -139,6 +173,18 @@ export class PairSheet {
     return false;
   }
 
+  /** A tela foi para o fundo (ou a página fechou): o aval acabou e o código perdeu a vez; é preciso pedir outro. */
+  private lostLease(): void {
+    if (this.leaving || !['asking', 'entry', 'pairing'].includes(this.phase())) return;
+    this.code.set('');
+    this.phase.set('refused');
+  }
+
+  private dropLease(): void {
+    this.lease?.release();
+    this.lease = null;
+  }
+
   /** "Cancelar", "Fechar", "Pronto" e Esc. */
   protected cancel(event?: Event): void {
     event?.preventDefault(); // quem tira a folha do DOM é a página; evita o fechamento duplo do navegador
@@ -149,6 +195,7 @@ export class PairSheet {
     if (this.leaving) return;
     this.leaving = true;
     this.code.set('');
+    this.dropLease();
     if (this.phase() === 'asking' || this.phase() === 'entry') {
       // A TV mostra o código até o computador desistir: avisa que a folha fechou, sem esperar e sem barulho.
       void this.api.cancelPair().catch(() => undefined);

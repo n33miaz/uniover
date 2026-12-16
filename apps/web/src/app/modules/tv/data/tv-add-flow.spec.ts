@@ -1,6 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
+import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { AddFoundTv, TvAddApi } from './tv-add-api';
 import { ALLOW_SECONDS, TvAddFlowState } from './tv-add-flow';
@@ -28,9 +31,15 @@ describe('TvAddFlowState', () => {
   let prefs: { set: ReturnType<typeof vi.fn> };
   let store: FakeTvStore;
   let flow: TvAddFlowState;
+  /** Ordem do que aconteceu com o aval do celular. */
+  let order: string[];
+  let lost: ReturnType<typeof signal<boolean>>;
+  let onLost: (() => void) | undefined;
+  let release: ReturnType<typeof vi.fn>;
+  const leases = { hold: vi.fn() };
 
   const settle = async () => {
-    for (let i = 0; i < 6; i++) await Promise.resolve();
+    for (let i = 0; i < 16; i++) await Promise.resolve();
   };
 
   const mount = async (found: AddFoundTv[] = [SAMSUNG, OTHER]) => {
@@ -42,12 +51,26 @@ describe('TvAddFlowState', () => {
       ]),
       scan: vi.fn().mockResolvedValue({ status: 'ok', items: found }),
       create: vi.fn().mockResolvedValue({ id: 'nova' }),
-      pair: vi.fn().mockResolvedValue(undefined),
+      pair: vi.fn().mockImplementation(async () => {
+        order.push('pair');
+      }),
       cancelPair: vi.fn().mockResolvedValue(undefined),
       permissionNeeded: vi.fn().mockResolvedValue(true),
     };
+    order = [];
+    lost = signal(false);
+    onLost = undefined;
+    release = vi.fn(() => order.push('release'));
+    leases.hold.mockReset().mockImplementation(async (_tv: unknown, cb?: () => void) => {
+      order.push(`lease:${flow.phase()}`);
+      onLost = cb;
+      return { lost: lost.asReadonly(), release };
+    });
     permission = {
-      ask: vi.fn().mockResolvedValue('asked'),
+      ask: vi.fn().mockImplementation(async () => {
+        order.push('request');
+        return 'asked';
+      }),
       stillPending: vi.fn().mockResolvedValue(true),
       waitForGrant: vi.fn().mockResolvedValue(true),
     };
@@ -61,6 +84,8 @@ describe('TvAddFlowState', () => {
         { provide: TvPermissionService, useValue: permission },
         { provide: TvPrefs, useValue: prefs },
         { provide: TvStore, useValue: store },
+        { provide: TvPromptLease, useValue: leases },
+        { provide: WAIT_FOR_PAINT, useValue: () => Promise.resolve() },
       ],
     });
     flow = TestBed.inject(TvAddFlowState);
@@ -182,9 +207,10 @@ describe('TvAddFlowState', () => {
     await toAccept();
     expect(api.create).toHaveBeenCalledWith('pc-casa', 'Samsung UN50');
     expect(permission.ask).toHaveBeenCalledWith('nova');
-    expect(permission.waitForGrant).toHaveBeenCalledWith(expect.any(Function), {
-      timeoutMs: ALLOW_SECONDS * 1000,
-    });
+    expect(permission.waitForGrant).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ timeoutMs: ALLOW_SECONDS * 1000 }),
+    );
     expect(flow.step()).toBe('accept');
     expect(flow.phase()).toBe('waiting');
     expect(flow.left()).toBe(60);
@@ -610,6 +636,7 @@ describe('TvAddFlowState', () => {
     let resolve!: (value: unknown) => void;
     api.pair.mockReturnValueOnce(new Promise((done) => (resolve = done)));
     void flow.pair(false);
+    await settle(); // o pedido já saiu (depois do texto e do aval) quando a pessoa volta
     flow.back();
     await flow.accept();
     await flow.pair(false);
@@ -656,6 +683,7 @@ describe('TvAddFlowState', () => {
     permission.ask.mockReturnValue(new Promise(() => undefined));
     void flow.askAllow();
     void flow.askAllow();
+    await settle();
     expect(permission.ask).toHaveBeenCalledTimes(1);
     flow.ngOnDestroy();
   });
@@ -681,5 +709,104 @@ describe('TvAddFlowState', () => {
     await toAccept();
     expect(flow.failure()).toBe('stepup');
     expect(flow.failureText()).toContain('passkey');
+  });
+
+  describe('phone lease', () => {
+    it('Samsung: the asking text is the phase when the lease opens, then the request; ends on grant', async () => {
+      await mount();
+      await toAccept();
+      expect(order.slice(0, 2)).toEqual(['lease:asking', 'request']);
+      expect(leases.hold).toHaveBeenCalledWith('nova', expect.any(Function));
+      expect(flow.step()).toBe('done');
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('Samsung: holds the lease while waiting and releases it on going back', async () => {
+      await mount();
+      permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+      await toAccept();
+      expect(release).not.toHaveBeenCalled();
+      flow.back();
+      expect(release).toHaveBeenCalledOnce();
+      flow.ngOnDestroy();
+    });
+
+    it('Samsung: releases the lease when the request fails or the prompt expires', async () => {
+      await mount();
+      permission.ask.mockResolvedValueOnce('unreachable');
+      await toAccept();
+      expect(flow.phase()).toBe('failed');
+      expect(release).toHaveBeenCalledOnce();
+      permission.waitForGrant.mockResolvedValueOnce(false);
+      await flow.askAllow();
+      await settle();
+      expect(release).toHaveBeenCalledTimes(2);
+      expect(flow.phase()).toBe('confirm');
+    });
+
+    it('Samsung: a lease lost in the background stops the wait and shows the expired state', async () => {
+      await mount();
+      permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+      await toAccept();
+      lost.set(true);
+      onLost?.();
+      expect(flow.phase()).toBe('expired');
+      expect(release).toHaveBeenCalled();
+      const stop = permission.waitForGrant.mock.calls[0][1].stop as () => boolean;
+      expect(stop()).toBe(true);
+      flow.ngOnDestroy();
+    });
+
+    it('Samsung: asks nothing when the lease is born lost', async () => {
+      await mount();
+      lost.set(true);
+      await toAccept();
+      expect(permission.ask).not.toHaveBeenCalled();
+      expect(flow.phase()).toBe('failed');
+    });
+
+    it('Android: one lease from the code request through the typing, ended when pairing finishes', async () => {
+      await mount([ANDROID]);
+      await toAccept();
+      expect(leases.hold).not.toHaveBeenCalled(); // "Mostrar o código" ainda não foi tocado
+      await flow.pair(false);
+      expect(order.slice(-2)).toEqual(['lease:asking', 'pair']);
+      expect(release).not.toHaveBeenCalled();
+      flow.typeCode('A3F09C');
+      await flow.pair(true);
+      expect(leases.hold).toHaveBeenCalledOnce();
+      expect(release).toHaveBeenCalledOnce();
+      expect(flow.step()).toBe('done');
+    });
+
+    it('Android: releases on going back from the code, on failure and when closed', async () => {
+      await mount([ANDROID]);
+      await toAccept();
+      await flow.pair(false);
+      flow.back();
+      expect(release).toHaveBeenCalledOnce();
+      api.pair.mockRejectedValueOnce(new HttpErrorResponse({ status: 502 }));
+      await toAccept();
+      await flow.pair(false);
+      expect(flow.phase()).toBe('failed');
+      expect(release).toHaveBeenCalledTimes(2);
+    });
+
+    it('Android: a lease lost while the code is typed turns into the expired code with a retry', async () => {
+      await mount([ANDROID]);
+      await toAccept();
+      await flow.pair(false);
+      flow.typeCode('A3F09C');
+      lost.set(true);
+      onLost?.();
+      expect(flow.phase()).toBe('failed');
+      expect(flow.failure()).toBe('code');
+      expect(flow.code()).toBe('');
+    });
+
+    it('opens no lease before the person taps to ask', async () => {
+      await mount();
+      expect(leases.hold).not.toHaveBeenCalled();
+    });
   });
 });
