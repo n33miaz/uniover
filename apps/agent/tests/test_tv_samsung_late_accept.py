@@ -25,7 +25,7 @@ from uniover_agent.composition.tv import TvSetup, build_tv, samsung_permission_k
 from uniover_agent.config import Settings
 from uniover_agent.core import EnvelopeFactory, EnvelopeGate, TvSessionManager
 from uniover_agent.core.tv.session import TvSessionError
-from uniover_agent.ports import TvPermissionNeeded, TvUnreachable
+from uniover_agent.ports import TvUnreachable
 
 from .support import AGENT_ID
 from .test_tv_samsung import FakeSamsungClient, power_on
@@ -96,12 +96,12 @@ async def test_an_accept_after_the_short_wait_brings_the_remote_back(
     driver = driver_for(saved)
     changes: list[bool] = []
     driver.on_permission(changes.append)
-    with pytest.raises(TvPermissionNeeded):
+    with pytest.raises(TvUnreachable):
         await driver.connect()
     assert not tv.sockets[0].closed  # o aviso segue na tela: a conexão dele também
     tv.accept()
-    await until(lambda: changes == [True, False])
-    assert saved == ["novo"]
+    await until(lambda: saved == ["novo"])
+    assert changes == []
     assert len(tv.sockets) == 1
     await driver.connect()
     assert driver.connected
@@ -111,11 +111,12 @@ async def test_an_accept_after_the_short_wait_brings_the_remote_back(
 async def test_nobody_accepting_shows_the_prompt_only_once(monkeypatch: pytest.MonkeyPatch) -> None:
     tv = Tv(monkeypatch)
     driver = driver_for([])
-    with pytest.raises(TvPermissionNeeded):
+    with pytest.raises(TvUnreachable):
         await driver.connect()
     await driver.aclose()
     assert tv.sockets[0].closed
-    with pytest.raises(TvPermissionNeeded):
+    # Logo em seguida a TV não é tocada: a próxima tentativa tem hora marcada.
+    with pytest.raises(TvUnreachable):
         await driver.connect()
     assert len(tv.sockets) == 1
 

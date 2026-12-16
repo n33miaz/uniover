@@ -61,6 +61,7 @@ from uniover_agent.adapters.tv_roku import (
 from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_CLIENT_NAME,
     SAMSUNG_OPTIONAL_KEYS,
+    PermissionRecorder,
     SamsungTvDriver,
 )
 from uniover_agent.adapters.tv_samsung_pairing import SamsungPairingError, pair_samsung_tv
@@ -214,6 +215,8 @@ class TvSetup:
     on_presence_refused: Callable[[float], None] | None = None
     # O estado da permissão do ADB (preenchido pelo canal ADB): o publicador o conta ao app.
     adb_permission: AdbPermissionTracker | None = None
+    # Samsung: liga os eventos da permissão (marcada, recuperada) ao diagnóstico do agente.
+    record_permission_with: Callable[[PermissionRecorder], None] | None = None
     # Os ajustes de ligar pela rede (só Android TV com `adb`): o publicador os conta ao app.
     wake_check: WakeSettingsCheck | None = None
     # Rodam depois de um pareamento novo da Android TV (pedido da pessoa): o ADB apaga o registro.
@@ -473,8 +476,8 @@ def samsung_client_name_key(tv_name: str) -> str:
 
 
 def samsung_permission_key(tv_name: str) -> str:
-    """Marca no cofre: a TV pediu a permissão de novo e o agente parou de tentar (sobrevive a
-    reiniciar e a atualizar o agente, para a TV não ser incomodada outra vez)."""
+    """Marca no cofre: a TV pediu a permissão de novo e o agente só confere o token guardado de
+    tempos em tempos (sobrevive a reiniciar e a atualizar o agente; sai quando o token abre)."""
     return f"samsung-permission:{tv_name}"
 
 
@@ -558,6 +561,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         request_token=request_token,
         app_ids=tuple(settings.tv_samsung_apps),
         on_identity=learn_identity,
+        monotonic=clock.monotonic,
     )
 
     def remember_permission(needed: bool) -> None:
@@ -692,6 +696,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         background_commands={"tv.permission.request.v1"},
         known=known,
         cleanup_scheduler=maintenance_scheduler,
+        record_permission_with=remote.record_with,
         closers=[timings.aclose, permission.aclose, remote.aclose, stop_reopening],
     )
 

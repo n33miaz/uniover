@@ -223,15 +223,8 @@ def driver_with(
     return driver, counting, changes
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        samsung_exceptions.UnauthorizedError({"event": "ms.channel.unauthorized"}),
-        SamsungAwaitingPermission(),
-        samsung_exceptions.ConnectionFailure({"event": "ms.channel.timeOut"}),
-    ],
-)
-async def test_a_revoked_permission_stops_the_driver_from_touching_the_tv(error: Exception) -> None:
+async def test_a_revoked_permission_stops_the_driver_from_touching_the_tv() -> None:
+    error = samsung_exceptions.UnauthorizedError({"event": "ms.channel.unauthorized"})
     client = DenyingClient(error)
     driver, counting, changes = driver_with(client)
     with pytest.raises(TvPermissionNeeded):
