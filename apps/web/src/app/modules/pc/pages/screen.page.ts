@@ -20,6 +20,7 @@ import {
   PC_RTC_FACTORY,
   gatherDirectIce,
 } from '../../../core/direct/direct-channel';
+import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { AccountScope } from '../../../core/session/account-scope';
 import { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/client-telemetry';
 import { QuickTour } from '../../../shared/ui/quick-tour';
@@ -240,7 +241,8 @@ import {
         }
         @if (slowOpen()) {
           <p class="note slow-open" role="status" i18n="@@pc.screen.slow-open">
-            A tela do PC está demorando para abrir. Confira se o PC está ligado; a página continua tentando.
+            A tela do PC está demorando para abrir. Confira se o PC está ligado; a página continua
+            tentando.
           </p>
         }
         @if (showApprovalRetry() && (idleNotice() || reopenBlock())) {
@@ -504,6 +506,8 @@ export class ScreenPage {
     };
   });
   constructor() {
+    // The picture on show is a session in use: an app update waits until it stops (hiding the page pauses it).
+    registerUnsavedWork(() => this.phase() === 'live' && this.hasFrame(), 'live');
     let account = this.accountId();
     effect(() => {
       const current = this.accountId();
