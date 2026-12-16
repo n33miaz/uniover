@@ -1,12 +1,14 @@
 """Rollout seguro: o agente só declara e envia o diagnóstico depois de a API dizer que o aceita."""
 
 import asyncio
+import contextlib
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 import pytest
+from websockets.asyncio.client import ClientConnection
 
 from tests.support import AGENT_ID, TOKEN, BeatTicker, FakeApi
 from uniover_agent.adapters import pairing_http
@@ -194,6 +196,22 @@ def _declares_diagnostics(message: dict[str, Any]) -> bool:
     )
 
 
+# Por quanto tempo o canal segue aberto depois do `hello`, para pegar o que não devia vir atrás.
+AFTER_HELLO_SECONDS = 0.3
+
+
+async def _read_the_hello_and_what_follows(connection: Any, received: list[dict[str, Any]]) -> None:
+    """Espera o `hello` chegar, por mais que demore a sair, e só então conta a janela de
+    observação. O prazo do `hello` só protege contra travar."""
+    async with asyncio.timeout(10):
+        while not any(m["type"] == "agent.hello.v1" for m in received):
+            received.append(json.loads(await connection.recv()))
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(AFTER_HELLO_SECONDS):
+            while True:
+                received.append(json.loads(await connection.recv()))
+
+
 async def _run_against_the_fake_api(
     monkeypatch: pytest.MonkeyPatch,
     features: frozenset[str] | None,
@@ -201,8 +219,8 @@ async def _run_against_the_fake_api(
     beats: BeatTicker | None = None,
 ) -> list[dict[str, Any]]:
     """Roda o agente contra a API falsa, que fecha o canal quando `until` se cumpre com o que
-    recebeu (sem `until`, depois de um tempo fixo). Com `beats`, cada mensagem lida pela API libera
-    mais um batimento: o ritmo vem da API, nunca do relógio."""
+    recebeu (sem `until`, pouco depois de ler o `hello`). Com `beats`, cada mensagem lida pela
+    API libera mais um batimento: o ritmo vem da API, nunca do relógio."""
 
     async def api_features(base_url: str, wait_seconds: float = 10.0) -> frozenset[str] | None:
         return features
@@ -211,7 +229,7 @@ async def _run_against_the_fake_api(
 
     async def script(connection: Any) -> None:
         if until is None:
-            await asyncio.sleep(0.3)
+            await _read_the_hello_and_what_follows(connection, api.received)
         else:
             async for raw in connection:
                 api.received.append(json.loads(raw))
@@ -262,7 +280,7 @@ async def test_a_query_that_never_answers_does_not_hold_the_first_connection(
     monkeypatch.setattr(connection_module, "fetch_api_features", hangs)
 
     async def script(connection: Any) -> None:
-        await asyncio.sleep(0.3)
+        await _read_the_hello_and_what_follows(connection, api.received)
         await connection.close(4403, "revoked")
 
     store = FakeSecretStore()
@@ -577,3 +595,27 @@ async def test_a_response_started_before_the_connection_dropped_does_not_confirm
     assert await pending is False
     assert not features.supports_confirmed("x")
     assert features.supports("y") is False
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        test_an_api_that_does_not_list_diagnostics_gets_a_hello_without_it_and_no_diagnostics,
+        test_a_query_that_never_answers_does_not_hold_the_first_connection,
+        test_an_api_that_cannot_be_asked_yet_is_treated_the_same_way,
+    ],
+)
+async def test_a_late_hello_is_still_observed(
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: Callable[[pytest.MonkeyPatch], Awaitable[None]],
+) -> None:
+    # A loaded machine: the hello leaves long after the socket opened.
+    send = ClientConnection.send
+
+    async def starts_late(self: ClientConnection, message: Any, *args: Any, **kwargs: Any) -> None:
+        if isinstance(message, str) and json.loads(message)["type"] == "agent.hello.v1":
+            await asyncio.sleep(0.9)
+        await send(self, message, *args, **kwargs)
+
+    monkeypatch.setattr(ClientConnection, "send", starts_late)
+    await scenario(monkeypatch)
