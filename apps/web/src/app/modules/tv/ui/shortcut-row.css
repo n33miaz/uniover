@@ -21,7 +21,7 @@ button {
 }
 /* Os atalhos ficam focáveis mesmo sem agente (aria-disabled), só apagados. */
 .shortcut[aria-disabled='true'] {
-  opacity: 0.4;
+  opacity: var(--tv-key-off-dim, 0.4);
   cursor: default;
 }
 
