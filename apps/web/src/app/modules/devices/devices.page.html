@@ -25,9 +25,8 @@
       @if (windowsPc) {
         <a
           class="download primary ui-btn"
-          [attr.href]="connectorUrl"
-          download="conectar-uniover.cmd"
-          i18n-download="@@devices.connect.download-file"
+          [attr.href]="offer().url"
+          [attr.download]="offer().file"
           i18n="@@devices.connect.download"
           >Baixar Programa</a
         >

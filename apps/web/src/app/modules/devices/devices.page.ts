@@ -11,9 +11,10 @@ import { AgentLogSheet } from './agent-log-sheet';
 import { AgentBeacon, StartupLine, agoText, startupLine } from './agent-beacon';
 import { AgentAlert, DeviceAgent, DeviceTv, DevicesApi, MaintenanceAction } from './devices-api';
 import { GuestPairSheet } from './guest-pair-sheet';
+import { InstallerOffers } from './installer-offer';
 import { PairOutcome, PairSheet } from './pair-sheet';
 import { formatCodeInput } from './pairing-code';
-import { CONNECTOR_URL, isWindowsPc } from './windows-pc';
+import { isWindowsPc } from './windows-pc';
 
 /** Parâmetro do endereço que o QR do agente traz (`?codigo=XXXX-XXXX`). */
 const CODE_PARAM = 'codigo';
@@ -80,7 +81,8 @@ export class DevicesPage {
   /** O mesmo convidado aprova o PC dele sozinho (a API confere a permissão, a senha recente e o limite). */
   protected readonly canPairSelf = !this.canManage && this.canDownload;
   protected readonly guestPairing = signal(false);
-  protected readonly connectorUrl = CONNECTOR_URL;
+  private readonly installers = inject(InstallerOffers);
+  protected readonly offer = this.installers.windows;
   protected readonly loadingLabel = $localize`:@@devices.loading:Carregando os computadores…`;
   /** O conector só existe para Windows: nos outros aparelhos a tela diz isso em vez de oferecer o download. */
   protected readonly windowsPc = isWindowsPc(navigator);
@@ -112,6 +114,7 @@ export class DevicesPage {
     const timer = setInterval(() => this.uptimeTick.update((tick) => tick + 1), UPTIME_REFRESH_MS);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
     if (this.canManage) void this.load();
+    if (this.canPairSelf && this.windowsPc) this.installers.load();
     // Assina em vez de ler uma vez: com o app já aberto nesta tela, um novo QR muda só o endereço.
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       const raw = params.get(CODE_PARAM);
