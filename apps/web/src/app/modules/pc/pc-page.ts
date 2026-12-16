@@ -544,8 +544,11 @@ export class PcPage {
         return;
       case 'gestures':
         if (!this.tipsConfig.enabled) return;
-        this.tipsSeen.markSeen();
-        this.padTipsOpen.set(true);
+        if (this.onScreen()) this.screenLayer()?.openTips();
+        else {
+          this.tipsSeen.markSeen();
+          this.padTipsOpen.set(true);
+        }
         return;
     }
   }

@@ -31,7 +31,8 @@ export const PC_ICON_PATHS: Readonly<Record<PcIconName, string>> = {
   shortcuts: 'M13 2.5 4.5 13.5h6.5l-1 8 8.5-11h-6.5z',
   media: 'M8 5.5v13l10.5-6.5z',
   clipboard: 'M9 4h6v3H9z M7 5.5H5.5v15h13v-15H17',
-  gestures: 'M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9-4.03-9-9-9zm0 2c3.86 0 7 3.14 7 7s-3.14 7-7 7-7-3.14-7-7 3.14-7 7-7zm5 10h-2v-4h-2v4h-2v-4h-2v4h-2v-4h-2v4h-2v-4h-2v4h-2v-4h2v4h2v-4h2v4h2v-4h2v4z',
+  gestures:
+    'M9 11V5.5a1.5 1.5 0 0 1 3 0V11 M12 10V9a1.5 1.5 0 0 1 3 0v2 M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7l-2.4-3.8a1.5 1.5 0 0 1 2.5-1.6L9 15',
   apps: 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z',
   fullscreen: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
   options: 'M4 7h9 M17 7h3 M4 17h3 M11 17h9 M15 5v4 M9 15v4',

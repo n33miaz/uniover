@@ -51,36 +51,59 @@ function setup(options: { touch?: boolean; config?: ScreenTipsConfig; warm?: boo
     fixture,
     root,
     factory,
-    tipsButton: () => root.querySelector<HTMLButtonElement>('.tips-open'),
+    button: () => root.querySelector<HTMLButtonElement>('.tips-open'),
   };
 }
 
-describe('ScreenPage gestures tips removed from screen page', () => {
+describe('ScreenPage gestures tips', () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  it('has no gestures button on the screen page while connecting', () => {
-    const { tipsButton } = setup();
-    expect(tipsButton()).toBeNull();
+  it('shows no gestures button on the page, while connecting or loading', () => {
+    const { root, button } = setup();
+    expect(button()).toBeNull();
+    expect(root.textContent).not.toContain('Gestos');
   });
 
-  it('has no gestures button on the screen page while live (hasFrame)', () => {
-    const { tipsButton, root } = setup();
-    // Simulate having a frame by setting hasFrame to true via the connection state
-    // The button should not exist regardless of frame state
-    expect(tipsButton()).toBeNull();
-    expect(root.querySelector('.tips-open')).toBeNull();
+  it('opens the gestures sheet from the menu and marks the tips as seen', async () => {
+    const { fixture, root } = setup();
+    fixture.componentInstance.openTips();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const sheet = root.querySelector('app-pc-screen-tips-sheet');
+    expect(sheet?.textContent).toContain('Dois toques');
+    expect(sheet?.textContent).toContain('Arrastar janelas e arquivos');
+    expect(sheet?.textContent).toContain('Zoom na imagem');
+    expect(localStorage.getItem(screenTipsSeenKey('account-1'))).not.toBeNull();
   });
 
-  it('has no gestures button when warm (hosted by module shell)', () => {
-    const { tipsButton } = setup({ warm: true });
-    expect(tipsButton()).toBeNull();
+  it('closes the gestures sheet when the screen leaves the area on show, so the page behind it responds', async () => {
+    const { fixture, root } = setup();
+    fixture.componentInstance.openTips();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(root.querySelector('app-pc-screen-tips-sheet')).not.toBeNull();
+
+    // The module shell hides the screen layer (display:none) instead of destroying it: a modal left open would still
+    // block every other element of the page.
+    fixture.componentRef.setInput('active', false);
+    fixture.detectChanges();
+    expect(root.querySelector('app-pc-screen-tips-sheet')).toBeNull();
+    expect(document.querySelector('dialog[open]')).toBeNull();
+
+    // Back on the screen, the sheet does not come back by itself.
+    fixture.componentRef.setInput('active', true);
+    fixture.detectChanges();
+    expect(root.querySelector('app-pc-screen-tips-sheet')).toBeNull();
   });
 
-  it('hides the button when the parameter turns the tips off', () => {
-    const { tipsButton } = setup({ config: { enabled: false, markUntilOpened: true } });
-    expect(tipsButton()).toBeNull();
+  it('does not open the sheet when the parameter turns the tips off', () => {
+    const { fixture, root } = setup({ config: { enabled: false, markUntilOpened: true } });
+    fixture.componentInstance.openTips();
+    fixture.detectChanges();
+    expect(root.querySelector('app-pc-screen-tips-sheet')).toBeNull();
   });
 });
 
@@ -117,8 +140,8 @@ describe('ScreenPage hosted warm by the module shell', () => {
   });
 
   it('leaves the gestures and stop buttons to the bottom keys and the menu', () => {
-    const { root, tipsButton } = setup({ warm: true });
-    expect(tipsButton()).toBeNull();
+    const { root, button } = setup({ warm: true });
+    expect(button()).toBeNull();
     expect(root.textContent).not.toContain('Parar');
   });
 });
