@@ -586,7 +586,7 @@ test.describe('controle: fileira de atalhos', () => {
 
     await button(page, 'Atalho 2').click();
     await expect.poll(() => tv.count(`/shortcuts/${tv.shortcuts[1].id}/launch`)).toBe(1);
-    await expect(page.getByText('Atalho 2 aberto na TV.')).toBeVisible();
+    await expect(page.getByText('App aberto na TV.')).toBeVisible();
 
     // Um nome dado pelo dono, chegando pelo fluxo, passa a valer.
     await emitSse(
@@ -1207,31 +1207,60 @@ test.describe('estado ao vivo', () => {
 });
 
 test.describe('erros de comando', () => {
-  test('504 diz que a TV não respondeu, sem repetir o pedido', async ({ page }) => {
+  /** A folha de ajuda que uma ação que falha abre, no lugar do aviso passageiro de erro. */
+  const helpSheet = (page: Page, title: string) => page.getByRole('dialog', { name: title });
+  const closeHelp = async (page: Page, title: string) => {
+    await helpSheet(page, title).getByRole('button', { name: 'Fechar' }).click();
+    await expect(helpSheet(page, title)).toHaveCount(0);
+  };
+
+  test('504 abre a folha "Sem Resposta" com o motivo, sem repetir o pedido', async ({ page }) => {
     await page.clock.install();
     await openTv(page);
     tv.commandFailure = { status: 504, kind: 'agent-timeout' };
     await button(page, 'OK').click();
-    await expect(page.getByRole('alert')).toHaveText('A TV não respondeu a tempo. Tente de novo.');
+    const help = helpSheet(page, 'Sem Resposta');
+    await expect(help).toBeVisible();
+    await expect(help.getByRole('alert')).toHaveText('A TV não respondeu a tempo.');
+    await expect(help.getByRole('button', { name: 'Tentar de Novo' })).toBeVisible();
     // Uma nova tentativa automática viria de um temporizador do app: o tempo avança e nada sai.
     await page.clock.runFor(600);
     await flushRequests(page);
     expect(tv.keysSent()).toEqual(['OK']);
+    await closeHelp(page, 'Sem Resposta');
+    expect(tv.keysSent()).toEqual(['OK']);
   });
 
-  test('503 do agente mostra "computador desligado" e trava os botões', async ({ page }) => {
+  test('"Tentar de Novo" repete a tecla que falhou e some a folha', async ({ page }) => {
+    await openTv(page);
+    tv.commandFailure = { status: 504, kind: 'agent-timeout' };
+    await button(page, 'OK').click();
+    const help = helpSheet(page, 'Sem Resposta');
+    await expect(help).toBeVisible();
+    tv.commandFailure = null;
+    await help.getByRole('button', { name: 'Tentar de Novo' }).click();
+    await expect(help).toHaveCount(0);
+    await expect.poll(() => tv.keysSent()).toEqual(['OK', 'OK']);
+  });
+
+  test('503 do agente abre "PC Desligado" e, ao fechar, os botões estão travados', async ({
+    page,
+  }) => {
     await openTv(page);
     tv.commandFailure = { status: 503, kind: 'agent-offline' };
     await button(page, 'OK').click();
-    await expect(page.getByRole('alert')).toContainText(
-      'O computador que controla a TV está desligado',
-    );
+    const help = helpSheet(page, 'PC Desligado');
+    await expect(help.getByRole('alert')).toHaveText('O PC está desligado ou sem internet.');
+    await expect(help.getByText('Ligue o PC e espere ele conectar.')).toBeVisible();
+    await closeHelp(page, 'PC Desligado');
     await expect(statusDot(page, 'Computador desligado')).toBeVisible();
     await expect(button(page, 'OK')).toBeDisabled();
     expect(tv.keysSent()).toEqual(['OK']);
   });
 
-  test('502 traz a causa do agente e 429 traz o tempo de espera', async ({ page }) => {
+  test('502 abre "TV Fora do Ar" e 429 abre "Toques Demais", sem número no texto', async ({
+    page,
+  }) => {
     await openTv(page);
     tv.commandFailure = {
       status: 502,
@@ -1239,7 +1268,10 @@ test.describe('erros de comando', () => {
       extra: { agentError: 'TV_UNREACHABLE' },
     };
     await button(page, 'Voltar').click();
-    await expect(page.getByRole('alert')).toContainText('A TV não respondeu ao controle');
+    await expect(helpSheet(page, 'TV Fora do Ar').getByRole('alert')).toHaveText(
+      'A TV não respondeu. Veja se está ligada.',
+    );
+    await closeHelp(page, 'TV Fora do Ar');
 
     tv.commandFailure = {
       status: 429,
@@ -1247,21 +1279,20 @@ test.describe('erros de comando', () => {
       headers: { 'retry-after': '7' },
     };
     await button(page, 'Voltar').click();
-    await expect(page.getByRole('alert')).toHaveText(
-      'Comandos demais em pouco tempo. Aguarde 7 s.',
+    await expect(helpSheet(page, 'Toques Demais').getByRole('alert')).toHaveText(
+      'Toques demais. Espere um pouco.',
     );
+    await closeHelp(page, 'Toques Demais');
     expect(tv.keysSent()).toEqual(['BACK', 'BACK']);
   });
 
-  test('o aviso passageiro não segura o toque nos botões de baixo', async ({ page }) => {
+  test('o aviso de sucesso não segura o toque nos botões de baixo', async ({ page }) => {
     await openTv(page);
-    tv.commandFailure = { status: 504, kind: 'agent-timeout' };
-    await button(page, 'OK').click();
-    await expect(page.getByRole('alert')).toBeVisible();
-    tv.commandFailure = null;
-    // O aviso cobre a fileira de baixo, mas deixa o toque passar.
+    await button(page, 'Atalho 1').click();
+    await expect(page.locator('app-tv-toast .toast')).toBeVisible();
+    // O aviso flutua sobre a tela, mas deixa o toque passar.
     await button(page, 'Voltar').click();
-    await expect.poll(() => tv.keysSent()).toEqual(['OK', 'BACK']);
+    await expect.poll(() => tv.keysSent()).toEqual(['BACK']);
   });
 });
 
@@ -1293,7 +1324,7 @@ test.describe('desligar', () => {
     await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheet).toHaveCount(0);
     await expect(
-      page.getByText('Pedido de desligar enviado. A TV só volta com o controle original.'),
+      page.getByText('A TV deve desligar. Só o controle original a liga.'),
     ).toBeVisible();
     expect(tv.count('/power/off')).toBe(1);
     expect(tv.keysSent()).not.toContain('POWER');
@@ -1309,7 +1340,7 @@ test.describe('desligar', () => {
     await button(page, 'Desligar a TV').click();
     const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
-    await expect(sheet.getByRole('alert')).toHaveText('A TV não respondeu a tempo. Tente de novo.');
+    await expect(sheet.getByRole('alert')).toHaveText('A TV não respondeu a tempo.');
     await expect(sheet).toBeVisible();
     expect(tv.count('/power/off')).toBe(1);
   });
@@ -1358,9 +1389,7 @@ test.describe('desligar com leitura', () => {
     await expectNoSeriousViolations(page);
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(sheetOf(page)).toHaveCount(0);
-    await expect(
-      page.getByText('TV desligada. Ela só volta com o controle original.'),
-    ).toBeVisible();
+    await expect(page.getByText('TV desligada. Só o controle original liga a TV.')).toBeVisible();
     expect(tv.powerOffModes()).toEqual(['safe']);
     expect(tv.keysSent()).not.toContain('POWER');
   });
@@ -1373,9 +1402,7 @@ test.describe('desligar com leitura', () => {
     await openTv(page);
     await turnOff(page);
     await expect(sheetOf(page)).toHaveCount(0);
-    await expect(
-      page.getByText('A TV já estava desligada. Nenhuma tecla foi enviada.'),
-    ).toBeVisible();
+    await expect(page.getByText('A TV já estava desligada.')).toBeVisible();
   });
 
   test('sem confirmação do agente a folha continua aberta e diz que a tecla não foi repetida', async ({
@@ -1389,9 +1416,7 @@ test.describe('desligar com leitura', () => {
     };
     await openTv(page);
     await turnOff(page);
-    await expect(sheetOf(page).getByRole('alert')).toHaveText(
-      'Não deu para confirmar se a TV desligou, e a tecla não foi repetida. Olhe a TV antes de tentar de novo.',
-    );
+    await expect(sheetOf(page).getByRole('alert')).toHaveText('Veja se a TV desligou.');
     await expect(sheetOf(page)).toBeVisible();
     expect(tv.powerOffModes()).toEqual(['safe']);
   });
@@ -1403,7 +1428,7 @@ test.describe('desligar com leitura', () => {
     await expect(sheetOf(page)).not.toContainText('O app só desliga se a TV estiver ligada');
     await sheetOf(page).getByRole('button', { name: 'Desligar', exact: true }).click();
     await expect(
-      page.getByText('Pedido de desligar enviado. A TV só volta com o controle original.'),
+      page.getByText('A TV deve desligar. Só o controle original a liga.'),
     ).toBeVisible();
     expect(tv.powerOffModes()).toEqual([null]);
   });
@@ -1486,7 +1511,7 @@ test.describe('limpar a TV', () => {
 
     await clean(page);
     await expect.poll(() => tv.count('/cleanup')).toBe(1);
-    await expect(notice(page)).toHaveText('Fechou 6 apps e liberou cerca de 380 MB.');
+    await expect(notice(page)).toHaveText('TV limpa.');
     await expect(notice(page)).toHaveAttribute('role', 'status');
     await expectNoHorizontalScroll(page);
     await screenshot(page, `test-results/tv-cleanup-result-${info.project.name}.png`);
@@ -1496,7 +1521,7 @@ test.describe('limpar a TV', () => {
   test('a folha mostra a última limpeza, que antes ficava no painel de apps', async ({ page }) => {
     await openTv(page);
     await clean(page);
-    await expect(notice(page)).toHaveText('Fechou 6 apps e liberou cerca de 380 MB.');
+    await expect(notice(page)).toHaveText('TV limpa.');
     await openCleanSheet(page);
     await expect(cleanSheet(page).locator('.last')).toContainText('Limpeza feita às');
   });
@@ -1529,27 +1554,34 @@ test.describe('limpar a TV', () => {
     await expect.poll(() => tv.keysSent()).toContain('VOLUME_UP');
 
     release();
-    await expect(page.getByText('Fechou 6 apps e liberou cerca de 380 MB.')).toBeVisible();
+    await expect(page.getByText('TV limpa.')).toBeVisible();
     expect(tv.count('/cleanup')).toBe(1);
   });
 
-  test('o resultado só diz o que foi medido: sem memória, só os apps; sem nada, "Nada para fechar."', async ({
+  test('uma limpeza sem etapas falhas vira só "TV limpa."; com etapas falhas abre a folha de ajuda', async ({
     page,
   }) => {
     await openTv(page);
     tv.cleanupResult = { ...tv.cleanupResult, closedApps: 1, freedMb: null };
     await clean(page);
-    await expect(notice(page)).toHaveText('Fechou 1 app.');
+    await expect(notice(page)).toHaveText('TV limpa.');
 
-    tv.cleanupResult = { ...tv.cleanupResult, closedApps: 0, freedMb: 2, failedSteps: [] };
+    tv.cleanupResult = { ...tv.cleanupResult, closedApps: 0, freedMb: 2, failedSteps: ['go-home'] };
     await clean(page);
-    await expect(notice(page)).toHaveText('Nada para fechar.');
+    const help = page.getByRole('dialog', { name: 'Não Deu Certo' });
+    await expect(help).toContainText('A limpeza terminou, mas algumas etapas não deram certo.');
     expect(tv.count('/cleanup')).toBe(2);
   });
 
-  test('cada erro tem a sua mensagem, uma vez só e sem repetir o pedido', async ({ page }) => {
+  test('cada erro abre a sua folha de ajuda, uma vez só e sem repetir o pedido', async ({
+    page,
+  }) => {
     await openTv(page);
-    const alert = (page: Page) => page.locator('app-tv-toast').getByRole('alert');
+    const help = (title: string) => page.getByRole('dialog', { name: title });
+    const closeHelp = async (title: string) => {
+      await help(title).getByRole('button', { name: 'Fechar' }).click();
+      await expect(help(title)).toHaveCount(0);
+    };
 
     tv.commandFailure = {
       status: 502,
@@ -1557,29 +1589,37 @@ test.describe('limpar a TV', () => {
       extra: { agentError: 'adb_unreachable' },
     };
     await clean(page);
-    await expect(alert(page)).toHaveText(
-      'A TV não respondeu. Veja se ela está ligada e tente de novo.',
+    await expect(help('TV Fora do Ar').getByRole('alert')).toHaveText(
+      'A TV não respondeu. Veja se está ligada.',
     );
+    await closeHelp('TV Fora do Ar');
 
     tv.commandFailure = { status: 504, kind: 'agent-timeout' };
     await clean(page);
-    await expect(alert(page)).toContainText('A limpeza demorou mais do que o esperado');
+    await expect(help('Sem Resposta').getByRole('alert')).toHaveText(
+      'A limpeza demorou. Confira a TV.',
+    );
+    await closeHelp('Sem Resposta');
 
     tv.commandFailure = { status: 409, kind: 'cleanup-in-progress' };
     await clean(page);
-    await expect(alert(page)).toHaveText(
-      'Já há uma limpeza da TV em andamento. Aguarde ela terminar.',
+    await expect(help('Em Andamento').getByRole('alert')).toHaveText(
+      'A limpeza já está em andamento.',
     );
+    await closeHelp('Em Andamento');
 
     tv.commandFailure = { status: 429, kind: 'rate-limited', headers: { 'Retry-After': '5' } };
     await clean(page);
-    await expect(alert(page)).toHaveText('Comandos demais em pouco tempo. Aguarde 5 s.');
+    await expect(help('Toques Demais').getByRole('alert')).toHaveText(
+      'Toques demais. Espere um pouco.',
+    );
+    await closeHelp('Toques Demais');
     expect(tv.count('/cleanup')).toBe(4);
 
     // Depois do erro dá para pedir de novo.
     tv.commandFailure = null;
     await clean(page);
-    await expect(notice(page)).toHaveText('Fechou 6 apps e liberou cerca de 380 MB.');
+    await expect(notice(page)).toHaveText('TV limpa.');
     expect(tv.count('/cleanup')).toBe(5);
   });
 
@@ -1859,7 +1899,7 @@ test.describe('painel Apps', () => {
     await expect(dialog).toHaveCount(0);
     await button(page, 'Atalho 1').click();
     await expect.poll(() => tv.count(`/shortcuts/${tv.shortcuts[0].id}/launch`)).toBe(1);
-    await expect(page.getByText('Atalho 1 aberto na TV.')).toBeVisible();
+    await expect(page.getByText('App aberto na TV.')).toBeVisible();
   });
 
   /**
@@ -1998,9 +2038,12 @@ test.describe('painel Apps', () => {
 
     await button(dialog, 'Subir Gama').click();
 
+    const help = page.getByRole('dialog', { name: 'Não Deu Certo' });
     await expect(
-      dialog.getByText('Não foi possível salvar a nova ordem. Ela voltou ao que era.'),
+      help.getByText('Não foi possível salvar a nova ordem. Ela voltou ao que era.'),
     ).toBeVisible();
+    await help.getByRole('button', { name: 'Fechar' }).click();
+    await expect(help).toHaveCount(0);
     await expectChipNames(page, ['Alfa', 'Gama', 'Sigma']);
     expect(tv.shortcuts.map((s) => s.tvLabel)).toEqual(['Alfa', 'Beta', 'Gama', 'Delta', 'Sigma']);
     // O que o leitor tinha ouvido ("posição 1") deixou de valer: o aviso de erro fala e a frase some.
@@ -2123,7 +2166,7 @@ test.describe('painel Apps', () => {
     await expect(dialog).toHaveCount(0);
     await button(page, 'Play Store').click();
     await expect.poll(() => tv.count(`/shortcuts/${playStore.id}/launch`)).toBe(1);
-    await expect(page.getByText('Play Store aberto na TV.')).toBeVisible();
+    await expect(page.getByText('App aberto na TV.')).toBeVisible();
     // Nenhum pedido de abrir saiu para o que não está mais na TV.
     expect(tv.count(`/shortcuts/${youtube.id}/launch`)).toBe(0);
   });
@@ -2193,16 +2236,17 @@ test.describe('painel Apps', () => {
     await expect(dialog.getByText('A TV ainda não informou os apps instalados.')).toHaveCount(0);
   });
 
-  test('a falha ao buscar os apps aparece discreta, dentro do painel', async ({ page }) => {
+  test('a falha ao buscar os apps abre a folha de ajuda por cima do painel', async ({ page }) => {
     tv.shortcuts = [];
     await openTv(page);
     await openApps(page);
     const dialog = appsDialog(page);
     tv.commandFailure = { status: 504, kind: 'agent-timeout' };
     await dialog.getByRole('button', { name: 'Buscar apps da TV' }).click();
-    await expect(dialog.getByRole('alert')).toHaveText(
-      'A TV não respondeu a tempo. Tente de novo.',
-    );
+    const help = page.getByRole('dialog', { name: 'Sem Resposta' });
+    await expect(help.getByRole('alert')).toHaveText('A TV não respondeu a tempo.');
+    await help.getByRole('button', { name: 'Fechar' }).click();
+    await expect(help).toHaveCount(0);
     await expect(dialog).toBeVisible();
     // Dá para tentar de novo.
     tv.commandFailure = null;
@@ -3218,7 +3262,7 @@ test.describe('ícones dos apps', () => {
     await openTv(page);
     await button(page, 'Spotify').click();
     await expect.poll(() => tv.count(`/shortcuts/${tv.shortcuts[1].id}/launch`)).toBe(1);
-    await expect(page.getByText('Spotify aberto na TV.')).toBeVisible();
+    await expect(page.getByText('App aberto na TV.')).toBeVisible();
     // O banner também: o toque na própria imagem chega ao azulejo (a imagem não recebe o toque, quem recebe é o botão).
     const picture = (await button(page, 'CineVS').locator('img').boundingBox())!;
     await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
@@ -3767,7 +3811,9 @@ test.describe('verde primeiro e por último', () => {
     await openTv(page);
     tv.commandFailure = { status: 503, kind: 'agent-offline', extra: { reconnecting: true } };
     await button(page, 'Aumentar o volume').click();
-    await expect(page.getByText('Reconectando ao PC…')).toBeVisible();
+    await expect(
+      page.getByRole('dialog', { name: 'Sem Resposta' }).getByText('O PC está reconectando.'),
+    ).toBeVisible();
     await expect(statusDot(page, 'Conectada')).toBeVisible();
     await expect(page.locator('.seal')).toHaveCount(0);
     await expect(button(page, 'OK')).toBeEnabled();
