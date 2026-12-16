@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cases of the "Ver se há versão nova" step of the version job (.github/workflows/deploy.yml, between the deploy-version
+# Cases of the "Ver se há versão nova" step of the gate job (.github/workflows/deploy.yml, between the deploy-version
 # markers): which version a run publishes. The step lives in the workflow; the test extracts it and runs it in a
 # temporary folder with a VERSION file and a copy of scripts/release-version.mjs (the project's SemVer validator).
 # Usage: bash .github/scripts/deploy-version.test.sh

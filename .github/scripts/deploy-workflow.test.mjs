@@ -1,5 +1,5 @@
 // Tests for the CI re-check conditions of deploy.yml, evaluated the way a partial re-run sees them: the outputs of the
-// version job come from the first attempt, the repository variables are read again.
+// gate job come from the first attempt, the repository variables are read again.
 // Usage: node --test .github/scripts/deploy-workflow.test.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -47,11 +47,11 @@ const rechecks = [
 ];
 
 describe('CI re-check after a partial re-run', () => {
-  const version = job('version');
+  const version = job('gate');
 
-  test('the version job records whether it required a green CI for this push', () => {
+  test('the gate job records whether it required a green CI for this push', () => {
     const output = version.match(/^ {6}ci_required: \$\{\{ steps\.([\w-]+)\.conclusion == 'success' \}\}$/m);
-    assert.ok(output, 'version exposes ci_required from the conclusion of the step that records it');
+    assert.ok(output, 'gate exposes ci_required from the conclusion of the step that records it');
     const when = condition(stepAndPrevious(version, `id: ${output[1]}`).step);
     const publish = when.replace("steps.new.outputs.publish == 'true' && ", '');
     assert.notEqual(publish, when, 'the step only runs for a run that publishes');
@@ -60,7 +60,7 @@ describe('CI re-check after a partial re-run', () => {
     }
   });
 
-  test('version does not wait for the CI: migrate does, so the bundle build overlaps the CI run', () => {
+  test('gate does not wait for the CI: migrate does, so the bundle build overlaps the CI run', () => {
     assert.doesNotMatch(version, /wait-for-ci\.sh/);
     const migrate = job('migrate');
     const order = ['bash scripts/build-bundles.sh', 'bash .github/scripts/wait-for-ci.sh', 'bash scripts/migrate-all.sh'];
@@ -77,9 +77,10 @@ describe('CI re-check after a partial re-run', () => {
     const check = migrate.match(/- name: .*\n {8}id: ([\w-]+)\n(?:.*\n)*? {8}run: bash \.github\/scripts\/migrations-changed\.sh/);
     assert.ok(check, 'migrate runs migrations-changed.sh in a step with an id');
     const gated = `steps.${check[1]}.outputs.build == 'true'`;
-    for (const marker of ['actions/setup-dotnet@', 'actions/cache@', 'dotnet tool install', 'dotnet restore', 'bash scripts/build-bundles.sh', 'bash scripts/migrate-all.sh']) {
+    for (const marker of ['actions/setup-dotnet@', 'actions/cache@', 'dotnet tool install', 'dotnet restore', 'bash scripts/build-bundles.sh']) {
       assert.equal(condition(stepAndPrevious(migrate, marker).step), gated, `${marker} is gated by the check`);
     }
+    assert.equal(condition(stepAndPrevious(migrate, 'bash scripts/migrate-all.sh').step), `${gated} && steps.wait.outputs.superseded != 'true'`);
     assert.ok(migrate.indexOf('migrations-changed.sh') < migrate.indexOf('actions/setup-dotnet@'), 'the check runs before the build');
     const wait = stepAndPrevious(migrate, 'bash scripts/migrate-all.sh').previous;
     assert.doesNotMatch(condition(wait), /steps\./, 'the CI wait runs whether or not there is something to migrate');
@@ -88,12 +89,12 @@ describe('CI re-check after a partial re-run', () => {
   for (const [name, marker] of rechecks) {
     test(`${name}: a push whose first attempt required CI is re-checked whatever the mode is now`, () => {
       const text = job(name);
-      assert.match(text, /^ {4}needs: .*\bversion\b/m, `${name} reads the outputs of version`);
+      assert.match(text, /^ {4}needs: .*\bgate\b/m, `${name} reads the outputs of gate`);
       const recheck = stepAndPrevious(text, marker).previous;
       assert.match(recheck, /bash \.github\/scripts\/wait-for-ci\.sh/);
       const when = condition(recheck);
       for (const mode of ['', 'release', 'continuous']) {
-        assert.equal(evaluate(when, { 'needs.version.outputs.ci_required': 'true', 'vars.DEPLOY_MODE': mode }), true, `mode '${mode}' now`);
+        assert.equal(evaluate(when, { 'needs.gate.outputs.ci_required': 'true', 'vars.DEPLOY_MODE': mode }), true, `mode '${mode}' now`);
       }
     });
 
@@ -101,7 +102,7 @@ describe('CI re-check after a partial re-run', () => {
       const when = condition(stepAndPrevious(job(name), marker).previous);
       for (const mode of ['', 'release']) {
         for (const recorded of ['', 'false']) {
-          assert.equal(evaluate(when, { 'needs.version.outputs.ci_required': recorded, 'vars.DEPLOY_MODE': mode }), false);
+          assert.equal(evaluate(when, { 'needs.gate.outputs.ci_required': recorded, 'vars.DEPLOY_MODE': mode }), false);
         }
       }
     });
@@ -169,10 +170,10 @@ describe('CI re-check after a partial re-run', () => {
 
   test('DEPLOY_DAST=release keeps the scan out of continuous deploys; every other value scans each deploy', () => {
     const dast = job('dast');
-    assert.match(dast, /^ {4}needs: \[deploy, version\]$/m, 'the condition can only read the outputs of needed jobs');
+    assert.match(dast, /^ {4}needs: \[deploy, gate\]$/m, 'the condition can only read the outputs of needed jobs');
     const when = dast.match(/^ {4}if: (.+)$/m)[1];
     const runs = (setting, kind, deployed = 'true') =>
-      evaluate(when, { 'vars.DEPLOY_DAST': setting, 'needs.version.outputs.kind': kind, 'needs.deploy.outputs.deployed': deployed });
+      evaluate(when, { 'vars.DEPLOY_DAST': setting, 'needs.gate.outputs.kind': kind, 'needs.deploy.outputs.deployed': deployed });
     for (const [setting, kind, expected] of [
       ['', 'continuous', true], ['', 'release', true],
       ['always', 'continuous', true], ['always', 'release', true],

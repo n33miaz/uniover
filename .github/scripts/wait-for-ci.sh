@@ -13,6 +13,8 @@
 #   REUSE_TREE        on (padrão) ou off: aceitar um ci-ok verde que já testou a mesma árvore (ver abaixo).
 #   REUSE_POLLS       em quantas das primeiras consultas procurar essa árvore testada (padrão: 3).
 #   WAIT_CI           on (default) or off: whether an unfinished push run holds the deploy (see below).
+#   ON_SUPERSEDED     fail (default), stop or go: what a push run cancelled by a newer commit means (see below).
+#   GITHUB_OUTPUT     with ON_SUPERSEDED=stop, receives superseded=true when the deploy must stop.
 #   TREE_ARTIFACT_PREFIX  prefixo do artefato que o ci-ok verde publica com a árvore testada (padrão: ci-ok-tree-).
 #
 # Saída: termina 0 quando o check completa com sucesso; termina 1 quando completa com outra conclusão,
@@ -32,6 +34,13 @@
 # WAIT_CI=off: the push run is queried once and only a ci-ok that already completed red stops the deploy. An unfinished
 # or missing push run releases it with a notice, and an API error with a warning: the commit can go live before its own
 # push run ends, and the check that vouches for it is the pull request run.
+#
+# Superseded run: a newer push to develop cancels the CI run of the older one, and ci-ok then completes as `failure`. It
+# counts as superseded, not red, only when the run itself ended `cancelled`, no other job of it failed and the branch tip
+# is already another commit; an unreadable answer keeps it red. WAIT_CI=off then goes on, as with any unfinished run.
+# With WAIT_CI=on a tested tree still releases the deploy; without one, `stop` exits 0 with superseded=true (nothing
+# unproven goes live, the newer commit has its own deploy) and `go` exits 0, for a caller that already had the proof.
+# `fail` treats the run as red: a release must never be dropped, and its CI run is not cancelled by newer commits.
 set -euo pipefail
 
 check="${CHECK_NAME:-ci-ok}"
@@ -44,6 +53,7 @@ poll_seconds="${POLL_SECONDS:-30}"
 reuse_tree="${REUSE_TREE:-on}"
 reuse_polls="${REUSE_POLLS:-3}"
 wait_ci="${WAIT_CI:-on}"
+on_superseded="${ON_SUPERSEDED:-fail}"
 artifact_prefix="${TREE_ARTIFACT_PREFIX:-ci-ok-tree-}"
 
 if [ -z "$repo" ] || [ -z "$sha" ] || [ -z "$branch" ]; then
@@ -65,6 +75,22 @@ case "$wait_ci" in on | off) ;; *)
   exit 1
   ;;
 esac
+
+case "$on_superseded" in fail | stop | go) ;; *)
+  echo "::error::ON_SUPERSEDED must be fail, stop or go, got '${on_superseded}'."
+  exit 1
+  ;;
+esac
+
+# Whether run $1, which ended `cancelled`, was cancelled by a newer commit (see the header).
+superseded_run() {
+  local broken tip
+  broken=$(gh api "repos/$repo/actions/runs/$1/jobs?filter=latest&per_page=100" |
+    jq -r --arg name "$check" '.jobs | map(select(.name != $name and (.conclusion == "failure" or .conclusion == "timed_out"))) | length' | tr -d '\r') || return 1
+  [ "$broken" = 0 ] || return 1
+  tip=$(gh api "repos/$repo/git/ref/heads/$branch" | jq -r '.object.sha // empty' | tr -d '\r') || return 1
+  [[ "$tip" =~ ^[0-9a-f]{40}$ ]] && [ "$tip" != "$sha" ]
+}
 
 # `status conclusion` of the latest ci-ok job of a run, `pending` without one; fails on an API error.
 check_state() {
@@ -113,6 +139,7 @@ fi
 
 deadline=$(( $(date +%s) + timeout_minutes * 60 ))
 attempt=0
+settling=0
 if [ "$wait_ci" = on ]; then
   echo "Aguardando o check '${check}' do commit ${sha:0:12} (prazo: ${timeout_minutes} min)."
 fi
@@ -122,24 +149,37 @@ while :; do
   # Primeiro a execução mais recente do ci.yml de push na branch de produção para o commit; sem ela, `pending`.
   # Depois o job agregador dela: `status conclusion` (conclusion vazia enquanto não completa), ou `pending`.
   run_id=""
-  if run_id=$(gh api "repos/$repo/actions/workflows/$workflow/runs?head_sha=$sha&event=push&branch=$branch&per_page=20" |
-    jq -r '(.workflow_runs // []) | if length == 0 then "" else (max_by(.id) | .id | tostring) end' | tr -d '\r'); then
+  run_state=""
+  if run=$(gh api "repos/$repo/actions/workflows/$workflow/runs?head_sha=$sha&event=push&branch=$branch&per_page=20" |
+    jq -r '(.workflow_runs // []) | if length == 0 then "" else (max_by(.id) | "\(.id) \(.status // "") \(.conclusion // "")") end' | tr -d '\r'); then
+    run_id="${run%% *}"
+    run_state="${run#* }"
     if [ -z "$run_id" ]; then
       state="pending"
     elif ! state=$(check_state "$run_id"); then
       state=""
     fi
   fi
+  if [ "$on_superseded" != fail ] && [ -n "$run_id" ] && [ "$state" != "completed success" ]; then
+    if [ "$run_state" = "completed cancelled" ] && superseded_run "$run_id"; then
+      state="superseded"
+    elif [[ "$state" = completed\ * && "$run_state" != completed\ * ]] && [ "$settling" -lt 6 ]; then
+      # ci-ok is the last job: the run gets its own conclusion a moment later, and only that tells cancelled from red.
+      settling=$((settling + 1))
+      sleep "$((poll_seconds < 5 ? poll_seconds : 5))"
+      continue
+    fi
+  fi
   if [ "$wait_ci" = off ] && [ "${state%% *}" != completed ]; then
     if [ -n "$state" ]; then
-      echo "::notice::WAIT_CI=off: '${check}' of the push run of commit ${sha:0:12} has not finished; the deploy goes on without waiting for it."
+      echo "::notice::WAIT_CI=off: '${check}' of the push run of commit ${sha:0:12} has not finished or a newer commit cancelled it; the deploy goes on without waiting for it."
     else
       echo "::warning::WAIT_CI=off: the push run of commit ${sha:0:12} could not be read; the deploy goes on without knowing its '${check}'."
     fi
     exit 0
   fi
   # Only while the push run is known and not finished: a red push run is never overridden, an API error never reuses.
-  if [ -n "$tree" ] && [ "$attempt" -le "$reuse_polls" ] && [ -n "$state" ] && [ "${state%% *}" != completed ]; then
+  if [ -n "$tree" ] && { [ "$attempt" -le "$reuse_polls" ] || [ "$state" = superseded ]; } && [ -n "$state" ] && [ "${state%% *}" != completed ]; then
     reused=$(tested_tree_run || true)
     if [ -n "$reused" ]; then
       echo "::notice::a execução ${reused} do ${workflow} terminou o '${check}' verde na mesma árvore ${tree:0:12} do commit ${sha:0:12}: sem esperar a execução de push."
@@ -149,6 +189,16 @@ while :; do
   case "$state" in
     "completed success")
       echo "O check '${check}' terminou verde no commit ${sha:0:12} (consulta ${attempt})."
+      exit 0
+      ;;
+    superseded)
+      if [ "$on_superseded" = stop ]; then
+        echo "superseded=true"
+        [ -z "${GITHUB_OUTPUT:-}" ] || echo "superseded=true" >> "$GITHUB_OUTPUT"
+        echo "::notice::a newer commit cancelled the CI run of ${sha:0:12}: this deploy stops here, the newer one follows."
+      else
+        echo "::notice::a newer commit cancelled the CI run of ${sha:0:12}, which had already been released: the deploy goes on."
+      fi
       exit 0
       ;;
     "completed "*)

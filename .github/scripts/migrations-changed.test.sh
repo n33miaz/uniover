@@ -106,6 +106,17 @@ expect 'a run whose migrate failed is not a baseline' true "$base" "$head"
 new_case; runs "6:$migration" "5:$base"; migrate_job 6 none; migrate_job 5 success
 expect 'a run that stopped before migrate (release gate) is not a baseline' true "$base" "$head"
 
+new_case; runs "6:$migration" "5:$base"; migrate_job 5 success
+echo '{"jobs":[{"id":2,"name":"migrate","conclusion":"success","steps":[{"name":"Stop without migrating (superseded)","conclusion":"success"}]}]}' > "$FAKE_DIR/jobs-6.json"
+expect 'a green migrate that stopped because a newer commit replaced it is not a baseline' true "$base" "$head"
+
+new_case; runs "6:$migration" "5:$base"; migrate_job 5 success
+echo '{"jobs":[{"id":2,"name":"migrate","conclusion":"success","steps":[{"name":"Stop without migrating (superseded)","conclusion":"skipped"}]}]}' > "$FAKE_DIR/jobs-6.json"
+expect 'a migrate whose stop step was skipped is the baseline' false "$migration" "$head"
+
+new_case; runs "6:$migration" "5:$base"; migrate_job 6 skipped; migrate_job 5 success
+expect 'a push that stopped at the gate (skipped migrate) is not a baseline' true "$base" "$head"
+
 new_case; runs "999:$migration" "5:$base"; migrate_job 999 success; migrate_job 5 success
 expect 'the current run is never its own baseline' true "$base" "$head"
 

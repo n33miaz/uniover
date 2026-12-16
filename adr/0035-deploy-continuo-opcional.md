@@ -4,7 +4,8 @@
 - **Data:** 13/12/2026
 - **Adendo:** 14/12/2026 — deploy em cerca de cinco minutos (seção no fim). O adendo substitui o trecho da Decisão em que
   o `version` espera o `ci-ok` antes de migrar: a espera passou para o `migrate`.
-- **Adendo:** 15/12/2026 — deploy sem esperas (última seção): a espera do CI e a varredura passam a ser opcionais.
+- **Adendo:** 15/12/2026 — deploy sem esperas: a espera do CI e a varredura passam a ser opcionais.
+- **Adendo:** 16/12/2026 — fila mais curta (última seção): commits substituídos não ocupam runners nem a fila.
 
 ## Contexto
 
@@ -197,3 +198,32 @@ Uma espera pelo CI segura também os deploys de trás, porque a fila da produç�
 - Com `off`, `DEPLOY_REUSE_CI_TREE` e `DEPLOY_CI_POLL_SECONDS` não têm efeito.
 - Com `DEPLOY_DAST=release`, um problema que só a varredura passiva vê fica no ar até a versão seguinte.
 - As duas variáveis valem a partir dos próximos jobs; apagá-las volta ao comportamento anterior, sem mudança de código.
+
+## Adendo (16/12/2026): fila mais curta
+
+### Medição de partida
+
+Com runners livres, a execução 49694374672 levou 3 min 26 s, 1 min 20 s deles à espera do primeiro runner. Com a fila
+cheia, a 49696030629 levou 10 min 43 s, e o job `deploy` só 1 min 23 s: o `gate` esperou 3 min 6 s por um runner, o
+`channel` 2 min 1 s e o `notify` 2 min 23 s, com a fila da produção parada atrás dele.
+
+### Decisão
+
+- **Commit substituído não faz deploy.** No modo contínuo, um push que já não é a ponta da branch para no `gate`, verde,
+  quando a ponta tem a própria execução do Deploy: vários merges seguidos publicam uma vez. Nunca vale para
+  `chore: release`, execução manual ou ensaio do alerta. Se a ponta não puder ser lida, publica como antes.
+  `DEPLOY_SKIP_SUPERSEDED=off` volta a publicar cada push.
+- **`gate`, `channel` e `version` são um job só**, com um runner em vez de três. As saídas guardam o resultado de cada
+  etapa, e o alerta continua dizendo qual falhou.
+- **O `notify` só roda quando há o que dizer:** falha, alerta aberto, alerta que não pôde ser lido, release ou
+  reexecução. Quem confere se há alerta é o último passo do `deploy`, só com leitura de issues.
+- **O CI de push na `develop` cancela o do commit anterior**, menos o de um release. O seguinte escolhe os jobs pela
+  diferença desde o último push cujo CI terminou ([ci-push-base.sh](../.github/scripts/ci-push-base.sh)), então nada do
+  commit cancelado fica sem teste. Esse cancelamento não conta como CI vermelho no deploy. Com `DEPLOY_WAIT_CI=on` e sem
+  a prova da árvore, o `migrate` para verde antes do banco, e essa execução não vira referência de migration.
+
+### Consequências
+
+- Reexecutar o deploy de um commit antigo já não o publica: para voltar atrás, reverta na `develop` ou use
+  `DEPLOY_SKIP_SUPERSEDED=off` durante a reexecução.
+- Com `DEPLOY_WAIT_CI=on`, merges mais frequentes que a duração do CI adiam o deploy até uma pausa.

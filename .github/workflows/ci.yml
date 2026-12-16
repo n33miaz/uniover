@@ -16,22 +16,30 @@ name: CI
 on:
   pull_request:
     branches: [develop, main]
+    # `closed` runs no job (and takes no runner): it enters the group of the pull request and cancels what is still running.
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [develop, main, homolog]
 
 permissions:
   contents: read
 
+# A newer commit cancels the run of the older one in a pull request and in develop. The next develop run also covers what the
+# cancelled one left untested (step push_base), and the deploy does not take that cancellation for a red CI
+# (wait-for-ci.sh). A release push and the pushes to main and homolog have a group of their own: nothing cancels them.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref == 'refs/heads/develop' && !startsWith(github.event.head_commit.message, 'chore: release ') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
 
 jobs:
   changes:
     name: changes
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read # push_base lists the previous push runs
       contents: read
       pull-requests: read
     outputs:
@@ -51,9 +59,19 @@ jobs:
       - name: Registrar a árvore testada
         id: tree
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      # What a push compares with: the commit of the last push run that ran to the end, not only the previous push, whose run
+      # a newer commit may have cancelled. Empty on a pull request.
+      - name: Achar o último push testado
+        id: push_base
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: bash .github/scripts/ci-push-base.sh
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
+          base: ${{ steps.push_base.outputs.base }}
           # Mexer no próprio fluxo (ci.yml e .github/scripts) roda tudo que ele define: sem isso, um PR que só altera a
           # esteira passaria sem exercitar nenhuma das mudanças.
           filters: |
@@ -87,7 +105,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
+          BEFORE_SHA: ${{ steps.push_base.outputs.base }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
             files=$(git -c core.quotepath=false diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
@@ -103,7 +121,7 @@ jobs:
     # A develop é a porta de entrada; a main só recebe a develop, já checada.
     # Ficam de fora: PRs de robôs (atualização de dependências) e a volta da main para a develop depois de um
     # release, que só traz o commit de versão criado pela ferramenta de release.
-    if: github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref != 'main' && github.event.pull_request.user.type != 'Bot'
+    if: github.event.action != 'closed' && github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref != 'main' && github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -125,7 +143,7 @@ jobs:
   # pessoas: PRs de robôs não recebem os segredos do Actions. Nunca imprime os termos: só contagens.
   terms:
     name: terms
-    if: vars.TERMS_CHECK == 'on' && github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref != 'main' && github.event.pull_request.user.type != 'Bot'
+    if: github.event.action != 'closed' && vars.TERMS_CHECK == 'on' && github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref != 'main' && github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -143,6 +161,7 @@ jobs:
   # Segundos e sem dependência: roda sempre, para que nenhuma mudança no gate do Deploy entre sem os casos passarem.
   deploy-gate:
     name: deploy-gate
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -151,6 +170,10 @@ jobs:
           persist-credentials: false
       - name: Testar o gate do Deploy
         run: bash .github/scripts/release-gate.test.sh
+      - name: Testar a base de comparação do push
+        run: bash .github/scripts/ci-push-base.test.sh
+      - name: Testar as matrizes da rodada noturna
+        run: bash .github/scripts/plan-matrices.test.sh
       - name: Testar a espera do CI no deploy contínuo
         run: bash .github/scripts/wait-for-ci.test.sh
       - name: Testar a detecção de migrations do deploy
@@ -159,8 +182,8 @@ jobs:
         run: bash .github/scripts/alert-clearable.test.sh
       - name: Testar a versão da publicação
         run: bash .github/scripts/deploy-version.test.sh
-      - name: Testar a retenção do build no ar e a reconferência do CI
-        run: node --test .github/scripts/retain-live-assets.test.mjs .github/scripts/deploy-workflow.test.mjs
+      - name: Testar a retenção do build no ar, a reconferência do CI e as filas dos workflows
+        run: node --test .github/scripts/retain-live-assets.test.mjs .github/scripts/deploy-workflow.test.mjs .github/scripts/workflow-queue.test.mjs
       - name: Testar a publicação do Release
         run: bash .github/scripts/release-publish.test.sh
       - name: Testar a seleção de partes da API
@@ -389,7 +412,7 @@ jobs:
   # Check único para exigir nas regras de branch (decisão do dono): jobs pulados por caminho contam como verdes.
   ci-ok:
     name: ci-ok
-    if: always()
+    if: always() && github.event.action != 'closed'
     needs: [changes, commits, terms, deploy-gate, api, api-integration, web, e2e-smoke, agent, contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -30,7 +30,7 @@ gh() {
       if [ "$(cat "$FAKE_STATES.cur")" = NORUN ]; then
         echo '{"total_count":0,"workflow_runs":[]}'
       else
-        echo '{"total_count":2,"workflow_runs":[{"id":9,"status":"completed"},{"id":10,"status":"in_progress"}]}'
+        echo '{"total_count":2,"workflow_runs":[{"id":9,"status":"completed"},{"id":10,'"${FAKE_RUN10:-\"status\":\"in_progress\"}"'}]}'
       fi
       ;;
     repos/*/actions/runs/10/jobs\?*)
@@ -48,6 +48,10 @@ gh() {
     repos/*/actions/artifacts\?*)
       [ -n "${FAKE_ARTIFACTS:-}" ] || return 1
       printf '%s\n' "$FAKE_ARTIFACTS"
+      ;;
+    repos/*/git/ref/heads/develop)
+      [ -n "${FAKE_TIP:-}" ] || return 1
+      printf '{"object":{"sha":"%s"}}' "$FAKE_TIP"
       ;;
     repos/*/actions/runs/20/jobs\?*) printf '%s\n' "${FAKE_JOBS20:-}" ;;
     repos/*/actions/runs/20) printf '%s\n' "${FAKE_RUN20:-}" ;;
@@ -270,6 +274,60 @@ no_wait 'no wait: a ci-ok that completed red fails' 1 error off "$failure" "$suc
 no_wait 'no wait: a cancelled ci-ok fails' 1 error off "$cancelled" "$success"
 no_wait 'no wait: an API error on the runs query is released with a warning' 0 warning off
 no_wait 'no wait: an unreadable jobs answer is released with a warning' 0 warning off 'not json'
+
+# A push run cancelled by a newer commit: ci-ok is red, but the run ended `cancelled`, no other job failed and the branch
+# tip moved. superseded <label> <expected exit> <superseded output: yes or no> <states...>, with S_ON (ON_SUPERSEDED),
+# S_WAIT (WAIT_CI), S_RUN (status and conclusion of the run), S_TIP (branch tip) and S_ARTIFACTS (tree proof).
+replaced='{"jobs":[{"id":1,"name":"web","status":"completed","conclusion":"cancelled"},{"id":2,"name":"ci-ok","status":"completed","conclusion":"failure"}]}'
+broken='{"jobs":[{"id":1,"name":"web","status":"completed","conclusion":"failure"},{"id":3,"name":"api","status":"completed","conclusion":"cancelled"},{"id":2,"name":"ci-ok","status":"completed","conclusion":"failure"}]}'
+run_cancelled='"status":"completed","conclusion":"cancelled"'
+new_tip=4444444444444444444444444444444444444444
+superseded() {
+  local label="$1" expected="$2" output="$3" got=no
+  shift 3
+  total=$((total + 1))
+  printf '' > "$work/states"
+  for state in "$@"; do
+    printf '%s\n' "$state" >> "$work/states"
+  done
+  : > "$work/log"
+  status=0
+  # Without GITHUB_OUTPUT the script prints the output line, which keeps this test to the files it already cleans.
+  (
+    unset GITHUB_OUTPUT
+    FAKE_TIP="${S_TIP-$new_tip}" FAKE_RUN10="${S_RUN-$run_cancelled}" ON_SUPERSEDED="${S_ON-stop}" WAIT_CI="${S_WAIT-on}" \
+      FAKE_TREE="$tree_sha" FAKE_ARTIFACTS="${S_ARTIFACTS-}" FAKE_RUN20="$(pr_run .github/workflows/ci.yml owner/repo)" \
+      FAKE_JOBS20="$success" FAKE_BLOB_HEAD="$ci_blob" FAKE_BLOB_RUN="$ci_blob" FAKE_LOG="$work/log" \
+      FAKE_STATES="$work/states" GH_REPO=owner/repo HEAD_SHA="${S_SHA-abc123def456}" GH_BRANCH=develop POLL_SECONDS=0 \
+      TIMEOUT_MINUTES=0 bash "$script"
+  ) > "$work/stdout" 2>&1 || status=$?
+  ! grep -q '^superseded=true' "$work/stdout" || got=yes
+  if [ "$status" = "$expected" ] && [ "$got" = "$output" ]; then
+    echo "ok   - $label"
+  else
+    echo "FAIL - $label: expected exit $expected and superseded $output, got $status and $got"
+    sed 's/^/       /' "$work/stdout"
+    failures=$((failures + 1))
+  fi
+}
+
+superseded 'superseded: stop ends green and says so' 0 yes "$replaced"
+superseded 'superseded: a run cancelled before ci-ok existed stops too' 0 yes '{"jobs":[]}'
+S_ON=go superseded 'superseded: go releases a deploy that already had the proof' 0 no "$replaced"
+S_ARTIFACTS="$(artifact false 1)" superseded 'superseded: a tested tree still releases the deploy' 0 no "$replaced"
+S_ON=fail superseded 'superseded: fail keeps it red (release)' 1 no "$replaced"
+S_ON='' superseded 'superseded: without ON_SUPERSEDED it stays red' 1 no "$replaced"
+superseded 'superseded: a job that failed before the cancellation keeps it red' 1 no "$broken"
+S_SHA="$new_tip" superseded 'superseded: a cancelled run of the branch tip stays red' 1 no "$replaced"
+S_TIP='' superseded 'superseded: an unreadable tip keeps it red' 1 no "$replaced"
+S_RUN='"status":"completed","conclusion":"failure"' superseded 'superseded: a run that ended red stays red' 1 no "$replaced"
+superseded 'superseded: a green ci-ok is just green' 0 no "$success"
+S_WAIT=off superseded 'superseded: WAIT_CI=off goes on' 0 no "$replaced"
+S_WAIT=off superseded 'superseded: WAIT_CI=off still stops on a red job' 1 no "$broken"
+S_WAIT=off S_ON=fail superseded 'superseded: WAIT_CI=off keeps a release red' 1 no "$replaced"
+S_RUN='"status":"in_progress"' superseded 'superseded: a red ci-ok of a run that has not ended is judged after a few queries' 1 no \
+  "$replaced" "$replaced" "$replaced" "$replaced" "$replaced" "$replaced" "$replaced"
+S_ON=maybe superseded 'superseded: an invalid ON_SUPERSEDED fails' 1 no "$success"
 
 # WAIT_CI=on, and an empty WAIT_CI, keep waiting: a pending push run is not released and a later green one is.
 wait_on() {

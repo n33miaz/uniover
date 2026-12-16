@@ -12,6 +12,8 @@ name: Deploy
 # - Two repository variables shorten a continuous deploy. DEPLOY_WAIT_CI=off (default `on`): migrate and deploy query the
 #   push run once and only a ci-ok that already completed red stops them, so a commit can go live before its own push run
 #   ends. DEPLOY_DAST=release (default `always`): the scan runs only on release deploys.
+# - DEPLOY_SKIP_SUPERSEDED (default `on`): a continuous push whose commit is no longer the tip of the branch stops green at
+#   the gate, so several merges in a row deploy once. Never a release, a manual run or the drill; `off` deploys each push.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
 #   renomear coluna só em duas etapas, depois que nenhum código a usa.
@@ -23,11 +25,11 @@ name: Deploy
 #   migrate): o banco nunca avança sem que o código novo possa ser publicado.
 # - O Release nasce em rascunho (job release), recebe o manifesto assinado (job sign-agent-manifest) e só então é
 #   publicado (job publish). Uma falha antes disso deixa o Release fora do "latest", que continua no anterior.
-# - When gate, version, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher, web-assets or
+# - When gate (stages gate, channel and version), migrate, deploy, dast, release, sign-agent-manifest, publish, launcher, web-assets or
 #   windows-installer fail on the production branch, the notify job opens (or comments on) the "Deploy failed" issue mentioning the owner (the mention
 #   triggers a GitHub notification and e-mail even without watching the repository); the first complete publication that
 #   succeeds comments on it and closes it. No other job posts to issues.
-# - Alert drill: `gh workflow run deploy.yml -f alert_drill=true` publishes nothing (gate and channel run, version and
+# - Alert drill: `gh workflow run deploy.yml -f alert_drill=true` publishes nothing (the gate and channel stages run, version and
 #   everything after it are skipped), fails the alert-drill job, and notify opens and closes a "Deploy alert drill" issue
 #   with the mention.
 # - The open-issue lookup also accepts the previous title (legacy_title), so an issue opened under it is not duplicated.
@@ -39,7 +41,7 @@ name: Deploy
 # passo falha o workflow e cai no notify. Uma entrada por execução cabe no limite de login por IP.
 
 # A branch de produção fica em apps/agent/tools/update-channel.json na main. A lista abaixo
-# permite receber eventos dos ramos elegíveis; o gate decide se o commit é um release e o job channel decide qual
+# permite receber eventos dos ramos elegíveis; o gate decide se o commit é um release e a etapa channel decide qual
 # ramo pode publicar. Os dois valem em todos os ramos: se o production_ref voltar para a main, o assunto do merge
 # commit da main também precisa ser `chore: release x.y.z`, senão a publicação para no gate.
 on:
@@ -71,76 +73,66 @@ env:
   APP_URL: ${{ vars.APP_URL || 'https://uniover.onrender.com' }}
 
 jobs:
-  # Primeiro job: o push só segue se o head é um release (`chore: release x.y.z`) ou se o modo é `continuous`; o
-  # workflow_dispatch segue sempre. A mensagem entra por variável de ambiente, nunca interpolada. Não decide versão (job
-  # version, a segunda rede); release_commit separa a publicação de release da pré-versão dev do modo contínuo.
-  gate:
-    name: gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      publish: ${{ steps.gate.outputs.publish }}
-      release_commit: ${{ steps.gate.outputs.release_commit }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Conferir se o commit de head é um release
-        id: gate
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
-          # Mesma triagem do grupo de concorrência: diz se este push entrou na fila da produção.
-          PRODUCTION_QUEUE: "${{ startsWith(github.event.head_commit.message, 'chore: release ') || (vars.DEPLOY_MODE || 'release') == 'continuous' }}"
-          DEPLOY_MODE: ${{ vars.DEPLOY_MODE || 'release' }}
-        run: bash .github/scripts/release-gate.sh
-
-  channel:
-    name: channel
-    needs: gate
-    if: needs.gate.outputs.publish == 'true'
-    runs-on: ubuntu-latest
-    outputs:
-      ref: ${{ steps.ref.outputs.ref }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Ler o ramo de produção
-        id: ref
-        run: |
-          ref=$(node -p "require('./apps/agent/tools/update-channel.json').production_ref")
-          case "$ref" in main|develop|homolog) ;; *) echo "::error::ramo de produção inválido"; exit 1 ;; esac
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-
-  # Trava a publicação sem versão nova: VERSION precisa ser SemVer, maior que a maior tag v* (ou igual a ela, se a tag
-  # aponta para este mesmo commit: redeploy) e igual ao que o package.json, o lock, o agente e a API repetem. Roda antes
+  # The only job before migrate, with three stages in order: `gate` (does this run publish?), `channel` (is this the
+  # production branch?) and `version` (which version?). They share one runner because each separate job waited for its own.
+  # The outputs keep the result of each stage, so notify still names the one that failed.
+  #
+  # gate: o push só segue se o head é um release (`chore: release x.y.z`) ou se o modo é `continuous`; o workflow_dispatch
+  # segue sempre. A mensagem entra por variável de ambiente, nunca interpolada. release_commit separa a publicação de
+  # release da pré-versão dev do modo contínuo. A continuous push whose commit is no longer the tip of the branch stops
+  # here, green: the deploy of the tip carries it (DEPLOY_SKIP_SUPERSEDED=off deploys each push).
+  #
+  # version: trava a publicação sem versão nova. VERSION precisa ser SemVer, maior que a maior tag v* (ou igual a ela, se a
+  # tag aponta para este mesmo commit: redeploy) e igual ao que o package.json, o lock, o agente e a API repetem. Roda antes
   # das migrations: um deploy barrado aqui não mexe no banco. A versão é preparada no PR com
   # `node scripts/release-version.mjs --prepare patch|minor|major`.
   # No modo contínuo, um push comum (release_commit=false) publica como `X.Y.Z-dev.<execução>`; o ci-ok verde é esperado
   # em migrate (wait-for-ci.sh; vermelho ou fora do prazo, falha e o notify avisa). Um push de release segue com --verify.
-  version:
-    name: version
-    needs: [channel, gate]
-    if: needs.channel.outputs.ref == github.ref_name && !inputs.alert_drill
+  gate:
+    name: gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read # finds the Deploy run of the branch tip
     outputs:
+      ref: ${{ steps.ref.outputs.ref }}
       publish: ${{ steps.new.outputs.publish }}
       version: ${{ steps.new.outputs.version }}
       kind: ${{ steps.new.outputs.kind }}
       # Whether this push waited for a green CI. A partial re-run reuses it, so the re-checks follow it, not the mode now.
       ci_required: ${{ steps.ci.conclusion == 'success' }}
+      channel_result: ${{ steps.ref.outcome }}
+      version_result: ${{ steps.version.outcome }}
+      # The stage a failure of this job belongs to (only read when the job failed).
+      failed_stage: ${{ steps.gate.outcome != 'success' && 'gate' || steps.ref.outcome != 'success' && 'channel' || 'version' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # as tags precisam vir junto
+          fetch-depth: 0 # as tags e a main (canal de produção) precisam vir junto
           persist-credentials: false
+      - name: Conferir se o commit de head é um release
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+          # Mesma triagem do grupo de concorrência: diz se este push entrou na fila da produção.
+          PRODUCTION_QUEUE: "${{ startsWith(github.event.head_commit.message, 'chore: release ') || (vars.DEPLOY_MODE || 'release') == 'continuous' }}"
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE || 'release' }}
+          SKIP_SUPERSEDED: ${{ vars.DEPLOY_SKIP_SUPERSEDED || 'on' }}
+        run: bash .github/scripts/release-gate.sh
+      # The production branch is always read from main, whatever branch was pushed.
+      - name: Ler o ramo de produção
+        id: ref
+        if: steps.gate.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          ref=$(git show refs/remotes/origin/main:apps/agent/tools/update-channel.json | jq -r '.production_ref')
+          case "$ref" in main|develop|homolog) ;; *) echo "::error::ramo de produção inválido"; exit 1 ;; esac
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.ref.outputs.ref == github.ref_name && !inputs.alert_drill
         with:
           node-version: 24
       # Segunda rede, depois do gate: um commit `chore: release x.y.z` que não sobe a versão (ou uma execução manual num
@@ -149,8 +141,9 @@ jobs:
       # segue barrado pelo --verify abaixo.
       - name: Ver se há versão nova
         id: new
+        if: steps.ref.outputs.ref == github.ref_name && !inputs.alert_drill
         env:
-          RELEASE_COMMIT: ${{ needs.gate.outputs.release_commit }}
+          RELEASE_COMMIT: ${{ steps.gate.outputs.release_commit }}
           DEPLOY_MODE: ${{ vars.DEPLOY_MODE || 'release' }}
         run: |
           # deploy-version:begin
@@ -197,11 +190,16 @@ jobs:
         id: ci
         if: steps.new.outputs.publish == 'true' && (vars.DEPLOY_MODE || 'release') == 'continuous'
         run: echo "Continuous deploy, migrate checks the ci-ok of this commit before touching the database."
+      # Only reached when every step above passed: its outcome is the result of the version stage.
+      - name: Concluir a versão
+        id: version
+        if: steps.ref.outputs.ref == github.ref_name && !inputs.alert_drill
+        run: echo "Versão conferida."
 
   migrate:
     name: migrate
-    needs: version
-    if: needs.version.outputs.publish == 'true'
+    needs: gate
+    if: needs.gate.outputs.publish == 'true'
     runs-on: ubuntu-latest
     # Continuous mode waits here for the green CI (up to 50 min), after about 20 min of work at most.
     timeout-minutes: 75
@@ -209,6 +207,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      superseded: ${{ steps.wait.outputs.superseded }}
     env:
       EF_VERSION: 10.0.14
     steps:
@@ -279,15 +279,20 @@ jobs:
       # The CI wait of continuous mode, after the build so both run at the same time. A green ci-ok of the push run of this
       # commit, or of a same-repository CI run that tested the identical tree, releases it; a red push run fails it. With
       # DEPLOY_WAIT_CI=off an unfinished push run releases it too.
-      # "Re-run failed jobs" reuses the outputs of version, so the step follows ci_required (recorded by version for this
+      # A push run cancelled by a newer commit is not a red CI: with DEPLOY_WAIT_CI=on this deploy stops green before touching
+      # the database (the one of the newer commit follows); with off it goes on, as with any unfinished run. A release never
+      # stops this way.
+      # "Re-run failed jobs" reuses the outputs of gate, so the step follows ci_required (recorded by gate for this
       # push, whatever DEPLOY_MODE says now) or continuous mode.
       - name: Esperar o ci-ok do commit antes de migrar (deploy contínuo)
-        if: needs.version.outputs.ci_required == 'true' || (vars.DEPLOY_MODE || 'release') == 'continuous'
+        id: wait
+        if: needs.gate.outputs.ci_required == 'true' || (vars.DEPLOY_MODE || 'release') == 'continuous'
         env:
           GH_TOKEN: ${{ github.token }}
           POLL_SECONDS: ${{ vars.DEPLOY_CI_POLL_SECONDS || 10 }}
           REUSE_TREE: ${{ vars.DEPLOY_REUSE_CI_TREE || 'on' }}
           WAIT_CI: ${{ vars.DEPLOY_WAIT_CI || 'on' }}
+          ON_SUPERSEDED: ${{ needs.gate.outputs.kind == 'continuous' && 'stop' || 'fail' }}
         run: |
           if [[ ! "$POLL_SECONDS" =~ ^[1-9][0-9]{0,2}$ ]]; then
             echo "::warning::intervalo '$POLL_SECONDS' fora de 1 a 999 s: usando 10."
@@ -296,7 +301,7 @@ jobs:
           export POLL_SECONDS
           bash .github/scripts/wait-for-ci.sh
       - name: Aplicar as migrations (conexão direta, papel dono)
-        if: steps.migrations.outputs.build == 'true'
+        if: steps.migrations.outputs.build == 'true' && steps.wait.outputs.superseded != 'true'
         working-directory: apps/api
         env:
           DB_OWNER_CONNECTION: ${{ secrets.NEON_OWNER_CONNECTION }}
@@ -316,6 +321,7 @@ jobs:
       # variáveis PG*, só dentro do processo, depois de mascarar cada parte nos logs. Não faz eco da conexão e sem set -x.
       # continue-on-error: limpar é manutenção, e uma falha aqui (que o passo mostra em vermelho) não pode impedir a publicação.
       - name: Limpar a auditoria vencida (retenção)
+        if: steps.wait.outputs.superseded != 'true'
         continue-on-error: true
         env:
           DB_OWNER_CONNECTION: ${{ secrets.NEON_OWNER_CONNECTION }}
@@ -449,10 +455,15 @@ jobs:
 
           sys.exit(1 if failed else 0)
           PY
+      # migrations-changed.sh looks for this step by name: a green migrate that ran it applied nothing and is no baseline.
+      - name: Stop without migrating (superseded)
+        if: steps.wait.outputs.superseded == 'true'
+        run: echo "::notice::a newer commit replaced this one before its CI ended, nothing was migrated or deployed."
 
   deploy:
     name: deploy
-    needs: [migrate, version]
+    needs: [migrate, gate]
+    if: needs.migrate.outputs.superseded != 'true'
     runs-on: ubuntu-latest
     # Continuous mode checks the CI again before the hook (up to 10 min): 30 min of work plus that wait.
     timeout-minutes: 40
@@ -460,23 +471,27 @@ jobs:
     permissions:
       contents: read
       actions: read
+      issues: read # whether an alert is open; only notify writes issues
     outputs:
       deployed: ${{ steps.hook.outputs.deployed }}
+      alert_open: ${{ steps.alert.outputs.open }}
     steps:
       # Same as in migrate: a re-run of this job alone must not publish a commit whose latest CI attempt is red.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.version.outputs.ci_required == 'true' || (vars.DEPLOY_MODE || 'release') == 'continuous'
+        if: needs.gate.outputs.ci_required == 'true' || (vars.DEPLOY_MODE || 'release') == 'continuous'
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
+      # migrate already had the proof it needs, so a push run that a newer commit cancelled since then does not stop the hook.
       - name: Reconferir o ci-ok do commit antes do hook (deploy contínuo)
-        if: needs.version.outputs.ci_required == 'true' || (vars.DEPLOY_MODE || 'release') == 'continuous'
+        if: needs.gate.outputs.ci_required == 'true' || (vars.DEPLOY_MODE || 'release') == 'continuous'
         env:
           GH_TOKEN: ${{ github.token }}
           TIMEOUT_MINUTES: 10
           POLL_SECONDS: ${{ vars.DEPLOY_CI_POLL_SECONDS || 10 }}
           REUSE_TREE: ${{ vars.DEPLOY_REUSE_CI_TREE || 'on' }}
           WAIT_CI: ${{ vars.DEPLOY_WAIT_CI || 'on' }}
+          ON_SUPERSEDED: ${{ needs.gate.outputs.kind == 'continuous' && 'go' || 'fail' }}
         run: |
           if [[ ! "$POLL_SECONDS" =~ ^[1-9][0-9]{0,2}$ ]]; then
             echo "::warning::intervalo '$POLL_SECONDS' fora de 1 a 999 s: usando 10."
@@ -555,13 +570,33 @@ jobs:
           curl -fsS --max-time 30 -o /dev/null "$APP_URL/api/v1/identity/info" \
             || { echo "::error::/api/v1/identity/info não respondeu com sucesso."; exit 1; }
           echo "PWA e API respondendo."
+      # Last step of a good continuous deploy: with no alert open there is nothing to say, and notify is skipped instead of
+      # holding the production queue while it waits for a runner. Any doubt (a failed read) keeps notify.
+      - name: Ver se há um alerta de publicação aberto
+        id: alert
+        if: needs.gate.outputs.kind == 'continuous' && steps.hook.outputs.deployed == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # alert-open:begin
+          set -euo pipefail
+          count=$(gh issue list --state open --limit 100 --json title \
+            | jq -r 'if type == "array" then map(select(.title == "Deploy failed" or .title == "Publicação falhou")) | length else error("not a list") end' | tr -d '\r')
+          if [ "$count" = 0 ]; then
+            echo "open=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          fi
+          # alert-open:end
 
   # Varredura passiva da superfície pública (o ZAP não autentica). Só roda se o código foi mesmo publicado.
   # DEPLOY_DAST=release skips it on continuous deploys, where it holds the production queue; any other value scans them.
   dast:
     name: dast
-    needs: [deploy, version]
-    if: needs.deploy.outputs.deployed == 'true' && ((vars.DEPLOY_DAST || 'always') != 'release' || needs.version.outputs.kind == 'release')
+    needs: [deploy, gate]
+    if: needs.deploy.outputs.deployed == 'true' && ((vars.DEPLOY_DAST || 'always') != 'release' || needs.gate.outputs.kind == 'release')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -583,8 +618,8 @@ jobs:
   # Só existe em publicação de release (kind=release): o deploy contínuo não cria nem toca em Release.
   release:
     name: release
-    needs: [deploy, launcher, version]
-    if: needs.deploy.outputs.deployed == 'true' && needs.version.outputs.kind == 'release'
+    needs: [deploy, launcher, gate]
+    if: needs.deploy.outputs.deployed == 'true' && needs.gate.outputs.kind == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -787,8 +822,8 @@ jobs:
   # Só existe em publicação de release (kind=release): o deploy contínuo não gera assets de Release.
   launcher:
     name: launcher
-    needs: [deploy, version]
-    if: needs.deploy.outputs.deployed == 'true' && needs.version.outputs.kind == 'release'
+    needs: [deploy, gate]
+    if: needs.deploy.outputs.deployed == 'true' && needs.gate.outputs.kind == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -877,13 +912,16 @@ jobs:
   # Every opening and every failure comment mentions the owner (repository variable ALERT_MENTION or, without it, the
   # repository owner): the mention is what makes GitHub send a notification and an e-mail. A failure of gate or channel
   # itself also notifies.
+  # A good continuous deploy with no alert open skips this job (output alert_open of deploy): the production queue moves on
+  # without waiting for one more runner. Any failure, an open alert, an alert that could not be read, a release and a re-run
+  # still bring it here.
   # In the drill the issue has another title ("Deploy alert drill"), is opened and closed at once and never touches the
   # real one. If issues are disabled in the repository the step fails silently (continue-on-error) and the run keeps its
   # real result.
   notify:
     name: notify
-    needs: [gate, channel, version, migrate, deploy, dast, release, sign_agent_manifest, publish, launcher, web-assets, windows-installer, alert-drill]
-    if: ${{ always() && (needs.channel.outputs.ref == github.ref_name || needs.gate.result == 'failure' || needs.channel.result == 'failure' || inputs.alert_drill) }}
+    needs: [gate, migrate, deploy, dast, release, sign_agent_manifest, publish, launcher, web-assets, windows-installer, alert-drill]
+    if: ${{ always() && (needs.gate.result == 'failure' || inputs.alert_drill || needs.gate.outputs.ref == github.ref_name && (contains(needs.*.result, 'failure') || needs.deploy.outputs.alert_open != 'false' || github.run_attempt > 1)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -894,9 +932,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          KIND: ${{ needs.version.outputs.kind }}
-          DEPLOY_VERSION: ${{ needs.version.outputs.version }}
-          VERSION_RESULT: ${{ needs.version.result }}
+          KIND: ${{ needs.gate.outputs.kind }}
+          DEPLOY_VERSION: ${{ needs.gate.outputs.version }}
+          VERSION_RESULT: ${{ needs.gate.outputs.version_result }}
           MIGRATE_RESULT: ${{ needs.migrate.result }}
           DEPLOY_RESULT: ${{ needs.deploy.result }}
           DAST_RESULT: ${{ needs.dast.result }}
@@ -907,7 +945,8 @@ jobs:
           WEB_ASSETS_RESULT: ${{ needs.web-assets.result }}
           WINDOWS_INSTALLER_RESULT: ${{ needs.windows-installer.result }}
           GATE_RESULT: ${{ needs.gate.result }}
-          CHANNEL_RESULT: ${{ needs.channel.result }}
+          CHANNEL_RESULT: ${{ needs.gate.outputs.channel_result }}
+          FAILED_STAGE: ${{ needs.gate.outputs.failed_stage }}
           DRILL_RESULT: ${{ needs.alert-drill.result }}
           DRILL: ${{ inputs.alert_drill && 'true' || 'false' }}
           MENTION: ${{ vars.ALERT_MENTION || github.repository_owner }}
@@ -922,8 +961,8 @@ jobs:
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           failed=""
           succeeded=0
-          [ "$GATE_RESULT" = "failure" ] && failed="$failed gate"
-          [ "$CHANNEL_RESULT" = "failure" ] && failed="$failed channel"
+          # gate, channel and version are stages of one job: name the one that failed, not all of them.
+          [ "$GATE_RESULT" = "failure" ] && failed="$failed ${FAILED_STAGE:-gate}"
           [ "$DRILL_RESULT" = "failure" ] && failed="$failed alert-drill"
           pairs=("version:$VERSION_RESULT" "migrate:$MIGRATE_RESULT" "deploy:$DEPLOY_RESULT" "dast:$DAST_RESULT" "release:$RELEASE_RESULT" "sign-agent-manifest:$SIGN_AGENT_MANIFEST_RESULT" "publish:$PUBLISH_RESULT" "launcher:$LAUNCHER_RESULT" "web-assets:$WEB_ASSETS_RESULT" "windows-installer:$WINDOWS_INSTALLER_RESULT")
           for pair in "${pairs[@]}"; do
