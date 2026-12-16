@@ -16,7 +16,7 @@ describe('published installer offer', () => {
 
   it('copies one versioned release, never the moving latest one', () => {
     expect(published.windows.source).toMatch(
-      /^https:\/\/github\.com\/n33miaz\/uniover\/releases\/download\/v\d+\.\d+\.\d+\/uniover\.exe$/,
+      /^https:\/\/github\.com\/n33miaz\/uniover\/releases\/download\/v\d+\.\d+\.\d+\/uniover(?:-[0-9a-f]{9})?\.exe$/,
     );
   });
 
