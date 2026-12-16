@@ -10,8 +10,12 @@ namespace UniOver.IntegrationTests.Tv;
 /// Uma rota da TV, a permissão que a guarda e como chamá-la nos testes. <paramref name="Body"/> é só o corpo mínimo para
 /// a chamada chegar ao tratamento da rota (a autorização roda antes de qualquer leitura de corpo).
 /// </summary>
-internal sealed record TvRoute(string Method, string Pattern, string Permission, object? Body = null)
+internal sealed record TvRoute(string Method, string Pattern, string Permission, object? Body = null, string? Alternative = null)
 {
+    /// <summary>Quem tem a permissão da linha, ou a alternativa dela (rota que duas permissões abrem), passa.</summary>
+    public bool IsOpenTo(IEnumerable<string> held) =>
+        held.Contains(Permission) || (Alternative is not null && held.Contains(Alternative));
+
     public HttpMethod HttpMethod => new(Method);
 
     /// <summary>O fluxo ao vivo só abre com o bilhete em cookie, nunca com o JWT de acesso.</summary>
@@ -74,6 +78,8 @@ internal static class TvPermissionMap
         new("POST", "/api/v1/tv/presence", "tv:control"),
         new("POST", "/api/v1/tv/settings/open", "tv:control", SettingsBody),
         new("POST", "/api/v1/tv/permission/request", "tv:control"),
+        // O aviso da tela de espera serve a toda rota que pode fazer a TV pedir: controle (pedir, texto, TV Livre) ou atalhos (atualizar apps).
+        new("POST", "/api/v1/tv/permission/lease", "tv:control", new { leaseId = Guid.NewGuid(), active = false }, Alternative: "tv:launch"),
         new("POST", "/api/v1/tv/cleanup", "tv:control"),
         new("POST", "/api/v1/tv/power/off", "tv:power"),
         new("GET", "/api/v1/tv/power/schedule", "tv:power"),
@@ -228,6 +234,12 @@ internal static class TvPermissionMap
                 if (permissions.Count != 1 || permissions[0] != rule.Permission)
                 {
                     found.Add($"{rule}: declara [{string.Join(", ", permissions)}] e a tabela manda '{rule.Permission}'");
+                }
+
+                var alternatives = policy.Requirements.OfType<PermissionRequirement>().SelectMany(r => r.Alternatives).ToList();
+                if (!alternatives.SequenceEqual(rule.Alternative is null ? [] : [rule.Alternative]))
+                {
+                    found.Add($"{rule}: as alternativas declaradas são [{string.Join(", ", alternatives)}] e a tabela manda '{rule.Alternative}'");
                 }
 
                 var roles = policy.Requirements.OfType<AccountRoleRequirement>().SelectMany(r => r.Roles).ToList();

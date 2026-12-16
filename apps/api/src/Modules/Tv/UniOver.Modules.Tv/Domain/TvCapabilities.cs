@@ -15,6 +15,12 @@ internal static class TvCapabilities
     /// <summary>O agente entende <c>tv.presence.v1</c>: só com a tela da TV visível ele abre uma conexão ADB nova por conta própria.</summary>
     public const string PresenceV1 = "tv.presence.v1";
 
+    /// <summary>
+    /// O agente entende <c>tv.permission.lease.v1</c>: só com a tela de espera aberta num celular da conta ele deixa a TV
+    /// mostrar um aviso de permissão ou de pareamento.
+    /// </summary>
+    public const string PermissionLeaseV1 = "tv.permission.lease.v1";
+
     /// <summary>O agente abre na TV a tela de rede ou as configurações (<c>tv.settings.open.v1</c>), só a pedido de um toque: é a Android TV pelo ADB.</summary>
     public const string SettingsOpenV1 = "tv.settings.open.v1";
 
@@ -50,4 +56,7 @@ internal static class TvAgentCodes
     public const string AlreadyOff = "already_off";
     public const string Uncertain = "uncertain";
     public const string Offline = "offline";
+
+    /// <summary>O agente recusou levar o pedido à TV: não há tela de espera aberta num celular da conta (ver <see cref="TvCapabilities.PermissionLeaseV1"/>).</summary>
+    public const string PermissionScreenRequired = "permission_screen_required";
 }

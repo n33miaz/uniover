@@ -42,6 +42,13 @@ public static class TvAuth
     /// <summary>Abrir aplicativos e atualizar a lista deles (<c>tv:launch</c>).</summary>
     internal static readonly string Launch = AccessPermissions.Policy(AccessPermissions.TvLaunch);
 
+    /// <summary>
+    /// Segurar a tela de espera que deixa a TV mostrar um pedido (<c>tv:control</c> ou <c>tv:launch</c>): cobre quem pede a
+    /// permissão, parear e abrir o TV Livre (o administrador tem as duas) e quem atualiza a lista de apps. O aviso sozinho
+    /// nunca faz a TV pedir nada.
+    /// </summary>
+    public const string PermissionLease = "tv:permission-lease";
+
     /// <summary>Renomear, ocultar e reordenar os atalhos (<c>tv:edit-shortcuts</c>).</summary>
     internal static readonly string EditShortcuts = AccessPermissions.Policy(AccessPermissions.TvEditShortcuts);
 }

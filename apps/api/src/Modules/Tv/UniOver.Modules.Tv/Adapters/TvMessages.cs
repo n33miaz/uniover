@@ -120,6 +120,14 @@ internal static class TvMessages
     public static TvMessage Presence() =>
         new(AgentMessageTypes.TvPresenceV1, BodyOf(new TvPresenceV1Message { Body = new TvPresenceV1Body() }.ToJson()));
 
+    /// <summary>
+    /// Avisa que uma tela de espera segue aberta num celular da conta por mais <paramref name="seconds"/> (0 = a tela
+    /// fechou). Sem resposta.
+    /// </summary>
+    public static TvMessage PermissionLease(Guid leaseId, int seconds) =>
+        new(AgentMessageTypes.TvPermissionLeaseV1, BodyOf(
+            new TvPermissionLeaseV1Message { Body = new TvPermissionLeaseV1Body { LeaseId = leaseId, Seconds = seconds } }.ToJson()));
+
     public static TvMessage AppsRefresh() =>
         new(AgentMessageTypes.TvAppsRefreshV1, BodyOf(new TvAppsRefreshV1Message { Body = new TvAppsRefreshV1Body() }.ToJson()));
 
