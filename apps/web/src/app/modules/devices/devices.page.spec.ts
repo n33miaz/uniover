@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
+import { ApiProblem } from '../../core/auth/api-problem';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
@@ -930,6 +931,8 @@ describe('DevicesPage deep link and connector', () => {
   const api = {
     list: vi.fn(),
     approve: vi.fn(),
+    connectByCode: vi.fn(),
+    undoConnect: vi.fn(),
     approveOwn: vi.fn(),
     deny: vi.fn(),
     revoke: vi.fn(),
@@ -939,6 +942,10 @@ describe('DevicesPage deep link and connector', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    // Um código que a API não sabe de quem é: a folha de sempre pede a confirmação.
+    api.connectByCode
+      .mockReset()
+      .mockRejectedValue(new ApiProblem(409, 'pairing-confirmation-required', 'Confirme'));
     api.list.mockReset().mockResolvedValue([]);
     TestBed.configureTestingModule({
       providers: [
@@ -1150,7 +1157,13 @@ describe('devices route', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
-        { provide: DevicesApi, useValue: { list: () => Promise.resolve([]) } },
+        {
+          provide: DevicesApi,
+          useValue: {
+            list: () => Promise.resolve([]),
+            connectByCode: () => Promise.resolve({ id: 'pc-1', name: 'PC da Sala' }),
+          },
+        },
       ],
     });
     const harness = await RouterTestingHarness.create();
@@ -1159,7 +1172,8 @@ describe('devices route', () => {
     expect(root.querySelector('app-devices-page')).not.toBeNull();
     await vi.waitFor(() => {
       harness.detectChanges();
-      expect(root.querySelector('app-pair-sheet')).not.toBeNull();
+      expect(root.querySelector('app-scan-connect')?.textContent).toContain('PC da Sala conectado');
     });
+    expect(root.querySelector('app-pair-sheet')).toBeNull();
   });
 });
