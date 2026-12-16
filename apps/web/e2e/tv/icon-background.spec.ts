@@ -93,6 +93,7 @@ async function expectSeeThrough(
   tile: Locator,
   margin: boolean,
   label: string,
+  marginY = 0.5,
 ) {
   await waitForArt(tile);
   await tile.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
@@ -103,7 +104,7 @@ async function expectSeeThrough(
     box.y + box.height * fy,
   ];
   const points = [at(0.5, 0.5), at(0.42, 0.5), at(0.58, 0.5), at(0.5, 0.42), at(0.5, 0.58)];
-  if (margin) points.push([box.x + box.width / 2, box.y + 0.5]);
+  if (margin) points.push([box.x + box.width / 2, box.y + marginY]);
 
   const visible = await sampleColors(page, await shoot(page, info), points);
   await tile.evaluate((el) => ((el as HTMLElement).style.visibility = 'hidden'));
@@ -164,7 +165,11 @@ for (const scheme of ['light', 'dark'] as const) {
       };
       for (const [where, place] of Object.entries(places)) {
         const tile = place.locator('app-tv-app-icon');
-        await expectSeeThrough(page, info, tile, item.margin, `${item.name} (TV Livre, ${where})`);
+        // A miniatura desenha de propósito um fio de 1 px por dentro do azulejo (`--tile-edge`); o ponto da margem fica
+        // logo abaixo dele, ainda antes da tinta do anel (que começa por volta de 2,4 px).
+        const marginY = where === 'miniatura' ? 1.65 : 0.5;
+        const label = `${item.name} (TV Livre, ${where})`;
+        await expectSeeThrough(page, info, tile, item.margin, label, marginY);
         expect(await drawing(tile), `${item.name} (${where})`).toEqual(shortcuts[index]);
       }
     }
