@@ -319,10 +319,13 @@ public sealed class StateAndMessagesTests(PostgresFixture postgres)
         // Desliga e liga de novo antes da gravação: o que sobra é o mesmo estado que já está gravado.
         await agent.SendTextAsync(agent.Envelope("tv.state.v1", TvApp.StateBody(power: "off")));
         await agent.SendTextAsync(agent.Envelope("tv.state.v1", TvApp.StateBody(power: "on")));
+        // A última leitura difere só no volume, que não é gravado. As mensagens do agente são tratadas em série: quando
+        // o volume dela aparece, o "off" e o "on" já passaram inteiros pelo gravador, e só então o relógio pode andar.
+        await agent.SendTextAsync(agent.Envelope("tv.state.v1", TvApp.StateBody(power: "on", volume: 13)));
         await TvApp.WaitUntilAsync(async () =>
         {
             using var response = await app.GetAsync("/api/v1/tv/state");
-            return (await TvApp.JsonAsync(response)).GetProperty("power").GetString() == "on";
+            return (await TvApp.JsonAsync(response)).GetProperty("volume").GetInt32() == 13;
         }, "estado de volta");
         await app.SettleAsync();
 
