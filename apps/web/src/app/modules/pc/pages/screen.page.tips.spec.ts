@@ -60,12 +60,15 @@ describe('ScreenPage gestures tips', () => {
     localStorage.clear();
   });
 
-  it('shows the gestures button before the screen opens, marked until the account opens it', async () => {
-    const { fixture, root, button } = setup();
-    expect(button()?.textContent).toContain('Gestos');
-    expect(button()?.classList).toContain('fresh');
+  it('shows no gestures button on the page, while connecting or loading', () => {
+    const { root, button } = setup();
+    expect(button()).toBeNull();
+    expect(root.textContent).not.toContain('Gestos');
+  });
 
-    button()!.click();
+  it('opens the gestures sheet from the menu and marks the tips as seen', async () => {
+    const { fixture, root } = setup();
+    fixture.componentInstance.openTips();
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -73,13 +76,12 @@ describe('ScreenPage gestures tips', () => {
     expect(sheet?.textContent).toContain('Dois toques');
     expect(sheet?.textContent).toContain('Arrastar janelas e arquivos');
     expect(sheet?.textContent).toContain('Zoom na imagem');
-    expect(button()?.classList).not.toContain('fresh');
     expect(localStorage.getItem(screenTipsSeenKey('account-1'))).not.toBeNull();
   });
 
   it('closes the gestures sheet when the screen leaves the area on show, so the page behind it responds', async () => {
-    const { fixture, root, button } = setup();
-    button()!.click();
+    const { fixture, root } = setup();
+    fixture.componentInstance.openTips();
     fixture.detectChanges();
     await fixture.whenStable();
     expect(root.querySelector('app-pc-screen-tips-sheet')).not.toBeNull();
@@ -97,15 +99,11 @@ describe('ScreenPage gestures tips', () => {
     expect(root.querySelector('app-pc-screen-tips-sheet')).toBeNull();
   });
 
-  it('keeps the dot away once the account has seen the tips on this device', () => {
-    localStorage.setItem(screenTipsSeenKey('account-1'), '1');
-    const { button } = setup();
-    expect(button()?.classList).not.toContain('fresh');
-  });
-
-  it('hides the button when the parameter turns the tips off', () => {
-    const { button } = setup({ config: { enabled: false, markUntilOpened: true } });
-    expect(button()).toBeNull();
+  it('does not open the sheet when the parameter turns the tips off', () => {
+    const { fixture, root } = setup({ config: { enabled: false, markUntilOpened: true } });
+    fixture.componentInstance.openTips();
+    fixture.detectChanges();
+    expect(root.querySelector('app-pc-screen-tips-sheet')).toBeNull();
   });
 });
 
