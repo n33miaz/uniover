@@ -47,13 +47,20 @@ class PermissionSession(Protocol):
 
 
 class TvPermission:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - as portas e o pedido herdado da instalação
         self,
         driver: PermissionDriver,
         session: PermissionSession,
         transport: Transport,
         envelopes: EnvelopeFactory,
+        *,
+        follow_ups: int = 0,
+        on_follow_up: Callable[[], None] = lambda: None,
     ) -> None:
+        """`follow_ups`: quantas vezes continuar, sozinho, o pedido da instalação que ninguém
+        aceitou a tempo. A pessoa já pediu ao instalar; quem aceitou depois conecta sem aviso."""
+        self._follow_ups = follow_ups
+        self._on_follow_up = on_follow_up
         self._driver = driver
         self._session = session
         self._transport = transport
@@ -88,6 +95,17 @@ class TvPermission:
         """A API recém-conectada não conhece o estado: informa o atual depois do `hello`."""
         await self._send(self._driver.permission_needed)
 
+    async def follow_up(self) -> None:
+        """Continua o pedido que a instalação deixou sem resposta (uma vez por partida)."""
+        if not self._follow_ups or self.in_progress or not self._driver.permission_needed:
+            return
+        if not await self._driver.reachable() or self.in_progress:
+            return  # TV desligada: o próximo `hello` tenta de novo
+        attempts, self._follow_ups = self._follow_ups, 0
+        # Antes do pedido: reiniciar o agente não pode fazer o aviso voltar a cada partida.
+        self._on_follow_up()
+        self._running = asyncio.get_running_loop().create_task(self._ask(attempts))
+
     def handler(self) -> Handler:
         """`tv.permission.request.v1`: pede o aviso na TV e responde logo, sem esperar o aceite."""
 
@@ -116,9 +134,11 @@ class TvPermission:
 
         return handle
 
-    async def _ask(self) -> None:
+    async def _ask(self, attempts: int = 1) -> None:
         try:
-            await self._session.while_closed(self._driver.request_permission)
+            for _ in range(attempts):
+                if await self._session.while_closed(self._driver.request_permission):
+                    return
         except Exception:
             _log.exception("falha ao pedir a permissão à TV")
 

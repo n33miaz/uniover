@@ -6,8 +6,11 @@ o token explicitamente.
 """
 
 import asyncio
+import contextlib
 import logging
+import socket
 import ssl
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
@@ -45,6 +48,8 @@ SAMSUNG_CLIENT_NAME = "UniOver"
 SAMSUNG_PERMISSION_TIMEOUT_SECONDS = 60.0
 # Evento com que a TV desiste do aviso que ninguém respondeu.
 MS_CHANNEL_TIMEOUT = "ms.channel.timeOut"
+# De quanto em quanto tempo a espera do aceite confere se ainda interessa a alguém.
+SAMSUNG_PERMISSION_SLICE_SECONDS = 1.0
 SAMSUNG_REST_PORT = 8001
 SAMSUNG_TIMEOUT_SECONDS = 5.0
 SAMSUNG_APP_TIMEOUT_SECONDS = 3.0
@@ -177,7 +182,14 @@ class SamsungAwaitingPermission(Exception):  # noqa: N818
 
     Sem esta distinção a espera do aviso é indistinguível de uma TV lenta (as duas estouram o tempo
     do soquete), e a abertura seguinte faria a TV mostrar o aviso outra vez.
+
+    `resume` segue esperando na MESMA conexão (a do aviso que está na tela) por tantos segundos:
+    fechá-la jogaria fora o "Permitir" de quem demora mais que o tempo do soquete.
     """
+
+    def __init__(self, resume: Callable[[float], None] | None = None) -> None:
+        super().__init__()
+        self.resume = resume
 
 
 def is_permission_failure(exc: BaseException) -> bool:
@@ -193,6 +205,12 @@ def is_permission_failure(exc: BaseException) -> bool:
 class _SamsungTvWs(SamsungTVWS):
     """Extensão da biblioteca: o evento EDEN de ícones e a abertura que separa o aviso pendente."""
 
+    # Só o driver da sessão guarda a conexão do aviso; o pareamento já espera o tempo inteiro.
+    keep_pending = False
+    _opening: websocket.WebSocket | None = None
+    _pending: websocket.WebSocket | None = None
+    _abandoned = False
+
     def open(self) -> websocket.WebSocket:
         """Igual à da biblioteca (2.7.2), mas o tempo esgotado **depois** do aperto de mão do
         WebSocket vira `SamsungAwaitingPermission`: a TV está viva e espera o aceite."""
@@ -203,27 +221,81 @@ class _SamsungTvWs(SamsungTVWS):
         connection = websocket.create_connection(
             url, self.timeout, sslopt=sslopt, connection="Connection: Upgrade"
         )
+        self._opening = connection
         try:
-            event: str | None = None
-            response: dict[str, Any] = {}
-            while event is None or event in IGNORE_EVENTS_AT_STARTUP:
-                try:
-                    data = connection.recv()
-                except websocket.WebSocketTimeoutException:
-                    raise SamsungAwaitingPermission from None
-                response = samsung_helper.process_api_response(data)
-                event = response.get("event", "*")
-                self._websocket_event(event, response)
-            if event == MS_CHANNEL_UNAUTHORIZED:
-                raise samsung_exceptions.UnauthorizedError(response)
-            if event != MS_CHANNEL_CONNECT_EVENT:
-                raise samsung_exceptions.ConnectionFailure(response)
-            self._check_for_token(response)
+            self._await_connect(connection, time.monotonic() + float(self.timeout or 0))
+            if self._abandoned:
+                raise ConnectionAbortedError("quem abria o canal desistiu")
+        except SamsungAwaitingPermission:
+            if not self.keep_pending or self._abandoned:
+                connection.close()
+                raise
+            self._pending = connection
+            raise SamsungAwaitingPermission(self.resume) from None
+        except BaseException:
+            connection.close()
+            raise
+        finally:
+            self._opening = None
+        self.connection = connection
+        return connection
+
+    def resume(self, seconds: float) -> None:
+        """Segue esperando o aceite na conexão do aviso; volta com ela aberta ou levanta."""
+        connection, self._pending = self._pending, None
+        if connection is None:
+            raise SamsungAwaitingPermission
+        deadline = time.monotonic() + seconds
+        try:
+            while True:
+                # Fatias curtas: `close()` vem de outra thread e não interrompe um `recv`.
+                remaining = deadline - time.monotonic()
+                if self._abandoned or remaining <= 0:
+                    raise SamsungAwaitingPermission
+                slice_seconds = min(SAMSUNG_PERMISSION_SLICE_SECONDS, remaining)
+                connection.settimeout(slice_seconds)
+                with contextlib.suppress(SamsungAwaitingPermission):
+                    self._await_connect(connection, time.monotonic() + slice_seconds)
+                    break
         except BaseException:
             connection.close()
             raise
         self.connection = connection
-        return connection
+
+    def close(self) -> None:
+        self._abandoned = True
+        opening = getattr(self._opening, "sock", None)
+        if opening is not None:
+            # Acorda o `recv` da outra thread: sem isso ela seguraria o fim do processo.
+            with contextlib.suppress(OSError):
+                opening.shutdown(socket.SHUT_RDWR)
+        pending, self._pending = self._pending, None
+        if pending is not None:
+            pending.close()
+        super().close()
+
+    def _await_connect(self, connection: websocket.WebSocket, deadline: float) -> None:
+        """Lê até a TV aceitar o canal; outros avisos dela não esticam o prazo."""
+        event: str | None = None
+        response: dict[str, Any] = {}
+        while event is None or event in IGNORE_EVENTS_AT_STARTUP:
+            if event is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise SamsungAwaitingPermission
+                connection.settimeout(remaining)
+            try:
+                data = connection.recv()
+            except websocket.WebSocketTimeoutException:
+                raise SamsungAwaitingPermission from None
+            response = samsung_helper.process_api_response(data)
+            event = response.get("event", "*")
+            self._websocket_event(event, response)
+        if event == MS_CHANNEL_UNAUTHORIZED:
+            raise samsung_exceptions.UnauthorizedError(response)
+        if event != MS_CHANNEL_CONNECT_EVENT:
+            raise samsung_exceptions.ConnectionFailure(response)
+        self._check_for_token(response)
 
     def app_icon(self, icon_path: str) -> str | None:
         # A resposta vem no mesmo socket síncrono usado pelo `app_list`; não iniciamos o loop de
@@ -255,7 +327,7 @@ class _SamsungTvWs(SamsungTVWS):
 
 def _default_factory(host: str, token: str | None, name: str) -> SamsungClient:
     # A pausa padrão da biblioteca é um segundo por tecla, desnecessária para toques únicos.
-    return _SamsungTvWs(
+    client = _SamsungTvWs(
         host,
         token=token,
         port=SAMSUNG_PORT,
@@ -263,6 +335,8 @@ def _default_factory(host: str, token: str | None, name: str) -> SamsungClient:
         key_press_delay=0,
         name=name,
     )
+    client.keep_pending = True
+    return client
 
 
 async def fetch_samsung_info(host: str) -> dict[str, Any] | None:
@@ -312,7 +386,12 @@ class SamsungTvDriver:
         ws_timeout_seconds: float = SAMSUNG_TIMEOUT_SECONDS,
         app_timeout_seconds: float = SAMSUNG_APP_TIMEOUT_SECONDS,
         app_list_timeout_seconds: float = SAMSUNG_APP_LIST_TIMEOUT_SECONDS,
+        permission_wait_seconds: float = SAMSUNG_PERMISSION_TIMEOUT_SECONDS,
     ) -> None:
+        self._permission_wait_seconds = permission_wait_seconds
+        # A conexão que fez a TV mostrar o aviso e a tarefa que espera o aceite nela.
+        self._prompted: SamsungClient | None = None
+        self._prompt_task: asyncio.Task[None] | None = None
         self._host = host
         self._token = token
         self._name = name
@@ -382,6 +461,11 @@ class SamsungTvDriver:
         if self._request_token is None:
             return False
         async with self._permission_lock:
+            # Um pedido novo substitui a espera anterior: a TV não deve ver duas conexões.
+            was_needed = self._permission_needed
+            await self._drop_prompt()
+            if was_needed and not self._permission_needed:
+                return True  # o aceite chegou pela espera anterior
             await self.disconnect()
             try:
                 token = await self._request_token(self._token)
@@ -394,6 +478,48 @@ class SamsungTvDriver:
             self._set_permission_needed(False)
             return True
 
+    def _follow_prompt(self, client: SamsungClient, resume: Callable[[float], None]) -> None:
+        """O aviso está na TV por causa desta conexão: espera nela o aceite, sem abrir outra."""
+        self._prompted = client
+        self._prompt_task = asyncio.get_running_loop().create_task(
+            self._await_late_accept(client, resume)
+        )
+
+    async def _await_late_accept(
+        self, client: SamsungClient, resume: Callable[[float], None]
+    ) -> None:
+        try:
+            await asyncio.to_thread(resume, self._permission_wait_seconds)
+        except Exception as exc:
+            _log.info("o aviso na TV Samsung ficou sem aceite (%s)", type(exc).__name__)
+            return
+        finally:
+            await self._close_quietly(client)
+        _log.info("a TV Samsung aceitou o UniOver depois da espera curta")
+        if client.token and client.token != self._token:
+            self._token = client.token
+            if self._save_token is not None:
+                self._save_token(client.token)
+        self._set_permission_needed(False)
+
+    async def _drop_prompt(self) -> None:
+        client, self._prompted = self._prompted, None
+        task, self._prompt_task = self._prompt_task, None
+        if client is None or task is None or task.done():
+            return
+        await self._close_quietly(client)
+        await asyncio.gather(task, return_exceptions=True)
+
+    async def aclose(self) -> None:
+        """Encerra a espera do aceite (a sessão em si é fechada por quem a abriu)."""
+        await self._drop_prompt()
+
+    async def _close_quietly(self, client: SamsungClient) -> None:
+        try:
+            await self._call_client(client.close)
+        except Exception:
+            _log.warning("falha ao fechar o canal Samsung")
+
     async def connect(self) -> None:
         if self._connected:
             return
@@ -404,12 +530,20 @@ class SamsungTvDriver:
             raise TvNotPaired("a TV Samsung ainda não foi pareada")
         client = self._factory(self._host, self._token, self._name)
         try:
-            # Um pouco além do tempo do soquete: o aviso pendente precisa chegar como tal (e não
-            # como um tempo esgotado daqui) para a TV não ser incomodada outra vez.
-            await self._call_client(client.open, wait_seconds=self._ws_timeout_seconds * 1.2)
+            # Além do tempo do soquete para conectar e para o aceite: o aviso pendente precisa
+            # chegar como tal (e não como um tempo esgotado daqui) para a TV não ser incomodada
+            # outra vez.
+            await self._call_client(client.open, wait_seconds=self._ws_timeout_seconds * 2.2)
         except Exception as exc:
+            if isinstance(exc, SamsungAwaitingPermission) and await self.read_power() is False:
+                # Em standby a TV atende o soquete e não conclui a conexão: ninguém pediu nada na
+                # tela, e marcar a falta de permissão deixaria o controle parado até um pedido.
+                await self._close_quietly(client)
+                raise TvUnreachable("a TV Samsung está em standby") from None
             if is_permission_failure(exc):
                 self._set_permission_needed(True)
+                if isinstance(exc, SamsungAwaitingPermission) and exc.resume is not None:
+                    self._follow_prompt(client, exc.resume)
                 raise TvPermissionNeeded(
                     "a TV Samsung pediu a permissão do UniOver de novo"
                 ) from None
@@ -422,6 +556,7 @@ class SamsungTvDriver:
                 type(exc).__name__,
                 "; parece que ela recusou o token" if refused else "",
             )
+            await self._close_quietly(client)
             raise TvUnreachable("a TV Samsung não respondeu ao controle remoto") from None
         self._client = client
         self._connected = True
