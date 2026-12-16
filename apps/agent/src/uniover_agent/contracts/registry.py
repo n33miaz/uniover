@@ -70,6 +70,7 @@ from .tv_livre_photo_v1 import TvLivrePhotoV1Message
 from .tv_livre_state_v1 import TvLivreStateV1Message
 from .tv_livre_v1 import TvLivreV1Message
 from .tv_pair_v1 import TvPairV1Message
+from .tv_permission_lease_v1 import TvPermissionLeaseV1Message
 from .tv_permission_request_v1 import TvPermissionRequestV1Message
 from .tv_permission_v1 import TvPermissionV1Message
 from .tv_power_off_v1 import TvPowerOffV1Message
@@ -145,6 +146,7 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "tv.livre.state.v1": TvLivreStateV1Message,
     "tv.livre.v1": TvLivreV1Message,
     "tv.pair.v1": TvPairV1Message,
+    "tv.permission.lease.v1": TvPermissionLeaseV1Message,
     "tv.permission.request.v1": TvPermissionRequestV1Message,
     "tv.permission.v1": TvPermissionV1Message,
     "tv.power.off.v1": TvPowerOffV1Message,
