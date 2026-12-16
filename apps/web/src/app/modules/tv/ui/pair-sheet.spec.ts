@@ -33,6 +33,8 @@ describe('PairSheet', () => {
   const label = () => buttons().map((b) => b.textContent?.trim());
   const text = () => root.querySelector('#pair-text')?.textContent?.replace(/\s+/g, ' ').trim();
   const settle = async () => {
+    // O toque passa pelo desenho do texto, pelo aval e só então pelo pedido: deixa as respostas em fila andarem.
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();

@@ -10,13 +10,14 @@ export const PAINT_FALLBACK_MS = 250;
  */
 export function afterPaint(injector: Injector): Promise<void> {
   return new Promise<void>((resolve) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const done = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    timer = setTimeout(done, PAINT_FALLBACK_MS);
-    afterNextRender(done, { injector });
+    const timer = setTimeout(resolve, PAINT_FALLBACK_MS);
+    afterNextRender(
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { injector },
+    );
   });
 }
 
