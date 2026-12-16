@@ -133,8 +133,10 @@
 }
 
 /* Terminou: o cartão ganha a cor cheia do acento, um pulso curto e o texto "Descanso terminou". */
+/* O pulso é o ::after: cresce atrás do texto e à frente do fundo de quem contém o cartão. */
 .over {
   position: relative;
+  isolation: isolate;
   border-color: var(--a-accent);
   background: var(--a-accent);
   color: var(--a-on-accent);
