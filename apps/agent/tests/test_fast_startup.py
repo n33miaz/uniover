@@ -1,0 +1,202 @@
+"""Start after the sign-in: task priority, agent before sync when ready, and the start line."""
+
+import asyncio
+import hashlib
+import json
+import re
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from uniover_agent.adapters import installation, windows_scheduling
+from uniover_agent.adapters.fakes import FakeTransport
+from uniover_agent.core.connection import RECENT_CONNECTION_CAP_SECONDS
+from uniover_agent.ports import TransportError
+
+from .scheduler_tasks import POWERSHELL, SchedulerTasks, powershell
+from .test_connection import Harness
+from .test_supervisor_guardrails import CURRENT, Pc
+
+windows_only = pytest.mark.skipif(not POWERSHELL.is_file(), reason="needs Windows")
+TOOLS = Path(__file__).parents[1] / "tools"
+STAY = ["ping -n 300 127.0.0.1 > nul", "exit /b 0"]
+
+
+def _priority(name: str) -> str:
+    return powershell(
+        "(Get-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK).Settings.Priority", task=name
+    ).stdout.strip()
+
+
+@windows_only
+@pytest.mark.parametrize(("lowest", "kept"), [("1", "1"), ("2", "2"), ("7", "7")])
+def test_update_gives_an_old_task_the_highest_priority_accepted(
+    scheduler_tasks: SchedulerTasks,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lowest: str,
+    kept: str,
+) -> None:
+    monkeypatch.setenv("UNIOVER_FAKE_LOWEST_PRIORITY", lowest)
+    name = scheduler_tasks.name()
+    assert scheduler_tasks.register(name, tmp_path / "old.vbs").returncode == 0
+    assert _priority(name) in {"7", ""}
+    assert powershell(installation.launcher_task_script(tmp_path, name)).returncode == 0
+    assert _priority(name) == kept
+    fresh = scheduler_tasks.name("fresh")
+    assert powershell(installation.launcher_task_script(tmp_path, fresh)).returncode == 0
+    assert _priority(fresh) == kept
+
+
+@windows_only
+@pytest.mark.parametrize(("lowest", "kept"), [("1", "1"), ("2", "2")])
+def test_installer_registers_the_highest_priority_accepted(
+    scheduler_tasks: SchedulerTasks,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lowest: str,
+    kept: str,
+) -> None:
+    monkeypatch.setenv("UNIOVER_FAKE_LOWEST_PRIORITY", lowest)
+    name = scheduler_tasks.name()
+    text = (TOOLS / "install-windows.ps1").read_text(encoding="utf-8")
+    body = text[
+        text.index("function Register-AgentTask") : text.index("function Move-LegacyLayout")
+    ]
+    script = (
+        "$ErrorActionPreference='Stop'; function Test-AgentProgram { $false }\n"
+        f"$source='{TOOLS.parent}'; $launcherVbs='{TOOLS / 'launcher.vbs'}'\n"
+        f"$taskName='{name}'; $previousTaskName=$taskName\n{body}\nRegister-AgentTask"
+    )
+    done = powershell(script)
+    assert done.returncode == 0, done.stderr
+    assert _priority(name) == kept
+
+
+def test_the_priority_is_part_of_what_makes_an_installed_task_current() -> None:
+    shared = json.loads((TOOLS / "windows-startup.json").read_text(encoding="utf-8"))
+    assert installation.TASK_PRIORITY == shared["scheduled_task_priority"] == 1
+    assert installation.LAUNCHER_TASK_VERSION.endswith("-priority-1")
+
+
+def _ready(pc: Pc) -> None:
+    app = pc.base / "app"
+    (app / "uv.lock").write_text("lock", encoding="ascii")
+    venv = pc.runtime / "venv"
+    (venv / "Scripts").mkdir(parents=True)
+    for file in ("pyvenv.cfg", "Scripts/python.exe", "Scripts/uniover-agent.exe"):
+        (venv / file).write_text("", encoding="ascii")
+    digest = hashlib.sha256(b"lock").hexdigest().upper()
+    (pc.runtime / "env-ready.txt").write_text(f"{CURRENT}|{venv}|{digest}", encoding="utf-8")
+
+
+def _order(pc: Pc, tmp_path: Path, *, check: int = 0, agent: list[str] | None = None) -> Path:
+    """The fake `uv` notes each step it is asked for, in order."""
+    order = tmp_path / "order.txt"
+    pc.uv(
+        [f'echo agent>>"{order}"', *(agent or STAY)],
+        sync_lines=[
+            f'if "%~3"=="--check" (echo check>>"{order}" & exit /b {check})',
+            f'echo sync>>"{order}"',
+            "exit /b 0",
+        ],
+        update_lines=[f'echo update>>"{order}"', "exit /b 0"],
+    )
+    return order
+
+
+def _steps(order: Path, count: int, seconds: float = 60) -> list[str]:
+    end = time.monotonic() + seconds
+    steps: list[str] = []
+    while time.monotonic() < end and len(steps) < count:
+        steps = order.read_text(encoding="ascii").split() if order.exists() else []
+        time.sleep(0.2)
+    return steps[:count]
+
+
+def _connect(pc: Pc) -> None:
+    stamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    (pc.runtime / "connected.json").write_text(json.dumps({"connectedAt": stamp}), encoding="utf-8")
+
+
+@windows_only
+def test_agent_starts_before_sync_and_update_when_the_environment_is_ready(tmp_path: Path) -> None:
+    pc = Pc(tmp_path)
+    _ready(pc)
+    order = _order(pc, tmp_path)
+    # The fake agent never beats: a long hang window keeps the wait below from looking like a hang.
+    with pc.running(UNIOVER_START_TRIGGER="task", UNIOVER_SUPERVISOR_HANG_LAPS="1000"):
+        assert _steps(order, 1) == ["agent"]
+        time.sleep(2)
+        assert _steps(order, 2, 0.1) == ["agent"]  # nothing else before it connects
+        _connect(pc)
+        assert _steps(order, 3) == ["agent", "check", "update"], pc.supervisor_log()
+        line = re.search(r"partida: (.+)", pc.supervisor_log())
+    assert line is not None
+    assert re.fullmatch(
+        r"trigger=task_repeat mode=agent_first supervisor_s=[\d.]+ agent_s=[\d.]+"
+        r" connected_s=[\d.]+",
+        line[1].strip(),
+    )
+
+
+@windows_only
+@pytest.mark.parametrize("broken", ["no mark", "other version", "no python", "trial", "restart"])
+def test_sync_comes_first_when_the_environment_is_not_ready(tmp_path: Path, broken: str) -> None:
+    pc = Pc(tmp_path)
+    _ready(pc)
+    if broken == "no mark":
+        (pc.runtime / "env-ready.txt").unlink()
+    elif broken == "other version":
+        (pc.base / "app" / ".version").write_text("b" * 40, encoding="ascii")
+    elif broken == "no python":
+        (pc.runtime / "venv" / "Scripts" / "python.exe").unlink()
+    elif broken == "trial":
+        (pc.runtime / "update-trial.txt").write_text(f"{CURRENT}|0", encoding="ascii")
+    order = _order(pc, tmp_path)
+    with pc.running(**({} if broken == "restart" else {"UNIOVER_START_TRIGGER": "click"})):
+        assert _steps(order, 1) == ["sync"]
+
+
+@windows_only
+def test_an_environment_that_drifted_or_fails_goes_back_to_the_full_sync(tmp_path: Path) -> None:
+    (tmp_path / "a").mkdir()
+    drifted = Pc(tmp_path / "a")
+    _ready(drifted)
+    order = _order(drifted, tmp_path / "a", check=1)
+    with drifted.running(UNIOVER_START_TRIGGER="task"):
+        assert _steps(order, 1) == ["agent"]
+        _connect(drifted)
+        assert _steps(order, 3) == ["agent", "check", "sync"]
+    (tmp_path / "b").mkdir()
+    failing = Pc(tmp_path / "b")
+    _ready(failing)
+    order = _order(failing, tmp_path / "b", agent=["exit /b 1"])
+    with failing.running(UNIOVER_START_TRIGGER="task"):
+        assert _steps(order, 2) == ["agent", "sync"]
+
+
+@windows_only
+def test_the_start_boost_is_raised_and_undone() -> None:
+    before = windows_scheduling.read_priorities()
+    assert before is not None
+    try:
+        assert windows_scheduling.set_start_priority(high=True)
+        raised = windows_scheduling.read_priorities()
+        assert raised is not None and raised[0] == 0x80
+    finally:
+        windows_scheduling.set_start_priority(high=False)
+    after = windows_scheduling.read_priorities()
+    assert after is not None and after[0] == 0x20
+    assert not windows_scheduling.set_start_priority(high=False)
+
+
+async def test_retries_stay_short_while_the_network_comes_up_at_sign_in() -> None:
+    # 14/12: DNS failed for ~2 min after sign-in; the usual wait (up to 30 s) added delay.
+    transport = FakeTransport()
+    transport.connect_error = TransportError("getaddrinfo failed")
+    harness = Harness(transport)
+    await asyncio.wait_for(harness.run_until(lambda: len(harness.clock.sleeps) >= 9), 10)
+    assert max(harness.clock.sleeps[:9]) <= RECENT_CONNECTION_CAP_SECONDS

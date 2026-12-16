@@ -147,6 +147,9 @@ def read_hard_minimum() -> int | None:
 # ---- prioridade do processo (CPU, memória, E/S e EcoQoS) --------------------------------------
 
 _NORMAL_PRIORITY_CLASS: Final = 0x20
+_HIGH_PRIORITY_CLASS: Final = 0x80
+# O supervisor a põe só na primeira partida depois da entrada no Windows.
+START_BOOST_VARIABLE: Final = "UNIOVER_START_BOOST"
 # `IDLE_PRIORITY_CLASS` e `BELOW_NORMAL_PRIORITY_CLASS`: as únicas que sobem; acima do normal fica.
 _LOWER_PRIORITY_CLASSES: Final = {0x40: "ociosa", 0x4000: "abaixo do normal"}
 MEMORY_PRIORITY_NORMAL: Final = 5
@@ -379,6 +382,22 @@ def _raise_all(api: tuple[Any, Any, Any, Any], handle: Any) -> PriorityResult:
     else:
         failures.append(f"EcoQoS (erro {ctypes.get_last_error()})")
     return PriorityResult(tuple(changes), tuple(failures))
+
+
+def set_start_priority(*, high: bool) -> bool:
+    """A CPU deste processo em classe alta durante a partida, e de volta ao normal no fim dela.
+
+    Um filho não herda a classe alta: quem a quer pede. `False` fora do Windows, se o Windows
+    recusou ou se não havia classe alta a desfazer.
+    """
+    if sys.platform != "win32":
+        return False
+    _, _, kernel32, _ = _api()
+    handle = kernel32.GetCurrentProcess()
+    if not high and int(kernel32.GetPriorityClass(handle)) != _HIGH_PRIORITY_CLASS:
+        return False
+    wanted = _HIGH_PRIORITY_CLASS if high else _NORMAL_PRIORITY_CLASS
+    return bool(kernel32.SetPriorityClass(handle, wanted))
 
 
 def read_priorities() -> tuple[int, int, int] | None:

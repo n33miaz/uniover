@@ -265,6 +265,7 @@ class ConnectionSupervisor:
         self._last_session_seconds = 0.0
         self._network_changed: asyncio.Event | None = None
         self._last_network_wake: float | None = None
+        self._started_at: float | None = None
         self._network_watcher_factory = network_watcher
         self._network_watcher: NetworkChangeWatcher | None = None
         self._liveness = liveness
@@ -474,6 +475,7 @@ class ConnectionSupervisor:
             self._stop_requested.set()
 
     async def run(self) -> None:
+        self._started_at = self._clock.monotonic()
         self._start_network_watcher()
         stop = self._stop_requested = asyncio.Event()
         if self._requested_stop is not None:
@@ -642,6 +644,10 @@ class ConnectionSupervisor:
 
     def _recent_connection_cap(self) -> float | None:
         connected = self._last_connected_at
+        if connected is None:
+            # Na entrada do Windows a rede (o DNS) ainda está subindo: esperar o teto comum (30 s)
+            # deixaria o PC fora do ar com a rede já pronta.
+            connected = self._started_at
         if connected is None or self._clock.monotonic() - connected >= RECENT_CONNECTION_SECONDS:
             return None
         return RECENT_CONNECTION_CAP_SECONDS

@@ -962,9 +962,22 @@ function Register-AgentTask {
         (New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 10) -RepetitionDuration (New-TimeSpan -Days 3650))
     )
     $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Force | Out-Null
-    $registered = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+    # Prioridade alta (1): a 7, padrao do Agendador, deixa CPU, memoria e E/S baixas em tudo que a tarefa abre. A 0 e tempo
+    # real e pode travar o mouse. O Windows recusa a 1 a quem nao e administrador: vale a primeira aceita e lida de volta.
+    $wantedPriority = 1
+    try {
+        $chosen = [int](([System.IO.File]::ReadAllText((Join-Path $source 'tools\windows-startup.json')) | ConvertFrom-Json).scheduled_task_priority)
+        if ($chosen -ge 1 -and $chosen -le 7) { $wantedPriority = $chosen }
+    } catch { }
+    foreach ($priority in (@($wantedPriority, 2, 4, 7) | Where-Object { $_ -ge $wantedPriority } | Select-Object -Unique)) {
+        try {
+            $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -Priority $priority
+            Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+            $registered = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+            if ([int]$registered.Settings.Priority -eq $priority) { break }
+        }
+        catch { if ($priority -eq 7) { throw } }
+    }
     if (@($registered.Actions).Count -ne 1 -or $registered.Actions[0].Execute -ne $action.Execute -or
         @($registered.Triggers).Count -ne 2 -or $registered.Settings.RestartCount -ne 999) {
         throw 'A tarefa de inicializacao nao passou na conferencia.'

@@ -2,6 +2,8 @@
 # Quem o abre e o launcher.vbs (WScript, sem console), que cria este PowerShell ja oculto. Os filhos abaixo sao chamados
 # direto, sem Start-Process: herdam o console oculto em vez de criar um novo, entao nada pisca na tela.
 $ErrorActionPreference = 'Continue'
+# Primeiro passo: CPU em classe alta durante a partida (um filho nao a herda). O supervisor a desfaz quando o agente conecta.
+try { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'High' } catch { }
 # A pasta fixa (onde este lancador e o launcher.vbs ficam, e onde a tarefa agendada os procura) guarda o ponteiro
 # location.txt da pasta que a pessoa escolheu na instalacao. Sem ponteiro valido, os dados ficam na pasta fixa.
 # O ponteiro e lido como UTF-8 (o caminho pode ter acento); nunca vai para o .vbs, que le em ANSI.
@@ -365,13 +367,17 @@ if ($stallSpec -and $stallSpec -match '^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$') {
 # Windows tirou o lancador da memoria e ele ficou ate 290 s sem rodar, e cada parada era registrada como "suspensao do
 # PC" (nao houve nenhuma). Sem o Add-Type (disco cheio, compilador bloqueado) o salto segue sem diagnostico, como antes.
 $script:awakeClock = $false
-try {
+function Initialize-WatchClock {
+    # So depois de o supervisor subir: a compilacao nao atrasa a partida.
+    if ($script:awakeClock) { return }
+  try {
     Add-Type -Namespace UniOverLauncher -Name WatchClock -ErrorAction Stop -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
 [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static extern bool QueryUnbiasedInterruptTime(out ulong unbiasedTime);
 '@
     $script:awakeClock = $true
-} catch { }
+  } catch { }
+}
 
 function Get-WatchNow {
     # UTC: no fim do horario de verao a hora local volta uma hora e o silencio do supervisor pareceria menor (ou maior).
@@ -432,8 +438,12 @@ function Invoke-Supervisor([string]$Script) {
     # "<pid>:<hora de criacao>": o agente so devolve a prioridade normal ao lancador que se declarou e nasceu nessa hora
     # (nunca a um PowerShell interativo da pessoa nem a um pid reaproveitado).
     try { $info.EnvironmentVariables['UNIOVER_LAUNCHER_PROCESS'] = ([string]$PID) + ':' + [System.Diagnostics.Process]::GetCurrentProcess().StartTime.ToFileTimeUtc() } catch { }
+    # So o primeiro supervisor deste lancador conta como partida (os seguintes sao atualizacao ou queda).
+    if ($script:startTrigger) { $info.EnvironmentVariables['UNIOVER_START_TRIGGER'] = $script:startTrigger }
+    $script:startTrigger = $null
     $process = [System.Diagnostics.Process]::Start($info)
     $startedAt = Get-WatchNow
+    Initialize-WatchClock
     $limit = $staleSeconds
     $oldStyle = $true
     try { $oldStyle = -not (Select-String -LiteralPath $Script -SimpleMatch 'Invoke-Bounded' -Quiet -ErrorAction Stop) } catch { }
@@ -491,6 +501,11 @@ function Invoke-Supervisor([string]$Script) {
     }
     return $process.ExitCode
 }
+
+# Quem abriu: o atalho (tray-open.vbs) se declara; sem declaracao foi a tarefa.
+$script:startTrigger = 'task'
+if ($env:UNIOVER_STARTED_BY -match '^(click|startup_entry)$') { $script:startTrigger = $env:UNIOVER_STARTED_BY }
+Remove-Item -LiteralPath 'Env:UNIOVER_STARTED_BY' -ErrorAction SilentlyContinue
 
 # Primeiro marco: o lancador subiu (a tarefa agendada funcionou). Nao atrasa nada: o POST roda em outro processo.
 $null = Send-Beacon 'bootstrap' 'ok' ([string](Get-FolderVersion $appDir))
