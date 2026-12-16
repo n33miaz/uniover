@@ -102,6 +102,11 @@ button {
   position: relative;
 }
 .shortcut.needs-permission app-tv-app-icon {
+  /* Como nas sugestões: esmaece a figura, e o nome de quem não tem ícone fica em contraste cheio. */
+  --tile-dim: 0.7;
+}
+/* O desenho do app do sistema não lê `--tile-dim` e não tem texto: esmaece o azulejo inteiro. */
+.shortcut.needs-permission app-tv-app-icon.system {
   opacity: 0.7;
 }
 .shortcut.needs-permission::after {
