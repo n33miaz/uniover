@@ -297,7 +297,8 @@ test.describe('atualização automática', () => {
         })
         .not.toBe(before);
     }
-    expect(await bannerSeen(page)).toBe(false);
-    expect(await bannerSeen(other)).toBe(false);
+    // A janela que não pediu a troca recarrega quando o worker muda: a leitura espera essa recarga passar.
+    for (const each of [page, other])
+      await expect.poll(() => bannerSeen(each).catch(() => null)).toBe(false);
   });
 });
