@@ -360,12 +360,12 @@ test.describe('cabeçalho: voltar, energia, nome e menu', () => {
     await openTv(page);
     const dot = await box(statusDot(page));
     const power = await box(powerButton(page));
-    // O alvo do ponto tem 44 px e o desenho 24 (o disco tem 4 px de margem dentro dele). O ponto anda 6 px para o
-    // desligar (ajuste do dono): da caixa do desenho ao desligar ficam 6 px, ou seja, 10 px do disco ao círculo.
+    // O alvo do ponto tem 44 px e o desenho 24 (o disco tem 4 px de margem dentro dele). O ponto anda 3 px para o
+    // desligar (ajuste do dono): da caixa do desenho ao desligar ficam 9 px, ou seja, 13 px do disco ao círculo.
     const drawn = await box(statusDot(page).locator('app-status-dot'));
     const gap = power.x - (drawn.x + drawn.width);
-    expect(gap, 'folga vista entre o ponto e o desligar').toBeGreaterThanOrEqual(5);
-    expect(gap, 'mais perto do que antes (16 px do disco)').toBeLessThanOrEqual(7);
+    expect(gap, 'folga vista entre o ponto e o desligar').toBeGreaterThanOrEqual(8);
+    expect(gap, 'mais perto do que a base (16 px do disco)').toBeLessThanOrEqual(10);
     expect(dot.width, 'o alvo do ponto segue com 44 px').toBeGreaterThanOrEqual(44);
     expect(power.x - (dot.x + dot.width), 'os alvos não se sobrepõem').toBeGreaterThanOrEqual(-0.5);
     await expectTitleCentered(page);
@@ -1903,7 +1903,7 @@ for (const size of [
   { width: 390, height: 844 },
 ]) {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`the three dots and the status dot sit 4 and 6 px to the right (${size.width}x${size.height}, ${scheme})`, async ({
+    test(`the three dots and the status dot sit 4 and 3 px to the right (${size.width}x${size.height}, ${scheme})`, async ({
       page,
     }) => {
       await page.setViewportSize(size);
@@ -1911,12 +1911,12 @@ for (const size of [
       await openTv(page);
       const gaps = await headerGaps(page);
       // A base é a mesma folga de 16 px dos dois lados; os três pontos andam 4 px para longe do voltar e o ponto de
-      // estado 6 px para perto do desligar (ajuste final do dono).
+      // estado 3 px para perto do desligar (ajuste final do dono).
       expect(
         Math.abs(gaps.left - 20),
         `três pontos a ${gaps.left} px do voltar`,
       ).toBeLessThanOrEqual(1);
-      expect(Math.abs(gaps.right - 10), `ponto a ${gaps.right} px do desligar`).toBeLessThanOrEqual(
+      expect(Math.abs(gaps.right - 13), `ponto a ${gaps.right} px do desligar`).toBeLessThanOrEqual(
         1,
       );
     });

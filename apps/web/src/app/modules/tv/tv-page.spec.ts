@@ -664,9 +664,11 @@ describe('TvPage', () => {
       expect(root.querySelector('.reason-row')).not.toBeNull();
     });
 
-    it('the state dot of the header is the PC-off icon, and stays on top of the dimmed controls', async () => {
+    it('the state dot of the header is the plain red disc, and stays on top of the dimmed controls', async () => {
       await pcOff();
-      expect(root.querySelector('.head app-status-dot app-pc-off-icon')).not.toBeNull();
+      const dot = root.querySelector('.head app-status-dot svg')!;
+      expect(dot.getAttribute('data-phase')).toBe('pc-off');
+      expect(dot.getAttribute('data-color')).toBe('red');
       expect(
         root.querySelector('.head app-status-indicator button')!.hasAttribute('disabled'),
       ).toBe(false);
