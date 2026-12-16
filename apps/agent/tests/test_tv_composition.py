@@ -15,6 +15,7 @@ from websockets.asyncio.server import ServerConnection
 
 from uniover_agent.adapters import tv_locate, wol
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport, FakeTvRemote
+from uniover_agent.adapters.tv_pairing import is_paired
 from uniover_agent.composition import connection as connection_module
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.connection import build_handler, run
@@ -34,7 +35,7 @@ from uniover_agent.core import (
     TvSessionError,
     TvState,
 )
-from uniover_agent.ports import TextFieldStatus, TvUnreachable
+from uniover_agent.ports import TextFieldStatus, TvNotPaired, TvUnreachable
 
 from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, dump, envelope
 from .support_tv import write_certificate
@@ -69,12 +70,67 @@ def test_no_tv_host_means_no_tv() -> None:
     assert make_tv(Settings()) is None
 
 
-def test_host_without_certificate_means_no_tv_and_tells_how_to_pair(
+def test_host_without_certificate_is_declared_not_paired_and_tells_how_to_pair(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING):
-        assert make_tv(Settings(tv_host=TV_HOST)) is None
+        setup = make_tv(Settings(tv_host=TV_HOST))
     assert "tv-pair" in caplog.text
+    assert setup is not None
+    assert setup.manager.snapshot().connection == "not_paired"
+    assert "tv.remote" in setup.capabilities
+    assert "tv.pair.v1" in setup.capabilities
+    assert "tv.pair.v1" in setup.handlers
+
+
+async def test_a_tv_never_paired_is_paired_from_the_phone_without_a_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[FakeTvRemote] = []
+
+    class Remote(FakeTvRemote):
+        async def connect(self) -> None:
+            if not is_paired(tv_cert_dir("tv")):
+                raise TvNotPaired("par certificado/chave da TV ausente")
+            await super().connect()
+
+        def forget_client(self) -> None:
+            return None
+
+    def fake_adapter(*_args: Any, **_kwargs: Any) -> FakeTvRemote:
+        built.append(Remote())
+        return built[-1]
+
+    async def fake_pair(
+        _host: str, name: str, cert_dir: Path, ask_code: Callable[[], Awaitable[str]]
+    ) -> None:
+        assert await ask_code() == "A1B2C3"
+        write_certificate(cert_dir, name)
+
+    async def answers() -> bool:
+        return True
+
+    monkeypatch.setattr(tv_module, "AndroidTvRemoteV2", fake_adapter)
+    monkeypatch.setattr(tv_module, "pair_tv", fake_pair)
+    monkeypatch.setattr(tv_module, "build_liveness", lambda *_args: answers)
+    setup = make_tv(Settings(tv_host=TV_HOST))
+    assert setup is not None
+    # Abrir o controle antes de parear só confirma o que falta.
+    with pytest.raises(TvSessionError):
+        await setup.manager.wake()
+    assert setup.manager.snapshot().connection == "not_paired"
+
+    pair = setup.handlers["tv.pair.v1"]
+    assert (await pair(Command("c-1", "tv.pair.v1", {}))).status is ResultStatus.OK
+    done = await pair(Command("c-2", "tv.pair.v1", {"code": "A1B2C3"}))
+    assert done.status is ResultStatus.OK
+    for _ in range(200):
+        if setup.manager.snapshot().connection == "hot":
+            break
+        await asyncio.sleep(0.01)
+    assert setup.manager.snapshot().connection == "hot"
+    for close in setup.closers:
+        await close()
 
 
 def test_host_with_certificate_builds_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -607,7 +663,7 @@ async def test_run_declares_the_capability_and_serves_tv_commands(
     assert TOKEN not in caplog.text
 
 
-async def test_run_without_certificate_declares_no_capability(
+async def test_run_without_certificate_tells_the_api_the_tv_is_not_paired(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def script(connection: ServerConnection) -> None:
@@ -625,15 +681,10 @@ async def test_run_without_certificate_declares_no_capability(
             pc_control=False,
         )
         await run(settings, lambda: store)
-    assert [m["body"]["capabilities"] for m in api.received if m["type"] == "agent.hello.v1"] == [
-        [
-            "transport.keepalive.v1",
-            "agent.logs.v1",
-            "agent.maintenance.v1",
-            "agent.diagnostics.v1",
-        ]
-    ]
-    assert not [m for m in api.received if m["type"] == "tv.state.v1"]
+    hello = next(m for m in api.received if m["type"] == "agent.hello.v1")
+    assert {"tv.remote", "tv.kind.android"} <= set(hello["body"]["capabilities"])
+    states = [m["body"]["connection"] for m in api.received if m["type"] == "tv.state.v1"]
+    assert states and set(states) == {"not_paired"}
 
 
 @pytest.mark.parametrize("tv_lane_thread", [False, True])

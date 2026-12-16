@@ -921,9 +921,9 @@ pedidos de código na mesma TV). O agente nunca inicia isto sozinho, o código n
 mensagem de erro, e o certificado já existente é reaproveitado. A capacidade `tv.pair.v1` e o estado `not_paired` só vão
 à API depois de ela os listar em `features` (uma API anterior os recusaria), e o estado é dito de novo quando a lista chega.
 
-Limite conhecido: sem o par certificado/chave ao iniciar o agente, a TV nem é montada (sem `not_paired` e sem o handler
-`tv.pair.v1`), então não há como parear pelo app: rode `uniover-agent tv-pair` no computador. O pareamento pelo app
-vale para a credencial que se perde com o agente já rodando.
+O pareamento pelo app também vale para a primeira vez: com o endereço da TV configurado e sem o par certificado/chave (o
+instalador deixa o código para o celular), o agente declara a TV, publica `not_paired` e atende o `tv.pair.v1`. Até lá
+o agente só confere se a TV atende na rede, e o código só aparece nela quando a pessoa pede.
 
 Comportamentos que valem saber:
 

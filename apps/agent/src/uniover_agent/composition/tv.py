@@ -265,11 +265,12 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
     *,
     arrival_progress: LoopProgress | None = None,
 ) -> TvSetup | None:
-    """Sessão pelo driver configurado, ou `None` se a TV ainda não foi pareada.
+    """Sessão pelo driver configurado, ou `None` sem endereço da TV.
 
-    A capacidade `tv.remote` só é declarada à API quando há endereço da TV **e** o par
-    certificado/chave existe: declarar sem poder atender faria o app mostrar uma TV que não
-    responde.
+    A Android TV com endereço e ainda sem o par certificado/chave (o instalador deixa o código para
+    o celular) também é montada: ela nasce `not_paired` e com o `tv.pair.v1`, para a pessoa parear
+    pelo app. Até lá o controle só confere se a TV atende na rede: sem o par nenhuma sessão abre e
+    o código só aparece na TV quando a pessoa pede.
     """
     if not settings.tv_host:
         return None
@@ -283,9 +284,11 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
             settings, clock, transport, envelopes, arrival_progress=arrival_progress
         )
     cert_dir = tv_cert_dir(settings.tv_name)
-    if not is_paired(cert_dir):
-        _log.warning("TV configurada, mas ainda não pareada. Rode `uniover-agent tv-pair`.")
-        return None
+    paired = is_paired(cert_dir)
+    if not paired:
+        _log.warning(
+            "TV configurada, mas ainda não pareada. Pareie pelo app ou por `uniover-agent tv-pair`."
+        )
     known = TvKnown(settings.tv_id_hint, settings.tv_mac)
 
     async def learn_android_mac() -> None:
@@ -324,6 +327,7 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
         disconnect_timeout_seconds=settings.tv_session_disconnect_timeout_seconds,
         certificate_refusals_needed=settings.tv_certificate_refusals_needed,
         certificate_refusal_gap_seconds=settings.tv_certificate_refusal_gap_seconds,
+        paired=paired,
     )
     # `POWER` passa como as outras teclas (agente antigo ou app antigo): o app só o manda depois da
     # folha de confirmação e a API só o aceita pela rota própria de desligar. O desligamento com

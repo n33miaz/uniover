@@ -193,6 +193,7 @@ class TvSessionManager:
         disconnect_timeout_seconds: float = DEFAULT_DISCONNECT_TIMEOUT_SECONDS,
         certificate_refusals_needed: int = DEFAULT_CERTIFICATE_REFUSALS_NEEDED,
         certificate_refusal_gap_seconds: float = DEFAULT_CERTIFICATE_REFUSAL_GAP_SECONDS,
+        paired: bool = True,
         retry_uncertain_keys: bool = KEY_RETRY_UNCERTAIN,
     ) -> None:
         self._retry_uncertain_keys = retry_uncertain_keys
@@ -238,7 +239,8 @@ class TvSessionManager:
         self._volume_task: asyncio.Task[None] | None = None
         self._channels: list[_Registered] = [_Registered(remote, required=True)]
         self._state = SessionState.HIBERNATING
-        self._connection: Connection = "hibernating"
+        # Sem pareamento nenhum não há sessão dormindo: o app já nasce oferecendo parear.
+        self._connection: Connection = "hibernating" if paired else "not_paired"
         # A TV não respondeu à primeira tentativa de uma abertura que um comando espera (ele a
         # pediu ou aguarda a que outro, como o `wake`, já começou): é o "TV ligando" que a tela
         # mostra no lugar de um erro. Ver `_warm` e `_ensure_hot`.
