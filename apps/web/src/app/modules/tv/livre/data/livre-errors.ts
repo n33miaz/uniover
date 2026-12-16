@@ -100,7 +100,7 @@ export function livreCodeMessage(code: string): string | null {
     case 'adb_idle':
       return $localize`:@@tv-livre.error.adb-idle:A ligação com a TV estava em descanso. Toque de novo.`;
     case 'adb_identity':
-      return $localize`:@@tv-livre.error.adb-identity:Não deu para confirmar qual aparelho da rede é a TV. Toque em Atualizar lista.`;
+      return $localize`:@@tv-livre.error.adb-identity:Não deu para confirmar qual aparelho da rede é a TV.`;
     case 'adb_unreachable':
     case 'adb_unavailable':
     case 'adb_timeout':

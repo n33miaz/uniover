@@ -1662,10 +1662,22 @@ export class TvStore {
       // O botão só aparece quando repetir o mesmo pedido pode dar certo: sem envio possível ou com a causa na conta
       // (sessão, permissão, atalho que não existe mais), ele não faria nada ou repetiria o que não pode funcionar.
       const offer = retry && RETRYABLE_FAILURES.has(failure.kind) && canRetry() ? retry : undefined;
+      // Permissão do ADB recusada depois de "Agora não": a folha de ajuda ganha o botão "Tentar de Novo",
+      // que chama o refreshShortcuts barulhento (não quiet). Não repete a ação recusada.
+      const adbPermissionRetry =
+        failure.kind === 'adb-permission' && this.access.launch() && canRetry()
+          ? () => void this.refreshShortcuts()
+          : undefined;
+      // Mensagem da ajuda: quando há botão "Tentar de Novo", inclui a instrução do botão.
+      let detail = failure.message;
+      if (adbPermissionRetry) {
+        detail = $localize`:@@tv.error.adb-unauthorized-retry:A TV ainda não liberou o app. Toque em Tentar de Novo e aceite na TV.`;
+      }
+      const retryFn = offer ?? adbPermissionRetry;
       this.openHelp({
         kind: failure.help,
-        detail: failure.message,
-        retry: offer ? this.guardRetry(offer, canRetry) : undefined,
+        detail,
+        retry: retryFn ? this.guardRetry(retryFn, canRetry) : undefined,
       });
     }
     return failure;

@@ -89,9 +89,9 @@ function powerOffFailedMessage(code: string | null): string | null {
   }
 }
 
-/** Texto curto da falta de permissão do ADB; Atualizar lista (no painel Apps) faz o mesmo pedido da folha "Liberar na TV". */
+/** Texto curto da falta de permissão do ADB (causa apenas); a folha de ajuda adiciona a instrução do botão quando há retry. */
 export function adbPermissionMessage(): string {
-  return $localize`:@@tv.error.adb-unauthorized:A TV ainda não liberou o app. Toque em Atualizar lista.`;
+  return $localize`:@@tv.error.adb-unauthorized:A TV ainda não liberou o app.`;
 }
 
 /** O pedido da pessoa voltou recusado, mas a TV não mostrou o aviso: nada a aceitar. */
@@ -146,7 +146,7 @@ function commandFailedMessage(
   }
   if (code === 'adb_identity') {
     return {
-      message: $localize`:@@tv.error.adb-identity:Não deu para achar a TV. Toque em Atualizar lista.`,
+      message: $localize`:@@tv.error.adb-identity:Não deu para achar a TV.`,
       help: 'unknown',
     };
   }
