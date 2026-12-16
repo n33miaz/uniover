@@ -1,6 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { signal } from '@angular/core';
+import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
+import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { AddFoundTv, TvAddApi } from '../data/tv-add-api';
 import { TvPrefs } from '../data/tv-prefs';
@@ -75,6 +78,13 @@ describe('TvAddFlow', () => {
         { provide: TvPermissionService, useValue: permission },
         { provide: TvPrefs, useValue: prefs },
         { provide: TvStore, useValue: store },
+        {
+          provide: TvPromptLease,
+          useValue: {
+            hold: async () => ({ lost: signal(false).asReadonly(), release: () => undefined }),
+          },
+        },
+        { provide: WAIT_FOR_PAINT, useValue: async () => fixture.detectChanges() },
       ],
     });
     fixture = TestBed.createComponent(TvAddFlow);

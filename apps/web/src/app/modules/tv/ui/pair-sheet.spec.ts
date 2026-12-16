@@ -1,5 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
+import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvApi } from '../data/tv-api';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore } from '../tv-test-kit';
@@ -18,6 +21,12 @@ describe('PairSheet', () => {
   let fixture: ReturnType<typeof TestBed.createComponent<PairSheet>>;
   let root: HTMLElement;
   let closed: ReturnType<typeof vi.fn<() => void>>;
+  /** O aval do celular: o texto à vista, o aval e o pedido vêm nesta ordem. */
+  let order: string[];
+  let lost: ReturnType<typeof signal<boolean>>;
+  let onLost: (() => void) | undefined;
+  let release: ReturnType<typeof vi.fn>;
+  const leases = { hold: vi.fn() };
 
   const buttons = () => [...root.querySelectorAll<HTMLButtonElement>('button')];
   const named = (name: string) => buttons().find((b) => b.textContent?.trim() === name)!;
@@ -41,8 +50,19 @@ describe('PairSheet', () => {
   };
 
   beforeEach(async () => {
+    order = [];
+    lost = signal(false);
+    onLost = undefined;
+    release = vi.fn(() => order.push('release'));
+    leases.hold.mockReset().mockImplementation(async (_tv: unknown, cb?: () => void) => {
+      order.push(`lease:${text()}`);
+      onLost = cb;
+      return { lost: lost.asReadonly(), release };
+    });
     api = {
-      pair: vi.fn<(code?: string) => Promise<void>>().mockResolvedValue(undefined),
+      pair: vi.fn<(code?: string) => Promise<void>>().mockImplementation(async (code) => {
+        order.push(code === undefined ? 'request' : 'pair');
+      }),
       cancelPair: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     };
     store = createFakeTvStore();
@@ -51,6 +71,9 @@ describe('PairSheet', () => {
       providers: [
         { provide: TvApi, useValue: api },
         { provide: TvStore, useValue: store },
+        { provide: TvPromptLease, useValue: leases },
+        // A tela desenha o texto novo antes de o aval abrir (no navegador, o fim do desenho).
+        { provide: WAIT_FOR_PAINT, useValue: async () => fixture.detectChanges() },
       ],
     });
     fixture = TestBed.createComponent(PairSheet);
@@ -65,7 +88,9 @@ describe('PairSheet', () => {
     const dialog = root.querySelector('dialog')!;
     expect(dialog.hasAttribute('open')).toBe(true);
     expect(root.querySelector('h2')?.textContent).toBe('Parear a TV');
-    expect(text()).toBe('A TV mostra um código de 6 caracteres na tela. Deixe-a ligada.');
+    expect(text()).toBe(
+      'A TV vai mostrar um código de 6 caracteres na tela quando você tocar em Mostrar Código. Deixe-a ligada.',
+    );
     expect(label()).toEqual(['Cancelar', 'Mostrar Código']);
     expect(api.pair).not.toHaveBeenCalled();
   });
@@ -256,5 +281,60 @@ describe('PairSheet', () => {
     root.querySelector('dialog')!.dispatchEvent(cancel);
     expect(cancel.defaultPrevented).toBe(true);
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  const ASKING = 'A TV vai mostrar um código na tela. Digite-o aqui.';
+
+  it('shows what will appear first, then opens the lease, then asks for the code', async () => {
+    await showCode();
+    expect(order.slice(0, 2)).toEqual([`lease:${ASKING}`, 'request']);
+    expect(leases.hold).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the lease while the code is typed and ends it when pairing finishes', async () => {
+    await showCode();
+    await type('A1B2C3');
+    expect(release).not.toHaveBeenCalled();
+    named('Parear').click();
+    await settle();
+    expect(order).toContain('pair');
+    expect(release).toHaveBeenCalledOnce();
+    expect(order.indexOf('release')).toBeGreaterThan(order.indexOf('pair'));
+  });
+
+  it('ends the lease when the sheet closes with the code on the TV, and when the request fails', async () => {
+    await showCode();
+    named('Cancelar').click();
+    expect(release).toHaveBeenCalledOnce();
+    expect(api.cancelPair).toHaveBeenCalledOnce();
+  });
+
+  it('ends the lease when the code request fails', async () => {
+    api.pair.mockRejectedValueOnce(problem(502, { agentError: 'permission_screen_required' }));
+    await showCode();
+    expect(release).toHaveBeenCalledOnce();
+    expect(label()).toContain('Tentar de Novo');
+  });
+
+  it('a lost lease (tab in the background) turns the code into the expired state with a retry', async () => {
+    await showCode();
+    await type('A1B2C3');
+    lost.set(true);
+    onLost?.();
+    await settle();
+    expect(text()).toBe('O código não serviu ou venceu. Peça outro à TV.');
+    expect(label()).toContain('Tentar de Novo');
+    expect(input()).toBeNull();
+  });
+
+  it('asks nothing from the TV when the lease is already lost', async () => {
+    lost.set(true);
+    await showCode();
+    expect(api.pair).not.toHaveBeenCalled();
+    expect(text()).toBe('O código não serviu ou venceu. Peça outro à TV.');
+  });
+
+  it('opens no lease without the tap', () => {
+    expect(leases.hold).not.toHaveBeenCalled();
   });
 });

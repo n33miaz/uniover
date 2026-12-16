@@ -1120,7 +1120,7 @@ describe('TvEditSheet', () => {
       await settle();
       const sheet = el.querySelector('app-tv-permission-sheet')!;
       expect(sheet).not.toBeNull();
-      expect(sheet.textContent).toContain('Na próxima vez que a TV mostrar um pedido do UniOver');
+      expect(sheet.textContent).toContain('A TV vai mostrar um pedido do UniOver');
       sheet.querySelectorAll<HTMLButtonElement>('button')[1].click();
       await settle();
       expect(permission.ask).toHaveBeenCalledWith('tv-2');

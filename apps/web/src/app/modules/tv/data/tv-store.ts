@@ -25,6 +25,7 @@ import {
   describeFailure,
   forbiddenMessage,
   isExpiredInput,
+  isPermissionNeeded,
 } from './tv-errors';
 import { ReadWatch } from './tv-read-watch';
 import { withOrder } from './tv-order';
@@ -1657,7 +1658,8 @@ export class TvStore {
     const handled =
       (failure.kind === 'adb-permission' && this.adbPermission.denied()) ||
       (failure.kind === 'adb-device-changed' && this.adbPermission.deviceChanged()) ||
-      this.permissionExplains(failure);
+      this.permissionExplains(failure) ||
+      this.permissionLearned(error, failure);
     if (!handled) {
       // O botão só aparece quando repetir o mesmo pedido pode dar certo: sem envio possível ou com a causa na conta
       // (sessão, permissão, atalho que não existe mais), ele não faria nada ou repetiria o que não pode funcionar.
@@ -1724,6 +1726,22 @@ export class TvStore {
     } else {
       this.openHelp({ kind: 'unknown', detail: this.disabledReason() });
     }
+    return true;
+  }
+
+  /**
+   * O agente disse que a TV precisa do "Permitir" (`tv_permission_needed`) antes de a lista da API saber: a lista é lida na
+   * hora e a folha "Permissão da TV" abre agora, sem esperar a próxima visita. Nada é pedido à TV por aqui: só o toque em
+   * "Pedir Agora" faz isso. Quem só vê o controle, ou uma lista que não traz a TV, cai na folha de ajuda de sempre.
+   */
+  private permissionLearned(error: unknown, failure: TvFailure): boolean {
+    if (!this.started || !isPermissionNeeded(error) || !this.access.control()) return false;
+    const epoch = this.begin();
+    void this.permission.refresh().then(() => {
+      if (!this.live(epoch)) return;
+      if (this.permission.pending().length > 0) this.askPermission();
+      else this.openHelp({ kind: 'unknown', detail: failure.message });
+    });
     return true;
   }
 

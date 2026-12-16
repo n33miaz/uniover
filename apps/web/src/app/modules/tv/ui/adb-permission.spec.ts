@@ -1,6 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../core/session/session-state';
+import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
+import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvAdbPermission } from '../data/tv-adb-permission';
 import { TvApi } from '../data/tv-api';
 import { TvStore } from '../data/tv-store';
@@ -46,6 +49,13 @@ describe('AdbPermissionNotice', () => {
       providers: [
         { provide: TvStore, useValue: store },
         { provide: TvApi, useValue: api },
+        {
+          provide: TvPromptLease,
+          useValue: {
+            hold: vi.fn().mockResolvedValue({ lost: signal(false), release: vi.fn() }),
+          },
+        },
+        { provide: WAIT_FOR_PAINT, useValue: () => Promise.resolve() },
       ],
     });
     permission = TestBed.inject(TvAdbPermission);
@@ -55,6 +65,19 @@ describe('AdbPermissionNotice', () => {
   });
 
   afterEach(() => fixture.destroy());
+
+  it('says what will appear on the TV while the request is being asked', async () => {
+    permission.denied();
+    let finish: () => void = () => undefined;
+    api.refreshShortcuts.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    const asking = permission.ask();
+    fixture.detectChanges();
+    expect(root.querySelector('#adb-permission-text')?.textContent?.trim()).toBe(
+      'A TV vai mostrar um pedido do UniOver. Aceite na TV e marque Sempre permitir.',
+    );
+    finish();
+    await asking;
+  });
 
   it('draws nothing while the TV trusts the computer', () => {
     expect(sheet()).toBeNull();
