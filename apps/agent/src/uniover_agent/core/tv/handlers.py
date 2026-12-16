@@ -334,10 +334,18 @@ def _timed_keys(
     return handle
 
 
+class TextEditor(Protocol):
+    """Faz o campo em foco na TV passar a ter um texto (a diferença ou o campo inteiro)."""
+
+    async def set_text(
+        self, text: str, *, queued: float = 0.0, validate: Callable[[], None] | None = None
+    ) -> None: ...
+
+
 def tv_text_handler(
     tv: TextControl,
     *,
-    reconciler: TextReconciler | None = None,
+    reconciler: TextEditor | None = None,
     monotonic: Callable[[], float] = time.monotonic,
 ) -> Handler:
     """`tv.text.v1`: o campo de texto em foco na TV passa a ter este texto.

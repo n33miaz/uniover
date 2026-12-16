@@ -6,13 +6,15 @@ o token explicitamente.
 """
 
 import asyncio
+import base64
 import contextlib
+import json
 import logging
 import socket
 import ssl
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, NoReturn, Protocol
+from typing import Any, Literal, NoReturn, Protocol
 
 import httpx
 import websocket
@@ -20,10 +22,16 @@ from samsungtvws import SamsungTVWS
 from samsungtvws import exceptions as samsung_exceptions
 from samsungtvws import helper as samsung_helper
 from samsungtvws.event import (
+    ED_INSTALLED_APP_EVENT,
     IGNORE_EVENTS_AT_STARTUP,
+    MS_CHANNEL_CLIENT_CONNECT_EVENT,
+    MS_CHANNEL_CLIENT_DISCONNECT_EVENT,
     MS_CHANNEL_CONNECT_EVENT,
     MS_CHANNEL_UNAUTHORIZED,
+    MS_ERROR_EVENT,
+    parse_installed_app,
 )
+from samsungtvws.remote import ChannelEmitCommand
 
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
 from uniover_agent.adapters.tv_discovery import (
@@ -42,6 +50,8 @@ from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.core.domain import TvMode
 from uniover_agent.core.tv.locator import TvIdentity
 from uniover_agent.core.tv.samsung_maintenance import SamsungAppStatus
+from uniover_agent.core.tv.samsung_text import TEXT_FIELD_CLOSED, TEXT_UNCONFIRMED
+from uniover_agent.core.tv.session import TvSessionError
 from uniover_agent.ports import TvNotPaired, TvPermissionNeeded, TvUnreachable
 from uniover_agent.ports.diagnostics import Severity
 
@@ -58,6 +68,29 @@ SAMSUNG_PERMISSION_TIMEOUT_SECONDS = 60.0
 MS_CHANNEL_TIMEOUT = "ms.channel.timeOut"
 # De quanto em quanto tempo a espera do aceite confere se ainda interessa a alguém.
 SAMSUNG_PERMISSION_SLICE_SECONDS = 1.0
+# O teclado da própria TV: ela avisa quem está conectado quando ele abre, muda e fecha.
+MS_IME_START = "ms.remote.imeStart"
+MS_IME_UPDATE = "ms.remote.imeUpdate"
+MS_IME_END = "ms.remote.imeEnd"
+# Avisos que podem chegar no meio de uma resposta esperada e não são ela.
+PASSING_EVENTS = frozenset(
+    {
+        *IGNORE_EVENTS_AT_STARTUP,
+        MS_CHANNEL_CLIENT_CONNECT_EVENT,
+        MS_CHANNEL_CLIENT_DISCONNECT_EVENT,
+        MS_IME_START,
+        MS_IME_UPDATE,
+        MS_IME_END,
+    }
+)
+PASSING_EVENTS_MAX = 20
+# Quanto se espera a TV dar sinal do campo quando não se sabe se o teclado dela está aberto.
+SAMSUNG_TEXT_ANSWER_SECONDS = 1.0
+SAMSUNG_TEXT_SLICE_SECONDS = 0.05
+# Depois de abrir o controle: quando conferir se o volume já chegou. A TV que reabriu sozinha não
+# passa pela leitura da sessão.
+SAMSUNG_VOLUME_FOLLOW_UP_SECONDS = 5.0
+VOLUME_UNKNOWN = "tv.volume_unknown"
 SAMSUNG_REST_PORT = 8001
 SAMSUNG_TIMEOUT_SECONDS = 5.0
 SAMSUNG_APP_TIMEOUT_SECONDS = 3.0
@@ -86,6 +119,9 @@ SAMSUNG_APP_IDS = (
     "3202203026841",  # Twitch
     "3202010022079",  # Internet
 )
+
+# Apps com ícone do próprio produto no app (`KNOWN_ICON_PATHS`), mesmo sem a imagem da TV.
+SAMSUNG_DRAWN_APP_IDS = (*SAMSUNG_APP_IDS, "com.samsung.tv.tvPlusDeeplinker")
 
 # Teclas aceitas pelo contrato da API, traduzidas para o nome do controle Samsung.
 SAMSUNG_KEYS: dict[str, str] = {
@@ -156,6 +192,10 @@ SAMSUNG_OPTIONAL_KEYS: tuple[str, ...] = (
 )
 
 
+# `closed`: o teclado da TV está fechado e nada foi enviado; `unconfirmed`: enviado sem sinal dela.
+TextOutcome = Literal["sent", "closed", "unconfirmed", "refused"]
+
+
 class SamsungClient(Protocol):
     token: str | None
 
@@ -176,6 +216,8 @@ class SamsungClient(Protocol):
     def app_list(self) -> list[dict[str, Any]] | None: ...
 
     def app_icon(self, icon_path: str) -> str | None: ...
+
+    def send_text(self, text: str) -> TextOutcome: ...
 
 
 SamsungFactory = Callable[[str, str | None, str], SamsungClient]
@@ -231,6 +273,10 @@ class _SamsungTvWs(SamsungTVWS):
     _opening: websocket.WebSocket | None = None
     _pending: websocket.WebSocket | None = None
     _abandoned = False
+    # O teclado da TV nesta conexão: aberto, fechado ou (`None`) a TV ainda não disse.
+    _ime_open: bool | None = None
+    _refused = False
+    _text_announced = False
 
     def open(self) -> websocket.WebSocket:
         """Igual à da biblioteca (2.7.2), mas o tempo esgotado **depois** do aperto de mão do
@@ -334,7 +380,7 @@ class _SamsungTvWs(SamsungTVWS):
         if self.connection is None:
             return None
         try:
-            response = samsung_helper.process_api_response(self.connection.recv())
+            response = self._answer()
         except Exception:
             return None
         if response.get("event") != "ed.apps.icon":
@@ -344,6 +390,93 @@ class _SamsungTvWs(SamsungTVWS):
             return None
         image = data.get("imageBase64")
         return image if isinstance(image, str) and image else None
+
+    def app_list(self) -> list[dict[str, Any]] | None:
+        """Igual à da biblioteca, mas um aviso do teclado da TV na fila não vira "sem lista"."""
+        self._ws_send(ChannelEmitCommand.get_installed_app())
+        response = self._answer()
+        if response.get("event") != ED_INSTALLED_APP_EVENT:
+            return None
+        return parse_installed_app(response)
+
+    def send_text(self, text: str) -> TextOutcome:
+        """O campo aberto no teclado da TV passa a ter este texto (vazio o limpa)."""
+        if self.connection is None:
+            raise ConnectionError("o canal da TV Samsung não está aberto")
+        self._refused = False
+        self._listen(0.0)
+        if self._ime_open is False:
+            return "closed"
+        if not self._text_announced:
+            # Alguns modelos só aceitam o texto depois deste aviso.
+            self._send_private(
+                "ms.channel.emit", {"event": "custom.remote.textReceived", "to": "broadcast"}
+            )
+            self._text_announced = True
+        self._send_private(
+            "ms.remote.control",
+            {
+                "Cmd": base64.b64encode(text.encode("utf-8")).decode("ascii"),
+                "DataOfCmd": "base64",
+                "TypeOfRemote": "SendInputString",
+            },
+        )
+        # Teclado aberto antes desta conexão: nem todo modelo o anuncia, então a resposta decide.
+        self._listen(0.0 if self._ime_open else SAMSUNG_TEXT_ANSWER_SECONDS)
+        if self._refused:
+            return "refused"
+        return self._outcome()
+
+    def _outcome(self) -> TextOutcome:
+        if self._ime_open is None:
+            return "unconfirmed"
+        return "sent" if self._ime_open else "closed"
+
+    def _send_private(self, method: str, params: dict[str, Any]) -> None:
+        # Direto no soquete: o registro de depuração da biblioteca escreveria o que se digita.
+        assert self.connection is not None  # noqa: S101 - conferido por `send_text`
+        self.connection.send(json.dumps({"method": method, "params": params}))
+
+    def _answer(self) -> dict[str, Any]:
+        """A próxima mensagem da TV que não é só um aviso de passagem."""
+        assert self.connection is not None  # noqa: S101 - quem chama acabou de enviar por ela
+        response: dict[str, Any] = {}
+        for _ in range(PASSING_EVENTS_MAX):
+            response = samsung_helper.process_api_response(self.connection.recv())
+            self._note_event(response)
+            if response.get("event") not in PASSING_EVENTS:
+                break
+        return response
+
+    def _listen(self, seconds: float) -> None:
+        """Lê o que a TV já mandou e espera até `seconds` por notícia do teclado dela."""
+        connection = self.connection
+        assert connection is not None  # noqa: S101 - conferido por `send_text`
+        deadline = time.monotonic() + seconds
+        connection.settimeout(SAMSUNG_TEXT_SLICE_SECONDS)
+        try:
+            for _ in range(PASSING_EVENTS_MAX + int(seconds / SAMSUNG_TEXT_SLICE_SECONDS)):
+                try:
+                    data = connection.recv()
+                except websocket.WebSocketTimeoutException:
+                    if time.monotonic() >= deadline:
+                        return
+                    continue
+                self._note_event(samsung_helper.process_api_response(data))
+                if seconds and (self._ime_open is not None or self._refused):
+                    return
+        finally:
+            connection.settimeout(self.timeout)
+
+    def _note_event(self, response: dict[str, Any]) -> None:
+        # O conteúdo do `imeUpdate` é o que está no campo: nunca é guardado nem registrado.
+        event = response.get("event")
+        if event in {MS_IME_START, MS_IME_UPDATE}:
+            self._ime_open = True
+        elif event == MS_IME_END:
+            self._ime_open = False
+        elif event == MS_ERROR_EVENT:
+            self._refused = True
 
 
 def _default_factory(host: str, token: str | None, name: str) -> SamsungClient:
@@ -414,7 +547,14 @@ class SamsungTvDriver:
         permission_wait_seconds: float = SAMSUNG_PERMISSION_TIMEOUT_SECONDS,
         reopen_policy: SamsungReopenPolicy | None = None,
         monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        self._sleep = sleep
+        # A TV foi vista desligada ou acordando desde a última abertura boa.
+        self._slept = False
+        self._volume_seen = False
+        self._volume_reported = False
+        self._volume_task: asyncio.Task[None] | None = None
         self._reopen = SamsungReopen(reopen_policy or SamsungReopenPolicy(), monotonic)
         self._mark_reason: PermissionReason = "saved"
         self._record: PermissionRecorder | None = None
@@ -472,6 +612,7 @@ class SamsungTvDriver:
     def reopen_due(self, *, returned: bool) -> bool:
         """A TV respondeu à sondagem: cabe abrir o controle sozinho agora? `returned`: ela estava
         desligada ou fora da rede. Com a permissão marcada, libera uma única conferência."""
+        self._slept = self._slept or returned
         if not self._token:
             return False
         return self._reopen.due(marked=self._permission_needed, returned=returned)
@@ -652,7 +793,12 @@ class SamsungTvDriver:
             if self._save_token is not None:
                 self._save_token(client.token)
         # A TV pode ter mudado de endereço de serviço desde a conexão anterior: descobre de novo.
+        if self._slept or tries > 1:
+            self._upnp.woke()
+        self._slept = False
         self._upnp.reset()
+        self._volume_seen = False
+        self._follow_volume()
         power = await self._read_power_and_identity()
         self._recover_permission("conferência do token guardado", power, tries)
         self._reopen.opened()
@@ -718,10 +864,13 @@ class SamsungTvDriver:
         `PowerState` `standby` conta como desligada; sem resposta devolve `None`.
         """
         if self._fetch_power is not None:
-            return await self._fetch_power(self._host)
-        info = await fetch_samsung_info(self._host)
-        self._power_mode = power_mode_from_info(info)
-        return power_from_info(info)
+            power = await self._fetch_power(self._host)
+        else:
+            info = await fetch_samsung_info(self._host)
+            self._power_mode = power_mode_from_info(info)
+            power = power_from_info(info)
+        self._slept = self._slept or power is False
+        return power
 
     @property
     def power_mode(self) -> TvMode | None:
@@ -731,11 +880,51 @@ class SamsungTvDriver:
     async def read_volume(self) -> int | None:
         """Volume atual pelo serviço UPnP que a própria TV descreve; `None` se ela não o tem.
 
-        Só é chamado ao abrir a sessão e logo depois de uma tecla de volume: não há sondagem.
+        A sessão o chama ao abrir e logo depois de uma tecla de volume: não há sondagem. Enquanto o
+        número falta, `_await_volume` repete a leitura poucas vezes, com a espera crescendo.
         """
-        return await self._upnp.read()
+        level = await self._upnp.read()
+        if level is not None:
+            self._volume_seen = True
+            self._volume_reported = False
+            return level
+        self._volume_seen = False
+        self._report_unknown_volume()
+        self._follow_volume()
+        return None
+
+    def _report_unknown_volume(self) -> None:
+        """Um evento por sumiço do número, com o que cada caminho respondeu e sem endereço."""
+        if not self._upnp.exhausted or self._volume_reported:
+            return
+        self._volume_reported = True
+        _log.info("volume da TV Samsung desconhecido: %s", self._upnp.reason)
+        if self._record is not None:
+            self._record(VOLUME_UNKNOWN, "info", self._upnp.reason)
+
+    def _follow_volume(self) -> None:
+        if self._connected and (self._volume_task is None or self._volume_task.done()):
+            self._volume_task = asyncio.get_running_loop().create_task(self._await_volume())
+
+    async def _await_volume(self) -> None:
+        """Repete a leitura até o número chegar, as tentativas acabarem ou o canal fechar."""
+        wait: float | None = SAMSUNG_VOLUME_FOLLOW_UP_SECONDS
+        while wait is not None:
+            await self._sleep(wait)
+            if self._volume_seen or not self._connected:
+                return
+            level = await self.read_volume()
+            if level is not None:
+                for callback in self._volume:
+                    callback(level)
+                return
+            wait = self._upnp.retry_in
 
     async def disconnect(self) -> None:
+        task, self._volume_task = self._volume_task, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         client, self._client = self._client, None
         self._connected = False
         if client is not None:
@@ -768,9 +957,24 @@ class SamsungTvDriver:
         raise ValueError("links não são suportados pela TV Samsung")
 
     async def send_text(self, text: str, *, before_send: Callable[[], None] | None = None) -> None:
-        # O canal remoto desta família não expõe IME. O handler não o chama e devolve unsupported.
-        del text, before_send
-        raise ValueError("texto não é suportado pela TV Samsung")
+        """O campo aberto no teclado da TV passa a ter `text` (o canal troca o campo inteiro)."""
+        client = self._require_client()
+        if before_send is not None:
+            before_send()
+        try:
+            outcome = await self._call_client(
+                client.send_text, text, wait_seconds=self._ws_timeout_seconds * 2
+            )
+        except Exception:
+            # Repetir é seguro: o mesmo texto de novo não duplica nada.
+            self._lost()
+            raise TvUnreachable("o canal da TV Samsung foi fechado") from None
+        if outcome == "refused":
+            raise TvSessionError("unsupported", "esta TV Samsung não aceita texto pelo controle")
+        if outcome == "closed":
+            raise TvSessionError(TEXT_FIELD_CLOSED, "o teclado da TV está fechado")
+        if outcome == "unconfirmed":
+            raise TvSessionError(TEXT_UNCONFIRMED, "a TV não confirmou um campo de texto aberto")
 
     async def app_list(self) -> list[dict[str, Any]] | None:
         """Pede a lista detalhada pelo WS e usa o catálogo REST nos firmwares que não respondem."""

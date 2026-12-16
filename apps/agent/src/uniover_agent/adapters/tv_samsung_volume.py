@@ -14,7 +14,9 @@ leitura tenta alguns caminhos em cascata e guarda o que funcionou nesta TV:
 Há modelos sem esse serviço. Nesses a cascata roda poucas vezes (a espera entre as tentativas
 cresce) e o resultado negativo fica guardado por bastante tempo, mesmo que a sessão da TV reabra:
 nenhuma tecla de volume gera tráfego extra na rede, porque a TV já travou com excesso de consultas.
-Mas o serviço de uma TV que acabou de ligar pode demorar a subir: uma primeira falha não é veredito.
+Mas o serviço de uma TV que acabou de ligar pode demorar a subir: uma primeira falha não é veredito,
+uma TV que acordou recomeça a contagem (`woke`) e a que já informou o volume nunca é dada como sem o
+serviço. Quem repete a leitura é o driver, poucas vezes por abertura e só enquanto falta o número.
 Toda falha aqui (rede, XML estranho, resposta vazia) vira "volume desconhecido"; nada disso pode
 atrapalhar o controle remoto.
 """
@@ -47,6 +49,8 @@ DMR_CONTROL_PATH = "/upnp/control/RenderingControl1"
 # Espera antes de tentar a cascata de novo depois de cada falha seguida. Passados estes passos a TV
 # é tratada como "sem o serviço" e só se pergunta de novo depois de `REDISCOVER_SECONDS`.
 RETRY_STEPS_SECONDS = (5.0, 15.0, 45.0, 120.0)
+# Uma TV que liga e desliga sem parar não recomeça a contagem mais vezes do que isto.
+WOKE_GAP_SECONDS = 60.0
 # Nomes estáveis dos caminhos: vão para o registro e para o diagnóstico (nunca o endereço da TV).
 METHOD_DESCRIPTION = "descricao"
 METHOD_DIRECT = "controle-fixo"
@@ -209,6 +213,11 @@ class SamsungVolume:
         self._failures = 0
         self._retry_at = 0.0
         self._resolved_at: float | None = None
+        # Esta TV já informou o volume alguma vez: o serviço existe, só não está respondendo.
+        self._worked = False
+        self._woke_at = float("-inf")
+        self._answer = ""
+        self._reasons: dict[str, str] = {}
 
     @property
     def available(self) -> bool | None:
@@ -217,7 +226,24 @@ class SamsungVolume:
         `None` enquanto não há veredito."""
         if self._control is not None:
             return True
-        return False if self._failures >= len(RETRY_STEPS_SECONDS) else None
+        return False if self.exhausted and not self._worked else None
+
+    @property
+    def exhausted(self) -> bool:
+        """As tentativas desta contagem acabaram sem um nível."""
+        return self._control is None and self._failures >= len(RETRY_STEPS_SECONDS)
+
+    @property
+    def retry_in(self) -> float | None:
+        """Segundos até ler de novo sozinho; `None` sem falha ou sem mais tentativas."""
+        if self._control is not None or self._failures == 0 or self.exhausted:
+            return None
+        return max(0.0, self._retry_at - self._monotonic())
+
+    @property
+    def reason(self) -> str:
+        """O que cada caminho respondeu na última tentativa, sem endereço da TV."""
+        return "; ".join(f"{method}: {why}" for method, why in self._reasons.items())
 
     @property
     def method(self) -> str | None:
@@ -230,9 +256,18 @@ class SamsungVolume:
         Só vale enquanto ainda não há veredito: uma TV dada como sem o serviço não é perguntada a
         cada abertura (só depois de `REDISCOVER_SECONDS`). Um caminho que funcionou segue valendo.
         """
+        if self._control is None and self._worked:
+            self._failures = 0
         if self._control is None and self._failures < len(RETRY_STEPS_SECONDS):
             self._retry_at = 0.0
         if self._control is None and self._age() >= REDISCOVER_SECONDS:
+            self._forget()
+
+    def woke(self) -> None:
+        """A TV voltou do desligado: o que se concluiu com ela dormindo não vale mais."""
+        now = self._monotonic()
+        if self._control is None and now - self._woke_at >= WOKE_GAP_SECONDS:
+            self._woke_at = now
             self._forget()
 
     async def read(self) -> int | None:
@@ -272,6 +307,7 @@ class SamsungVolume:
         Com `attempts` (diagnóstico) anota o que cada caminho respondeu e segue até o fim.
         """
         found: int | None = None
+        self._reasons = {}
         steps: list[tuple[str, Candidates]] = [
             (METHOD_DESCRIPTION, self._from_description),
             (METHOD_DIRECT, self._from_fixed_control),
@@ -291,6 +327,7 @@ class SamsungVolume:
             _log.info("volume da TV Samsung: nenhum caminho UPnP respondeu")
         else:
             self._failures = 0
+            self._worked = True
             self._resolved_at = self._monotonic()
             _log.info("volume da TV Samsung: caminho %s respondeu", self._method)
         return found
@@ -298,12 +335,15 @@ class SamsungVolume:
     async def _try_method(
         self, method: str, candidates: Candidates, attempts: list[VolumeAttempt] | None
     ) -> int | None:
+        self._answer = ""
         try:
             controls = await candidates()
         except Exception as exc:
+            self._reasons[method] = type(exc).__name__
             attempts_note(attempts, method, False, f"falhou ({type(exc).__name__})")
             return None
         if not controls:
+            self._reasons[method] = self._answer or "sem serviço de volume"
             attempts_note(attempts, method, False, "sem serviço de volume neste caminho")
             return None
         for control in controls:
@@ -316,6 +356,7 @@ class SamsungVolume:
                 self._method = method
                 attempts_note(attempts, method, True, f"nível {level}")
                 return level
+        self._reasons[method] = self._answer or "endereço de outro aparelho"
         attempts_note(attempts, method, False, "o serviço não devolveu o nível")
         return None
 
@@ -323,7 +364,8 @@ class SamsungVolume:
         self._failures += 1
         self._resolved_at = self._monotonic()
         if self._failures >= len(RETRY_STEPS_SECONDS):
-            self._retry_at = self._monotonic() + REDISCOVER_SECONDS
+            wait = RETRY_STEPS_SECONDS[-1] if self._worked else REDISCOVER_SECONDS
+            self._retry_at = self._monotonic() + wait
         else:
             self._retry_at = self._monotonic() + RETRY_STEPS_SECONDS[self._failures - 1]
 
@@ -340,8 +382,10 @@ class SamsungVolume:
                 )
                 response.raise_for_status()
             level = _value(response.text, "CurrentVolume")
+            self._answer = "resposta sem o nível"
             return None if level is None else max(0, min(100, int(level)))
-        except httpx.HTTPError, ElementTree.ParseError, ValueError:
+        except (httpx.HTTPError, ElementTree.ParseError, ValueError) as exc:
+            self._answer = _answer_of(exc)
             return None
 
     def _age(self) -> float:
@@ -378,7 +422,8 @@ class SamsungVolume:
             async with await self._open_client() as client:
                 response = await client.get(location)
                 response.raise_for_status()
-        except httpx.HTTPError:
+        except httpx.HTTPError as exc:
+            self._answer = _answer_of(exc)
             return None
         return rendering_control_url(response.text, str(response.url))
 
@@ -393,6 +438,13 @@ class SamsungVolume:
 
     async def _default_client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=UPNP_TIMEOUT_SECONDS, verify=await ssl_contexts.verified())
+
+
+def _answer_of(exc: Exception) -> str:
+    """A falha em poucas palavras; o texto da exceção fica de fora porque traz o endereço da TV."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    return type(exc).__name__
 
 
 def attempts_note(attempts: list[VolumeAttempt] | None, method: str, ok: bool, detail: str) -> None:
