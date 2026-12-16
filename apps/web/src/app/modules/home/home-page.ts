@@ -19,6 +19,7 @@ import { HomeStatusPort } from '../../core/status/home-status.port';
 import { ClockService } from '../../core/time/clock.service';
 import { BrandGear } from '../../shared/ui/brand-gear';
 import { BrandStateMark } from '../../shared/ui/brand-state-mark';
+import { VersionLine } from '../../core/version/version-line';
 import { HomeEditSheet } from './home-edit-sheet';
 import { HomeGlyph } from './home-glyph';
 import { HomeHero } from './home-hero';
@@ -70,6 +71,7 @@ export function greetingFor(hour: number): string {
 @Component({
   selector: 'app-home-page',
   imports: [
+    VersionLine,
     RouterLink,
     BrandGear,
     BrandStateMark,

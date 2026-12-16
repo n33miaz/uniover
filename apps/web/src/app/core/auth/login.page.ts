@@ -25,6 +25,7 @@ import { SessionState } from '../session/session-state';
 import { safeNextUrl } from './next-url';
 import { GoogleMark } from './google-mark';
 import { ThemeToggle } from './theme-toggle';
+import { VersionLine } from '../version/version-line';
 
 type LoginError =
   | 'invalid'
@@ -47,7 +48,16 @@ type LoginError =
  */
 @Component({
   selector: 'app-login-page',
-  imports: [AuthLayout, AuthField, AuthNotice, QrLoginPanel, RouterLink, ThemeToggle, GoogleMark],
+  imports: [
+    AuthLayout,
+    AuthField,
+    AuthNotice,
+    QrLoginPanel,
+    RouterLink,
+    ThemeToggle,
+    GoogleMark,
+    VersionLine,
+  ],
   templateUrl: './login.page.html',
   styleUrl: './login.page.css',
 })
