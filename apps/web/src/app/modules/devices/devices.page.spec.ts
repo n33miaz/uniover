@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -9,6 +10,8 @@ import { ConnectivityService } from '../../core/connectivity/connectivity.servic
 import { SessionState } from '../../core/session/session-state';
 import { DeviceAgent, DevicesApi } from './devices-api';
 import { DevicesPage } from './devices.page';
+import { InstallerOffers, readInstallerOffer } from './installer-offer';
+import published from '../../../../public/conectar/instalador.json';
 
 const PC: DeviceAgent = {
   id: 'a1',
@@ -1045,6 +1048,24 @@ describe('DevicesPage deep link and connector', () => {
     ]);
     expect(el.textContent).not.toContain('Peça ao administrador para aprovar.');
     expect(api.list).not.toHaveBeenCalled();
+  });
+
+  it('offers a guest the same installer as the connect page', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS);
+    const offers = { windows: signal(readInstallerOffer(published)), load: vi.fn() };
+    TestBed.overrideProvider(InstallerOffers, { useValue: offers });
+    TestBed.inject(SessionState).setUser({
+      id: 'guest-1',
+      email: 'g@example.com',
+      displayName: 'Convidada',
+      role: 'guest',
+      permissions: ['module:tv'],
+    });
+    const { el } = await open('/ajustes/dispositivos');
+    const link = el.querySelector<HTMLAnchorElement>('a.download')!;
+    expect(offers.load).toHaveBeenCalled();
+    expect(link.getAttribute('href')).toBe('/conectar/uniover.exe');
+    expect(link.getAttribute('download')).toBe('uniover.exe');
   });
 
   it('lets a guest with only the PC control download the connector and open the own-PC sheet without a TV name', async () => {
