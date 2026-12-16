@@ -321,6 +321,8 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText('Dois toques')).toBeVisible();
     await expect(sheet.getByText('Zoom na imagem')).toBeVisible();
+    // Each line of the sheet fades in after the one before: the contrast is the one of the sheet at rest.
+    await settle(page);
     const axe = await new AxeBuilder({ page }).include('app-pc-screen-tips-sheet').analyze();
     expect(criticalViolations(axe.violations)).toEqual([]);
     await sheet.getByRole('button', { name: 'Fechar' }).click();
