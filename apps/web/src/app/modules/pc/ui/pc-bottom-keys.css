@@ -1,13 +1,32 @@
 /*
- * The bottom bar. Hidden on the PC screen: it slides down (transform only, so nothing above it moves) and the arrow stays.
- * In landscape (`side`) the keys stand in a column on the right edge and slide out to the right.
+ * The bottom bar. Put away on the PC screen: the row of the keys (`.tray`) closes and they go down and fade, so the arrow
+ * and the screen area above follow in the same time and curve (at once with reduced motion); the arrow stays. In landscape (`side`) the keys stand in a column on the right edge and slide out to the right.
  */
 :host {
   --pc-slide-ms: 260ms;
+  --pc-arrow-h: 28px;
   position: relative;
   display: grid;
+  flex: none;
   justify-items: center;
   -webkit-tap-highlight-color: transparent;
+}
+:host(.collapsible:not(.side)) {
+  grid-template-rows: var(--pc-arrow-h) 1fr;
+}
+:host(.collapsible.collapsed:not(.side)) {
+  grid-template-rows: var(--pc-arrow-h) 0fr;
+}
+/* Put away, the bar lies over the screen area: only the arrow takes the touch. */
+:host(.collapsed:not(.side)) {
+  pointer-events: none;
+}
+:host(.collapsed) .toggle {
+  pointer-events: auto;
+}
+.tray {
+  width: 100%;
+  min-height: 0;
 }
 .keys {
   display: flex;
@@ -20,9 +39,7 @@
     opacity var(--pc-slide-ms) var(--ease-out);
 }
 :host(.collapsed) .keys {
-  position: absolute;
-  bottom: 0;
-  transform: translateY(110%);
+  transform: translateY(10%);
   opacity: 0;
   pointer-events: none;
 }
@@ -98,7 +115,7 @@
   display: grid;
   place-items: center;
   width: 44px;
-  height: 28px;
+  height: var(--pc-arrow-h);
   padding: 0;
   border: 1px solid var(--a-line);
   border-radius: var(--radius-pill);
@@ -114,6 +131,9 @@
   align-items: center;
   justify-items: end;
 }
+:host(.side) .tray {
+  display: contents;
+}
 :host(.side) .keys {
   flex-direction: column;
   width: auto;
@@ -127,12 +147,17 @@
   height: 44px;
 }
 :host(.side.collapsed) .keys {
+  position: absolute;
   right: 0;
-  bottom: auto;
   transform: translateX(110%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  :host(.collapsible:not(.side)) {
+    transition:
+      grid-template-rows var(--pc-slide-ms) var(--ease-out),
+      margin-top var(--pc-slide-ms) var(--ease-out);
+  }
   .round::after {
     transform: scale(0.2);
     transition:

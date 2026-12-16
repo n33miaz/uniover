@@ -308,20 +308,20 @@ router-outlet {
   flex: 1 1 auto;
   min-height: 0;
 }
-/*
- * Keys put away on the screen: only the arrow stays, glued to the bottom edge over the screen area, which grows down to
- * that edge (`grow` on the screen page).
- */
-.bottom.collapsed:not(.side) {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  z-index: 2;
-  margin: 0;
-  transform: translateX(-50%);
-}
 .bottom {
   margin-top: auto;
+}
+/*
+ * On the screen the area above takes all the free space, so the bar keeps its place without an `auto` margin (which cannot
+ * be animated). Keys put away: only the arrow stays, glued to the bottom edge over the screen area, which grows down to that
+ * edge (`grow` on the screen page); the negative margin takes back the arrow's height and the gap above it.
+ */
+.screen-layer.shown ~ .bottom {
+  z-index: 2;
+  margin-top: 0;
+}
+.screen-layer.shown ~ .bottom.collapsed:not(.side) {
+  margin-top: calc(-1 * (var(--pc-arrow-h) + var(--space-2)));
 }
 /* Mouse: the keys bring their own space, so the pad is as far from them as from the switch. */
 .bottom.near {

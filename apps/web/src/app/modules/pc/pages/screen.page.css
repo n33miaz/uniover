@@ -31,27 +31,52 @@
 }
 .frame {
   position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
+}
+.shell.grow .frame {
+  flex: 1 1 auto;
+}
+/* Nothing to show (no image and not loading) and the keys on the page: no empty box. */
+.frame:has(> .loading, > .stage:not([hidden])),
+.shell.grow .frame {
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--a-surface);
 }
 /*
- * Loading: the frame keeps the image's shape (or 16:9 before the first one) and the TV ring's light (the shared border
- * sweep, `ui-sweep` in styles.css) laps its border, again and again with a short rest, until the first image. `.edge` is
- * the border band the light shows through. Reduced motion: the light stands still on the border.
+ * Loading: the box fills the frame, whatever its height, and the TV ring's light (the shared border sweep, `ui-sweep` in
+ * styles.css) laps its border, again and again with a short rest, until the first image. `.edge` is the border band the
+ * light shows through. The `::before` keeps the image's shape (or 16:9 before the first one) at the top: it gives the frame
+ * its own height and holds the label and the monitor dots where the image will have them. Reduced motion: the light stands
+ * still on the border.
  */
 .loading {
   position: relative;
   display: grid;
-  place-items: end center;
-  aspect-ratio: var(--ratio, 16 / 9);
+  flex: 1 0 auto;
+  align-content: start;
+  justify-items: center;
   overflow: hidden;
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
+  border-radius: calc(var(--radius) - 1px);
   background: linear-gradient(160deg, var(--a-surface), var(--a-bg, var(--a-surface)));
+}
+.loading::before {
+  content: '';
+  grid-area: 1 / 1;
+  width: 100%;
+  aspect-ratio: var(--ratio, 16 / 9);
+}
+.loading .monitors {
+  grid-area: 1 / 1;
 }
 .loading:has(~ .stage:not([hidden])) {
   position: absolute;
   inset: 0;
-  aspect-ratio: auto;
   z-index: 1;
   background: rgb(0 0 0 / 0.35);
 }
@@ -73,6 +98,8 @@
 }
 .loading-text {
   position: relative;
+  grid-area: 1 / 1;
+  align-self: end;
   margin-bottom: var(--space-4);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
@@ -106,14 +133,26 @@
   flex: 1 1 auto;
   min-height: 0;
   container-type: size;
-  display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  background: none;
 }
 .shell.full .stage,
 .shell.fit .stage {
   flex: none;
   width: min(100cqw, calc(100cqh * var(--ratio)));
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+.shell.full .loading,
+.shell.fit .loading {
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
 }
 /* Before the first frame the loading light takes the place the image will have, not just the width of its label. */
 .shell.full .loading:not(:has(~ .stage:not([hidden]))),
@@ -121,13 +160,14 @@
   flex: none;
   width: min(100cqw, calc(100cqh * var(--ratio, 16 / 9)));
 }
+/* The line under the image is a shadow: it takes no space, and the frame hides it when it ends with the image. */
 .stage {
   position: relative;
+  flex: none;
   line-height: 0;
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
   overflow: hidden;
   background: var(--a-surface);
+  box-shadow: 0 1px 0 var(--a-line);
 }
 .stage.touch {
   touch-action: none;
@@ -258,31 +298,24 @@ button:disabled {
 
 /*
  * The bottom keys put away (`grow`): the screen area grows down to the bottom edge, its rounded bottom going all the way
- * down; the image stays on top. Animated with the keys' slide (none with reduced motion).
+ * down; the image stays on top. The frame has the same border with the keys shown or put away, so only its height changes,
+ * with the keys' slide (at once with reduced motion). The notes under it stay clear of the arrow over the bottom edge.
  */
 .shell {
+  --pc-slide-ms: 260ms;
   flex: 1 1 auto;
   min-height: 0;
 }
-.frame {
-  flex-grow: 0;
-  min-height: 0;
-}
-.shell.grow .frame {
-  flex-grow: 1;
-}
-.shell.grow .frame {
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: var(--a-surface);
-}
-.shell.grow .stage {
-  border-width: 0 0 1px;
-  border-radius: 0;
+.shell.grow:has(> .frame ~ :is(.note, .retry, .action)) {
+  padding-bottom: calc(28px + var(--space-2));
 }
 @media (prefers-reduced-motion: no-preference) {
+  .shell {
+    transition: padding-bottom var(--pc-slide-ms) var(--ease-out);
+  }
   .frame {
-    transition: flex-grow 260ms var(--ease-out);
+    transition:
+      flex-grow var(--pc-slide-ms) var(--ease-out),
+      flex-shrink var(--pc-slide-ms) var(--ease-out);
   }
 }

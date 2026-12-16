@@ -48,6 +48,7 @@ export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
   imports: [PcIcon, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
+    '[class.collapsible]': 'collapsible()',
     '[class.collapsed]': 'collapsed()',
     '[class.side]': 'side()',
   },
@@ -64,28 +65,30 @@ export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
         <app-pc-icon [name]="arrow()" />
       </button>
     }
-    <div
-      class="keys"
-      role="group"
-      [attr.aria-label]="groupLabel"
-      [attr.inert]="collapsed() ? '' : null"
-    >
-      @for (key of keys(); track key) {
-        <button
-          type="button"
-          class="key"
-          [attr.data-key]="key"
-          [class.fresh]="marked().includes(key)"
-          [attr.aria-label]="look[key].label"
-          [appPressFx]="look[key].fx"
-          [disabled]="disabled()"
-          (pointerdown)="pressing.emit(key)"
-          (click)="chosen.emit(key)"
-        >
-          <span class="round"><app-pc-icon [name]="look[key].icon" /></span>
-          <span class="label">{{ look[key].label }}</span>
-        </button>
-      }
+    <div class="tray">
+      <div
+        class="keys"
+        role="group"
+        [attr.aria-label]="groupLabel"
+        [attr.inert]="collapsed() ? '' : null"
+      >
+        @for (key of keys(); track key) {
+          <button
+            type="button"
+            class="key"
+            [attr.data-key]="key"
+            [class.fresh]="marked().includes(key)"
+            [attr.aria-label]="look[key].label"
+            [appPressFx]="look[key].fx"
+            [disabled]="disabled()"
+            (pointerdown)="pressing.emit(key)"
+            (click)="chosen.emit(key)"
+          >
+            <span class="round"><app-pc-icon [name]="look[key].icon" /></span>
+            <span class="label">{{ look[key].label }}</span>
+          </button>
+        }
+      </div>
     </div>
   `,
   styleUrl: './pc-bottom-keys.css',
