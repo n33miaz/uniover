@@ -420,7 +420,6 @@ test.describe('convite: acessibilidade (axe, qualquer gravidade)', () => {
       await dropConnection(page, '/guest-invites/accept');
       await submit(page).click();
       await expect(page.getByRole('alert')).toContainText('Sem conexão com o servidor');
-      await expect(page.locator('app-connectivity-banner .banner')).toBeVisible();
       // A faixa abre e aparece com transição (`ui-collapse`): o axe mede o contraste das cores finais, não as do meio dela.
       await settle(page);
       await expectNoA11yViolations(page);

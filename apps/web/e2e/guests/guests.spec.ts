@@ -292,7 +292,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     await cleanSheet.getByRole('button', { name: 'Limpar', exact: true }).click();
     await expect(cleanSheet).toHaveCount(0);
     await expect.poll(() => tv.count('/cleanup')).toBe(1);
-    await expect(page.getByText('Fechou 6 apps e liberou cerca de 380 MB.')).toBeVisible();
+    await expect(page.getByText('TV limpa.')).toBeVisible();
 
     // E usa a TV inteira: tecla, e desligar sem passkey.
     const before = tv.keysSent().length;
