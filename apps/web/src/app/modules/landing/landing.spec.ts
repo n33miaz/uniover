@@ -68,7 +68,69 @@ describe('landing TV scene', () => {
     expect(status(fixture)).toBe('Aberto: Fotos');
   });
 
-  it('presents itself once in view and gives way to the first gesture', async () => {
+  it('keeps presenting itself while in view, rests out of it and goes on from there', () => {
+    vi.useFakeTimers();
+    const fixture = TestBed.createComponent(TvScene);
+    const seen = (ms: number) => {
+      const states = new Set<string>();
+      for (let at = 0; at < ms; at += 400) {
+        vi.advanceTimersByTime(400);
+        fixture.detectChanges();
+        states.add(status(fixture));
+      }
+      return states.size;
+    };
+    fixture.detectChanges();
+    setVisible(true);
+    expect(seen(10_000)).toBeGreaterThan(3);
+    expect(seen(10_000)).toBeGreaterThan(3);
+    setVisible(false);
+    expect(seen(10_000)).toBe(1);
+    setVisible(true);
+    expect(seen(10_000)).toBeGreaterThan(3);
+  });
+
+  it('goes on after a swipe that only scrolls the page', () => {
+    vi.useFakeTimers();
+    const fixture = TestBed.createComponent(TvScene);
+    fixture.detectChanges();
+    setVisible(true);
+    host(fixture).dispatchEvent(new Event('pointerdown'));
+    vi.advanceTimersByTime(3000);
+    fixture.detectChanges();
+    expect(status(fixture)).toBe('Em foco: Filmes');
+    host(fixture).dispatchEvent(new Event('pointercancel'));
+    vi.advanceTimersByTime(900);
+    fixture.detectChanges();
+    expect(status(fixture)).toBe('Em foco: Séries');
+  });
+
+  it('is silent for screen readers while it presents itself, and speaks once the person takes over', () => {
+    vi.useFakeTimers();
+    const fixture = TestBed.createComponent(TvScene);
+    fixture.detectChanges();
+    const live = () => host(fixture).querySelector('[role=status]')!.getAttribute('aria-live');
+    expect(live()).toBeNull();
+    setVisible(true);
+    fixture.detectChanges();
+    expect(live()).toBe('off');
+    host(fixture).dispatchEvent(new Event('keydown'));
+    fixture.detectChanges();
+    expect(live()).toBeNull();
+  });
+
+  it('stays still when the person asked for less motion', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const fixture = TestBed.createComponent(TvScene);
+    fixture.detectChanges();
+    setVisible(true);
+    vi.advanceTimersByTime(10_000);
+    fixture.detectChanges();
+    expect(status(fixture)).toBe('Em foco: Filmes');
+  });
+
+  it('presents itself in view and gives way to the first gesture', async () => {
     vi.useFakeTimers();
     const fixture = TestBed.createComponent(TvScene);
     fixture.detectChanges();
@@ -80,6 +142,7 @@ describe('landing TV scene', () => {
     fixture.detectChanges();
     expect(status(fixture)).toBe('Em foco: Séries');
     host(fixture).dispatchEvent(new Event('pointerdown'));
+    host(fixture).dispatchEvent(new Event('pointerup'));
     vi.advanceTimersByTime(5000);
     fixture.detectChanges();
     expect(status(fixture)).toBe('Em foco: Séries');

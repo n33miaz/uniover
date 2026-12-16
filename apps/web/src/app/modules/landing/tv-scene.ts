@@ -33,6 +33,7 @@ const KEYS: Readonly<Record<string, TvKey>> = {
   host: { '(keydown)': 'onKey($event)' },
 })
 export class TvScene {
+  protected readonly view = inject(InView);
   protected readonly apps = [
     $localize`:@@landing.tv.movies:Filmes`,
     $localize`:@@landing.tv.series:Séries`,
@@ -61,11 +62,13 @@ export class TvScene {
   private readonly wave = viewChild.required<ElementRef<HTMLElement>>('wave');
 
   constructor() {
-    inject(InView).demo(
+    this.view.demo(
       () => this.press('right'),
       () => this.press('down'),
       () => this.press('ok'),
       () => this.press('back'),
+      () => this.press('left'),
+      () => this.press('up'),
     );
   }
 

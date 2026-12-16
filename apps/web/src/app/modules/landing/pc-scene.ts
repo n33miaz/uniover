@@ -39,6 +39,7 @@ const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
   providers: [InView],
 })
 export class PcScene {
+  protected readonly view = inject(InView);
   protected readonly icons = ICONS;
   protected readonly close = CLOSE;
   protected readonly play = PLAY;
@@ -68,10 +69,13 @@ export class PcScene {
   private travel = 0;
 
   constructor() {
-    inject(InView).demo(
+    this.view.demo(
       () => this.at.set({ x: 30, y: 24 }),
       () => this.at.set({ x: 13, y: 17 }),
       () => this.click(),
+      () => this.at.set({ x: 88, y: 12 }),
+      () => this.click(),
+      () => this.at.set({ x: 50, y: 38 }),
     );
   }
 
