@@ -1,4 +1,11 @@
 <div class="devices">
+  @if (scanned(); as code) {
+    <app-scan-connect
+      [code]="code"
+      (changed)="onScanChanged()"
+      (confirm)="confirmScanned($event)"
+    />
+  }
   @if (!canManage) {
     @if (canPairSelf) {
       <p class="empty ui-rise" role="status" i18n="@@devices.guest-pair.intro">
