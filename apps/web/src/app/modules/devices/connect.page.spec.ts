@@ -124,9 +124,7 @@ describe('ConnectPage', () => {
     expect(installed).toContain('Aplicativos instalados, UniOver Agent.');
     expect(check).toContain('ab'.repeat(32));
     expect(check).toContain('Get-FileHash');
-    expect(el.querySelector<HTMLAnchorElement>('details.more a.checksum')?.href).toBe(
-      CHECKSUM_URL,
-    );
+    expect(el.querySelector<HTMLAnchorElement>('details.more a.checksum')?.href).toBe(CHECKSUM_URL);
   });
 
   it('keeps what will be installed and how to check the file one tap away', async () => {

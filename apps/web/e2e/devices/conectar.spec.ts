@@ -3,7 +3,7 @@ import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
 import { DevicesMock, mockDevicesApi, storedAgent } from './devices-mock';
-import { INSTALLER, mockInstallerDownload, mockMissingInstaller } from './installer-mock';
+import { INSTALLER, clickInstallerLink, mockMissingInstaller } from './installer-mock';
 
 const WINDOWS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -23,7 +23,6 @@ let devices: DevicesMock;
 test.beforeEach(async ({ context }) => {
   identity = await mockIdentityApi(context);
   devices = await mockDevicesApi(context, identity);
-  await mockInstallerDownload(context);
 });
 
 function seriousViolations(violations: { id: string; impact?: string | null }[]) {
@@ -110,7 +109,7 @@ test.describe('página pública /conectar', () => {
       expect(seriousViolations(violations)).toEqual([]);
 
       await expect(page.locator('app-download-help')).toHaveCount(0);
-      await Promise.all([page.waitForRequest(INSTALLER.url), link.click()]);
+      await clickInstallerLink(link);
       await expect(page.getByText('Passo 2 de 6 · Baixar')).toBeVisible();
       await expect(page.getByText('Download iniciado.')).toBeVisible();
       await page.getByText('O Chrome Avisou?').click();
@@ -386,7 +385,8 @@ test.describe('convidado com a TV', () => {
     await expect(page.getByRole('button', { name: 'Aprovar Este Computador' })).toBeVisible();
     await expect(page.getByText('Peça ao administrador para aprovar.')).toHaveCount(0);
     const link = page.getByRole('link', { name: 'Baixar Programa' });
-    await expect(link).toHaveAttribute('href', '/conectar/conectar-uniover.cmd');
+    await expect(link).toHaveAttribute('href', INSTALLER.url);
+    await expect(link).toHaveAttribute('download', INSTALLER.file);
     await expect(page.getByRole('button', { name: 'Conectar Computador' })).toHaveCount(0);
     expect(devices.requests).toHaveLength(0);
     await expectNoHorizontalScroll(page);
