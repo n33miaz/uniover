@@ -142,18 +142,12 @@ namespace UniOver.Installer
             }
         }
 
-        // Every frame of the icon is a PNG, which Icon.ToBitmap and DrawIcon draw as noise: decode the 64-pixel frame itself.
+        // The 64-pixel frame of the icon is uncompressed, so Icon.ToBitmap draws it with its transparent corners.
         static Bitmap Logo()
         {
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("uniover.ico"))
-            using (var reader = new BinaryReader(stream))
-            {
-                var data = reader.ReadBytes((int)stream.Length);
-                int count = BitConverter.ToUInt16(data, 4), entry = 6;
-                for (int i = 0; i < count && data[entry] != 64; i++) entry = 6 + 16 * i;
-                using (var frame = new MemoryStream(data, BitConverter.ToInt32(data, entry + 12), BitConverter.ToInt32(data, entry + 8)))
-                using (var image = new Bitmap(frame)) return new Bitmap(image, 32, 32);
-            }
+            using (var icon = new Icon(stream, 64, 64))
+            using (var image = icon.ToBitmap()) return new Bitmap(image, 32, 32);
         }
 
         void ShowWelcome()

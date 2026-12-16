@@ -42,7 +42,7 @@ $info = Join-Path $work 'BuildInfo.cs'
 namespace UniOver.Installer { static class BuildInfo { public const string Version = "$version"; public const string Commit = "$commit"; public const string Channel = "$channel"; } }
 "@)
 $exe = Join-Path $Output 'uniover.exe'
-$icon = Join-Path $repo 'apps\agent\assets\tray\connected.ico'
+$icon = Join-Path $PSScriptRoot 'uniover.ico'
 $script = Join-Path $repo 'apps\agent\tools\install-windows.ps1'
 Invoke-Checked 'compile' {
     & $csc /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /warnaserror+ "/out:$exe" "/win32icon:$icon" `
@@ -59,6 +59,7 @@ if ($Smoke) {
     if ($details.ProductName -ne 'UniOver' -or $details.FileVersion -ne "$version.0" -or $details.ProductVersion -ne $version) {
         throw "file properties: $($details.ProductName) $($details.FileVersion) $($details.ProductVersion)"
     }
+    & (Join-Path $PSScriptRoot 'tests\icon-check.ps1') -Exe $exe
     # Run mode, as the scheduled task calls it: the launcher next to uniover.exe runs hidden and its exit code comes back.
     $anchor = Join-Path $work 'anchor'
     New-Item -ItemType Directory -Force -Path $anchor | Out-Null
