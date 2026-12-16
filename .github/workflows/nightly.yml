@@ -19,6 +19,8 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [develop]
+    # `closed` runs no job (and takes no runner): it enters the group of the pull request and cancels what is still running.
+    types: [opened, synchronize, reopened, closed]
     paths:
       - ".github/workflows/nightly.yml"
       - ".github/scripts/api-partitions.json"
@@ -43,11 +45,13 @@ env:
 jobs:
   plan:
     name: plan
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       api_matrix: ${{ steps.plan.outputs.api_matrix }}
       e2e_matrix: ${{ steps.plan.outputs.e2e_matrix }}
+      max_parallel: ${{ steps.plan.outputs.max_parallel }}
       # O commit testado, fixado uma vez: todos os jobs usam o mesmo, mesmo que a develop avance durante a rodada.
       sha: ${{ steps.sha.outputs.sha }}
     steps:
@@ -61,6 +65,9 @@ jobs:
       # As partes do teste da API e do E2E saem de arquivos em .github/scripts: uma fonte só para o job e para a conferência.
       - name: Montar as matrizes de api e e2e
         id: plan
+        env:
+          # Jobs of each matrix at the same time, so the run leaves runners for a deploy (plan-matrices.sh validates it).
+          MAX_PARALLEL: ${{ vars.NIGHTLY_MAX_PARALLEL || '3' }}
         run: bash .github/scripts/plan-matrices.sh >> "$GITHUB_OUTPUT"
 
   # Testes da API em partes que rodam ao mesmo tempo. Quase todo o tempo (8 min dos ~9) é o projeto de integração:
@@ -78,6 +85,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.max_parallel) }}
       matrix: ${{ fromJSON(needs.plan.outputs.api_matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -122,6 +130,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.max_parallel) }}
       matrix: ${{ fromJSON(needs.plan.outputs.e2e_matrix) }}
     defaults:
       run:
