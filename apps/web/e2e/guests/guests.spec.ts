@@ -34,6 +34,15 @@ test.beforeEach(async ({ context, page }) => {
 });
 
 async function expectNoSeriousViolations(page: Page) {
+  // A troca de tema chega num quadro seguinte e anda em transição: o axe mediria o contraste de cores intermediárias.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return document.getAnimations().filter((a) => a instanceof CSSTransition).length;
+      }),
+    )
+    .toBe(0);
   const { violations } = await new AxeBuilder({ page }).analyze();
   const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
   expect(

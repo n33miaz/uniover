@@ -62,17 +62,23 @@ test.describe('tela de entrada: aparência', () => {
       .toBeLessThan(3);
 
     // Borda do contorno na cor do acento quando em foco, com 2 px.
-    const border = await password(page).evaluate((input) => {
+    const accent = await password(page).evaluate((input) => {
       const probe = document.createElement('span');
       probe.style.color = 'var(--a-accent)';
       input.parentElement!.append(probe);
-      const accent = getComputedStyle(probe).color;
+      const color = getComputedStyle(probe).color;
       probe.remove();
-      const style = getComputedStyle(input);
-      return { color: style.borderTopColor, width: style.borderTopWidth, accent };
+      return color;
     });
-    expect(border.color).toBe(border.accent);
-    expect(border.width).toBe('2px');
+    // A cor da borda anda em transição: lida uma vez só, pode vir do meio dela.
+    await expect
+      .poll(() =>
+        password(page).evaluate((input) => {
+          const style = getComputedStyle(input);
+          return { color: style.borderTopColor, width: style.borderTopWidth };
+        }),
+      )
+      .toEqual({ color: accent, width: '2px' });
   });
 
   test('o rótulo anda em 200 ms com a curva de saída, para no movimento reduzido e tem a regra de autopreenchimento que sobe o rótulo', async ({
