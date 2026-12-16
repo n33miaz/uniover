@@ -343,11 +343,11 @@ describe('StatusIndicator', () => {
       expect(panel()?.querySelector('.action')).toBeNull();
     });
 
-    it('with the PC off the dot is the sleeping-monitor icon and the panel names since when', async () => {
+    it('with the PC off the dot is the plain red disc and the panel names since when', async () => {
       store.agentOffText.set('PC Desligado desde 28/10 19:24');
       await setStatus('pc-off');
-      expect(root.querySelector('.trigger app-status-dot app-pc-off-icon')).not.toBeNull();
-      expect(root.querySelector('.trigger app-status-dot svg.dot')).toBeNull();
+      expect(root.querySelector('.trigger app-pc-off-icon')).toBeNull();
+      expect(root.querySelector('.trigger svg.dot')?.getAttribute('data-color')).toBe('red');
       await toggle();
       expect(panel()?.querySelector('.title strong')?.textContent).toBe(
         'PC Desligado desde 28/10 19:24',
@@ -355,8 +355,15 @@ describe('StatusIndicator', () => {
       expect(panel()?.querySelector('.action')?.textContent?.trim()).toBe('Tentar de Novo');
     });
 
-    it('only the PC-off state changes the shape of the dot: the others stay plain dots', async () => {
-      for (const status of ['hot', 'loading', 'unresponsive', 'agent-off', 'offline'] as const) {
+    it('no state changes the shape of the dot', async () => {
+      for (const status of [
+        'hot',
+        'loading',
+        'unresponsive',
+        'agent-off',
+        'pc-off',
+        'offline',
+      ] as const) {
         await setStatus(status);
         expect(root.querySelector('.trigger app-pc-off-icon'), status).toBeNull();
         expect(root.querySelector('.trigger app-status-dot svg.dot'), status).not.toBeNull();

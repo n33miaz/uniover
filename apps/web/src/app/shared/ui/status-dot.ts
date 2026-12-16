@@ -6,7 +6,7 @@ import { PcOffIcon } from './pc-off-icon';
 export type StatusDotColor = 'green' | 'yellow' | 'red' | 'gray';
 
 /**
- * Proposta de três cores (a que junta mais estados): verde = o controle funciona agora (conectada, só o controle
+ * As três cores aprovadas pelo dono: verde = o controle funciona agora (conectada, só o controle
  * dormindo, buscando o estado ou a TV ligando); amarelo = a TV não respondeu e o controle tenta de novo; vermelho = não
  * funciona até alguém agir (sem rede, PC ou programa do PC desligado, reparo que falhou).
  */
@@ -30,8 +30,8 @@ export const STATUS_DOT_FOUR_COLORS: Readonly<Record<TvPhase, StatusDotColor>> =
 
 export interface StatusDotLook {
   /**
-   * `false` (hoje): cada fase com forma própria (anel do dormindo, arco que gira, exclamação, monitor). `true`: um
-   * disco liso do mesmo tamanho em todas as fases, só a cor muda (pedido do dono, à espera da tabela aprovada).
+   * `true` (o padrão, pedido do dono): um disco liso do mesmo tamanho em todas as fases, só a cor muda. `false`: cada
+   * fase com forma própria (anel do dormindo, arco que gira, exclamação, monitor).
    */
   readonly solid: boolean;
   /** Cor de cada fase quando o ponto é liso. */
@@ -40,15 +40,15 @@ export interface StatusDotLook {
 
 export const TV_STATUS_DOT_LOOK = new InjectionToken<StatusDotLook>('TV_STATUS_DOT_LOOK', {
   providedIn: 'root',
-  factory: () => ({ solid: false, colors: STATUS_DOT_THREE_COLORS }),
+  factory: () => ({ solid: true, colors: STATUS_DOT_THREE_COLORS }),
 });
 
 /**
- * Ponto de estado do controle. No desenho de hoje cada fase tem cor **e** forma próprias: conectada (cheio, verde),
- * dormindo (anel, azul-acinzentado), conectando (alvo com um arco que gira, verde), sem resposta (cheio com exclamação,
- * âmbar), agente desligado (círculo com traço, cinza), PC desligado (monitor dormindo, cinza), sem rede (círculo
- * cortado, vermelho) e atenção (exclamação, vermelho). Com `TV_STATUS_DOT_LOOK.solid` todas viram o mesmo disco liso,
- * do mesmo tamanho e parado, na cor da tabela. É decorativo: o nome do estado vem do botão ou do painel que o usa.
+ * Ponto de estado do controle: o mesmo disco liso e parado em todas as fases, na cor da tabela. Com
+ * `TV_STATUS_DOT_LOOK.solid` desligado cada fase tem cor **e** forma próprias: conectada (cheio, verde), dormindo
+ * (anel, azul-acinzentado), conectando (alvo com um arco que gira, verde), sem resposta (cheio com exclamação, âmbar),
+ * agente desligado (círculo com traço, cinza), PC desligado (monitor dormindo, cinza), sem rede (círculo cortado,
+ * vermelho) e atenção (exclamação, vermelho). É decorativo: o nome do estado vem do botão ou do painel que o usa.
  */
 @Component({
   selector: 'app-status-dot',

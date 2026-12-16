@@ -931,7 +931,7 @@ test.describe('ponto de estado clicável', () => {
     await expect(page.locator('h1 app-status-indicator')).toHaveCount(0);
   });
 
-  test('cada fase tem cor e forma próprias, e a forma não depende só da cor', async ({
+  test('todas as fases usam o mesmo disco liso, só a cor muda, e o nome do botão diz o estado', async ({
     page,
     context,
   }, info) => {
@@ -964,12 +964,14 @@ test.describe('ponto de estado clicável', () => {
     await check('Sem rede', 'offline');
 
     expect(shapes.size).toBe(4);
-    expect(new Set(shapes.values()).size, 'uma forma diferente por fase').toBe(4);
-    // Conectada, computador desligado e vermelho (atenção e sem rede) são tons diferentes.
-    expect(new Set(colors.values()).size, 'tons por fase').toBeGreaterThanOrEqual(3);
+    expect(new Set(shapes.values()).size, 'o mesmo disco em todas as fases').toBe(1);
+    // Verde quando funciona; vermelho quando alguém precisa agir (computador desligado, atenção e sem rede).
+    expect(colors.get('agent-off')).not.toBe(colors.get('connected'));
+    expect(colors.get('attention')).toBe(colors.get('agent-off'));
+    expect(colors.get('offline')).toBe(colors.get('agent-off'));
   });
 
-  test('"conectando" gira só para quem não pediu menos movimento', async ({ page }) => {
+  test('"conectando" é o mesmo disco verde, parado', async ({ page }) => {
     let release!: () => void;
     tv.stateGate = new Promise<void>((resolve) => (release = resolve));
     await signIn(page);
@@ -977,11 +979,13 @@ test.describe('ponto de estado clicável', () => {
     await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
     const trigger = statusDot(page, 'Reconectando…');
     await expect(trigger).toHaveAttribute('data-phase', 'connecting');
-    const spin = trigger.locator('.spin');
-    const animation = () => spin.evaluate((el) => getComputedStyle(el).animationName);
-    expect(await animation()).not.toBe('none');
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await expect.poll(animation).toBe('none');
+    await expect(trigger.locator('svg .fill')).toHaveCount(1);
+    await expect(trigger.locator('.spin')).toHaveCount(0);
+    expect(
+      await trigger
+        .locator('app-status-dot, app-status-dot *')
+        .evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName)),
+    ).toEqual(['none', 'none', 'none']);
 
     release();
     await emitSse(page, 'tv.state', tv.state);
@@ -3714,14 +3718,14 @@ test.describe('verde primeiro e por último', () => {
     await openWithoutReads(page);
     await expect(page.locator('.top .waiting .ui-skeleton')).toHaveCount(4);
     await expect(page.locator('.level-skeleton')).toBeVisible();
-    // Parado enquanto carrega: as formas não brilham; só o arco do ponto de estado gira.
+    // Parado enquanto carrega: as formas não brilham; o ponto de estado também fica parado.
     const still = (selector: string) =>
       page
         .locator(selector)
         .evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName));
     expect(new Set(await still('.top .waiting .ui-skeleton'))).toEqual(new Set(['none']));
     expect(await still('.level-skeleton')).toEqual(['none']);
-    expect(await still('app-status-dot .spin')).not.toEqual(['none']);
+    await expect(page.locator('app-status-dot .spin')).toHaveCount(0);
     // Só o que depende de dados: o anel direcional e os botões já são os de verdade, e o toque no OK sai.
     await expect(page.locator('app-directional-ring')).toBeVisible();
     await expect(page.locator('app-directional-ring .ui-skeleton')).toHaveCount(0);

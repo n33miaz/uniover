@@ -26,7 +26,7 @@
    * de estado também (para perto do desligar). Só o desenho anda; os alvos de 44 px e as colunas ficam onde estão.
    */
   --head-more-shift: 4px;
-  --head-dot-shift: 6px;
+  --head-dot-shift: 3px;
   --gap: 4px;
   --items: 2;
   --side: calc(var(--items) * var(--tap) + (var(--items) - 1) * var(--gap));
