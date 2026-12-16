@@ -117,7 +117,11 @@ const NOT_DECORATION: [file: string, rule: string, why: string][] = [
   ],
   ['app/modules/tv/ui/tv-add-flow.css', '.ring', 'countdown: the angle is the time left'],
   ['app/modules/tv/ui/directional-ring.css', '.disk::before', 'hairlines between the four keys'],
+  // Drawn pictures: Chromium loses the hue of a hard edge that comes after `transparent` in oklch.
   ['app/modules/landing/pc-scene.css', '.photos i', 'drawn photo, hard edges'],
+  ['app/modules/landing/tv-scene.css', '.hue-0', 'drawn cover, hard edges'],
+  ['app/modules/landing/tv-scene.css', '.hue-1', 'drawn cover, hard edges'],
+  ['app/modules/landing/tv-scene.css', '.hue-2', 'drawn cover, hard edges'],
 ];
 
 /** Every gradient call of a stylesheet, with the rule and the property that hold it. */

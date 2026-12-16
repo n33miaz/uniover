@@ -51,22 +51,22 @@
 
 .hue-0 {
   background:
-    radial-gradient(circle at 76% 34% var(--in-space,), var(--land-mint) 13%, transparent 13.5%),
-    linear-gradient(160deg var(--in-space,), transparent 58%, var(--land-night) 58.5%),
+    radial-gradient(circle at 76% 34%, var(--land-mint) 13%, transparent 13.5%),
+    linear-gradient(160deg, transparent 58%, var(--land-night) 58.5%),
     linear-gradient(140deg var(--in-space,), var(--land-sage), var(--land-glow));
 }
 
 .hue-1 {
   background:
-    linear-gradient(205deg var(--in-space,), transparent 62%, var(--land-night) 62.5%),
-    radial-gradient(circle at 28% 34% var(--in-space,), var(--land-ink) 8%, transparent 8.5%),
+    linear-gradient(205deg, transparent 62%, var(--land-night) 62.5%),
+    radial-gradient(circle at 28% 34%, var(--land-ink) 8%, transparent 8.5%),
     linear-gradient(140deg var(--in-space,), var(--land-sky), var(--land-glow));
 }
 
 .hue-2 {
   background:
-    radial-gradient(circle at 50% 118% var(--in-space,), var(--land-night) 44%, transparent 44.5%),
-    radial-gradient(circle at 50% 46% var(--in-space,), var(--land-ink) 12%, transparent 12.5%),
+    radial-gradient(circle at 50% 118%, var(--land-night) 44%, transparent 44.5%),
+    radial-gradient(circle at 50% 46%, var(--land-ink) 12%, transparent 12.5%),
     linear-gradient(140deg var(--in-space,), var(--land-sand), var(--land-glow) 70%);
 }
 
