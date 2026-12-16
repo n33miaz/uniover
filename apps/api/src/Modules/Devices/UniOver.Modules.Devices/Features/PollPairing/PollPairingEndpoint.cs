@@ -2,19 +2,23 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Features.ConnectSessions;
 using UniOver.Modules.Devices.Security;
 
 namespace UniOver.Modules.Devices.Features.PollPairing;
 
-internal sealed record PollPairingRequest(Guid? PairingId, string? DeviceCode);
+/// <param name="Wait">Segundos que o agente aceita esperar pela decisão nesta consulta; o agente anterior não manda e recebe a resposta na hora.</param>
+internal sealed record PollPairingRequest(Guid? PairingId, string? DeviceCode, int? Wait = null);
 
 /// <summary>Corpo das respostas 200: <c>status</c> diz o que o agente deve fazer; os demais campos dependem dele.</summary>
 internal sealed record PollPairingResponse(
     string Status,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Interval = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgentId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DeviceToken = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DeviceToken = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgentName = null);
 
 internal static class PollPairingEndpoint
 {
@@ -34,6 +38,9 @@ internal static class PollPairingEndpoint
         HttpContext http,
         PollPairingRequest? request,
         PollPairingHandler handler,
+        PairingSignals signals,
+        TimeProvider time,
+        IOptions<DevicesModuleOptions> options,
         CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
@@ -52,14 +59,20 @@ internal static class PollPairingEndpoint
             return ProblemDetailsExtensions.ValidationProblem(errors);
         }
 
-        var result = await handler.HandleAsync(
-            new PollPairingCommand(request!.PairingId!.Value, request.DeviceCode!, ClientInfo.From(http)), cancellationToken);
+        var command = new PollPairingCommand(request!.PairingId!.Value, request.DeviceCode!, ClientInfo.From(http));
+        using var changed = signals.Listen(command.PairingId);
+        var result = await handler.HandleAsync(command, cancellationToken);
+        var limit = options.Value.Pairing.WaitFor(request.Wait);
+        if (result.Status == PollStatus.Pending && limit > TimeSpan.Zero && await changed.WaitAsync(limit, time, cancellationToken))
+        {
+            result = await handler.HandleAsync(command, cancellationToken);
+        }
 
         return result.Status switch
         {
             PollStatus.Pending => TypedResults.Ok(new PollPairingResponse("pending")),
             PollStatus.SlowDown => TypedResults.Ok(new PollPairingResponse("slow_down", result.IntervalSeconds)),
-            PollStatus.Approved => TypedResults.Ok(new PollPairingResponse("approved", AgentId: result.AgentId, DeviceToken: result.DeviceToken)),
+            PollStatus.Approved => TypedResults.Ok(new PollPairingResponse("approved", AgentId: result.AgentId, DeviceToken: result.DeviceToken, AgentName: result.AgentName)),
             PollStatus.Expired => PairingProblems.Expired(),
             PollStatus.Consumed => PairingProblems.Consumed(),
             PollStatus.Denied => PairingProblems.Denied(),

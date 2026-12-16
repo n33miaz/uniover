@@ -145,7 +145,8 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         || (pattern.StartsWith(ShoppingPrefix, StringComparison.Ordinal) && !ShoppingOwnerRoutes.Contains(pattern))
         || GuestSessionRoutes.Contains(pattern)
         || IsRoute("POST", ClientEventsRoute, method, pattern)
-        || pattern == TvPermissionMap.OwnPairingRoute;
+        || pattern == TvPermissionMap.OwnPairingRoute
+        || TvPermissionMap.ConnectRoutes.Contains(pattern);
 
     private static bool IsRoute(string ruleMethod, string rulePattern, string method, string pattern) =>
         rulePattern == pattern && string.Equals(ruleMethod, method, StringComparison.OrdinalIgnoreCase);
@@ -291,7 +292,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         // Em Aparelhos o convidado alcança só a aprovação do próprio computador e o relato de erros do app (o POST: o GET da mesma
         // rota é do dono); nada do que é do administrador.
         allowed.Where(p => p.Contains("/devices/", StringComparison.Ordinal)).Distinct()
-            .Should().BeEquivalentTo(["/api/v1/devices/pairing/approve-own", ClientEventsRoute]);
+            .Should().BeEquivalentTo([TvPermissionMap.OwnPairingRoute, .. TvPermissionMap.ConnectRoutes, ClientEventsRoute]);
         allowedCalls.Should().Contain($"POST {ClientEventsRoute}");
         allowedCalls.Should().NotContain($"GET {ClientEventsRoute}");
         allowed.Where(p => !p.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !p.StartsWith("/api/v1/training/", StringComparison.Ordinal)

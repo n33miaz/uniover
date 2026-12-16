@@ -14,6 +14,8 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
 
     public DbSet<PairingRequest> Pairings => Set<PairingRequest>();
 
+    public DbSet<ConnectSession> ConnectSessions => Set<ConnectSession>();
+
     public DbSet<Agent> Agents => Set<Agent>();
 
     public DbSet<AgentPresenceSnapshot> AgentPresenceSnapshots => Set<AgentPresenceSnapshot>();
@@ -64,6 +66,19 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
             e.Property(x => x.DeniedAt).IsConcurrencyToken();
 
             // Mesmo schema; sem cascata: apagar um agente não apaga o histórico do pedido.
+            e.HasOne<Agent>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<ConnectSession>(e =>
+        {
+            e.ToTable("connect_sessions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Ip).HasMaxLength(AuditText.IpMax);
+            e.Property(x => x.TicketHash).HasColumnType("bytea");
+            e.HasIndex(x => x.TicketHash).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.ExpiresAt);
             e.HasOne<Agent>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.SetNull);
         });
 

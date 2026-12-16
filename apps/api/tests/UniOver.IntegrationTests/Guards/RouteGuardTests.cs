@@ -44,6 +44,10 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("PUT", "/api/v1/identity/me/preferences", RateLimitPolicies.Profile),
 
         // Entrada pelo QR: abrir e consultar são anônimos (um balde por IP cada); ver, confirmar e recusar são por conta.
+        ("POST", "/api/v1/devices/connect/sessions", RateLimitPolicies.Connect),
+        ("POST", "/api/v1/devices/connect/sessions/{id:guid}/ticket", RateLimitPolicies.Connect),
+        ("GET", "/api/v1/devices/connect/sessions/{id:guid}", RateLimitPolicies.Connect),
+        ("POST", "/api/v1/devices/pairing/claim", RateLimitPolicies.Pairing),
         ("POST", "/api/v1/identity/auth/qr/start", RateLimitPolicies.QrStart),
         ("POST", "/api/v1/identity/auth/qr/poll", RateLimitPolicies.QrPoll),
         ("POST", "/api/v1/identity/auth/qr/confirm", RateLimitPolicies.QrPoll),

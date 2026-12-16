@@ -18,6 +18,9 @@ public static class RateLimitPolicies
     public const string Refresh = "refresh";
     public const string Pairing = "pairing";
 
+    /// <summary>A página de conectar com a conta aberta: por conta, para a espera dela não gastar a cota do agente da mesma casa.</summary>
+    public const string Connect = "connect";
+
     /// <summary>
     /// Conferência do token pelo agente já pareado (<c>GET /devices/agents/{agentId}/token</c>): balde próprio, para dez PCs
     /// conferindo o token no mesmo minuto não gastarem a cota do pareamento (o PC novo levaria 429) nem o contrário. Por IP e
@@ -92,7 +95,7 @@ public static class RateLimitPolicies
     /// </summary>
     public const string ClientEvents = "client-events";
 
-    internal static readonly string[] All = [Login, Refresh, Pairing, AgentToken, Commands, GuestInvite, Profile, QrStart, QrPoll, QrDecide, Maintenance, HealthReady, Capacity, Siri, PcPointer, PcInput, PcKeyRelease, PcPower, PcRtc, Beacon, ClientEvents];
+    internal static readonly string[] All = [Login, Refresh, Pairing, Connect, AgentToken, Commands, GuestInvite, Profile, QrStart, QrPoll, QrDecide, Maintenance, HealthReady, Capacity, Siri, PcPointer, PcInput, PcKeyRelease, PcPower, PcRtc, Beacon, ClientEvents];
 }
 
 /// <summary>Uma política configurável em <c>RateLimiting:&lt;política&gt;</c>.</summary>
@@ -115,6 +118,7 @@ public static class RateLimitingExtensions
         [RateLimitPolicies.Login] = new() { Permitted = 5, WindowSeconds = 60, Partition = "ip" },
         [RateLimitPolicies.Refresh] = new() { Permitted = 20, WindowSeconds = 60, Partition = "ip" },
         [RateLimitPolicies.Pairing] = new() { Permitted = 10, WindowSeconds = 60, Partition = "ip" },
+        [RateLimitPolicies.Connect] = new() { Permitted = 40, WindowSeconds = 60, Partition = "user" },
         [RateLimitPolicies.AgentToken] = new() { Permitted = 60, WindowSeconds = 60, Partition = "ip" },
         [RateLimitPolicies.Commands] = new() { Permitted = 300, WindowSeconds = 60, Partition = "user" },
         [RateLimitPolicies.GuestInvite] = new() { Permitted = 10, WindowSeconds = 60, Partition = "ip" },

@@ -613,6 +613,68 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                     b.ToTable("client_events", "devices");
                 });
 
+            modelBuilder.Entity("UniOver.Modules.Devices.Domain.ConnectSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<bool>("Guest")
+                        .HasColumnType("boolean")
+                        .HasColumnName("guest");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("ip");
+
+                    b.Property<DateTimeOffset?>("LinkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("linked_at");
+
+                    b.Property<DateTimeOffset?>("TicketExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ticket_expires_at");
+
+                    b.Property<byte[]>("TicketHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("ticket_hash");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_connect_sessions");
+
+                    b.HasIndex("AgentId")
+                        .HasDatabaseName("ix_connect_sessions_agent_id");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_connect_sessions_expires_at");
+
+                    b.HasIndex("TicketHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_connect_sessions_ticket_hash");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_connect_sessions_user_id");
+
+                    b.ToTable("connect_sessions", "devices");
+                });
+
             modelBuilder.Entity("UniOver.Modules.Devices.Domain.PairingAuditEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -844,6 +906,15 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .HasForeignKey("AgentId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_pairings_agents_agent_id");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Devices.Domain.ConnectSession", b =>
+                {
+                    b.HasOne("UniOver.Modules.Devices.Domain.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_connect_sessions_agents_agent_id");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Devices.Domain.PcPowerOutcomeReceipt", b =>

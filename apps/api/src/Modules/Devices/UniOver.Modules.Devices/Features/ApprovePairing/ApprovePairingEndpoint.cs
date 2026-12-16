@@ -171,7 +171,7 @@ internal static class ApprovePairingEndpoint
         return Respond(result);
     }
 
-    private static IResult Respond(ApprovalResult result) => result switch
+    internal static IResult Respond(ApprovalResult result) => result switch
     {
         { Agent: { } agent } => TypedResults.Ok(
             new ApprovePairingResponse(agent.Id, agent.Slug, agent.Name, agent.Platform, agent.ReplacedAgentId)),

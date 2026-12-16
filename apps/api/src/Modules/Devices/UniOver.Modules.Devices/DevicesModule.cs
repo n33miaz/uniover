@@ -15,6 +15,7 @@ using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.ApprovePairing;
 using UniOver.Modules.Devices.Features.Beacons;
 using UniOver.Modules.Devices.Features.ClientEvents;
+using UniOver.Modules.Devices.Features.ConnectSessions;
 using UniOver.Modules.Devices.Features.DenyPairing;
 using UniOver.Modules.Devices.Features.Diagnostics;
 using UniOver.Modules.Devices.Features.GetModuleInfo;
@@ -90,6 +91,8 @@ public static class DevicesModule
         // reiniciar a API; recarregar a configuração não altera sessões nem serviços já criados.
         var handoverEnabled = configuration.GetValue("Agent:Handover:Enabled", true);
         services.AddSingleton(new GetModuleInfoHandler(version, handoverEnabled));
+        services.AddSingleton<PairingSignals>();
+        services.AddScoped<ConnectSessionStore>();
         services.AddScoped<StartPairingHandler>();
         services.AddScoped<PollPairingHandler>();
         services.AddScoped<ApprovePairingHandler>();
@@ -175,6 +178,7 @@ public static class DevicesModule
         group.MapPollPairing();
         group.MapApprovePairing();
         group.MapApproveOwnPairing();
+        group.MapConnectSessions();
         group.MapDenyPairing();
         group.MapListAgents();
         group.MapRevokeAgent();
