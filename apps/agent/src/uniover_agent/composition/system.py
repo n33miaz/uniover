@@ -26,6 +26,9 @@ EXIT_DUPLICATE_AGENT = 7
 # A Android TV ainda não está pareada e o código dela será digitado no celular (o instalador
 # não abre janela no PC para isso): o agente segue e o app pede o código quando a TV o mostrar.
 EXIT_TV_CODE_ON_PHONE = 8
+# A Samsung ainda não aceitou o UniOver: quem leva a pessoa ao "Permitir" é o celular, na tela de
+# espera (o instalador diz isso e não fala com a TV).
+EXIT_TV_PERMISSION_ON_PHONE = 9
 _NOT_PAIRED = "não pareado. Rode `uniover-agent pair` para parear este PC."
 
 

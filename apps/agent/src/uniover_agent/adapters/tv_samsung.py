@@ -44,11 +44,11 @@ from uniover_agent.adapters.tv_samsung_reopen import (
     PERMISSION_RECOVERED,
     PermissionReason,
     SamsungReopen,
-    SamsungReopenPolicy,
 )
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.core.domain import TvMode
 from uniover_agent.core.tv.locator import TvIdentity
+from uniover_agent.core.tv.prompt_lease import PromptGuard
 from uniover_agent.core.tv.samsung_maintenance import SamsungAppStatus
 from uniover_agent.core.tv.samsung_text import TEXT_FIELD_CLOSED, TEXT_UNCONFIRMED
 from uniover_agent.core.tv.session import TvSessionError
@@ -276,6 +276,8 @@ class _SamsungTvWs(SamsungTVWS):
     # O teclado da TV nesta conexão: aberto, fechado ou (`None`) a TV ainda não disse.
     _ime_open: bool | None = None
     _refused = False
+    # O aperto de mão do WebSocket passou: a partir daqui a TV pode ter mostrado o aviso.
+    reached = False
     _text_announced = False
 
     def open(self) -> websocket.WebSocket:
@@ -288,6 +290,11 @@ class _SamsungTvWs(SamsungTVWS):
         connection = websocket.create_connection(
             url, self.timeout, sslopt=sslopt, connection="Connection: Upgrade"
         )
+        if self._abandoned:
+            # Quem abria desistiu antes do aperto de mão: a conexão não pode ficar com a TV.
+            connection.close()
+            raise ConnectionAbortedError("quem abria o canal desistiu")
+        self.reached = True
         self._opening = connection
         try:
             self._await_connect(connection, time.monotonic() + float(self.timeout or 0))
@@ -545,7 +552,7 @@ class SamsungTvDriver:
         app_timeout_seconds: float = SAMSUNG_APP_TIMEOUT_SECONDS,
         app_list_timeout_seconds: float = SAMSUNG_APP_LIST_TIMEOUT_SECONDS,
         permission_wait_seconds: float = SAMSUNG_PERMISSION_TIMEOUT_SECONDS,
-        reopen_policy: SamsungReopenPolicy | None = None,
+        guard: PromptGuard | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
@@ -555,13 +562,15 @@ class SamsungTvDriver:
         self._volume_seen = False
         self._volume_reported = False
         self._volume_task: asyncio.Task[None] | None = None
-        self._reopen = SamsungReopen(reopen_policy or SamsungReopenPolicy(), monotonic)
+        self._reopen = SamsungReopen(monotonic)
         self._mark_reason: PermissionReason = "saved"
         self._record: PermissionRecorder | None = None
         self._permission_wait_seconds = permission_wait_seconds
         # A conexão que fez a TV mostrar o aviso e a tarefa que espera o aceite nela.
         self._prompted: SamsungClient | None = None
         self._prompt_task: asyncio.Task[None] | None = None
+        # Sem guarda nenhum pedido chega à TV: só a concessão do celular abre o aviso.
+        self._guard = guard
         self._host = host
         self._token = token
         self._name = name
@@ -595,8 +604,8 @@ class SamsungTvDriver:
 
     @property
     def permission_needed(self) -> bool:
-        """A TV não reconhece mais o UniOver: só um pedido explícito ou a conferência espaçada do
-        token guardado (`reopen_due`) voltam a falar com ela."""
+        """A TV não reconhece mais o UniOver: só o pedido feito com o celular na tela de espera
+        volta a falar com ela."""
         return self._permission_needed
 
     @property
@@ -604,18 +613,13 @@ class SamsungTvDriver:
         """Há um token guardado e a TV não pediu o aceite de novo? Só então a manutenção age."""
         return bool(self._token) and not self._permission_needed
 
-    @property
-    def reconnect_in(self) -> float | None:
-        """Segundos até a próxima abertura automática de uma TV que ainda não ficou pronta."""
-        return None if self._permission_needed else self._reopen.retry_in
-
     def reopen_due(self, *, returned: bool) -> bool:
-        """A TV respondeu à sondagem: cabe abrir o controle sozinho agora? `returned`: ela estava
-        desligada ou fora da rede. Com a permissão marcada, libera uma única conferência."""
+        """A TV respondeu à sondagem: cabe a única abertura sozinha? Só para a TV sem marca cuja
+        abertura o standby cortou, e só quando ela volta."""
         self._slept = self._slept or returned
-        if not self._token:
+        if not self._token or self._permission_needed:
             return False
-        return self._reopen.due(marked=self._permission_needed, returned=returned)
+        return self._reopen.due(returned=returned)
 
     def record_with(self, recorder: PermissionRecorder) -> None:
         """Liga os eventos da permissão ao diagnóstico do agente."""
@@ -629,18 +633,18 @@ class SamsungTvDriver:
         if self._record is not None:
             self._record(kind, severity, detail)
 
-    def _mark(self, reason: PermissionReason, power: bool | None, tries: int) -> None:
+    def _mark(self, reason: PermissionReason, power: bool | None) -> None:
         if not self._permission_needed:
             self._event(
                 PERMISSION_MARKED,
                 "warn",
-                [f"motivo {reason}", f"energia {_power_text(power)}", f"tentativas {tries}"],
+                [f"motivo {reason}", f"energia {_power_text(power)}"],
             )
             self._mark_reason = reason
-            self._reopen.marked()
+            self._reopen.clear()
         self._set_permission_needed(True)
 
-    def _recover_permission(self, how: str, power: bool | None, tries: int) -> None:
+    def _recover_permission(self, how: str, power: bool | None) -> None:
         """O token abriu (ou a pessoa permitiu): a marca, se havia, sai e o evento é registrado."""
         if self._permission_needed:
             self._event(
@@ -650,7 +654,6 @@ class SamsungTvDriver:
                     f"motivo {self._mark_reason}",
                     f"por {how}",
                     f"energia {_power_text(power)}",
-                    f"tentativas {tries}",
                 ],
             )
         self._set_permission_needed(False)
@@ -677,10 +680,11 @@ class SamsungTvDriver:
         """Pede o aviso "Permitir" na TV e espera o aceite; `True` se a TV o concedeu.
 
         É o único caminho que fala com a TV enquanto a permissão é necessária, e só roda quando a
-        pessoa pede. Com o token guardado, uma TV que ainda o reconhece conecta na hora e nada
-        aparece na tela. O token novo, se houver, vai para o cofre.
+        pessoa pede com o celular na tela de espera (a concessão): sem ela nada é aberto e a marca
+        fica. O fim da concessão fecha a conexão pendente. O token novo, se houver, vai para o
+        cofre.
         """
-        if self._request_token is None:
+        if self._request_token is None or self._guard is None or not self._guard.live:
             return False
         async with self._permission_lock:
             # Um pedido novo substitui a espera anterior: a TV não deve ver duas conexões.
@@ -697,7 +701,7 @@ class SamsungTvDriver:
                 self._token = token
                 if self._save_token is not None:
                     self._save_token(token)
-            self._recover_permission("pedido da pessoa", None, 1)
+            self._recover_permission("pedido da pessoa", None)
             self._reopen.clear()
             return True
 
@@ -717,7 +721,7 @@ class SamsungTvDriver:
             _log.info("o aviso na TV Samsung ficou sem aceite (%s)", type(exc).__name__)
             if permission_reason(exc) == "refused" and self._prompted is client:
                 # A pessoa negou na tela: é a recusa explícita, e as tentativas param aqui.
-                self._mark("refused", None, self._reopen.tries)
+                self._mark("refused", None)
             return
         finally:
             await self._close_quietly(client)
@@ -726,9 +730,7 @@ class SamsungTvDriver:
             self._token = client.token
             if self._save_token is not None:
                 self._save_token(client.token)
-        # Se a sessão ainda tenta abrir, a próxima tentativa não precisa esperar.
-        self._reopen.retry_now()
-        self._recover_permission("aceite na TV", None, self._reopen.tries)
+        self._recover_permission("aceite na TV", None)
 
     async def _drop_prompt(self) -> None:
         client, self._prompted = self._prompted, None
@@ -751,40 +753,41 @@ class SamsungTvDriver:
     async def connect(self) -> None:
         if self._connected:
             return
-        if self._permission_needed and not (self._token and self._reopen.take_check()):
-            # Sem tocar na rede: cada tentativa faria a TV mostrar o aviso sem ninguém ter pedido.
+        if self._permission_needed:
+            # Sem tocar na rede, nunca: cada tentativa faria a TV mostrar o aviso sem ninguém ter
+            # pedido. Só o pedido com o celular na tela de espera (`request_permission`) a abre.
             raise TvPermissionNeeded("a TV Samsung pediu a permissão do UniOver de novo")
         if not self._token:
             raise TvNotPaired("a TV Samsung ainda não foi pareada")
-        if not self._permission_needed and self._reopen.wait > 0:
-            raise TvUnreachable("a TV Samsung ainda não está pronta; tento de novo em instantes")
-        # A tentativa anterior seguia à escuta do aceite: a TV não deve ver duas conexões.
+        # A espera anterior do aceite seguia na conexão antiga: a TV não deve ver duas.
         await self._drop_prompt()
-        self._reopen.began()
         client = self._factory(self._host, self._token, self._name)
         try:
             # Além do tempo do soquete para conectar e para o aceite: o aviso pendente precisa
-            # chegar como tal (e não como um tempo esgotado daqui) para a TV não ser incomodada
-            # outra vez.
+            # chegar como tal (e não como um tempo esgotado daqui).
             await self._call_client(client.open, wait_seconds=self._ws_timeout_seconds * 2.2)
+        except asyncio.CancelledError:
+            # Quem abria desistiu (o agente parou, a sessão foi trocada): se o aperto de mão já
+            # passou, a TV pode estar com o aviso na tela, e o aviso conta como a abertura única.
+            if getattr(client, "reached", True):
+                self._mark("timeout", None)
+            with contextlib.suppress(Exception):
+                client.close()
+            raise
         except Exception as exc:
             reason = permission_reason(exc)
-            if reason is not None:
-                await self._not_opened(client, exc, reason)
-            # Antes a causa se perdia aqui: token recusado e TV fora do ar viravam a mesma frase. O
-            # tipo da exceção e o aviso de recusa (a TV responde, mas não aceita o token) vão para o
-            # registro.
+            # Tempo esgotado antes do aperto de mão é a rede (a TV ainda subindo): não houve pedido.
+            if reason is not None or getattr(client, "reached", False):
+                await self._not_opened(client, exc, reason or "timeout")
             refused = "unauthorized" in str(exc).lower() or "token" in str(exc).lower()
             _log.warning(
                 "a TV Samsung não abriu o controle remoto (%s)%s",
                 type(exc).__name__,
                 "; parece que ela recusou o token" if refused else "",
             )
-            # Falha de rede não é a TV acordando: a espera é a da sessão, como sempre.
             self._reopen.clear()
             await self._close_quietly(client)
             raise TvUnreachable("a TV Samsung não respondeu ao controle remoto") from None
-        tries = self._reopen.tries
         self._client = client
         self._connected = True
         # A TV pode renovar o token no aceite do canal; guardar a versão nova evita novo aviso.
@@ -793,14 +796,14 @@ class SamsungTvDriver:
             if self._save_token is not None:
                 self._save_token(client.token)
         # A TV pode ter mudado de endereço de serviço desde a conexão anterior: descobre de novo.
-        if self._slept or tries > 1:
+        if self._slept:
             self._upnp.woke()
         self._slept = False
         self._upnp.reset()
         self._volume_seen = False
         self._follow_volume()
         power = await self._read_power_and_identity()
-        self._recover_permission("conferência do token guardado", power, tries)
+        self._recover_permission("conferência do token guardado", power)
         self._reopen.opened()
         if power is not None:
             for callback in self._power:
@@ -809,35 +812,24 @@ class SamsungTvDriver:
     async def _not_opened(
         self, client: SamsungClient, exc: Exception, reason: PermissionReason
     ) -> NoReturn:
-        """A TV atendeu o soquete e não abriu o canal: ainda não está pronta, ou pede a permissão?
+        """A TV atendeu o soquete e não abriu o canal: standby, ou o aviso está (ou estará) na tela.
 
-        Uma TV que acorda se comporta como a que mostra o aviso, mesmo já dizendo que está ligada.
-        Com o token guardado, só a recusa explícita ou a repetição marcam a falta de permissão.
+        Em standby a TV atende e fica muda sem ter perguntado nada: sem marca, e a abertura se
+        repete uma vez quando ela volta. Em qualquer outro caso a abertura única já valeu: marca
+        na hora e nenhuma outra é tentada sozinha. A conexão segue escutando (até a espera do
+        aceite): uma TV lenta que conclui nela se recupera sem nova abertura.
         """
         power = await self.read_power()
         if reason != "refused" and power is False:
-            # Em standby a TV atende o soquete e não conclui a conexão: ninguém pediu nada na tela.
-            self._reopen.clear()
+            self._reopen.cut_by_standby()
             await self._close_quietly(client)
             raise TvUnreachable("a TV Samsung está em standby") from None
-        needed = self._permission_needed or reason == "refused" or self._reopen.timed_out(power)
-        if needed:
-            self._mark(reason, power, self._reopen.tries)
-            self._reopen.clear()
+        self._mark(reason, power)
         if isinstance(exc, SamsungAwaitingPermission) and exc.resume is not None:
-            # O aceite (ou a TV que acabou de acordar) ainda pode chegar por esta conexão.
             self._follow_prompt(client, exc.resume)
         else:
             await self._close_quietly(client)
-        if needed:
-            raise TvPermissionNeeded("a TV Samsung pediu a permissão do UniOver de novo") from None
-        _log.info(
-            "a TV Samsung ainda não abriu o controle (%s; energia %s); tentativa %d",
-            reason,
-            _power_text(power),
-            self._reopen.tries,
-        )
-        raise TvUnreachable("a TV Samsung ainda não está pronta; tento de novo sozinho") from None
+        raise TvPermissionNeeded("a TV Samsung pediu a permissão do UniOver de novo") from None
 
     async def _read_power_and_identity(self) -> bool | None:
         """Uma só leitura do REST por abertura: energia agora e quem a TV diz ser (para gravar o

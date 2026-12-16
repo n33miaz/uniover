@@ -21,6 +21,7 @@ from androidtvremote2 import AndroidTVRemote, CannotConnect, ConnectionClosed, I
 
 from uniover_agent.adapters.process import run_hidden
 from uniover_agent.adapters.tv_remote_v2 import CERT_FILE, KEY_FILE
+from uniover_agent.core.tv.prompt_lease import PromptGuard
 from uniover_agent.ports import TvPairingFailed
 
 _log = logging.getLogger(__name__)
@@ -139,15 +140,20 @@ def is_paired(cert_dir: Path) -> bool:
     return (cert_dir / CERT_FILE).is_file() and (cert_dir / KEY_FILE).is_file()
 
 
-async def pair_tv(
+async def pair_tv(  # noqa: PLR0913 - todas são configuração independente
     host: str,
     client_name: str,
     cert_dir: Path,
     ask_code: Callable[[], Awaitable[str]],
     *,
+    guard: PromptGuard,
     factory: PairingFactory = _default_factory,
 ) -> None:
-    """Gera o par (se faltar), pede o código mostrado na TV e conclui o pareamento."""
+    """Gera o par (se faltar), pede o código mostrado na TV e conclui o pareamento.
+
+    O código só aparece na TV com o celular na tela de espera: `guard` (concessão viva, ou o
+    terminal do PC) é a porta de `async_start_pairing`; sem ela levanta
+    `PermissionScreenRequired`."""
     await asyncio.to_thread(prepare_private_dir, cert_dir)
     client = factory(client_name, str(cert_dir / CERT_FILE), str(cert_dir / KEY_FILE), host)
     created = False
@@ -156,7 +162,7 @@ async def pair_tv(
         if created:
             _log.info("certificado do cliente gerado em %s", cert_dir)
         try:
-            await client.async_start_pairing()
+            await guard.under_lease(client.async_start_pairing, client.disconnect)
         except CannotConnect, ConnectionClosed, OSError:
             raise TvPairingError(
                 f"não consegui falar com a TV em {host}: confira o endereço e se ela está ligada",

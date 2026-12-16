@@ -1,9 +1,8 @@
-"""A Samsung TV that is slow to reopen is not a missing permission, and a mark is never final.
+"""A Samsung TV that does not finish opening opens once: standby is not asked, the rest is marked.
 
 No test opens the real Windows vault, the network or a TV.
 """
 
-import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -22,7 +21,6 @@ from uniover_agent.composition.tv import TvSetup, build_tv, samsung_permission_k
 from uniover_agent.config import Settings
 from uniover_agent.core import EnvelopeFactory, EnvelopeGate, TvSessionManager
 from uniover_agent.core.tv.session import TV_PERMISSION_NEEDED, TV_UNREACHABLE, TvSessionError
-from uniover_agent.ports import TvUnreachable
 
 from .support import AGENT_ID
 from .test_tv_samsung import FakeSamsungClient
@@ -106,117 +104,65 @@ class Rig:
         return code
 
 
-@pytest.mark.parametrize("power", [True, None])
-async def test_a_slow_reopen_after_hibernating_opens_by_itself(power: bool | None) -> None:
-    rig = Rig(ScriptedTv(OPENS, WAITING, WAITING, WAITING, OPENS, power=power))
+async def test_an_opening_cut_by_standby_is_not_marked_and_repeats_once_on_return() -> None:
+    rig = Rig(ScriptedTv(OPENS, WAITING, power=False))
     await rig.hibernate()
     assert await rig.wake() == TV_UNREACHABLE
-    assert rig.session.snapshot().connection == "hot"
-    assert not rig.driver.permission_needed
     assert (rig.changes, rig.events) == ([], [])
-    # While it tries, the screen shows the wait and never a plain "disconnected".
-    assert ("disconnected", False) not in rig.shown
-    assert ("disconnected", True) in rig.shown
-
-
-async def test_one_channel_timeout_is_not_a_missing_permission() -> None:
-    rig = Rig(ScriptedTv(OPENS, gave_up, OPENS))
-    await rig.hibernate()
-    assert await rig.wake() is None
-    assert rig.session.snapshot().connection == "hot"
-    assert rig.changes == []
-
-
-async def test_a_key_survives_one_slow_reopen() -> None:
-    rig = Rig(ScriptedTv(OPENS, WAITING, OPENS))
-    await rig.hibernate()
-    assert await rig.session.send_key("OK") is True
-    assert not rig.driver.permission_needed
-
-
-async def test_a_tv_that_really_asks_is_marked_after_four_bounded_tries() -> None:
-    rig = Rig(ScriptedTv(OPENS, WAITING))
-    await rig.hibernate()
-    await rig.wake()
-    assert rig.driver.permission_needed
-    assert rig.changes == [True]
-    tries = rig.tv.opened_at[1:]
-    assert [at - tries[0] for at in tries] == [0.0, 3.0, 13.0, 43.0]
-    count = len(rig.tv.opened_at)
-    for _ in range(5):
-        assert await rig.wake() == TV_PERMISSION_NEEDED
-    assert len(rig.tv.opened_at) == count
-    assert rig.session.snapshot().waking is False
-
-
-async def test_denying_on_the_screen_is_an_explicit_refusal() -> None:
-    def denied(_seconds: float) -> None:
-        raise refused()
-
-    rig = Rig(ScriptedTv(lambda: SamsungAwaitingPermission(denied)))
-    with pytest.raises(TvUnreachable):
-        await rig.driver.connect()
-    async with asyncio.timeout(5):
-        while not rig.changes:  # noqa: ASYNC110 - the answer comes from another thread
-            await asyncio.sleep(0.01)
-    assert rig.changes == [True]
-    assert rig.driver.reconnect_in is None
-
-
-async def test_a_silent_rest_never_marks_and_the_tries_end() -> None:
-    rig = Rig(ScriptedTv(OPENS, WAITING, power=None))
-    await rig.hibernate()
-    await rig.wake()
-    assert not rig.driver.permission_needed
-    assert len(rig.tv.opened_at) == 1 + 8
-    assert rig.session.snapshot().waking is False
-    # The TV goes away and comes back: the remote is opened again with nobody asking.
-    rig.tv.answers = [OPENS]
+    in_standby = len(rig.tv.opened_at)
     rig.session.note_probe("standby")
+    rig.tv.power = True
+    rig.tv.answers = [OPENS]
     rig.session.note_probe("reachable")
     await rig.session.settle()
     assert rig.session.snapshot().connection == "hot"
+    assert len(rig.tv.opened_at) == in_standby + 1
+    assert not rig.driver.permission_needed
 
 
-async def test_an_explicit_refusal_asks_at_once_and_never_loops() -> None:
+@pytest.mark.parametrize("power", [True, None])
+async def test_one_unfinished_opening_marks_at_once_and_is_never_repeated(
+    power: bool | None,
+) -> None:
+    rig = Rig(ScriptedTv(OPENS, WAITING, OPENS, power=power))
+    await rig.hibernate()
+    assert await rig.wake() == TV_PERMISSION_NEEDED
+    assert rig.driver.permission_needed
+    assert rig.changes == [True]
+    assert rig.events[0][0] == "tv.permission_marked"
+    assert "tentativas" not in rig.events[0][2]
+    for _ in range(3):
+        rig.tv.clock.advance(7200)
+        rig.session.note_probe("standby")
+        rig.session.note_probe("reachable")
+        await rig.session.settle()
+        await rig.wake()
+    assert len(rig.tv.opened_at) == 2  # the hibernation reopening plus the single unfinished one
+
+
+async def test_denying_on_the_screen_marks_at_once() -> None:
     rig = Rig(ScriptedTv(OPENS, refused))
     await rig.hibernate()
     assert await rig.wake() == TV_PERMISSION_NEEDED
     assert rig.changes == [True]
-    assert len(rig.tv.opened_at) == 2
-    # One day of probes, one a minute, with the TV on: only the spaced checks reach it.
-    for _ in range(24 * 60):
-        rig.tv.clock.advance(60)
-        rig.session.note_probe("reachable")
-        await rig.session.settle()
-    checks = rig.tv.opened_at[2:]
-    assert 1 <= len(checks) <= 9
-    assert rig.changes == [True]
-    ((kind, severity, detail),) = rig.events
-    assert (kind, severity) == ("tv.permission_marked", "warn")
-    assert detail == "motivo refused; energia ligada; tentativas 1; última sessão boa há 10 s"
-
-
-async def test_a_marked_tv_is_checked_when_it_comes_back_on() -> None:
-    rig = Rig(ScriptedTv(OPENS, refused, OPENS))
-    await rig.hibernate()
-    await rig.wake()
-    rig.tv.clock.advance(120)
-    rig.session.note_probe("standby")
-    await rig.session.settle()
-    assert len(rig.tv.opened_at) == 2
-    rig.session.note_probe("reachable")
-    await rig.session.settle()
-    assert rig.session.snapshot().connection == "hot"
-    assert rig.changes == [True, False]
-    kind, severity, detail = rig.events[-1]
-    assert (kind, severity) == ("tv.permission_recovered", "info")
-    assert detail.startswith("motivo refused; por conferência do token guardado; energia ligada;")
+    assert rig.events[0][2].startswith("motivo refused;")
     assert HOST not in str(rig.events)
     assert TOKEN not in str(rig.events)
 
 
-async def test_a_saved_wrong_mark_recovers_after_a_restart(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_marked_tv_is_not_checked_when_it_comes_back_on() -> None:
+    rig = Rig(ScriptedTv(OPENS, refused, OPENS))
+    await rig.hibernate()
+    await rig.wake()
+    rig.tv.clock.advance(7200)
+    rig.session.note_probe("standby")
+    rig.session.note_probe("reachable")
+    await rig.session.settle()
+    assert len(rig.tv.opened_at) == 2
+    assert rig.driver.permission_needed
+
+
+async def test_a_saved_mark_is_not_checked_after_a_restart(monkeypatch: pytest.MonkeyPatch) -> None:
     tv = ScriptedTv(OPENS)
     real = SamsungTvDriver
 
@@ -244,10 +190,11 @@ async def test_a_saved_wrong_mark_recovers_after_a_restart(monkeypatch: pytest.M
     setup.record_permission_with(lambda *event: events.append(event))
     setup.manager.note_probe("reachable")
     await setup.manager.settle()
-    assert setup.manager.snapshot().connection == "hot"
-    assert store.get(samsung_permission_key("sala")) is None
+    assert tv.opened_at == []
+    assert setup.manager.snapshot().connection != "hot"
+    assert store.get(samsung_permission_key("sala")) == "needed"
     assert store.get(samsung_token_name("sala")) == TOKEN
-    assert [kind for kind, _severity, _detail in events] == ["tv.permission_recovered"]
+    assert events == []
     for close in setup.closers:
         await close()
     await setup.manager.aclose()

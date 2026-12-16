@@ -12,7 +12,7 @@ uv run uniover-agent run       # conecta e roda em primeiro plano (é o padrão)
 uv run uniover-agent status    # diz se há token no cofre e se a API responde
 uv run uniover-agent restart   # pede ao supervisor que reinicie o agente (a bandeja continua; nunca mate processos à mão)
 uv run uniover-agent tv-pair --host <ip-da-tv>   # pareia uma Android TV (código mostrado na tela)
-uv run uniover-agent tv-pair --kind samsung --host <ip-da-tv>   # pareia uma Samsung (aviso na TV)
+uv run uniover-agent tv-pair --kind samsung --host <ip-da-tv>   # Samsung: não pede nada na TV; o celular conduz
 uv run uniover-agent tv-find   # acha a TV na rede e grava tipo, endereço e identificador no agent.toml
 uv run uniover-agent self-update   # troca o agente instalado pela versão atual do canal (develop; se mudou)
 uv run uniover-agent diagnose      # confere a saúde deste PC (pasta, início automático, API, TV); --repair aplica os reparos seguros
@@ -601,11 +601,12 @@ Use uma Samsung recente na mesma rede do PC, com o controle por rede liberado:
 
 1. Defina `tv_kind = "samsung"` e `tv_host = "<ip-da-tv>"` no `agent.toml` (ou use as variáveis
    `UNIOVER_TV_KIND=samsung` e `UNIOVER_TV_HOST`).
-2. Rode `uv run uniover-agent tv-pair --kind samsung --host <ip-da-tv>` e selecione **Permitir** no aviso da TV
-   em até 60 segundos. O token fica no Cofre de Credenciais do Windows, no serviço `uniover-agent` e nome
-   `samsung:<nome-da-tv>`; ele não é gravado em arquivo nem mostrado no log.
+2. Rode `uv run uniover-agent tv-pair --kind samsung --host <ip-da-tv>`: ele **não pede nada na TV**, só diz que o
+   celular conduz (e sai com o código 9 com `--code-on-phone`, 0 sem ele). No app, abra a TV, toque em **Pedir Agora**
+   e selecione **Permitir** no aviso da TV em até 60 segundos. O token fica no Cofre de Credenciais do Windows, no
+   serviço `uniover-agent` e nome `samsung:<nome-da-tv>`; ele não é gravado em arquivo nem mostrado no log.
 3. Se o aviso não aparecer, na TV procure **Gerenciador de Conexão do Dispositivo** ou **Notificação de acesso**,
-   permita o PC e tente o pareamento outra vez.
+   permita o PC e peça de novo pelo app.
 
 ### Permissão da TV: um aviso só
 
@@ -613,12 +614,21 @@ A TV liga o "Permitir" ao **nome do cliente** (sempre `UniOver`) e ao token. O n
 `samsung-name:<nome-da-tv>`, junto do token: atualizar ou reinstalar o agente não o muda, e a configuração
 (`tv_client_name`) deixa de valer para a Samsung. Token guardado antes desta regra mantém o nome com que foi pareado.
 
-Se a TV esquecer o UniOver (permissão revogada ou vencida), o agente **não insiste**: cada tentativa faria o aviso
-aparecer na tela sem ninguém ter pedido. Ele grava a marca `samsung-permission:<nome-da-tv>` no cofre (sobrevive a
-reiniciar), para de abrir conexões, avisa a API (`tv.permission.v1` com `needed`) e responde `tv_permission_needed` aos
-comandos. A pessoa que usa a TV recebe, ao entrar no app, uma folha curta com **Pedir Agora**; só esse pedido
-(`tv.permission.request.v1`) volta a falar com a TV, uma vez, com o token guardado: uma TV que ainda o reconhece conecta
-sem aviso nenhum. Aceito o aviso, o token novo vai para o cofre, a marca some e a API é avisada (`granted`).
+A TV só pergunta enquanto um celular da conta está na tela de espera do app. Esse celular prova que está lá com uma
+concessão (`tv.permission.lease.v1`: `leaseId` e `seconds`, 0 a 120; 0 encerra), que o agente guarda no relógio
+monotônico; o teto aceito é `tv_permission_lease_max_seconds` (padrão 30). Sem concessão viva, nada que possa fazer a
+TV perguntar é aberto: o pedido (`tv.permission.request.v1`), o código da Android TV (`tv.pair.v1`) e o pedido de
+permissão do ADB voltam `permission_screen_required` sem tocar na TV. Quando a concessão acaba (vence ou o celular
+sai), a conexão pendente é fechada.
+
+Se a TV esquecer o UniOver (permissão revogada ou vencida), o agente abre **uma só vez**: a abertura que passou do
+aperto de mão do WebSocket e não terminou (tempo esgotado, a TV desistiu, fechou ou a abertura foi cancelada) marca a
+permissão na hora, com a TV ligada ou sem leitura de energia. A TV em standby fica sem marca e a abertura se repete uma
+vez quando ela volta. A marca `samsung-permission:<nome-da-tv>` fica no cofre (sobrevive a reiniciar); com ela o agente
+nunca mais abre conexão sozinho (nem ao voltar a TV, nem por sondagem), avisa a API (`tv.permission.v1` com `needed`) e
+responde `tv_permission_needed` aos comandos. A mesma conexão segue escutando por até 60 s: uma TV lenta que conclui
+nela se recupera sozinha, sem nova abertura. O aviso volta a aparecer só pelo pedido feito do celular (**Pedir Agora**)
+com a concessão viva. Aceito o aviso, o token novo vai para o cofre, a marca some e a API é avisada (`granted`).
 
 ### Procura de TVs na rede
 

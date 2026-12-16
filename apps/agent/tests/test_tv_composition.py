@@ -102,7 +102,11 @@ async def test_a_tv_never_paired_is_paired_from_the_phone_without_a_restart(
         return built[-1]
 
     async def fake_pair(
-        _host: str, name: str, cert_dir: Path, ask_code: Callable[[], Awaitable[str]]
+        _host: str,
+        name: str,
+        cert_dir: Path,
+        ask_code: Callable[[], Awaitable[str]],
+        **_guard: Any,
     ) -> None:
         assert await ask_code() == "A1B2C3"
         write_certificate(cert_dir, name)
@@ -120,6 +124,9 @@ async def test_a_tv_never_paired_is_paired_from_the_phone_without_a_restart(
         await setup.manager.wake()
     assert setup.manager.snapshot().connection == "not_paired"
 
+    await setup.handlers["tv.permission.lease.v1"](
+        Command("l-1", "tv.permission.lease.v1", {"leaseId": "tela", "seconds": 30})
+    )
     pair = setup.handlers["tv.pair.v1"]
     assert (await pair(Command("c-1", "tv.pair.v1", {}))).status is ResultStatus.OK
     done = await pair(Command("c-2", "tv.pair.v1", {"code": "A1B2C3"}))
@@ -140,7 +147,13 @@ def test_host_with_certificate_builds_the_session(monkeypatch: pytest.MonkeyPatc
     assert setup is not None
     assert built == [(TV_HOST, "Casa", tv_cert_dir("tv"))]
     assert setup.manager.snapshot().connection == "hibernating"
-    assert setup.capabilities == ["tv.remote", "tv.kind.android", *ANDROID_KEYS]
+    assert setup.capabilities == [
+        "tv.remote",
+        "tv.kind.android",
+        *ANDROID_KEYS[:3],
+        "tv.permission.lease.v1",
+        *ANDROID_KEYS[3:],
+    ]
     assert set(setup.handlers) == {
         "tv.key.v1",
         "tv.key.v2",
@@ -151,9 +164,11 @@ def test_host_with_certificate_builds_the_session(monkeypatch: pytest.MonkeyPatc
         "tv.app.launch.v1",
         "tv.discover.v1",
         "tv.pair.v1",
+        "tv.permission.lease.v1",
     }
     assert "tv.pair.v1" in setup.background_commands
-    assert len(setup.background) == 2  # o resumo dos tempos das teclas e o relógio do laço
+    # o resumo dos tempos das teclas, o relógio do laço e a validade da tela de espera
+    assert len(setup.background) == 3
     assert setup.after_hello == []
 
 
@@ -193,7 +208,11 @@ async def test_the_composed_pairing_asks_the_tv_for_a_code_and_reopens_the_sessi
     paired_with: list[tuple[str, str, Path]] = []
 
     async def fake_pair_tv(
-        host: str, client_name: str, cert_dir: Path, ask_code: Callable[[], Awaitable[str]]
+        host: str,
+        client_name: str,
+        cert_dir: Path,
+        ask_code: Callable[[], Awaitable[str]],
+        **_guard: Any,
     ) -> None:
         paired_with.append((host, client_name, cert_dir))
         assert await ask_code() == "A1B2C3"
@@ -201,6 +220,9 @@ async def test_the_composed_pairing_asks_the_tv_for_a_code_and_reopens_the_sessi
     monkeypatch.setattr(tv_module, "pair_tv", fake_pair_tv)
     setup = make_tv(Settings(tv_host=TV_HOST, tv_client_name="Casa"))
     assert setup is not None
+    await setup.handlers["tv.permission.lease.v1"](
+        Command("l-1", "tv.permission.lease.v1", {"leaseId": "tela", "seconds": 30})
+    )
     handler = setup.handlers["tv.pair.v1"]
     shown = await handler(Command("1", "tv.pair.v1", {}))
     assert shown.status is ResultStatus.OK

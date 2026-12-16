@@ -17,6 +17,7 @@ from uniover_agent.adapters.tv_pairing import (
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.tv import tv_pair
 from uniover_agent.config import ConfigError, Settings, require_tv_host, tv_cert_dir
+from uniover_agent.core.tv.prompt_lease import PermissionScreenRequired, PromptGuard, PromptLeases
 from uniover_agent.main import main
 
 from .support_tv import write_certificate
@@ -62,6 +63,7 @@ async def test_pairing_sends_the_code_and_always_disconnects(tmp_path: Path) -> 
         "UniOver",
         tmp_path / "tv",
         lambda: answer(f" {SECRET_CODE}\n"),
+        guard=PromptGuard.at_terminal(),
         factory=lambda *_: library,
     )
     assert library.codes == [SECRET_CODE]
@@ -76,7 +78,12 @@ async def test_a_malformed_code_is_refused_before_reaching_the_tv(
     library = FakePairing()
     with pytest.raises(TvPairingError, match="6 caracteres") as caught:
         await pair_tv(
-            "10.0.0.4", "UniOver", tmp_path / "tv", lambda: answer(code), factory=lambda *_: library
+            "10.0.0.4",
+            "UniOver",
+            tmp_path / "tv",
+            lambda: answer(code),
+            guard=PromptGuard.at_terminal(),
+            factory=lambda *_: library,
         )
     assert caught.value.reason == "invalid_code"
     assert library.codes == []
@@ -106,6 +113,7 @@ async def test_failures_become_clear_messages_without_the_code(
             "UniOver",
             tmp_path / "tv",
             lambda: answer(SECRET_CODE),
+            guard=PromptGuard.at_terminal(),
             factory=lambda *_: library,
         )
     assert SECRET_CODE not in str(caught.value)
@@ -130,7 +138,12 @@ async def test_real_library_generates_the_pair_inside_the_protected_folder(
     folder = tmp_path / "UniOver" / "tv" / "sala"
     with caplog.at_level(logging.DEBUG):
         await pair_tv(
-            "10.0.0.4", "UniOver", folder, lambda: answer(SECRET_CODE), factory=OfflineLibrary
+            "10.0.0.4",
+            "UniOver",
+            folder,
+            lambda: answer(SECRET_CODE),
+            guard=PromptGuard.at_terminal(),
+            factory=OfflineLibrary,
         )
     assert is_paired(folder)
     assert (folder / "cert.pem").read_text().startswith("-----BEGIN CERTIFICATE-----")
@@ -244,7 +257,9 @@ async def test_tv_pair_command_reports_success_without_printing_the_code(
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     seen: dict[str, object] = {}
 
-    async def fake_pair(host: str, client: str, folder: Path, ask: object) -> None:
+    async def fake_pair(
+        host: str, client: str, folder: Path, ask: object, guard: PromptGuard
+    ) -> None:
         seen.update(host=host, client=client, folder=folder)
 
     monkeypatch.setattr(tv_module, "pair_tv", fake_pair)
@@ -260,7 +275,9 @@ async def test_tv_pair_command_reports_success_without_printing_the_code(
 async def test_tv_pair_command_reports_failure_on_stderr(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    async def failing(host: str, client: str, folder: Path, ask: object) -> None:
+    async def failing(
+        host: str, client: str, folder: Path, ask: object, guard: PromptGuard
+    ) -> None:
         raise TvPairingError("a TV não aceitou o código")
 
     monkeypatch.setattr(tv_module, "pair_tv", failing)
@@ -281,7 +298,14 @@ async def test_a_failed_pairing_discards_the_pair_it_just_generated(tmp_path: Pa
             raise InvalidAuth("recusado")
 
     with pytest.raises(TvPairingError):
-        await pair_tv("10.0.0.4", "UniOver", folder, lambda: answer(SECRET_CODE), factory=Rejecting)
+        await pair_tv(
+            "10.0.0.4",
+            "UniOver",
+            folder,
+            lambda: answer(SECRET_CODE),
+            guard=PromptGuard.at_terminal(),
+            factory=Rejecting,
+        )
     # Sem par sobrando, `is_paired` não faz o agente declarar `tv.remote` para uma TV não pareada.
     assert not is_paired(folder)
     assert not (folder / "key.pem").exists()
@@ -299,7 +323,43 @@ async def test_a_failed_repairing_keeps_the_pair_that_already_worked(tmp_path: P
     library = ExistingPair(finish_error=InvalidAuth("recusado"))
     with pytest.raises(TvPairingError):
         await pair_tv(
-            "10.0.0.4", "UniOver", folder, lambda: answer(SECRET_CODE), factory=lambda *_: library
+            "10.0.0.4",
+            "UniOver",
+            folder,
+            lambda: answer(SECRET_CODE),
+            guard=PromptGuard.at_terminal(),
+            factory=lambda *_: library,
         )
     assert is_paired(folder)
     assert (folder / "cert.pem").read_bytes() == before
+
+
+async def test_pairing_without_a_lease_never_starts_the_pairing_on_the_tv(tmp_path: Path) -> None:
+    library = FakePairing()
+    guard = PromptGuard(PromptLeases(lambda: 0.0))
+    with pytest.raises(PermissionScreenRequired):
+        await pair_tv(
+            "10.0.0.4",
+            "UniOver",
+            tmp_path / "tv",
+            lambda: answer(SECRET_CODE),
+            guard=guard,
+            factory=lambda *_: library,
+        )
+    assert library.started == 0
+    assert library.disconnects == 1
+
+
+async def test_pairing_under_a_live_lease_starts_the_pairing(tmp_path: Path) -> None:
+    library = FakePairing()
+    leases = PromptLeases(lambda: 0.0)
+    leases.grant("tela", 15)
+    await pair_tv(
+        "10.0.0.4",
+        "UniOver",
+        tmp_path / "tv",
+        lambda: answer(SECRET_CODE),
+        guard=PromptGuard(leases),
+        factory=lambda *_: library,
+    )
+    assert library.started == 1 and library.codes == [SECRET_CODE]

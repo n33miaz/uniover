@@ -43,6 +43,7 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.tv.discovery import FoundTv, tv_discover_handler
 from uniover_agent.core.tv.locator import TvKnown
+from uniover_agent.core.tv.prompt_lease import PromptGuard, PromptLeases
 from uniover_agent.core.tv.session import TV_PERMISSION_NEEDED, TvSessionError
 from uniover_agent.ports import TvNotPaired, TvPermissionNeeded, TvUnreachable
 
@@ -112,19 +113,15 @@ def test_a_token_paired_before_the_rule_keeps_the_name_it_was_paired_with() -> N
 async def test_pairing_from_the_cli_records_the_stable_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    seen: list[str] = []
+    async def never(*_args: Any, **_kwargs: Any) -> str:
+        raise AssertionError("only the phone makes the TV ask")
 
-    async def pair(host: str, name: str, **_kwargs: Any) -> str:
-        seen.append(name)
-        return "token"
-
-    monkeypatch.setattr(tv_module, "pair_samsung_tv", pair)
+    monkeypatch.setattr(tv_module, "pair_samsung_tv", never)
     store = FakeSecretStore()
     store.set(samsung_permission_key("sala"), "needed")
     assert await tv_pair(Settings(tv_client_name="X"), HOST, "sala", "samsung", store) == 0
-    assert seen == [SAMSUNG_CLIENT_NAME]
     assert store.get(samsung_client_name_key("sala")) == SAMSUNG_CLIENT_NAME
-    assert store.get(samsung_permission_key("sala")) is None
+    assert store.get(samsung_permission_key("sala")) == "needed"
 
 
 # --- a abertura que separa o aviso pendente de uma TV lenta -------------------------------------
@@ -209,10 +206,13 @@ def driver_with(
 ) -> tuple[SamsungTvDriver, CountingFactory, list[bool]]:
     counting = CountingFactory(client)
     changes: list[bool] = []
+    leases = PromptLeases(lambda: 0.0)
+    leases.grant("tela", 30)
     driver = SamsungTvDriver(
         HOST,
         stored,
         SAMSUNG_CLIENT_NAME,
+        guard=PromptGuard(leases),
         factory=counting,
         fetch_power=power_on,
         permission_needed=permission_needed,
@@ -298,14 +298,23 @@ async def test_a_request_that_nobody_accepts_keeps_the_state_and_the_old_token()
 async def test_pairing_with_a_stored_token_does_not_pass_it_as_new() -> None:
     client = FakeSamsungClient("guardado")
     counting = CountingFactory(client)
-    assert await pair_samsung_tv(HOST, "UniOver", token="guardado", factory=counting) == "guardado"
+    paired = await pair_samsung_tv(
+        HOST, "UniOver", token="guardado", guard=PromptGuard.at_terminal(), factory=counting
+    )
+    assert paired == "guardado"
     assert counting.calls == [(HOST, "guardado", "UniOver")]
 
 
 async def test_pairing_reports_a_pending_prompt_without_the_token() -> None:
     client = DenyingClient(SamsungAwaitingPermission())
     with pytest.raises(SamsungPairingError) as caught:
-        await pair_samsung_tv(HOST, "UniOver", token="segredo", factory=CountingFactory(client))
+        await pair_samsung_tv(
+            HOST,
+            "UniOver",
+            token="segredo",
+            guard=PromptGuard.at_terminal(),
+            factory=CountingFactory(client),
+        )
     assert "segredo" not in str(caught.value)
 
 
@@ -377,7 +386,11 @@ class PassThroughSession:
 def permission_service(driver: FakePermissionDriver) -> tuple[TvPermission, FakeTransport]:
     transport = FakeTransport()
     transport._connected = True
-    return TvPermission(driver, PassThroughSession(), transport, envelopes()), transport
+    leases = PromptLeases(lambda: 0.0)
+    leases.grant("tela", 30)
+    return TvPermission(
+        driver, PassThroughSession(), transport, envelopes(), leases=leases
+    ), transport
 
 
 def request_command() -> Command:

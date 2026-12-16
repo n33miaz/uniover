@@ -117,12 +117,12 @@ async def test_tv_pair_if_needed_skips_a_paired_android(
 async def test_tv_pair_does_not_ask_to_configure_what_tv_find_already_saved(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    async def pair(host: str, name: str, token: str | None = None) -> str:
-        return "token"
+    async def never(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("the installer must not ask anything on the TV")
 
-    monkeypatch.setattr(tv_module, "pair_samsung_tv", pair)
+    monkeypatch.setattr(tv_module, "pair_samsung_tv", never)
     store = FakeSecretStore()
     settings = Settings(tv_kind="samsung", tv_host="192.168.0.11")
     assert await tv_pair(settings, None, None, secrets=store) == 0
     assert "Agora defina" not in capsys.readouterr().out
-    assert store.get("samsung:tv") == "token"
+    assert store.get("samsung-permission:tv") == "needed"

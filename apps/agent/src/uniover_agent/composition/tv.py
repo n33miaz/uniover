@@ -65,7 +65,7 @@ from uniover_agent.adapters.tv_samsung import (
     PermissionRecorder,
     SamsungTvDriver,
 )
-from uniover_agent.adapters.tv_samsung_pairing import SamsungPairingError, pair_samsung_tv
+from uniover_agent.adapters.tv_samsung_pairing import pair_samsung_tv
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_volume_check import check_volume
 from uniover_agent.adapters.wol import send_wake_on_lan
@@ -81,6 +81,7 @@ from uniover_agent.composition.system import (
     EXIT_FAILURE,
     EXIT_OK,
     EXIT_TV_CODE_ON_PHONE,
+    EXIT_TV_PERMISSION_ON_PHONE,
     agent_version,
 )
 from uniover_agent.config import (
@@ -163,6 +164,13 @@ from uniover_agent.core.tv.livre import (
 )
 from uniover_agent.core.tv.locator import normalize_id
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY, TvPairing
+from uniover_agent.core.tv.prompt_lease import (
+    LEASE_CAPABILITY,
+    LEASE_TYPE,
+    PromptGuard,
+    PromptLeases,
+    tv_permission_lease_handler,
+)
 from uniover_agent.core.tv.wake_settings import WakeSettingsCheck
 from uniover_agent.ports import (
     AdbPermissionSink,
@@ -171,7 +179,6 @@ from uniover_agent.ports import (
     SecretStore,
     Transport,
     TransportError,
-    user_initiated_adb,
 )
 
 _log = logging.getLogger("uniover_agent")
@@ -231,6 +238,22 @@ class TvSetup:
     # O que a API diz aceitar (preenchido na conexão): campo novo só vai a quem entende.
     api_supports: Callable[[str], bool] = lambda _feature: False
     hardware: Callable[[], tuple[str | None, str | None]] = lambda: (None, None)
+    # As concessões da tela de espera do celular (uma por montagem da TV): tudo o que pode fazer a
+    # TV mostrar um aviso as consulta. `None` na Roku, que nunca pergunta nada.
+    leases: PromptLeases | None = None
+
+
+def new_leases(settings: Settings, clock: Clock) -> PromptLeases:
+    return PromptLeases(clock.monotonic, settings.tv_permission_lease_max_seconds, clock.sleep)
+
+
+def attach_leases(setup: TvSetup, leases: PromptLeases) -> None:
+    """Liga `tv.permission.lease.v1`: o celular na tela de espera avaliza os avisos da TV."""
+    setup.leases = leases
+    setup.handlers[LEASE_TYPE] = tv_permission_lease_handler(leases)
+    setup.silent_commands.add(LEASE_TYPE)
+    setup.capabilities.append(LEASE_CAPABILITY)
+    setup.background.append(leases.run)
 
 
 def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à parte
@@ -403,7 +426,9 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
         # A janela corrente dos tempos sai no registro ao encerrar (depois do dreno das teclas).
         closers=[timings.aclose],
     )
-    attach_pairing(setup, settings, host, cert_dir, remote)
+    leases = new_leases(settings, clock)
+    attach_leases(setup, leases)
+    attach_pairing(setup, settings, host, cert_dir, remote, leases)
     # Cada tarefa seguinte insere aqui só a linha dela; o gerenciador é o único dono da conexão.
     adb = compose_adb(setup, settings, host, clock)  # [composição: adb]
     if adb is not None:
@@ -419,13 +444,18 @@ def key_elapsed(loop_progress: LoopProgress, arrival_progress: LoopProgress | No
     return LeastElapsed(loop_progress, arrival_progress)
 
 
-def attach_pairing(
-    setup: TvSetup, settings: Settings, host: str, cert_dir: Path, remote: AndroidTvRemoteV2
+def attach_pairing(  # noqa: PLR0913, PLR0917 - a montagem e o que ela liga
+    setup: TvSetup,
+    settings: Settings,
+    host: str,
+    cert_dir: Path,
+    remote: AndroidTvRemoteV2,
+    leases: PromptLeases,
 ) -> None:
     """Acrescenta `tv.pair.v1`: o dono pareia a Android TV de novo pelo app (só por toque dele)."""
 
     async def run(ask_code: Callable[[], Awaitable[str]]) -> None:
-        await pair_tv(host, settings.tv_client_name, cert_dir, ask_code)
+        await pair_tv(host, settings.tv_client_name, cert_dir, ask_code, guard=PromptGuard(leases))
 
     async def paired() -> None:
         # O contexto TLS fica no cliente da biblioteca: um par refeito pede um cliente novo.
@@ -437,7 +467,7 @@ def attach_pairing(
                 _log.exception("falha ao refazer o que depende do pareamento")
         await setup.manager.pairing_done()
 
-    pairing = TvPairing(run, paired)
+    pairing = TvPairing(run, paired, leases=leases)
     setup.handlers["tv.pair.v1"] = pairing.handler()
     # A espera pelo código e pela TV não pode segurar as teclas na fila.
     setup.background_commands.add("tv.pair.v1")
@@ -484,10 +514,8 @@ def samsung_permission_key(tv_name: str) -> str:
     return f"samsung-permission:{tv_name}"
 
 
-# Valores da marca acima. `unanswered` é o do `tv-pair`: a TV mostrou o aviso e ninguém o aceitou a
-# tempo, então o agente continua aquele pedido ao partir (`tv_permission_follow_ups`).
+# Valor da marca acima: a TV precisa do aceite de alguém, que só vem do celular na tela de espera.
 PERMISSION_MARK_NEEDED = "needed"
-PERMISSION_MARK_UNANSWERED = "unanswered"
 
 
 def resolve_samsung_client_name(secrets: SecretStore, tv_name: str, legacy_name: str) -> str:
@@ -537,10 +565,12 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         )
     host = require_tv_host(settings.tv_host)
     known = TvKnown(settings.tv_id_hint, settings.tv_mac)
+    leases = new_leases(settings, clock)
+    guard = PromptGuard(leases)
     permission_key = samsung_permission_key(settings.tv_name)
 
     async def request_token(current: str | None) -> str:
-        return await pair_samsung_tv(host, client_name, token=current)
+        return await pair_samsung_tv(host, client_name, token=current, guard=guard)
 
     def keep_token(value: str) -> None:
         nonlocal token, mine
@@ -564,6 +594,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         request_token=request_token,
         app_ids=tuple(settings.tv_samsung_apps),
         on_identity=learn_identity,
+        guard=guard,
         monotonic=clock.monotonic,
     )
 
@@ -606,15 +637,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         apps, lambda: manager.snapshot().connection == "hot", monotonic=clock.monotonic
     )
     manager.subscribe(announcer.on_state)
-    unanswered = mark == PERMISSION_MARK_UNANSWERED
-    permission = TvPermission(
-        remote,
-        manager,
-        transport,
-        envelopes,
-        follow_ups=settings.tv_permission_follow_ups if unanswered else 0,
-        on_follow_up=lambda: secrets.set(permission_key, PERMISSION_MARK_NEEDED),
-    )
+    permission = TvPermission(remote, manager, transport, envelopes, leases=leases)
     reopening: set[asyncio.Task[None]] = set()
 
     def reopen_when_granted(needed: bool) -> None:
@@ -660,7 +683,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
             maintenance_scheduler.configure(value)
         return CommandResult(command.id, ResultStatus.OK)
 
-    return TvSetup(
+    setup = TvSetup(
         manager,
         transport,
         envelopes,
@@ -697,7 +720,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
             *key_capabilities(SAMSUNG_OPTIONAL_KEYS),
         ],
         background=[announcer.run, maintenance_scheduler.run, timings.run, loop_progress.run],
-        after_hello=[permission.announce, permission.follow_up, announcer.after_hello],
+        after_hello=[permission.announce, announcer.after_hello],
         # O pedido responde em segundos, mas não pode segurar a recepção enquanto a TV é consultada.
         background_commands={"tv.permission.request.v1"},
         known=known,
@@ -705,6 +728,8 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         record_permission_with=remote.record_with,
         closers=[timings.aclose, permission.aclose, remote.aclose, stop_reopening],
     )
+    attach_leases(setup, leases)
+    return setup
 
 
 def build_roku_tv(
@@ -871,6 +896,7 @@ def build_adb(  # noqa: PLR0913 - todos são configuração independente
     *,
     monotonic: Callable[[], float] = time.monotonic,
     permission: AdbPermissionSink | None = None,
+    leases: PromptLeases | None = None,
 ) -> AdbTv:
     """O único lugar que monta um `AdbTv`: sempre com a trava (registro da permissão por TV).
 
@@ -894,6 +920,7 @@ def build_adb(  # noqa: PLR0913 - todos são configuração independente
         pull_timeout=settings.adb_pull_timeout_seconds,
         monotonic=monotonic,
         permission=permission,
+        leases=leases,
     )
 
 
@@ -946,6 +973,7 @@ def compose_adb(  # noqa: PLR0915 - uma linha por passo da composição
         setup.activity.recent,
         monotonic=clock.monotonic,
         permission=setup.adb_permission,
+        leases=setup.leases,
     )
     manager = setup.manager
     # O ADB abre nas funções avançadas. Sua espera não pode atrasar o controle remoto.
@@ -1240,7 +1268,7 @@ async def _ask_tv_code() -> str:
     return await asyncio.to_thread(input, "Digite o código da TV: ")
 
 
-async def tv_pair(  # noqa: PLR0911, PLR0912, PLR0913, PLR0917 - espelha a linha de comando e os testes
+async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de comando e os testes
     settings: Settings,
     host: str | None,
     name: str | None,
@@ -1270,37 +1298,34 @@ async def tv_pair(  # noqa: PLR0911, PLR0912, PLR0913, PLR0917 - espelha a linha
             print("Não consegui abrir o Cofre de Credenciais para a TV Samsung.", file=sys.stderr)
             return EXIT_FAILURE
         # O mesmo nome de sempre: a TV liga a permissão a ele.
-        client_name = resolve_samsung_client_name(secrets, tv_name, settings.tv_client_name)
+        resolve_samsung_client_name(secrets, tv_name, settings.tv_client_name)
         identity = samsung_identity(settings) if configured else ()
         if configured:
-            stored, mine = select_samsung_token(secrets, tv_name, identity)
+            _, mine = select_samsung_token(secrets, tv_name, identity)
         else:
             # Another TV: the configured TV's token is never sent to it, and stays with that TV.
             set_aside_samsung_token(secrets, tv_name, samsung_identity(settings))
-            stored, mine = None, False
+            mine = False
         # With the mark, the TV stopped knowing the token: "already paired" would be false.
-        if if_needed and mine and secrets.get(samsung_permission_key(tv_name)) is None:
+        if mine and secrets.get(samsung_permission_key(tv_name)) is None:
             print("A TV Samsung já está pareada.")
             return EXIT_OK
-        print(f"Pareando com a TV Samsung em {tv_host}. Se ela mostrar um aviso, aceite em 60 s.")
-        try:
-            # A TV that still knows the stored token connects with no prompt at all.
-            token = await pair_samsung_tv(tv_host, client_name, token=stored)
-            save_samsung_token(secrets, tv_name, identity, token)
-            secrets.delete(samsung_permission_key(tv_name))
-        except SamsungPairingError as exc:
-            if exc.unanswered and configured:
-                secrets.set(samsung_permission_key(tv_name), PERMISSION_MARK_UNANSWERED)
-            print(f"Falha no pareamento da TV Samsung: {exc}", file=sys.stderr)
-            return EXIT_FAILURE
-        print("TV Samsung pareada. Token guardado no Cofre de Credenciais.")
-        await _remember_paired_identity(settings, tv_kind, tv_host, configured, identify)
+        # O instalador nunca pede nada na TV Samsung: o aviso "Permitir" só aparece com o celular
+        # na tela de espera do app, que é quem manda aceitar na TV. Daqui só sai a leitura passiva
+        # de quem ela é (REST), que não mostra nada.
+        if configured:
+            secrets.set(samsung_permission_key(tv_name), PERMISSION_MARK_NEEDED)
+            await _remember_paired_identity(settings, tv_kind, tv_host, configured, identify)
+        print(
+            "A TV Samsung será pareada pelo celular: abra a TV no UniOver, toque em Pedir Agora "
+            "e aceite o aviso na tela da TV."
+        )
         if not configured:
             print(
                 f"Agora defina UNIOVER_TV_KIND=samsung e UNIOVER_TV_HOST={tv_host} "
                 "(ou no agent.toml)."
             )
-        return EXIT_OK
+        return EXIT_TV_PERMISSION_ON_PHONE if code_on_phone else EXIT_OK
     cert_dir = tv_cert_dir(tv_name)
     if if_needed and is_paired(cert_dir):
         print("A TV já está pareada.")
@@ -1310,7 +1335,9 @@ async def tv_pair(  # noqa: PLR0911, PLR0912, PLR0913, PLR0917 - espelha a linha
         return EXIT_TV_CODE_ON_PHONE
     print(f"Pareando com a TV em {tv_host}. Deixe a TV ligada e a tela de pareamento aberta.")
     try:
-        await pair_tv(tv_host, settings.tv_client_name, cert_dir, ask_code)
+        await pair_tv(
+            tv_host, settings.tv_client_name, cert_dir, ask_code, guard=PromptGuard.at_terminal()
+        )
     except TvPairingError as exc:
         print(f"Falha no pareamento da TV: {exc}", file=sys.stderr)
         return EXIT_FAILURE
@@ -1386,13 +1413,9 @@ async def tv_volume(settings: Settings) -> int:
     if settings.tv_kind == "roku":
         return await check_volume("roku")
     path = locate_adb(settings.adb_path)
-    # Diagnóstico pedido por quem roda o comando: é um pedido da pessoa, então pode abrir o aviso.
+    # Sem concessão (`leases` ausente) o ADB nunca abre o aviso: só usa a permissão já provada.
     adb = None if path is None else build_adb(path, host, settings, lambda: True)
-    with user_initiated_adb() as request:
-        try:
-            return await check_volume("android", adb=adb)
-        finally:
-            await request.finish()
+    return await check_volume("android", adb=adb)
 
 
 async def tv_find(

@@ -16,6 +16,7 @@ from uniover_agent.core import (
     TvSessionManager,
 )
 from uniover_agent.core.tv.pairing import TvPairing
+from uniover_agent.core.tv.prompt_lease import PromptLeases
 from uniover_agent.ports import TvCertificateRefused, TvPairingFailed
 
 CODE = "A1B2C3"
@@ -25,8 +26,17 @@ class Pairing:
     """Pareamento com o `pair_tv` trocado por um duplo que registra o que recebeu."""
 
     def __init__(
-        self, *, code_seconds: float = 5.0, step_seconds: float = 2.0, lock_seconds: float = 2.0
+        self,
+        *,
+        code_seconds: float = 5.0,
+        step_seconds: float = 2.0,
+        lock_seconds: float = 2.0,
+        lease: bool = True,
     ) -> None:
+        self.clock = FakeClock()
+        self.leases = PromptLeases(self.clock.monotonic)
+        if lease:
+            self.leases.grant("tela", 30)
         self.runs = 0
         self.codes: list[str] = []
         self.paired = 0
@@ -38,6 +48,7 @@ class Pairing:
             code_seconds=code_seconds,
             step_seconds=step_seconds,
             lock_seconds=lock_seconds,
+            leases=self.leases,
         )
         self.handle = self.service.handler()
 
@@ -122,7 +133,9 @@ async def test_a_code_the_tv_refuses_fails_with_invalid_code_and_does_not_reopen
         await ask_code()
         raise TvPairingFailed("a TV não aceitou o código", "invalid_code")
 
-    pairing.service = TvPairing(run, pairing._paired, code_seconds=5, step_seconds=2)
+    pairing.service = TvPairing(
+        run, pairing._paired, code_seconds=5, step_seconds=2, leases=pairing.leases
+    )
     pairing.handle = pairing.service.handler()
     await pairing.send()
     result = await pairing.send(CODE)
@@ -171,7 +184,9 @@ async def test_a_tv_that_still_refuses_after_pairing_ends_up_not_paired_never_pa
     async def run(ask_code: Callable[[], Awaitable[str]]) -> None:
         await ask_code()
 
-    service = TvPairing(run, manager.pairing_done, step_seconds=2, lock_seconds=2)
+    leases = PromptLeases(clock.monotonic)
+    leases.grant("tela", 30)
+    service = TvPairing(run, manager.pairing_done, step_seconds=2, lock_seconds=2, leases=leases)
     handle = service.handler()
     await handle(Command("1", "tv.pair.v1", {}))
     result = await handle(Command("2", "tv.pair.v1", {"code": CODE}))
@@ -268,7 +283,9 @@ async def test_the_code_never_reaches_the_log_or_the_result(
         code = await ask_code()
         raise RuntimeError(f"a biblioteca falhou com o código {code}")
 
-    service = TvPairing(boom, pairing._paired, code_seconds=5, step_seconds=2)
+    service = TvPairing(
+        boom, pairing._paired, code_seconds=5, step_seconds=2, leases=pairing.leases
+    )
     handle = service.handler()
     with caplog.at_level(logging.DEBUG):
         await handle(Command("c-1", "tv.pair.v1", {}))
@@ -276,3 +293,53 @@ async def test_the_code_never_reaches_the_log_or_the_result(
     assert result.status is ResultStatus.FAILED
     assert CODE not in result.detail
     assert CODE not in caplog.text
+
+
+async def test_without_a_lease_the_tv_is_not_contacted_and_no_code_is_asked() -> None:
+    pairing = Pairing(lease=False)
+    result = await pairing.send()
+    assert result.status is ResultStatus.REJECTED
+    assert result.code == "permission_screen_required"
+    assert pairing.runs == 0
+
+
+async def test_a_service_without_leases_never_starts_a_pairing() -> None:
+    pairing = Pairing()
+    service = TvPairing(pairing._run, pairing._paired)
+    result = await service.handler()(Command("c-1", "tv.pair.v1", {}))
+    assert result.code == "permission_screen_required"
+    assert pairing.runs == 0
+
+
+async def test_the_end_of_the_lease_cancels_the_code_still_waited() -> None:
+    pairing = Pairing()
+    await pairing.send()
+    pairing.leases.grant("tela", 0)
+    await asyncio.sleep(0.05)
+    result = await pairing.send(CODE)
+    assert result.status is ResultStatus.FAILED
+    assert result.code == "permission_screen_required"
+    assert pairing.codes == [] and pairing.paired == 0
+
+
+async def test_the_end_of_the_lease_never_cuts_a_code_already_sent() -> None:
+    pairing = Pairing()
+    release = asyncio.Event()
+
+    async def run(ask_code: Callable[[], Awaitable[str]]) -> None:
+        pairing.codes.append(await ask_code())
+        await release.wait()
+
+    pairing.service = TvPairing(
+        run, pairing._paired, code_seconds=5, step_seconds=2, leases=pairing.leases
+    )
+    pairing.handle = pairing.service.handler()
+    await pairing.send()
+    finishing = asyncio.create_task(pairing.send(CODE))
+    await asyncio.sleep(0.05)
+    pairing.leases.grant("tela", 0)
+    release.set()
+    result = await finishing
+    await pairing.service.settled()
+    assert result.status is ResultStatus.OK
+    assert pairing.codes == [CODE] and pairing.paired == 1

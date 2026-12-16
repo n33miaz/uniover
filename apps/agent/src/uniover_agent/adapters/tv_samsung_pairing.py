@@ -14,6 +14,7 @@ from uniover_agent.adapters.tv_samsung import (
     _SamsungTvWs,
     is_permission_failure,
 )
+from uniover_agent.core.tv.prompt_lease import PermissionScreenRequired, PromptGuard
 
 SAMSUNG_PAIR_TIMEOUT_SECONDS = SAMSUNG_PERMISSION_TIMEOUT_SECONDS
 # `close()` é síncrono na biblioteca e algumas TVs não respondem ao fechamento. O pareamento já
@@ -26,13 +27,7 @@ _log = logging.getLogger(__name__)
 
 
 class SamsungPairingError(Exception):
-    """Falha do pareamento Samsung, sem propagar detalhes que podem trazer o token.
-
-    `unanswered`: a TV foi alcançada e mostrou o aviso, mas ninguém o aceitou a tempo."""
-
-    def __init__(self, message: str, *, unanswered: bool = False) -> None:
-        super().__init__(message)
-        self.unanswered = unanswered
+    """Falha do pareamento Samsung, sem propagar detalhes que podem trazer o token."""
 
 
 def _pairing_factory(host: str, token: str | None, name: str) -> SamsungClient:
@@ -47,6 +42,7 @@ async def pair_samsung_tv(
     host: str,
     name: str,
     *,
+    guard: PromptGuard,
     token: str | None = None,
     factory: SamsungFactory = _pairing_factory,
 ) -> str:
@@ -55,24 +51,29 @@ async def pair_samsung_tv(
     Com `token` (o que já estava guardado), uma TV que ainda o reconhece conecta sem mostrar
     aviso nenhum; uma que o esqueceu mostra o aviso "Permitir" e espera. O `name` é sempre o mesmo
     do primeiro pareamento: é a ele que a TV liga a permissão.
+
+    Só abre com uma concessão viva (o celular na tela de espera) e o fim dela fecha a conexão
+    pendente: `PermissionScreenRequired` sobe sem ter deixado o aviso na TV.
     """
     client: SamsungClient = factory(host, token, name)
     try:
-        async with asyncio.timeout(SAMSUNG_PAIR_TIMEOUT_SECONDS + SAMSUNG_PAIR_GUARD_SECONDS):
-            await asyncio.to_thread(client.open)
+
+        async def wait_for_accept() -> None:
+            async with asyncio.timeout(SAMSUNG_PAIR_TIMEOUT_SECONDS + SAMSUNG_PAIR_GUARD_SECONDS):
+                await asyncio.to_thread(client.open)
+
+        await guard.under_lease(wait_for_accept, lambda: asyncio.to_thread(client.close))
         if not client.token:
             raise SamsungPairingError("a TV não entregou o token de pareamento")
         return client.token
     except TimeoutError:
         raise SamsungPairingError("o aviso na TV não foi aceito em até 60 segundos") from None
-    except SamsungPairingError:
+    except SamsungPairingError, PermissionScreenRequired:
         raise
     except Exception as exc:
         if is_permission_failure(exc):
             # Tempo esgotado do aviso, recusa ou a TV desistindo: nenhum token chegou.
-            raise SamsungPairingError(
-                "o aviso na TV não foi aceito em até 60 segundos", unanswered=True
-            ) from None
+            raise SamsungPairingError("o aviso na TV não foi aceito em até 60 segundos") from None
         raise SamsungPairingError(
             "não consegui parear com a TV Samsung; confira o endereço, se ela está ligada "
             "e aceite o aviso"

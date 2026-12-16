@@ -117,9 +117,6 @@ POWER_OFF_GONE_PAUSE_SECONDS: Final = 1.0
 DEFAULT_CERTIFICATE_REFUSALS_NEEDED: Final = 3
 DEFAULT_CERTIFICATE_REFUSAL_GAP_SECONDS: Final = 30.0
 DEFAULT_WARM_TIMEOUT_SECONDS: Final = 20.0
-# TV que ainda não ficou pronta: até esta espera o comando aguarda a segunda tentativa; as seguintes
-# correm em segundo plano, no ritmo do driver (`ReopensItself`).
-RECONNECT_INLINE_SECONDS: Final = 5.0
 DEFAULT_DISCONNECT_TIMEOUT_SECONDS: Final = 5.0
 
 
@@ -251,9 +248,7 @@ class TvSessionManager:
         self._waking = False
         # A abertura em curso já teve uma tentativa sem resposta; quantos comandos esperam por ela.
         self._open_failed_once = False
-        # O driver disse que a TV ainda não está pronta e a reabertura segue sozinha: a tela mostra
-        # a espera, e não uma TV desconectada.
-        self._reconnecting = False
+        # A única reabertura sozinha, quando a TV volta (ver `_reconnect`).
         self._reconnect_task: asyncio.Task[None] | None = None
         self._last_probe: TvProbeResult | None = None
         self._interactive_waiters = 0
@@ -342,7 +337,7 @@ class TvSessionManager:
         # "Ligando" só enquanto a abertura que alguém pediu segue sem resposta da TV. Pareamento
         # pendente tem a vez: uma TV sem par não está ligando.
         opening = self._waking and self._state is SessionState.WARMING
-        waking = (opening or self._reconnecting) and self._connection not in {"not_paired", "hot"}
+        waking = opening and self._connection not in {"not_paired", "hot"}
         connection = self._connection
         mode, source = self._mode_with_source(power)
         if connection == "hibernating" and self._probe in {"unreachable", "unresponsive"}:
@@ -391,7 +386,7 @@ class TvSessionManager:
             and isinstance(remote, ReopensItself)
             and remote.reopen_due(returned=returned)
         ):
-            self._start_reconnect(unattended=True, at_once=True)
+            self._start_reconnect(unattended=True)
 
     @property
     def presence(self) -> TvPresence | None:
@@ -1058,8 +1053,6 @@ class TvSessionManager:
                 interactive=interactive, unattended=unattended, reconnect=reconnect
             )
         except TvSessionError as exc:
-            if self._reconnecting:
-                self._start_reconnect(unattended=unattended)
             if exc.code == TV_UNREACHABLE and not unattended:
                 self._signal_wanted_unreachable()
             raise
@@ -1088,7 +1081,6 @@ class TvSessionManager:
                     # tentativa vir logo em seguida.
                     self._note_unreachable("o controle da TV não respondeu a tempo")
                     self._report_no_answer()
-                    self._reconnecting = self._reconnect_in() is not None
                     raise TvSessionError(
                         TV_UNREACHABLE, "a TV demorou para responder ao controle"
                     ) from None
@@ -1153,7 +1145,7 @@ class TvSessionManager:
                     # das esperas para agir. Sem resposta nenhuma é a TV em standby: não é reparo.
                     signaled = True
                     self._signal_needs_repair(from_command=interactive)
-                delay = self._pace(step, attempt)
+                delay = step
                 if delay is None:
                     await self._give_up(TV_UNREACHABLE, str(exc))
                 _log.debug("TV não respondeu (tentativa %d): %s", attempt, exc)
@@ -1191,14 +1183,6 @@ class TvSessionManager:
                 _log.exception("falha no aviso de sessão da TV")
         # Uma leitura ao abrir a sessão: o contador já aparece antes de qualquer tecla de volume.
         self._schedule_volume_read()
-
-    def _pace(self, step: float | None, attempt: int) -> float | None:
-        """A espera até a tentativa seguinte; `None` encerra esta abertura. Com a TV que ainda não
-        ficou pronta o ritmo é o do driver: o que não cabe aqui segue em segundo plano."""
-        ready_in = self._reconnect_in()
-        if step is None or ready_in is None:
-            return step
-        return ready_in if attempt == 1 and ready_in <= RECONNECT_INLINE_SECONDS else None
 
     async def _attempt(self) -> None:
         """Uma tentativa: o teste de vida primeiro e o WebSocket só se alguém atende."""
@@ -1297,7 +1281,6 @@ class TvSessionManager:
 
     async def _give_up(self, code: str, message: str) -> NoReturn:
         await self._close_channels()
-        self._reconnecting = code == TV_UNREACHABLE and self._reconnect_in() is not None
         if self._state is not SessionState.REPAIRING:
             self._state = SessionState.HIBERNATING
             self._set_connection(
@@ -1382,44 +1365,17 @@ class TvSessionManager:
         else:
             self._reopened_unattended = True
 
-    def _reconnect_in(self) -> float | None:
-        """`None` também com a TV fora da rede: aí é a volta dela que recomeça."""
-        remote = self._remote
-        if self._network_answered is False or not isinstance(remote, ReopensItself):
-            return None
-        return remote.reconnect_in
-
-    def _start_reconnect(self, *, unattended: bool, at_once: bool = False) -> None:
+    def _start_reconnect(self, *, unattended: bool) -> None:
         if self._reconnect_task is None or self._reconnect_task.done():
-            self._reconnect_task = self._spawn(
-                self._reconnect(unattended=unattended, at_once=at_once)
-            )
+            self._reconnect_task = self._spawn(self._reconnect(unattended=unattended))
 
-    async def _reconnect(self, *, unattended: bool, at_once: bool) -> None:
-        """Reabre a sessão no ritmo do driver até a TV ficar pronta, pedir algo ou sair da rede.
-
-        Nunca envia tecla. Quem limita as tentativas é o driver (`reconnect_in` vira `None`).
-        """
+    async def _reconnect(self, *, unattended: bool) -> None:
+        """Reabre a sessão uma vez, quando a TV volta: nunca envia tecla nem repete por conta
+        própria (cada abertura pode ser a que faz a TV perguntar)."""
         try:
-            while True:
-                if not at_once:
-                    delay = self._reconnect_in()
-                    if delay is None:
-                        return
-                    await self._clock.sleep(delay)
-                at_once = False
-                try:
-                    await self._ensure_hot(interactive=False, unattended=unattended, reconnect=True)
-                except TvSessionError as exc:
-                    _log.info("a TV ainda não reabriu: %s", exc.message)
-                    if self._state is SessionState.REPAIRING:
-                        return
-                else:
-                    return
-        finally:
-            if self._reconnecting:
-                self._reconnecting = False
-                self._emit()
+            await self._ensure_hot(interactive=False, unattended=unattended, reconnect=True)
+        except TvSessionError as exc:
+            _log.info("a TV ainda não reabriu: %s", exc.message)
 
     def _spawn(self, coroutine: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         task = asyncio.get_running_loop().create_task(coroutine)
@@ -1558,8 +1514,6 @@ class TvSessionManager:
             self._presence.note(*mode_presence(snapshot.mode, source))
         elif snapshot.connection == "hot":
             self._presence.note("ready", "a sessão com a TV está aberta")
-        elif self._reconnecting and snapshot.waking:
-            self._presence.note("reconnecting", "a TV ainda não ficou pronta; tento de novo")
         elif snapshot.connection == "hibernating" and self._state is SessionState.HIBERNATING:
             # Hibernar não prova nada: sem observação, ou depois de uma falha, só uma sondagem ou
             # abertura que dê certo mostra a TV pronta.

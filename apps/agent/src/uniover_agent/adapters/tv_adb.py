@@ -65,6 +65,7 @@ from uniover_agent.adapters.tv_adb_parsing import (
     quote_for_device_shell,
 )
 from uniover_agent.core.priority_lock import PriorityLock
+from uniover_agent.core.tv.prompt_lease import PromptLeases
 from uniover_agent.ports import (
     AdbCommandFailed,
     AdbDeviceChanged,
@@ -272,6 +273,7 @@ class AdbTv:
         close_wait_seconds: float = DEFAULT_CLOSE_WAIT_SECONDS,
         settle_seconds: float = DEFAULT_SETTLE_SECONDS,
         permission: AdbPermissionSink | None = None,
+        leases: PromptLeases | None = None,
     ) -> None:
         # Caminho fixo ou procurado a cada comando (o `adb` pode aparecer depois da partida).
         self._adb_source = adb_path
@@ -285,6 +287,9 @@ class AdbTv:
         self._kill_server_cooldown = kill_server_cooldown
         self._run: Runner = runner or run_process
         self._monotonic = monotonic
+        # As concessões do celular na tela de espera: sem elas (ou sem `leases`) o aviso da TV nunca
+        # é aberto por um pedido da pessoa (ver `_may_prompt`).
+        self._leases = leases
         # Um comando por vez: o `adb` só atende bem um cliente e a TV tem pouca memória. A entrada
         # da pessoa (digitar, abrir app ou tela) pega a vez à frente da lista de apps, dos ícones e
         # da limpeza (`urgent`); sem entrada esperando, a manutenção segue, e numa digitação longa
@@ -431,6 +436,12 @@ class AdbTv:
         async with self._lock:
             await self._disconnect_unless_verified_locked()
 
+    def _may_prompt(self) -> bool:
+        """O pedido da pessoa, com o celular na tela de espera, pode abrir o aviso da TV.
+
+        Sem concessão (ou sem `leases`) o pedido cai na regra automática: permissão provada."""
+        return is_user_initiated() and self._leases is not None and self._leases.active
+
     def _remember_user_request(self) -> None:
         request = current_user_request()
         if request is not None:
@@ -458,7 +469,8 @@ class AdbTv:
         """Pode abrir uma conexão nova agora? Nunca, sozinho, sem a permissão provada **desta** TV.
 
         Um `adb connect` a uma TV que não conhece a chave faz aparecer o aviso "Permitir depuração
-        USB". Só o pedido explícito da pessoa (`is_user_initiated`) libera sem condição. Os caminhos
+        USB". Só o pedido explícito da pessoa com o celular na tela de espera (`_may_prompt`: o
+        pedido e uma concessão viva) libera sem condição. Os caminhos
         automáticos exigem **as duas coisas**: a permissão provada para esta chave, este endereço e
         este aparelho (o MAC pela ARP) e alguém usando a TV pelo app agora (`user_active`): depois
         de um reset de fábrica, o aviso só pode aparecer com a pessoa diante da TV. Partida, vigia e
@@ -466,14 +478,16 @@ class AdbTv:
         levanta `AdbUnreachable`: conectar seria inútil e nada aparece nela.
         """
         authorization = self._authorization
-        if is_user_initiated():
+        if self._may_prompt():
             return True
         self._refused_as_idle = False
         if not authorization.key_and_endpoint_match():
             known = None if self._mac_memo is _UNREAD else cast("str | None", self._mac_memo)
             self._gate_reason = authorization.gate_reason(known)
             return False
-        if not self._user_active():
+        # Sem a tela de espera no celular, o pedido da pessoa vale como "usando a TV", mas nunca
+        # abre sozinho o aviso: a permissão provada continua sendo exigida acima.
+        if not (self._user_active() or is_user_initiated()):
             self._refused_as_idle = True
             return False
         mac = await self._identity_mac()
@@ -499,7 +513,7 @@ class AdbTv:
         if not authorization.can_adopt():
             return  # nada a adotar: o caminho rápido, sem sondar a rede
         mac = await self._identity_mac()
-        if mac is None and not is_user_initiated():
+        if mac is None and not self._may_prompt():
             raise AdbUnreachable("a TV não respondeu na rede")
         authorization.adopt_endpoint(mac)
 
@@ -514,7 +528,7 @@ class AdbTv:
         except AdbTimeout:
             state = DeviceState.NOT_FOUND
         if state is DeviceState.DEVICE and (
-            is_user_initiated() or self._authorization.keeps_channel(await self._identity_mac())
+            self._may_prompt() or self._authorization.keeps_channel(await self._identity_mac())
         ):
             # Um transporte vivo de uma permissão provada serve ao canal; nada é registrado e o
             # agente não abre outra conexão por conta própria.
@@ -689,7 +703,7 @@ class AdbTv:
         já existia (`already connected`) pede refazer a conexão, não esperar.
         """
         if (
-            not is_user_initiated()
+            not self._may_prompt()
             or not self._authorization.has_grant()
             or (state is DeviceState.OFFLINE and "already connected" in joined.text)
         ):
@@ -815,7 +829,7 @@ class AdbTv:
         """O portão de `_may_connect`, depois de levar o registro para o IP novo da mesma TV."""
         try:
             await self._adopt_known_tv()
-            if is_user_initiated() and await self._another_device_here():
+            if self._may_prompt() and await self._another_device_here():
                 raise AdbDeviceChanged(_DEVICE_MESSAGE)
             return await self._may_connect()
         except AdbUnreachable as exc:
@@ -840,7 +854,7 @@ class AdbTv:
                 state is DeviceState.DEVICE
                 and not stale
                 and not proof_ready
-                and is_user_initiated()
+                and self._may_prompt()
                 and authorization.granted_for(await self._identity_mac())
             ):
                 # A TV já tinha aceitado (`granted`) e esta conexão **nova** chegou a `device` sem
@@ -858,7 +872,7 @@ class AdbTv:
             elif (
                 state is DeviceState.DEVICE
                 and not proof_ready
-                and is_user_initiated()
+                and self._may_prompt()
                 and not credited
                 and await self._needs_proof()
             ):
@@ -883,7 +897,7 @@ class AdbTv:
             self._timeout_streak = 0
             self._connected = True
             self._report_permission("granted", "connected")
-            if is_user_initiated():
+            if self._may_prompt():
                 if await self._register_user_connection_locked(
                     authorization, snapshot, "already connected" not in joined.text, credited
                 ):
@@ -940,7 +954,7 @@ class AdbTv:
     async def _drop_after_refusal(self) -> None:
         """Recusa num caminho automático: desfaz a conexão (no pedido da pessoa, quem a desfaz é a
         espera do aceite, que precisa dela para ver o `device`)."""
-        if is_user_initiated():
+        if self._may_prompt():
             return
         self._connected = False
         await self._disconnect_locked()
@@ -966,7 +980,7 @@ class AdbTv:
         quando a permissão não está provada (provada, a TV desligada é só a TV desligada e o
         servidor religa sem aviso). No pedido da pessoa, quem desfaz é o fim do pedido.
         """
-        if is_user_initiated():
+        if self._may_prompt():
             return
         if state is DeviceState.UNAUTHORIZED or not self._authorization.keeps_channel(
             await self._identity_mac()
@@ -975,7 +989,7 @@ class AdbTv:
 
     def _watch_for_acceptance(self, snapshot: str | None) -> None:
         """Pedido da pessoa que deixou o aviso na tela: espera o aceite lendo só o estado (90 s)."""
-        if not is_user_initiated():
+        if not self._may_prompt():
             return
         task = self._pairing_task
         if task is None or task.done():
@@ -1020,6 +1034,8 @@ class AdbTv:
         while waited < self._pairing_watch_seconds and self._monotonic() <= deadline:
             await self._sleep(poll)
             waited += poll
+            if self._leases is None or not self._leases.active:
+                return  # a tela de espera fechou: o aviso não é mais esperado
             try:
                 async with self._lock:
                     if self._monotonic() > deadline:
@@ -1072,7 +1088,7 @@ class AdbTv:
                 state = parse_device_state((await self._exec("-s", self._serial, "get-state")).text)
                 if (
                     state is DeviceState.DEVICE
-                    and not is_user_initiated()
+                    and not self._may_prompt()
                     and not self._authorization.keeps_channel(await self._identity_mac())
                 ):
                     # Um `device` sem prova fora de um pedido da pessoa pode ser um "Permitir" de
@@ -1083,7 +1099,7 @@ class AdbTv:
                     self._authorization_pending = False
                     self._connected = True
                     self._report_permission("granted", "accepted")
-                    if is_user_initiated() and await self._needs_proof():
+                    if self._may_prompt() and await self._needs_proof():
                         # A pessoa tocou de novo logo depois de aceitar: a prova é neste toque.
                         await self._disconnect_locked()
                         await self._connect_locked(proof_ready=True)
@@ -1091,7 +1107,7 @@ class AdbTv:
             cached = self._blocked_error
             if not (
                 isinstance(cached, AdbUnauthorized)
-                and is_user_initiated()
+                and self._may_prompt()
                 and not self._watching_for_acceptance()
             ):
                 raise type(cached)(cached.message)
