@@ -8,6 +8,7 @@
   [attr.inert]="panel() === 'keyboard' ? '' : null"
   [class.pc-off]="store.pcOff()"
   [class.waiting]="strip() !== null && !store.pcOff()"
+  [class.no-network]="store.status() === 'offline'"
   [class.not-paired]="notPaired()"
 >
   <!-- Quem usa leitor de tela ouve uma frase só enquanto o esqueleto está na tela. -->

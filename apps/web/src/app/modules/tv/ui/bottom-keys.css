@@ -12,7 +12,7 @@ button {
   -webkit-touch-callout: none;
 }
 button:is(:disabled, .off) {
-  opacity: 0.4;
+  opacity: var(--tv-key-off-dim, 0.4);
   cursor: default;
 }
 
@@ -102,7 +102,7 @@ button:is(:disabled, .off) {
 }
 
 .pill-btn:disabled {
-  opacity: 0.38;
+  opacity: var(--tv-key-off-dim, 0.38);
 }
 
 .round,

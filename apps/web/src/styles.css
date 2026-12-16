@@ -7,6 +7,7 @@
   --a-bg: #f2f5f1;
   --a-surface: #ffffff;
   --a-elev: #e5ebe4;
+  --a-ink-max: #000000; /* a tinta mais forte, para texto que fica esmaecido */
   --a-ink: #17201a;
   --a-ink2: #46544a;
   --a-ink3: #5c6c60;
@@ -137,6 +138,7 @@
     --a-bg: #101512;
     --a-surface: #181f1a;
     --a-elev: #222b24;
+    --a-ink-max: #ffffff;
     --a-ink: #e9efea;
     --a-ink2: #b0bdb3;
     --a-ink3: #8fa093;
@@ -160,6 +162,7 @@
   --a-bg: #101512;
   --a-surface: #181f1a;
   --a-elev: #222b24;
+  --a-ink-max: #ffffff;
   --a-ink: #e9efea;
   --a-ink2: #b0bdb3;
   --a-ink3: #8fa093;

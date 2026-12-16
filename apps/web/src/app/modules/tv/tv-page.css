@@ -87,6 +87,17 @@ app-tv-status-strip + .toast-slot {
   opacity: var(--tv-waiting-dim, 0.55);
   filter: grayscale(1);
 }
+/* Sem rede todas as teclas estão desativadas: vale só o esmaecido do controle, sem somar o de cada tecla. */
+.tv.no-network {
+  --tv-key-off-dim: 1;
+  --tv-ok-off-bg: var(--a-accent);
+  --tv-ok-off-ink: var(--a-on-accent);
+}
+/* O nome do app sem ícone usa a superfície e a tinta mais forte do tema, para continuar legível apagado. */
+.tv:is(.pc-off, .waiting) {
+  --tile-fallback-bg: var(--a-surface);
+  --tile-fallback-ink: var(--a-ink-max);
+}
 .tv.pc-off :is(app-tv-control, app-tv-view-only) {
   opacity: var(--tv-pc-off-dim, 0.62);
 }
