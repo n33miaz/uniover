@@ -207,6 +207,16 @@
   font-weight: 700;
   text-align: center;
 }
+/* No telefone a linha cede vãos e a folga do número ao nome: uma palavra como "Configurações" tem de caber inteira. */
+@media (max-width: 430px) {
+  .row {
+    gap: var(--space-1);
+    padding-inline-end: var(--space-1);
+  }
+  .pos {
+    min-width: 12px;
+  }
+}
 .row.dragging {
   position: relative;
   z-index: 1;

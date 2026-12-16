@@ -11,9 +11,14 @@
   .pill-btn {
     transition: color var(--press-fade-ms) ease-out;
   }
-  .pill:is(:hover, :has(.pill-btn.pressed), :has(.pill-btn.lit)),
-  .pill-btn:hover {
+  .pill:is(:has(.pill-btn.pressed), :has(.pill-btn.lit)) {
     transition-duration: var(--press-show-ms);
+  }
+  @media (hover: hover) {
+    .pill:hover,
+    .pill-btn:hover {
+      transition-duration: var(--press-show-ms);
+    }
   }
   .pill-btn app-tv-icon {
     transition: scale var(--press-grow-ms) var(--ease-out);
@@ -59,13 +64,19 @@
       transform 0s linear var(--press-fade-ms);
   }
   /* Seletores por extenso: o Safari não reavalia `:is()` dentro de `:has()` quando o mouse entra. */
-  .pill:has(.more:hover) .hl.more,
-  .pill:has(.less:hover) .hl.less,
   .pill:has(.more:focus-visible) .hl.more,
   .pill:has(.less:focus-visible) .hl.less {
     transition:
       opacity var(--press-show-ms) ease-out,
       transform var(--press-grow-ms) var(--ease-out);
+  }
+  @media (hover: hover) {
+    .pill:has(.more:hover) .hl.more,
+    .pill:has(.less:hover) .hl.less {
+      transition:
+        opacity var(--press-show-ms) ease-out,
+        transform var(--press-grow-ms) var(--ease-out);
+    }
   }
 }
 @media (hover: hover) {

@@ -203,49 +203,54 @@ test('o clique do mouse não acende a metade da pílula pelo foco', async ({ pag
   expect(after.shadow).toBe('none');
 });
 
-test('a luz das pílulas acende e apaga no mesmo tempo da luz das setas', async ({ page }) => {
-  await openTv(page);
-  const times = (locator: Locator, pseudo?: string, on = false) =>
-    locator.evaluate(
-      (el, { pseudo, on }) => {
-        if (on) el.classList.add('lit');
-        const { transitionProperty, transitionDuration, transitionDelay } = getComputedStyle(
-          el,
-          pseudo,
-        );
-        if (on) el.classList.remove('lit');
-        return { transitionProperty, transitionDuration, transitionDelay };
-      },
-      { pseudo, on },
+test.describe('com mouse', () => {
+  // Os tempos do passar do mouse só existem em `@media (hover: hover)`, que os aparelhos de toque não casam.
+  test.use({ hasTouch: false, isMobile: false });
+
+  test('a luz das pílulas acende e apaga no mesmo tempo da luz das setas', async ({ page }) => {
+    await openTv(page);
+    const times = (locator: Locator, pseudo?: string, on = false) =>
+      locator.evaluate(
+        (el, { pseudo, on }) => {
+          if (on) el.classList.add('lit');
+          const { transitionProperty, transitionDuration, transitionDelay } = getComputedStyle(
+            el,
+            pseudo,
+          );
+          if (on) el.classList.remove('lit');
+          return { transitionProperty, transitionDuration, transitionDelay };
+        },
+        { pseudo, on },
+      );
+    const arrow = page.locator('app-directional-ring .seg.up');
+    const off = await times(arrow, '::before');
+    const on = await times(arrow, '::before', true);
+    expect(on.transitionDuration).toBe('0.06s, 0.12s');
+    expect(off.transitionDuration).toBe('0.18s, 0s');
+    for (const { label, half } of PILL_HALVES) {
+      const button = key(page, label);
+      const light = page.locator(`.pill:has(button[aria-label="${label}"]) .hl.${half}`);
+      await page.mouse.move(0, 0);
+      // Toque: a cor da tecla.
+      expect(await times(button, '::after')).toEqual(off);
+      expect(await times(button, '::after', true)).toEqual(on);
+      // Passar do mouse: a luz da metade.
+      await expect.poll(() => times(light)).toEqual(off);
+      await button.hover();
+      await expect.poll(() => times(light)).toEqual(on);
+      // Foco do teclado: a mesma luz.
+      await page.mouse.move(0, 0);
+      await page.keyboard.press('Shift');
+      await button.focus();
+      await expect.poll(() => times(light)).toEqual(on);
+      await button.blur();
+    }
+    // Só as pílulas mudam: os redondos seguem com a luz demorada.
+    expect((await times(key(page, 'Voltar'), '::after')).transitionDuration).toBe('0.9s, 0s');
+    expect((await times(key(page, 'Voltar'), '::after', true)).transitionDuration).toBe(
+      '0.14s, 0.28s',
     );
-  const arrow = page.locator('app-directional-ring .seg.up');
-  const off = await times(arrow, '::before');
-  const on = await times(arrow, '::before', true);
-  expect(on.transitionDuration).toBe('0.06s, 0.12s');
-  expect(off.transitionDuration).toBe('0.18s, 0s');
-  for (const { label, half } of PILL_HALVES) {
-    const button = key(page, label);
-    const light = page.locator(`.pill:has(button[aria-label="${label}"]) .hl.${half}`);
-    await page.mouse.move(0, 0);
-    // Toque: a cor da tecla.
-    expect(await times(button, '::after')).toEqual(off);
-    expect(await times(button, '::after', true)).toEqual(on);
-    // Passar do mouse: a luz da metade.
-    await expect.poll(() => times(light)).toEqual(off);
-    await button.hover();
-    await expect.poll(() => times(light)).toEqual(on);
-    // Foco do teclado: a mesma luz.
-    await page.mouse.move(0, 0);
-    await page.keyboard.press('Shift');
-    await button.focus();
-    await expect.poll(() => times(light)).toEqual(on);
-    await button.blur();
-  }
-  // Só as pílulas mudam: os redondos seguem com a luz demorada.
-  expect((await times(key(page, 'Voltar'), '::after')).transitionDuration).toBe('0.9s, 0s');
-  expect((await times(key(page, 'Voltar'), '::after', true)).transitionDuration).toBe(
-    '0.14s, 0.28s',
-  );
+  });
 });
 
 test('o + do volume tem a mesma animação do − e o voltar mexe só o ícone', async ({ page }) => {
