@@ -114,6 +114,7 @@ export const TV_CAPABILITY = {
   adb: 'tv.adb',
   powerOff: 'tv.power.off.v1',
   settingsOpen: 'tv.settings.open.v1',
+  text: 'tv.text.v1',
 } as const;
 
 /** As telas de configurações que o app pede à TV: a lista fechada do contrato HTTP (tipo gerado do OpenAPI). */
@@ -162,7 +163,7 @@ export function tvCanOpenSettings(tv: TvSummary | null): boolean {
  * ele faz), vale "sim": esconder por falta de informação tiraria os botões de quem só está com o agente fora do ar.
  * - limpeza: pede o canal ADB (`tv.adb`), que a Samsung não tem;
  * - apps: a Samsung os abre pelo canal próprio dela; a Android, pelo ADB;
- * - texto: só a Samsung não digita (não existe capacidade própria de texto, o tipo é o que diferencia).
+ * - texto: a Samsung só com o agente que declara `tv.text.v1` (o anterior recusa); as outras sempre digitaram.
  */
 export function tvSupports(tv: TvSummary | null, feature: TvFeature): boolean {
   if (!tv || (tv.capabilities.length === 0 && tv.kind === null)) return true;
@@ -174,7 +175,7 @@ export function tvSupports(tv: TvSummary | null, feature: TvFeature): boolean {
         tv.kind === 'samsung' || tv.kind === 'roku' || tv.capabilities.includes(TV_CAPABILITY.adb)
       );
     case 'text':
-      return tv.kind !== 'samsung';
+      return tv.kind !== 'samsung' || tv.capabilities.includes(TV_CAPABILITY.text);
   }
 }
 

@@ -162,6 +162,18 @@ function commandFailedMessage(
       help: 'unknown',
     };
   }
+  if (code === 'text_field_closed') {
+    return {
+      message: $localize`:@@tv.error.text-field-closed:Abra um campo de texto na TV e digite de novo.`,
+      help: 'unknown',
+    };
+  }
+  if (code === 'text_unconfirmed') {
+    return {
+      message: $localize`:@@tv.error.text-unconfirmed:A TV não confirmou o texto. Alguns apps, como a Netflix, só aceitam o controle.`,
+      help: 'unknown',
+    };
+  }
   if (code !== null && isUnsupportedCode(code)) {
     return {
       message: $localize`:@@tv.error.unsupported:Esta TV não oferece essa função pelo app.`,

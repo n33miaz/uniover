@@ -26,6 +26,9 @@ const KNOWN_ICON_PATHS: Readonly<Record<string, string>> = {
   'samsung.app.id3201710014981': '/tv/app-icons/paramount-plus.png',
   'samsung.app.id3202203026841': '/tv/app-icons/twitch.png',
   'samsung.app.id3201608010191': '/tv/app-icons/deezer.png',
+  'samsung.app.id3201908019041': '/tv/app-icons/apple-music.svg',
+  'samsung.app.id3201611010983': '/tv/app-icons/youtube-kids.svg',
+  'samsung.app.id3202010022079': '/tv/app-icons/internet.svg',
   'com.samsung.tv.tvPlusDeeplinker': '/tv/app-icons/samsung-tv-plus.svg',
   // Roku: o canal tem o mesmo número em toda TV Roku (alias `roku.app.id<número>`).
   'roku.app.id837': '/tv/app-icons/youtube.png',
