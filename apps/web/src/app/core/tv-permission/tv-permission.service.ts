@@ -76,21 +76,30 @@ export class TvPermissionService {
   /** As TVs da conta que precisam do aceite (as que a API disse na última leitura). */
   readonly pending = signal<readonly PermissionPending[]>([]);
   private readonly dismissed = signal<readonly string[]>(readDismissed());
+  /** A TV cuja folha a pessoa pediu: passa à frente das outras pendentes. */
+  private readonly wanted = signal<string | null>(null);
+  /** Quantas folhas esperam o aceite agora: a lista não muda debaixo delas. */
+  private waiting = 0;
 
-  /** A TV de que a folha trata agora: a primeira pendente que a pessoa não adiou. */
-  readonly current = computed(
-    () => this.pending().find((tv) => !this.dismissed().includes(tv.tvId)) ?? null,
-  );
+  /** A TV de que a folha trata agora: a que a pessoa pediu ou a primeira pendente que ela não adiou. */
+  readonly current = computed(() => {
+    const open = this.pending().filter((tv) => !this.dismissed().includes(tv.tvId));
+    return open.find((tv) => tv.tvId === this.wanted()) ?? open[0] ?? null;
+  });
 
   private get http(): HttpClient {
     return this.injector.get(HttpClient);
   }
 
-  /** Lê o que está pendente; erro de qualquer tipo deixa a lista como estava. */
+  /**
+   * Lê o que está pendente; erro de qualquer tipo deixa a lista como estava. Com uma folha esperando o aceite a lista
+   * também fica: é a folha que confere o aceite e mostra "Pronto" antes de sair.
+   */
   async refresh(): Promise<void> {
+    if (this.waiting > 0) return;
     try {
       const dto = await firstValueFrom(this.http.get<unknown>(`${BASE}/permission`));
-      this.pending.set(readPending(dto));
+      if (this.waiting === 0) this.pending.set(readPending(dto));
     } catch {
       // Sem rede ou sem acesso ao módulo: sem folha, e a pessoa segue para o app.
     }
@@ -112,6 +121,14 @@ export class TvPermissionService {
   /** "Depois": esconde a folha desta TV até a próxima visita ao app. */
   dismiss(tvId: string): void {
     const next = this.dismissed().includes(tvId) ? this.dismissed() : [...this.dismissed(), tvId];
+    this.dismissed.set(next);
+    writeDismissed(next);
+  }
+
+  /** A pessoa quer a folha desta TV agora, mesmo que a tenha adiado nesta visita. */
+  reopen(tvId: string): void {
+    const next = this.dismissed().filter((id) => id !== tvId);
+    this.wanted.set(tvId);
     this.dismissed.set(next);
     writeDismissed(next);
   }
@@ -138,11 +155,16 @@ export class TvPermissionService {
   ): Promise<boolean> {
     const interval = options.intervalMs ?? GRANT_POLL_MS;
     const deadline = Date.now() + (options.timeoutMs ?? GRANT_TIMEOUT_MS);
-    while (Date.now() < deadline) {
-      await new Promise<void>((resolve) => setTimeout(resolve, interval));
-      if (!(await stillNeeded())) return true;
+    this.waiting += 1;
+    try {
+      while (Date.now() < deadline) {
+        await new Promise<void>((resolve) => setTimeout(resolve, interval));
+        if (!(await stillNeeded())) return true;
+      }
+      return false;
+    } finally {
+      this.waiting -= 1;
     }
-    return false;
   }
 }
 

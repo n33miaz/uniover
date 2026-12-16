@@ -94,6 +94,25 @@ describe('StatusIndicator', () => {
     });
   });
 
+  it('the missing permission has one action: ask the TV to show its prompt', async () => {
+    TestBed.inject(SessionState).setUser({
+      id: '1',
+      email: 'a@example.com',
+      displayName: 'A',
+      role: 'owner',
+    });
+    await setStatus('permission-needed');
+    trigger().click();
+    await render();
+    const action = panel()!.querySelector<HTMLButtonElement>('.action')!;
+    expect(action.textContent?.trim()).toBe('Pedir Agora');
+    action.click();
+    await render();
+    expect(store.askPermission).toHaveBeenCalledTimes(1);
+    expect(store.refresh).not.toHaveBeenCalled();
+    expect(panel()).toBeNull();
+  });
+
   describe('phase of the dot, one per state', () => {
     it.each<[TvStatus, string, string]>([
       ['hot', 'connected', 'Conectada'],
@@ -105,6 +124,7 @@ describe('StatusIndicator', () => {
       ['offline', 'offline', 'Sem rede'],
       ['unconfigured', 'attention', 'Sem computador configurado'],
       ['not-paired', 'attention', 'TV não pareada'],
+      ['permission-needed', 'attention', 'Falta a Permissão da TV'],
     ])('%s -> %s ("%s")', async (status, expectedPhase, title) => {
       await setStatus(status);
       expect(phase()).toBe(expectedPhase);

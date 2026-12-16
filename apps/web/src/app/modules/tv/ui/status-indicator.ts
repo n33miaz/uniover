@@ -88,7 +88,7 @@ export class StatusIndicator {
    */
   protected readonly action = computed<TvIndicatorAction | null>(() => {
     const action = this.text().action;
-    return action === 'wake' && !this.access.control() ? null : action;
+    return (action === 'wake' || action === 'permission') && !this.access.control() ? null : action;
   });
 
   protected readonly triggerLabel = computed(() => {
@@ -168,6 +168,11 @@ export class StatusIndicator {
 
   protected async run(action: TvIndicatorAction): Promise<void> {
     if (this.busy()) return;
+    if (action === 'permission') {
+      this.close(true);
+      this.store.askPermission();
+      return;
+    }
     this.busy.set(true);
     try {
       if (action === 'retry') await this.store.refresh();

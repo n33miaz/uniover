@@ -28,6 +28,8 @@ export function statusLabel(status: TvStatus): string {
       return $localize`:@@tv.status.unresponsive:sem resposta`;
     case 'tv-unreachable':
       return $localize`:@@tv.status.tv-unreachable:PC não alcança a TV`;
+    case 'permission-needed':
+      return $localize`:@@tv.status.permission-needed:falta a permissão na TV`;
     default:
       return $localize`:@@tv.status.loading:reconectando…`;
   }
@@ -77,6 +79,7 @@ export function linkLabel(state: TvLinkState | null): string {
  *   `waking` (a TV está ligando: o agente abre a sessão e ela ainda não respondeu; não é erro) ·
  *   `agent-off` · `pc-off` (o computador do agente, confirmado desligado) · `unresponsive` (a leitura passou do prazo
  *   sem resposta) · `offline` (o aparelho está sem rede);
+ * - `permission-needed`: o PC achou a TV, mas ninguém escolheu "Permitir" na tela dela;
  * - `not-configured` e `repair-failed` são os casos de **atenção**: pedem uma providência de quem cuida da casa.
  *   O store não tem uma fase de erro própria, então ela é derivada destes dois fatos concretos: nenhum agente foi
  *   configurado, ou o último aviso do vigia diz que o reparo do controle falhou.
@@ -88,6 +91,7 @@ export type TvIndicator =
   | 'waking'
   | 'unresponsive'
   | 'tv-unreachable'
+  | 'permission-needed'
   | 'agent-off'
   | 'pc-off'
   | 'not-configured'
@@ -113,6 +117,8 @@ export function deriveIndicator(status: TvStatus, watchdogKind: string | null): 
       return 'unresponsive';
     case 'tv-unreachable':
       return 'tv-unreachable';
+    case 'permission-needed':
+      return 'permission-needed';
     case 'pc-off':
       return 'pc-off';
     case 'unconfigured':
@@ -155,8 +161,11 @@ export function indicatorPhase(indicator: TvIndicator): TvPhase {
   }
 }
 
-/** Ação do painelzinho: `wake` acorda o controle; `retry` lê o estado de novo e tenta acordar. */
-export type TvIndicatorAction = 'wake' | 'retry';
+/**
+ * Ação do painelzinho: `wake` acorda o controle; `retry` lê o estado de novo e tenta acordar; `permission` abre a folha
+ * que faz a TV mostrar o pedido.
+ */
+export type TvIndicatorAction = 'wake' | 'retry' | 'permission';
 
 /** Um problema conhecido, em um título curto e uma frase do que fazer. */
 export interface TvIndicatorHint {
@@ -291,6 +300,16 @@ export function indicatorText(
         action: 'retry',
         actionLabel: $localize`:@@tv.indicator.tv-unreachable.action:Procurar a TV`,
         hints: tvUnreachableHints(),
+      };
+    case 'permission-needed':
+      return {
+        title: $localize`:@@tv.indicator.permission-needed.title:Falta a Permissão da TV`,
+        meaning: canControl
+          ? $localize`:@@tv.indicator.permission-needed.meaning:O computador achou a TV, mas ela ainda não aceitou o UniOver. Peça agora e escolha Permitir na tela da TV.`
+          : $localize`:@@tv.indicator.permission-needed.meaning-view:O computador achou a TV, mas ela ainda não aceitou o UniOver.`,
+        action: 'permission',
+        actionLabel: $localize`:@@tv.permission.ask:Pedir Agora`,
+        hints: NO_HINTS,
       };
     case 'pc-off':
       return {

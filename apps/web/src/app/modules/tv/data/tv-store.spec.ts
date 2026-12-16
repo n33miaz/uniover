@@ -7,6 +7,7 @@ import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
 import { SessionState } from '../../../core/session/session-state';
 import { StreamEvent, StreamService } from '../../../core/sse/stream.service';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
+import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { TvAdbPermission } from './tv-adb-permission';
 import { TvApi } from './tv-api';
 import { TvSelection } from './tv-selection';
@@ -537,6 +538,85 @@ describe('TvStore', () => {
       emit('tv.state', hot);
       expect(store.status()).toBe('hot');
       expect(store.disabledReason()).toBeNull();
+    });
+
+    describe('the PC is up and the TV only waits for "Permitir" on its screen', () => {
+      const down = { ...hot, connection: 'disconnected', power: 'unknown' };
+      const waiting = [{ tvId: 'tv-a', name: 'Sala' }];
+      const tv = {
+        id: 'tv-a',
+        name: 'Sala',
+        isDefault: true,
+        agentSlug: 'sala',
+        kind: 'samsung',
+        online: true,
+        capabilities: [],
+      };
+      let permission: TvPermissionService;
+      let refresh: ReturnType<typeof vi.spyOn>;
+
+      beforeEach(() => {
+        permission = TestBed.inject(TvPermissionService);
+        refresh = vi.spyOn(permission, 'refresh').mockResolvedValue(undefined);
+        api.tvs.mockResolvedValue([tv]);
+      });
+
+      it('says the permission is missing instead of the network, and follows the late notice', async () => {
+        await started();
+        expect(refresh).not.toHaveBeenCalled();
+        emit('tv.state', down);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(store.status()).toBe('tv-unreachable');
+
+        // O aviso da falta de permissão pode chegar à API depois do "sem a TV": a conferência seguinte o acha.
+        refresh.mockImplementation(async () => permission.pending.set(waiting));
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(store.status()).toBe('permission-needed');
+        expect(store.disabledReason()).toBe('Falta escolher Permitir na tela da TV.');
+        expect(store.canSend()).toBe(true);
+      });
+
+      it('recovers by itself when the TV connects, and stops asking', async () => {
+        permission.pending.set(waiting);
+        await started();
+        emit('tv.state', down);
+        expect(store.status()).toBe('permission-needed');
+        refresh.mockImplementation(async () => permission.pending.set([]));
+        emit('tv.state', hot);
+        expect(store.status()).toBe('hot');
+        expect(permission.current()).toBeNull();
+        const calls = refresh.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(refresh).toHaveBeenCalledTimes(calls);
+      });
+
+      it('another TV waiting does not change what this one shows', async () => {
+        permission.pending.set([{ tvId: 'tv-b', name: 'Quarto' }]);
+        await started();
+        emit('tv.state', down);
+        expect(store.status()).toBe('tv-unreachable');
+      });
+
+      it('asks nothing with the PC off or after the screen closes', async () => {
+        await started();
+        emit('tv.state', { ...down, agentOnline: false });
+        expect(refresh).not.toHaveBeenCalled();
+        emit('tv.state', down);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        store.stop();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(refresh).toHaveBeenCalledTimes(1);
+      });
+
+      it('the action opens the sheet again, also after "Depois"', async () => {
+        permission.pending.set(waiting);
+        permission.dismiss('tv-a');
+        await started();
+        emit('tv.state', down);
+        expect(permission.current()).toBeNull();
+        store.askPermission();
+        expect(permission.current()).toEqual(waiting[0]);
+      });
     });
 
     it('applies shortcut lists and ignores events it cannot read', async () => {

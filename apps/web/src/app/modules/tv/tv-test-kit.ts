@@ -182,6 +182,7 @@ export function createFakeTvStore() {
         if (next) shortcuts.set(next);
         return next !== null;
       }),
+    askPermission: vi.fn<() => void>(),
     clearNotice: vi.fn(),
   };
 }

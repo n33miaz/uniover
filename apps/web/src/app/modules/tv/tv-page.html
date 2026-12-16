@@ -141,6 +141,11 @@
           <span i18n="@@tv.reason.retry">Tentar de Novo</span>
         </button>
       }
+      @if (canAskPermission()) {
+        <button type="button" class="retry ui-btn" (click)="store.askPermission()">
+          <span i18n="@@tv.permission.ask">Pedir Agora</span>
+        </button>
+      }
     </div>
   }
   <!--
