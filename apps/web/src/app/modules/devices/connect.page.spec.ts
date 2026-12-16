@@ -24,7 +24,7 @@ const LINUX =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 const ANDROID_TV =
   'Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
-const EXE_URL = 'https://github.com/n33miaz/uniover/releases/latest/download/uniover.exe';
+const EXE_URL = 'https://github.com/n33miaz/uniover/releases/download/v0.89.0/uniover.exe';
 const EXE_OFFER = {
   kind: 'exe',
   file: 'uniover.exe',

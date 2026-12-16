@@ -3,6 +3,7 @@ import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
 import { DevicesMock, mockDevicesApi, storedAgent } from './devices-mock';
+import { INSTALLER, mockInstallerDownload, mockMissingInstaller } from './installer-mock';
 
 const WINDOWS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -22,6 +23,7 @@ let devices: DevicesMock;
 test.beforeEach(async ({ context }) => {
   identity = await mockIdentityApi(context);
   devices = await mockDevicesApi(context, identity);
+  await mockInstallerDownload(context);
 });
 
 function seriousViolations(violations: { id: string; impact?: string | null }[]) {
@@ -59,10 +61,10 @@ test.describe('página pública /conectar', () => {
       await expect(page.getByText('pelo celular.')).toHaveCount(0);
 
       const link = page.getByRole('link', { name: 'Baixar para Windows' });
-      await expect(link).toHaveAttribute('href', '/conectar/conectar-uniover.cmd');
-      await expect(link).toHaveAttribute('download', 'conectar-uniover.cmd');
+      await expect(link).toHaveAttribute('href', INSTALLER.url);
+      await expect(link).toHaveAttribute('download', 'uniover.exe');
       expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      await expect(page.locator('.file')).toHaveText('conectar-uniover.cmd · Windows 10 ou 11');
+      await expect(page.locator('.file')).toHaveText('uniover.exe · Windows 10 ou 11');
 
       // Uma só ação principal na tela, e só o primeiro passo.
       await expect(page.getByText('Passo 1 de 6 · Abrir a Página')).toBeVisible();
@@ -77,7 +79,7 @@ test.describe('página pública /conectar', () => {
       expect((await installed.locator('summary').boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const check = page.locator('details.more', { hasText: 'Conferir o Arquivo' });
       await check.locator('summary').click();
-      await expect(check.getByText('Bloco de Notas')).toBeVisible();
+      await expect(check.getByText(INSTALLER.sha256)).toBeVisible();
 
       // O bloco fica centrado na janela.
       const card = (await page.locator('app-auth-layout .card').boundingBox())!;
@@ -93,8 +95,7 @@ test.describe('página pública /conectar', () => {
       expect(seriousViolations(violations)).toEqual([]);
 
       await expect(page.locator('app-download-help')).toHaveCount(0);
-      const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
-      expect(download.suggestedFilename()).toBe('conectar-uniover.cmd');
+      await Promise.all([page.waitForRequest(INSTALLER.url), link.click()]);
       await expect(page.getByText('Passo 2 de 6 · Baixar')).toBeVisible();
       await expect(page.getByText('Download iniciado.')).toBeVisible();
       await page.getByText('O Chrome Avisou?').click();
@@ -114,6 +115,22 @@ test.describe('página pública /conectar', () => {
       await expect(page.getByRole('button', { name: 'Aprovar com o Código' })).toHaveCount(0);
       await page.getByRole('button', { name: 'Já Aprovei' }).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Falta Pouco' })).toBeVisible();
+    });
+
+    test('sem a descrição do instalador, oferece o conector do próprio site', async ({
+      page,
+      context,
+    }) => {
+      await mockMissingInstaller(context);
+      await page.goto('/conectar');
+      const link = page.getByRole('link', { name: 'Baixar para Windows' });
+      await expect(link).toHaveAttribute('href', '/conectar/conectar-uniover.cmd');
+      await expect(page.locator('.file')).toHaveText('conectar-uniover.cmd · Windows 10 ou 11');
+      const check = page.locator('details.more', { hasText: 'Conferir o Arquivo' });
+      await check.locator('summary').click();
+      await expect(check.getByText('Bloco de Notas')).toBeVisible();
+      const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+      expect(download.suggestedFilename()).toBe('conectar-uniover.cmd');
     });
 
     test('sem login oferece Entrar (e voltar aqui), além do download sem conta', async ({
@@ -246,16 +263,26 @@ test.describe('página pública /conectar', () => {
   test.describe('no Windows com o Edge', () => {
     test.use({ userAgent: EDGE_UA });
 
-    test('a ajuda mostra a captura real do aviso e ela cabe no cartão', async ({ page }) => {
+    test('a ajuda mostra as capturas reais do aviso e elas cabem no cartão', async ({ page }) => {
       await page.goto('/conectar');
+      // Só as capturas importam aqui. O WebKit cancela as imagens pedidas enquanto o pedido do arquivo ainda está aberto.
+      await page.evaluate(() =>
+        document.addEventListener('click', (event) => {
+          if ((event.target as Element).closest('a.download')) event.preventDefault();
+        }),
+      );
       await page.getByRole('link', { name: 'Baixar para Windows' }).click();
       const help = page.locator('app-download-help');
       await help.getByText('O Edge Avisou?').click();
-      const shot = help.getByRole('img', { name: 'Captura real do aviso' });
-      await shot.scrollIntoViewIfNeeded();
-      await expect
-        .poll(() => shot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
-        .toBe(360);
+      const shots = help.getByRole('img', { name: 'Captura real do aviso' });
+      await expect(shots).toHaveCount(2);
+      for (const [index, width] of [500, 360].entries()) {
+        const shot = shots.nth(index);
+        await shot.scrollIntoViewIfNeeded();
+        await expect
+          .poll(() => shot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+          .toBe(width);
+      }
       await expectNoHorizontalScroll(page);
     });
   });

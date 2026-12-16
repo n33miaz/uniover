@@ -11,6 +11,7 @@ import {
 } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
 import { DevicesMock, mockDevicesApi } from './devices-mock';
+import { INSTALLER, mockInstallerDownload, mockMissingInstaller } from './installer-mock';
 
 const WINDOWS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -26,6 +27,7 @@ let devices: DevicesMock;
 test.beforeEach(async ({ context }) => {
   identity = await mockIdentityApi(context);
   devices = await mockDevicesApi(context, identity);
+  await mockInstallerDownload(context);
 });
 
 function seriousViolations(violations: { id: string; impact?: string | null }[]) {
@@ -106,7 +108,7 @@ test.describe('conectar este PC', () => {
   test.describe('no Windows', () => {
     test.use({ userAgent: WINDOWS_UA });
 
-    test('abre a folha curta, baixa o conector e fecha por Esc e pelo fundo', async ({
+    test('abre a folha curta, baixa o instalador e fecha por Esc e pelo fundo', async ({
       page,
     }, info) => {
       identity.loggedIn = true;
@@ -122,12 +124,12 @@ test.describe('conectar este PC', () => {
       expect((await action.boundingBox())!.height).toBeLessThanOrEqual(48);
       await expect(sheet.getByRole('listitem')).toHaveText([
         'Baixe e abra o arquivo neste PC',
-        'Permita no Windows',
+        'Siga a janela do UniOver',
         'Aponte o celular para o QR',
       ]);
       const link = sheet.getByRole('link', { name: 'Baixar para Windows' });
-      await expect(link).toHaveAttribute('href', '/conectar/conectar-uniover.cmd');
-      await expect(link).toHaveAttribute('download', 'conectar-uniover.cmd');
+      await expect(link).toHaveAttribute('href', INSTALLER.url);
+      await expect(link).toHaveAttribute('download', 'uniover.exe');
       const box = await link.boundingBox();
       expect(box!.height).toBeGreaterThanOrEqual(44);
       await expectNoHorizontalScroll(page);
@@ -136,14 +138,7 @@ test.describe('conectar este PC', () => {
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(seriousViolations(violations)).toEqual([]);
 
-      const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
-      expect(download.suggestedFilename()).toBe('conectar-uniover.cmd');
-      const bytes = await readFile((await download.path())!, 'utf8');
-      // O arquivo baixado é o que está em public/: sem janela de console aberta e sem "pause".
-      expect(bytes).toBe(await readFile(CONNECTOR_FILE, 'utf8'));
-      expect(bytes).toContain('start "" wscript.exe //B //Nologo');
-      expect(bytes).toContain('install-windows.ps1');
-      expect(bytes).not.toMatch(/\bpause\b/i);
+      await Promise.all([page.waitForRequest(INSTALLER.url), link.click()]);
       // Baixar não fecha a folha: os passos seguem na tela.
       await expect(sheet).toBeVisible();
 
@@ -154,6 +149,29 @@ test.describe('conectar este PC', () => {
       await expect(sheet).toBeVisible();
       await page.mouse.click(5, 5); // no fundo, acima da folha
       await expect(sheet).toHaveCount(0);
+    });
+
+    test('sem a descrição do instalador, a folha baixa o conector do próprio site', async ({
+      page,
+      context,
+    }) => {
+      await mockMissingInstaller(context);
+      identity.loggedIn = true;
+      await page.goto('/ajustes/dispositivos');
+      await page.getByRole('button', { name: 'Conectar Este PC' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Conectar Este PC' });
+      await expect(sheet.getByRole('listitem').nth(1)).toHaveText('Permita no Windows');
+      const link = sheet.getByRole('link', { name: 'Baixar para Windows' });
+      await expect(link).toHaveAttribute('href', '/conectar/conectar-uniover.cmd');
+
+      const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+      expect(download.suggestedFilename()).toBe('conectar-uniover.cmd');
+      const bytes = await readFile((await download.path())!, 'utf8');
+      // O arquivo baixado é o que está em public/: sem janela de console aberta e sem "pause".
+      expect(bytes).toBe(await readFile(CONNECTOR_FILE, 'utf8'));
+      expect(bytes).toContain('start "" wscript.exe //B //Nologo');
+      expect(bytes).toContain('install-windows.ps1');
+      expect(bytes).not.toMatch(/\bpause\b/i);
     });
   });
 
