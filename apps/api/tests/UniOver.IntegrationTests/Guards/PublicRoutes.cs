@@ -34,6 +34,8 @@ internal static class PublicRoutes
         new("POST", "/api/v1/devices/pairing/start", "agente pede um código de pareamento: ainda não existe token"),
 
         // A credencial desta consulta é o deviceCode (segredo de 32 bytes que só o agente conhece).
+        new("POST", "/api/v1/devices/pairing/claim", "agente gasta o bilhete da página com a conta aberta: valem o deviceCode e o bilhete, juntos"),
+
         new("POST", "/api/v1/devices/pairing/poll", "agente consulta o pareamento com o deviceCode para recolher o token"),
 
         // O PC que não consegue partir ainda não tem (ou não consegue ler) o token. Corpo de até 512 bytes, sempre 204 (não revela se o slug

@@ -136,6 +136,16 @@ internal static class TvPermissionMap
     /// <summary>A rota do módulo de aparelhos em que o convidado aprova o pareamento do PC dele como a própria TV.</summary>
     public const string OwnPairingRoute = "/api/v1/devices/pairing/approve-own";
 
+    /// <summary>As rotas com que a pessoa, convidado incluído, conecta o próprio computador pela página já com a conta aberta.</summary>
+    public static readonly string[] ConnectRoutes =
+    [
+        "/api/v1/devices/pairing/connect",
+        "/api/v1/devices/connect/undo/{agentId:guid}",
+        "/api/v1/devices/connect/sessions",
+        "/api/v1/devices/connect/sessions/{id:guid}",
+        "/api/v1/devices/connect/sessions/{id:guid}/ticket",
+    ];
+
     /// <summary>
     /// Confere as rotas contra a tabela: cada rota da TV (fora a pública) declara exatamente a permissão da sua linha, com
     /// papel conhecido e conta ativa; o fluxo ao vivo autentica só pelo bilhete; nenhuma rota de outro módulo carrega
@@ -164,7 +174,7 @@ internal static class TvPermissionMap
                 // Em Development com a confirmação desligada (como nos hosts de teste da TV) vale só a permissão; que a senha é
                 // exigida no host de produção quem prova é o GuestSelfApprovalTests.
                 var stepUps = policy?.Requirements.OfType<StepUpRequirement>().Select(r => r.Action).ToList() ?? [];
-                var isOwnPairing = pattern == OwnPairingRoute
+                var isOwnPairing = (pattern == OwnPairingRoute || ConnectRoutes.Contains(pattern))
                     && permissions.SequenceEqual([AccessPermissions.TvModule])
                     && policy!.Requirements.OfType<PermissionRequirement>().Single().Alternatives.SequenceEqual([AccessPermissions.PcModule])
                     && (stepUps.Count == 0 || stepUps.SequenceEqual([GuestStepUpActions.PairSelf]));
