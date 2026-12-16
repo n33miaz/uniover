@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { InstallEnvInput } from './install-env';
 import { InstallHintSheet } from './install-hint-sheet';
+import { LiveScreenWork } from './live-screen-work';
 import { INSTALL_ENV, INSTALL_HINT_KEY, InstallHintService } from './install-hint.service';
 
 const WEBKIT = 'AppleWebKit/605.1.15 (KHTML, like Gecko)';
@@ -420,6 +421,14 @@ describe('InstallHintSheet', () => {
       await fixture.whenStable();
       expect(closed()).toBe(1);
       expect(stored()).toBeNull();
+    });
+
+    it('a folha só instrui: aberta, não segura a versão nova', async () => {
+      const { dialog } = await render({ userAgent: UA.safari });
+      expect(dialog.open).toBe(true);
+      const work = TestBed.inject(LiveScreenWork);
+      work.start();
+      expect(work.active()).toBe(false);
     });
 
     it('Esc na folha aberta pela pessoa também só fecha', async () => {

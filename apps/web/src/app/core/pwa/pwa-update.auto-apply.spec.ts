@@ -8,6 +8,7 @@ import {
   AUTO_APPLY_IDLE_MS,
   AUTO_APPLY_RETRY_MS,
   HELD_NAVIGATION_RESUME_MS,
+  OLD_PAGE_KEY,
   AUTO_APPLY_KEY,
   AUTO_APPLY_ON_ARRIVAL,
   AUTO_APPLY_SINGLE_WINDOW_ONLY,
@@ -20,6 +21,7 @@ import {
   TAB_LOCK_NAME,
   UPDATE_ACTIVATE_TIMEOUT_MS,
   UPDATE_CACHE_CLEAR_TIMEOUT_MS,
+  UPDATE_CHECK_RETRY_MS,
   UPDATE_POLL_MS,
 } from './pwa-update.service';
 import { LIST_CLIENTS_TIMEOUT_MS } from './sw-clients';
@@ -933,6 +935,67 @@ describe('PwaUpdateService: troca automática do worker', () => {
     });
   });
 
+  describe('a página aberta mais velha que a do servidor', () => {
+    let script: HTMLScriptElement;
+
+    beforeEach(() => {
+      script = document.createElement('script');
+      script.type = 'module';
+      script.src = '/main-OLD12345.js';
+      document.head.append(script);
+    });
+
+    afterEach(() => script.remove());
+
+    /** O app aberto antes do deploy, sem worker novo; `served` é o script da página que o servidor entrega na volta. */
+    async function comeBack(served: string, meanwhile?: (unsaved: UnsavedWork) => void) {
+      const page = (name: string) =>
+        new Response(`<script src="${name}" type="module"></script>`, { status: 200 });
+      let answer = () => page('main-OLD12345.js');
+      const fetchSpy = vi.fn().mockImplementation(async () => answer());
+      Object.defineProperty(window, 'fetch', { value: fetchSpy, configurable: true });
+      const { unsaved } = setup({ waiting: false, legacy: false });
+      await settle();
+      const reload = stubReload();
+      answer = () => page(served);
+      document.dispatchEvent(new Event('visibilitychange'));
+      meanwhile?.(unsaved);
+      await settle();
+      return { reload, fetchSpy };
+    }
+
+    it('reloads on return to the app, before any new worker is installed', async () => {
+      const { reload } = await comeBack('main-NEW12345.js');
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays when the server still delivers the same page', async () => {
+      const { reload, fetchSpy } = await comeBack('main-OLD12345.js');
+      expect(fetchSpy).toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('reloads even while the person touches the screen', async () => {
+      const { reload } = await comeBack('main-NEW12345.js', () =>
+        window.dispatchEvent(new Event('pointerdown')),
+      );
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays while there is work in progress', async () => {
+      const { reload } = await comeBack('main-NEW12345.js', (unsaved) =>
+        unsaved.register(() => true),
+      );
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('does not reload twice inside the guard window', async () => {
+      sessionStorage.setItem(OLD_PAGE_KEY, String(Date.now()));
+      const { reload } = await comeBack('main-NEW12345.js');
+      expect(reload).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a busca de versão nova', () => {
     it('searches right at entry when a worker was already active, so a deploy is found on this open', async () => {
       const { registration } = setup({ waiting: false, active: true });
@@ -960,6 +1023,16 @@ describe('PwaUpdateService: troca automática do worker', () => {
       await vi.advanceTimersByTimeAsync(UPDATE_POLL_MS);
       expect(registration.update).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(UPDATE_POLL_MS);
+      expect(registration.update).toHaveBeenCalledTimes(2);
+    });
+
+    it('repeats a failed search shortly instead of waiting for the minimum interval', async () => {
+      const { registration } = await pollingSetup();
+      registration.update.mockRejectedValueOnce(new TypeError('network'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(registration.update).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(UPDATE_CHECK_RETRY_MS);
       expect(registration.update).toHaveBeenCalledTimes(2);
     });
 

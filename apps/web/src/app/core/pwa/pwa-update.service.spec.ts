@@ -10,6 +10,7 @@ import {
   LEAVING_GRACE_MS,
   PWA_ENABLED,
   PwaUpdateService,
+  RELOAD_OLD_PAGE_ON_ENTRY,
   TAB_LOCK_NAME,
   UPDATE_ACTIVATE_TIMEOUT_MS,
   UPDATE_CACHE_CLEAR_TIMEOUT_MS,
@@ -37,6 +38,7 @@ const TAP_RULES = [
   { provide: SHOW_UPDATE_NOTICE, useValue: true },
   { provide: AUTO_APPLY_SINGLE_WINDOW_ONLY, useValue: true },
   { provide: AUTO_APPLY_ON_ARRIVAL, useValue: false },
+  { provide: RELOAD_OLD_PAGE_ON_ENTRY, useValue: false },
 ];
 
 class FakeWorker extends EventTarget {

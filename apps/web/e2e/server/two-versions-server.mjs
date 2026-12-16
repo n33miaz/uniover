@@ -10,6 +10,7 @@
 //   /sw-delay?ms=N             a versão b só obedece ao SKIP_WAITING depois de N ms (um aparelho lento)
 //   /api-delay?ms=N            a API (que no teste responde 404) demora N ms para responder
 //   /page-delay?ms=N           as páginas (`/`, `/tv/`...) demoram N ms para responder (o servidor acordando)
+//   /sw-fail?on=1|0            a busca do `/sw.js` cai sem resposta (a rede ainda não voltou quando o app é reaberto)
 //   /me-delay?ms=N             com /owner, só a leitura da conta (/me) demora N ms a mais
 //   /hold-install?on=1|0       segura ou libera o evento install no cenário --first-visit
 //   /owner?on=1                a API passa a responder como o dono já conectado (sessão, conta e estado da TV)
@@ -41,6 +42,7 @@ const state = {
   swDelayMs: 0,
   apiDelayMs: 0,
   pageDelayMs: 0,
+  swFail: false,
   meDelayMs: 0,
   owner: false,
 };
@@ -66,7 +68,8 @@ const ownerApi = (() => {
 
 const app = createAppServer({
   resolveRoot: () => (state.version === 'b' ? rootB : rootA),
-  transformSw: (body) => {
+  transformSw: (body, req) => {
+    if (state.swFail) req.socket.destroy();
     if (firstVisitOnly) {
       // O app registra e ativa o worker real. A resposta do servidor só decide quando o install pode terminar.
       const prelude =
@@ -102,6 +105,7 @@ const control = (await import('node:http')).createServer((req, res) => {
   if (url.pathname === '/sw-delay') state.swDelayMs = Number(url.searchParams.get('ms') ?? 0);
   if (url.pathname === '/api-delay') state.apiDelayMs = Number(url.searchParams.get('ms') ?? 0);
   if (url.pathname === '/page-delay') state.pageDelayMs = Number(url.searchParams.get('ms') ?? 0);
+  if (url.pathname === '/sw-fail') state.swFail = url.searchParams.get('on') === '1';
   if (url.pathname === '/me-delay') state.meDelayMs = Number(url.searchParams.get('ms') ?? 0);
   if (url.pathname === '/hold-install' && firstVisitOnly)
     holdInstall(url.searchParams.get('on') === '1');

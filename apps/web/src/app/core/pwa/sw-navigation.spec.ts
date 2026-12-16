@@ -14,7 +14,9 @@ function page(body: string, init: ResponseInit = {}): Response {
 }
 
 /** Uma rede que responde quando o teste manda (`answer`/`fail`) e um precache com a página guardada de cada escopo. */
-function fakeWorker(stored: Record<string, string> = { '/': 'guardada-raiz', '/tv/': 'guardada-tv' }) {
+function fakeWorker(
+  stored: Record<string, string> = { '/': 'guardada-raiz', '/tv/': 'guardada-tv' },
+) {
   let answer!: (response: Response) => void;
   let fail!: (error: Error) => void;
   const deps = {
@@ -25,9 +27,7 @@ function fakeWorker(stored: Record<string, string> = { '/': 'guardada-raiz', '/t
           fail = reject;
         }),
     ),
-    matchPrecache: vi.fn(async (url: string) =>
-      url in stored ? page(stored[url]!) : undefined,
-    ),
+    matchPrecache: vi.fn(async (url: string) => (url in stored ? page(stored[url]!) : undefined)),
   } satisfies NavigationDeps;
   return { deps, answer: (r: Response) => answer(r), fail: (e: Error) => fail(e) };
 }
@@ -70,6 +70,22 @@ describe('sw-navigation: a abertura pela rede primeiro, com o precache de reserv
     // A resposta que chega depois não muda nada nem vira erro sem dono.
     worker.answer(page('tarde'));
     await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('opens the late page on the next opening of the same address, once', async () => {
+    vi.useFakeTimers();
+    const worker = fakeWorker();
+    const handler = createNavigationHandler('/', worker.deps, 1_500);
+    const open = async () => {
+      const result = handler({ request });
+      await vi.advanceTimersByTimeAsync(1_500);
+      return (await result).text();
+    };
+    expect(await open()).toBe('guardada-raiz');
+    worker.answer(page('tarde'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await open()).toBe('tarde');
+    expect(await open()).toBe('guardada-raiz');
   });
 
   it('honours a different time limit given as a parameter', async () => {
