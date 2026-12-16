@@ -7,7 +7,8 @@
 >
   <span class="grabber" aria-hidden="true"></span>
 
-  <div class="content">
+  <!-- Só instruções: nada aqui se perde numa recarga, então a folha não segura a versão nova (data-live-work="off"). -->
+  <div class="content" [attr.data-live-work]="'off'">
     <div class="head">
       <h2 id="install-title" i18n="@@install.title">Atalho na Tela de Início</h2>
       <p id="install-intro" class="intro" i18n="@@install.intro">

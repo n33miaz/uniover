@@ -62,6 +62,8 @@ test.afterAll(async () => {
 test.beforeEach(async ({ context }) => {
   await setControl('/use?v=a');
   await setControl('/sw-delay?ms=0');
+  await setControl('/sw-fail?on=0');
+  await setControl('/page-delay?ms=0');
   await setControl('/api-delay?ms=0');
   await setControl('/me-delay?ms=0');
   await setControl('/owner?on=0');
@@ -82,6 +84,10 @@ const mainScript = (page: Page) =>
   page
     .evaluate(() => document.querySelector('script[src^="main-"]')?.getAttribute('src') ?? '')
     .catch(() => '');
+const hasWaitingWorker = (page: Page) =>
+  page
+    .evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting))
+    .catch(() => false);
 const bannerSeen = (page: Page) =>
   page.evaluate((key) => sessionStorage.getItem(key) === '1', BANNER_SEEN_KEY);
 
@@ -113,6 +119,50 @@ test.describe('atualização automática', () => {
       .not.toBe(before);
     await expect(homeCards(page).first()).toBeVisible({ timeout: 20_000 });
     expect(await bannerSeen(page)).toBe(false);
+  });
+
+  test('ao voltar ao app, a página nova entra sem esperar o worker novo chegar', async ({
+    page,
+  }) => {
+    const before = await openVersionA(page);
+    // O worker novo não chega (a busca dele cai): só a comparação da página com a do servidor pode trocar a tela.
+    await setControl('/sw-fail?on=1');
+    await setControl('/use?v=b');
+
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+    await expect
+      .poll(() => mainScript(page), {
+        message: 'a página nova entrou na volta ao app',
+        timeout: 10_000,
+      })
+      .not.toBe(before);
+    await expect(homeCards(page).first()).toBeVisible({ timeout: 20_000 });
+    expect(await bannerSeen(page)).toBe(false);
+  });
+
+  test('com o servidor lento e a tela em uso, a abertura termina na versão nova', async ({
+    page,
+  }) => {
+    const before = await openVersionA(page);
+    await setControl('/use?v=b');
+    // Mais que o prazo da abertura: a primeira página vem do precache, velha.
+    await setControl('/page-delay?ms=2000');
+    await page.goto(`${origin}/`);
+    expect(await mainScript(page)).toBe(before);
+
+    await expect
+      .poll(
+        async () => {
+          await page
+            .evaluate(() => window.dispatchEvent(new PointerEvent('pointerdown')))
+            .catch(() => undefined);
+          return mainScript(page);
+        },
+        { message: 'a página nova entrou na mesma abertura', timeout: 15_000 },
+      )
+      .not.toBe(before);
+    await expect(homeCards(page).first()).toBeVisible({ timeout: 20_000 });
   });
 
   test('ao abrir o app com o worker antigo no comando, a versão nova entra sozinha e sem aviso', async ({
@@ -205,7 +255,7 @@ test.describe('atualização automática', () => {
     expect(await bannerSeen(other)).toBe(false);
   });
 
-  test('com texto digitado em outra janela do UniOver, nenhuma troca até o campo ficar limpo', async ({
+  test('com texto digitado em outra janela do UniOver, ela e o worker antigo ficam até o campo ficar limpo', async ({
     page,
     context,
   }) => {
@@ -225,18 +275,16 @@ test.describe('atualização automática', () => {
     await page.bringToFront();
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect
-      .poll(
-        () =>
-          page.evaluate(async () => {
-            const registration = await navigator.serviceWorker.getRegistration();
-            return registration?.waiting !== null && registration?.waiting !== undefined;
-          }),
-        { message: 'a versão nova chegou e espera', timeout: SWITCH_TIMEOUT_MS },
-      )
+      .poll(() => hasWaitingWorker(page), {
+        message: 'a versão nova chegou e espera',
+        timeout: SWITCH_TIMEOUT_MS,
+      })
       .toBe(true);
     // Várias rodadas da nova tentativa automática (3 s cada): a janela à vista pergunta às outras e espera.
     await page.waitForTimeout(8_000);
-    expect(await mainScript(page)).toBe(before);
+    // A janela limpa já abriu a página nova, ainda sob o worker antigo: a outra não perde nada com isso.
+    expect(await mainScript(page)).not.toBe(before);
+    expect(await hasWaitingWorker(page)).toBe(true);
     expect(await mainScript(other)).toBe(before);
     await expect(field).toHaveValue('texto na outra janela');
 

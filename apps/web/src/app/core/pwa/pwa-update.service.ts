@@ -13,6 +13,7 @@ import { registerServiceWorker } from './register-sw';
 import { withScopeSlash } from './scope-location.strategy';
 import { askWorkerForOtherWindows } from './ask-worker-windows';
 import { askWorkerServesShell } from './ask-worker-shell';
+import { serverHasNewerPage } from './page-freshness';
 import {
   OTHER_TABS_ANSWER_TIMEOUT_MS,
   answerTabBusyQueries,
@@ -35,6 +36,10 @@ export const UPDATE_ACTIVATE_TIMEOUT_MS = 8_000;
 /** Limpar caches não pode segurar a atualização: passado este prazo, segue para a recarga. */
 export const UPDATE_CACHE_CLEAR_TIMEOUT_MS = 3_000;
 export const UPDATE_CHECK_THROTTLE_MS = 60_000;
+/** Quanto a comparação da página aberta com a do servidor espera na entrada (o servidor pode estar acordando). */
+export const OLD_PAGE_CHECK_TIMEOUT_MS = 8_000;
+/** Uma busca que falhou (a rede ainda não voltou quando o app é reaberto) se repete depois deste tempo, com a aba à vista. */
+export const UPDATE_CHECK_RETRY_MS = 5_000;
 /** Com a aba à vista, a busca de versão nova se repete neste intervalo (a resposta é um 304 sem corpo quando nada mudou). */
 export const UPDATE_POLL_MS = 60_000;
 /**
@@ -105,6 +110,14 @@ export const AUTO_APPLY_ON_ARRIVAL = new InjectionToken<boolean>('AUTO_APPLY_ON_
   factory: () => !tapNoticeRequested(),
 });
 /**
+ * Ligada (padrão), abrir o app ou voltar a ele compara a página aberta com a do servidor e, se ela é velha, recarrega na hora,
+ * sem esperar o worker novo baixar o precache inteiro (`reloadIfPageIsOld`).
+ */
+export const RELOAD_OLD_PAGE_ON_ENTRY = new InjectionToken<boolean>('RELOAD_OLD_PAGE_ON_ENTRY', {
+  providedIn: 'root',
+  factory: () => !tapNoticeRequested(),
+});
+/**
  * Ligada, a faixa de versão nova aparece (com o botão "Atualizar") enquanto a troca espera, e diz por que uma navegação não
  * aconteceu. Desligada por padrão: a atualização é totalmente automática e nunca aparece aviso nem diálogo de atualização.
  * Uma navegação que a casca velha não pôde fazer espera o trabalho em curso acabar e abre sozinha (`retryDeferred`).
@@ -140,6 +153,7 @@ export const UPDATE_REFRESHING_KEY = 'uniover.update.refreshing';
 export const UPDATE_WATCHDOG_KEY = 'uniover.update.watchdog';
 export const CHUNK_RECOVERY_KEY = 'uniover.update.chunk-recovery';
 export const CONTROLLER_CHANGE_KEY = 'uniover.update.controller-change';
+export const OLD_PAGE_KEY = 'uniover.update.old-page';
 /**
  * Por aba de propósito (não `localStorage`): a troca de uma janela não segura a das outras. Fechar o navegador apaga a marca,
  * mas não abre laço: sem nenhuma janela aberta o worker esperando ativa sozinho, e a abertura a frio já nasce na versão nova.
@@ -211,6 +225,7 @@ export class PwaUpdateService {
   private readonly singleWindowOnly = inject(AUTO_APPLY_SINGLE_WINDOW_ONLY);
   private readonly showNotice = inject(SHOW_UPDATE_NOTICE);
   private readonly onArrival = inject(AUTO_APPLY_ON_ARRIVAL);
+  private readonly reloadOldPage = inject(RELOAD_OLD_PAGE_ON_ENTRY);
   private readonly idleWaitMs = inject(AUTO_APPLY_IDLE_WAIT_MS);
   /** O último toque, tecla ou rolagem nesta aba (`null`: nenhum desde a abertura). */
   private lastUseAt: number | null = null;
@@ -222,6 +237,7 @@ export class PwaUpdateService {
   private applying = false;
   private reloading = false;
   private lastUpdateCheckAt: number | null = null;
+  private checkRetryTimer: number | undefined;
   private watchdogTimer: number | undefined;
   /** Recarga automática adiada por trabalho não salvo (`undefined`: nada adiado); a guarda de laço só é gravada quando ela acontece. */
   private deferred: { key: string; escalate: boolean; afterGuard?: boolean } | undefined;
@@ -422,6 +438,7 @@ export class PwaUpdateService {
     this.destroyRef.onDestroy(() => {
       win.clearTimeout(this.autoApplyTimer);
       win.clearTimeout(this.guardRetryTimer);
+      win.clearTimeout(this.checkRetryTimer);
     });
     const onUse = () => {
       this.lastUseAt = Date.now();
@@ -447,12 +464,16 @@ export class PwaUpdateService {
     // Permanente: um worker novo pode assumir esta aba por pedido de outra.
     container?.addEventListener('controllerchange', () => this.onControllerChange(win));
     const run = () => this.checkForUpdate(win);
-    if (win.document.readyState === 'complete') run();
-    else win.addEventListener('load', run, { once: true });
+    const enter = () => {
+      run();
+      void this.reloadIfPageIsOld(win);
+    };
+    if (win.document.readyState === 'complete') enter();
+    else win.addEventListener('load', enter, { once: true });
     // Uma primeira tentativa offline não impede a próxima: a conexão e a volta à aba são novas oportunidades.
     win.addEventListener('online', run);
     const onVisibility = () => {
-      if (win.document.visibilityState === 'visible') run();
+      if (win.document.visibilityState === 'visible') enter();
       // A aba saindo de cena é o melhor momento para trocar a casca: ninguém vê a recarga.
       else void this.applyWhenIdle();
     };
@@ -464,7 +485,7 @@ export class PwaUpdateService {
     this.destroyRef.onDestroy(() => {
       win.clearInterval(poll);
       win.removeEventListener('online', run);
-      win.removeEventListener('load', run);
+      win.removeEventListener('load', enter);
       win.document.removeEventListener('visibilitychange', onVisibility);
     });
   }
@@ -524,6 +545,30 @@ export class PwaUpdateService {
     } finally {
       this.autoApplying = false;
     }
+  }
+
+  /**
+   * Na abertura do app e na volta a ele: se o servidor já entrega outra página, recarrega na hora. O worker antigo busca a
+   * página na rede (ver sw-navigation.ts), e o novo assume depois sem outra recarga. Só com a tela limpa: com trabalho em
+   * curso a troca segue pelo worker (`applyWhenIdle`). Um toque ou uma rolagem não a seguram: a pessoa acabou de entrar e quem
+   * usa a tela sem parar ficaria na versão antiga. Uma vez por `AUTO_APPLY_GUARD_MS`.
+   */
+  private async reloadIfPageIsOld(win: Window): Promise<void> {
+    if (!this.reloadOldPage || !this.autoApply) return;
+    const safe = () =>
+      !(this.applying || this.deciding || this.reloading || this.checking || this.leaving) &&
+      !this.bootRefreshing() &&
+      this.confirmingUpdate() === null &&
+      win.navigator.serviceWorker?.controller != null &&
+      !this.unsaved.hasUnsaved() &&
+      (!this.homeOnly || this.onHomeScreen()) &&
+      !guardActive(win, OLD_PAGE_KEY, AUTO_APPLY_GUARD_MS);
+    if (!safe()) return;
+    const paths = this.bootScripts.map((src) => new URL(src, win.location.href).pathname);
+    if (!(await serverHasNewerPage(win, paths, OLD_PAGE_CHECK_TIMEOUT_MS))) return;
+    if (!safe() || win.document.visibilityState !== 'visible') return;
+    writeStamp(win, OLD_PAGE_KEY);
+    this.reload();
   }
 
   /** A aba está fora de vista, ou à vista sem toque, tecla nem rolagem há pelo menos `AUTO_APPLY_IDLE_WAIT_MS`. */
@@ -853,9 +898,13 @@ export class PwaUpdateService {
     this.deferred = { key, escalate };
     if (this.visibilityBound) return;
     this.visibilityBound = true;
-    win.document.addEventListener('visibilitychange', () => {
+    const onVisibility = () => {
       if (win.document.visibilityState === 'visible') void this.runDeferred();
-    });
+    };
+    win.document.addEventListener('visibilitychange', onVisibility);
+    this.destroyRef.onDestroy(() =>
+      win.document.removeEventListener('visibilitychange', onVisibility),
+    );
   }
 
   /** Num momento seguro: se a tela está limpa, faz a recarga que estava adiada. */
@@ -1332,8 +1381,7 @@ export class PwaUpdateService {
     checkWaiting();
     // Busca de versão nova já na entrada: o registro de um worker já ativo não busca nada sozinho (a primeira instalação, sim).
     if (registration.active) {
-      this.lastUpdateCheckAt = Date.now();
-      void registration.update().catch(() => undefined);
+      this.searchUpdate(win, registration);
     }
     // Pede armazenamento durável para o navegador não limpar a casca e os dados locais por falta de uso.
     void win.navigator.storage?.persist?.().catch(() => undefined);
@@ -1348,8 +1396,21 @@ export class PwaUpdateService {
     const now = Date.now();
     if (this.lastUpdateCheckAt !== null && now - this.lastUpdateCheckAt < UPDATE_CHECK_THROTTLE_MS)
       return;
-    this.lastUpdateCheckAt = now;
-    void this.registration.update().catch(() => undefined);
+    this.searchUpdate(win, this.registration);
+  }
+
+  /** Busca a versão nova. Uma busca que falhou não conta para o intervalo mínimo: repete logo, com a aba à vista. */
+  private searchUpdate(win: Window, registration: ServiceWorkerRegistration): void {
+    this.lastUpdateCheckAt = Date.now();
+    registration.update().catch(() => {
+      this.lastUpdateCheckAt = null;
+      // Sem rede, o evento `online` é quem busca de novo.
+      if (this.checkRetryTimer !== undefined || win.navigator.onLine === false) return;
+      this.checkRetryTimer = win.setTimeout(() => {
+        this.checkRetryTimer = undefined;
+        if (win.document.visibilityState === 'visible') this.checkForUpdate(win);
+      }, UPDATE_CHECK_RETRY_MS);
+    });
   }
 
   /**
