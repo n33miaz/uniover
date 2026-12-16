@@ -11,6 +11,10 @@ RUN npm run build
 # O instalador guiado sai do próprio site (/conectar/uniover.exe): o anexo do release fixado em instalador.json, conferido
 # pelo SHA-256 dele; qualquer diferença para o build. Fica fora do dist (não entra no precache nem no web-assets).
 RUN node scripts/fetch-installer.mjs public/conectar/instalador.json /installer
+# O commit (build arg do Render) entra só daqui em diante: o build do Angular e o instalador seguem no cache; o que se refaz
+# é o carimbo no index.html e o sw.js, cuja revisão das páginas vem dele. Uma tag anterior ao script (web-assets.yml) passa direto.
+ARG RENDER_GIT_COMMIT
+RUN if [ -n "$RENDER_GIT_COMMIT" ] && [ -f scripts/stamp-commit.mjs ]; then node scripts/stamp-commit.mjs && node scripts/build-sw.mjs; fi
 
 # --- Etapa 1b: os arquivos com hash das últimas versões ---
 # Uma página aberta (ou um aparelho sem service worker ativo) ainda pede os pedaços de código da versão que carregou; sem eles
