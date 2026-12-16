@@ -44,7 +44,11 @@ def test_the_generated_wrapper_is_ascii_and_recovers_the_uv_and_venv() -> None:
 
 def test_windows_startup_names_have_one_source_for_install_and_update() -> None:
     names = json.loads(STARTUP_NAMES.read_text(encoding="utf-8"))
-    assert names == {"startup_app_name": "UniOver", "scheduled_task_name": "UniOver"}
+    assert names == {
+        "startup_app_name": "UniOver",
+        "scheduled_task_name": "UniOver",
+        "scheduled_task_priority": 1,
+    }
     assert names["startup_app_name"] == names["scheduled_task_name"]
     assert names["startup_app_name"]
     assert (installation.STARTUP_APP_NAME, installation.TASK_NAME) == (
