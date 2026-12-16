@@ -449,15 +449,3 @@ export async function mockDevicesApi(
 
   return mock;
 }
-
-/**
- * The site publishes the guided installer of a release (`public/conectar/instalador.json`); the download tests pin the
- * connector, which is also the page's fallback, so they never reach GitHub.
- */
-export async function pinConnectorOffer(context: BrowserContext): Promise<void> {
-  await context.route('**/conectar/instalador.json', (route) =>
-    route.fulfill({
-      json: { windows: { file: 'conectar-uniover.cmd', url: '/conectar/conectar-uniover.cmd' } },
-    }),
-  );
-}
