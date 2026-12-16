@@ -1,11 +1,12 @@
 name: Windows installer
 
 # Builds the downloaded installer, uniover.exe (apps/windows-installer, ADR 0039) with the C# compiler that ships with Windows, runs its
-# unit and smoke tests and reports the file size. Nothing is installed on the runner.
+# unit and smoke tests and reports the file size. The clean-pc job runs the real preparation of the installer as on a new PC, up to the
+# pairing. Nothing is registered in the Windows of the runner.
 #
 # - pull_request: build and tests only; the program and the drawn screens stay as artifacts of the run.
 # - called by deploy.yml after the Release is public, with `attach: true`: also uploads the program and its SHA-256 to that
-#   Release. A failure here never holds the Release, the other assets or the agents' update; notify reports it.
+#   Release, only if the preparation on a new PC worked. A failure here never holds the Release, the other assets or the agents' update; notify reports it.
 on:
   pull_request:
     branches: [develop, main]
@@ -14,6 +15,9 @@ on:
       - "apps/agent/tools/install-windows.ps1"
       - "apps/agent/tools/launcher.ps1"
       - "apps/agent/tools/update-channel.json"
+      - "apps/agent/pyproject.toml"
+      - "apps/agent/uv.lock"
+      - "apps/agent/.python-version"
       - ".github/workflows/windows-installer.yml"
   workflow_call:
     inputs:
@@ -66,10 +70,31 @@ jobs:
           retention-days: 7
           overwrite: true
 
+  # Windows PowerShell 5.1, no uv in reach, empty Python folder and cache, a user folder with a space and an accent. It runs the steps
+  # of install-windows.ps1 itself, from finding uv to the self-check, with the package that the program carries.
+  clean-pc:
+    name: windows-clean-pc
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the installer package
+        shell: powershell
+        run: .\apps\windows-installer\build.ps1
+      - name: Prepare UniOver as on a new PC
+        shell: powershell
+        run: |
+          $commit = (git rev-parse HEAD).Trim()
+          .\apps\windows-installer\tests\clean-pc.ps1 -Package .\apps\windows-installer\out\build\agent.zip -Commit $commit -Work "$env:RUNNER_TEMP\new-pc"
+
   # The only job with write access: it downloads the tested program and never runs repository code.
   attach:
     name: attach
-    needs: build
+    needs: [build, clean-pc]
     if: inputs.attach
     runs-on: ubuntu-latest
     timeout-minutes: 5
