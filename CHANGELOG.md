@@ -1,5 +1,102 @@
 # Changelog
 
+## [0.89.1](https://github.com/n33miaz/uniover/compare/v0.89.0...v0.89.1) (2026-12-16)
+
+
+### Identity 0.49.0
+
+#### Features
+
+* **identity:** send recovery mail via gmail api
+
+#### Bug Fixes
+
+* **identity:** retry gmail send once after 401
+
+
+### Devices 0.77.0
+
+#### Features
+
+* **web:** return the approved computer
+* **web:** confirm a new computer by name
+* **web:** serve the installer from the site
+* **web:** keep the connect step per tab
+* **web:** fade the connect page notices
+* **web:** fold the download warnings
+* **web:** draw the connect steps
+* **web:** tell who may approve a computer
+* **web:** show the connect page step by step
+* **web:** offer the windows installer
+
+#### Bug Fixes
+
+* **web:** remove the info button from pc loading
+* **web:** smooth the pc screen when keys move
+* **web:** offer guests the published installer
+* **web:** hold updates while the pc screen is live
+* **web:** offer the repaired installer
+
+
+### TV 0.63.0
+
+#### Features
+
+* **web:** even tv pill icons and labels
+* **web:** stack order arrows in tv apps window
+* **web:** add tv app names and whole logos
+* **web:** retry from any tv key while the pc is off
+
+#### Bug Fixes
+
+* **web:** keep the grey tv remote readable
+* **web:** show remote state as one plain dot
+
+
+### Training 0.47.0
+
+#### Features
+
+* **web:** layered surface and depth tokens
+
+
+### Web 0.84.0
+
+#### Features
+
+* **web:** confirm a new computer by name
+* **web:** serve the installer from the site
+* **web:** show visitors the landing page at root
+* **web:** layered surface and depth tokens
+* **web:** even tv pill icons and labels
+* **web:** stack order arrows in tv apps window
+* **web:** add tv app names and whole logos
+* **web:** turn the status badge at a steady pace
+* **web:** turn the gear on keys with a soft glow
+* **web:** retry from any tv key while the pc is off
+* **web:** fold the download warnings
+* **web:** show the connect page step by step
+* **web:** offer the windows installer
+* **web:** show the running version on home
+
+#### Bug Fixes
+
+* **web:** remove the info button from pc loading
+* **web:** keep the landing scenes moving
+* **web:** smooth the pc screen when keys move
+* **web:** centre the home header icons
+* **web:** keep the grey tv remote readable
+* **web:** open the new build on return to the app
+* **web:** offer the repaired installer
+* **web:** show remote state as one plain dot
+
+
+### Agent 0.71.1
+
+#### Bug Fixes
+
+* **installer:** survive tool output on stderr
+
 ## [0.89.0](https://github.com/n33miaz/uniover/compare/v0.88.0...v0.89.0) (2026-12-15)
 
 
