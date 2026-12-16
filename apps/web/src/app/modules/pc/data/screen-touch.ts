@@ -68,41 +68,89 @@ export function tapTarget(
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 4;
 
+/** A rectangle in pixels of the screen area. */
+export interface ViewRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ImageViewConfig {
+  /** How much of the image (px, on each axis) always stays inside the frame, so it can be grabbed again. */
+  readonly keepVisiblePx: number;
+}
+
+export const DEFAULT_IMAGE_VIEW: ImageViewConfig = { keepVisiblePx: 80 };
+
 /**
- * O zoom e o deslocamento locais da imagem (pinça): só mudam como a imagem é mostrada, nada vai ao PC. `toImage` leva um
- * ponto do quadro (com o zoom) de volta ao ponto da imagem inteira, que é o que o toque manda.
+ * O zoom e o deslocamento locais da imagem: só mudam como a imagem é mostrada, nada vai ao PC. `toImage` leva um ponto da
+ * tela de volta ao ponto da imagem inteira, que é o que o toque manda.
+ *
+ * The origin is the top left corner of the image at rest (zoom 1, not moved). `frame` is the window it moves in, seen from
+ * that corner: larger than the image when there is an empty part around it.
  */
 export class ImageView {
   scale = MIN_ZOOM;
   panX = 0;
   panY = 0;
+  /** Where the person left the image: a frame that shrinks holds it inside, and one that grows back gives the place back. */
+  private wantedX = 0;
+  private wantedY = 0;
+  private frame: ViewRect;
 
   constructor(
     private width: number,
     private height: number,
-  ) {}
+    private readonly config: ImageViewConfig = DEFAULT_IMAGE_VIEW,
+  ) {
+    this.frame = { left: 0, top: 0, width, height };
+  }
 
-  /** O tamanho do quadro que o zoom e o deslocamento de agora supõem. */
+  /** O tamanho da imagem em repouso que o zoom e o deslocamento de agora supõem. */
   get size(): { readonly width: number; readonly height: number } {
     return { width: this.width, height: this.height };
   }
 
+  /** The image is not where it rests: zoomed, moved or both. */
+  get changed(): boolean {
+    return this.scale !== MIN_ZOOM || this.panX !== 0 || this.panY !== 0;
+  }
+
+  /** Whether the image at rest and the frame still have these measures. */
+  fits(width: number, height: number, frame: ViewRect): boolean {
+    return (
+      this.width === width &&
+      this.height === height &&
+      this.frame.left === frame.left &&
+      this.frame.top === frame.top &&
+      this.frame.width === frame.width &&
+      this.frame.height === frame.height
+    );
+  }
+
   /**
-   * O quadro mudou de tamanho: o deslocamento é limitado ao novo quadro. Devolve se o zoom ou o deslocamento mudaram (quem
-   * mostra a imagem tem de aplicar a transformação nova antes de mapear outro toque).
+   * A imagem ou o quadro mudou de tamanho: o deslocamento acompanha o tamanho da imagem e é limitado ao novo quadro. Devolve
+   * se o deslocamento mudou (quem mostra a imagem tem de aplicar a transformação nova antes de mapear outro toque).
    */
-  resize(width: number, height: number): boolean {
+  resize(
+    width: number,
+    height: number,
+    frame: ViewRect = { left: 0, top: 0, width, height },
+  ): boolean {
     const { panX, panY } = this;
+    this.wantedX *= width / this.width;
+    this.wantedY *= height / this.height;
     this.width = width;
     this.height = height;
+    this.frame = frame;
     this.limit();
     return panX !== this.panX || panY !== this.panY;
   }
 
   reset(): void {
     this.scale = MIN_ZOOM;
-    this.panX = 0;
-    this.panY = 0;
+    this.place(0, 0);
   }
 
   /**
@@ -113,20 +161,46 @@ export class ImageView {
     if (!Number.isFinite(factor) || factor <= 0) return;
     const next = clamp(this.scale * factor, MIN_ZOOM, MAX_ZOOM);
     const ratio = next / this.scale;
-    this.panX = center.x - (center.x - dx - this.panX) * ratio;
-    this.panY = center.y - (center.y - dy - this.panY) * ratio;
     this.scale = next;
-    this.limit();
+    this.place(
+      center.x - (center.x - dx - this.panX) * ratio,
+      center.y - (center.y - dy - this.panY) * ratio,
+    );
+  }
+
+  /** Moves the image with the finger, at any zoom. */
+  move(dx: number, dy: number): void {
+    this.place(this.panX + dx, this.panY + dy);
   }
 
   toImage(point: TouchPoint): TouchPoint {
     return { x: (point.x - this.panX) / this.scale, y: (point.y - this.panY) / this.scale };
   }
 
-  /** A imagem nunca sai do quadro: com zoom, as bordas vão até a borda do quadro e não além. */
+  /** Whether the point is over the image, and not over the empty part of the frame. */
+  contains(point: TouchPoint): boolean {
+    const { x, y } = this.toImage(point);
+    return x >= 0 && x <= this.width && y >= 0 && y <= this.height;
+  }
+
+  private place(x: number, y: number): void {
+    this.wantedX = x;
+    this.wantedY = y;
+    this.limit();
+    this.wantedX = this.panX;
+    this.wantedY = this.panY;
+  }
+
+  /** The image goes anywhere in the frame, and past its edges as long as `keepVisiblePx` of it stays inside. */
   private limit(): void {
-    this.panX = clamp(this.panX, this.width * (1 - this.scale), 0);
-    this.panY = clamp(this.panY, this.height * (1 - this.scale), 0);
+    const { left, top, width, height } = this.frame;
+    this.panX = this.hold(this.wantedX, this.width * this.scale, left, width);
+    this.panY = this.hold(this.wantedY, this.height * this.scale, top, height);
+  }
+
+  private hold(wanted: number, image: number, start: number, length: number): number {
+    const keep = Math.min(this.config.keepVisiblePx, image, length);
+    return clamp(wanted, start + keep - image, start + length - keep);
   }
 }
 
@@ -140,6 +214,8 @@ export interface ScreenTouchHandlers {
   drag(at: TouchPoint): void;
   /** Dois dedos que se abrem ou fecham (ou qualquer gesto de dois dedos com "Rolar" desligado): zoom e deslocamento da imagem. */
   pinch(factor: number, center: TouchPoint, dx: number, dy: number): void;
+  /** One finger that landed on the empty part of the frame moves the image. */
+  pan(dx: number, dy: number): void;
   /** Dois dedos andando juntos com "Rolar" ligado: o deslocamento do centro, em pixels do quadro. */
   scroll(dx: number, dy: number): void;
 }
@@ -183,6 +259,8 @@ type Phase =
   /** Um dedo no segundo toque: pode virar clique duplo ou arrasto. */
   | 'second'
   | 'dragging'
+  /** One finger that landed on the empty part: it moves the image and never clicks. */
+  | 'pan'
   /** O toque já fez o que tinha de fazer (clique direito) ou foi cancelado: espera os dedos saírem. */
   | 'spent'
   | 'multi';
@@ -194,7 +272,9 @@ type Phase =
  *  - dois toques seguidos: clique duplo;
  *  - segundo toque que fica ou anda: arrasto (`DOWN`, posições, `UP`);
  *  - dois dedos: com "Rolar" ligado (o padrão), andar juntos rola o PC e abrir ou fechar dá zoom (o resto desse gesto também
- *    leva a imagem com os dedos); com "Rolar" desligado, sempre zoom e deslocamento da imagem.
+ *    leva a imagem com os dedos); com "Rolar" desligado, sempre zoom e deslocamento da imagem;
+ *  - on the empty part of the frame: one finger moves the image, and two fingers with at least one of them there move and
+ *    zoom it, with "Rolar" on or off. Nothing of it reaches the PC.
  * O botão nunca fica preso: o gesto que acaba (dedo que sai, cancelado, outro dedo que pousa) solta o que apertou.
  */
 export class ScreenTouch {
@@ -209,6 +289,10 @@ export class ScreenTouch {
   private center: TouchPoint | null = null;
   private spread = 0;
   private intent: TwoFingerIntent = 'undecided';
+  /** A finger of this gesture landed on the empty part: the gesture belongs to the image. */
+  private fromEmpty = false;
+  /** The distance between the fingers changed by more than a tremor: from here on the gesture also zooms. */
+  private zooming = false;
   /** "Rolar" ligado: dois dedos andando juntos rolam o PC (a pinça continua sendo zoom). */
   scrolling = true;
 
@@ -226,13 +310,22 @@ export class ScreenTouch {
     return this.fingers.size > 0;
   }
 
-  down(id: number, x: number, y: number, timeMs: number): void {
+  /** `onImage`: the finger landed on the image, and not on the empty part of the frame. */
+  down(id: number, x: number, y: number, timeMs: number, onImage = true): void {
     if (this.fingers.has(id)) return;
     const at = { x, y };
     if (this.fingers.size === 0) {
       this.origin = at;
       this.last = at;
       this.startedAt = timeMs;
+      this.fromEmpty = !onImage;
+      if (!onImage) {
+        // The tap that waited leaves now, before the image moves under it.
+        this.flush();
+        this.phase = 'pan';
+        this.fingers.set(id, at);
+        return;
+      }
       const first = this.pending;
       if (first && this.near(first.at, at) && timeMs - first.time <= this.config.doubleTapMs) {
         this.timers.clear(first.timer);
@@ -248,13 +341,22 @@ export class ScreenTouch {
       return;
     }
     this.fingers.set(id, at);
+    if (!onImage) this.fromEmpty = true;
     if (this.fingers.size === 2) this.beginMulti();
   }
 
   move(id: number, x: number, y: number): void {
     if (!this.fingers.has(id)) return;
     const at = { x, y };
+    const before = this.last;
     this.fingers.set(id, at);
+    if (this.phase === 'pan') {
+      // Until the finger leaves the slop the reference stays where it landed: the image then follows the whole way.
+      if (before === this.origin && !this.far(at)) return;
+      this.last = at;
+      this.handlers.pan(at.x - before.x, at.y - before.y);
+      return;
+    }
     if (this.fingers.size === 1) this.last = at;
     switch (this.phase) {
       case 'multi':
@@ -397,7 +499,8 @@ export class ScreenTouch {
     const [a, b] = [...this.fingers.values()];
     this.center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     this.spread = Math.hypot(a.x - b.x, a.y - b.y);
-    this.intent = this.scrolling ? 'undecided' : 'pinch';
+    this.intent = this.scrolling && !this.fromEmpty ? 'undecided' : 'pinch';
+    this.zooming = false;
   }
 
   private moveMulti(): void {
@@ -420,10 +523,13 @@ export class ScreenTouch {
     if (this.intent === 'scroll') {
       this.handlers.scroll(dx, dy);
     } else {
-      this.handlers.pinch(this.spread > 0 ? spread / this.spread : 1, center, dx, dy);
+      // Fingers that walk together never keep the exact distance: until it really changes, the image only moves.
+      if (Math.abs(spread - this.spread) >= this.config.twoFingers.startPx) this.zooming = true;
+      const factor = this.zooming && this.spread > 0 ? spread / this.spread : 1;
+      this.handlers.pinch(factor, center, dx, dy);
     }
     this.center = center;
-    this.spread = spread;
+    if (this.zooming) this.spread = spread;
   }
 
   private endMulti(): void {

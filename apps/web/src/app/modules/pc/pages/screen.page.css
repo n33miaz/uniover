@@ -145,9 +145,6 @@
 .shell.fit .stage {
   flex: none;
   width: min(100cqw, calc(100cqh * var(--ratio)));
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  box-shadow: none;
 }
 .shell.full .loading,
 .shell.fit .loading {
@@ -160,16 +157,23 @@
   flex: none;
   width: min(100cqw, calc(100cqh * var(--ratio, 16 / 9)));
 }
-/* The line under the image is a shadow: it takes no space, and the frame hides it when it ends with the image. */
+/*
+ * An image on show: the frame is a window with the image on a pure black ground, in any theme and in full screen too. The
+ * image moves anywhere inside it, and the frame cuts what goes past its edge.
+ */
+.shell .frame.live {
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #000;
+}
+/* Where the image rests. The image may leave it (the frame cuts it), but the dots and the zoom value stay here. */
 .stage {
   position: relative;
   flex: none;
   line-height: 0;
-  overflow: hidden;
-  background: var(--a-surface);
-  box-shadow: 0 1px 0 var(--a-line);
 }
-.stage.touch {
+.frame.touch {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;

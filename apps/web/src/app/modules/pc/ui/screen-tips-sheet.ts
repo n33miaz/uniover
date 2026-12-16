@@ -26,6 +26,7 @@ export const SCREEN_TIP_ICONS: Readonly<Record<ScreenTipIcon, string>> = {
   pinch: 'M4 4l6 6M4 4h4M4 4v4M20 20l-6-6M20 20h-4M20 20v-4',
   scroll: 'M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4',
   move: 'M5 3l14 8-6 2-3 6z',
+  pan: 'M12 4v16M4 12h16M9.5 6.5 12 4l2.5 2.5M9.5 17.5 12 20l2.5-2.5M6.5 9.5 4 12l2.5 2.5M17.5 9.5 20 12l-2.5 2.5',
   keyboard: 'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M7 14h10',
   full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
 };

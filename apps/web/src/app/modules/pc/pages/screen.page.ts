@@ -123,11 +123,11 @@ import {
               >
                 <span i18n="@@pc.screen.scroll">Rolar</span>
               </button>
-              @if (zoomed()) {
-                <button type="button" (click)="resetZoom(); keepKeyboard()">
-                  <span i18n="@@pc.screen.zoom.reset">Zoom 1x</span>
-                </button>
-              }
+            }
+            @if (viewChanged()) {
+              <button type="button" (click)="resetZoom(); keepKeyboard()">
+                <span i18n="@@pc.screen.zoom.reset">Zoom 1x</span>
+              </button>
             }
           </div>
         }
@@ -143,7 +143,18 @@ import {
             (toggleFullscreen)="toggleFullscreen()"
           />
         }
-        <div class="frame" [style.--ratio]="ratio()">
+        <!-- The window the image moves in: black around it, and a touch there moves the image instead of going to the PC. -->
+        <div
+          #frame
+          class="frame"
+          [class.live]="hasFrame()"
+          [class.touch]="access.touch() && hasFrame()"
+          [style.--ratio]="ratio()"
+          (pointerdown)="onDown($event)"
+          (pointermove)="onMove($event)"
+          (pointerup)="onUp($event)"
+          (pointercancel)="onCancel()"
+        >
           @if (loading()) {
             <!-- The TV ring's light (shared border sweep) laps the border of the screen area until the first image. -->
             <div class="loading" role="status">
@@ -160,16 +171,7 @@ import {
               }
             </div>
           }
-          <div
-            #stage
-            class="stage"
-            [class.touch]="access.touch()"
-            [hidden]="!hasFrame()"
-            (pointerdown)="onDown($event)"
-            (pointermove)="onMove($event)"
-            (pointerup)="onUp($event)"
-            (pointercancel)="onCancel()"
-          >
+          <div #stage class="stage" [hidden]="!hasFrame()">
             <div class="view" [style.transform]="viewTransform()">
               <canvas
                 #surface
@@ -299,6 +301,7 @@ export class ScreenPage {
   private readonly connectionState = new ScreenConnectionState();
   private readonly surface = viewChild<ElementRef<HTMLCanvasElement>>('surface');
   private readonly stage = viewChild<ElementRef<HTMLElement>>('stage');
+  private readonly frame = viewChild<ElementRef<HTMLElement>>('frame');
   private get link(): ScreenLink | null {
     return this.connectionState.link;
   }
@@ -341,6 +344,7 @@ export class ScreenPage {
     store: this.store,
     direct: this.direct,
     stage: () => this.stage()?.nativeElement,
+    frame: () => this.frame()?.nativeElement,
     hasFrame: () => this.hasFrame(),
     touchReady: () => this.touchReady(),
     painted: () => this.painted(),
@@ -348,7 +352,7 @@ export class ScreenPage {
   protected readonly mode = this.screenInput.mode;
   protected readonly scrolling = this.screenInput.scrolling;
   protected readonly touchNotice = this.screenInput.notice;
-  protected readonly zoomed = this.screenInput.zoomed;
+  protected readonly viewChanged = this.screenInput.changed;
   protected readonly viewTransform = this.screenInput.viewTransform;
   protected readonly tourHeading = $localize`:@@pc.screen.tour.heading:Como usar a tela do PC`;
   protected readonly tourSteps = computed(() => [
@@ -524,13 +528,15 @@ export class ScreenPage {
         this.retryingApproval.set(false);
       });
     });
-    // O palco muda de tamanho (girar o aparelho, a barra do navegador): o zoom e o deslocamento são ajustados e aplicados já,
-    // para o toque seguinte usar a mesma transformação da imagem na tela.
+    // O palco ou a moldura muda de tamanho (girar o aparelho, a barra do navegador, as teclas de baixo): o zoom e o
+    // deslocamento são ajustados e aplicados já, para o toque seguinte usar a mesma transformação da imagem na tela.
     effect((onCleanup) => {
       const stage = this.stage()?.nativeElement;
-      if (!stage || typeof ResizeObserver !== 'function') return;
+      const frame = this.frame()?.nativeElement;
+      if (!stage || !frame || typeof ResizeObserver !== 'function') return;
       const observer = new ResizeObserver(() => this.screenInput.syncStage());
       observer.observe(stage);
+      observer.observe(frame);
       onCleanup(() => observer.disconnect());
     });
     effect(() => {
