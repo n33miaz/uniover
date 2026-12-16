@@ -16,8 +16,9 @@
   overflow: hidden;
   border-radius: 8px;
   background:
-    radial-gradient(60% 80% at 85% 100%, var(--land-sage), transparent),
-    radial-gradient(70% 90% at 20% 0%, var(--land-sky), transparent), var(--land-glow);
+    radial-gradient(60% 80% at 85% 100% var(--in-space,), var(--land-sage), transparent),
+    radial-gradient(70% 90% at 20% 0% var(--in-space,), var(--land-sky), transparent),
+    var(--land-glow);
   color: var(--land-ink);
   font-size: max(9px, 2cqw);
 }

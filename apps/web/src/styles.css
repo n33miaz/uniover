@@ -176,6 +176,27 @@
     var(--a-surface-2) 25%,
     transparent 72%
   );
+  /* Clarão no alto da página de entrada: cai em três passos, para não se ver onde acaba. */
+  --a-page-light: radial-gradient(
+    ellipse 90% 46% at 50% 0% var(--in-space,),
+    color-mix(in srgb, var(--a-accent) 18%, transparent),
+    color-mix(in srgb, var(--a-accent) 6%, transparent) 42%,
+    transparent 76%
+  );
+  /* Borda dos controles de toque (o círculo da TV e as áreas de toque): acento cheio, clareia e volta no fim. */
+  --a-rim: linear-gradient(
+    135deg var(--in-space,),
+    var(--a-accent),
+    color-mix(in srgb, var(--a-accent) 26%, var(--a-accent-soft)) 68%,
+    color-mix(in srgb, var(--a-accent) 62%, var(--a-accent-soft))
+  );
+  /* Quadro vazio à espera da imagem (a tela do PC). */
+  --a-frame: linear-gradient(
+    160deg var(--in-space,),
+    color-mix(in srgb, var(--a-accent) 12%, var(--a-surface)),
+    color-mix(in srgb, var(--a-accent) 4%, var(--a-surface)) 55%,
+    var(--a-bg)
+  );
 }
 
 @supports (background: linear-gradient(in oklch, red, blue)) {
@@ -702,7 +723,7 @@ button.ui-row:active {
   border-radius: var(--radius-xs);
   /* Superfícies que já são tingidas (a faixa verde da Início) trocam só estas duas cores para a forma continuar visível. */
   background: linear-gradient(
-    100deg,
+    100deg var(--in-space,),
     var(--skeleton-base, var(--a-elev)) 35%,
     var(--skeleton-glint, color-mix(in srgb, var(--a-elev) 55%, var(--a-surface))) 50%,
     var(--skeleton-base, var(--a-elev)) 65%
@@ -1011,7 +1032,7 @@ html:has(> body > #boot-skeleton) {
   border-radius: var(--sweep-radius, 50%);
   opacity: 0;
   background: conic-gradient(
-    from 0deg,
+    from 0deg var(--in-space,),
     transparent 0deg calc(360deg - var(--ring-glow-tail, 230deg)),
     color-mix(in srgb, #fff var(--ring-glow-peak, 35%), var(--a-accent)) 320deg,
     #fff 346deg,

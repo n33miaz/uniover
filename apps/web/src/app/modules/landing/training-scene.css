@@ -12,7 +12,7 @@
   position: absolute;
   inset: calc(50% - 5px) 0;
   border-radius: var(--radius-pill);
-  background: linear-gradient(var(--a-elev), var(--a-ink3));
+  background: linear-gradient(to bottom var(--in-space,), var(--a-elev), var(--a-ink3));
 }
 
 .sleeve {
@@ -31,7 +31,12 @@
   width: 7cqw;
   height: 100cqh;
   border-radius: 10px;
-  background: linear-gradient(90deg, var(--land-glow), var(--a-accent) 45%, var(--land-shell));
+  background: linear-gradient(
+    90deg var(--in-space,),
+    var(--land-glow),
+    var(--a-accent) 45%,
+    var(--land-shell)
+  );
   box-shadow: var(--shadow-2);
   animation: plate-in var(--dur-slow) var(--ease-out);
 }

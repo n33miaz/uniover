@@ -9,7 +9,7 @@
   height: var(--tv-ring, 220px);
   border-radius: 50%;
   /* Borda em degradê com as cores da paleta ativa (não roxo). */
-  background: linear-gradient(135deg, var(--a-accent), var(--a-accent-soft));
+  background: var(--a-rim);
 }
 
 /*
