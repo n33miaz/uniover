@@ -110,3 +110,10 @@ app-auth-field {
     margin-bottom: var(--space-3);
   }
 }
+
+/* No respiro de baixo da tela (o `padding` do palco), fora do fluxo: não move a marca nem o cartão. */
+app-version-line {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(var(--safe-bottom) + var(--space-1));
+}
