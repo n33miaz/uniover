@@ -18,11 +18,20 @@
   container-type: inline-size;
   overflow: hidden;
   border-radius: 10px;
-  background: radial-gradient(
-    90% 90% at 50% 110% var(--in-space,),
-    var(--land-glow),
-    var(--land-night)
-  );
+  background:
+    radial-gradient(
+      80% 100% at 24% 112% var(--in-space,),
+      color-mix(in srgb, var(--land-sage) 70%, transparent),
+      color-mix(in srgb, var(--land-sage) 26%, transparent) 46%,
+      transparent
+    ),
+    radial-gradient(
+      70% 90% at 92% -8% var(--in-space,),
+      color-mix(in srgb, var(--land-sky) 46%, transparent),
+      color-mix(in srgb, var(--land-sky) 16%, transparent) 48%,
+      transparent
+    ),
+    var(--land-night);
 }
 
 .tile,
@@ -33,7 +42,9 @@
 
 .tile {
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
   padding: 2cqw;
   color: var(--land-ink);
   font-size: max(11px, 2.6cqw);
@@ -49,25 +60,27 @@
   transform: scale(1.05);
 }
 
+.tile img {
+  width: 12cqw;
+  height: 12cqw;
+  border-radius: 23%;
+}
+
+/* Sem logo: só o nome, embaixo como nos outros. */
+.tile span {
+  margin-top: auto;
+}
+
 .hue-0 {
-  background:
-    radial-gradient(circle at 76% 34%, var(--land-mint) 13%, transparent 13.5%),
-    linear-gradient(160deg, transparent 58%, var(--land-night) 58.5%),
-    linear-gradient(140deg var(--in-space,), var(--land-sage), var(--land-glow));
+  background: linear-gradient(140deg var(--in-space,), var(--land-sage), var(--land-glow));
 }
 
 .hue-1 {
-  background:
-    linear-gradient(205deg, transparent 62%, var(--land-night) 62.5%),
-    radial-gradient(circle at 28% 34%, var(--land-ink) 8%, transparent 8.5%),
-    linear-gradient(140deg var(--in-space,), var(--land-sky), var(--land-glow));
+  background: linear-gradient(140deg var(--in-space,), var(--land-sky), var(--land-glow));
 }
 
 .hue-2 {
-  background:
-    radial-gradient(circle at 50% 118%, var(--land-night) 44%, transparent 44.5%),
-    radial-gradient(circle at 50% 46%, var(--land-ink) 12%, transparent 12.5%),
-    linear-gradient(140deg var(--in-space,), var(--land-sand), var(--land-glow) 70%);
+  background: linear-gradient(140deg var(--in-space,), var(--land-sand), var(--land-glow) 70%);
 }
 
 .focus {
@@ -102,9 +115,19 @@
   transform: none;
 }
 
-.app svg {
+.app svg,
+.app img {
   width: 14cqw;
+  height: 14cqw;
+}
+
+.app svg {
   fill: var(--land-mint);
+}
+
+.app img {
+  margin-bottom: 2cqw;
+  border-radius: 23%;
 }
 
 .stand {

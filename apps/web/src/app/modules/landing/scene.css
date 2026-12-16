@@ -57,7 +57,8 @@ h2 {
   min-height: 2.8em;
   max-width: 30rem;
   margin: var(--space-5) auto 0;
-  color: var(--a-accent-ink);
+  /* Fica sobre a sombra do aparelho: a tinta do acento, mais escura no claro para manter a leitura. */
+  color: color-mix(in srgb, var(--a-accent-ink) 45%, var(--a-ink));
   font-weight: 700;
   text-align: center;
   text-wrap: balance;

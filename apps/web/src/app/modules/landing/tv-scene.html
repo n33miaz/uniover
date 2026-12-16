@@ -11,13 +11,20 @@
     <div class="tv">
       <div class="glass">
         @for (app of apps; track app; let i = $index) {
-          <span class="tile" [class]="'tile hue-' + (i % 3)" [class.lit]="i === focus()">{{
-            app
-          }}</span>
+          <span class="tile" [class]="'tile hue-' + (i % 3)" [class.lit]="i === focus()">
+            @if (logos[i]; as logo) {
+              <img [attr.loading]="'lazy'" [src]="logo" width="192" height="192" alt="" />
+            }
+            <span>{{ app }}</span>
+          </span>
         }
         <span class="focus" [style.--column]="column()" [style.--row]="row()"></span>
         <div class="app" [class.open]="open()">
-          <svg viewBox="0 0 48 48"><path [attr.d]="'M17 12v24l19-12z'" /></svg>
+          @if (logos[focus()]; as logo) {
+            <img [src]="logo" width="192" height="192" alt="" />
+          } @else {
+            <svg viewBox="0 0 48 48"><path [attr.d]="'M17 12v24l19-12z'" /></svg>
+          }
           <strong>{{ apps[focus()] }}</strong>
         </div>
       </div>

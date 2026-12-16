@@ -44,15 +44,17 @@
             [style.width.cqw]="icon.w"
             [style.height.cqw]="icon.h"
           >
-            <svg viewBox="0 0 24 24">
-              @if (icon.id === 'photos') {
-                <path [attr.d]="'M3 6h7l2 2h9v11H3z'" />
-              } @else {
-                <path
-                  [attr.d]="'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0z'"
-                />
-              }
-            </svg>
+            @if (icon.id === 'photos') {
+              <svg viewBox="0 0 24 24"><path [attr.d]="'M3 6h7l2 2h9v11H3z'" /></svg>
+            } @else {
+              <img
+                [attr.loading]="'lazy'"
+                [src]="'/tv/app-icons/spotify.png'"
+                width="192"
+                height="192"
+                alt=""
+              />
+            }
             {{ names[icon.id === 'music' ? 'music' : 'photos'] }}
           </span>
         }
