@@ -3,7 +3,11 @@
 import asyncio
 from pathlib import Path
 
-from uniover_agent.adapters.tv_samsung import SAMSUNG_ICON_MAX_FAILURES, SamsungTvDriver
+from uniover_agent.adapters.tv_samsung import (
+    SAMSUNG_ICON_MAX_FAILURES,
+    SamsungTvDriver,
+    TextOutcome,
+)
 from uniover_agent.core import AppsAnnouncer
 from uniover_agent.ports import AdbTimeout
 
@@ -178,6 +182,10 @@ class IconCounting(FakeSamsungClient):
             {"appId": str(number), "name": f"App {number}", "icon": f"/icone/{number}.png"}
             for number in range(10)
         ]
+
+    def send_text(self, text: str) -> TextOutcome:
+        self.texts = [*getattr(self, "texts", []), text]
+        return "sent"
 
     def app_icon(self, icon_path: str) -> str | None:
         self.icon_calls += 1

@@ -19,6 +19,7 @@ from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_OPTIONAL_KEYS,
     SamsungClient,
     SamsungTvDriver,
+    TextOutcome,
 )
 from uniover_agent.adapters.tv_samsung_pairing import (
     SAMSUNG_PAIR_TIMEOUT_SECONDS,
@@ -83,6 +84,10 @@ class FakeSamsungClient:
 
     def app_list(self) -> list[dict[str, Any]] | None:
         return self.apps
+
+    def send_text(self, text: str) -> TextOutcome:
+        self.texts = [*getattr(self, "texts", []), text]
+        return "sent"
 
     def app_icon(self, icon_path: str) -> str | None:
         return self.icons.get(icon_path)
@@ -862,12 +867,9 @@ async def test_samsung_websocket_timeout_does_not_block_the_event_loop() -> None
     await asyncio.sleep(0.11)
 
 
-async def test_text_and_cleanup_are_explicitly_unsupported() -> None:
-    text = unsupported_handler("a TV Samsung não suporta digitação por este canal")
+async def test_cleanup_is_explicitly_unsupported() -> None:
     cleanup = unsupported_handler("a TV Samsung não suporta limpeza por ADB")
-    text_result = await text(Command("t", "tv.text.v1", {"text": "oi"}))
     cleanup_result = await cleanup(Command("c", "tv.cleanup.v1", {"requestId": "x"}))
-    assert (text_result.status, text_result.code) == (ResultStatus.REJECTED, "unsupported")
     assert (cleanup_result.status, cleanup_result.code) == (ResultStatus.REJECTED, "unsupported")
 
 
@@ -899,6 +901,7 @@ def test_samsung_configuration_selects_its_capabilities_without_adb(
             "tv.power.off.v1",
             "tv.permission.v1",
             "tv.maintenance.v1",
+            "tv.text.v1",
             "tv.key.v3",
         ]
         + [f"tv.key.{key}" for key in SAMSUNG_OPTIONAL_KEYS]

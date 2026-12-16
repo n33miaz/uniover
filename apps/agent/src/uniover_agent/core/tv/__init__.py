@@ -43,6 +43,7 @@ from uniover_agent.core.tv.samsung_maintenance import (
     SamsungMaintenance,
     SamsungMaintenanceScheduler,
 )
+from uniover_agent.core.tv.samsung_text import TEXT_CAPABILITY, WholeFieldText
 from uniover_agent.core.tv.session import (
     TV_NOT_PAIRED,
     TV_PERMISSION_NEEDED,
@@ -80,6 +81,7 @@ __all__ = [
     "PRESENCE_TYPE",
     "SAMSUNG_MAINTENANCE_CAPABILITY",
     "SETTINGS_OPEN_CAPABILITY",
+    "TEXT_CAPABILITY",
     "TV_NOT_PAIRED",
     "TV_PERMISSION_NEEDED",
     "TV_UNREACHABLE",
@@ -116,6 +118,7 @@ __all__ = [
     "TvWatchdog",
     "UserActivity",
     "WatchdogEvents",
+    "WholeFieldText",
     "can_restrict_background",
     "describe_apps",
     "is_protected",

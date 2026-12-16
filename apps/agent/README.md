@@ -633,9 +633,16 @@ Teclas, volume, canais, números, mídia e início funcionam pelo canal Samsung.
 WebSocket (quando o firmware entrega o caminho, o agente busca o ícone e publica `tv.apps.v2`); nos modelos que não
 respondem, consulta pelo REST um catálogo de apps conhecidos e os IDs extras em `UNIOVER_TV_SAMSUNG_APPS`. A web tem
 ícones locais para os serviços Tizen mais comuns nesse segundo caso. A abertura tenta o mesmo REST antes de recorrer
-ao canal Samsung. A lista usa aliases internos válidos no contrato, mas abre o `appId` original Tizen. Não há ADB,
-abertura de links ou digitação pelo canal desta TV: esses pedidos retornam `unsupported`, e a limpeza pedida à mão
-responde "pulada" (a manutenção é automática, abaixo).
+ao canal Samsung. A lista usa aliases internos válidos no contrato, mas abre o `appId` original Tizen; os apps sem
+ícone vão para o fim dela. Não há ADB nem abertura de links pelo canal desta TV: esses pedidos retornam `unsupported`,
+e a limpeza pedida à mão responde "pulada" (a manutenção é automática, abaixo).
+
+**Digitação (`tv.text.v1`).** O canal Samsung recebe o texto do campo inteiro (`SendInputString`), então cada pedido
+troca o que está escrito, e vazio limpa. Só funciona com o teclado da própria TV aberto (a busca, o navegador e os apps
+que o usam); apps que desenham a própria grade de letras, como Netflix e Prime Video, não o recebem. A TV fala do
+teclado por `ms.remote.imeStart`, `imeUpdate` e `imeEnd`, e o resultado nunca falha calado: `text_field_closed` (teclado
+fechado, nada foi enviado), `text_unconfirmed` (enviado, sem sinal de um campo aberto) ou `unsupported` (a TV recusou).
+O que se digita não vai para o registro. A capacidade só é declarada depois de a rota pública `devices/info` listá-la.
 
 **Manutenção automática (`tv.maintenance.v1`).** Depois de 15 minutos sem uso pelo UniOver (`UNIOVER_TV_SAMSUNG_MAINTENANCE_IDLE_SECONDS`,
 de 60 a 3600 s), a Samsung ligada fecha apps de fundo, e **só os que a própria TV prova** estarem rodando e ocultos: o
@@ -663,7 +670,11 @@ endereço de controle padrão das TVs Tizen, direto, e (3) SSDP (primeiro direto
 vai por último porque o multicast falha com várias placas de rede, VPN ou firewall. A consulta `GetVolume` roda uma
 vez ao abrir a sessão e uma vez depois de cada tecla de volume ou mudo, nunca por sondagem. Uma primeira falha não é
 veredito (o serviço pode subir depois do canal remoto): a cascata se repete com espera crescente (5, 15, 45 e 120 s) e
-só depois a TV é dada como sem o serviço, o que vale por 30 min. Na Android TV o nível chega sozinho pelo canal
+só depois a TV é dada como sem o serviço, o que vale por 30 min. Enquanto o número falta, o próprio agente repete a
+leitura nesses passos, a começar 5 s depois de abrir o canal, também quando ele reabre sem ninguém tocar no app. Uma TV
+que volta do desligado recomeça a contagem (no máximo uma vez por minuto), e a que já informou o volume espera no máximo
+120 s, não 30 min. Acabadas as tentativas, o diagnóstico recebe um evento `tv.volume_unknown` com o que cada caminho
+respondeu, sem endereço. Na Android TV o nível chega sozinho pelo canal
 remoto; só se ele nunca chegar o agente pergunta ao shell (`cmd media_session volume`, depois `dumpsys audio`), que
 cobre a saída por soundbar HDMI-ARC. Para ver na TV de verdade o que responde, sem apertar tecla nenhuma:
 

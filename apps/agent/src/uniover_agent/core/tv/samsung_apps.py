@@ -3,7 +3,7 @@
 import base64
 import logging
 import re
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Collection
 from typing import Any, Protocol
 
 from uniover_agent.core.envelopes import EnvelopeFactory
@@ -42,7 +42,10 @@ class SamsungTvApps:
         prefix: str = SAMSUNG_APP_PREFIX,
         always_prefix: bool = False,
         vendor: str = "a TV Samsung",
+        drawn_app_ids: Collection[str] = (),
     ) -> None:
+        # Apps que o produto já sabe desenhar: contam como "com ícone" mesmo sem a imagem da TV.
+        self._drawn = frozenset(drawn_app_ids)
         self._tv = tv
         self._prefix = prefix
         self._always_prefix = always_prefix
@@ -81,8 +84,13 @@ class SamsungTvApps:
                 self._icons[alias] = icon
             label = item.get("name") or item.get("app_name") or app_id
             entries.append(AppEntry(alias, str(label)[:100]))
+        # Quem não tem ícone fica sempre no fim; no resto vale a ordem da TV.
+        entries.sort(key=lambda app: not self._has_icon(app.package))
         self.cache = entries
         return entries
+
+    def _has_icon(self, alias: str) -> bool:
+        return alias in self._icons or self._ids[alias] in self._drawn
 
     async def publish(self, apps: list[AppEntry], correlation_id: str | None = None) -> None:
         # Quando o EDEN devolve imagens, o contrato v2 já é o mesmo que a Android TV usa. Nos

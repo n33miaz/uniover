@@ -60,6 +60,7 @@ from uniover_agent.adapters.tv_roku import (
 )
 from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_CLIENT_NAME,
+    SAMSUNG_DRAWN_APP_IDS,
     SAMSUNG_OPTIONAL_KEYS,
     PermissionRecorder,
     SamsungTvDriver,
@@ -99,6 +100,7 @@ from uniover_agent.core import (
     PRESENCE_TYPE,
     SAMSUNG_MAINTENANCE_CAPABILITY,
     SETTINGS_OPEN_CAPABILITY,
+    TEXT_CAPABILITY,
     AppIconPublisher,
     AppsAnnouncer,
     Command,
@@ -125,6 +127,7 @@ from uniover_agent.core import (
     TvWatchdog,
     UserActivity,
     WatchdogEvents,
+    WholeFieldText,
     tv_adb_rebind_handler,
     tv_app_launch_handler,
     tv_apps_refresh_handler,
@@ -598,7 +601,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         loop_elapsed=key_elapsed(loop_progress, arrival_progress),
         direct_elapsed=loop_progress.elapsed_since,
     )
-    apps = SamsungTvApps(manager, remote, transport, envelopes)
+    apps = SamsungTvApps(manager, remote, transport, envelopes, drawn_app_ids=SAMSUNG_DRAWN_APP_IDS)
     announcer = AppsAnnouncer(
         apps, lambda: manager.snapshot().connection == "hot", monotonic=clock.monotonic
     )
@@ -673,7 +676,9 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
                 manager, packages=apps, links_supported=False
             ),
             "tv.apps.refresh.v1": tv_apps_refresh_handler(apps),
-            "tv.text.v1": unsupported_handler("a TV Samsung não suporta digitação por este canal"),
+            "tv.text.v1": tv_text_handler(
+                manager, reconciler=WholeFieldText(manager), monotonic=clock.monotonic
+            ),
             "tv.cleanup.v1": tv_cleanup_skipped_handler(
                 transport,
                 envelopes,
@@ -688,6 +693,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
             POWER_OFF_CAPABILITY,
             PERMISSION_CAPABILITY,
             SAMSUNG_MAINTENANCE_CAPABILITY,
+            TEXT_CAPABILITY,
             *key_capabilities(SAMSUNG_OPTIONAL_KEYS),
         ],
         background=[announcer.run, maintenance_scheduler.run, timings.run, loop_progress.run],
