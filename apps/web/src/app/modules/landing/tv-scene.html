@@ -47,7 +47,7 @@
   </app-landing-phone>
 </div>
 
-<p class="status" role="status">{{ status() }}</p>
+<p class="status" role="status" [attr.aria-live]="view.live()">{{ status() }}</p>
 <ul class="more ui-plain">
   <li i18n="@@landing.tv.more-volume">Volume e canais</li>
   <li i18n="@@landing.tv.more-apps">Apps da TV</li>

@@ -1,4 +1,5 @@
 import { Locator, Page } from '@playwright/test';
+import { mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, smallTargets } from '../screens/screen-helpers';
 
@@ -51,6 +52,60 @@ test('abre sem conta, não chama a API e leva a entrar e a instalar', async ({ p
   );
   await main.getByRole('link', { name: 'Entrar', exact: true }).first().click();
   await expect(page).toHaveURL(/\/entrar$/);
+});
+
+test('a raiz sem conta é a apresentação, sem o desenho da Início antes e só com a conferência da sessão', async ({
+  context,
+  page,
+}) => {
+  const identity = await mockIdentityApi(context);
+  identity.refreshDelayMs = 1500;
+  const api: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/')) api.push(`${request.method()} ${pathname}`);
+  });
+  // Cada quadro desde o primeiro: que desenho de abertura esteve à vista.
+  await page.addInitScript(() => {
+    const seen = new Set<string>();
+    (window as unknown as { __drawings: Set<string> }).__drawings = seen;
+    const look = () => {
+      for (const drawing of document.querySelectorAll<HTMLElement>('.bs-variant, .bs-draw')) {
+        const style = getComputedStyle(drawing);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        seen.add([...drawing.classList].find((name) => /^bs-(home|plain)$/.test(name)) ?? 'other');
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.goto('/');
+  await expect(page.locator('app-landing-page')).toBeVisible();
+  await expect(page.locator('#boot-skeleton, app-update-skeleton .bs-root')).toHaveCount(0);
+  await expect(page).toHaveURL(/:\d+\/$/);
+  const drawings = await page.evaluate(() => [
+    ...(window as unknown as { __drawings: Set<string> }).__drawings,
+  ]);
+  expect(drawings).toEqual(['bs-plain']);
+  expect(api).toEqual(['POST /api/v1/identity/auth/refresh']);
+
+  // O atalho de um módulo rola até a cena e fica no mesmo endereço.
+  await page.getByRole('navigation').getByRole('link', { name: 'PC' }).click();
+  await expect(page).toHaveURL(/:\d+\/#pc$/);
+  await expect(pc(page).getByRole('heading', { level: 2 })).toBeInViewport();
+});
+
+test('quem entrou abre a raiz na Início, e outro endereço sem sessão pede o login', async ({
+  context,
+  page,
+}) => {
+  const identity = await mockIdentityApi(context);
+  await page.goto('/tv');
+  await expect(page).toHaveURL(/\/entrar\?next=%2Ftv$/);
+  identity.loggedIn = true;
+  await page.goto('/');
+  await expect(page.locator('app-home-page')).toBeVisible();
+  await expect(page.locator('app-landing-page')).toHaveCount(0);
 });
 
 test.describe('cenas pelo teclado', () => {
@@ -150,6 +205,75 @@ test('com movimento, cada cena se apresenta e só transform e opacity animam', a
   await page.mouse.click(key.x + key.width / 2, key.y + key.height / 2);
   await expect(tv(page).getByRole('status')).toHaveText(/^Aberto: /);
   expect(['opacity', 'transform']).toEqual(expect.arrayContaining(await animatedProperties(page)));
+});
+
+/** Quantos estados diferentes a cena mostrou no tempo dado. */
+async function states(scene: Locator, ms: number): Promise<number> {
+  return scene.evaluate(async (node, wait) => {
+    const seen = new Set<string>();
+    const pointer = node.querySelector<HTMLElement>('.pointer');
+    const until = performance.now() + wait;
+    while (performance.now() < until) {
+      seen.add(`${node.querySelector('[role=status]')!.textContent}${pointer?.style.cssText}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return seen.size;
+  }, ms);
+}
+
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 844, height: 330 },
+  { width: 1280, height: 800 },
+]) {
+  test(`com movimento, as três cenas seguem mudando enquanto à vista em ${size.width}x${size.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await open(page);
+    for (const scene of [tv(page), pc(page), training(page)]) {
+      await scene.locator('.stage').evaluate((node) => node.scrollIntoView({ block: 'center' }));
+      await expect(scene).toHaveClass(/in-view/);
+      // Uma volta inteira da apresentação já passou: antes ela parava aqui para sempre.
+      await page.waitForTimeout(5000);
+      expect(await states(scene, 4000)).toBeGreaterThan(2);
+    }
+  });
+}
+
+test('o dedo que rola a página não encerra a apresentação; o toque encerra', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== 'chromium',
+    'o gesto de rolagem de verdade sai pelo protocolo do Chromium',
+  );
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await open(page);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: 16, y }],
+    });
+  const inside = () =>
+    tv(page).evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return box.top < 60 && box.bottom > innerHeight;
+    });
+  for (let swipe = 0; swipe < 10 && !(await inside()); swipe++) {
+    await touch('touchStart', 700);
+    for (let y = 680; y >= 500; y -= 20) await touch('touchMove', y);
+    await touch('touchEnd', 0);
+    await page.waitForTimeout(400);
+  }
+  expect(await inside()).toBe(true);
+  expect(await states(tv(page), 5000)).toBeGreaterThan(2);
+  await touch('touchStart', 400);
+  await touch('touchEnd', 0);
+  expect(await states(tv(page), 3000)).toBe(1);
 });
 
 test('movimento reduzido: tudo à vista, nada se mexe sozinho', async ({ page }) => {

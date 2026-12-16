@@ -113,7 +113,7 @@
   </app-landing-phone>
 </div>
 
-<p class="status" role="status">{{ status() }}</p>
+<p class="status" role="status" [attr.aria-live]="view.live()">{{ status() }}</p>
 <ul class="more ui-plain">
   <li i18n="@@landing.training.more-routines">Rotinas prontas ou suas</li>
   <li i18n="@@landing.training.more-progress">Progresso e recordes</li>

@@ -17,7 +17,7 @@ const decimal = (value: number) => value.toLocaleString('pt-BR');
   providers: [InView],
 })
 export class TrainingScene {
-  private readonly view = inject(InView);
+  protected readonly view = inject(InView);
   protected readonly sets = Array.from({ length: SETS }, (_, at) => at);
   protected readonly ticks = Array.from({ length: 60 }, (_, at) => at);
   protected readonly kg = signal(60);
@@ -53,7 +53,8 @@ export class TrainingScene {
 
   constructor() {
     const heavier = () => this.load(2.5);
-    this.view.demo(heavier, heavier, heavier, heavier);
+    const lighter = () => this.load(-2.5);
+    this.view.demo(heavier, heavier, heavier, heavier, lighter, lighter, lighter, lighter);
     // O relógio só anda com a cena à vista: fora da tela, nada trabalha.
     const clock = setInterval(() => this.view.visible() && this.tick(), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(clock));
