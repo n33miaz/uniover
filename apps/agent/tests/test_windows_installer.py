@@ -467,7 +467,8 @@ def test_the_installer_has_no_console_prompts_in_the_automatic_mode() -> None:
     assert "Read-Host" not in automatic
     assert "-Verb RunAs" in installer
     assert installer.count("Read-Host") == 1  # so o modo manual (terminal visivel)
-    assert "Write-Page 'Tudo pronto'" in automatic
+    assert "Write-Page 'Tudo pronto'" in installer
+    assert "Show-TvOutcome $tvState" in automatic
     assert "pair --if-needed --no-browser --installing" in automatic
     # Um aviso do Windows logo no comeco, depois o QR do celular, depois a TV, depois o inicio
     # automatico.

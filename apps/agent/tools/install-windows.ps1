@@ -362,6 +362,36 @@ function Show-Step([string]$Step, [string]$Message) {
     Write-Page 'Conectando este PC' $Message $Step
 }
 
+function Get-TvState([bool]$Found, [int]$ExitCode, [string]$Kind) {
+    # Achar a TV e ela aceitar o UniOver sao coisas diferentes: so a Samsung mostra um pedido na tela, e sem o Permitir o
+    # que falta e a permissao, nao a TV.
+    if (-not $Found) { return 'missing' }
+    if ($ExitCode -eq 0) { return 'paired' }
+    if ($ExitCode -eq 8) { return 'phone' }
+    if ($Kind -eq 'samsung') { return 'permission' }
+    return 'failed'
+}
+
+function Show-TvOutcome([string]$State) {
+    switch ($State) {
+        'paired' {
+            Write-Page 'Tudo pronto' 'Este PC e a TV j&aacute; est&atilde;o no UniOver. Use o controle pelo celular.' '' 'ok' $false
+        }
+        'phone' {
+            Write-Page 'Falta s&oacute; a TV' 'No celular, abra a TV no UniOver: a TV vai mostrar um c&oacute;digo de 6 letras e n&uacute;meros, e o app pede para voc&ecirc; digit&aacute;-lo. Isso a pr&oacute;pria TV exige, uma vez s&oacute;.' 'tv' 'info' $false
+        }
+        'permission' {
+            Write-Page 'Falta a permiss&atilde;o na TV' 'A TV foi encontrada, mas ainda n&atilde;o aceitou o UniOver. Com ela ligada, abra a TV no UniOver pelo celular, toque em Pedir Agora e escolha Permitir na tela da TV.' 'tv' 'info' $false $true
+        }
+        'failed' {
+            Write-Page 'A TV ainda n&atilde;o respondeu' 'A TV foi encontrada, mas n&atilde;o respondeu ao UniOver. Deixe a TV ligada e abra o conector de novo: ele s&oacute; completa o que faltar.' 'tv' 'info' $false $true
+        }
+        default {
+            Write-Page 'PC pronto, TV n&atilde;o encontrada' 'Este PC j&aacute; est&aacute; no UniOver. Ligue a TV na mesma rede deste PC e abra o conector de novo: ele s&oacute; completa o que faltar.' 'tv' 'info' $false $true
+        }
+    }
+}
+
 function Update-ProcessPath {
     # Um programa recem-instalado (winget, instalador do uv) grava o PATH novo no registro, mas este processo continua com o
     # PATH de quando nasceu. Relemos o do usuario e o da maquina e somamos ao atual, sem repetir pastas.
@@ -1352,14 +1382,14 @@ function Invoke-AutomaticInstall {
     }
     Invoke-NativeLive { & $uv @findArguments }
     $tvFound = ($LASTEXITCODE -eq 0)
-    $tvState = 'missing'
+    $tvState = Get-TvState $false 0 ''
     if ($tvFound) {
         $kind = Get-ConfigValue $config 'tv_kind'
         if ($kind -eq 'samsung') {
             Show-Step 'tv' 'TV encontrada. Na tela da TV, escolha Permitir.'
         }
         Invoke-NativeLive { & $uv run --no-sync --project $source --no-dev uniover-agent tv-pair --if-needed --installing --code-on-phone }
-        $tvState = switch ($LASTEXITCODE) { 0 { 'paired' } 8 { 'phone' } default { 'failed' } }
+        $tvState = Get-TvState $true $LASTEXITCODE $kind
     }
 
     # 3. O agente passa a iniciar com o Windows, sem janela, sem perguntar, e ja comeca agora.
@@ -1379,6 +1409,7 @@ function Invoke-AutomaticInstall {
     $tvLine = switch ($tvState) {
         'paired' { '  - A TV foi encontrada e ligada ao UniOver.' }
         'phone' { '  - A TV foi encontrada; o codigo dela e digitado no app do celular.' }
+        'permission' { '  - A TV foi encontrada, mas falta escolher Permitir na tela dela (no celular, abra a TV e toque em Pedir Agora).' }
         default { '  - A TV ainda nao esta ligada (abra o conector de novo com a TV ligada).' }
     }
     $summary = @(
@@ -1394,17 +1425,7 @@ function Invoke-AutomaticInstall {
     )
     foreach ($line in $summary) { Write-Host $line; Write-InstallLog $line }
 
-    switch ($tvState) {
-        'paired' {
-            Write-Page 'Tudo pronto' 'Este PC e a TV j&aacute; est&atilde;o no UniOver. Use o controle pelo celular.' '' 'ok' $false
-        }
-        'phone' {
-            Write-Page 'Falta s&oacute; a TV' 'No celular, abra a TV no UniOver: a TV vai mostrar um c&oacute;digo de 6 letras e n&uacute;meros, e o app pede para voc&ecirc; digit&aacute;-lo. Isso a pr&oacute;pria TV exige, uma vez s&oacute;.' 'tv' 'info' $false
-        }
-        default {
-            Write-Page 'PC pronto, TV n&atilde;o encontrada' 'Este PC j&aacute; est&aacute; no UniOver. Ligue a TV na mesma rede deste PC e abra o conector de novo: ele s&oacute; completa o que faltar.' 'tv' 'info' $false $true
-        }
-    }
+    Show-TvOutcome $tvState
 }
 
 if ($automatic) {
