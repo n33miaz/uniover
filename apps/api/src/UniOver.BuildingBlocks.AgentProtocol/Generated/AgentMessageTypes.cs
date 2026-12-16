@@ -193,6 +193,9 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>tv.pair.v1</c>.</summary>
     public const string TvPairV1 = "tv.pair.v1";
 
+    /// <summary>Tipo de mensagem <c>tv.permission.lease.v1</c>.</summary>
+    public const string TvPermissionLeaseV1 = "tv.permission.lease.v1";
+
     /// <summary>Tipo de mensagem <c>tv.permission.request.v1</c>.</summary>
     public const string TvPermissionRequestV1 = "tv.permission.request.v1";
 
@@ -285,6 +288,7 @@ public static class AgentMessageTypes
         TvLivreStateV1,
         TvLivreV1,
         TvPairV1,
+        TvPermissionLeaseV1,
         TvPermissionRequestV1,
         TvPermissionV1,
         TvPowerOffV1,

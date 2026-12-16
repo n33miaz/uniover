@@ -75,6 +75,11 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/tv.wake.v1.schema.json'
+      tvPermissionLease:
+        name: tv.permission.lease.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/tv.permission.lease.v1.schema.json'
       tvPresence:
         name: tv.presence.v1
         contentType: application/json
@@ -541,6 +546,13 @@ operations:
     summary: A API avisa que o app está aberto, para o agente aquecer a sessão com a TV.
     messages:
       - $ref: '#/channels/agentCommands/messages/tvWake'
+  sendTvPermissionLease:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API avisa que um celular está (ou deixou de estar) na tela que pede para aceitar o pedido na TV.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/tvPermissionLease'
   sendTvPresence:
     action: send
     channel:

@@ -24,6 +24,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'tv.livre.sleep-no-install.v1'
   | 'tv.livre.notice.v1'
   | 'tv.permission.v1'
+  | 'tv.permission.lease.v1'
   | 'tv.pair.v1'
   | 'tv.discovery.v1'
   | 'tv.presence.v1'

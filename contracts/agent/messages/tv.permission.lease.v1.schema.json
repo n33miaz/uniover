@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/tv.permission.lease.v1.schema.json",
+  "title": "tv.permission.lease.v1",
+  "description": "API para agente: um celular da conta está agora na tela que avisa para aceitar o pedido na TV. Só com este prazo valendo o agente pode fazer a TV mostrar um pedido de permissão ou de pareamento. A tela o renova enquanto está aberta e visível; sem renovação ele vence sozinho. Sem resposta.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "tv.permission.lease.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "oneOf": [
+        {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "leaseId",
+        "seconds"
+      ],
+      "properties": {
+        "leaseId": {
+          "$ref": "../envelope.schema.json#/$defs/uuid",
+          "description": "Uma por tela de espera aberta: fechar uma não encerra a de outro celular."
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120,
+          "description": "Por quanto tempo vale a partir de agora; 0 encerra (a tela fechou ou foi para o fundo)."
+        }
+      }
+    }
+  }
+}
