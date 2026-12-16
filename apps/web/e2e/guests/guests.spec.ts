@@ -263,7 +263,10 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       .click();
     const apps = page.getByRole('dialog', { name: 'Apps da TV' });
     await expect(apps).toBeVisible();
-    await expect(apps.getByRole('switch')).toHaveCount(0);
+    await expect(apps.getByRole('listitem').first()).toBeVisible();
+    await expect(apps.getByRole('listitem').getByRole('switch')).toHaveCount(0);
+    // Fora da lista ficam só as duas escolhas de aparência dos ícones, que são de cada pessoa neste aparelho.
+    await expect(apps.getByRole('switch')).toHaveCount(2);
     await expect(apps.getByRole('button', { name: /^(Subir|Descer) / })).toHaveCount(0);
     await expect(apps.getByRole('button', { name: /^Renomear / })).toHaveCount(0);
     await expect(apps.getByRole('button', { name: 'Editar', exact: true })).toHaveCount(0);
