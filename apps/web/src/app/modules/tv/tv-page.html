@@ -148,6 +148,17 @@
       }
     </div>
   }
+  @if (access.view() && !needsSetup && store.otherTv(); as other) {
+    <!-- A TV em uso está fora do alcance e outra responde (o PC novo, por exemplo): trocar é um toque, nunca sozinho. -->
+    <div class="reason-row other-tv">
+      <p class="reason" i18n="@@tv.other.available">
+        Outra TV está disponível: {{ otherTvName() }}.
+      </p>
+      <button type="button" class="retry ui-btn" (click)="store.selectTv(other.id)">
+        <span i18n="@@tv.other.use">Usar Esta TV</span>
+      </button>
+    </div>
+  }
   <!--
     O aviso passageiro flutua a partir daqui: logo abaixo do cabeçalho ou, quando há a linha do motivo, logo abaixo dela
     (em cima ele taparia o motivo e o "Tentar de Novo").

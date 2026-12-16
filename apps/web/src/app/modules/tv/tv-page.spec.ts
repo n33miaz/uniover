@@ -520,6 +520,25 @@ describe('TvPage', () => {
       expect(store.refresh).not.toHaveBeenCalled();
     });
 
+    it('with the PC of this TV off, names the TV that answers and switches only when asked', async () => {
+      const other = makeTv('tv2', { nickname: 'Quarto' });
+      store.tvs.set([makeTv('tv1', { online: false }), other]);
+      store.status.set('pc-off');
+      store.pcOff.set(true);
+      await render();
+      expect(root.querySelector('.other-tv')).toBeNull();
+
+      store.otherTv.set(other);
+      await render();
+      const row = root.querySelector('.other-tv')!;
+      expect(row.querySelector('.reason')?.textContent?.trim()).toBe(
+        'Outra TV está disponível: Quarto.',
+      );
+      expect(store.selectTv).not.toHaveBeenCalled();
+      row.querySelector('button')!.click();
+      expect(store.selectTv).toHaveBeenCalledExactlyOnceWith('tv2');
+    });
+
     it('offers no retry when the network is the problem or the TV is starting, which fix themselves', async () => {
       for (const [status, text] of [
         ['offline', 'Sem rede. Visto às 14:02'],

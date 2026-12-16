@@ -21,6 +21,7 @@ import { TvAccess } from './data/tv-access';
 import { TvHelpGuides } from './data/tv-help-guides';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
+import { tvShortName } from './data/tv-name';
 import { TvStore } from './data/tv-store';
 import { AdbPermissionNotice } from './ui/adb-permission';
 import { WakeNotice } from './ui/wake-notice';
@@ -204,6 +205,12 @@ export class TvPage {
   protected readonly canAskPermission = computed(
     () => this.store.status() === 'permission-needed' && this.access.control(),
   );
+
+  /** O nome da TV que responde enquanto a em uso está fora, como aparece na folha de trocar de TV. */
+  protected readonly otherTvName = computed(() => {
+    const tv = this.store.otherTv();
+    return tv && (this.prefs.nameOf(tv) || tvShortName(tv, this.store.tvs() ?? []));
+  });
 
   /** Há um desligamento agendado (esperando ou já disparando): o botão de energia ganha o relógio miúdo. */
   protected readonly scheduled = computed(() => {
