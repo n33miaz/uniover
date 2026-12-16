@@ -11,20 +11,19 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthLayout } from '../../core/auth/auth-layout';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
-import { ConnectNews } from './connect-news';
+import { ConnectLink, type LocalProgram, readLocalProgram } from './connect-link';
 import { ConnectProgress } from './connect-progress';
 import { ConnectSteps } from './connect-steps';
 import { ConnectVisit } from './connect-visit';
-import { type ApprovedPc, type DeviceAgent, DevicesApi } from './devices-api';
+import type { ApprovedPc } from './devices-api';
 import { GuestPairSheet } from './guest-pair-sheet';
 import { type InstallerOffer, InstallerOffers } from './installer-offer';
 import { pairApprover } from './pair-approver';
 import { type PairOutcome, PairSheet } from './pair-sheet';
-import { PC_WATCH_CONFIG, watchNewPc } from './pc-watch';
 import { TransientNotice } from './transient-notice';
 import { type DesktopSystem, browserName, desktopSystem, isPhone } from './windows-pc';
 
@@ -44,11 +43,10 @@ const SYSTEMS: readonly { readonly id: DesktopSystem; readonly name: string }[] 
 ];
 
 /**
- * Página pública `/conectar`. No Windows mostra um passo de cada vez (baixar, abrir, instalar, aprovar, pronto) e muda
- * sozinha com o que dá para observar: o clique em baixar, a volta à aba, e, com a conta do administrador, a conexão do
- * computador aprovado aqui. O que o navegador não conta (arquivo guardado, QR na tela) avança por um botão, e um
- * computador aprovado em outro lugar só entra quando a pessoa o confirma pelo nome: a API não diz de quem ele é. A
- * aprovação usa as mesmas folhas de Dispositivos: a pessoa digita o código que o PC mostra e confirma com a passkey ou a
+ * Página `/conectar`. No Windows mostra um passo de cada vez. A conta vem antes do programa: o computador que sai desta
+ * instalação já é de quem entrou aqui. O instalador abre esta página no navegador padrão com a porta local dele; a página lhe
+ * entrega um bilhete curto e, em todas as abas, muda sozinha quando a API diz que aquele computador entrou. Com a página em
+ * outro navegador, vale uma leitura do QR pelo celular ou, com as folhas de Dispositivos, o código digitado com a passkey ou a
  * senha. Mac e Linux dizem que ainda não há programa. Fica fora da casca e sem guarda de login.
  */
 @Component({
@@ -57,7 +55,6 @@ const SYSTEMS: readonly { readonly id: DesktopSystem; readonly name: string }[] 
     AuthLayout,
     RouterLink,
     NgTemplateOutlet,
-    ConnectNews,
     ConnectProgress,
     ConnectSteps,
     GuestPairSheet,
@@ -72,6 +69,9 @@ export class ConnectPage {
   private readonly offers = inject(InstallerOffers);
   private readonly session = inject(SessionState);
   private readonly visit = inject(ConnectVisit);
+  private readonly link = inject(ConnectLink);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly doc = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -128,48 +128,36 @@ export class ConnectPage {
       ? $localize`:@@devices.connect-page.signed-in-as:Você entrou como ${name}:name:.`
       : $localize`:@@devices.connect-page.signed-in:Você entrou na sua conta.`;
   });
+  /** Ainda conferindo se há conta: nem o pedido para entrar nem o download aparecem antes da resposta. */
+  protected readonly checking = computed(() => this.session.status() === 'unknown');
   /** O aviso do que acabou de acontecer; sai sozinho ou quando o passo muda. */
   protected readonly notice = signal<{ readonly text: string } | null>(null);
 
   /** A pessoa já mudou de passo: só então a troca se anima, e para que lado. */
   protected readonly moved = signal<'forward' | 'back' | null>(null);
 
-  /** A conta não lista computadores (convidado): a página não vê a conexão e deixa a pessoa dizer que aprovou. */
-  private readonly listRefused = signal(false);
-  protected readonly canWatch = computed(() => this.signedIn() && !this.listRefused());
-  /** A vigia chegou ao limite de tempo; mudar de passo ou pedir de novo a religa. */
+  /** A instalação desta conta que a página acompanha; nenhuma até a pessoa começar. */
+  private readonly installation = signal<string | null>(null);
+  /** A instalação venceu; pedir de novo começa outra. */
   protected readonly stopped = signal(false);
-  /** Dito só nos passos em que a pessoa espera o computador. */
-  protected readonly stopNotice = computed(
-    () =>
-      this.stopped() &&
-      this.canWatch() &&
-      (this.phase() === 'approve' || this.phase() === 'approved'),
-  );
-  /** Os computadores novos que não foram aprovados aqui, para a pessoa dizer se algum é o dela. */
-  private readonly others = signal<readonly DeviceAgent[]>([]);
-  /** Com a folha do código aberta nada se oferece: o computador pode ser justamente o que ela está aprovando. */
-  protected readonly news = computed(() => {
-    if (!this.canWatch() || this.approving() || this.phase() === 'connected') return [];
-    const windows = this.system() === 'windows';
-    if (windows && this.phase() === 'start') return [];
-    // No Mac e no Linux não há passos na tela: ali só serve o computador já conectado.
-    return this.others().filter((a) => a.id !== this.pc()?.id && (windows || a.connected));
-  });
-  /** Só vigia com a instalação em curso: um computador de outra pessoa não cobre o botão de baixar. */
-  private readonly watching = computed(
-    () =>
-      !this.notDesktop &&
-      this.canWatch() &&
-      !this.stopped() &&
-      this.phase() !== 'connected' &&
-      (this.system() !== 'windows' || this.phase() !== 'start'),
-  );
+  protected readonly canWatch = computed(() => this.signedIn() && !this.stopped());
+  /** O programa deste computador abriu a página e espera a conta. */
+  protected readonly program = signal<LocalProgram | null>(null);
+  /** Entregando a conta ao programa: nada a fazer aqui. */
+  protected readonly linking = signal(false);
+  protected readonly linkFailed = signal(false);
 
   private readonly pairing = pairApprover(this.session);
   protected readonly approver = this.pairing.approver;
   protected readonly guestHasTv = this.pairing.guestHasTv;
   protected readonly approving = signal(false);
+  /** Entrou, mas a conta não tem a TV nem o PC: baixar não serviria de nada. */
+  protected readonly notAllowed = computed(() => this.signedIn() && this.approver() === null);
+  /** Para onde voltar depois de entrar, com o programa que espera. */
+  protected readonly returnTo = computed(() => {
+    const program = this.program();
+    return program ? `${PAGE_PATH}#pc=${program.port}.${program.state}` : PAGE_PATH;
+  });
   private account: string | null | undefined;
 
   constructor() {
@@ -189,24 +177,27 @@ export class ConnectPage {
       }
     });
 
-    const devices = inject(DevicesApi);
-    const config = inject(PC_WATCH_CONFIG);
-    effect((onCleanup) => {
-      if (!this.watching()) return;
-      const openedAt = untracked(this.visit.startedAt);
-      const stop = watchNewPc({
-        ...config,
-        list: async () => (await devices.list()).filter((a) => !this.visit.wasSeen(a.id)),
-        doc: this.doc,
-        openedAt,
-        // Com a folha aberta a aprovação ainda não chegou aqui: nada termina por baixo dela.
-        expected: () => (this.approving() ? null : (this.visit.pc()?.id ?? null)),
-        found: (pc) => this.move(() => this.visit.connected(pc)),
-        others: (pcs) => this.others.set(pcs),
-        expired: () => this.stopped.set(true),
-        refused: () => this.listRefused.set(true),
+    this.takeProgram();
+    effect(() => {
+      const user = this.session.user()?.id;
+      if (!user || this.session.status() !== 'authenticated' || !this.approver()) return;
+      const program = this.program();
+      const stopped = this.stopped();
+      const underway = this.phase() !== 'start' && this.phase() !== 'connected';
+      untracked(() => {
+        if (program) void this.handOver(user, program);
+        else if (underway && !stopped) void this.follow(user);
       });
-      onCleanup(stop);
+    });
+    effect((onCleanup) => {
+      const id = this.installation();
+      if (!id || this.stopped() || this.phase() === 'connected') return;
+      onCleanup(
+        this.link.watch(id, {
+          connected: (pc) => this.move(() => this.visit.connected(pc)),
+          ended: () => this.stopped.set(true),
+        }),
+      );
     });
 
     let hiddenAt: number | null = null;
@@ -231,12 +222,21 @@ export class ConnectPage {
   /** O clique em baixar: o navegador guarda o arquivo e a página passa ao que fazer com ele. */
   protected startDownload(): void {
     this.downloaded.set(this.offers.windows());
+    this.startOver();
     this.move(() => this.visit.begin('download'));
     this.say($localize`:@@devices.connect-page.download-started:Download iniciado.`);
   }
 
   protected haveFile(): void {
+    this.startOver();
     this.move(() => this.visit.begin('open'));
+  }
+
+  /** Uma instalação por vez: a que já deu um computador não serve para o próximo. */
+  private startOver(): void {
+    this.link.startOver();
+    this.installation.set(null);
+    this.stopped.set(false);
   }
 
   protected next(): void {
@@ -249,6 +249,7 @@ export class ConnectPage {
 
   protected restart(): void {
     this.downloaded.set(null);
+    this.startOver();
     this.move(() => this.visit.restart(), 'back');
   }
 
@@ -260,18 +261,51 @@ export class ConnectPage {
 
   protected onApproved(pc: ApprovedPc | undefined): void {
     this.approving.set(false);
-    this.move(() => (pc ? this.visit.approved(pc) : this.visit.next()));
+    this.move(() => (pc ? this.visit.connected(pc) : this.visit.next()));
   }
 
-  /** A pessoa reconheceu pelo nome um computador aprovado em outro lugar (o celular, quase sempre). */
-  protected confirm(pc: DeviceAgent): void {
-    this.lookAgain();
-    this.move(() => (pc.connected ? this.visit.connected(pc) : this.visit.approved(pc)));
-  }
-
+  /** Começa outra instalação depois que a anterior venceu. */
   protected lookAgain(): void {
-    this.stopped.set(false);
+    this.startOver();
     this.focusTitle();
+  }
+
+  protected tryLinkAgain(): void {
+    const user = this.session.user()?.id;
+    const program = this.program();
+    if (user && program) void this.handOver(user, program);
+  }
+
+  /** O instalador abriu a página: guarda a porta dele e limpa o endereço, para recarregar não repetir a entrega. */
+  private takeProgram(): void {
+    const program = readLocalProgram(this.route.snapshot.fragment);
+    if (!program) return;
+    this.program.set(program);
+    void this.router.navigate([], { relativeTo: this.route, replaceUrl: true });
+  }
+
+  private async handOver(user: string, program: LocalProgram): Promise<void> {
+    if (this.linking()) return;
+    this.linking.set(true);
+    this.linkFailed.set(false);
+    try {
+      // A volta do programa recarrega a página: ela reabre já à espera do computador.
+      await this.link.handOver(user, program, () => this.visit.installing());
+    } catch {
+      this.linking.set(false);
+      this.linkFailed.set(true);
+    }
+  }
+
+  private async follow(user: string): Promise<void> {
+    if (this.installation()) return;
+    try {
+      const id = this.link.current(user) ?? (await this.link.begin(user));
+      if (this.session.user()?.id === user) this.installation.set(id);
+    } catch {
+      // Sem a instalação a página não acompanha; o computador ainda entra pelo QR ou pelo código.
+      this.stopped.set(true);
+    }
   }
 
   /** Copia o endereço desta página; recusado pelo navegador, o endereço continua à vista para digitar. */
@@ -288,8 +322,7 @@ export class ConnectPage {
   private onAccount(user: string | null): void {
     if (user === this.account) return;
     this.account = user;
-    this.others.set([]);
-    this.listRefused.set(false);
+    this.installation.set(null);
     this.stopped.set(false);
     if (!this.visit.belongsTo(user)) return;
     this.system.set(desktopSystem(navigator) ?? 'windows');

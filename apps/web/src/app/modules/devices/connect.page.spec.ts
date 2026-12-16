@@ -1,17 +1,17 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
 import { ConnectPage } from './connect.page';
 import { CONNECT_VISIT_CONFIG, VISIT_KEY } from './connect-visit';
-import { type ApprovedPc, DevicesApi } from './devices-api';
+import { CONNECT_LINK_CONFIG, LEAVE_TO } from './connect-link';
+import { DevicesApi } from './devices-api';
 import { INSTALLER_OFFER_PATH, InstallerOffers } from './installer-offer';
 import { type PairOutcome, PairSheet } from './pair-sheet';
-import { PC_WATCH_CONFIG } from './pc-watch';
 
 const WINDOWS =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -44,12 +44,32 @@ class PairSheetStub {
 
 describe('ConnectPage', () => {
   const auth = { init: vi.fn() };
-  const devices = { list: vi.fn() };
+  const devices = {
+    openConnectSession: vi.fn(),
+    connectTicket: vi.fn(),
+    connectStatus: vi.fn(),
+  };
+  const later = () => new Date(Date.now() + 60_000).toISOString();
+  /** As consultas que a API está segurando; `answer` responde a todas. */
+  let held: ((status: unknown) => void)[] = [];
+  const answer = (status: unknown) => held.splice(0).forEach((reply) => reply(status));
+  let fragment: string | null = null;
+  let left: string[] = [];
 
   beforeEach(() => {
     sessionStorage.clear();
+    localStorage.clear();
+    held = [];
+    left = [];
+    fragment = null;
     auth.init.mockReset().mockResolvedValue(undefined);
-    devices.list.mockReset().mockResolvedValue([]);
+    devices.openConnectSession
+      .mockReset()
+      .mockResolvedValue({ id: 'install-1', expiresAt: later() });
+    devices.connectTicket.mockReset().mockResolvedValue({ ticket: 'bilhete', expiresIn: 60 });
+    devices.connectStatus
+      .mockReset()
+      .mockImplementation(() => new Promise((reply) => held.push(reply)));
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -57,7 +77,12 @@ describe('ConnectPage', () => {
         provideHttpClientTesting(),
         { provide: AuthService, useValue: auth },
         { provide: DevicesApi, useValue: devices },
-        { provide: PC_WATCH_CONFIG, useValue: { intervalMs: 5, maxMs: 5_000 } },
+        { provide: CONNECT_LINK_CONFIG, useValue: { waitSeconds: 1, retryMs: 5 } },
+        { provide: LEAVE_TO, useValue: (url: string) => left.push(url) },
+        {
+          provide: ActivatedRoute,
+          useFactory: () => ({ snapshot: { fragment } }),
+        },
         {
           provide: CONNECT_VISIT_CONFIG,
           useValue: { noticeMs: 40, awayMs: 10, keepMs: 60_000 },
@@ -68,6 +93,7 @@ describe('ConnectPage', () => {
       remove: { imports: [PairSheet] },
       add: { imports: [PairSheetStub] },
     });
+    signIn();
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -83,14 +109,14 @@ describe('ConnectPage', () => {
       n.textContent?.replace(/\s+/g, ' ').trim(),
     );
 
-  function signIn(id = 'guest-1', role: 'guest' | 'owner' = 'guest') {
+  function signIn(id = 'owner-1', role: 'guest' | 'owner' = 'owner', permissions = ['module:tv']) {
     TestBed.inject(SessionState).setToken('token', 600);
     TestBed.inject(SessionState).setUser({
       id,
       email: 'g@example.com',
       displayName: 'Raphael',
       role,
-      permissions: ['module:tv'],
+      permissions,
     });
   }
 
@@ -185,39 +211,36 @@ describe('ConnectPage', () => {
     },
   );
 
-  it('without a session offers to sign in and come back, besides the download without an account', async () => {
+  it('asks for the account before offering the download, and comes back here', async () => {
+    TestBed.inject(SessionState).clear();
     const { el } = await render();
-    expect(auth.init).toHaveBeenCalledOnce();
-    expect(el.querySelector('.who')).toBeNull();
-    expect(el.querySelector('a.download')).not.toBeNull();
-    const login = el.querySelector<HTMLAnchorElement>('.login a')!;
-    expect(login.textContent?.trim()).toBe('Entrar');
-    expect(login.getAttribute('href')).toBe('/entrar?next=%2Fconectar');
-    expect(devices.list).not.toHaveBeenCalled();
+    expect(el.querySelector('a.download')).toBeNull();
+    expect(el.querySelector('button.have-file')).toBeNull();
+    const link = el.querySelector<HTMLAnchorElement>('a.sign-in')!;
+    expect(link.textContent?.trim()).toBe('Entrar para Baixar');
+    expect(link.getAttribute('href')).toBe('/entrar?next=%2Fconectar');
+    expect(devices.openConnectSession).not.toHaveBeenCalled();
+  });
+
+  it('does not offer the download to an account that cannot connect a computer', async () => {
+    signIn('guest-2', 'guest', ['module:training']);
+    const { el } = await render();
+    expect(el.querySelector('a.download')).toBeNull();
+    expect(el.querySelector('.not-allowed')?.textContent).toContain('Peça a liberação');
   });
 
   it('with a session says who it is, keeps the download and hides the sign in', async () => {
-    signIn();
-    const page = await render();
-    const { el } = page;
-    await until(page, () =>
-      expect(el.querySelector('.who')?.textContent).toContain('Você entrou como Raphael.'),
-    );
-    expect(el.querySelector('.login')).toBeNull();
+    const { el, fixture } = await render();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('.who')?.textContent).toContain('Você entrou como Raphael.');
+    });
     expect(el.querySelector('a.download')).not.toBeNull();
+    expect(el.querySelector('a.sign-in')).toBeNull();
   });
 
   const h1 = (el: HTMLElement) => el.querySelector('h1')?.textContent?.trim();
   const step = (el: HTMLElement) => texts(el, 'app-connect-progress .label')[0];
-  const pcRow = (over: object = {}) => ({
-    id: 'pc-1',
-    name: 'Computador da Sala',
-    connected: true,
-    revoked: false,
-    createdAt: new Date(Date.now() + 1_000).toISOString(),
-    ...over,
-  });
-
   /** Leva a página ao passo pedido pelos botões, como a pessoa faz. */
   async function walk(page: Awaited<ReturnType<typeof render>>, clicks: number) {
     page.el.querySelector<HTMLButtonElement>('button.have-file')!.click();
@@ -226,11 +249,6 @@ describe('ConnectPage', () => {
       page.el.querySelector<HTMLButtonElement>('button.next')!.click();
       await page.fixture.whenStable();
     }
-  }
-
-  async function walkOn(page: Awaited<ReturnType<typeof render>>) {
-    page.el.querySelector<HTMLButtonElement>('button.next')!.click();
-    await page.fixture.whenStable();
   }
 
   async function leaveTab(ms: number) {
@@ -268,11 +286,6 @@ describe('ConnectPage', () => {
       ['Passo 4 de 6 · Instalar', 'Instale o UniOver'],
       ['Passo 5 de 6 · Aprovar', 'Aprove Este Computador'],
     ]);
-    // Sem conta a página não vê a aprovação: a pessoa diz que aprovou e segue para entrar.
-    el.querySelector<HTMLButtonElement>('button.next')!.click();
-    await fixture.whenStable();
-    expect(h1(el)).toBe('Falta Pouco');
-    expect(devices.list).not.toHaveBeenCalled();
   });
 
   it('moves on when the person comes back to the tab, but not after they chose to go back', async () => {
@@ -342,12 +355,6 @@ describe('ConnectPage', () => {
     await fixture.whenStable();
   }
 
-  /** Espera algumas consultas da vigia (5 ms cada). */
-  async function polls({ fixture }: Page) {
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    await fixture.whenStable();
-  }
-
   async function until({ fixture }: Page, check: () => void) {
     await vi.waitFor(() => {
       fixture.detectChanges();
@@ -355,190 +362,140 @@ describe('ConnectPage', () => {
     });
   }
 
-  const sheetOf = ({ fixture }: Page) =>
-    fixture.debugElement.query(By.directive(PairSheetStub))?.componentInstance as
-      PairSheetStub | undefined;
-
-  /** Aprova na própria página; devolve quando a folha já avisou. */
-  async function approveHere(page: Page, pc: ApprovedPc) {
-    await press(page, 'Aprovar com o Código');
-    sheetOf(page)!.done.emit({ kind: 'approved', name: pc.name, pc });
-    await page.fixture.whenStable();
-  }
-
   const SALA = { id: 'pc-1', name: 'Computador da Sala' };
-  const QUARTO = { id: 'pc-2', name: 'PC do Quarto' };
+  const LOCAL = `pc=47831.${'s'.repeat(32)}`;
 
-  it('turns into the connected state by itself when the computer approved here connects', async () => {
-    signIn('owner-1', 'owner');
+  it('turns into the connected state by itself, without asking whose computer it is', async () => {
     const page = await render();
-    const { el } = page;
     await walk(page, 2);
-    await approveHere(page, SALA);
-    expect(h1(el)).toBe('Computador Aprovado');
-    expect(el.querySelector('.lead')?.textContent).toContain('Computador da Sala');
-    devices.list.mockResolvedValue([pcRow()]);
-    await until(page, () => expect(h1(el)).toBe('Computador da Sala Está Conectado'));
-    expect(step(el)).toBe('Passo 6 de 6 · Pronto');
-    expect(el.querySelectorAll('.ui-btn.primary')).toHaveLength(1);
-    expect(el.querySelector('a.devices')?.getAttribute('href')).toBe('/ajustes/dispositivos');
+    await vi.waitFor(() =>
+      expect(devices.connectStatus).toHaveBeenCalledWith('install-1', expect.any(Number)),
+    );
+    expect(button(page.el, 'É Este Computador')).toBeUndefined();
+    answer({ status: 'connected', computer: SALA });
+    await until(page, () => expect(h1(page.el)).toBe('Computador da Sala Está Conectado'));
+    expect(devices.openConnectSession).toHaveBeenCalledTimes(1);
+  });
 
+  it('keeps following the same installation after a reload', async () => {
+    const before = await render();
+    await walk(before, 2);
+    await vi.waitFor(() => expect(devices.connectStatus).toHaveBeenCalled());
+    before.fixture.destroy();
+    const after = await render();
+    expect(h1(after.el)).toBe('Aprove Este Computador');
+    await vi.waitFor(() => expect(devices.connectStatus.mock.calls.length).toBeGreaterThan(1));
+    expect(devices.openConnectSession).toHaveBeenCalledTimes(1);
+    answer({ status: 'connected', computer: SALA });
+    await until(after, () => expect(h1(after.el)).toBe('Computador da Sala Está Conectado'));
+  });
+
+  it('starts another installation for the next computer', async () => {
+    const page = await render();
+    await walk(page, 2);
+    await vi.waitFor(() => expect(devices.connectStatus).toHaveBeenCalled());
+    answer({ status: 'connected', computer: SALA });
+    await until(page, () => expect(button(page.el, 'Conectar Outro Computador')).toBeDefined());
+    devices.openConnectSession.mockResolvedValue({ id: 'install-2', expiresAt: later() });
+    devices.connectStatus.mockClear();
     await press(page, 'Conectar Outro Computador');
     await walk(page, 2);
-    await polls(page);
-    expect(h1(el)).toBe('Aprove Este Computador');
-    expect(button(el, 'É Este Computador')).toBeUndefined();
+    await vi.waitFor(() =>
+      expect(devices.connectStatus).toHaveBeenCalledWith('install-2', expect.any(Number)),
+    );
+    expect(devices.connectStatus).not.toHaveBeenCalledWith('install-1', expect.any(Number));
   });
 
-  it('never moves the steps or closes the sheet for a computer approved elsewhere', async () => {
-    signIn('owner-1', 'owner');
-    const page = await render();
-    const { el } = page;
-    await walk(page, 1);
-    devices.list.mockResolvedValue([pcRow({ connected: false })]);
-    await polls(page);
-    expect(h1(el)).toBe('Instale o UniOver');
-    await walkOn(page);
-    await press(page, 'Aprovar com o Código');
-    devices.list.mockResolvedValue([pcRow()]);
-    await polls(page);
-    expect(sheetOf(page)).toBeDefined();
-    expect(h1(el)).toBe('Aprove Este Computador');
+  it('hands the account to the installer of this computer, and only to this computer', async () => {
+    fragment = LOCAL;
+    const { el } = await render();
+    await vi.waitFor(() => expect(left).toHaveLength(1));
+    const url = new URL(left[0]);
+    expect(url.origin).toBe('http://127.0.0.1:47831');
+    expect(url.pathname).toBe('/link');
+    expect(url.searchParams.get('state')).toBe('s'.repeat(32));
+    expect(url.searchParams.get('ticket')).toBe('bilhete');
+    expect(el.textContent).not.toContain('Baixar para Windows');
   });
 
-  it.each([
-    [false, 'Computador Aprovado'],
-    [true, 'Computador da Sala Está Conectado'],
-  ])(
-    'lets the person confirm by name a computer approved on the phone (connected: %s)',
-    async (connected, title) => {
-      signIn('owner-1', 'owner');
-      const page = await render();
-      const { el } = page;
-      await walk(page, 2);
-      devices.list.mockResolvedValue([pcRow({ connected })]);
-      await until(page, () => expect(button(el, 'É Este Computador')).toBeDefined());
-      expect(h1(el)).toBe('Aprove Este Computador');
-      expect(texts(el, 'app-connect-news p')[0]).toContain('Computador da Sala');
-      await press(page, 'É Este Computador');
-      expect(h1(el)).toBe(title);
-      expect(document.activeElement).toBe(el.querySelector('h1'));
-      devices.list.mockResolvedValue([pcRow()]);
-      await until(page, () => expect(h1(el)).toBe('Computador da Sala Está Conectado'));
+  it.each(['pc=80.' + 's'.repeat(32), 'pc=evil.example.' + 's'.repeat(32), 'pc=47831.x', 'x'])(
+    'ignores a forged address (%s)',
+    async (forged) => {
+      fragment = forged;
+      const { el } = await render();
+      expect(el.querySelector('a.download')).not.toBeNull();
+      expect(left).toEqual([]);
+      expect(devices.connectTicket).not.toHaveBeenCalled();
     },
   );
 
-  it('always leaves a way out of the approved computer, also after a reload', async () => {
-    signIn('owner-1', 'owner');
-    let page = await render();
-    await walk(page, 2);
-    await approveHere(page, SALA);
-    page.fixture.destroy();
-    page = await render();
-    expect(h1(page.el)).toBe('Computador Aprovado');
-    await press(page, 'Voltar');
-    expect(h1(page.el)).toBe('Aprove Este Computador');
-    await approveHere(page, QUARTO);
-    expect(page.el.querySelector('.lead')?.textContent).toContain('PC do Quarto');
-    await press(page, 'Começar de Novo');
-    expect(h1(page.el)).toBe('Instale no Seu PC');
+  it('keeps the waiting installer across the sign in', async () => {
+    TestBed.inject(SessionState).clear();
+    fragment = LOCAL;
+    const page = await render();
+    const next = new URL(page.el.querySelector<HTMLAnchorElement>('a.sign-in')!.href).searchParams;
+    expect(next.get('next')).toBe(`/conectar#${LOCAL}`);
+    expect(left).toEqual([]);
+    signIn();
+    await vi.waitFor(() => expect(left).toHaveLength(1));
   });
 
-  it('keeps the sheet open while approving again, even if the first computer connects', async () => {
-    signIn('owner-1', 'owner');
+  it('offers to try again when the account could not be handed over', async () => {
+    fragment = LOCAL;
+    devices.connectTicket.mockRejectedValueOnce(new Error('offline'));
     const page = await render();
+    await until(page, () => expect(button(page.el, 'Tentar de Novo')).toBeDefined());
+    await press(page, 'Tentar de Novo');
+    await vi.waitFor(() => expect(left).toHaveLength(1));
+  });
+
+  it('asks again by itself after the connection drops', async () => {
+    const page = await render();
+    devices.connectStatus.mockRejectedValueOnce(new HttpErrorResponse({ status: 0 }));
     await walk(page, 2);
-    await approveHere(page, SALA);
-    await press(page, 'Voltar');
-    await press(page, 'Aprovar com o Código');
-    devices.list.mockResolvedValue([pcRow()]);
-    await polls(page);
-    expect(sheetOf(page)).toBeDefined();
-    sheetOf(page)!.closed.emit();
+    await vi.waitFor(() => expect(devices.connectStatus.mock.calls.length).toBeGreaterThan(1));
+    answer({ status: 'connected', computer: SALA });
     await until(page, () => expect(h1(page.el)).toBe('Computador da Sala Está Conectado'));
   });
 
-  it('accepts the computer of a redone pairing in place of the one approved here', async () => {
-    signIn('owner-1', 'owner');
+  it('says when the installation expired and waits again when asked', async () => {
     const page = await render();
     await walk(page, 2);
-    await approveHere(page, SALA);
-    devices.list.mockResolvedValue([
-      pcRow({ revoked: true }),
-      pcRow({ ...QUARTO, connected: false }),
-    ]);
-    await until(page, () => expect(button(page.el, 'É Este Computador')).toBeDefined());
-    expect(page.el.querySelector('.lead')?.textContent).toContain('Computador da Sala');
-    await press(page, 'É Este Computador');
-    expect(page.el.querySelector('.lead')?.textContent).toContain('PC do Quarto');
-    devices.list.mockResolvedValue([pcRow(QUARTO)]);
-    await until(page, () => expect(h1(page.el)).toBe('PC do Quarto Está Conectado'));
+    await vi.waitFor(() => expect(devices.connectStatus).toHaveBeenCalled());
+    devices.openConnectSession.mockResolvedValue({ id: 'install-2', expiresAt: later() });
+    answer({ status: 'expired' });
+    await until(page, () => expect(button(page.el, 'Esperar de Novo')).toBeDefined());
+    await press(page, 'Esperar de Novo');
+    await vi.waitFor(() =>
+      expect(devices.connectStatus).toHaveBeenCalledWith('install-2', expect.any(Number)),
+    );
   });
 
-  it('says when it stopped looking, without moving dots, and looks again when asked', async () => {
-    TestBed.overrideProvider(PC_WATCH_CONFIG, { useValue: { intervalMs: 5, maxMs: 60 } });
-    signIn('owner-1', 'owner');
+  it('connects at once when the code is approved on this page', async () => {
     const page = await render();
-    const { el } = page;
-    await walk(page, 2);
-    await approveHere(page, SALA);
-    expect(el.querySelector('.waiting')).not.toBeNull();
-    await until(page, () => expect(button(el, 'Procurar de Novo')).toBeDefined());
-    expect(el.querySelector('.waiting')).toBeNull();
-    expect(button(el, 'Voltar')).toBeDefined();
-    const asked = devices.list.mock.calls.length;
-    await polls(page);
-    expect(devices.list).toHaveBeenCalledTimes(asked);
-    devices.list.mockResolvedValue([pcRow()]);
-    await press(page, 'Procurar de Novo');
-    await until(page, () => expect(h1(el)).toBe('Computador da Sala Está Conectado'));
-  });
-
-  it('remembers the approval made here when an answer lands before the sheet is gone', async () => {
-    signIn('owner-1', 'owner');
-    const page = await render();
-    const { el } = page;
     await walk(page, 2);
     await press(page, 'Aprovar com o Código');
-    const sheet = sheetOf(page)!;
-    // A API já gravou e o computador até se conectou, mas a folha ainda está descendo.
-    devices.list.mockResolvedValue([pcRow()]);
-    await polls(page);
-    expect(sheetOf(page)).toBe(sheet);
-    expect(el.querySelectorAll('app-connect-news p')).toHaveLength(0);
-    devices.list.mockResolvedValue([pcRow({ connected: false }), pcRow(QUARTO)]);
-    sheet.done.emit({ kind: 'approved', name: SALA.name, pc: SALA });
-    await polls(page);
-    expect(h1(el)).toBe('Computador Aprovado');
-    expect(el.querySelector('.lead')?.textContent).toContain('Computador da Sala');
+    const sheet = page.fixture.debugElement.query(By.directive(PairSheetStub));
+    (sheet.componentInstance as PairSheetStub).done.emit({
+      kind: 'approved',
+      name: SALA.name,
+      pc: SALA,
+    });
+    await until(page, () => expect(h1(page.el)).toBe('Computador da Sala Está Conectado'));
   });
 
   it('starts from zero when another account opens in the same tab', async () => {
-    signIn('owner-1', 'owner');
     const page = await render();
-    const { el, fixture } = page;
     await walk(page, 2);
-    await approveHere(page, SALA);
     signIn('owner-2', 'owner');
-    await fixture.whenStable();
-    expect(h1(el)).toBe('Instale no Seu PC');
-    expect(step(el)).toBe('Passo 1 de 6 · Abrir a Página');
-    expect(sessionStorage.getItem(VISIT_KEY)).not.toContain('Computador da Sala');
-  });
-
-  it('keeps the download on screen when a computer appears before this visit started one', async () => {
-    signIn();
-    devices.list.mockResolvedValue([pcRow()]);
-    const { el, fixture } = await render();
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    fixture.detectChanges();
-    expect(h1(el)).toBe('Instale no Seu PC');
-    expect(devices.list).not.toHaveBeenCalled();
+    await until(page, () => expect(h1(page.el)).toBe('Instale no Seu PC'));
   });
 
   it('opens the approval with the code here, only for an account that may approve', async () => {
     const page = await render();
     await walk(page, 2);
+    TestBed.inject(SessionState).clear();
+    await page.fixture.whenStable();
     expect(page.el.querySelector('button.approve')).toBeNull();
     signIn();
     await page.fixture.whenStable();

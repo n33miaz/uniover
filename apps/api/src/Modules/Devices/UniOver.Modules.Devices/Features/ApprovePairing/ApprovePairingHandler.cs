@@ -5,6 +5,7 @@ using UniOver.BuildingBlocks.Messaging;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.ConnectSessions;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.Tokens;
 using UniOver.Modules.Devices.Persistence;
@@ -27,6 +28,10 @@ namespace UniOver.Modules.Devices.Features.ApprovePairing;
 /// <param name="CreateTv">
 /// <c>false</c> pareia só o computador, sem criar TV (escolha de quem aprova ou falta da permissão da TV).
 /// </param>
+/// <param name="ConnectSessionId">
+/// A instalação da página <c>/conectar</c> de onde o computador veio; nulo quando a aprovação saiu do código, e aí só vale a
+/// instalação aberta da conta na rede do computador, se houver exatamente uma.
+/// </param>
 internal sealed record ApprovePairingCommand(
     Guid UserId,
     string UserCode,
@@ -35,7 +40,8 @@ internal sealed record ApprovePairingCommand(
     IReadOnlyList<Guid> TvMemberIds,
     ClientInfo Client,
     bool OwnTvOnly = false,
-    bool CreateTv = true);
+    bool CreateTv = true,
+    Guid? ConnectSessionId = null);
 
 /// <param name="ReplacedAgentId">O agente antigo do mesmo PC que esta aprovação revogou (ADR 0030); nulo sem substituição.</param>
 internal sealed record ApprovedAgent(Guid Id, string Slug, string Name, string Platform, Guid? ReplacedAgentId = null);
@@ -69,7 +75,9 @@ internal sealed class ApprovePairingHandler(
     ISystemSettings settings,
     IAgentPresenceReader? presence = null,
     IDeviceTokenCache? tokens = null,
-    PresenceServiceStates? presenceService = null)
+    PresenceServiceStates? presenceService = null,
+    ConnectSessionStore? sessions = null,
+    PairingSignals? signals = null)
 {
     /// <summary>Motivo gravado no agente antigo quando o novo, do mesmo PC, o substitui.</summary>
     public const string ReplacedReason = "replaced";
@@ -128,6 +136,7 @@ internal sealed class ApprovePairingHandler(
                 // Primeiro grava o lado que pode colidir no slug. Se ele falhar, o contexto da TV ainda não recebeu
                 // estado algum e a tentativa seguinte continua limpa; o commit só acontece depois dos dois schemas.
                 await db.SaveChangesAsync(cancellationToken);
+                var session = await LinkSessionAsync(command, pairing.Id, agent.Id, cancellationToken);
                 Action? afterCommit = null;
                 // Na substituição a TV não nasce de novo: a do agente antigo passa ao novo pelo AgentReplaced.
                 if (command.CreateTv && replaced is null)
@@ -144,6 +153,12 @@ internal sealed class ApprovePairingHandler(
                 await transaction.CommitAsync(cancellationToken);
                 // Só agora o que o módulo TV gravou na outbox dele está visível: é a hora de acordar a entrega.
                 afterCommit?.Invoke();
+                signals?.Raise(pairing.Id);
+                if (session is { } linked)
+                {
+                    signals?.Raise(linked);
+                }
+
                 if (replaced is not null)
                 {
                     // Também direto, como na revogação manual: o token antigo não sobrevive aos segundos da entrega do evento.
@@ -168,6 +183,26 @@ internal sealed class ApprovePairingHandler(
                 db.ChangeTracker.Clear();
             }
         }
+    }
+
+    /// <summary>A instalação que este computador encerra. Com duas abertas na mesma rede nenhuma é escolhida: a página nunca adivinha.</summary>
+    private async Task<Guid?> LinkSessionAsync(
+        ApprovePairingCommand command, Guid pairingId, Guid agentId, CancellationToken cancellationToken)
+    {
+        if (sessions is null)
+        {
+            return null;
+        }
+
+        var id = command.ConnectSessionId;
+        if (id is null)
+        {
+            var computerIp = await sessions.ComputerIpAsync(pairingId, cancellationToken);
+            var nearby = await sessions.NearbyAsync(command.UserId, computerIp, cancellationToken);
+            id = nearby.Count == 1 ? nearby[0] : null;
+        }
+
+        return id is { } chosen && await sessions.LinkAsync(chosen, agentId, cancellationToken) ? chosen : null;
     }
 
     /// <summary>

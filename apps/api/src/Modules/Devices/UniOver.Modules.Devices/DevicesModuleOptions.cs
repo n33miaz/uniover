@@ -24,6 +24,32 @@ public sealed class PairingOptions
     /// </summary>
     public int MaxPerGuest { get; set; } = 2;
 
+    /// <summary>Quanto vale uma instalação começada na página <c>/conectar</c>: baixar, abrir e preparar o PC cabem aqui.</summary>
+    public int SessionMinutes { get; set; } = 120;
+
+    /// <summary>Quanto vale o bilhete que a página entrega ao programa do mesmo computador.</summary>
+    public int TicketSeconds { get; set; } = 60;
+
+    /// <summary>O máximo que uma consulta fica aberta à espera da mudança (menos que o limite de ociosidade dos proxies).</summary>
+    public int MaxWaitSeconds { get; set; } = 25;
+
+    /// <summary>
+    /// A leitura do QR conecta sem confirmação quando a instalação, o computador e o celular estão na mesma rede. <c>false</c> volta
+    /// a pedir a confirmação sempre.
+    /// </summary>
+    public bool ConnectOnScan { get; set; } = true;
+
+    /// <summary>Por quanto tempo quem conectou pode desfazer pelo próprio aviso.</summary>
+    public int UndoMinutes { get; set; } = 15;
+
+    public TimeSpan UndoWindow => TimeSpan.FromMinutes(UndoMinutes);
+
+    public TimeSpan SessionValidity => TimeSpan.FromMinutes(SessionMinutes);
+
+    public TimeSpan TicketValidity => TimeSpan.FromSeconds(TicketSeconds);
+
+    public TimeSpan WaitFor(int? seconds) => TimeSpan.FromSeconds(Math.Clamp(seconds ?? 0, 0, MaxWaitSeconds));
+
     public TimeSpan Validity => TimeSpan.FromMinutes(ExpiresMinutes);
 
     public TimeSpan MinPollInterval => TimeSpan.FromSeconds(MinPollIntervalSeconds);
@@ -69,6 +95,10 @@ public sealed class DevicesModuleOptions
         && o.Pairing.MinPollIntervalSeconds is >= 1 and <= 600
         && o.Pairing.MaxActive >= 1
         && o.Pairing.MaxPerGuest >= 1
+        && o.Pairing.SessionMinutes is >= 5 and <= 24 * 60
+        && o.Pairing.TicketSeconds is >= 10 and <= 600
+        && o.Pairing.UndoMinutes is >= 1 and <= 24 * 60
+        && o.Pairing.MaxWaitSeconds is >= 0 and <= 60
         && o.TokenCacheSeconds >= 0
         && o.TokenFailureLimit >= 1
         && o.TokenFailureWindowSeconds is >= 1 and <= 3600

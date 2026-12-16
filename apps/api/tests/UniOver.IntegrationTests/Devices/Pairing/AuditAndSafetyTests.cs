@@ -135,7 +135,7 @@ public sealed class AuditAndSafetyTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task OnlyInfoBeaconStartAndPoll_AreAnonymousInTheDevicesModule()
+    public async Task OnlyInfoBeaconStartPollAndClaim_AreAnonymousInTheDevicesModule()
     {
         await using var factory = await GuardHost.StartAsync(postgres, "Production");
         var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
@@ -145,9 +145,11 @@ public sealed class AuditAndSafetyTests(PostgresFixture postgres)
         routes.Should().NotBeEmpty();
         var anonymous = routes.Where(r => RouteInspector.Classify(r) == RouteKind.Public)
             .Select(RouteInspector.Describe).Order(StringComparer.Ordinal).ToList();
+        // a rota é anônima porque o programa ainda não tem token e precisa de dois segredos: o do pareamento e o ticket de uso único
         anonymous.Should().Equal(
             "GET /api/v1/devices/info",
             "POST /api/v1/devices/agents/{slug}/beacon",
+            "POST /api/v1/devices/pairing/claim",
             "POST /api/v1/devices/pairing/poll",
             "POST /api/v1/devices/pairing/start");
 
@@ -212,7 +214,7 @@ public sealed class AuditAndSafetyTests(PostgresFixture postgres)
 
         var tables = await Tables(database.OwnerConnection);
         tables.Should().Equal(
-            "__ef_migrations_history", "agent_beacons", "agent_diagnostic_events", "agent_outages", "agent_presence_snapshots", "agents", "client_events", "dead_letters", "idempotency_keys", "outbox_messages",
+            "__ef_migrations_history", "agent_beacons", "agent_diagnostic_events", "agent_outages", "agent_presence_snapshots", "agents", "client_events", "connect_sessions", "dead_letters", "idempotency_keys", "outbox_messages",
             "pairing_audit", "pairings", "pc_power_outcome_receipts");
 
         await using var runtime = new NpgsqlConnection(database.RuntimeConnection);

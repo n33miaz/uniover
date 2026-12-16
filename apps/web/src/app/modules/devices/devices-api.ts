@@ -141,6 +141,50 @@ export class DevicesApi {
     return firstValueFrom(this.http.post<ApprovedPc>(`${BASE}/pairing/approve-own`, body));
   }
 
+  /** Começa uma instalação na página de conectar; o computador que sair dela é desta conta. */
+  openConnectSession(): Promise<components['schemas']['ConnectSessionResponse']> {
+    return firstValueFrom(
+      this.http.post<components['schemas']['ConnectSessionResponse']>(
+        `${BASE}/connect/sessions`,
+        null,
+      ),
+    );
+  }
+
+  /** Um bilhete curto e de uso único, para o programa deste computador. */
+  connectTicket(id: string): Promise<components['schemas']['ConnectTicketResponse']> {
+    return firstValueFrom(
+      this.http.post<components['schemas']['ConnectTicketResponse']>(
+        `${BASE}/connect/sessions/${encodeURIComponent(id)}/ticket`,
+        null,
+      ),
+    );
+  }
+
+  /** O computador que saiu da instalação. A API segura a resposta por até `wait` segundos e responde na hora em que ele entra. */
+  connectStatus(id: string, wait: number): Promise<components['schemas']['ConnectStatusResponse']> {
+    return firstValueFrom(
+      this.http.get<components['schemas']['ConnectStatusResponse']>(
+        `${BASE}/connect/sessions/${encodeURIComponent(id)}`,
+        { params: { wait } },
+      ),
+    );
+  }
+
+  /**
+   * A leitura do QR: conecta na hora quando a API sabe que o computador é de quem o está instalando; senão responde
+   * `pairing-confirmation-required` e vale a aprovação de sempre.
+   */
+  connectByCode(userCode: string): Promise<ApprovedPc> {
+    const body: components['schemas']['ConnectByCodeRequest'] = { userCode };
+    return firstValueFrom(this.http.post<ApprovedPc>(`${BASE}/pairing/connect`, body));
+  }
+
+  /** Desfaz a conexão que esta conta acabou de fazer. */
+  async undoConnect(id: string): Promise<void> {
+    await firstValueFrom(this.http.post(`${BASE}/connect/undo/${encodeURIComponent(id)}`, null));
+  }
+
   async deny(userCode: string): Promise<void> {
     const body: components['schemas']['DenyPairingRequest'] = { userCode };
     await firstValueFrom(this.http.post(`${BASE}/pairing/deny`, body));

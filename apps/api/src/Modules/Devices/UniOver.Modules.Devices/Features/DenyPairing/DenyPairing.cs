@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.ConnectSessions;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
 
@@ -13,7 +14,7 @@ internal sealed record DenyPairingRequest(string? UserCode);
 
 internal sealed record DenyPairingCommand(Guid UserId, string UserCode, ClientInfo Client);
 
-internal sealed class DenyPairingHandler(DevicesDbContext db, PairingAuditWriter audit, TimeProvider time)
+internal sealed class DenyPairingHandler(DevicesDbContext db, PairingAuditWriter audit, TimeProvider time, PairingSignals? signals = null)
 {
     /// <summary><c>false</c> quando o código não existe, venceu ou já foi decidido.</summary>
     public async Task<bool> HandleAsync(DenyPairingCommand command, CancellationToken cancellationToken = default)
@@ -33,6 +34,7 @@ internal sealed class DenyPairingHandler(DevicesDbContext db, PairingAuditWriter
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            signals?.Raise(pairing.Id);
             return true;
         }
         catch (DbUpdateConcurrencyException)
