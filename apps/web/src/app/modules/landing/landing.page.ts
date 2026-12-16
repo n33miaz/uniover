@@ -46,7 +46,7 @@ export class LandingPage {
     },
     {
       title: $localize`:@@landing.start.pc:Instale no PC`,
-      text: $localize`:@@landing.start.pc-text:Baixe o programa no Windows e aprove a ligação. Com o PC ligado, ele também fala com a TV.`,
+      text: $localize`:@@landing.start.pc-text:Entre na sua conta e baixe o programa no Windows. Com o PC ligado, ele também fala com a TV.`,
     },
     {
       title: $localize`:@@landing.start.tv:Libere a TV`,
@@ -72,7 +72,7 @@ export class LandingPage {
     {
       icon: 'M3 5h18v11H3zM9 20h6M9 10l2 2 4-4',
       title: $localize`:@@landing.safe.pc:PC Só com Aprovação`,
-      text: $localize`:@@landing.safe.pc-text:Um computador novo espera o seu sim. O código dele vale uma vez.`,
+      text: $localize`:@@landing.safe.pc-text:Um computador novo só entra na conta de quem o instala. O código de outro lugar espera o seu sim.`,
       check: $localize`:@@landing.safe.pc-check:Ver os testes da ligação`,
       url: `${API}tests/UniOver.IntegrationTests/Devices/Pairing/PairingFlowTests.cs`,
     },

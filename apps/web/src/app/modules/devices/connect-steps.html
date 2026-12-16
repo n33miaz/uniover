@@ -58,17 +58,17 @@
         <li i18n="@@devices.connect-page.install-allow">
           No pedido de permissão do Windows, clique em <strong>Sim</strong>.
         </li>
-        <li i18n="@@devices.connect-page.install-wait">
-          Espere o QR aparecer. Na primeira vez leva alguns minutos.
+        <li i18n="@@devices.connect-page.install-alone">
+          Ele se conecta sozinho à sua conta. Na primeira vez leva alguns minutos.
         </li>
       </ul>
       <button
         type="button"
-        class="next primary ui-btn block"
+        class="next ui-btn block"
         (click)="next.emit()"
-        i18n="@@devices.connect-page.install-next"
+        i18n="@@devices.connect-page.install-qr"
       >
-        O QR Apareceu
+        Ele Pediu o QR
       </button>
     </section>
   }
@@ -91,7 +91,7 @@
           Aprovar com o Código
         </button>
         <p class="or" i18n="@@devices.connect-page.approve-or-phone">
-          Ou aponte a câmera do celular para o QR e toque em <strong>Aprovar</strong>.
+          Ou aponte a câmera do celular para o QR.
         </p>
       } @else {
         <ul class="todo">
@@ -99,7 +99,7 @@
             Use um celular que já entrou no UniOver.
           </li>
           <li i18n="@@devices.connect-page.approve-tap">
-            Aponte a câmera para o QR e toque em <strong>Aprovar</strong>.
+            Aponte a câmera para o QR. O computador se conecta sozinho.
           </li>
           @if (!signedIn()) {
             <li i18n="@@devices.connect-page.approve-sign-in">

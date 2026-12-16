@@ -22,14 +22,14 @@ describe('ConnectSteps', () => {
   it.each([
     ['download', 'Espere o Download', 'Já Baixou'],
     ['open', 'Abra o Arquivo', 'Já Abri'],
-    ['install', 'Instale o UniOver', 'O QR Apareceu'],
+    ['install', 'Instale o UniOver', 'Ele Pediu o QR'],
     ['approve', 'Aprove Este Computador', 'Já Aprovei'],
   ])('shows the %s step with one action that moves on', async (phase, title, action) => {
     const { fixture, el, text } = await render({ phase });
     let moved = 0;
     fixture.componentInstance.next.subscribe(() => moved++);
     expect(text('h1')).toEqual([title]);
-    expect(text('.ui-btn.primary')).toEqual([action]);
+    expect(text('.ui-btn')).toEqual([action]);
     el.querySelector<HTMLButtonElement>('button.next')!.click();
     expect(moved).toBe(1);
   });

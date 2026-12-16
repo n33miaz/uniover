@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
-import { DevicesMock, mockDevicesApi, storedAgent } from './devices-mock';
+import { DevicesMock, mockDevicesApi } from './devices-mock';
 import { INSTALLER, clickInstallerLink, mockMissingInstaller } from './installer-mock';
 
 const WINDOWS_UA =
@@ -46,6 +46,10 @@ function seedGuest(permissions: string[]) {
 }
 
 test.describe('página pública /conectar', () => {
+  test.beforeEach(() => {
+    identity.loggedIn = true;
+  });
+
   test.describe('com o instalador publicado', () => {
     test.use({ userAgent: WINDOWS_UA });
 
@@ -64,7 +68,7 @@ test.describe('página pública /conectar', () => {
   test.describe('no Windows', () => {
     test.use({ userAgent: WINDOWS_UA });
 
-    test('sem login: baixa o arquivo oferecido, mostra os passos e, ao baixar, a ajuda dos avisos', async ({
+    test('com a conta aberta: baixa o arquivo oferecido, mostra os passos e, ao baixar, a ajuda dos avisos', async ({
       page,
     }, info) => {
       await page.goto('/conectar');
@@ -100,8 +104,8 @@ test.describe('página pública /conectar', () => {
       const width = page.viewportSize()!.width;
       expect(Math.abs(card.x - (width - card.x - card.width))).toBeLessThanOrEqual(2);
 
-      // Nenhuma chamada à API de dispositivos sem conta: a página é pública.
-      expect(devices.requests).toHaveLength(0);
+      // Abrir a página não começa instalação nenhuma.
+      expect(devices.connect.sessions.size).toBe(0);
       await expectNoHorizontalScroll(page);
       await settle(page);
       await screenshot(page, info.outputPath('conectar-windows.png'));
@@ -125,10 +129,9 @@ test.describe('página pública /conectar', () => {
       await page.getByRole('button', { name: 'Já Abri' }).click();
       await page.reload();
       await expect(page.getByText('Passo 4 de 6 · Instalar')).toBeVisible();
-      await page.getByRole('button', { name: 'O QR Apareceu' }).click();
-      await expect(page.getByRole('button', { name: 'Aprovar com o Código' })).toHaveCount(0);
-      await page.getByRole('button', { name: 'Já Aprovei' }).click();
-      await expect(page.getByRole('heading', { level: 1, name: 'Falta Pouco' })).toBeVisible();
+      await page.getByRole('button', { name: 'Ele Pediu o QR' }).click();
+      await expect(page.getByRole('button', { name: 'Aprovar com o Código' })).toBeVisible();
+      expect(devices.connect.sessions.size).toBe(1);
     });
 
     test('sem a descrição do instalador, oferece o conector do próprio site', async ({
@@ -147,20 +150,20 @@ test.describe('página pública /conectar', () => {
       expect(download.suggestedFilename()).toBe('conectar-uniover.cmd');
     });
 
-    test('sem login oferece Entrar (e voltar aqui), além do download sem conta', async ({
-      page,
-    }) => {
+    test('sem login pede a conta antes do download e volta aqui', async ({ page }) => {
+      identity.loggedIn = false;
       await page.goto('/conectar');
-      const login = page.getByRole('link', { name: 'Entrar' });
+      const login = page.getByRole('link', { name: 'Entrar para Baixar' });
       await expect(login).toHaveAttribute('href', '/entrar?next=%2Fconectar');
-      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Já Tenho o Arquivo' })).toHaveCount(0);
       await expect(page.getByText('Você entrou como')).toHaveCount(0);
 
       await login.click();
       await expect(page).toHaveURL(/\/entrar\?next=%2Fconectar$/);
     });
 
-    test('logado mostra quem é e, com o PC novo confirmado pelo nome, vira "conectado"', async ({
+    test('logado mostra quem é e vira "conectado" quando o computador desta página entra', async ({
       page,
     }, info) => {
       identity.loggedIn = true;
@@ -174,29 +177,8 @@ test.describe('página pública /conectar', () => {
 
       await page.getByRole('button', { name: 'Já Tenho o Arquivo' }).click();
       await page.getByRole('button', { name: 'Já Abri' }).click();
-      await page.getByRole('button', { name: 'O QR Apareceu' }).click();
-      await expect
-        .poll(() => devices.requests.filter((r) => r.path === '/agents').length)
-        .toBeGreaterThan(0);
-
-      // O celular aprova: o computador novo é oferecido pelo nome, sem recarregar a página nem mudar o passo.
-      devices.agents.push(
-        storedAgent({
-          name: 'Computador da Sala',
-          connected: true,
-          createdAt: new Date().toISOString(),
-        }),
-      );
-      const use = page.getByRole('button', { name: 'É Este Computador' });
-      await expect(use).toBeVisible({ timeout: 15_000 });
-      await expect(use).toHaveAccessibleDescription(/Computador da Sala acabou de ser aprovado/);
-      expect((await use.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      await expect(page.getByText('Passo 5 de 6 · Aprovar')).toBeVisible();
-      await expectNoHorizontalScroll(page);
-      await settle(page);
-      const asking = await new AxeBuilder({ page }).analyze();
-      expect(seriousViolations(asking.violations)).toEqual([]);
-      await use.click();
+      await expect.poll(() => devices.connect.sessions.size).toBe(1);
+      devices.connect.link('install-1', { id: 'pc-1', name: 'Computador da Sala' });
       await expect(
         page.getByRole('heading', { level: 1, name: 'Computador da Sala Está Conectado' }),
       ).toBeFocused();
@@ -217,39 +199,19 @@ test.describe('página pública /conectar', () => {
   test.describe('aprovar na própria página', () => {
     test.use({ userAgent: WINDOWS_UA });
 
-    test('com o código do PC, espera aquele computador e só oferece outro que entrar', async ({
-      page,
-    }) => {
+    test('com o código do PC, conecta aquele computador', async ({ page }) => {
       identity.loggedIn = true;
       identity.stepUpValid = true;
       devices.openCodes.add('BCDF2345');
       await page.goto('/conectar');
       await page.getByRole('button', { name: 'Já Tenho o Arquivo' }).click();
       await page.getByRole('button', { name: 'Já Abri' }).click();
-      await page.getByRole('button', { name: 'O QR Apareceu' }).click();
+      await page.getByRole('button', { name: 'Ele Pediu o QR' }).click();
       await page.getByRole('button', { name: 'Aprovar com o Código' }).click();
       const sheet = page.getByRole('dialog', { name: 'Conectar Computador' });
       await expect(sheet.getByRole('button', { name: 'Aprovar' })).toBeDisabled();
       await sheet.getByLabel('Código do computador').fill('bcdf2345');
       await sheet.getByRole('button', { name: 'Aprovar' }).click();
-      await expect(
-        page.getByRole('heading', { level: 1, name: 'Computador Aprovado' }),
-      ).toBeVisible();
-
-      // Há sempre saída daqui, também depois de recarregar.
-      await page.reload();
-      await page.getByRole('button', { name: 'Voltar' }).click();
-      await expect(page.getByRole('button', { name: 'Aprovar com o Código' })).toBeVisible();
-
-      const createdAt = new Date(Date.now() + 1_000).toISOString();
-      devices.agents.push(storedAgent({ id: 'other', name: 'PC do Vizinho', createdAt }));
-      await expect(page.getByText('PC do Vizinho acabou de ser aprovado')).toBeVisible({
-        timeout: 15_000,
-      });
-      await expect(
-        page.getByRole('heading', { level: 1, name: 'Aprove Este Computador' }),
-      ).toBeVisible();
-      devices.agents[0].connected = true;
       await expect(
         page.getByRole('heading', { level: 1, name: 'PC de casa Está Conectado' }),
       ).toBeVisible({ timeout: 15_000 });
@@ -260,6 +222,7 @@ test.describe('página pública /conectar', () => {
     test.use({ userAgent: WINDOWS_UA });
 
     test('a troca de passo não anima nada', async ({ page }) => {
+      identity.loggedIn = true;
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto('/conectar');
       await page.getByRole('button', { name: 'Já Tenho o Arquivo' }).click();
@@ -278,6 +241,7 @@ test.describe('página pública /conectar', () => {
     test.use({ userAgent: EDGE_UA });
 
     test('a ajuda mostra as capturas reais do aviso e elas cabem no cartão', async ({ page }) => {
+      identity.loggedIn = true;
       await page.goto('/conectar');
       // Só as capturas importam aqui. O WebKit cancela as imagens pedidas enquanto o pedido do arquivo ainda está aberto.
       await page.evaluate(() =>

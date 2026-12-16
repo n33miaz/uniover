@@ -29,7 +29,7 @@
         [signedIn]="signedIn()"
         [approver]="approver() !== null"
         [canWatch]="canWatch()"
-        [searching]="canWatch() && !stopped()"
+        [searching]="canWatch()"
         (next)="next()"
         (approve)="approving.set(true)"
       />
@@ -51,26 +51,62 @@
       </h1>
 
       @if (system() === 'windows') {
-        <a
-          class="download primary ui-btn block"
-          [attr.href]="offer().url"
-          [attr.download]="offer().file"
-          (click)="startDownload()"
-          i18n="@@devices.connect-page.download"
-          >Baixar para Windows</a
-        >
-        <p class="file">
-          <span class="file-name">{{ offer().file }}</span> ·
-          <span i18n="@@devices.connect-page.windows-versions">Windows 10 ou 11</span>
-        </p>
-        <button
-          type="button"
-          class="have-file text-link"
-          (click)="haveFile()"
-          i18n="@@devices.connect-page.have-file"
-        >
-          Já Tenho o Arquivo
-        </button>
+        @if (notAllowed()) {
+          <div class="not-allowed ui-notice" role="status">
+            <p i18n="@@devices.connect-page.not-allowed">
+              Sua conta ainda não pode conectar um computador. Peça a liberação a quem administra.
+            </p>
+          </div>
+        } @else if (linking()) {
+          <div class="waiting" aria-hidden="true"><i></i><i></i><i></i></div>
+          <p class="lead" role="status" i18n="@@devices.connect-page.linking">
+            Conectando este computador à sua conta.
+          </p>
+        } @else if (linkFailed()) {
+          <p class="lead" role="alert" i18n="@@devices.connect-page.link-failed">
+            Não foi possível conectar agora.
+          </p>
+          <button
+            type="button"
+            class="link-again primary ui-btn block"
+            (click)="tryLinkAgain()"
+            i18n="@@devices.connect-page.link-again"
+          >
+            Tentar de Novo
+          </button>
+        } @else if (signedIn()) {
+          <a
+            class="download primary ui-btn block"
+            [attr.href]="offer().url"
+            [attr.download]="offer().file"
+            (click)="startDownload()"
+            i18n="@@devices.connect-page.download"
+            >Baixar para Windows</a
+          >
+          <p class="file">
+            <span class="file-name">{{ offer().file }}</span> ·
+            <span i18n="@@devices.connect-page.windows-versions">Windows 10 ou 11</span>
+          </p>
+          <button
+            type="button"
+            class="have-file text-link"
+            (click)="haveFile()"
+            i18n="@@devices.connect-page.have-file"
+          >
+            Já Tenho o Arquivo
+          </button>
+        } @else if (!checking()) {
+          <p class="lead" i18n="@@devices.connect-page.sign-in-first">
+            Entre na sua conta e o computador já sai conectado a ela.
+          </p>
+          <a
+            class="sign-in primary ui-btn block"
+            routerLink="/entrar"
+            [queryParams]="{ next: returnTo() }"
+            i18n="@@devices.connect-page.sign-in"
+            >Entrar para Baixar</a
+          >
+        }
       } @else {
         <div class="unavailable ui-notice" role="status">
           <p>
@@ -173,12 +209,19 @@
       }
     }
 
-    <app-connect-news
-      [pcs]="news()"
-      [stopped]="stopNotice()"
-      (chosen)="confirm($event)"
-      (retry)="lookAgain()"
-    />
+    @if (stopped() && underway() && phase() !== 'connected') {
+      <p class="lead" role="status" i18n="@@devices.connect-page.stopped">
+        Esta página parou de esperar o computador.
+      </p>
+      <button
+        type="button"
+        class="look-again ui-btn block"
+        (click)="lookAgain()"
+        i18n="@@devices.connect-page.look-again"
+      >
+        Esperar de Novo
+      </button>
+    }
 
     @if (underway()) {
       <p class="again">
@@ -213,11 +256,11 @@
       </p>
     }
 
-    @if (!signedIn() && (phase() === 'start' || phase() === 'approve')) {
+    @if (!signedIn() && !checking() && phase() !== 'start') {
       <p class="login">
         <a
           routerLink="/entrar"
-          [queryParams]="{ next: '/conectar' }"
+          [queryParams]="{ next: returnTo() }"
           i18n="@@devices.connect-page.login"
           >Entrar</a
         >

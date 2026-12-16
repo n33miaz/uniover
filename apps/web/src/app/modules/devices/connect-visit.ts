@@ -110,6 +110,12 @@ export class ConnectVisit {
     this.update({ phase, startedAt, pc: null, userId: this.account });
   }
 
+  /** O programa já está instalando neste computador, mesmo que esta aba não tenha passado pelos passos anteriores. */
+  installing(): void {
+    this.held.clear();
+    this.update({ phase: 'install', pc: null });
+  }
+
   next(): void {
     const phase = NEXT[this.phase()];
     if (phase) this.update({ phase });
@@ -137,10 +143,6 @@ export class ConnectVisit {
 
   connected({ id, name }: ApprovedPc): void {
     this.update({ phase: 'connected', pc: { id, name }, seen: [...this.state().seen, id] });
-  }
-
-  wasSeen(id: string): boolean {
-    return this.state().seen.includes(id);
   }
 
   /**
