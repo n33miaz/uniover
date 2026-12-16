@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.89.2](https://github.com/n33miaz/uniover/compare/v0.89.1...v0.89.2) (2026-12-16)
+
+
+### TV 0.63.1
+
+#### Bug Fixes
+
+* **tv:** keep app names whole on phones
+
+
+### Web 0.84.1
+
+#### Bug Fixes
+
+* **tv:** keep app names whole on phones
+
+
+### Agent 0.71.2
+
+#### Bug Fixes
+
+* **agent:** keep a late samsung tv permission
+
 ## [0.89.1](https://github.com/n33miaz/uniover/compare/v0.89.0...v0.89.1) (2026-12-16)
 
 
