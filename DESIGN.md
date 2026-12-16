@@ -383,7 +383,7 @@ Ativo marcado por `aria-current="page"`, calculado pelo caminho (`nested`, `also
 - **`.ui-dot`**: 8px, cor `currentColor` (`469-480`). Estado nunca só por cor: o ponto vem com texto ou forma.
 - **Ponto de estado do agente na Início**: 9px; `--a-ok`, `--a-warn`, `--a-ink3` (neutro); conectando usa `--a-accent` com halo leve de 1.8s (`home-page.css:98-126`); tem `role="status"` e rótulo.
 - **Ponto de estado da TV `app-status-dot`**: 24px (`1.5rem`), cada fase com cor e forma: conectada (cheio, `--a-ok`), dormindo (anel, `--dot-sleep`), conectando (alvo que pulsa, `--a-ok`), sem resposta (cheio com exclamação, `--a-warn`), agente desligado (anel com traço, `--a-ink3`), PC desligado (monitor dormindo, `--a-ink3`), sem rede (círculo cortado, `--a-bad`), atenção (exclamação, `--a-bad`) (`apps/web/src/app/modules/tv/ui/status-dot.css:55-93`, `status-dot.ts:6-14`). Pulso só sem movimento reduzido.
-- **Faixa de conexão do app (`app-connectivity-banner`)**: ponto de 10px à esquerda da linha; cheio e pulsando no tom de atenção enquanto o servidor acorda, vazado quando não há conexão.
+- **Faixa de conexão do app (removida)**: o padrão de conexão agora usa o ponto de estado (`app-status-dot`) e avisos em linha (`.ui-notice`).
 - **Pílula de estado do PC**: verde primeiro, estado antes de tudo; pronto usa `--a-ok-soft`/`--a-ok-ink`, desconectado usa ponto vazado (`apps/web/src/app/modules/pc/pc-page.css:15-60`).
 - **`.ui-notice`** (aviso em linha): tom por `--tone` (padrão `--a-accent`; `.ok`, `.warn`, `.bad`), fundo 10% do tom sobre `--a-surface`, borda 1px 32% do tom sobre `--a-line`, raio `--radius`, padding `--space-3 --space-4`, `--fs-small`, peso 600, texto em `--a-ink` (`611-636`). Variante de entrada: fundo 9%, borda 34%, ícone 22px (`auth-notice.css:1-40`).
 - **Toast / aviso passageiro**: não definido globalmente. Existe só na TV: fixo embaixo (`bottom: gutter + safe-bottom + kb-inset`), até 36rem, borda esquerda 4px `--a-accent` (`--a-bad` no erro), sombra `0 6px 20px rgb(0 0 0 / 0.18)`, entra por `@starting-style` (`tv-page.css:328-348`, `349-380`). Sem toque (`pointer-events: none`).
@@ -393,7 +393,7 @@ Ativo marcado por `aria-current="page"`, calculado pelo caminho (`nested`, `also
 Uma forma por estado, igual em toda tela; a pessoa aprende uma vez.
 
 - **Carregando:** o desenho de espera da tela (`app-loading-frame` com `.ui-skeleton`).
-- **Sem conexão:** o ponto de estado (o disco liso de sempre, em vermelho) e uma linha curta; a faixa de topo do app (`app-connectivity-banner`) é o modelo. Com ação possível, a linha traz o botão "Tentar de Novo".
+- **Sem conexão:** o ponto de estado (o disco liso de sempre, em vermelho) e uma linha curta; o modelo usa o ponto de estado (`app-status-dot`) e avisos em linha (`.ui-notice`). Com ação possível, a linha traz o botão "Tentar de Novo".
 - **Erro que passa:** aviso passageiro no mesmo lugar da tela (hoje só existe na TV), some sozinho ou ao toque.
 - **Erro que bloqueia:** caixa em linha (`.ui-notice.bad`) com o botão "Tentar de Novo"; é o único nome do botão de repetir (nada de "Tentar Novamente" nem "Tentar de novo").
 - **Vazio:** desenho, título curto e um botão.

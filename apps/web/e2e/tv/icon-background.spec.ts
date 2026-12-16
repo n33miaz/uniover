@@ -146,7 +146,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Apps da TV' }).click();
     const dialog = page.getByRole('dialog', { name: 'Apps da TV' });
     await expect(dialog).toBeVisible();
-    const panel = dialog.locator('.item .art app-tv-app-icon');
+    const panel = dialog.locator('.row app-tv-app-icon');
     await expect(panel).toHaveCount(CASES.length);
     for (const [index, item] of CASES.entries()) {
       const tile = panel.nth(index);

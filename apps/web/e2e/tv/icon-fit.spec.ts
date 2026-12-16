@@ -223,13 +223,13 @@ test.describe('ícone sem borda: o desenho do app enche o azulejo', () => {
       const dialog = appsDialog(page);
       await expect(dialog).toBeVisible();
       await settleMotion(page);
-      const tiles = dialog.locator('.item .art app-tv-app-icon');
+      const tiles = dialog.locator('.row app-tv-app-icon');
       await expect(tiles).toHaveCount(FIT_CASES.length);
       for (const [index, item] of FIT_CASES.entries()) {
         await tiles.nth(index).scrollIntoViewIfNeeded();
         await expectFilledTile(page, info, tiles.nth(index), item, 'painel Apps');
       }
-      await dialog.locator('.item').first().scrollIntoViewIfNeeded();
+      await dialog.locator('.row').first().scrollIntoViewIfNeeded();
       await settleMotion(page);
       await screenshot(page, join(SHOTS, `icon-fit-painel-${scheme}-${info.project.name}.png`));
     });
@@ -270,7 +270,7 @@ test.describe('ícone sem borda: o desenho do app enche o azulejo', () => {
     // O painel mostra o mesmo ícone: já vem medido, com o mesmo recorte da fileira.
     await openApps(page);
     await settleMotion(page);
-    const panel = appsDialog(page).locator('.item .art app-tv-app-icon').first();
+    const panel = appsDialog(page).locator('.row app-tv-app-icon').first();
     await expectMeasured(panel, FIT_CASES[0]);
     expect(await imageScale(panel)).toBeCloseTo(scales[0], 3);
   });

@@ -85,7 +85,7 @@ describe('describeFailure', () => {
     );
     // Falta de permissão não é "comando falhou": a tela abre a folha que pede a permissão.
     expect(unauthorized.kind).toBe('adb-permission');
-    expect(unauthorized.message).toBe('A TV ainda não liberou o app. Toque em Atualizar lista.');
+    expect(unauthorized.message).toBe('A TV ainda não liberou o app.');
     const swapped = describeFailure(
       http(502, 'command-failed', { agentError: 'adb_device_changed' }),
     );
@@ -95,7 +95,7 @@ describe('describeFailure', () => {
     expect(idle.message).toBe('A TV estava em descanso. Toque de novo.');
     expect(idle.message).not.toContain('ainda não deu a permissão');
     const identity = describeFailure(http(502, 'command-failed', { agentError: 'adb_identity' }));
-    expect(identity.message).toBe('Não deu para achar a TV. Toque em Atualizar lista.');
+    expect(identity.message).toBe('Não deu para achar a TV.');
     expect(identity.message).not.toContain('estava em descanso');
     const missing = describeFailure(
       http(502, 'command-failed', { agentError: 'cleanup_report_missing' }),
@@ -228,8 +228,6 @@ describe('describeFailure and the cause shown on the help sheet', () => {
   );
 
   it('keeps the next step in the messages that tell the person what to tap', () => {
-    const identity = describeFailure(http(502, 'command-failed', { agentError: 'adb_identity' }));
-    expect(identity.message).toContain('Toque em Atualizar lista.');
     const missing = describeFailure(
       http(502, 'command-failed', { agentError: 'cleanup_report_missing' }),
     );
