@@ -26,6 +26,16 @@ GOOD = {
     "apps/agent/src/uniover_agent/main.py": b"print('novo')\n",
 }
 
+# O que chama programas e a rede: entra em todo ensaio, qualquer que seja a função examinada.
+NATIVE = (
+    "Invoke-Native",
+    "Get-FailureKind",
+    "Get-FailureSentence",
+    "Show-Retry",
+    "Invoke-NetworkStep",
+    "Invoke-UvSync",
+)
+
 PRELUDE = r"""
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -78,14 +88,17 @@ def run(
     environment = os.environ | {
         "UNIOVER_TEST_INSTALLER": str(INSTALLER),
         "UNIOVER_TEST_FUNCTIONS": ",".join(
-            functions
-            or (
-                "Get-AgentSource",
-                "Get-MoveFailureReason",
-                "Move-Folder",
-                "Get-ZipComment",
-                "Write-InstallLog",
+            (
+                functions
+                or (
+                    "Get-AgentSource",
+                    "Get-MoveFailureReason",
+                    "Move-Folder",
+                    "Get-ZipComment",
+                    "Write-InstallLog",
+                )
             )
+            + NATIVE
         ),
         "UNIOVER_TEST_DEST": str(destination),
         "UNIOVER_TEST_ZIP": str(zipped),

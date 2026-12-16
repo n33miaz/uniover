@@ -18,6 +18,10 @@ param(
     [string]$Package,
     [string]$Commit,
     [switch]$NoBrowser,
+    # Passos que dependem da internet: quantas vezes tentar e quantos segundos esperar antes da segunda vez (cada espera
+    # seguinte e o triplo da anterior: 5, 15, 45).
+    [ValidateRange(1, 10)][int]$NetworkAttempts = 4,
+    [ValidateRange(0, 300)][int]$NetworkWaitSeconds = 5,
     [switch]$Uninstall
 )
 
@@ -42,6 +46,9 @@ $env:UV_NO_DEV = '1'
 # compila uns 800 modulos (medido: 4,4 s contra 1,1 s; ate 12 s no PC do dono). Custa +1,2 s no sync novo e +0,4 s no que
 # nao muda nada; o codigo do proprio agente e compilado pelo auto-diagnostico da candidata, que importa tudo.
 $env:UV_COMPILE_BYTECODE = '1'
+# Internet lenta: o uv espera mais por cada arquivo e insiste mais antes de desistir (quem ja definiu o seu, fica com ele).
+if (-not $env:UV_HTTP_TIMEOUT) { $env:UV_HTTP_TIMEOUT = '120' }
+if (-not $env:UV_HTTP_RETRIES) { $env:UV_HTTP_RETRIES = '5' }
 # A barra de progresso do Windows PowerShell 5.1 deixa o download dezenas de vezes mais lento.
 $ProgressPreference = 'SilentlyContinue'
 try {
@@ -375,6 +382,116 @@ function Update-ProcessPath {
     $env:Path = $merged -join ';'
 }
 
+function Invoke-Native([scriptblock]$Run) {
+    # O UNICO lugar que captura a saida de um programa. No PowerShell 5.1, com `Stop`, a primeira linha que um programa
+    # escreve na saida de erro vira uma falha e o derruba no meio, e o uv escreve ali o andamento normal (baixar o Python, por
+    # exemplo). Aqui essas linhas sao so texto: quem diz se deu certo e o codigo de saida. Um programa que nem abriu
+    # (bloqueado, corrompido) nao deixa codigo: vale -1, nunca o codigo do programa anterior.
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = $null
+    $nativeLines = New-Object System.Collections.Generic.List[string]
+    try {
+        & $Run 2>&1 | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) { $nativeLines.Add($_.Exception.Message) } else { $nativeLines.Add([string]$_) }
+        }
+    }
+    catch { $nativeLines.Add($_.Exception.Message) }
+    $nativeCode = if ($null -eq $global:LASTEXITCODE) { -1 } else { [int]$global:LASTEXITCODE }
+    return [pscustomobject]@{ Code = $nativeCode; Output = ($nativeLines -join [Environment]::NewLine) }
+}
+
+function Invoke-NativeLive([scriptblock]$Run) {
+    # Programa cuja saida NAO e capturada: ele conversa com a pessoa (QR no terminal) ou deixa outro programa aberto (o adb),
+    # que prenderia a captura para sempre. Sem captura o 5.1 nao mexe na saida de erro, a nao ser que quem chamou este script
+    # a redirecione; o `Continue` cobre esse caso. O resultado fica em $LASTEXITCODE (-1 se o programa nem abriu).
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = $null
+    try { & $Run }
+    catch { Write-InstallLog ('programa nao abriu: ' + $_.Exception.Message) }
+    if ($null -eq $global:LASTEXITCODE) { $global:LASTEXITCODE = -1 }
+}
+
+function Get-FailureKind([string]$Text, [Exception]$Exception = $null) {
+    # O motivo da falha, pelo que o programa ou o Windows disseram: disk, blocked, internet ou other. Os numeros do Windows
+    # (os error N) vem antes das palavras: nao mudam com o idioma. Nomes de pacotes tambem aparecem no texto (dnspython,
+    # pyopenssl), por isso as palavras soltas nao bastam.
+    for ($cause = $Exception; $cause; $cause = $cause.InnerException) {
+        if (@(-2147024784, -2147024857) -contains $cause.HResult) { return 'disk' }
+    }
+    if ($Text -match '\(os error (112|39)\)|not enough space|no space left|espa.{1,2}o (in)?suficiente') { return 'disk' }
+    if ($Text -match '\(os error (5|225|226|577|1260|4551)\)|contains a virus|cont.{1,2}m um v.{1,2}rus|access is denied|acesso negado|blocked by') { return 'blocked' }
+    for ($cause = $Exception; $cause; $cause = $cause.InnerException) {
+        if ($cause -is [System.Net.WebException]) { return 'internet' }
+    }
+    if ($Text -match '\(os error (100\d\d|110\d\d|12\d\d\d)\)|dns error|failed to (lookup|fetch|download)|error sending request|request failed|timed out|connection (refused|reset|closed|error|failed)|connect error|peer certificate|could not be resolved|unable to connect|HTTP status') { return 'internet' }
+    return 'other'
+}
+
+function Get-FailureSentence([string]$Kind) {
+    # O que a pessoa faz agora, em uma ou duas frases.
+    switch ($Kind) {
+        'disk' { return 'Falta espaco livre no disco deste computador. Libere pelo menos 1 GB e tente de novo.' }
+        'blocked' { return 'O antivirus ou o Windows bloqueou um arquivo do UniOver. Libere o UniOver no antivirus e tente de novo.' }
+        'internet' { return 'A internet deste computador falhou ou bloqueou o download. Confira a conexao e tente de novo.' }
+        default { return 'O motivo nao ficou claro. Reinicie o computador e tente de novo.' }
+    }
+}
+
+function Show-Retry([string]$Kind, [int]$Next, [int]$Total, [int]$Seconds) {
+    # A pessoa ve que a instalacao segue viva, o que houve e que nao precisa fazer nada.
+    $why = switch ($Kind) {
+        'blocked' { 'O Windows ou o antiv&iacute;rus segurou um arquivo.' }
+        'internet' { 'A internet falhou por um momento.' }
+        default { 'Esta parte n&atilde;o deu certo ainda.' }
+    }
+    $when = if ($Seconds -gt 0) { " em $Seconds segundos" } else { ' agora' }
+    Write-Host "Tentando de novo$when ($Next de $Total)..."
+    if ($automatic) {
+        $now = if ($script:currentStep) { $script:currentStep } else { 'prepare' }
+        Show-Step $now ($why + " Vou tentar de novo$when (tentativa $Next de $Total). Voc&ecirc; n&atilde;o precisa fazer nada.")
+    }
+}
+
+function Invoke-NetworkStep([string]$What, [string]$Failure, [scriptblock]$Attempt) {
+    # Um passo que depende da internet: tenta de novo com esperas cada vez maiores e devolve o que $Attempt devolver. $Attempt
+    # recebe $true na ultima vez e lanca uma falha quando nao deu certo. Cada falha fica no registro com a saida inteira. O que
+    # nao se cura sozinho (disco cheio, regra da empresa que proibe o programa) para na primeira.
+    $attemptTotal = [Math]::Max(1, [int]$NetworkAttempts)
+    $attemptWait = [Math]::Max(0, [int]$NetworkWaitSeconds)
+    for ($attemptNumber = 1; ; $attemptNumber++) {
+        try { return (& $Attempt ($attemptNumber -eq $attemptTotal)) }
+        catch {
+            $attemptText = $_.Exception.Message
+            $attemptKind = Get-FailureKind $attemptText $_.Exception
+        }
+        Write-InstallLog ("${What}: tentativa $attemptNumber de $attemptTotal falhou (motivo: $attemptKind): $attemptText")
+        $hopeless = $attemptKind -eq 'disk' -or $attemptText -match '\(os error (1260|4551)\)'
+        if ($hopeless -or $attemptNumber -ge $attemptTotal) { throw ($Failure + ' ' + (Get-FailureSentence $attemptKind)) }
+        Show-Retry $attemptKind ($attemptNumber + 1) $attemptTotal $attemptWait
+        if ($attemptWait -gt 0) { Start-Sleep -Seconds $attemptWait }
+        $attemptWait = $attemptWait * 3
+    }
+}
+
+function Invoke-UvSync([string]$What, [string]$Failure, [scriptblock]$Sync) {
+    # Na ultima tentativa vale so o Python que o proprio uv baixa: o do computador pode estar quebrado. O ambiente que a
+    # tentativa anterior comecou com ele sai antes. A escolha segue valendo para o resto desta instalacao.
+    Invoke-NetworkStep $What $Failure {
+        param([bool]$IsLast)
+        if ($IsLast -and $NetworkAttempts -gt 1) {
+            $env:UV_PYTHON_PREFERENCE = 'only-managed'
+            $env:UV_PYTHON_DOWNLOADS = 'automatic'
+            $started = $env:UV_PROJECT_ENVIRONMENT
+            if ($started -and $started.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                Remove-Item -LiteralPath $started -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+        $result = Invoke-Native $Sync
+        if ($result.Code -ne 0) { throw ('codigo ' + $result.Code + ': ' + $result.Output) }
+        Write-InstallLog ("${What}: pronto.")
+    }
+}
+
 function Find-UvExecutable {
     # O PATH desta sessao, e depois cada lugar onde as formas de instalar o uv o deixam. O winget poe o programa em
     # WinGet\Packages\astral-sh.uv_*\uv.exe e so cria o atalho (Links) e o PATH para as sessoes novas.
@@ -412,34 +529,42 @@ function Use-Uv([string]$Path) {
     return $Path
 }
 
+function Install-Uv {
+    # Uma rodada: o winget e, sem ele (ou se ele falhou), o instalador oficial do uv, que poe o programa em
+    # %USERPROFILE%\.local\bin. So vale o uv que abre e responde (codigo 0); senao lanca a falha com as duas saidas.
+    $problems = @()
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if ($winget) {
+        $result = Invoke-Native { & $winget.Source install --id astral-sh.uv -e --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity }
+        Write-InstallLog ('winget uv (codigo ' + $result.Code + '): ' + $result.Output)
+        Update-ProcessPath
+        $found = Find-UvExecutable
+        if ($found -and (Invoke-Native { & $found --version }).Code -eq 0) { return $found }
+        $problems += 'winget (codigo ' + $result.Code + '): ' + $result.Output
+    }
+    Write-InstallLog 'uv ainda ausente: usando o instalador oficial do uv.'
+    # Num PowerShell filho (herda o console oculto deste): o script de fora pode encerrar o proprio processo.
+    $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $result = Invoke-Native { & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; irm https://astral.sh/uv/install.ps1 | iex' }
+    Write-InstallLog ('instalador do uv (codigo ' + $result.Code + '): ' + $result.Output)
+    Update-ProcessPath
+    $found = Find-UvExecutable
+    if ($found) {
+        $check = Invoke-Native { & $found --version }
+        if ($check.Code -eq 0) { return $found }
+        $problems += 'uv --version (codigo ' + $check.Code + '): ' + $check.Output
+    }
+    $problems += 'instalador do uv (codigo ' + $result.Code + '): ' + $result.Output
+    throw ($problems -join [Environment]::NewLine)
+}
+
 function Find-Uv {
     # Acha o uv ou o instala, e segue sozinho: nunca pede para a pessoa abrir outro terminal.
     $found = Find-UvExecutable
     if ($found) { return Use-Uv $found }
-    Write-InstallLog 'uv ausente: instalando pelo winget.'
-    $winget = Get-Command winget -ErrorAction SilentlyContinue
-    if ($winget) {
-        $output = & $winget.Source install --id astral-sh.uv -e --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Out-String
-        Write-InstallLog ('winget uv (codigo ' + $LASTEXITCODE + '): ' + $output)
-        Update-ProcessPath
-        $found = Find-UvExecutable
-        if ($found) { return Use-Uv $found }
-    }
-    # Sem winget (ou se ele falhou): o instalador oficial do uv, que poe o programa em %USERPROFILE%\.local\bin.
-    try {
-        Write-InstallLog 'uv ainda ausente: usando o instalador oficial do uv.'
-        # Num PowerShell filho (herda o console oculto deste): o script de fora pode encerrar o proprio processo.
-        $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $output = & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; irm https://astral.sh/uv/install.ps1 | iex' 2>&1 | Out-String
-        Write-InstallLog ('instalador do uv: ' + $output)
-    }
-    catch {
-        Write-InstallLog ('instalador do uv falhou: ' + $_.Exception.Message)
-    }
-    Update-ProcessPath
-    $found = Find-UvExecutable
-    if ($found) { return Use-Uv $found }
-    throw 'Nao consegui instalar uma ferramenta que o UniOver precisa. Confira a internet e abra o conector de novo.'
+    Write-InstallLog 'uv ausente: instalando.'
+    $installed = Invoke-NetworkStep 'instalar o uv' 'Nao consegui instalar uma ferramenta que o UniOver precisa.' { Install-Uv }
+    return Use-Uv $installed
 }
 
 function Find-AdbExecutable {
@@ -469,10 +594,8 @@ function Install-Adb {
     if ($found) { return $found }
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if ($winget) {
-        try {
-            $output = & $winget.Source install --id Google.PlatformTools -e --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Out-String
-            Write-InstallLog ('winget adb (codigo ' + $LASTEXITCODE + '): ' + $output)
-        } catch { Write-InstallLog ('winget adb falhou: ' + $_.Exception.Message) }
+        $result = Invoke-Native { & $winget.Source install --id Google.PlatformTools -e --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity }
+        Write-InstallLog ('winget adb (codigo ' + $result.Code + '): ' + $result.Output)
         Update-ProcessPath
         $found = Find-AdbExecutable
         if ($found) { return $found }
@@ -621,11 +744,8 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
             $reply = @{ sha = $Commit }
         }
         else {
-            try {
-                $reply = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/n33miaz/uniover/commits/$Ref" -Headers @{ 'User-Agent' = 'uniover-installer' }
-            }
-            catch {
-                throw 'Nao consegui buscar a versao mais nova do UniOver. Confira a internet e tente de novo.'
+            $reply = Invoke-NetworkStep 'versao mais nova' 'Nao consegui buscar a versao mais nova do UniOver.' {
+                Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/n33miaz/uniover/commits/$Ref" -Headers @{ 'User-Agent' = 'uniover-installer' }
             }
         }
         if ($reply.sha -notmatch '^[0-9a-f]{40}$') {
@@ -638,7 +758,12 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
         }
         else {
             Write-Host 'Baixando o UniOver...'
-            Invoke-WebRequest -UseBasicParsing -Uri $address -OutFile $zip
+            # Um download que nao veio inteiro tambem tenta de novo; na ultima vez a conferencia logo abaixo e quem fala.
+            Invoke-NetworkStep 'baixar o UniOver' 'Nao consegui baixar o UniOver.' {
+                param([bool]$IsLast)
+                Invoke-WebRequest -UseBasicParsing -Uri $address -OutFile $zip
+                if (-not $IsLast -and (Get-ZipComment $zip) -ne $sha) { throw 'request failed: o pacote nao veio inteiro' }
+            }
         }
         # O pacote tem o codigo da versao gravado nele: um pacote de outra versao, ou que nao veio inteiro, nao passa.
         if ((Get-ZipComment $zip) -ne $sha) {
@@ -1112,11 +1237,7 @@ function Get-BaseConfig {
 function Invoke-Prepare([string]$Uv) {
     # --frozen: instala exatamente o que o uv.lock diz, sem reescreve-lo nem reclamar se uma versao nova do uv o veria
     # diferente (o --locked faria o PC falhar por isso). A saida vai para o registro.
-    $output = & $Uv sync --frozen --project $source --no-dev 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) {
-        Write-InstallLog ('uv sync falhou (codigo ' + $LASTEXITCODE + '): ' + $output)
-        throw 'Nao consegui preparar o UniOver neste computador. Confira a internet e tente de novo.'
-    }
+    Invoke-UvSync 'uv sync' 'Nao consegui preparar o UniOver neste computador.' { & $Uv sync --frozen --project $source --no-dev }
 }
 
 function Test-Candidate([string]$Uv, [string]$Candidate) {
@@ -1127,14 +1248,10 @@ function Test-Candidate([string]$Uv, [string]$Candidate) {
     try {
         Remove-Item -LiteralPath $candidateEnvironment -Recurse -Force -ErrorAction SilentlyContinue
         $env:UV_PROJECT_ENVIRONMENT = $candidateEnvironment
-        $output = & $Uv sync --frozen --project $Candidate --no-dev 2>&1 | Out-String
-        if ($LASTEXITCODE -ne 0) {
-            Write-InstallLog ('uv sync da candidata falhou (codigo ' + $LASTEXITCODE + '): ' + $output)
-            throw 'Nao consegui preparar a versao nova do UniOver. Confira a internet e tente de novo; a instalacao atual ficou como estava.'
-        }
-        $output = & $Uv run --no-sync --project $Candidate --no-dev python -m uniover_agent.selfcheck 2>&1 | Out-String
-        if ($LASTEXITCODE -ne 0) {
-            Write-InstallLog ('auto-diagnostico da candidata falhou: ' + $output)
+        Invoke-UvSync 'uv sync da candidata' 'Nao consegui preparar a versao nova do UniOver.' { & $Uv sync --frozen --project $Candidate --no-dev }
+        $result = Invoke-Native { & $Uv run --no-sync --project $Candidate --no-dev python -m uniover_agent.selfcheck }
+        if ($result.Code -ne 0) {
+            Write-InstallLog ('auto-diagnostico da candidata falhou (codigo ' + $result.Code + '): ' + $result.Output)
             throw 'A versao baixada nao funciona neste computador. A instalacao atual ficou como estava; tente de novo mais tarde.'
         }
     }
@@ -1145,17 +1262,17 @@ function Test-Candidate([string]$Uv, [string]$Candidate) {
 }
 
 function Invoke-SelfCheck([string]$Uv) {
-    $output = & $Uv run --no-sync --project $source --no-dev python -m uniover_agent.selfcheck 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) {
-        Write-InstallLog ('auto-diagnostico da versao falhou: ' + $output)
+    $result = Invoke-Native { & $Uv run --no-sync --project $source --no-dev python -m uniover_agent.selfcheck }
+    if ($result.Code -ne 0) {
+        Write-InstallLog ('auto-diagnostico da versao falhou (codigo ' + $result.Code + '): ' + $result.Output)
         throw 'A versao baixada nao funciona neste computador. A instalacao anterior, se havia, volta a funcionar; tente de novo mais tarde.'
     }
 }
 
 function Write-InstallDiagnosis([string]$Uv) {
     try {
-        $output = & $Uv run --no-sync --project $source --no-dev uniover-agent diagnose 2>&1 | Out-String
-        Write-InstallLog ('Exame final da instalacao:' + [Environment]::NewLine + $output)
+        $result = Invoke-Native { & $Uv run --no-sync --project $source --no-dev uniover-agent diagnose }
+        Write-InstallLog ('Exame final da instalacao (codigo ' + $result.Code + '):' + [Environment]::NewLine + $result.Output)
     }
     catch { }
 }
@@ -1212,7 +1329,7 @@ function Invoke-AutomaticInstall {
     # A pagina ja esta aberta: o agente so a reescreve (--no-browser evita uma segunda aba).
     $script:currentStep = 'phone'
     Show-Step 'phone' 'Quase l&aacute;: o QR para o seu celular aparece aqui em instantes.'
-    & $uv run --project $source --no-dev uniover-agent pair --if-needed --no-browser --installing
+    Invoke-NativeLive { & $uv run --no-sync --project $source --no-dev uniover-agent pair --if-needed --no-browser --installing }
     if ($LASTEXITCODE -ne 0) {
         Write-InstallLog "pair terminou com codigo $LASTEXITCODE"
         throw 'Este computador nao foi ligado a sua conta: o codigo venceu ou foi recusado. Abra o conector de novo para ganhar um codigo novo.'
@@ -1221,7 +1338,7 @@ function Invoke-AutomaticInstall {
     # 1b. Controle na tela de bloqueio: um pedido de administrador (UAC). Recusado ou com erro, segue sem ele.
     if ($SecureDesktop -eq 'on') {
         Show-Step 'phone' 'Para o controle funcionar tamb&eacute;m na tela de bloqueio, o Windows vai pedir permiss&atilde;o de administrador.'
-        & $uv run --project $source --no-dev uniover-agent secure-desktop install
+        Invoke-NativeLive { & $uv run --no-sync --project $source --no-dev uniover-agent secure-desktop install }
         Write-InstallLog "secure-desktop install terminou com codigo $LASTEXITCODE"
     }
 
@@ -1229,11 +1346,11 @@ function Invoke-AutomaticInstall {
     # na tela da TV. Na Android TV o codigo que a TV mostra e digitado no app do celular: nenhuma janela no PC.
     $script:currentStep = 'tv'
     Show-Step 'tv' 'Procurando a TV na rede. Deixe a TV ligada.'
-    $findArguments = @('run', '--project', $source, '--no-dev', 'uniover-agent', 'tv-find')
+    $findArguments = @('run', '--no-sync', '--project', $source, '--no-dev', 'uniover-agent', 'tv-find')
     if ($tvKindGiven) {
         $findArguments += @('--kind', $TvKind)
     }
-    & $uv @findArguments
+    Invoke-NativeLive { & $uv @findArguments }
     $tvFound = ($LASTEXITCODE -eq 0)
     $tvState = 'missing'
     if ($tvFound) {
@@ -1241,7 +1358,7 @@ function Invoke-AutomaticInstall {
         if ($kind -eq 'samsung') {
             Show-Step 'tv' 'TV encontrada. Na tela da TV, escolha Permitir.'
         }
-        & $uv run --project $source --no-dev uniover-agent tv-pair --if-needed --installing --code-on-phone
+        Invoke-NativeLive { & $uv run --no-sync --project $source --no-dev uniover-agent tv-pair --if-needed --installing --code-on-phone }
         $tvState = switch ($LASTEXITCODE) { 0 { 'paired' } 8 { 'phone' } default { 'failed' } }
     }
 
@@ -1340,7 +1457,7 @@ Invoke-SelfCheck $uv
 
 Write-Host 'Ligando este computador a sua conta'
 Write-Host 'O proximo comando mostrara um codigo e um desenho (QR). Abra o app UniOver e aprove.'
-& $uv --directory $source run --no-dev uniover-agent pair
+Invoke-NativeLive { & $uv --directory $source run --no-sync --no-dev uniover-agent pair }
 if ($LASTEXITCODE -ne 0) {
     throw 'Este computador nao foi ligado a sua conta.'
 }
@@ -1351,7 +1468,7 @@ Set-ConfigValues $config @{ tv_kind = $TvKind; tv_host = $TvHost }
 if ($TvKind -eq 'samsung') {
     Write-Host 'Aceite o aviso Permitir na TV Samsung quando ele aparecer.'
 }
-& $uv --directory $source run --no-dev uniover-agent tv-pair --kind $TvKind --host $TvHost
+Invoke-NativeLive { & $uv --directory $source run --no-sync --no-dev uniover-agent tv-pair --kind $TvKind --host $TvHost }
 if ($LASTEXITCODE -ne 0) {
     throw 'A TV nao foi ligada ao UniOver.'
 }
