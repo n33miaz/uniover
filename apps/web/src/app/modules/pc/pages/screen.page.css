@@ -63,7 +63,7 @@
   justify-items: center;
   overflow: hidden;
   border-radius: calc(var(--radius) - 1px);
-  background: linear-gradient(160deg, var(--a-surface), var(--a-bg, var(--a-surface)));
+  background: var(--a-frame);
 }
 .loading::before {
   content: '';

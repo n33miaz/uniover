@@ -12,8 +12,8 @@
   border: 2px solid transparent;
   border-radius: 24px;
   background:
-    linear-gradient(var(--a-surface), var(--a-surface)) padding-box,
-    linear-gradient(135deg, var(--a-accent), var(--a-accent-soft)) border-box;
+    linear-gradient(var(--a-surface) 0 0) padding-box,
+    var(--a-rim) border-box;
   color: var(--a-ink2);
   /* Sem isto o navegador rola ou dá zoom em vez de entregar o deslize. */
   touch-action: none;
@@ -32,8 +32,8 @@
 
 .pad.active {
   background:
-    linear-gradient(var(--a-accent-soft), var(--a-accent-soft)) padding-box,
-    linear-gradient(135deg, var(--a-accent), var(--a-accent-soft)) border-box;
+    linear-gradient(var(--a-accent-soft) 0 0) padding-box,
+    var(--a-rim) border-box;
 }
 
 .pad.disabled {

@@ -24,11 +24,22 @@
     calc(var(--space-6) + var(--safe-bottom) + var(--kb-inset, 0px));
   padding-inline: max(var(--gutter), env(safe-area-inset-left))
     max(var(--gutter), env(safe-area-inset-right));
-  background: radial-gradient(
-    ellipse 90% 46% at 50% 0%,
-    color-mix(in srgb, var(--a-accent) 13%, transparent),
-    transparent 72%
-  );
+  isolation: isolate;
+  background: var(--a-page-light), var(--a-bg);
+}
+
+/* O grão quebra as listras do clarão e some com ele: a parte lisa da página fica lisa. */
+.stage::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 46%;
+  background: var(--a-grain);
+  mask-image: linear-gradient(#000 30%, transparent);
+  mix-blend-mode: overlay;
+  opacity: var(--grain-alpha);
+  pointer-events: none;
 }
 
 .brand {

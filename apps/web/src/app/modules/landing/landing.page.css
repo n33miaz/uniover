@@ -23,9 +23,24 @@ main {
   overflow: hidden;
   border-radius: var(--radius-xl);
   background:
-    radial-gradient(80% 70% at 50% 100%, var(--land-sage), transparent), var(--land-night);
+    radial-gradient(80% 70% at 50% 100% var(--in-space,), var(--land-sage), transparent),
+    var(--land-night);
   color: var(--land-ink);
   text-align: center;
+  isolation: isolate;
+}
+
+/* Só onde há luz: no alto, o fundo da faixa é o mesmo da página escura e o grão desenharia a caixa dela. */
+.hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--a-grain);
+  mask-image: linear-gradient(transparent 20%, #000 60%);
+  mix-blend-mode: overlay;
+  opacity: var(--grain-alpha);
+  pointer-events: none;
 }
 
 .brand {
@@ -123,7 +138,7 @@ h2 {
 }
 
 .slab {
-  --a-bg: linear-gradient(160deg, var(--land-glow), var(--land-night) 70%);
+  --a-bg: linear-gradient(160deg var(--in-space,), var(--land-glow), var(--land-night) 70%);
 
   height: 100%;
 }

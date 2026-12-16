@@ -43,13 +43,13 @@
   top: 0;
   bottom: 50%;
   transform-origin: 50% 100%;
-  background: linear-gradient(to top, var(--hl));
+  background: linear-gradient(to top var(--in-space,), var(--hl));
 }
 .hl.less {
   top: 50%;
   bottom: 0;
   transform-origin: 50% 0;
-  background: linear-gradient(to bottom, var(--hl));
+  background: linear-gradient(to bottom var(--in-space,), var(--hl));
 }
 /* A luz da metade tem os tempos e as curvas da luz das setas (`TV_QUICK_LIGHT`): ao apagar esmaece no lugar. */
 @media (prefers-reduced-motion: no-preference) {
@@ -104,11 +104,11 @@
   left: 50%;
   right: 0;
   transform-origin: 0 50%;
-  background: linear-gradient(to right, var(--hl));
+  background: linear-gradient(to right var(--in-space,), var(--hl));
 }
 .bottom[data-pills='row'] .hl.less {
   left: 0;
   right: 50%;
   transform-origin: 100% 50%;
-  background: linear-gradient(to left, var(--hl));
+  background: linear-gradient(to left var(--in-space,), var(--hl));
 }
