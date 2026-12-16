@@ -2,8 +2,8 @@
   "windows": {
     "file": "uniover.exe",
     "url": "/conectar/uniover.exe",
-    "sha256": "c852fadda1e8e7e465e6c6d7ea48a71162ddcc52f9f3a154eaae70b143236e3a",
-    "source": "https://github.com/n33miaz/uniover/releases/download/v0.89.1/uniover.exe",
-    "checksumUrl": "https://github.com/n33miaz/uniover/releases/download/v0.89.1/uniover.exe.sha256"
+    "sha256": "fa79626f5447df42b104136a3cc52dd83a6e89ab72df4c48b83db4de74b6d934",
+    "source": "https://github.com/n33miaz/uniover/releases/download/v0.89.2/uniover.exe",
+    "checksumUrl": "https://github.com/n33miaz/uniover/releases/download/v0.89.2/uniover.exe.sha256"
   }
 }
