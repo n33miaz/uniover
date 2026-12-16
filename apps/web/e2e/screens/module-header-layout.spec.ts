@@ -33,6 +33,12 @@ const screens = [
   ['aparelhos', '/ajustes/aparelhos', 'app-page-top-bar header'],
 ] as const;
 
+/**
+ * A Início não tem botões redondos no cabeçalho: os alvos de 44 px ficam a 8 px das bordas, e os desenhos, a 18 px (ver
+ * `home-header-edges.spec.ts`). O topo e a altura seguem os da TV.
+ */
+const HOME_INSET = 8;
+
 async function measure(header: Locator) {
   return header.evaluate((element) => {
     const box = element.getBoundingClientRect();
@@ -68,8 +74,10 @@ for (const size of ['projeto', 'iphone-integral'] as const) {
       contentType: 'application/json',
     });
     const [tv, ...modules] = results;
-    for (const header of modules)
-      expect.soft(header, header.name).toEqual({ ...tv, name: header.name });
+    for (const header of modules) {
+      const inset = header.name === 'inicio' ? { left: HOME_INSET, right: HOME_INSET } : {};
+      expect.soft(header, header.name).toEqual({ ...tv, name: header.name, ...inset });
+    }
   });
 }
 
