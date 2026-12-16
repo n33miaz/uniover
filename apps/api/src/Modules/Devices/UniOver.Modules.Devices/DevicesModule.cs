@@ -15,6 +15,7 @@ using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.ApprovePairing;
 using UniOver.Modules.Devices.Features.Beacons;
 using UniOver.Modules.Devices.Features.ClientEvents;
+using UniOver.Modules.Devices.Features.ConnectByCode;
 using UniOver.Modules.Devices.Features.ConnectSessions;
 using UniOver.Modules.Devices.Features.DenyPairing;
 using UniOver.Modules.Devices.Features.Diagnostics;
@@ -180,6 +181,7 @@ public static class DevicesModule
         group.MapApprovePairing();
         group.MapApproveOwnPairing();
         group.MapConnectSessions();
+        group.MapConnectByCode();
         group.MapDenyPairing();
         group.MapListAgents();
         group.MapRevokeAgent();
