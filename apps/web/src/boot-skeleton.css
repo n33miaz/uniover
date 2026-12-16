@@ -1436,17 +1436,6 @@ html[data-pc-switch='off'] .bs-pc-switch {
   min-height: 120px;
   border-radius: 24px;
 }
-/* O botão de ajustes, no canto da superfície. */
-.bs-pc-pad::after {
-  content: '';
-  position: absolute;
-  top: calc(var(--space-1) + 2px);
-  right: calc(var(--space-1) + 2px);
-  width: var(--tap);
-  height: var(--tap);
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--a-surface) 60%, transparent);
-}
 .bs-pc-keys {
   display: flex;
   flex: none;

@@ -270,21 +270,6 @@ import {
             Ver a tela
           </button>
         }
-        @if (tipsConfig.enabled && !warm()) {
-          <!-- Os gestos ficam sempre à mão (o aviso do tour some com os dias); o ponto marca quem ainda não os viu. -->
-          <button
-            type="button"
-            class="tips-open"
-            [class.fresh]="tipsFresh()"
-            (pointerdown)="holdKeyboard()"
-            (click)="openTips()"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path [attr.d]="'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v5M12 8h.01'" />
-            </svg>
-            <span i18n="@@pc.screen.tips.open">Gestos</span>
-          </button>
-        }
         @if (tipsOpen()) {
           <app-pc-screen-tips-sheet [tips]="tips()" (closed)="tipsOpen.set(false)" />
         }
@@ -442,7 +427,6 @@ export class ScreenPage {
   protected readonly tipsOpen = signal(false);
   protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
   private readonly tipsSeen = inject(PcScreenTipsSeen);
-  readonly tipsFresh = this.tipsSeen.fresh;
   protected readonly retryingApproval = signal(false);
   protected readonly directBlock = computed<DirectOfferRefusal | null>(() => {
     const storeKind = this.store.notice()?.kind;
