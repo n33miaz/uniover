@@ -107,6 +107,38 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await help.getByRole('button', { name: 'Fechar' }).click();
   });
 
+  test('sem permissão, o nome de um app sem ícone fica em contraste cheio e o desenho do sistema segue esmaecido', async ({
+    page,
+  }) => {
+    const base = { tvLabel: null, enabled: true, installed: true };
+    tv.shortcuts = [
+      { ...base, package: 'exemplo.pacote.app1', customLabel: 'Horta' },
+      { ...base, package: 'com.spotify.tv.android', customLabel: 'Melodia' },
+      { ...base, package: 'exemplo.tv.settings', customLabel: 'Ajustes' },
+    ].map((s, index) => ({
+      ...s,
+      position: index + 1,
+      id: `00000000-0000-4000-8000-00000000000${index + 1}`,
+    }));
+    await openTv(page);
+    await saysAgent(page, 'missing', 'never');
+    await expect(page.locator('.shortcut.needs-permission')).toHaveCount(3);
+
+    // A opacidade que chega à tela é o produto da do elemento e de todos os que o contêm.
+    const painted = (selector: string) =>
+      page.locator(`.shortcut.needs-permission ${selector}`).evaluateAll((elements) =>
+        elements.map((element) => {
+          let opacity = 1;
+          for (let node: Element | null = element; node; node = node.parentElement)
+            opacity *= Number(getComputedStyle(node).opacity);
+          return Math.round(opacity * 100) / 100;
+        }),
+      );
+    await expect.poll(() => painted('.fallback.named .label')).toEqual([1, 1]);
+    expect(await painted('.system-glyph')).toEqual([0.7]);
+    await expectNoA11yViolations(page);
+  });
+
   test('Pedir na TV deixa o recado fixo até o aceite, e depois prova a permissão uma vez', async ({
     page,
   }, info) => {
