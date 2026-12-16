@@ -430,8 +430,9 @@ test.describe('treino ao vivo', () => {
     await expect(page.locator('.rest')).toBeVisible();
     await page.clock.fastForward(125_000);
     await expect(page.getByRole('heading', { name: 'Descanso terminou' })).toBeVisible();
+    // O pulso é do ::after do cartão: anima só opacity e transform, sem repintar a sombra.
     const animation = () =>
-      page.locator('.rest').evaluate((node) => getComputedStyle(node).animationName);
+      page.locator('.rest').evaluate((node) => getComputedStyle(node, '::after').animationName);
     await expect.poll(animation).toBe('none');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await expect.poll(animation).not.toBe('none');
