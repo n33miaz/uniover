@@ -42,6 +42,15 @@ export class TvScene {
     $localize`:@@landing.tv.kids:Infantil`,
     $localize`:@@landing.tv.photos:Fotos`,
   ];
+  /** A marca de cada bloco, das imagens que a tela da TV já usa; sem marca no projeto (Fotos), o bloco fica liso. */
+  protected readonly logos: readonly (string | null)[] = [
+    '/tv/app-icons/prime-video.png',
+    '/tv/app-icons/netflix.png',
+    '/tv/app-icons/spotify.png',
+    '/tv/app-icons/globoplay.png',
+    '/tv/app-icons/disney-plus.png',
+    null,
+  ];
   protected readonly arrows: readonly { key: TvKey; label: string }[] = [
     { key: 'up', label: $localize`:@@landing.tv.up:Cima` },
     { key: 'left', label: $localize`:@@landing.tv.left:Esquerda` },

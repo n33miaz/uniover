@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { Locator, Page } from '@playwright/test';
 import { mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
@@ -229,6 +230,8 @@ for (const size of [
   test(`com movimento, as três cenas seguem mudando enquanto à vista em ${size.width}x${size.height}`, async ({
     page,
   }) => {
+    // Só as esperas das três cenas somam 27 s.
+    test.setTimeout(60_000);
     await page.setViewportSize(size);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await open(page);
@@ -242,6 +245,91 @@ for (const size of [
   });
 }
 
+type Touch = (
+  type: 'touchStart' | 'touchMove' | 'touchEnd',
+  x: number,
+  y: number,
+) => Promise<unknown>;
+
+/** Toques de verdade, pelo protocolo do Chromium: é o navegador que decide se o dedo rola a página ou é da cena. */
+async function realTouch(page: Page): Promise<Touch> {
+  const cdp = await page.context().newCDPSession(page);
+  return (type, x, y) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    });
+}
+
+const SWIPE_STARTS = [
+  ['TV, no aparelho', 'app-landing-tv-scene .glass'],
+  ['TV, no controle', 'app-landing-tv-scene .ok'],
+  ['PC, no monitor', 'app-landing-pc-scene .desk'],
+  ['PC, na área de toque', 'app-landing-pc-scene .pad'],
+  ['Treino, na barra', 'app-landing-training-scene .barbell'],
+  ['Treino, no celular', 'app-landing-training-scene .flip-card'],
+  ['Treino, no botão', 'app-landing-training-scene .primary'],
+] as const;
+
+for (const [name, target] of SWIPE_STARTS) {
+  test(`deslizar na vertical rola a página a partir da cena: ${name}`, async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'o toque de verdade sai pelo protocolo do Chromium');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page);
+    const touch = await realTouch(page);
+    const start = page.locator(target);
+    await start.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    const box = (await start.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const before = await page.evaluate(() => scrollY);
+    await touch('touchStart', x, y);
+    for (let step = 1; step <= 10; step++) await touch('touchMove', x, y - step * 20);
+    await touch('touchEnd', 0, 0);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before + 120);
+  });
+}
+
+test('nenhuma parte das cenas prende a rolagem vertical', async ({ page }) => {
+  await open(page);
+  const stuck = await page
+    .locator('app-landing-page')
+    .evaluate((root) =>
+      [...root.querySelectorAll('*')]
+        .filter((node) => !/auto|manipulation|pan-y/.test(getComputedStyle(node).touchAction))
+        .map((node) => `${node.tagName}.${node.getAttribute('class')}`),
+    );
+  expect(stuck).toEqual([]);
+});
+
+test('PC: o dedo que começa de lado leva o ponteiro em qualquer direção sem rolar a página', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'o toque de verdade sai pelo protocolo do Chromium');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const touch = await realTouch(page);
+  const pad = pc(page).locator('.pad');
+  await pad.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  const box = (await pad.boundingBox())!;
+  const pointer = pc(page).locator('.pointer');
+  const scroll = await page.evaluate(() => scrollY);
+  const from = (await pointer.boundingBox())!;
+  const x = box.x + box.width * 0.85;
+  const y = box.y + box.height * 0.7;
+  await touch('touchStart', x, y);
+  for (let step = 1; step <= 8; step++) await touch('touchMove', x - step * 10, y);
+  for (let step = 1; step <= 8; step++) await touch('touchMove', x - 80, y - step * 10);
+  await touch('touchEnd', 0, 0);
+  await expect.poll(async () => (await pointer.boundingBox())!.x).toBeLessThan(from.x - 30);
+  await expect.poll(async () => (await pointer.boundingBox())!.y).toBeLessThan(from.y - 30);
+  expect(await page.evaluate(() => scrollY)).toBe(scroll);
+});
+
 test('o dedo que rola a página não encerra a apresentação; o toque encerra', async ({
   page,
   browserName,
@@ -252,27 +340,22 @@ test('o dedo que rola a página não encerra a apresentação; o toque encerra',
   );
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page);
-  const cdp = await page.context().newCDPSession(page);
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: type === 'touchEnd' ? [] : [{ x: 16, y }],
-    });
+  const touch = await realTouch(page);
   const inside = () =>
     tv(page).evaluate((node) => {
       const box = node.getBoundingClientRect();
       return box.top < 60 && box.bottom > innerHeight;
     });
   for (let swipe = 0; swipe < 10 && !(await inside()); swipe++) {
-    await touch('touchStart', 700);
-    for (let y = 680; y >= 500; y -= 20) await touch('touchMove', y);
-    await touch('touchEnd', 0);
+    await touch('touchStart', 16, 700);
+    for (let y = 680; y >= 500; y -= 20) await touch('touchMove', 16, y);
+    await touch('touchEnd', 0, 0);
     await page.waitForTimeout(400);
   }
   expect(await inside()).toBe(true);
   expect(await states(tv(page), 5000)).toBeGreaterThan(2);
-  await touch('touchStart', 400);
-  await touch('touchEnd', 0);
+  await touch('touchStart', 16, 400);
+  await touch('touchEnd', 0, 0);
   expect(await states(tv(page), 3000)).toBe(1);
 });
 
@@ -298,15 +381,22 @@ for (const width of [360, 390, 820, 1366]) {
     await open(page);
     const links = await page.locator('.proofs a, .links a').evaluateAll((nodes) =>
       nodes.map((node) => {
+        // A letra do sistema muda de máquina para máquina: aqui ela fica uns 15% mais larga que a do Windows.
+        (node as HTMLElement).style.letterSpacing = '0.08em';
         const style = getComputedStyle(node);
         const text = document.createRange();
         text.selectNodeContents(node);
+        const card = node.closest('.ui-card')?.getBoundingClientRect();
         return {
           name: node.textContent!.trim(),
           pattern: [style.fontSize, style.fontWeight, style.textDecorationLine].join(' '),
           rounded: parseFloat(style.borderTopLeftRadius) > 0,
           lines: new Set([...text.getClientRects()].map((box) => Math.round(box.top))).size,
           height: node.getBoundingClientRect().height,
+          inCard:
+            !card ||
+            (text.getBoundingClientRect().left >= card.left &&
+              text.getBoundingClientRect().right <= card.right),
         };
       }),
     );
@@ -315,10 +405,110 @@ for (const width of [360, 390, 820, 1366]) {
       expect(link.pattern, link.name).toBe('14px 700 underline');
       expect(link.rounded, link.name).toBe(true);
       expect(link.lines, link.name).toBe(1);
+      expect(link.inCard, link.name).toBe(true);
       expect(link.height, link.name).toBeGreaterThanOrEqual(43.5);
     }
   });
 }
+
+test('os blocos da TV e o player do PC mostram as marcas que o projeto já tem', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  await tv(page).scrollIntoViewIfNeeded();
+  const logos = page.locator('app-landing-tv-scene .tile img, app-landing-pc-scene .icon img');
+  await expect(logos).toHaveCount(6);
+  for (const logo of await logos.all()) {
+    await logo.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(192);
+  }
+  // Fotos não tem marca no projeto: o bloco fica liso, só com o nome.
+  await expect(tv(page).locator('.tile').last().locator('img')).toHaveCount(0);
+  await expect(tv(page).locator('.app img')).toHaveAttribute('src', /prime-video/);
+});
+
+/**
+ * O contraste de cada texto sobre a luz da página: o axe não mede texto sobre degradê. Com os textos transparentes, a
+ * captura só tem o fundo; vale o pior ponto dele dentro da caixa do texto.
+ */
+test.describe('contraste sobre a luz', () => {
+  // A página inteira na densidade de um celular passaria de 40 milhões de pontos.
+  test.use({ deviceScaleFactor: 1 });
+  for (const width of [390, 1366]) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      test(`texto sobre a luz tem contraste de 4,5 em ${width} px no tema ${colorScheme}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await open(page);
+        const texts = page.locator(
+          '.hero :is(h1, h2, .intro), .head :is(h2, .lead), .status, .block :is(h2, .note), .steps :is(h3, p), .links a',
+        );
+        const boxes = await texts.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const box = node.getBoundingClientRect();
+            const color = getComputedStyle(node).color;
+            return {
+              name: node.textContent!.trim().slice(0, 30),
+              color,
+              box: [box.x + scrollX, box.y + scrollY, box.width, box.height],
+            };
+          }),
+        );
+        await texts.evaluateAll((nodes) =>
+          nodes.forEach((node) => ((node as HTMLElement).style.color = 'transparent')),
+        );
+        const path = test.info().outputPath('fundo.png');
+        await screenshot(page, path, { fullPage: true });
+        const shot = readFileSync(path).toString('base64');
+        const ratios = await page.evaluate(
+          async ({ shot, boxes }) => {
+            const bytes = Uint8Array.from(atob(shot), (char) => char.charCodeAt(0));
+            const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+            // A captura vem na densidade da tela do aparelho; a conta é em pixels de CSS.
+            const density = image.width / innerWidth;
+            const paint = document
+              .createElement('canvas')
+              .getContext('2d', { willReadFrequently: true })!;
+            const linear = Array.from({ length: 256 }, (_, i) => {
+              const value = i / 255;
+              return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+            });
+            const luminance = (rgb: ArrayLike<number>, at = 0) =>
+              0.2126 * linear[rgb[at]] +
+              0.7152 * linear[rgb[at + 1]] +
+              0.0722 * linear[rgb[at + 2]];
+            return boxes.map(({ name, color, box }) => {
+              const [x, y, width, height] = box.map((side) => Math.round(side * density));
+              paint.canvas.width = width;
+              paint.canvas.height = height;
+              paint.fillStyle = color;
+              paint.fillRect(0, 0, 1, 1);
+              const ink = luminance(paint.getImageData(0, 0, 1, 1).data);
+              paint.drawImage(image, -x, -y);
+              const { data } = paint.getImageData(0, 0, width, height);
+              let worst = 21;
+              for (let i = 0; i < data.length; i += 4) {
+                const back = luminance(data, i);
+                worst = Math.min(
+                  worst,
+                  (Math.max(ink, back) + 0.05) / (Math.min(ink, back) + 0.05),
+                );
+              }
+              return { name, ratio: Math.round(worst * 100) / 100 };
+            });
+          },
+          { shot, boxes },
+        );
+        test.info().annotations.push({ type: 'contraste', description: JSON.stringify(ratios) });
+        expect(ratios.length).toBeGreaterThan(15);
+        expect(ratios.filter(({ ratio }) => ratio < 4.5)).toEqual([]);
+      });
+    }
+  }
+});
 
 test('o anel de foco dos botões finais é claro sobre o painel escuro', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });

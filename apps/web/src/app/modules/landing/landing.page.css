@@ -8,12 +8,81 @@
   --land-sage: #3b6b4b;
   --land-sky: color-mix(in srgb, var(--land-sage) 45%, #3f6f86);
   --land-sand: color-mix(in srgb, var(--land-sage) 12%, #b98a45);
+  /* No celular a luz abre mais, em proporção à largura, para não virar uma coluna. */
+  --spread: 1.6;
 
   display: block;
 }
 
 main {
+  --green: color-mix(in srgb, var(--a-accent-soft) 90%, var(--land-mint));
+  --sky: color-mix(in srgb, var(--a-accent-soft) 76%, var(--land-sky));
+  --sand: color-mix(in srgb, var(--a-accent-soft) 87%, var(--land-sand));
+  --light: var(--green);
+  --next: var(--green);
+  --side: 30%;
+
+  position: relative;
   padding: var(--space-3) 0 var(--safe-bottom);
+  isolation: isolate;
+}
+
+/*
+ * A luz da página é uma só: cada trecho tem um clarão da cor dele (`--light`), um da cor do trecho seguinte (`--next`), do
+ * lado onde ele começa, e um leve no meio. O desenho passa das bordas do trecho, e toda luz acaba antes do fim do desenho:
+ * por isso as vizinhas se somam e não se vê onde um trecho termina. Sem grão aqui: ele dobrava o tempo de cada quadro da
+ * rolagem no WebKit.
+ */
+main > :not(.hero) {
+  position: relative;
+}
+
+app-landing-tv-scene {
+  --next: var(--sky);
+}
+
+app-landing-pc-scene {
+  --light: var(--sky);
+  --next: var(--sand);
+  --side: 70%;
+}
+
+app-landing-training-scene {
+  --light: var(--sand);
+}
+
+main > :not(.hero)::before {
+  content: '';
+  position: absolute;
+  inset: -22% 0;
+  z-index: -1;
+  background:
+    radial-gradient(
+      calc(62% * var(--spread)) 38% at var(--side) 46% var(--in-space,),
+      var(--light),
+      color-mix(in srgb, var(--light) 64%, transparent) 34%,
+      color-mix(in srgb, var(--light) 20%, transparent) 70%,
+      transparent
+    ),
+    radial-gradient(
+      calc(64% * var(--spread)) 28% at calc(100% - var(--side)) 72% var(--in-space,),
+      color-mix(in srgb, var(--next) 80%, transparent),
+      color-mix(in srgb, var(--next) 46%, transparent) 36%,
+      color-mix(in srgb, var(--next) 14%, transparent) 70%,
+      transparent
+    ),
+    radial-gradient(
+      calc(80% * var(--spread)) 24% at 50% 24% var(--in-space,),
+      color-mix(in srgb, var(--light) 50%, transparent),
+      color-mix(in srgb, var(--light) 18%, transparent) 50%,
+      transparent
+    );
+  pointer-events: none;
+}
+
+/* Trechos baixos: a luz avança mais sobre os vizinhos, senão vira uma faixa. */
+main > .block::before {
+  inset: -180px 0;
 }
 
 .hero {
@@ -23,7 +92,25 @@ main {
   overflow: hidden;
   border-radius: var(--radius-xl);
   background:
-    radial-gradient(80% 70% at 50% 100% var(--in-space,), var(--land-sage), transparent),
+    radial-gradient(
+      calc(46% * var(--spread)) 44% at 50% 92% var(--in-space,),
+      color-mix(in srgb, var(--land-mint) 34%, transparent),
+      color-mix(in srgb, var(--land-mint) 13%, transparent) 45%,
+      transparent
+    ),
+    radial-gradient(
+      calc(64% * var(--spread)) 62% at 12% 104% var(--in-space,),
+      color-mix(in srgb, var(--land-sky) 80%, transparent),
+      color-mix(in srgb, var(--land-sky) 30%, transparent) 48%,
+      transparent
+    ),
+    radial-gradient(
+      calc(90% * var(--spread)) 78% at 62% 106% var(--in-space,),
+      var(--land-sage),
+      color-mix(in srgb, var(--land-sage) 52%, transparent) 38%,
+      color-mix(in srgb, var(--land-sage) 14%, transparent) 72%,
+      transparent
+    ),
     var(--land-night);
   color: var(--land-ink);
   text-align: center;
@@ -213,10 +300,9 @@ h2 {
   }
 }
 
+/* Largura inteira, para a luz não acabar na coluna do texto. */
 .block {
-  max-width: 66rem;
-  margin: 0 auto;
-  padding: clamp(64px, 11vw, 120px) var(--gutter) 0;
+  padding: clamp(64px, 11vw, 120px) max(var(--gutter), 50% - 33rem + var(--gutter)) 0;
   text-align: center;
 }
 
@@ -308,15 +394,48 @@ li p {
 .final {
   margin-block: clamp(64px, 11vw, 120px) var(--space-3);
   padding-block: clamp(40px, 8vw, 80px);
+  background:
+    radial-gradient(
+      calc(56% * var(--spread)) 90% at 64% -14% var(--in-space,),
+      color-mix(in srgb, var(--land-mint) 24%, transparent),
+      color-mix(in srgb, var(--land-mint) 9%, transparent) 45%,
+      transparent
+    ),
+    radial-gradient(
+      calc(60% * var(--spread)) 110% at 8% 112% var(--in-space,),
+      color-mix(in srgb, var(--land-sky) 70%, transparent),
+      color-mix(in srgb, var(--land-sky) 26%, transparent) 48%,
+      transparent
+    ),
+    radial-gradient(
+      calc(70% * var(--spread)) 120% at 84% 116% var(--in-space,),
+      color-mix(in srgb, var(--land-sage) 90%, transparent),
+      color-mix(in srgb, var(--land-sage) 38%, transparent) 46%,
+      transparent
+    ),
+    var(--land-night);
+}
+
+.final::after {
+  mask-image: none;
 }
 
 @media (min-width: 600px) {
+  :host {
+    --spread: 1;
+  }
+
   .steps {
     grid-template-columns: repeat(3, 1fr);
   }
 
   .proofs {
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  }
+
+  /* Na coluna estreita, a letra de outro sistema é mais larga: o link entra na folga do cartão em vez de quebrar. */
+  .proofs a {
+    white-space: nowrap;
   }
 }
 

@@ -16,8 +16,23 @@
   overflow: hidden;
   border-radius: 8px;
   background:
-    radial-gradient(60% 80% at 85% 100% var(--in-space,), var(--land-sage), transparent),
-    radial-gradient(70% 90% at 20% 0% var(--in-space,), var(--land-sky), transparent),
+    radial-gradient(
+      70% 95% at 88% 104% var(--in-space,),
+      var(--land-sage),
+      color-mix(in srgb, var(--land-sage) 40%, transparent) 48%,
+      transparent
+    ),
+    radial-gradient(
+      80% 105% at 14% -6% var(--in-space,),
+      var(--land-sky),
+      color-mix(in srgb, var(--land-sky) 42%, transparent) 46%,
+      transparent
+    ),
+    radial-gradient(
+      50% 60% at 62% 40% var(--in-space,),
+      color-mix(in srgb, var(--land-mint) 12%, transparent),
+      transparent
+    ),
     var(--land-glow);
   color: var(--land-ink);
   font-size: max(9px, 2cqw);
@@ -46,6 +61,12 @@
 
 .spot svg {
   width: 4.5cqw;
+}
+
+.icon img {
+  width: 8cqw;
+  height: 8cqw;
+  border-radius: 23%;
 }
 
 .icon svg {
@@ -202,7 +223,8 @@
   background: var(--a-surface);
   color: var(--a-ink2);
   cursor: grab;
-  touch-action: none;
+  /* O dedo que começa na vertical rola a página; o que começa de lado leva o ponteiro para onde for. */
+  touch-action: pan-y;
 }
 
 .pad svg {
