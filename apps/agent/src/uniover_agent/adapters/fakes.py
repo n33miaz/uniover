@@ -412,6 +412,8 @@ class FakePairingClient:
         self.started: list[PairingInfo] = []
         self.poll_count = 0
         self.start_errors: list[Exception] = []
+        self.claims: list[str] = []
+        self.claim_errors: list[Exception] = []
 
     async def start(self, info: PairingInfo) -> PairingTicket:
         self.started.append(info)
@@ -425,3 +427,8 @@ class FakePairingClient:
         if isinstance(item, Exception):
             raise item
         return item
+
+    async def claim(self, ticket: PairingTicket, link: str) -> None:
+        self.claims.append(link)
+        if self.claim_errors:
+            raise self.claim_errors.pop(0)

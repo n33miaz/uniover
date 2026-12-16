@@ -28,6 +28,9 @@ _BASE = "/api/v1/devices"
 # A API grátis dorme: a primeira chamada pode demorar minutos para ser atendida.
 _TIMEOUT = httpx.Timeout(connect=30.0, read=300.0, write=30.0, pool=30.0)
 _DEFAULT_RETRY_AFTER = 5.0
+# Quanto a API pode segurar uma consulta à espera da aprovação (a resposta sai na hora). A
+# API anterior ignora o campo e responde logo; quem chama mantém o intervalo.
+_WAIT_SECONDS = 20
 
 
 def _json(response: httpx.Response) -> dict[str, Any]:
@@ -84,7 +87,7 @@ class HttpPairingClient:
         self._base_url = base_url.rstrip("/")
         self._client = client
 
-    async def _post(self, path: str, payload: dict[str, str]) -> httpx.Response:
+    async def _post(self, path: str, payload: dict[str, str | int]) -> httpx.Response:
         try:
             if self._client is not None:
                 return await self._client.post(self._base_url + path, json=payload)
@@ -118,7 +121,11 @@ class HttpPairingClient:
     async def poll(self, ticket: PairingTicket) -> PollResult:
         response = await self._post(
             f"{_BASE}/pairing/poll",
-            {"pairingId": ticket.pairing_id, "deviceCode": ticket.device_code},
+            {
+                "pairingId": ticket.pairing_id,
+                "deviceCode": ticket.device_code,
+                "wait": _WAIT_SECONDS,
+            },
         )
         if response.status_code != HTTPStatus.OK:
             _raise_for_problem(response)
@@ -129,8 +136,22 @@ class HttpPairingClient:
         if status == "slow_down":
             return PollSlowDown(_integer(data, "interval"))
         if status == "approved":
-            return PollApproved(_string(data, "agentId"), _string(data, "deviceToken"))
+            name = data.get("agentName")
+            return PollApproved(
+                _string(data, "agentId"),
+                _string(data, "deviceToken"),
+                name if isinstance(name, str) and name else None,
+            )
         raise PairingError("resposta da API fora do esperado")
+
+    async def claim(self, ticket: PairingTicket, link: str) -> None:
+        """Gasta o bilhete da página com a conta aberta; a consulta em curso recebe o token."""
+        response = await self._post(
+            f"{_BASE}/pairing/claim",
+            {"pairingId": ticket.pairing_id, "deviceCode": ticket.device_code, "ticket": link},
+        )
+        if response.status_code != HTTPStatus.OK:
+            _raise_for_problem(response)
 
 
 async def probe_api(base_url: str, wait_seconds: float = 10.0) -> bool:

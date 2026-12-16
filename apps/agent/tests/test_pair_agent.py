@@ -6,6 +6,7 @@ from uniover_agent.ports import (
     PairingDenied,
     PairingExpired,
     PairingInfo,
+    PairingNotFound,
     PairingRateLimited,
     PairingTicket,
     PairingUnavailable,
@@ -36,13 +37,13 @@ async def test_happy_path_stores_token_in_secret_store() -> None:
     assert secrets.get("pc-da-sala") == "uo_dev_token-de-teste"
     assert shown == [TICKET]
     assert client.started == [INFO]
-    assert clock.sleeps == [5, 5, 5]
+    assert clock.sleeps == [5, 5]
 
 
 async def test_slow_down_increases_the_interval() -> None:
     use_case, _, _, clock = make([PollSlowDown(10), PollPending(), APPROVED])
     await use_case(INFO, lambda _: None)
-    assert clock.sleeps == [5, 10, 10]
+    assert clock.sleeps == [10, 10]
 
 
 async def test_expired_code_raises_and_stores_nothing() -> None:
@@ -70,7 +71,7 @@ async def test_denied_is_propagated() -> None:
 async def test_rate_limit_waits_retry_after() -> None:
     use_case, _, _, clock = make([PairingRateLimited(30), APPROVED])
     await use_case(INFO, lambda _: None)
-    assert clock.sleeps == [5, 30]
+    assert clock.sleeps == [30]
 
 
 async def test_poll_survives_a_sleeping_api() -> None:
@@ -98,3 +99,19 @@ async def test_start_gives_up_after_the_patience_runs_out() -> None:
 def test_ticket_repr_hides_device_code() -> None:
     assert "DEVICE-CODE-SECRETO" not in repr(TICKET)
     assert "uo_dev_token-de-teste" not in repr(APPROVED)
+
+
+async def test_the_page_ticket_is_claimed_for_the_pairing_in_course() -> None:
+    use_case, client, _, _ = make([APPROVED])
+    assert await use_case.claim("bilhete-cedo-demais") is False
+    await use_case(INFO, lambda _: None)
+    client.claim_errors = [PairingUnavailable("502")]
+    assert await use_case.claim("bilhete-da-pagina") is True
+    assert client.claims == ["bilhete-da-pagina", "bilhete-da-pagina"]
+
+
+async def test_a_refused_page_ticket_does_not_connect() -> None:
+    use_case, client, _, _ = make([APPROVED])
+    await use_case(INFO, lambda _: None)
+    client.claim_errors = [PairingNotFound("404")]
+    assert await use_case.claim("bilhete-gasto") is False

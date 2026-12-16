@@ -68,7 +68,7 @@ async def test_start_sends_camel_case_body_and_parses_ticket() -> None:
     ],
 )
 async def test_poll_statuses(payload: dict[str, object], expected: object) -> None:
-    seen: list[dict[str, str]] = []
+    seen: list[dict[str, object]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(json.loads(request.content))
@@ -76,7 +76,7 @@ async def test_poll_statuses(payload: dict[str, object], expected: object) -> No
 
     result = await client_with(handler).poll(TICKET)
     assert result == expected
-    assert seen == [{"pairingId": TICKET.pairing_id, "deviceCode": "DEVICE-CODE"}]
+    assert seen == [{"pairingId": TICKET.pairing_id, "deviceCode": "DEVICE-CODE", "wait": 20}]
 
 
 @pytest.mark.parametrize(
