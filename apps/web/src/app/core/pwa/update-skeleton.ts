@@ -10,7 +10,7 @@ import {
   Router,
 } from '@angular/router';
 import { STYLES_READY_EVENT, adoptBootStyles } from './boot-styles';
-import { BootVariant, bootVariantFor } from './boot-variant';
+import { BootVariant, bootVariantFor, openingVariantFor } from './boot-variant';
 import { PwaUpdateService } from './pwa-update.service';
 
 /** Quanto a primeira tela pode demorar na abertura antes de o esqueleto cobri-la (abaixo disso, a troca é imperceptível). */
@@ -840,7 +840,7 @@ export class UpdateSkeleton {
     // Relê o endereço só quando o esqueleto aparece: um redirecionamento no meio da espera não troca o desenho.
     this.visible();
     const target = this.routeWait();
-    return bootVariantFor(target ?? this.win?.location.pathname ?? '/');
+    return openingVariantFor(target ?? this.win?.location.pathname ?? '/');
   });
   /** Variações da mesma casca usam o desenho de base correspondente; o atributo conserva a rota exata para CSS e testes. */
   protected readonly drawing = computed(() => {

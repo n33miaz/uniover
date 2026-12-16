@@ -62,6 +62,9 @@
       ) {
         display: flex;
       }
+      :where(html:not([data-boot-chosen]) .bs-home) {
+        visibility: hidden;
+      }
       :where(.bs-root .bone) {
         display: block;
         min-height: 14px;
@@ -92,8 +95,8 @@
       }
     </style>
     <!--
-      Escolhe o desenho sem bloquear a primeira pintura: até ele chegar, a Início já cobre a tela em vez de deixá-la
-      branca. O arquivo próprio continua coberto pela CSP, sem abrir uma permissão para script em linha.
+      Escolhe o desenho sem bloquear a primeira pintura: até ele chegar, o fundo do tema já cobre a tela. O desenho da
+      Início espera por ele, porque na raiz quem não entrou vê a apresentação. O arquivo próprio continua coberto pela CSP, sem abrir uma permissão para script em linha.
     -->
     <script src="boot-skeleton.js" defer></script>
   </head>

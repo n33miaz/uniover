@@ -7,7 +7,7 @@ import { provideRouter } from '@angular/router';
 import { SETTINGS_ROUTES } from '../../settings.routes';
 import { PC_ROUTES } from '../../modules/pc/pc.routes';
 import { TRAINING_ROUTES } from '../../modules/training/training.routes';
-import { BootVariant, bootVariantFor } from './boot-variant';
+import { BootVariant, bootVariantFor, openingVariantFor } from './boot-variant';
 import { PwaUpdateService } from './pwa-update.service';
 import { UpdateSkeleton } from './update-skeleton';
 
@@ -134,7 +134,25 @@ function shape(element: Element): string {
 }
 
 describe('boot skeleton', () => {
-  afterEach(() => history.pushState({}, '', '/'));
+  // Um aparelho com conta: sem a dica dela, a raiz é de quem ainda não entrou.
+  beforeEach(() => localStorage.setItem('uniover.account-id', 'conta'));
+  afterEach(() => {
+    localStorage.removeItem('uniover.account-id');
+    history.pushState({}, '', '/');
+  });
+
+  it('covers the site root of a device without an account with the drawing of the public pages', () => {
+    localStorage.removeItem('uniover.account-id');
+    for (const path of ['/', '/?uniover_app=root']) {
+      expect(openingVariantFor(path), path).toBe('devices-connect');
+    }
+    expect(runBootSelector('/')).toBe('devices-connect');
+    expect(openingVariantFor('/tv')).toBe('tv');
+    expect(runBootSelector('/tv')).toBe('tv');
+    localStorage.setItem('uniover.account-id', 'conta');
+    expect(openingVariantFor('/')).toBe('home');
+    expect(runBootSelector('/')).toBe('home');
+  });
 
   it('picks the drawing for every address', () => {
     for (const [path, variant] of CASES) expect(bootVariantFor(path), path).toBe(variant);

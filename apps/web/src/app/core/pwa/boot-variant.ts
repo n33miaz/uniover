@@ -44,6 +44,20 @@ export type BootVariant =
   | 'auth-welcome'
   | 'devices-connect';
 
+/**
+ * O desenho que cobre a abertura. Na raiz, um aparelho sem a dica da conta (`session-state.ts`) é de quem ainda não entrou:
+ * a tela que vem é a apresentação, e o desenho da Início não pode aparecer antes dela.
+ */
+export function openingVariantFor(path: string): BootVariant {
+  const variant = bootVariantFor(path);
+  if (path.split(/[?#]/, 1)[0] !== '/') return variant;
+  try {
+    return globalThis.localStorage.getItem('uniover.account-id') ? variant : 'devices-connect';
+  } catch {
+    return variant;
+  }
+}
+
 /** Aceita o caminho puro (`/tv/`) ou um endereço inteiro do roteador (`/tv?painel=apps#x`). */
 export function bootVariantFor(path: string): BootVariant {
   const pathname = path.split(/[?#]/, 1)[0]?.replace(/\/+$/, '') || '/';
