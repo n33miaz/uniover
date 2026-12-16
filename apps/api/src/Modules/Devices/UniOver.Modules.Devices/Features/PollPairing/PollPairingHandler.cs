@@ -19,7 +19,7 @@ internal enum PollStatus
 
 internal sealed record PollPairingCommand(Guid PairingId, string DeviceCode, ClientInfo Client);
 
-internal sealed record PollPairingResult(PollStatus Status, string? AgentId = null, string? DeviceToken = null, int IntervalSeconds = 0);
+internal sealed record PollPairingResult(PollStatus Status, string? AgentId = null, string? DeviceToken = null, int IntervalSeconds = 0, string? AgentName = null);
 
 internal sealed class PollPairingHandler(
     DevicesDbContext db,
@@ -33,6 +33,9 @@ internal sealed class PollPairingHandler(
     public async Task<PollPairingResult> HandleAsync(PollPairingCommand command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
+
+        // A consulta que esperou volta aqui no mesmo contexto: sem limpar, leria a linha de antes da aprovação.
+        db.ChangeTracker.Clear();
 
         // O lock torna a decisão do ritmo serializável: dois polls não podem avaliar o mesmo LastPolledAt antigo.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -149,6 +152,6 @@ internal sealed class PollPairingHandler(
             return new PollPairingResult(revoked ? PollStatus.Denied : PollStatus.Consumed);
         }
 
-        return new PollPairingResult(PollStatus.Approved, agent.Slug, token);
+        return new PollPairingResult(PollStatus.Approved, agent.Slug, token, AgentName: agent.Name);
     }
 }
