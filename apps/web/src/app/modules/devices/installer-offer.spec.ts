@@ -1,6 +1,9 @@
+/// <reference types="node" />
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   CMD_OFFER,
   INSTALLER_OFFER_PATH,
@@ -8,8 +11,7 @@ import {
   readInstallerOffer,
 } from './installer-offer';
 
-const EXE_URL =
-  'https://github.com/n33miaz/uniover/releases/latest/download/uniover.exe';
+const EXE_URL = 'https://github.com/n33miaz/uniover/releases/download/v0.89.0/uniover.exe';
 const SHA = 'a'.repeat(64);
 
 describe('readInstallerOffer', () => {
@@ -65,7 +67,7 @@ describe('readInstallerOffer', () => {
       {
         windows: {
           file: 'uniover.exe',
-          url: 'https://github.com/x/y/releases/latest/download/uniover.exe',
+          url: 'https://github.com/x/y/releases/download/v0.89.0/uniover.exe',
         },
       },
     ],
@@ -96,6 +98,34 @@ describe('readInstallerOffer', () => {
   });
 });
 
+describe('the installer the site publishes', () => {
+  const published = JSON.parse(
+    readFileSync(resolve(process.cwd(), 'public/conectar/instalador.json'), 'utf8'),
+  ).windows;
+
+  it('is served by the site and copied from one version, because the checksum only matches that file', () => {
+    expect(published.url).toBe('/conectar/uniover.exe');
+    expect(published.source).toMatch(
+      /^https:\/\/github\.com\/n33miaz\/uniover\/releases\/download\/v\d+\.\d+\.\d+\/uniover\.exe$/,
+    );
+    expect(published.checksumUrl).toBe(`${published.source}.sha256`);
+  });
+
+  it('has a 64-digit checksum', () => {
+    expect(published.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('is accepted whole by the page', () => {
+    expect(readInstallerOffer({ windows: published })).toEqual({
+      kind: 'exe',
+      file: published.file,
+      url: published.url,
+      sha256: published.sha256,
+      checksumUrl: published.checksumUrl,
+    });
+  });
+});
+
 describe('InstallerOffers', () => {
   beforeEach(() =>
     TestBed.configureTestingModule({
@@ -109,9 +139,7 @@ describe('InstallerOffers', () => {
     expect(offers.windows()).toEqual(CMD_OFFER);
     offers.load();
     offers.load();
-    http
-      .expectOne(INSTALLER_OFFER_PATH)
-      .flush({ windows: { file: 'uniover.exe', url: EXE_URL } });
+    http.expectOne(INSTALLER_OFFER_PATH).flush({ windows: { file: 'uniover.exe', url: EXE_URL } });
     await Promise.resolve();
     expect(offers.windows().file).toBe('uniover.exe');
     http.verify();

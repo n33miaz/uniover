@@ -24,13 +24,15 @@ const LINUX =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 const ANDROID_TV =
   'Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
-const EXE_URL = 'https://github.com/n33miaz/uniover/releases/latest/download/uniover.exe';
+const EXE_URL = '/conectar/uniover.exe';
+const CHECKSUM_URL =
+  'https://github.com/n33miaz/uniover/releases/download/v0.89.0/uniover.exe.sha256';
 const EXE_OFFER = {
   kind: 'exe',
   file: 'uniover.exe',
   url: EXE_URL,
   sha256: 'ab'.repeat(32),
-  checksumUrl: `${EXE_URL}.sha256`,
+  checksumUrl: CHECKSUM_URL,
 } as const;
 
 /** A folha de aprovar sem a tela dela: o teste escolhe a hora em que a API grava e a hora em que a folha termina. */
@@ -123,7 +125,7 @@ describe('ConnectPage', () => {
     expect(check).toContain('ab'.repeat(32));
     expect(check).toContain('Get-FileHash');
     expect(el.querySelector<HTMLAnchorElement>('details.more a.checksum')?.href).toBe(
-      `${EXE_URL}.sha256`,
+      CHECKSUM_URL,
     );
   });
 
