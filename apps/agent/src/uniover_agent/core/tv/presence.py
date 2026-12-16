@@ -16,7 +16,9 @@ from uniover_agent.ports import Clock
 
 _log = logging.getLogger(__name__)
 
-TvPresenceStatus = Literal["unreachable", "unresponsive", "off", "standby", "sleep", "ready"]
+TvPresenceStatus = Literal[
+    "unreachable", "unresponsive", "reconnecting", "off", "standby", "sleep", "ready"
+]
 TvProbeResult = Literal["reachable", "unreachable", "unresponsive", "off", "standby"]
 
 
@@ -65,6 +67,21 @@ class ReportsPowerMode(Protocol):
     @property
     def power_mode(self) -> TvMode | None:
         """O da última leitura de energia; `None` se ela não disse ou a TV está ligada."""
+        ...
+
+
+@runtime_checkable
+class ReopensItself(Protocol):
+    """Driver que separa a TV que ainda não ficou pronta da que pede algo à pessoa (a Samsung)."""
+
+    @property
+    def reconnect_in(self) -> float | None:
+        """Segundos até a próxima abertura automática; `None` se não há o que tentar de novo."""
+        ...
+
+    def reopen_due(self, *, returned: bool) -> bool:
+        """A TV respondeu à sondagem: cabe abrir sozinho? `returned`: ela estava desligada ou fora
+        da rede na sondagem anterior."""
         ...
 
 

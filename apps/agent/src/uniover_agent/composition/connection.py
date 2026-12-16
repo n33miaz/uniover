@@ -1030,6 +1030,13 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
                     kind, severity, detail, component="tv_adb"
                 )
             )
+        if tv.record_permission_with is not None:
+            # Por que a Samsung ficou sem permissão e quando voltou, em cada PC.
+            tv.record_permission_with(
+                lambda kind, severity, detail: kit.recorder.record(
+                    kind, severity, detail, component="tv_samsung"
+                )
+            )
         if not handover:
             for step in tv.prepare:
                 await tv_hop.call(step)
