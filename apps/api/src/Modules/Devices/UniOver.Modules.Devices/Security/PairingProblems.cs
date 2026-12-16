@@ -13,6 +13,7 @@ internal static class PairingProblems
     public const string NotFoundType = "pairing-not-found";
     public const string TooManyType = "too-many-pairings";
     public const string GuestLimitType = "guest-agent-limit";
+    public const string ConfirmationRequiredType = "pairing-confirmation-required";
 
     /// <summary>
     /// Pareamento ou código desconhecido: a mesma resposta para id inexistente e <c>deviceCode</c> errado, e para
@@ -59,6 +60,13 @@ internal static class PairingProblems
             statusCode: StatusCodes.Status409Conflict,
             title: "Você já tem o máximo de computadores conectados. Peça ao administrador para revogar um.",
             type: ProblemDetailsExtensions.TypeBase + GuestLimitType);
+
+    /// <summary>O código vale, mas nada prova que o computador é de quem o leu: a tela pede a confirmação de sempre.</summary>
+    public static IResult ConfirmationRequired() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Confirme este computador para conectar.",
+            type: ProblemDetailsExtensions.TypeBase + ConfirmationRequiredType);
 
     public static IResult Unauthenticated() =>
         Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sessão inválida ou expirada.");

@@ -139,6 +139,8 @@ internal static class TvPermissionMap
     /// <summary>As rotas com que a pessoa, convidado incluído, conecta o próprio computador pela página já com a conta aberta.</summary>
     public static readonly string[] ConnectRoutes =
     [
+        "/api/v1/devices/pairing/connect",
+        "/api/v1/devices/connect/undo/{agentId:guid}",
         "/api/v1/devices/connect/sessions",
         "/api/v1/devices/connect/sessions/{id:guid}",
         "/api/v1/devices/connect/sessions/{id:guid}/ticket",
