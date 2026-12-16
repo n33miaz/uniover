@@ -427,7 +427,6 @@ export class ScreenPage {
   protected readonly tipsOpen = signal(false);
   protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
   private readonly tipsSeen = inject(PcScreenTipsSeen);
-  readonly tipsFresh = this.tipsSeen.fresh;
   protected readonly retryingApproval = signal(false);
   protected readonly directBlock = computed<DirectOfferRefusal | null>(() => {
     const storeKind = this.store.notice()?.kind;

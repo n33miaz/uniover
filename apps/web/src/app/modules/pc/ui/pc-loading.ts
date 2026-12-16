@@ -10,8 +10,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 import { PC_KEY_LOOK, type PcBottomKey } from './pc-bottom-keys';
 
 /**
- * The remote while the first answer has not arrived: the same boxes as the mouse screen (switch, pad with its settings
- * button, bottom keys), so nothing moves when it comes. The shapes stand still, as on the TV remote, and the TV ring's
+ * The remote while the first answer has not arrived: the same boxes as the mouse screen (switch, pad, bottom\r\n * keys), so nothing moves when it comes. The shapes stand still, as on the TV remote, and the TV ring's
  * light laps the border of the pad; with reduced motion the light stands still too.
  */
 @Component({
