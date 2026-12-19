@@ -156,9 +156,9 @@ describe('TvAddFlow', () => {
         item.querySelector('.ui-chip')?.textContent?.trim(),
       ]),
     ).toEqual([
-      ['pc-do-escritorio', 'Desligado'],
-      ['pc-de-casa-2', 'Ligado'],
-      ['pc-da-sala', 'Já tem TV'],
+      ['pc-do-escritorio', undefined],
+      ['pc-de-casa-2', undefined],
+      ['pc-da-sala', undefined],
     ]);
     expect(radios.map((item) => item.disabled)).toEqual([true, false, false]);
     expect(radios[1].getAttribute('aria-checked')).toBe('true');

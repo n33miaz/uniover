@@ -101,17 +101,6 @@
                 <span class="ui-row-text"
                   ><strong class="ui-row-title">{{ item.name }}</strong></span
                 >
-                @switch (flow.pcState(item)) {
-                  @case ('ready') {
-                    <span class="ui-chip accent" i18n="@@tv.add.pc.on">Ligado</span>
-                  }
-                  @case ('off') {
-                    <span class="ui-chip" i18n="@@tv.add.pc.off">Desligado</span>
-                  }
-                  @default {
-                    <span class="ui-chip" i18n="@@tv.add.pc.taken">Já tem TV</span>
-                  }
-                }
               </button>
             </li>
           }
