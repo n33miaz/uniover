@@ -109,7 +109,7 @@ test('connects a new Samsung from the remote and switches to it', async ({ page 
   await expect(dialog.getByRole('radio', { name: /pc-do-escritorio/ })).toBeDisabled();
   // O PC que já tem TV continua escolhível: reconecta a TV dele.
   await expect(dialog.getByRole('radio', { name: /pc-de-casa/ })).toBeEnabled();
-  await expect(dialog.getByRole('radio', { name: /pc-de-casa/ })).toContainText('Já tem TV');
+  await expect(dialog.getByRole('radio').locator('.ui-chip')).toHaveCount(0);
   await expectSound(page);
 
   await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
