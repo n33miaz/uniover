@@ -30,6 +30,7 @@ export class LandingPage {
   protected readonly mark = BRAND_MARK;
   protected readonly repo = REPO;
   protected readonly policy = `${FILES}SECURITY.md`;
+  protected readonly overview = `${REPO}/blob/develop/docs/security/overview.md`;
   protected readonly modules = [
     { id: 'tv', icon: '/tv/favicon.svg', name: $localize`:@@landing.tv.title:TV` },
     { id: 'pc', icon: '/pc/favicon.svg', name: $localize`:@@landing.pc.title:PC` },
@@ -82,6 +83,46 @@ export class LandingPage {
       text: $localize`:@@landing.safe.tracker-text:O app só pode falar com o próprio UniOver. No navegador, a aba Rede mostra.`,
       check: $localize`:@@landing.safe.tracker-check:Ver a regra do servidor`,
       url: `${API}src/UniOver.BuildingBlocks.Web/Security/SecurityHeaders.cs`,
+    },
+  ];
+  /** Onde o serviço roda, em termos gerais: sem nome de fornecedor, e só o que `docs/security/overview.md` sustenta. */
+  protected readonly infra = [
+    {
+      title: $localize`:@@landing.infra.cloud:Nuvem Gerenciada`,
+      text: $localize`:@@landing.infra.cloud-text:O app e o banco de dados rodam em serviços de nuvem separados, em data centers de provedores.`,
+    },
+    {
+      title: $localize`:@@landing.infra.edge:Camada de Proteção`,
+      text: $localize`:@@landing.infra.edge-text:O tráfego passa por uma borda de proteção antes de chegar ao servidor.`,
+    },
+    {
+      title: $localize`:@@landing.infra.tls:Conexão Cifrada`,
+      text: $localize`:@@landing.infra.tls-text:O navegador só usa HTTPS, e o programa do PC recusa endereço sem HTTPS.`,
+    },
+    {
+      title: $localize`:@@landing.infra.keys:Chaves Trocáveis`,
+      text: $localize`:@@landing.infra.keys-text:A sessão dura 10 minutos e se renova sozinha. A chave que a assina pode ser trocada sem derrubar ninguém.`,
+    },
+  ];
+  /** O que já resiste a computador quântico, o que não resiste e o plano: nada além do verificado no documento. */
+  protected readonly quantum = [
+    {
+      state: 'ready',
+      label: $localize`:@@landing.quantum.ready-label:Já resiste`,
+      title: $localize`:@@landing.quantum.ready:Sessões e Segredos`,
+      text: $localize`:@@landing.quantum.ready-text:Usam HMAC-SHA-256 e SHA-256 com chaves de 256 bits. Esse tipo de cifra segue seguro mesmo contra um computador quântico.`,
+    },
+    {
+      state: 'classic',
+      label: $localize`:@@landing.quantum.classic-label:Ainda é clássica`,
+      title: $localize`:@@landing.quantum.classic:Abertura da Conexão`,
+      text: $localize`:@@landing.quantum.classic-text:A conexão com o site, o canal direto do PC e a assinatura das atualizações usam chave pública clássica, a que os EUA mandam trocar até 2035. Hoje ninguém a quebra; a troca é preventiva.`,
+    },
+    {
+      state: 'plan',
+      label: $localize`:@@landing.quantum.plan-label:Plano`,
+      title: $localize`:@@landing.quantum.plan:O Que Vem a Seguir`,
+      text: $localize`:@@landing.quantum.plan-text:Medir a conexão pública, ligar a troca de chaves pós-quântica onde o servidor oferecer e migrar a assinatura das atualizações. Ainda não está feito.`,
     },
   ];
   /** A inclinação do palco de abertura, de -1 a 1 em cada eixo, conforme o mouse. */

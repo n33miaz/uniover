@@ -313,7 +313,8 @@ h2 {
 }
 
 .steps,
-.proofs {
+.proofs,
+.facts {
   display: grid;
   gap: var(--space-4);
   margin-top: var(--space-8);
@@ -351,6 +352,30 @@ li p {
 
 .note {
   color: var(--a-ink2);
+}
+
+.facts li {
+  padding: var(--space-5) var(--space-4);
+}
+
+.sub {
+  margin-top: var(--space-8);
+}
+
+/* O estado vem em texto, não só em cor. */
+.state {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.quantum li {
+  border-inline-start: 4px solid var(--a-accent);
+}
+
+.quantum [data-state='plan'] {
+  border-inline-start-style: dashed;
 }
 
 .proofs li {
@@ -435,7 +460,8 @@ li p {
     grid-template-columns: repeat(3, 1fr);
   }
 
-  .proofs {
+  .proofs,
+  .facts {
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   }
 
