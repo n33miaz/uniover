@@ -224,7 +224,7 @@ public sealed class TrainingAccessTests(PostgresFixture postgres)
             HttpMethod.Post, $"/api/v1/identity/guests/{member.UserId}/revoke", bearer: owner.AccessToken, idempotencyKey: Guid.NewGuid());
 
         revoke.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await StatusAsync(app, "/api/v1/training/routines", member.Login.AccessToken)).Should().Be(HttpStatusCode.Forbidden);
+        (await StatusAsync(app, "/api/v1/training/routines", member.Login.AccessToken)).Should().Be(HttpStatusCode.Unauthorized);
         (await StatusAsync(app, "/api/v1/training/routines", owner.AccessToken)).Should().Be(HttpStatusCode.OK);
     }
 
