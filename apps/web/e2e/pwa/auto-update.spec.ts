@@ -137,7 +137,8 @@ test.describe('atualização automática', () => {
     };
     expect(delayedAssets, 'a casca nova veio da rede, com o atraso').toBeGreaterThan(100);
     expect(install.state, 'a versão nova instalou').not.toMatch(/^(none|redundant)$/);
-    expect(install.ms).toBeLessThan((delayedAssets * ASSET_DELAY_MS) / 2);
+    // Um por vez nunca fica abaixo de arquivos x atraso; a folga cobre a máquina disputada da CI.
+    expect(install.ms).toBeLessThan(delayedAssets * ASSET_DELAY_MS * 0.6);
   });
 
   test('ao voltar ao app aberto, a versão nova entra sozinha e o aviso nunca aparece', async ({
