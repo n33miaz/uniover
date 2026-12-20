@@ -165,7 +165,12 @@ def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_mov
             time.sleep(0.5)
         # O supervisor esperou o filho dando sinal de vida (o defeito era ficar mudo).
         assert len(pulses) >= 2, f"o sinal de vida parou durante a espera: {pulses}"
-        assert finished.get("outcome") == "failed", (finished, pc.supervisor_log(), sorted(pulses), skewed_at)
+        assert finished.get("outcome") == "failed", (
+            finished,
+            pc.supervisor_log(),
+            sorted(pulses),
+            skewed_at,
+        )
         assert "passou do prazo" in str(finished.get("reason")), finished
         assert wait_for(lambda: "passou de 45 s" in pc.supervisor_log(), 5)
         assert wait_for(
@@ -182,7 +187,9 @@ def test_the_free_disk_of_the_machine_running_the_tests_does_not_stop_an_update(
     # Um disco quase cheio no CI ou na máquina do desenvolvedor (abaixo do mínimo do supervisor) fazia
     # o supervisor recusar a atualização ("pouco espaço em disco") e o teste do prazo nunca via `updating`.
     monkeypatch.setenv("UNIOVER_SUPERVISOR_MIN_FREE_MB", "999999999")
-    pc.uv(["ping -n 300 127.0.0.1 > nul", "exit /b 0"], update_lines=["ping -n 618 127.0.0.1 > nul"])
+    pc.uv(
+        ["ping -n 300 127.0.0.1 > nul", "exit /b 0"], update_lines=["ping -n 618 127.0.0.1 > nul"]
+    )
     with pc.running():
         assert wait_for(lambda: status(pc).get("outcome") == "updating", 40), pc.supervisor_log()
         assert "pouco espaco" not in pc.supervisor_log()
