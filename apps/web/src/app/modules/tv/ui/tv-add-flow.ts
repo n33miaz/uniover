@@ -15,6 +15,7 @@ import {
   ADD_KIND_ACCEPT,
   ADD_KIND_LABELS,
   ADD_STEPS,
+  ADD_WAIT_MS,
   ALLOW_SECONDS,
   AddStep,
   TvAddFlowState,
@@ -45,6 +46,8 @@ export class TvAddFlow {
 
   /** Quantos segundos o "Permitir" da Samsung espera (os testes encurtam). */
   readonly allowSeconds = input(ALLOW_SECONDS);
+  /** Quanto cada pedido do passo a passo espera antes de desistir (os testes encurtam). */
+  readonly stepWaitMs = input(ADD_WAIT_MS);
   readonly finished = output<void>();
 
   protected readonly steps = ADD_STEPS;
@@ -56,6 +59,7 @@ export class TvAddFlow {
   constructor() {
     void this.flow.loadPcs();
     effect(() => (this.flow.allowSeconds = this.allowSeconds()));
+    effect(() => (this.flow.waitMs = this.stepWaitMs()));
     // O primeiro passo fica com o foco que o painel deu ao abrir; os seguintes levam o foco ao próprio título.
     let shown: AddStep | null = null;
     effect(() => {
@@ -125,10 +129,12 @@ export class TvAddFlow {
       : -1;
   }
 
-  /** O PC escolhido já tem TV: volta ao primeiro passo para escolher outro (tentar de novo daria o mesmo erro). */
+  /**
+   * O PC escolhido não serve (já tem TV, ou o conector dele não usa a TV achada): volta à escolha do PC, de onde quer que
+   * esteja (achadas ou aceite), para escolher outro.
+   */
   protected choosePc(): void {
-    this.flow.back();
-    this.flow.back();
+    while (this.flow.step() !== 'pc') this.flow.back();
     this.flow.pc.set(null);
   }
 

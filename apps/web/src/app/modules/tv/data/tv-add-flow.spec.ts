@@ -809,4 +809,81 @@ describe('TvAddFlowState', () => {
       expect(leases.hold).not.toHaveBeenCalled();
     });
   });
+
+  describe('a step that never answers', () => {
+    const never = () => new Promise<never>(() => undefined);
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+    it('gives up on a PC list that never arrives and lets it be read again', async () => {
+      await mount();
+      flow.waitMs = 10;
+      api.pcs.mockImplementationOnce(never);
+      await flow.loadPcs();
+      expect(flow.pcsFailed()).toBe(true);
+      await flow.loadPcs();
+      expect(flow.pcsFailed()).toBe(false);
+    });
+
+    it('gives up on a scan the PC never answers and scans again on retry', async () => {
+      await mount();
+      flow.waitMs = 10;
+      api.scan.mockImplementationOnce(never);
+      await flow.scan();
+      expect(flow.step()).toBe('scan');
+      expect(flow.scanStatus()).toBe('timeout');
+      await flow.scan();
+      expect(flow.step()).toBe('found');
+    });
+
+    it('gives up on a Samsung prompt request that never answers, and asks again on retry', async () => {
+      await mount();
+      flow.waitMs = 10;
+      permission.ask.mockImplementationOnce(never);
+      await acceptAll();
+      expect(flow.phase()).toBe('failed');
+      expect(flow.failure()).toBe('timeout');
+      expect(flow.failureText()).toContain('não respondeu a tempo');
+      expect(release).toHaveBeenCalled();
+      await flow.accept();
+      expect(flow.step()).toBe('done');
+      expect(api.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives up on an Android TV that never shows the code and asks again on retry', async () => {
+      await mount([ANDROID]);
+      flow.waitMs = 10;
+      api.pair.mockImplementationOnce(never);
+      await toAccept();
+      await flow.pair(false);
+      expect(flow.phase()).toBe('failed');
+      expect(flow.failure()).toBe('timeout');
+      await flow.accept();
+      await flow.pair(false);
+      expect(flow.phase()).toBe('code');
+    });
+
+    it('gives up on a reconnect check that never answers', async () => {
+      await mount([SAMSUNG]);
+      store.tvs.set([makeTv('casa', { agentSlug: 'pc-casa', kind: 'samsung' })]);
+      flow.waitMs = 10;
+      api.permissionNeeded.mockImplementationOnce(never);
+      await acceptAll();
+      expect(flow.phase()).toBe('failed');
+      expect(flow.failure()).toBe('timeout');
+    });
+
+    it('keeps the passkey step out of the limit: creating the TV may take the person a while', async () => {
+      await mount();
+      flow.waitMs = 10;
+      let made!: (value: { id: string }) => void;
+      api.create.mockImplementationOnce(() => new Promise((done) => (made = done)));
+      await flow.scan();
+      void flow.accept();
+      await wait(30);
+      expect(flow.phase()).toBe('creating');
+      made({ id: 'nova' });
+      await settle();
+      expect(flow.phase()).not.toBe('failed');
+    });
+  });
 });

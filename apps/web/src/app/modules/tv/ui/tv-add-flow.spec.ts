@@ -221,12 +221,49 @@ describe('TvAddFlow', () => {
     expect(text()).toContain('TVs encontradas');
   });
 
-  it('blocks the connect button when the PC controls none of the TVs found', async () => {
+  it('shows no badge on the TVs found, not even on one the connector does not control', async () => {
+    await mount();
+    button('Procurar TVs')?.click();
+    await settle();
+    expect(root.querySelectorAll('[role="radio"]')).toHaveLength(2);
+    expect(root.querySelector('[role="radio"] .ui-chip')).toBeNull();
+    expect(text()).not.toContain('Outra TV');
+  });
+
+  it('says what to do on the PC when its connector controls none of the TVs found', async () => {
     await mount([OTHER]);
     button('Procurar TVs')?.click();
     await settle();
-    expect(text()).toContain('ainda não controla nenhuma destas TVs');
-    expect(button('Conectar esta TV')?.disabled).toBe(true);
+    expect(text()).toContain('O conector de pc-de-casa-2 ainda não usa esta TV');
+    expect(button('Conectar esta TV')).toBeUndefined();
+    button('Escolher outro PC')?.click();
+    await settle();
+    expect(text()).toContain('Qual PC vai conectar a TV?');
+  });
+
+  it('reads the PCs again when none is on, without leaving the flow', async () => {
+    api.pcs.mockResolvedValueOnce([{ slug: 'pc-casa', name: 'pc-de-casa-2', online: false }]);
+    await mount();
+    expect(text()).toContain('Nenhum PC está ligado agora');
+    expect(button('Procurar TVs')?.disabled).toBe(true);
+    button('Atualizar a lista')?.click();
+    await settle();
+    expect(api.pcs).toHaveBeenCalledTimes(2);
+    expect(button('Procurar TVs')?.disabled).toBe(false);
+  });
+
+  it('says the PC did not answer the scan in time and offers to scan again', async () => {
+    await mount();
+    fixture.componentRef.setInput('stepWaitMs', 10);
+    fixture.detectChanges();
+    api.scan.mockReturnValueOnce(new Promise(() => undefined));
+    button('Procurar TVs')?.click();
+    await new Promise((done) => setTimeout(done, 30));
+    await settle();
+    expect(text()).toContain('O PC não respondeu a tempo');
+    button('Procurar de novo')?.click();
+    await settle();
+    expect(text()).toContain('TVs encontradas');
   });
 
   it('moves the focus to the title of each new step, not on the first one', async () => {
@@ -633,7 +670,11 @@ describe('TvAddFlow', () => {
     await settle();
     expect(text()).toContain('Nenhuma TV compatível respondeu');
     expect(root.querySelector('[role="radiogroup"]')).toBeNull();
-    expect(button('Conectar esta TV')?.disabled).toBe(true);
+    expect(button('Conectar esta TV')).toBeUndefined();
+    expect(button('Procurar de novo')).toBeDefined();
+    button('Escolher outro PC')?.click();
+    await settle();
+    expect(text()).toContain('Qual PC vai conectar a TV?');
   });
 
   it.each([

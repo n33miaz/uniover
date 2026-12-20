@@ -77,6 +77,9 @@
       </p>
       @if (flow.pcs()?.length === 0) {
         <p i18n="@@tv.add.pc.none">Nenhum PC desta conta está pronto para conectar uma TV.</p>
+        <button type="button" class="ui-btn" (click)="flow.loadPcs()" i18n="@@tv.add.pc.reload">
+          Atualizar a lista
+        </button>
       } @else if (flow.pcs(); as list) {
         <ul
           class="opts ui-group ui-stagger"
@@ -105,6 +108,14 @@
             </li>
           }
         </ul>
+        @if (!flow.anyChoosable()) {
+          <p class="note" role="status" i18n="@@tv.add.pc.none-on">
+            Nenhum PC está ligado agora. Ligue o PC com o conector e atualize a lista.
+          </p>
+          <button type="button" class="ui-btn" (click)="flow.loadPcs()" i18n="@@tv.add.pc.reload">
+            Atualizar a lista
+          </button>
+        }
       } @else if (flow.pcsFailed()) {
         <p class="bad" role="alert" i18n="@@tv.add.pc.failed">Não deu para ler os PCs agora.</p>
         <button type="button" class="ui-btn" (click)="flow.loadPcs()" i18n="@@tv.add.retry">
@@ -162,6 +173,12 @@
                 >O conector deste PC é antigo e não procura TVs. Atualize-o.</span
               >
             }
+            @case ('timeout') {
+              <span i18n="@@tv.add.scan.timeout"
+                >O PC não respondeu a tempo. Confira se ele está ligado e com internet, e procure de
+                novo.</span
+              >
+            }
             @case ('busy') {
               <span i18n="@@tv.add.scan.again"
                 >O PC já está procurando. Espere um pouco e tente de novo.</span
@@ -215,32 +232,52 @@
                   <strong class="ui-row-title">{{ flow.tvName(item) }}</strong>
                   <span class="ui-row-sub">{{ kindLabels[item.kind] }}</span>
                 </span>
-                @if (!item.controlled) {
-                  <span class="ui-chip" i18n="@@tv.add.found.other">Outra TV</span>
-                }
               </button>
             </li>
           }
         </ul>
-        @if (!flow.tv()) {
-          <p class="note" i18n="@@tv.add.found.no-target">
-            O conector deste PC ainda não controla nenhuma destas TVs. Escolha a TV no instalador do
-            PC.
-          </p>
+      }
+      @if (flow.found().length > 0 && !flow.tv()) {
+        <p class="note" role="status" i18n="@@tv.add.found.no-target">
+          O conector de {{ flow.pc()?.name }} ainda não usa esta TV. Cada PC controla uma TV: no PC,
+          abra o instalador do UniOver, escolha esta TV e toque em Procurar de novo aqui. Se a TV
+          fica em outra casa, use um PC dessa casa.
+        </p>
+        <button
+          type="button"
+          class="ui-btn primary go"
+          (click)="flow.scan()"
+          i18n="@@tv.add.scan.retry"
+        >
+          Procurar de novo
+        </button>
+        <button type="button" class="ui-btn" (click)="choosePc()" i18n="@@tv.add.fail.other-pc">
+          Escolher outro PC
+        </button>
+      } @else {
+        <button type="button" class="ui-btn" (click)="flow.scan()" i18n="@@tv.add.scan.retry">
+          Procurar de novo
+        </button>
+        @if (flow.tv()) {
+          <button
+            type="button"
+            class="ui-btn primary go"
+            (click)="flow.accept()"
+            i18n="@@tv.add.found.go"
+          >
+            Conectar esta TV
+          </button>
+        } @else {
+          <button
+            type="button"
+            class="ui-btn primary go"
+            (click)="choosePc()"
+            i18n="@@tv.add.fail.other-pc"
+          >
+            Escolher outro PC
+          </button>
         }
       }
-      <button type="button" class="ui-btn" (click)="flow.scan()" i18n="@@tv.add.scan.retry">
-        Procurar de novo
-      </button>
-      <button
-        type="button"
-        class="ui-btn primary go"
-        [disabled]="!flow.tv()"
-        (click)="flow.accept()"
-        i18n="@@tv.add.found.go"
-      >
-        Conectar esta TV
-      </button>
     </section>
   }
   @case ('accept') {
