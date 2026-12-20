@@ -5,6 +5,7 @@ import { bootVariantFor } from '../../core/pwa/boot-variant';
 import { prefersCalm } from './in-view';
 import { LandingPhone } from './landing-phone';
 import { PcScene } from './pc-scene';
+import { SecurityScene } from './security-scene';
 import { TrainingScene } from './training-scene';
 import { TvScene } from './tv-scene';
 
@@ -19,7 +20,7 @@ const API = `${FILES}apps/api/`;
  */
 @Component({
   selector: 'app-landing-page',
-  imports: [LandingPhone, PcScene, RouterLink, TrainingScene, TvScene],
+  imports: [LandingPhone, PcScene, RouterLink, SecurityScene, TrainingScene, TvScene],
   templateUrl: './landing.page.html',
   styleUrl: './landing.page.css',
 })

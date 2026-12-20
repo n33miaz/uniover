@@ -1,0 +1,518 @@
+/* O símbolo da seção no lugar do ícone de módulo: escudo com cadeado, no mesmo quadrado verde dos outros. */
+.mark {
+  display: inline-grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 23%;
+  background: var(--land-sage);
+  box-shadow: var(--shadow-2);
+}
+
+svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.mark svg {
+  width: 44px;
+  color: #fff;
+}
+
+.device {
+  transform: rotateY(9deg);
+}
+
+/* O aparelho, o fio cifrado e o servidor no meio dele; o celular fica na ponta do fio. */
+.net {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30%;
+  align-items: center;
+}
+
+.screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 5 / 3;
+  container-type: inline-size;
+  overflow: hidden;
+  border: max(6px, 1.6cqw) solid var(--land-shell);
+  border-radius: 18px;
+  background:
+    radial-gradient(80% 100% at 14% -6% var(--in-space,), var(--land-sky), transparent 60%),
+    var(--land-glow);
+  box-shadow: 0 40px 70px -30px color-mix(in srgb, var(--a-accent) 70%, transparent);
+  color: var(--land-ink);
+  font-size: max(10px, 3.6cqw);
+}
+
+.tv .screen {
+  background: var(--land-night);
+}
+
+/* O QR de mentira, desenhado no componente; ele some quando o cadeado fecha. */
+.qr {
+  position: absolute;
+  width: 36cqw;
+  border-radius: 4%;
+  background: #fff;
+  fill: #17201a;
+  stroke: none;
+  transition:
+    opacity var(--dur-slow),
+    transform var(--dur-slow) var(--ease-out);
+}
+
+.view .qr {
+  width: 62cqw;
+}
+
+.lock {
+  width: 30cqw;
+  color: var(--land-mint);
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity var(--dur-slow),
+    transform var(--dur-slow) var(--ease-out);
+}
+
+.pair.s2 .screen .qr {
+  opacity: 0;
+  transform: scale(0.6) rotate(-8deg);
+}
+
+.pair.s2 .lock {
+  opacity: 1;
+  transform: none;
+}
+
+.idle {
+  color: color-mix(in srgb, var(--land-ink) 60%, transparent);
+}
+
+.tv.s1:not(.s3) .idle {
+  opacity: 0;
+}
+
+.ask {
+  position: absolute;
+  max-width: 76cqw;
+  font-size: 3.4cqw;
+  text-align: center;
+  display: grid;
+  gap: 4cqw;
+  justify-items: center;
+  padding: 5cqw 7cqw;
+  border-radius: 3cqw;
+  background: var(--land-shell);
+  opacity: 0;
+  transform: translateY(14cqw);
+  transition:
+    opacity var(--dur-slow),
+    transform var(--dur-slow) var(--ease-out);
+}
+
+.s1:not(.s3) .ask {
+  opacity: 1;
+  transform: none;
+}
+
+.yes,
+.key,
+.row b {
+  padding: 0.4em 1.1em;
+  border-radius: var(--radius-pill);
+  background: var(--a-accent);
+  color: var(--a-on-accent);
+  font-weight: 700;
+}
+
+.s2 .yes {
+  outline: 3px solid var(--land-mint);
+}
+
+.bars {
+  display: flex;
+  align-items: end;
+  gap: 2cqw;
+  height: 26cqw;
+}
+
+.bars i {
+  width: 5cqw;
+  height: 20%;
+  border-radius: 2cqw;
+  background: var(--land-mint);
+  transition: height var(--dur-slow);
+}
+
+.s2 .bars i {
+  height: 100%;
+  animation: beat 0.9s ease-in-out infinite alternate;
+}
+
+.bars i:nth-child(2n) {
+  animation-delay: -0.45s;
+}
+
+.bars i:nth-child(3n) {
+  animation-delay: -0.2s;
+}
+
+@keyframes beat {
+  to {
+    transform: scaleY(0.35);
+  }
+}
+
+.files {
+  display: grid;
+  gap: 2.4cqw;
+  font-family: ui-monospace, monospace;
+}
+
+.files li {
+  padding: 1.6cqw 4cqw;
+  border-radius: 2cqw;
+  background: rgb(255 255 255 / 0.1);
+  transition: background var(--dur-slow);
+}
+
+.files .ok {
+  background: color-mix(in srgb, var(--land-mint) 45%, transparent);
+}
+
+/* O visto de conferido: um L virado, sem fonte de ícones. */
+.files .ok::after {
+  content: '';
+  display: inline-block;
+  width: 0.35em;
+  height: 0.7em;
+  margin-left: 0.6em;
+  border: solid var(--land-ink);
+  border-width: 0 0.15em 0.15em 0;
+  transform: rotate(45deg) translateY(-0.1em);
+}
+
+.cut {
+  font-size: 1.3em;
+  animation: fade-in var(--dur-slow);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.revoke.s2 .screen {
+  filter: grayscale(1) brightness(0.7);
+}
+
+/* O fio: o tracejado anda enquanto há conexão; o pacote corre do celular ao aparelho. */
+.wire {
+  position: relative;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: repeating-linear-gradient(90deg, var(--a-accent) 0 12px, transparent 0 20px);
+  animation: flow 0.8s linear infinite;
+}
+
+@keyframes flow {
+  to {
+    background-position: -20px 0;
+  }
+}
+
+.revoke.s2 .wire {
+  background: var(--a-line);
+  animation: none;
+}
+
+.packet,
+.intruder {
+  position: absolute;
+  top: -5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--land-mint);
+  box-shadow: 0 0 16px var(--land-mint);
+  opacity: 0;
+}
+
+.send.s1:not(.s3) .packet,
+.update.s1:not(.s3) .packet {
+  animation: travel 1.2s var(--ease-out) infinite;
+}
+
+.update .packet {
+  --from: 50%;
+}
+
+@keyframes travel {
+  from {
+    left: var(--from, 100%);
+    opacity: 1;
+  }
+  to {
+    left: -10px;
+    opacity: 1;
+  }
+}
+
+.intruder {
+  left: 50%;
+  background: var(--a-bad);
+  box-shadow: none;
+}
+
+.send.s2:not(.s3) .intruder {
+  animation: bounce 1.6s var(--ease-out) infinite;
+}
+
+@keyframes bounce {
+  from {
+    opacity: 1;
+    transform: translate(10px, -90px);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(0, -24px);
+  }
+  to {
+    opacity: 0;
+    transform: translate(36px, -110px) rotate(90deg);
+  }
+}
+
+.hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--land-shell);
+  color: var(--land-mint);
+  transform: translate(-50%, -50%);
+}
+
+.hub svg {
+  width: 26px;
+}
+
+.revoke.s2 .hub {
+  color: var(--a-ink3);
+}
+
+/* A tela do celular: o que a pessoa vê de cada lado da cena. */
+.app {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--space-4);
+  min-height: 300px;
+  text-align: center;
+}
+
+.app p {
+  min-height: 1.4em;
+  margin: 0;
+  font-weight: 700;
+}
+
+.view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 150px;
+  aspect-ratio: 1;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--land-night);
+}
+
+.scan {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--land-mint);
+  box-shadow: 0 0 12px var(--land-mint);
+  animation: scan 1.6s ease-in-out infinite alternate;
+}
+
+.s2 .scan {
+  display: none;
+}
+
+@keyframes scan {
+  to {
+    transform: translateY(147px);
+  }
+}
+
+.ring {
+  width: 96px;
+  aspect-ratio: 1;
+  border: 4px solid var(--a-accent);
+  border-radius: 50%;
+  animation: ring 1.4s ease-out infinite;
+}
+
+@keyframes ring {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--a-accent) 60%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 28px transparent;
+  }
+}
+
+.press {
+  transform: scale(0.92);
+  filter: brightness(1.2);
+}
+
+.meter {
+  width: 100%;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--a-line);
+}
+
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--a-accent);
+  transition: width var(--dur-slow);
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  font-size: var(--fs-small);
+  transition:
+    opacity var(--dur-slow),
+    transform var(--dur-slow) var(--ease-out);
+}
+
+.row.gone {
+  opacity: 0;
+  transform: translateX(-40%);
+}
+
+/* Os cinco momentos, a frase em destaque e, embaixo e mais quieta, a explicação técnica. */
+.beats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+}
+
+.beats button {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-pill);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.beats [aria-pressed='true'] {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+}
+
+.tech {
+  max-width: 36rem;
+  margin: var(--space-2) auto 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.tech p {
+  margin: 0;
+}
+
+.tech details {
+  margin-top: var(--space-3);
+  text-align: start;
+}
+
+.tech summary {
+  text-align: center;
+  cursor: pointer;
+}
+
+.tech li {
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 599px) {
+  .net {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stage .remote {
+    margin-top: 0;
+  }
+
+  .wire {
+    width: 10px;
+    height: 64px;
+    margin: 0 auto;
+    background: repeating-linear-gradient(var(--a-accent) 0 12px, transparent 0 20px);
+  }
+
+  .packet,
+  .intruder {
+    top: 50%;
+    left: -5px;
+  }
+
+  .send.s1:not(.s3) .packet,
+  .update.s1:not(.s3) .packet {
+    animation-name: travel-y;
+  }
+}
+
+@keyframes travel-y {
+  from {
+    top: var(--from, 100%);
+    opacity: 1;
+  }
+  to {
+    top: -10px;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .net *,
+  .app * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -18,6 +18,7 @@ main {
   --green: color-mix(in srgb, var(--a-accent-soft) 90%, var(--land-mint));
   --sky: color-mix(in srgb, var(--a-accent-soft) 76%, var(--land-sky));
   --sand: color-mix(in srgb, var(--a-accent-soft) 87%, var(--land-sand));
+  --sec: color-mix(in srgb, var(--a-accent-soft) 80%, var(--a-accent));
   --light: var(--green);
   --next: var(--green);
   --side: 30%;
@@ -43,8 +44,13 @@ app-landing-tv-scene {
 
 app-landing-pc-scene {
   --light: var(--sky);
-  --next: var(--sand);
+  --next: var(--sec);
   --side: 70%;
+}
+
+app-landing-security-scene {
+  --light: var(--sec);
+  --next: var(--sand);
 }
 
 app-landing-training-scene {
