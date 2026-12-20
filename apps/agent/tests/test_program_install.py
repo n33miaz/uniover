@@ -149,6 +149,82 @@ def test_the_script_keeps_the_script_host_when_the_program_does_not_run(
     assert state.arguments == f'//B //Nologo "{anchor / "launcher.vbs"}"'
 
 
+@pytest.mark.parametrize("renamed", [False, True])
+def test_a_failed_reinstall_puts_back_the_task_that_worked(
+    tmp_path: Path, anchor: Path, scheduler_tasks: SchedulerTasks, renamed: bool
+) -> None:
+    # The working agent starts through PowerShell; the new action (the Script Host here) is
+    # registered and then the start fails. The recovery must start the task as it was before.
+    app = installed(tmp_path)
+    (anchor / "uniover.exe").write_bytes(b"not a program")
+    name = scheduler_tasks.name()
+    previous = scheduler_tasks.name("previous") if renamed else name
+    body = (
+        f"$taskName = '{name}'; $previousTaskName = '{previous}'; $anchor = $env:UNIOVER_TEST_ANCHOR\n"
+        "$program = Join-Path $anchor 'uniover.exe'\n"
+        "$launcher = Join-Path $anchor 'launcher.ps1'; $launcherVbs = Join-Path $anchor 'launcher.vbs'\n"
+        "$old = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-File old.ps1'\n"
+        "Register-ScheduledTask -TaskName $previousTaskName -Action $old -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Force | Out-Null\n"
+        "$script:started = @()\n"
+        "function Start-ScheduledTask { param($TaskName, $ErrorAction) $script:started += $TaskName }\n"
+        "Register-AgentTask\n"
+        "if ((Get-ScheduledTask -TaskName $taskName).Actions[0].Execute -notlike '*wscript.exe') { throw 'not replaced' }\n"
+        "Restore-RunningAgent\n"
+        "$script:started\n"
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("UNIOVER_TEST_ANCHOR", str(anchor))
+        done = run(
+            tmp_path,
+            body,
+            b"",
+            "Register-AgentTask",
+            "Test-AgentProgram",
+            "Restore-RunningAgent",
+            app=app,
+        )
+    assert done.returncode == 0, done.stderr
+    assert [line.strip() for line in done.stdout.splitlines() if line.strip()] == [previous]
+    state = query_task(previous)
+    assert state is not None
+    assert (state.execute, state.arguments) == ("powershell.exe", "-File old.ps1")
+    if renamed:
+        assert query_task(name) == TaskState(False)
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_the_program_probe_never_removes_a_file_it_did_not_write(
+    tmp_path: Path, anchor: Path, works: bool
+) -> None:
+    if works:
+        working_program(anchor)
+    else:
+        (anchor / "uniover.exe").write_bytes(b"not a program")
+    kept = anchor / "program-probe.txt"
+    kept.write_text("already here", encoding="ascii")
+    before = set(anchor.iterdir())
+    body = "$anchor = $env:UNIOVER_TEST_ANCHOR; $program = Join-Path $anchor 'uniover.exe'\nTest-AgentProgram"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("UNIOVER_TEST_ANCHOR", str(anchor))
+        done = run(tmp_path, body, b"", "Test-AgentProgram")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == str(works)
+    assert kept.read_text(encoding="ascii") == "already here"
+    assert set(anchor.iterdir()) == before
+
+
+def test_the_agent_probe_never_removes_a_file_it_did_not_write(
+    tmp_path: Path, anchor: Path
+) -> None:
+    (anchor / "uniover.exe").write_bytes(b"not a program")
+    kept = tmp_path / "runtime" / "program-probe.txt"
+    kept.parent.mkdir()
+    kept.write_text("already here", encoding="ascii")
+    assert not installation._program_works(anchor, tmp_path)
+    assert kept.read_text(encoding="ascii") == "already here"
+    assert list(kept.parent.iterdir()) == [kept]
+
+
 @pytest.mark.parametrize(
     ("states", "result", "starts"),
     [
