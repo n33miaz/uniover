@@ -368,6 +368,29 @@ test.describe('tela do PC (/pc/tela)', () => {
     expect(pc.sent('/rtc/offer').length).toBe(offers);
   });
 
+  test('reconecta a tela pelo menu sem sair da aba, no mesmo monitor', async ({ page }) => {
+    await openPcScreen(page);
+    await page.getByRole('button', { name: 'Monitor 2' }).click();
+    const offers = () => pc.sent('/rtc/offer').filter((body) => body['parentSessionId']).length;
+    const before = offers();
+
+    await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Mais opções' })
+      .getByRole('button', { name: 'Reconectar a tela' })
+      .click();
+
+    await expect.poll(offers).toBe(before + 1);
+    await expect(page.locator('app-pc-screen-page .loading')).toBeVisible();
+    await injectRtcScreenMonitors(page, TWO_MONITORS);
+    await injectRtcScreenFrame(page, 640, 360, 1);
+    await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Monitor 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
   const viewports = [
     { name: '390x664 (celular compacto)', width: 390, height: 664 },
     { name: '411x800 (celular padrão)', width: 411, height: 800 },

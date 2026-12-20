@@ -32,6 +32,10 @@ describe('ScreenPageNotices', () => {
     },
   );
 
+  it('says nothing while the screen opens: the loading area already says it', () => {
+    expect(notices(null, 'connecting').notice()).toBeNull();
+  });
+
   it('shows no waiting text while the direct channel is still opening', () => {
     expect(idleNotice(null)).toBeNull();
   });

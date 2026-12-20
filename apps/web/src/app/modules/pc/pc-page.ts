@@ -48,7 +48,7 @@ import { landscapeWatch } from './pc-landscape';
 import type { PcIconName } from './ui/pc-icon';
 
 /** The three-dots menu: what the bottom keys leave out, plus the rarely used pages. */
-type PcMenuItem = PcBottomKey | 'apps' | 'fullscreen' | 'options';
+type PcMenuItem = PcBottomKey | 'apps' | 'fullscreen' | 'reconnect' | 'options';
 /** How many letters of the name fit whole and at the middle size: the TV header's limits. */
 const TITLE_SHORT_MAX = 6;
 const TITLE_MEDIUM_MAX = 12;
@@ -419,6 +419,7 @@ export class PcPage {
     gestures: { icon: 'gestures', label: PC_KEY_LOOK.gestures.label },
     apps: { icon: 'apps', label: $localize`:@@pc.menu.apps:Controles de apps` },
     fullscreen: { icon: 'fullscreen', label: $localize`:@@pc.menu.fullscreen:Tela cheia` },
+    reconnect: { icon: 'reconnect', label: $localize`:@@pc.menu.reconnect:Reconectar a tela` },
     options: { icon: 'options', label: $localize`:@@pc.menu.options:Mais opções` },
   };
   /** What the bottom keys do not have; full screen only makes sense on the screen. */
@@ -429,6 +430,7 @@ export class PcPage {
     );
     items.push('apps');
     if (this.onScreen()) items.push('fullscreen');
+    if (this.onScreen() && this.screenLayer()?.canReconnect()) items.push('reconnect');
     items.push('options');
     return items;
   });
@@ -563,6 +565,9 @@ export class PcPage {
         return;
       case 'fullscreen':
         this.screenLayer()?.toggleFullscreen();
+        return;
+      case 'reconnect':
+        this.screenLayer()?.reconnect();
         return;
       default:
         this.choose(item);
