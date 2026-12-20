@@ -39,7 +39,7 @@ describe('TvAddFlowState', () => {
   const leases = { hold: vi.fn() };
 
   const settle = async () => {
-    for (let i = 0; i < 16; i++) await Promise.resolve();
+    for (let i = 0; i < 40; i++) await Promise.resolve();
   };
 
   const mount = async (found: AddFoundTv[] = [SAMSUNG, OTHER]) => {
@@ -870,6 +870,83 @@ describe('TvAddFlowState', () => {
       await acceptAll();
       expect(flow.phase()).toBe('failed');
       expect(flow.failure()).toBe('timeout');
+    });
+
+    it('shows the list as loading while it is read again, and as failed when that read fails', async () => {
+      await mount();
+      flow.waitMs = 10;
+      api.pcs.mockImplementationOnce(never);
+      const reading = flow.loadPcs();
+      expect(flow.pcs()).toBeNull();
+      await reading;
+      expect(flow.pcs()).toBeNull();
+      expect(flow.pcsFailed()).toBe(true);
+    });
+
+    it('ignores a slower older PC list read when a newer one has answered', async () => {
+      await mount();
+      let slow!: (value: unknown) => void;
+      api.pcs.mockImplementationOnce(() => new Promise((done) => (slow = done)));
+      const first = flow.loadPcs();
+      const second = flow.loadPcs();
+      await second;
+      const fresh = flow.pcs();
+      slow([{ slug: 'old', name: 'old', online: false }]);
+      await first;
+      expect(flow.pcs()).toBe(fresh);
+    });
+
+    it('gives up on a lease that never opens before asking for the Samsung prompt', async () => {
+      await mount();
+      flow.waitMs = 10;
+      leases.hold.mockImplementationOnce(never);
+      await acceptAll();
+      expect(flow.phase()).toBe('failed');
+      expect(flow.failure()).toBe('timeout');
+      expect(permission.ask).not.toHaveBeenCalled();
+    });
+
+    it('releases a lease that opens only after the step gave up', async () => {
+      await mount();
+      flow.waitMs = 10;
+      let opened!: (value: unknown) => void;
+      leases.hold.mockImplementationOnce(() => new Promise((done) => (opened = done)));
+      await acceptAll();
+      expect(flow.failure()).toBe('timeout');
+      opened({ lost: lost.asReadonly(), release });
+      await settle();
+      expect(release).toHaveBeenCalled();
+    });
+
+    it('gives up on a lease that never opens before asking an Android TV for its code', async () => {
+      await mount([ANDROID]);
+      flow.waitMs = 10;
+      await toAccept();
+      leases.hold.mockImplementationOnce(never);
+      await flow.pair(false);
+      expect(flow.failure()).toBe('timeout');
+      expect(api.pair).not.toHaveBeenCalled();
+    });
+
+    it('does not let one stalled grant check hold the wait forever', async () => {
+      await mount();
+      flow.waitMs = 10;
+      api.permissionNeeded.mockImplementation(never);
+      let result: boolean | undefined;
+      permission.waitForGrant.mockImplementation(async (stillNeeded: () => Promise<boolean>) => {
+        result = await stillNeeded();
+        return false;
+      });
+      await acceptAll();
+      expect(result).toBe(true);
+    });
+
+    it('lets "Concluir" finish when the list read never answers', async () => {
+      await mount();
+      flow.waitMs = 10;
+      await acceptAll();
+      store.refreshTvs.mockImplementation(never);
+      await expect(flow.finish()).rejects.toBeDefined();
     });
 
     it('keeps the passkey step out of the limit: creating the TV may take the person a while', async () => {

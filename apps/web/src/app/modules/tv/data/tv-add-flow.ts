@@ -119,6 +119,8 @@ export class TvAddFlowState implements OnDestroy {
   private created: { slug: string; id: string } | null = null;
   /** Cada pedido leva o número da vez; voltar ou sair invalida o que ainda estava a caminho. */
   private run = 0;
+  /** A vez da leitura da lista de PCs: só a última a pedir mexe na tela. */
+  private pcsRun = 0;
   /**
    * Um pedido à API a caminho (procurar, criar, pedir o aviso, parear): o segundo toque não manda outro. Só a vez que
    * mandou o libera; voltar libera na hora.
@@ -164,9 +166,13 @@ export class TvAddFlowState implements OnDestroy {
 
   /** Lê os PCs e já marca o primeiro ligado sem TV; sem nenhum, o primeiro ligado (reconecta a TV dele). */
   async loadPcs(): Promise<void> {
+    const read = ++this.pcsRun;
     this.pcsFailed.set(false);
+    // Sem a lista antiga na tela: a releitura mostra "Lendo os PCs..." e, se falhar, o aviso de falha.
+    this.pcs.set(null);
     try {
       const list = await this.within(this.api.pcs());
+      if (read !== this.pcsRun) return;
       this.pcs.set(list);
       this.pc.set(
         list.find((pc) => this.pcState(pc) === 'ready') ??
@@ -174,7 +180,7 @@ export class TvAddFlowState implements OnDestroy {
           null,
       );
     } catch {
-      this.pcsFailed.set(true);
+      if (read === this.pcsRun) this.pcsFailed.set(true);
     }
   }
 
@@ -265,7 +271,7 @@ export class TvAddFlowState implements OnDestroy {
     this.phase.set('asking');
     const outcome = await this.send(run, async () => {
       // O texto do que vai aparecer na TV já está à vista quando o aval abre e o aviso é pedido.
-      const lease = await this.openLease(run, id);
+      const lease = await this.openLeaseWithin(run, id);
       return lease ? this.within(this.permission.ask(id)) : ('failed' as const);
     }).catch((error: unknown) =>
       error instanceof StepTimeout ? ('timeout' as const) : ('failed' as const),
@@ -315,7 +321,7 @@ export class TvAddFlowState implements OnDestroy {
       await this.send(run, async () => {
         // O texto do que vai aparecer na TV já está à vista; o aval abre antes do código e segue até o fim do pareamento.
         if (!withCode || !this.lease || this.lease.lost()) {
-          if (!(await this.openLease(run, id))) throw new LeaseLost();
+          if (!(await this.openLeaseWithin(run, id))) throw new LeaseLost();
         }
         return this.within(this.api.pair(id, code));
       });
@@ -371,7 +377,7 @@ export class TvAddFlowState implements OnDestroy {
   async finish(): Promise<void> {
     const id = this.created?.id;
     if (!id) return;
-    await this.store.refreshTvs();
+    await this.within(this.store.refreshTvs());
     this.store.selectTv(id);
     if (this.store.selectedTv()?.id !== id) return;
     const name = this.nickname().trim();
@@ -416,12 +422,12 @@ export class TvAddFlowState implements OnDestroy {
     return async () => {
       if (run !== this.run) return false;
       try {
-        const needed = await this.api.permissionNeeded(id);
+        const needed = await this.within(this.api.permissionNeeded(id));
         if (run !== this.run) return false;
         if (needed === true) this.tracked.set(true);
         else if (needed === false && this.tracked()) return false;
       } catch {
-        // sem leitura: segue esperando
+        // sem leitura (ou sem resposta a tempo): segue esperando
       }
       return true;
     };
@@ -453,7 +459,22 @@ export class TvAddFlowState implements OnDestroy {
    * Abre o aval depois de o texto novo ir à tela. `null` se a vez mudou, ou se o aval já nasceu perdido (aba no fundo):
    * então nada é pedido à TV.
    */
-  private async openLease(run: number, tvId: string): Promise<PromptLeaseHandle | null> {
+  private async openLeaseWithin(run: number, tvId: string): Promise<PromptLeaseHandle | null> {
+    const gate = { gone: false };
+    try {
+      return await this.within(this.openLease(run, tvId, gate));
+    } catch (error) {
+      // Um aval que abrir depois do prazo é largado ao chegar.
+      gate.gone = true;
+      throw error;
+    }
+  }
+
+  private async openLease(
+    run: number,
+    tvId: string,
+    gate: { gone: boolean },
+  ): Promise<PromptLeaseHandle | null> {
     await this.paint();
     if (run !== this.run) return null;
     this.dropLease();
@@ -463,7 +484,7 @@ export class TvAddFlowState implements OnDestroy {
       if (made.lease !== undefined && this.lease === made.lease) this.lose();
     });
     made.lease = lease;
-    if (run !== this.run) {
+    if (run !== this.run || gate.gone) {
       lease.release();
       return null;
     }
