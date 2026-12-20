@@ -344,6 +344,25 @@ function Restore-PreviousVersion {
 function Restore-RunningAgent {
     # Instalacao que falhou: o Stop-Agent parou a tarefa antes de tudo, entao o agente que ja estava instalado (e que a
     # falha nao tocou) volta a rodar. Sem instalacao anterior ou sem tarefa registrada, nao ha o que religar.
+    # If Register-AgentTask already replaced the tasks, the ones it saved come back first (and a name that had no task
+    # loses the new one): starting the new action again would fail like it just did, now and at every logon.
+    if ($script:savedTasks) {
+        foreach ($name in @($script:savedTasks.Keys)) {
+            $task = $script:savedTasks[$name]
+            try {
+                if ($task) {
+                    Register-ScheduledTask -TaskName $name -Action $task.Actions -Trigger $task.Triggers -Principal $task.Principal -Settings $task.Settings -Force -ErrorAction Stop | Out-Null
+                }
+                elseif (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
+                    Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction Stop
+                }
+            }
+            catch {
+                try { Write-InstallLog ('Nao consegui devolver a tarefa ' + $name + ': ' + $_.Exception.Message) } catch { }
+            }
+        }
+        $script:savedTasks = $null
+    }
     try {
         if (-not (Test-Path -LiteralPath (Join-Path $source 'tools\run-agent.ps1'))) {
             return
@@ -900,7 +919,8 @@ function Test-AgentProgram {
     # O uniover.exe existe e roda neste PC? Politica ou antivirus podem barra-lo com o arquivo no lugar. A mesma prova de
     # _program_works (installation.py): --check, sem janela e com prazo.
     if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { return $false }
-    $probe = Join-Path $anchor 'program-probe.txt'
+    # A name of its own for each probe: the cleanup below only ever removes the report this probe asked for.
+    $probe = Join-Path $anchor ('program-probe-' + [guid]::NewGuid().ToString('N') + '.txt')
     $process = $null
     try {
         $start = [System.Diagnostics.ProcessStartInfo]::new($program, '--check "' + $probe + '"')
@@ -943,6 +963,15 @@ function Register-AgentTask {
     # cai no PowerShell oculto. O padrao do Agendador mata a tarefa depois de 72 h e nao a inicia na bateria: o agente
     # precisa ficar de pe o tempo todo.
     # Instalado pelo instalador baixado, ela abre o programa instalado, tambem sem console, que sobe o mesmo lancador.
+    # The tasks as they were before this install replaces them: if the install fails later (the new action does not
+    # start, for one), the recovery puts these back, with the action that worked, before starting the agent again.
+    if ($null -eq $script:savedTasks) {
+        $saved = @{}
+        foreach ($name in @($taskName, $previousTaskName) | Select-Object -Unique) {
+            $saved[$name] = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue | Select-Object -First 1
+        }
+        $script:savedTasks = $saved
+    }
     $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
     if (Test-AgentProgram) {
         $action = New-ScheduledTaskAction -Execute $program -Argument '--run'

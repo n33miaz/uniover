@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 from uniover_agent.adapters import current_pointer
@@ -283,7 +284,8 @@ def _program_works(anchor: Path, root: Path) -> bool:
     program = program_path(anchor)
     if not program.is_file():
         return False
-    probe = root / "runtime" / "program-probe.txt"
+    # One name per probe: the cleanup below only removes the report this probe asked for.
+    probe = root / "runtime" / f"program-probe-{uuid.uuid4().hex}.txt"
     try:
         probe.parent.mkdir(parents=True, exist_ok=True)
         done = run_hidden([str(program), "--check", str(probe)], check=False, timeout=20)
