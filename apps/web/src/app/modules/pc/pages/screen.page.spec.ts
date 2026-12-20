@@ -785,7 +785,8 @@ describe('Tela do PC (página)', () => {
 
     const primaryCursor = root.querySelector<SVGElement>('.cursor')!;
     expect(primaryCursor).not.toBeNull();
-    expect(primaryCursor.style.left).toBe(`${(500 / 1920) * 100}%`);
+    // O jsdom 31 arredonda as porcentagens do estilo para seis casas.
+    expect(parseFloat(primaryCursor.style.left)).toBeCloseTo((500 / 1920) * 100, 4);
   });
 
   it('shows the locked notice without touching the pending request', async () => {
@@ -1858,6 +1859,8 @@ describe('Tela do PC (página)', () => {
       };
       size(400, 225);
       stage.getBoundingClientRect = () => ({ left: 10, top: 20 }) as DOMRect;
+      // O jsdom recusa capturar um ponteiro que não está ativo; os dedos aqui são sintéticos.
+      stage.closest<HTMLElement>('.frame')!.setPointerCapture = () => undefined;
       const fire = (type: string, x: number, y: number, pointer = 1) => {
         const event = new MouseEvent(type, { clientX: 10 + x, clientY: 20 + y, bubbles: true });
         Object.defineProperty(event, 'pointerId', { value: pointer });
@@ -2606,6 +2609,7 @@ describe('Tela do PC (página)', () => {
       Object.defineProperty(stage, 'clientWidth', { value: 400, configurable: true });
       Object.defineProperty(stage, 'clientHeight', { value: 225, configurable: true });
       stage.getBoundingClientRect = () => ({ left: 0, top: 0 }) as DOMRect;
+      stage.closest<HTMLElement>('.frame')!.setPointerCapture = () => undefined;
       const fire = (type: string, x: number, pointer: number) => {
         const event = new MouseEvent(type, { clientX: x, clientY: 100, bubbles: true });
         Object.defineProperty(event, 'pointerId', { value: pointer });

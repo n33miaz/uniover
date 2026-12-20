@@ -10,3 +10,9 @@ if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.sho
     this.removeAttribute('open');
   };
 }
+
+// O jsdom 31 passou a trazer `matchMedia` (sempre sem correspondência). As telas tratam a falta dele como "sem o que
+// animar"; manter a falta preserva esse caminho. Os testes que precisam de movimento ou de tema definem o seu.
+if (typeof window !== 'undefined' && 'matchMedia' in window) {
+  Reflect.deleteProperty(window, 'matchMedia');
+}
