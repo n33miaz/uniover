@@ -24550,6 +24550,16 @@
             },
             "description": "Unauthorized"
           },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
           "429": {
             "content": {
               "application/problem\u002Bjson": {

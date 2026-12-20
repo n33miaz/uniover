@@ -266,6 +266,31 @@ describe('TvAddFlow', () => {
     expect(text()).toContain('TVs encontradas');
   });
 
+  it('gives a next step, with the install page, when the PC controls none of the TVs found', async () => {
+    await mount([OTHER]);
+    button('Procurar TVs')?.click();
+    await settle();
+    expect(text()).toContain('abra o instalador do UniOver, escolha esta TV');
+    const link = root.querySelector<HTMLAnchorElement>('.step a[href="/conectar"]');
+    expect(link?.textContent).toContain('Página Conectar');
+  });
+
+  it('says why a TV the connector does not control cannot be picked and what to do instead', async () => {
+    await mount([SAMSUNG, OTHER]);
+    button('Procurar TVs')?.click();
+    await settle();
+    expect(text()).toContain('Este PC só conecta a TV que ele já controla: Samsung UN50.');
+    expect(text()).toContain('Para outra TV, use um PC na mesma rede dela');
+    expect(root.querySelector('.step a[href="/conectar"]')).not.toBeNull();
+  });
+
+  it('adds no other-TV note when every TV found is the one the PC controls', async () => {
+    await mount([SAMSUNG]);
+    button('Procurar TVs')?.click();
+    await settle();
+    expect(text()).not.toContain('Este PC só conecta');
+  });
+
   it('moves the focus to the title of each new step, not on the first one', async () => {
     await mount();
     document.body.appendChild(root);

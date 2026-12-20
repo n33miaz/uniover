@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { TvAddApi } from './tv-add-api';
+import { TV_ADD_DEADLINES_MS, TvAddApi } from './tv-add-api';
 
 describe('TvAddApi', () => {
   let api: TvAddApi;
@@ -30,6 +30,51 @@ describe('TvAddApi', () => {
       { slug: 'pc-casa', name: 'pc-de-casa', online: true },
       { slug: 'pc-sala', name: 'pc-sala', online: false },
     ]);
+  });
+
+  describe('deadlines', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('gives up on a scan that gets no answer, so the radar never spins forever', async () => {
+      vi.useFakeTimers();
+      const result = api.scan('pc-casa');
+      const settled = result.then(
+        () => 'answered',
+        () => 'gave up',
+      );
+      const request = http.expectOne((req) => req.url === '/api/v1/tv/tvs/nearby');
+      await vi.advanceTimersByTimeAsync(TV_ADD_DEADLINES_MS.scan - 1);
+      expect(request.cancelled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await settled).toBe('gave up');
+      expect(request.cancelled).toBe(true);
+    });
+
+    it('waits longer for a scan than the API does, so a late PC answer still arrives', () => {
+      // The API waits 30 s for the PC plus 2 s for the list.
+      expect(TV_ADD_DEADLINES_MS.scan).toBeGreaterThan(32_000);
+      // The Android pairing waits up to 30 s for the PC.
+      expect(TV_ADD_DEADLINES_MS.pair).toBeGreaterThan(30_000);
+    });
+
+    it('gives up on creating the TV, pairing and reading the list when nothing answers', async () => {
+      vi.useFakeTimers();
+      const outcomes = [
+        api.create('pc-casa', 'Sala'),
+        api.pair('tv-1', 'ABC123'),
+        api.permissionNeeded('tv-1'),
+      ].map((call) =>
+        call.then(
+          () => 'answered',
+          () => 'gave up',
+        ),
+      );
+      expect(http.match(() => true)).toHaveLength(3);
+      await vi.advanceTimersByTimeAsync(
+        Math.max(TV_ADD_DEADLINES_MS.create, TV_ADD_DEADLINES_MS.pair, TV_ADD_DEADLINES_MS.read),
+      );
+      expect(await Promise.all(outcomes)).toEqual(['gave up', 'gave up', 'gave up']);
+    });
   });
 
   it('returns no PCs when the config has no agent list', async () => {

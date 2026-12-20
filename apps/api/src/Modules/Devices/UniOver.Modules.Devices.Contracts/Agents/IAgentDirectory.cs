@@ -21,4 +21,10 @@ public interface IAgentDirectory
 
     /// <summary>Os agentes pareados que não foram revogados, do mais antigo ao mais novo.</summary>
     Task<IReadOnlyList<AgentListing>> ListActiveAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The paired, non-revoked agents that <paramref name="userId"/> paired, oldest first. Says nothing about who paired
+    /// the others: a module only learns which PCs belong to the account asking.
+    /// </summary>
+    Task<IReadOnlyList<AgentListing>> ListActivePairedByAsync(Guid userId, CancellationToken cancellationToken = default);
 }

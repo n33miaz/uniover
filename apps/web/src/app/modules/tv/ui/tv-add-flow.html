@@ -236,12 +236,26 @@
             </li>
           }
         </ul>
+        @if (flow.tv(); as own) {
+          @if (flow.found().length > 1) {
+            <p class="note">
+              <span i18n="@@tv.add.found.only-own"
+                >Este PC só conecta a TV que ele já controla: {{ flow.tvName(own) }}. Para outra TV,
+                use um PC na mesma rede dela, com o UniOver instalado.</span
+              >
+              <a routerLink="/conectar" i18n="@@tv.add.pc.install">Página Conectar</a>
+            </p>
+          }
+        }
       }
       @if (flow.found().length > 0 && !flow.tv()) {
-        <p class="note" role="status" i18n="@@tv.add.found.no-target">
-          O conector de {{ flow.pc()?.name }} ainda não usa esta TV. Cada PC controla uma TV: no PC,
-          abra o instalador do UniOver, escolha esta TV e toque em Procurar de novo aqui. Se a TV
-          fica em outra casa, use um PC dessa casa.
+        <p class="note" role="status">
+          <span i18n="@@tv.add.found.no-target">
+            O conector de {{ flow.pc()?.name }} ainda não usa esta TV. Cada PC controla uma TV: no
+            PC, abra o instalador do UniOver, escolha esta TV e toque em Procurar de novo aqui. Se a
+            TV fica em outra casa, use um PC dessa casa.
+          </span>
+          <a routerLink="/conectar" i18n="@@tv.add.pc.install">Página Conectar</a>
         </p>
         <button
           type="button"

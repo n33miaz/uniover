@@ -2,14 +2,15 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Ports;
 
 namespace UniOver.Modules.Tv.Features.Config;
 
 internal sealed class GetConfigHandler(ITvAgentResolver agents, TvConfigView view)
 {
-    public async Task<TvConfigResponse> HandleAsync(CancellationToken cancellationToken) =>
-        await view.ReadAsync(await agents.ResolveAsync(cancellationToken), cancellationToken);
+    public async Task<TvConfigResponse> HandleAsync(Guid userId, CancellationToken cancellationToken) =>
+        await view.ReadAsync(await agents.ResolveAsync(cancellationToken), userId, cancellationToken);
 }
 
 internal static class GetConfigEndpoint
@@ -19,8 +20,10 @@ internal static class GetConfigEndpoint
     /// propósito: configurar a TV não é uma ação de quem a usa, e uma rota nova sem política já seria só do administrador.
     /// </summary>
     public static void MapGetConfig(this IEndpointRouteBuilder group) =>
-        group.MapGet("/config", async (HttpRequest request, GetConfigHandler handler, CancellationToken cancellationToken) =>
-                LegacyConfigRoute.RejectTvId(request) ?? TypedResults.Ok(await handler.HandleAsync(cancellationToken)))
+        group.MapGet("/config", async (HttpRequest request, ICurrentUser current, GetConfigHandler handler, CancellationToken cancellationToken) =>
+                LegacyConfigRoute.RejectTvId(request) ?? (current.UserId is { } userId
+                    ? TypedResults.Ok(await handler.HandleAsync(userId, cancellationToken))
+                    : TvProblems.Unauthenticated()))
             .RequireAuthorization(UniOverAuth.OwnerPolicy)
             .Produces<TvConfigResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

@@ -507,9 +507,12 @@ internal static class ManageTvsEndpoint
         return TypedResults.Ok(await handler.ListAsync(visible, isOwner, ct));
     }
 
-    private static async Task<IResult> CreateAsync(CreateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, CancellationToken ct)
+    private static async Task<IResult> CreateAsync(
+        CreateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, TvLinkedAgents linked, CancellationToken ct)
     {
         if (request is null || TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
+        // A new TV only goes on a PC this account is linked to; another person's PC gets the same answer as an unknown one.
+        if (request.AgentSlug is { } slug && !await linked.IsLinkedAsync(origin.UserId, slug, ct)) return Result(null, "invalid");
         var (tv, error) = await handler.CreateAsync(request, origin, ct);
         return Result(tv, error);
     }

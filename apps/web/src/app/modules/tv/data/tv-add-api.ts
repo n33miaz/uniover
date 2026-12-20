@@ -1,10 +1,19 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { Observable, firstValueFrom, timeout } from 'rxjs';
 import type { TvDiscoveryV1BodyTvsItemKind } from '../../../core/api/generated/agent/tv_discovery_v1';
 import { APP_CONFIG } from '../../../core/config/app-config';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
+
+/**
+ * How long each step waits for the API before it shows an error instead of a spinner. The scan and the Android pairing
+ * wait longer than the API waits for the PC (30 s, plus 2 s for the list), so a late PC answer still arrives.
+ */
+export const TV_ADD_DEADLINES_MS = { scan: 45_000, pair: 45_000, create: 30_000, read: 15_000 } as const;
+
+/** Ends the request with an error (and cancels it) when the API does not answer in `ms`. */
+const within = <T>(request: Observable<T>, ms: number): Observable<T> => request.pipe(timeout(ms));
 
 /** Um PC pareado que pode controlar uma TV (o `TvAgentChoice` da API). */
 export interface AddPc {
@@ -61,9 +70,9 @@ export class TvAddApi {
 
   async scan(slug: string): Promise<{ status: AddScanStatus; items: AddFoundTv[] }> {
     const dto = await firstValueFrom(
-      this.http.get<{ status?: unknown; items?: unknown }>(`${BASE}/tvs/nearby`, {
-        params: { agent: slug },
-      }),
+      this.http
+        .get<{ status?: unknown; items?: unknown }>(`${BASE}/tvs/nearby`, { params: { agent: slug } })
+        .pipe(timeout(TV_ADD_DEADLINES_MS.scan)),
     );
     const known = ['ok', 'offline', 'unsupported', 'busy'] as const;
     const status = known.find((value) => value === dto?.status) ?? 'failed';
@@ -86,7 +95,10 @@ export class TvAddApi {
 
   async create(slug: string, name: string): Promise<AddCreated> {
     const dto = await firstValueFrom(
-      this.http.post<Record<string, unknown>>(`${BASE}/tvs`, { agentSlug: slug, name }),
+      within(
+        this.http.post<Record<string, unknown>>(`${BASE}/tvs`, { agentSlug: slug, name }),
+        TV_ADD_DEADLINES_MS.create,
+      ),
     );
     if (typeof dto?.['id'] !== 'string') throw new Error('TV em formato inesperado.');
     return { id: dto['id'] };
@@ -97,7 +109,9 @@ export class TvAddApi {
    * diz nada do aceite.
    */
   async permissionNeeded(tvId: string): Promise<boolean | null> {
-    const dto = await firstValueFrom(this.http.get<{ items?: unknown }>(`${BASE}/tvs`));
+    const dto = await firstValueFrom(
+      within(this.http.get<{ items?: unknown }>(`${BASE}/tvs`), TV_ADD_DEADLINES_MS.read),
+    );
     if (!Array.isArray(dto?.items)) throw new Error('Lista de TVs em formato inesperado.');
     const item = dto.items.find(
       (entry: unknown) =>
@@ -109,7 +123,10 @@ export class TvAddApi {
   /** Sem `code` a Android TV mostra o código na tela; com ele o pareamento termina. O código vai só no corpo. */
   async pair(tvId: string, code?: string): Promise<void> {
     await firstValueFrom(
-      this.http.post(`${BASE}/pair`, code === undefined ? {} : { code }, { params: { tvId } }),
+      within(
+        this.http.post(`${BASE}/pair`, code === undefined ? {} : { code }, { params: { tvId } }),
+        TV_ADD_DEADLINES_MS.pair,
+      ),
     );
   }
 
