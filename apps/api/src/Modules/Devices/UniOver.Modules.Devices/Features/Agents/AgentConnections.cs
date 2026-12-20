@@ -23,7 +23,7 @@ internal sealed class AgentConnections(
     SseBroadcaster<PresenceUpdate> events,
     IEnumerable<IAgentPresenceListener>? listeners = null,
     TimeProvider? time = null,
-    IOptions<DevicesTransportOptions>? options = null) : IAgentSessionCloser, IDisposable
+    IOptions<DevicesTransportOptions>? options = null) : IAgentSessionCloser, IAgentNetwork, IDisposable
 {
     private readonly IAgentPresenceListener[] _listeners = [.. listeners ?? []];
     private readonly TimeProvider _time = time ?? TimeProvider.System;
@@ -73,6 +73,10 @@ internal sealed class AgentConnections(
             return _sessions.TryGetValue(agentId, out var session) ? session.RemoteIp : null;
         }
     }
+
+    /// <inheritdoc />
+    public bool IsOnSameNetwork(string agentId, string? callerIp) =>
+        Domain.ConnectSession.SameNetwork(RemoteIpOf(agentId), callerIp);
 
     /// <summary>Torna <paramref name="session"/> a dona da conexão do agente e devolve a sessão que ela substituiu, se havia.</summary>
     public IAgentSession? Attach(IAgentSession session, DateTimeOffset now) => Attach(session, now, handover: false, out _);
