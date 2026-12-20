@@ -56,7 +56,8 @@ internal sealed class WebSocketAgentTransport(
             DangerousEnableCompression = false,
         });
 
-        var session = new WebSocketAgentSession(slug, socket, settings, handoverCandidate);
+        var session = new WebSocketAgentSession(
+            slug, socket, settings, handoverCandidate, context.Connection.RemoteIpAddress?.ToString());
         if (!_sessions.Writer.TryWrite(session))
         {
             return;

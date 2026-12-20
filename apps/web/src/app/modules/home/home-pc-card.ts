@@ -47,6 +47,11 @@ export class HomePcCard {
   });
 
   /**
+   * Os PCs de outra conta na mesma rede deste aparelho, pela última leitura (nunca lembrados: só valem enquanto a rede é a mesma).
+   */
+  readonly nearby = computed<readonly string[]>(() => this.availability.status()?.nearby ?? []);
+
+  /**
    * Relê o estado na API e lembra a resposta. Uma resposta que falha deixa a lembrança como estava (e, sem ela, o cartão fica
    * como "em breve": nunca se inventa um computador).
    */

@@ -17,6 +17,17 @@ describe('parsePcStatus', () => {
     expect(parsePcStatus({ ...base, name: 3, pcs: 'x' })).not.toHaveProperty('name');
   });
 
+  it('reads the names of the home PCs on the same network, and drops what is not one', () => {
+    const base = { available: false, online: false, apps: [] };
+    const read = parsePcStatus({
+      ...base,
+      nearby: [{ name: ' PC da sala ' }, { name: '' }, null, 7],
+    });
+    expect(read?.nearby).toEqual(['PC da sala']);
+    expect(parsePcStatus({ ...base, nearby: null })).not.toHaveProperty('nearby');
+    expect(parsePcStatus(base)).not.toHaveProperty('nearby');
+  });
+
   it('reads a well-formed answer', () => {
     expect(
       parsePcStatus({ available: true, online: false, apps: [{ id: 'notas', label: 'Notas' }] }),

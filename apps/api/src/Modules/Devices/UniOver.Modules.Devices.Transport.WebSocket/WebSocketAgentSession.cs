@@ -53,10 +53,12 @@ internal sealed class WebSocketAgentSession : IAgentSession
     private int _droppableQueued;
 
     public WebSocketAgentSession(
-        string agentId, System.Net.WebSockets.WebSocket socket, DevicesTransportOptions options, bool handoverCandidate = false)
+        string agentId, System.Net.WebSockets.WebSocket socket, DevicesTransportOptions options, bool handoverCandidate = false,
+        string? remoteIp = null)
     {
         AgentId = agentId;
         IsHandoverCandidate = handoverCandidate;
+        RemoteIp = remoteIp;
         _socket = socket;
         _options = options;
         _outbound = Channel.CreateBounded<OutboundFrame>(new BoundedChannelOptions(options.QueueCapacity)
@@ -71,6 +73,8 @@ internal sealed class WebSocketAgentSession : IAgentSession
     public string AgentId { get; }
 
     public bool IsHandoverCandidate { get; }
+
+    public string? RemoteIp { get; }
 
     /// <summary>Termina quando a sessão foi descartada: o endpoint HTTP só devolve a requisição depois disso.</summary>
     public Task Completion => _completion.Task;

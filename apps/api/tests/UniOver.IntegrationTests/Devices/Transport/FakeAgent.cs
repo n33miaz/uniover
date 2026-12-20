@@ -34,7 +34,8 @@ internal sealed class FakeAgent : IAsyncDisposable
     /// <summary>Código e motivo do fechamento pelo servidor, quando já ocorreu.</summary>
     public CloseInfo? Closed { get; private set; }
 
-    public static async Task<FakeAgent> ConnectAsync(TestServer server, string slug, string token, bool candidate = false)
+    public static async Task<FakeAgent> ConnectAsync(
+        TestServer server, string slug, string token, bool candidate = false, string? forwardedFor = null)
     {
         ArgumentNullException.ThrowIfNull(server);
 
@@ -42,6 +43,11 @@ internal sealed class FakeAgent : IAsyncDisposable
         client.ConfigureRequest = request =>
         {
             request.Headers.Authorization = $"Bearer {token}";
+            // O endereço público de onde o PC sai, como a borda o repassa.
+            if (forwardedFor is not null)
+            {
+                request.Headers["X-Forwarded-For"] = forwardedFor;
+            }
         };
         using var timeout = new CancellationTokenSource(Patience);
         // A candidata da passagem tem rota própria: uma API sem a passagem responderia 404 a ela.

@@ -16372,6 +16372,9 @@ export interface components {
       /** Format: int32 */
       speed: number | string;
     };
+    PcNearbySummary: {
+      name: string;
+    };
     PcNowPlaying: {
       app: string;
       artist: string;
@@ -16443,6 +16446,7 @@ export interface components {
       capabilities: string[];
       mouse?: null | components['schemas']['PcMouseSettings'];
       name?: null | string;
+      nearby?: null | components['schemas']['PcNearbySummary'][];
       online: boolean;
       pcs?: null | components['schemas']['PcSummary'][];
       power?: null | components['schemas']['PcPowerNotice'];

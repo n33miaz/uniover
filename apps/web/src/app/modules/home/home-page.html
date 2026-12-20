@@ -57,6 +57,9 @@
         >
           <app-module-app-icon class="ico" [icon]="widget.definition.icon" [planned]="!path" />
           <h3>{{ widget.definition.title }}</h3>
+          @if (widget.definition.id === 'connect-pc' && nearbyNote(); as note) {
+            <p class="card-note">{{ note }}</p>
+          }
           @if (stateOf(widget.definition) === 'soon') {
             <app-home-soon-badge />
           }

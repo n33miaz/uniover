@@ -830,6 +830,28 @@ describe('HomePage', () => {
       expect(connectCard(el)).not.toBeNull();
       expect(connectCard(el).querySelector('a.card-link')?.getAttribute('href')).toBe('/conectar');
     });
+
+    it('names the home PC on the same network, so the second person is not left with only the install guide', async () => {
+      TestBed.inject(SessionState).setUser({
+        id: 'alice',
+        email: 'a@exemplo.com',
+        displayName: 'Alice',
+        role: 'guest',
+        permissions: ['module:pc'],
+      });
+      pcStatus.set({
+        available: false,
+        online: false,
+        apps: [],
+        capabilities: [],
+        volume: null,
+        nearby: ['PC da sala'],
+      });
+      const { el } = await render();
+      const text = connectCard(el).textContent ?? '';
+      expect(text).toContain('PC da sala');
+      expect(text).toContain('outra conta');
+    });
   });
 
   describe('the Videos module in the catalog', () => {

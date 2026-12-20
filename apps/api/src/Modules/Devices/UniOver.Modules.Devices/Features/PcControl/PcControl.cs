@@ -32,7 +32,8 @@ internal sealed record PcStatusResponse(
     PcMouseSettings? Mouse = null,
     PcPowerNotice? Power = null,
     string? Name = null,
-    IReadOnlyList<PcSummary>? Pcs = null);
+    IReadOnlyList<PcSummary>? Pcs = null,
+    IReadOnlyList<PcNearbySummary>? Nearby = null);
 
 /// <summary>Um PC da pessoa, para o seletor do cabeçalho: o nome que ela deu (ou o do computador) e qual deles o controle usa agora.</summary>
 internal sealed record PcSummary(string Name, bool Online, bool Current);
@@ -473,7 +474,8 @@ internal sealed partial class PcControlHandler(
     PcPowerCountdowns countdowns,
     PcPowerNotices powerNotices,
     IOptions<DevicesModuleOptions> options,
-    ILogger<PcControlHandler> logger)
+    ILogger<PcControlHandler> logger,
+    PcNearbyFinder? nearby = null)
 {
     /// <summary>
     /// Quanto tempo depois do <c>hello</c> a falta de uma capacidade ainda pode ser só o agente acabando de subir: ele manda um
@@ -488,12 +490,13 @@ internal sealed partial class PcControlHandler(
     /// <summary>Bloquear e agendar o desligamento chamam programas do Windows: um pouco mais de folga.</summary>
     public static readonly TimeSpan PowerTimeout = TimeSpan.FromSeconds(10);
 
-    public async Task<IResult> StatusAsync(Guid userId, CancellationToken cancellationToken)
+    /// <param name="callerIp">De onde o app pergunta: sem PC próprio, é por ele que um PC de outra conta na mesma rede é reconhecido.</param>
+    public async Task<IResult> StatusAsync(Guid userId, string? callerIp, CancellationToken cancellationToken)
     {
         var candidates = await resolver.CandidatesAsync(userId, cancellationToken);
         var target = PcAgentResolver.Choose(candidates, userId);
         return TypedResults.Ok(target is null
-            ? new PcStatusResponse(false, false, [], [])
+            ? new PcStatusResponse(false, false, [], [], Nearby: nearby is null ? null : await nearby.FindAsync(userId, callerIp, cancellationToken))
             : new PcStatusResponse(true, target.Connected, apps.Get(target.Slug), OptionalCapabilities(target), VolumeOf(target), SystemFamily(target.Os),
                 target.Mouse is { } mouse ? new PcMouseSettings(mouse.Acceleration, mouse.Speed) : null, powerNotices.Get(target.Slug),
                 target.Name, [.. candidates.Select(c => new PcSummary(c.Name, c.Connected, c.AgentId == target.AgentId))]));
@@ -989,9 +992,10 @@ internal static class PcControlEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout);
 
-    private static Task<IResult> StatusAsync(ICurrentUser current, PcControlHandler handler, CancellationToken cancellationToken) =>
+    private static Task<IResult> StatusAsync(
+        ICurrentUser current, PcControlHandler handler, HttpContext http, CancellationToken cancellationToken) =>
         current.UserId is { } userId
-            ? handler.StatusAsync(userId, cancellationToken)
+            ? handler.StatusAsync(userId, ClientInfo.From(http).Ip, cancellationToken)
             : Task.FromResult(RemoteCareProblems.Unauthenticated());
 
     private static async Task<IResult> PointerAsync(

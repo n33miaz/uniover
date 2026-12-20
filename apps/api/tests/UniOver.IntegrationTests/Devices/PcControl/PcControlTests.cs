@@ -2581,6 +2581,44 @@ public sealed class PcControlTests(PostgresFixture postgres)
         (await DevicesApp.JsonAsync(status)).GetProperty("available").GetBoolean().Should().BeFalse();
     }
 
+    /// <summary>
+    /// A segunda pessoa da casa abre o app com o celular na mesma rede do PC de outra conta. O PC continua fora do alcance dela
+    /// (não é dela e ninguém o liberou), mas a resposta não é um "nenhum PC" mudo: o estado diz que há um PC da casa nesta rede, com o
+    /// nome, para a tela explicar o próximo passo. Em outra rede nada é revelado.
+    /// </summary>
+    [Fact]
+    public async Task ASecondPersonOnTheSameNetworkAsAnotherAccountsPc_IsToldThePcIsNearby_ButCannotDriveIt()
+    {
+        const string homeIp = "198.51.100.7";
+        // Como em produção: a borda repassa o endereço público de cada um.
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions { ForwardedHeaders = true });
+        await using var house = await FakeAgent.ConnectAsync(app.Server, app.Agent.Slug, app.Agent.Token, forwardedFor: homeIp);
+        await house.SendHelloAsync("0.1.0+3f2a9c1d4e5b", "transport.keepalive.v1", Capability);
+        await TransportApp.WaitUntilAsync(() => app.Presence.Get(app.Agent.Slug)?.AgentVersion is not null, "hello do PC da casa");
+        var alice = await GuestSeed.CreateGuestAsync(
+            app.App.Client, app.App.Database, app.App.Time.GetUtcNow(), "Alice", ["module:pc"]);
+        string pcName;
+        await using (var db = app.App.Db())
+        {
+            pcName = (await db.Agents.SingleAsync(a => a.Slug == app.Agent.Slug, Ct)).Name;
+        }
+
+        using var near = await app.App.SendAsync(HttpMethod.Get, "/api/v1/pc/status", bearer: alice.Login.AccessToken, forwardedFor: homeIp);
+        using var away = await app.App.SendAsync(
+            HttpMethod.Get, "/api/v1/pc/status", bearer: alice.Login.AccessToken, forwardedFor: "203.0.113.9");
+        using var key = await PostAsync(app, "key", new { key = "ENTER" }, alice.Login.AccessToken);
+
+        var nearBody = await DevicesApp.JsonAsync(near);
+        nearBody.GetProperty("available").GetBoolean().Should().BeFalse("o PC não é dela e ninguém o liberou");
+        nearBody.TryGetProperty("nearby", out var nearby).Should().BeTrue("o celular está na rede do PC: dizer nada é o defeito");
+        nearby.GetArrayLength().Should().Be(1);
+        nearby[0].GetProperty("name").GetString().Should().Be(pcName);
+        var awayBody = await DevicesApp.JsonAsync(away);
+        (awayBody.TryGetProperty("nearby", out var far) && far.ValueKind == JsonValueKind.Array && far.GetArrayLength() > 0)
+            .Should().BeFalse("em outra rede o PC de outra conta nunca aparece");
+        key.StatusCode.Should().Be(HttpStatusCode.Conflict, "saber que o PC existe não libera o controle");
+    }
+
     /// <summary>Com o PC dela desligado a resposta é "desconectado": nada vai ao PC da casa, conectado.</summary>
     [Fact]
     public async Task WhenHerOwnPcIsOff_TheAnswerIs503_AndTheHousePcReceivesNothing()

@@ -48,6 +48,12 @@ public interface IAgentSession : IAsyncDisposable
     bool IsHandoverCandidate => false;
 
     /// <summary>
+    /// O endereço público de onde o PC abriu a conexão (já corrigido pelos forwarded headers), ou <c>null</c> quando o transporte não
+    /// o conhece. Só serve para reconhecer outro aparelho na mesma rede; nunca vai a log nem à resposta.
+    /// </summary>
+    string? RemoteIp => null;
+
+    /// <summary>
     /// Próxima mensagem inteira (JSON em UTF-8), ou <c>null</c> quando a sessão acabou. O transporte recusa por conta
     /// própria o que não é mensagem de texto e o que passa do tamanho máximo, fechando a sessão.
     /// </summary>
