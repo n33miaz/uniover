@@ -639,6 +639,36 @@ describe('Tela do PC (página)', () => {
     expect(root.querySelector('.monitors')).toBeNull();
   });
 
+  it('reconnects without leaving the tab: closes the session and opens a new one on the chosen monitor', async () => {
+    const { fixture, peer, root, requests, action, signaling, createPeer } = setup();
+    action().click();
+    await flush();
+    peer.channel.receive(JSON.stringify(TWO_MONITORS));
+    fixture.detectChanges();
+    root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.canReconnect()).toBe(true);
+
+    fixture.componentInstance.reconnect();
+    fixture.detectChanges();
+    await flush();
+    expect(signaling.close).toHaveBeenCalledWith('sessao-tela', true);
+    expect(createPeer).toHaveBeenCalledTimes(2);
+    expect(root.querySelector('.loading')).not.toBeNull();
+    const before = requests().length;
+    peer.channel.receive(JSON.stringify(TWO_MONITORS));
+    fixture.detectChanges();
+    expect(requests().slice(before)[0]['monitor']).toBe(3);
+  });
+
+  it('does not reconnect while the direct channel to the PC is down', () => {
+    const { fixture, signaling, createPeer } = setup({ connected: false });
+    expect(fixture.componentInstance.canReconnect()).toBe(false);
+    fixture.componentInstance.reconnect();
+    expect(signaling.close).not.toHaveBeenCalled();
+    expect(createPeer).not.toHaveBeenCalled();
+  });
+
   it('lists the monitors in an accessible group, starting on the primary one', async () => {
     const { fixture, peer, root, requests, action } = setup();
     action().click();
@@ -1975,6 +2005,21 @@ describe('Tela do PC (página)', () => {
       fixture.detectChanges();
       vi.advanceTimersByTime(400);
       expect(direct.command).not.toHaveBeenCalled();
+    });
+
+    it('keeps the touch tools in place, disabled, while the first image is on its way', async () => {
+      const kit = setup();
+      kit.touchOn.set(true);
+      await kit.open();
+      const buttons = () => [...kit.root.querySelectorAll<HTMLButtonElement>('.tools button')];
+      // The row is there before the image, so the screen area does not jump down when it arrives.
+      expect(kit.root.querySelector('.loading')).not.toBeNull();
+      expect(buttons().length).toBeGreaterThan(0);
+      expect(buttons().every((button) => button.disabled)).toBe(true);
+      kit.peer.channel.receive(jpegFrame(1));
+      await flush();
+      kit.fixture.detectChanges();
+      expect(buttons().every((button) => !button.disabled)).toBe(true);
     });
 
     it('does nothing when the PC does not declare the touch (the screen is only for viewing)', async () => {

@@ -12,6 +12,7 @@ export type PcIconName =
   | 'gestures'
   | 'apps'
   | 'fullscreen'
+  | 'reconnect'
   | 'options'
   | 'up'
   | 'down'
@@ -35,6 +36,7 @@ export const PC_ICON_PATHS: Readonly<Record<PcIconName, string>> = {
     'M9 15V5.5a1.5 1.5 0 0 1 3 0V11 M12 10V9a1.5 1.5 0 0 1 3 0v2 M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7l-2.4-3.8a1.5 1.5 0 0 1 2.5-1.6L9 15',
   apps: 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z',
   fullscreen: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
+  reconnect: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3 M19.5 4v4h-4',
   options: 'M4 7h9 M17 7h3 M4 17h3 M11 17h9 M15 5v4 M9 15v4',
   up: 'M6 14.5l6-6 6 6',
   down: 'M6 9.5l6 6 6-6',

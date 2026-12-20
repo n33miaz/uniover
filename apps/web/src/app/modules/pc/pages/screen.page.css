@@ -40,6 +40,24 @@
 .shell.grow .frame {
   flex: 1 1 auto;
 }
+/*
+ * The image never runs past the area it has (a wide window, where the full width would make it taller than the free
+ * height): the screen area shrinks to the free height and the image keeps its shape inside it, centred on the black. On a
+ * phone held upright the width rules, as before.
+ */
+.shell:not(.full, .fit) .frame {
+  flex-shrink: 1;
+}
+.shell:not(.full, .fit) .loading {
+  flex-shrink: 1;
+  min-height: 0;
+}
+.shell:not(.full, .fit) .stage {
+  align-self: center;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: var(--ratio);
+}
 /* Nothing to show (no image and not loading) and the keys on the page: no empty box. */
 .frame:has(> .loading, > .stage:not([hidden])),
 .shell.grow .frame {

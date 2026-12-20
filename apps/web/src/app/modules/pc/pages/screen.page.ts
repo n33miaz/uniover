@@ -96,7 +96,8 @@ import {
         [class.pseudo]="fullscreen() === 'css'"
         [class.grow]="grow()"
       >
-        @if (access.touch() && hasFrame()) {
+        <!-- Also while the first image is on its way (disabled): the screen area keeps its place when it arrives. -->
+        @if (access.touch() && (hasFrame() || loading())) {
           <div
             class="tools"
             role="group"
@@ -107,6 +108,7 @@ import {
             <button
               type="button"
               [attr.aria-pressed]="mode() === 'pad'"
+              [disabled]="!hasFrame()"
               (click)="toggleMode(); keepKeyboard()"
             >
               @if (mode() === 'direct') {
@@ -119,6 +121,7 @@ import {
               <button
                 type="button"
                 [attr.aria-pressed]="scrolling()"
+                [disabled]="!hasFrame()"
                 (click)="toggleScroll(); keepKeyboard()"
               >
                 <span i18n="@@pc.screen.scroll">Rolar</span>
@@ -668,6 +671,20 @@ export class ScreenPage {
    */
   toggleFullscreen(): void {
     this.chrome.toggleFullscreen();
+  }
+
+  /** Whether `reconnect()` can do anything now: the direct channel is up and no approval is pending. */
+  readonly canReconnect = computed(() => this.canOpen());
+
+  /**
+   * Closes the screen session and opens a new one on the same monitor, without leaving the tab: the way out of an image
+   * that stopped coming or a session that failed, instead of going to the Mouse and back.
+   */
+  reconnect(): void {
+    if (!this.canOpen()) return;
+    const monitor = this.monitorId();
+    this.stop();
+    void this.open(monitor);
   }
 
   /** Esc: fecha a cobertura em CSS, ou a que ficou só em CSS porque o navegador aceitou o pedido e não entrou. */

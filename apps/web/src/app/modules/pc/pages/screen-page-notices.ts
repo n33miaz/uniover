@@ -52,8 +52,9 @@ export class ScreenPageNotices {
     const approval = refusalText(this.reopenBlock());
     if (approval !== null) return approval;
     switch (phase) {
+      // The loading area says it already ("Abrindo a tela do PC"): a second line under it only repeats it.
       case 'connecting':
-        return $localize`:@@pc.screen.connecting:Abrindo a tela do PC…`;
+        return null;
       case 'failed':
         return this.failureText(this.sources.failure());
       case 'paused':
