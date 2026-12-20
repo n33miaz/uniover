@@ -74,6 +74,26 @@ describe('landing page', () => {
       expect(proof.href).toMatch(/^https:\/\/github\.com\/n33miaz\/uniover\/blob\/develop\/apps\//);
     }
   });
+
+  it('describes the infrastructure and the quantum position without naming any provider', async () => {
+    const fixture = TestBed.createComponent(LandingPage);
+    await fixture.whenStable();
+    const trust = host(fixture).querySelector('.trust')!;
+    expect(trust.querySelectorAll('.facts:not(.quantum) li')).toHaveLength(4);
+    const states = [...trust.querySelectorAll('.quantum li')].map((li) =>
+      li.getAttribute('data-state'),
+    );
+    expect(states).toEqual(['ready', 'classic', 'plan']);
+    const text = trust.textContent!;
+    expect(text).toMatch(/2035/);
+    expect(text).not.toMatch(/Render|Neon|Cloudflare|AWS|Azure|Google|Vercel|Heroku/i);
+    const overview = [...host(fixture).querySelectorAll<HTMLAnchorElement>('.links a')].map(
+      (a) => a.href,
+    );
+    expect(overview).toContain(
+      'https://github.com/n33miaz/uniover/blob/develop/docs/security/overview.md',
+    );
+  });
 });
 
 describe('landing TV scene', () => {

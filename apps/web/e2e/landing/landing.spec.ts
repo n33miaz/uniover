@@ -369,7 +369,15 @@ test('movimento reduzido: tudo à vista, nada se mexe sozinho', async ({ page })
     () => document.getAnimations().filter((animation) => animation.playState === 'running').length,
   );
   expect(running).toBe(0);
-  for (const name of ['TV', 'PC', 'Treino', 'Como Começar', 'Segurança Que Dá para Conferir']) {
+  for (const name of [
+    'TV',
+    'PC',
+    'Treino',
+    'Como Começar',
+    'Onde Roda',
+    'O Que Protege os Seus Dados',
+    'Segurança Que Dá para Conferir',
+  ]) {
     await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeVisible();
   }
 });
@@ -400,7 +408,7 @@ for (const width of [360, 390, 820, 1366]) {
         };
       }),
     );
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(7);
     for (const link of links) {
       expect(link.pattern, link.name).toBe('14px 700 underline');
       expect(link.rounded, link.name).toBe(true);

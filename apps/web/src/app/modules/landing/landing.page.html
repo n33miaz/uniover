@@ -55,6 +55,34 @@
     </ol>
   </section>
 
+  <section class="block trust">
+    <h2 i18n="@@landing.infra.title">Onde Roda</h2>
+    <p class="note" i18n="@@landing.infra.note">
+      Sem nomes de empresa: o que importa é como cada peça é protegida.
+    </p>
+    <ul class="facts ui-plain">
+      @for (item of infra; track item.title) {
+        <li class="ui-card">
+          <h3>{{ item.title }}</h3>
+          <p>{{ item.text }}</p>
+        </li>
+      }
+    </ul>
+    <h2 class="sub" i18n="@@landing.quantum.title">O Que Protege os Seus Dados</h2>
+    <p class="note" i18n="@@landing.quantum.note">
+      Computadores quânticos ameaçam um tipo de cifra, não todos. Veja onde estamos.
+    </p>
+    <ul class="facts quantum ui-plain">
+      @for (item of quantum; track item.state) {
+        <li class="ui-card" [attr.data-state]="item.state">
+          <p class="state">{{ item.label }}</p>
+          <h3>{{ item.title }}</h3>
+          <p>{{ item.text }}</p>
+        </li>
+      }
+    </ul>
+  </section>
+
   <section class="block">
     <h2 i18n="@@landing.safe.title">Segurança Que Dá para Conferir</h2>
     <p class="note" i18n="@@landing.safe.note">
@@ -73,6 +101,9 @@
     <p class="links">
       <a [href]="repo" target="_blank" [attr.rel]="'noopener'" i18n="@@landing.safe.code"
         >Código aberto à leitura</a
+      >
+      <a [href]="overview" target="_blank" [attr.rel]="'noopener'" i18n="@@landing.safe.overview"
+        >O que foi conferido</a
       >
       <a [href]="policy" target="_blank" [attr.rel]="'noopener'" i18n="@@landing.safe.report"
         >Como avisar uma falha</a
