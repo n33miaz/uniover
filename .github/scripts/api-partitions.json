@@ -72,6 +72,17 @@
     {
       "name": "tv",
       "namespaces": ["UniOver.IntegrationTests.Tv*"],
+      "excludeClasses": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests"],
+      "paths": [
+        "apps/api/src/Modules/Tv/**",
+        "apps/api/tests/UniOver.Modules.Tv.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Tv/**"
+      ]
+    },
+    {
+      "name": "tv-b",
+      "namespaces": ["UniOver.IntegrationTests.Tv*"],
+      "classes": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests"],
       "paths": [
         "apps/api/src/Modules/Tv/**",
         "apps/api/tests/UniOver.Modules.Tv.Tests/**",

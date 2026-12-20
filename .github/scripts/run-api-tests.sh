@@ -8,7 +8,9 @@
 #
 # O "rest" supõe a solução já compilada pelo passo anterior do job (dotnet build -warnaserror); as outras partes
 # compilam só o que o projeto de integração puxa. Um tipo de filtro por comando: misturar --filter-namespace com
-# --filter-class combina por E e roda zero testes (código de saída 8). A exceção é excludeNamespaces, que usa o E.
+# --filter-class combina por E e roda zero testes (código de saída 8). As exceções são excludeNamespaces e excludeClasses,
+# que usam o E (namespace E NÃO classe). Uma parte com "classes" (ex.: tv-b, que divide o namespace Tv com a parte tv)
+# roda só com --filter-class, sem filtro de namespace; os "namespaces" dela servem ao rest e às conferências.
 set -euo pipefail
 
 part="${1:?informe a parte: um nome de api-partitions.json ou \"rest\"}"
@@ -38,8 +40,14 @@ fi
 # ainda estavam em curso (em vez de ficar calada até o teto de 20 min do job). HANGDUMP_TIMEOUT vazio desliga; o prazo é do tempo total da parte (a mais lenta leva ~13 min no GitHub).
 hang=()
 if [ -n "${HANGDUMP_TIMEOUT-15m}" ]; then hang=(--hangdump --hangdump-timeout "${HANGDUMP_TIMEOUT-15m}" --hangdump-type Mini); fi
-# excludeNamespaces tira da parte o que outra parte pega; namespace e not-namespace combinam por E.
+# excludeNamespaces e excludeClasses tiram da parte o que outra parte pega; namespace e not-* combinam por E.
 mapfile -t excluded < <(jqr --arg n "$part" '.parts[] | select(.name == $n) | .excludeNamespaces[]?' "$cfg")
+mapfile -t excluded_classes < <(jqr --arg n "$part" '.parts[] | select(.name == $n) | .excludeClasses[]?' "$cfg")
+mapfile -t classes < <(jqr --arg n "$part" '.parts[] | select(.name == $n) | .classes[]?' "$cfg")
+if [ "${#classes[@]}" -gt 0 ]; then
+  exec dotnet test --project "$(jqr .project "$cfg")" "${common[@]}" "${hang[@]}" --filter-class "${classes[@]}"
+fi
 skip=()
-if [ "${#excluded[@]}" -gt 0 ]; then skip=(--filter-not-namespace "${excluded[@]}"); fi
+if [ "${#excluded[@]}" -gt 0 ]; then skip+=(--filter-not-namespace "${excluded[@]}"); fi
+if [ "${#excluded_classes[@]}" -gt 0 ]; then skip+=(--filter-not-class "${excluded_classes[@]}"); fi
 exec dotnet test --project "$(jqr .project "$cfg")" "${common[@]}" "${hang[@]}" --filter-namespace "${patterns[@]}" "${skip[@]}"
