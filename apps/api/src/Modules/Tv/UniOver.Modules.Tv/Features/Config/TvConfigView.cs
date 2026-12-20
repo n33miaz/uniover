@@ -52,14 +52,17 @@ internal sealed record TvConfigResponse(
     IReadOnlyList<TvAgentChoice> Agents);
 
 /// <summary>Monta a <see cref="TvConfigResponse"/> a partir do valor resolvido, do diretório de agentes e da presença.</summary>
-internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence presence)
+internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence presence, TvLinkedAgents linked)
 {
-    public async Task<TvConfigResponse> ReadAsync(TvAgentBinding binding, CancellationToken cancellationToken)
+    /// <summary>The list of choices only brings the PCs <paramref name="userId"/> is linked to (see <see cref="TvLinkedAgents"/>).</summary>
+    public async Task<TvConfigResponse> ReadAsync(TvAgentBinding binding, Guid userId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(binding);
 
         var active = await directory.ListActiveAsync(cancellationToken);
-        var choices = active.Select(a => new TvAgentChoice(a.Slug, a.Name, a.Platform, presence.IsOnline(a.Slug))).ToList();
+        var mine = await linked.SlugsAsync(userId, cancellationToken);
+        var choices = active.Where(a => mine.Contains(a.Slug))
+            .Select(a => new TvAgentChoice(a.Slug, a.Name, a.Platform, presence.IsOnline(a.Slug))).ToList();
 
         AgentListing? current = null;
         var status = TvAgentStatus.Unknown;

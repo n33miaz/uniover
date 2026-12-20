@@ -72,6 +72,7 @@ internal sealed class BindAgentHandler(
     ITvAgentPresence presence,
     ITvStreamPublisher stream,
     TvConfigView view,
+    TvLinkedAgents linked,
     TimeProvider time,
     TvLinkWatcher watcher,
     ITvCleanupSettingsPublisher? cleanupPublisher = null,
@@ -96,8 +97,10 @@ internal sealed class BindAgentHandler(
         }
 
         // Só vale quem está pareado e não foi revogado; a mesma recusa serve para "nunca existiu" e "revogado".
+        // Not a PC another person of the home paired either: only the list the screen shows is valid.
         var listing = await directory.FindAsync(command.AgentSlug, cancellationToken);
-        if (listing is null || listing.Revoked)
+        if (listing is null || listing.Revoked
+            || !await linked.IsLinkedAsync(command.Origin.UserId, listing.Slug, cancellationToken))
         {
             return null;
         }
@@ -178,7 +181,7 @@ internal sealed class BindAgentHandler(
             await ReconcileCleanupAsync(previousSlug, tv.AgentSlug, cancellationToken);
         }
 
-        return await view.ReadAsync(binding, cancellationToken);
+        return await view.ReadAsync(binding, command.Origin.UserId, cancellationToken);
     }
 
     /// <summary>

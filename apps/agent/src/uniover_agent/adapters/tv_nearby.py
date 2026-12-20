@@ -6,12 +6,14 @@ e continua igual a cada procura.
 """
 
 import hashlib
+import logging
 
 from uniover_agent.adapters.tv_discovery import DiscoveredTv, find_tvs, same_tv
 from uniover_agent.core.tv.discovery import FoundTv, TvFinder
 from uniover_agent.core.tv.locator import TvKnown, normalize_mac
 
 _ID_LENGTH = 16
+_log = logging.getLogger(__name__)
 
 
 def opaque_id(tv: DiscoveredTv) -> str:
@@ -30,9 +32,22 @@ def is_controlled(tv: DiscoveredTv, host: str | None, known: TvKnown) -> bool:
 
 def build_finder(host: str | None, known: TvKnown) -> TvFinder:
     async def find() -> list[FoundTv]:
-        return [
+        found = [
             FoundTv(opaque_id(tv), tv.kind, tv.name, is_controlled(tv, host, known))
             for tv in await find_tvs()
         ]
+        # One line per search the app asks for ("connect a new TV"): counts only, never a name
+        # or an address.
+        kinds = ", ".join(
+            f"{kind}={sum(tv.kind == kind for tv in found)}"
+            for kind in sorted({tv.kind for tv in found})
+        )
+        _log.info(
+            "procura de TVs pedida pelo app: %d na rede (%s), controlada: %s",
+            len(found),
+            kinds or "nenhuma",
+            "sim" if any(tv.controlled for tv in found) else "nenhuma",
+        )
+        return found
 
     return find

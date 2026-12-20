@@ -83,10 +83,12 @@ internal static class NearbyTvsEndpoint
             .Produces<NearbyTvsResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static async Task<IResult> SearchAsync(
-        string? agent, ICurrentUser current, HttpContext http, NearbyTvsHandler handler, CancellationToken cancellationToken)
+        string? agent, ICurrentUser current, HttpContext http, NearbyTvsHandler handler, TvLinkedAgents linked,
+        CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
         {
@@ -96,6 +98,12 @@ internal static class NearbyTvsEndpoint
         if (!BindAgentValidator.IsPlausibleSlug(agent))
         {
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: BindAgentValidator.AgentRefused);
+        }
+
+        // A PC another person of the home paired is not scanned: the same answer as a PC that does not exist.
+        if (!await linked.IsLinkedAsync(origin.UserId, agent!, cancellationToken))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "PC não encontrado.");
         }
 
         return TypedResults.Ok(await handler.SearchAsync(origin, agent!, cancellationToken));

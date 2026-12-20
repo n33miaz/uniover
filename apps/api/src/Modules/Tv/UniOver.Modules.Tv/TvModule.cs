@@ -171,6 +171,7 @@ public static class TvModule
         services.AddScoped<RecentCommandsHandler>();
         services.AddScoped<TvAccessHandler>();
         services.AddScoped<StreamEventsHandler>();
+        services.AddScoped<TvLinkedAgents>();
         services.AddScoped<TvConfigView>();
         services.AddScoped<GetConfigHandler>();
         services.AddScoped<BindAgentHandler>();

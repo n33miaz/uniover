@@ -29,4 +29,11 @@ internal sealed class EfAgentDirectory(DevicesDbContext db) : IAgentDirectory
             .OrderBy(a => a.CreatedAt)
             .Select(a => new AgentListing(a.Slug, a.Name, a.Platform, false))
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<AgentListing>> ListActivePairedByAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        await db.Agents.AsNoTracking()
+            .Where(a => a.RevokedAt == null && a.PairedBy == userId)
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new AgentListing(a.Slug, a.Name, a.Platform, false))
+            .ToListAsync(cancellationToken);
 }
