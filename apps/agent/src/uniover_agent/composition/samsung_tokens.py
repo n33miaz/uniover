@@ -32,8 +32,8 @@ def samsung_identity(settings: Settings) -> tuple[str, ...]:
     return samsung_identity_of(settings.tv_id_hint, settings.tv_mac)
 
 
-def samsung_identity_of(hint: str | None, mac: str | None) -> tuple[str, ...]:
-    found = (raw.strip().lower() for raw in (hint, mac) if raw)
+def samsung_identity_of(*names: str | None) -> tuple[str, ...]:
+    found = (raw.strip().lower() for raw in names if raw)
     return tuple(dict.fromkeys(value for value in found if value))
 
 
@@ -85,6 +85,18 @@ def save_samsung_token(
     # Under every identifier: the config may later keep only one of them.
     for key in identity:
         secrets.set(samsung_kept_key(tv_name, key), token)
+
+
+def keep_samsung_token_names(
+    secrets: SecretStore, tv_name: str, names: tuple[str, ...], token: str
+) -> None:
+    """The TV just opened with `token` and named itself (its id, its Wi-Fi MAC): the token stays
+    findable under each name, so a config that later holds another MAC (the TV moved from Wi-Fi
+    to the cable) or only the id still finds it with no new accept on the TV."""
+    for key in names:
+        kept = samsung_kept_key(tv_name, key)
+        if secrets.get(kept) != token:
+            secrets.set(kept, token)
 
 
 def set_aside_samsung_token(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> None:

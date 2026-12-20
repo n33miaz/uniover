@@ -41,6 +41,8 @@ class FakeTv:
         self.power = power
         self.prompts = 0
         self.opens = 0
+        # The TV answers the handshake and holds the opening until the client gives up.
+        self.hold = False
         self.clients: list[Any] = []
         self.started = threading.Event()
         self.clock = FakeClock()
@@ -62,6 +64,9 @@ class FakeTv:
                     raise TimeoutError  # the TCP connection itself: nothing reached the TV
                 self.reached = True
                 tv.started.set()
+                if tv.hold and not tv.forgot:
+                    self.gone.wait(5)
+                    raise ConnectionAbortedError
                 if not tv.forgot:
                     return super().open()
                 tv.prompts += 1
@@ -242,6 +247,57 @@ async def test_a_cancelled_opening_after_the_handshake_is_marked_and_not_repeate
     await wake(again)
     assert (tv.opens, tv.prompts) == (1, 1)
     await stop(again)
+
+
+async def cancel_after_handshake(tv: FakeTv, driver: SamsungTvDriver) -> None:
+    tv.started.clear()
+    task = asyncio.get_running_loop().create_task(driver.connect())
+    assert await asyncio.to_thread(tv.started.wait, 5)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_a_cancelled_opening_with_a_token_that_opened_is_not_marked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tv = FakeTv(forgot=False)
+    store = stored(marked=False)
+    drivers: list[SamsungTvDriver] = []
+    setup = build(monkeypatch, tv, store, drivers)
+    await drivers[0].connect()
+    await drivers[0].disconnect()
+    # The session is swapped (or the agent stops) while the next opening is past the handshake:
+    # the token opened minutes ago, so the TV shows no prompt and nothing asks the phone for one.
+    tv.hold = True
+    await cancel_after_handshake(tv, drivers[0])
+    assert store.get(samsung_permission_key("sala")) is None
+    assert drivers[0].permission_needed is False
+    tv.hold = False
+    await drivers[0].connect()
+    assert tv.prompts == 0
+    await stop(setup)
+
+
+async def test_a_second_cancelled_opening_without_a_new_good_one_is_marked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The token opened once, then the TV forgot it: the free pass covers one cancelled opening
+    # only, so a TV that really shows the prompt is never opened again without a phone.
+    tv = FakeTv(forgot=False)
+    store = stored(marked=False)
+    drivers: list[SamsungTvDriver] = []
+    setup = build(monkeypatch, tv, store, drivers)
+    await drivers[0].connect()
+    await drivers[0].disconnect()
+    tv.forgot, tv.mode = True, "block"
+    await cancel_after_handshake(tv, drivers[0])
+    assert store.get(samsung_permission_key("sala")) is None
+    await cancel_after_handshake(tv, drivers[0])
+    assert store.get(samsung_permission_key("sala")) == "needed"
+    assert tv.prompts == 2
+    await wake(setup)
+    assert tv.prompts == 2
+    await stop(setup)
 
 
 async def test_a_tv_in_standby_is_not_marked(monkeypatch: pytest.MonkeyPatch) -> None:

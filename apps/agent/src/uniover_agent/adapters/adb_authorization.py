@@ -46,10 +46,12 @@ KEY_FILE: Final = "adbkey"
 PUBLIC_KEY_FILE: Final = "adbkey.pub"
 STATE_FILE: Final = "adb-authorization.json"
 # Respostas da TV que não aceitaram desligar o vencimento da permissão (só a resposta dela conta,
-# nunca tempo esgotado nem transporte caído). Depois disso o agente desiste do ajuste; a contagem de
-# 7 dias da TV só zera quando alguma conexão ADB acontece (um toque no app, uma tarefa dentro da
-# janela de presença): não existe contato periódico.
+# nunca tempo esgotado nem transporte caído). Depois delas o agente não desiste: tenta de novo uma
+# vez a cada `TIMEOUT_RETRY_SECONDS` (contados da última recusa), porque sem o ajuste a TV volta a
+# pedir a permissão depois de 7 dias sem conexão ADB. A contagem de 7 dias da TV só zera quando
+# alguma conexão ADB acontece (um toque no app, uma tarefa dentro da janela de presença).
 MAX_TIMEOUT_ATTEMPTS: Final = 3
+TIMEOUT_RETRY_SECONDS: Final = 24 * 60 * 60.0
 FINGERPRINT_LENGTH: Final = 16
 GRANTED: Final = "granted"
 VERIFIED: Final = "verified"
@@ -132,6 +134,8 @@ class AdbAuthRecord:
     serial: str = ""
     timeout_disabled: bool = False
     timeout_attempts: int = 0
+    # Relógio de parede da última recusa do ajuste (0: nenhuma).
+    last_timeout_attempt_at: float = 0.0
     granted_at: float = 0.0
     last_handshake_at: float = 0.0
 
@@ -266,14 +270,18 @@ def _stamp(path: Path) -> tuple[int, int]:
 class AdbAuthorization:
     """Estado gravado da permissão do ADB de uma TV e a regra de quando o agente pode conectar."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - relógio e limites trocáveis, todos com padrão
         self,
         state_dir: Path,
         keys: AdbKeys,
         endpoint: str,
         *,
         wall_clock: Callable[[], float] = time.time,
+        max_timeout_attempts: int = MAX_TIMEOUT_ATTEMPTS,
+        timeout_retry_seconds: float = TIMEOUT_RETRY_SECONDS,
     ) -> None:
+        self._max_timeout_attempts = max_timeout_attempts
+        self._timeout_retry_seconds = timeout_retry_seconds
         self._path = state_dir / STATE_FILE
         self._keys = keys
         self._endpoint = endpoint
@@ -531,7 +539,14 @@ class AdbAuthorization:
         record = self._record
         state = GRANTED if record.state == VERIFIED else record.state
         self._save(
-            _replace(record, state=state, serial="", timeout_disabled=False, timeout_attempts=0)
+            _replace(
+                record,
+                state=state,
+                serial="",
+                timeout_disabled=False,
+                timeout_attempts=0,
+                last_timeout_attempt_at=0.0,
+            )
         )
 
     def key_and_endpoint_match(self) -> bool:
@@ -562,7 +577,13 @@ class AdbAuthorization:
     def timeout_step_pending(self) -> bool:
         self._sync()
         record = self._record
-        return not record.timeout_disabled and record.timeout_attempts < MAX_TIMEOUT_ATTEMPTS
+        if record.timeout_disabled:
+            return False
+        if record.timeout_attempts < self._max_timeout_attempts:
+            return True
+        # Depois das recusas, uma tentativa por intervalo; um relógio que voltou não trava a vez.
+        elapsed = self._wall_clock() - record.last_timeout_attempt_at
+        return elapsed < 0 or elapsed >= self._timeout_retry_seconds
 
     def prepare(self) -> None:
         """Antes de qualquer chamada ao `adb`: a cópia da chave registrada volta se ela sumiu."""
@@ -612,6 +633,7 @@ class AdbAuthorization:
                 # Outra chave ou outra TV não herda o que se fez na TV anterior.
                 timeout_disabled=record.timeout_disabled if carried else False,
                 timeout_attempts=record.timeout_attempts if carried else 0,
+                last_timeout_attempt_at=record.last_timeout_attempt_at if carried else 0.0,
                 granted_at=record.granted_at if same_tv and record.granted_at else now,
                 last_handshake_at=now,
             )
@@ -633,7 +655,13 @@ class AdbAuthorization:
 
     def note_timeout_attempt(self) -> None:
         self._sync()
-        self._save(_replace(self._record, timeout_attempts=self._record.timeout_attempts + 1))
+        self._save(
+            _replace(
+                self._record,
+                timeout_attempts=self._record.timeout_attempts + 1,
+                last_timeout_attempt_at=self._wall_clock(),
+            )
+        )
 
     def note_serial(self, serial: str) -> None:
         self._sync()
@@ -658,8 +686,9 @@ class AdbAuthorization:
                 serial=str(raw.get("serial", ""))[:64],
                 timeout_disabled=raw.get("timeout_disabled") is True,
                 timeout_attempts=min(
-                    MAX_TIMEOUT_ATTEMPTS, max(0, int(raw.get("timeout_attempts", 0)))
+                    self._max_timeout_attempts, max(0, int(raw.get("timeout_attempts", 0)))
                 ),
+                last_timeout_attempt_at=_finite(raw.get("last_timeout_attempt_at", 0.0)),
                 granted_at=_finite(raw.get("granted_at", 0.0)),
                 last_handshake_at=_finite(raw.get("last_handshake_at", 0.0)),
             )

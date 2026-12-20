@@ -591,6 +591,8 @@ class SamsungTvDriver:
         self._app_icon_timeout_seconds = SAMSUNG_APP_ICON_TIMEOUT_SECONDS
         self._client: SamsungClient | None = None
         self._connected = False
+        # O token que a TV aceitou na última abertura concluída (até uma abertura ser cortada).
+        self._proven_token: str | None = None
         self._power_mode: TvMode | None = None
         self.hardware: tuple[str, str | None] = ("Samsung", None)
         self._power: list[Callable[[bool], None]] = []
@@ -767,12 +769,7 @@ class SamsungTvDriver:
             # chegar como tal (e não como um tempo esgotado daqui).
             await self._call_client(client.open, wait_seconds=self._ws_timeout_seconds * 2.2)
         except asyncio.CancelledError:
-            # Quem abria desistiu (o agente parou, a sessão foi trocada): se o aperto de mão já
-            # passou, a TV pode estar com o aviso na tela, e o aviso conta como a abertura única.
-            if getattr(client, "reached", True):
-                self._mark("timeout", None)
-            with contextlib.suppress(Exception):
-                client.close()
+            self._cancelled_open(client)
             raise
         except Exception as exc:
             reason = permission_reason(exc)
@@ -795,6 +792,7 @@ class SamsungTvDriver:
             self._token = client.token
             if self._save_token is not None:
                 self._save_token(client.token)
+        self._proven_token = self._token
         # A TV pode ter mudado de endereço de serviço desde a conexão anterior: descobre de novo.
         if self._slept:
             self._upnp.woke()
@@ -808,6 +806,23 @@ class SamsungTvDriver:
         if power is not None:
             for callback in self._power:
                 callback(power)
+
+    def _cancelled_open(self, client: SamsungClient) -> None:
+        """Quem abria desistiu (o agente parou, a sessão foi trocada) no meio da abertura.
+
+        Se o aperto de mão já passou, a TV pode estar com o aviso na tela, e o aviso conta como a
+        abertura única: marca. Exceção: este token já abriu desde a última abertura cortada, e a
+        TV que o conhece não mostra aviso. Vale uma vez só: a segunda abertura cortada seguida,
+        sem uma abertura boa no meio, marca.
+        """
+        if getattr(client, "reached", True):
+            if self._proven_token is not None and self._proven_token == self._token:
+                self._proven_token = None
+                _log.info("abertura da TV Samsung cortada com um token que já abriu; sem marca")
+            else:
+                self._mark("timeout", None)
+        with contextlib.suppress(Exception):
+            client.close()
 
     async def _not_opened(
         self, client: SamsungClient, exc: Exception, reason: PermissionReason

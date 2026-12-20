@@ -37,6 +37,7 @@ from uniover_agent.adapters.adb_authorization import (
     REBIND_KEY_CHANGED,
     REBIND_NO_MAC,
     STATE_FILE,
+    TIMEOUT_RETRY_SECONDS,
     VERIFIED,
     AdbAuthorization,
     AdbAuthRecord,
@@ -920,6 +921,49 @@ def test_timeout_step_pending_stops_at_the_limit_or_when_disabled(setup: Setup) 
     other = setup.auth()
     other.mark_timeout_disabled()
     assert other.timeout_step_pending() is False
+
+
+def test_the_timeout_step_is_retried_after_the_refusals_once_per_interval(setup: Setup) -> None:
+    # A TV that refused three times is asked again later: giving up would leave the 7-day expiry
+    # on, and a TV unused through ADB for a week would ask for the permission again.
+    auth = setup.auth()
+    for _ in range(MAX_TIMEOUT_ATTEMPTS):
+        auth.note_timeout_attempt()
+    assert auth.timeout_step_pending() is False
+    setup.clock += TIMEOUT_RETRY_SECONDS - 1
+    assert auth.timeout_step_pending() is False
+    setup.clock += 1
+    assert auth.timeout_step_pending() is True
+    assert setup.auth().timeout_step_pending() is True  # the interval survives a restart
+    auth.note_timeout_attempt()
+    assert auth.timeout_step_pending() is False
+    setup.clock += TIMEOUT_RETRY_SECONDS
+    assert auth.timeout_step_pending() is True
+    auth.mark_timeout_disabled()
+    assert auth.timeout_step_pending() is False
+
+
+def test_the_timeout_step_limit_and_interval_are_parameters(setup: Setup) -> None:
+    auth = AdbAuthorization(
+        setup.state,
+        setup.keys,
+        ENDPOINT,
+        wall_clock=lambda: setup.clock,
+        max_timeout_attempts=1,
+        timeout_retry_seconds=60.0,
+    )
+    auth.note_timeout_attempt()
+    assert auth.timeout_step_pending() is False
+    setup.clock += 60
+    assert auth.timeout_step_pending() is True
+
+
+def test_a_clock_moved_back_does_not_block_the_timeout_step_retry(setup: Setup) -> None:
+    auth = setup.auth()
+    for _ in range(MAX_TIMEOUT_ATTEMPTS):
+        auth.note_timeout_attempt()
+    setup.clock -= 1
+    assert auth.timeout_step_pending() is True
 
 
 def test_timeout_attempts_beyond_the_limit_read_back_clamped(setup: Setup) -> None:

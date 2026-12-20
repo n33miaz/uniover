@@ -70,6 +70,7 @@ from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_volume_check import check_volume
 from uniover_agent.adapters.wol import send_wake_on_lan
 from uniover_agent.composition.samsung_tokens import (
+    keep_samsung_token_names,
     samsung_identity,
     samsung_identity_of,
     samsung_token_name,
@@ -580,10 +581,15 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
 
     def learn_identity(found: TvIdentity) -> None:
         remember_tv_identity(known, found)
+        if token is None or not known.matches(found):
+            return
         # The TV just opened with this token, so it is that TV's (one saved before tokens
         # recorded their TV, or a TV set by address only): switching TVs keeps it for this one.
-        if token is not None and not mine and known.matches(found):
+        if not mine:
             keep_token(token)
+        keep_samsung_token_names(
+            secrets, settings.tv_name, samsung_identity_of(*found.ids, found.mac), token
+        )
 
     remote = SamsungTvDriver(
         host,
