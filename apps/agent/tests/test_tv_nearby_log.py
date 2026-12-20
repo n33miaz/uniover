@@ -28,7 +28,13 @@ async def test_each_search_logs_one_info_line_without_names_or_addresses(
     monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", scan)
     caplog.set_level(logging.INFO, logger="uniover_agent.adapters.tv_nearby")
 
-    await build_finder(None, TvKnown("outra-tv", None))()
+    finder = build_finder(
+        None,
+        TvKnown("outra-tv", None),
+        pc_name="PC-RECEPCAO",
+        networks=lambda: [("192.168.0.9", 24)],
+    )
+    await finder()
 
     lines = [r for r in caplog.records if r.name == "uniover_agent.adapters.tv_nearby"]
     assert len(lines) == 1
@@ -36,7 +42,16 @@ async def test_each_search_logs_one_info_line_without_names_or_addresses(
     text = lines[0].getMessage()
     assert "2" in text
     assert "controlada: nenhuma" in text
-    for secret in ("Sala do Sogro", "TCL Quarto", "192.168", "AA:BB", "duid-1"):
+    assert "pc=PC-RECEPCAO" in text
+    assert "rede=192.168.0.0/24" in text
+    for secret in (
+        "Sala do Sogro",
+        "TCL Quarto",
+        "192.168.0.50",
+        "192.168.0.77",
+        "AA:BB",
+        "duid-1",
+    ):
         assert secret not in text
 
 
@@ -53,3 +68,22 @@ async def test_the_line_says_when_the_controlled_tv_answered(
 
     (line,) = [r for r in caplog.records if r.name == "uniover_agent.adapters.tv_nearby"]
     assert "controlada: sim" in line.getMessage()
+
+
+async def test_a_public_address_never_reaches_the_line(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def scan() -> list[DiscoveredTv]:
+        return []
+
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", scan)
+    caplog.set_level(logging.INFO, logger="uniover_agent.adapters.tv_nearby")
+
+    await build_finder(
+        None, TvKnown("x", None), pc_name="PC", networks=lambda: [("8.8.8.8", 24), ("10.1.2.3", 28)]
+    )()
+
+    (line,) = [r for r in caplog.records if r.name == "uniover_agent.adapters.tv_nearby"]
+    text = line.getMessage()
+    assert "8.8.8" not in text
+    assert "10.1.2.0/28" in text

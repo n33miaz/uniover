@@ -343,3 +343,42 @@ async def test_the_end_of_the_lease_never_cuts_a_code_already_sent() -> None:
     await pairing.service.settled()
     assert result.status is ResultStatus.OK
     assert pairing.codes == [CODE] and pairing.paired == 1
+
+
+@pytest.mark.parametrize(
+    ("code", "reason"),
+    [
+        ("tv_unreachable", "unreachable"),
+        ("pair_timeout", "timeout"),
+        ("invalid_code", "token_invalid"),
+        ("pair_closed", "refused"),
+        ("permission_screen_required", "refused"),
+        ("pair_failed", "unknown"),
+        ("something_new", "unknown"),
+    ],
+)
+async def test_a_failed_pairing_logs_one_line_with_a_stable_reason(
+    caplog: pytest.LogCaptureFixture, code: str, reason: str
+) -> None:
+    pairing = Pairing()
+
+    async def fail() -> None:
+        raise TvPairingFailed("falhou", code)
+
+    pairing.on_run = fail
+    caplog.set_level(logging.INFO, logger="uniover_agent.core.tv.pairing")
+    result = await pairing.send()
+    assert result.status is ResultStatus.FAILED
+    lines = [r for r in caplog.records if r.name == "uniover_agent.core.tv.pairing"]
+    assert len(lines) == 1
+    assert f"reason={reason}" in lines[0].getMessage()
+    assert CODE not in lines[0].getMessage()
+
+
+async def test_a_successful_pairing_logs_no_failure_line(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pairing = Pairing()
+    caplog.set_level(logging.INFO, logger="uniover_agent.core.tv.pairing")
+    await pairing.send()
+    assert not [r for r in caplog.records if "reason=" in r.getMessage()]

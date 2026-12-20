@@ -17,6 +17,7 @@ em vez de uma janela do Windows.
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from enum import StrEnum
 from typing import Final
 
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
@@ -40,6 +41,31 @@ PAIR_FAILED: Final = "pair_failed"
 PAIR_TIMEOUT: Final = "pair_timeout"
 PAIR_BUSY: Final = "pair_busy"
 TV_UNREACHABLE_CODE: Final = "tv_unreachable"
+
+
+class PairFailReason(StrEnum):
+    """Why a pairing failed, as one stable word diagnostics can count (never a message)."""
+
+    REFUSED = "refused"
+    TIMEOUT = "timeout"
+    UNREACHABLE = "unreachable"
+    TOKEN_INVALID = "token_invalid"  # noqa: S105 - a reason code, not a secret
+    UNKNOWN = "unknown"
+
+
+_REASON_BY_CODE: Final = {
+    TV_UNREACHABLE_CODE: PairFailReason.UNREACHABLE,
+    PAIR_TIMEOUT: PairFailReason.TIMEOUT,
+    "invalid_code": PairFailReason.TOKEN_INVALID,
+    "pair_closed": PairFailReason.REFUSED,
+    PERMISSION_SCREEN_REQUIRED: PairFailReason.REFUSED,
+}
+
+
+def pair_fail_reason(code: str | None) -> PairFailReason:
+    return _REASON_BY_CODE.get(code or "", PairFailReason.UNKNOWN)
+
+
 # Quanto o código fica valendo na tela da TV (a TV o cancela sozinha pouco depois).
 DEFAULT_CODE_SECONDS: Final = 180.0
 # Quanto cada passo espera pela TV antes de responder ao app, e quanto um pedido espera a vez do
@@ -100,8 +126,15 @@ class TvPairing:
                 if cancel:
                     return await self._abort(command)
                 if code is None:
-                    return await self._start(command)
-                return await self._finish(command, code)
+                    result = await self._start(command)
+                else:
+                    result = await self._finish(command, code)
+                if result.status is ResultStatus.FAILED:
+                    # One line per failed pairing; the reason is a code, never the message.
+                    _log.info(
+                        "pareamento da TV falhou: reason=%s", pair_fail_reason(result.code).value
+                    )
+                return result
             finally:
                 self._lock.release()
 
