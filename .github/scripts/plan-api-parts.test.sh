@@ -8,7 +8,7 @@ script="$here/plan-api-parts.sh"
 failures=0
 total=0
 
-all_parts="training,identity,tv,pc-control,devices,shopping,agent-protocol,guards,rest"
+all_parts="training,identity,tv,tv-b,pc-control,devices,shopping,agent-protocol,guards,rest"
 
 work="$here/.tmp-plan-api-parts-test-$$"
 mkdir "$work"
@@ -66,11 +66,11 @@ check "" "mudança em documentação, versão e scripts de release" \
   "README.md" "VERSION" "adr/0024-modulo-shopping.md" ".github/scripts/release-gate.sh"
 
 # Módulo único
-check "tv,agent-protocol,guards" "módulo único: código de produção de TV" \
+check "tv,tv-b,agent-protocol,guards" "módulo único: código de produção de TV" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/Adapters/TvPresenceListener.cs"
-check "tv" "módulo único: teste de integração de TV" \
+check "tv,tv-b" "módulo único: teste de integração de TV" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvLinkRebindRaceTests.cs"
-check "tv" "módulo único: teste unitário de TV" \
+check "tv,tv-b" "módulo único: teste unitário de TV" \
   "apps/api/tests/UniOver.Modules.Tv.Tests/Adapters/TvPresenceListenerTests.cs"
 check "training,agent-protocol,guards" "módulo único: Training" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/Features/Sessions/StartSession.cs"
@@ -99,16 +99,16 @@ check "guards,rest" "teste de Guards roda guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs"
 check "training,guards" "mapa de permissões de Training roda training e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs"
-check "training,identity,tv,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
+check "training,identity,tv,tv-b,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
 check "guards,rest" "testes de Guards e Edge rodam guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
-check "tv,agent-protocol,guards" "módulo único: arquivo do módulo TV roda a varredura de rotas" \
+check "tv,tv-b,agent-protocol,guards" "módulo único: arquivo do módulo TV roda a varredura de rotas" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs"
 
 # Vários módulos
-check "training,tv,agent-protocol,guards" "vários módulos: TV e Training em ordem canônica e sem repetição" \
+check "training,tv,tv-b,agent-protocol,guards" "vários módulos: TV e Training em ordem canônica e sem repetição" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs" \
   "apps/web/src/app/app.ts" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/TrainingModule.cs" \
@@ -161,13 +161,13 @@ check "$all_parts" "padrão seguro: módulo novo em apps/api ainda sem mapeament
   "apps/api/src/Modules/NovoModulo/Endpoint.cs"
 
 # Renomear: os dois caminhos chegam ao planejador (origem e destino)
-check "tv,devices" "renomeação entre módulos considera origem e destino"   "apps/api/tests/UniOver.IntegrationTests/Tv/Old.cs"   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/New.cs"
+check "tv,tv-b,devices" "renomeação entre módulos considera origem e destino"   "apps/api/tests/UniOver.IntegrationTests/Tv/Old.cs"   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/New.cs"
 
 # Argumentos posicionais, barra invertida e GITHUB_OUTPUT
 total=$((total + 1))
 : > "$work/output"
 GITHUB_OUTPUT="$work/output" bash "$script" $'./apps\\api\\src\\Modules\\Tv\\UniOver.Modules.Tv\\TvModule.cs\r' > /dev/null
-if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv,agent-protocol,guards' "$work/output"; then
+if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv,tv-b,agent-protocol,guards' "$work/output"; then
   echo "ok   - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT"
 else
   echo "FAIL - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT: '$(cat "$work/output")'"

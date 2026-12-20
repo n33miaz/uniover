@@ -13,7 +13,7 @@
 #
 # Cuidado herdado do xUnit: filtros de tipos diferentes combinam por E (--filter-namespace com --filter-class roda
 # zero testes, código de saída 8). A única combinação usada é --filter-namespace com --filter-not-namespace, para
-# excludeNamespaces, que depende justamente do E.
+# excludeNamespaces e excludeClasses, que dependem justamente do E. Parte com "classes" (tv-b) usa só --filter-class.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -59,9 +59,16 @@ sum=""
 while IFS= read -r name; do
   mapfile -t patterns < <(jqr --arg n "$name" '.parts[] | select(.name == $n) | .namespaces[]' "$cfg")
   mapfile -t excluded < <(jqr --arg n "$name" '.parts[] | select(.name == $n) | .excludeNamespaces[]?' "$cfg")
-  skip=()
-  if [ "${#excluded[@]}" -gt 0 ]; then skip=(--filter-not-namespace "${excluded[@]}"); fi
-  part=$(discover --project "$project" --filter-namespace "${patterns[@]}" "${skip[@]}")
+  mapfile -t excluded_classes < <(jqr --arg n "$name" '.parts[] | select(.name == $n) | .excludeClasses[]?' "$cfg")
+  mapfile -t classes < <(jqr --arg n "$name" '.parts[] | select(.name == $n) | .classes[]?' "$cfg")
+  if [ "${#classes[@]}" -gt 0 ]; then
+    part=$(discover --project "$project" --filter-class "${classes[@]}")
+  else
+    skip=()
+    if [ "${#excluded[@]}" -gt 0 ]; then skip+=(--filter-not-namespace "${excluded[@]}"); fi
+    if [ "${#excluded_classes[@]}" -gt 0 ]; then skip+=(--filter-not-class "${excluded_classes[@]}"); fi
+    part=$(discover --project "$project" --filter-namespace "${patterns[@]}" "${skip[@]}")
+  fi
   echo "Parte $name (${patterns[*]}): $(count "$part") testes."
   sum+="$part"$'\n'
 done < <(jqr '.parts[].name' "$cfg")
