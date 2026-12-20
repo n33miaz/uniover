@@ -567,6 +567,55 @@ describe('AuthService', () => {
       }
     });
 
+    it.each([['this tab'], ['the other tab']])(
+      'two tabs signing in to different accounts at once end on the account of the shared cookie (%s answered last)',
+      async (last) => {
+        // The browser keeps one refresh cookie: the last answer that set it wins, for every tab.
+        let cookie = 'none';
+        api.refresh.mockImplementation(async () =>
+          cookie === 'none' ? Promise.reject(problem(401)) : tokens(`renewed-${cookie}`),
+        );
+        await service().init();
+        expect(service().status()).toBe('anonymous');
+
+        let answerLogin!: () => void;
+        api.login.mockReturnValue(
+          new Promise<TokenResponse>((resolve) => {
+            answerLogin = () => {
+              cookie = 'B';
+              resolve(tokens('signed-in-B'));
+            };
+          }),
+        );
+        const other = new BroadcastChannel(SESSION_CHANNEL);
+        const probe = new BroadcastChannel(SESSION_CHANNEL);
+        const heard: unknown[] = [];
+        probe.onmessage = (event) => heard.push(event.data);
+        const otherTabSignsIn = async () => {
+          cookie = 'A';
+          other.postMessage('signed-in');
+          await vi.waitFor(() => expect(heard).toContain('signed-in'));
+        };
+        try {
+          const login = service().login('b@exemplo.com', 'senha');
+          if (last === 'this tab') {
+            await otherTabSignsIn();
+            answerLogin();
+            await login;
+          } else {
+            answerLogin();
+            await login;
+            await otherTabSignsIn();
+          }
+          await vi.waitFor(() => expect(session().bearer()).toMatch(new RegExp(`-${cookie}$`)));
+          expect(service().status()).toBe('authenticated');
+        } finally {
+          other.close();
+          probe.close();
+        }
+      },
+    );
+
     it('signInWithTokens opens the session of an entry done elsewhere (the QR confirmed on the phone), in memory only', async () => {
       await service().signInWithTokens(tokens('eyJ.do-qr.token'));
       expect(service().status()).toBe('authenticated');
