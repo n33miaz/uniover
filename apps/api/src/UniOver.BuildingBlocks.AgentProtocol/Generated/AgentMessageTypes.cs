@@ -208,6 +208,9 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>tv.presence.v1</c>.</summary>
     public const string TvPresenceV1 = "tv.presence.v1";
 
+    /// <summary>Tipo de mensagem <c>tv.select.v1</c>.</summary>
+    public const string TvSelectV1 = "tv.select.v1";
+
     /// <summary>Tipo de mensagem <c>tv.settings.open.v1</c>.</summary>
     public const string TvSettingsOpenV1 = "tv.settings.open.v1";
 
@@ -293,6 +296,7 @@ public static class AgentMessageTypes
         TvPermissionV1,
         TvPowerOffV1,
         TvPresenceV1,
+        TvSelectV1,
         TvSettingsOpenV1,
         TvStateV1,
         TvTextV1,
