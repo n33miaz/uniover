@@ -44,14 +44,18 @@ public sealed class DatabaseOutageTests
     }
 
     [Fact]
-    public async Task Login_WithTheDatabaseSilent_Returns503WithinTheDefaultConnectionTimeout()
+    public async Task Login_WithTheDatabaseSilent_Returns503WithinTheConnectionTimeout()
     {
         // Accepts the connection and never answers: only the connection timeout ends the wait.
+        const int timeoutSeconds = 2;
         using var database = new SilentDatabase();
-        var settings = new Dictionary<string, string?> { ["ConnectionStrings:Default"] = database.ConnectionString };
+        var settings = new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Default"] = database.ConnectionString,
+            ["Database:ConnectionTimeoutSeconds"] = timeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
         await using var factory = new EdgeFactory("Production", settings);
         using var client = factory.CreateClient();
-        var bound = TimeSpan.FromSeconds(new DatabaseOptions().ConnectionTimeoutSeconds + 3);
 
         using var request = Login();
         var clock = Stopwatch.StartNew();
@@ -60,8 +64,15 @@ public sealed class DatabaseOutageTests
 
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
         response.Headers.RetryAfter.Should().NotBeNull();
-        new DatabaseOptions().ConnectionTimeoutSeconds.Should().BeLessThanOrEqualTo(5, "the outage answer must come before a client gives up");
-        clock.Elapsed.Should().BeLessThan(bound);
+        // Wide slack for a loaded test machine; a request stuck on the database would take the full minute.
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(timeoutSeconds + 10));
+    }
+
+    [Fact]
+    public void DefaultConnectionTimeout_AnswersBeforeAClientGivesUp()
+    {
+        // Answers an outage within a few seconds (it was 15 s) and still covers a Neon wake-up (hundreds of ms).
+        new DatabaseOptions().ConnectionTimeoutSeconds.Should().BeLessThanOrEqualTo(5);
     }
 
     [Fact]

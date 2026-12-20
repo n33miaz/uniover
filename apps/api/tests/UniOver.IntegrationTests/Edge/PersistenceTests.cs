@@ -154,7 +154,7 @@ public class PersistenceTests(PostgresFixture postgres)
         var parsed = new NpgsqlConnectionStringBuilder(connection);
         parsed.Multiplexing.Should().BeFalse();
         parsed.MaxPoolSize.Should().Be(10);
-        parsed.Timeout.Should().Be(15);
+        parsed.Timeout.Should().Be(5);
         parsed.NoResetOnClose.Should().BeFalse();
     }
 }
