@@ -176,6 +176,25 @@ def test_the_token_a_tv_opened_with_becomes_that_tvs_once_it_says_who_it_is(
     assert store.get("samsung:tv@74:6d:fa:5d:52:08") == "token-a"
 
 
+def test_the_token_is_kept_when_the_mac_changes_between_wifi_and_cable(
+    monkeypatch: pytest.MonkeyPatch, isolated_env: Path
+) -> None:
+    # Paired over Wi-Fi with only the MAC configured: the token was recorded under that MAC.
+    wifi, cable = "74:6d:fa:5d:52:08", "74:6d:fa:5d:52:09"
+    store = FakeSecretStore()
+    save_samsung_token(store, "tv", (wifi,), "token-a")
+    seen = build_with(
+        store, monkeypatch, Settings(tv_kind="samsung", tv_host="192.168.0.12", tv_mac=wifi)
+    )
+    assert seen["token"] == "token-a"
+    # The token opens and the TV says who it is (its id and its Wi-Fi MAC).
+    seen["on_identity"](TvIdentity(ids=(TV_A,), mac=wifi))
+    # The TV moves to the cable: the config now holds the id learned and the cable MAC.
+    moved = Settings(tv_kind="samsung", tv_host="192.168.0.12", tv_id_hint=TV_A, tv_mac=cable)
+    again = build_with(store, monkeypatch, moved)
+    assert (again["token"], again["permission_needed"]) == ("token-a", False)
+
+
 def test_the_agent_never_offers_another_tvs_token(monkeypatch: pytest.MonkeyPatch) -> None:
     store = FakeSecretStore()
     store.set("samsung:tv", "token-a")
