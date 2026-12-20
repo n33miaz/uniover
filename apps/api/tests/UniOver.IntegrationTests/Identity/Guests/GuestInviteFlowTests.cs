@@ -432,7 +432,7 @@ public sealed class GuestInviteFlowTests(PostgresFixture postgres)
         refresh.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         login.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "igual a uma senha errada");
         ticket.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        stillShort.StatusCode.Should().Be(HttpStatusCode.OK, "o JWT já emitido vale até o prazo curto dele");
+        stillShort.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "revoking the guest ends their sessions, and the issued token with them");
         after.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "passado o prazo curto não há mais acesso");
 
         await using var db = app.Db();

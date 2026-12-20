@@ -46,8 +46,8 @@ public sealed class GuestRevocationTests(PostgresFixture postgres)
 
         before.StatusCode.Should().Be(HttpStatusCode.OK);
         revoke.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        state.StatusCode.Should().Be(HttpStatusCode.Forbidden, "o JWT segue válido, mas a conta foi revogada");
-        key.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        state.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "revoking ends the sessions, and the issued token with them");
+        key.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         owner.StatusCode.Should().Be(HttpStatusCode.OK, "o dono não é afetado");
         await using var db = app.Db();
         (await db.CommandAudit.CountAsync(Ct)).Should().Be(0, "nada chegou à TV");
@@ -83,7 +83,7 @@ public sealed class GuestRevocationTests(PostgresFixture postgres)
 
         using var state = await app.GetAsync("/api/v1/tv/state", bearer: guest.Login.AccessToken);
 
-        state.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        state.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the sessions went with the account");
     }
 
     [Fact]

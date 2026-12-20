@@ -260,7 +260,7 @@ public sealed class ProfileTests(PostgresFixture postgres)
 
         using var response = await PatchAsync(app, guest.Login.AccessToken, new { displayName = "Alice" });
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "revoking ends the sessions");
         await using var db = app.Db();
         (await db.Users.SingleAsync(u => u.Id == guest.UserId, Ct)).DisplayNameConfirmedAt.Should().BeNull();
     }

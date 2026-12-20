@@ -233,7 +233,7 @@ public sealed class StepUpTests(PostgresFixture postgres)
         using var after = await app.CallDangerousAsync(login);
 
         logout.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        after.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        after.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the session of the token ended");
         await using var db = app.Db();
         (await db.StepUpConfirmations.CountAsync(Ct)).Should().Be(0);
     }
@@ -249,7 +249,7 @@ public sealed class StepUpTests(PostgresFixture postgres)
 
         using var response = await app.CompleteStepUpRawAsync(login, challengeId, authenticator.CreateAssertion(options));
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the session of the token ended");
         await using var db = app.Db();
         (await db.StepUpConfirmations.CountAsync(Ct)).Should().Be(0);
     }

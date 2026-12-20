@@ -66,6 +66,79 @@ public sealed class LogoutAndStreamTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Logout_RefusesTheAccessTokenOfThatSession_OnTheNextRequest()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var phone = await app.LoginAsync();
+        var laptop = await app.LoginAsync();
+        using (var before = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: phone.AccessToken))
+        {
+            before.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await app.SendAsync(HttpMethod.Post, "/api/v1/identity/auth/logout", bearer: phone.AccessToken)).Dispose();
+
+        using var ended = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: phone.AccessToken);
+        ended.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the session of this token ended");
+        using var other = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: laptop.AccessToken);
+        other.StatusCode.Should().Be(HttpStatusCode.OK, "another session stays signed in");
+    }
+
+    [Fact]
+    public async Task SessionEndedElsewhere_IsRefusedOnceTheCheckCacheRunsOut()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres, new IdentityAppOptions
+        {
+            Extra = new Dictionary<string, string?> { ["Modules:Identity:SessionCheckCacheSeconds"] = "20" },
+        });
+        var login = await app.LoginAsync();
+        (await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: login.AccessToken)).Dispose();
+
+        // Another instance ended the session: this one only sees the database, not the in-process notice.
+        await using (var db = app.Db())
+        {
+            await db.RefreshTokens.ExecuteUpdateAsync(
+                s => s.SetProperty(t => t.RevokedAt, app.Time.GetUtcNow()).SetProperty(t => t.RevokedReason, "logout"), Ct);
+        }
+
+        app.Time.Advance(TimeSpan.FromSeconds(21));
+        using var response = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: login.AccessToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task AccessToken_WithASessionThatIsNotTheirs_IsRefused()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var login = await app.LoginAsync();
+        var family = Guid.Parse(new JsonWebTokenHandler().ReadJsonWebToken(login.AccessToken).GetClaim("sid").Value);
+        var now = app.Time.GetUtcNow();
+
+        var unknown = IdentityApp.CraftToken(app.SigningKey, now.AddMinutes(-1), now.AddMinutes(5), session: Guid.NewGuid());
+        var someoneElse = IdentityApp.CraftToken(app.SigningKey, now.AddMinutes(-1), now.AddMinutes(5), session: family);
+
+        using var first = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: unknown);
+        using var second = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: someoneElse);
+        first.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        second.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task ActiveSession_KeepsItsAccessTokenUntilItExpires()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var login = await app.LoginAsync();
+
+        for (var minute = 0; minute < 9; minute++)
+        {
+            using var response = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: login.AccessToken);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, $"minute {minute}");
+            app.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+    }
+
+    [Fact]
     public async Task StreamTicket_SetsAShortLivedCookieWithTheStreamAudience()
     {
         await using var app = await IdentityApp.StartAsync(postgres);

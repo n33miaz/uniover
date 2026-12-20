@@ -207,7 +207,7 @@ public sealed class InstallHintTests(PostgresFixture postgres)
 
         using var write = await PutHintAsync(app, guest.Login.AccessToken, new { scopes = new { root = new { never = true } } });
 
-        write.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        write.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "revoking ends the sessions");
     }
 
     [Fact]
