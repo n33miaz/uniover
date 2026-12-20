@@ -1,10 +1,5 @@
 /// <reference lib="webworker" />
-import {
-  PrecacheEntry,
-  cleanupOutdatedCaches,
-  matchPrecache,
-  precacheAndRoute,
-} from 'workbox-precaching';
+import { PrecacheEntry, PrecacheRoute, cleanupOutdatedCaches } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheFirst } from 'workbox-strategies';
@@ -12,6 +7,7 @@ import { SCOPED_MODULE_SLUGS } from './app/core/modules/module-slugs';
 import { createClaimPolicy } from './app/core/pwa/sw-claim';
 import { LIST_CLIENTS_MESSAGE, answerClientsQuery } from './app/core/pwa/sw-clients';
 import { NavigationDeps, createNavigationHandler } from './app/core/pwa/sw-navigation';
+import { ParallelPrecacheController } from './app/core/pwa/sw-precache';
 import { SHELL_QUERY_MESSAGE, answerShellQuery, precachedPaths } from './app/core/pwa/sw-shell';
 import { THEME_BAR_COLORS, getStoredTheme } from './app/core/pwa/theme-db';
 import { EXERCISE_ART_CACHE } from './app/modules/training/illustrations/illustration-cache';
@@ -50,6 +46,8 @@ const claim = createClaimPolicy();
 // A casca deste worker (lida uma vez: o build injeta a lista aqui) e os caminhos dela, para a página saber se é desta versão.
 const shell = self.__WB_MANIFEST;
 const shellPaths = precachedPaths(shell, self.location.href);
+// Guarda a casca na instalação buscando alguns arquivos ao mesmo tempo, não um por vez (ver sw-precache.ts).
+const precache = new ParallelPrecacheController();
 self.addEventListener('install', () => claim.onInstall(self.registration.active !== null));
 self.addEventListener('message', (event) => {
   const type = (event.data as { type?: string } | undefined)?.type;
@@ -85,9 +83,9 @@ async function networkFirst(request: Request, pathname: string): Promise<Respons
   try {
     const response = await fetch(request, { cache: 'no-cache' });
     if (response.ok || response.type === 'opaque') return response;
-    return (await matchPrecache(pathname)) ?? response;
+    return (await precache.matchPrecache(pathname)) ?? response;
   } catch (error) {
-    const cached = await matchPrecache(pathname);
+    const cached = await precache.matchPrecache(pathname);
     if (cached) return cached;
     throw error;
   }
@@ -112,7 +110,7 @@ const denylist = [/^\/api(\/|$)/, /^\/health(\/|$)/, /^\/openapi/, /^\/conectar\
 // que traz o manifest da TV, senão "Adicionar à Tela de Início" a partir dali instalaria o app da raiz.
 const navigation: NavigationDeps = {
   fetch: (request) => fetch(request),
-  matchPrecache: (url) => matchPrecache(url),
+  matchPrecache: (url) => precache.matchPrecache(url),
 };
 for (const slug of SCOPED_MODULE_SLUGS) {
   registerRoute(
@@ -136,7 +134,8 @@ registerRoute(
 
 // A casca: JS/CSS/fontes com hash e as páginas `/`, `/tv/`, `/treino/` e `/pc/` (o build as acrescenta; elas vêm
 // do servidor, já com o manifest do módulo e o nonce da CSP trocados). O `index.html` cru não entra.
-precacheAndRoute(shell);
+precache.precache(shell);
+registerRoute(new PrecacheRoute(precache));
 
 // A API não passa pelo worker: sem rota para `/api/`, ele não responde e o navegador busca direto na rede (nada fica em
 // cache). Responder aqui, mesmo só repassando, prendia o worker a cada pedido em aberto, e o fluxo de eventos
