@@ -91,10 +91,11 @@ jobs:
   gate:
     name: gate
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Covers NIGHTLY_WAIT_MINUTES (default 60) of the Nightly rerun plus the other stages; raise both together.
+    timeout-minutes: 75
     permissions:
       contents: read
-      actions: read # finds the Deploy run of the branch tip
+      actions: write # finds the Deploy run of the branch tip; reads the Nightly runs and re-runs a failed one once
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
       publish: ${{ steps.new.outputs.publish }}
@@ -183,6 +184,21 @@ jobs:
       - name: Conferir a versão da publicação
         if: steps.new.outputs.publish == 'true' && steps.new.outputs.kind == 'release'
         run: node scripts/release-version.mjs --verify
+      # A release publishes only when the latest completed Nightly run on NIGHTLY_BRANCH succeeded; a red one gets its
+      # failed jobs re-run NIGHTLY_RETRIES time(s) first (rules in .github/scripts/nightly-gate.sh). A block here is
+      # reported as the version stage. Repository variables override each default; NIGHTLY_GATE=off skips the check.
+      - name: Require a green Nightly before a release
+        id: nightly
+        if: steps.new.outputs.publish == 'true' && steps.new.outputs.kind == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NIGHTLY_GATE: ${{ vars.NIGHTLY_GATE || 'on' }}
+          NIGHTLY_BRANCH: ${{ vars.NIGHTLY_BRANCH || 'develop' }}
+          NIGHTLY_RETRIES: ${{ vars.NIGHTLY_RETRIES || '1' }}
+          NIGHTLY_WAIT_MINUTES: ${{ vars.NIGHTLY_WAIT_MINUTES || '60' }}
+          NIGHTLY_POLL_SECONDS: ${{ vars.NIGHTLY_POLL_SECONDS || '60' }}
+        run: bash .github/scripts/nightly-gate.sh
       # Continuous deploy: nothing migrates or goes live with a CI already red, on any path (push, release or manual). This
       # step only records that requirement; the wait itself runs in migrate, after the bundles are built, so the build
       # overlaps the CI run (ADR 0035, addendum). In release mode it is skipped and the flow stays as before.

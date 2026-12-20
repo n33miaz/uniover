@@ -170,6 +170,8 @@ jobs:
           persist-credentials: false
       - name: Testar o gate do Deploy
         run: bash .github/scripts/release-gate.test.sh
+      - name: Test the Nightly release gate
+        run: bash .github/scripts/nightly-gate.test.sh
       - name: Testar a base de comparação do push
         run: bash .github/scripts/ci-push-base.test.sh
       - name: Testar as matrizes da rodada noturna
