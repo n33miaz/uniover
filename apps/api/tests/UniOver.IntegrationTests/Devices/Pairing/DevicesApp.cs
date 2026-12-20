@@ -32,6 +32,8 @@ internal sealed record DevicesAppOptions
 
     public int? MaxActive { get; init; }
 
+    public int? MaxActivePerClient { get; init; }
+
     public int? PairingPermitted { get; init; }
 
     /// <summary>Teto de conferências do token do agente por minuto e por IP; alto por padrão para não atrapalhar os outros testes.</summary>
@@ -172,6 +174,11 @@ internal sealed class DevicesApp : IAsyncDisposable
         if (options.MaxActive is { } max)
         {
             settings["Modules:Devices:Pairing:MaxActive"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (options.MaxActivePerClient is { } perClient)
+        {
+            settings["Modules:Devices:Pairing:MaxActivePerClient"] = perClient.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         if (options.ExpiresMinutes is { } minutes)

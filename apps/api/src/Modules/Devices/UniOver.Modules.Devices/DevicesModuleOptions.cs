@@ -13,6 +13,12 @@ public sealed class PairingOptions
     public int MaxActive { get; set; } = 5;
 
     /// <summary>
+    /// Pareamentos abertos ao mesmo tempo por cliente anônimo (mesmo IP, ou mesma identidade do PC quando enviada): um só
+    /// cliente não ocupa o teto global e não impede os outros de parear.
+    /// </summary>
+    public int MaxActivePerClient { get; set; } = 2;
+
+    /// <summary>
     /// Aprovar exige passkey. <c>false</c> só é respeitado em Development, para testar o fluxo por <c>curl</c>
     /// enquanto não existe a tela; em qualquer outro ambiente a exigência vale sempre.
     /// </summary>
@@ -100,6 +106,7 @@ public sealed class DevicesModuleOptions
         o.Pairing.ExpiresMinutes is >= 1 and <= 60
         && o.Pairing.MinPollIntervalSeconds is >= 1 and <= 600
         && o.Pairing.MaxActive >= 1
+        && o.Pairing.MaxActivePerClient >= 1
         && o.Pairing.MaxPerGuest >= 1
         && o.Pairing.SessionMinutes is >= 5 and <= 24 * 60
         && o.Pairing.TicketSeconds is >= 10 and <= 600
