@@ -12,7 +12,11 @@ import { SessionState } from '../../../core/session/session-state';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { safeCode } from '../../../core/telemetry/telemetry-sanitize';
 import { PcStore } from '../data/pc-store';
-import { LOCKED_RETRY_DELAYS_MS, LOCKED_RETRY_LIMIT_MS } from '../data/screen-connection-state';
+import {
+  LOCKED_RETRY_DELAYS_MS,
+  LOCKED_RETRY_LIMIT_MS,
+  START_TIMEOUT_MS,
+} from '../data/screen-connection-state';
 import { PcScreenAccess } from '../data/screen-access';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { createFakePcStore } from '../pc-test-kit';
@@ -2812,6 +2816,48 @@ describe('Tela do PC (página)', () => {
       vi.advanceTimersByTime(60_000);
       await flush(60);
       expect(harness.signaling.offer).toHaveBeenCalledTimes(2);
+    });
+
+    it('warm, a first offer refused with a 409 shows the message at once, with no attempt after it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = setup();
+      harness.signaling.offer.mockRejectedValue(
+        new HttpErrorResponse({
+          status: 409,
+          error: {
+            type: 'https://uniover.dev/problems/pc-direct-revoked',
+            title: 'recusada',
+            status: 409,
+          },
+        }),
+      );
+      harness.fixture.componentRef.setInput('warm', true);
+      harness.fixture.detectChanges();
+      await flush(60);
+      harness.fixture.detectChanges();
+      expect(harness.root.querySelector('.notice')?.textContent).toContain(
+        'Não foi possível mostrar a tela do PC.',
+      );
+      expect(harness.root.querySelector('.reconnecting')).toBeNull();
+      vi.advanceTimersByTime(60_000);
+      await flush(60);
+      expect(harness.signaling.offer).toHaveBeenCalledTimes(1);
+    });
+
+    it('warm, a first open the PC never answers says so after the start wait, with nothing kept to reconnect', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = setup();
+      harness.fixture.componentRef.setInput('warm', true);
+      harness.fixture.detectChanges();
+      await flush(60);
+      vi.advanceTimersByTime(START_TIMEOUT_MS + 500);
+      await flush(60);
+      harness.fixture.detectChanges();
+      expect(harness.root.querySelector('.notice')?.textContent).toContain(
+        'Não foi possível mostrar a tela do PC.',
+      );
+      expect(harness.root.querySelector('.loading')).toBeNull();
+      expect(harness.signaling.offer).toHaveBeenCalledTimes(1);
     });
 
     it('warm, waits for the direct channel to come back and reconnects with the frame kept', async () => {

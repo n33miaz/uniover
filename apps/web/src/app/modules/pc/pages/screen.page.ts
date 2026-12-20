@@ -936,10 +936,12 @@ export class ScreenPage {
 
   /**
    * Plans the next automatic attempt after `cause`; `false` when this drop is not retried (not warm, a refusal, the page
-   * going away) or the attempts in a row reached `reconnectFallbackAfter`.
+   * going away, a first open with no frame to keep) or the attempts in a row reached `reconnectFallbackAfter`.
    */
   private scheduleReconnect(cause: ScreenFailureCause): boolean {
     if (!this.warm() || this.leaving() || !retryableScreenFailure(cause)) return false;
+    // Only a session that was on show is replaced by itself: a first open that fails says why at once.
+    if (!this.hasFrame() && !this.reconnecting()) return false;
     if (this.reconnectAttempt >= this.reconnectFallbackAfter()) return false;
     const delays = this.reconnectDelaysMs();
     const delay = delays[Math.min(this.reconnectAttempt, delays.length - 1)] ?? 0;
