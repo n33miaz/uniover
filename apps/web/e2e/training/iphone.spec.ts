@@ -100,6 +100,13 @@ async function expectSound(page: Page, info: TestInfo, name: string, scope?: str
   }
 }
 
+/** O ícone do Treino com a versão do conteúdo (`?v=`), do mesmo arquivo que o build usa para os manifests. */
+const TRAINING_TOUCH_ICON = (
+  JSON.parse(
+    readFileSync(join(__dirname, '..', '..', 'public', 'app-identity.json'), 'utf8'),
+  ) as Record<string, { appleTouchIcon: string }>
+)['treino'].appleTouchIcon;
+
 async function acceptTrainingInvite(page: Page) {
   const invite = identity.seedInvite(RAPHAEL.name, TRAINING_ONLY);
   identity.guestsStartUnconfirmed = true;
@@ -153,7 +160,7 @@ test.describe('convidado que só tem o Treino', () => {
     );
     await expect(page.locator('head link[rel="apple-touch-icon"]')).toHaveAttribute(
       'href',
-      '/treino/apple-touch-icon.png',
+      TRAINING_TOUCH_ICON,
     );
     await expect(page).toHaveTitle('UniOver Treino');
   });
