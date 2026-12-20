@@ -211,6 +211,8 @@ describe('HomeEditSheet', () => {
     const doc = el.ownerDocument;
     (doc as { elementFromPoint?: unknown }).elementFromPoint = () => rows[1];
     const grip = rows[0].querySelector('.grip')!;
+    // O jsdom recusa capturar um ponteiro que não está ativo; este toque é sintético.
+    (grip as HTMLElement).setPointerCapture = () => undefined;
     grip.dispatchEvent(new Event('pointerdown'));
     grip.dispatchEvent(new Event('pointermove'));
     grip.dispatchEvent(new Event('pointerup'));
