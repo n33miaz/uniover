@@ -291,6 +291,24 @@ canvas {
   transform: translateX(-50%);
   pointer-events: none;
 }
+/*
+ * A new session is replacing the one that dropped: a small status over the top left corner of the last frame, which stays.
+ * It never changes the size of anything around it.
+ */
+.reconnecting {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 2;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: var(--fs-small);
+  font-weight: 650;
+  line-height: 1.4;
+  pointer-events: none;
+}
 .action {
   min-height: 44px;
   padding: 0 var(--space-4);

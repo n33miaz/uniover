@@ -4,6 +4,8 @@
 # Sem isso um namespace novo cai calado no "rest", que o PR não roda quando só o módulo dele muda.
 # Uso: bash .github/scripts/check-api-namespaces.sh [pasta dos testes]
 #
+# Parte com "classes" (ex.: tv-b) é um recorte de classes do namespace de outra parte e não conta como dona.
+#
 # Os padrões seguem o --filter-namespace do xUnit usado aqui: "*" no fim casa o prefixo; sem "*", o nome exato.
 set -euo pipefail
 
@@ -32,7 +34,7 @@ problems=$(jq -rn --slurpfile cfg "$cfg" --arg declared "$declared" '
 
   $cfg[0] as $c |
   $declared | split("\n")[] | sub("\r$"; "") | select(length > 0) | . as $ns |
-  [ $c.parts[] | select(matches($ns; .namespaces) and (matches($ns; .excludeNamespaces) | not)) | .name ] as $owners |
+  [ $c.parts[] | select((has("classes") | not) and matches($ns; .namespaces) and (matches($ns; .excludeNamespaces) | not)) | .name ] as $owners |
   if ($owners | length) > 1 then "\($ns): em mais de uma parte (\($owners | join(", ")))"
   elif ($owners | length) == 0 and (matches($ns; $c.restNamespaces) | not) then "\($ns): sem partição"
   else empty end

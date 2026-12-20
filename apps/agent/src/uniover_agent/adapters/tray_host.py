@@ -49,6 +49,12 @@ _REFRESH_SECONDS = 2.0
 # Até 3,15 s entre as tentativas de trocar o arquivo de estado, que pode estar aberto no host
 # ou preso por um antivírus. Esse total entra no prazo de confirmação da visualização.
 _REPLACE_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
+# Quantas trocas do arquivo de estado são tentadas antes de gravar no próprio arquivo.
+_REPLACE_ATTEMPTS = 3
+# Contadores do processo (lidos por `state_write_stats`): trocas negadas que acabaram em gravação
+# direta e gravações que falharam de vez.
+_stats_lock = threading.Lock()
+_stats = {"fallbacks": 0, "failures": 0}
 # ERROR_SHARING_VIOLATION e ERROR_LOCK_VIOLATION: o arquivo está aberto por outro processo.
 _SHARING_ERRORS = frozenset({32, 33})
 # Tentativas de entregar o `exit_host`: cada uma já repete a troca por vários segundos.
@@ -106,6 +112,7 @@ def _write_state(  # noqa: PLR0913 - estado, destino e opções da gravação
     exit_host: bool = False,
     revision: int = 0,
     record: Record | None = None,
+    replace_attempts: int = _REPLACE_ATTEMPTS,
 ) -> bool:
     """Grava o estado que o host mostra; `False` se não deu (o host segue com o anterior)."""
     data = {
@@ -138,23 +145,50 @@ def _write_state(  # noqa: PLR0913 - estado, destino e opções da gravação
     # Temporário com o número do processo: dois ícones (um antigo que ainda não saiu e o novo)
     # nunca disputam o mesmo arquivo de troca, que era o "arquivo em uso" / "Acesso negado".
     temporary = path.with_name(f"{path.name}.{os.getpid()}.new")
+    text = json.dumps(data, ensure_ascii=False)
     try:
-        temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        _replace_with_retry(temporary, path)
+        temporary.write_text(text, encoding="utf-8")
+        _replace_with_retry(temporary, path, replace_attempts)
     except OSError as exc:
-        # Não derruba o laço da bandeja: a próxima atualização (a cada poucos segundos) regrava.
         try:
             temporary.unlink(missing_ok=True)
         except OSError:
             pass
-        _warn_state_not_written(exc, record)
-        return False
+        if not _is_transient(exc):
+            return _state_failed(exc, record)
+        # A troca segue negada: grava no próprio arquivo (não é atômico, mas o host relê no ciclo).
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as inner:
+            return _state_failed(inner, record)
+        _bump("fallbacks")
+        if record is not None:
+            record("tray.state_write_fallback", "warn", type(exc).__name__)
     return True
 
 
-def _replace_with_retry(temporary: Path, path: Path) -> None:
+def _bump(name: str) -> None:
+    with _stats_lock:
+        _stats[name] += 1
+
+
+def state_write_stats() -> dict[str, int]:
+    """Contadores da gravação do estado: `fallbacks` e `failures`."""
+    with _stats_lock:
+        return dict(_stats)
+
+
+def _state_failed(exc: OSError, record: Record | None) -> bool:
+    # Não derruba o laço da bandeja: a próxima atualização (a cada poucos segundos) regrava.
+    _bump("failures")
+    _warn_state_not_written(exc, record)
+    return False
+
+
+def _replace_with_retry(temporary: Path, path: Path, attempts: int | None = None) -> None:
     # O host WinForms (ou um antivírus) pode estar lendo o destino; no Windows isso impede a troca.
-    for delay in _REPLACE_DELAYS:
+    delays = _REPLACE_DELAYS if attempts is None else _REPLACE_DELAYS[: max(attempts - 1, 0)]
+    for delay in delays:
         try:
             os.replace(temporary, path)
             return

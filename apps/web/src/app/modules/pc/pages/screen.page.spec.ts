@@ -12,7 +12,11 @@ import { SessionState } from '../../../core/session/session-state';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { safeCode } from '../../../core/telemetry/telemetry-sanitize';
 import { PcStore } from '../data/pc-store';
-import { LOCKED_RETRY_DELAYS_MS, LOCKED_RETRY_LIMIT_MS } from '../data/screen-connection-state';
+import {
+  LOCKED_RETRY_DELAYS_MS,
+  LOCKED_RETRY_LIMIT_MS,
+  START_TIMEOUT_MS,
+} from '../data/screen-connection-state';
 import { PcScreenAccess } from '../data/screen-access';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { createFakePcStore } from '../pc-test-kit';
@@ -223,7 +227,6 @@ function setup({
 describe('Tela do PC (página)', () => {
   let drawImage: ReturnType<typeof vi.fn>;
   beforeEach(() => {
-    localStorage.removeItem('uniover.quick-tour.conta-1.pc-screen');
     vi.stubGlobal(
       'createImageBitmap',
       vi.fn(async () => ({ width: 640, height: 360, close: vi.fn() })),
@@ -283,66 +286,18 @@ describe('Tela do PC (página)', () => {
     const { root } = setup({ authorized: false });
     expect(root.querySelector('button')).toBeNull();
     expect(root.textContent).toContain('não foi liberada para esta conta');
-    expect(localStorage.getItem('uniover.quick-tour.conta-1.pc-screen')).toBeNull();
   });
 
-  it('walks a guest with the screen permission through connecting, opening the screen and pending approvals', () => {
-    const { fixture, root, action } = setup({ guest: { permissions: ['module:pc', 'pc:screen'] } });
-    const tour = () => root.querySelector('app-quick-tour .tour')?.textContent ?? '';
-    const next = () => {
-      root.querySelectorAll<HTMLButtonElement>('app-quick-tour .tour button')[1].click();
-      fixture.detectChanges();
-    };
-
-    expect(tour()).toContain('já está conectado');
-    expect(tour()).not.toContain('Conectar o PC');
-    expect(tour()).toContain('abre sozinha');
-    next();
-    expect(tour()).toContain('Em Gestos');
-    next();
-    expect(tour()).toContain('confirme lá');
-    next();
-    expect(root.querySelector('app-quick-tour .tour')).toBeNull();
-    expect(root.querySelector('app-quick-tour .info')).toBeTruthy();
-    expect(localStorage.getItem('uniover.quick-tour.conta-1.pc-screen')).not.toBeNull();
-    expect(action().disabled).toBe(false);
-  });
-
-  it('tells the first step to connect a computer only while none is connected', () => {
-    const tourText = (root: HTMLElement) =>
-      root.querySelector('app-quick-tour .tour')?.textContent ?? '';
-    const connected = tourText(setup().root);
-    expect(connected).toContain('já está conectado');
-    expect(connected).toContain('aprove este aparelho');
-    expect(connected).not.toContain('primeiro computador');
-    TestBed.resetTestingModule();
-    localStorage.removeItem('uniover.quick-tour.conta-1.pc-screen');
-    const alone = setup({ connected: false });
-    expect(tourText(alone.root)).toContain(
-      'Para conectar seu primeiro computador, use Conectar o PC',
-    );
-    expect(tourText(alone.root)).not.toContain('já está conectado');
-
-    alone.parent.set('sessao-pc');
-    alone.fixture.detectChanges();
-    expect(alone.root.querySelector('app-quick-tour .tour')).not.toBeNull();
-    expect(tourText(alone.root)).toContain('já está conectado');
-  });
-
-  it('keeps the guide hidden for a guest with the PC control but not the screen permission', () => {
+  it('shows only the explanation to a guest with the PC control but not the screen permission', () => {
     const { root } = setup({ guest: { permissions: ['module:pc'] } });
-    expect(root.querySelector('app-quick-tour')).toBeNull();
     expect(root.querySelector('button')).toBeNull();
     expect(root.textContent).toContain('não foi liberada para esta conta');
-    expect(localStorage.getItem('uniover.quick-tour.conta-1.pc-screen')).toBeNull();
   });
 
-  it('keeps the guide hidden for a guest without the screen permission', () => {
+  it('shows only the explanation to a guest without the screen permission', () => {
     const { root } = setup({ guest: { permissions: ['pc:mouse'] } });
-    expect(root.querySelector('app-quick-tour')).toBeNull();
     expect(root.querySelector('button')).toBeNull();
     expect(root.textContent).toContain('não foi liberada para esta conta');
-    expect(localStorage.getItem('uniover.quick-tour.conta-1.pc-screen')).toBeNull();
   });
 
   it('does not suggest an approval when the PC lacks screen support', () => {
@@ -481,39 +436,6 @@ describe('Tela do PC (página)', () => {
     await flush();
     fixture.detectChanges();
     expect(root.querySelector('button.retry')).toBeNull();
-    expect(action().disabled).toBe(false);
-  });
-
-  it('opens the screen tour on a first visit and reopens it from the temporary information button', () => {
-    const { fixture, root } = setup();
-    expect(root.querySelector('app-quick-tour .tour')?.textContent).toMatch(/tela/i);
-
-    const info = root.querySelector<HTMLButtonElement>('app-quick-tour .info')!;
-    info.click();
-    fixture.detectChanges();
-    expect(root.querySelector('app-quick-tour .tour')).toBeNull();
-
-    info.click();
-    fixture.detectChanges();
-    expect(root.querySelector('app-quick-tour .tour')?.textContent).toMatch(/tela/i);
-
-    fixture.destroy();
-    const returning = TestBed.createComponent(ScreenPage);
-    returning.detectChanges();
-    const returningRoot: HTMLElement = returning.nativeElement;
-    expect(returningRoot.querySelector('app-quick-tour .tour')).toBeNull();
-    const returningInfo = returningRoot.querySelector<HTMLButtonElement>('app-quick-tour .info');
-    expect(returningInfo).toBeTruthy();
-    returningInfo!.click();
-    returning.detectChanges();
-    expect(returningRoot.querySelector('app-quick-tour .tour')?.textContent).toMatch(/tela/i);
-  });
-
-  it('hides the information button after 30 days and keeps the screen available', () => {
-    const firstVisit = Date.now() - 30 * 24 * 60 * 60 * 1000;
-    localStorage.setItem('uniover.quick-tour.conta-1.pc-screen', String(firstVisit));
-    const { root, action } = setup();
-    expect(root.querySelector('app-quick-tour button')).toBeNull();
     expect(action().disabled).toBe(false);
   });
 
@@ -1330,9 +1252,10 @@ describe('Tela do PC (página)', () => {
     expect(root.querySelector('.notice')?.textContent).toContain('administrador');
   });
 
-  it('stops pulling and closes the session when the page is hidden', async () => {
+  it('stops pulling and closes the session when the page is hidden, with no grace', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { peer, signaling, requests, open } = setup();
+    const { fixture, peer, signaling, requests, open } = setup();
+    fixture.componentRef.setInput('hiddenGraceMs', 0);
     await open();
 
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
@@ -1423,6 +1346,7 @@ describe('Tela do PC (página)', () => {
   it('reopens after the background even when the direct channel is still reconnecting at that moment', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { fixture, createPeer, parent, open } = setup();
+    fixture.componentRef.setInput('hiddenGraceMs', 0);
     await open();
     const visibility = vi.spyOn(document, 'visibilityState', 'get');
     visibility.mockReturnValue('hidden');
@@ -1976,6 +1900,39 @@ describe('Tela do PC (página)', () => {
       vi.advanceTimersByTime(1);
       fixture.detectChanges();
       expect(badge()).toBeNull();
+    });
+
+    it('warm, a tap waits while the screen reconnects and works again with the new frame', async () => {
+      const kit = setup();
+      kit.touchOn.set(true);
+      kit.fixture.componentRef.setInput('warm', true);
+      kit.fixture.detectChanges();
+      await flush();
+      kit.peer.channel.receive(JSON.stringify(MONITOR));
+      kit.peer.channel.receive(jpegFrame(1));
+      await flush();
+      kit.fixture.detectChanges();
+      const next = new FakeConnection();
+      kit.createPeer.mockReturnValueOnce(next);
+      const { fire } = stageOf(kit.root);
+
+      kit.peer.channel.dispatchEvent(new Event('close'));
+      kit.fixture.detectChanges();
+      fire('pointerdown', 200, 112.5);
+      fire('pointerup', 200, 112.5);
+      vi.advanceTimersByTime(400);
+      expect(kit.direct.command).not.toHaveBeenCalledWith('pc.tap.v1', expect.anything());
+
+      vi.advanceTimersByTime(1_000);
+      await flush(60);
+      next.channel.receive(JSON.stringify(MONITOR));
+      next.channel.receive(jpegFrame(2));
+      await flush();
+      kit.fixture.detectChanges();
+      fire('pointerdown', 200, 112.5);
+      fire('pointerup', 200, 112.5);
+      vi.advanceTimersByTime(400);
+      expect(kit.direct.command).toHaveBeenCalledWith('pc.tap.v1', expect.anything());
     });
 
     it('a tap sends one tap at the point, relative to the monitor and with the size the app saw', async () => {
@@ -2719,6 +2676,259 @@ describe('Tela do PC (página)', () => {
       await document.body.requestFullscreen();
       fixture.destroy();
       expect(api.exit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('keeps the picture and reconnects by itself', () => {
+    /** Warm (as the module shell hosts it), opened and showing the first frame. */
+    async function warmLive(options: Parameters<typeof setup>[0] = {}) {
+      const harness = setup(options);
+      harness.fixture.componentRef.setInput('warm', true);
+      harness.fixture.detectChanges();
+      await flush();
+      harness.peer.channel.receive(JSON.stringify(MONITOR));
+      harness.peer.channel.receive(jpegFrame(1));
+      await flush();
+      harness.fixture.detectChanges();
+      const canvas = () => harness.root.querySelector('canvas')!;
+      const badge = () => harness.root.querySelector('.reconnecting');
+      return { ...harness, canvas, badge };
+    }
+
+    it('the 75 s renewal keeps the last frame on screen, with no loading light, and the new session paints over it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const next = new FakeConnection();
+      const harness = await warmLive();
+      harness.createPeer.mockReturnValueOnce(next);
+      expect(harness.canvas().width).toBe(640);
+
+      // The PC answers every request up to the renewal at 75 s.
+      for (let second = 2; second < 77; second++) {
+        vi.advanceTimersByTime(1_000);
+        harness.peer.channel.receive(jpegFrame(second));
+        await flush();
+      }
+      await flush(60);
+      harness.fixture.detectChanges();
+      expect(harness.signaling.offer).toHaveBeenCalledTimes(2);
+      expect(harness.canvas().width).toBe(640);
+      expect(harness.root.querySelector<HTMLElement>('.stage')!.hidden).toBe(false);
+      expect(harness.root.querySelector('.loading')).toBeNull();
+      expect(harness.badge()).toBeNull();
+
+      next.channel.receive(JSON.stringify(MONITOR));
+      harness.fixture.detectChanges();
+      expect(harness.requests(next)).toHaveLength(1);
+    });
+
+    it('warm, a dropped session reconnects by itself, keeps the frame with a small reconnecting status and no failure notice', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const next = new FakeConnection();
+      const harness = await warmLive();
+      harness.createPeer.mockReturnValueOnce(next);
+
+      harness.peer.channel.dispatchEvent(new Event('close'));
+      harness.fixture.detectChanges();
+      expect(harness.canvas().width).toBe(640);
+      expect(harness.badge()?.textContent).toContain('Reconectando');
+      expect(harness.root.querySelector('.notice')).toBeNull();
+      expect(harness.root.querySelector('.loading')).toBeNull();
+      expect(harness.fixture.componentInstance.canReconnect()).toBe(false);
+      // Each drop is still counted.
+      expect(harness.telemetry.record).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 'screen.channel-closed' }),
+      );
+
+      vi.advanceTimersByTime(1_000);
+      await flush(60);
+      expect(harness.createPeer).toHaveBeenCalledTimes(2);
+      next.channel.receive(JSON.stringify(MONITOR));
+      next.channel.receive(jpegFrame(2));
+      await flush();
+      harness.fixture.detectChanges();
+      expect(harness.badge()).toBeNull();
+      expect(harness.root.querySelector('.notice')).toBeNull();
+    });
+
+    it('warm, the frame timeout and a failed connection also reconnect by themselves', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const second = new FakeConnection();
+      const third = new FakeConnection();
+      const harness = await warmLive();
+      harness.createPeer.mockReturnValueOnce(second).mockReturnValueOnce(third);
+
+      // The PC stops answering: after the 10 s frame wait the session is replaced.
+      vi.advanceTimersByTime(10_500);
+      vi.advanceTimersByTime(1_000);
+      await flush(60);
+      expect(harness.createPeer).toHaveBeenCalledTimes(2);
+      second.channel.receive(JSON.stringify(MONITOR));
+      second.channel.receive(jpegFrame(2));
+      await flush();
+
+      second.connectionState = 'failed';
+      second.dispatchEvent(new Event('connectionstatechange'));
+      vi.advanceTimersByTime(1_000);
+      await flush(60);
+      expect(harness.createPeer).toHaveBeenCalledTimes(3);
+    });
+
+    it('warm, gives up after reconnectFallbackAfter failed attempts and then offers the manual reconnect', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = await warmLive();
+      harness.fixture.componentRef.setInput('reconnectFallbackAfter', 2);
+      harness.fixture.componentRef.setInput('reconnectDelaysMs', [100]);
+      harness.createPeer.mockImplementation(() => new FakeConnection());
+
+      harness.peer.channel.dispatchEvent(new Event('close'));
+      for (let attempt = 0; attempt < 2; attempt++) {
+        vi.advanceTimersByTime(100);
+        await flush(60);
+        // The PC never answers this attempt.
+        vi.advanceTimersByTime(20_000);
+        await flush(60);
+      }
+      vi.advanceTimersByTime(60_000);
+      await flush(60);
+      harness.fixture.detectChanges();
+      expect(harness.createPeer).toHaveBeenCalledTimes(3);
+      expect(harness.badge()).toBeNull();
+      expect(harness.root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+      expect(harness.fixture.componentInstance.canReconnect()).toBe(true);
+    });
+
+    it('warm, does not retry a refusal by itself', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = await warmLive();
+      harness.signaling.offer.mockRejectedValue(
+        new HttpErrorResponse({
+          status: 403,
+          error: {
+            type: 'https://uniover.dev/problems/pc-direct-forbidden',
+            title: 'recusada',
+            status: 403,
+          },
+        }),
+      );
+      harness.peer.channel.dispatchEvent(new Event('close'));
+      vi.advanceTimersByTime(1_000);
+      await flush(60);
+      vi.advanceTimersByTime(60_000);
+      await flush(60);
+      expect(harness.signaling.offer).toHaveBeenCalledTimes(2);
+    });
+
+    it('warm, a first offer refused with a 409 shows the message at once, with no attempt after it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = setup();
+      harness.signaling.offer.mockRejectedValue(
+        new HttpErrorResponse({
+          status: 409,
+          error: {
+            type: 'https://uniover.dev/problems/pc-direct-revoked',
+            title: 'recusada',
+            status: 409,
+          },
+        }),
+      );
+      harness.fixture.componentRef.setInput('warm', true);
+      harness.fixture.detectChanges();
+      await flush(60);
+      harness.fixture.detectChanges();
+      expect(harness.root.querySelector('.notice')?.textContent).toContain(
+        'Não foi possível mostrar a tela do PC.',
+      );
+      expect(harness.root.querySelector('.reconnecting')).toBeNull();
+      vi.advanceTimersByTime(60_000);
+      await flush(60);
+      expect(harness.signaling.offer).toHaveBeenCalledTimes(1);
+    });
+
+    it('warm, a first open the PC never answers says so after the start wait, with nothing kept to reconnect', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = setup();
+      harness.fixture.componentRef.setInput('warm', true);
+      harness.fixture.detectChanges();
+      await flush(60);
+      vi.advanceTimersByTime(START_TIMEOUT_MS + 500);
+      await flush(60);
+      harness.fixture.detectChanges();
+      expect(harness.root.querySelector('.notice')?.textContent).toContain(
+        'Não foi possível mostrar a tela do PC.',
+      );
+      expect(harness.root.querySelector('.loading')).toBeNull();
+      expect(harness.signaling.offer).toHaveBeenCalledTimes(1);
+    });
+
+    it('warm, waits for the direct channel to come back and reconnects with the frame kept', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const next = new FakeConnection();
+      const harness = await warmLive();
+      harness.createPeer.mockReturnValueOnce(next);
+      harness.parent.set(null);
+      harness.fixture.detectChanges();
+      vi.advanceTimersByTime(30_000);
+      await flush(60);
+      harness.fixture.detectChanges();
+      expect(harness.createPeer).toHaveBeenCalledTimes(1);
+      expect(harness.canvas().width).toBe(640);
+      expect(harness.badge()).not.toBeNull();
+
+      harness.parent.set('sessao-pc-2');
+      harness.fixture.detectChanges();
+      await flush(60);
+      expect(harness.createPeer).toHaveBeenCalledTimes(2);
+      expect(harness.signaling.offer).toHaveBeenLastCalledWith(
+        'OFERTA',
+        expect.objectContaining({ parentSessionId: 'sessao-pc-2' }),
+      );
+    });
+
+    it('a short trip to the background keeps the session and asks for the next frame on return', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = await warmLive();
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(harness.peer.close).not.toHaveBeenCalled();
+      const asked = harness.requests().length;
+      vi.advanceTimersByTime(5_000);
+      expect(harness.requests()).toHaveLength(asked);
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      harness.fixture.detectChanges();
+      expect(harness.createPeer).toHaveBeenCalledOnce();
+      expect(harness.requests().length).toBeGreaterThan(asked);
+      expect(harness.canvas().width).toBe(640);
+    });
+
+    it('a long stay in the background closes the session after hiddenGraceMs and reopens with the frame kept', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const next = new FakeConnection();
+      const harness = await warmLive();
+      harness.fixture.componentRef.setInput('hiddenGraceMs', 1_000);
+      harness.createPeer.mockReturnValueOnce(next);
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(1_000);
+      expect(harness.peer.close).toHaveBeenCalled();
+      expect(harness.signaling.close).toHaveBeenCalledWith('sessao-tela', true);
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await flush(60);
+      harness.fixture.detectChanges();
+      expect(harness.createPeer).toHaveBeenCalledTimes(2);
+      expect(harness.canvas().width).toBe(640);
+      expect(harness.root.querySelector('.loading')).toBeNull();
+    });
+
+    it('has no tips button between the switch and the screen controls', async () => {
+      const harness = await warmLive();
+      expect(harness.root.querySelector('app-quick-tour')).toBeNull();
+      expect(harness.root.querySelector('button.info')).toBeNull();
     });
   });
 });

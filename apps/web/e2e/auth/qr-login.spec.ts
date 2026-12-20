@@ -334,7 +334,7 @@ test.describe('computador: o QR na tela de entrar', () => {
   }, info) => {
     const phone = await openPhone(browser, qr, true);
     await page.goto('/conectar');
-    const login = page.getByRole('link', { name: 'Entrar', exact: true });
+    const login = page.getByRole('link', { name: 'Entrar para Baixar' });
     await expect(login).toBeVisible();
     await expect(page.getByRole('img', { name: 'QR para entrar pelo celular' })).toHaveCount(0);
     expect(pc.requests.some((r) => r.path.startsWith('/auth/qr'))).toBe(false);

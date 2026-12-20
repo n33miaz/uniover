@@ -144,22 +144,33 @@ def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_mov
         assert wait_for(lambda: status(pc).get("outcome") == "updating", 40), pc.supervisor_log()
         pulses: set[float] = set()
         finished: dict[str, object] = {}
-        advanced = False
+        skew = 0
+        skewed_at = 0.0
         end = time.monotonic() + 60
         while time.monotonic() < end:
             finished = status(pc)
             if finished.get("outcome") not in (None, "updating"):
                 break
+            seen = len(pulses)
             pulses.add(pulse(pc))
-            if len(pulses) >= 2 and not advanced:
-                # Só depois de observar o pulso em movimento o relógio do prazo avança: uma máquina
-                # lenta nunca esgota o prazo antes de o teste colher os batimentos.
-                skew_file.write_text("45", encoding="ascii")
-                advanced = True
+            if len(pulses) >= 2 and len(pulses) > seen:
+                # O relógio do prazo só avança depois de observar o pulso em movimento (uma máquina lenta
+                # nunca esgota o prazo antes de o teste colher os batimentos) e em passos de 20 s, um por
+                # volta do supervisor: o pulso novo prova que a volta anterior já leu o passo. Um salto de
+                # uma vez só (45 s) somado a uma volta parada por carga passava de 60 s entre duas voltas, e o
+                # supervisor tomava por suspensão do PC e alongava o prazo em vez de matar o filho.
+                skew += 20
+                skew_file.write_text(str(skew), encoding="ascii")
+                skewed_at = time.time()
             time.sleep(0.5)
         # O supervisor esperou o filho dando sinal de vida (o defeito era ficar mudo).
         assert len(pulses) >= 2, f"o sinal de vida parou durante a espera: {pulses}"
-        assert finished.get("outcome") == "failed", finished
+        assert finished.get("outcome") == "failed", (
+            finished,
+            pc.supervisor_log(),
+            sorted(pulses),
+            skewed_at,
+        )
         assert "passou do prazo" in str(finished.get("reason")), finished
         assert wait_for(lambda: "passou de 45 s" in pc.supervisor_log(), 5)
         assert wait_for(
@@ -168,6 +179,21 @@ def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_mov
         # Seguiu a vida: o agente subiu depois do prazo, e o filho preso não ficou para trás.
         assert wait_for(lambda: pc.starts() >= 1, 40), pc.supervisor_log()
         assert wait_for(lambda: hung_children(marker) == 0, 30), "o filho preso sobreviveu ao prazo"
+
+
+def test_the_free_disk_of_the_machine_running_the_tests_does_not_stop_an_update(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Um disco quase cheio no CI ou na máquina do desenvolvedor (abaixo do mínimo do supervisor) fazia
+    # o supervisor recusar a atualização ("pouco espaço em disco") e o teste do prazo nunca via `updating`.
+    monkeypatch.setenv("UNIOVER_SUPERVISOR_MIN_FREE_MB", "1")
+    pc.uv(
+        ["ping -n 300 127.0.0.1 > nul", "exit /b 0"], update_lines=["ping -n 618 127.0.0.1 > nul"]
+    )
+    with pc.running():
+        assert wait_for(lambda: status(pc).get("outcome") == "updating", 40), pc.supervisor_log()
+        assert "pouco espaco" not in pc.supervisor_log()
+    assert wait_for(lambda: hung_children(618) == 0, 30), "o filho preso sobreviveu ao teste"
 
 
 def test_a_hung_update_deadline_survives_a_transient_empty_read_and_a_stalled_observer(

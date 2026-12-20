@@ -478,6 +478,12 @@ test.describe('menu dos três pontos', () => {
       disabledAt: null,
       permissions: ['module:tv', 'tv:control', 'tv:launch', 'tv:edit-shortcuts'],
     });
+    // A resposta da dica de atalho é por conta: a conta convidada não herda a do dono e, sem isto, a folha automática
+    // abre sobre a TV depois da segunda entrada e cobre os três pontos.
+    identity.installHints['00000000-0000-4000-8000-000000000071'] = {
+      root: { never: true },
+      tv: { never: true },
+    };
     tv.shortcuts = installedApps();
     const confortavel = (page: Page) =>
       page
@@ -505,6 +511,7 @@ test.describe('menu dos três pontos', () => {
     await page.getByLabel('E-mail').fill(guestEmail);
     await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/entrar$/, { timeout: 20_000 });
     await page.goto('/tv');
     await showTv(page);
     await expect(header(page).getByRole('heading', { level: 1 })).toHaveText('TV');
@@ -524,6 +531,7 @@ test.describe('menu dos três pontos', () => {
     await page.getByLabel('E-mail').fill(OWNER.email);
     await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/entrar$/, { timeout: 20_000 });
     await page.goto('/tv');
     await showTv(page);
     await expect(button(page, 'Sugestão: Netflix')).toHaveCount(0);

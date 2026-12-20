@@ -30,6 +30,7 @@
     "apps/api/tests/UniOver.IntegrationTests/Audit/**",
     "apps/api/tests/UniOver.IntegrationTests/Edge/**",
     "apps/api/tests/UniOver.IntegrationTests/Guards/**",
+    "apps/api/tests/UniOver.IntegrationTests/Host/**",
     "apps/api/tests/UniOver.IntegrationTests/Idempotency/**",
     "apps/api/tests/UniOver.IntegrationTests/Messaging/**",
     "apps/api/tests/UniOver.IntegrationTests/TestModule/**",
@@ -41,6 +42,7 @@
     "UniOver.IntegrationTests",
     "UniOver.IntegrationTests.Audit*",
     "UniOver.IntegrationTests.Edge*",
+    "UniOver.IntegrationTests.Host*",
     "UniOver.IntegrationTests.Idempotency*",
     "UniOver.IntegrationTests.Infrastructure*",
     "UniOver.IntegrationTests.Messaging*",
@@ -70,6 +72,17 @@
     {
       "name": "tv",
       "namespaces": ["UniOver.IntegrationTests.Tv*"],
+      "excludeClasses": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests"],
+      "paths": [
+        "apps/api/src/Modules/Tv/**",
+        "apps/api/tests/UniOver.Modules.Tv.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Tv/**"
+      ]
+    },
+    {
+      "name": "tv-b",
+      "namespaces": ["UniOver.IntegrationTests.Tv*"],
+      "classes": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests"],
       "paths": [
         "apps/api/src/Modules/Tv/**",
         "apps/api/tests/UniOver.Modules.Tv.Tests/**",

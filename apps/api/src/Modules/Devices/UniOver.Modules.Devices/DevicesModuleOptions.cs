@@ -33,6 +33,17 @@ public sealed class PairingOptions
     /// <summary>O máximo que uma consulta fica aberta à espera da mudança (menos que o limite de ociosidade dos proxies).</summary>
     public int MaxWaitSeconds { get; set; } = 25;
 
+    /// <summary>
+    /// A leitura do QR conecta sem confirmação quando a instalação, o computador e o celular estão na mesma rede. <c>false</c> volta
+    /// a pedir a confirmação sempre.
+    /// </summary>
+    public bool ConnectOnScan { get; set; } = true;
+
+    /// <summary>Por quanto tempo quem conectou pode desfazer pelo próprio aviso.</summary>
+    public int UndoMinutes { get; set; } = 15;
+
+    public TimeSpan UndoWindow => TimeSpan.FromMinutes(UndoMinutes);
+
     public TimeSpan SessionValidity => TimeSpan.FromMinutes(SessionMinutes);
 
     public TimeSpan TicketValidity => TimeSpan.FromSeconds(TicketSeconds);
@@ -92,6 +103,7 @@ public sealed class DevicesModuleOptions
         && o.Pairing.MaxPerGuest >= 1
         && o.Pairing.SessionMinutes is >= 5 and <= 24 * 60
         && o.Pairing.TicketSeconds is >= 10 and <= 600
+        && o.Pairing.UndoMinutes is >= 1 and <= 24 * 60
         && o.Pairing.MaxWaitSeconds is >= 0 and <= 60
         && o.TokenCacheSeconds >= 0
         && o.TokenFailureLimit >= 1

@@ -1,18 +1,13 @@
-import type { BrowserContext, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { mockIdentityApi } from '../auth/identity-mock';
 import { expect, test as baseTest } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
-import {
-  AGENT_PYTHON,
-  Child,
-  STEP_TIMEOUT_MS,
-  agentPythonExists,
-  spawnAgentPython,
-} from './agent-process';
+import { AGENT_PYTHON, Child, STEP_TIMEOUT_MS, agentPythonExists } from './agent-process';
 import { mockPcApi } from './pc-mock';
 import { realRtcSkipReason } from './real-screen-gate';
 import { leavePcModule, routeScreenToNativeRtc } from './real-screen-rtc';
+import { type Rehearsal, nearColor, paintedPixel, routeScreenOffer } from './real-screen-worker';
 
 /**
  * Ensaio real da negociação da tela do PC, sem janela e sem capturar o desktop: o WebRTC do Chromium de verdade negocia
@@ -25,11 +20,6 @@ import { leavePcModule, routeScreenToNativeRtc } from './real-screen-rtc';
  * máquina. Opt-in com `UNIOVER_E2E_REAL_RTC=1` (o mesmo gate de `pc-direct-real.spec.ts`), precisa do ambiente do agente.
  */
 
-// Cor lisa do quadro sintético: o que o app pinta no `canvas` precisa tê-la fora da marca de medição (canto superior).
-const COLOR = { r: 29, g: 155, b: 100 };
-const COLOR_TOLERANCE = 40;
-const SCREEN_SESSION = '0192f1e4-0000-7000-8000-00000000a002';
-
 const test = baseTest.extend({
   launchOptions: async ({ browserName }, use) => {
     await use({
@@ -40,65 +30,6 @@ const test = baseTest.extend({
 
 test.use({ serviceWorkers: 'block' });
 
-// A sessão de tela do worker sem o que depende do desktop (bandeja, DPI, captura e medição de memória). Lê a oferta na
-// primeira linha da entrada e responde numa linha JSON, como o worker; imprime `auth ok`/`auth refused` quando o app se
-// autentica no canal, `frame` a cada quadro codificado e `bye` quando a sessão termina. O fim da entrada também encerra
-// a sessão.
-const WORKER_SCRIPT = `
-import asyncio, contextlib, json, sys, threading
-from PIL import Image
-from uniover_agent.adapters import pc_direct_aiortc, pc_screen_worker
-from uniover_agent.adapters.pc_screen_monitors import Monitor
-from uniover_agent.adapters.pc_screen_worker import Offer, Probes, ScreenSession, encode_frame
-from uniover_agent.core.pc import lan
-
-def say(*parts):
-    print(*parts, flush=True)
-
-async def main(line):
-    pc_direct_aiortc._loaded["aiortc"] = pc_direct_aiortc._import_aiortc()
-    import aioice.ice
-    aioice.ice.get_host_addresses = lambda use_ipv4, use_ipv6: ["127.0.0.1"]
-    lan.ALLOW_LOOPBACK = True
-    image = Image.new("RGB", (640, 360), (${COLOR.r}, ${COLOR.g}, ${COLOR.b}))
-
-    def capture(request, previous_crc):
-        frame = encode_frame(image, request, previous_crc)
-        if frame.jpeg is not None:
-            say("frame")
-        return frame
-
-    pc_screen_worker.capture_frame = capture
-    pc_screen_worker.private_bytes = lambda: 42_000_000
-    authenticate = ScreenSession.authenticate
-
-    def spy_authenticate(self, token):
-        authenticate(self, token)
-        say("auth ok" if self.authorized else "auth refused")
-
-    ScreenSession.authenticate = spy_authenticate
-    probes = Probes(
-        monitors=lambda: [Monitor(0, 0, 0, 640, 360, True)],
-        cursor=lambda: (320, 180),
-        state=lambda: "ok",
-    )
-    loop = asyncio.get_running_loop()
-    pipe_closed = asyncio.Event()
-
-    def wait_eof():
-        while sys.stdin.readline():
-            pass
-        loop.call_soon_threadsafe(pipe_closed.set)
-
-    threading.Thread(target=wait_eof, daemon=True).start()
-    offer = Offer.parse(line.encode())
-    reply = lambda data: say(json.dumps(data))
-    await ScreenSession(offer).run(offer, pipe_closed, reply, contextlib.nullcontext, probes)
-    say("bye")
-
-asyncio.run(main(sys.stdin.readline()))
-`;
-
 function skipReason(browserName: string): string | null {
   return realRtcSkipReason({
     env: process.env,
@@ -108,76 +39,7 @@ function skipReason(browserName: string): string | null {
   });
 }
 
-let worker: Child | null = null;
-
-interface Rehearsal {
-  readonly worker: { child: Child | null };
-  /** O token que o app recebe; por padrão, o mesmo que o worker espera. */
-  appToken?: string;
-}
-
-/** Entrega a oferta da tela ao worker real; a do controle segue para a API simulada (e o dublê). */
-async function routeScreenOffer(context: BrowserContext): Promise<Rehearsal> {
-  const rehearsal: Rehearsal = { worker: { child: null } };
-  await context.route('**/api/v1/pc/rtc/offer', async (route) => {
-    const body = route.request().postDataJSON() as Record<string, unknown> | null;
-    if (!body?.['parentSessionId']) return route.fallback();
-    const token = randomBytes(24).toString('hex');
-    const started = new Child(spawnAgentPython(['-c', WORKER_SCRIPT]));
-    worker = started;
-    rehearsal.worker.child = started;
-    const offer = { sdp: body['sdp'], token, tokenTtlSeconds: 30, maxLifetimeSeconds: 80 };
-    started.process.stdin?.write(`${JSON.stringify(offer)}\n`);
-    const answer = JSON.parse(await started.line(/^\{/)) as Record<string, unknown>;
-    if (typeof answer['sdp'] !== 'string') {
-      return route.fulfill({ status: 502, body: JSON.stringify(answer) });
-    }
-    return route.fulfill({
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        sessionId: SCREEN_SESSION,
-        sdp: answer['sdp'],
-        token: rehearsal.appToken ?? token,
-        scopes: ['screen'],
-        expiresInSeconds: 30,
-      }),
-    });
-  });
-  return rehearsal;
-}
-
-/** O pixel (em 0–255) de um ponto relativo do que o app pintou no `canvas` da tela. */
-async function paintedPixel(
-  page: Page,
-  x: number,
-  y: number,
-): Promise<{ r: number; g: number; b: number } | null> {
-  return page.locator('canvas[aria-label="Tela do PC"]').evaluate(
-    (canvas: HTMLCanvasElement, point) => {
-      if (canvas.width < 16 || canvas.height < 16) return null;
-      const context = canvas.getContext('2d');
-      if (!context) return null;
-      const [r, g, b] = context.getImageData(
-        Math.floor(canvas.width * point.x),
-        Math.floor(canvas.height * point.y),
-        1,
-        1,
-      ).data;
-      return { r, g, b };
-    },
-    { x, y },
-  );
-}
-
-function nearColor(pixel: { r: number; g: number; b: number } | null): boolean {
-  return (
-    pixel !== null &&
-    Math.abs(pixel.r - COLOR.r) <= COLOR_TOLERANCE &&
-    Math.abs(pixel.g - COLOR.g) <= COLOR_TOLERANCE &&
-    Math.abs(pixel.b - COLOR.b) <= COLOR_TOLERANCE
-  );
-}
+let rehearsalInUse: Rehearsal | null = null;
 
 /** The screen opens by itself on `/pc/tela` (see `routeScreenToNativeRtc` for which connection is real). */
 async function openScreen(page: Page): Promise<void> {
@@ -207,8 +69,8 @@ test.describe('tela do PC com WebRTC real do navegador e do worker (/pc/tela)', 
   });
 
   test.afterEach(async () => {
-    await worker?.kill();
-    worker = null;
+    await Promise.all(rehearsalInUse?.children.map((child) => child.kill()) ?? []);
+    rehearsalInUse = null;
   });
 
   test('negocia de verdade, pinta o quadro do worker e o worker encerra quando se sai do módulo', async ({
@@ -217,6 +79,7 @@ test.describe('tela do PC com WebRTC real do navegador e do worker (/pc/tela)', 
   }) => {
     test.setTimeout(90_000);
     const rehearsal = await routeScreenOffer(context);
+    rehearsalInUse = rehearsal;
     await openScreen(page);
 
     await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible({
@@ -239,6 +102,7 @@ test.describe('tela do PC com WebRTC real do navegador e do worker (/pc/tela)', 
   test('com o token errado o worker fecha o canal sem enviar quadro', async ({ context, page }) => {
     test.setTimeout(90_000);
     const rehearsal = await routeScreenOffer(context);
+    rehearsalInUse = rehearsal;
     rehearsal.appToken = randomBytes(24).toString('hex');
     await openScreen(page);
 

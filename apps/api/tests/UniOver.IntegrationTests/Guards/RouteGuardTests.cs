@@ -47,6 +47,8 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("POST", "/api/v1/devices/connect/sessions", RateLimitPolicies.Connect),
         ("POST", "/api/v1/devices/connect/sessions/{id:guid}/ticket", RateLimitPolicies.Connect),
         ("GET", "/api/v1/devices/connect/sessions/{id:guid}", RateLimitPolicies.Connect),
+        ("POST", "/api/v1/devices/pairing/connect", RateLimitPolicies.Pairing),
+        ("POST", "/api/v1/devices/connect/undo/{agentId:guid}", RateLimitPolicies.Connect),
         ("POST", "/api/v1/devices/pairing/claim", RateLimitPolicies.Pairing),
         ("POST", "/api/v1/identity/auth/qr/start", RateLimitPolicies.QrStart),
         ("POST", "/api/v1/identity/auth/qr/poll", RateLimitPolicies.QrPoll),
