@@ -23,12 +23,14 @@ import {
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { AccountScope } from '../../../core/session/account-scope';
 import { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/client-telemetry';
-import { QuickTour } from '../../../shared/ui/quick-tour';
 import {
+  HIDDEN_GRACE_MS,
   LOCKED_RETRY_DELAYS_MS,
   LOCKED_RETRY_LIMIT_MS,
   MAX_WIDTH,
   MIN_WIDTH,
+  RECONNECT_DELAYS_MS,
+  RECONNECT_FALLBACK_AFTER,
   RENEW_MS,
   START_TIMEOUT_MS,
   ScreenConnectionState,
@@ -38,7 +40,12 @@ import {
 } from '../data/screen-connection-state';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
-import { ScreenFailureCause, offerFailureCause, screenFailureCode } from '../data/screen-failure';
+import {
+  ScreenFailureCause,
+  offerFailureCause,
+  retryableScreenFailure,
+  screenFailureCode,
+} from '../data/screen-failure';
 import {
   ScreenFrameLoop,
   ScreenViewerFrameAssembler,
@@ -68,7 +75,7 @@ import {
  */
 @Component({
   selector: 'app-pc-screen-page',
-  imports: [NgTemplateOutlet, QuickTour, PcLiveKeyboard, PcScreenControls, ScreenTipsSheet],
+  imports: [NgTemplateOutlet, PcLiveKeyboard, PcScreenControls, ScreenTipsSheet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Esc fecha a cobertura em CSS (o recuo do iPhone) e a que ficou só em CSS porque o navegador não entrou na tela cheia
   // dele, como ele mesmo faz quando entrou (o Safari não dá foco ao botão tocado).
@@ -83,9 +90,6 @@ import {
         <p class="note" i18n="@@pc.screen.unavailable">A tela do PC não está disponível aqui.</p>
       }
     } @else {
-      @if (active()) {
-        <app-quick-tour [tourId]="'pc-screen'" [heading]="tourHeading" [steps]="tourSteps()" />
-      }
       <!-- O que entra na tela cheia: os controles, a imagem, os avisos e o campo escondido do teclado (o que fica fora do
            elemento em tela cheia não aparece, e o teclado não abriria). -->
       <div
@@ -198,6 +202,12 @@ import {
             @if (zoomBadge(); as zoom) {
               <!-- The zoom value, at the top centre of the image only while the fingers pinch. -->
               <span class="zoom-badge" aria-hidden="true">{{ zoom }}</span>
+            }
+            @if (reconnecting()) {
+              <!-- The last frame stays; this small status says a new session is on its way. Touch waits for it. -->
+              <span class="reconnecting" role="status" i18n="@@pc.screen.reconnecting"
+                >Reconectando</span
+              >
             }
             @if (monitors().length > 1 && hasFrame()) {
               <ng-container [ngTemplateOutlet]="monitorDots" />
@@ -319,6 +329,16 @@ export class ScreenPage {
   private readonly painted = this.connectionState.painted;
   private readonly failure = this.connectionState.failure;
   private readonly autoResume = this.connectionState.autoResume;
+  protected readonly reconnecting = this.connectionState.reconnecting;
+  /** Automatic reconnect after a drop: attempts in a row without a frame and the pending wait. */
+  private reconnectAttempt = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The wait between two attempts is over: the next one opens as soon as the channel is up and the page is visible. */
+  private readonly reconnectDue = signal(false);
+  /** The page is on show (`visibilitychange`). */
+  private readonly visible = signal(true);
+  /** Closes the paused session when the page stays hidden longer than `hiddenGraceMs`. */
+  private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   /** Pending automatic reopen after `locked`: the monitor to ask for, how many attempts and how long they waited. */
   private lockedRetry: {
     monitorId: number | null;
@@ -357,14 +377,6 @@ export class ScreenPage {
   protected readonly touchNotice = this.screenInput.notice;
   protected readonly viewChanged = this.screenInput.changed;
   protected readonly viewTransform = this.screenInput.viewTransform;
-  protected readonly tourHeading = $localize`:@@pc.screen.tour.heading:Como usar a tela do PC`;
-  protected readonly tourSteps = computed(() => [
-    this.direct.pcSessionId() !== null
-      ? $localize`:@@pc.screen.tour.open-connected:Seu computador já está conectado. A tela abre sozinha; na primeira vez, o PC pode pedir que você aprove este aparelho.`
-      : $localize`:@@pc.screen.tour.open:Para conectar seu primeiro computador, use Conectar o PC. Depois, toque em Tela, no alto.`,
-    $localize`:@@pc.screen.tour.touch:Com a imagem aberta, toque nela para clicar. Em Gestos você vê como arrastar, dar zoom e usar o botão direito.`,
-    $localize`:@@pc.screen.tour.permission:Cada conta e cada aparelho têm autorização própria: se o PC perguntar na tela dele, confirme lá.`,
-  ]);
   /** The screen is the area on show. Hidden (warm), it keeps the session and asks for frames at the slow pace. */
   readonly active = input(true);
   /** Hosted by the module shell: opens by itself, and the bottom keys and the menu replace the in-page buttons. */
@@ -379,6 +391,12 @@ export class ScreenPage {
   readonly openingPatienceMs = input(20_000);
   /** How long (ms) the zoom value stays after the last pinch move. */
   readonly zoomBadgeMs = input(900);
+  /** Waits (ms) between the automatic reconnect attempts after a drop (warm); the last value repeats. */
+  readonly reconnectDelaysMs = input<readonly number[]>(RECONNECT_DELAYS_MS);
+  /** Attempts in a row without a frame after which the page stops and offers the manual reconnect. */
+  readonly reconnectFallbackAfter = input(RECONNECT_FALLBACK_AFTER);
+  /** How long (ms) a hidden page keeps the session with the frames paused; 0 closes it at once. */
+  readonly hiddenGraceMs = input(HIDDEN_GRACE_MS);
   /** Between two laps the light's class comes off for `sweepGapMs`, so the next lap starts again. */
   protected readonly sweepResting = signal(false);
   private sweepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -408,12 +426,13 @@ export class ScreenPage {
   }
   /** The loading light: opening, reopening after a lock, or (warm) waiting for the direct channel. */
   protected readonly loading = computed(() => {
+    // A frame on show stays while a new session replaces the old one (renewal or reconnect): no light over it.
+    if (this.hasFrame()) return false;
     const phase = this.phase();
     // A reopen that waits for the person (approve this phone) shows the reason and the button, not the light.
     if (this.reopenBlock() !== null) return false;
     // The monitor list marks the session live, but the image is only there with the first frame.
-    if (phase === 'connecting' || this.autoResume() || (phase === 'live' && !this.hasFrame()))
-      return true;
+    if (phase === 'connecting' || this.autoResume() || phase === 'live') return true;
     return this.waitingDirect() && !this.waitedLong();
   });
   /** Warm, with nothing to tell yet: the page waits for the direct channel of the PC to come up and keeps trying. */
@@ -485,6 +504,7 @@ export class ScreenPage {
     const monitor = this.current();
     const layout = this.layout();
     return (
+      !this.reconnecting() &&
       painted !== null &&
       monitor !== null &&
       layout !== null &&
@@ -522,6 +542,7 @@ export class ScreenPage {
       account = current;
       untracked(() => {
         this.cancelLockedRetry();
+        this.cancelReconnect();
         this.finish('idle');
         this.leaveFullscreen();
         this.phase.set('idle');
@@ -568,6 +589,23 @@ export class ScreenPage {
       )
         untracked(() => void this.open());
     });
+    // The wait after a drop is over: the next attempt opens once the direct channel is up and the page is on show (a parent
+    // channel that dropped too comes back first, with a new session id).
+    effect(() => {
+      if (
+        this.reconnectDue() &&
+        this.canOpen() &&
+        this.visible() &&
+        !this.probeLease.probing() &&
+        !this.leaving()
+      )
+        untracked(() => {
+          this.reconnectDue.set(false);
+          if (this.link || !this.reconnecting()) return;
+          this.reconnectAttempt += 1;
+          void this.open(this.monitorId());
+        });
+    });
     // Back from the background while the direct channel was still reconnecting: reopen as soon as it is ready.
     effect(() => {
       if (this.resumePending() && this.canOpen() && this.doc.visibilityState !== 'hidden')
@@ -590,13 +628,25 @@ export class ScreenPage {
     });
     let resumeLocked = false;
     const visibility = () => {
-      if (this.doc.visibilityState === 'hidden') {
+      const hidden = this.doc.visibilityState === 'hidden';
+      this.visible.set(!hidden);
+      if (hidden) {
         // Nothing reopens in the background: a locked PC is checked again when the page comes back.
         resumeLocked = this.lockedRetry !== null;
         this.cancelLockedRetry();
-        const resume = this.link !== null;
-        if (resume) this.finish('paused');
-        this.resumePending.set(resume);
+        // A short trip away (another app, the notification shade) keeps the session with the frames paused; only a long
+        // one closes it, keeping the last frame for the return.
+        this.link?.loop.stop();
+        clearTimeout(this.hiddenTimer);
+        const grace = this.hiddenGraceMs();
+        if (grace > 0 && this.link !== null) {
+          this.hiddenTimer = setTimeout(() => this.pauseHidden(), grace);
+        } else {
+          this.pauseHidden();
+        }
+      } else if (this.link !== null) {
+        clearTimeout(this.hiddenTimer);
+        if (this.phase() === 'live') this.link.loop.start();
       } else if (this.resumePending()) {
         // The reopen waits in `resumePending` until the direct channel is ready (see the effect above).
         if (this.canOpen()) this.resumeNow();
@@ -609,6 +659,8 @@ export class ScreenPage {
       this.resumePending.set(false);
       resumeLocked = false;
       this.cancelLockedRetry();
+      this.cancelReconnect();
+      clearTimeout(this.hiddenTimer);
       this.finish('idle');
     };
     // Esc, o voltar do Android ou o próprio navegador encerram a tela cheia da API: o botão acompanha.
@@ -673,8 +725,16 @@ export class ScreenPage {
     this.chrome.toggleFullscreen();
   }
 
-  /** Whether `reconnect()` can do anything now: the direct channel is up and no approval is pending. */
-  readonly canReconnect = computed(() => this.canOpen());
+  /**
+   * Whether the manual reconnect is offered: the direct channel is up and no approval is pending. Warm, the page reconnects
+   * by itself, so it is only the fallback once the automatic attempts gave up (or a drop that is never retried).
+   */
+  readonly canReconnect = computed(
+    () =>
+      this.canOpen() &&
+      (!this.warm() ||
+        (!this.reconnecting() && this.phase() !== 'live' && this.phase() !== 'connecting')),
+  );
 
   /**
    * Closes the screen session and opens a new one on the same monitor, without leaving the tab: the way out of an image
@@ -709,12 +769,23 @@ export class ScreenPage {
 
   private resumeNow(): void {
     this.resumePending.set(false);
-    if (this.phase() === 'paused') void this.open();
+    if (this.phase() === 'paused') void this.open(this.monitorId());
+  }
+
+  /** The page stayed hidden: the session closes, the last frame stays, and the return opens a new one. */
+  private pauseHidden(): void {
+    this.hiddenTimer = undefined;
+    const resume = this.link !== null || this.reconnecting();
+    this.cancelReconnect();
+    if (this.link !== null) this.finish('paused', true);
+    else if (resume) this.phase.set('paused');
+    this.resumePending.set(resume);
   }
 
   protected stop(): void {
     this.resumePending.set(false);
     this.cancelLockedRetry();
+    this.cancelReconnect();
     this.finish('idle');
   }
 
@@ -823,6 +894,12 @@ export class ScreenPage {
   /** A sessão caiu. Bloqueada, o PC avisa e fecha: é um aviso estável, não uma falha. */
   private lost(link: ScreenLink, cause: ScreenFailureCause): void {
     if (this.link !== link) return;
+    // Hidden, the browser or the system may cut the session it keeps: nothing failed, the return opens a new one.
+    if (!this.visible()) {
+      clearTimeout(this.hiddenTimer);
+      this.pauseHidden();
+      return;
+    }
     const phase = closingPhase(this.state());
     if (phase === 'failed') this.fail(link, cause);
     else this.finish(phase);
@@ -839,15 +916,49 @@ export class ScreenPage {
   ): void {
     if (link && this.link !== link) return;
     this.cancelLockedRetry();
-    this.failure.set(cause);
     this.telemetry.record({
       kind: 'command-failure',
       module: 'pc',
       code: screenFailureCode(cause),
       transport,
     });
+    // Warm, a drop is replaced by itself with the last frame kept, until the attempts run out.
+    if (this.scheduleReconnect(cause)) {
+      if (link) this.finish('connecting', true);
+      else this.phase.set('connecting');
+      return;
+    }
+    this.cancelReconnect();
+    this.failure.set(cause);
     if (link) this.finish('failed');
-    else this.phase.set('failed');
+    else this.clearView('failed');
+  }
+
+  /**
+   * Plans the next automatic attempt after `cause`; `false` when this drop is not retried (not warm, a refusal, the page
+   * going away) or the attempts in a row reached `reconnectFallbackAfter`.
+   */
+  private scheduleReconnect(cause: ScreenFailureCause): boolean {
+    if (!this.warm() || this.leaving() || !retryableScreenFailure(cause)) return false;
+    if (this.reconnectAttempt >= this.reconnectFallbackAfter()) return false;
+    const delays = this.reconnectDelaysMs();
+    const delay = delays[Math.min(this.reconnectAttempt, delays.length - 1)] ?? 0;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectDue.set(false);
+    this.reconnecting.set(true);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      this.reconnectDue.set(true);
+    }, delay);
+    return true;
+  }
+
+  private cancelReconnect(): void {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
+    this.reconnectAttempt = 0;
+    this.reconnectDue.set(false);
+    this.reconnecting.set(false);
   }
 
   private unavailableCause(): ScreenFailureCause {
@@ -946,10 +1057,11 @@ export class ScreenPage {
         this.monitors.set(message.monitors);
         this.monitorId.set(chosen.id);
         this.layout.set(message.layout);
-        if (!link.loop.active) {
+        if (this.phase() !== 'live') {
           clearTimeout(link.watchdog);
           this.phase.set('live');
-          link.loop.start();
+          // Hidden, the frames wait for the page to come back (see `visibilitychange`).
+          if (this.visible()) link.loop.start();
         } else {
           // Se o monitor do pedido em andamento (não o selecionado) sumiu, o PC o descartou sem responder: ele é dado
           // como perdido.
@@ -990,8 +1102,15 @@ export class ScreenPage {
   /** Fim normal da sessão de tela (90 s): fecha esta e abre outra, em vez de esperar o PC encerrar. */
   private renew(link: ScreenLink): void {
     if (this.link !== link) return;
+    // Hidden, there is nothing to renew for: the session closes and the return opens a new one.
+    if (!this.visible()) {
+      clearTimeout(this.hiddenTimer);
+      this.pauseHidden();
+      return;
+    }
     const preferredMonitorId = this.monitorId();
-    this.finish('connecting');
+    // The last frame stays on screen until the new session paints over it: the renewal does not show.
+    this.finish('connecting', true);
     if (this.canOpen()) void this.open(preferredMonitorId);
     else this.fail(null, this.unavailableCause());
   }
@@ -1025,21 +1144,25 @@ export class ScreenPage {
     if (this.state() === 'locked') this.state.set('ok');
     // The first real frame after a reopen means the normal desktop is back.
     if (this.lockedRetry !== null) this.cancelLockedRetry();
+    // A frame from the new session: the reconnect is over and the next drop starts counting again.
+    if (this.reconnecting() || this.reconnectAttempt > 0) this.cancelReconnect();
     link.loop.answered(!this.active());
   }
 
-  private finish(next: ScreenPhase): void {
+  /**
+   * Closes the screen session and moves to `next`. With `keepView` the last frame, the monitor list and the zoom stay on
+   * screen for the session that replaces it (renewal, reconnect, back from the background).
+   */
+  private finish(next: ScreenPhase, keepView = false): void {
     const preferredMonitorId = this.monitorId();
     if (next !== 'locked' && next !== 'connecting') this.cancelLockedRetry();
+    if (next !== 'connecting' && next !== 'paused') this.cancelReconnect();
     const link = this.link;
     if (!link) {
-      if (next === 'idle' && this.phase() !== 'failed') this.phase.set('idle');
+      if (next === 'idle' && this.phase() !== 'failed') this.clearView('idle');
       return;
     }
     this.link = null;
-    this.settleTouch();
-    this.resetZoom();
-    this.touchNotice.set(null);
     clearTimeout(link.watchdog);
     clearTimeout(link.renew);
     link.loop.stop();
@@ -1048,6 +1171,16 @@ export class ScreenPage {
     if (link.sessionId !== null) {
       void this.signaling.close(link.sessionId, true).catch(() => undefined);
     }
+    if (keepView) this.phase.set(next);
+    else this.clearView(next);
+    if (next === 'locked') this.scheduleLockedRetry(preferredMonitorId);
+  }
+
+  /** Takes the last frame, the monitor list, the zoom and any pending touch off the screen and moves to `next`. */
+  private clearView(next: ScreenPhase): void {
+    this.settleTouch();
+    this.resetZoom();
+    this.touchNotice.set(null);
     const canvas = this.surface()?.nativeElement;
     if (canvas && this.hasFrame()) {
       canvas.width = 1;
@@ -1060,7 +1193,6 @@ export class ScreenPage {
     this.layout.set(null);
     this.painted.set(null);
     this.phase.set(next);
-    if (next === 'locked') this.scheduleLockedRetry(preferredMonitorId);
   }
 
   /**

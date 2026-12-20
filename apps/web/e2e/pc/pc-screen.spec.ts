@@ -1,13 +1,18 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import type { IdentityMock } from '../auth/identity-mock';
-import { GUEST, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
+import { GUEST, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import type { PcMock } from './pc-mock';
 import { mockPcApi } from './pc-mock';
-import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc } from './rtc-fake';
+import {
+  closeRtcScreen,
+  injectRtcScreenFrame,
+  injectRtcScreenMonitors,
+  installFakeRtc,
+} from './rtc-fake';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -147,53 +152,16 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(page).toHaveURL(/\/pc\/?$/);
     await switcher(page).getByRole('link', { name: 'Tela' }).click();
     await expect(switcher(page).locator('[aria-current="page"]')).toHaveText('Tela');
-    const tour = page.getByRole('complementary', { name: 'Como usar a tela do PC' });
-    await expect(tour).toContainText('Seu computador já está conectado');
-    await tour.getByRole('button', { name: 'Próximo' }).click();
-    await tour.getByRole('button', { name: 'Próximo' }).click();
-    await expect(tour).toContainText('se o PC perguntar na tela dele, confirme lá');
-    await tour.getByRole('button', { name: 'Entendi' }).click();
-    expect(
-      await page.evaluate(
-        (account) => localStorage.getItem(`uniover.quick-tour.${account}.pc-screen`),
-        guestId,
-      ),
-    ).not.toBeNull();
-
     await openPcScreen(page);
     expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(true);
   });
 
-  test('mostra o tour na primeira visita, permite reabrir e oculta o botão ao expirar', async ({
+  test('não mostra o botão de informação entre as abas e os controles da tela', async ({
     page,
   }) => {
-    await page.goto('/pc/tela');
-    const info = page.getByRole('button', { name: 'Como usar a tela do PC' });
-    const tour = page.getByRole('complementary', { name: 'Como usar a tela do PC' });
-    await expect(tour).toContainText('Seu computador já está conectado');
-    await tour.getByRole('button', { name: 'Próximo' }).click();
-    await expect(tour).toContainText('Em Gestos');
-    await tour.getByRole('button', { name: 'Próximo' }).click();
-    await expect(tour).toContainText('Cada conta e cada aparelho têm autorização própria');
-    await tour.getByRole('button', { name: 'Entendi' }).click();
-    await expect(info).toHaveAttribute('aria-expanded', 'false');
-
-    await page.reload();
-    await expect(info).toHaveAttribute('aria-expanded', 'false');
-    await expect(tour).toHaveCount(0);
-    await info.click();
-    await expect(tour).toContainText('Seu computador já está conectado');
-
-    await page.evaluate((account) => {
-      const firstVisit = Date.now() - 31 * 24 * 60 * 60 * 1000;
-      localStorage.setItem(`uniover.quick-tour.${account}.pc-screen`, String(firstVisit));
-    }, OWNER_ID);
-    pc.requests.length = 0;
-    await page.reload();
-    await expect.poll(screenOffered).toBe(true);
-    await expect(page.locator('app-pc-screen-page.shown')).toBeVisible();
-    await expect(info).toHaveCount(0);
-    await expect(tour).toHaveCount(0);
+    await openPcScreen(page);
+    await expect(page.getByRole('button', { name: 'Como usar a tela do PC' })).toHaveCount(0);
+    await expect(page.locator('app-pc-screen-page app-quick-tour')).toHaveCount(0);
   });
 
   test('mantém o Mouse como entrada quando o PC não oferece visualização', async ({ page }) => {
@@ -368,27 +336,35 @@ test.describe('tela do PC (/pc/tela)', () => {
     expect(pc.sent('/rtc/offer').length).toBe(offers);
   });
 
-  test('reconecta a tela pelo menu sem sair da aba, no mesmo monitor', async ({ page }) => {
+  test('reconecta a tela sozinha quando a sessão cai, com a última imagem e o mesmo monitor', async ({
+    page,
+  }) => {
     await openPcScreen(page);
     await page.getByRole('button', { name: 'Monitor 2' }).click();
     const offers = () => pc.sent('/rtc/offer').filter((body) => body['parentSessionId']).length;
     const before = offers();
 
-    await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
-    await page
-      .getByRole('dialog', { name: 'Mais opções' })
-      .getByRole('button', { name: 'Reconectar a tela' })
-      .click();
-
-    await expect.poll(offers).toBe(before + 1);
-    await expect(page.locator('app-pc-screen-page .loading')).toBeVisible();
-    await injectRtcScreenMonitors(page, TWO_MONITORS);
-    await injectRtcScreenFrame(page, 640, 360, 1);
+    await closeRtcScreen(page);
+    const status = page.locator('app-pc-screen-page .reconnecting');
+    await expect(status).toHaveText('Reconectando');
     await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible();
+    await expect(page.locator('app-pc-screen-page .loading')).toHaveCount(0);
+    await expect.poll(offers).toBe(before + 1);
+
+    await injectRtcScreenMonitors(page, TWO_MONITORS);
+    await injectRtcScreenFrame(page, 640, 360, 2);
+    await expect(status).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Monitor 2' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
+    // Nothing for the person to do: the manual reconnect is only the fallback after the attempts run out.
+    await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Mais opções' })
+        .getByRole('button', { name: 'Reconectar a tela' }),
+    ).toHaveCount(0);
   });
 
   const viewports = [

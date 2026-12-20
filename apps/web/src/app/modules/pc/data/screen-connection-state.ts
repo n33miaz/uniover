@@ -20,6 +20,16 @@ export const LOCKED_RETRY_DELAYS_MS: readonly number[] = [3_000, 6_000, 12_000, 
 /** Total waiting time after which the automatic reopen stops; the "Ver a tela" button keeps working. */
 export const LOCKED_RETRY_LIMIT_MS = 10 * 60_000;
 
+/**
+ * Waits between the automatic reconnect attempts after a dropped screen session (frame timeout, closed channel, failed
+ * connection, direct channel back): the first is almost at once, then they back off; the last value repeats.
+ */
+export const RECONNECT_DELAYS_MS: readonly number[] = [500, 1_000, 2_000, 4_000, 8_000, 15_000];
+/** Attempts in a row without a frame after which the page stops and offers the manual reconnect. */
+export const RECONNECT_FALLBACK_AFTER = 8;
+/** How long a hidden page keeps the screen session (frames paused) before closing it; back sooner, nothing reopens. */
+export const HIDDEN_GRACE_MS = 30_000;
+
 /** `stopped`: o dono parou o compartilhamento no PC; pedir de novo começa outra visualização. */
 export type ScreenPhase =
   'idle' | 'connecting' | 'live' | 'paused' | 'locked' | 'stopped' | 'failed';
@@ -52,6 +62,8 @@ export class ScreenConnectionState {
   readonly viewState = signal<ScreenViewState>('ok');
   readonly hasFrame = signal(false);
   readonly failure = signal<ScreenFailureCause | null>(null);
+  /** A dropped session is being replaced by itself: the last frame stays on screen with a small status. */
+  readonly reconnecting = signal(false);
   /** The page reopens the screen by itself until the Windows secure desktop goes away. */
   readonly autoResume = signal(false);
   link: ScreenLink | null = null;

@@ -3,7 +3,12 @@ import { mockIdentityApi } from '../auth/identity-mock';
 import { expect, test } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { mockPcApi } from './pc-mock';
-import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc } from './rtc-fake';
+import {
+  closeRtcScreen,
+  injectRtcScreenFrame,
+  injectRtcScreenMonitors,
+  installFakeRtc,
+} from './rtc-fake';
 
 // The API is mocked by the Playwright routes, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -31,10 +36,13 @@ interface Rect {
 }
 
 const rectOf = (page: Page, selector: string): Promise<Rect> =>
-  page.locator(selector).first().evaluate((element) => {
-    const { top, right, bottom, left } = element.getBoundingClientRect();
-    return { top, right, bottom, left };
-  });
+  page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const { top, right, bottom, left } = element.getBoundingClientRect();
+      return { top, right, bottom, left };
+    });
 
 async function openLoading(page: Page): Promise<void> {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -99,3 +107,43 @@ test.describe('phone (390x844)', () => {
     );
   });
 });
+
+const SIZES = [
+  { width: 390, height: 844 },
+  { width: 360, height: 780 },
+  { width: 412, height: 915 },
+  { width: 844, height: 390 },
+  { width: 780, height: 360 },
+  { width: 915, height: 412 },
+  { width: 1366, height: 768 },
+];
+
+for (const size of SIZES) {
+  test.describe(`${size.width}x${size.height}`, () => {
+    test.use({ viewport: size });
+
+    test('the screen area neither jumps nor overflows while the screen drops and reconnects', async ({
+      page,
+    }) => {
+      await openLoading(page);
+      await showImage(page);
+      const live = await rectOf(page, 'app-pc-screen-page .frame');
+      const noOverflow = () =>
+        page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+      expect(await noOverflow()).toBe(true);
+      expect(live.bottom).toBeLessThanOrEqual(size.height + 0.5);
+
+      await closeRtcScreen(page);
+      await expect(page.locator('app-pc-screen-page .reconnecting')).toBeVisible();
+      const reconnecting = await rectOf(page, 'app-pc-screen-page .frame');
+      expect(reconnecting).toEqual(live);
+      expect(await noOverflow()).toBe(true);
+
+      await injectRtcScreenMonitors(page, MONITORS);
+      await injectRtcScreenFrame(page, 1280, 720, 2);
+      await expect(page.locator('app-pc-screen-page .reconnecting')).toHaveCount(0);
+      expect(await rectOf(page, 'app-pc-screen-page .frame')).toEqual(live);
+      expect(await noOverflow()).toBe(true);
+    });
+  });
+}
