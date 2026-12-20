@@ -14,7 +14,12 @@ test.beforeEach(async ({ context }) => {
 });
 
 const nameField = (page: Page) => page.getByLabel('Seu nome');
-const submit = (page: Page) => page.getByRole('button', { name: 'Continuar' });
+// Só o botão da pergunta: a entrada tem "Continuar com Google" e o convite tem outro "Continuar", ainda à vista enquanto a
+// resposta do login ou do convite não chega. Um clique lá não chega ao servidor e o aviso esperado nunca aparece.
+const submit = (page: Page) =>
+  page
+    .locator('[data-screen-ready="auth-welcome"]')
+    .getByRole('button', { name: 'Continuar', exact: true });
 const greeting = (page: Page) => page.getByRole('heading', { level: 1 });
 
 async function signIn(page: Page) {
@@ -175,6 +180,7 @@ test.describe('primeiro acesso: como devemos te chamar', () => {
   }) => {
     mock.owner.confirmed = false;
     await signIn(page);
+    await expect(page).toHaveURL(/\/boas-vindas$/);
     mock.patchRetryAfter = 30;
     await submit(page).click();
     await expect(page.getByRole('alert')).toContainText('Muitas tentativas seguidas.');
