@@ -115,6 +115,9 @@ test('connects a new Samsung from the remote and switches to it', async ({ page 
   await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
   await expect(dialog.getByRole('heading', { name: 'TVs encontradas' })).toBeFocused();
   await expect(dialog.getByRole('radio', { name: /TCL S65/ })).toBeDisabled();
+  // A TV que o conector não usa fica de fora sem selo nenhum ao lado.
+  await expect(dialog.getByRole('radio').locator('.ui-chip')).toHaveCount(0);
+  await expect(dialog).not.toContainText('Outra TV');
   await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
 
   await expect(dialog.getByRole('heading', { name: 'Aceite o aviso na TV' })).toBeVisible();

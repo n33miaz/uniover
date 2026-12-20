@@ -24,10 +24,22 @@ export const ADD_STEPS: readonly AddStep[] = ADD_SHOW_INTRO
 export type AcceptPhase =
   'creating' | 'asking' | 'waiting' | 'expired' | 'confirm' | 'show-code' | 'code' | 'failed';
 export type AddFailure =
-  'taken' | 'unreachable' | 'unsupported' | 'code' | 'wait' | 'stepup' | 'failed';
+  'taken' | 'unreachable' | 'unsupported' | 'code' | 'wait' | 'stepup' | 'timeout' | 'failed';
+/** Como a procura acabou: o que a API disse ou `timeout` (a resposta não veio a tempo). */
+export type AddScanOutcome = AddScanStatus | 'timeout';
+
+/** O pedido passou de `waitMs` sem resposta. */
+class StepTimeout extends Error {}
 
 /** Quanto o aviso "Permitir" fica na TV Samsung: o agente espera até 60 s (`SAMSUNG_PERMISSION_TIMEOUT_SECONDS`). */
 export const ALLOW_SECONDS = 60;
+
+/**
+ * Quanto um pedido do passo a passo (ler os PCs, procurar, pedir o aviso, parear) pode levar antes de desistir: acima
+ * dos 30 s + 2 s que a API espera a procura do PC (`NearbyTvsHandler`). Criar a TV fica de fora: ali a passkey espera
+ * a pessoa.
+ */
+export const ADD_WAIT_MS = 40_000;
 
 /** O aval abriu já perdido (a tela foi para o fundo): nada foi pedido à TV. */
 class LeaseLost extends Error {}
@@ -67,13 +79,15 @@ export class TvAddFlowState implements OnDestroy {
 
   /** Quantos segundos a contagem do "Permitir" mostra e espera. */
   allowSeconds = ALLOW_SECONDS;
+  /** Quanto cada pedido ao PC ou à TV pode levar antes de o passo desistir e oferecer tentar de novo. */
+  waitMs = ADD_WAIT_MS;
 
   readonly step = signal<AddStep>(ADD_STEPS[0]);
   readonly stepNumber = computed(() => ADD_STEPS.indexOf(this.step()) + 1);
   readonly pcs = signal<AddPc[] | null>(null);
   readonly pcsFailed = signal(false);
   readonly pc = signal<AddPc | null>(null);
-  readonly scanStatus = signal<AddScanStatus | null>(null);
+  readonly scanStatus = signal<AddScanOutcome | null>(null);
   readonly found = signal<AddFoundTv[]>([]);
   readonly tv = signal<AddFoundTv | null>(null);
   readonly phase = signal<AcceptPhase>('creating');
@@ -141,6 +155,9 @@ export class TvAddFlowState implements OnDestroy {
     return pc.online && !this.refused().has(pc.slug);
   }
 
+  /** Algum PC da lista pode ser escolhido agora; sem nenhum, a tela oferece reler a lista. */
+  readonly anyChoosable = computed(() => (this.pcs() ?? []).some((pc) => this.pcChoosable(pc)));
+
   tvName(tv: AddFoundTv): string {
     return tv.name ?? ADD_KIND_LABELS[tv.kind];
   }
@@ -149,7 +166,7 @@ export class TvAddFlowState implements OnDestroy {
   async loadPcs(): Promise<void> {
     this.pcsFailed.set(false);
     try {
-      const list = await this.api.pcs();
+      const list = await this.within(this.api.pcs());
       this.pcs.set(list);
       this.pc.set(
         list.find((pc) => this.pcState(pc) === 'ready') ??
@@ -172,8 +189,10 @@ export class TvAddFlowState implements OnDestroy {
     const run = ++this.run;
     this.scanStatus.set(null);
     this.step.set('scan');
-    const result = await this.send(run, () => this.api.scan(pc.slug)).catch(() => ({
-      status: 'failed' as const,
+    const result: { status: AddScanOutcome; items: AddFoundTv[] } = await this.send(run, () =>
+      this.within(this.api.scan(pc.slug)),
+    ).catch((error: unknown) => ({
+      status: error instanceof StepTimeout ? 'timeout' : 'failed',
       items: [],
     }));
     if (run !== this.run) return;
@@ -227,9 +246,10 @@ export class TvAddFlowState implements OnDestroy {
     let forgot: boolean;
     try {
       forgot =
-        kind === 'samsung' && (await this.send(run, () => this.api.permissionNeeded(id))) === true;
-    } catch {
-      if (run === this.run) this.fail('failed');
+        kind === 'samsung' &&
+        (await this.send(run, () => this.within(this.api.permissionNeeded(id)))) === true;
+    } catch (error) {
+      if (run === this.run) this.fail(error instanceof StepTimeout ? 'timeout' : 'failed');
       return;
     }
     if (run !== this.run) return;
@@ -246,12 +266,18 @@ export class TvAddFlowState implements OnDestroy {
     const outcome = await this.send(run, async () => {
       // O texto do que vai aparecer na TV já está à vista quando o aval abre e o aviso é pedido.
       const lease = await this.openLease(run, id);
-      return lease ? this.permission.ask(id) : ('failed' as const);
-    });
+      return lease ? this.within(this.permission.ask(id)) : ('failed' as const);
+    }).catch((error: unknown) =>
+      error instanceof StepTimeout ? ('timeout' as const) : ('failed' as const),
+    );
     if (run !== this.run) return;
     if (outcome !== 'asked' && outcome !== 'busy') {
       this.dropLease();
-      this.fail(outcome === 'unreachable' || outcome === 'unsupported' ? outcome : 'failed');
+      this.fail(
+        outcome === 'unreachable' || outcome === 'unsupported' || outcome === 'timeout'
+          ? outcome
+          : 'failed',
+      );
       return;
     }
     this.phase.set('waiting');
@@ -291,13 +317,19 @@ export class TvAddFlowState implements OnDestroy {
         if (!withCode || !this.lease || this.lease.lost()) {
           if (!(await this.openLease(run, id))) throw new LeaseLost();
         }
-        return this.api.pair(id, code);
+        return this.within(this.api.pair(id, code));
       });
     } catch (error) {
       if (run !== this.run) return;
       this.dropLease();
       if (error instanceof LeaseLost) {
         this.fail('code');
+        return;
+      }
+      if (error instanceof StepTimeout) {
+        // O PC pode seguir esperando o código que nunca chegou: larga esse pareamento antes de pedir outro.
+        if (!withCode) this.api.cancelPair(id).catch(() => undefined);
+        this.fail('timeout');
         return;
       }
       const why = pairFailureOf(error);
@@ -360,6 +392,8 @@ export class TvAddFlowState implements OnDestroy {
         return $localize`:@@tv.add.fail.stepup:A passkey não foi confirmada. Nada foi conectado.`;
       case 'wait':
         return $localize`:@@tv.add.fail.wait:Espere alguns segundos e tente de novo.`;
+      case 'timeout':
+        return $localize`:@@tv.add.fail.timeout:A TV não respondeu a tempo. Confira se a TV e o PC estão ligados e na mesma rede, e tente de novo.`;
       default:
         return $localize`:@@tv.add.fail.generic:Não deu para conectar agora. Tente de novo.`;
     }
@@ -391,6 +425,18 @@ export class TvAddFlowState implements OnDestroy {
       }
       return true;
     };
+  }
+
+  /**
+   * O pedido, mas com prazo: sem resposta em `waitMs` ele falha com `StepTimeout` e o passo mostra o que fazer. A
+   * resposta que chega depois é ignorada (quem esperava já seguiu).
+   */
+  private within<T>(request: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new StepTimeout()), this.waitMs);
+    });
+    return Promise.race([request, limit]).finally(() => clearTimeout(timer));
   }
 
   /** Manda um pedido por vez: marca `busy` na ida e só a vez que mandou o libera na volta. */
