@@ -15,6 +15,7 @@ public static class ProblemDetailsExtensions
     public const string RateLimited = "rate-limited";
     public const string ValidationFailed = "validation-failed";
     public const string PayloadTooLarge = "payload-too-large";
+    public const string ServiceUnavailable = "service-unavailable";
 
     private static string? CodeFor(int status) => status switch
     {
@@ -27,6 +28,7 @@ public static class ProblemDetailsExtensions
         StatusCodes.Status413PayloadTooLarge => PayloadTooLarge,
         StatusCodes.Status429TooManyRequests => RateLimited,
         StatusCodes.Status500InternalServerError => "internal-error",
+        StatusCodes.Status503ServiceUnavailable => ServiceUnavailable,
         _ => null,
     };
 
@@ -47,6 +49,7 @@ public static class ProblemDetailsExtensions
                 problem.Type = TypeBase + code;
             }
         });
+        services.AddOptions<DatabaseOutageOptions>().BindConfiguration(DatabaseOutageOptions.SectionName);
         services.AddExceptionHandler<GlobalExceptionHandler>();
         return services;
     }
