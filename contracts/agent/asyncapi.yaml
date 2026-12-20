@@ -160,6 +160,11 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/tv.discover.v1.schema.json'
+      tvSelect:
+        name: tv.select.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/tv.select.v1.schema.json'
       pcPointer:
         name: pc.pointer.v1
         contentType: application/json
@@ -707,6 +712,13 @@ operations:
     summary: O administrador pede ao agente que procure as TVs compatíveis na rede dele.
     messages:
       - $ref: '#/channels/agentCommands/messages/tvDiscover'
+  sendTvSelect:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: O administrador escolhe uma TV achada na rede; o agente passa a controlá-la.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/tvSelect'
   receiveTvDiscovery:
     action: receive
     channel:
