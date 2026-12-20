@@ -47,9 +47,10 @@ internal sealed class StartPairingHandler(
             .Where(p => p.ExpiresAt < cutoff || (p.ConsumedAt != null && p.ConsumedAt < cutoff) || (p.DeniedAt != null && p.DeniedAt < cutoff))
             .ExecuteDeleteAsync(cancellationToken);
 
-        var active = await db.Pairings.CountAsync(
-            p => p.ExpiresAt > now && p.ApprovedAt == null && p.DeniedAt == null && p.ConsumedAt == null, cancellationToken);
-        if (active >= settings.MaxActive)
+        var open = db.Pairings.Where(p => p.ExpiresAt > now && p.ApprovedAt == null && p.DeniedAt == null && p.ConsumedAt == null);
+        var active = await open.CountAsync(cancellationToken);
+        if (active >= settings.MaxActive
+            || await CountOpenFromClientAsync(open, command, cutoff, cancellationToken) >= settings.MaxActivePerClient)
         {
             await transaction.CommitAsync(cancellationToken);
             return new StartPairingResult(true, RetryAfter: settings.MinPollInterval);
@@ -86,6 +87,30 @@ internal sealed class StartPairingHandler(
                 (int)settings.Validity.TotalSeconds,
                 (int)settings.MinPollInterval.TotalSeconds);
         }
+    }
+
+    /// <summary>
+    /// Pedidos abertos do mesmo cliente: mesmo IP (lido da auditoria de início, sem coluna nova no pedido) ou mesma
+    /// identidade do PC. O maior dos dois vale, para que nem trocar a identidade nem trocar o IP fure o teto.
+    /// </summary>
+    private async Task<int> CountOpenFromClientAsync(
+        IQueryable<PairingRequest> open, StartPairingCommand command, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var fromClient = 0;
+        if (AuditText.Truncate(command.Client.Ip, AuditText.IpMax) is { } ip)
+        {
+            var startedFromIp = db.PairingAudit
+                .Where(a => a.Event == PairingEvents.Started && a.OccurredAt >= since && a.Ip == ip && a.PairingId != null)
+                .Select(a => a.PairingId!.Value);
+            fromClient = await open.CountAsync(p => startedFromIp.Contains(p.Id), cancellationToken);
+        }
+
+        if (command.MachineHash is { } machineHash)
+        {
+            fromClient = Math.Max(fromClient, await open.CountAsync(p => p.MachineHash == machineHash, cancellationToken));
+        }
+
+        return fromClient;
     }
 
     private static bool IsUniqueViolation(DbUpdateException ex) =>
