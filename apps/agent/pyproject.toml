@@ -92,6 +92,8 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+# This checkout's sources come first, so an editable install of another worktree cannot shadow them.
+pythonpath = ["src"]
 addopts = "--cov=uniover_agent.core --cov-report=term-missing --cov-fail-under=80"
 
 [tool.importlinter]
