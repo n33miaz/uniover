@@ -375,7 +375,14 @@ public sealed class SamsungPermissionTests(PostgresFixture postgres)
             (await TvApp.JsonAsync(offline)).GetProperty("status").GetString().Should().Be("offline");
         }
 
-        using var invalid = await app.GetAsync("/api/v1/tv/tvs/nearby");
+        // No computer named: the API picks one itself (here the only connected one, which cannot scan).
+        using (var unnamed = await app.GetAsync("/api/v1/tv/tvs/nearby"))
+        {
+            unnamed.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await TvApp.JsonAsync(unnamed)).GetProperty("status").GetString().Should().Be("unsupported");
+        }
+
+        using var invalid = await app.GetAsync("/api/v1/tv/tvs/nearby?agent=%20");
         invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
