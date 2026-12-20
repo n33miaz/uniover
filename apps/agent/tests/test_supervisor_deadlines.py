@@ -186,7 +186,7 @@ def test_the_free_disk_of_the_machine_running_the_tests_does_not_stop_an_update(
 ) -> None:
     # Um disco quase cheio no CI ou na máquina do desenvolvedor (abaixo do mínimo do supervisor) fazia
     # o supervisor recusar a atualização ("pouco espaço em disco") e o teste do prazo nunca via `updating`.
-    monkeypatch.setenv("UNIOVER_SUPERVISOR_MIN_FREE_MB", "999999999")
+    monkeypatch.setenv("UNIOVER_SUPERVISOR_MIN_FREE_MB", "1")
     pc.uv(
         ["ping -n 300 127.0.0.1 > nul", "exit /b 0"], update_lines=["ping -n 618 127.0.0.1 > nul"]
     )
