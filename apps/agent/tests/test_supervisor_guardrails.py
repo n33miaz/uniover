@@ -31,6 +31,9 @@ FAST = {
     "UNIOVER_SUPERVISOR_HANG_LAPS": "4",
     "UNIOVER_SUPERVISOR_HANG_GRACE_SECONDS": "1",
     "UNIOVER_SUPERVISOR_CONFIRM_SECONDS": "1",
+    # O espaço livre do disco de quem roda os testes não decide o que o supervisor faz: abaixo do mínimo
+    # ele não atualiza. Os testes do disco cheio pedem o mínimo alto por `running(...)`, que vale mais.
+    "UNIOVER_SUPERVISOR_MIN_FREE_MB": "1",
 }
 
 
