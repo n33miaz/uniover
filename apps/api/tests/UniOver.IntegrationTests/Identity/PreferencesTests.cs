@@ -154,7 +154,7 @@ public sealed class PreferencesTests(PostgresFixture postgres)
         using var write = await PutAsync(app, guest.Login.AccessToken, new { baseVersion = 0, home = Home(("tv", true)) });
         using var ownerWrite = await PutAsync(app, owner.AccessToken, new { baseVersion = 0, home = Home(("tv", true)) });
 
-        write.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        write.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "revoking ends the sessions");
         ownerWrite.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
