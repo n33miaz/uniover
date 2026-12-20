@@ -12,6 +12,7 @@ import {
   RECOVERY_CHALLENGE_HEADER,
   RECOVERY_PROOF_HEADER,
 } from './device-keys';
+import { underSessionLock } from './session-lock';
 
 /** `fetch` injetável: os testes trocam por um falso. */
 export const FETCH_FN = new InjectionToken<typeof fetch>('FETCH_FN', {
@@ -366,7 +367,11 @@ export class AuthApi {
     this.opening ??= this.deviceKeys.create();
     const key = await this.opening;
     const headers = key ? { [DEVICE_KEY_HEADER]: key.publicKey } : undefined;
-    const result = await this.send<T>('POST', path, { body, headers });
+    // Sob o mesmo bloqueio entre abas da renovação: a resposta desta entrada não se cruza com a de outra aba, e o cookie
+    // que fica no navegador é sempre o da última a terminar (as outras abas o seguem pelo aviso de entrada).
+    const result = await underSessionLock(globalThis.navigator?.locks, () =>
+      this.send<T>('POST', path, { body, headers }),
+    );
     if (typeof (result as { accessToken?: unknown } | null)?.accessToken === 'string') {
       this.opening = null;
       // Sem onde guardar, a sessão vale do mesmo jeito: só não terá recuperação.

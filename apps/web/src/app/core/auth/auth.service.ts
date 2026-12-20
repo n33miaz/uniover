@@ -14,6 +14,7 @@ import { AuthApi, MeResponse, TokenResponse } from './auth-api';
 import { DEVICE_KEYS, recoveryMessage } from './device-keys';
 import { REFRESH_MARKER } from './refresh-marker';
 import { safeNextUrl } from './next-url';
+import { underSessionLock } from './session-lock';
 import type { StepUpService } from './step-up/step-up.service';
 
 export interface AuthConfig {
@@ -79,9 +80,6 @@ interface AuthorizedOptions {
   readonly rereadOnForbidden?: boolean;
 }
 
-/** Nome do bloqueio entre abas: só uma renovação por vez em todo o navegador. */
-const RENEW_LOCK = 'uniover-refresh';
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -90,7 +88,9 @@ function sleep(ms: number): Promise<void> {
  * Sessão do dono. Regras que moldam este serviço:
  * - o token de acesso só existe em memória (`SessionState`); a continuidade vem do cookie de refresh;
  * - só um 401 do refresh encerra a sessão; rede, 404 e 5xx deixam `pending` e **nunca** apagam dado local;
- * - uma renovação por vez: dentro da aba, uma promessa compartilhada; entre abas, `navigator.locks`.
+ * - uma renovação por vez: dentro da aba, uma promessa compartilhada; entre abas, `navigator.locks` (o mesmo bloqueio
+ *   das entradas, ver `session-lock.ts`);
+ * - o cookie de refresh é do navegador: quando outra aba entra, esta renova e segue a conta dele.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -370,21 +370,20 @@ export class AuthService {
   }
 
   /**
-   * Outra aba entrou. Uma renovação em voo pode ter saído antes do cookie novo (e voltar com um 401 velho): o aviso
-   * espera ela terminar e, se a sessão ainda não abriu, confere o cookie de novo. Sem renovação em voo e sem a primeira
-   * confirmação feita (`unknown`), nada a fazer: ela ainda vai ler o cookie.
+   * Outra aba entrou e o cookie de refresh, um só para o navegador, agora é o dela. Esta aba o segue mesmo com sessão
+   * aberta: duas entradas ao mesmo tempo (senha numa aba, QR noutra) deixam o cookie com a última resposta, e uma aba que
+   * ficasse com o token da outra conta passaria a ser dessa conta só ao renovar ou recarregar. A troca de conta na
+   * renovação já é tratada pela sessão (`SessionState.setToken`). Uma renovação em voo pode ter saído antes do cookie
+   * novo (e voltar com um 401 ou uma conta velhos): o aviso espera ela terminar e renova de novo. Sem renovação em voo e
+   * sem a primeira confirmação feita (`unknown`), nada a fazer: ela ainda vai ler o cookie.
    */
   private followSignIn(): void {
-    const status = this.session.status();
-    if (status === 'authenticated') return;
     const inFlight = this.renewing;
     if (!inFlight) {
-      if (status !== 'unknown') void this.renew();
+      if (this.session.status() !== 'unknown') void this.renew();
       return;
     }
-    void inFlight.then(() => {
-      if (this.session.status() !== 'authenticated') void this.renew();
-    });
+    void inFlight.then(() => void this.renew());
   }
 
   private origin(): string {
@@ -420,8 +419,7 @@ export class AuthService {
   }
 
   private renewUnderLock(): Promise<RenewOutcome> {
-    const locks = this.win?.navigator?.locks;
-    return locks?.request ? locks.request(RENEW_LOCK, () => this.doRenew()) : this.doRenew();
+    return underSessionLock(this.win?.navigator?.locks, () => this.doRenew());
   }
 
   private async doRenew(): Promise<RenewOutcome> {

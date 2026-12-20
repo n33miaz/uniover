@@ -383,6 +383,50 @@ describe('AuthApi', () => {
     });
   });
 
+  describe('sign-ins and renewals of several tabs share one refresh cookie', () => {
+    afterEach(() => {
+      Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
+    });
+
+    /** A FIFO lock like the browser's: one holder at a time, in request order. */
+    function installLock() {
+      let tail: Promise<unknown> = Promise.resolve();
+      const request = vi.fn((_name: string, callback: () => Promise<unknown>) => {
+        const run = tail.then(callback);
+        tail = run.catch(() => undefined);
+        return run;
+      });
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+      return request;
+    }
+
+    it.each([
+      ['login', () => api().login('a@b.c', 'senha')],
+      ['invite accept', () => api().acceptInvite('segredo', 'a@b.c', 'senha-longa-1')],
+      ['QR confirm', () => api().qrConfirm('segredo-da-consulta')],
+    ])(
+      '%s goes out only once no other tab is waiting on an answer that writes the cookie',
+      async (_n, call) => {
+        const request = installLock();
+        // Another tab holds the lock: its renewal or sign-in has not been answered yet.
+        let release!: () => void;
+        void navigator.locks.request('uniover-refresh', () => new Promise<void>((r) => (release = r)));
+        fetchFn.mockResolvedValue(reply(200, { accessToken: 't', expiresIn: 600 }));
+
+        const signingIn = call();
+        await vi.waitFor(() =>
+          expect(request.mock.calls.length + fetchFn.mock.calls.length).toBeGreaterThan(1),
+        );
+        expect(fetchFn).not.toHaveBeenCalled();
+        expect(request).toHaveBeenLastCalledWith('uniover-refresh', expect.any(Function));
+
+        release();
+        await expect(signingIn).resolves.toMatchObject({ accessToken: 't' });
+        expect(fetchFn).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
+
   describe('device key and recovery', () => {
     const commit = vi.fn();
     const create = vi.fn();
