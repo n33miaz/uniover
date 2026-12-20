@@ -62,6 +62,7 @@ describe('AppearanceService', () => {
   });
 
   describe('system bar color', () => {
+    let schemeMeta: HTMLMetaElement;
     const colors = () =>
       Array.from(document.head.querySelectorAll('meta[name="theme-color"]')).map((m) => [
         m.getAttribute('media'),
@@ -69,6 +70,10 @@ describe('AppearanceService', () => {
       ]);
 
     beforeEach(() => {
+      schemeMeta = document.createElement('meta');
+      schemeMeta.name = 'color-scheme';
+      schemeMeta.content = 'light dark';
+      document.head.append(schemeMeta);
       for (const scheme of ['light', 'dark']) {
         const meta = document.createElement('meta');
         meta.setAttribute('name', 'theme-color');
@@ -77,9 +82,10 @@ describe('AppearanceService', () => {
         document.head.append(meta);
       }
     });
-    afterEach(() =>
-      document.head.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.remove()),
-    );
+    afterEach(() => {
+      schemeMeta.remove();
+      document.head.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.remove());
+    });
 
     it('uses the same colors as the theme background and the index.html tags', () => {
       const styles = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
@@ -109,9 +115,11 @@ describe('AppearanceService', () => {
     it('swaps the bar color in the same call that swaps the theme', () => {
       service().set('dark');
       expect(attr()).toBe('dark');
+      expect(schemeMeta.content).toBe('dark');
       expect(colors().map(([, c]) => c)).toEqual(['#101512', '#101512']);
       service().set('light');
       expect(attr()).toBe('light');
+      expect(schemeMeta.content).toBe('light');
       expect(colors().map(([, c]) => c)).toEqual(['#f2f5f1', '#f2f5f1']);
     });
 
@@ -120,6 +128,7 @@ describe('AppearanceService', () => {
       systemDark = true;
       onChange?.();
       expect(attr()).toBe('dark');
+      expect(schemeMeta.content).toBe('dark');
       expect(colors()).toEqual([
         ['(prefers-color-scheme: light)', '#f2f5f1'],
         ['(prefers-color-scheme: dark)', '#101512'],

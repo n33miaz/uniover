@@ -69,6 +69,8 @@ export class AppearanceService {
   private apply(preference: ThemePreference): void {
     const theme = preference === 'auto' ? (this.media?.matches ? 'dark' : 'light') : preference;
     this.doc.documentElement.setAttribute('data-theme', theme);
+    const scheme = this.doc.head?.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+    if (scheme && scheme.content !== theme) scheme.content = theme;
     this.applyBarColor(preference);
     void setStoredTheme(theme);
   }

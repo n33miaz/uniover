@@ -153,6 +153,53 @@ test.describe('tela de entrada: aparência', () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test('as cores do sistema acompanham o fundo ao trocar o tema e durante a abertura', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await openLogin(page);
+    const colors = () =>
+      page.evaluate(() => ({
+        theme: document.documentElement.getAttribute('data-theme'),
+        scheme: document.querySelector('meta[name="color-scheme"]')?.getAttribute('content'),
+        bar: Array.from(
+          document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'),
+        ).find((meta) => !meta.media || matchMedia(meta.media).matches)?.content,
+        background: getComputedStyle(document.documentElement).backgroundColor,
+      }));
+    const light = {
+      theme: 'light',
+      scheme: 'light',
+      bar: '#f2f5f1',
+      background: 'rgb(242, 245, 241)',
+    };
+    const dark = {
+      theme: 'dark',
+      scheme: 'dark',
+      bar: '#101512',
+      background: 'rgb(16, 21, 18)',
+    };
+    // Sem o Angular, o esqueleto e as metas já devem seguir a escolha salva.
+    const mainScript = /\/main-[^/]+\.js$/;
+    const expectBootColors = async (expected: typeof light) => {
+      await page.route(mainScript, (route) => route.abort());
+      await page.reload();
+      await expect(page.locator('html')).toHaveAttribute('data-boot-chosen', '');
+      expect(await colors()).toEqual(expected);
+      await page.unroute(mainScript);
+    };
+    expect(await colors()).toEqual(light);
+    await page.getByRole('button', { name: 'Usar tema escuro' }).click();
+    expect(await colors()).toEqual(dark);
+    await expectBootColors(dark);
+
+    await openLogin(page);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.getByRole('button', { name: 'Usar tema claro' }).click();
+    expect(await colors()).toEqual(light);
+    await expectBootColors(light);
+  });
+
   test('"Criar Conta" e "Continuar com Google" só avisam que estão a caminho, sem nenhuma requisição', async ({
     page,
   }) => {
