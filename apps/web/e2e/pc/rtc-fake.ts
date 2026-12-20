@@ -55,6 +55,15 @@ export async function installFakeRtc(
       );
     };
 
+    // The screen session drops (the PC worker restarted, the network blinked): its open channel closes.
+    w['__rtcCloseScreen'] = () => {
+      for (const connection of connections) {
+        for (const channel of connection.channels) {
+          if (channel.label === 'screen' && channel.readyState === 'open') channel.close();
+        }
+      }
+    };
+
     // Dispara mensagens em canais com label 'screen'.
     w['__rtcSendScreen'] = (data: unknown) => {
       for (const connection of connections) {
@@ -187,6 +196,13 @@ export async function injectRtcScreenMonitors(
       w.__rtcSendScreen?.(JSON.stringify({ k: 's.mon', monitors, layout }));
     },
     { monitors, layout },
+  );
+}
+
+/** Closes the open screen channel, as a dropped screen session would. */
+export async function closeRtcScreen(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    (window as unknown as { __rtcCloseScreen: () => void }).__rtcCloseScreen(),
   );
 }
 

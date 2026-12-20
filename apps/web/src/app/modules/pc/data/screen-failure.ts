@@ -29,6 +29,37 @@ export type ScreenFailureCause =
   | 'direct-lost'
   | 'access-lost';
 
+/**
+ * Drops the page replaces by itself (warm): the network, the PC or the server went quiet for a moment. Refusals, a lost
+ * permission and a missing scope need the person and are never retried.
+ */
+const RETRYABLE: ReadonlySet<ScreenFailureCause> = new Set<ScreenFailureCause>([
+  'local-offer',
+  'remote-answer',
+  'auth-send',
+  'request-send',
+  'start-timeout',
+  'frame-timeout',
+  'channel-closed',
+  'channel-error',
+  'connection-failed',
+  'invalid-message',
+  'frame-paint',
+  'direct-lost',
+  'offer-network',
+  'offer-unavailable',
+  'offer-offline',
+  'offer-reconnecting',
+  'offer-timeout',
+  'offer-rate-limited',
+  'offer-failed',
+  'offer-unknown',
+]);
+
+export function retryableScreenFailure(cause: ScreenFailureCause): boolean {
+  return RETRYABLE.has(cause);
+}
+
 export function screenFailureCode(cause: ScreenFailureCause): string {
   return `screen.${cause}`;
 }
