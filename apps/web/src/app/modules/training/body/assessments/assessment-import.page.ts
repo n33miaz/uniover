@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { registerUnsavedWork } from '../../../../core/pwa/unsaved-work';
 import type {
   LocalPhysicalAssessment,
   PhysicalAssessmentMeasure,
@@ -430,6 +431,8 @@ export class PhysicalAssessmentImportPage {
   protected readonly importedDocuments = signal<ImportedDocument[]>([]);
   protected readonly status = signal('');
   protected readonly saving = signal(false);
+  /** Importação salva: a revisão deixou de ser trabalho pendente (mesmo que a navegação para o registro falhe). */
+  private readonly imported = signal(false);
   protected readonly recognizedCount = computed(() => this.candidates().length);
   protected readonly reviewCount = computed(
     () => this.candidates().filter((candidate) => !candidate.selected).length,
@@ -442,9 +445,16 @@ export class PhysicalAssessmentImportPage {
   protected readonly previewLabel = $localize`:@@training.assessments.import-preview:Prévia do registro`;
   protected readonly missingOrigin = $localize`:@@training.assessments.unknown-origin:Origem não informada`;
 
+  constructor() {
+    // A revisão vive só na memória desta tela (o seletor de arquivo já foi limpo): da leitura até salvar, as escolhas
+    // feitas campo a campo e nos anexos se perderiam numa recarga. A recarga automática espera e o toque no aviso pergunta.
+    registerUnsavedWork(() => this.assessment() !== null && !this.imported());
+  }
+
   protected async readFile(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
+    this.imported.set(false);
     this.assessment.set(null);
     this.candidates.set([]);
     this.importedDocuments.set([]);
@@ -579,6 +589,7 @@ export class PhysicalAssessmentImportPage {
     } finally {
       this.saving.set(false);
     }
+    this.imported.set(true);
     this.status.set(
       prepared.length
         ? $localize`:@@training.assessments.import-done-with-files:Campos confirmados; ${prepared.length}:count: arquivo(s) também foi(ram) salvo(s) neste aparelho.`

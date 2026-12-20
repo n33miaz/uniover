@@ -5,6 +5,7 @@ import { ApiProblem } from '../../core/auth/api-problem';
 import { AuthApi, GuestInviteSummary, GuestSummary } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { StepUpService } from '../../core/auth/step-up/step-up.service';
+import { UnsavedWork } from '../../core/pwa/unsaved-work';
 import { GuestsSection } from './guests-section';
 import { PeopleApi } from './people-api';
 import { TV_CONTROL_ONLY } from './people-permissions';
@@ -447,6 +448,23 @@ describe('GuestsSection', () => {
       expect(el.querySelector('input.link')).toBeNull();
       expect(el.textContent).not.toContain(SECRET);
       expect(button(el, 'Convidar Alguém')).toBeDefined();
+    });
+
+    it('holds automatic reloads while the new link is on screen, and lets go once it is closed', async () => {
+      const unsaved = TestBed.inject(UnsavedWork);
+      const { fixture, el } = await render();
+      await startInvite(fixture, el);
+      submit(el);
+      await vi.waitFor(() => expect(button(el, 'Copiar Link')).toBeDefined());
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(unsaved.reasons()).toContain('secret');
+      expect(unsaved.needsConfirmation()).toBe(false);
+
+      button(el, 'Fechar')!.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(unsaved.reasons()).not.toContain('secret');
     });
 
     it('says so when the browser cannot copy', async () => {

@@ -14,6 +14,7 @@ import {
 import { problemOf } from '../../core/auth/api-problem';
 import { AuthApi, GuestInviteSummary, GuestSummary } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
+import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
 import { GuestPermissions, PeopleApi, PersonUsage } from './people-api';
 import { homeModuleTitles } from './people-home';
@@ -129,6 +130,8 @@ export class GuestsSection {
   });
 
   constructor() {
+    // O link do convite aparece uma vez só e vive só nesta tela: enquanto está aberto para copiar, nada o recarrega.
+    registerUnsavedWork(() => this.created() !== null, 'secret');
     // Carrega quando há sessão confirmada (também quando uma sessão pendente é confirmada depois) e se sabe que a conta é
     // do administrador: convites e convidados são rota de administrador, e quem não é nunca deve gerar essa chamada.
     effect(() => {

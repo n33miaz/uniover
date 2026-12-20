@@ -38,7 +38,8 @@
       <h2 id="name-title" class="ui-section-label" i18n="@@settings.profile.name-title">
         Seu Nome
       </h2>
-      <form class="panel ui-card" (submit)="save($event)" novalidate>
+      <!-- Salvo, o nome fica no campo: quem diz se ainda há o que salvar é a tela (dirty), não o campo (data-live-work="off"). -->
+      <form class="panel ui-card" (submit)="save($event)" novalidate [attr.data-live-work]="'off'">
         <div class="ui-field">
           <label for="profile-name" i18n="@@settings.profile.name-label"
             >Como devemos te chamar</label

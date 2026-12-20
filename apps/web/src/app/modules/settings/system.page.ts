@@ -64,14 +64,28 @@ export class SystemPage {
   protected readonly error = signal<string | null>(null);
   protected readonly saved = signal(false);
 
-  /** O e-mail de contato digitado ainda difere do que o servidor guardou (nada carregado ainda: limpo). */
-  private readonly contactDirty = computed(() => {
-    const saved = this.settings()?.find((item) => item.key === 'training.off-contact');
-    return saved !== undefined && this.contact() !== String(saved.value ?? '');
+  /**
+   * Um campo digitado (o e-mail de contato, os limites dos computadores, a memória mínima) ainda difere do que o servidor
+   * guardou (nada carregado ainda: limpo). Salvo, o valor fica no campo: é esta conta, e não o campo, que diz se há trabalho.
+   */
+  private readonly configDirty = computed(() => {
+    const differs = (key: SystemSettingKey, typed: string | number) => {
+      const saved = this.settings()?.find((item) => item.key === key);
+      if (saved === undefined) return false;
+      return typeof typed === 'number'
+        ? typed !== Number(saved.value)
+        : typed !== String(saved.value ?? '');
+    };
+    return (
+      differs('training.off-contact', this.contact()) ||
+      differs('devices.max-per-guest', this.limit()) ||
+      differs('devices.agent-offline-minutes', this.offlineMinutes()) ||
+      differs('tv.deep-cleanup-memory-threshold-mb', this.deepCleanupThreshold())
+    );
   });
 
   constructor() {
-    registerUnsavedWork(() => this.contactDirty());
+    registerUnsavedWork(() => this.configDirty());
     effect(() => {
       if (
         this.session.status() === 'authenticated' &&
