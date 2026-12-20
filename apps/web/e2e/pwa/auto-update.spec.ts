@@ -17,6 +17,8 @@ const DIST = resolve(process.env['UPDATE_E2E_DIST'] ?? 'dist/web/browser');
 // passa de alguns segundos.
 const SWITCH_TIMEOUT_MS = 45_000;
 const BANNER_SEEN_KEY = 'e2e.update-banner-seen';
+// Atraso de cada arquivo estático no teste de tempo de instalação.
+const ASSET_DELAY_MS = 200;
 
 let child: ChildProcess;
 let origin = '';
@@ -64,6 +66,7 @@ test.beforeEach(async ({ context }) => {
   await setControl('/sw-delay?ms=0');
   await setControl('/sw-fail?on=0');
   await setControl('/page-delay?ms=0');
+  await setControl('/asset-delay?ms=0');
   await setControl('/api-delay?ms=0');
   await setControl('/me-delay?ms=0');
   await setControl('/owner?on=0');
@@ -101,6 +104,41 @@ async function openVersionA(page: Page): Promise<string> {
 test.describe('atualização automática', () => {
   // Duas versões, instalação do precache inteiro e uma recarga por janela.
   test.setTimeout(120_000);
+
+  /**
+   * O worker novo guarda a casca inteira (mais de 200 arquivos) antes de poder assumir. Buscando um arquivo por vez, cada
+   * resposta lenta somava ao total: no iPhone com a máquina ocupada a instalação passava de 40 s e a troca das janelas
+   * estourava o prazo. Com cada arquivo demorando 200 ms, um por vez leva no mínimo arquivos x 200 ms (mais de 30 s);
+   * alguns ao mesmo tempo, uma fração disso (o Chromium soma a cada arquivo a gravação no cache, por isso o atraso alto).
+   */
+  test('o worker novo instala a casca em poucos segundos mesmo com cada arquivo demorando a chegar', async ({
+    page,
+  }) => {
+    await openVersionA(page);
+    await setControl(`/asset-delay?ms=${ASSET_DELAY_MS}`);
+    await setControl('/use?v=b');
+    const install = await page.evaluate(async () => {
+      const registration = (await navigator.serviceWorker.getRegistration())!;
+      const start = performance.now();
+      await registration.update();
+      const worker = registration.installing;
+      if (!worker) return { state: 'none', ms: performance.now() - start };
+      await new Promise<void>((done) => {
+        const check = () => {
+          if (worker.state !== 'installing') done();
+        };
+        worker.addEventListener('statechange', check);
+        check();
+      });
+      return { state: worker.state as string, ms: performance.now() - start };
+    });
+    const { delayedAssets } = (await (await fetch(`${control}/state`)).json()) as {
+      delayedAssets: number;
+    };
+    expect(delayedAssets, 'a casca nova veio da rede, com o atraso').toBeGreaterThan(100);
+    expect(install.state, 'a versão nova instalou').not.toMatch(/^(none|redundant)$/);
+    expect(install.ms).toBeLessThan((delayedAssets * ASSET_DELAY_MS) / 2);
+  });
 
   test('ao voltar ao app aberto, a versão nova entra sozinha e o aviso nunca aparece', async ({
     page,
