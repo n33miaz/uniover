@@ -23,6 +23,7 @@ test.describe('service worker: manifest e ícones vêm da rede', () => {
     page,
     context,
   }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/tv/');
     await waitForServiceWorkerControl(page);
 
@@ -42,6 +43,10 @@ test.describe('service worker: manifest e ícones vêm da rede', () => {
       });
 
     expect(await read()).toEqual({ status: 200, name: 'UniOver TV Nova', color: '#f2f5f1' });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(read).toEqual({ status: 200, name: 'UniOver TV Nova', color: '#101512' });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect.poll(read).toEqual({ status: 200, name: 'UniOver TV Nova', color: '#f2f5f1' });
 
     await context.unroute('**/tv/manifest.webmanifest');
     await context.setOffline(true);

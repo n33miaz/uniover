@@ -1,4 +1,38 @@
 (function () {
+  // A aparência fixa precisa chegar ao esqueleto e às metas antes do Angular (ver AppearanceService).
+  try {
+    var validAccountId = /^[A-Za-z0-9-]{1,64}$/;
+    var account = localStorage.getItem('uniover.account-id');
+    var owner = localStorage.getItem('uniover.legacy-owner');
+    var validPreference = function (value) {
+      return value === 'auto' || value === 'light' || value === 'dark';
+    };
+    var accountKnown = account && validAccountId.test(account);
+    var preference = localStorage.getItem(
+      accountKnown ? 'uniover.theme.v1.' + account : 'uniover.theme.pre-session.v1',
+    );
+    if (
+      !validPreference(preference) &&
+      (!accountKnown || !owner || !validAccountId.test(owner) || owner === account)
+    ) {
+      preference = localStorage.getItem('uniover.theme.v1');
+    }
+    if (preference === 'light' || preference === 'dark') {
+      document.documentElement.setAttribute('data-theme', preference);
+      var scheme = document.querySelector('meta[name="color-scheme"]');
+      if (scheme) scheme.setAttribute('content', preference);
+      var themeMeta = document.querySelector(
+        'meta[name="theme-color"][media="(prefers-color-scheme: ' + preference + ')"]',
+      );
+      if (themeMeta) {
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) {
+          meta.content = themeMeta.content;
+        });
+      }
+    }
+  } catch {
+    // Sem armazenamento: as metas e o CSS seguem o sistema.
+  }
   var p = location.pathname.replace(/\/+$/, '') || '/';
   var v = 'home';
   if (p === '/' || p === '/index.html') v = 'home';
