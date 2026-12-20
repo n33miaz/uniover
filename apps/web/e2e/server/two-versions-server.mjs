@@ -10,6 +10,8 @@
 //   /sw-delay?ms=N             a versão b só obedece ao SKIP_WAITING depois de N ms (um aparelho lento)
 //   /api-delay?ms=N            a API (que no teste responde 404) demora N ms para responder
 //   /page-delay?ms=N           as páginas (`/`, `/tv/`...) demoram N ms para responder (o servidor acordando)
+//   /asset-delay?ms=N          cada arquivo estático (fora o `/sw.js`) demora N ms para responder (uma rede ou um aparelho
+//                              lento); a resposta de controle conta em `delayedAssets` os arquivos atrasados desde então
 //   /sw-fail?on=1|0            a busca do `/sw.js` cai sem resposta (a rede ainda não voltou quando o app é reaberto)
 //   /me-delay?ms=N             com /owner, só a leitura da conta (/me) demora N ms a mais
 //   /hold-install?on=1|0       segura ou libera o evento install no cenário --first-visit
@@ -42,6 +44,8 @@ const state = {
   swDelayMs: 0,
   apiDelayMs: 0,
   pageDelayMs: 0,
+  assetDelayMs: 0,
+  delayedAssets: 0,
   swFail: false,
   meDelayMs: 0,
   owner: false,
@@ -90,6 +94,11 @@ const app = createAppServer({
   // não guarda, vem da rede, e a rede só tem a versão nova.
   assetCache: 'no-store',
   beforeApi: () => new Promise((done) => setTimeout(done, state.apiDelayMs)),
+  beforeAsset: async (_req, pathname) => {
+    if (pathname === '/sw.js' || state.assetDelayMs <= 0) return;
+    state.delayedAssets++;
+    await new Promise((done) => setTimeout(done, state.assetDelayMs));
+  },
   beforePage: () => new Promise((done) => setTimeout(done, state.pageDelayMs)),
   api: ownerApi,
 });
@@ -105,6 +114,10 @@ const control = (await import('node:http')).createServer((req, res) => {
   if (url.pathname === '/sw-delay') state.swDelayMs = Number(url.searchParams.get('ms') ?? 0);
   if (url.pathname === '/api-delay') state.apiDelayMs = Number(url.searchParams.get('ms') ?? 0);
   if (url.pathname === '/page-delay') state.pageDelayMs = Number(url.searchParams.get('ms') ?? 0);
+  if (url.pathname === '/asset-delay') {
+    state.assetDelayMs = Number(url.searchParams.get('ms') ?? 0);
+    state.delayedAssets = 0;
+  }
   if (url.pathname === '/sw-fail') state.swFail = url.searchParams.get('on') === '1';
   if (url.pathname === '/me-delay') state.meDelayMs = Number(url.searchParams.get('ms') ?? 0);
   if (url.pathname === '/hold-install' && firstVisitOnly)
