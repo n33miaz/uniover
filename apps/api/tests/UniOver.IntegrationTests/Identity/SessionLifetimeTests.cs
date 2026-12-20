@@ -85,4 +85,35 @@ public sealed class SessionLifetimeTests(PostgresFixture postgres)
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    // Com a configuração que vai para produção (o appsettings.json do host, sem nada fixado pelo teste): é ela que o
+    // celular encontra, e um valor curto ali passa por cima dos padrões do módulo.
+    [Fact]
+    public async Task WithTheShippedSettings_APhoneLeftUnusedForAMonth_IsStillSignedIn()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var login = await app.LoginAsync();
+
+        app.Time.Advance(TimeSpan.FromDays(30));
+        using var response = await app.RefreshRawAsync(login.RefreshSecret);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task WithTheShippedSettings_ARenewalLostWhileThePhoneSleptAllNight_IsRecoveredInTheMorning()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        using var device = new TestDevice();
+        var login = await app.LoginAsync(device: device);
+        using (var rotated = await app.RefreshRawAsync(login.RefreshSecret))
+        {
+            rotated.StatusCode.Should().Be(HttpStatusCode.OK, "o servidor girou; a resposta nunca chegou ao aparelho");
+        }
+
+        app.Time.Advance(TimeSpan.FromHours(9));
+        using var response = await app.RecoverAsync(login.RefreshSecret, device);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
 }
