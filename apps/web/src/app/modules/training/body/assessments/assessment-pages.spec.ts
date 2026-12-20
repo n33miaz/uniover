@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
+import { UnsavedWork } from '../../../../core/pwa/unsaved-work';
 import { PhysicalAssessmentRepository } from '../../data/physical-assessments/physical-assessment-repository';
 import { BodyRepository } from '../../data/body/body-repository';
 import { TRAINING_DB } from '../../data/training-db';
@@ -174,6 +175,32 @@ describe('physical assessment screens', () => {
       return saved;
     });
     expect(documents.map((document) => document.name)).toEqual(['relatorio-sintetico.jpg']);
+  });
+
+  it('holds automatic reloads while an imported assessment is under review, until it is saved', async () => {
+    const { harness } = await open('/treino/corpo/avaliacoes/importar');
+    const unsaved = TestBed.inject(UnsavedWork);
+    expect(unsaved.needsConfirmation()).toBe(false);
+    const json = {
+      exportType: 'physical-assessment',
+      assessment: { assessedOn: '2026-03-04', origin: 'Origem sintética', measurements: [] },
+    };
+    const file = new File([JSON.stringify(json)], 'avaliacao-sintetica.json', {
+      type: 'application/json',
+    });
+    const input = harness.routeNativeElement!.querySelector<HTMLInputElement>('#assessment-file')!;
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    input.dispatchEvent(new Event('change'));
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect((harness.routeNativeElement as HTMLElement).textContent).toContain('Prévia carregada');
+    // The choices live only in memory (the file picker was already emptied): a reload would undo the review.
+    expect(unsaved.needsConfirmation()).toBe(true);
+
+    harness.routeNativeElement!.querySelector<HTMLButtonElement>('button.primary')!.click();
+    await eventually({ detectChanges: () => harness.detectChanges() }, () =>
+      expect(unsaved.needsConfirmation()).toBe(false),
+    );
   });
 
   it('transfers only explicitly selected supported fields, preserves provenance and date, and deduplicates re-imports', async () => {

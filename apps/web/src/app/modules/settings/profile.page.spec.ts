@@ -3,6 +3,7 @@ import { Router, provideRouter } from '@angular/router';
 import { ApiProblem, networkProblem } from '../../core/auth/api-problem';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
+import { LiveScreenWork } from '../../core/pwa/live-screen-work';
 import { UnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
 import { ProfilePage } from './profile.page';
@@ -210,6 +211,19 @@ describe('ProfilePage', () => {
       await save(fixture, el);
       // Salvo com sucesso: o nome fica no campo, mas já não é trabalho pendente (nada a "salvar ou descartar").
       expect(unsaved.needsConfirmation()).toBe(false);
+      expect(unsaved.hasUnsaved()).toBe(false);
+    });
+
+    it('lets automatic reloads through once the typed name was saved and stays in the field', async () => {
+      TestBed.inject(LiveScreenWork).start();
+      const { fixture, el } = await render();
+      const unsaved = TestBed.inject(UnsavedWork);
+      type(el, 'Neemias');
+      fixture.detectChanges();
+      expect(unsaved.hasUnsaved()).toBe(true);
+
+      await save(fixture, el);
+      expect(input(el).value).toBe('Neemias');
       expect(unsaved.hasUnsaved()).toBe(false);
     });
 

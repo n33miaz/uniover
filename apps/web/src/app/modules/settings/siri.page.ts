@@ -122,6 +122,8 @@ export class SiriPage {
   private readonly defaultKeyName = $localize`:@@settings.siri.default-name:Meu iPhone`;
 
   constructor() {
+    // A chave criada aparece uma vez só e vive só nesta tela: enquanto está aberta para copiar, nada a recarrega.
+    registerUnsavedWork(() => this.created() !== null, 'secret');
     // Atalho em criação com algo já mexido (nome, ações, validade): a recarga automática espera.
     registerUnsavedWork(
       () =>

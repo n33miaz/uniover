@@ -10,8 +10,10 @@
     <div class="config-groups">
       <section class="config-group ui-group" aria-labelledby="system-contact-title">
         <h3 id="system-contact-title" i18n="@@settings.system.config.contact-group">Alimentos</h3>
+        <!-- Salvos, os valores ficam nos campos: quem diz se ainda há o que salvar é a tela, não o campo (data-live-work="off"). -->
         <form
           class="config-row"
+          [attr.data-live-work]="'off'"
           (submit)="$event.preventDefault(); save('training.off-contact', contact())"
         >
           <label for="off-contact" i18n="@@settings.system.config.contact"
@@ -41,7 +43,11 @@
         <h3 id="system-devices-title" i18n="@@settings.system.config.devices-group">
           Dispositivos
         </h3>
-        <form class="config-form" (submit)="$event.preventDefault(); saveDeviceSettings()">
+        <form
+          class="config-form"
+          [attr.data-live-work]="'off'"
+          (submit)="$event.preventDefault(); saveDeviceSettings()"
+        >
           <div class="config-row">
             <label for="guest-limit" i18n="@@settings.system.config.limit"
               >Computadores por Convidado</label
@@ -140,6 +146,7 @@
         </div>
         <form
           class="config-row"
+          [attr.data-live-work]="'off'"
           (submit)="
             $event.preventDefault();
             save('tv.deep-cleanup-memory-threshold-mb', deepCleanupThreshold())

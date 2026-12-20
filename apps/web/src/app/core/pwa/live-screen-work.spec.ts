@@ -153,19 +153,42 @@ describe('LiveScreenWork', () => {
     expect(unsaved.hasUnsaved()).toBe(false);
   });
 
-  it('lets go of the fields of a form once it is submitted, until the person edits them again', () => {
+  function formWith(field: HTMLInputElement): HTMLFormElement {
     const form = document.createElement('form');
-    const field = document.createElement('input');
     form.append(field);
     document.body.append(form);
-    typeInto(field, 'nome');
-    expect(unsaved.reasons()).toEqual(['live']);
+    return form;
+  }
 
+  function submit(form: HTMLFormElement): void {
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    expect(unsaved.hasUnsaved()).toBe(false);
+  }
 
-    typeInto(field, 'nome novo');
+  it('keeps holding a submitted field whose text the screen refused and left for correction', () => {
+    const field = document.createElement('input');
+    const form = formWith(field);
+    typeInto(field, 'texto sem link');
+    submit(form);
+    // The screen said no and kept the text: a reload would still throw it away.
     expect(unsaved.reasons()).toEqual(['live']);
+  });
+
+  it('lets go of a submitted field once the screen empties it after saving', () => {
+    const field = document.createElement('input');
+    const form = formWith(field);
+    typeInto(field, 'https://example.test/video');
+    submit(form);
+    field.value = '';
+    expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
+  it('ignores a form whose screen keeps its own unsaved state (data-live-work="off")', () => {
+    const field = document.createElement('input');
+    const form = formWith(field);
+    form.setAttribute('data-live-work', 'off');
+    typeInto(field, 'nome');
+    submit(form);
+    expect(unsaved.hasUnsaved()).toBe(false);
   });
 
   it('does not count an open dialog whose content keeps its own work (the TV keyboard panel)', () => {

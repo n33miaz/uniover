@@ -1,5 +1,6 @@
 import { By } from '@angular/platform-browser';
 import { TestBed } from '@angular/core/testing';
+import { LiveScreenWork } from '../../core/pwa/live-screen-work';
 import { UnsavedWork } from '../../core/pwa/unsaved-work';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -62,13 +63,17 @@ describe('system route', () => {
         .componentInstance as unknown as {
         load(): Promise<void>;
         contact: { set(value: string): void };
+        deepCleanupThreshold: { set(value: number): void };
         settings: {
           update(change: (items: SystemSettingValue[] | null) => SystemSettingValue[]): void;
         };
       };
       await page.load();
+      harness.detectChanges();
+      screen = harness.routeNativeElement as HTMLElement;
       return page;
     }
+    let screen: HTMLElement;
 
     it('is clean while it matches what the server has, dirty once it differs, and clean again after it was saved', async () => {
       const page = await openWith([OFF_CONTACT]);
@@ -85,6 +90,29 @@ describe('system route', () => {
         ),
       );
       expect(unsaved.needsConfirmation()).toBe(false);
+    });
+
+    it('counts a number typed in a form that keeps it after saving, and lets go once it was saved', async () => {
+      const page = await openWith([
+        OFF_CONTACT,
+        { key: 'tv.deep-cleanup-memory-threshold-mb', value: 160, source: 'server' },
+      ]);
+      TestBed.inject(LiveScreenWork).start();
+      const unsaved = TestBed.inject(UnsavedWork);
+      const field = screen.querySelector<HTMLInputElement>('#deep-cleanup-threshold')!;
+      field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      field.value = '200';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      page.deepCleanupThreshold.set(200);
+      expect(unsaved.needsConfirmation()).toBe(true);
+
+      page.settings.update((items) =>
+        (items ?? []).map((item) =>
+          item.key === 'tv.deep-cleanup-memory-threshold-mb' ? { ...item, value: 200 } : item,
+        ),
+      );
+      // Saved: the number stays on screen, but nothing holds the new version any more.
+      expect(unsaved.hasUnsaved()).toBe(false);
     });
 
     it('does not count anything before the settings were loaded', async () => {

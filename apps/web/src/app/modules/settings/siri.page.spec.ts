@@ -212,6 +212,31 @@ describe('SiriPage', () => {
     expect(api.create).toHaveBeenCalledWith('Meu iPhone', 'tv-quarto', ['mute'], null);
   });
 
+  it('holds automatic reloads while the new key is on screen, and lets go once the person finishes', async () => {
+    api.create.mockResolvedValue({
+      id: 'k2',
+      name: 'Meu iPhone',
+      tvId: 'tv-sala',
+      actions: ['mute'],
+      createdAt: '2026-10-31T10:00:00Z',
+      expiresAt: null,
+      token: 'atalho_segredo',
+    });
+    const unsaved = TestBed.inject(UnsavedWork);
+    const { el, click, toggle, fixture } = await render();
+    await click('Criar Chave');
+    toggle('Mudo');
+    await click('Criar Chave');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector<HTMLInputElement>('input.token')!.value).toBe('atalho_segredo');
+    expect(unsaved.reasons()).toContain('secret');
+    expect(unsaved.needsConfirmation()).toBe(false);
+
+    await click('Concluir');
+    expect(unsaved.reasons()).not.toContain('secret');
+  });
+
   it('shows the secret once, ready to copy, and drops it when the person finishes', async () => {
     api.create.mockResolvedValue({
       id: 'k2',

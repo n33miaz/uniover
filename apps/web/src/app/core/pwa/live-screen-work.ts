@@ -21,6 +21,8 @@ const EDITED_FIELD = `${TEXT_FIELD}, ${FILE_FIELD}, ${EDITABLE_REGION}, ${CHOICE
  * campo da TV): a rede de segurança não os conta. Também ficam de fora, marcados assim, os controles que só filtram ou navegam
  * (o dia do diário alimentar, os ajustes da medição de tela do PC): como uma busca, ficam na tela e segurariam a versão nova
  * para sempre. Todo campo fora de um `<form>` precisa dessa marca ou de um motivo na lista de `live-screen-work.guard.spec.ts`.
+ * Um formulário que, salvo, mantém o valor no campo (o nome do perfil, os ajustes do sistema) também leva a marca: a tela
+ * dele diz no `UnsavedWork` quando o valor difere do salvo.
  */
 const OPTED_OUT = '[data-live-work="off"]';
 
@@ -78,27 +80,20 @@ export class LiveScreenWork {
       this.forgetDisconnected();
       this.edited.set(target, this.before.get(target) ?? null);
     };
-    // Um formulário enviado guardou o que tinha: os campos dele passam a valer o que mostram agora, e só uma edição nova
-    // volta a contar.
-    const onSubmit = (event: Event) => {
-      const form = event.target as Element | null;
-      if (!form?.contains) return;
-      for (const element of this.edited.keys())
-        if (form.contains(element)) this.edited.set(element, snapshot(element));
-    };
+    // Um envio não muda o valor de partida: daqui não se sabe se a tela aceitou o texto. Recusado, o texto fica para
+    // corrigir e segue valendo; aceito e limpo, o campo volta ao que guardava e deixa de contar. Uma tela que salva e
+    // mantém o valor no campo marca o formulário com `data-live-work="off"` e registra o próprio estado no `UnsavedWork`.
     // `change` cobre as listas de escolha e os campos de arquivo, que nem sempre disparam `input`.
     doc.addEventListener('focusin', onEnter, true);
     doc.addEventListener('beforeinput', onEnter, true);
     doc.addEventListener('input', onInput, true);
     doc.addEventListener('change', onInput, true);
-    doc.addEventListener('submit', onSubmit, true);
     const stop = this.unsaved.register(() => this.active(), 'live');
     this.destroyRef.onDestroy(() => {
       doc.removeEventListener('focusin', onEnter, true);
       doc.removeEventListener('beforeinput', onEnter, true);
       doc.removeEventListener('input', onInput, true);
       doc.removeEventListener('change', onInput, true);
-      doc.removeEventListener('submit', onSubmit, true);
       stop();
       this.edited.clear();
     });

@@ -4,7 +4,7 @@ import { join, relative, resolve } from 'node:path';
 
 /**
  * Guard for the document-level safety net (`LiveScreenWork`): an edited field outside a `<form>` counts as live work until it
- * leaves the page (only a submit resets its starting value). A field that stays on screen and is not work (a filter, a
+ * leaves the page or gets back to its starting value (a submit does not reset it: the screen may have refused the text). A field that stays on screen and is not work (a filter, a
  * control whose text already went out) would hold every update for as long as the screen is open. Every such field needs a
  * decision: `data-live-work="off"` on it or on an ancestor in the same template, or an entry in `COUNTS_AS_WORK` below.
  */
