@@ -158,7 +158,7 @@ public sealed class PermissionPolicyTests(PostgresFixture postgres)
         revoke.StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await grants.HasAsync(guest.UserId, AccessPermissions.TvControl, Ct)).Should().BeFalse("o cache foi esquecido e a conta está revogada");
         (await grants.GetAsync(guest.UserId, Ct)).Should().BeEmpty();
-        (await StatusAsync(app, PasskeyApp.TvControlRoute, guest.Login.AccessToken)).Should().Be(HttpStatusCode.Forbidden);
+        (await StatusAsync(app, PasskeyApp.TvControlRoute, guest.Login.AccessToken)).Should().Be(HttpStatusCode.Unauthorized, "revoking ends the sessions");
     }
 
     [Fact]

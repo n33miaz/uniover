@@ -58,8 +58,8 @@ public sealed class GuestPauseTests(PostgresFixture postgres)
         (await IdentityApp.JsonAsync(login)).GetProperty("type").GetString().Should().EndWith("/guest-paused");
         refresh.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await IdentityApp.JsonAsync(refresh)).GetProperty("type").GetString().Should().EndWith("/guest-paused");
-        state.StatusCode.Should().Be(HttpStatusCode.Forbidden, "o JWT curto segue válido, mas a conta está pausada");
-        key.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        state.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "pausing ends the sessions, and the issued token with them");
+        key.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         owner.StatusCode.Should().Be(HttpStatusCode.OK);
         await using var db = IdentityApp.CreateContext(app.Database.OwnerConnection);
         (await db.LoginAudit.CountAsync(a => a.Event == AuditEvents.RefreshReuseDetected, Ct))

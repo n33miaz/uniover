@@ -70,6 +70,13 @@ public sealed class IdentityModuleOptions
     /// </summary>
     public int GuestStatusCacheSeconds { get; set; } = 30;
 
+    /// <summary>
+    /// How long an "this login session is still open" answer is trusted (default 15 s; 0 reads the database on every
+    /// request): the worst case for an access token to stop working after its session ended on another instance. On
+    /// this instance it stops at once.
+    /// </summary>
+    public int SessionCheckCacheSeconds { get; set; } = 15;
+
     /// <summary>Validade do QR de entrada (padrão 2 min): curto porque o QR fica numa tela que qualquer um pode ver.</summary>
     public int QrLoginSeconds { get; set; } = 120;
 
@@ -92,6 +99,8 @@ public sealed class IdentityModuleOptions
     public TimeSpan StreamTicketLifetime => TimeSpan.FromSeconds(StreamTicketSeconds);
 
     public TimeSpan GuestStatusCacheLifetime => TimeSpan.FromSeconds(GuestStatusCacheSeconds);
+
+    public TimeSpan SessionCheckCacheLifetime => TimeSpan.FromSeconds(SessionCheckCacheSeconds);
 
     public TimeSpan GuestInviteLifetime => TimeSpan.FromHours(GuestInviteHours);
 
@@ -124,6 +133,7 @@ public sealed class IdentityModuleOptions
         && o.GuestInviteHours is >= 1 and <= 24 * 30
         && o.MaxPendingGuestInvites >= 1
         && o.GuestStatusCacheSeconds is >= 1 and <= 600
+        && o.SessionCheckCacheSeconds is >= 0 and <= 600
         && o.QrLoginSeconds is >= 10 and <= 600
         && o.QrRecentLoginMinutes is >= 0 and <= 60
         && o.QrMaxPending >= 1

@@ -330,14 +330,21 @@ internal sealed class IdentityApp : IAsyncDisposable
         Guid? subject = null,
         string algorithm = SecurityAlgorithms.HmacSha256,
         string? role = AccountRoles.Owner,
-        IReadOnlyDictionary<string, object>? extraClaims = null)
+        IReadOnlyDictionary<string, object>? extraClaims = null,
+        Guid? session = null)
     {
         var key = new SymmetricSecurityKey(Convert.FromBase64String(base64Key));
+
+        // Without a session, the token skips the session check (no login session behind it); with one, the session must be open.
         var claims = new Dictionary<string, object>
         {
             [UniOverAuth.SubjectClaim] = (subject ?? Guid.NewGuid()).ToString(),
-            [UniOverAuth.SessionClaim] = Guid.NewGuid().ToString(),
         };
+        if (session is { } sessionId)
+        {
+            claims[UniOverAuth.SessionClaim] = sessionId.ToString();
+        }
+
         if (role is not null)
         {
             claims[UniOverAuth.RoleClaim] = role;
