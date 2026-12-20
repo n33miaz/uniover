@@ -8,83 +8,122 @@ using UniOver.Modules.Identity.Persistence;
 namespace UniOver.Modules.Identity.Security;
 
 /// <summary>
-/// Says whether the login session of an access token (the refresh family in the <c>sid</c> claim) is still open, so a
-/// token stops working as soon as its session ends instead of living until it expires. The session is open while the
-/// family has a refresh token that nobody revoked: rotation keeps it open, and expiry is not checked here, so this never
-/// shortens the life of an active session. Answers are cached in memory per session for
-/// <see cref="IdentityModuleOptions.SessionCheckCacheSeconds"/> (default 15 s); a session ended on this instance is
-/// refused at once (<see cref="SessionStatusListener"/>), on another instance within the cache window. A database
-/// failure is not cached and propagates (the API answers 503), so an outage never signs anyone out.
+/// Says whether the login session of a token (the refresh family in the <c>sid</c> claim) ended, so a token stops working
+/// as soon as its session ends instead of living until it expires. Kept in memory, so authenticated requests never read
+/// the database: the set of ended sessions is fed by the access-change notices (<see cref="SessionStatusListener"/>) and
+/// loaded once per process with the sessions that ended in the last <see cref="IdentityModuleOptions.SessionTokenLifetime"/>
+/// (a restart does not reopen them). An entry lives as long as a token of that session can, then it is dropped: by then
+/// every token it could refuse has expired. Like the other Identity caches, this assumes one API instance; a session
+/// ended on another instance would only be seen after a restart.
 /// </summary>
 internal sealed class SessionStatus(
     IServiceScopeFactory scopes,
     TimeProvider time,
-    IOptions<IdentityModuleOptions> options)
+    IOptions<IdentityModuleOptions> options) : IDisposable
 {
     private const int PruneAbove = 4096;
 
-    private readonly ConcurrentDictionary<(Guid UserId, Guid SessionId), Entry> _cache = new();
+    private readonly ConcurrentDictionary<(Guid UserId, Guid SessionId), DateTimeOffset> _ended = new();
+    private readonly SemaphoreSlim _loading = new(1, 1);
+    private volatile bool _loaded;
 
-    public async Task<bool> IsOpenAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default)
+    public async ValueTask<bool> HasEndedAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        if (!_loaded)
+        {
+            await LoadAsync(cancellationToken);
+        }
+
+        return _ended.TryGetValue((userId, sessionId), out var until) && until > time.GetUtcNow();
+    }
+
+    /// <summary>The session ended: refuse its tokens from now on.</summary>
+    public void MarkEnded(Guid userId, Guid sessionId) => Store([(userId, sessionId)]);
+
+    /// <summary>Several sessions of the person ended: refuse the tokens of each ended one, except <paramref name="keep"/>.</summary>
+    public async Task MarkUserEndedAsync(Guid userId, Guid? keep, CancellationToken cancellationToken = default)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var ended = await EndedQuery(db, userId, keep).ToListAsync(cancellationToken);
+        Store(ended.Select(s => (s.UserId, s.FamilyId)));
+    }
+
+    // A failed load is not remembered: the request fails (503) and the next one tries again, so an outage never lets an
+    // ended session back in.
+    private async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        await _loading.WaitAsync(cancellationToken);
+        try
+        {
+            if (_loaded)
+            {
+                return;
+            }
+
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            var ended = await EndedQuery(db, userId: null, keep: null).ToListAsync(cancellationToken);
+            Store(ended.Select(s => (s.UserId, s.FamilyId)));
+            _loaded = true;
+        }
+        finally
+        {
+            _loading.Release();
+        }
+    }
+
+    // Sessions that may still have a live token (a refresh token created within the token lifetime: every access token is
+    // issued with one, and a stream ticket comes from a live access token) and no refresh token left unrevoked.
+    private IQueryable<EndedSession> EndedQuery(IdentityDbContext db, Guid? userId, Guid? keep)
+    {
+        var since = time.GetUtcNow() - options.Value.AccessLifetime - options.Value.StreamTicketLifetime;
+        var tokens = db.RefreshTokens.AsNoTracking().Where(t => t.CreatedAt >= since && t.RevokedAt != null);
+        if (userId is { } user)
+        {
+            tokens = tokens.Where(t => t.UserId == user);
+        }
+
+        if (keep is { } kept)
+        {
+            tokens = tokens.Where(t => t.FamilyId != kept);
+        }
+
+        return tokens
+            .Where(t => !db.RefreshTokens.Any(o => o.FamilyId == t.FamilyId && o.UserId == t.UserId && o.RevokedAt == null))
+            .Select(t => new EndedSession { UserId = t.UserId, FamilyId = t.FamilyId })
+            .Distinct();
+    }
+
+    private void Store(IEnumerable<(Guid UserId, Guid SessionId)> sessions)
     {
         var now = time.GetUtcNow();
-        var key = (userId, sessionId);
-        if (_cache.TryGetValue(key, out var cached) && (!cached.Open || cached.Expires > now))
+        if (_ended.Count > PruneAbove)
         {
-            return cached.Open;
-        }
-
-        bool open;
-        await using (var scope = scopes.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-
-            // The user filter keeps a forged token with someone else's family from passing.
-            open = await db.RefreshTokens.AsNoTracking()
-                .AnyAsync(t => t.FamilyId == sessionId && t.UserId == userId && t.RevokedAt == null, cancellationToken);
-        }
-
-        Store(key, open, now);
-        return open;
-    }
-
-    /// <summary>The session ended here: refuse its tokens now. A revoked family never reopens, so this is kept.</summary>
-    public void MarkEnded(Guid userId, Guid sessionId) => Store((userId, sessionId), open: false, time.GetUtcNow());
-
-    /// <summary>Several sessions of the person ended: forget their open answers (except <paramref name="keep"/>), the next request reads the database.</summary>
-    public void ForgetUser(Guid userId, Guid? keep = null)
-    {
-        foreach (var key in _cache.Keys)
-        {
-            if (key.UserId == userId && key.SessionId != keep)
+            foreach (var (key, expires) in _ended)
             {
-                _cache.TryRemove(key, out _);
-            }
-        }
-    }
-
-    private void Store((Guid UserId, Guid SessionId) key, bool open, DateTimeOffset now)
-    {
-        if (_cache.Count > PruneAbove)
-        {
-            foreach (var (staleKey, stale) in _cache)
-            {
-                if (stale.Expires <= now)
+                if (expires <= now)
                 {
-                    _cache.TryRemove(staleKey, out _);
+                    _ended.TryRemove(key, out _);
                 }
             }
         }
 
-        // Closed entries live as long as an access token can, so the map does not keep them forever.
-        var lifetime = open ? options.Value.SessionCheckCacheLifetime : options.Value.AccessLifetime;
-        var fresh = new Entry(open, now + lifetime);
-
-        // A read that started before the logout must not turn an ended session back into an open one.
-        _cache.AddOrUpdate(key, fresh, (_, current) => current.Open || !fresh.Open ? fresh : current);
+        var until = now + options.Value.SessionTokenLifetime;
+        foreach (var key in sessions)
+        {
+            _ended.AddOrUpdate(key, until, (_, current) => current > until ? current : until);
+        }
     }
 
-    private sealed record Entry(bool Open, DateTimeOffset Expires);
+    public void Dispose() => _loading.Dispose();
+
+    private sealed record EndedSession
+    {
+        public Guid UserId { get; init; }
+
+        public Guid FamilyId { get; init; }
+    }
 }
 
 /// <summary>Applies session ends announced in this process to <see cref="SessionStatus"/> right after they are committed.</summary>
@@ -97,16 +136,14 @@ internal sealed class SessionStatusListener(SessionStatus status) : IUserAccessL
         {
             case UserAccessChangeKind.SessionEnded when change.SessionId is { } sessionId:
                 status.MarkEnded(change.UserId, sessionId);
-                break;
+                return Task.CompletedTask;
             case UserAccessChangeKind.SessionEnded:
             case UserAccessChangeKind.SessionsEnded:
-                status.ForgetUser(change.UserId, change.SessionId);
-                break;
             case UserAccessChangeKind.AccountDisabled:
-                status.ForgetUser(change.UserId);
-                break;
+                return status.MarkUserEndedAsync(
+                    change.UserId, change.Kind == UserAccessChangeKind.SessionsEnded ? change.SessionId : null, cancellationToken);
+            default:
+                return Task.CompletedTask;
         }
-
-        return Task.CompletedTask;
     }
 }

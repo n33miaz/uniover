@@ -44,7 +44,7 @@ internal sealed class SessionCheck : IPostConfigureOptions<JwtBearerOptions>
             }
 
             var status = context.HttpContext.RequestServices.GetRequiredService<SessionStatus>();
-            if (!await status.IsOpenAsync(userId, sessionId, context.HttpContext.RequestAborted))
+            if (await status.HasEndedAsync(userId, sessionId, context.HttpContext.RequestAborted))
             {
                 context.Fail("The session of this token ended.");
             }

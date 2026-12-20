@@ -103,7 +103,7 @@ public static class IdentityModule
         services.AddScoped<LoginAuditWriter>();
         services.AddScoped<UserAccessNotifier>();
 
-        // An access token stops working when its login session ends, not only when it expires (cached check, see SessionStatus).
+        // An access token stops working when its login session ends, not only when it expires (in-memory check, see SessionStatus).
         services.AddSingleton<SessionStatus>();
         services.AddScoped<UniOver.Modules.Identity.Contracts.IUserAccessListener, SessionStatusListener>();
         services.AddSingleton<IPostConfigureOptions<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>, SessionCheck>();
