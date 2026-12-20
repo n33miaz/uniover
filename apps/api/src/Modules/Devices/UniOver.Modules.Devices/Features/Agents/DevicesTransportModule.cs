@@ -59,6 +59,7 @@ public static class DevicesTransportModule
         services.AddSingleton<AgentPresenceSeeder>();
         services.AddHostedService(sp => sp.GetRequiredService<AgentPresenceSeeder>());
         services.AddSingleton<IAgentSessionCloser>(sp => sp.GetRequiredService<AgentConnections>());
+        services.AddSingleton<IAgentNetwork>(sp => sp.GetRequiredService<AgentConnections>());
         services.AddSingleton<IReplyCorrelator, ReplyCorrelator>();
         services.AddSingleton<IAgentLogReports, InMemoryAgentLogReports>();
         // A chave também vale no hub, não só na descoberta. É lida quando os singletons são

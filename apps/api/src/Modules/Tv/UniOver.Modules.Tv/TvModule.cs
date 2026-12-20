@@ -180,6 +180,7 @@ public static class TvModule
         services.AddScoped<PairHandler>();
         services.AddSingleton<PairThrottle>();
         services.AddScoped<NearbyTvsHandler>();
+        services.AddScoped<NearbyPcResolver>();
         services.AddScoped<IPairedTvRegistrar, PairedTvRegistrar>();
         return services;
     }

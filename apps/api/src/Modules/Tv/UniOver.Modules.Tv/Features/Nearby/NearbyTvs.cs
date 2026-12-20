@@ -88,11 +88,20 @@ internal static class NearbyTvsEndpoint
 
     private static async Task<IResult> SearchAsync(
         string? agent, ICurrentUser current, HttpContext http, NearbyTvsHandler handler, TvLinkedAgents linked,
-        CancellationToken cancellationToken)
+        NearbyPcResolver resolver, CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
         {
             return TvProblems.Unauthenticated();
+        }
+
+        // No PC named: the API picks the one on the phone's network, else the most recently seen connected one.
+        if (string.IsNullOrEmpty(agent))
+        {
+            var choice = await resolver.ResolveAsync(origin.UserId, origin.Client.Ip, cancellationToken);
+            return choice.Slug is null
+                ? TypedResults.Ok(new NearbyTvsResponse("offline", []))
+                : TypedResults.Ok(await handler.SearchAsync(origin, choice.Slug, cancellationToken));
         }
 
         if (!BindAgentValidator.IsPlausibleSlug(agent))
