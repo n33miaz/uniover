@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { LandingPage } from './landing.page';
 import { PcScene } from './pc-scene';
+import { SecurityScene } from './security-scene';
 import { TrainingScene } from './training-scene';
 import { TvScene } from './tv-scene';
 
@@ -41,6 +42,26 @@ afterEach(() => {
 });
 
 describe('landing page', () => {
+  it('tells the security story after the device demos and links every detail to the code', async () => {
+    const fixture = TestBed.createComponent(LandingPage);
+    await fixture.whenStable();
+    const scene = host(fixture).querySelector('app-landing-security-scene')!;
+    expect(scene.previousElementSibling?.localName).toBe('app-landing-pc-scene');
+    expect(scene.querySelector('h2')?.textContent?.trim()).toBe('Segurança');
+    expect([...scene.querySelectorAll('.beats button')].map((b) => b.textContent!.trim())).toEqual([
+      'QR do PC',
+      'Aviso da TV',
+      'Comandos',
+      'Atualização',
+      'Remover',
+    ]);
+    const links = [...scene.querySelectorAll<HTMLAnchorElement>('.tech details a')];
+    expect(links).toHaveLength(8);
+    for (const link of links) {
+      expect(link.href).toMatch(/^https:\/\/github\.com\/n33miaz\/uniover\/blob\/develop\/apps\//);
+    }
+  });
+
   it('shows only the three modules and links every proof to the public repository', async () => {
     const fixture = TestBed.createComponent(LandingPage);
     await fixture.whenStable();
@@ -162,6 +183,68 @@ describe('landing PC scene', () => {
     pad.click();
     await fixture.whenStable();
     expect(status(fixture)).toContain('pasta Fotos');
+  });
+});
+
+describe('landing security scene', () => {
+  const pressed = (fixture: ComponentFixture<unknown>) =>
+    host(fixture).querySelector('[aria-pressed=true]')!.textContent!.trim();
+  const tech = (fixture: ComponentFixture<unknown>) =>
+    host(fixture).querySelector('.tech > p')!.textContent!;
+
+  it('walks through the five moments while in view and stops out of it', () => {
+    vi.useFakeTimers();
+    const fixture = TestBed.createComponent(SecurityScene);
+    fixture.detectChanges();
+    expect(pressed(fixture)).toBe('QR do PC');
+    expect(status(fixture)).toContain('QR');
+    setVisible(true);
+    const seen = new Set<string>();
+    for (let at = 0; at < 16_000; at += 800) {
+      vi.advanceTimersByTime(800);
+      fixture.detectChanges();
+      seen.add(pressed(fixture));
+    }
+    expect(seen.size).toBe(5);
+    setVisible(false);
+    const still = pressed(fixture);
+    vi.advanceTimersByTime(10_000);
+    fixture.detectChanges();
+    expect(pressed(fixture)).toBe(still);
+  });
+
+  it('shows the chosen moment with its everyday sentence and the technical detail below', () => {
+    vi.useFakeTimers();
+    const fixture = TestBed.createComponent(SecurityScene);
+    fixture.detectChanges();
+    setVisible(true);
+    const buttons = [...host(fixture).querySelectorAll<HTMLButtonElement>('.beats button')];
+    buttons[3].click();
+    host(fixture).dispatchEvent(new Event('pointerup'));
+    vi.advanceTimersByTime(5000);
+    fixture.detectChanges();
+    expect(pressed(fixture)).toBe('Atualização');
+    expect(status(fixture)).toBe(
+      'Atualização só entra se cada arquivo for igual ao código publicado.',
+    );
+    expect(tech(fixture)).toContain('árvore do commit');
+    expect(host(fixture).querySelectorAll('.files .ok')).toHaveLength(3);
+    buttons[1].click();
+    fixture.detectChanges();
+    expect(status(fixture)).toContain('A TV só pede permissão');
+    expect(tech(fixture)).toContain('tela de espera');
+  });
+
+  it('stays on the finished first moment when the person asked for less motion', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const fixture = TestBed.createComponent(SecurityScene);
+    fixture.detectChanges();
+    setVisible(true);
+    vi.advanceTimersByTime(10_000);
+    fixture.detectChanges();
+    expect(pressed(fixture)).toBe('QR do PC');
+    expect(host(fixture).querySelector('.net')!.classList).toContain('s3');
   });
 });
 

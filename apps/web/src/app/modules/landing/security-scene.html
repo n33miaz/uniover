@@ -1,0 +1,165 @@
+<div class="head">
+  <span class="mark" aria-hidden="true">
+    <svg viewBox="0 0 24 24">
+      <path [attr.d]="shield" />
+      <path [attr.d]="lock" />
+    </svg>
+  </span>
+  <h2 id="seguranca" tabindex="-1" i18n="@@landing.security.title">Segurança</h2>
+  <p class="lead" i18n="@@landing.security.lead">
+    Só você e quem você convidar mexem no seu PC e na sua TV.
+  </p>
+</div>
+
+<div class="stage">
+  <div class="device" aria-hidden="true">
+    <div
+      [class]="'net ' + moment().id"
+      [class.s1]="step() >= 1"
+      [class.s2]="step() >= 2"
+      [class.s3]="step() >= 3"
+    >
+      <div class="screen">
+        @switch (moment().id) {
+          @case ('pair') {
+            <svg class="qr" viewBox="-2 -2 25 25"><path [attr.d]="qr" /></svg>
+            <svg class="lock" viewBox="0 0 24 24">
+              <path [attr.d]="shield" />
+              <path [attr.d]="lock" />
+            </svg>
+          }
+          @case ('tv') {
+            <span class="idle" i18n="@@landing.security.tv-idle">TV da sala</span>
+            <span class="ask">
+              <strong i18n="@@landing.security.tv-ask">Permitir depuração USB?</strong>
+              <span class="yes" i18n="@@landing.security.tv-allow">Permitir</span>
+            </span>
+          }
+          @case ('send') {
+            <span class="bars"><i></i><i></i><i></i><i></i><i></i></span>
+          }
+          @case ('update') {
+            <ol class="files ui-plain">
+              @for (file of files; track file; let i = $index) {
+                <li [class.ok]="step() > i">{{ file }}</li>
+              }
+            </ol>
+          }
+          @case ('revoke') {
+            @if (step() >= 2) {
+              <strong class="cut" i18n="@@landing.security.cut">Acesso encerrado</strong>
+            } @else {
+              <span class="idle" i18n="@@landing.security.pc-on">PC da sala conectado</span>
+            }
+          }
+        }
+      </div>
+      <div class="wire">
+        <i class="packet"></i>
+        <i class="intruder"></i>
+        <span class="hub"
+          ><svg viewBox="0 0 24 24"><path [attr.d]="shield" /></svg
+        ></span>
+      </div>
+    </div>
+  </div>
+
+  <app-landing-phone class="remote" aria-hidden="true" [rx]="step() === 1 ? 6 : 0" [ry]="-10">
+    <div class="app" [class.s2]="step() >= 2">
+      @switch (moment().id) {
+        @case ('pair') {
+          <span class="view"
+            ><svg class="qr" viewBox="-2 -2 25 25"><path [attr.d]="qr" /></svg><i class="scan"></i
+          ></span>
+          @if (step() >= 2) {
+            <p i18n="@@landing.security.phone-paired">PC conectado</p>
+          } @else {
+            <p i18n="@@landing.security.phone-aim">Aponte para o QR do PC</p>
+          }
+        }
+        @case ('tv') {
+          <span class="ring"></span>
+          @if (step() >= 3) {
+            <p i18n="@@landing.security.phone-tv-ok">TV liberada</p>
+          } @else {
+            <p i18n="@@landing.security.phone-wait">Aceite o aviso na TV</p>
+          }
+        }
+        @case ('send') {
+          <span class="key" [class.press]="step() === 1" i18n="@@landing.security.phone-play">
+            Tocar música
+          </span>
+          <p>
+            @if (step() >= 2) {
+              <ng-container i18n="@@landing.security.phone-sent">Enviado ao PC</ng-container>
+            }
+          </p>
+        }
+        @case ('update') {
+          <span class="meter"><i [style.width.%]="(step() / 3) * 100"></i></span>
+          @if (step() >= 3) {
+            <p i18n="@@landing.security.phone-updated">PC atualizado</p>
+          } @else {
+            <p i18n="@@landing.security.phone-checking">Conferindo arquivos</p>
+          }
+        }
+        @case ('revoke') {
+          <span class="row" [class.gone]="step() >= 2">
+            <ng-container i18n="@@landing.security.phone-pc">PC da sala</ng-container>
+            <b [class.press]="step() === 1" i18n="@@landing.security.phone-remove">Remover</b>
+          </span>
+          <p>
+            @if (step() >= 2) {
+              <ng-container i18n="@@landing.security.phone-removed">Acesso removido</ng-container>
+            }
+          </p>
+        }
+      }
+    </div>
+  </app-landing-phone>
+</div>
+
+<div class="beats" role="group" i18n-aria-label="@@landing.security.beats" aria-label="Momentos">
+  @for (item of moments; track item.id; let i = $index) {
+    <button type="button" [attr.aria-pressed]="i === at()" (click)="show(i)">{{ item.tab }}</button>
+  }
+</div>
+<p class="status" role="status" [attr.aria-live]="view.live()">{{ moment().says }}</p>
+
+<div class="tech">
+  <p>
+    {{ moment().how }}
+    <a [href]="moment().url" target="_blank" [attr.rel]="'noopener'" i18n="@@landing.security.code"
+      >Ver no código</a
+    >
+  </p>
+  <details>
+    <summary i18n="@@landing.security.all">Todos os detalhes técnicos</summary>
+    <ul class="ui-plain">
+      @for (item of moments; track item.id) {
+        <li>
+          {{ item.how }}
+          <a
+            [href]="item.url"
+            target="_blank"
+            [attr.rel]="'noopener'"
+            i18n="@@landing.security.code"
+            >Ver no código</a
+          >
+        </li>
+      }
+      @for (item of always; track item.url) {
+        <li>
+          {{ item.how }}
+          <a
+            [href]="item.url"
+            target="_blank"
+            [attr.rel]="'noopener'"
+            i18n="@@landing.security.code"
+            >Ver no código</a
+          >
+        </li>
+      }
+    </ul>
+  </details>
+</div>
