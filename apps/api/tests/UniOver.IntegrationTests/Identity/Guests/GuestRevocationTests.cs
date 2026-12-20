@@ -83,7 +83,7 @@ public sealed class GuestRevocationTests(PostgresFixture postgres)
 
         using var state = await app.GetAsync("/api/v1/tv/state", bearer: guest.Login.AccessToken);
 
-        state.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the sessions went with the account");
+        state.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

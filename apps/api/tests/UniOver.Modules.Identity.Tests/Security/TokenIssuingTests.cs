@@ -210,19 +210,12 @@ public class IdentityOptionsTests
     }
 
     [Theory]
-    [InlineData(-1, false)]
-    [InlineData(0, true)]
-    [InlineData(600, true)]
-    [InlineData(601, false)]
-    public void IsValid_AcceptsASessionCheckCacheFromZeroToTenMinutes(int seconds, bool valid)
+    [InlineData(10, 120, 600)]
+    [InlineData(1, 300, 300)]
+    public void SessionTokenLifetime_IsTheLongerOfAccessTokenAndStreamTicket(int accessMinutes, int ticketSeconds, int expected)
     {
-        IdentityModuleOptions.IsValid(new IdentityModuleOptions { SessionCheckCacheSeconds = seconds }).Should().Be(valid);
-    }
-
-    [Fact]
-    public void SessionCheckCache_DefaultsToFifteenSeconds()
-    {
-        new IdentityModuleOptions().SessionCheckCacheLifetime.Should().Be(TimeSpan.FromSeconds(15));
+        new IdentityModuleOptions { AccessMinutes = accessMinutes, StreamTicketSeconds = ticketSeconds }
+            .SessionTokenLifetime.Should().Be(TimeSpan.FromSeconds(expected));
     }
 
     [Theory]

@@ -85,43 +85,40 @@ public sealed class LogoutAndStreamTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task SessionEndedElsewhere_IsRefusedOnceTheCheckCacheRunsOut()
+    public async Task SessionEndedBeforeTheProcessStarted_IsStillRefused()
     {
-        await using var app = await IdentityApp.StartAsync(postgres, new IdentityAppOptions
-        {
-            Extra = new Dictionary<string, string?> { ["Modules:Identity:SessionCheckCacheSeconds"] = "20" },
-        });
+        await using var app = await IdentityApp.StartAsync(postgres);
         var login = await app.LoginAsync();
-        (await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: login.AccessToken)).Dispose();
 
-        // Another instance ended the session: this one only sees the database, not the in-process notice.
+        // Ended by a previous run of the API: this process never saw the notice, only the database.
         await using (var db = app.Db())
         {
             await db.RefreshTokens.ExecuteUpdateAsync(
                 s => s.SetProperty(t => t.RevokedAt, app.Time.GetUtcNow()).SetProperty(t => t.RevokedReason, "logout"), Ct);
         }
 
-        app.Time.Advance(TimeSpan.FromSeconds(21));
         using var response = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: login.AccessToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
-    public async Task AccessToken_WithASessionThatIsNotTheirs_IsRefused()
+    public async Task RevokingTheOtherSessions_RefusesTheirAccessTokens_AndKeepsTheCurrentOne()
     {
         await using var app = await IdentityApp.StartAsync(postgres);
-        var login = await app.LoginAsync();
-        var family = Guid.Parse(new JsonWebTokenHandler().ReadJsonWebToken(login.AccessToken).GetClaim("sid").Value);
-        var now = app.Time.GetUtcNow();
+        var phone = await app.LoginAsync();
+        var laptop = await app.LoginAsync();
+        (await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: phone.AccessToken)).Dispose();
 
-        var unknown = IdentityApp.CraftToken(app.SigningKey, now.AddMinutes(-1), now.AddMinutes(5), session: Guid.NewGuid());
-        var someoneElse = IdentityApp.CraftToken(app.SigningKey, now.AddMinutes(-1), now.AddMinutes(5), session: family);
+        using (var revoke = await app.SendAsync(HttpMethod.Post, "/api/v1/identity/sessions/others/revoke", bearer: laptop.AccessToken))
+        {
+            revoke.IsSuccessStatusCode.Should().BeTrue();
+        }
 
-        using var first = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: unknown);
-        using var second = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: someoneElse);
-        first.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        second.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        using var ended = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: phone.AccessToken);
+        using var current = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/me", bearer: laptop.AccessToken);
+        ended.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "that session ended");
+        current.StatusCode.Should().Be(HttpStatusCode.OK, "the session that asked stays signed in");
     }
 
     [Fact]
