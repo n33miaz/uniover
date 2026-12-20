@@ -44,6 +44,11 @@ export interface PcStatus {
   readonly name?: string;
   /** Os PCs da pessoa com o controle ligado (o seletor do cabeçalho). */
   readonly pcs?: readonly PcSummary[];
+  /**
+   * Sem PC próprio: os nomes dos PCs de outra conta conectados agora na mesma rede deste aparelho (a casa). Não liberam nada; servem
+   * para a tela dizer de quem é o PC e o que fazer, em vez de só oferecer o guia de instalação. Uma API anterior não o manda.
+   */
+  readonly nearby?: readonly string[];
 }
 
 /** Um PC da pessoa: o nome, se está conectado agora e se é o que o controle usa. */
@@ -55,6 +60,16 @@ export interface PcSummary {
 
 function parseName(raw: unknown): string | null {
   return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
+function parseNearby(raw: unknown): readonly string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item: unknown): string[] => {
+    const name = parseName(
+      item && typeof item === 'object' ? (item as Record<string, unknown>)['name'] : null,
+    );
+    return name ? [name] : [];
+  });
 }
 
 function parsePcs(raw: unknown): readonly PcSummary[] {
@@ -119,6 +134,7 @@ export function parsePcStatus(dto: unknown): PcStatus | null {
   const power = parsePower(body['power']);
   const name = parseName(body['name']);
   const pcs = parsePcs(body['pcs']);
+  const nearby = parseNearby(body['nearby']);
   return {
     available: body['available'],
     online: body['online'],
@@ -138,6 +154,7 @@ export function parsePcStatus(dto: unknown): PcStatus | null {
     ...(power ? { power } : {}),
     ...(name ? { name } : {}),
     ...(pcs.length > 0 ? { pcs } : {}),
+    ...(nearby.length > 0 ? { nearby } : {}),
   };
 }
 

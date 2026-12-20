@@ -202,6 +202,16 @@ h3 {
   text-wrap: balance;
 }
 
+/* A linha que explica o PC da casa nesta rede, abaixo do título do cartão "Conectar o PC". */
+.card-note {
+  max-width: 100%;
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
 /* O link se estende por cima do cartão inteiro, então a ação visível e o cartão levam ao mesmo lugar. */
 .card-link {
   position: absolute;

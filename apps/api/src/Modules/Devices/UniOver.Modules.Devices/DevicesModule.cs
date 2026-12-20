@@ -142,6 +142,7 @@ public static class DevicesModule
         services.AddSingleton<PcKeyBudget>();
         services.AddScoped<IIntegrationEventHandler<AgentRevoked>, PcAgentRevokedInvalidator>();
         services.AddScoped<PcAgentResolver>();
+        services.AddScoped<PcNearbyFinder>();
         services.AddScoped<PcOriginReader>();
         services.AddScoped<PcControlHandler>();
 

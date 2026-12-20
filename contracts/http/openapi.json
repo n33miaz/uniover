@@ -5010,6 +5010,17 @@
         ],
         "type": "object"
       },
+      "PcNearbySummary": {
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "PcNowPlaying": {
         "properties": {
           "app": {
@@ -5311,6 +5322,15 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "nearby": {
+            "items": {
+              "$ref": "#/components/schemas/PcNearbySummary"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "online": {

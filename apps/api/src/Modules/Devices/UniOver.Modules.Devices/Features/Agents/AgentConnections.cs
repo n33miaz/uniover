@@ -65,6 +65,15 @@ internal sealed class AgentConnections(
     /// <summary>A capacidade de quem entende o fechamento 4410: sem ela, a sessão que sai por uma passagem é fechada como substituída.</summary>
     internal const string HandoverCapability = "agent.handover.v1";
 
+    /// <summary>O endereço público da sessão viva do agente, ou <c>null</c> sem sessão (ou sem endereço conhecido).</summary>
+    public string? RemoteIpOf(string agentId)
+    {
+        lock (_gate)
+        {
+            return _sessions.TryGetValue(agentId, out var session) ? session.RemoteIp : null;
+        }
+    }
+
     /// <summary>Torna <paramref name="session"/> a dona da conexão do agente e devolve a sessão que ela substituiu, se havia.</summary>
     public IAgentSession? Attach(IAgentSession session, DateTimeOffset now) => Attach(session, now, handover: false, out _);
 

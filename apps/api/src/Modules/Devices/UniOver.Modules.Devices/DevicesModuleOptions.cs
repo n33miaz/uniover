@@ -54,6 +54,12 @@ public sealed class DevicesModuleOptions
     /// <summary>Permite solicitar ao agente uma leitura da área de transferência do PC.</summary>
     public bool PcClipboardRead { get; set; }
 
+    /// <summary>
+    /// Quem não tem PC próprio, mas abre o app na mesma rede de um PC conectado de outra conta, fica sabendo dele (só o nome) no
+    /// estado do controle do PC, para a tela explicar o próximo passo em vez de "em breve". Nunca libera o controle.
+    /// </summary>
+    public bool PcNearbyHint { get; set; } = true;
+
     /// <summary>Quanto tempo uma validação de token fica em memória (a revogação a invalida antes).</summary>
     public int TokenCacheSeconds { get; set; } = 30;
 

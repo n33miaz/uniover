@@ -174,6 +174,17 @@ export class HomePage {
     return available === false;
   });
 
+  /**
+   * Sem PC próprio, mas com o PC de outra conta na mesma rede (a segunda pessoa da casa): o cartão "Conectar o PC" diz de quem é o
+   * PC e o que fazer, em vez de só levar ao guia de instalação (que serve para conectar um PC dela). `null` sem PC por perto.
+   */
+  protected readonly nearbyNote = computed<string | null>(() => {
+    const [first] = this.pcCard.nearby();
+    return first
+      ? $localize`:@@home.connect-pc.nearby:${first}:name: está nesta rede, mas é de outra conta. Peça a quem o conectou para liberar o acesso, ou conecte um PC seu.`
+      : null;
+  });
+
   protected readonly greeting = computed(() => {
     const base = greetingFor(this.clock.now().getHours());
     const name = firstNameOf(this.status().userName);
