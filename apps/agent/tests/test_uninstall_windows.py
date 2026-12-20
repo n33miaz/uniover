@@ -377,6 +377,39 @@ def test_force_removes_owned_items_one_by_one_and_keeps_foreign_files(pc: Pc) ->
     assert (pc.base / "minhas-notas.txt").read_text(encoding="ascii") == "minhas"
 
 
+def test_force_with_a_chosen_folder_removes_each_item_only_from_the_folder_that_holds_it(
+    pc: Pc,
+) -> None:
+    # Layout of an install into a folder the person chose: the data lives there, while the
+    # launcher, the program and the pointer stay in the fixed folder under LOCALAPPDATA.
+    chosen = pc.profile / "Documentos" / "UniOver"
+    chosen.mkdir(parents=True)
+    for name in ("app", "config", "runtime"):
+        (pc.base / name).rename(chosen / name)
+    (chosen / "run-agent.fallback.ps1").write_text("x", encoding="ascii")
+    (pc.base / "location.txt").write_text(str(chosen), encoding="utf-8")
+    for name in ("launcher.vbs", "uniover.exe", "uniover.exe.old"):
+        (pc.base / name).write_bytes(b"MZ")
+    # The person's own files that happen to share names the uninstaller only ever writes in
+    # the fixed folder.
+    (chosen / "uniover.exe.old").write_text("my copy", encoding="ascii")
+    (chosen / "uniover.exe").mkdir()
+    (chosen / "uniover.exe" / "notes.txt").write_text("mine", encoding="ascii")
+    (chosen / "launcher.vbs").write_text("mine", encoding="ascii")
+    (chosen / "location.txt").write_text("mine", encoding="ascii")
+
+    done = pc.run(force=True)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    for name in ("app", "config", "runtime", "run-agent.fallback.ps1"):
+        assert not (chosen / name).exists(), name
+    assert (chosen / "uniover.exe.old").read_text(encoding="ascii") == "my copy"
+    assert (chosen / "uniover.exe" / "notes.txt").read_text(encoding="ascii") == "mine"
+    assert (chosen / "launcher.vbs").read_text(encoding="ascii") == "mine"
+    assert (chosen / "location.txt").read_text(encoding="ascii") == "mine"
+    assert not pc.base.exists()
+
+
 def test_force_removes_the_emptied_folder_and_a_junction_never_reaches_its_target(pc: Pc) -> None:
     (pc.base / "app" / "tools" / TRAY).unlink()
     (pc.base / "app" / "tools").rmdir()

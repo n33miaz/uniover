@@ -19,10 +19,13 @@ param(
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-# Itens que o UniOver cria na pasta de instalacao. So estes saem, um a um; qualquer outra coisa fica.
-$OwnedItems = @('app', 'app.previous', 'app.staging', 'runtime', 'config', 'logs', 'web', 'venv', 'agent-src',
-    'launcher.ps1', 'launcher.vbs', 'run-agent.ps1', 'run-agent.fallback.ps1', 'location.txt', 'README.txt',
-    'uniover.exe', 'uniover.exe.old', 'uniover.exe.new')
+# Items UniOver creates, split by the folder that holds them. Only these leave, one by one; anything else stays.
+# Data folder (the chosen one, or the fixed one when nothing was chosen):
+$DataItems = @('app', 'app.previous', 'app.staging', 'runtime', 'config', 'logs', 'web', 'venv', 'agent-src',
+    'run-agent.ps1', 'run-agent.fallback.ps1', 'README.txt')
+# Fixed folder (%LOCALAPPDATA%\UniOver) only: a chosen folder never receives these, so a file of the same name there
+# belongs to the person.
+$AnchorItems = @('launcher.ps1', 'launcher.vbs', 'location.txt', 'uniover.exe', 'uniover.exe.old', 'uniover.exe.new')
 
 function Expand-Text([string]$Text) {
     # Textos das janelas ficam em ASCII no arquivo: \uXXXX vira o caractere e \n vira quebra de linha.
@@ -116,9 +119,9 @@ function Remove-OwnedTree([string]$Path, [string]$Root) {
     }
 }
 
-function Remove-OwnedItems([string]$Folder) {
+function Remove-OwnedItems([string]$Folder, [string[]]$Names) {
     Say "Removendo itens do UniOver em: $Folder"
-    foreach ($name in $OwnedItems) {
+    foreach ($name in $Names) {
         $path = Join-Path $Folder $name
         if (Test-Path -LiteralPath $path) { Remove-OwnedTree $path $Folder }
     }
@@ -328,8 +331,12 @@ function Invoke-Uninstall {
     Remove-AgentCredentials (Get-CredentialService $base $CredentialService)
     Remove-UninstallEntry $UninstallKeyName
     if ($ForceRemoveFolder) {
-        Remove-OwnedItems $base
-        if ($anchor -ine $base) { Remove-OwnedItems $anchor }
+        if ($anchor -ieq $base) {
+            Remove-OwnedItems $base ($DataItems + $AnchorItems)
+        } else {
+            Remove-OwnedItems $base $DataItems
+            Remove-OwnedItems $anchor $AnchorItems
+        }
     } else {
         # So o lancador e o uniover.exe saem; configuracao, pareamento e logs ficam (sem -ForceRemoveFolder nada e perguntado).
         foreach ($name in @('launcher.ps1', 'launcher.vbs', 'run-agent.fallback.ps1', 'uniover.exe', 'uniover.exe.old', 'uniover.exe.new')) {
