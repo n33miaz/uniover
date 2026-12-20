@@ -408,7 +408,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
         foreach (var route in TvPermissionMap.Routes)
         {
             var (status, _) = await CallAsync(app, route, token, ticket);
-            status.Should().Be(HttpStatusCode.Forbidden, $"{route} depois da revogação, com o JWT ainda válido");
+            status.Should().Be(HttpStatusCode.Unauthorized, $"{route} depois da revogação, com o JWT ainda válido");
         }
 
         using var owner = await app.GetAsync("/api/v1/tv/state");
