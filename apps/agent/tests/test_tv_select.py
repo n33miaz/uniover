@@ -12,7 +12,12 @@ from pathlib import Path
 import pytest
 
 from uniover_agent.adapters.tv_discovery import DiscoveredTv
-from uniover_agent.adapters.tv_nearby import build_selector, opaque_id
+from uniover_agent.adapters.tv_nearby import (
+    PendingSwitch,
+    build_finder,
+    build_selector,
+    opaque_id,
+)
 from uniover_agent.core.domain import Command, ResultStatus
 from uniover_agent.core.tv.discovery import (
     SELECT_FAILED,
@@ -133,3 +138,29 @@ async def test_handler_refuses_a_malformed_id_without_searching() -> None:
     result = await tv_select_handler(select)(Command("c-1", "tv.select.v1", {"tvId": "10.0.0.1"}))
 
     assert result.status is ResultStatus.REJECTED
+
+
+async def test_a_search_after_switching_answers_at_once_without_scanning(
+    config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app confirms the switch by searching again; a search that reaches this process after it
+    chose the new TV must answer at once: the process is about to restart and will never answer a
+    long sweep, so the API would hold the request until its deadline."""
+    scans: list[str] = []
+
+    async def scan() -> list[DiscoveredTv]:
+        scans.append("scan")
+        return [CURRENT, OTHER]
+
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", scan)
+    pending = PendingSwitch()
+    known = TvKnown("duid-sala", None)
+    select = build_selector(CURRENT.host, known, config, lambda: None, pending=pending)
+    find = build_finder(CURRENT.host, known, pending=pending, networks=list)
+
+    assert len(await find()) == 2
+    assert await select(opaque_id(OTHER)) == "switched"
+    scans.clear()
+
+    assert await find() == []
+    assert scans == []

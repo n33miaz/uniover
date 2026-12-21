@@ -22,6 +22,17 @@ _ID_LENGTH = 16
 _log = logging.getLogger(__name__)
 
 
+class PendingSwitch:
+    """Set once this process pointed the PC at another TV and asked to restart.
+
+    From then on a search must not sweep the network: the process stops within seconds and its
+    answer would never arrive, so the API would hold the app's request until the deadline.
+    """
+
+    def __init__(self) -> None:
+        self.active = False
+
+
 def opaque_id(tv: DiscoveredTv) -> str:
     basis = f"{tv.kind}:{tv.id_hint or tv.host}"
     return hashlib.sha256(f"uniover-nearby:{basis}".encode()).hexdigest()[:_ID_LENGTH]
@@ -55,10 +66,17 @@ def build_finder(
     *,
     pc_name: str | None = None,
     networks: Callable[[], list[tuple[str, int]]] = scan_targets,
+    pending: PendingSwitch | None = None,
 ) -> TvFinder:
     pc = pc_name or socket.gethostname()
 
     async def find() -> list[FoundTv]:
+        if pending is not None and pending.active:
+            # The restart for the chosen TV is on its way: the next process answers the next search.
+            _log.info(
+                "procura de TVs pedida pelo app: reiniciando para a TV escolhida; sem varredura"
+            )
+            return []
         return await _search(host, known, pc, networks)
 
     return find
@@ -110,7 +128,12 @@ def point_at(config: Path, chosen: DiscoveredTv, **extra: ConfigValue) -> None:
 
 
 def build_selector(
-    host: str | None, known: TvKnown, config: Path, restart: Callable[[], None]
+    host: str | None,
+    known: TvKnown,
+    config: Path,
+    restart: Callable[[], None],
+    *,
+    pending: PendingSwitch | None = None,
 ) -> TvSelector:
     """`tv.select.v1`: searches again, points this PC at the TV with that opaque id and restarts.
 
@@ -127,6 +150,8 @@ def build_selector(
             return "current"
         point_at(config, chosen, tv_name=f"tv-{tv_id}")
         _log.info("troca de TV pedida pelo app: tipo=%s; reiniciando para usá-la", chosen.kind)
+        if pending is not None:
+            pending.active = True
         restart()
         return "switched"
 
