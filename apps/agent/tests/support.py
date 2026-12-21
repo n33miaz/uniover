@@ -21,7 +21,14 @@ from uniover_agent.ports.pc import VolumeState
 AGENT_ID = "pc-casa"
 # O que uma TV Android declara no `hello` além do tipo e do `tv.remote`: desligar com leitura e as
 # teclas opcionais, o pareamento pelo app e a procura de TVs na rede.
-ANDROID_KEYS = ["tv.power.off.v1", "tv.key.v3", "tv.key.INPUT", "tv.pair.v1", "tv.discovery.v1"]
+ANDROID_KEYS = [
+    "tv.power.off.v1",
+    "tv.key.v3",
+    "tv.key.INPUT",
+    "tv.pair.v1",
+    "tv.discovery.v1",
+    "tv.select.v1",
+]
 TOKEN = "uo_dev_TOKEN-SECRETO-DE-TESTE"
 # `Invoke-Rollback` e `Invoke-PointerRollback` (tools/run-agent.ps1) registram isto após a gravação.
 SUPERVISOR_ROLLBACK_LOG = "voltei para a versao anterior"

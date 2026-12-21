@@ -178,6 +178,7 @@ from uniover_agent.core.pc.power_outcomes import (
 )
 from uniover_agent.core.self_care import SelfCare
 from uniover_agent.core.supervision import TaskHealth, keep_running, run_supervised
+from uniover_agent.core.tv.discovery import SELECT_CAPABILITY
 from uniover_agent.core.tv.livre import EXTENDED_CAPABILITY as LIVRE_EXTENDED_CAPABILITY
 from uniover_agent.core.tv.livre import NOTICE_CAPABILITY as LIVRE_NOTICE_CAPABILITY
 from uniover_agent.core.tv.livre import SLEEP_NO_INSTALL_CAPABILITY
@@ -271,6 +272,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PC_DEVICE_CAPABILITY,
         PC_TARGET_CAPABILITY,
         NET_WAKE_CAPABILITY,
+        SELECT_CAPABILITY,
     }
 )
 
