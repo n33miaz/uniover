@@ -139,6 +139,8 @@ describe('PwaUpdateService: troca automática do worker', () => {
       active?: boolean;
       /** A regra antiga (aviso à vista, troca só com uma janela, sem trocar na chegada); os testes antigos a usam. */
       legacy?: boolean;
+      /** Swaps by itself only with the app open in a single window (`AUTO_APPLY_SINGLE_WINDOW_ONLY`), outside the old rule. */
+      singleWindowOnly?: boolean;
     } = {},
   ) {
     const registration = new FakeRegistration();
@@ -160,6 +162,9 @@ describe('PwaUpdateService: troca automática do worker', () => {
         { provide: AUTO_APPLY_UPDATES, useValue: options.autoApply ?? true },
         { provide: AUTO_APPLY_HOME_ONLY, useValue: options.homeOnly ?? false },
         ...(options.legacy === false ? [] : LEGACY_RULES),
+        ...(options.singleWindowOnly
+          ? [{ provide: AUTO_APPLY_SINGLE_WINDOW_ONLY, useValue: true }]
+          : []),
       ],
     });
     const service = TestBed.inject(PwaUpdateService);
@@ -609,6 +614,43 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(waiting.skips).not.toHaveBeenCalled();
       expect(service.updateReady()).toBe(true);
       expect(service.noticeVisible()).toBe(false);
+    });
+
+    it('keeps the held notice down when a tap starts the swap while an automatic check still waits for another window', async () => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+      stubReload();
+      // Another window with work in progress: it answers "busy" to the strict check, at once or only when the test says so.
+      let answering = true;
+      const pending: string[] = [];
+      const tabB = new BroadcastChannel('uniover.tab-busy');
+      const answerBusy = (id: string) => tabB.postMessage({ type: 'busy', id, from: 'tab-b' });
+      tabB.onmessage = (event: MessageEvent) => {
+        const message = event.data as { type?: string; id?: string; strict?: boolean } | null;
+        if (message?.type !== 'ask' || !message.strict || typeof message.id !== 'string') return;
+        if (answering) answerBusy(message.id);
+        else pending.push(message.id);
+      };
+      stops.push(() => tabB.close());
+      const made = setup({ legacy: false });
+      made.waiting.windows = 2;
+      // Only this tab holds the lock, so the tap swaps without asking the other window first.
+      stubLocks(1);
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS + 100);
+      expect(made.service.noticeVisible()).toBe(true);
+
+      // The next timed check starts and waits for the other window; meanwhile the person taps the notice.
+      answering = false;
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS);
+      expect(pending).toHaveLength(1);
+      await made.service.applyUpdate();
+      expect(made.service.noticeVisible()).toBe(false);
+
+      // The late "busy" answer belongs to a check the tap already superseded: it must not raise the notice again.
+      for (const id of pending.splice(0)) answerBusy(id);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(made.service.noticeVisible()).toBe(false);
     });
 
     it('holds the swap while this screen is dirty and swaps once it is clean, without any notice', async () => {
@@ -1076,7 +1118,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     });
 
     it.each(['secret', 'live'] as const)(
-      'holds the reload without any update notice when %s work is on screen (automatic default)',
+      'holds the reload and shows the update notice when %s work is on screen (automatic default)',
       async (reason) => {
         const { service, unsaved } = setup({ waiting: false, legacy: false });
         await flush();
@@ -1086,19 +1128,95 @@ describe('PwaUpdateService: troca automática do worker', () => {
         await settle();
         expect(service.navigationHeld()).toBe(true);
         expect(service.navigationBlocked()).toBe(false);
-        expect(service.noticeVisible()).toBe(false);
+        expect(service.noticeVisible()).toBe(true);
         expect(reload).not.toHaveBeenCalled();
       },
     );
 
-    it('shows no update notice for a navigation held by a dirty editor either (automatic default)', async () => {
+    it('shows the update notice for a navigation held by a dirty editor too (automatic default)', async () => {
       const { service, unsaved } = setup({ waiting: false, legacy: false });
       await flush();
       unsaved.register(() => true);
       expect(service.recoverFromStaleShell('/ajustes')).toBe(true);
       await settle();
       expect(service.navigationBlocked()).toBe(true);
-      expect(service.noticeVisible()).toBe(false);
+      expect(service.noticeVisible()).toBe(true);
+    });
+
+    it('shows the notice once a waiting worker is held by work in progress, and hides it after the swap', async () => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+      stubReload();
+      let working = true;
+      const made = setup({ legacy: false });
+      made.unsaved.register(() => working, 'live');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(made.service.updateReady()).toBe(true);
+      expect(made.service.noticeVisible()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS + 100);
+      expect(made.waiting.skips).not.toHaveBeenCalled();
+      expect(made.service.noticeVisible()).toBe(true);
+
+      working = false;
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+      expect(made.service.noticeVisible()).toBe(false);
+    });
+
+    it('shows no notice when only the guard window holds the waiting worker, with nobody using the app', async () => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+      stubReload();
+      sessionStorage.setItem(AUTO_APPLY_KEY, String(Date.now()));
+      const made = setup({ legacy: false });
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 3);
+      expect(made.waiting.skips).not.toHaveBeenCalled();
+      expect(made.service.updateReady()).toBe(true);
+      expect(made.service.noticeVisible()).toBe(false);
+    });
+
+    it('drops the held notice at once when another tab activates the waiting worker', async () => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+      stubReload();
+      const made = setup({ legacy: false });
+      made.unsaved.register(() => true, 'live');
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS + 100);
+      expect(made.service.noticeVisible()).toBe(true);
+
+      made.registration.waiting = null;
+      made.container.controller = made.waiting;
+      made.container.dispatchEvent(new Event('controllerchange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(made.service.noticeVisible()).toBe(false);
+    });
+
+    it('drops the held notice as soon as the swap tried on a newer worker arrival finds nobody holding it', async () => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+      stubReload();
+      let working = true;
+      const made = setup({ legacy: false, singleWindowOnly: true });
+      made.unsaved.register(() => working, 'live');
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS + 100);
+      expect(made.service.noticeVisible()).toBe(true);
+
+      // The work ends and a newer worker arrives that never answers the window count: no swap, and nobody holds it.
+      working = false;
+      const newer = new FakeWorker();
+      newer.windows = null;
+      made.registration.waiting = newer;
+      made.registration.installing = newer;
+      made.registration.dispatchEvent(new Event('updatefound'));
+      await vi.advanceTimersByTimeAsync(LIST_CLIENTS_TIMEOUT_MS + 100);
+      expect(newer.asked).toHaveBeenCalled();
+      expect(newer.skips).not.toHaveBeenCalled();
+      expect(made.service.noticeVisible()).toBe(false);
     });
 
     it.each([
