@@ -247,9 +247,11 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             }
 
             // O convidado que entra por papel numa rota da TV só passa se a rota também exige uma permissão nomeada (a telemetria
-            // de erros e as rotas da própria sessão são a exceção, sem permissão: só gravam ou leem o que é da própria conta).
+            // de erros, as rotas da própria sessão e o pareamento do próprio aparelho são a exceção, sem permissão: só gravam ou
+            // leem o que é da própria conta).
             var telemetry = MethodsOf(endpoint).All(method => IsRoute("POST", ClientEventsRoute, method, pattern));
-            if (asGuest && !GuestSessionRoutes.Contains(pattern) && !telemetry && pattern != PcRtcUsageRoute
+            var ownPairing = pattern == TvPermissionMap.OwnPairingRoute || TvPermissionMap.ConnectRoutes.Contains(pattern);
+            if (asGuest && !GuestSessionRoutes.Contains(pattern) && !telemetry && !ownPairing && pattern != PcRtcUsageRoute
                 && !policy.Requirements.OfType<PermissionRequirement>().Any())
             {
                 failures.Add($"{label}: o convidado alcança por papel sem exigir uma permissão nomeada");
