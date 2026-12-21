@@ -48,7 +48,7 @@ function concurrency(file) {
 }
 
 let runId = 100;
-const run = (event_name, ref, event = {}) => ({ event_name, ref, run_id: String(++runId), event });
+const run = (event_name, ref, event = {}) => ({ event_name, ref, run_id: String(++runId), sha: `sha${runId}`, event });
 const push = (branch, message = 'fix(web): something') => run('push', `refs/heads/${branch}`, { head_commit: { message } });
 const pull = (number, action = 'synchronize') => run('pull_request', `refs/pull/${number}/merge`, { action, pull_request: { number } });
 
@@ -58,11 +58,18 @@ const replaces = (queue, newer, older) => queue.of(newer).cancels && queue.of(ne
 const shares = (queue, one, other) => queue.of(one).group === queue.of(other).group;
 
 describe('concurrency groups', () => {
-  for (const file of ['codeql.yml', 'scorecard.yml', 'ci.yml']) {
+  for (const file of ['codeql.yml', 'scorecard.yml']) {
     test(`${file}: a newer develop push cancels the older one`, () => {
       assert.ok(replaces(concurrency(file), push('develop'), push('develop')));
     });
   }
+
+  test('ci.yml: a newer develop push neither cancels nor replaces the older run', () => {
+    const queue = concurrency('ci.yml');
+    assert.ok(!replaces(queue, push('develop'), push('develop')));
+    assert.ok(!queue.of(push('develop')).cancels);
+    assert.ok(!shares(queue, push('develop'), push('develop')));
+  });
 
   for (const file of ['codeql.yml', 'ci.yml', 'nightly.yml']) {
     test(`${file}: a newer commit cancels the run of its own pull request only`, () => {
