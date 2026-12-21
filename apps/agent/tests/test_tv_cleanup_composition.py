@@ -101,7 +101,7 @@ def test_the_cleanup_is_a_background_command_registered_only_with_the_adb(
     assert setup is not None
     assert "tv.cleanup.v1" not in setup.handlers
     # Só a procura de TVs na rede roda em segundo plano (a limpeza exige o ADB).
-    assert setup.background_commands == {"tv.discover.v1", "tv.pair.v1"}
+    assert setup.background_commands == {"tv.discover.v1", "tv.pair.v1", "tv.select.v1"}
 
     enable_adb(monkeypatch, tmp_path, running_tv())
     with_adb = make_tv(Settings(tv_host=TV_HOST))
@@ -112,6 +112,7 @@ def test_the_cleanup_is_a_background_command_registered_only_with_the_adb(
         "tv.discover.v1",
         "tv.livre.v1",
         "tv.pair.v1",
+        "tv.select.v1",
     }
 
 

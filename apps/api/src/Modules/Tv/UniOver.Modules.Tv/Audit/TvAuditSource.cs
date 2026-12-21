@@ -27,6 +27,7 @@ internal static class TvAuditNormalizer
         TvCommandNames.AdbRebind,
         TvCommandNames.Pair,
         TvCommandNames.Discover,
+        TvCommandNames.Select,
         TvCommandNames.LivreRefresh,
         TvCommandNames.LivreInstall,
         TvCommandNames.LivreApply,
