@@ -94,6 +94,9 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 # This checkout's sources come first, so an editable install of another worktree cannot shadow them.
 pythonpath = ["src"]
+# A stuck test dumps every thread at 100 s; the conftest watchdog ends it at 120 s (UNIOVER_TEST_TIMEOUT).
+faulthandler_timeout = 100
+uniover_test_timeout = 120
 addopts = "--cov=uniover_agent.core --cov-report=term-missing --cov-fail-under=80"
 
 [tool.importlinter]
