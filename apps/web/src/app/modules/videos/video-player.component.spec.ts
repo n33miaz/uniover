@@ -7,7 +7,6 @@ import {
   clampTime,
   formatPlayerTime,
   frameDuration,
-  instagramEmbedUrl,
   instagramPermalink,
   markClip,
 } from './video-player.logic';
@@ -46,16 +45,15 @@ describe('video-player.logic', () => {
     expect(formatPlayerTime(-1)).toBe('0:00.00');
   });
 
-  it('builds the Instagram embed URL only for instagram reels and posts', () => {
-    expect(instagramEmbedUrl('https://www.instagram.com/reel/ABC_1/?igsh=x')).toBe(
-      'https://www.instagram.com/reel/ABC_1/embed',
+  it('builds the Instagram permalink only for instagram reels and posts', () => {
+    expect(instagramPermalink('https://www.instagram.com/reel/ABC_1/?igsh=x')).toBe(
+      'https://www.instagram.com/reel/ABC_1/',
     );
-    expect(instagramEmbedUrl('https://instagram.com/user/p/XYZ/')).toBe(
-      'https://www.instagram.com/p/XYZ/embed',
+    expect(instagramPermalink('https://instagram.com/user/p/XYZ/')).toBe(
+      'https://www.instagram.com/p/XYZ/',
     );
-    expect(instagramEmbedUrl('https://evil.example/reel/ABC/')).toBeNull();
-    expect(instagramEmbedUrl('https://www.youtube.com/watch?v=1')).toBeNull();
-    expect(instagramEmbedUrl('nope')).toBeNull();
+    expect(instagramPermalink('https://evil.example/reel/ABC/')).toBeNull();
+    expect(instagramPermalink('nope')).toBeNull();
   });
 
   it('builds a clean Instagram permalink without tracking parameters', () => {
@@ -102,7 +100,7 @@ describe('VideoPlayerComponent', () => {
     return root.querySelector<HTMLAnchorElement>('a.player-external');
   }
 
-  it('links out to Instagram instead of a blocked embed by default', () => {
+  it('links out to Instagram without an embedded frame', () => {
     setInputs({ mediaUrl: null, sourceUrl: 'https://www.instagram.com/reel/ABC/?igsh=x' });
     expect(root.querySelector('video')).toBeNull();
     expect(root.querySelector('iframe')).toBeNull();
@@ -113,18 +111,6 @@ describe('VideoPlayerComponent', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link.textContent).toContain('Abrir no Instagram');
     expect(link.textContent).toContain('abre em nova aba');
-  });
-
-  it('embeds Instagram only when allowed and keeps the external link', () => {
-    setInputs({
-      mediaUrl: null,
-      sourceUrl: 'https://www.instagram.com/reel/ABC/',
-      embedAllowed: true,
-    });
-    expect(root.querySelector('iframe')?.getAttribute('src')).toBe(
-      'https://www.instagram.com/reel/ABC/embed',
-    );
-    expect(externalLink()?.getAttribute('href')).toBe('https://www.instagram.com/reel/ABC/');
   });
 
   it('says the preview is unavailable for a non-Instagram link without a local file', () => {
