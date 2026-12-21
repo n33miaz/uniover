@@ -87,15 +87,6 @@
 } @else if (permalink(); as href) {
   <div class="player-embed">
     <span class="player-badge" i18n="@@videos.player.instagram-only">Somente Instagram</span>
-    @if (embedSrc(); as embed) {
-      <iframe
-        class="player-embed-frame"
-        [src]="embed"
-        title="Instagram"
-        i18n-title="@@videos.player.embed-title"
-        [attr.loading]="'lazy'"
-      ></iframe>
-    }
     <a class="player-external" [href]="href" target="_blank" [attr.rel]="'noopener noreferrer'">
       <span i18n="@@videos.player.open-instagram">Abrir no Instagram</span>
       <span class="ui-visually-hidden" i18n="@@videos.player.new-tab"> (abre em nova aba)</span>

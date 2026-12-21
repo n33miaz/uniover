@@ -1,14 +1,4 @@
-import {
-  Component,
-  ElementRef,
-  computed,
-  inject,
-  input,
-  output,
-  signal,
-  viewChild,
-} from '@angular/core';
-import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
+import { Component, ElementRef, computed, input, output, signal, viewChild } from '@angular/core';
 import {
   type ClipMarks,
   DEFAULT_FPS,
@@ -20,14 +10,14 @@ import {
   clampTime,
   formatPlayerTime,
   frameDuration,
-  instagramEmbedUrl,
   instagramPermalink,
   markClip,
 } from './video-player.logic';
 
 /**
- * Plays a local media file with precise time control, or falls back to the
- * official Instagram embed when no local file is available.
+ * Plays a local media file with precise time control, or links out to
+ * Instagram when no local file is available. No Instagram iframe: the app CSP
+ * has no `frame-src` for instagram.com, so the frame would be refused.
  */
 @Component({
   selector: 'app-video-player',
@@ -35,18 +25,10 @@ import {
   host: { '(keydown)': 'onKeydown($event)' },
 })
 export class VideoPlayerComponent {
-  private readonly sanitizer = inject(DomSanitizer);
-
   readonly mediaUrl = input<string | null>(null);
   readonly sourceUrl = input<string>('');
   readonly cues = input<readonly TranscriptCue[]>([]);
   readonly fps = input<number>(DEFAULT_FPS);
-  /**
-   * Renders the Instagram iframe. Off by default: the app CSP has no
-   * `frame-src` for instagram.com, so the frame would be refused. The external
-   * link is always shown as the accessible fallback.
-   */
-  readonly embedAllowed = input<boolean>(false);
   /** Emits the clip once both marks are set and ordered. */
   readonly clipMarked = output<{ start: number; end: number }>();
 
@@ -58,11 +40,6 @@ export class VideoPlayerComponent {
   protected readonly marks = signal<ClipMarks>({ start: null, end: null });
 
   protected readonly permalink = computed(() => instagramPermalink(this.sourceUrl()));
-  protected readonly embedSrc = computed<SafeResourceUrl | null>(() => {
-    if (!this.embedAllowed()) return null;
-    const url = instagramEmbedUrl(this.sourceUrl());
-    return url ? this.sanitizer.bypassSecurityTrustResourceUrl(url) : null;
-  });
   protected readonly activeCue = computed(() => activeCueIndex(this.cues(), this.time()));
 
   protected format(seconds: number): string {

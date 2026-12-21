@@ -75,9 +75,3 @@ export function instagramPermalink(url: string): string | null {
   const kind = match[1] === 'reels' ? 'reel' : match[1];
   return `https://www.instagram.com/${kind}/${match[2]}/`;
 }
-
-/** Official Instagram embed URL for a reel or post link; null for anything else. */
-export function instagramEmbedUrl(url: string): string | null {
-  const permalink = instagramPermalink(url);
-  return permalink ? `${permalink}embed` : null;
-}
