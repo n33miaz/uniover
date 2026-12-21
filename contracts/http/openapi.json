@@ -7236,6 +7236,38 @@
         ],
         "type": "object"
       },
+      "SelectNearbyTvRequest": {
+        "properties": {
+          "agentSlug": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tvId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "agentSlug",
+          "tvId"
+        ],
+        "type": "object"
+      },
+      "SelectNearbyTvResponse": {
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "SelectTrainingProgramRequest": {
         "properties": {
           "clientUpdatedAt": {
@@ -24738,6 +24770,75 @@
         ]
       }
     },
+    "/api/v1/tv/tvs/nearby/select": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectNearbyTvRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelectNearbyTvResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "SelectNearbyTvEndpoint"
+        ]
+      }
+    },
     "/api/v1/tv/tvs/{id}": {
       "delete": {
         "parameters": [
@@ -25144,6 +25245,9 @@
     },
     {
       "name": "NearbyTvsEndpoint"
+    },
+    {
+      "name": "SelectNearbyTvEndpoint"
     },
     {
       "name": "SiriTokensEndpoint"

@@ -180,6 +180,7 @@ public static class TvModule
         services.AddScoped<PairHandler>();
         services.AddSingleton<PairThrottle>();
         services.AddScoped<NearbyTvsHandler>();
+        services.AddScoped<SelectNearbyTvHandler>();
         services.AddScoped<NearbyPcResolver>();
         services.AddScoped<IPairedTvRegistrar, PairedTvRegistrar>();
         return services;
@@ -219,6 +220,7 @@ public static class TvModule
         group.MapPermission();
         group.MapPair();
         group.MapNearbyTvs();
+        group.MapSelectNearbyTv();
         group.MapSiriTokens();
 
         // A ordem dos Atalhos do iPhone fica fora do grupo da TV: o filtro dele exige uma sessão, e aqui a credencial é a chave.

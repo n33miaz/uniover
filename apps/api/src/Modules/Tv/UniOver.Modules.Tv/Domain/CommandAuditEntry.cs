@@ -40,6 +40,9 @@ public static class TvCommandNames
     /// <summary>O administrador pediu ao agente que procure TVs compatíveis na rede dele (ao adicionar uma TV).</summary>
     public const string Discover = "tv.discover";
 
+    /// <summary>O administrador escolheu uma TV achada na rede; o agente do PC passa a controlá-la.</summary>
+    public const string Select = "tv.select";
+
     // TV Livre: cada passo é um comando próprio (e isolado) para a TV, e a trilha guarda quem o mandou. O detalhe é a
     // revisão aplicada ou a contagem de apps, nunca o conteúdo da configuração. Os pedaços da foto não entram: um
     // pedido de aplicar com foto são até 16 mensagens, e só o apply (ou a falha de um pedaço) deixa linha.

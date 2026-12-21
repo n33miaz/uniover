@@ -89,6 +89,7 @@ internal static class AgentMessageDirections
         AgentMessageTypes.TvCleanupConfigV1,
         AgentMessageTypes.TvCleanupV1,
         AgentMessageTypes.TvDiscoverV1,
+        AgentMessageTypes.TvSelectV1,
         AgentMessageTypes.TvKeyV1,
         AgentMessageTypes.TvKeyV2,
         AgentMessageTypes.TvKeyV3,
