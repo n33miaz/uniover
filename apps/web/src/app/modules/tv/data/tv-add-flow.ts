@@ -73,6 +73,12 @@ export const ADD_WAIT_MS = 40_000;
 export const ADD_SWITCH_MS = 120_000;
 export const ADD_SWITCH_POLL_MS = 3_000;
 
+/**
+ * Quanto cada procura que confere a troca pode levar: uma procura que chega ao conector que está fechando fica presa na
+ * API até o prazo dela (30 s); essa é cancelada e o passo procura de novo no conector que voltou.
+ */
+export const ADD_SWITCH_SCAN_MS = 6_000;
+
 /** O aval abriu já perdido (a tela foi para o fundo): nada foi pedido à TV. */
 class LeaseLost extends Error {}
 
@@ -116,6 +122,8 @@ export class TvAddFlowState implements OnDestroy {
   /** Quanto esperar o PC confirmar a troca de TV, e de quanto em quanto conferir. */
   switchMs = ADD_SWITCH_MS;
   switchPollMs = ADD_SWITCH_POLL_MS;
+  /** Prazo de cada procura que confere a troca (cancelada e repetida quando vence). */
+  switchScanMs = ADD_SWITCH_SCAN_MS;
 
   readonly step = signal<AddStep>(ADD_STEPS[0]);
   readonly stepNumber = computed(() => ADD_STEPS.indexOf(this.step()) + 1);
@@ -299,7 +307,10 @@ export class TvAddFlowState implements OnDestroy {
         const until = Date.now() + this.switchMs;
         for (;;) {
           if (run !== this.run) return 'failed';
-          const seen = await this.within(this.api.scan(pc.slug)).catch(() => null);
+          const seen = await this.within(
+            this.api.scan(pc.slug, this.switchScanMs),
+            this.switchScanMs,
+          ).catch(() => null);
           if (
             seen?.status === 'ok' &&
             seen.items.some((item) => item.id === tv.id && item.controlled)
@@ -525,13 +536,13 @@ export class TvAddFlowState implements OnDestroy {
   }
 
   /**
-   * O pedido, mas com prazo: sem resposta em `waitMs` ele falha com `StepTimeout` e o passo mostra o que fazer. A
-   * resposta que chega depois é ignorada (quem esperava já seguiu).
+   * O pedido, mas com prazo: sem resposta em `ms` (`waitMs` por padrão) ele falha com `StepTimeout` e o passo mostra o
+   * que fazer. A resposta que chega depois é ignorada (quem esperava já seguiu).
    */
-  private within<T>(request: Promise<T>): Promise<T> {
+  private within<T>(request: Promise<T>, ms = this.waitMs): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new StepTimeout()), this.waitMs);
+      timer = setTimeout(() => reject(new StepTimeout()), ms);
     });
     return Promise.race([request, limit]).finally(() => clearTimeout(timer));
   }

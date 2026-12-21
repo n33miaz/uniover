@@ -74,11 +74,12 @@ export class TvAddApi {
       }));
   }
 
-  async scan(slug: string): Promise<{ status: AddScanStatus; items: AddFoundTv[] }> {
+  /** `ms` ends (and cancels) the request sooner, for a search that is retried instead of awaited. */
+  async scan(slug: string, ms: number = TV_ADD_DEADLINES_MS.scan): Promise<{ status: AddScanStatus; items: AddFoundTv[] }> {
     const dto = await firstValueFrom(
       this.http
         .get<{ status?: unknown; items?: unknown }>(`${BASE}/tvs/nearby`, { params: { agent: slug } })
-        .pipe(timeout(TV_ADD_DEADLINES_MS.scan)),
+        .pipe(timeout(ms)),
     );
     const known = ['ok', 'offline', 'unsupported', 'busy'] as const;
     const status = known.find((value) => value === dto?.status) ?? 'failed';

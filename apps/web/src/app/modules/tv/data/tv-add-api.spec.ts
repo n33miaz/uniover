@@ -50,6 +50,20 @@ describe('TvAddApi', () => {
       expect(request.cancelled).toBe(true);
     });
 
+    it('cancels a scan at a shorter deadline when the caller gives one', async () => {
+      vi.useFakeTimers();
+      const settled = api.scan('pc-casa', 6_000).then(
+        () => 'answered',
+        () => 'gave up',
+      );
+      const request = http.expectOne((req) => req.url === '/api/v1/tv/tvs/nearby');
+      await vi.advanceTimersByTimeAsync(5_999);
+      expect(request.cancelled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await settled).toBe('gave up');
+      expect(request.cancelled).toBe(true);
+    });
+
     it('waits longer for a scan than the API does, so a late PC answer still arrives', () => {
       // The API waits 30 s for the PC plus 2 s for the list.
       expect(TV_ADD_DEADLINES_MS.scan).toBeGreaterThan(32_000);
