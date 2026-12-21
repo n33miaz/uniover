@@ -470,6 +470,15 @@ svg {
   margin-top: var(--space-2);
 }
 
+/* Link em linha com o texto: a área de toque passa do mínimo sem mexer na leitura. */
+.tech a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  vertical-align: middle;
+}
+
 @media (max-width: 599px) {
   .net {
     grid-template-columns: minmax(0, 1fr);

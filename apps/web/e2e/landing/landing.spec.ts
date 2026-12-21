@@ -534,6 +534,17 @@ async function outside(root: Locator): Promise<string[]> {
   );
 }
 
+test('os links de código das explicações técnicas têm área de toque inteira, também com a lista aberta', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  // Sem movimento: as cenas animadas encolhem os próprios botões no meio da transição 3D.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  await page.locator('app-landing-security-scene details summary').click();
+  expect(await smallTargets(page)).toEqual([]);
+});
+
 for (const width of [360, 390, 820, 1366]) {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`cabe em ${width} px no tema ${colorScheme}`, async ({ page }) => {
