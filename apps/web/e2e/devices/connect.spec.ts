@@ -77,7 +77,7 @@ test.describe('link do QR do agente', () => {
     await expect(page).toHaveURL(/\/ajustes\/dispositivos$/);
   });
 
-  test('conta sem permissão vê só o aviso, sem folha e sem chamar a API de dispositivos', async ({
+  test('conta sem permissão de dispositivos abre só a folha do próprio PC, sem a do administrador e sem chamar a API de dispositivos', async ({
     page,
   }, info) => {
     identity.guests.push({
@@ -93,8 +93,11 @@ test.describe('link do QR do agente', () => {
     identity.loggedIn = true;
 
     await page.goto(DEEP_LINK);
-    await expect(page.getByText('Peça ao administrador para aprovar.')).toBeVisible();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const sheet = page.getByRole('dialog', { name: 'Aprovar Este Computador' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByLabel('Código do computador')).toHaveValue('BCDF-2345');
+    await expect(page.getByRole('dialog', { name: 'Conectar Computador' })).toHaveCount(0);
+    await expect(page.getByText('Peça ao administrador para aprovar.')).toHaveCount(0);
     await expect(page).toHaveURL(/\/ajustes\/dispositivos$/);
     expect(devices.requests).toHaveLength(0);
     await expectNoHorizontalScroll(page);
