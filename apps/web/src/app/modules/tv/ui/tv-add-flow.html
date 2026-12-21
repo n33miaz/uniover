@@ -224,7 +224,6 @@
                 role="radio"
                 [attr.aria-checked]="flow.tv()?.id === item.id"
                 [attr.tabindex]="tvTab(item)"
-                [disabled]="!item.controlled"
                 (click)="flow.tv.set(item)"
               >
                 <span class="ui-tile"><app-tv-icon name="tv" /></span>
@@ -236,37 +235,21 @@
             </li>
           }
         </ul>
-        @if (flow.tv(); as own) {
-          @if (flow.found().length > 1) {
-            <p class="note">
-              <span i18n="@@tv.add.found.only-own"
-                >Este PC só conecta a TV que ele já controla: {{ flow.tvName(own) }}. Para outra TV,
-                use um PC na mesma rede dela, com o UniOver instalado.</span
-              >
-              <a routerLink="/conectar" i18n="@@tv.add.pc.install">Página Conectar</a>
+        @if (flow.tv(); as chosen) {
+          @if (!chosen.controlled) {
+            <p class="note" i18n="@@tv.add.found.switch">
+              {{ flow.pc()?.name }} vai passar a controlar esta TV. Depois a TV pede para aceitar o
+              UniOver.
             </p>
           }
         }
       }
       @if (flow.found().length > 0 && !flow.tv()) {
-        <p class="note" role="status">
-          <span i18n="@@tv.add.found.no-target">
-            O conector de {{ flow.pc()?.name }} ainda não usa esta TV. Cada PC controla uma TV: no
-            PC, abra o instalador do UniOver, escolha esta TV e toque em Procurar de novo aqui. Se a
-            TV fica em outra casa, use um PC dessa casa.
-          </span>
-          <a routerLink="/conectar" i18n="@@tv.add.pc.install">Página Conectar</a>
+        <p class="note" role="status" i18n="@@tv.add.found.pick">
+          Escolha a TV que {{ flow.pc()?.name }} vai controlar.
         </p>
-        <button
-          type="button"
-          class="ui-btn primary go"
-          (click)="flow.scan()"
-          i18n="@@tv.add.scan.retry"
-        >
+        <button type="button" class="ui-btn" (click)="flow.scan()" i18n="@@tv.add.scan.retry">
           Procurar de novo
-        </button>
-        <button type="button" class="ui-btn" (click)="choosePc()" i18n="@@tv.add.fail.other-pc">
-          Escolher outro PC
         </button>
       } @else {
         <button type="button" class="ui-btn" (click)="flow.scan()" i18n="@@tv.add.scan.retry">
@@ -402,7 +385,16 @@
         }
         @case ('failed') {
           <p class="bad" role="alert" tabindex="-1" data-focus>{{ flow.failureText() }}</p>
-          @if (flow.failure() === 'taken') {
+          @if (flow.failure() === 'gone') {
+            <button
+              type="button"
+              class="ui-btn primary go"
+              (click)="searchAgain()"
+              i18n="@@tv.add.scan.retry"
+            >
+              Procurar de novo
+            </button>
+          } @else if (flow.failure() === 'taken') {
             <button
               type="button"
               class="ui-btn primary go"
@@ -437,6 +429,14 @@
                 <b>Permitir</b>.</span
               >
             }
+          </p>
+        }
+        @case ('switching') {
+          <p class="wait" role="status">
+            <span class="ui-spinner"></span
+            ><span i18n="@@tv.add.accept.switching"
+              >{{ flow.pc()?.name }} está passando a controlar esta TV. Isso leva até 1 minuto.</span
+            >
           </p>
         }
         @default {

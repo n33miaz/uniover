@@ -4,7 +4,7 @@ import { isStepUpRequired, problemOf } from '../../../core/auth/api-problem';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
-import { AddFoundTv, AddPc, AddScanStatus, AddTvKind, TvAddApi } from './tv-add-api';
+import { AddFoundTv, AddPc, AddScanStatus, AddSelectStatus, AddTvKind, TvAddApi } from './tv-add-api';
 import { cleanPairCode, isPairCode, pairFailureOf } from './tv-pair';
 import { TV_NAME_MAX, TvPrefs } from './tv-prefs';
 import { TvStore } from './tv-store';
@@ -22,9 +22,27 @@ export const ADD_STEPS: readonly AddStep[] = ADD_SHOW_INTRO
  * se foi aceito (`confirm`: a pessoa diz), código (Android) ou falha.
  */
 export type AcceptPhase =
-  'creating' | 'asking' | 'waiting' | 'expired' | 'confirm' | 'show-code' | 'code' | 'failed';
+  | 'switching'
+  | 'creating'
+  | 'asking'
+  | 'waiting'
+  | 'expired'
+  | 'confirm'
+  | 'show-code'
+  | 'code'
+  | 'failed';
 export type AddFailure =
-  'taken' | 'unreachable' | 'unsupported' | 'code' | 'wait' | 'stepup' | 'timeout' | 'failed';
+  | 'taken'
+  | 'unreachable'
+  | 'unsupported'
+  | 'code'
+  | 'wait'
+  | 'stepup'
+  | 'timeout'
+  | 'offline'
+  | 'gone'
+  | 'switch'
+  | 'failed';
 /** Como a procura acabou: o que a API disse ou `timeout` (a resposta não veio a tempo). */
 export type AddScanOutcome = AddScanStatus | 'timeout';
 
@@ -40,6 +58,13 @@ export const ALLOW_SECONDS = 60;
  * a pessoa.
  */
 export const ADD_WAIT_MS = 40_000;
+
+/**
+ * Quanto o passo espera o PC mostrar a TV escolhida como a dele depois de trocar (o conector reinicia em até 15 s e
+ * volta a se conectar), e o intervalo entre as procuras que conferem isso.
+ */
+export const ADD_SWITCH_MS = 120_000;
+export const ADD_SWITCH_POLL_MS = 3_000;
 
 /** O aval abriu já perdido (a tela foi para o fundo): nada foi pedido à TV. */
 class LeaseLost extends Error {}
@@ -64,7 +89,7 @@ export const ADD_KIND_ACCEPT: Readonly<Record<AddTvKind, 'code' | 'allow' | 'non
 /**
  * O estado do passo a passo "Conectar nova TV" (só o administrador), sem tela: vai nos `providers` do componente que o
  * mostra. Segue o caminho real do conector: escolher o PC ligado que ainda não tem TV, o PC procura as TVs da rede
- * (`tv.discover.v1`), escolher a TV que o conector desse PC controla, criar a TV (passkey) e aceitar nela: o "Permitir"
+ * (`tv.discover.v1`), escolher qualquer TV achada (o PC passa a controlá-la: `tv.select.v1`), criar a TV (passkey) e aceitar nela: o "Permitir"
  * da Samsung com contagem e "tentar de novo" quando vence, ou o código da Android TV (`tv.pair.v1`). No fim, o apelido
  * opcional; `finish` passa o controle para a TV nova.
  */
@@ -81,6 +106,9 @@ export class TvAddFlowState implements OnDestroy {
   allowSeconds = ALLOW_SECONDS;
   /** Quanto cada pedido ao PC ou à TV pode levar antes de o passo desistir e oferecer tentar de novo. */
   waitMs = ADD_WAIT_MS;
+  /** Quanto esperar o PC confirmar a troca de TV, e de quanto em quanto conferir. */
+  switchMs = ADD_SWITCH_MS;
+  switchPollMs = ADD_SWITCH_POLL_MS;
 
   readonly step = signal<AddStep>(ADD_STEPS[0]);
   readonly stepNumber = computed(() => ADD_STEPS.indexOf(this.step()) + 1);
@@ -117,6 +145,8 @@ export class TvAddFlowState implements OnDestroy {
       (this.phase() === 'confirm' || (this.phase() === 'waiting' && !this.tracked())),
   );
   private created: { slug: string; id: string } | null = null;
+  /** As TVs para as quais o PC trocou neste passo a passo: elas sempre pedem o aceite, mesmo num PC que já tinha TV. */
+  private readonly switched = new Set<string>();
   /** Cada pedido leva o número da vez; voltar ou sair invalida o que ainda estava a caminho. */
   private run = 0;
   /** A vez da leitura da lista de PCs: só a última a pedir mexe na tela. */
@@ -204,7 +234,9 @@ export class TvAddFlowState implements OnDestroy {
     if (run !== this.run) return;
     this.scanStatus.set(result.status);
     this.found.set(result.items);
-    this.tv.set(result.items.find((tv) => tv.controlled) ?? null);
+    // A TV que o PC já controla vem marcada; sem ela, a única achada. Qualquer outra pode ser escolhida.
+    const only = result.items.length === 1 ? result.items[0] : null;
+    this.tv.set(result.items.find((tv) => tv.controlled) ?? only);
     if (result.status === 'ok') this.step.set('found');
   }
 
@@ -216,13 +248,16 @@ export class TvAddFlowState implements OnDestroy {
     const run = ++this.run;
     this.phase.set('creating');
     this.step.set('accept');
+    if (!tv.controlled && !(await this.switchTo(run, pc, tv))) return;
+    const fresh = this.switched.has(tv.id);
     const known = (this.store.tvs() ?? []).find((item) => item.agentSlug === pc.slug);
     if (known) {
       this.created = { slug: pc.slug, id: known.id };
-      await this.reconnect(run, known.id, tv.kind);
-      return;
-    }
-    if (this.created?.slug !== pc.slug) {
+      if (!fresh) {
+        await this.reconnect(run, known.id, tv.kind);
+        return;
+      }
+    } else if (this.created?.slug !== pc.slug) {
       try {
         const made = await this.send(run, () => this.api.create(pc.slug, this.tvName(tv)));
         if (run !== this.run) return;
@@ -241,6 +276,46 @@ export class TvAddFlowState implements OnDestroy {
     if (how === 'code') this.phase.set('show-code');
     else if (how === 'allow') await this.askAllow();
     else this.step.set('done');
+  }
+
+  /**
+   * O PC passa a controlar a TV escolhida (`tv.select.v1`) e reinicia o conector: o passo espera uma procura mostrá-la
+   * como a dele. Uma TV nova para o PC sempre pede o aceite depois (código ou "Permitir"). `false` com a falha na tela.
+   */
+  private async switchTo(run: number, pc: AddPc, tv: AddFoundTv): Promise<boolean> {
+    this.phase.set('switching');
+    let outcome: Exclude<AddSelectStatus, 'ok'> | 'timeout' | 'switch' | 'done';
+    try {
+      outcome = await this.send(run, async () => {
+        const status = await this.within(this.api.select(pc.slug, tv.id));
+        if (status !== 'ok') return status;
+        const until = Date.now() + this.switchMs;
+        for (;;) {
+          if (run !== this.run) return 'failed';
+          const seen = await this.within(this.api.scan(pc.slug)).catch(() => null);
+          if (seen?.status === 'ok' && seen.items.some((item) => item.id === tv.id && item.controlled)) {
+            return 'done';
+          }
+          if (Date.now() >= until) return 'switch';
+          await new Promise((done) => setTimeout(done, this.switchPollMs));
+        }
+      });
+    } catch (error) {
+      outcome = error instanceof StepTimeout ? 'timeout' : 'failed';
+    }
+    if (run !== this.run) return false;
+    if (outcome !== 'done') {
+      this.fail(outcome === 'not_found' ? 'gone' : outcome);
+      return false;
+    }
+    this.switched.add(tv.id);
+    const now = { ...tv, controlled: true };
+    this.found.update((list) =>
+      list.map((item) => (item.id === tv.id ? now : { ...item, controlled: false })),
+    );
+    this.tv.set(now);
+    this.phase.set('creating');
+    return true;
   }
 
   /**
@@ -392,6 +467,12 @@ export class TvAddFlowState implements OnDestroy {
         return $localize`:@@tv.add.fail.unreachable:A TV não respondeu ao PC. Confira se ela está ligada e na mesma rede.`;
       case 'unsupported':
         return $localize`:@@tv.add.fail.unsupported:O conector deste PC é antigo. Atualize-o e tente de novo.`;
+      case 'offline':
+        return $localize`:@@tv.add.fail.offline:O PC ficou sem conexão. Confira se ele está ligado e tente de novo.`;
+      case 'gone':
+        return $localize`:@@tv.add.fail.gone:A TV não apareceu mais na rede do PC. Ligue a TV e procure de novo.`;
+      case 'switch':
+        return $localize`:@@tv.add.fail.switch:O PC não confirmou a troca de TV. Confira se o PC e a TV estão ligados e tente de novo.`;
       case 'code':
         return $localize`:@@tv.add.fail.code:O código não serviu ou venceu. Peça outro.`;
       case 'stepup':

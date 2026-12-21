@@ -9,6 +9,7 @@ import { AddFoundTv, TvAddApi } from '../data/tv-add-api';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
+import { TvAddFlowState } from '../data/tv-add-flow';
 import { TvAddFlow } from './tv-add-flow';
 
 describe('TvAddFlow', () => {
@@ -24,6 +25,7 @@ describe('TvAddFlow', () => {
     pair: ReturnType<typeof vi.fn>;
     cancelPair: ReturnType<typeof vi.fn>;
     permissionNeeded: ReturnType<typeof vi.fn>;
+    select: ReturnType<typeof vi.fn>;
   };
   let permission: {
     ask: ReturnType<typeof vi.fn>;
@@ -58,6 +60,7 @@ describe('TvAddFlow', () => {
       pair: vi.fn().mockResolvedValue(undefined),
       cancelPair: vi.fn().mockResolvedValue(undefined),
       permissionNeeded: vi.fn().mockResolvedValue(true),
+      select: vi.fn().mockResolvedValue('ok'),
     };
     permission = {
       ask: vi.fn().mockResolvedValue('asked'),
@@ -190,7 +193,7 @@ describe('TvAddFlow', () => {
     root.remove();
   });
 
-  it('scans with the chosen PC and offers only the TV its connector controls', async () => {
+  it('scans with the chosen PC and offers every TV it found, none of them grey', async () => {
     await mount();
     let resolve!: (value: unknown) => void;
     api.scan.mockReturnValue(new Promise((done) => (resolve = done)));
@@ -204,7 +207,7 @@ describe('TvAddFlow', () => {
     await settle();
     expect(text()).toContain('Passo 4 de 6');
     const radios = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-    expect(radios.map((item) => item.disabled)).toEqual([false, true]);
+    expect(radios.map((item) => item.disabled)).toEqual([false, false]);
     expect(radios[0].getAttribute('aria-checked')).toBe('true');
     expect(button('Conectar esta TV')?.disabled).toBe(false);
   });
@@ -230,15 +233,83 @@ describe('TvAddFlow', () => {
     expect(text()).not.toContain('Outra TV');
   });
 
-  it('says what to do on the PC when its connector controls none of the TVs found', async () => {
+  it('picks the only TV found even when the PC does not drive it yet, with no installer step', async () => {
     await mount([OTHER]);
     button('Procurar TVs')?.click();
     await settle();
-    expect(text()).toContain('O conector de pc-de-casa-2 ainda não usa esta TV');
-    expect(button('Conectar esta TV')).toBeUndefined();
-    button('Escolher outro PC')?.click();
+    const radio = root.querySelector<HTMLButtonElement>('[role="radio"]')!;
+    expect(radio.disabled).toBe(false);
+    expect(radio.getAttribute('aria-checked')).toBe('true');
+    expect(button('Conectar esta TV')?.disabled).toBe(false);
+    expect(text()).toContain('pc-de-casa-2 vai passar a controlar esta TV');
+    expect(text()).not.toContain('instalador');
+  });
+
+  it('switches the PC to a TV it does not drive yet, then asks that TV to accept', async () => {
+    await mount([SAMSUNG, OTHER]);
+    button('Procurar TVs')?.click();
     await settle();
-    expect(text()).toContain('Qual PC vai conectar a TV?');
+    root.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1].click();
+    fixture.detectChanges();
+    let switched!: (value: unknown) => void;
+    api.select.mockReturnValue(new Promise((done) => (switched = done)));
+    api.scan.mockResolvedValue({ status: 'ok', items: [{ ...SAMSUNG, controlled: false }, { ...OTHER, controlled: true }] });
+    button('Conectar esta TV')?.click();
+    await settle();
+    expect(api.select).toHaveBeenCalledWith('pc-casa', 'n2');
+    expect(text()).toContain('pc-de-casa-2 está passando a controlar esta TV');
+    switched('ok');
+    await settle();
+    expect(api.create).toHaveBeenCalledWith('pc-casa', 'TCL S65');
+    expect(text()).toContain('Mostrar o código na TV');
+  });
+
+  it('asks the new TV to accept when the PC already had a TV in the app', async () => {
+    store.tvs.set([makeTv('casa', { isDefault: true, agentSlug: 'pc-casa' })]);
+    await mount([SAMSUNG, OTHER]);
+    root.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1].click();
+    fixture.detectChanges();
+    button('Procurar TVs')?.click();
+    await settle();
+    root.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1].click();
+    fixture.detectChanges();
+    api.scan.mockResolvedValue({ status: 'ok', items: [{ ...OTHER, controlled: true }] });
+    button('Conectar esta TV')?.click();
+    await settle();
+    expect(api.create).not.toHaveBeenCalled();
+    expect(text()).toContain('Mostrar o código na TV');
+    button('Mostrar o código na TV')?.click();
+    await settle();
+    expect(api.pair).toHaveBeenCalledWith('casa', undefined);
+  });
+
+  it('says the chosen TV left the network and offers to search again', async () => {
+    await mount([OTHER]);
+    api.select.mockResolvedValue('not_found');
+    await toAccept();
+    expect(text()).toContain('A TV não apareceu mais na rede do PC');
+    button('Procurar de novo')?.click();
+    await settle();
+    expect(text()).toContain('TVs encontradas');
+  });
+
+  it('says what to do when the PC cannot switch TVs', async () => {
+    await mount([OTHER]);
+    api.select.mockResolvedValue('unsupported');
+    await toAccept();
+    expect(text()).toContain('O conector deste PC é antigo');
+    api.select.mockResolvedValue('offline');
+    button('Tentar de novo')?.click();
+    await settle();
+    expect(text()).toContain('O PC ficou sem conexão');
+  });
+
+  it('says so when the PC never shows the chosen TV as its own after switching', async () => {
+    await mount([OTHER]);
+    fixture.componentRef.injector.get(TvAddFlowState).switchMs = 0;
+    await toAccept();
+    expect(text()).toContain('O PC não confirmou a troca de TV');
+    expect(api.create).not.toHaveBeenCalled();
   });
 
   it('reads the PCs again when none is on, without leaving the flow', async () => {
@@ -264,31 +335,6 @@ describe('TvAddFlow', () => {
     button('Procurar de novo')?.click();
     await settle();
     expect(text()).toContain('TVs encontradas');
-  });
-
-  it('gives a next step, with the install page, when the PC controls none of the TVs found', async () => {
-    await mount([OTHER]);
-    button('Procurar TVs')?.click();
-    await settle();
-    expect(text()).toContain('abra o instalador do UniOver, escolha esta TV');
-    const link = root.querySelector<HTMLAnchorElement>('.step a[href="/conectar"]');
-    expect(link?.textContent).toContain('Página Conectar');
-  });
-
-  it('says why a TV the connector does not control cannot be picked and what to do instead', async () => {
-    await mount([SAMSUNG, OTHER]);
-    button('Procurar TVs')?.click();
-    await settle();
-    expect(text()).toContain('Este PC só conecta a TV que ele já controla: Samsung UN50.');
-    expect(text()).toContain('Para outra TV, use um PC na mesma rede dela');
-    expect(root.querySelector('.step a[href="/conectar"]')).not.toBeNull();
-  });
-
-  it('adds no other-TV note when every TV found is the one the PC controls', async () => {
-    await mount([SAMSUNG]);
-    button('Procurar TVs')?.click();
-    await settle();
-    expect(text()).not.toContain('Este PC só conecta');
   });
 
   it('moves the focus to the title of each new step, not on the first one', async () => {
@@ -631,10 +677,12 @@ describe('TvAddFlow', () => {
       radios()[0].focus();
       radios()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       fixture.detectChanges();
-      // A TV que o PC não controla fica de fora: a seta pula para a próxima.
-      expect(radios()[2].getAttribute('aria-checked')).toBe('true');
-      expect(document.activeElement).toBe(radios()[2]);
-      expect(radios().map((item) => item.tabIndex)).toEqual([-1, -1, 0]);
+      // Toda TV achada pode ser escolhida: a seta passa por todas.
+      expect(radios()[1].getAttribute('aria-checked')).toBe('true');
+      expect(document.activeElement).toBe(radios()[1]);
+      expect(radios().map((item) => item.tabIndex)).toEqual([-1, 0, -1]);
+      radios()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      fixture.detectChanges();
       radios()[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       fixture.detectChanges();
       expect(radios()[0].getAttribute('aria-checked')).toBe('true');

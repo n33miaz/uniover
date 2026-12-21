@@ -30,7 +30,10 @@ export type AddTvKindsComplete<
   T extends never = Exclude<AddTvKind, (typeof ADD_TV_KINDS)[number]>,
 > = T;
 
-/** Uma TV que o PC achou na rede dele; `controlled` é a TV que o conector desse PC controla. Nunca há IP nem MAC. */
+/**
+ * Uma TV que o PC achou na rede dele; `controlled` é a TV que o conector desse PC controla agora. Qualquer uma pode ser
+ * escolhida (`select`). Nunca há IP nem MAC.
+ */
 export interface AddFoundTv {
   readonly id: string;
   readonly kind: AddTvKind;
@@ -39,6 +42,9 @@ export interface AddFoundTv {
 }
 
 export type AddScanStatus = 'ok' | 'offline' | 'unsupported' | 'busy' | 'failed';
+
+/** Como acabou a troca de TV do PC: `ok` (ele reinicia o conector para usá-la) ou por que não deu. */
+export type AddSelectStatus = 'ok' | 'offline' | 'unsupported' | 'not_found' | 'failed';
 
 /**
  * A TV recém-criada. Só o id: a API sempre a cria com `permissionNeeded: false` (o aviso de permissão que o agente mandou
@@ -91,6 +97,18 @@ export class TvAddApi {
         : [],
     );
     return { status, items };
+  }
+
+  /** O PC passa a controlar a TV achada com este id (só o id opaco da procura vai à API). */
+  async select(slug: string, tvId: string): Promise<AddSelectStatus> {
+    const dto = await firstValueFrom(
+      within(
+        this.http.post<{ status?: unknown }>(`${BASE}/tvs/nearby/select`, { agentSlug: slug, tvId }),
+        TV_ADD_DEADLINES_MS.scan,
+      ),
+    );
+    const known = ['ok', 'offline', 'unsupported', 'not_found'] as const;
+    return known.find((value) => value === dto?.status) ?? 'failed';
   }
 
   async create(slug: string, name: string): Promise<AddCreated> {
