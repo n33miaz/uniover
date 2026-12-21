@@ -6,6 +6,7 @@ vai com um `id` opaco e estável e a marca `controlled` (é a TV que este agente
 """
 
 import logging
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -69,6 +70,39 @@ def tv_discover_handler(
         except TransportError:
             return CommandResult(
                 command.id, ResultStatus.FAILED, "não consegui enviar a lista à API", SEND_FAILED
+            )
+        return CommandResult(command.id, ResultStatus.OK)
+
+    return handle
+
+
+# `tv.select.v1`: the app picks a found TV for this PC to drive (declared after the API lists it).
+SELECT_CAPABILITY: Final = "tv.select.v1"
+TV_NOT_FOUND: Final = "tv_not_found"
+SELECT_FAILED: Final = "select_failed"
+_TV_ID = re.compile(r"[0-9a-f]{16}")
+
+SelectOutcome = Literal["switched", "current", "not_found"]
+TvSelector = Callable[[str], Awaitable[SelectOutcome]]
+
+
+def tv_select_handler(selector: TvSelector) -> Handler:
+    """Points this PC at the chosen TV; `switched` restarts the agent to use it."""
+
+    async def handle(command: Command) -> CommandResult:
+        tv_id = command.body.get("tvId")
+        if not isinstance(tv_id, str) or not _TV_ID.fullmatch(tv_id):
+            return CommandResult(command.id, ResultStatus.REJECTED, "campo 'tvId' inválido")
+        try:
+            outcome = await selector(tv_id)
+        except Exception:
+            _log.exception("falha ao trocar a TV deste PC")
+            return CommandResult(
+                command.id, ResultStatus.FAILED, "não consegui trocar a TV", SELECT_FAILED
+            )
+        if outcome == "not_found":
+            return CommandResult(
+                command.id, ResultStatus.FAILED, "a TV não está mais na rede", TV_NOT_FOUND
             )
         return CommandResult(command.id, ResultStatus.OK)
 

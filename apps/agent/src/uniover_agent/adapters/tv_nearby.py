@@ -10,9 +10,12 @@ import ipaddress
 import logging
 import socket
 from collections.abc import Callable
+from pathlib import Path
 
+from uniover_agent.adapters.known_tvs import current_tv, remember_tvs
+from uniover_agent.adapters.local_config import ConfigValue, update_config
 from uniover_agent.adapters.tv_discovery import DiscoveredTv, find_tvs, same_tv, scan_targets
-from uniover_agent.core.tv.discovery import FoundTv, TvFinder
+from uniover_agent.core.tv.discovery import FoundTv, SelectOutcome, TvFinder, TvSelector
 from uniover_agent.core.tv.locator import TvKnown, normalize_mac
 
 _ID_LENGTH = 16
@@ -86,3 +89,45 @@ async def _search(
         "sim" if any(tv.controlled for tv in found) else "nenhuma",
     )
     return found
+
+
+def point_at(config: Path, chosen: DiscoveredTv, **extra: ConfigValue) -> None:
+    """Writes `chosen` as this PC's TV in `agent.toml`; the previous one stays in `tvs.json`."""
+    slot: dict[str, ConfigValue] = {
+        "tv_kind": chosen.kind,
+        "tv_host": chosen.host,
+        "tv_id_hint": chosen.id_hint,
+        "tv_mac": chosen.mac,
+        **extra,
+    }
+    # The previous TV keeps its record: pointing this PC back at it needs no new search or accept.
+    try:
+        record = {key: value for key, value in slot.items() if isinstance(value, str)}
+        remember_tvs(config, current_tv(config), record)
+    except OSError as exc:
+        _log.warning("não consegui gravar a lista de TVs (%s)", type(exc).__name__)
+    update_config(config, slot)
+
+
+def build_selector(
+    host: str | None, known: TvKnown, config: Path, restart: Callable[[], None]
+) -> TvSelector:
+    """`tv.select.v1`: searches again, points this PC at the TV with that opaque id and restarts.
+
+    Each TV gets its own `tv_name`, so its pairing folder and Samsung token never overwrite those
+    of the TV driven before.
+    """
+
+    async def select(tv_id: str) -> SelectOutcome:
+        chosen = next((tv for tv in await find_tvs() if opaque_id(tv) == tv_id), None)
+        if chosen is None:
+            _log.info("troca de TV pedida pelo app: a TV não está na rede")
+            return "not_found"
+        if is_controlled(chosen, host, known):
+            return "current"
+        point_at(config, chosen, tv_name=f"tv-{tv_id}")
+        _log.info("troca de TV pedida pelo app: tipo=%s; reiniciando para usá-la", chosen.kind)
+        restart()
+        return "switched"
+
+    return select

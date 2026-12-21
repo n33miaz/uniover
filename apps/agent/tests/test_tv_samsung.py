@@ -906,7 +906,7 @@ def test_samsung_configuration_selects_its_capabilities_without_adb(
             "tv.key.v3",
         ]
         + [f"tv.key.{key}" for key in SAMSUNG_OPTIONAL_KEYS]
-        + ["tv.permission.lease.v1", "tv.discovery.v1"]
+        + ["tv.permission.lease.v1", "tv.discovery.v1", "tv.select.v1"]
     )
     assert setup.capabilities == expected
     assert envelopes.hello("0.1.0", tuple(setup.capabilities))["body"]["capabilities"] == expected

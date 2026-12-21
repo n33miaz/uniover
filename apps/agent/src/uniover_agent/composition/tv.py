@@ -26,10 +26,10 @@ from uniover_agent.adapters.known_tvs import (
     TvRecord,
     current_tv,
     load_known_tvs,
-    remember_tvs,
     tv_ids,
 )
 from uniover_agent.adapters.local_config import ConfigValue, update_config
+from uniover_agent.adapters.maintenance_signals import RuntimeFlagSignals
 from uniover_agent.adapters.tv_adb import AdbTv, locate_adb
 from uniover_agent.adapters.tv_discovery import (
     ANDROID_REMOTE_PORT,
@@ -43,7 +43,7 @@ from uniover_agent.adapters.tv_discovery import (
 from uniover_agent.adapters.tv_livre_apk import ReleaseApkSource
 from uniover_agent.adapters.tv_livre_signer import ApkSignerVerifier
 from uniover_agent.adapters.tv_locate import build_liveness
-from uniover_agent.adapters.tv_nearby import build_finder
+from uniover_agent.adapters.tv_nearby import build_finder, build_selector, point_at
 from uniover_agent.adapters.tv_pairing import TvPairingError, is_paired, pair_tv
 from uniover_agent.adapters.tv_remote_v2 import (
     ANDROID_OPTIONAL_KEYS,
@@ -147,6 +147,7 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.loop_progress import LeastElapsed, LoopProgress
 from uniover_agent.core.tv.adb_permission import AdbPermissionTracker
+from uniover_agent.core.tv.discovery import SELECT_CAPABILITY, tv_select_handler
 from uniover_agent.core.tv.handlers import LoopElapsed
 from uniover_agent.core.tv.key_timing import KeyTimings
 from uniover_agent.core.tv.livre import CAPABILITY as LIVRE_CAPABILITY
@@ -284,6 +285,13 @@ def attach_discovery(setup: TvSetup, settings: Settings) -> None:
     setup.handlers["tv.discover.v1"] = tv_discover_handler(finder, setup.transport, setup.envelopes)
     setup.background_commands.add("tv.discover.v1")
     setup.capabilities.append(DISCOVERY_CAPABILITY)
+    # Any found TV can be chosen from the app: the agent points at it and restarts to use it.
+    selector = build_selector(
+        settings.tv_host, setup.known, config_path(), RuntimeFlagSignals().request_restart
+    )
+    setup.handlers["tv.select.v1"] = tv_select_handler(selector)
+    setup.background_commands.add("tv.select.v1")
+    setup.capabilities.append(SELECT_CAPABILITY)
 
 
 def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
@@ -1470,18 +1478,7 @@ async def tv_find(
                 print("Escolha inválida.", file=sys.stderr)
                 return EXIT_FAILURE
             chosen = tvs[int(answer) - 1]
-    slot: dict[str, ConfigValue] = {
-        "tv_kind": chosen.kind,
-        "tv_host": chosen.host,
-        "tv_id_hint": chosen.id_hint,
-        "tv_mac": chosen.mac,
-    }
-    # The previous TV keeps its record: pointing this PC back at it needs no new search or accept.
-    try:
-        remember_tvs(config, previous, {key: v for key, v in slot.items() if isinstance(v, str)})
-    except OSError as exc:
-        _log.warning("não consegui gravar a lista de TVs (%s)", type(exc).__name__)
-    update_config(config, slot)
+    point_at(config, chosen)
     print(f"TV encontrada: {_describe(chosen)}.")
     if chosen.id_hint is None:
         print(

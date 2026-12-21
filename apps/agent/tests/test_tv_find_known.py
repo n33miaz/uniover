@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
+from uniover_agent.adapters import tv_nearby
 from uniover_agent.adapters.known_tvs import current_tv, load_known_tvs, remember_tvs
 from uniover_agent.adapters.tv_discovery import DiscoveredTv
-from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.system import EXIT_OK
 from uniover_agent.composition.tv import tv_find
 
@@ -93,7 +93,7 @@ async def test_a_tvs_json_that_cannot_be_written_never_loses_the_tv_found(
         raise PermissionError("tvs.json is read-only")
 
     seed(isolated_env)
-    monkeypatch.setattr(tv_module, "remember_tvs", refuse)
+    monkeypatch.setattr(tv_nearby, "remember_tvs", refuse)
     assert await tv_find(find=finder(RAPHAEL)) == EXIT_OK
     assert saved(isolated_env)["tv_id_hint"] == RAPHAEL.id_hint
 
