@@ -24,13 +24,12 @@ on:
 permissions:
   contents: read
 
-# A newer commit cancels the run of the older one in a pull request and in develop. The next develop run also covers what the
-# cancelled one left untested (step push_base), and the deploy does not take that cancellation for a red CI
-# (wait-for-ci.sh). A release push and the pushes to main and homolog have a group of their own: nothing cancels them.
+# A newer commit cancels the run of the older one in a pull request only. Every push has a group of its own (develop: one per
+# commit, so each merged commit gets a verdict and no pending run is replaced; release, main and homolog: one per run).
 concurrency:
   group: >-
-    ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref == 'refs/heads/develop' && !startsWith(github.event.head_commit.message, 'chore: release ') && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
+    ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref == 'refs/heads/develop' && !startsWith(github.event.head_commit.message, 'chore: release ') && github.sha || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
