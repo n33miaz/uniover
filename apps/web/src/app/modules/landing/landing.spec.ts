@@ -86,6 +86,12 @@ describe('landing page', () => {
     expect(states).toEqual(['ready', 'classic', 'plan']);
     const text = trust.textContent!;
     expect(text).toMatch(/2035/);
+    expect(text).toMatch(/termina na borda da hospedagem/);
+    expect(text).not.toMatch(/borda de proteção/);
+    expect(text).toMatch(/Depois da primeira visita/);
+    expect(text).toMatch(
+      /única exceção, ligada à mão para desenvolvimento, é uma API rodando no próprio PC/,
+    );
     expect(text).not.toMatch(/Render|Neon|Cloudflare|AWS|Azure|Google|Vercel|Heroku/i);
     const overview = [...host(fixture).querySelectorAll<HTMLAnchorElement>('.links a')].map(
       (a) => a.href,
