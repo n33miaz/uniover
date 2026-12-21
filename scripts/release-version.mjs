@@ -8,7 +8,7 @@
 // Além da versão do app, o modules.json guarda uma versão informativa por módulo (o deploy segue sendo um serviço só).
 // --prepare sobe só os módulos cujos arquivos mudaram desde a última publicação; --verify confere que o arquivo é válido.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -357,18 +357,31 @@ function changelogProblems(root, version) {
   return [];
 }
 
-/** Falha (lançando Error) se VERSION não puder ser publicada agora. */
-export function verify(root) {
+/**
+ * Confere VERSION contra tudo o que a publicação usa e devolve os problemas junto com a tabela esperado x encontrado.
+ * Não lança por inconsistência: quem decide é `verify`.
+ */
+export function verifyReport(root) {
   const version = readVersion(root);
   const problems = [];
+  const rows = [{ item: 'VERSION', expected: version, actual: version, ok: true }];
 
   for (const file of VERSION_FILES) {
     const label = file.label ?? file.path;
     const found = file.read(readText(root, file.path));
-    if (found !== version) problems.push(`${label} está em ${found ?? 'sem versão'}, mas VERSION é ${version}`);
+    const ok = found === version;
+    if (!ok) problems.push(`${label} está em ${found ?? 'sem versão'}, mas VERSION é ${version}`);
+    rows.push({ item: label, expected: version, actual: found ?? 'sem versão', ok });
   }
 
-  problems.push(...changelogProblems(root, version));
+  const changelog = changelogProblems(root, version);
+  problems.push(...changelog);
+  rows.push({
+    item: 'CHANGELOG.md',
+    expected: `entrada '## [${version}]' com notas`,
+    actual: changelog.length === 0 ? 'entrada com notas' : changelog[0],
+    ok: changelog.length === 0,
+  });
 
   const tag = highestTag(root);
 
@@ -378,21 +391,68 @@ export function verify(root) {
   const published = taggedModules(root, tag);
   if (modules !== null && published !== null) {
     for (const name of MODULE_NAMES) {
-      if (SEMVER.test(String(published[name])) && name in modules && compareVersions(modules[name], published[name]) < 0) {
+      const behind =
+        SEMVER.test(String(published[name])) && name in modules && compareVersions(modules[name], published[name]) < 0;
+      if (behind) {
         problems.push(`${MODULES_FILE}: '${name}' está em ${modules[name]}, menor que ${published[name]} da tag ${tag}`);
+      }
+      if (name in modules) {
+        rows.push({
+          item: `${MODULES_FILE}: ${name}`,
+          expected: published?.[name] === undefined ? 'sem tag para comparar' : `>= ${published[name]} (tag ${tag})`,
+          actual: String(modules[name]),
+          ok: !behind,
+        });
       }
     }
   }
 
-  if (tag !== null) {
+  if (tag === null) {
+    rows.push({ item: 'última tag', expected: 'nenhuma exigida', actual: 'sem tags', ok: true });
+  } else {
     const order = compareVersions(version, tag.slice(1));
+    const head = git(root, ['rev-parse', 'HEAD']);
+    const tagged = tagCommit(root, tag);
+    let ok = true;
     if (order < 0) {
+      ok = false;
       problems.push(`VERSION ${version} é menor que a última tag ${tag}`);
-    } else if (order === 0 && tagCommit(root, tag) !== git(root, ['rev-parse', 'HEAD'])) {
+    } else if (order === 0 && tagged !== head) {
+      ok = false;
       problems.push(`VERSION ${version} é igual à tag ${tag}, que aponta para outro commit: suba a versão`);
     }
+    rows.push({
+      item: `última tag ${tag}`,
+      expected: `VERSION > ${tag.slice(1)}, ou igual com a tag neste commit`,
+      actual: `VERSION ${version}; tag em ${tagged.slice(0, 12)}, HEAD em ${head.slice(0, 12)}`,
+      ok,
+    });
   }
 
+  return { version, tag, rows, problems };
+}
+
+/** A tabela esperado x encontrado em Markdown, para o resumo do job. */
+export function versionTable(report) {
+  const cell = (text) => String(text).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  const lines = [
+    '### Versão da publicação',
+    '',
+    `VERSION ${report.version}; última tag ${report.tag ?? 'nenhuma'}; ${
+      report.problems.length === 0 ? 'consistente' : `${report.problems.length} problema(s)`
+    }.`,
+    '',
+    '| Item | Esperado | Encontrado | Situação |',
+    '| --- | --- | --- | --- |',
+    ...report.rows.map((row) => `| ${cell(row.item)} | ${cell(row.expected)} | ${cell(row.actual)} | ${row.ok ? 'ok' : 'divergente'} |`),
+  ];
+  if (report.problems.length > 0) lines.push('', ...report.problems.map((problem) => `- ${problem}`));
+  return `${lines.join('\n')}\n`;
+}
+
+/** Falha (lançando Error) se VERSION não puder ser publicada agora. */
+export function verify(root) {
+  const { version, tag, problems } = verifyReport(root);
   if (problems.length > 0) throw new Error(problems.join('\n'));
   return tag === null
     ? `Versão ${version} pronta para publicar (ainda não há tags).`
@@ -514,8 +574,21 @@ export function run(argv, root) {
 
 const here = fileURLToPath(import.meta.url);
 if (process.argv[1] && resolve(process.argv[1]) === here) {
+  const root = resolve(here, '..', '..');
+  const summary = process.argv[2] === '--verify' ? process.env.GITHUB_STEP_SUMMARY : undefined;
   try {
-    console.log(run(process.argv.slice(2), resolve(here, '..', '..')));
+    try {
+      console.log(run(process.argv.slice(2), root));
+    } finally {
+      // Esperado x encontrado no resumo do job, passe ou falhe a conferência; falha ao montá-lo não muda o resultado.
+      if (summary) {
+        try {
+          appendFileSync(summary, versionTable(verifyReport(root)));
+        } catch {
+          /* o ::error:: abaixo já traz o motivo */
+        }
+      }
+    }
   } catch (error) {
     if (process.env.GITHUB_ACTIONS) console.error(`::error::${error.message.split('\n').join('%0A')}`);
     else console.error(error.message);

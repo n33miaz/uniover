@@ -20,6 +20,8 @@ import {
   releaseNotes,
   run,
   verify,
+  verifyReport,
+  versionTable,
 } from './release-version.mjs';
 
 const GIT = ['-c', 'user.name=teste', '-c', 'user.email=teste@exemplo.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
@@ -134,6 +136,32 @@ test('verify recusa versão igual à maior tag quando o commit é outro', () =>
     git(root, 'tag', 'v0.5.0');
     commit(root, 'fix(web): depois da tag');
     assert.throws(() => verify(root), /igual à tag v0\.5\.0.*outro commit/s);
+  }));
+
+test('versionTable lista esperado x encontrado e marca o commit da tag divergente', () =>
+  withFixture('0.5.0', (root) => {
+    git(root, 'tag', 'v0.5.0');
+    commit(root, 'fix(web): depois da tag');
+    const table = versionTable(verifyReport(root));
+    assert.match(table, /\| Item \| Esperado \| Encontrado \| Situação \|/);
+    assert.match(table, /\| VERSION \| 0\.5\.0 \| 0\.5\.0 \| ok \|/);
+    assert.match(table, /\| última tag v0\.5\.0 \|.*\| divergente \|/);
+    assert.match(table, /- VERSION 0\.5\.0 é igual à tag v0\.5\.0, que aponta para outro commit/);
+  }));
+
+test('versionTable aponta o arquivo de módulo fora da VERSION e verify continua lançando', () =>
+  withFixture('0.5.0', (root) => {
+    put(root, 'apps/api/Directory.Build.props', '<Project><PropertyGroup><Version>0.4.0</Version></PropertyGroup></Project>\n');
+    const report = verifyReport(root);
+    assert.match(versionTable(report), /\| apps\/api\/Directory\.Build\.props \| 0\.5\.0 \| 0\.4\.0 \| divergente \|/);
+    assert.throws(() => verify(root), /Directory\.Build\.props está em 0\.4\.0, mas VERSION é 0\.5\.0/);
+  }));
+
+test('versionTable de uma versão consistente não tem problemas', () =>
+  withFixture('0.1.0', (root) => {
+    const report = verifyReport(root);
+    assert.deepEqual(report.problems, []);
+    assert.match(versionTable(report), /consistente/);
   }));
 
 test('verify recusa versão menor que a maior tag', () =>
