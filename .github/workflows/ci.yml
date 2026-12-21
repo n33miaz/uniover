@@ -197,6 +197,7 @@ jobs:
         run: node --test .github/scripts/check-adrs.test.mjs
       - name: Conferir os índices dos ADRs
         run: node .github/scripts/check-adrs.mjs adr
+      - run: node scripts/check-registries.mjs && node --test scripts/check-registries.test.mjs
 
   # Rápido e sem Docker: compila a solução inteira com avisos como erro, confere a cobertura das partes e roda todos os
   # projetos de teste menos o de integração (que roda em api-integration só para as partes tocadas).
