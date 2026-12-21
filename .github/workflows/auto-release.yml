@@ -1,0 +1,39 @@
+name: Release candidate
+
+# Scheduled runs require this workflow on the default branch.
+# Coordination can run the same read-only gate directly from a develop checkout.
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.event_name == 'workflow_dispatch' || (vars.AUTO_RELEASE || 'on') != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Report a release candidate to coordination
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MIN_GREEN_HOURS: ${{ vars.AUTO_RELEASE_MIN_GREEN_HOURS || '0' }}
+          MAX_RELEASES_PER_DAY: ${{ vars.AUTO_RELEASE_MAX_PER_DAY || '0' }}
+        run: node .github/scripts/auto-release-gate.mjs
