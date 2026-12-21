@@ -180,8 +180,14 @@ describe('TvAddFlowState', () => {
     expect(flow.step()).toBe('found');
   });
 
-  it('marks no TV when the PC controls none of the TVs found, and accept does nothing', async () => {
+  it('marks the only TV found even when the PC does not drive it yet', async () => {
     await mount([OTHER]);
+    await flow.scan();
+    expect(flow.tv()).toEqual(OTHER);
+  });
+
+  it('marks no TV when several are found and the PC drives none, and accept does nothing', async () => {
+    await mount([OTHER, { ...OTHER, id: 'n9', name: 'LG' }]);
     await flow.scan();
     expect(flow.tv()).toBeNull();
     await flow.accept();

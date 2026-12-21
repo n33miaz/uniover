@@ -123,10 +123,16 @@ export class TvAddFlow {
     return rovingStop(
       this.flow.found(),
       (tv) => tv.id === this.flow.tv()?.id,
-      (tv) => tv.controlled,
+      () => true,
     ) === item
       ? 0
       : -1;
+  }
+
+  /** A TV escolhida sumiu da rede do PC: volta às achadas e procura de novo. */
+  protected searchAgain(): void {
+    this.flow.back();
+    void this.flow.scan();
   }
 
   /**

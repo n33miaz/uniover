@@ -113,6 +113,19 @@ describe('TvAddApi', () => {
     expect(await result).toEqual({ status: 'failed', items: [] });
   });
 
+  it('asks the PC to drive a found TV by its opaque id and reads the answer', async () => {
+    const result = api.select('pc-casa', 'a1b2c3d4e5f60718');
+    const request = http.expectOne('/api/v1/tv/tvs/nearby/select');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ agentSlug: 'pc-casa', tvId: 'a1b2c3d4e5f60718' });
+    request.flush({ status: 'not_found' });
+    expect(await result).toBe('not_found');
+
+    const odd = api.select('pc-casa', 'a1b2c3d4e5f60718');
+    http.expectOne('/api/v1/tv/tvs/nearby/select').flush({ status: 'weird' });
+    expect(await odd).toBe('failed');
+  });
+
   it('creates the TV bound to the PC and keeps only its id', async () => {
     const result = api.create('pc-casa', 'Samsung UN50');
     const request = http.expectOne('/api/v1/tv/tvs');

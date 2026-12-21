@@ -659,6 +659,19 @@ async function handleTvs(
     return true;
   }
 
+  // O PC passa a controlar a TV escolhida: a próxima procura já a mostra como a dele.
+  if (method === 'POST' && path === '/tvs/nearby/select') {
+    if (!owner) {
+      await problem(route, { status: 403, kind: 'forbidden' });
+      return true;
+    }
+    const { agentSlug, tvId } = (route.request().postDataJSON() ?? {}) as Record<string, string>;
+    const list = mock.nearby[agentSlug];
+    if (list) list.items = list.items.map((item) => ({ ...item, controlled: item['id'] === tvId }));
+    await json(route, 200, { status: list?.items.some((item) => item['id'] === tvId) ? 'ok' : 'not_found' });
+    return true;
+  }
+
   const target = /^\/tvs(?:\/([^/]+)(\/members|\/cleanup-reports|\/apps|\/focus-catalog)?)?$/.exec(
     path,
   );

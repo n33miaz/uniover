@@ -114,8 +114,8 @@ test('connects a new Samsung from the remote and switches to it', async ({ page 
 
   await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
   await expect(dialog.getByRole('heading', { name: 'TVs encontradas' })).toBeFocused();
-  await expect(dialog.getByRole('radio', { name: /TCL S65/ })).toBeDisabled();
-  // A TV que o conector não usa fica de fora sem selo nenhum ao lado.
+  // Toda TV achada pode ser escolhida, sem selo nenhum ao lado.
+  await expect(dialog.getByRole('radio', { name: /TCL S65/ })).toBeEnabled();
   await expect(dialog.getByRole('radio').locator('.ui-chip')).toHaveCount(0);
   await expect(dialog).not.toContainText('Outra TV');
   await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
@@ -163,6 +163,31 @@ test('pairs a new Android TV with the code it shows', async ({ page }) => {
   await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeVisible();
   expect(tv.pairBodies()).toEqual([{}, { code: 'A3F09C' }]);
   expect(tv.count('/permission/request')).toBe(0);
+});
+
+test('connects a TV the PC did not drive yet: the PC switches to it and pairs it', async ({ page }) => {
+  tv.nearby['pc-sala'] = { status: 'ok', items: [SAMSUNG, NEIGHBOR] };
+  await openAdd(page);
+  const dialog = addDialog(page);
+  await dialog.getByRole('button', { name: 'Começar' }).click();
+  await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
+  await dialog.getByRole('radio', { name: /TCL S65/ }).click();
+  await expect(dialog).toContainText('pc-da-sala vai passar a controlar esta TV');
+  await expectSound(page);
+  await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
+
+  await expect(dialog.getByRole('heading', { name: 'Digite o código da TV' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Mostrar o código na TV' })).toBeVisible();
+  expect(tv.requests.filter((r) => r.path === '/tvs/nearby/select')).toEqual([
+    expect.objectContaining({ method: 'POST', body: { agentSlug: 'pc-sala', tvId: 'n2' } }),
+  ]);
+  expect(tv.requests.filter((r) => r.method === 'POST' && r.path === '/tvs')).toEqual([
+    expect.objectContaining({ body: { agentSlug: 'pc-sala', name: 'TCL S65' } }),
+  ]);
+  await dialog.getByRole('button', { name: 'Mostrar o código na TV' }).click();
+  await dialog.getByLabel('Código da TV (0-9 e A-F)').fill('A3F09C');
+  await dialog.getByRole('button', { name: 'Conectar', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeVisible();
 });
 
 test('explains a TV that does not answer and asks again on retry', async ({ page }) => {
