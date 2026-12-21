@@ -107,6 +107,7 @@ internal static class TvPermissionMap
         new("PATCH", "/api/v1/tv/tvs/{id:guid}", "tv.bind-agent", new { name = "TV adicional" }),
         new("DELETE", "/api/v1/tv/tvs/{id:guid}", "tv.bind-agent"),
         new("GET", "/api/v1/tv/tvs/nearby"),
+        new("POST", "/api/v1/tv/tvs/nearby/select", Body: new { }),
         new("POST", "/api/v1/tv/pair", Body: new { }),
         new("POST", "/api/v1/tv/adb/rebind", Body: new { }),
         new("GET", "/api/v1/tv/tvs/access"),

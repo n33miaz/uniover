@@ -160,6 +160,8 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.tv-adb-rebind:Registro do ADB refeito para a TV de agora`;
     case 'tv.discover':
       return $localize`:@@settings.audit.action.tv-discover:TVs da rede procuradas`;
+    case 'tv.select':
+      return $localize`:@@settings.audit.action.tv-select:TV da rede escolhida`;
     case 'tv.apps.refresh':
       return $localize`:@@settings.audit.action.tv-apps-refresh:Lista de apps atualizada`;
     case 'tv.shortcuts.reorder':

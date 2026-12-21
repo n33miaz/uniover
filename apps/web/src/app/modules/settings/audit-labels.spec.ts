@@ -94,6 +94,7 @@ const TV_ACTIONS = [
   'tv.permission.request',
   'tv.adb.rebind',
   'tv.discover',
+  'tv.select',
   'tv.apps.refresh',
   'tv.shortcuts.reorder',
   'tv.shortcut.update',
