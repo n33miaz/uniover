@@ -18,6 +18,7 @@ import {
   TvStore,
   isValidTvText,
   tvIconsCacheKey,
+  tvIconsStamp,
   tvStateCacheKey,
 } from './tv-store';
 import { TvShortcut, TvSummary, parseState } from './tv-types';
@@ -1592,6 +1593,51 @@ describe('TvStore', () => {
       expect(store.shortcuts()?.[0].iconDataUri).toBe('data:image/png;base64,AAAA');
     });
 
+    it('keeps the icon the TV already sent when a later list comes without it', async () => {
+      await started();
+      emit('tv.shortcuts', [shortcut(1, { iconDataUri: 'data:image/png;base64,AAAA' })]);
+      emit('tv.shortcuts', [shortcut(1)]);
+      expect(store.shortcuts()?.[0].iconDataUri).toBe('data:image/png;base64,AAAA');
+      // A new icon from the TV still replaces the old one.
+      emit('tv.shortcuts', [shortcut(1, { iconDataUri: 'data:image/png;base64,BBBB' })]);
+      expect(store.shortcuts()?.[0].iconDataUri).toBe('data:image/png;base64,BBBB');
+    });
+
+    it('does not carry an icon over to another app in the same shortcut', async () => {
+      await started();
+      emit('tv.shortcuts', [shortcut(1, { iconDataUri: 'data:image/png;base64,AAAA' })]);
+      emit('tv.shortcuts', [shortcut(1, { package: 'outro.app' })]);
+      expect(store.shortcuts()?.[0].iconDataUri).toBeNull();
+    });
+
+    it('does not give a reused shortcut the icon of the app it held before when reopened offline', async () => {
+      await started();
+      emit('tv.state', hot);
+      emit('tv.shortcuts', [shortcut(1, { iconDataUri: 'data:image/png;base64,AAAA' })]);
+      // The icon key cannot be rewritten (storage full), while the small state cache still can.
+      const original = Storage.prototype.setItem;
+      const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+        this: Storage,
+        key: string,
+        value: string,
+      ) {
+        if (key === ICONS_KEY) throw new DOMException('full', 'QuotaExceededError');
+        original.call(this, key, value);
+      });
+      emit('tv.shortcuts', [shortcut(1, { package: 'outro.app' })]);
+      set.mockRestore();
+      store.stop();
+
+      TestBed.resetTestingModule();
+      configure();
+      identify(ACCOUNT);
+      online.set(false);
+      store = TestBed.inject(TvStore);
+      await started();
+      expect(store.shortcuts()?.[0].package).toBe('outro.app');
+      expect(store.shortcuts()?.[0].iconDataUri).toBeNull();
+    });
+
     it('writes the icons only when the list arrives, never again for a state change or the same list', async () => {
       const set = vi.spyOn(Storage.prototype, 'setItem');
       await started();
@@ -1606,21 +1652,54 @@ describe('TvStore', () => {
     });
 
     it('shows the cached icons when the app opens without network', async () => {
+      const icons = JSON.stringify({ s2: 'data:image/png;base64,AAAA' });
       localStorage.setItem(
         STATE_KEY,
         JSON.stringify({
           state: hot,
           seenAt: new Date(2026, 9, 19, 13, 7).getTime(),
           shortcuts: [shortcut(1), shortcut(2)],
+          icons: tvIconsStamp(icons),
         }),
       );
-      localStorage.setItem(ICONS_KEY, JSON.stringify({ s2: 'data:image/png;base64,AAAA' }));
+      localStorage.setItem(ICONS_KEY, icons);
       online.set(false);
       await started();
       expect(store.shortcuts()?.map((item) => item.iconDataUri)).toEqual([
         null,
         'data:image/png;base64,AAAA',
       ]);
+    });
+
+    it('opens without network with no icon when the saved icons are not the ones of the saved list', async () => {
+      const icons = JSON.stringify({ s1: 'data:image/png;base64,AAAA' });
+      const seed = (stamp?: string) => {
+        localStorage.setItem(
+          STATE_KEY,
+          JSON.stringify({
+            state: hot,
+            seenAt: Date.now(),
+            shortcuts: [shortcut(1)],
+            icons: stamp,
+          }),
+        );
+        localStorage.setItem(ICONS_KEY, icons);
+      };
+      // Saved before the stamp existed: nothing says which app the icon belongs to.
+      seed();
+      online.set(false);
+      await started();
+      expect(store.shortcuts()?.[0].iconDataUri).toBeNull();
+      store.stop();
+
+      // Saved for another list.
+      seed(tvIconsStamp(JSON.stringify({ s1: 'data:image/png;base64,BBBB' })));
+      TestBed.resetTestingModule();
+      configure();
+      identify(ACCOUNT);
+      store = TestBed.inject(TvStore);
+      await started();
+      expect(store.shortcuts()?.[0].iconDataUri).toBeNull();
     });
 
     it('reads a row saved before the icons existed (no field at all) as "no icon"', async () => {
