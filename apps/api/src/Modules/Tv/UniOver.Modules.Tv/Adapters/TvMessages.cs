@@ -113,6 +113,11 @@ internal static class TvMessages
         new(AgentMessageTypes.TvDiscoverV1, BodyOf(
             new TvDiscoverV1Message { Body = new TvDiscoverV1Body { RequestId = requestId } }.ToJson()));
 
+    /// <summary>Pede ao agente que passe a controlar a TV achada com este id opaco (nunca endereço nem MAC).</summary>
+    public static TvMessage Select(string tvId) =>
+        new(AgentMessageTypes.TvSelectV1, BodyOf(
+            new TvSelectV1Message { Body = new TvSelectV1Body { TvId = tvId } }.ToJson()));
+
     public static TvMessage Wake() =>
         new(AgentMessageTypes.TvWakeV1, BodyOf(new TvWakeV1Message { Body = new TvWakeV1Body() }.ToJson()));
 
