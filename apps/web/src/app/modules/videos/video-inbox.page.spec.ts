@@ -1,4 +1,5 @@
 import { LOCALE_ID } from '@angular/core';
+import { By } from '@angular/platform-browser';
 import { TestBed } from '@angular/core/testing';
 import { clearTranslations, loadTranslations } from '@angular/localize';
 import { provideRouter } from '@angular/router';
@@ -19,6 +20,7 @@ import {
   type VideoInboxItem,
 } from './video-inbox.model';
 import { VideoInboxPage } from './video-inbox.page';
+import { VideoPlayerComponent } from './video-player.component';
 import { VideoInboxService } from './video-inbox.service';
 import { instagramLinksFixture, POST_B, REEL_A } from './testing/instagram-links.fixture';
 import { exportZip } from './testing/instagram-export.fixture';
@@ -459,6 +461,29 @@ describe('VideoInboxPage', () => {
       expect(clips.value).toBe(stored);
       expect(clips.value).not.toBe('1-5');
     });
+  });
+
+  it('previews an Instagram link with the embed badge and stores a marked clip', async () => {
+    await inboxService.captureShare({ url: 'https://www.instagram.com/reel/ABC/' }, 'manual', 'a');
+    const { harness, el } = await open();
+    expect(el.querySelector('app-video-player')).toBeNull();
+    el.querySelector<HTMLButtonElement>('.btn-preview')!.click();
+    harness.detectChanges();
+    expect(el.querySelector('.player-badge')).not.toBeNull();
+    expect(el.querySelector('app-video-player iframe')).toBeNull();
+    expect(el.querySelector('a.player-external')?.getAttribute('href')).toBe(
+      'https://www.instagram.com/reel/ABC/',
+    );
+    const player = harness.fixture.debugElement.query(By.directive(VideoPlayerComponent));
+    (player.componentInstance as VideoPlayerComponent).clipMarked.emit({ start: 1.234, end: 5 });
+    const clips = el.querySelector<HTMLInputElement>('input[aria-label^="Trechos em segundos"]')!;
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(clips.value).toBe('1.23-5');
+    });
+    el.querySelector<HTMLButtonElement>('.btn-preview')!.click();
+    harness.detectChanges();
+    expect(el.querySelector('app-video-player')).toBeNull();
   });
 
   it('keeps a newer clip value typed while the save is pending', async () => {

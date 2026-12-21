@@ -1,0 +1,108 @@
+@if (mediaUrl(); as src) {
+  <div class="player" tabindex="0">
+    <video
+      #video
+      class="player-video"
+      [src]="src"
+      [attr.preload]="'metadata'"
+      (timeupdate)="onTimeUpdate()"
+      (loadedmetadata)="onMetadata()"
+      (play)="playing.set(true)"
+      (pause)="playing.set(false)"
+    ></video>
+    <input
+      type="range"
+      class="player-seek"
+      min="0"
+      step="0.01"
+      [max]="duration()"
+      [value]="time()"
+      (input)="onSeekInput($event)"
+      aria-label="Posição"
+      i18n-aria-label="@@videos.player.seek"
+    />
+    <div class="player-time">{{ format(time()) }} / {{ format(duration()) }}</div>
+    <div class="player-controls">
+      <button type="button" class="player-play" (click)="togglePlay()">
+        @if (playing()) {
+          <span i18n="@@videos.player.pause">Pausar</span>
+        } @else {
+          <span i18n="@@videos.player.play">Reproduzir</span>
+        }
+      </button>
+      <button type="button" class="player-back" (click)="skip(-1)" i18n="@@videos.player.back">
+        -5 s
+      </button>
+      <button type="button" class="player-forward" (click)="skip(1)" i18n="@@videos.player.forward">
+        +5 s
+      </button>
+      <button
+        type="button"
+        class="player-frame-back"
+        (click)="stepFrame(-1)"
+        aria-label="Quadro anterior"
+        i18n-aria-label="@@videos.player.frame-back"
+      >
+        &lt;|
+      </button>
+      <button
+        type="button"
+        class="player-frame-forward"
+        (click)="stepFrame(1)"
+        aria-label="Próximo quadro"
+        i18n-aria-label="@@videos.player.frame-forward"
+      >
+        |&gt;
+      </button>
+      <button type="button" class="player-slower" (click)="changeRate(-1)">-</button>
+      <span class="player-rate">{{ rate() }}×</span>
+      <button type="button" class="player-faster" (click)="changeRate(1)">+</button>
+      <button type="button" class="player-mark-start" (click)="mark('start')">[</button>
+      <button type="button" class="player-mark-end" (click)="mark('end')">]</button>
+    </div>
+    @if (marks().start !== null || marks().end !== null) {
+      <p class="player-clip">
+        <span i18n="@@videos.player.clip">Trecho</span>:
+        {{ marks().start !== null ? format(marks().start!) : '--' }} –
+        {{ marks().end !== null ? format(marks().end!) : '--' }}
+      </p>
+    }
+    @if (cues().length > 0) {
+      <ol class="player-transcript">
+        @for (cue of cues(); track $index) {
+          <li>
+            <button
+              type="button"
+              class="player-cue"
+              [class.player-cue--active]="$index === activeCue()"
+              (click)="seekTo(cue.start)"
+            >
+              {{ cue.text }}
+            </button>
+          </li>
+        }
+      </ol>
+    }
+  </div>
+} @else if (permalink(); as href) {
+  <div class="player-embed">
+    <span class="player-badge" i18n="@@videos.player.instagram-only">Somente Instagram</span>
+    @if (embedSrc(); as embed) {
+      <iframe
+        class="player-embed-frame"
+        [src]="embed"
+        title="Instagram"
+        i18n-title="@@videos.player.embed-title"
+        [attr.loading]="'lazy'"
+      ></iframe>
+    }
+    <a class="player-external" [href]="href" target="_blank" [attr.rel]="'noopener noreferrer'">
+      <span i18n="@@videos.player.open-instagram">Abrir no Instagram</span>
+      <span class="ui-visually-hidden" i18n="@@videos.player.new-tab"> (abre em nova aba)</span>
+    </a>
+  </div>
+} @else {
+  <p class="player-unavailable" role="status" i18n="@@videos.player.unavailable">
+    Pré-visualização indisponível para este link.
+  </p>
+}

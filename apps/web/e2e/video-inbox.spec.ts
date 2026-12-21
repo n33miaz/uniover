@@ -121,6 +121,41 @@ test('imports the Instagram export zip read on the device', async ({ context, pa
   await expect(page.locator('.item-card').first()).toContainText('Treino é top');
 });
 
+test('previews an Instagram reel through an external link without loading Instagram', async ({
+  context,
+  page,
+}) => {
+  const identity = await mockIdentityApi(context);
+  identity.loggedIn = true;
+  const external: string[] = [];
+  await context.route(/^https?:\/\/([^/]+\.)?instagram\.com\//, (route) => {
+    external.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto('/videos?url=https://www.instagram.com/reel/AbCdE12345x/?igsh=tracking');
+  const card = page.locator('.item-card');
+  const preview = card.getByRole('button', { name: 'Pré-visualizar' });
+  await expect(preview).toHaveAttribute('aria-expanded', 'false');
+  await preview.click();
+  await expect(preview).toHaveAttribute('aria-expanded', 'true');
+
+  const player = card.locator('app-video-player');
+  await expect(player.getByText('Somente Instagram')).toBeVisible();
+  const link = player.getByRole('link', { name: 'Abrir no Instagram (abre em nova aba)' });
+  await expect(link).toHaveAttribute('href', 'https://www.instagram.com/reel/AbCdE12345x/');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(player.locator('iframe')).toHaveCount(0);
+  await link.focus();
+  await expect(link).toBeFocused();
+  await expectNoHorizontalScroll(page);
+
+  await preview.click();
+  await expect(player).toHaveCount(0);
+  await expect(card.getByLabel('Decisão do item')).toHaveValue('pending');
+  expect(external).toEqual([]);
+});
+
 test('triages filtered links with the keyboard and restores a discarded link', async ({
   context,
   page,
