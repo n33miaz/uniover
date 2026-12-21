@@ -668,7 +668,9 @@ async function handleTvs(
     const { agentSlug, tvId } = (route.request().postDataJSON() ?? {}) as Record<string, string>;
     const list = mock.nearby[agentSlug];
     if (list) list.items = list.items.map((item) => ({ ...item, controlled: item['id'] === tvId }));
-    await json(route, 200, { status: list?.items.some((item) => item['id'] === tvId) ? 'ok' : 'not_found' });
+    await json(route, 200, {
+      status: list?.items.some((item) => item['id'] === tvId) ? 'ok' : 'not_found',
+    });
     return true;
   }
 

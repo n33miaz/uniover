@@ -14,7 +14,13 @@ import pytest
 from uniover_agent.adapters.tv_discovery import DiscoveredTv
 from uniover_agent.adapters.tv_nearby import build_selector, opaque_id
 from uniover_agent.core.domain import Command, ResultStatus
-from uniover_agent.core.tv.discovery import SELECT_FAILED, TV_NOT_FOUND, tv_select_handler
+from uniover_agent.core.tv.discovery import (
+    SELECT_FAILED,
+    TV_NOT_FOUND,
+    SelectOutcome,
+    TvSelector,
+    tv_select_handler,
+)
 from uniover_agent.core.tv.locator import TvKnown
 
 CURRENT = DiscoveredTv("192.168.0.50", "samsung", ("duid-sala",), "Sala")
@@ -44,7 +50,7 @@ def _text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _selector(config: Path, restarts: list[str]):
+def _selector(config: Path, restarts: list[str]) -> TvSelector:
     return build_selector(
         CURRENT.host, TvKnown("duid-sala", None), config, lambda: restarts.append("restart")
     )
@@ -95,7 +101,7 @@ async def test_a_tv_no_longer_on_the_network_is_not_found(config: Path) -> None:
 async def test_handler_answers_ok_when_switched_or_current() -> None:
     chosen: list[str] = []
 
-    async def select(tv_id: str) -> str:
+    async def select(tv_id: str) -> SelectOutcome:
         chosen.append(tv_id)
         return "switched"
 
@@ -106,10 +112,10 @@ async def test_handler_answers_ok_when_switched_or_current() -> None:
 
 
 async def test_handler_says_when_the_tv_is_gone_or_the_switch_failed() -> None:
-    async def gone(_tv_id: str) -> str:
+    async def gone(_tv_id: str) -> SelectOutcome:
         return "not_found"
 
-    async def broken(_tv_id: str) -> str:
+    async def broken(_tv_id: str) -> SelectOutcome:
         raise OSError("disk full")
 
     command = Command("c-1", "tv.select.v1", {"tvId": "ab" * 8})
@@ -121,7 +127,7 @@ async def test_handler_says_when_the_tv_is_gone_or_the_switch_failed() -> None:
 
 
 async def test_handler_refuses_a_malformed_id_without_searching() -> None:
-    async def select(_tv_id: str) -> str:
+    async def select(_tv_id: str) -> SelectOutcome:
         raise AssertionError("must not search")
 
     result = await tv_select_handler(select)(Command("c-1", "tv.select.v1", {"tvId": "10.0.0.1"}))

@@ -165,7 +165,9 @@ test('pairs a new Android TV with the code it shows', async ({ page }) => {
   expect(tv.count('/permission/request')).toBe(0);
 });
 
-test('connects a TV the PC did not drive yet: the PC switches to it and pairs it', async ({ page }) => {
+test('connects a TV the PC did not drive yet: the PC switches to it and pairs it', async ({
+  page,
+}) => {
   tv.nearby['pc-sala'] = { status: 'ok', items: [SAMSUNG, NEIGHBOR] };
   await openAdd(page);
   const dialog = addDialog(page);
