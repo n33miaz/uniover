@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Local commit-msg hook: same subject rules as .github/scripts/check-commits.sh (CI job "commits").
+# The author e-mail rule is not checked here: it is not available in commit-msg; CI still enforces it.
+# The pattern below must stay identical to the one in check-commits.sh (commit-msg.test.sh asserts it).
+set -u
+
+file="${1:?message file required}"
+pattern='^(feat|fix|chore|refactor|docs|test|perf|build|ci|style|revert)(\([a-z0-9-]+\))?!?: [a-z0-9]'
+
+# Drop git comment lines and carriage returns.
+lines=()
+while IFS= read -r line || [ -n "$line" ]; do
+  line="${line%$'\r'}"
+  case "$line" in '#'*) continue ;; esac
+  lines+=("$line")
+done <"$file"
+
+subject="${lines[0]:-}"
+rest=""
+if [ "${#lines[@]}" -gt 1 ]; then
+  rest=$(printf '%s\n' "${lines[@]:1}")
+fi
+
+errors=0
+fail() {
+  echo "commit-msg: $1" >&2
+  errors=$((errors + 1))
+}
+
+if ! [[ "$subject" =~ $pattern ]]; then
+  fail "rule 'type(scope): description' violated by subject \"$subject\". Use a type (feat|fix|chore|refactor|docs|test|perf|build|ci|style|revert), an optional lowercase scope, then \": \" and a lowercase description."
+fi
+if [ "${#subject}" -gt 50 ]; then
+  fail "rule 'max 50 characters' violated: subject \"$subject\" has ${#subject}. Shorten it."
+fi
+if [[ "$subject" == *. ]]; then
+  fail "rule 'no trailing period' violated by subject \"$subject\". Remove the final period."
+fi
+if [ -n "${rest//[[:space:]]/}" ]; then
+  fail "rule 'one line only' violated for subject \"$subject\": no body and no trailer. Keep only the subject line."
+fi
+
+if [ "$errors" -gt 0 ]; then
+  echo "commit-msg: rejected with $errors problem(s). The author e-mail rule is checked only in CI." >&2
+  exit 1
+fi
+exit 0
