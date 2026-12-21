@@ -279,7 +279,9 @@
   }
   @case ('accept') {
     <section class="step ui-rise">
-      @if (flow.tv()?.kind === 'android') {
+      @if (flow.phase() === 'switching') {
+        <h3 class="step-title" tabindex="-1" i18n="@@tv.add.switch.title">Trocando a TV do PC</h3>
+      } @else if (flow.tv()?.kind === 'android') {
         <h3 class="step-title" tabindex="-1" i18n="@@tv.add.code.title">Digite o código da TV</h3>
       } @else if (flow.tv() && kindAccept[flow.tv()!.kind] === 'none') {
         <h3 class="step-title" tabindex="-1" i18n="@@tv.add.connect.title">Conectando a TV</h3>

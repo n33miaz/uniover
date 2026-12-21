@@ -264,6 +264,8 @@ describe('TvAddFlow', () => {
     await settle();
     expect(api.select).toHaveBeenCalledWith('pc-casa', 'n2');
     expect(text()).toContain('pc-de-casa-2 está passando a controlar esta TV');
+    // Nothing is asked on the TV while the PC switches: the heading must not tell the person to accept there yet.
+    expect(root.querySelector('.step-title')?.textContent?.trim()).toBe('Trocando a TV do PC');
     switched('ok');
     await settle();
     expect(api.create).toHaveBeenCalledWith('pc-casa', 'TCL S65');
