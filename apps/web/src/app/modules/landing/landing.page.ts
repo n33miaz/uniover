@@ -92,12 +92,12 @@ export class LandingPage {
       text: $localize`:@@landing.infra.cloud-text:O app e o banco de dados rodam em serviços de nuvem separados, em data centers de provedores.`,
     },
     {
-      title: $localize`:@@landing.infra.edge:Camada de Proteção`,
-      text: $localize`:@@landing.infra.edge-text:O tráfego passa por uma borda de proteção antes de chegar ao servidor.`,
+      title: $localize`:@@landing.infra.edge:Borda da Hospedagem`,
+      text: $localize`:@@landing.infra.edge-text:A conexão cifrada (TLS) termina na borda da hospedagem, configurada no painel do provedor, e não neste repositório.`,
     },
     {
       title: $localize`:@@landing.infra.tls:Conexão Cifrada`,
-      text: $localize`:@@landing.infra.tls-text:O navegador só usa HTTPS, e o programa do PC recusa endereço sem HTTPS.`,
+      text: $localize`:@@landing.infra.tls-text:Depois da primeira visita, o navegador passa a usar só HTTPS (HSTS por um ano, sem pré-carga), e o programa do PC recusa endereço sem HTTPS (a única exceção, ligada à mão para desenvolvimento, é uma API rodando no próprio PC).`,
     },
     {
       title: $localize`:@@landing.infra.keys:Chaves Trocáveis`,
