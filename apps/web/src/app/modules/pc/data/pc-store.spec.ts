@@ -727,6 +727,32 @@ describe('PcStore asking the computer again to approve this phone', () => {
     expect(api.power).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['success', 'denial'] as const)(
+    'asks for control after a direct power retry ends in %s',
+    async (outcome) => {
+      const { store, api } = setup();
+      api.power.mockRejectedValueOnce(pending());
+      expect((await store.startCountdown('SHUTDOWN')).failure?.kind).toBe('device-pending');
+
+      if (outcome === 'denial') {
+        api.power.mockRejectedValueOnce(
+          new HttpErrorResponse({
+            status: 403,
+            error: { type: 'https://uniover.dev/problems/pc-device-denied', title: 'x' },
+          }),
+        );
+      }
+      const failure = await store.power('LOCK');
+      expect(failure?.kind ?? null).toBe(outcome === 'denial' ? 'device-denied' : null);
+
+      api.pointer.mockRejectedValueOnce(pending());
+      api.power.mockRejectedValueOnce(pending());
+      expect((await store.requestApproval())?.kind).toBe('device-pending');
+      expect(api.pointer).toHaveBeenCalledWith(0, 0);
+      expect(api.power).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('cancels the approval probe if the account changes before the second check', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { store, api } = setup();

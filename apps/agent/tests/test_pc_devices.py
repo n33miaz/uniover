@@ -576,6 +576,44 @@ async def test_a_timed_out_window_blocks_another_prompt_until_it_closes() -> Non
         await prompt.aclose()
 
 
+async def test_a_queued_device_is_prompted_after_the_timed_out_window_closes() -> None:
+    import threading  # noqa: PLC0415
+
+    loop = asyncio.get_running_loop()
+    closing = asyncio.Event()
+    release = threading.Event()
+    next_shown = threading.Event()
+    shown: list[str] = []
+
+    def box(text: str, title: str, flags: int) -> int:
+        shown.append(text)
+        if text == question("Phone A"):
+            release.wait(5)
+            return 7
+        next_shown.set()
+        return 6
+
+    def close_window(title: str) -> bool:
+        loop.call_soon_threadsafe(closing.set)
+        return True
+
+    prompt = WindowsApprovalPrompt(box, close_window, ask_timeout_seconds=0.1)
+    approvals = DeviceApprovals(Memory(), prompt, ask_on_pc=True)
+    try:
+        assert approvals.check(DEVICE, "Phone A") is DeviceDecision.PENDING
+        assert approvals.check("phone-b", "Phone B") is DeviceDecision.PENDING
+        await asyncio.wait_for(closing.wait(), 5)
+        await settle()
+        assert shown == [question("Phone A")]
+
+        release.set()
+        assert await asyncio.to_thread(next_shown.wait, 2)
+        assert shown == [question("Phone A"), question("Phone B")]
+    finally:
+        release.set()
+        await approvals.aclose()
+
+
 async def test_the_window_asks_with_no_as_the_default_and_maps_the_answer() -> None:
     shown: list[tuple[str, str, int]] = []
 
