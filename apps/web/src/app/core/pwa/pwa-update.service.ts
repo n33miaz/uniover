@@ -148,6 +148,13 @@ const WRITES_POLL_MS = 100;
 /** Por que o diálogo do toque abre: trabalho não salvo nesta aba, ou em outra aba aberta. */
 export type UpdateConfirmation = 'mine' | 'other-tab';
 
+/**
+ * Como terminou uma tentativa de troca automática: `applied` (a troca começou), `in-use` (a pessoa a segura: tela em uso,
+ * trabalho em curso, outra janela ocupada), `other` (nada a trocar, guarda de laço, janelas sem contagem) ou `busy` (outra
+ * troca ou conferência em curso, nada decidido).
+ */
+type AutoApplyOutcome = 'applied' | 'in-use' | 'other' | 'busy';
+
 /** Chaves do `sessionStorage` (por aba): a marca de atualização em curso e as guardas contra laço. */
 export const UPDATE_REFRESHING_KEY = 'uniover.update.refreshing';
 export const UPDATE_WATCHDOG_KEY = 'uniover.update.watchdog';
@@ -255,6 +262,8 @@ export class PwaUpdateService {
   private visibilityBound = false;
   /** Conferindo se é seguro trocar o worker sozinho (uma conferência por vez). */
   private autoApplying = false;
+  /** Conta as trocas começadas (`proceed`): o resultado de uma conferência automática mais antiga que a troca é descartado. */
+  private swapEpoch = 0;
   /** Navegações concluídas até agora: a primeira é a abertura do app, não um momento para trocar a casca. */
   private navigationsSeen = 0;
   /** A página já saiu de cena (`pagehide`): a pessoa está indo para outro endereço, então nenhuma recuperação a segura aqui. */
@@ -311,8 +320,19 @@ export class PwaUpdateService {
    * recomeça o app, então a marca atravessa a recarga pelo `sessionStorage`).
    */
   readonly showSkeleton = computed(() => this.applyingUpdate() || this.bootRefreshing());
-  /** A faixa de atualização está à vista: só com o aviso ligado (`SHOW_UPDATE_NOTICE`); o padrão nunca a mostra. */
-  readonly noticeVisible = computed(() => this.showNotice && this.updateReady());
+  /** O worker novo espera há mais de uma conferência porque a pessoa está usando o app (trabalho em curso ou tela em uso). */
+  readonly waitingForUse = signal(false);
+  /** A versão nova está pronta mas a pessoa a está segurando: usando a tela ou com trabalho em curso. */
+  readonly updateHeldForUse = computed(
+    () => this.waitingForUse() || this.navigationBlocked() || this.navigationHeld(),
+  );
+  /**
+   * A faixa de atualização está à vista: com o aviso ligado (`SHOW_UPDATE_NOTICE`) sempre que há versão nova; no padrão só
+   * enquanto a versão nova espera a pessoa terminar (`updateHeldForUse`). Com a tela parada a troca é automática e nada aparece.
+   */
+  readonly noticeVisible = computed(
+    () => this.updateReady() && (this.showNotice || this.updateHeldForUse()),
+  );
 
   constructor() {
     const win = this.win;
@@ -498,14 +518,16 @@ export class PwaUpdateService {
    * treino aberto, fila enviando); nenhuma outra aba aberta tem (pergunta estrita pelo canal entre abas); e não houve outra troca
    * automática nos últimos `AUTO_APPLY_GUARD_MS` (uma troca que não pega nunca vira laço de recarga). Fora disso o aviso de
    * versão nova segue à vista para o toque. O resto é o caminho do toque (`proceed`): o worker assume a página, os caches de
-   * execução saem e a página recarrega uma vez.
+   * execução saem e a página recarrega uma vez. Devolve o motivo (`AutoApplyOutcome`): só `in-use` diz que a pessoa segura a
+   * troca.
    */
-  private async applyWhenIdle(byTimer = false): Promise<void> {
+  private async applyWhenIdle(byTimer = false): Promise<AutoApplyOutcome> {
     const win = this.win;
     const registration = this.registration;
-    if (!win || !registration || !this.autoApply || this.autoApplying) return;
-    if (byTimer && !this.screenIdle(win)) return;
-    if (!this.canApplyAutomatically(win, registration)) return;
+    if (!win || !registration || !this.autoApply || this.autoApplying) return 'busy';
+    const blocker = this.autoApplyBlocker(win, registration);
+    if (blocker !== null && blocker !== 'in-use') return blocker;
+    if (blocker === 'in-use' || (byTimer && !this.screenIdle(win))) return 'in-use';
     this.autoApplying = true;
     try {
       // Pergunta estrita: cada outra janela aberta precisa dizer que está livre. Quantas existem vem do worker que vai ser
@@ -516,12 +538,13 @@ export class PwaUpdateService {
         const windows = registration.waiting
           ? await askWorkerForOtherWindows(win, registration.waiting)
           : null;
-        if (windows === null) return;
+        // Sem a conta de janelas não dá para dizer que alguém usa o app: só não troca.
+        if (windows === null) return 'other';
         const locks = await this.otherTabCount();
         // Só troca sozinho com o app aberto numa janela só: uma outra janela que respondeu "livre" pode começar um treino ou
         // uma edição entre a resposta e a ativação, e o worker novo a tomaria no meio.
-        if (Math.max(windows, locks ?? 0) > 0) return;
-        if (await askOtherTabsStrict(win, 0)) return;
+        if (Math.max(windows, locks ?? 0) > 0) return 'in-use';
+        if (await askOtherTabsStrict(win, 0)) return 'in-use';
       } else {
         // Com outras janelas: qualquer uma com trabalho em curso segura a troca; quantas há serve só para não esperar o
         // prazo inteiro quando todas já disseram "livre".
@@ -532,16 +555,18 @@ export class PwaUpdateService {
         const expected = Math.max(windows ?? 0, locks ?? 0);
         // Com a conta certa de que não há outra janela, não há a quem perguntar (nem prazo a esperar).
         const alone = (windows !== null || locks !== null) && expected === 0;
-        if (!alone && (await askOtherTabsInUse(win, expected))) return;
+        if (!alone && (await askOtherTabsInUse(win, expected))) return 'in-use';
       }
       // A página seguiu usável durante a consulta: confere de novo logo antes de trocar (o trabalho e, pelo relógio, um toque,
       // tecla ou rolagem durante a consulta). Daqui até o `SKIP_WAITING` não há `await` (`proceed` -> `refreshByTap` ->
       // `takeOverNewWorker` com o worker já esperando): a conferência e o pedido de troca correm na mesma tarefa, então nenhum
       // toque, tecla ou pedido entra entre os dois.
-      if (byTimer && !this.screenIdle(win)) return;
-      if (!this.canApplyAutomatically(win, registration)) return;
+      const late = this.autoApplyBlocker(win, registration);
+      if (late !== null) return late;
+      if (byTimer && !this.screenIdle(win)) return 'in-use';
       writeStamp(win, AUTO_APPLY_KEY);
       this.proceed(true);
+      return 'applied';
     } finally {
       this.autoApplying = false;
     }
@@ -583,19 +608,28 @@ export class PwaUpdateService {
     return this.router.url.split(/[?#]/)[0] === '/';
   }
 
-  private canApplyAutomatically(win: Window, registration: ServiceWorkerRegistration): boolean {
-    if (this.applying || this.deciding || this.reloading || this.checking) return false;
-    if (this.bootRefreshing() || this.confirmingUpdate() !== null) return false;
+  /**
+   * O que impede a troca automática agora, ou `null` se nada impede: `busy` (outra troca, conferência ou pergunta em curso),
+   * `other` (nada a trocar, falha que só o toque repete, janela de guarda) ou `in-use` (trabalho em curso nesta aba, ou fora da
+   * tela inicial com `AUTO_APPLY_HOME_ONLY`). A guarda vem antes do uso: com ela ativa a troca não acontece nem com a tela parada.
+   */
+  private autoApplyBlocker(
+    win: Window,
+    registration: ServiceWorkerRegistration,
+  ): Exclude<AutoApplyOutcome, 'applied'> | null {
+    if (this.applying || this.deciding || this.reloading || this.checking) return 'busy';
+    if (this.bootRefreshing() || this.confirmingUpdate() !== null) return 'busy';
     // Com o aviso à vista, uma troca que já falhou nesta página só se repete pelo toque em "Tentar de Novo"; sem aviso não há
     // toque, então ela se repete sozinha passada a janela de guarda (`AUTO_APPLY_GUARD_MS`).
-    if (this.updateError() && this.showNotice) return false;
+    if (this.updateError() && this.showNotice) return 'other';
     const waiting = registration.waiting;
     const controller = win.navigator.serviceWorker?.controller ?? null;
     // Sem worker no comando é a primeira instalação; com o próprio worker esperando no comando, ele é a versão atual.
-    if (!waiting || controller === null || controller === waiting) return false;
-    if (this.unsaved.hasUnsaved()) return false;
-    if (this.homeOnly && !this.onHomeScreen()) return false;
-    return !guardActive(win, AUTO_APPLY_KEY, AUTO_APPLY_GUARD_MS);
+    if (!waiting || controller === null || controller === waiting) return 'other';
+    if (guardActive(win, AUTO_APPLY_KEY, AUTO_APPLY_GUARD_MS)) return 'other';
+    if (this.unsaved.hasUnsaved()) return 'in-use';
+    if (this.homeOnly && !this.onHomeScreen()) return 'in-use';
+    return null;
   }
 
   /**
@@ -693,6 +727,8 @@ export class PwaUpdateService {
     this.confirmingUpdate.set(null);
     this.updateError.set(false);
     this.updateHeldByTabs.set(false);
+    this.waitingForUse.set(false);
+    this.swapEpoch++;
     this.cancelDeferral();
     // Pelo toque, `refreshByTap` liga `applyingUpdate` na hora, então não há intervalo em que o botão volte a "Atualizar".
     void this.refreshByTap(automatic);
@@ -825,6 +861,8 @@ export class PwaUpdateService {
   private onControllerChange(win: Window): void {
     const wasControlled = this.controlled;
     this.controlled = win.navigator.serviceWorker.controller !== null;
+    // O worker que esperava a pessoa assumiu (ou foi trocado): nada mais espera por ela; a recarga adiada tem o próprio aviso.
+    if (!this.registration?.waiting) this.waitingForUse.set(false);
     if (!wasControlled || this.applying || this.reloading) return;
     if (guardActive(win, CONTROLLER_CHANGE_KEY, AUTO_RECOVERY_GUARD_MS)) {
       // Dois deploys seguidos: não recarrega de novo dentro da janela (nada de laço), mas a aba está com a casca velha e o
@@ -964,8 +1002,30 @@ export class PwaUpdateService {
     // O worker novo troca já, se o momento é seguro (o mais rápido possível, com a aba à vista ou não); senão a conferência
     // se repete a cada `AUTO_APPLY_RETRY_MS` enquanto ele espera. Pela regra antiga, só a aba em segundo plano troca na hora.
     if (this.onArrival || this.win?.document.visibilityState === 'hidden')
-      void this.applyWhenIdle(true);
+      void this.tryAutoApply(false);
     this.scheduleAutoApply();
+  }
+
+  /** Uma tentativa de troca automática (a do relógio ou a da chegada), com o resultado guardado em `waitingForUse` (`noteAutoApplyOutcome`). */
+  private async tryAutoApply(canLight = true): Promise<void> {
+    const epoch = this.swapEpoch;
+    const outcome = await this.applyWhenIdle(true);
+    this.noteAutoApplyOutcome(outcome, epoch, canLight);
+  }
+
+  /**
+   * Guarda se a pessoa segura o worker que espera, pelo fim de uma tentativa de troca automática (a do relógio ou a da chegada):
+   * só o uso (tela, trabalho em curso, outra janela ocupada) acende o aviso; a guarda ou nada a trocar o apagam; uma
+   * conferência que não chegou a decidir (`busy`) não muda nada, e a troca começada (`applied`) já o apagou. A tentativa da
+   * chegada (`canLight` falso) só apaga: o aviso acende só depois de o worker esperar mais de uma conferência. Uma tentativa
+   * que começou antes de uma troca (`epoch` diferente de `swapEpoch`, por exemplo um toque durante a consulta às outras
+   * janelas) já não diz nada: a troca apagou o aviso e decide sozinha o que vem depois.
+   */
+  private noteAutoApplyOutcome(outcome: AutoApplyOutcome, epoch: number, canLight: boolean): void {
+    if (epoch !== this.swapEpoch) return;
+    if (outcome === 'in-use' && canLight)
+      this.waitingForUse.set(Boolean(this.registration?.waiting) && !this.reloading);
+    else if (outcome === 'other') this.waitingForUse.set(false);
   }
 
   private scheduleAutoApply(): void {
@@ -976,9 +1036,12 @@ export class PwaUpdateService {
       const waiting = this.registration?.waiting;
       // Sem worker esperando, com a página saindo ou recarregando: para. Com o aviso à vista, uma troca já falha também para
       // (só o toque tenta de novo); sem aviso segue conferindo, e a janela de guarda espaça as tentativas.
-      if (!waiting || this.leaving || this.reloading) return;
+      if (!waiting || this.leaving || this.reloading) {
+        this.waitingForUse.set(false);
+        return;
+      }
       if (this.updateError() && this.showNotice) return;
-      void this.applyWhenIdle(true).finally(() => this.scheduleAutoApply());
+      void this.tryAutoApply().finally(() => this.scheduleAutoApply());
     }, AUTO_APPLY_RETRY_MS);
   }
 
@@ -1147,6 +1210,7 @@ export class PwaUpdateService {
     this.applyingUpdate.set(false);
     this.noticeFromDeferral = false;
     this.updateReady.set(false);
+    this.waitingForUse.set(false);
     this.cancelDeferral();
   }
 
