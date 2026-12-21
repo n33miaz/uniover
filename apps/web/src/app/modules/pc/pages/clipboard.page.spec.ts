@@ -39,15 +39,27 @@ describe('ClipboardPage', () => {
     expect(root.querySelector('button')).toBeNull();
   });
 
-  it('brings the text of the PC only when asked, and shows it', async () => {
+  it('reads the PC clipboard with one clearly labeled tap', async () => {
     expect(store.readClipboard).not.toHaveBeenCalled();
     store.readClipboard.mockResolvedValueOnce({ ok: true, value: 'texto do PC' });
+    expect(button('read').textContent?.trim()).toBe('Ler área de transferência do PC');
     button('read').click();
     await settle();
     expect(store.readClipboard).toHaveBeenCalledOnce();
     expect(root.querySelector<HTMLTextAreaElement>('textarea[readonly]')?.value).toBe(
       'texto do PC',
     );
+  });
+
+  it('shows when PC clipboard reading is unavailable and still allows sending text', () => {
+    store.capabilities.set(['pc.clipboard.v1']);
+    type('texto');
+    expect(button('read')).toBeNull();
+    expect(root.textContent).toContain(
+      'A leitura da área de transferência do PC está indisponível.',
+    );
+    expect(button('write').disabled).toBe(false);
+    expect(store.readClipboard).not.toHaveBeenCalled();
   });
 
   it('says when the PC has no text copied', async () => {
@@ -74,10 +86,14 @@ describe('ClipboardPage', () => {
     store.readClipboard.mockResolvedValueOnce({ ok: true, value: 'texto do PC' });
     button('read').click();
     await settle();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(button('copy').textContent?.trim()).toBe('Copiar neste aparelho');
     button('copy').click();
     await settle();
     expect(writeText).toHaveBeenCalledExactlyOnceWith('texto do PC');
-    expect(root.querySelector('[role="status"]')?.textContent).toContain('Copiado');
+    expect(root.querySelector('[role="status"]')?.textContent).toContain(
+      'Copiado para a área de transferência deste aparelho.',
+    );
   });
 
   it('shows the failure of a read', async () => {
