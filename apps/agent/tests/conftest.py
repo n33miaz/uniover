@@ -19,6 +19,53 @@ from . import scheduler_tasks as scheduler
 REAL_WOL_SEND = _wol._send
 
 
+TIMEOUT_ENV = "UNIOVER_TEST_TIMEOUT"
+TIMEOUT_EXIT_CODE = 70
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addini(
+        "uniover_test_timeout",
+        "Seconds one test (setup, call and teardown) may take before the run is ended (0 = off).",
+        default="120",
+    )
+
+
+def _test_timeout(config: pytest.Config) -> float:
+    return float(os.environ.get(TIMEOUT_ENV) or config.getini("uniover_test_timeout"))
+
+
+def _end_stuck_test(config: pytest.Config, nodeid: str, limit: float) -> None:
+    """A stuck test cannot be interrupted portably (a blocked native call ignores signals and
+    async exceptions), so the watchdog names it, dumps every thread and ends the process: with
+    `-n` the controller reports the crashed worker, without it the run exits non-zero."""
+    message = f"\nFAILED {nodeid}: timed out after {limit:g}s (limit: {TIMEOUT_ENV})\n"
+    try:
+        capture = config.pluginmanager.getplugin("capturemanager")
+        if capture is not None:
+            capture.suspend_global_capture()  # the report must reach the real stderr
+        sys.stderr.write(message)
+        sys.stderr.flush()
+        faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+        sys.stderr.flush()
+    finally:
+        os._exit(TIMEOUT_EXIT_CODE)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[None]:
+    limit = _test_timeout(item.config)
+    if limit <= 0:
+        return (yield)
+    timer = threading.Timer(limit, _end_stuck_test, args=(item.config, item.nodeid, limit))
+    timer.daemon = True
+    timer.start()
+    try:
+        return (yield)
+    finally:
+        timer.cancel()
+
+
 @pytest.fixture
 def private_screen_names(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
     """Nomes só deste teste para os objetos da tela e da bandeja (derivados da pasta de instalação,
