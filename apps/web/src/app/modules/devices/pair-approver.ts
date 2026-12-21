@@ -1,22 +1,18 @@
 import { type Signal, computed } from '@angular/core';
-import { canUseModule } from '../../core/auth/guest-home';
 import type { SessionState } from '../../core/session/session-state';
 
-/** Quem pode aprovar um computador com a conta aberta: o administrador ou o convidado com a TV ou o controle do PC. */
+/**
+ * Quem pode aprovar um computador com a conta aberta: toda conta (o administrador pela rota dele, as demais pela do
+ * próprio computador). Nenhuma depende de liberação do administrador; o que nasce do pareamento é só de quem aprovou.
+ */
 export interface PairApprover {
   readonly approver: Signal<'owner' | 'guest' | null>;
-  /** Só o convidado com a TV ganha a "TV própria" ao aprovar; com só o controle do PC, o computador entra sem TV. */
-  readonly guestHasTv: Signal<boolean>;
 }
 
 export function pairApprover(session: SessionState): PairApprover {
-  const can = (module: 'tv' | 'pc') =>
-    canUseModule(session.role(), session.knownPermissions(), module);
-  const guestHasTv = computed(() => can('tv'));
   const approver = computed(() => {
     if (session.status() !== 'authenticated' && session.status() !== 'pending') return null;
-    if (!session.isGuest()) return 'owner';
-    return guestHasTv() || can('pc') ? 'guest' : null;
+    return session.isGuest() ? 'guest' : 'owner';
   });
-  return { approver, guestHasTv };
+  return { approver };
 }

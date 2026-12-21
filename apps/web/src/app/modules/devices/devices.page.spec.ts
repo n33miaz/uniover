@@ -1019,7 +1019,11 @@ describe('DevicesPage deep link and connector', () => {
     expect(api.list).not.toHaveBeenCalled();
   });
 
-  it('tells a guest without the TV to ask the administrator, without sheet, list or API call', async () => {
+  it('opens the own-PC sheet for a guest without device permissions, never the administrator one', async () => {
+    TestBed.overrideProvider(AuthService, {
+      useValue: { authorized: (call: (token: string) => unknown) => call('token') },
+    });
+    TestBed.overrideProvider(AuthApi, { useValue: { stepUpWithPassword: vi.fn() } });
     TestBed.inject(SessionState).setUser({
       id: 'guest-1',
       email: 'g@example.com',
@@ -1027,12 +1031,13 @@ describe('DevicesPage deep link and connector', () => {
       role: 'guest',
       permissions: ['module:training'],
     });
-    const { el } = await open('/ajustes/dispositivos?codigo=bcdf2345');
-    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/ajustes/dispositivos'));
-    expect(el.textContent).toContain('Peça ao administrador para aprovar.');
+    const { harness, el } = await open('/ajustes/dispositivos?codigo=bcdf2345');
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('app-guest-pair-sheet')).not.toBeNull();
+    });
+    expect(el.textContent).not.toContain('administrador');
     expect(el.querySelector('app-pair-sheet')).toBeNull();
-    expect(el.querySelector('app-guest-pair-sheet')).toBeNull();
-    expect(el.querySelector('button')).toBeNull();
     expect(api.list).not.toHaveBeenCalled();
   });
 
@@ -1075,7 +1080,7 @@ describe('DevicesPage deep link and connector', () => {
     expect(link.getAttribute('download')).toBe('uniover.exe');
   });
 
-  it('lets a guest with only the PC control download the connector and open the own-PC sheet without a TV name', async () => {
+  it('lets a guest with only the PC control download the connector and name his own TV', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS);
     TestBed.overrideProvider(AuthService, {
       useValue: { authorized: (call: (token: string) => unknown) => call('token') },
@@ -1093,13 +1098,13 @@ describe('DevicesPage deep link and connector', () => {
       harness.detectChanges();
       expect(el.querySelector('app-guest-pair-sheet')).not.toBeNull();
     });
-    expect(el.querySelector('#guest-pair-name')).toBeNull();
+    expect(el.querySelector('#guest-pair-name')).not.toBeNull();
     expect(el.querySelector<HTMLInputElement>('#guest-pair-code')!.value).toBe('BCDF-2345');
     expect(el.querySelector('a.download')).not.toBeNull();
     expect(api.list).not.toHaveBeenCalled();
   });
 
-  it('gives a guest without the TV no download', async () => {
+  it('gives a guest without device permissions the download and the own-PC approval', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS);
     TestBed.inject(SessionState).setUser({
       id: 'guest-1',
@@ -1109,9 +1114,11 @@ describe('DevicesPage deep link and connector', () => {
       permissions: ['module:training'],
     });
     const { el } = await open('/ajustes/dispositivos');
-    expect(el.querySelector('a.download')).toBeNull();
-    expect(el.querySelector('button')).toBeNull();
-    expect(el.textContent).toContain('Peça ao administrador para aprovar.');
+    expect(el.querySelector('a.download')).not.toBeNull();
+    expect(Array.from(el.querySelectorAll('button')).map((b) => b.textContent?.trim())).toEqual([
+      'Aprovar Este Computador',
+    ]);
+    expect(el.textContent).not.toContain('Peça ao administrador para aprovar.');
   });
 
   it('offers Connect this PC only on Windows and opens its sheet', async () => {

@@ -149,10 +149,7 @@ export class ConnectPage {
 
   private readonly pairing = pairApprover(this.session);
   protected readonly approver = this.pairing.approver;
-  protected readonly guestHasTv = this.pairing.guestHasTv;
   protected readonly approving = signal(false);
-  /** Entrou, mas a conta não tem a TV nem o PC: baixar não serviria de nada. */
-  protected readonly notAllowed = computed(() => this.signedIn() && this.approver() === null);
   /** Para onde voltar depois de entrar, com o programa que espera. */
   protected readonly returnTo = computed(() => {
     const program = this.program();

@@ -7,7 +7,8 @@ describe('pairApprover', () => {
     ['owner', [], 'owner'],
     ['guest', ['module:tv'], 'guest'],
     ['guest', ['module:pc'], 'guest'],
-    ['guest', ['module:training'], null],
+    ['guest', ['module:training'], 'guest'],
+    ['guest', [], 'guest'],
   ])('a signed in %s with %j approves as %s', (role, permissions, expected) => {
     const session = TestBed.inject(SessionState);
     session.setToken('token', 600);

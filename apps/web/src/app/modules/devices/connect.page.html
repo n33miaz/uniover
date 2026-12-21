@@ -51,13 +51,7 @@
       </h1>
 
       @if (system() === 'windows') {
-        @if (notAllowed()) {
-          <div class="not-allowed ui-notice" role="status">
-            <p i18n="@@devices.connect-page.not-allowed">
-              Sua conta ainda não pode conectar um computador. Peça a liberação a quem administra.
-            </p>
-          </div>
-        } @else if (linking()) {
+        @if (linking()) {
           <div class="waiting" aria-hidden="true"><i></i><i></i><i></i></div>
           <p class="lead" role="status" i18n="@@devices.connect-page.linking">
             Conectando este computador à sua conta.
@@ -285,7 +279,6 @@
     <app-pair-sheet (done)="onPaired($event)" (closed)="approving.set(false)" />
   } @else if (approver() === 'guest') {
     <app-guest-pair-sheet
-      [withTv]="guestHasTv()"
       (done)="onApproved($event)"
       (closed)="approving.set(false)"
     />
