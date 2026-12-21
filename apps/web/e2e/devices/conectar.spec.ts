@@ -358,11 +358,16 @@ test.describe('convidado com a TV', () => {
     await screenshot(page, info.outputPath('guest-download.png'));
   });
 
-  test('sem a TV não ganha o botão nem a linha em Configurações', async ({ page }) => {
+  test('sem a TV só aprova o próprio PC pela página e não ganha a linha em Configurações', async ({
+    page,
+  }) => {
     seedGuest(['module:training']);
     await page.goto('/ajustes/dispositivos');
-    await expect(page.getByText('Peça ao administrador para aprovar.')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Baixar Programa' })).toHaveCount(0);
+    await expect(page.getByText('Peça ao administrador para aprovar.')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Aprovar Este Computador' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Baixar Programa' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Conectar Computador' })).toHaveCount(0);
+    expect(devices.requests).toHaveLength(0);
     await page.goto('/ajustes');
     await expect(page.getByRole('link', { name: /^Dispositivos/ })).toHaveCount(0);
   });
