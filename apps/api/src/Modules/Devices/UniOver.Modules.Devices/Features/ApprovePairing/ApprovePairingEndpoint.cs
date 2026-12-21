@@ -132,7 +132,6 @@ internal static class ApprovePairingEndpoint
         HttpContext http,
         ApproveOwnPairingRequest? request,
         ApprovePairingHandler handler,
-        IAccessGrants grants,
         CancellationToken cancellationToken)
     {
         if (current.UserId is not { } userId)
@@ -160,13 +159,11 @@ internal static class ApprovePairingEndpoint
             return PairingProblems.NotFound();
         }
 
-        var createTv = (request?.CreateTv ?? true)
-            && await grants.HasAsync(userId, AccessPermissions.TvModule, cancellationToken);
         var result = await handler.HandleAsync(
             new ApprovePairingCommand(
                 userId, code, name, tvName, [], ClientInfo.From(http), OwnTvOnly: true,
-                // Só quem pode ver a TV ganha a "TV própria" junto; sem a permissão ou com createTv=false o computador entra sem TV.
-                CreateTv: createTv),
+                // A TV própria nasce junto, sem depender de concessão do dono; com createTv=false o computador entra sem TV.
+                CreateTv: request?.CreateTv ?? true),
             cancellationToken);
         return Respond(result);
     }

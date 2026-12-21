@@ -47,7 +47,7 @@ internal static class ConnectByCodeEndpoints
 
     private static async Task<IResult> ConnectAsync(
         ICurrentUser current, ClaimsPrincipal principal, HttpContext http, ConnectByCodeRequest? request, DevicesDbContext db,
-        ConnectSessionStore sessions, ApprovePairingHandler handler, IAccessGrants grants, TimeProvider time,
+        ConnectSessionStore sessions, ApprovePairingHandler handler, TimeProvider time,
         IOptions<DevicesModuleOptions> options, CancellationToken cancellationToken)
     {
         if (current.UserId is not { } userId)
@@ -82,10 +82,9 @@ internal static class ConnectByCodeEndpoints
             return PairingProblems.ConfirmationRequired();
         }
 
-        var hasTv = await grants.HasAsync(userId, AccessPermissions.TvModule, cancellationToken);
         return ApprovePairingEndpoint.Respond(await handler.HandleAsync(
             new ApprovePairingCommand(
-                userId, code, null, null, [], client, OwnTvOnly: ConnectSessionEndpoints.IsGuest(principal), CreateTv: hasTv),
+                userId, code, null, null, [], client, OwnTvOnly: ConnectSessionEndpoints.IsGuest(principal), CreateTv: true),
             cancellationToken));
     }
 

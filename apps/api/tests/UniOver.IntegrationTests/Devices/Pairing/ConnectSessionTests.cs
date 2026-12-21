@@ -172,4 +172,25 @@ public sealed class ConnectSessionTests(PostgresFixture postgres)
         await using var db = app.Db();
         (await db.Agents.SingleAsync(Ct)).PairedBy.Should().Be(guest.UserId);
     }
+
+    [Fact]
+    public async Task AGuestWithoutDeviceGrants_ConnectsHisOwnPc_AndAnotherGuestCannotReachIt()
+    {
+        await using var app = await DevicesApp.StartAsync(postgres, Roomy);
+        var alice = await app.NewGuestAsync(["module:training"], "Alice");
+        var bruno = await app.NewGuestAsync(["module:training"], "Bruno");
+        var session = await OpenAsync(app, alice.Login);
+        var started = await app.StartAsync("PC da Alice", forwardedFor: Home);
+
+        (await StatusAsync(app, bruno.Login, session)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await TicketRawAsync(app, bruno.Login, session)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var claimed = await ClaimAsync(app, started, await TicketAsync(app, alice.Login, session));
+        claimed.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var db = app.Db();
+        var agent = await db.Agents.SingleAsync(Ct);
+        agent.PairedBy.Should().Be(alice.UserId);
+        using var undo = await app.SendAsync(HttpMethod.Post, $"/api/v1/devices/connect/undo/{agent.Id}", null, bruno.Login.AccessToken);
+        undo.StatusCode.Should().Be(HttpStatusCode.NotFound, "one account never drives another account's computer");
+    }
 }
