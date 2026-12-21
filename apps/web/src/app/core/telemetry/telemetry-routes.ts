@@ -274,5 +274,6 @@ export const API_ROUTES: readonly string[] = [
   'tv/tvs/:id/members',
   'tv/tvs/access',
   'tv/tvs/nearby',
+  'tv/tvs/nearby/select',
   'tv/wake',
 ].map((route) => `/api/v1/${route}`);

@@ -25,7 +25,11 @@ public sealed class TvSelectNearbyTests(PostgresFixture postgres)
     {
         var agent = await app.ConnectAsync(pc);
         await agent.SendHelloAsync("2.0.0", ["tv.remote", "tv.kind.samsung", "tv.discovery.v1", .. capabilities]);
-        await TvApp.WaitUntilAsync(() => app.Presence.Get(pc.Slug)?.Connected == true, "hello");
+        string[] expected = ["tv.discovery.v1", .. capabilities];
+        await TvApp.WaitUntilAsync(
+            () => app.Presence.Get(pc.Slug)?.Capabilities is { } caps
+                && expected.All(c => caps.Contains(c, StringComparer.Ordinal)),
+            "hello");
         return agent;
     }
 
