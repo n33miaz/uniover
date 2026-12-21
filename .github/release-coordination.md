@@ -2,7 +2,7 @@
 
 Run `node .github/scripts/auto-release-gate.mjs` from a checkout at the current
 `origin/develop` with tags fetched, using the existing authenticated GitHub CLI
-session for `n33miaz`. The Release candidate workflow runs the same check and
+session. The Release candidate workflow runs the same check and
 puts its result in the Actions run summary. GitHub loads the scheduled workflow
 from the default branch. While the file is only on `develop`, use the local
 command during the coordination round.
@@ -38,8 +38,8 @@ the repository variables `AUTO_RELEASE_MIN_GREEN_HOURS` and
    `node scripts/release-version.mjs --prepare minor`, as suggested, and run
    `node scripts/release-version.mjs --verify`. The coordinator
    uses the clone's configured owner identity for both author and committer
-   (`ncormino@gmail.com`) and the existing `n33miaz` credentials for the release
-   PR to `develop`.
+   and the already authenticated GitHub account for the release PR to
+   `develop`.
 4. Merge the release PR first through
    `C:\dev\_relatorios\revezamento\juntar-pr.ps1 -Projeto uniover -PR <number>`.
    Hold other merges until Deploy for the release merge SHA has finished and
