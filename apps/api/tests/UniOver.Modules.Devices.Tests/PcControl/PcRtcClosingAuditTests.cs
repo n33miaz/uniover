@@ -77,6 +77,34 @@ public sealed class PcRtcClosingAuditTests
         rig.Events.Saved.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(TvDirectUsed.OpenedReason)]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task AgentClosed_WithTheReservedOpeningReason_IsStillPublishedAsAClose_WithItsCounts(string? reason)
+    {
+        using var rig = new Rig();
+        var session = rig.Open(PcRtcScopes.Tv);
+
+        await rig.Closures.AgentClosedAsync(Slug, session.Id, reason, 5, 2, Ct);
+
+        var use = rig.Events.Last.Should().BeOfType<TvDirectUsed>().Subject;
+        use.Reason.Should().Be("closed");
+        use.Keys.Should().Be(5);
+        use.Texts.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AgentClosed_WithAnOrdinaryReason_KeepsIt()
+    {
+        using var rig = new Rig();
+        var session = rig.Open(PcRtcScopes.Tv);
+
+        await rig.Closures.AgentClosedAsync(Slug, session.Id, "idle", 1, 0, Ct);
+
+        rig.Events.Last.Should().BeOfType<TvDirectUsed>().Which.Reason.Should().Be("idle");
+    }
+
     [Fact]
     public async Task Revocation_ThatFailsToSave_KeepsTheSessionForRetry_AndRecordsItOnce()
     {
@@ -247,9 +275,12 @@ public sealed class PcRtcClosingAuditTests
 
         public int Published { get; private set; }
 
+        public IIntegrationEvent? Last { get; private set; }
+
         public Task PublishAsync(IIntegrationEvent integrationEvent, CancellationToken cancellationToken = default)
         {
             Published++;
+            Last = integrationEvent;
             saves.PendingEvents++;
             return Task.CompletedTask;
         }

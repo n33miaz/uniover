@@ -56,12 +56,19 @@ internal sealed class PcRtcClosures(
             await events.PublishAsync(
                 new TvDirectUsed(
                     IdGenerator.NewId(), time.GetUtcNow(), session.UserId, tvId, session.AgentSlug, tvKeys.Value, tvTexts.Value,
-                    reason ?? "closed", null, null),
+                    CloseReason(reason), null, null),
                 cancellationToken);
         }
 
         await closing.SaveAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// O motivo do fechamento vem do agente: vazio ou o motivo reservado da abertura viram "closed", senão o fechamento entraria na
+    /// trilha da TV como uma abertura e a soma de teclas e textos se perderia.
+    /// </summary>
+    private static string CloseReason(string? reason) =>
+        string.IsNullOrEmpty(reason) || string.Equals(reason, TvDirectUsed.OpenedReason, StringComparison.Ordinal) ? "closed" : reason;
 }
 
 /// <summary>
