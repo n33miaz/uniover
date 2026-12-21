@@ -4,7 +4,7 @@ import { PC_CLIPBOARD_MAX, clipboardTextFits } from '../data/pc-types';
 import { tick } from '../input/haptics';
 
 /**
- * Área de transferência do PC, nos dois sentidos e sempre a pedido: "Trazer do PC" lê o texto copiado no PC e o mostra aqui
+ * Área de transferência do PC, nos dois sentidos e sempre a pedido: a leitura mostra o texto copiado no PC
  * (com o botão de copiar para o celular), e "Enviar ao PC" põe o texto escrito aqui na área do PC, pronto para colar. Só texto.
  * O que passa por aqui pode ser uma senha: fica só na memória desta tela, nunca é guardado, e some ao sair dela ou em
  * "Limpar". Só existe para um PC que declarou `pc.clipboard.v1`.
@@ -16,7 +16,7 @@ import { tick } from '../input/haptics';
     @if (store.supportsClipboard()) {
       @if (store.capabilities().includes('pc.clipboard.read.v1')) {
         <section class="block" aria-labelledby="pc-clipboard-from">
-          <h2 id="pc-clipboard-from" i18n="@@pc.clipboard.from-pc">Do PC para Cá</h2>
+          <h2 id="pc-clipboard-from" i18n="@@pc.clipboard.from-pc">Área de transferência do PC</h2>
           <button
             type="button"
             class="ui-btn"
@@ -24,7 +24,7 @@ import { tick } from '../input/haptics';
             [disabled]="!store.canSend() || busy()"
             (click)="read()"
           >
-            <span i18n="@@pc.clipboard.read">Trazer do PC</span>
+            <span i18n="@@pc.clipboard.read">Ler área de transferência do PC</span>
           </button>
           @if (fromPc(); as text) {
             <textarea
@@ -42,7 +42,7 @@ import { tick } from '../input/haptics';
                 [attr.data-action]="'copy'"
                 (click)="copyHere(text)"
               >
-                <span i18n="@@pc.clipboard.copy-here">Copiar Aqui</span>
+                <span i18n="@@pc.clipboard.copy-here">Copiar neste aparelho</span>
               </button>
               <button type="button" class="ui-btn" [attr.data-action]="'forget'" (click)="forget()">
                 <span i18n="@@pc.clipboard.forget">Limpar</span>
@@ -54,15 +54,23 @@ import { tick } from '../input/haptics';
             </p>
           }
         </section>
+      } @else {
+        <p class="hint" i18n="@@pc.clipboard.read-unavailable">
+          A leitura da área de transferência do PC está indisponível.
+        </p>
       }
 
       <section class="block" aria-labelledby="pc-clipboard-to">
-        <h2 id="pc-clipboard-to" i18n="@@pc.clipboard.to-pc">Daqui para o PC</h2>
+        <h2 id="pc-clipboard-to" i18n="@@pc.clipboard.to-pc">Enviar texto ao PC</h2>
+        <p id="pc-clipboard-draft-hint" class="hint" i18n="@@pc.clipboard.draft-hint">
+          Digite ou cole texto da área de transferência deste aparelho.
+        </p>
         <textarea
           class="text"
           rows="4"
           aria-label="Texto para a área de transferência do PC"
           i18n-aria-label="@@pc.clipboard.write-label"
+          aria-describedby="pc-clipboard-draft-hint"
           [attr.maxlength]="max"
           [value]="draft()"
           (input)="onDraft($event)"
@@ -177,7 +185,9 @@ export class ClipboardPage {
     this.error.set(null);
     try {
       await navigator.clipboard.writeText(text);
-      this.notice.set($localize`:@@pc.clipboard.copied:Copiado neste aparelho.`);
+      this.notice.set(
+        $localize`:@@pc.clipboard.copied:Copiado para a área de transferência deste aparelho.`,
+      );
     } catch {
       this.error.set(
         $localize`:@@pc.clipboard.copy-failed:O navegador não deixou copiar. Selecione o texto e copie à mão.`,
