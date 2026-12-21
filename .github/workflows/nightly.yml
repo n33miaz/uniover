@@ -152,10 +152,184 @@ jobs:
         run: npx playwright install --with-deps "$BROWSER"
       # O build de produção vem do webServer do próprio Playwright (playwright.config.ts).
       - name: E2E (${{ matrix.project }}, parte ${{ matrix.shard }} de ${{ matrix.total }})
+        id: e2e
         env:
           PROJECT: ${{ matrix.project }}
           SHARD: ${{ matrix.shard }}/${{ matrix.total }}
-        run: npx playwright test --project "$PROJECT" --shard "$SHARD"
+        # Se a primeira passada falhar só por testes, refaz esses testes (.last-run.json) uma vez; o job só fica verde
+        # se a segunda passada provar que cada um deles passa. A segunda passada não leva --shard: com --last-failed o
+        # filtro já vem da primeira passada e repartir de novo descartaria testes. Não há segunda passada quando a
+        # primeira tem erro fora de teste (webServer, globalSetup/globalTeardown, spec que não carrega), relatório JSON
+        # ausente ou ilegível, lista de falhas que não bate com o relatório ou código de saída diferente de 1: o job
+        # falha com o código da primeira passada. A primeira passada (relatório, traces, .last-run.json) fica em
+        # $RUNNER_TEMP/e2e-first-pass, porque o Playwright esvazia test-results ao começar a segunda.
+        # Testes: .github/scripts/workflow-queue.test.mjs ("nightly e2e rerun of failed tests").
+        run: |
+          first_json="$RUNNER_TEMP/e2e-first.json"
+          rerun_json="$RUNNER_TEMP/e2e-rerun.json"
+          first_dir="$RUNNER_TEMP/e2e-first-pass"
+          gate="$RUNNER_TEMP/e2e-rerun-gate.mjs"
+          cat > "$gate" <<'EOF'
+          import { readFileSync } from 'node:fs';
+          const [mode, firstFile, otherFile] = process.argv.slice(2);
+          const stop = (why) => { console.log(`::error::${why}`); process.exit(1); };
+          const load = (file, what) => {
+            let value;
+            try { value = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { stop(`${what}: ${String(e.message).split('\n')[0]}`); }
+            if (!value || typeof value !== 'object') stop(`${what}: not a JSON object`);
+            return value;
+          };
+          // Status final de cada teste do relatório (uma parte roda um projeto só, então um teste por spec).
+          const tests = (file, what) => {
+            const report = load(file, what);
+            if (!Array.isArray(report.suites) || !Array.isArray(report.errors) || typeof report.stats !== 'object') {
+              stop(`${what}: not a Playwright JSON report`);
+            }
+            if (report.errors.length) {
+              const first = String(report.errors[0]?.message ?? report.errors[0]?.value ?? '').split('\n')[0];
+              stop(`${what}: ${report.errors.length} error(s) outside tests: ${first}`);
+            }
+            const out = new Map();
+            const walk = (suite) => {
+              for (const spec of suite.specs ?? []) {
+                if (!spec.id || (spec.tests ?? []).length !== 1) stop(`${what}: spec without a single test (${spec.title})`);
+                out.set(spec.id, spec.tests[0].status);
+              }
+              (suite.suites ?? []).forEach(walk);
+            };
+            report.suites.forEach(walk);
+            if ([...out.values()].filter((s) => s === 'unexpected').length !== report.stats.unexpected) {
+              stop(`${what}: failed tests do not match stats.unexpected`);
+            }
+            return out;
+          };
+          const firstTests = tests(firstFile, 'first pass report');
+          const failed = [...firstTests].filter(([, status]) => status === 'unexpected').map(([id]) => id);
+          if (!failed.length) stop('first pass failed without a failed test in its report');
+          if (mode === 'first') {
+            const last = load(otherFile, 'first pass .last-run.json');
+            const listed = Array.isArray(last.failedTests) ? [...new Set(last.failedTests)].sort() : null;
+            if (last.status !== 'failed' || JSON.stringify(listed) !== JSON.stringify([...failed].sort())) {
+              stop('first pass .last-run.json does not list exactly the failed tests of its report');
+            }
+            console.log(`Rerunning ${failed.length} failed test(s)`);
+          } else {
+            const rerun = tests(otherFile, 'rerun report');
+            const unproven = failed.filter((id) => !['expected', 'flaky'].includes(rerun.get(id)));
+            if (unproven.length) stop(`rerun did not pass ${unproven.length} of ${failed.length} failed test(s): ${unproven.join(', ')}`);
+            if ([...rerun.values()].includes('unexpected')) stop('rerun report still has a failed test');
+            console.log(`Rerun passed all ${failed.length} failed test(s)`);
+          }
+          EOF
+          set +e
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$first_json" npx playwright test --project "$PROJECT" --shard "$SHARD"
+          status=$?
+          set -e
+          echo "first_status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          mkdir -p "$first_dir"
+          for kept in test-results playwright-report "$first_json"; do
+            if [ -e "$kept" ]; then cp -R "$kept" "$first_dir/"; fi
+          done
+          if [ "$status" -ne 1 ] || ! node "$gate" first "$first_json" test-results/.last-run.json; then
+            echo "::error::E2E failed (exit $status) with more than test failures; not rerunning"
+            exit "$status"
+          fi
+          echo "rerun=true" >> "$GITHUB_OUTPUT"
+          echo "::warning::E2E failed on the first pass; rerunning only the failed tests once"
+          set +e
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$rerun_json" npx playwright test --project "$PROJECT" --last-failed
+          rerun_status=$?
+          set -e
+          echo "rerun_status=$rerun_status" >> "$GITHUB_OUTPUT"
+          if [ "$rerun_status" -ne 0 ]; then
+            exit "$rerun_status"
+          fi
+          if ! node "$gate" rerun "$first_json" "$rerun_json"; then
+            echo "::error::The rerun exited 0 without proving the failed tests pass; keeping the first pass result"
+            exit "$status"
+          fi
+      - name: Resumo do E2E (testes instáveis)
+        if: always()
+        env:
+          PROJECT: ${{ matrix.project }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.total }}
+          OUTCOME: ${{ steps.e2e.outcome }}
+          FIRST_STATUS: ${{ steps.e2e.outputs.first_status }}
+          RERUN_STATUS: ${{ steps.e2e.outputs.rerun_status }}
+        run: |
+          node --input-type=module - <<'EOF'
+          import { existsSync, readFileSync, appendFileSync } from 'node:fs';
+          const dir = process.env.RUNNER_TEMP;
+          const notes = [];
+          const load = (name) => {
+            const file = `${dir}/${name}`;
+            if (!existsSync(file)) return null;
+            try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) {
+              notes.push(`_${name} is not valid JSON: ${String(e.message).split('\n')[0]}_`);
+              return null;
+            }
+          };
+          const collect = (report) => {
+            const out = new Map();
+            const walk = (suite) => {
+              for (const spec of suite.specs ?? []) {
+                for (const t of spec.tests ?? []) {
+                  // spec.id inclui o arquivo e o caminho de describe e é o mesmo nas duas passadas.
+                  out.set(`${spec.id}\u0000${t.projectName}`, {
+                    file: spec.file, title: spec.title, project: t.projectName, status: t.status,
+                  });
+                }
+              }
+              (suite.suites ?? []).forEach(walk);
+            };
+            (report?.suites ?? []).forEach(walk);
+            return out;
+          };
+          const firstReport = load('e2e-first.json');
+          const rerunReport = load('e2e-rerun.json');
+          const first = collect(firstReport);
+          const rerun = collect(rerunReport);
+          // Erros fora de um teste (webServer, falha ao carregar um spec, globalSetup) não aparecem na tabela.
+          const errors = [firstReport, rerunReport].flatMap((r) => r?.errors ?? [])
+            .map((e) => (e.message ?? e.value ?? '').split('\n')[0].trim()).filter(Boolean);
+          let passed = 0, failed = 0, skipped = 0;
+          const flaky = [], broken = [];
+          for (const [key, t] of first) {
+            // O resultado da segunda passada vale para o teste que a refez; os demais ficam com o da primeira.
+            const again = rerun.get(key);
+            // Um teste que falhou só conta como instável se a segunda passada o rodou e ele passou; sumir ou ser pulado
+            // na segunda passada continua sendo falha.
+            const recovered = again && ['expected', 'flaky'].includes(again.status);
+            if (t.status === 'unexpected') {
+              if (recovered) flaky.push(t);
+              else { failed++; broken.push(t); }
+            } else if (t.status === 'skipped') skipped++;
+            else if (t.status === 'flaky') flaky.push(t);
+            else passed++;
+          }
+          const lines = [
+            `### E2E ${process.env.PROJECT} ${process.env.SHARD}`,
+            '',
+            `Result: **${process.env.OUTCOME || 'unknown'}**; first pass exit ${process.env.FIRST_STATUS || 'none'}` +
+              (process.env.RERUN_STATUS ? `, rerun of failed tests exit ${process.env.RERUN_STATUS}` : ', no rerun'),
+            '',
+            ...notes,
+            firstReport ? '' : '_No usable first pass JSON report (the run stopped before Playwright wrote one, or it is malformed)._',
+            '| Passed | Flaky (failed, then passed) | Failed (not passed on rerun) | Skipped |',
+            '|---|---|---|---|',
+            `| ${passed} | ${flaky.length} | ${failed} | ${skipped} |`,
+            '',
+          ];
+          if (flaky.length) lines.push('**Flaky tests**', '', ...flaky.map((t) => `- \`${t.file}\` — ${t.title} (${t.project})`), '');
+          if (broken.length) lines.push('**Failed tests**', '', ...broken.map((t) => `- \`${t.file}\` — ${t.title} (${t.project})`), '');
+          if (errors.length) lines.push('**Errors outside tests**', '', ...errors.map((m) => `- ${m.replaceAll('|', '\\|')}`), '');
+          const text = lines.join('\n') + '\n';
+          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
+          else process.stdout.write(text);
+          EOF
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -163,6 +337,15 @@ jobs:
           path: |
             apps/web/test-results
             apps/web/playwright-report
+          if-no-files-found: ignore
+      # A primeira passada que falhou (relatório JSON, traces, .last-run.json) sobe mesmo quando a segunda passada deixa
+      # o job verde: é o que permite investigar o teste instável.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.e2e.outputs.first_status != '' && steps.e2e.outputs.first_status != '0'
+        with:
+          name: web-e2e-first-pass-${{ matrix.project }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/e2e-first-pass
+          include-hidden-files: true
           if-no-files-found: ignore
 
   # Auditoria de PWA: Lighthouse sobre o build servido pelo servidor de teste (mesma CSP da API) e, quando

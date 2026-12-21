@@ -7,7 +7,12 @@ export default defineConfig({
   outputDir: './test-results',
   // O catálogo de telas tem configuração própria (`playwright.catalog.config.ts`, `npm run catalog`): fica fora desta execução.
   testIgnore: '**/e2e/catalog/**',
-  reporter: [['list'], ['html', { open: 'never' }]],
+  // O relatório JSON só sai quando a CI informa o arquivo (PLAYWRIGHT_JSON_OUTPUT_NAME); local continua como antes.
+  reporter: [
+    ['list'],
+    ['html', { open: 'never' }],
+    ...(process.env['PLAYWRIGHT_JSON_OUTPUT_NAME'] ? ([['json']] as const) : []),
+  ],
   // Na CI uma segunda tentativa absorve o tropeço de tempo do executor (o teste que só passa na segunda vira "flaky" no
   // relatório, não some). Refazer a esteira inteira por um teste custava mais de 10 minutos.
   retries: process.env['CI'] ? 1 : 0,
