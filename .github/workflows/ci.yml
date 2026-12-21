@@ -193,6 +193,8 @@ jobs:
         run: bash .github/scripts/nightly-paths.test.sh
       - name: Testar a conferência de termos
         run: python3 .github/scripts/check-terms.test.py
+      - name: Testar os hooks de commit e o instalador
+        run: bash .githooks/commit-msg.test.sh && node --test scripts/install-git-hooks.test.mjs
       - name: Testar a checagem dos ADRs
         run: node --test .github/scripts/check-adrs.test.mjs
       - name: Conferir os índices dos ADRs
