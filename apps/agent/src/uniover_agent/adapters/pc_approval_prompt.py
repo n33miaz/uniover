@@ -97,6 +97,7 @@ class _Window:
         self.title = title
         self.thread: threading.Thread | None = None
         self.dismissed = False
+        self.closed = asyncio.Event()
         # Entrada remota chegou à tela com a janela aberta: a resposta não vale.
         self.touched = False
 
@@ -123,18 +124,31 @@ class WindowsApprovalPrompt:
     def _closer(self) -> WindowCloser:
         return self._close_window or (lambda key: close_dialog(key, _IDNO))
 
+    async def _can_show(self) -> bool:
+        if self._message_box is None and sys.platform != "win32":
+            return False
+        previous = next(iter(self._open), None)
+        if previous is not None and previous.dismissed:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(previous.closed.wait(), CLOSE_WAIT_SECONDS)
+        return not self._open
+
     async def ask(
         self, name: str, scope: ApprovalScope = ApprovalScope.CONTROL, code: str = ""
     ) -> bool | None:
-        if self._open or (self._message_box is None and sys.platform != "win32"):
+        if not await self._can_show():
             return None
         loop = asyncio.get_running_loop()
         window = _Window(f"{TITLE} ({secrets.token_hex()})")
         answered: asyncio.Future[int] = loop.create_future()
         deadline = time.monotonic() + self._ask_timeout
 
-        def deliver(value: int | BaseException) -> None:
+        def retire() -> None:
             self._open.discard(window)
+            window.closed.set()
+
+        def deliver(value: int | BaseException) -> None:
+            retire()
             if answered.done():
                 return
             if isinstance(value, BaseException):
@@ -151,7 +165,7 @@ class WindowsApprovalPrompt:
             except BaseException:
                 # A thread acaba sem resposta: libera a vez, senão nenhuma outra pergunta aparece.
                 with contextlib.suppress(RuntimeError):
-                    loop.call_soon_threadsafe(self._open.discard, window)
+                    loop.call_soon_threadsafe(retire)
                 raise
             with contextlib.suppress(RuntimeError):  # o laço já fechou (encerrando)
                 loop.call_soon_threadsafe(deliver, outcome)

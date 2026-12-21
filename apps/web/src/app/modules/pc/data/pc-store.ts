@@ -964,8 +964,11 @@ export class PcStore {
 
   /** Um comando de energia: se o computador espera o dono liberar, o "Tentar de Novo" pede a energia, não o controle. */
   private async powerCommand(call: () => Promise<void>): Promise<PcFailure | null> {
+    const account = this.session.accountId();
     const failure = await this.command(call);
-    if (waitsForApproval(failure)) this.approvalScope = 'power';
+    if (this.session.accountId() === account) {
+      this.approvalScope = waitsForApproval(failure) ? 'power' : 'control';
+    }
     return failure;
   }
 
