@@ -209,7 +209,21 @@
                   }
                 </button>
               }
+              <button
+                type="button"
+                class="btn-action btn-preview"
+                [attr.aria-expanded]="previewId() === item.id"
+                (click)="togglePreview(item.id)"
+              >
+                <span i18n="@@videos.inbox.action.preview">Pré-visualizar</span>
+              </button>
             </div>
+            @if (previewId() === item.id) {
+              <app-video-player
+                [sourceUrl]="item.canonical_url"
+                (clipMarked)="addClip(item.id, $event)"
+              />
+            }
             <div class="triage-controls">
               <select
                 #decision

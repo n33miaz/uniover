@@ -20,6 +20,7 @@ import { IMPORT_ACCEPT, InstagramImportError, MAX_IMPORT_LINKS } from './instagr
 import { readInstagramExportFile } from './instagram-export-zip';
 import { ZipFormatError } from './zip-reader';
 import { isHttpUrl } from './video-url-normalizer';
+import { VideoPlayerComponent } from './video-player.component';
 import {
   TRIAGE_DECISIONS,
   type TriagedVideoInboxItem,
@@ -49,6 +50,7 @@ const DECISION_KEYS: Readonly<Record<string, TriageDecision | undefined>> = {
 
 @Component({
   selector: 'app-video-inbox-page',
+  imports: [VideoPlayerComponent],
   templateUrl: './video-inbox.page.html',
   styleUrl: './video-inbox.page.css',
   host: { '(document:keydown)': 'handleShortcut($event)' },
@@ -66,6 +68,7 @@ export class VideoInboxPage implements OnInit {
   );
 
   protected readonly items = signal<TriagedVideoInboxItem[]>([]);
+  protected readonly previewId = signal<string | null>(null);
   protected readonly filters = signal(DEFAULT_TRIAGE_FILTERS);
   protected readonly visibleItems = computed(() =>
     filterInbox(this.items(), this.filters(), this.locale),
@@ -387,6 +390,16 @@ export class VideoInboxPage implements OnInit {
 
   protected toggleUse(id: string, key: keyof VideoTriage['use']): Promise<void> {
     return this.saveTriage(id, ({ use }) => ({ use: { ...use, [key]: !use[key] } }));
+  }
+
+  protected togglePreview(id: string): void {
+    this.previewId.update((current) => (current === id ? null : id));
+  }
+
+  protected addClip(id: string, clip: { start: number; end: number }): Promise<void> {
+    const round = (value: number) => Math.round(value * 100) / 100;
+    const added = { start: round(clip.start), end: round(clip.end) };
+    return this.saveTriage(id, ({ clips }) => ({ clips: [...clips, added] }));
   }
 
   protected saveClips(id: string, input: HTMLInputElement): void {
