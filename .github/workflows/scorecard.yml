@@ -10,11 +10,10 @@ on:
 # Permissões exatas do modelo oficial do OpenSSF Scorecard.
 permissions: read-all
 
-# A newer push to develop cancels the analysis of the older one. The weekly run and the branch protection event have a group
-# of their own, so nothing cancels or replaces them.
+# Every run has a group of its own, so nothing cancels or replaces another and each develop commit keeps its verdict.
 concurrency:
-  group: scorecard-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+  group: scorecard-${{ github.event_name }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   analysis:
