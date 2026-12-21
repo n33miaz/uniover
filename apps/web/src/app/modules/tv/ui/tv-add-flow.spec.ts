@@ -253,7 +253,13 @@ describe('TvAddFlow', () => {
     fixture.detectChanges();
     let switched!: (value: unknown) => void;
     api.select.mockReturnValue(new Promise((done) => (switched = done)));
-    api.scan.mockResolvedValue({ status: 'ok', items: [{ ...SAMSUNG, controlled: false }, { ...OTHER, controlled: true }] });
+    api.scan.mockResolvedValue({
+      status: 'ok',
+      items: [
+        { ...SAMSUNG, controlled: false },
+        { ...OTHER, controlled: true },
+      ],
+    });
     button('Conectar esta TV')?.click();
     await settle();
     expect(api.select).toHaveBeenCalledWith('pc-casa', 'n2');

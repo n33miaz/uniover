@@ -4,7 +4,14 @@ import { isStepUpRequired, problemOf } from '../../../core/auth/api-problem';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
-import { AddFoundTv, AddPc, AddScanStatus, AddSelectStatus, AddTvKind, TvAddApi } from './tv-add-api';
+import {
+  AddFoundTv,
+  AddPc,
+  AddScanStatus,
+  AddSelectStatus,
+  AddTvKind,
+  TvAddApi,
+} from './tv-add-api';
 import { cleanPairCode, isPairCode, pairFailureOf } from './tv-pair';
 import { TV_NAME_MAX, TvPrefs } from './tv-prefs';
 import { TvStore } from './tv-store';
@@ -293,7 +300,10 @@ export class TvAddFlowState implements OnDestroy {
         for (;;) {
           if (run !== this.run) return 'failed';
           const seen = await this.within(this.api.scan(pc.slug)).catch(() => null);
-          if (seen?.status === 'ok' && seen.items.some((item) => item.id === tv.id && item.controlled)) {
+          if (
+            seen?.status === 'ok' &&
+            seen.items.some((item) => item.id === tv.id && item.controlled)
+          ) {
             return 'done';
           }
           if (Date.now() >= until) return 'switch';
