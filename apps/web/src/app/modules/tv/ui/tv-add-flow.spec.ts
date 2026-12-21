@@ -320,6 +320,27 @@ describe('TvAddFlow', () => {
     expect(api.create).not.toHaveBeenCalled();
   });
 
+  it('drops a confirmation search the PC holds while it restarts and searches again', async () => {
+    await mount([OTHER]);
+    const state = fixture.componentRef.injector.get(TvAddFlowState);
+    state.switchScanMs = 10;
+    state.switchPollMs = 0;
+    button('Procurar TVs')?.click();
+    await settle();
+    // The first confirmation search reaches the closing connector and never answers; the next one sees the switch.
+    api.scan
+      .mockReturnValueOnce(new Promise(() => undefined))
+      .mockResolvedValue({ status: 'ok', items: [{ ...OTHER, controlled: true }] });
+    button('Conectar esta TV')?.click();
+    await settle();
+    // Well under the 40 s a step waits: only the short deadline of each confirmation search lets this pass.
+    await vi.waitFor(() => expect(api.create).toHaveBeenCalledWith('pc-casa', 'TCL S65'), {
+      timeout: 2_000,
+    });
+    expect(api.scan).toHaveBeenLastCalledWith('pc-casa', 10);
+    expect(text()).not.toContain('O PC não respondeu a tempo');
+  });
+
   it('reads the PCs again when none is on, without leaving the flow', async () => {
     api.pcs.mockResolvedValueOnce([{ slug: 'pc-casa', name: 'pc-de-casa-2', online: false }]);
     await mount();
