@@ -3,7 +3,7 @@
 // Usage: node --test .github/scripts/workflow-queue.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
@@ -60,11 +60,21 @@ const replaces = (queue, newer, older) => queue.of(newer).cancels && queue.of(ne
 const shares = (queue, one, other) => queue.of(one).group === queue.of(other).group;
 
 describe('concurrency groups', () => {
-  for (const file of ['codeql.yml', 'scorecard.yml']) {
-    test(`${file}: a newer develop push cancels the older one`, () => {
-      assert.ok(replaces(concurrency(file), push('develop'), push('develop')));
+  for (const file of ['codeql.yml', 'scorecard.yml', 'contracts-sync.yml']) {
+    test(`${file}: a newer develop or main push never cancels nor replaces the older one`, () => {
+      for (const branch of ['develop', 'main']) {
+        assert.ok(!concurrency(file).of(push(branch)).cancels);
+        assert.ok(!shares(concurrency(file), push(branch), push(branch)));
+      }
     });
   }
+
+  test('no workflow can cancel a push run by config', () => {
+    for (const file of readdirSync(join(root, '.github', 'workflows')).filter((name) => name.endsWith('.yml'))) {
+      if (!/\nconcurrency:\n/.test(read(`workflows/${file}`))) continue;
+      for (const branch of ['develop', 'main', 'homolog']) assert.ok(!concurrency(file).of(push(branch)).cancels, `${file} cancels a ${branch} push`);
+    }
+  });
 
   test('ci.yml: a newer develop push neither cancels nor replaces the older run', () => {
     const queue = concurrency('ci.yml');
@@ -73,7 +83,7 @@ describe('concurrency groups', () => {
     assert.ok(!shares(queue, push('develop'), push('develop')));
   });
 
-  for (const file of ['codeql.yml', 'ci.yml', 'nightly.yml']) {
+  for (const file of ['codeql.yml', 'ci.yml', 'nightly.yml', 'contracts-sync.yml']) {
     test(`${file}: a newer commit cancels the run of its own pull request only`, () => {
       const queue = concurrency(file);
       assert.ok(replaces(queue, pull(7), pull(7)));
