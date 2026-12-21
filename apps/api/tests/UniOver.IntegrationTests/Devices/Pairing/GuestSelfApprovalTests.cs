@@ -121,22 +121,44 @@ public sealed class GuestSelfApprovalTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Guest_WithNeitherTheTvNorThePcPermission_Gets403_EvenWithAFreshPassword()
+    public async Task Guest_WithoutAnyDevicePermission_PairsHisOwnComputerAndTv()
     {
         await using var app = await DevicesApp.StartAsync(postgres);
-        var guest = await app.NewGuestAsync(["module:training"]);
+        var guest = await app.NewGuestAsync(["module:training"], "Alice");
         await app.ConfirmWithPasswordAsync(guest);
+        var started = await app.StartAsync("PC da Alice");
+
+        using var response = await app.ApproveOwnRawAsync(guest.Login, new { userCode = started.UserCode, tvName = "TV da Alice" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "every active account pairs its own devices without a grant");
+        await using var db = app.Db();
+        (await db.Agents.SingleAsync(Ct)).PairedBy.Should().Be(guest.UserId);
+        await using var tv = TvApp.CreateContext(app.Database.OwnerConnection);
+        var row = await tv.Tvs.SingleAsync(Ct);
+        row.Name.Should().Be("TV da Alice");
+        (await tv.TvMembers.Where(m => m.TvId == row.Id).Select(m => m.UserId).ToListAsync(Ct)).Should().Equal(guest.UserId);
+    }
+
+    [Fact]
+    public async Task APausedGuest_CannotPair_EvenWithAFreshPassword()
+    {
+        await using var app = await DevicesApp.StartAsync(postgres);
+        var guest = await app.NewGuestAsync(["module:training"], "Alice");
+        await app.ConfirmWithPasswordAsync(guest);
+        var owner = await app.LoginAsync();
+        using var paused = await app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{guest.UserId}/pause", null, owner.AccessToken);
+        paused.StatusCode.Should().BeOneOf(HttpStatusCode.NoContent, HttpStatusCode.OK);
         var started = await app.StartAsync();
 
         using var response = await app.ApproveOwnRawAsync(guest.Login, new { userCode = started.UserCode });
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        response.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
         await using var db = app.Db();
         (await db.Agents.CountAsync(Ct)).Should().Be(0);
     }
 
     [Fact]
-    public async Task Guest_WithOnlyThePcPermission_ApprovesHisOwnComputer_WithoutGettingAnyTv()
+    public async Task Guest_WithOnlyThePcPermission_ApprovesHisOwnComputer_AndGetsHisOwnTv()
     {
         await using var app = await DevicesApp.StartAsync(postgres);
         var guest = await app.NewGuestAsync(["module:pc"]);
@@ -149,8 +171,7 @@ public sealed class GuestSelfApprovalTests(PostgresFixture postgres)
         await using var devices = app.Db();
         (await devices.Agents.SingleAsync(Ct)).PairedBy.Should().Be(guest.UserId, "é o computador dele que o controle do PC alcança");
         await using var tv = TvApp.CreateContext(app.Database.OwnerConnection);
-        (await tv.Tvs.CountAsync(Ct)).Should().Be(0, "sem a permissão da TV não nasce a TV própria");
-        (await tv.TvMembers.CountAsync(Ct)).Should().Be(0);
+        (await tv.TvMembers.Select(m => m.UserId).ToListAsync(Ct)).Should().Equal(guest.UserId);
         using var poll = await app.PollRawAsync(started.PairingId, started.DeviceCode);
         (await DevicesApp.JsonAsync(poll)).GetProperty("status").GetString().Should().Be("approved");
     }

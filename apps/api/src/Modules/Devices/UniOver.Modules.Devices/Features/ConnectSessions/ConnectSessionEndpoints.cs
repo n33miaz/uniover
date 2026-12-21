@@ -130,7 +130,7 @@ internal static class ConnectSessionEndpoints
 
     private static async Task<IResult> ClaimAsync(
         HttpContext http, ClaimPairingRequest? request, DevicesDbContext db, ConnectSessionStore sessions, ApprovePairingHandler handler,
-        IAccessGrants grants, TimeProvider time, CancellationToken cancellationToken)
+        IAccountStatus accounts, TimeProvider time, CancellationToken cancellationToken)
     {
         // O segredo do pareamento vem antes: quem só tem o bilhete não o gasta.
         var presented = DeviceSecrets.HashDeviceCode(request?.DeviceCode);
@@ -143,21 +143,20 @@ internal static class ConnectSessionEndpoints
             return PairingProblems.NotFound();
         }
 
-        // A permissão é conferida de novo: a conta pode ter sido pausada depois de a página pedir o bilhete.
+        // A conta é conferida de novo: pode ter sido pausada depois de a página pedir o bilhete.
         if (await sessions.RedeemTicketAsync(request!.Ticket, cancellationToken) is not { } session)
         {
             return PairingProblems.NotFound();
         }
 
-        var hasTv = await grants.HasAsync(session.UserId, AccessPermissions.TvModule, cancellationToken);
-        if (!hasTv && !await grants.HasAsync(session.UserId, AccessPermissions.PcModule, cancellationToken))
+        if (session.Guest && !await accounts.IsActiveAsync(session.UserId, cancellationToken))
         {
             return PairingProblems.NotFound();
         }
 
         return ApprovePairingEndpoint.Respond(await handler.HandleAsync(
             new ApprovePairingCommand(
-                session.UserId, pairing.UserCode, null, null, [], ClientInfo.From(http), OwnTvOnly: session.Guest, CreateTv: hasTv,
+                session.UserId, pairing.UserCode, null, null, [], ClientInfo.From(http), OwnTvOnly: session.Guest, CreateTv: true,
                 ConnectSessionId: session.Id),
             cancellationToken));
     }
