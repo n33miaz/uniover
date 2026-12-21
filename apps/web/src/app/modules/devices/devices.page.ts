@@ -2,7 +2,6 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { isStepUpRequired, problemOf } from '../../core/auth/api-problem';
-import { canUseModule } from '../../core/auth/guest-home';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { SessionState } from '../../core/session/session-state';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
@@ -70,17 +69,8 @@ export class DevicesPage {
   protected readonly linkedCode = signal('');
   /** A API só deixa o dono listar e aprovar; o convidado que chega pelo QR vê um aviso no lugar. */
   protected readonly canManage = !this.session.isGuest();
-  /** Só o convidado com a TV ganha a "TV própria" ao aprovar o PC; com só o controle do PC, o computador entra sem TV. */
-  protected readonly guestHasTv = canUseModule(
-    this.session.role(),
-    this.session.knownPermissions(),
-    'tv',
-  );
-  /** O convidado com a TV ou com o controle do PC também baixa o conector (aprovar o dos outros é do administrador). */
-  protected readonly canDownload =
-    this.guestHasTv || canUseModule(this.session.role(), this.session.knownPermissions(), 'pc');
-  /** O mesmo convidado aprova o PC dele sozinho (a API confere a permissão, a senha recente e o limite). */
-  protected readonly canPairSelf = !this.canManage && this.canDownload;
+  /** Toda conta que não administra baixa o conector e aprova o PC dela sozinha (a API confere a senha recente e o limite). */
+  protected readonly canPairSelf = !this.canManage;
   protected readonly guestPairing = signal(false);
   /** O código que a câmera do celular trouxe: conecta sem botão (`ScanConnect`). */
   protected readonly scanned = signal<string | null>(null);

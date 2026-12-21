@@ -222,11 +222,14 @@ describe('ConnectPage', () => {
     expect(devices.openConnectSession).not.toHaveBeenCalled();
   });
 
-  it('does not offer the download to an account that cannot connect a computer', async () => {
+  it('offers the download to any account, even one without device permissions', async () => {
     signIn('guest-2', 'guest', ['module:training']);
-    const { el } = await render();
-    expect(el.querySelector('a.download')).toBeNull();
-    expect(el.querySelector('.not-allowed')?.textContent).toContain('Peça a liberação');
+    const { el, fixture } = await render();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('a.download')).not.toBeNull();
+    });
+    expect(el.textContent).not.toContain('quem administra');
   });
 
   it('with a session says who it is, keeps the download and hides the sign in', async () => {
