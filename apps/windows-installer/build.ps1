@@ -22,7 +22,7 @@ function Invoke-Checked([string]$What, [scriptblock]$Block) {
 
 if ($Test) {
     $tests = Join-Path $work 'tests.exe'
-    Invoke-Checked 'test compile' { & $csc /nologo /target:exe /codepage:65001 /warnaserror+ "/out:$tests" /main:UniOver.Installer.Tests.Runner /r:System.Core.dll (Join-Path $PSScriptRoot 'tests\Tests.cs') $sources[1] $sources[2] }
+    Invoke-Checked 'test compile' { & $csc /nologo /target:exe /codepage:65001 /warnaserror+ "/out:$tests" /main:UniOver.Installer.Tests.Runner "/resource:$(Join-Path $PSScriptRoot 'uniover.ico'),uniover.ico" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll (Join-Path $PSScriptRoot 'tests\Tests.cs') $sources }
     Invoke-Checked 'unit tests' { & $tests (Join-Path $PSScriptRoot 'tests\fixtures') $work }
 }
 
@@ -43,7 +43,15 @@ namespace UniOver.Installer { static class BuildInfo { public const string Versi
 "@)
 $exe = Join-Path $Output 'uniover.exe'
 $icon = Join-Path $PSScriptRoot 'uniover.ico'
-$script = Join-Path $repo 'apps\agent\tools\install-windows.ps1'
+# The script comes out of the package, so both are the content of $commit even with local edits.
+$script = Join-Path (Resolve-Path -LiteralPath $work).ProviderPath 'install-windows.ps1'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $package).ProviderPath)
+try {
+    $entry = $zip.GetEntry("uniover-$commit/apps/agent/tools/install-windows.ps1")
+    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $script, $true)
+}
+finally { $zip.Dispose() }
 Invoke-Checked 'compile' {
     & $csc /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /warnaserror+ "/out:$exe" "/win32icon:$icon" `
         "/win32manifest:$(Join-Path $PSScriptRoot 'uniover.manifest')" "/resource:$script,install-windows.ps1" "/resource:$package,agent.zip" `

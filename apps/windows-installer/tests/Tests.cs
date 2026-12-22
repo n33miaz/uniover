@@ -4,6 +4,12 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
+namespace UniOver.Installer
+{
+    // build.ps1 generates this for the program; the window under test only needs it to compile.
+    static class BuildInfo { public const string Version = "0.0.0", Commit = "", Channel = "main"; }
+}
+
 namespace UniOver.Installer.Tests
 {
     // Plain runner: the installer builds with the csc.exe that ships with Windows, so the tests do too (no test package).
@@ -13,6 +19,7 @@ namespace UniOver.Installer.Tests
         static string scratch;
         static int failed;
 
+        [STAThread]
         static int Main(string[] args)
         {
             fixtures = args[0];
@@ -24,6 +31,7 @@ namespace UniOver.Installer.Tests
                 { "script progress page decodes entities and marks the current step", ScriptProgressPage },
                 { "failed script page is bad and marks the failed step", ScriptFailedPage },
                 { "done script page is ok with every step done", ScriptDonePage },
+                { "the pairing code stays on screen when the QR cannot be drawn", CodeWithoutQr },
                 { "an unknown QR drawing gives no QR instead of a wrong one", UnknownQr },
                 { "arguments are quoted for the Windows command line", Quoting },
                 { "install arguments carry the package, the channel and the choices", InstallArguments },
@@ -111,6 +119,18 @@ namespace UniOver.Installer.Tests
             var status = Page("script-done.html");
             Equal("ok", status.Tone, "tone");
             Equal("done,done,done,done", States(status), "steps");
+        }
+
+        // Builds the window offscreen; nothing is installed. Screenshots fails when a page's code is not drawn.
+        static void CodeWithoutQr()
+        {
+            var html = File.ReadAllText(Path.Combine(fixtures, "pairing-page.html"), Encoding.UTF8).Replace("class=\"qr\"", "class=\"qr-unknown\"");
+            var status = PageStatus.Parse(html);
+            True(status.Qr == null && status.Code == "ABCD-1234", "the page must have a code and no QR");
+            var folder = Folder("code-only");
+            var page = Path.Combine(folder, "code-only.html");
+            File.WriteAllText(page, html, new UTF8Encoding(false));
+            Equal(0, InstallerForm.Screenshots(new[] { "--screenshots", folder, page }), "code hidden");
         }
 
         static void UnknownQr()
