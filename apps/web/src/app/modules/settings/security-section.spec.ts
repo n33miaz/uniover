@@ -265,17 +265,22 @@ describe('SecuritySection', () => {
       return fixture;
     }
 
-    it('never calls the administrator route for a guest', async () => {
+    it('lists the own passkeys of a guest', async () => {
       api.me.mockResolvedValue({ id: '2', email: 'a@b.c', displayName: 'Alice', role: 'guest' });
-      await mount();
-      expect(api.passkeys).not.toHaveBeenCalled();
+      const fixture = await mount();
+      await vi.waitFor(() => expect(api.passkeys).toHaveBeenCalled());
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).querySelector('.name')?.textContent).toBe(
+        'iPhone',
+      );
     });
 
-    it('waits for the role while it is unknown (session to confirm) and loads when it arrives', async () => {
+    it('waits for the session to be confirmed before loading', async () => {
       api.refresh.mockRejectedValueOnce(new ApiProblem(0, 'network', 'x'));
       const fixture = await mount();
       expect(api.passkeys).not.toHaveBeenCalled();
-      // A sessão é confirmada depois: o papel chega e só então a lista é pedida.
+      // A sessão é confirmada depois e só então a lista é pedida.
       api.refresh.mockResolvedValue({ accessToken: 't', expiresIn: 600 });
       await TestBed.inject(AuthService).renew();
       await fixture.whenStable();

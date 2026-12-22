@@ -355,15 +355,15 @@ describe('app routes for a guest', () => {
       ['the TV', TV],
       ['the Treino', TRAINING],
     ])(
-      'opens for a guest with %s, with the own sessions and no passkeys',
+      'opens for a guest with %s, with the own sessions and passkeys',
       async (_name, permissions) => {
         signInAs(permissions);
         const { url, root } = await go('/ajustes/seguranca');
         expect(url).toBe('/ajustes/seguranca');
         expect(root.querySelector('app-security-page')).not.toBeNull();
         expect(root.querySelector('app-sessions-section')).not.toBeNull();
-        expect(root.querySelector('app-security-section')).toBeNull();
-        expect(root.textContent).not.toContain('Passkeys');
+        expect(root.querySelector('app-security-section')).not.toBeNull();
+        expect(root.querySelector('a[href="/ajustes/seguranca/siri"]')).toBeNull();
       },
     );
   });

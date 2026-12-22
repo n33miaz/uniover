@@ -7,11 +7,14 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { Router } from '@angular/router';
 import { UnsavedWork } from '../../pwa/unsaved-work';
+import { SessionState } from '../../session/session-state';
 import { closeDialog, leaveDialog } from '../../../shared/ui/dialog-motion';
 import { ApiProblem, problemOf } from '../api-problem';
 import { AuthApi, WebAuthnChallenge } from '../auth-api';
 import { AuthService } from '../auth.service';
+import { GUEST_PASSKEY_ACTIONS } from './guest-passkey-actions';
 import { StepUpDialog } from './step-up-dialog';
 import {
   assertionToJson,
@@ -55,6 +58,8 @@ interface Pending {
 export class StepUpService {
   private readonly api = inject(AuthApi);
   private readonly auth = inject(AuthService);
+  private readonly session = inject(SessionState);
+  private readonly router = inject(Router);
   private readonly doc = inject(DOCUMENT);
   private readonly appRef = inject(ApplicationRef);
   private readonly environment = inject(EnvironmentInjector);
@@ -76,6 +81,10 @@ export class StepUpService {
   }
 
   confirm(action: string): Promise<boolean> {
+    // Fora da lista fechada a API recusa o convidado: sem diálogo, quem pediu mostra a própria recusa.
+    if (this.session.isGuest() && !GUEST_PASSKEY_ACTIONS.includes(action)) {
+      return Promise.resolve(false);
+    }
     if (this.pending) {
       // Já há um diálogo aberto: o pedido seguinte espera a vez em vez de empilhar diálogos.
       return this.pending.promise.then(() => this.confirm(action));
@@ -173,6 +182,12 @@ export class StepUpService {
     if (this.pending === pending && this.registrationAttempt === attempt) {
       await this.prepare(pending);
     }
+  }
+
+  /** Leva às passkeys da conta, em Ajustes, encerrando o pedido sem confirmar. */
+  openSettings(): void {
+    this.finish(false);
+    void this.router.navigateByUrl('/ajustes/seguranca');
   }
 
   /** Botão "Cancelar" e tecla Esc. */

@@ -10,7 +10,7 @@ import { TotpSection } from './totp-section';
 import { RecoveryCodeSection } from './recovery-code-section';
 
 /**
- * Segurança pessoal. Toda conta pode trocar a senha e cuidar das próprias sessões; o dono também gerencia passkeys.
+ * Segurança pessoal. Toda conta pode trocar a senha e cuidar das próprias sessões e passkeys; o atalho da Siri é só do dono.
  */
 @Component({
   selector: 'app-security-page',
@@ -28,8 +28,8 @@ import { RecoveryCodeSection } from './recovery-code-section';
     <app-recovery-code-section class="ui-rise" />
     <app-totp-section class="ui-rise" />
     <app-sessions-section class="ui-rise" />
+    <app-security-section class="ui-rise" />
     @if (isOwner()) {
-      <app-security-section class="ui-rise" />
       <ul class="ui-group siri ui-rise">
         <li>
           <a class="ui-row" routerLink="/ajustes/seguranca/siri">
