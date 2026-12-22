@@ -1,10 +1,11 @@
 """The Windows grants of the installer come from `tools/windows-permissions.json`.
 
-The consent steps of `Invoke-AutomaticInstall` and the elevated script run for real in Windows
-PowerShell 5.1, but every command that would reach the system (firewall, power, network adapter,
-registry, download, elevation) is a stand-in that only records the call.
+The whole `Invoke-AutomaticInstall` and the elevated script run for real in Windows PowerShell 5.1,
+but every command that would reach the system (firewall, power, network adapter, registry, download,
+agent commands, elevation) is a stand-in that only records the call.
 """
 
+import base64
 import copy
 import html
 import json
@@ -44,25 +45,41 @@ $cases = [IO.File]::ReadAllText($env:UNIOVER_TEST_CASE, [Text.Encoding]::UTF8) |
 $parser = [System.Management.Automation.Language.Parser]
 $ast = $parser::ParseFile($env:UNIOVER_TEST_INSTALLER, [ref]$null, [ref]$null)
 $kind = [System.Management.Automation.Language.FunctionDefinitionAst]
-$wanted = @('Set-SystemSettings', 'Get-GrantManifest', 'Read-WindowsGrants', 'Get-ConsentText')
+$wanted = @('Set-SystemSettings', 'Get-GrantManifest', 'Read-WindowsGrants', 'Get-ConsentText',
+    'Get-DesktopPlan', 'Get-TvState', 'Invoke-Native', 'Invoke-NativeLive',
+    'Invoke-AutomaticInstall')
 foreach ($fn in $ast.FindAll({ param($n) $n -is $kind -and $wanted -contains $n.Name }, $true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
 $list = @($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -like '$windowsGrants =*' })
 . ([scriptblock]::Create($list[0].Extent.Text))
-# The consent part of the automatic install, as written there: from the list to the elevated step.
-$name = 'Invoke-AutomaticInstall'
-$install = $ast.Find({ param($n) $n -is $kind -and $n.Name -eq $name }, $true)
-$lines = @($install.Body.EndBlock.Statements | ForEach-Object { $_.Extent.Text })
-$first = $last = -1
-for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -like '$grants =*') { $first = $i }
-    if ($lines[$i] -like '$system =*') { $last = $i }
-}
-if ($first -lt 0 -or $last -lt $first) { throw 'consent steps not found' }
-$consentSteps = [scriptblock]::Create(($lines[$first..$last] -join "`n") + "`n" + '$system')
 
-function Write-InstallLog([string]$Message) { $script:log += $Message }
+# Nothing else of the installer is loaded: a step without a stand-in fails as an unknown command.
+foreach ($name in @('Initialize-InstallFolder', 'Open-Page', 'New-Item', 'Remove-Item',
+        'Stop-Agent', 'Move-LegacyLayout', 'Write-Readme', 'Backup-Environment', 'Get-AgentSource',
+        'Set-StartupNames', 'Write-StartMenuShortcut', 'Set-ConfigValues', 'Get-BaseConfig',
+        'Invoke-Prepare', 'Confirm-AgentPython', 'Invoke-SelfCheck', 'Write-AgentLauncher',
+        'Register-AgentTask', 'Cleanup-OldStartupShortcuts', 'Start-AgentTask',
+        'Remove-EnvironmentBackup', 'Write-InstallDiagnosis', 'Get-ConfigValue')) {
+    Set-Item -LiteralPath "function:$name" -Value { }
+}
+function Install-Adb { 'adb' }
+function Show-TvOutcome { $script:steps += 'end' }
+function Write-Host([string]$Message) { $script:summary += $Message }
+function Write-InstallLog([string]$Message) {
+    if ($script:summary -cnotcontains $Message) { $script:log += $Message }
+}
+function Test-Uv {
+    $line = $args -join ' '
+    $global:LASTEXITCODE = 0
+    if ($line -like '*-m uniover_agent.composition.secure_desktop') {
+        $script:steps += 'plan'
+        if ($case.plan) { 'UNIOVER-DESKTOP=' + $case.plan } else {
+            $global:LASTEXITCODE = 1
+            'refused by the check'
+        }
+    } elseif ($line -match 'uniover-agent (.*)$') { $script:steps += $Matches[1] }
+}
 function Show-Step($Step, $Message) { $script:pages += $Message }
 function Invoke-NetworkStep($What, $Failure, $Attempt) { & $Attempt $true }
 function Invoke-WebRequest {
@@ -72,12 +89,11 @@ function Invoke-WebRequest {
     $bytes = [Text.Encoding]::UTF8.GetBytes($case.manifest)
     [pscustomobject]@{ RawContentStream = New-Object IO.MemoryStream(, $bytes) }
 }
-function New-Item { }
-function Find-Uv { 'uv' }
+function Find-Uv { 'Test-Uv' }
 function Find-AgentPython { $script:calls += 'python'; 'C:\agent\python.exe' }
 function Test-PowerCfg {
     $script:calls += "power $($args[1]) $($args[2])"
-    $global:LASTEXITCODE = 0
+    $global:LASTEXITCODE = [int]($case.system -eq 'fails')
 }
 function Get-NetAdapter {
     param([switch]$Physical, $ErrorAction)
@@ -102,30 +118,70 @@ function New-NetFirewallRule {
 function Start-Process {
     param($FilePath, $Verb, $WindowStyle, [switch]$Wait, [switch]$PassThru, $ArgumentList)
     $script:prompts++
+    $script:steps += 'request'
+    $script:shown += [string]($script:pages | Select-Object -Last 1)
+    $script:length = "$FilePath $($ArgumentList -join ' ')".Length
+    if ($case.declined) { throw 'The operation was canceled by the user.' }
     $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ArgumentList[-1]))
     $script:elevated += $text
     $safe = $text -replace '(?m)^\$powercfg = .*$', '$$powercfg = "Test-PowerCfg"'
     $safe = $safe -replace 'exit \$failed', '$failed'
     if ($safe -eq $text -or $safe -match "powercfg\.exe'") { throw 'stand-ins not applied' }
-    [pscustomobject]@{ ExitCode = [int](& ([scriptblock]::Create($safe)) | Select-Object -Last 1) }
+    $code = [int](& ([scriptblock]::Create($safe)) | Select-Object -Last 1)
+    if ($null -ne $case.exit) { $code = $case.exit }
+    $process = [pscustomobject]@{ ExitCode = $code }
+    if ($Wait) { return $process }
+    $process | Add-Member ScriptMethod WaitForExit {
+        param($Milliseconds)
+        $script:waited = $Milliseconds
+        -not $case.unfinished
+    }
+    $process
 }
 
 $results = @{}
 foreach ($case in $cases) {
     $script:log = @(); $script:pages = @(); $script:calls = @(); $script:rules = @()
-    $script:asked = @(); $script:elevated = @(); $script:prompts = 0
-    $base = 'unused'; $Ref = 'develop'; $Package = $case.package
+    $script:asked = @(); $script:elevated = @(); $script:prompts = 0; $script:steps = @()
+    $script:shown = @(); $script:summary = @(); $script:length = 0; $script:waited = 0
+    $env:UNIOVER_TEST_RECORD = $case.record; $env:UNIOVER_TEST_ENDS = $case.ends
+    $base = 'unused'; $source = 'unused'; $config = 'unused'; $Ref = 'develop'
+    $Package = $case.package; $AdministratorWaitSeconds = 90; $tvKindGiven = $false
+    $SecureDesktop = if ($case.desktop) { 'on' } else { 'off' }
     $said = @()
     for ($round = 0; $round -lt $case.rounds; $round++) {
         if ($case.direct) { $said += Set-SystemSettings 'C:\agent\python.exe' @($case.direct) }
-        else { $said += . $consentSteps }
+        else { . Invoke-AutomaticInstall; $said += $system }
     }
     $results[$case.name] = @{ log = $script:log; pages = $script:pages; calls = $script:calls
         rules = $script:rules; asked = $script:asked; elevated = $script:elevated
-        prompts = $script:prompts; said = $said }
+        prompts = $script:prompts; said = $said; steps = $script:steps; shown = $script:shown
+        summary = $script:summary; length = $script:length; waited = $script:waited }
 }
 $results | ConvertTo-Json -Depth 4 -Compress
 """
+
+# Stands in for `install-desktop.ps1`: records what it received and ends as the case says.
+DESKTOP_STAND_IN = r"""
+param([string]$Action, [string]$Source, [string]$Uv, [string]$RequesterSid, [string]$UnlockDevice,
+    [string]$UnlockKeys)
+$text = ConvertTo-Json -InputObject $PSBoundParameters -Compress
+[IO.File]::WriteAllText($env:UNIOVER_TEST_RECORD, $text)
+if ($env:UNIOVER_TEST_ENDS -eq 'throws') { throw 'broken' }
+exit [int]$env:UNIOVER_TEST_ENDS
+"""
+DESKTOP_TEXT = "tela de bloqueio"
+DESKTOP_OK = "O controle funciona tambem na tela de bloqueio."
+DESKTOP_DONE = "Servico da tela de bloqueio instalado."
+SYSTEM_OK = "Energia, rede e firewall ajustados para o agente."
+# Data that would run as code if it were ever joined to the script.
+DESKTOP_VALUES = {
+    "Source": "C:\\Users\\Jo\u00e3o d'\u00c1vila\\app",
+    "Uv": "C:\\uv\\$(throw 'ran')\\uv.exe",
+    "RequesterSid": "S-1-5-21-1",
+    "UnlockDevice": "pc'; throw 'ran'; '",
+    "UnlockKeys": "AAA=,BBB=",
+}
 
 
 def _manifest(**changes: dict[str, Any]) -> dict[str, Any]:
@@ -169,6 +225,24 @@ MANIFESTS: dict[str, Any] = {
 }
 
 
+DESKTOP_CASES: dict[str, dict[str, Any]] = {
+    "both": {},
+    "desktop-only": {"grants": "off"},
+    "desktop-off": {"desktop": False},
+    "both-off": {"grants": "off", "desktop": False},
+    "declined": {"declined": True},
+    "desktop-only-declined": {"grants": "off", "declined": True},
+    "desktop-fails": {"ends": "1"},
+    "desktop-throws": {"ends": "throws"},
+    "system-fails": {"system": "fails"},
+    "both-fail": {"system": "fails", "ends": "1"},
+    "check-refused": {"plan": ""},
+    "check-refused-alone": {"plan": "", "grants": "off"},
+    "unfinished": {"unfinished": True},
+    "killed": {"exit": -1073741510},
+}
+
+
 @pytest.fixture(scope="module")
 def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     """Every case in one PowerShell: starting it costs more than all the cases together."""
@@ -193,6 +267,24 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         {"name": "old-package", "package": str(old_package), "rounds": 1},
         {"name": "direct-unknown", "direct": ["tv-discovery-firewall", EVIL], "rounds": 1},
     ]
+    # A folder name with everything PowerShell could read as syntax.
+    tools = folder / "Jo\u00e3o d'\u00c1vila [x] $(y)"
+    tools.mkdir()
+    (tools / "install-desktop.ps1").write_text(DESKTOP_STAND_IN, encoding="ascii")
+    values = {**DESKTOP_VALUES, "Script": str(tools / "install-desktop.ps1"), "Extra": "ignored"}
+    plan = base64.b64encode(json.dumps(values).encode()).decode()
+    for name, changes in DESKTOP_CASES.items():
+        manifest = MANIFESTS["all-off"] if changes.get("grants") == "off" else SHIPPED
+        case = {
+            "name": name,
+            "manifest": json.dumps(manifest),
+            "rounds": 1,
+            "desktop": True,
+            "plan": plan,
+            "ends": "0",
+            "record": str(folder / f"{name}.json"),
+        }
+        cases.append({**case, **changes})
     spec = folder / "cases.json"
     spec.write_text(json.dumps(cases), encoding="utf-8")
     script = folder / "harness.ps1"
@@ -213,12 +305,15 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     )
     assert done.returncode == 0, done.stderr
     found: dict[str, Any] = json.loads(done.stdout)
+    for name in DESKTOP_CASES:
+        record = folder / f"{name}.json"
+        found[name]["desktop"] = json.loads(record.read_bytes()) if record.exists() else None
     return found
 
 
 def _check(result: dict[str, Any], ids: list[str]) -> None:
     """The page lists exactly `ids` and the elevated step applied exactly the same ones."""
-    page = html.unescape(result["pages"][-1])
+    page = html.unescape(result["shown"][0])
     assert [i for i in IDS if TEXTS[i] in page] == ids
     calls = [call for call in result["calls"] if call != "python"]
     assert calls == [call for i in ids for call in CALLS[i]]
@@ -333,8 +428,153 @@ def test_only_fixed_ids_reach_the_elevated_step(results: dict[str, Any]) -> None
     (elevated,) = results["shipped"]["elevated"]
     assert f"'{','.join(IDS)}' -split ','" in elevated
     assert not any(text in elevated for text in TEXTS.values())
-    page = results["markup"]["pages"][-1]
+    page = results["markup"]["shown"][0]
     assert "&lt;script&gt;" in page
     assert "<script>" not in page
-    # Windows refuses a command line over 32767 characters; the script goes as UTF-16 in base64.
-    assert len(elevated) * 2 * 4 / 3 < 30000
+
+
+def _asked_once(result: dict[str, Any], *, desktop: bool, grants: bool = True) -> None:
+    """One request, after the pairing and before the TV search, and its page lists what it runs."""
+    assert result["prompts"] == 1
+    pair = "pair --if-needed --no-browser --installing"
+    order = [step for step in result["steps"] if step in {pair, "request", "tv-find"}]
+    assert order == [pair, "request", "tv-find"]
+    assert result["steps"][-1] == "end"
+    page = html.unescape(result["shown"][0])
+    assert [i for i in IDS if TEXTS[i] in page] == (IDS if grants else [])
+    assert (DESKTOP_TEXT in page) is desktop
+
+
+@needs_windows
+def test_one_request_carries_the_system_settings_and_the_desktop_service(
+    results: dict[str, Any],
+) -> None:
+    result = results["both"]
+    _asked_once(result, desktop=True)
+    _check(result, IDS)
+    assert result["desktop"] == {"Action": "install", **DESKTOP_VALUES}
+    assert result["said"] == [SYSTEM_OK]
+    assert f"  - {DESKTOP_OK}" in result["summary"]
+    assert result["log"] == [DESKTOP_DONE]
+    assert result["waited"] == 90_000
+
+
+@needs_windows
+def test_the_whole_list_is_shown_early_and_no_second_request_is_announced(
+    results: dict[str, Any],
+) -> None:
+    for name in DESKTOP_CASES:
+        pages = html.unescape(" ".join(results[name]["pages"]))
+        assert "Outro pedido" not in pages
+        assert "pode vir depois" not in pages
+    early = html.unescape(results["both"]["pages"][1])
+    assert all(text in early for text in (*TEXTS.values(), DESKTOP_TEXT))
+
+
+@needs_windows
+def test_a_part_turned_off_leaves_the_request(results: dict[str, Any]) -> None:
+    system = results["desktop-off"]
+    _asked_once(system, desktop=False)
+    _check(system, IDS)
+    assert system["desktop"] is None
+    assert "plan" not in system["steps"]
+    assert not any(DESKTOP_TEXT in line for line in system["summary"])
+
+    desktop = results["desktop-only"]
+    _asked_once(desktop, desktop=True, grants=False)
+    assert desktop["calls"] == []
+    assert desktop["desktop"]["Action"] == "install"
+    assert desktop["log"] == [DESKTOP_DONE]
+
+    none = results["both-off"]
+    assert none["prompts"] == 0
+    assert none["desktop"] is None
+    assert not any("sua permiss" in page or "Aceite" in page for page in none["pages"])
+
+
+@needs_windows
+def test_a_declined_request_changes_nothing_and_is_not_repeated(results: dict[str, Any]) -> None:
+    for name, grants in (("declined", True), ("desktop-only-declined", False)):
+        result = results[name]
+        _asked_once(result, desktop=True, grants=grants)
+        assert result["desktop"] is None
+        assert result["rules"] == []
+        assert len(result["log"]) == 1
+        assert "recusado" in result["log"][0]
+        summary = "\n".join(result["summary"])
+        assert "o controle na tela de bloqueio ficou como estava" in summary
+        assert ("o PC pode suspender" in summary) is grants
+        assert DESKTOP_OK not in summary
+
+
+@needs_windows
+@pytest.mark.parametrize("name", ["desktop-fails", "desktop-throws"])
+def test_a_desktop_failure_keeps_the_system_settings(results: dict[str, Any], name: str) -> None:
+    result = results[name]
+    _asked_once(result, desktop=True)
+    _check(result, IDS)
+    assert len(result["rules"]) == 2
+    assert result["said"] == [SYSTEM_OK]
+    (line,) = result["log"]
+    assert "tela de bloqueio com falha" in line
+    assert "desktop-install.log" in line
+    assert any("nao foi instalado agora" in line for line in result["summary"])
+
+
+@needs_windows
+def test_a_system_failure_keeps_the_desktop_service(results: dict[str, Any]) -> None:
+    result = results["system-fails"]
+    _asked_once(result, desktop=True)
+    assert result["desktop"]["Action"] == "install"
+    assert f"  - {DESKTOP_OK}" in result["summary"]
+    assert "Alguns ajustes" in result["said"][0]
+    assert result["log"][0] == DESKTOP_DONE
+    assert "sistema com falha (codigo 1:" in result["log"][1]
+    both = results["both-fail"]
+    assert sum("com falha" in line for line in both["log"]) == 2
+    assert DESKTOP_OK not in "\n".join(both["summary"])
+
+
+@needs_windows
+def test_a_desktop_script_refused_before_the_request_stays_out_of_it(
+    results: dict[str, Any],
+) -> None:
+    result = results["check-refused"]
+    _asked_once(result, desktop=False)
+    _check(result, IDS)
+    assert result["desktop"] is None
+    assert "refused by the check" in result["log"][0]
+    assert any("nao foi instalado agora" in line for line in result["summary"])
+    assert results["check-refused-alone"]["prompts"] == 0
+
+
+@needs_windows
+@pytest.mark.parametrize("name", ["unfinished", "killed"])
+def test_an_unknown_end_is_never_told_as_done(results: dict[str, Any], name: str) -> None:
+    result = results[name]
+    _asked_once(result, desktop=True)
+    summary = "\n".join(result["summary"])
+    assert DESKTOP_OK not in summary
+    assert SYSTEM_OK not in summary
+    assert result["log"]
+
+
+def test_the_desktop_script_takes_every_value_the_request_hands_over() -> None:
+    script = INSTALLER.read_text(encoding="ascii")
+    names = re.search(r"foreach \(\$name in @\((.*?)\)\) \{\n +if \(\$data", script)
+    assert names
+    head = (AGENT / "tools" / "install-desktop.ps1").read_text(encoding="ascii").split("\n)\n")[0]
+    assert re.findall(r"'([^']+)'", names[1]) == list(DESKTOP_VALUES)
+    assert all(f"[string]${name} = ''" in head for name in DESKTOP_VALUES)
+
+
+@needs_windows
+def test_the_request_fits_in_a_command_line_and_keeps_the_values_as_data(
+    results: dict[str, Any],
+) -> None:
+    result = results["both"]
+    (elevated,) = result["elevated"]
+    assert not any(value in elevated for value in DESKTOP_VALUES.values())
+    assert not any(DESKTOP_VALUES["UnlockKeys"] in line for line in result["log"])
+    # Windows refuses a command line over 32767 characters.
+    assert result["length"] < 30000

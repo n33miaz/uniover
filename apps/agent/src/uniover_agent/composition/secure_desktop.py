@@ -6,6 +6,8 @@ r"""Montagem do serviço do desktop seguro (ADR 0036) e dos comandos que o insta
   o pipe local do usuário daquela sessão e só age quando o desktop de entrada não é o dele.
 - `secure-desktop install | uninstall | status`: rodam como o usuário; instalar e tirar pedem UAC
   uma vez. Recusado o UAC, nada muda.
+- `python -m uniover_agent.composition.secure_desktop` (`plan`): só o instalador automático usa.
+  Confere e prepara o mesmo passo, sem pedir nada: o instalador o leva no único UAC dele.
 - `secure-desktop lock-on | lock-off`: liga (ou atualiza) e desliga a trava da tela de bloqueio
   (ADR 0042), com um pedido de UAC, pela cópia protegida do script.
 - `lock_watch`: enquanto o agente serve, confere se o que o ajudante fixou ainda vale na API e
@@ -26,7 +28,7 @@ import stat
 import sys
 import threading
 import time
-from base64 import b64decode
+from base64 import b64decode, b64encode
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -80,6 +82,10 @@ _log = logging.getLogger(__name__)
 
 EXIT_DECLINED: Final = 9
 SCRIPT_NAME: Final = "install-desktop.ps1"
+# O script acima carrega este: os dois sobem com elevação.
+SHARED_SCRIPT_NAME: Final = "install-presence.ps1"
+# A linha que `plan` deixa para o `install-windows.ps1`.
+PLAN_PREFIX: Final = "UNIOVER-DESKTOP="
 SERVICE_NAME: Final = "UniOverDesktop"
 # A cópia que o passo elevado instala: ligar e desligar a trava nunca usam a da pasta do agente.
 PROTECTED_LOCK_SCRIPT: Final = Path("UniOver", "desktop", "app", "tools", "unlock-trust.ps1")
@@ -509,19 +515,14 @@ def _install_log() -> Path:
     return win.data_dir().parent / "desktop-install.log"
 
 
-async def install(
-    *, elevator: Elevator | None = None, load: LoadCandidates = load_candidates
-) -> int:
-    """Instala (ou reinstala) o serviço do desktop seguro. Um pedido de UAC; recusado, nada muda."""
-    if sys.platform != "win32":
-        print(_WINDOWS_ONLY, file=sys.stderr)
-        return EXIT_FAILURE
+async def _install_step(load: LoadCandidates) -> tuple[ElevatedStep, bool] | None:
+    """O passo com elevação e se é a primeira instalação; sem o `uv`, avisa e não há passo."""
     from uniover_agent.composition.presence import _final_path, find_uv  # noqa: PLC0415
 
     uv = find_uv()
     if uv is None:
         print("Não achei o `uv` deste PC (o instalador do agente o instala).", file=sys.stderr)
-        return EXIT_FAILURE
+        return None
     arguments: tuple[str, ...] = (
         "-Action", "install",
         "-Source", _final_path(agent_source_dir()),
@@ -531,8 +532,46 @@ async def install(
     first = _service_state() == "not_installed"
     if first:
         arguments += await _first_lock_arguments(load)
+    return ElevatedStep(_script(), arguments), first
+
+
+async def plan(*, load: LoadCandidates = load_candidates) -> int:
+    """O passo de `install` para o instalador automático, sem pedir elevação: uma linha com os
+    valores em JSON e base64. As conferências de antes do UAC são feitas aqui; recusado, não há
+    linha."""
+    if sys.platform != "win32":
+        print(_WINDOWS_ONLY, file=sys.stderr)
+        return EXIT_FAILURE
+    from uniover_agent.adapters.presence_elevation import script_refusal  # noqa: PLC0415
+
+    prepared = await _install_step(load)
+    if prepared is None:
+        return EXIT_FAILURE
+    step, _ = prepared
+    for script in (step.script, step.script.with_name(SHARED_SCRIPT_NAME)):
+        refusal = script_refusal(script)
+        if refusal is not None:
+            print(f"Passo de administrador recusado: {refusal}.", file=sys.stderr)
+            return EXIT_FAILURE
+    names = (name.removeprefix("-") for name in step.arguments[::2])
+    values = {**dict(zip(names, step.arguments[1::2], strict=True)), "Script": str(step.script)}
+    print(PLAN_PREFIX + b64encode(json.dumps(values).encode()).decode())
+    return EXIT_OK
+
+
+async def install(
+    *, elevator: Elevator | None = None, load: LoadCandidates = load_candidates
+) -> int:
+    """Instala (ou reinstala) o serviço do desktop seguro. Um pedido de UAC; recusado, nada muda."""
+    if sys.platform != "win32":
+        print(_WINDOWS_ONLY, file=sys.stderr)
+        return EXIT_FAILURE
+    prepared = await _install_step(load)
+    if prepared is None:
+        return EXIT_FAILURE
+    step, first = prepared
     print("O Windows vai pedir permissão de administrador para o controle na tela de bloqueio.")
-    result = await _elevated(ElevatedStep(_script(), arguments), elevator or _default_elevator())
+    result = await _elevated(step, elevator or _default_elevator())
     outcome = result.outcome
     if first and outcome == "failed" and result.exit_code is None:
         # Sem código de saída, a espera acabou antes do passo: a janela da trava, que vem depois de
@@ -728,3 +767,7 @@ def lock_watch(
         yield
     finally:
         stop.set()
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(plan()))

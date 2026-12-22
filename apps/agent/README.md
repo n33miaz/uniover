@@ -434,8 +434,8 @@ qualquer falha ao abrir, queda ou parada do canal devolve tudo a ela, sem que o 
   o endereço do par é o agente: o processo da tela recebe as faixas extras já validadas na mensagem de início e as aplica na
   própria checagem. Por padrão o CGNAT segue de fora; a faixa extra opt-in (`pc_direct_extra_ranges`) o libera só para a
   conexão direta do PC (controle e tela).
-- **Firewall (para o dono).** O pacote UDP do celular chega de fora para dentro. O instalador automático cria, no mesmo
-  pedido de administrador dos outros ajustes, uma regra de entrada UDP (`UniOver-Direct-UDP-In-<SID da conta>`) só para o
+- **Firewall (para o dono).** O pacote UDP do celular chega de fora para dentro. O instalador automático cria, no único
+  pedido de administrador dele, uma regra de entrada UDP (`UniOver-Direct-UDP-In-<SID da conta>`) só para o
   Python base que o agente usa (o `python.exe` do venv apenas o abre), nos perfis Privado e Domínio e só para a sub-rede
   local. Outro programa que use esse mesmo Python também fica coberto. Rodar o instalador de novo recria a regra com o caminho
   atual, sem duplicar, e tira o bloqueio de UDP que o Windows cria para esse Python quando alguém fecha a pergunta dele; um
@@ -725,28 +725,36 @@ Para quem não é técnico: abrir **um** link no PC (`/conectar` do app, que bai
 grava um script do Windows Script Host e sai; o instalador roda sem janela (no Windows 10 2004 em diante, dentro de
 `conhost.exe --headless`, para o Terminal do Windows nunca abrir uma janela para ele) e mostra o andamento numa página
 local (`web\conectar.html`) com as etapas, no visual do app, clara e escura. A única janela é o aviso de permissão do
-Windows (UAC), assim que o Python está pronto. O modo automático:
+Windows (UAC), um só, logo depois de o celular aprovar o PC. O modo automático:
 
 1. acha o `uv` (PATH, `WinGet\Packages\astral-sh.uv_*`, `%USERPROFILE%\.local\bin`...) ou o instala pelo `winget`
    (sem ele, pelo instalador oficial do uv), relê o PATH do registro e segue sozinho; o caminho achado fica em
    `runtime\uv-path.txt` para o supervisor;
-2. mostra na página a lista de permissões, acha (ou baixa) o Python do agente e pede a permissão do Windows (energia, rede,
-   regras do Firewall). A lista e o passo de administrador saem de `tools/windows-permissions.json`, um item por permissão:
+2. mostra na página a lista do que o Windows vai pedir (energia, rede, regras do Firewall e o serviço da tela de bloqueio)
+   e acha (ou baixa) o Python do agente. A lista e o passo de administrador saem de `tools/windows-permissions.json`, um item por permissão:
    `id` fixo, `text` (o que é e por quê), `administrator` e `enabled` (padrão `true`; com `false` ela não é listada nem
    aplicada). O instalador lê o manifesto do pacote que traz ou, no `.cmd`, do ramo `-Ref`. Só os `id` seguem para o passo
    de administrador, que os confere numa lista fechada; um desconhecido é recusado. Com o manifesto ausente ou quebrado
    valem todas as permissões da lista fechada. Os dois casos ficam em `logs\instalacao.log`. Permissão nova: um item no
-   manifesto e o mesmo `id` no `install-windows.ps1` (um teste falha se divergirem);
+   manifesto e o mesmo `id` no `install-windows.ps1` (um teste falha se divergirem). O serviço da tela de bloqueio não é um
+   item do manifesto: quem o liga é `-SecureDesktop`;
 3. baixa o agente (commit exato, com `.version`), prepara e examina a versão;
 4. instala o `adb` se faltar (`winget` `Google.PlatformTools`; sem ele, o pacote oficial da Google em
    `tools\platform-tools`, aceito só com a assinatura digital válida da Google). Sem `adb` a instalação segue: o
    controle funciona e a lista de apps fica para depois;
 5. **liga o PC ao celular**: a página mostra o QR e o código; o celular aprova (já pareado, não repete);
-6. **acha a TV** na rede (`tv-find`). Nada aparece na TV nesta hora: na Samsung o celular abre a tela que avisa do
+6. repete a lista na página e abre o **único pedido de administrador**, com os ajustes do Windows e o serviço da tela de
+   bloqueio. Antes dele, `python -m uniover_agent.composition.secure_desktop` confere que nenhuma outra conta comum deste PC
+   pode alterar os scripts que sobem elevados nem as pastas deles; recusado, o pedido leva só os ajustes. Cada parte segue se
+   a outra falhar, e `logs\instalacao.log` diz qual falhou. Pedido recusado: a instalação termina sem as permissões e não
+   pergunta de novo. Com `-SecureDesktop off` vão só os ajustes; com tudo desligado no manifesto, só o serviço; com os dois
+   desligados não há pedido. A espera pelo passo com o serviço vai até `-AdministratorWaitSeconds` (padrão 1800). O serviço
+   de presença não entra: ele continua no comando próprio;
+7. **acha a TV** na rede (`tv-find`). Nada aparece na TV nesta hora: na Samsung o celular abre a tela que avisa do
    "Permitir" e só então a TV pergunta (`tv-pair` devolve o código 9). Na Android TV o código de 6
    caracteres que a TV mostra é digitado **no app do celular** (aviso "TV não pareada" na tela da TV), nunca numa janela
    no PC (`tv-pair --code-on-phone` devolve o código 8 e o instalador mostra o que falta);
-7. cria a tarefa **UniOver** (ao entrar no Windows, sem janela, sem perguntar) que roda o
+8. cria a tarefa **UniOver** (ao entrar no Windows, sem janela, sem perguntar) que roda o
    lançador estável `%LOCALAPPDATA%\UniOver\launcher.ps1`. O instalador também deixa um atalho **UniOver** no
    Menu Iniciar. Os rótulos da tarefa e de **Aplicativos de inicialização** ficam em
    `tools/windows-startup.json`; a atualização do agente os aplica na conta do usuário, sem novo UAC.
@@ -1571,7 +1579,7 @@ Decisão e modelo de ameaça no [ADR 0036](../../adr/0036-controle-e-tela-no-des
   desktop seguro. Com a tela bloqueada, no pedido do UAC ou na tela do Ctrl+Alt+Del, o agente manda o mouse, o
   teclado e o pedido de captura para esse ajudante por um pipe local (dono `SYSTEM`, só o usuário da sessão,
   segredo por sessão). No desktop normal nada muda.
-- **Instalação:** o instalador automático pede um UAC a mais (`install-windows.ps1 -SecureDesktop on`, o padrão). No
+- **Instalação:** vai no único UAC do instalador automático (`install-windows.ps1 -SecureDesktop on`, o padrão). No
   modo manual (`-TvHost`) o serviço não é instalado. Depois, ou no modo manual,
   `uniover-agent secure-desktop install|uninstall|status`. Recusado, vale o comportamento anterior: o app mostra
   "bloqueado" e volta sozinho depois do desbloqueio.
