@@ -61,6 +61,15 @@ function edit(root, file, from, to = '') {
   writeFileSync(path, text.replace(from, to));
 }
 
+/** Removes the line of exactly one permission map entry, found by method and path only. */
+function removeRoute(root, method, route) {
+  const path = join(root, PATHS.tvPermissionMap);
+  const lines = readFileSync(path, 'utf8').replace(/\r\n/g, '\n').split('\n');
+  const isEntry = (line) => line.trimStart().startsWith(`new("${method}", "${route}",`);
+  assert.equal(lines.filter(isEntry).length, 1, `expected exactly one "${method} ${route}" entry in ${PATHS.tvPermissionMap}`);
+  writeFileSync(path, lines.filter((line) => !isEntry(line)).join('\n'));
+}
+
 /** Writes a new file into a fixture and registers it for cleanup. */
 function addFile(root, file, text) {
   mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -157,7 +166,7 @@ describe('check-registries', () => {
 
   it('api: a TV route missing from the permission map', () => {
     const root = fixture();
-    edit(root, PATHS.tvPermissionMap, '        new("POST", "/api/v1/tv/tvs/nearby/select", Body: new { }),\n');
+    removeRoute(root, 'POST', '/api/v1/tv/tvs/nearby/select');
     assert.deepEqual(missingNames(root), ['api-permission-map:POST /api/v1/tv/tvs/nearby/select']);
   });
 
