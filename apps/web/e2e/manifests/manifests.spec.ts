@@ -89,6 +89,23 @@ test.describe('manifest por módulo', () => {
     });
   }
 
+  // A barra do sistema segue estas metas desde o HTML servido, antes de o app rodar: cada página, uma por tema.
+  for (const scope of SCOPES) {
+    test(`${scope.page} traz as metas theme-color dos temas claro e escuro`, async ({
+      request,
+    }) => {
+      const html = await (await request.get(scope.page)).text();
+      const metas = Array.from(
+        html.matchAll(/<meta\s+name="theme-color"\s+media="([^"]*)"\s+content="([^"]*)"\s*\/?>/g),
+        ([, media, content]) => [media, content],
+      );
+      expect(metas).toEqual([
+        ['(prefers-color-scheme: light)', '#f2f5f1'],
+        ['(prefers-color-scheme: dark)', '#101512'],
+      ]);
+    });
+  }
+
   test('favicon do Início responde 200', async ({ request }) => {
     for (const url of ['/favicon.svg', '/favicon-32.png']) {
       expect((await request.get(url)).status(), url).toBe(200);
