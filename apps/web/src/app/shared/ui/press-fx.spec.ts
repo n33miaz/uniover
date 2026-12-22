@@ -97,6 +97,28 @@ describe('PressFx', () => {
     },
   );
 
+  it('does not extend the hold when the pointer leaves after the press already ended', () => {
+    button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button: 0 }));
+    button.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse', button: 0 }));
+    button.click();
+    vi.advanceTimersByTime(500);
+    button.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse', button: 0 }));
+    vi.advanceTimersByTime(500);
+    fixture.detectChanges();
+    expect(button.classList).not.toContain('lit');
+  });
+
+  it('still fades after the hold when the pointer leaves during the press', () => {
+    button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', button: 0 }));
+    button.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse', button: 0 }));
+    vi.advanceTimersByTime(999);
+    fixture.detectChanges();
+    expect(button.classList).toContain('lit');
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    expect(button.classList).not.toContain('lit');
+  });
+
   it('marks the kind of icon animation', () => {
     expect(button.getAttribute('data-fx')).toBe('up');
   });

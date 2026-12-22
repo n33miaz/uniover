@@ -486,7 +486,7 @@ test.describe('controle: tela única, sem abas', () => {
     await openTv(page);
     const up = button(page, 'Para cima');
     const box = (await up.boundingBox())!;
-    // A luz das setas fica só 60 ms depois de soltar: com o relógio parado, o tempo anda só pelos `runFor`.
+    // A luz das setas fica o tempo de a cor crescer (120 ms) depois de soltar: com o relógio parado, o tempo anda só pelos `runFor`.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.14);
     await expect.poll(() => tv.keysSent()).toEqual(['UP']);
@@ -497,6 +497,40 @@ test.describe('controle: tela única, sem abas', () => {
     expect(origin).not.toBe(await up.evaluate((el) => getComputedStyle(el).transformOrigin));
     await page.clock.runFor(100);
     await expect(up).not.toHaveClass(/\blit\b/);
+  });
+
+  test('o Enter numa seta mantém a luz até a cor terminar de crescer', async ({ page }) => {
+    await page.clock.install();
+    await openTv(page);
+    const up = button(page, 'Para cima');
+    await up.focus();
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    // O Enter acende e já agenda o esmaecer: a luz precisa cobrir os 120 ms do crescimento da cor.
+    await page.keyboard.press('Enter');
+    await expect.poll(() => tv.keysSent()).toEqual(['UP']);
+    await page.clock.runFor(100);
+    await expect(up).toHaveClass(/\blit\b/);
+    await page.clock.runFor(40);
+    await expect(up).not.toHaveClass(/\blit\b/);
+  });
+
+  test('sair da tecla com o mouse depois de soltar não prolonga a luz', async ({ page }) => {
+    await page.clock.install();
+    await openTv(page);
+    // Tecla com a espera padrão (1600 ms), que não depende da espera mais curta do anel das setas.
+    const home = button(page, 'Início da TV');
+    const box = (await home.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect.poll(() => tv.keysSent()).toEqual(['HOME']);
+    await page.clock.runFor(1000);
+    await expect(home).toHaveClass(/\blit\b/);
+    // Sair depois de soltar não reinicia a espera: a luz apaga 1600 ms depois do toque, não 1600 ms depois da saída.
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(700);
+    await expect(home).not.toHaveClass(/\blit\b/);
   });
 
   test('segurar volume e setas repete cerca de 4 por segundo e para ao soltar', async ({

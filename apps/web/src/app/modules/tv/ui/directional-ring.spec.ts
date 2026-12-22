@@ -164,14 +164,30 @@ describe('DirectionalRing', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    it('keeps the arrow lit 60 ms after release and fades it over 180 ms', () => {
+    it('keeps the arrow lit 120 ms after a press and fades it over 180 ms', () => {
       const up = byLabel('Para cima');
       up.dispatchEvent(new Event('pointerdown'));
       up.click();
       fixture.detectChanges();
       expect(up.style.getPropertyValue('--press-fade-ms')).toBe('180ms');
 
-      vi.advanceTimersByTime(59);
+      vi.advanceTimersByTime(119);
+      fixture.detectChanges();
+      expect(up.classList).toContain('lit');
+      vi.advanceTimersByTime(1);
+      fixture.detectChanges();
+      expect(up.classList).not.toContain('lit');
+    });
+
+    it('keeps a short keyboard press lit until the color finishes growing', () => {
+      // Enter/Space fires click with no sustained pointerdown: play() lights and schedules the fade
+      // at once, so the hold must cover the 120 ms grow or the color is cut before filling the sector.
+      const up = byLabel('Para cima');
+      up.click();
+      fixture.detectChanges();
+      expect(up.classList).toContain('lit');
+
+      vi.advanceTimersByTime(119);
       fixture.detectChanges();
       expect(up.classList).toContain('lit');
       vi.advanceTimersByTime(1);
@@ -191,7 +207,7 @@ describe('DirectionalRing', () => {
 
       up.dispatchEvent(new Event('pointerleave'));
       right.dispatchEvent(new Event('pointerdown'));
-      vi.advanceTimersByTime(60);
+      vi.advanceTimersByTime(120);
       fixture.detectChanges();
       expect(up.classList).not.toContain('lit');
       expect(right.classList).toContain('lit');
