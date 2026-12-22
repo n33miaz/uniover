@@ -4,7 +4,8 @@ import asyncio
 import ctypes
 import json
 import sys
-from collections.abc import AsyncIterator
+from collections import deque
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, nullcontext
 from io import BytesIO
 from types import SimpleNamespace
@@ -14,7 +15,9 @@ import pytest
 from PIL import Image
 
 from uniover_agent.adapters import pc_screen_worker
+from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed
 from uniover_agent.adapters.pc_screen_monitors import Monitor, list_monitors
+from uniover_agent.adapters.pc_screen_presence import STOP_OWNER
 from uniover_agent.adapters.pc_screen_worker import (
     CHUNK_BYTES,
     FRAME_HEADER,
@@ -32,6 +35,16 @@ from uniover_agent.contracts.pc_screen_mon_v1 import PcScreenMonV1Message
 from uniover_agent.core.pc.absolute import layout_print
 from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS
 
+from .test_pc_screen_worker_loopback import (
+    TEST_TOKEN,
+    WAIT,
+    assert_no_pending_tasks,
+    client_for_loopback,
+    loopback_only,
+)
+
+__all__ = ["loopback_only"]
+
 WORKER = "uniover_agent.adapters.pc_screen_worker"
 
 
@@ -48,11 +61,40 @@ class Channel:
         self.complete = asyncio.Event()
         self.message_sent = asyncio.Event()
         self.frame_sent = asyncio.Event()
+        # Com `held`, o que é enviado espera na fila, como no `aiortc` com a rede lenta.
+        self.held = False
+        self.id = 1
+        self.bufferedAmountLowThreshold = 0
+        self.transport: Any = SimpleNamespace(
+            _data_channel_queue=deque(),
+            _outbound_queue=deque(),
+            _sent_queue=deque(),
+            _remote_partial_reliability=True,
+            _update_advanced_peer_ack_point=lambda: None,
+        )
 
     def on(self, event: str, handler: Any) -> None:
         self.handlers[event] = handler
 
+    def _addBufferedAmount(self, amount: int) -> None:  # noqa: N802 - nome do aiortc
+        self.bufferedAmount += amount
+
+    def release(self) -> None:
+        """A rede volta a andar: entrega tudo o que ainda está na fila."""
+        self.held = False
+        queue = self.transport._data_channel_queue
+        while queue:
+            _channel, protocol, data = queue.popleft()
+            self._addBufferedAmount(-len(data))
+            self.send(data.decode() if protocol == 51 else data)
+        self.handlers["bufferedamountlow"]()
+
     def send(self, payload: str | bytes) -> None:
+        if self.held:
+            protocol, data = (51, payload.encode()) if isinstance(payload, str) else (53, payload)
+            self._addBufferedAmount(len(data))
+            self.transport._data_channel_queue.append((self, protocol, data))
+            return
         self.sent.append(payload)
         self.message_sent.set()
         if isinstance(payload, bytes):
@@ -849,6 +891,147 @@ async def test_capture_lock_waits_for_the_notice_being_drained() -> None:
     release.set()
     await asyncio.wait_for(asyncio.gather(notice, second), timeout=2)
     assert measure.closed.is_set()
+
+
+async def eventually(ready: Callable[[], bool]) -> None:
+    async with asyncio.timeout(2):
+        while not ready():  # noqa: ASYNC110 - as filas do canal não avisam que mudaram
+            await asyncio.sleep(0.005)
+
+
+async def waiting_frame(
+    monkeypatch: pytest.MonkeyPatch, viewing: Any, probes: Probes | None = None
+) -> tuple[ScreenSession, Channel, asyncio.Task[None]]:
+    """Uma sessão com um quadro inteiro ainda na fila de envio do canal."""
+    monkeypatch.setattr(pc_screen_worker, "STOP_INTERVAL", 0.01)
+    measure, channel = session("192.168.1.6")
+    measure.authorized = True
+    measure.ready.set()
+    channel.held = True
+
+    def capture(_request: FrameRequest, _previous: int | None) -> Capture:
+        return Capture(1, 128, 72, b"x" * (2 * CHUNK_BYTES))
+
+    task = asyncio.create_task(measure.stream(capture, lambda: 0, viewing, probes))
+    channel.message(k="s.get")
+    # O cabeçalho empurra o fim da foto para um terceiro pedaço.
+    await eventually(lambda: len(channel.transport._data_channel_queue) == 3)
+    return measure, channel, task
+
+
+async def test_an_owner_stop_drops_the_frames_still_waiting_to_be_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop: list[str | None] = [None]
+    measure, channel, task = await waiting_frame(monkeypatch, lambda: nullcontext(lambda: stop[0]))
+
+    stop[0] = STOP_OWNER
+    await eventually(lambda: measure.state == "stopped")
+    channel.release()
+    await asyncio.wait_for(task, timeout=2)
+
+    assert channel.sent == [json.dumps({"k": "s.state", "state": "stopped"})]
+    assert channel.bufferedAmount == 0
+    assert measure.stop_delivered is True
+    assert measure.closed.is_set()
+
+
+async def test_a_lock_still_delivers_the_frames_captured_before_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = ["ok"]
+    measure, channel, task = await waiting_frame(
+        monkeypatch, nullcontext, Probes(state=lambda: state[0])
+    )
+    try:
+        state[0] = "locked"
+        await eventually(lambda: measure.state == "locked")
+        channel.release()
+        await asyncio.wait_for(measure.closed.wait(), timeout=2)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    assert [type(item) for item in channel.sent] == [bytes, bytes, bytes, str]
+    assert channel.sent[-1] == json.dumps({"k": "s.state", "state": "locked"})
+
+
+@pytest.mark.parametrize("cause", ["changed-layout", "peer-cannot-skip"])
+async def test_an_owner_stop_closes_at_once_when_waiting_frames_cannot_be_dropped(
+    monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    """Sem como descartar o quadro, o canal fecha sem o aviso, que fica para a renovação."""
+    stop: list[str | None] = [None]
+    measure, channel, task = await waiting_frame(monkeypatch, lambda: nullcontext(lambda: stop[0]))
+    if cause == "changed-layout":
+        channel.transport = SimpleNamespace()
+    else:
+        channel.transport._remote_partial_reliability = False
+        channel.transport._sent_queue.append(SimpleNamespace(stream_id=1, protocol=53))
+
+    stop[0] = STOP_OWNER
+    await asyncio.wait_for(task, timeout=0.9)
+
+    assert channel.sent == []
+    assert measure.closed.is_set()
+    assert measure.stop_delivered is False
+
+
+@pytest.mark.skipif(not aiortc_installed(), reason="aiortc não está instalado")
+@pytest.mark.usefixtures("loopback_only")
+async def test_an_owner_stop_ends_a_frame_already_in_flight_on_a_real_channel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Com o `aiortc` real e a rede perdendo a foto: depois da parada nenhum pedaço sai, nem por
+    retransmissão, e o aviso ainda chega."""
+    jpeg = b"x" * (3 * CHUNK_BYTES)
+    monkeypatch.setattr(pc_screen_worker, "capture_frame", lambda _r, _p: Capture(1, 9, 9, jpeg))
+    monkeypatch.setattr(pc_screen_worker, "private_bytes", lambda: 0)
+    stop: list[str | None] = [None]
+    frame_packets = 0
+    client = await client_for_loopback()
+    run: asyncio.Task[None] | None = None
+    try:
+        offer = Offer(await client.offer(), TEST_TOKEN, 30, 60)
+        measure = ScreenSession(offer)
+        replies: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+        viewing: Any = lambda: nullcontext(lambda: stop[0])  # noqa: E731
+        run = asyncio.create_task(
+            measure.run(offer, asyncio.Event(), replies.put_nowait, viewing, Probes())
+        )
+        await client.accept((await asyncio.wait_for(replies.get(), WAIT))["sdp"])
+        await asyncio.wait_for(client.opened.wait(), WAIT)
+        sctp = measure.peer.sctp
+        send_chunk = sctp._send_chunk
+
+        async def lose_frames(chunk: Any, *args: Any) -> None:
+            nonlocal frame_packets
+            if getattr(chunk, "protocol", None) == 53:
+                frame_packets += 1
+                return
+            await send_chunk(chunk, *args)
+
+        monkeypatch.setattr(sctp, "_send_chunk", lose_frames)
+        client.send_json({"k": "auth", "token": TEST_TOKEN})
+        client.send_json({"k": "s.get"})
+        # Parte da foto já saiu, parte espera a vez no SCTP e o resto espera no canal.
+        await eventually(lambda: bool(sctp._outbound_queue and sctp._data_channel_queue))
+        assert sctp._sent_queue
+
+        before = frame_packets
+        stop[0] = STOP_OWNER
+        assert await client.next_json() == {"k": "s.state", "state": "stopped"}
+        await asyncio.wait_for(run, WAIT)
+
+        assert frame_packets == before
+        assert client.binary_chunks.empty()
+        assert measure.stop_delivered is True
+    finally:
+        if run is not None:
+            run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
+        await client.close()
+    await assert_no_pending_tasks()
 
 
 PRIMARY = Monitor(0, 0, 0, 1920, 1080, True)

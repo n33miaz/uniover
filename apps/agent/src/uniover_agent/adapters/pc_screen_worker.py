@@ -17,6 +17,7 @@ from ctypes import wintypes
 from dataclasses import dataclass, replace
 from functools import partial
 from io import BytesIO
+from itertools import chain
 from threading import Thread
 from time import monotonic, process_time, sleep
 from typing import Any
@@ -69,6 +70,8 @@ STATE_INTERVAL = 0.25
 STOP_INTERVAL = 0.2
 # Os estados que o PC avisa e em seguida encerra a sessão.
 CLOSING_STATES = frozenset({STATE_LOCKED, STATE_STOPPED})
+# Identificador SCTP (RFC 8831) das mensagens binárias: neste canal, só os pedaços de quadro.
+BINARY_PROTOCOL = 53
 FRAME_MAGIC = b"UOSF"
 FRAME_VERSION = 1
 # Cabeçalho de 16 bytes: magic, versão, flags (reservado), largura, altura, sequência, tamanho.
@@ -357,6 +360,41 @@ def stat_message(size: int, cpu_seconds: float, elapsed: float, peak: int) -> di
     }
 
 
+def drop_waiting_frames(channel: Any) -> bool:
+    """Descarta os pedaços de quadro que o canal ainda não entregou; os textos ficam na fila.
+
+    O `aiortc` não oferece isto, então a função lê as filas internas dele. O pedaço que já começou
+    a sair é abandonado (RFC 3758): não é retransmitido, e o outro lado o pula e recebe o que vem
+    depois. Devolve `False`, sem garantia de descarte, se a biblioteca mudar ou se o outro lado não
+    souber pular.
+    """
+    try:
+        sctp = channel.transport
+        queue = sctp._data_channel_queue
+        waiting = [item for item in queue if item[0] is channel and item[1] == BINARY_PROTOCOL]
+        started = [
+            chunk
+            for chunk in chain(sctp._sent_queue, sctp._outbound_queue)
+            if chunk.stream_id == channel.id and chunk.protocol == BINARY_PROTOCOL
+        ]
+        if started and not sctp._remote_partial_reliability:
+            return False
+        for item in waiting:
+            queue.remove(item)
+            channel._addBufferedAmount(-len(item[2]))
+        for chunk in started:
+            chunk._abandoned = True
+            chunk._retransmit = False
+            sctp._flight_size_decrease(chunk)
+        if started:
+            # O próximo envio (o aviso) leva junto a ordem de pular.
+            sctp._update_advanced_peer_ack_point()
+    except Exception as exc:
+        _log.warning("não consegui descartar os quadros em espera: %s", type(exc).__name__)
+        return False
+    return True
+
+
 class ScreenSession:
     def __init__(self, offer: Offer) -> None:
         started = monotonic()
@@ -527,7 +565,13 @@ class ScreenSession:
         Devolve se o aviso de `state` foi entregue ao canal, nesta chamada ou, para um estado que
         encerra a sessão, na de outro chamador. O aviso de encerramento só conta após a
         drenagem do canal.
+
+        Na parada pelo dono, os quadros ainda em espera são descartados antes do aviso. Se não der
+        para descartar, a sessão fecha sem o aviso: o pedido continua para a renovação.
         """
+        if state == STATE_STOPPED and self.sequence and not drop_waiting_frames(self.channel):
+            self.closed.set()
+            return False
         if state == self.state:
             if state in CLOSING_STATES:
                 # Outro chamador já tentou o aviso: espera a drenagem dele terminar.
