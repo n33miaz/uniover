@@ -137,6 +137,43 @@ public sealed class GuestPasskeyTests(PostgresFixture postgres)
     }
 
     [Theory]
+    [MemberData(nameof(ClosedActions))]
+    public async Task ClosedAction_IsAPlain403_WithOrWithoutAnotherConfirmation(string action)
+    {
+        var (app, guest, authenticator, _) = await StartAsync();
+        await using var appScope = app;
+        using var authScope = authenticator;
+        var route = PasskeyApp.StepUpRoute(action);
+
+        using var unconfirmed = await app.CallDangerousAsync(guest.Login, route);
+        using var confirmed = await app.ConfirmAsync(guest.Login, authenticator, StepUpActions.PasskeyRemove);
+        using var afterAnother = await app.CallDangerousAsync(guest.Login, route);
+
+        confirmed.StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssertPlainForbiddenAsync(unconfirmed, action);
+        await AssertPlainForbiddenAsync(afterAnother, action);
+    }
+
+    [Fact]
+    public async Task MissingPermission_IsAPlain403_EvenWithoutTheConfirmation()
+    {
+        var (app, guest, authenticator, _) = await StartAsync();
+        await using var appScope = app;
+        using var authScope = authenticator;
+
+        using var response = await app.CallDangerousAsync(guest.Login, PasskeyApp.PermissionStepUpRoute);
+
+        await AssertPlainForbiddenAsync(response, GuestPasskeyActions.PcUnlock);
+    }
+
+    private static async Task AssertPlainForbiddenAsync(HttpResponseMessage response, string action)
+    {
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        body.Should().NotContain("step_up_required").And.NotContain("step-up-required").And.NotContain(action);
+    }
+
+    [Theory]
     [InlineData(GuestStepUpActions.PairSelf)]
     [InlineData(PasskeyApp.DangerousAction)]
     public async Task AnyActionOutsideTheList_IsRefused(string action)

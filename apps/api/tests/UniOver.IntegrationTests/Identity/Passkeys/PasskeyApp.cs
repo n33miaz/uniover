@@ -67,6 +67,9 @@ internal sealed class PasskeyApp : IAsyncDisposable
     /// <summary>Rota de teste protegida pela política de <paramref name="action"/>, como um módulo a usaria.</summary>
     public static string StepUpRoute(string action) => "/api/test/step-up/" + action;
 
+    /// <summary>A permission the guest of <c>GuestSeed</c> does not have, plus an action a guest may confirm.</summary>
+    public const string PermissionStepUpRoute = "/api/test/permission-step-up";
+
     public const string TvControlRoute = "/api/test/permission/tv-control";
     public const string TvEditShortcutsRoute = "/api/test/permission/tv-edit-shortcuts";
     public const string TrainingRoute = "/api/test/permission/training";
@@ -282,6 +285,9 @@ internal sealed class PasskeyApp : IAsyncDisposable
             {
                 routes.MapPost(StepUpRoute(action), () => Results.Ok("feito")).RequireAuthorization(StepUp.Policy(action));
             }
+
+            routes.MapPost(PermissionStepUpRoute, () => Results.Ok("feito")).RequireAuthorization(
+                AccessPermissions.Policy(AccessPermissions.TrainingModule), StepUp.Policy(GuestPasskeyActions.PcUnlock));
 
             // Rotas de módulo fictícias: usam a política por permissão do jeito que a TV e o Treino vão usar (só pelo
             // helper do BuildingBlocks), para provar o motor de autorização sem tocar em rota de outro módulo.
