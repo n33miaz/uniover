@@ -23,7 +23,9 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerSh
 
 AGENT = Path(__file__).resolve().parents[1]
 SCRIPT = AGENT / "tools" / "install-desktop.ps1"
-ADMINS, SYSTEM = "S-1-5-32-544", "S-1-5-18"
+ADMINS, SYSTEM, USERS = "S-1-5-32-544", "S-1-5-18", "S-1-5-32-545"
+# FILE_GENERIC_READ: read data, attributes, extended attributes and permissions, and synchronize.
+READ_ONLY = 0x120089
 DEVICE = "pc-sala"
 # Two ordinary public keys (RFC 8032, tests 1 and 2) and one of small order.
 KEY = base64.b64encode(
@@ -111,12 +113,10 @@ $SealedSecurity = ${function:New-UnlockSecurity}
 $sealed = (& $SealedSecurity).GetSecurityDescriptorSddlForm('Owner, Access')
 $Calls.Add("sddl:$sealed")
 function New-UnlockSecurity {
-    $security = New-Object System.Security.AccessControl.FileSecurity
-    $security.SetAccessRuleProtection($true, $false)
-    foreach ($sid in @($me, $AdminsSid, $SystemSid)) {
-        $rule = 'System.Security.AccessControl.FileSystemAccessRule'
-        $security.AddAccessRule((New-Object $rule($sid, 'FullControl', 'Allow')))
-    }
+    $security = & $SealedSecurity
+    $security.SetOwner($me)
+    $rule = 'System.Security.AccessControl.FileSystemAccessRule'
+    $security.AddAccessRule((New-Object $rule($me, 'FullControl', 'Allow')))
     return $security
 }
 function Test-Elevated { return ($Fail -ne 'not-elevated') }
@@ -253,6 +253,10 @@ def _security_as_admin(path: Path) -> PathSecurity:
     return PathSecurity(found.reparse, ADMINS if found.owner == me else found.owner, grants)
 
 
+def _users_masks(path: Path) -> list[int]:
+    return [mask for sid, mask in presence_elevation._read_security(path).grants if sid == USERS]
+
+
 def test_the_step_writes_a_file_the_helper_loads_and_only_admins_write(
     pc: Pc, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -265,7 +269,8 @@ def test_the_step_writes_a_file_the_helper_loads_and_only_admins_write(
     assert "unlock.json" not in log
     # The same guard the helper uses, on the access list the step really left.
     security = _security_as_admin(pc.file)
-    assert {sid for sid, _mask in security.grants} == {ADMINS, SYSTEM}
+    assert {sid for sid, _mask in security.grants} == {ADMINS, SYSTEM, USERS}
+    assert _users_masks(pc.file) == [READ_ONLY]
     closed = PathSecurity(False, ADMINS, ())
     monkeypatch.setattr(
         presence_elevation, "_read_security", lambda path: security if path == pc.file else closed
@@ -273,9 +278,29 @@ def test_the_step_writes_a_file_the_helper_loads_and_only_admins_write(
     assert AdminFileGuard().refusal(pc.file) is None
 
 
-def test_the_real_file_belongs_to_admins_and_inherits_nothing(pc: Pc) -> None:
+def test_the_real_file_belongs_to_admins_and_lets_users_only_read(pc: Pc) -> None:
     pc.run("none")
-    assert "sddl:O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)" in pc.calls
+    assert "sddl:O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)" in pc.calls
+
+
+@pytest.mark.parametrize("right", ["W", "AD", "D", "WDAC", "WO", "M"])
+def test_the_guard_refuses_the_file_once_users_can_change_it(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch, right: str
+) -> None:
+    assert pc.run("set") == "ok"
+    icacls = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+    subprocess.run(  # noqa: S603 - the system icacls on the test's own file
+        [str(icacls), str(pc.file), "/grant", f"*{USERS}:({right})"],
+        capture_output=True,
+        check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    security = _security_as_admin(pc.file)
+    closed = PathSecurity(False, ADMINS, ())
+    monkeypatch.setattr(
+        presence_elevation, "_read_security", lambda path: security if path == pc.file else closed
+    )
+    assert AdminFileGuard().refusal(pc.file) is not None
 
 
 @pytest.mark.parametrize(
@@ -323,6 +348,7 @@ def test_rotating_the_keys_swaps_the_file_in_one_step(pc: Pc) -> None:
     assert pc.run("set", keys=(NEXT_KEY, KEY)) == "ok"
     assert "old file still there: True" in pc.calls
     assert json.loads(pc.file.read_bytes())["keys"] == [NEXT_KEY, KEY]
+    assert _users_masks(pc.file) == [READ_ONLY]
     assert pc.names == {"logs", "unlock.json"}
     assert pc.services == ["stop", "start"]
 
@@ -332,6 +358,8 @@ def test_rotating_the_keys_swaps_the_file_in_one_step(pc: Pc) -> None:
 def test_a_failure_leaves_the_previous_state(pc: Pc, fail: str, previous: bool) -> None:
     before = None
     if previous:
+        # Written by the step itself, so the rollback has its access list to bring back.
+        assert pc.run("set") == "ok"
         pc.file.write_text(OLD, encoding="ascii")
         before = (pc.file.stat().st_ino, presence_elevation._read_security(pc.file))
     result = pc.run("set", keys=(NEXT_KEY,), fail=fail)
@@ -340,6 +368,7 @@ def test_a_failure_leaves_the_previous_state(pc: Pc, fail: str, previous: bool) 
         # The very same file, with its own access list: never a trusted copy of an untrusted one.
         assert pc.file.read_text(encoding="ascii") == OLD
         assert (pc.file.stat().st_ino, presence_elevation._read_security(pc.file)) == before
+        assert _users_masks(pc.file) == [READ_ONLY]
         assert result.endswith("o arquivo anterior foi mantido")
         assert pc.names == {"logs", "unlock.json"}
     else:
@@ -369,9 +398,11 @@ def test_removing_the_keys_restarts_the_helper_without_the_file(pc: Pc) -> None:
 
 
 def test_a_removal_the_helper_does_not_confirm_puts_the_file_back(pc: Pc) -> None:
+    assert pc.run("set") == "ok"
     pc.file.write_text(OLD, encoding="ascii")
     assert "NAO foi desligada" in pc.run("clear", fail="silent")
     assert pc.file.read_text(encoding="ascii") == OLD
+    assert _users_masks(pc.file) == [READ_ONLY]
     assert pc.names == {"logs", "unlock.json"}
 
 
