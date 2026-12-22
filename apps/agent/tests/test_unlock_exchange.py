@@ -271,7 +271,7 @@ async def test_a_whole_approval_opens_input_state_and_capture_and_logs_no_code_o
 async def test_a_screen_that_ends_during_the_question_gives_no_codes() -> None:
     screen = ScreenProcess()
     piped = PipedScreen(Helper())
-    piped.stdin.write = lambda _data: piped.stdout.feed_eof()  # type: ignore[method-assign]
+    piped.stdin.write = lambda data: piped.stdout.feed_eof()  # type: ignore[method-assign]
     screen._process = piped  # type: ignore[assignment]
     screen._stdout_task = asyncio.create_task(screen._drain_stdout())
     assert await asyncio.wait_for(screen.unlock_codes(), 1) == []
