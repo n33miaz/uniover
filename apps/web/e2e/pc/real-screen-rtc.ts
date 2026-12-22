@@ -1,5 +1,71 @@
-import { Page } from '@playwright/test';
+import { BrowserContext, Page } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { Child, spawnAgentPython } from './agent-process';
+import {
+  type Rehearsal,
+  SCREEN_SESSION,
+  WORKER_SCRIPT,
+  routeScreenOffer,
+} from './real-screen-worker';
 import { installFakeRtc } from './rtc-fake';
+
+// Setup only: a loaded machine has taken more than 30 s to import the worker's modules.
+const WORKER_START_TIMEOUT_MS = 60_000;
+
+// Loads what the worker needs, says `ready` and only then runs the worker script, which waits for the offer.
+const BOOT_SCRIPT = `
+import sys, time
+time.sleep(float(sys.argv[2]))
+from PIL import Image
+from uniover_agent.adapters import pc_direct_aiortc, pc_screen_worker
+pc_direct_aiortc._import_aiortc()
+print("ready", flush=True)
+exec(sys.argv[1])
+`;
+
+/**
+ * `routeScreenOffer` with the first worker already loaded when it resolves. The app gives a screen 20 s from the start of
+ * the offer to the first message (`START_TIMEOUT_MS`) and does not retry a first opening, so a Python interpreter that
+ * starts inside that window on a loaded machine leaves the canvas hidden for good. Later offers start their own worker.
+ */
+export async function routeReadyScreenOffer(
+  context: BrowserContext,
+  startupDelaySeconds = 0,
+): Promise<Rehearsal> {
+  const rehearsal = await routeScreenOffer(context);
+  let standby: Child | null = new Child(
+    spawnAgentPython(['-c', BOOT_SCRIPT, WORKER_SCRIPT, String(startupDelaySeconds)]),
+  );
+  rehearsal.children.push(standby);
+  await context.route('**/api/v1/pc/rtc/offer', async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown> | null;
+    const worker = standby;
+    if (!body?.['parentSessionId'] || !worker) return route.fallback();
+    standby = null;
+    rehearsal.offers += 1;
+    rehearsal.worker.child = worker;
+    const token = randomBytes(24).toString('hex');
+    const offer = { sdp: body['sdp'], token, tokenTtlSeconds: 30, maxLifetimeSeconds: 80 };
+    worker.process.stdin?.write(`${JSON.stringify(offer)}\n`);
+    const answer = JSON.parse(await worker.line(/^\{/)) as Record<string, unknown>;
+    if (typeof answer['sdp'] !== 'string') {
+      return route.fulfill({ status: 502, body: JSON.stringify(answer) });
+    }
+    return route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: SCREEN_SESSION,
+        sdp: answer['sdp'],
+        token: rehearsal.appToken ?? token,
+        scopes: ['screen'],
+        expiresInSeconds: 30,
+      }),
+    });
+  });
+  await standby.line(/^ready$/, WORKER_START_TIMEOUT_MS);
+  return rehearsal;
+}
 
 /**
  * The PC control channel stays on the fake (`rtc-fake.ts`) and the screen session gets the browser's real
