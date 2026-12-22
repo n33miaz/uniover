@@ -569,17 +569,30 @@ function Get-Tail([string]$Text) {
     return $line.Substring(0, [Math]::Min($line.Length, 300))
 }
 
+function Test-VenvUser($Process, [string]$VenvPath) {
+    # Same rule as Test-OwnProcess in launcher.ps1: what the process really runs decides. The path of the install in any
+    # other argument proves nothing: an editor or a terminal may have it open.
+    $inside = $VenvPath.TrimEnd('\') + '\'
+    if (([string]$Process.ExecutablePath).StartsWith($inside, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    $words = @([regex]::Matches([string]$Process.CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
+    if ($words.Count -eq 0) { return $false }
+    # The Python of a venv shows the image of the base Python, and the path of the venv only as its first word.
+    if ($words[0].StartsWith($inside, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    # The uv the supervisor starts for this version of the app.
+    $image = if ($Process.ExecutablePath) { [string]$Process.ExecutablePath } else { $words[0] }
+    if (($image -split '[\\/]')[-1] -notmatch '^uv(\.exe)?$') { return $false }
+    $at = [array]::IndexOf($words, '--project')
+    return ($at -ge 0 -and $at + 1 -lt $words.Count -and $words[$at + 1].TrimEnd('\') -eq $source.TrimEnd('\'))
+}
+
 function Stop-VenvUsers {
     # Qualquer processo rodando do ambiente (icone da bandeja, agente que sobrou) prende o
     # uniover-agent.exe e faz o sync falhar para sempre. Antes de sincronizar, todos saem.
     $venvPath = $script:agentVenv
     if (-not $venvPath) { $venvPath = Join-Path $runtime 'venv' }
-    Get-CimInstance Win32_Process -OperationTimeoutSec 30 -ErrorAction SilentlyContinue | Where-Object {
-        ($_.ProcessId -ne $PID) -and (
-            ($_.ExecutablePath -and $_.ExecutablePath -like "$venvPath\*") -or
-            ($_.CommandLine -and $_.CommandLine -like "*uniover-agent*" -and $_.CommandLine -like "*$source*")
-        )
-    } | ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F *> $null }
+    Get-CimInstance Win32_Process -OperationTimeoutSec 30 -ErrorAction SilentlyContinue |
+        Where-Object { ($_.ProcessId -ne $PID) -and (Test-VenvUser $_ $venvPath) } |
+        ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F *> $null }
     # O icone tambem saiu, de proposito: nao e queda dele (o proximo Update-Tray o abre de novo). Ate o ambiente ficar
     # pronto de novo, a espera nao o reabre.
     $script:tray = $null

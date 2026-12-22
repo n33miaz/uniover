@@ -15,7 +15,15 @@ import pytest
 from uniover_agent.adapters.single_instance import EXIT_ALREADY_RUNNING
 
 from .support import kill_tree
-from .test_supervisor_guardrails import CURRENT, POWERSHELL, RUNNER, Pc, heartbeat, wait_for
+from .test_supervisor_guardrails import (
+    CURRENT,
+    POWERSHELL,
+    RUNNER,
+    SYSTEM32,
+    Pc,
+    heartbeat,
+    wait_for,
+)
 
 pytestmark = pytest.mark.skipif(not POWERSHELL.is_file(), reason="precisa do Windows")
 
@@ -125,9 +133,11 @@ SYNC_COUNTED = ['echo x>>"%UNIOVER_TEST_AGENTS%.sync"', "exit /b 0"]
 
 def start_owner(pc: Pc) -> subprocess.Popen[bytes]:
     """Um processo de verdade que o supervisor reconhece como usuario desta instalacao."""
-    source = pc.base / "app"
+    # So o programa que de fato roda conta: o primeiro nome da linha e o Python do ambiente.
+    python = pc.runtime / "venv" / "Scripts" / "python.exe"
     owner = subprocess.Popen(  # noqa: S603 - cmd do sistema, so espera; o teste o encerra
-        f'cmd.exe /d /c "ping -n 300 127.0.0.1 > nul & rem uniover-agent {source}"',
+        f'"{python}" /d /c "ping -n 300 127.0.0.1 > nul"',
+        executable=SYSTEM32 / "cmd.exe",
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         creationflags=0x08000000,
@@ -160,7 +170,7 @@ def test_a_stalled_owner_is_stopped_and_the_agent_comes_back(pc: Pc) -> None:
     ):
         # O agente falso nunca grava o pulso: sem o `heartbeat` o supervisor o da por mudo ~2 s
         # depois de subir e o mataria antes de ele ver o dono; o sync da volta seguinte encerraria o
-        # dono (a linha de comando o denuncia). O pulso fica em dia ate o dono ser visto.
+        # dono (ele roda do ambiente). O pulso fica em dia ate o dono ser visto.
         owner = None
         try:
             with heartbeat(pc.alive):
