@@ -77,6 +77,7 @@ public static class DevicesTransportModule
         // Serviço de presença (ADR 0025): conexões próprias, fora do hub, só em memória; revogar o agente fecha a dele também.
         services.AddSingleton<PresenceServiceStates>();
         services.AddSingleton<IPresenceSessionHandler, PresenceServiceChannel>();
+        services.AddSingleton<RevokedAgentCloser>();
         services.AddScoped<IIntegrationEventHandler<AgentRevoked>, PresenceRevokedCloser>();
 
         // Autenticação do agente: esquema do token de dispositivo e a política que a rota de conexão declara.
