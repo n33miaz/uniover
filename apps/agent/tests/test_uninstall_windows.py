@@ -325,6 +325,97 @@ def test_the_secure_desktop_service_falls_back_to_the_previous_then_legacy_venv(
     assert Path(mark.partition("|")[0]) == base / "runtime" / "venv"
 
 
+FIREWALL_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$parser = [System.Management.Automation.Language.Parser]
+$ast = $parser::ParseFile($env:UNIOVER_TEST_SCRIPT, [ref]$null, [ref]$null)
+$kind = [System.Management.Automation.Language.FunctionDefinitionAst]
+$fn = $ast.Find({ param($n) $n -is $kind -and $n.Name -eq 'Remove-FirewallRules' }, $true)
+. ([scriptblock]::Create($fn.Extent.Text))
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$script:rules = @($env:UNIOVER_TEST_RULES -split ',' | Where-Object { $_ } |
+    ForEach-Object { $_.Replace('<sid>', $sid) })
+$script:prompts = 0
+function Get-NetFirewallRule {
+    param([string[]]$Name, $ErrorAction)
+    foreach ($rule in $script:rules) {
+        foreach ($wanted in $Name) {
+            if ($rule -like $wanted) { [pscustomobject]@{ Name = $rule } }
+        }
+    }
+}
+function Remove-NetFirewallRule {
+    param([string[]]$Name, $ErrorAction)
+    $script:rules = @($script:rules | Where-Object { $Name -notcontains $_ })
+}
+function Start-Process {
+    param($FilePath, $Verb, $WindowStyle, [switch]$Wait, [switch]$PassThru,
+        $ErrorAction, $ArgumentList)
+    $script:prompts++
+    if ($env:UNIOVER_TEST_REFUSE) { throw 'recusado' }
+    $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ArgumentList[-1]))
+    $code = & ([scriptblock]::Create(($text -replace '\bexit (\d)', '$1')))
+    [pscustomobject]@{ ExitCode = $code }
+}
+$first = Remove-FirewallRules
+if ($env:UNIOVER_TEST_TWICE) { [void](Remove-FirewallRules) }
+@{ said = "$first"; prompts = $script:prompts
+   left = (@($script:rules | ForEach-Object { $_.Replace($sid, '<sid>') }) -join ',') } |
+    ConvertTo-Json -Compress
+"""
+SSDP = "UniOver-SSDP-In"
+OWN = "UniOver-Direct-UDP-In-<sid>"
+OTHER = "UniOver-Direct-UDP-In-S-1-5-21-9"
+
+
+@pytest.mark.parametrize("script", [UNINSTALL, TOOLS / "install-windows.ps1"], ids=lambda p: p.stem)
+@pytest.mark.parametrize(
+    ("rules", "refuse", "left", "prompts"),
+    [
+        (f"{SSDP},{OWN},Foreign", False, "Foreign", 1),
+        (f"{SSDP},{OWN},{OTHER}", False, f"{SSDP},{OTHER}", 1),
+        ("Foreign", False, "Foreign", 0),
+        (f"{SSDP},{OWN}", True, f"{SSDP},{OWN}", 1),
+    ],
+    ids=["own", "another-account", "none", "refused"],
+)
+def test_the_firewall_rules_leave_with_one_prompt(
+    script: Path, rules: str, refuse: bool, left: str, prompts: int
+) -> None:
+    done = subprocess.run(  # noqa: S603 - system PowerShell with stand-ins for the firewall
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", FIREWALL_HARNESS],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "UNIOVER_TEST_SCRIPT": str(script),
+            "UNIOVER_TEST_RULES": rules,
+            "UNIOVER_TEST_REFUSE": "1" if refuse else "",
+            "UNIOVER_TEST_TWICE": "" if refuse else "1",
+        },
+        timeout=60,
+        stdin=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)
+    assert (result["left"], result["prompts"]) == (left, prompts)
+    assert ("mantidas" in result["said"]) is refuse
+
+
+def test_the_firewall_is_not_touched_without_dialogs_and_both_copies_match(pc: Pc) -> None:
+    def body(script: Path) -> str:
+        text = script.read_text(encoding="ascii")
+        start = text.index("function Remove-FirewallRules")
+        return text[start : text.index("\n}\n", start)]
+
+    assert body(UNINSTALL) == body(TOOLS / "install-windows.ps1")
+    done = pc.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Regras do UniOver no Firewall, se houver, mantidas" in done.stdout
+
+
 def test_the_default_credential_service_is_the_one_the_keyring_store_uses() -> None:
     text = UNINSTALL.read_text(encoding="ascii")
     assert f"[string]$CredentialService = '{SERVICE}'" in text

@@ -213,6 +213,28 @@ function Remove-SecureDesktopService([string]$Base) {
     else { Say "Servico da tela de bloqueio mantido (codigo $code)." }
 }
 
+function Remove-FirewallRules {
+    # Tira do Firewall do Windows a regra do canal direto desta conta e a da descoberta da TV. Esta ultima e do computador:
+    # fica enquanto outra conta ainda tiver a sua regra do canal direto. Pede administrador uma vez, so se ha o que tirar;
+    # recusado, o resto da remocao segue. Devolve uma frase, ou nada. (O mesmo texto no instalador e no desinstalador.)
+    $shared = 'UniOver-SSDP-In'
+    $prefix = 'UniOver-Direct-UDP-In-'
+    $own = $prefix + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    try {
+        $present = @(Get-NetFirewallRule -Name @($shared, ($prefix + '*')) -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name })
+        $others = @($present | Where-Object { $_ -ne $shared -and $_ -ne $own })
+        $leaving = @($present | Where-Object { $_ -eq $own -or ($_ -eq $shared -and $others.Count -eq 0) })
+        if ($leaving.Count -eq 0) { return }
+        $command = "try { Remove-NetFirewallRule -Name '" + ($leaving -join "','") + "' -ErrorAction Stop; exit 0 } catch { exit 4 }"
+        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
+        $systemShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
+        if ($process.ExitCode -eq 0) { return 'Regras do UniOver removidas do Firewall do Windows.' }
+        return ('Regras do Firewall mantidas (codigo ' + $process.ExitCode + ').')
+    }
+    catch { return ('Regras do Firewall mantidas: ' + $_.Exception.Message) }
+}
+
 function Get-OwnedItemPattern {
     return '^(app(\.(previous|staging|new))?|runtime|agent-src|venv|launcher\.(ps1|vbs)|run-agent(\.fallback)?\.ps1|uniover\.exe(\.(old|new))?)$'
 }
@@ -323,7 +345,7 @@ function Remove-AgentCredentials([string]$Service) {
 
 function Invoke-Uninstall {
     # Sim/Nao (0x4), icone de pergunta (0x20), botao padrao Nao (0x100), em primeiro plano e por cima (0x50000).
-    $answer = Show-Box 'Deseja remover o UniOver deste computador?\n\nO programa, o atalho e o in\u00edcio autom\u00e1tico ser\u00e3o removidos.' 0x50124 'PERGUNTA'
+    $answer = Show-Box 'Deseja remover o UniOver deste computador?\n\nO programa, o atalho e o in\u00edcio autom\u00e1tico ser\u00e3o removidos. O Windows pode pedir permiss\u00e3o para tirar as regras do Firewall.' 0x50124 'PERGUNTA'
     if ($answer -ne 6) {
         Say 'Remocao cancelada pela pessoa, nada foi apagado.'
         return 3
@@ -358,6 +380,11 @@ function Invoke-Uninstall {
     # O lancador e o uniover.exe ficam na pasta fixa mesmo quando os dados estao em outra.
     if ($anchor -ine $base) { Stop-InstalledProcesses $anchor }
     Remove-SecureDesktopService $base
+    if ($NoDialogs) { Say 'Regras do UniOver no Firewall, se houver, mantidas: remover pede o UAC.' }
+    else {
+        $firewall = Remove-FirewallRules
+        if ($firewall) { Say $firewall }
+    }
     foreach ($task in $taskNames) {
         if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
             Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
