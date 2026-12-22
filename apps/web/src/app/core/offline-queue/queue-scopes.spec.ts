@@ -403,4 +403,51 @@ describe('the queue of each account', () => {
     expect(scopes.active()?.accountId).toBe('conta-b');
     await scopes.retired();
   });
+
+  it('partitions pending writes by queue scope: both accounts enqueue offline and each sees only its own items', async () => {
+    const kit = setupQueue();
+    setOnline(false);
+
+    // A enqueues two items while offline
+    kit.account.signInAs('conta-a');
+    const a1 = await kit.queue().enqueue({ ...NEW_ITEM, body: { de: 'A', n: 1 } });
+    const a2 = await kit.queue().enqueue({ ...NEW_ITEM, body: { de: 'A', n: 2 } });
+    expect(kit.queue().pendingCount()).toBe(2);
+    expect((await kit.queue().items()).map((i) => i.body)).toEqual([{ de: 'A', n: 1 }, { de: 'A', n: 2 }]);
+
+    // B enqueues two items while offline (same device, different scope)
+    kit.account.signInAs('conta-b');
+    const b1 = await kit.queue().enqueue({ ...NEW_ITEM, body: { de: 'B', n: 1 } });
+    const b2 = await kit.queue().enqueue({ ...NEW_ITEM, body: { de: 'B', n: 2 } });
+    expect(kit.queue().pendingCount()).toBe(2);
+    expect((await kit.queue().items()).map((i) => i.body)).toEqual([{ de: 'B', n: 1 }, { de: 'B', n: 2 }]);
+
+    // A's queue is isolated in its own database
+    expect(await kit.dbOf('conta-a').outbox.count()).toBe(2);
+    expect((await kit.dbOf('conta-a').outbox.toArray()).map((r) => r.body)).toEqual([{ de: 'A', n: 1 }, { de: 'A', n: 2 }]);
+
+    // B's queue is isolated in its own database
+    expect(await kit.dbOf('conta-b').outbox.count()).toBe(2);
+    expect((await kit.dbOf('conta-b').outbox.toArray()).map((r) => r.body)).toEqual([{ de: 'B', n: 1 }, { de: 'B', n: 2 }]);
+
+    // Go online: each scope sends only its own items with its own token
+    setOnline(true);
+    window.dispatchEvent(new Event('online'));
+
+    // A returns and sends
+    kit.account.signInAs('conta-a');
+    await kit.queue().start();
+    await kit.engine().whenIdle();
+    expect(kit.transport.keys).toEqual([a1, a2]);
+    expect(kit.transport.sentAs).toEqual(['conta-a', 'conta-a']);
+    expect(await kit.dbOf('conta-a').outbox.count()).toBe(0);
+
+    // B returns and sends
+    kit.account.signInAs('conta-b');
+    await kit.queue().start();
+    await kit.engine().whenIdle();
+    expect(kit.transport.keys).toEqual([a1, a2, b1, b2]);
+    expect(kit.transport.sentAs).toEqual(['conta-a', 'conta-a', 'conta-b', 'conta-b']);
+    expect(await kit.dbOf('conta-b').outbox.count()).toBe(0);
+  });
 });
