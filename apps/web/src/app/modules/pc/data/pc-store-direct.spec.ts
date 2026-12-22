@@ -53,6 +53,7 @@ function setup() {
           status: current.asReadonly(),
           apps: () => [],
           capabilities: () => [],
+          inUse: () => null,
           refresh: vi.fn(() => Promise.resolve(true)),
         },
       },

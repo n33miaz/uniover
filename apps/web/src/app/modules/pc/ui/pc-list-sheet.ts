@@ -11,35 +11,40 @@ import { Router } from '@angular/router';
 import { PcAvailability, type PcSummary } from '../../../core/modules/pc-availability';
 import { StatusDot } from '../../../shared/ui/status-dot';
 import { TvIcon } from '../../../shared/ui/tv-icon';
+import { PcOptions, hasOtherPc } from './pc-options';
 import { PcSheet } from './pc-sheet';
 
 /**
  * The sheet the name in the header opens: the PCs of the person, which one the remote uses now and whether each is on.
- * The server picks the PC (the connected one, then the oldest), so with several the sheet says so instead of offering a
- * choice that would not be kept.
+ * With another PC to pick, the rows are options and touching one chooses it. An API that does not identify the PCs keeps
+ * the plain list and the rule it follows (the connected one, then the oldest).
  */
 @Component({
   selector: 'app-pc-list-sheet',
-  imports: [PcSheet, StatusDot, TvIcon],
+  imports: [PcOptions, PcSheet, StatusDot, TvIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-pc-sheet #sheet [heading]="heading" (closed)="leave()">
-      <ul>
-        @for (pc of pcs(); track $index) {
-          <li [attr.aria-current]="pc.current ? 'true' : null">
-            <app-status-dot [phase]="pc.online ? 'connected' : 'pc-off'" />
-            <span class="who"
-              ><b>{{ pc.name }}</b
-              ><small>{{ pc.online ? onLabel : offLabel }}</small></span
-            >
-            @if (pc.current) {
-              <app-tv-icon name="check" />
-            }
-          </li>
+      @if (choosing()) {
+        <app-pc-options (chosen)="sheet.close()" />
+      } @else {
+        <ul>
+          @for (pc of pcs(); track $index) {
+            <li [attr.aria-current]="pc.current ? 'true' : null">
+              <app-status-dot [phase]="pc.online ? 'connected' : 'pc-off'" />
+              <span class="who"
+                ><b>{{ pc.name }}</b
+                ><small>{{ pc.online ? onLabel : offLabel }}</small></span
+              >
+              @if (pc.current) {
+                <app-tv-icon name="check" />
+              }
+            </li>
+          }
+        </ul>
+        @if (pcs().length > 1) {
+          <p i18n="@@pc.list.rule">O controle usa o PC que está conectado.</p>
         }
-      </ul>
-      @if (pcs().length > 1) {
-        <p i18n="@@pc.list.rule">O controle usa o PC que está conectado.</p>
       }
       <button type="button" class="ui-btn secondary" (click)="connect()" i18n="@@pc.list.connect">
         Conectar Outro PC
@@ -105,6 +110,8 @@ export class PcListSheet {
     if (status.pcs?.length) return status.pcs;
     return [{ name: this.title(), online: status.online, current: true }];
   });
+
+  protected readonly choosing = computed(() => hasOtherPc(this.pcs(), this.availability.inUse()));
 
   protected connect(): void {
     this.connecting = true;

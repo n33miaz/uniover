@@ -3,6 +3,7 @@ import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } f
 import { ResumeGrace } from '../../../core/connectivity/resume-grace';
 import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
 import { PcAvailability, type PcVolumeLevel } from '../../../core/modules/pc-availability';
+import { PcChoice } from '../../../core/direct/pc-choice';
 import { SessionState } from '../../../core/session/session-state';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import {
@@ -103,7 +104,7 @@ export const ABANDONED_NOTICE_MS = 4_000;
 /** Quanto esperar o computador contar à nuvem o estado deste celular antes de ler de novo (ver `requestApproval`). */
 export const APPROVAL_ECHO_MS = 1_500;
 
-/** Um pedido do botão que desistiu porque a conta mudou: não é falha do PC e não aparece para ninguém. */
+/** Um pedido do botão que desistiu porque a conta ou o PC mudou: não é falha do PC e não aparece para ninguém. */
 class AccountChanged extends Error {}
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -160,13 +161,14 @@ export class PcStore {
   private readonly direct = inject(PcDirect);
   private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
+  private readonly choice = inject(PcChoice);
   private readonly prefs = inject(PcPrefs);
   /** O comando sem resposta ganha o aviso "O PC não está respondendo"; a falha vai para a telemetria privada. */
   private readonly slow = inject(SlowCommandWatch);
   private readonly resumeGrace = inject(ResumeGrace);
   private readonly telemetry = inject(ClientTelemetry);
-  /** A conta de quem é o estado de movimento e de arrastar guardado aqui (o store vive a aba toda, as contas não). */
-  private account = this.session.accountId();
+  /** A conta e o PC (`PcChoice.scope`) de quem é o estado guardado aqui: o store vive a aba toda, eles não. */
+  private account = this.choice.scope();
   private readonly accelerator = new PointerAccelerator();
   private readonly scroller = new ScrollAccelerator();
   /**
@@ -294,9 +296,10 @@ export class PcStore {
   private volumeRefreshTimer: number | null = null;
 
   constructor() {
-    // Trocar de conta (sair e entrar como outra pessoa, sem recarregar) descarta o que era da anterior, mesmo sem uso.
+    this.choice.onLeave(() => this.releaseLeftPc());
+    // Trocar de conta (sair e entrar como outra pessoa, sem recarregar) ou de PC descarta o que era da anterior, mesmo sem uso.
     effect(() => {
-      this.session.accountId();
+      this.choice.scope();
       untracked(() => this.syncAccount());
     });
     // O PC caiu ou deixou de ter o controle: o agente solta o que estava apertado ao perder a conexão, e daqui já não há como
@@ -392,7 +395,7 @@ export class PcStore {
    * estado que o computador acabou de contar. Só quando esse também passa o aviso sai da tela.
    */
   async requestApproval(): Promise<PcFailure | null> {
-    const account = this.session.accountId();
+    const account = this.choice.scope();
     // Energia: o cancelamento de uma contagem que não existe pede a mesma permissão e não mexe em nada. Com a energia
     // liberada ele volta "a contagem já acabou", o que aqui conta como liberado.
     const power = this.approvalScope === 'power';
@@ -403,11 +406,11 @@ export class PcStore {
     const probe = async () => {
       const failure = await this.command(async () => {
         await send().catch((error: unknown) => {
-          if (this.session.accountId() !== account) return;
+          if (this.choice.scope() !== account) return;
           if (power && pcFailureOf(error).kind === 'countdown-gone') return;
           throw error;
         });
-        if (this.session.accountId() !== account) throw new AccountChanged();
+        if (this.choice.scope() !== account) throw new AccountChanged();
       });
       if (power && waitsForApproval(failure)) this.approvalScope = 'power';
       return failure;
@@ -415,9 +418,9 @@ export class PcStore {
     const first = await probe();
     if (first !== null) return first;
     await new Promise<void>((resolve) => setTimeout(resolve, APPROVAL_ECHO_MS));
-    if (this.session.accountId() !== account) return CANCELLED;
+    if (this.choice.scope() !== account) return CANCELLED;
     const second = await probe();
-    if (second === null && this.session.accountId() === account) {
+    if (second === null && this.choice.scope() === account) {
       this.approvalScope = 'control';
       if (this.stickyNotice === null) this.notice.set(null);
       this.direct.retryNow();
@@ -515,6 +518,7 @@ export class PcStore {
     this.syncAccount();
     if (!this.canSend()) return this.blocked();
     const asked = this.account;
+    const person = this.session.accountId();
     // Modificador e intervalo são da `pc.click.v2`: um agente que não a declarou nem os recebe (nem pelo canal direto, que
     // recusaria a mensagem inteira); o toque sai como o de sempre.
     const extras = this.supportsClickV2() ? options : undefined;
@@ -530,8 +534,10 @@ export class PcStore {
     try {
       // Só os movimentos feitos ANTES do clique: o que o dedo andar depois não o atrasa nem muda o alvo dele.
       if (!(await this.settleMoves())) return this.abandoned();
-      // A conta trocou enquanto o movimento saía: o clique era de outra pessoa e não vai ao PC desta.
-      if (this.session.accountId() !== asked) return this.blocked();
+      // A conta ou o PC trocou enquanto o movimento saía: o clique não era para o PC de agora.
+      if (this.choice.scope() !== asked) {
+        return this.session.accountId() === person ? CANCELLED : this.blocked();
+      }
       // O pedido do clique também tem prazo: sem resposta, vira `timeout` (resultado incerto) e o aviso de falha aparece.
       const sending = this.run(async () => {
         const call = extras
@@ -585,7 +591,7 @@ export class PcStore {
         );
       }
       // A conta trocou enquanto o movimento saía: o aperto era de outra pessoa e não vai ao PC desta.
-      if (this.session.accountId() !== asked) return CANCELLED;
+      if (this.choice.scope() !== asked) return CANCELLED;
       // Pediram para soltar enquanto o movimento saía: apertar agora só para soltar é desperdício, e arriscado.
       if (this.releaseWanted) return null;
       this.maybeHeld = true;
@@ -593,7 +599,7 @@ export class PcStore {
         const timedOut = await this.queueButton(() => this.downRequest(epoch, asked));
         if (timedOut) throw new HttpErrorResponse({ status: 504 });
       });
-      if (this.session.accountId() !== asked) return failure;
+      if (this.choice.scope() !== asked) return failure;
       const wanted = this.releaseWanted;
       let released = false;
       if (failure !== null || wanted) {
@@ -637,11 +643,11 @@ export class PcStore {
       // O `UP` só sai depois de o último movimento chegar: o botão é solto onde o dedo terminou, não onde o ponteiro estava
       // quando o `UP` partiu. A espera tem teto para um pedido de movimento preso nunca deixar o botão apertado.
       await this.drainBeforeUp();
-      if (this.session.accountId() !== asked) return CANCELLED;
+      if (this.choice.scope() !== asked) return CANCELLED;
       const failure = options.persistent
         ? await this.upWithRetry(asked, UP_RETRY_BACKOFF_MS.length + 1)
         : await this.run(() => this.queueButton(() => this.upRequest(asked)));
-      if (!failure && this.session.accountId() === asked) {
+      if (!failure && this.choice.scope() === asked) {
         this.maybeHeld = false;
         this.setDragging(false);
       }
@@ -696,7 +702,7 @@ export class PcStore {
       // (a soltura de sair e de esconder passou na frente dele), ele não vai mais, para o Alt nunca ficar preso no PC.
       if (
         !this.heartbeatAllowed ||
-        this.session.accountId() !== asked ||
+        this.choice.scope() !== asked ||
         !this.heldKeys().includes(key)
       ) {
         skipped = true;
@@ -705,12 +711,16 @@ export class PcStore {
       const down = this.api.key(key, [], { action: 'DOWN' });
       // A espera do `DOWN` tem prazo (e a soltura só espera `UP_DRAIN_MS`), mas o pedido de verdade segue no ar: quando ele
       // termina, se a tecla já foi solta (o `UP` pode ter passado na frente dele) ou o resultado ficou incerto, solta de novo.
-      const settled = () => this.afterDown(key, asked);
+      const releaseLeft = this.lateRelease((pc) => this.api.keyRelease(key, { pc }));
+      const settled = () => {
+        this.afterDown(key, asked);
+        releaseLeft();
+      };
       down.then(settled, settled);
       return down;
     });
     if (skipped) return CANCELLED;
-    if (this.session.accountId() !== asked) return failure;
+    if (this.choice.scope() !== asked) return failure;
     if (failure === CANCELLED) this.setKeyHeld(key, false);
     else if (failure !== null) void this.releaseKey(key, { persistent: true });
     return failure;
@@ -722,7 +732,7 @@ export class PcStore {
    * depois deste pedido, na ordem certa.
    */
   private afterDown(key: PcHoldableKey, owner: string | null): void {
-    if (this.session.accountId() !== owner || this.heldKeys().includes(key)) return;
+    if (this.choice.scope() !== owner || this.heldKeys().includes(key)) return;
     void this.keyUpWithRetry(key, owner, UP_RETRY_BACKOFF_MS.length + 1);
   }
 
@@ -746,11 +756,11 @@ export class PcStore {
     }
     const asked = this.account;
     await raceTimeout(this.inputTail.then(ignore, ignore), UP_DRAIN_MS);
-    if (this.session.accountId() !== asked) return CANCELLED;
+    if (this.choice.scope() !== asked) return CANCELLED;
     const failure = options.persistent
       ? await this.keyUpWithRetry(key, asked, UP_RETRY_BACKOFF_MS.length + 1)
       : await this.run(() => this.keyUpRequest(key, asked));
-    if (this.session.accountId() === asked && (failure === null || options.persistent)) {
+    if (this.choice.scope() === asked && (failure === null || options.persistent)) {
       this.setKeyHeld(key, false);
     }
     return failure;
@@ -777,7 +787,7 @@ export class PcStore {
     for (let attempt = 0; attempt < attempts; attempt++) {
       if (attempt > 0) {
         await pause(UP_RETRY_BACKOFF_MS[attempt - 1] ?? 0);
-        if (this.session.accountId() !== owner) return failure;
+        if (this.choice.scope() !== owner) return failure;
       }
       try {
         await this.keyUpRequest(key, owner);
@@ -964,9 +974,9 @@ export class PcStore {
 
   /** Um comando de energia: se o computador espera o dono liberar, o "Tentar de Novo" pede a energia, não o controle. */
   private async powerCommand(call: () => Promise<void>): Promise<PcFailure | null> {
-    const account = this.session.accountId();
+    const account = this.choice.scope();
     const failure = await this.command(call);
-    if (this.session.accountId() === account) {
+    if (this.choice.scope() === account) {
       this.approvalScope = waitsForApproval(failure) ? 'power' : 'control';
     }
     return failure;
@@ -982,8 +992,10 @@ export class PcStore {
    */
   async nowPlaying(): Promise<PcNowPlaying | null> {
     if (!this.canSend() || !this.supportsNowPlaying()) return null;
+    const asked = this.choice.scope();
     try {
-      return await this.api.nowPlaying();
+      const playing = await this.api.nowPlaying();
+      return this.choice.scope() === asked ? playing : null;
     } catch {
       return null;
     }
@@ -991,10 +1003,12 @@ export class PcStore {
 
   /** Lê o texto da área de transferência do PC. Pode ser uma senha: a tela o mostra a pedido e nunca o guarda. */
   async readClipboard(): Promise<PcRead<string>> {
+    const asked = this.choice.scope();
     let text = '';
     const failure = await this.command(async () => {
       text = await this.api.readClipboard();
     });
+    if (this.choice.scope() !== asked) return { ok: false, failure: CANCELLED };
     return failure === null ? { ok: true, value: text } : { ok: false, failure };
   }
 
@@ -1010,14 +1024,16 @@ export class PcStore {
   private queueInput(call: () => Promise<void>): Promise<PcFailure | null> {
     if (!this.canSend()) return Promise.resolve(this.blocked());
     const generation = this.inputGeneration;
+    const asked = this.choice.scope();
     const run = this.inputTail.then(async (): Promise<PcFailure | null> => {
-      if (generation !== this.inputGeneration) return CANCELLED;
+      if (generation !== this.inputGeneration || this.choice.scope() !== asked) return CANCELLED;
       // O pedido que não responde no prazo vira `timeout` (resultado incerto) e a fila segue sem o que esperava atrás.
       const failure = await this.run(async () => {
         if (await raceTimeout(call(), INPUT_TIMEOUT_MS))
           throw new HttpErrorResponse({ status: 504 });
       });
-      if (failure !== null) this.inputGeneration++;
+      // A late failure of the previous PC cancels nothing of the current one.
+      if (failure !== null && this.choice.scope() === asked) this.inputGeneration++;
       return failure;
     });
     this.inputTail = run.then(ignore, ignore);
@@ -1091,12 +1107,13 @@ export class PcStore {
 
   private async run(call: () => Promise<void>): Promise<PcFailure | null> {
     const done = this.slow.begin('pc');
+    const asked = this.choice.scope();
     try {
       await call();
       return null;
     } catch (error) {
-      // O pedido desistiu porque a conta mudou: nada de aviso nem de releitura do estado para a conta nova.
-      if (error instanceof AccountChanged) return CANCELLED;
+      // A conta ou o PC mudou: nada de aviso nem de releitura do estado para quem está agora.
+      if (error instanceof AccountChanged || this.choice.scope() !== asked) return CANCELLED;
       const failure = pcFailureOf(error);
       this.noteFailure(failure);
       return failure;
@@ -1115,14 +1132,15 @@ export class PcStore {
   }
 
   /**
-   * Se a conta mudou desde que o estado daqui foi guardado, joga fora a fila e o aguardo da taxa do movimento, a fração
+   * Se a conta ou o PC mudou desde que o estado daqui foi guardado, joga fora a fila e o aguardo da taxa do movimento, a fração
    * do acelerador, o aviso e o "Arrastar" ligado. O botão apertado era no PC da conta anterior, que daqui já não se alcança
    * (um pedido sairia com a sessão nova, para o PC errado): nada é enviado, o estado é zerado para o próximo toque apertar,
    * não soltar, e o agente solta sozinho o botão que ficar sem comandos. Todo `UP` em fila, repetido ou atrasado confere a
-   * conta e desiste se ela mudou. Não esvazia a fila: o que esperava nunca deve sair.
+   * conta e desiste se ela mudou. Não esvazia a fila: o que esperava nunca deve sair. Na troca de PC, quem solta o que o
+   * anterior segurava é o `releaseLeftPc`, antes daqui.
    */
   private syncAccount(): void {
-    const current = this.session.accountId();
+    const current = this.choice.scope();
     if (current === this.account) return;
     this.maybeHeld = false;
     this.releaseWanted = false;
@@ -1141,6 +1159,52 @@ export class PcStore {
     this.dropHeldKeys();
     this.notice.set(null);
     this.approvalScope = 'control';
+  }
+
+  /**
+   * The person is moving to another PC: what this one holds is released on it, by name, after what already left for it. Runs
+   * before the choice moves; the promise lets the change wait a moment for the releases.
+   */
+  private releaseLeftPc(): Promise<unknown> | undefined {
+    const pc = this.availability.inUse();
+    if (pc === null || this.account !== this.choice.scope()) return undefined;
+    const options = { keepalive: true, pc };
+    const releases = this.heldKeys().map((key) =>
+      this.inputTail.then(() => this.releaseLeft(() => this.api.keyRelease(key, options))),
+    );
+    if (this.maybeHeld || this.starting || this.dragging()) {
+      releases.push(
+        this.buttonTail.then(() => this.releaseLeft(() => this.api.click('LEFT', 'UP', options))),
+      );
+    }
+    return releases.length > 0 ? Promise.all(releases) : undefined;
+  }
+
+  /** Repeats a release for the PC that was left, with no notice, while the person is the same. Never throws. */
+  private async releaseLeft(up: () => Promise<void>): Promise<void> {
+    const person = this.session.accountId();
+    for (const wait of [0, ...UP_RETRY_BACKOFF_MS]) {
+      if (wait > 0) await pause(wait);
+      if (this.session.accountId() !== person) return;
+      try {
+        await up();
+        return;
+      } catch {
+        // The PC being left may be off; its agent lets go by itself.
+      }
+    }
+  }
+
+  /** For a press that may land after its PC was left: the returned function releases it there, and only in that case. */
+  private lateRelease(up: (pc: string) => Promise<void>): () => void {
+    const pc = this.availability.inUse();
+    const scope = this.choice.scope();
+    const person = this.session.accountId();
+    return () => {
+      if (pc === null || this.choice.scope() === scope || this.session.accountId() !== person)
+        return;
+      void this.releaseLeft(() => up(pc));
+    };
   }
 
   /** Marca o botão como apertado (ou solto) na tela e liga (ou desliga) o sinal de vida que o mantém. */
@@ -1174,7 +1238,7 @@ export class PcStore {
   private async beat(): Promise<void> {
     if (!this.heartbeatAllowed || !this.holding() || this.batcher.busy) return;
     // O botão apertado é de uma conta; o sinal de vida de outra sessão iria para o PC errado.
-    if (this.session.accountId() !== this.account) return;
+    if (this.choice.scope() !== this.account) return;
     try {
       await this.api.pointer(0, 0);
     } catch {
@@ -1191,7 +1255,7 @@ export class PcStore {
 
   /** Quando um pedido do botão chega a sua vez, a conta pode ter mudado: o pedido era dela, e desiste. */
   private assertAccount(owner: string | null): void {
-    if (this.session.accountId() !== owner) throw new AccountChanged();
+    if (this.choice.scope() !== owner) throw new AccountChanged();
   }
 
   /** O `UP` da fila, só se a conta que apertou ainda é a da sessão (senão iria ao PC de outra pessoa). */
@@ -1205,10 +1269,12 @@ export class PcStore {
   /** O `DOWN`, com tempo limite; devolve se o tempo acabou. Se ele ainda responder depois, solta de novo (uma vez). */
   private async downRequest(epoch: number, owner: string | null): Promise<boolean> {
     this.assertAccount(owner);
+    const releaseLeft = this.lateRelease((pc) => this.api.click('LEFT', 'UP', { pc }));
     const call = this.api.click('LEFT', 'DOWN');
     const timedOut = await raceTimeout(call, DOWN_TIMEOUT_MS);
     if (timedOut) {
       call.then(() => {
+        releaseLeft();
         // O botão chegou a apertar depois de a tela ter desistido: só solta se nenhum aperto novo começou desde então e a
         // conta ainda é a mesma (`upRequest` confere de novo na vez do pedido).
         if (epoch === this.downEpoch && !this.dragging() && !this.starting) {
@@ -1243,7 +1309,7 @@ export class PcStore {
     for (let attempt = 0; attempt < attempts; attempt++) {
       if (attempt > 0) {
         await pause(UP_RETRY_BACKOFF_MS[attempt - 1] ?? 0);
-        if (this.session.accountId() !== owner) return failure;
+        if (this.choice.scope() !== owner) return failure;
       }
       failure = await this.tryUp(owner, keepalive);
       if (failure === null) return null;
@@ -1310,15 +1376,17 @@ export class PcStore {
 
   private async sendPointer(batch: PointerBatch): Promise<boolean> {
     // Um movimento agendado por uma conta não sai depois que a aba virou outra.
-    if (this.session.accountId() !== this.account) {
+    if (this.choice.scope() !== this.account) {
       this.syncAccount();
       return false;
     }
+    const asked = this.account;
     try {
       await this.api.pointer(batch.dx, batch.dy, batch.scrollX, batch.scrollY, batch.seq);
-      if (this.stickyNotice === null) this.notice.set(null);
+      if (this.choice.scope() === asked && this.stickyNotice === null) this.notice.set(null);
       return true;
     } catch (error) {
+      if (this.choice.scope() !== asked) return false;
       this.noteFailure(pcFailureOf(error));
       return false;
     }
@@ -1341,7 +1409,9 @@ export class PcStore {
     if (
       failure.kind === 'offline' ||
       failure.kind === 'unavailable' ||
-      failure.kind === 'key-unsupported'
+      failure.kind === 'key-unsupported' ||
+      // The chosen PC may have been removed from the account: the reading confirms it.
+      (failure.kind === 'not-found' && this.choice.id() !== null)
     )
       void this.availability.refresh();
   }

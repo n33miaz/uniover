@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, inject, untracked } from '@angular/core';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
-import { SessionState } from '../../../core/session/session-state';
+import { PcChoice } from '../../../core/direct/pc-choice';
 import { tick } from '../input/haptics';
 import { LiveTyper, type TextDiff } from '../input/live-typing';
 import { PcArmed } from './pc-armed';
@@ -35,17 +35,17 @@ export const RELEASE_SETTLE_MS = 1_500;
 /**
  * A fila de tudo o que se digita no PC: o teclado do celular (ao vivo), as teclas da barra, o painel de teclas, os atalhos.
  * Uma só para o app inteiro, para que um atalho tocado depois do texto digitado nunca passe na frente dele, mesmo vindo de
- * outra aba. Junta o que se digita enquanto um pedido está em voo (`LiveTyper`) e, trocando a conta, descarta o que ainda
+ * outra aba. Junta o que se digita enquanto um pedido está em voo (`LiveTyper`) e, trocando a conta ou o PC, descarta o que ainda
  * não saiu: a entrada de uma pessoa nunca chega ao PC da outra.
  */
 @Injectable({ providedIn: 'root' })
 export class PcInput {
   private readonly store = inject(PcStore);
-  private readonly session = inject(SessionState);
+  private readonly choice = inject(PcChoice);
   private readonly armed = inject(PcArmed);
   private readonly availability = inject(PcAvailability);
-  /** A conta de quem é o que está na fila. */
-  private account = this.session.accountId();
+  /** A conta e o PC (`PcChoice.scope`) de quem é o que está na fila. */
+  private account = this.choice.scope();
   private readonly failureListeners = new Set<
     (failure: PcFailure, kind: InputKind, droppedEdits: boolean) => void
   >();
@@ -80,7 +80,7 @@ export class PcInput {
     // O que espera na fila ou está a caminho do PC só existe na memória: uma recarga automática o perderia.
     registerUnsavedWork(() => this.pending > 0, 'live');
     effect(() => {
-      const current = this.session.accountId();
+      const current = this.choice.scope();
       untracked(() => {
         if (current === this.account) return;
         this.account = current;
@@ -254,8 +254,8 @@ export class PcInput {
     return () => void this.idleListeners.delete(listener);
   }
 
-  /** Um pedido de uma conta que já não é a atual não vai ao PC desta. */
+  /** Um pedido de outra conta, ou para outro PC, não vai ao PC de agora. */
   private sameAccount(call: () => Promise<PcFailure | null>): Promise<PcFailure | null> {
-    return this.session.accountId() === this.account ? call() : Promise.resolve(CANCELLED);
+    return this.choice.scope() === this.account ? call() : Promise.resolve(CANCELLED);
   }
 }

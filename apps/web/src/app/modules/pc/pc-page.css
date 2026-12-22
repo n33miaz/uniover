@@ -146,6 +146,10 @@
 .empty .ui-btn {
   margin-top: var(--space-3);
 }
+.empty .others {
+  width: min(100%, 24rem);
+  margin-top: var(--space-2);
+}
 .empty a.ui-btn {
   text-decoration: none;
 }

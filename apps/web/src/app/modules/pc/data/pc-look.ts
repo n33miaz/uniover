@@ -1,4 +1,5 @@
 import { Injectable, computed, effect, inject } from '@angular/core';
+import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
 import { PcScreenAccess } from './screen-access';
@@ -34,6 +35,7 @@ function readLook(accountId: string): PcLookValue | null {
 export class PcLook {
   private readonly availability = inject(PcAvailability);
   private readonly access = inject(PcScreenAccess);
+  private readonly choice = inject(PcChoice);
   private readonly session = inject(SessionState);
 
   private readonly remembered = computed(() => {
@@ -44,7 +46,8 @@ export class PcLook {
   /** The name of the PC in use; `null` while nothing is known about it (the title then falls back to "PC"). */
   readonly name = computed(() => {
     const status = this.availability.status();
-    return status ? (status.name ?? null) : (this.remembered()?.name ?? null);
+    if (status) return status.name ?? null;
+    return this.choice.current()?.name ?? this.remembered()?.name ?? null;
   });
   /** Before the first answer: whether the switch will be there. Never seen before, the account permission decides. */
   readonly expectsSwitch = computed(

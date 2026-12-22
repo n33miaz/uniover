@@ -194,6 +194,7 @@ describe('PowerPage', () => {
       const held = TestBed.inject(PcCountdownState);
       held.begin({
         account: 'account-a',
+        pc: null,
         kind: 'RESTART',
         countdownId: 'mais-nova',
         seenOutcome: null,

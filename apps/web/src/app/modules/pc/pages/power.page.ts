@@ -9,7 +9,8 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import type { PcPowerOutcome } from '../../../core/modules/pc-availability';
+import { PcChoice } from '../../../core/direct/pc-choice';
+import { PcAvailability, type PcPowerOutcome } from '../../../core/modules/pc-availability';
 import { PcConfirmSheet } from '../ui/confirm-sheet';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { PcStore } from '../data/pc-store';
@@ -43,6 +44,8 @@ interface Action {
 
 interface Sheet {
   readonly title: string;
+  /** The question with the name of the PC it is about. */
+  readonly named: (pc: string) => string;
   readonly text: string;
   readonly confirm: string;
 }
@@ -101,13 +104,13 @@ interface Sheet {
 
     @if (pending(); as action) {
       <app-pc-confirm-sheet
-        [heading]="sheets[action].title"
+        [heading]="sheetTitle(action)"
         [text]="sheetText(action)"
         [confirmLabel]="sheets[action].confirm"
         [busy]="busy()"
         [error]="sheetError()"
         (confirmed)="confirm(action)"
-        (closed)="pending.set(null)"
+        (closed)="asked.set(null)"
       />
     }
   `,
@@ -117,7 +120,14 @@ export class PowerPage {
   /** Inside the header's power sheet: round keys with icons only, like the TV power sheet (the name is the aria-label). */
   readonly compact = input(false);
   protected readonly store = inject(PcStore);
-  protected readonly pending = signal<Confirmed | null>(null);
+  private readonly availability = inject(PcAvailability);
+  private readonly choice = inject(PcChoice);
+  protected readonly asked = signal<{ action: Confirmed; pc: string | null } | null>(null);
+  /** The open question. It is about one PC: when another one comes into use, it is gone at once. */
+  protected readonly pending = computed<Confirmed | null>(() => {
+    const asked = this.asked();
+    return asked !== null && asked.pc === this.availability.inUse() ? asked.action : null;
+  });
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
@@ -189,26 +199,32 @@ export class PowerPage {
   protected readonly sheets: Readonly<Record<Confirmed, Sheet>> = {
     SLEEP: {
       title: $localize`:@@pc.power.sleep-title:Suspender o PC?`,
+      named: (pc) => $localize`:@@pc.power.sleep-title-named:Suspender ${pc}:pc:?`,
       text: $localize`:@@pc.power.sleep-text:A conexão cai e o PC só volta mexendo nele.`,
       confirm: $localize`:@@pc.power.sleep-confirm:Suspender`,
     },
     HIBERNATE: {
       title: $localize`:@@pc.power.hibernate-title:Hibernar o PC?`,
+      named: (pc) => $localize`:@@pc.power.hibernate-title-named:Hibernar ${pc}:pc:?`,
       text: $localize`:@@pc.power.hibernate-text:O Windows guarda o que está aberto e desliga. A conexão cai e o PC só volta ligando o botão dele.`,
       confirm: $localize`:@@pc.power.hibernate-confirm:Hibernar`,
     },
     SHUTDOWN: {
       title: $localize`:@@pc.power.shutdown-title:Desligar o PC?`,
+      named: (pc) => $localize`:@@pc.power.shutdown-title-named:Desligar ${pc}:pc:?`,
       text: $localize`:@@pc.power.shutdown-text:O agente espera alguns segundos antes de pedir ao Windows. Dá para cancelar aqui antes do fim.`,
       confirm: $localize`:@@pc.power.shutdown-confirm:Desligar`,
     },
     RESTART: {
       title: $localize`:@@pc.power.restart-title:Reiniciar o PC?`,
+      named: (pc) => $localize`:@@pc.power.restart-title-named:Reiniciar ${pc}:pc:?`,
       text: $localize`:@@pc.power.restart-text:O agente espera alguns segundos antes de pedir ao Windows. Dá para cancelar aqui antes do fim. O Windows pode pedir para salvar o trabalho aberto. O controle volta quando o Windows abrir de novo.`,
       confirm: $localize`:@@pc.power.restart-confirm:Reiniciar`,
     },
     LOGOFF: {
       title: $localize`:@@pc.power.logoff-title:Encerrar a sessão do Windows?`,
+      named: (pc) =>
+        $localize`:@@pc.power.logoff-title-named:Encerrar a sessão do Windows em ${pc}:pc:?`,
       text: $localize`:@@pc.power.logoff-text:O Windows pode pedir para salvar o trabalho aberto. O controle só volta depois que alguém entrar no Windows de novo.`,
       confirm: $localize`:@@pc.power.logoff-confirm:Encerrar Sessão`,
     },
@@ -223,6 +239,11 @@ export class PowerPage {
     SHUTDOWN: $localize`:@@pc.power.shutdown-text-forced:Os apps abertos podem fechar sem pedir para salvar. Dá para cancelar aqui antes do fim.`,
     RESTART: $localize`:@@pc.power.restart-text-forced:Os apps abertos podem fechar sem pedir para salvar. Dá para cancelar aqui antes do fim. O controle volta quando o Windows abrir de novo.`,
   };
+
+  protected sheetTitle(action: Confirmed): string {
+    const pc = this.availability.status()?.name ?? this.choice.current()?.name;
+    return pc ? this.sheets[action].named(pc) : this.sheets[action].title;
+  }
 
   /** O texto da folha: o de desligar e reiniciar ressalva o fechamento forçado quando o agente não prova que pede sem forçar. */
   protected sheetText(action: Confirmed): string {
@@ -240,6 +261,15 @@ export class PowerPage {
    * contagem, o botão volta; a janela dele fecha no horário original (`PcCountdownState` cuida do prazo).
    */
   constructor() {
+    // What was said about one PC does not stay on screen for the next.
+    effect(() => {
+      this.availability.inUse();
+      untracked(() => {
+        this.asked.set(null);
+        this.message.set(null);
+        this.sheetError.set(null);
+      });
+    });
     // A contagem não terminou no pedido (o Windows recusou, ou o agente reiniciou no meio dela): não há mais o que cancelar, e a
     // tela diz o que houve em vez de seguir oferecendo o botão.
     effect(() => {
@@ -288,13 +318,15 @@ export class PowerPage {
     }
     this.message.set(null);
     this.sheetError.set(null);
-    this.pending.set(id);
+    this.asked.set({ action: id, pc: this.availability.inUse() });
   }
 
   protected async confirm(action: Confirmed): Promise<void> {
-    if (this.busy()) return;
+    // The tap may land before the question leaves the screen: it was about the previous PC.
+    if (this.busy() || this.pending() !== action) return;
     if (action === 'SHUTDOWN' || action === 'RESTART') {
       const account = this.account();
+      const pc = this.availability.inUse();
       let countdownId: string | null = null;
       const started = await this.send(async () => {
         const result = await this.store.startCountdown(action);
@@ -303,7 +335,7 @@ export class PowerPage {
       });
       if (!started) return;
       this.sheet()?.close();
-      this.showCancel(account, action, countdownId);
+      this.showCancel(account, pc, action, countdownId);
       return;
     }
     if (!(await this.run(action, true))) return;
@@ -346,9 +378,15 @@ export class PowerPage {
     return true;
   }
 
-  private showCancel(account: string | null, kind: Countdown, countdownId: string | null): void {
+  private showCancel(
+    account: string | null,
+    pc: string | null,
+    kind: Countdown,
+    countdownId: string | null,
+  ): void {
     this.held.begin({
       account,
+      pc,
       kind,
       countdownId,
       seenOutcome: untracked(() => this.store.powerOutcome())?.countdownId ?? null,

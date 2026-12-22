@@ -6,6 +6,8 @@ export interface PcRequest {
   readonly method: string;
   readonly path: string;
   readonly body: Record<string, unknown> | null;
+  /** The PC the request names; `null` when it leaves the default to the API. */
+  readonly pcId: string | null;
 }
 
 export interface PcStatusBody {
@@ -20,6 +22,9 @@ export interface PcStatusBody {
   system?: 'windows' | 'macos' | 'linux';
   /** Os ajustes do mouse do Windows do PC (`pc.mouse.v1`), só lidos. */
   mouse?: { acceleration: boolean; speed: number };
+  agentId?: string;
+  name?: string;
+  pcs?: { agentId: string; name: string; online: boolean; current: boolean }[];
 }
 
 export interface PcFailure {
@@ -33,6 +38,8 @@ export interface PcMock {
   /** Os pedidos que a API real recusaria com 403 por falta da permissão `module:pc` (a tela nunca deveria fazê-los). */
   readonly denied: PcRequest[];
   status: PcStatusBody;
+  /** The answer for a request that names a PC; `null` is a PC the account does not have (404). Default: `status`. */
+  statusOf: ((pcId: string) => PcStatusBody | null) | null;
   /** Falha dos comandos (não da leitura do estado). */
   commandFailure: PcFailure | null;
   /** Se definida, a falha acima vale só para os comandos que ela aceita (ex.: só o `DOWN` do botão). */
@@ -91,6 +98,7 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
     requests: [],
     denied: [],
     status: { ...READY, apps: [...READY.apps] },
+    statusOf: null,
     commandFailure: null,
     failOnly: null,
     commandDelayMs: 0,
@@ -115,12 +123,14 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
 
   await context.route('**/api/v1/pc/**', async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname.replace('/api/v1/pc', '');
+    const url = new URL(request.url());
+    const path = url.pathname.replace('/api/v1/pc', '');
+    const pcId = url.searchParams.get('pcId');
     const method = request.method();
     const headers = request.headers();
     const isJson = (headers['content-type'] ?? '').startsWith('application/json');
     const body = isJson ? (request.postDataJSON() as Record<string, unknown> | null) : null;
-    const entry: PcRequest = { method, path, body };
+    const entry: PcRequest = { method, path, body, pcId };
 
     if (identity.offline) return route.abort('internetdisconnected');
     const bearer = headers['authorization']?.replace(/^Bearer /, '');
@@ -133,11 +143,13 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
       return problem(route, { status: 403, kind: 'forbidden' });
     }
 
+    const named = pcId !== null && mock.statusOf ? mock.statusOf(pcId) : mock.status;
+    if (named === null) return problem(route, { status: 404, kind: 'not-found' });
     if (method === 'GET' && path === '/status') {
       return route.fulfill({
         status: 200,
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(mock.status),
+        body: JSON.stringify(named),
       });
     }
     if (method !== 'POST') return problem(route, { status: 404, kind: 'not-found' });

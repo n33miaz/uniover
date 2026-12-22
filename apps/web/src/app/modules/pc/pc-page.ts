@@ -17,6 +17,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { SlowCommandNotice } from '../../core/connectivity/slow-command-notice';
+import { PcChoice } from '../../core/direct/pc-choice';
+import { PcAvailability } from '../../core/modules/pc-availability';
 import { PcArmed } from './data/pc-armed';
 import { PcDirect } from './data/pc-direct';
 import { PcLook } from './data/pc-look';
@@ -38,6 +40,7 @@ import { TvIcon } from '../../shared/ui/tv-icon';
 import type { TvPhase } from '../../shared/ui/status-phase';
 import { PressFx } from '../../shared/ui/press-fx';
 import { PcListSheet } from './ui/pc-list-sheet';
+import { PcOptions, hasOtherPc } from './ui/pc-options';
 import { PcLoading } from './ui/pc-loading';
 import { PcSheet } from './ui/pc-sheet';
 import { PcShortcutSheet } from './ui/shortcut-sheet';
@@ -69,6 +72,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
     RouterLink,
     RouterOutlet,
     PcListSheet,
+    PcOptions,
     PcLoading,
     PcSwitcherBar,
     SlowCommandNotice,
@@ -232,8 +236,14 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               <path [attr.d]="'M8 20h8M12 16v4'" />
               <path [attr.d]="'M7.5 9.5h3l-3 3h3'" />
             </svg>
-            <h2 i18n="@@pc.offline.title">PC Desconectado</h2>
-            <p i18n="@@pc.offline.text">Ligue o PC e espere ele conectar.</p>
+            @if (otherPc()) {
+              <h2 i18n="@@pc.offline.title-named">{{ title() }} Está Desconectado</h2>
+              <p i18n="@@pc.offline.text-other">Ligue o PC ou escolha outro.</p>
+              <app-pc-options class="others" />
+            } @else {
+              <h2 i18n="@@pc.offline.title">PC Desconectado</h2>
+              <p i18n="@@pc.offline.text">Ligue o PC e espere ele conectar.</p>
+            }
             <button type="button" class="ui-btn" (click)="retry()" i18n="@@pc.retry">
               Tentar de Novo
             </button>
@@ -309,7 +319,21 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       <!-- Com o Alt segurado a barra do "Trocar janela" acompanha qualquer aba: ninguém fica sem como soltá-lo. -->
       <app-pc-switcher-bar class="switcher" [class.float]="filled()" />
 
-      @if (!pageToast() && store.notice(); as notice) {
+      @if (choice.removed(); as gone) {
+        <div class="notice ui-notice bad" role="alert" [class.float]="filled()">
+          <span i18n="@@pc.removed.text"
+            >{{ gone.name }} não está mais na sua conta. O controle voltou para o PC padrão.</span
+          >
+          <button
+            type="button"
+            class="ui-btn secondary"
+            (click)="choice.dismissRemoved()"
+            i18n="@@pc.removed.dismiss"
+          >
+            Entendi
+          </button>
+        </div>
+      } @else if (!pageToast() && store.notice(); as notice) {
         <div class="notice ui-notice bad" role="alert" [class.float]="filled()">
           <span>{{ notice.message }}</span>
           @if (canRetryDeviceApproval(notice.kind)) {
@@ -333,6 +357,8 @@ export class PcPage {
   protected readonly store = inject(PcStore);
   protected readonly direct = inject(PcDirect);
   protected readonly look = inject(PcLook);
+  protected readonly choice = inject(PcChoice);
+  private readonly availability = inject(PcAvailability);
   private readonly doc = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   private watch: ViewportWatch | null = null;
@@ -385,6 +411,10 @@ export class PcPage {
   protected readonly pcsOpen = signal(false);
   /** The name of the PC in use (the person's, or the computer's); without one, "PC". */
   protected readonly title = computed(() => this.look.name() ?? $localize`:@@pc.header.title:PC`);
+  /** The account has another PC to offer while this one is off. */
+  protected readonly otherPc = computed(() =>
+    hasOtherPc(this.availability.status()?.pcs ?? [], this.availability.inUse()),
+  );
   /** Nothing is known about the name yet: the title keeps its place as a shape. */
   protected readonly titleWaiting = computed(
     () => this.store.phase() === 'loading' && this.look.name() === null,
@@ -502,6 +532,15 @@ export class PcPage {
       if (this.onScreen() && this.store.phase() === 'ready' && !this.access.allowed()) {
         untracked(() => void this.router.navigateByUrl('/pc'));
       }
+    });
+    // Another PC: whatever was open was about the previous one.
+    effect(() => {
+      this.choice.scope();
+      untracked(() => {
+        for (const open of [this.menuOpen, this.powerOpen, this.shortcutsOpen, this.padTipsOpen]) {
+          open.set(false);
+        }
+      });
     });
     // Every visit to the screen starts with the bottom keys out of the way.
     effect(() => {
