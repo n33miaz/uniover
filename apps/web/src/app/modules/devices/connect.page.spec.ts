@@ -646,6 +646,21 @@ describe('ConnectPage', () => {
     await until(page, () => expect(h1(page.el)).toBe('Instale no Seu PC'));
   });
 
+  it('ignores the late answer for the account that left the tab', async () => {
+    const page = await render();
+    await walk(page, 2);
+    await vi.waitFor(() => expect(held.length).toBeGreaterThan(0));
+    signIn('owner-2', 'owner');
+    await until(page, () => expect(h1(page.el)).toBe('Instale no Seu PC'));
+    answer({ status: 'connected', computer: SALA });
+    // A resposta só é tratada depois das promessas pendentes.
+    await new Promise((resolve) => setTimeout(resolve));
+    await page.fixture.whenStable();
+    expect(h1(page.el)).toBe('Instale no Seu PC');
+    expect(page.el.textContent).not.toContain(SALA.name);
+    expect(sessionStorage.getItem(VISIT_KEY)).not.toContain(SALA.id);
+  });
+
   it('opens the approval with the code here, only for an account that may approve', async () => {
     const page = await render();
     await walk(page, 2);
