@@ -1,0 +1,419 @@
+"""The installer step that writes `unlock.json` (ADR 0041), in Windows PowerShell and a test folder.
+
+Real: the step, its file and access list, the agent's loader and guard, and `run_helper` reading the
+file and logging. Stand-ins: elevation, the Service Control Manager and the pipe. The test account
+counts as Administrators, because only an elevated process can hand a file over to that group.
+"""
+
+import base64
+import json
+import os
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+from uniover_agent.adapters import presence_elevation
+from uniover_agent.adapters.file_guard_windows import AdminFileGuard
+from uniover_agent.adapters.presence_elevation import PathSecurity, powershell_path
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell only")
+
+AGENT = Path(__file__).resolve().parents[1]
+SCRIPT = AGENT / "tools" / "install-desktop.ps1"
+ADMINS, SYSTEM = "S-1-5-32-544", "S-1-5-18"
+DEVICE = "pc-sala"
+# Two ordinary public keys (RFC 8032, tests 1 and 2) and one of small order.
+KEY = base64.b64encode(
+    bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+).decode()
+NEXT_KEY = base64.b64encode(
+    bytes.fromhex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c")
+).decode()
+WEAK_KEY = base64.b64encode(bytes([1]) + bytes(31)).decode()
+OLD = json.dumps({"device": DEVICE, "keys": [KEY]})
+
+# Runs the installer's own code (`check`) or the real helper up to its pipe (`helper`).
+PYTHON = r"""
+import logging, sys, types
+from pathlib import Path
+src, mode, *rest = sys.argv[1:]
+sys.path.insert(0, src)
+from uniover_agent import adapters
+from uniover_agent.adapters import presence_elevation as acl
+real, me = acl._read_security, acl._current_user_sid()
+def read(path):
+    if not path.is_file():
+        return acl.PathSecurity(False, acl._ADMINS, ())
+    found = real(path)
+    as_admin = lambda sid: acl._ADMINS if sid == me else sid
+    grants = tuple((as_admin(sid), mask) for sid, mask in found.grants)
+    return acl.PathSecurity(found.reparse, as_admin(found.owner), grants)
+acl._read_security = read
+if mode == 'check':
+    code, *args = rest
+    sys.argv = ['-c', *args]
+    exec(code)
+    sys.exit(0)
+from uniover_agent.composition import secure_desktop
+win = types.ModuleType('fake')
+win.HELPER_LOG, win.LOG_DIR, win.PIPE_INSTANCES = 'desktop-helper.log', 'logs', 4
+win.data_dir = lambda: Path(rest[0])
+win.own_session = lambda: 1
+win.drop_privileges = lambda: None
+win.write_secret = lambda *_: b's' * 32
+win.Win32DesktopApi = win.DesktopWorker = lambda *_, **__: None
+win.send_events = win.grab_rgb = None
+def no_pipe(*_, **__):
+    raise OSError('no pipe in this test')
+win.create_pipe = no_pipe
+sys.modules['uniover_agent.adapters.secure_desktop_windows'] = win
+adapters.secure_desktop_windows = win
+secure_desktop._watch_unlock = lambda *_, **__: None
+secure_desktop.run_helper(1, 'S-1-5-21-1-2-3-1001')
+logging.shutdown()
+"""
+
+HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$root = $env:UNIOVER_TEST_ROOT
+. $env:UNIOVER_TEST_SCRIPT -Action $env:UNIOVER_TEST_ACTION -ServiceWaitSeconds 30
+$ProgramFilesRoot = Join-Path $root 'pf'
+$ProgramDataRoot = Join-Path $root 'pd'
+$ProgramParent = Join-Path $ProgramFilesRoot 'UniOver'
+$ProgramRoot = Join-Path $ProgramParent 'desktop'
+$DataParent = Join-Path $ProgramDataRoot 'UniOver'
+$DataRoot = Join-Path $DataParent 'desktop'
+$DataLogs = Join-Path $DataRoot 'logs'
+$HelperLog = Join-Path $DataLogs 'desktop-helper.log'
+$LogFile = Join-Path $root 'install.log'
+foreach ($path in @($ProgramRoot, $DataRoot, $HelperLog)) {
+    if (-not $path.StartsWith($root + '\')) { throw "outside the test folder: $path" }
+}
+Assert-ProgramPaths
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$TrustedOwners += $me.Value
+$Fail = $env:UNIOVER_TEST_FAIL
+$Binary = '"' + $ProgramRoot + '\python\python.exe" -I -m uniover_agent.main desktop-service'
+$Calls = New-Object System.Collections.Generic.List[string]
+$Starts = @{ Count = 0 }
+
+function Add-Writer([string]$Path) {
+    & (Join-Path $env:SystemRoot 'System32\icacls.exe') $Path /grant '*S-1-5-32-545:(M)' | Out-Null
+}
+function Invoke-TestPython([string]$What, [string[]]$Arguments) {
+    $all = @((Join-Path $root 'stand_in.py'), $env:UNIOVER_TEST_SRC) + $Arguments
+    Invoke-Checked $What $env:UNIOVER_TEST_PYTHON $all | Out-Null
+}
+$SealedSecurity = ${function:New-UnlockSecurity}
+$sealed = (& $SealedSecurity).GetSecurityDescriptorSddlForm('Owner, Access')
+$Calls.Add("sddl:$sealed")
+function New-UnlockSecurity {
+    $security = New-Object System.Security.AccessControl.FileSecurity
+    $security.SetAccessRuleProtection($true, $false)
+    foreach ($sid in @($me, $AdminsSid, $SystemSid)) {
+        $rule = 'System.Security.AccessControl.FileSystemAccessRule'
+        $security.AddAccessRule((New-Object $rule($sid, 'FullControl', 'Allow')))
+    }
+    return $security
+}
+function Test-Elevated { return ($Fail -ne 'not-elevated') }
+function Get-ServiceBinary { if ($Fail -ne 'no-service') { return $Binary } }
+function Get-PresenceService {
+    $status = if ($Fail -eq 'was-stopped') { 'Stopped' } else { 'Running' }
+    return [pscustomobject]@{ Status = $status }
+}
+function Invoke-ServicePython([string]$What, [string]$Code, [string[]]$Arguments) {
+    Get-ServicePython | Out-Null
+    $swap = $Code -eq $UnlockMove -and $Arguments[0].EndsWith('.new')
+    if ($swap) {
+        $Calls.Add('old file still there: ' + (Test-Path -LiteralPath $Arguments[1]))
+        if ($Fail -eq 'move') { throw 'the move failed' }
+    }
+    Invoke-TestPython $What (@('check', $Code) + $Arguments)
+    if ($swap -and $Fail -eq 'open-after-move') { Add-Writer $Arguments[1] }
+}
+function Stop-PresenceService { $Calls.Add('stop') }
+function Start-PresenceService {
+    $Calls.Add('start')
+    $Starts.Count++
+    if ($Starts.Count -eq 1) {
+        if ($Fail -eq 'start' -or $Fail -eq 'was-stopped') { throw 'the service did not start' }
+        if ($Fail -eq 'silent') { $script:ServiceWaitSeconds = 1; return }
+        if ($Fail -eq 'open-before-load') { Add-Writer (Join-Path $DataRoot $UnlockName) }
+    }
+    Invoke-TestPython 'helper' @('helper', $DataRoot)
+}
+function Assert-InstallArguments { }
+function Install-Runtime {
+    if ($Fail -eq 'runtime') { throw 'the runtime failed' }
+    return 'python.exe'
+}
+function Register-PresenceService([string]$Python) { }
+function Set-ServiceBinary([string]$Binary) { }
+function Start-PreviousService { }
+function Remove-PresenceServiceEntry { }
+function Set-ProtectedAcl([string]$Path, [object[]]$Rules) { }
+function New-ProtectedFolder([string]$Path, [object[]]$Rules) {
+    New-Item -ItemType Directory -Path $Path | Out-Null
+}
+try {
+    $given = [IO.File]::ReadAllText((Join-Path $root 'given.json')) | ConvertFrom-Json
+    # Windows PowerShell replaces a lone surrogate while it reads JSON.
+    if ($given.device -eq 'lone-surrogate') { $given.device = [string][char]0xD800 }
+    switch ($env:UNIOVER_TEST_STEP) {
+        'set' { Set-UnlockFile $given.device @($given.keys) }
+        'clear' { Clear-UnlockFile }
+        'install' { Install-Presence }
+        'uninstall' { Uninstall-Presence }
+        'none' { }
+    }
+    $result = 'ok'
+} catch {
+    $result = 'failed: ' + $_.Exception.Message
+}
+foreach ($call in $Calls) { Write-Output "CALL $call" }
+Write-Output "RESULT $result"
+"""
+
+
+@dataclass
+class Pc:
+    """A test PC: its data folder and what the last run did."""
+
+    root: Path
+    result: str = ""
+    calls: list[str] = field(default_factory=list)
+
+    @property
+    def data(self) -> Path:
+        return self.root / "pd" / "UniOver" / "desktop"
+
+    @property
+    def file(self) -> Path:
+        return self.data / "unlock.json"
+
+    @property
+    def names(self) -> set[str]:
+        return {path.name for path in self.data.iterdir()}
+
+    @property
+    def services(self) -> list[str]:
+        return [call for call in self.calls if call in {"stop", "start"}]
+
+    def run(
+        self, step: str, device: str = DEVICE, keys: tuple[str, ...] = (KEY,), *, fail: str = ""
+    ) -> str:
+        given = json.dumps({"device": device, "keys": keys})
+        (self.root / "given.json").write_text(given, encoding="ascii")
+        (self.root / "stand_in.py").write_text(PYTHON, encoding="utf-8")
+        harness = self.root / "harness.ps1"
+        harness.write_text(HARNESS, encoding="utf-8-sig")
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"} | {
+            "UNIOVER_TEST_ROOT": str(self.root),
+            "UNIOVER_TEST_SCRIPT": str(SCRIPT),
+            "UNIOVER_TEST_ACTION": "uninstall" if step == "uninstall" else "install",
+            "UNIOVER_TEST_STEP": step,
+            "UNIOVER_TEST_FAIL": fail,
+            "UNIOVER_TEST_SRC": str(AGENT / "src"),
+            "UNIOVER_TEST_PYTHON": sys.executable,
+        }
+        flags = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
+        done = subprocess.run(  # noqa: S603 - the system PowerShell with the test's own script
+            [str(powershell_path()), *flags, str(harness)],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+            timeout=110,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        lines = done.stdout.splitlines()
+        results = [line.removeprefix("RESULT ") for line in lines if line.startswith("RESULT ")]
+        assert results, f"the harness did not finish: {done.stdout}\n{done.stderr}"
+        self.calls = [line.removeprefix("CALL ") for line in lines if line.startswith("CALL ")]
+        self.result = results[-1]
+        return self.result
+
+
+@pytest.fixture
+def pc(tmp_path: Path) -> Pc:
+    made = Pc(tmp_path)
+    (made.data / "logs").mkdir(parents=True)
+    (tmp_path / "pf" / "UniOver" / "desktop").mkdir(parents=True)
+    return made
+
+
+def _security_as_admin(path: Path) -> PathSecurity:
+    me = presence_elevation._current_user_sid()
+    found = presence_elevation._read_security(path)
+    grants = tuple((ADMINS if sid == me else sid, mask) for sid, mask in found.grants)
+    return PathSecurity(found.reparse, ADMINS if found.owner == me else found.owner, grants)
+
+
+def test_the_step_writes_a_file_the_helper_loads_and_only_admins_write(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert pc.run("set", "Sala do João", (KEY, NEXT_KEY)) == "ok"
+    assert json.loads(pc.file.read_bytes()) == {"device": "Sala do João", "keys": [KEY, NEXT_KEY]}
+    assert pc.names == {"logs", "unlock.json"}
+    assert pc.services == ["stop", "start"]
+    log = (pc.data / "logs" / "desktop-helper.log").read_text(encoding="utf-8")
+    assert "ajudante no ar" in log
+    assert "unlock.json" not in log
+    # The same guard the helper uses, on the access list the step really left.
+    security = _security_as_admin(pc.file)
+    assert {sid for sid, _mask in security.grants} == {ADMINS, SYSTEM}
+    closed = PathSecurity(False, ADMINS, ())
+    monkeypatch.setattr(
+        presence_elevation, "_read_security", lambda path: security if path == pc.file else closed
+    )
+    assert AdminFileGuard().refusal(pc.file) is None
+
+
+def test_the_real_file_belongs_to_admins_and_inherits_nothing(pc: Pc) -> None:
+    pc.run("none")
+    assert "sddl:O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)" in pc.calls
+
+
+@pytest.mark.parametrize(
+    ("device", "keys"),
+    [
+        ("", (KEY,)),
+        ("é" * 128, (KEY,)),
+        ("lone-surrogate", (KEY,)),
+        (DEVICE, ()),
+        (DEVICE, (KEY, NEXT_KEY, KEY)),
+        (DEVICE, (base64.b64encode(bytes(31)).decode(),)),
+        (DEVICE, (KEY, WEAK_KEY)),
+        (DEVICE, ("A" * 64 * 1024,)),
+    ],
+    ids=["empty", "256-bytes", "surrogate", "no-key", "3-keys", "31-bytes", "weak", "64-kib"],
+)
+def test_values_the_helper_would_refuse_change_nothing(
+    pc: Pc, device: str, keys: tuple[str, ...]
+) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    result = pc.run("set", device, keys)
+    assert result.startswith("failed: a protecao pedida para a tela de bloqueio NAO esta ligada")
+    assert pc.file.read_text(encoding="ascii") == OLD
+    assert pc.names == {"logs", "unlock.json"}
+    assert pc.services == []
+
+
+def test_a_device_of_255_bytes_is_accepted(pc: Pc) -> None:
+    assert pc.run("set", "a" * 255) == "ok"
+
+
+@pytest.mark.parametrize("fail", ["not-elevated", "no-service"])
+def test_without_elevation_or_the_service_nothing_is_touched(pc: Pc, fail: str) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    result = pc.run("set", keys=(NEXT_KEY,), fail=fail)
+    assert "NAO esta ligada" in result
+    assert result.endswith("nada mudou")
+    assert pc.file.read_text(encoding="ascii") == OLD
+    assert pc.names == {"logs", "unlock.json"}
+    assert pc.services == []
+
+
+def test_rotating_the_keys_swaps_the_file_in_one_step(pc: Pc) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    assert pc.run("set", keys=(NEXT_KEY, KEY)) == "ok"
+    assert "old file still there: True" in pc.calls
+    assert json.loads(pc.file.read_bytes())["keys"] == [NEXT_KEY, KEY]
+    assert pc.names == {"logs", "unlock.json"}
+    assert pc.services == ["stop", "start"]
+
+
+@pytest.mark.parametrize("previous", [True, False], ids=["rotation", "first-time"])
+@pytest.mark.parametrize("fail", ["move", "open-after-move", "start", "silent", "open-before-load"])
+def test_a_failure_leaves_the_previous_state(pc: Pc, fail: str, previous: bool) -> None:
+    before = None
+    if previous:
+        pc.file.write_text(OLD, encoding="ascii")
+        before = (pc.file.stat().st_ino, presence_elevation._read_security(pc.file))
+    result = pc.run("set", keys=(NEXT_KEY,), fail=fail)
+    assert result.startswith("failed: a protecao pedida para a tela de bloqueio NAO esta ligada")
+    if previous:
+        # The very same file, with its own access list: never a trusted copy of an untrusted one.
+        assert pc.file.read_text(encoding="ascii") == OLD
+        assert (pc.file.stat().st_ino, presence_elevation._read_security(pc.file)) == before
+        assert result.endswith("o arquivo anterior foi mantido")
+        assert pc.names == {"logs", "unlock.json"}
+    else:
+        assert result.endswith("nenhum arquivo ficou")
+        assert pc.names == {"logs"}
+    assert pc.services[-2:] == ["stop", "start"]
+
+
+def test_a_service_that_was_stopped_stays_stopped_after_a_failure(pc: Pc) -> None:
+    assert "NAO esta ligada" in pc.run("set", fail="was-stopped")
+    assert pc.services == ["stop", "start", "stop"]
+
+
+def test_the_helper_log_is_followed_across_a_rotation(pc: Pc) -> None:
+    # Full enough that the helper's first line moves the old log away.
+    log = pc.data / "logs" / "desktop-helper.log"
+    log.write_text("unlock.json recusado: old line\n" + "x" * 999_990 + "\n", encoding="ascii")
+    assert pc.run("set") == "ok"
+    assert log.with_name("desktop-helper.log.1").exists()
+
+
+def test_removing_the_keys_restarts_the_helper_without_the_file(pc: Pc) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    assert pc.run("clear") == "ok"
+    assert pc.names == {"logs"}
+    assert pc.services == ["stop", "start"]
+
+
+def test_a_removal_the_helper_does_not_confirm_puts_the_file_back(pc: Pc) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    assert "NAO foi desligada" in pc.run("clear", fail="silent")
+    assert pc.file.read_text(encoding="ascii") == OLD
+    assert pc.names == {"logs", "unlock.json"}
+
+
+@pytest.mark.parametrize("fail", ["", "runtime"], ids=["installed", "failed"])
+@pytest.mark.parametrize("pinned", [True, False], ids=["pinned", "not-pinned"])
+def test_a_reinstall_neither_creates_nor_changes_the_file(pc: Pc, pinned: bool, fail: str) -> None:
+    if pinned:
+        pc.file.write_text(OLD, encoding="ascii")
+    assert pc.run("install", fail=fail) == ("failed: the runtime failed" if fail else "ok")
+    assert pc.file.exists() is pinned
+    if pinned:
+        assert pc.file.read_text(encoding="ascii") == OLD
+
+
+def test_a_failed_first_install_does_not_drop_a_file_left_there(pc: Pc) -> None:
+    # Without a registered service the rollback cleans the known data files.
+    pc.file.write_text(OLD, encoding="ascii")
+    script = HARNESS.replace("return $Binary }", "return $null }")
+    assert script != HARNESS
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(globals(), "HARNESS", script)
+        assert pc.run("install", fail="runtime") == "failed: the runtime failed"
+    assert pc.file.read_text(encoding="ascii") == OLD
+
+
+def test_uninstall_removes_the_file_and_its_leftovers(pc: Pc) -> None:
+    for name in ("unlock.json", "unlock.json.new", "unlock.json.previous"):
+        (pc.data / name).write_text(OLD, encoding="ascii")
+    assert pc.run("uninstall") == "ok"
+    assert not pc.data.exists()
+
+
+def test_no_script_calls_the_step_nor_takes_its_values_as_arguments() -> None:
+    # There is no source for the PC and the keys that the user cannot change yet.
+    text = SCRIPT.read_text(encoding="ascii")
+    code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    for name in ("Set-UnlockFile", "Clear-UnlockFile"):
+        assert [line for line in code if name in line] == [
+            line for line in code if line.startswith(f"function {name}")
+        ]
+        for other in (AGENT / "tools").glob("*.ps1"):
+            assert other == SCRIPT or name not in other.read_text(encoding="utf-8-sig")
+    parameters = text[text.index("param(") : text.index("Set-StrictMode")]
+    assert "Device" not in parameters
+    assert "Key" not in parameters
