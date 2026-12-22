@@ -24,6 +24,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, Protocol, get_args
 
+from uniover_agent.core.pc.unlock_gate import UnlockGate
+
 PROTOCOL_VERSION: Final = 1
 SECRET_BYTES: Final = 32
 HEADER: Final = struct.Struct("<II")
@@ -51,6 +53,7 @@ ERROR_USER_DESKTOP: Final = "user_desktop"
 ERROR_NO_DESKTOP: Final = "no_desktop"
 ERROR_RATE: Final = "rate"
 ERROR_FAILED: Final = "failed"
+ERROR_UNLOCK_REQUIRED: Final = "unlock_required"
 
 
 class ProtocolError(Exception):
@@ -393,11 +396,15 @@ class BrokerSession:
     states: RateLimiter
     authenticated: bool = False
     secure_desktops: frozenset[str] = SECURE_DESKTOPS
+    # Trava de confirmação opcional (`unlock_gate`); `None` mantém o comportamento de antes.
+    gate: UnlockGate | None = None
+    # Identidade desta conexão para a trava; nunca vem do pipe, então outra conexão não a imita.
+    connection: object = field(init=False, default_factory=object, repr=False)
     # Guarda só as contagens e os limites, divididos entre as conexões. O trabalho no desktop corre
     # fora dela: a entrada de uma conexão não espera a captura de outra.
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
-    def handle(  # noqa: PLR0911 - uma resposta por pedido
+    def handle(  # noqa: PLR0911, PLR0912 - uma resposta por pedido
         self, header: Mapping[str, Any]
     ) -> tuple[dict[str, Any], bytes, bool]:
         """Resposta, corpo e se a conexão continua."""
@@ -421,15 +428,21 @@ class BrokerSession:
         with self.lock:
             if len(self.audit.desktops) < MAX_AUDIT_DESKTOPS:
                 self.audit.desktops.add(desktop)
+            if self.gate is not None and desktop == USER_DESKTOP:
+                self.gate.revoke()  # desbloqueado: o próximo bloqueio pede nova confirmação
         if isinstance(request, StateRequest):
             return {"ok": True, "desktop": desktop}, b"", True
         try:
             require_secure(desktop, self.secure_desktops)
+            if self.gate is not None and not self._gate_open():
+                return self._refuse(ERROR_UNLOCK_REQUIRED)
             if isinstance(request, InputRequest):
                 return self._input(request)
             if isinstance(request, CaptureRequest):
                 return self._capture(request)
         except UserDesktopError:
+            if self.gate is not None:
+                self.gate.revoke()  # desbloqueou durante o pedido: idem
             return self._refuse(ERROR_USER_DESKTOP)
         except OtherDesktopError:
             return self._refuse(ERROR_OTHER_DESKTOP)
@@ -438,6 +451,10 @@ class BrokerSession:
     def _take(self, limiter: RateLimiter, amount: float = 1.0) -> bool:
         with self.lock:
             return limiter.take(amount)
+
+    def _gate_open(self) -> bool:
+        with self.lock:
+            return self.gate is not None and self.gate.open(self.connection)
 
     def _refuse(self, error: str, *, keep: bool = True) -> tuple[dict[str, Any], bytes, bool]:
         with self.lock:
