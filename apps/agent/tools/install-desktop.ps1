@@ -11,7 +11,7 @@
 #   Nada aqui e segredo nem vem da API: nao ha passagem de token.
 #   - %ProgramData%\UniOver\desktop\unlock.json (ADR 0041): instalar e atualizar nunca o criam nem mudam o conteudo
 #     (so tiram a leitura que uma versao anterior dava a usuarios); remover apaga. So o ajudante, como SYSTEM, o le.
-#     Set-UnlockFile o grava, mas nada chama essa funcao ainda (ver o comentario dela).
+#     Set-UnlockFile o grava, e so unlock-trust.ps1 a chama (ver o comentario dela).
 # Remover: para e apaga o servico, os logs e segredos conhecidos e a pasta do programa (sem seguir links).
 # O log deste script fica em %ProgramData%\UniOver\desktop-install.log.
 [CmdletBinding()]
@@ -264,15 +264,16 @@ function Wait-HelperLoaded([long]$Offset) {
 }
 
 function Set-UnlockFile([string]$Device, [string[]]$Keys) {
-    # Liga a trava ou troca as chaves. SEM CHAMADOR de proposito: o PC e as chaves (base64) precisam vir ja conferidos de
-    # uma origem que um usuario comum deste PC nao altere, e ela ainda nao existe. Nunca ligar a argumentos deste script
-    # nem a um arquivo do agente: quem os escolhe assinaria a propria aprovacao.
+    # Liga a trava ou troca as chaves. UM SO CHAMADOR, unlock-trust.ps1 (ADR 0042): ele passa exatamente o PC e as chaves
+    # (base64) que conferiram com o codigo que a pessoa leu no celular e digitou na janela elevada. Nunca chamar com
+    # valores sem essa conferencia, nem ligar a argumentos deste script ou a um arquivo do agente: quem os escolhe
+    # assinaria a propria aprovacao.
     $json = ConvertTo-Json -InputObject ([ordered]@{ device = $Device; keys = @($Keys) }) -Compress
     Edit-UnlockFile $json
 }
 
 function Clear-UnlockFile {
-    # Desliga a trava (volta ao ADR 0036). Sem chamador, como Set-UnlockFile.
+    # Desliga a trava (volta ao ADR 0036). So unlock-trust.ps1 a chama, depois da confirmacao na janela dele.
     Edit-UnlockFile ''
 }
 

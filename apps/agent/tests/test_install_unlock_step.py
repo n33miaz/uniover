@@ -633,16 +633,23 @@ def test_uninstall_removes_the_file_and_its_leftovers(pc: Pc) -> None:
     assert not pc.data.exists()
 
 
-def test_no_script_calls_the_step_nor_takes_its_values_as_arguments() -> None:
-    # There is no source for the PC and the keys that the user cannot change yet.
+def test_only_the_code_window_calls_the_step_and_the_installer_takes_no_values() -> None:
+    # Whoever picks the PC and the keys signs their own approval, so only the script that checks
+    # them against the typed code (test_unlock_trust_step.py) may pass them on.
     text = SCRIPT.read_text(encoding="ascii")
-    code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
     for name in ("Set-UnlockFile", "Clear-UnlockFile"):
-        assert [line for line in code if name in line] == [
-            line for line in code if line.startswith(f"function {name}")
-        ]
-        for other in (AGENT / "tools").glob("*.ps1"):
-            assert other == SCRIPT or name not in other.read_text(encoding="utf-8-sig")
+        callers = {
+            script.name: [
+                line.strip()
+                for line in script.read_text(encoding="utf-8-sig").splitlines()
+                if name in line and not line.lstrip().startswith("#")
+            ]
+            for script in (AGENT / "tools").glob("*.ps1")
+        }
+        found = {script: lines for script, lines in callers.items() if lines}
+        assert found.keys() == {SCRIPT.name, "unlock-trust.ps1"}
+        assert len(found["unlock-trust.ps1"]) == 1
+        assert [line.startswith(f"function {name}") for line in found[SCRIPT.name]] == [True]
     parameters = text[text.index("param(") : text.index("Set-StrictMode")]
     assert "Device" not in parameters
     assert "Key" not in parameters
