@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from .support import SUPERVISOR_ROLLBACK_LOG, read_now, read_text_retrying
+from .support_job import ProcessJob
 
 SYSTEM32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
 POWERSHELL = SYSTEM32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"
@@ -105,7 +106,7 @@ class Pc:
         return path.read_text(encoding="utf-8") if path.exists() else ""
 
     @contextmanager
-    def running(self, **extra: str) -> Iterator[None]:
+    def running(self, **extra: str) -> Iterator[subprocess.Popen[bytes]]:
         environment = (
             os.environ
             | FAST
@@ -126,15 +127,12 @@ class Pc:
             stderr=subprocess.DEVNULL,
             creationflags=0x08000000,
         )
+        # O PowerShell demora bem mais que isto para abrir o primeiro filho: todos nascem no job.
+        job = ProcessJob(process.pid)
         try:
-            yield
+            yield process
         finally:
-            subprocess.run(  # noqa: S603 - taskkill do sistema, só para encerrar o que o teste abriu
-                [str(TASKKILL), "/PID", str(process.pid), "/T", "/F"],
-                check=False,
-                capture_output=True,
-                creationflags=0x08000000,
-            )
+            job.end()
             process.wait(timeout=10)
 
 
