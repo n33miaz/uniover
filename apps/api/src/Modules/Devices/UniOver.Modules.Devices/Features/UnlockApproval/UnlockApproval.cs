@@ -59,13 +59,9 @@ internal sealed class UnlockApprovalHandler(
             return await RefuseAsync(command, null, PairingEvents.PcUnlockRefusedLimit, UnlockProblems.TooMany());
         }
 
-        // O convidado não tem passkey, nem no próprio PC: a permissão de ver a tela não abre a tela de bloqueio.
-        if (AccountRoles.Of(command.User) != AccountRoles.Owner)
-        {
-            return await RefuseAsync(command, null, PairingEvents.PcUnlockRefusedRole, UnlockProblems.Forbidden());
-        }
-
-        // A política da rota não consulta o banco para o administrador: sem isto, o token de uma conta desativada valeria até vencer.
+        // Vale para toda conta, pelo banco e não pelo token: a política da rota não consulta o banco para o administrador, e o
+        // token de uma conta desativada valeria até vencer. Vem antes de procurar o PC, para a recusa não contar se ele existe.
+        // O código da linha é o de quando a recusa era por papel: trocá-lo separaria os registros antigos dos novos.
         if (!await grants.HasAsync(command.UserId, AccessPermissions.PcModule, cancellationToken))
         {
             return await RefuseAsync(command, null, PairingEvents.PcUnlockRefusedRole, UnlockProblems.Forbidden());
@@ -76,7 +72,7 @@ internal sealed class UnlockApprovalHandler(
             .Select(a => new { a.Id, a.Slug, a.PairedBy })
             .SingleOrDefaultAsync(cancellationToken);
 
-        // Ser administrador não basta: só quem pareou este PC. O 404 não conta a ninguém que o PC de outra pessoa existe.
+        // Administrador ou convidado, só quem pareou este PC. O 404 não conta a ninguém que o PC de outra pessoa existe.
         if (agent is null || agent.PairedBy != command.UserId)
         {
             return await RefuseAsync(command, agent?.Id, PairingEvents.PcUnlockRefusedOwner, TypedResults.NotFound());
@@ -195,7 +191,7 @@ internal static class UnlockProblems
         Problem(StatusCodes.Status429TooManyRequests, "unlock-rate-limited", "Muitas tentativas. Espere um minuto e tente de novo.");
 
     public static IResult Forbidden() => Results.Problem(
-        statusCode: StatusCodes.Status403Forbidden, title: "Só o dono do computador, com a passkey, pode liberar a tela de bloqueio.");
+        statusCode: StatusCodes.Status403Forbidden, title: "Esta conta não tem acesso ao controle do computador.");
 
     public static IResult Busy() =>
         Problem(StatusCodes.Status409Conflict, "unlock-in-progress", "Já há uma liberação em andamento para este computador.");
@@ -226,7 +222,7 @@ internal static class UnlockProblems
 internal static class UnlockApprovalEndpoint
 {
     /// <summary>
-    /// Qualquer conta ativa chega ao tratador, que recusa o convidado: assim a recusa dele também fica na auditoria.
+    /// Qualquer conta ativa chega ao tratador, que confere a permissão e o dono do PC: assim essas recusas ficam na auditoria.
     /// Token de agente, token de presença e cookie não são contas e param aqui.
     /// </summary>
     public const string Policy = "devices:unlock-approval";
