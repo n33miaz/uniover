@@ -285,9 +285,7 @@ export class TvAddFlowState implements OnDestroy {
         this.created = { slug: pc.slug, id: made.id };
       } catch (error) {
         if (run !== this.run) return;
-        const why = this.createFailure(error);
-        if (why === 'taken') this.refused.update((slugs) => new Set([...slugs, pc.slug]));
-        this.fail(why);
+        this.fail(this.createFailure(error));
         return;
       }
     }
@@ -528,9 +526,28 @@ export class TvAddFlowState implements OnDestroy {
     if (!request) {
       request = this.api.create(slug, name);
       this.creations.set(slug, request);
-      request.catch(() => this.creations.delete(slug));
+      // Runs even when the step that asked was left: a refusal that answers late still counts.
+      request.catch((error: unknown) => {
+        this.creations.delete(slug);
+        if (this.createFailure(error) === 'taken' && !this.taken().has(slug)) this.refuse(slug);
+      });
     }
     return request;
+  }
+
+  /**
+   * Marks a PC the API refused. Off the accept step, which shows the failure itself, it also stops being chosen and the
+   * steps that depend on it go back to the PC choice.
+   */
+  private refuse(slug: string): void {
+    this.refused.update((slugs) => new Set([...slugs, slug]));
+    const step = this.step();
+    if (step === 'accept' || this.pc()?.slug !== slug) return;
+    this.pc.set(null);
+    if (step !== 'scan' && step !== 'found') return;
+    this.run++;
+    this.busy = false;
+    this.step.set('pc');
   }
 
   private createFailure(error: unknown): AddFailure {
