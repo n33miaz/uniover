@@ -260,11 +260,13 @@ class ProcessMessage:
                 partial(self._tv.accept_key, command, self._monotonic(), sent_age, path=PATH_CLOUD)
             )
             return
-        if command.type.startswith(_PC_PREFIX) and not command.type.startswith(_RTC_PREFIX):
-            self._to_lane(partial(self._lane.accept, command))
-            return
+        # Antes da faixa: nem todo `pc.*` é entrada (a liberação da tela de bloqueio não tem
+        # aparelho e não pode fechar o canal direto).
         if command.type in self._lane_detached_types:
             self._to_lane(partial(self._lane.run_detached, command))
+            return
+        if command.type.startswith(_PC_PREFIX) and not command.type.startswith(_RTC_PREFIX):
+            self._to_lane(partial(self._lane.accept, command))
             return
         if not self._start_off_reader(command):
             # Rápidos e sem ordem com as teclas (presença, pedaço de foto do TV Livre, tipo

@@ -155,6 +155,38 @@ async def test_without_codes_keys_or_connection_nothing_stays_in_progress() -> N
     assert (await lab.proofs(request_id, [proof(A)])).code == module.UNLOCK_UNKNOWN_REQUEST
 
 
+async def test_proofs_that_arrive_before_the_codes_finish_sending_are_delivered() -> None:
+    source = Source(A)
+    lab, request_id = Lab(source), str(uuid7())
+    early: list[CommandResult] = []
+
+    class Quick(Sent):
+        async def send(self, envelope: dict[str, Any]) -> None:
+            if envelope["type"] == "pc.unlock.codes.v1":
+                early.append(await lab.proofs(request_id, [proof(A)]))
+
+    lab.exchange._sender = Quick()
+    assert (await lab.request(request_id)).status == "ok"
+    assert [result.status for result in early] == ["ok"]
+    assert source.presented == [proof(A)]
+
+
+async def test_a_failed_send_does_not_drop_a_newer_request() -> None:
+    source = Source(A)
+    lab, newer = Lab(source), str(uuid7())
+    sent = lab.sent
+
+    class Failing(Sent):
+        async def send(self, envelope: dict[str, Any]) -> None:
+            lab.exchange._sender = sent
+            assert (await lab.request(newer)).status == "ok"
+            raise TransportError("fora do ar")
+
+    lab.exchange._sender = Failing()
+    assert (await lab.request(str(uuid7()))).status == "failed"
+    assert (await lab.proofs(newer, [proof(A)])).status == "ok"
+
+
 async def test_a_connection_that_does_not_answer_does_not_hold_the_others(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -96,26 +96,32 @@ class UnlockExchange:
         return await self._alone(command, self._deliver)
 
     async def _alone(
-        self, command: Command, step: Callable[[Command], Awaitable[str | None]]
+        self, command: Command, step: Callable[[Command], Awaitable[str | dict[str, Any]]]
     ) -> CommandResult:
+        """`step` dá a recusa ou a mensagem para a API. Ela sai com a vez já livre: as provas podem
+        chegar antes de o envio terminar."""
         if self._working:
             return CommandResult(
                 command.id, ResultStatus.REJECTED, "liberação já em andamento", UNLOCK_BUSY
             )
         self._working = True
         try:
-            refusal = await step(command)
-        except TransportError:
-            self._pending = None
-            return CommandResult(command.id, ResultStatus.FAILED, "resposta não enviada", "failed")
+            answer = await step(command)
         finally:
             self._working = False
-        if refusal is None:
-            return CommandResult(command.id, ResultStatus.OK)
-        _log.info("liberação da tela de bloqueio recusada (%s)", refusal)
-        return CommandResult(command.id, ResultStatus.REJECTED, "liberação recusada", refusal)
+        if isinstance(answer, str):
+            _log.info("liberação da tela de bloqueio recusada (%s)", answer)
+            return CommandResult(command.id, ResultStatus.REJECTED, "liberação recusada", answer)
+        sending = self._pending
+        try:
+            await self._sender.send(answer)
+        except TransportError:
+            if self._pending is sending:  # um pedido mais novo segue de pé
+                self._pending = None
+            return CommandResult(command.id, ResultStatus.FAILED, "resposta não enviada", "failed")
+        return CommandResult(command.id, ResultStatus.OK)
 
-    async def _collect(self, command: Command) -> str | None:
+    async def _collect(self, command: Command) -> str | dict[str, Any]:
         self._pending = None
         session, key_ids = self._pinned()
         sources = self._sources() if key_ids else ()
@@ -126,16 +132,13 @@ class UnlockExchange:
         if not codes:
             return UNLOCK_NO_CODES
         request_id = str(command.body["requestId"])
-        # Antes de enviar: as provas podem chegar logo atrás.
+        own = [code for _source, code in codes]
+        message = self._envelopes.pc_unlock_codes(request_id, session, key_ids, own, command.id)
         self._pending = _Pending(request_id, codes, self._monotonic() + PROOF_WAIT_SECONDS)
-        sent = [code for _source, code in codes]
-        await self._sender.send(
-            self._envelopes.pc_unlock_codes(request_id, session, key_ids, sent, command.id)
-        )
-        _log.info("liberação da tela de bloqueio: %d códigos enviados", len(sent))
-        return None
+        _log.info("liberação da tela de bloqueio: %d códigos para a API", len(own))
+        return message
 
-    async def _deliver(self, command: Command) -> str | None:
+    async def _deliver(self, command: Command) -> str | dict[str, Any]:
         pending, request_id = self._pending, str(command.body["requestId"])
         if pending is None or pending.request_id != request_id:
             return UNLOCK_UNKNOWN_REQUEST
@@ -158,9 +161,8 @@ class UnlockExchange:
             if accepted is True
         }
         accepted = [proof in opened for proof in proofs]
-        await self._sender.send(self._envelopes.pc_unlock_result(request_id, accepted, command.id))
         _log.info("liberação da tela de bloqueio: %d de %d", len(opened), len(proofs))
-        return None
+        return self._envelopes.pc_unlock_result(request_id, accepted, command.id)
 
 
 async def _within(answer: Awaitable[list[Any]]) -> list[Any]:
