@@ -5,12 +5,33 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
+
+from tests.test_install_presence_script import HARNESS as INSTALL_HARNESS
+from tests.test_install_presence_script import Layout, Run, read, run_harness, write
+from uniover_agent.adapters import presence_elevation
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "install-desktop.ps1"
+SCRIPTS = ("unlock-trust.ps1", "install-desktop.ps1", "install-presence.ps1")
+ADMINS, SYSTEM, USERS = "S-1-5-32-544", "S-1-5-18", "S-1-5-32-545"
+
+# The installer's rules applied for real to the scripts folder. Only an elevated process can give a
+# folder to Administrators, so the test account stays as owner, with a rule of its own.
+REAL_ACL = r"""
+function Set-ProtectedAcl([string]$Path, [object[]]$Rules) {
+    if (-not $Path.EndsWith('\app\tools')) { return }
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $all = $Rules + (New-Rule $me 'FullControl')
+    if ($env:UNIOVER_TEST_OPEN) { $all += New-Rule $UsersSid 'Modify' }
+    (Get-Item -LiteralPath $Path).SetAccessControl((New-ProtectedAcl $all))
+}
+
+try {
+    switch"""
 
 HARNESS = r"""
 $ErrorActionPreference = 'Stop'
@@ -123,3 +144,62 @@ def test_desktop_installer_removes_the_key_of_any_session(tmp_path: Path) -> Non
 def test_desktop_installer_refuses_requester_that_is_not_a_user_sid(tmp_path: Path) -> None:
     values = _run("S-1-5-18", tmp_path)
     assert "RequesterSid" in str(values["refused"])
+
+
+@pytest.fixture
+def desktop(tmp_path: Path) -> Layout:
+    """The agent's source and an earlier installation whose scripts say `old`."""
+    write(tmp_path / "source" / "src" / "uniover_agent" / "main.py", "# new")
+    write(tmp_path / "source" / "pyproject.toml", "")
+    write(tmp_path / "source" / "uv.lock", "")
+    for name in SCRIPTS:
+        write(tmp_path / "source" / "tools" / name, f"new {name}")
+        write(_tools(tmp_path) / name, "old")
+    return Layout(tmp_path)
+
+
+def _tools(root: Path) -> Path:
+    return root / "pf" / "UniOver" / "desktop" / "app" / "tools"
+
+
+def _install(layout: Layout, **options: Any) -> Run:
+    harness = INSTALL_HARNESS.replace("'presence'", "'desktop'")
+    harness = harness.replace("\ntry {\n    switch", REAL_ACL)
+    assert REAL_ACL in harness
+    return run_harness(layout, harness, script=SCRIPT, **options)
+
+
+def test_the_scripts_land_in_a_folder_ordinary_users_cannot_write(desktop: Layout) -> None:
+    assert _install(desktop).result == "ok"
+    tools = _tools(desktop.root)
+    assert {path.name: read(path) for path in tools.iterdir()} == {
+        name: f"new {name}" for name in SCRIPTS
+    }
+    me = presence_elevation._current_user_sid()
+    for path in (tools, *tools.iterdir()):
+        grants = presence_elevation._read_security(path).grants
+        assert {sid for sid, _mask in grants} == {me, ADMINS, SYSTEM, USERS}
+        users = [mask for sid, mask in grants if sid == USERS]
+        assert users
+        assert not any(mask & presence_elevation._WRITE_RIGHTS for mask in users)
+
+
+def test_scripts_others_could_change_undo_the_installation(desktop: Layout) -> None:
+    result = _install(desktop, extra={"UNIOVER_TEST_OPEN": "1"}).result
+    assert result.startswith("failed: ")
+    assert result.endswith("pode ser alterada por outros usuarios deste PC")
+    assert {read(path) for path in _tools(desktop.root).iterdir()} == {"old"}
+
+
+def test_a_failed_update_brings_the_earlier_scripts_back(desktop: Layout) -> None:
+    assert _install(desktop, fail_at="pip").result.startswith("failed: uv pip install")
+    assert {read(path) for path in _tools(desktop.root).iterdir()} == {"old"}
+
+
+def test_a_source_without_the_scripts_is_refused(tmp_path: Path) -> None:
+    for name in ("pyproject.toml", "uv.lock"):
+        write(tmp_path / name, "")
+    for name in ("main.py", "composition/secure_desktop.py"):
+        write(tmp_path / "src" / "uniover_agent" / name, "")
+    values = _run("S-1-5-21-1-2-3-1001", tmp_path)
+    assert str(values["refused"]).endswith(r"falta tools\unlock-trust.ps1")
