@@ -6,7 +6,8 @@ quando o Windows recusa a entrada ou a captura porque o desktop de entrada não 
 de bloqueio, UAC, Ctrl+Alt+Del). Aqui ficam as partes testáveis sem Windows:
 
 - quadros: `u32 tamanho do JSON` + `u32 tamanho do corpo` + JSON UTF-8 + corpo binário;
-- pedidos: `hello` (versão e segredo, sempre o primeiro), `state`, `input` e `capture`;
+- pedidos: `hello` (versão e segredo, sempre o primeiro), `state`, `input`, `capture` e, com a trava
+  de confirmação (`unlock_gate`), `challenge` e `unlock`;
 - `BrokerSession`: o que o ajudante faz com cada pedido (nunca age no desktop do usuário);
 - `DesktopTracker`: troca a thread do ajudante para o desktop de entrada quando ele muda;
 - `HelperSupervisor`: quando o serviço lança, mantém ou derruba o ajudante;
@@ -20,11 +21,12 @@ import math
 import re
 import struct
 import threading
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, Protocol, get_args
 
-from uniover_agent.core.pc.unlock_gate import UnlockGate
+from uniover_agent.core.pc.unlock_gate import PROOF, UnlockGate
 
 PROTOCOL_VERSION: Final = 1
 SECRET_BYTES: Final = 32
@@ -44,7 +46,7 @@ MOUSE_FLAGS: Final = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x0010 | 0x0020 | 0x004
 MOUSE_FLAGS_ALL: Final = MOUSE_FLAGS | 0x0100 | 0x0800 | 0x1000 | 0x2000 | 0x4000 | 0x8000
 KEYBOARD_FLAGS: Final = 0x0001 | 0x0002 | 0x0004 | 0x0008
 
-Op = Literal["hello", "state", "input", "capture"]
+Op = Literal["hello", "state", "input", "capture", "challenge", "unlock"]
 OPS: Final = frozenset(get_args(Op))
 ERROR_PROTOCOL: Final = "protocol"
 ERROR_AUTH: Final = "auth"
@@ -54,6 +56,9 @@ ERROR_NO_DESKTOP: Final = "no_desktop"
 ERROR_RATE: Final = "rate"
 ERROR_FAILED: Final = "failed"
 ERROR_UNLOCK_REQUIRED: Final = "unlock_required"
+ERROR_UNLOCK_OFF: Final = "unlock_off"  # ajudante sem trava: `challenge` e `unlock` não se aplicam
+# Desafios lembrados por conexão (os mais recentes): só quem pediu o código apresenta a prova dele.
+MAX_CONNECTION_NONCES: Final = 8
 
 
 class ProtocolError(Exception):
@@ -202,7 +207,25 @@ class CaptureRequest:
     bottom: int
 
 
-Request = Hello | StateRequest | InputRequest | CaptureRequest
+@dataclass(frozen=True)
+class ChallengeRequest:
+    pass
+
+
+@dataclass(frozen=True)
+class UnlockRequest:
+    proof: bytes = field(repr=False)
+
+
+Request = Hello | StateRequest | InputRequest | CaptureRequest | ChallengeRequest | UnlockRequest
+
+
+def challenge_message() -> dict[str, Any]:
+    return {"op": "challenge"}
+
+
+def unlock_message(proof: bytes) -> dict[str, Any]:
+    return {"op": "unlock", "proof": proof.hex()}
 
 
 def hello_message(secret: bytes) -> dict[str, Any]:
@@ -224,16 +247,7 @@ def parse_request(header: Mapping[str, Any]) -> Request:
         raise ProtocolError("operação desconhecida")
     if op == "hello":
         version = _int(header.get("v"), 0, 0xFFFF)
-        secret = header.get("secret")
-        if not isinstance(secret, str) or len(secret) != SECRET_BYTES * 2:
-            raise ProtocolError("segredo fora do formato")
-        try:
-            decoded = bytes.fromhex(secret)
-        except ValueError as exc:
-            raise ProtocolError("segredo fora do formato") from exc
-        if len(decoded) != SECRET_BYTES:
-            raise ProtocolError("segredo fora do formato")
-        return Hello(version, decoded)
+        return Hello(version, _hex(header.get("secret"), SECRET_BYTES, "segredo"))
     if op == "state":
         return StateRequest()
     if op == "input":
@@ -253,7 +267,24 @@ def parse_request(header: Mapping[str, Any]) -> Request:
         if width * height * 3 > MAX_BODY_BYTES:
             raise ProtocolError("recorte fora do limite")
         return CaptureRequest(left, top, right, bottom)
+    if op == "challenge":
+        return ChallengeRequest()
+    if op == "unlock":
+        return UnlockRequest(_hex(header.get("proof"), PROOF.size, "prova"))
     raise ProtocolError("operação desconhecida")
+
+
+def _hex(value: object, size: int, what: str) -> bytes:
+    """Exatamente `size` bytes em hexadecimal (o comprimento antes: nada de espaços no meio)."""
+    if not isinstance(value, str) or len(value) != size * 2:
+        raise ProtocolError(f"{what} fora do formato")
+    try:
+        decoded = bytes.fromhex(value)
+    except ValueError as exc:
+        raise ProtocolError(f"{what} fora do formato") from exc
+    if len(decoded) != size:
+        raise ProtocolError(f"{what} fora do formato")
+    return decoded
 
 
 # ---------------------------------------------------------------------------------------------
@@ -409,6 +440,10 @@ class BrokerSession:
     gate: UnlockGate | None = None
     # Identidade desta conexão para a trava; nunca vem do pipe, então outra conexão não a imita.
     connection: object = field(init=False, default_factory=object, repr=False)
+    # Códigos que esta conexão pediu; só a thread dela os toca (um pedido por vez).
+    _nonces: deque[bytes] = field(
+        init=False, default_factory=lambda: deque(maxlen=MAX_CONNECTION_NONCES), repr=False
+    )
     # Guarda só as contagens e os limites, divididos entre as conexões. O trabalho no desktop corre
     # fora dela: a entrada de uma conexão não espera a captura de outra.
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -425,7 +460,9 @@ class BrokerSession:
             return self._hello(request)
         if isinstance(request, Hello):
             return self._refuse(ERROR_PROTOCOL, keep=False)
-        if isinstance(request, StateRequest) and not self._take(self.states):
+        # `challenge` e `unlock` dividem o limite de `state`: o do ajudante, não o da conexão.
+        light = StateRequest | ChallengeRequest | UnlockRequest
+        if isinstance(request, light) and not self._take(self.states):
             return self._refuse(ERROR_RATE)
         try:
             name = self.desktop.current()
@@ -443,6 +480,8 @@ class BrokerSession:
             return {"ok": True, "desktop": desktop}, b"", True
         try:
             require_secure(desktop, self.secure_desktops)
+            if isinstance(request, ChallengeRequest | UnlockRequest):
+                return self._unlock(request)  # só no desktop seguro: nada de autorizar antes
             if self.gate is not None and not self._gate_open():
                 return self._refuse(ERROR_UNLOCK_REQUIRED)
             if isinstance(request, InputRequest):
@@ -458,6 +497,11 @@ class BrokerSession:
         except OtherDesktopError:
             return self._refuse(ERROR_OTHER_DESKTOP)
         return {"ok": False, "error": ERROR_PROTOCOL}, b"", False
+
+    def close(self) -> None:
+        """A conexão acabou: a autorização dela não fica para trás."""
+        if self.gate is not None:
+            self.gate.release(self.connection)
 
     def _take(self, limiter: RateLimiter, amount: float = 1.0) -> bool:
         with self.lock:
@@ -483,6 +527,25 @@ class BrokerSession:
             return self._refuse(ERROR_AUTH, keep=False)
         self.authenticated = True
         return {"ok": True, "v": PROTOCOL_VERSION}, b"", True
+
+    def _unlock(
+        self, request: ChallengeRequest | UnlockRequest
+    ) -> tuple[dict[str, Any], bytes, bool]:
+        """`challenge` dá um código desta conexão; `unlock` apresenta a prova assinada dele. Uma
+        prova recusada não gasta o código; a aceita o gasta em `Challenges` (vale uma vez)."""
+        gate = self.gate
+        if gate is None:
+            return self._refuse(ERROR_UNLOCK_OFF)
+        if isinstance(request, ChallengeRequest):
+            nonce = gate.challenge()
+            if nonce is None:
+                return self._refuse(ERROR_RATE)
+            self._nonces.append(nonce)
+            return {"ok": True, "nonce": nonce.hex()}, b"", True
+        nonce = PROOF.unpack(request.proof)[1]
+        if nonce not in self._nonces or not gate.authorize(request.proof, self.connection):
+            return self._refuse(ERROR_UNLOCK_REQUIRED)
+        return {"ok": True}, b"", True
 
     def _input(self, request: InputRequest) -> tuple[dict[str, Any], bytes, bool]:
         if not self._take(self.events, len(request.events)):

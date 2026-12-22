@@ -12,6 +12,11 @@ import pytest
 from tests.test_unlock_gate import PROOF, Clock, FakeDesktop, _capture, _gate, _input, _session
 from uniover_agent.adapters import secure_desktop_windows as win
 from uniover_agent.core.pc.secure_desktop import ERROR_UNLOCK_REQUIRED, CaptureRequest, InputEvent
+from uniover_agent.core.pc.unlock_gate import MAX_HOLDERS
+
+
+def test_the_default_cap_is_the_number_of_connections_the_helper_serves() -> None:
+    assert MAX_HOLDERS == win.PIPE_INSTANCES
 
 
 class Tracker:

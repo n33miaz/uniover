@@ -3,7 +3,7 @@ watch even when no request arrives."""
 
 import threading
 
-from tests.test_unlock_gate import PROOF, Clock, FakeDesktop, _gate, _input, _session
+from tests.test_unlock_gate import PROOF, Clock, FakeDesktop, _capture, _gate, _input, _session
 from tests.test_unlock_watch import FakeNotices
 from uniover_agent.core.pc.secure_desktop import ERROR_UNLOCK_REQUIRED, SECURE_DESKTOPS
 from uniover_agent.core.pc.unlock_gate import DesktopWatch, UnlockGate
@@ -43,14 +43,120 @@ def test_gate_is_open_only_for_the_holder() -> None:
     assert not gate.open(object())
 
 
-def test_a_newer_authorization_moves_to_its_connection() -> None:
+def test_two_connections_with_their_own_proofs_act_at_the_same_time() -> None:
     clock = Clock()
     gate = _two_proof_gate(clock)
-    first, second = _session(clock, gate), _session(clock, gate)
-    assert gate.authorize(PROOF, first.connection)
-    assert gate.authorize(OTHER_PROOF, second.connection)
-    assert _input(first)[0]["error"] == ERROR_UNLOCK_REQUIRED
-    assert _input(second)[0]["ok"]
+    typing, watching, third = (_session(clock, gate) for _ in range(3))
+    assert gate.authorize(PROOF, typing.connection)
+    assert gate.authorize(OTHER_PROOF, watching.connection)
+    assert _input(typing)[0]["ok"]
+    assert _capture(watching)[0]["ok"]
+    assert _input(typing)[0]["ok"]
+    assert _input(third)[0] == {"ok": False, "error": ERROR_UNLOCK_REQUIRED}
+
+
+def test_each_authorization_expires_on_its_own() -> None:
+    clock = Clock()
+    gate = UnlockGate({b"a": 30.0, b"b": 500.0}.get, clock)
+    gate.arm()
+    first, second = object(), object()
+    assert gate.authorize(b"a", first)
+    clock.now = 10.0
+    assert gate.authorize(b"b", second)
+    assert gate.open(first)
+    clock.now = 30.0
+    assert not gate.open(first)
+    assert gate.open(second)
+    clock.now = 10.0 + gate.max_seconds
+    assert not gate.open(second)
+
+
+def test_revoke_and_disarm_close_every_connection() -> None:
+    for close in (UnlockGate.revoke, UnlockGate.disarm):
+        gate = _two_proof_gate(Clock())
+        first, second = object(), object()
+        assert gate.authorize(PROOF, first)
+        assert gate.authorize(OTHER_PROOF, second)
+        assert gate.open(first)
+        assert gate.open(second)
+        close(gate)
+        assert not gate.open(first)
+        assert not gate.open(second)
+
+
+def test_a_session_notice_closes_every_connection() -> None:
+    gate = _two_proof_gate(Clock())
+    first, second = object(), object()
+    assert gate.authorize(PROOF, first)
+    assert gate.authorize(OTHER_PROOF, second)
+    assert gate.open(first)
+    assert gate.open(second)
+    _watch(gate, FakeDesktop()).changed(0x8)  # WTS_SESSION_UNLOCK
+    assert not gate.open(first)
+    assert not gate.open(second)
+
+
+def test_a_closed_connection_loses_only_its_own_authorization() -> None:
+    clock = Clock()
+    gate = _two_proof_gate(clock)
+    closed, kept = _session(clock, gate), _session(clock, gate)
+    assert gate.authorize(PROOF, closed.connection)
+    assert gate.authorize(OTHER_PROOF, kept.connection)
+    closed.close()
+    closed.close()  # closing twice is harmless
+    assert _input(closed)[0] == {"ok": False, "error": ERROR_UNLOCK_REQUIRED}
+    assert _input(kept)[0]["ok"]
+
+
+def test_the_cap_refuses_one_more_connection_without_spending_its_proof() -> None:
+    clock = Clock()
+    checked: list[bytes] = []
+
+    def verify(proof: bytes) -> float:
+        checked.append(proof)
+        return clock.now + 60.0
+
+    gate = UnlockGate(verify, clock, max_holders=2)
+    gate.arm()
+    first, second, third = object(), object(), object()
+    assert gate.authorize(b"a", first)
+    assert gate.authorize(b"b", second)
+    assert not gate.authorize(b"c", third)
+    assert checked == [b"a", b"b"]
+    assert not gate.open(third)
+    assert gate.open(first)
+    assert gate.open(second)
+    assert gate.authorize(b"d", first)  # renewing takes no extra place
+    gate.release(second)
+    assert gate.authorize(b"c", third)
+
+
+def test_an_expired_authorization_frees_its_place() -> None:
+    clock = Clock()
+    gate = UnlockGate(lambda _proof: clock.now + 60.0, clock, max_holders=1)
+    gate.arm()
+    first, second = object(), object()
+    assert gate.authorize(b"a", first)
+    assert not gate.authorize(b"b", second)
+    clock.now = 60.0
+    assert gate.authorize(b"b", second)
+    assert not gate.open(first)
+
+
+def test_the_cap_holds_when_a_place_is_taken_during_verify() -> None:
+    clock = Clock()
+    first, second = object(), object()
+
+    def verify(proof: bytes) -> float:
+        if proof == b"slow":
+            assert gate.authorize(b"fast", first)
+        return 60.0
+
+    gate = UnlockGate(verify, clock, max_holders=1)
+    gate.arm()
+    assert not gate.authorize(b"slow", second)
+    assert gate.open(first)
+    assert not gate.open(second)
 
 
 def test_refused_proof_keeps_the_current_holder() -> None:
@@ -70,6 +176,18 @@ def test_revoke_releases_the_holder() -> None:
     gate.authorize(PROOF, holder)
     gate.revoke()
     assert not gate.open(holder)
+
+
+def test_a_broken_clock_refuses_a_proof_and_keeps_the_other_connections() -> None:
+    clock = Clock()
+    gate = _two_proof_gate(clock)
+    first, second = object(), object()
+    assert gate.authorize(PROOF, first)
+    clock.now = float("nan")
+    assert not gate.authorize(OTHER_PROOF, second)
+    clock.now = 1.0
+    assert gate.open(first)
+    assert not gate.open(second)
 
 
 # --- the desktop watch ---------------------------------------------------------------------------

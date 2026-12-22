@@ -161,8 +161,13 @@ def test_unlock_drops_open_challenges() -> None:
 
 
 def test_window_is_still_capped_by_the_gate() -> None:
+    # A verifier that accepts a longer signed window still cannot open past the gate's cap.
     clock = Clock()
-    gate = _gate(clock)
+    challenges = Challenges(clock)
+    keys = (OWNER_KEY.public_key(),)
+    verify = SignedProofs(keys, DEVICE, SESSION, challenges, max_seconds=0xFFFF)
+    gate = UnlockGate(verify, clock, challenges=challenges)
+    gate.arm()
     assert gate.authorize(_sign(_challenge(gate), seconds=0xFFFF), HOLDER)
     clock.now = gate.max_seconds
     assert not gate.open(HOLDER)

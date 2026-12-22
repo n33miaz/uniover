@@ -1,0 +1,90 @@
+"""Pinned confirmer keys for the unlock gate: no file keeps ADR 0036, a broken file fails closed."""
+
+import base64
+import json
+from pathlib import Path
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from uniover_agent.composition import secure_desktop
+from uniover_agent.core.pc.unlock_gate import UnlockGate, encode_proof, proof_message
+
+DEVICE = "pc-sala"
+SESSION = 3
+OWNER_KEY = Ed25519PrivateKey.generate()
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _encoded(key: Ed25519PrivateKey) -> str:
+    raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    return base64.b64encode(raw).decode()
+
+
+def _write(folder: Path, document: object) -> None:
+    text = document if isinstance(document, str) else json.dumps(document)
+    (folder / secure_desktop.UNLOCK_FILE).write_text(text, encoding="utf-8")
+
+
+def _opens(gate: UnlockGate, key: Ed25519PrivateKey = OWNER_KEY) -> bool:
+    gate.arm()
+    nonce = gate.challenge()
+    assert nonce is not None
+    signature = key.sign(proof_message(DEVICE, SESSION, nonce, 60))
+    return gate.authorize(encode_proof(nonce, 60, signature), object())
+
+
+def test_no_pinned_file_means_no_gate(tmp_path: Path) -> None:
+    assert secure_desktop._pinned_gate(tmp_path, SESSION) is None
+    assert secure_desktop._pinned_gate(tmp_path / "missing", SESSION) is None
+
+
+def test_pinned_keys_verify_proofs_for_this_pc_and_session(tmp_path: Path) -> None:
+    other = Ed25519PrivateKey.generate()
+    _write(tmp_path, {"device": DEVICE, "keys": [_encoded(other), _encoded(OWNER_KEY)]})
+    gate = secure_desktop._pinned_gate(tmp_path, SESSION, monotonic=Clock())
+    assert gate is not None
+    assert _opens(gate)
+    assert not _opens(gate, Ed25519PrivateKey.generate())
+    wrong_session = secure_desktop._pinned_gate(tmp_path, SESSION + 1, monotonic=Clock())
+    assert wrong_session is not None
+    assert not _opens(wrong_session)
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        "{not json",
+        [],
+        {"device": DEVICE},
+        {"device": DEVICE, "keys": []},
+        {"device": DEVICE, "keys": "AAAA"},
+        {"device": DEVICE, "keys": ["not-base64!"]},
+        {"device": DEVICE, "keys": [base64.b64encode(b"short").decode()]},
+        {"device": "", "keys": [_encoded(OWNER_KEY)]},
+        {"device": 7, "keys": [_encoded(OWNER_KEY)]},
+        {"keys": [_encoded(OWNER_KEY)]},
+    ],
+)
+def test_a_broken_pinned_file_gives_a_gate_that_refuses_every_proof(
+    tmp_path: Path, document: object
+) -> None:
+    _write(tmp_path, document)
+    gate = secure_desktop._pinned_gate(tmp_path, SESSION, monotonic=Clock())
+    assert gate is not None  # never falls back to the ungated bridge
+    assert not _opens(gate)
+
+
+def test_an_unreadable_pinned_file_fails_closed(tmp_path: Path) -> None:
+    (tmp_path / secure_desktop.UNLOCK_FILE).mkdir()  # exists, but reading it raises
+    gate = secure_desktop._pinned_gate(tmp_path, SESSION, monotonic=Clock())
+    assert gate is not None
+    assert not _opens(gate)
