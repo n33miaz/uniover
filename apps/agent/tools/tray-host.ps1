@@ -463,12 +463,29 @@ function Apply-Theme {
     $menu.Invalidate()
 }
 
-function Apply-Dpi {
+# The scale of the display, or less when the menu with every row and its shadow would not fit the screen
+# of the icon: Windows caps the height of the window, and the last rows would fall outside it.
+function Get-MenuScale {
     $dpi = [UniOverTrayNative]::GetDpiForWindow($windowHandle)
     if ($dpi -lt 96) { $dpi = 96 }
-    if ($dpi -eq $script:lastDpi) { return }
-    $script:lastDpi = $dpi
-    $scale = $dpi / 96.0
+    $rect = Get-IconRect
+    $screen = if ($null -eq $rect) { [System.Windows.Forms.Screen]::PrimaryScreen }
+        else { [System.Windows.Forms.Screen]::FromPoint((New-Object System.Drawing.Point($rect.Left, $rect.Top))) }
+    # Window height at 100 percent: shadow (14 + 26), inner padding (9 + 9) and every part.
+    $height = 58
+    foreach ($item in $menu.Items) {
+        $box = $boxes[[string]$item.Tag]
+        if ($null -eq $box) { $box = 0, 40 }
+        $height += $box[0] + $box[1]
+    }
+    # The 8 px left over absorb the rounding of each part.
+    return [Math]::Min($dpi / 96.0, ($screen.WorkingArea.Height - 8) / $height)
+}
+
+function Apply-Dpi {
+    $scale = Get-MenuScale
+    if ($scale -eq $script:lastScale) { return }
+    $script:lastScale = $scale
     $menu.SuspendLayout()
     $menu.Look.Scale = $scale
     foreach ($item in $menu.Items) {
@@ -592,13 +609,15 @@ function Step-Spin {
 }
 $spinTimer.add_Tick({ Step-Spin })
 $lastState = ''
+# The applied state without its write number.
+$script:lastShown = ''
 $script:stateCode = ''
 $script:viewing = ''
 $script:revision = ''
 $script:menuViewing = ''
 $script:lastError = ''
 $lastTheme = ''
-$lastDpi = 0
+$lastScale = 0
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 350
 $script:parentCheckAt = [DateTime]::MinValue
@@ -614,8 +633,19 @@ $timer.add_Tick({
         if ($theme -ne $lastTheme) { Apply-Theme; $script:lastTheme = $theme }
         Apply-Dpi
         $raw = Read-StateText $StatePath
+        # Only the write number changed (the agent rewrites every 2 s): confirm it without redrawing.
+        $shown = $raw -replace ',\s*"rev":\s*\d+\s*\}\s*$', '}'
+        if ($raw -ne $script:lastState -and $shown -ceq $script:lastShown) {
+            $view = $raw | ConvertFrom-Json
+            # A balloon equal to the previous one is still a new warning.
+            if (-not $view.balloon) {
+                $script:revision = [string]$view.rev
+                $script:lastState = $raw
+            }
+        }
         if ($raw -ne $script:lastState) {
             # So volta a valer depois de aplicado por inteiro: uma falha no meio nao e confirmada.
+            $script:lastShown = ''
             $script:lastState = ''
             $view = $raw | ConvertFrom-Json
             if ($view.exit) { $context.ExitThread(); return }
@@ -646,6 +676,7 @@ $timer.add_Tick({
                     $icon.ShowBalloonTip(5000)
                 }
                 $script:lastState = $raw
+                $script:lastShown = $shown
             }
         }
         if (-not [UniOverTrayNative]::IsIconRegistered($windowHandle, $iconId)) {

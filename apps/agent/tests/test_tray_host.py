@@ -396,7 +396,7 @@ def test_the_host_script_confirms_only_after_the_icon_took_the_state() -> None:
 
     cleared = script.index("$script:lastState = ''\n            $view")
     icon = script.index("$icon.Icon = Get-CachedIcon ([string]$view.icon)")
-    applied = script.index("$script:lastState = $raw")
+    applied = script.index("$script:lastState = $raw\n                $script:lastShown")
     confirmed = script.index(
         "[Console]::Out.WriteLine('APPLIED ' + $script:viewing + ' ' + $script:revision)"
     )
@@ -413,7 +413,7 @@ def test_the_host_script_does_not_confirm_a_state_the_shell_refused() -> None:
         "if ([UniOverTrayNative]::ApplyIconAndTip($windowHandle, $iconId, $icon.Icon.Handle,"
         " $icon.Text)) {"
     )
-    accepted = script.index("$script:lastState = $raw")
+    accepted = script.index("$script:lastState = $raw\n                $script:lastShown")
     pending = script.index("if ($raw -ne $script:lastState) { return }")
     confirmed = script.index(
         "[Console]::Out.WriteLine('APPLIED ' + $script:viewing + ' ' + $script:revision)"
