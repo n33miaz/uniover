@@ -132,12 +132,15 @@ function Test-Elevated {
 }
 
 function New-UnlockSecurity {
-    # Administradores e SYSTEM, sem herdar nada: nem o TrustedInstaller, que o ajudante tambem recusa.
+    # Nada herdado: Administradores e SYSTEM mandam (nem o TrustedInstaller entra, que o ajudante tambem recusa). Usuarios
+    # so leem este arquivo: o agente roda como quem esta logado e tira daqui os identificadores das chaves publicas
+    # aceitas; nao ha segredo nele. A pasta fica como Install-Data a deixa.
     $security = New-Object System.Security.AccessControl.FileSecurity
     $security.SetAccessRuleProtection($true, $false)
     foreach ($sid in @($AdminsSid, $SystemSid)) {
         $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'Allow')))
     }
+    $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($UsersSid, 'Read', 'Allow')))
     $security.SetOwner($AdminsSid)
     return $security
 }
