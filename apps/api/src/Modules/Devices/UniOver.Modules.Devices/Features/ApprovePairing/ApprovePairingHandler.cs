@@ -5,8 +5,8 @@ using UniOver.BuildingBlocks.Messaging;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.ConnectSessions;
-using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.Tokens;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Ports;
@@ -73,9 +73,9 @@ internal sealed class ApprovePairingHandler(
     PairingAuditWriter audit,
     TimeProvider time,
     ISystemSettings settings,
+    RevokedAgentCloser connections,
     IAgentPresenceReader? presence = null,
     IDeviceTokenCache? tokens = null,
-    PresenceServiceStates? presenceService = null,
     ConnectSessionStore? sessions = null,
     PairingSignals? signals = null)
 {
@@ -163,10 +163,7 @@ internal sealed class ApprovePairingHandler(
                 {
                     // Também direto, como na revogação manual: o token antigo não sobrevive aos segundos da entrega do evento.
                     tokens?.Invalidate(replaced.Id);
-                    if (presenceService is not null)
-                    {
-                        await presenceService.CloseAsync(replaced.Slug, AgentCloseReason.Revoked, cancellationToken);
-                    }
+                    await connections.CloseAsync(replaced.Slug);
                 }
 
                 return ApprovalResult.Approved(new ApprovedAgent(agent.Id, agent.Slug, agent.Name, agent.Platform, replaced?.Id));

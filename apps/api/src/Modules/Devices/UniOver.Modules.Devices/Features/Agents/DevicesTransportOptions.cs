@@ -68,6 +68,12 @@ public sealed class DevicesTransportOptions
     public int CloseGraceSeconds { get; set; } = 2;
 
     /// <summary>
+    /// Quanto a revogação (ou a substituição) de um agente espera cada conexão viva dele fechar antes de desistir e responder.
+    /// Folga sobre <see cref="CloseGraceSeconds"/>, o prazo do próprio fechamento.
+    /// </summary>
+    public int RevokedCloseWaitSeconds { get; set; } = 5;
+
+    /// <summary>
     /// Quanto a conexão CANDIDATA da passagem de versão espera para mandar o primeiro quadro (o <c>hello</c> de passagem). Sem ele
     /// neste prazo ela é descartada, e a conexão antiga, que nunca sai por causa deste prazo, segue como a atual.
     /// </summary>
@@ -118,6 +124,8 @@ public sealed class DevicesTransportOptions
 
     public TimeSpan CloseGrace => TimeSpan.FromSeconds(CloseGraceSeconds);
 
+    public TimeSpan RevokedCloseWait => TimeSpan.FromSeconds(RevokedCloseWaitSeconds);
+
     public TimeSpan HandoverHelloWait => TimeSpan.FromSeconds(HandoverHelloWaitSeconds);
 
     public TimeSpan StaleInput => TimeSpan.FromMilliseconds(StaleInputMilliseconds);
@@ -142,6 +150,7 @@ public sealed class DevicesTransportOptions
             && o.RefusalLimit >= 1
             && o.RefusalWindowSeconds >= 1
             && o.CloseGraceSeconds >= 0
+            && o.RevokedCloseWaitSeconds is >= 1 and <= 60
             && o.HandoverHelloWaitSeconds >= 1
             && o.AgentKeepAliveSeconds is >= 1 and <= 300
             && o.HealthStalledMisses is >= 1 and <= 10

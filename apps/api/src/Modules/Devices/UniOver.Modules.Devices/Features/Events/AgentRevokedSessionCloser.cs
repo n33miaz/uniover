@@ -18,11 +18,13 @@ internal sealed partial class AgentRevokedSessionCloser(AgentConnections connect
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        if (connections.TryGet(integrationEvent.Slug, out var session))
+        if (connections.TryGet(integrationEvent.Slug, out _))
         {
             LogClosing(integrationEvent.Slug);
-            await session.CloseAsync(AgentCloseReason.Revoked, cancellationToken);
         }
+
+        // Mesmo sem sessão viva: marca o agente como revogado, e um handshake validado antes disso já não entra.
+        await connections.CloseAsync(integrationEvent.Slug, AgentCloseReason.Revoked, cancellationToken);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agente {AgentId} revogado: fechando a conexão viva.")]

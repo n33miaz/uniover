@@ -6,10 +6,9 @@ using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Domain;
-using UniOver.Modules.Devices.Features.PresenceService;
+using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.Tokens;
 using UniOver.Modules.Devices.Persistence;
-using UniOver.Modules.Devices.Ports;
 using UniOver.Modules.Devices.Security;
 using UniOver.SharedKernel;
 
@@ -27,8 +26,7 @@ internal sealed class RevokeAgentHandler(
     IDeviceTokenCache cache,
     PairingAuditWriter audit,
     TimeProvider time,
-    IAgentSessionCloser? sessionCloser = null,
-    PresenceServiceStates? presenceService = null)
+    RevokedAgentCloser connections)
 {
     /// <summary><c>false</c> quando o agente não existe. Revogar de novo um revogado é sucesso e não repete evento nem auditoria.</summary>
     public async Task<bool> HandleAsync(RevokeAgentCommand command, CancellationToken cancellationToken = default)
@@ -59,17 +57,8 @@ internal sealed class RevokeAgentHandler(
 
         // Também direto, sem esperar o despachante: o token não pode sobreviver nem aos poucos segundos da entrega.
         cache.Invalidate(agent.Id);
-        if (sessionCloser is not null)
-        {
-            await sessionCloser.CloseAsync(agent.Slug, AgentCloseReason.Revoked, cancellationToken);
-        }
-
-        // O serviço de presença do PC também perde a conexão na hora (o token de presença morre com o agente).
-        if (presenceService is not null)
-        {
-            await presenceService.CloseAsync(agent.Slug, AgentCloseReason.Revoked, cancellationToken);
-        }
-
+        // O canal principal e o do serviço de presença caem na hora, mesmo que quem pediu já tenha desistido.
+        await connections.CloseAsync(agent.Slug);
         return true;
     }
 }
