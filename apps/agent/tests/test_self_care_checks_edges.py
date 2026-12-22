@@ -1,5 +1,6 @@
 """Boundary and probe-failure coverage for the self-care adapters."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from uniover_agent.adapters import process
 from uniover_agent.adapters import self_care_checks as checks
 from uniover_agent.core.self_care import CheckResult
 
@@ -173,3 +175,43 @@ async def test_connection_restart_becomes_available_at_spacing_boundary(
 
     assert not result.ok
     assert result.fixable is fixable
+
+
+@pytest.mark.skipif(os.name != "nt", reason="runs Windows PowerShell")
+def test_a_powershell_that_only_mentions_the_runner_is_not_a_supervisor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = tmp_path / "Synthetic Home" / "Uni Over" / "app" / "tools" / "run-agent.ps1"
+    runner.parent.mkdir(parents=True)
+    runner.touch()
+    exe = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+    switches = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden"
+    installed = {
+        101: f'powershell.exe {switches} -File "{runner}"',
+        102: f'"{exe}" -NoProfile -ExecutionPolicy Bypass -File "{runner}"',
+        103: f'powershell.exe  {switches.upper()} -file "{str(runner).upper()}" ',
+    }
+    mentions = {
+        201: f"powershell.exe -NoProfile -Command \"Get-Content -LiteralPath '{runner}'\"",
+        202: f'powershell.exe -NoProfile -Command Select-String x -Path "{runner}"',
+        203: f'powershell.exe -NoProfile -Command notepad -File "{runner}"',
+        204: f'powershell.exe {switches} -File "C:/Synthetic/watch.ps1" -Target "{runner}"',
+        205: f'powershell.exe {switches} -File "{runner}.bak"',
+        206: f"powershell.exe -NoProfile -Command \"& helper -File '{runner}'\"",
+    }
+    records = ",".join(
+        "[pscustomobject]@{{ProcessId={};Name='powershell.exe';CommandLine='{}'}}".format(
+            pid, line.replace("'", "''")
+        )
+        for pid, line in (installed | mentions).items()
+    )
+    real_run = process.run_hidden
+
+    def with_synthetic_processes(args: list[str], **kwargs: object) -> object:
+        # A function shadows the cmdlet, so the real selection script only sees these records.
+        fake = f"function Get-CimInstance {{ @({records}) }};"
+        return real_run([*args[:-1], fake + args[-1]], **kwargs)
+
+    monkeypatch.setattr(checks, "run_hidden", with_synthetic_processes)
+
+    assert checks.supervisor_pids(runner) == list(installed)
