@@ -70,6 +70,13 @@ import {
   expectedFrameSize,
 } from './screen-page-helpers';
 
+/** Where `position` falls along one monitor axis, in percent; `null` outside of it. */
+function axisPercent(position: number, origin: number, extent: number): number | null {
+  const offset = position - origin;
+  if (offset < 0 || offset >= extent) return null;
+  return Math.min(100, Math.max(0, (offset / extent) * 100));
+}
+
 /**
  * A tela do PC ao vivo, em "foto ao vivo": pede um JPEG de cada vez ao PC (`s.get`), desenha e só então pede o próximo.
  * Só aparece para o dono ou o convidado com `pc:screen`, com o PC declarando a capacidade (atrás do `pc_screen`). Para de pedir quando a página fica
@@ -487,18 +494,9 @@ export class ScreenPage {
     const monitor = this.current();
     const cursor = this.cursor();
     if (!monitor || !cursor) return null;
-    const originX = monitor.x ?? 0;
-    const originY = monitor.y ?? 0;
-    const relX = cursor.x - originX;
-    const relY = cursor.y - originY;
-    if (relX < 0 || relX >= monitor.width || relY < 0 || relY >= monitor.height) {
-      return null;
-    }
-    const clamp = (value: number) => Math.min(100, Math.max(0, value));
-    return {
-      left: clamp((relX / monitor.width) * 100),
-      top: clamp((relY / monitor.height) * 100),
-    };
+    const left = axisPercent(cursor.x, monitor.x ?? 0, monitor.width);
+    const top = axisPercent(cursor.y, monitor.y ?? 0, monitor.height);
+    return left === null || top === null ? null : { left, top };
   });
   constructor() {
     // The picture on show is a session in use: an app update waits until it stops (hiding the page pauses it).
