@@ -149,6 +149,8 @@ export class ConnectPage {
   /** Entregando a conta ao programa: nada a fazer aqui. */
   protected readonly linking = signal(false);
   protected readonly linkFailed = signal(false);
+  /** Número da última entrega; a falha de uma anterior não muda a tela. */
+  private attempt = 0;
 
   private readonly pairing = pairApprover(this.session);
   protected readonly approver = this.pairing.approver;
@@ -308,12 +310,14 @@ export class ConnectPage {
 
   private async handOver(user: string, program: LocalProgram): Promise<void> {
     if (this.linking()) return;
+    const attempt = ++this.attempt;
     this.linking.set(true);
     this.linkFailed.set(false);
     try {
       // A volta do programa recarrega a página: ela reabre já à espera do computador.
       await this.link.handOver(user, program, () => this.visit.installing());
     } catch {
+      if (attempt !== this.attempt) return;
       this.linking.set(false);
       this.linkFailed.set(true);
     }
@@ -326,7 +330,7 @@ export class ConnectPage {
       if (this.session.user()?.id === user) this.installation.set(id);
     } catch {
       // Sem a instalação a página não acompanha; o computador ainda entra pelo QR ou pelo código.
-      this.stopped.set(true);
+      if (this.session.user()?.id === user) this.stopped.set(true);
     }
   }
 
@@ -346,6 +350,9 @@ export class ConnectPage {
     this.account = user;
     this.installation.set(null);
     this.stopped.set(false);
+    this.attempt++;
+    this.linking.set(false);
+    this.linkFailed.set(false);
     if (!this.visit.belongsTo(user)) return;
     this.system.set(desktopSystem(navigator) ?? 'windows');
     this.downloaded.set(null);

@@ -661,6 +661,138 @@ describe('ConnectPage', () => {
     expect(sessionStorage.getItem(VISIT_KEY)).not.toContain(SALA.id);
   });
 
+  /** Cada chamada fica à espera, para o teste escolher a ordem das respostas. */
+  function holdEach(mock: ReturnType<typeof vi.fn>) {
+    const calls: { resolve: (value: unknown) => void; reject: (error: unknown) => void }[] = [];
+    mock.mockImplementation(
+      () => new Promise((resolve, reject) => calls.push({ resolve, reject })),
+    );
+    return calls;
+  }
+
+  async function settle({ fixture }: Page) {
+    await new Promise((resolve) => setTimeout(resolve));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  /** A conta `owner-1` abre a página vinda do instalador e o bilhete dela fica à espera. */
+  async function handingOver() {
+    fragment = LOCAL;
+    const tickets = holdEach(devices.connectTicket);
+    const page = await render();
+    await vi.waitFor(() => expect(tickets).toHaveLength(1));
+    devices.openConnectSession.mockResolvedValue({ id: 'install-2', expiresAt: later() });
+    return { page, tickets };
+  }
+
+  it('drops the ticket that arrives after another account opens', async () => {
+    const { page, tickets } = await handingOver();
+    signIn('owner-2');
+    await settle(page);
+    tickets[0].resolve({ ticket: 'late' });
+    await settle(page);
+    expect(left).toEqual([]);
+    expect(sessionStorage.getItem(VISIT_KEY) ?? '').not.toContain('install');
+  });
+
+  it('drops the ticket that arrives after signing out, and asks for the account', async () => {
+    const { page, tickets } = await handingOver();
+    TestBed.inject(SessionState).clear();
+    await settle(page);
+    expect(page.el.querySelector('a.sign-in')).not.toBeNull();
+    tickets[0].resolve({ ticket: 'late' });
+    await settle(page);
+    expect(left).toEqual([]);
+  });
+
+  it('hands over the account that opened while the other one was still waiting', async () => {
+    const { page, tickets } = await handingOver();
+    signIn('owner-2');
+    await vi.waitFor(() => expect(tickets).toHaveLength(2));
+    expect(devices.connectTicket).toHaveBeenLastCalledWith('install-2');
+    tickets[1].resolve({ ticket: 'second' });
+    await vi.waitFor(() => expect(left).toHaveLength(1));
+    expect(left[0]).toContain('ticket=second');
+  });
+
+  it('keeps linking when the attempt of the account that left fails', async () => {
+    const { page, tickets } = await handingOver();
+    signIn('owner-2');
+    await vi.waitFor(() => expect(tickets).toHaveLength(2));
+    tickets[0].reject(new Error('offline'));
+    await settle(page);
+    expect(page.el.textContent).toContain('Conectando este computador');
+    expect(button(page.el, 'Tentar de Novo')).toBeUndefined();
+  });
+
+  it('takes the failure of one account off the screen when it signs out', async () => {
+    fragment = LOCAL;
+    devices.connectTicket.mockRejectedValueOnce(new Error('offline'));
+    const page = await render();
+    await until(page, () => expect(button(page.el, 'Tentar de Novo')).toBeDefined());
+    TestBed.inject(SessionState).clear();
+    await settle(page);
+    expect(button(page.el, 'Tentar de Novo')).toBeUndefined();
+    expect(page.el.querySelector('a.sign-in')).not.toBeNull();
+  });
+
+  it('opens no installation for the account that left when its ticket is refused', async () => {
+    const { page, tickets } = await handingOver();
+    signIn('owner-2');
+    await vi.waitFor(() => expect(tickets).toHaveLength(2));
+    tickets[0].reject(new HttpErrorResponse({ status: 404 }));
+    await settle(page);
+    expect(devices.openConnectSession).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem(SESSION_KEY)).toContain('owner-2');
+  });
+
+  /** A instalação de `owner-1` fica à espera e `owner-2` começa a sua na mesma aba. */
+  async function twoInstallations() {
+    const opens = holdEach(devices.openConnectSession);
+    const page = await render();
+    await walk(page, 2);
+    await vi.waitFor(() => expect(opens).toHaveLength(1));
+    signIn('owner-2');
+    await until(page, () => expect(h1(page.el)).toBe('Instale no Seu PC'));
+    await walk(page, 2);
+    await vi.waitFor(() => expect(opens).toHaveLength(2));
+    return { page, opens };
+  }
+
+  it('gives each account its own installation and keeps the one of who is here', async () => {
+    const { page, opens } = await twoInstallations();
+    opens[1].resolve({ id: 'install-2', expiresAt: later() });
+    await vi.waitFor(() =>
+      expect(devices.connectStatus).toHaveBeenCalledWith('install-2', expect.any(Number)),
+    );
+    opens[0].resolve({ id: 'install-1', expiresAt: later() });
+    await settle(page);
+    expect(localStorage.getItem(SESSION_KEY)).toContain('install-2');
+    expect(devices.connectStatus).not.toHaveBeenCalledWith('install-1', expect.any(Number));
+  });
+
+  it('still shares the pending installation after the other account gets its answer', async () => {
+    const { page, opens } = await twoInstallations();
+    opens[0].resolve({ id: 'install-1', expiresAt: later() });
+    await settle(page);
+    page.fixture.destroy();
+    await settle(await render());
+    expect(opens).toHaveLength(2);
+  });
+
+  it('does not stop the new account when the installation of the other one fails', async () => {
+    const { page, opens } = await twoInstallations();
+    opens[0].reject(new Error('offline'));
+    await settle(page);
+    opens[1].resolve({ id: 'install-2', expiresAt: later() });
+    await vi.waitFor(() =>
+      expect(devices.connectStatus).toHaveBeenCalledWith('install-2', expect.any(Number)),
+    );
+    await settle(page);
+    expect(button(page.el, 'Esperar de Novo')).toBeUndefined();
+  });
+
   it('opens the approval with the code here, only for an account that may approve', async () => {
     const page = await render();
     await walk(page, 2);
