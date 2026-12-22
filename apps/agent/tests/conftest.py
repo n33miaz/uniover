@@ -359,6 +359,10 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         "SELF_CARE",
         "HOME",
         "SUPERVISED",
+        # O supervisor de uma instalação real deixa isto no ambiente do processo: herdado, um
+        # `app.staging/<sha>` de outra instalação protegeria o slot de mesmo nome daqui (a
+        # proteção olha só o nome) e os testes de arrumação falhariam com o código correto.
+        "APP_DIR",
         # A migração de instalações antigas liga isto em `os.environ` e só o `run` o consome:
         # um teste que a roda sem desfazer faria o próximo `main(["run"])` do processo sair cedo.
         "LEGACY_TAKEOVER",
