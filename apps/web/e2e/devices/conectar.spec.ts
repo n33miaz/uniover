@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
-import { DevicesMock, mockDevicesApi } from './devices-mock';
+import { DevicesMock, mockDevicesApi, storedAgent, storedUpdate } from './devices-mock';
 import { INSTALLER, clickInstallerLink, mockMissingInstaller } from './installer-mock';
 
 const WINDOWS_UA =
@@ -531,6 +531,46 @@ test.describe('convidado com a TV', () => {
     await sheet.getByRole('button', { name: 'Cancelar' }).click();
     await expect(sheet).toHaveCount(0);
     expect(devices.requests).toHaveLength(0);
+  });
+});
+
+test.describe('convidado com o controle do PC', () => {
+  test('vê os próprios computadores e tira o acesso de um deles', async ({ page }, info) => {
+    seedGuest(['module:pc']);
+    devices.agents.push(
+      storedAgent({ name: 'PC de casa' }),
+      storedAgent({
+        id: '00000000-0000-4000-8000-000000000002',
+        slug: 'agent:notebook',
+        name: 'Notebook',
+        connected: false,
+        update: storedUpdate({ state: 'pending' }),
+      }),
+    );
+
+    await page.goto('/ajustes/dispositivos');
+    const items = page.locator('app-own-pcs .item');
+    await expect(items.locator('.name')).toHaveText(['PC de casa', 'Notebook']);
+    await expect(items.nth(0)).toContainText('Conectado agora');
+    await expect(items.nth(1)).toContainText('Sem contato desde');
+    await expect(items.nth(1)).toContainText('Atualização pendente');
+
+    await page.getByRole('button', { name: 'Tirar o acesso de Notebook' }).click();
+    const confirm = page.getByRole('group', { name: /^Tirar o acesso de Notebook\?/ });
+    await expect(confirm).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await settle(page);
+    await screenshot(page, info.outputPath('own-pcs.png'));
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(seriousViolations(violations)).toEqual([]);
+
+    await confirm.getByRole('button', { name: 'Tirar o Acesso' }).click();
+    await expect(page.getByText('Acesso do computador removido.')).toBeVisible();
+    await expect(items.locator('.name')).toHaveText(['PC de casa']);
+
+    const sent = devices.requests.map((r) => `${r.method} ${r.path}`);
+    expect(sent).toContain('POST /agents/00000000-0000-4000-8000-000000000002/revoke-own');
+    expect(sent).not.toContain('GET /agents');
   });
 });
 
