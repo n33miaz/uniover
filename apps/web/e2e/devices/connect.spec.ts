@@ -77,7 +77,7 @@ test.describe('link do QR do agente', () => {
     await expect(page).toHaveURL(/\/ajustes\/dispositivos$/);
   });
 
-  test('conta sem permissão de dispositivos abre só a folha do próprio PC, sem a do administrador e sem chamar a API de dispositivos', async ({
+  test('conta sem permissão de dispositivos abre só a folha do próprio PC, sem a do administrador e só lê a lista dos próprios PCs', async ({
     page,
   }, info) => {
     identity.guests.push({
@@ -99,7 +99,10 @@ test.describe('link do QR do agente', () => {
     await expect(page.getByRole('dialog', { name: 'Conectar Computador' })).toHaveCount(0);
     await expect(page.getByText('Peça ao administrador para aprovar.')).toHaveCount(0);
     await expect(page).toHaveURL(/\/ajustes\/dispositivos$/);
-    expect(devices.requests).toHaveLength(0);
+    // Só a lista dos próprios PCs: nada sobre destravar.
+    await expect
+      .poll(() => devices.requests.map((r) => `${r.method} ${r.path}`))
+      .toEqual(['GET /agents/own']);
     await expectNoHorizontalScroll(page);
     await settle(page);
     await screenshot(page, info.outputPath('no-permission.png'));

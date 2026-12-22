@@ -7,15 +7,13 @@
     />
   }
   @if (!canManage) {
-    @if (ownsPcs()) {
-      <app-own-pcs
-        [unlockReady]="unlockGate() === 'ready'"
-        (retried)="loadOwn()"
-        (notice)="say($event.text, $event.error)"
-      >
-        <ng-container [ngTemplateOutlet]="unlockNotice" />
-      </app-own-pcs>
-    }
+    <app-own-pcs
+      [unlockReady]="unlockGate() === 'ready'"
+      (retried)="loadOwn()"
+      (notice)="say($event.text, $event.error)"
+    >
+      <ng-container [ngTemplateOutlet]="unlockNotice" />
+    </app-own-pcs>
     <p class="empty ui-rise" role="status" i18n="@@devices.guest-pair.intro">
       Baixe o programa no PC e aprove aqui.
     </p>

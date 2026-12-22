@@ -395,7 +395,7 @@ test.describe('página pública /conectar', () => {
 test.describe('convidado com a TV', () => {
   test.use({ userAgent: WINDOWS_UA });
 
-  test('vê o botão de baixar o conector em Dispositivos e aprova só o próprio PC, sem lista', async ({
+  test('vê o botão de baixar o conector em Dispositivos e aprova só o próprio PC', async ({
     page,
   }, info) => {
     seedGuest(['module:tv', 'tv:control']);
@@ -409,13 +409,16 @@ test.describe('convidado com a TV', () => {
     await expect(link).toHaveAttribute('href', INSTALLER.url);
     await expect(link).toHaveAttribute('download', INSTALLER.file);
     await expect(page.getByRole('button', { name: 'Conectar Computador' })).toHaveCount(0);
-    expect(devices.requests).toHaveLength(0);
+    // Só a lista dos próprios PCs: nada sobre destravar.
+    await expect
+      .poll(() => devices.requests.map((r) => `${r.method} ${r.path}`))
+      .toEqual(['GET /agents/own']);
     await expectNoHorizontalScroll(page);
     await settle(page);
     await screenshot(page, info.outputPath('guest-download.png'));
   });
 
-  test('sem a TV só aprova o próprio PC pela página e não ganha a linha em Configurações', async ({
+  test('sem a TV nem o controle do PC aprova o próprio PC e tem a linha em Configurações', async ({
     page,
   }) => {
     seedGuest(['module:training']);
@@ -424,9 +427,12 @@ test.describe('convidado com a TV', () => {
     await expect(page.getByRole('button', { name: 'Aprovar Este Computador' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Baixar Programa' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Conectar Computador' })).toHaveCount(0);
-    expect(devices.requests).toHaveLength(0);
+    // Só a lista dos próprios PCs: nada sobre destravar.
+    await expect
+      .poll(() => devices.requests.map((r) => `${r.method} ${r.path}`))
+      .toEqual(['GET /agents/own']);
     await page.goto('/ajustes');
-    await expect(page.getByRole('link', { name: /^Dispositivos/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /^Dispositivos/ })).toBeVisible();
   });
 
   test('aprova o próprio PC: senha de novo, TV só dele e nunca a padrão', async ({
@@ -487,7 +493,10 @@ test.describe('convidado com a TV', () => {
     await expect(sheet).toBeVisible();
     await page.mouse.click(5, 5);
     await expect(sheet).toHaveCount(0);
-    expect(devices.requests).toHaveLength(0);
+    // Só a lista dos próprios PCs: nada sobre destravar.
+    await expect
+      .poll(() => devices.requests.map((r) => `${r.method} ${r.path}`))
+      .toEqual(['GET /agents/own']);
   });
 
   test('senha errada não aprova nada', async ({ page }) => {
@@ -530,7 +539,10 @@ test.describe('convidado com a TV', () => {
     await expect(sheet.getByRole('button', { name: 'Aprovar' })).toBeDisabled();
     await sheet.getByRole('button', { name: 'Cancelar' }).click();
     await expect(sheet).toHaveCount(0);
-    expect(devices.requests).toHaveLength(0);
+    // Só a lista dos próprios PCs: nada sobre destravar.
+    await expect
+      .poll(() => devices.requests.map((r) => `${r.method} ${r.path}`))
+      .toEqual(['GET /agents/own']);
   });
 });
 

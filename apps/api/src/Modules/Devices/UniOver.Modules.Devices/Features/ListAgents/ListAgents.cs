@@ -9,6 +9,7 @@ using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Features.UnlockApproval;
 using UniOver.Modules.Devices.Persistence;
+using UniOver.Modules.Devices.Security;
 
 namespace UniOver.Modules.Devices.Features.ListAgents;
 
@@ -200,10 +201,10 @@ internal static class ListAgentsEndpoint
             .RequireAuthorization()
             .ProducesProblem(StatusCodes.Status401Unauthorized);
 
-    /// <summary>Qualquer conta ativa com o módulo do PC, administradora ou convidada, e só os PCs que ela mesma pareou.</summary>
+    /// <summary>Qualquer conta ativa, administradora ou convidada, sem permissão nomeada, e só os PCs que ela mesma pareou.</summary>
     public static void MapListOwnAgents(this IEndpointRouteBuilder group) =>
         group.MapGet("/agents/own", HandleOwnAsync)
-            .RequireAuthorization(AccessPermissions.Policy(AccessPermissions.PcModule))
+            .RequireAuthorization(PairingPolicies.ApproveOwnPermissionOnly)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<IReadOnlyList<OwnAgentSummary>>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)

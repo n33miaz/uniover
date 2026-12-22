@@ -78,7 +78,7 @@ internal static class RevokeAgentEndpoint
     /// <summary>A conta remove um PC que ela mesma pareou, sem depender do administrador. Também sem passkey, pelo mesmo motivo.</summary>
     public static void MapRevokeOwnAgent(this IEndpointRouteBuilder group) =>
         group.MapPost("/agents/{id:guid}/revoke-own", HandleOwnAsync)
-            .RequireAuthorization(AccessPermissions.Policy(AccessPermissions.PcModule))
+            .RequireAuthorization(PairingPolicies.ApproveOwnPermissionOnly)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<DevicesDbContext>()
             .Produces<RevokeAgentResponse>()

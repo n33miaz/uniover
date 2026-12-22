@@ -200,12 +200,25 @@ describe('DevicesPage', () => {
         expect(button('Aprovar Este Computador')).toBeDefined();
       });
 
-      it('asks nothing about computers for an account known to lack the PC module', async () => {
+      it('lists and removes own computers without the PC module, and asks nothing about unlocking', async () => {
         asGuest(['module:tv']);
-        const { el } = await render();
-        expect(el.querySelector('app-own-pcs')).toBeNull();
-        expect(listOwn).not.toHaveBeenCalled();
+        const revokeOwn = vi.fn().mockResolvedValue(undefined);
+        TestBed.overrideProvider(DevicesApi, {
+          useValue: { ...api, ...unlock, listOwn, currentPc, revokeOwn },
+        });
+        const { fixture, el } = await render();
+        await fixture.whenStable();
+        expect(el.querySelectorAll('.item')).toHaveLength(2);
+        expect(
+          el.querySelector('app-unlock-trust-card, app-unlock-approve, .unlock-passkey'),
+        ).toBeNull();
         expect(unlock.unlockEnabled).not.toHaveBeenCalled();
+        expect(passkeys).not.toHaveBeenCalled();
+        el.querySelector<HTMLButtonElement>('.revoke')!.click();
+        await fixture.whenStable();
+        el.querySelector<HTMLButtonElement>('.confirm .danger')!.click();
+        await fixture.whenStable();
+        expect(revokeOwn).toHaveBeenCalledWith('g1');
       });
 
       it('shows the new computer after an approval, without reloading the page', async () => {
@@ -1112,6 +1125,7 @@ describe('DevicesPage deep link and connector', () => {
     approve: vi.fn(),
     connectByCode: vi.fn(),
     undoConnect: vi.fn(),
+    listOwn: vi.fn(),
     approveOwn: vi.fn(),
     deny: vi.fn(),
     revoke: vi.fn(),
@@ -1126,6 +1140,7 @@ describe('DevicesPage deep link and connector', () => {
       .mockReset()
       .mockRejectedValue(new ApiProblem(409, 'pairing-confirmation-required', 'Confirme'));
     api.list.mockReset().mockResolvedValue([]);
+    api.listOwn.mockReset().mockResolvedValue([]);
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'ajustes/dispositivos', component: DevicesPage }]),

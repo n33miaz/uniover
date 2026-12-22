@@ -1,7 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
-import { canUseModule } from '../../core/auth/guest-home';
 import { SessionState } from '../../core/session/session-state';
 import { InstallHintRow } from '../../core/pwa/install-hint-row';
 import { SettingsGlyph, SettingsGlyphName } from './settings-glyph';
@@ -58,7 +57,7 @@ export class SettingsPage {
 
   /**
    * A área pessoal: Perfil e Segurança para todos (o convidado vê lá só as próprias sessões) e o conector do
-   * PC para o convidado que tem a TV. Com o papel desconhecido a Segurança espera: não se sabe o que mostrar nela.
+   * PC para todo convidado. Com o papel desconhecido a Segurança espera: não se sabe o que mostrar nela.
    */
   protected readonly personal = computed<readonly SettingsEntry[]>(() => {
     const entries = [this.profileEntry];
@@ -71,13 +70,8 @@ export class SettingsPage {
         title: SETTINGS_TITLES.security,
       });
     }
-    // O convidado com a TV ou com o controle do PC chega ao download do conector (e ao pareamento do próprio PC) por aqui.
-    const permissions = this.session.knownPermissions();
-    if (
-      role === 'guest' &&
-      permissions !== null &&
-      (canUseModule('guest', permissions, 'tv') || canUseModule('guest', permissions, 'pc'))
-    ) {
+    // Todo convidado chega ao download do conector, ao pareamento e à lista dos próprios PCs por aqui.
+    if (role === 'guest') {
       entries.push({
         id: 'devices',
         link: '/ajustes/dispositivos',
