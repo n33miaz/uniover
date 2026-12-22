@@ -18,9 +18,7 @@ const HOVER_BASELINE = new Set([
 ]);
 
 /** `:focus-within` outlines of modules still to be fixed (issue #1142), keyed by `file :: selector`. */
-const FOCUS_WITHIN_BASELINE = new Set([
-  'app/modules/tv/ui/bottom-keys.css :: .pill:focus-within',
-]);
+const FOCUS_WITHIN_BASELINE = new Set(['app/modules/tv/ui/bottom-keys.css :: .pill:focus-within']);
 
 function cssFiles(dir: string): string[] {
   const out: string[] = [];
@@ -259,6 +257,19 @@ test.describe('CSS design rules', () => {
     expect(css).toMatch(
       /@supports not selector\(:has\(\*\)\) \{ \.import-btn input:focus-visible \{[^}]*outline: (?!none\b|0\b)[^;}]+;/,
     );
+  });
+
+  // Firefox keeps a file input at its own width under `inset: 0` with `width: auto`, so the size must be explicit.
+  test('import button fallback input is sized to the whole button', () => {
+    const css = readFileSync(join(SRC, 'app/modules/videos/video-inbox.page.css'), 'utf8').replace(
+      /\s+/g,
+      ' ',
+    );
+    const rule = css.match(
+      /@supports not selector\(:has\(\*\)\) \{ \.import-btn input:focus-visible \{([^}]*)\}/,
+    )?.[1];
+    expect(rule).toContain(' width: 100%;');
+    expect(rule).toContain(' height: 100%;');
   });
 
   for (const file of ['measurements-sheet.css', 'profile-sheet.css']) {
