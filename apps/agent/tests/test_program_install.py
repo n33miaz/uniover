@@ -225,38 +225,74 @@ def test_the_agent_probe_never_removes_a_file_it_did_not_write(
     assert list(kept.parent.iterdir()) == [kept]
 
 
+START_FUNCTIONS = ("Start-AgentTask", "Assert-AgentStarted")
+
+
+def start_task(tmp_path: Path, reads: list[tuple[str, int, int]]) -> tuple[bool, str]:
+    """Starts the task; each read is (state, last result, last run). The first is before it."""
+    listed = ", ".join(f"@('{state}', {result}, {ran})" for state, result, ran in reads)
+    body = f"""
+$script:reads = @({listed}); $script:at = 0; $script:started = $false
+function Start-ScheduledTask {{ param($TaskName) $script:started = $true; $script:at = 1 }}
+function Get-ScheduledTask {{ param($TaskName, $ErrorAction)
+    [pscustomobject]@{{ State = $script:reads[$script:at][0] }} }}
+function Get-ScheduledTaskInfo {{ param($TaskName, $ErrorAction)
+    $read = $script:reads[$script:at]
+    $ran = if ($read[2]) {{ (Get-Date '2026-01-01').AddMinutes($read[2]) }} else {{ $null }}
+    [pscustomobject]@{{ LastTaskResult = [uint32]$read[1]; LastRunTime = $ran }} }}
+function Start-Sleep {{ $script:at = [Math]::Min($script:at + 1, $script:reads.Count - 1) }}
+$taskName = 'x'
+Start-AgentTask
+if (-not $script:started) {{ throw 'not started' }}
+"""
+    done = run(tmp_path, body, b"", *START_FUNCTIONS)
+    return done.returncode == 0, done.stderr
+
+
 @pytest.mark.parametrize(
-    ("states", "result", "starts"),
+    ("reads", "starts"),
     [
-        (["Running"], 267009, True),
-        (["Ready", "Queued", "Running"], 267011, True),
-        (["Ready"], 0, True),
-        (["Ready"], 2147942593, False),
-        (["Ready"], 267011, False),
+        ([("Ready", 267011, 0), ("Running", 267009, 1)], True),
+        (
+            [("Ready", 267011, 0), ("Ready", 267011, 0), ("Queued", 267045, 0), ("Running", 0, 1)],
+            True,
+        ),
+        ([("Ready", 267011, 0), ("Ready", 0, 1)], True),
+        ([("Ready", 267011, 0), ("Ready", 2147942593, 1)], False),
+        ([("Ready", 267011, 0), ("Ready", 267011, 0)], False),
     ],
 )
 def test_ready_is_only_said_when_the_task_really_started(
-    tmp_path: Path, states: list[str], result: int, starts: bool
+    tmp_path: Path, reads: list[tuple[str, int, int]], starts: bool
 ) -> None:
-    listed = ", ".join(f"'{state}'" for state in states)
-    body = f"""
-$script:states = @({listed}); $script:reads = 0
-function Get-ScheduledTask {{ param($TaskName, $ErrorAction)
-    $i = [Math]::Min($script:reads, $script:states.Count - 1); $script:reads++
-    [pscustomobject]@{{ State = $script:states[$i] }} }}
-function Get-ScheduledTaskInfo {{ param($TaskName, $ErrorAction) [pscustomobject]@{{ LastTaskResult = [uint32]{result} }} }}
-function Start-Sleep {{ }}
-Assert-AgentStarted
-"""
-    done = run(tmp_path, body, b"", "Assert-AgentStarted")
-    assert (done.returncode == 0) is starts, done.stderr
+    started, error = start_task(tmp_path, reads)
+    assert started is starts, error
+
+
+@pytest.mark.parametrize(
+    ("reads", "starts"),
+    [
+        # The run before this one ended well, but the new action does not open.
+        ([("Ready", 0, 1), ("Ready", 0, 1), ("Ready", 2147942593, 2)], False),
+        ([("Ready", 0, 1), ("Ready", 0, 1)], False),
+        # The run before this one failed (or was stopped), and this one opens.
+        ([("Ready", 267014, 1), ("Ready", 267014, 1), ("Running", 267009, 2)], True),
+        ([("Ready", 2147942593, 1), ("Ready", 2147942593, 1), ("Ready", 0, 2)], True),
+        # The clock went back between the two runs.
+        ([("Ready", 2147942593, 5), ("Ready", 0, 2)], True),
+    ],
+)
+def test_the_result_of_an_earlier_run_does_not_decide_the_start(
+    tmp_path: Path, reads: list[tuple[str, int, int]], starts: bool
+) -> None:
+    started, error = start_task(tmp_path, reads)
+    assert started is starts, error
 
 
 def test_both_install_modes_check_the_start_before_saying_ready() -> None:
     script = INSTALLER.read_text(encoding="utf-8")
-    call = "Start-ScheduledTask -TaskName $taskName\n"
-    checked = re.findall(re.escape(call) + r" +Assert-AgentStarted\n", script)
-    assert len(checked) == script.count("    Register-AgentTask\n") == 2
+    registered = script.count("    Register-AgentTask\n")
+    assert len(re.findall(r"^    Start-AgentTask$", script, re.MULTILINE)) == registered == 2
 
 
 def test_an_install_without_the_program_keeps_the_script_host_task(
@@ -288,6 +324,28 @@ def test_the_agent_points_the_task_at_the_program_only_when_it_runs(
         assert (state.execute, state.arguments) == (str(anchor / "uniover.exe"), "--run")
     else:
         assert state.execute.lower().endswith("wscript.exe")
+
+
+@pytest.mark.parametrize("missing", ["host", "launcher"])
+@pytest.mark.parametrize("runs", [True, False])
+def test_a_missing_task_needs_the_script_host_only_without_the_program(
+    anchor: Path,
+    scheduler_tasks: SchedulerTasks,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: str,
+    runs: bool,
+) -> None:
+    monkeypatch.setattr(installation, "_program_works", lambda _anchor, _root: runs)
+    if missing == "host":
+        monkeypatch.setattr(installation, "_wscript", lambda: str(anchor / "wscript.exe"))
+    else:
+        monkeypatch.setattr(installation, "_write_launcher_vbs", lambda _root, _log: False)
+    name = scheduler_tasks.name()
+    assert installation._register_launcher_task(anchor, name=name) is runs
+    state = query_task(name)
+    assert state is not None and state.present is runs
+    if runs:
+        assert (state.execute, state.arguments) == (str(anchor / "uniover.exe"), "--run")
 
 
 def test_a_file_that_is_not_a_program_is_not_trusted(tmp_path: Path, anchor: Path) -> None:
@@ -394,15 +452,15 @@ def test_the_uninstaller_removes_the_program_and_follows_the_rule_for_the_data(
     assert (pc.base / "config" / "agent.toml").exists() is not force
 
 
-def stopped(tmp_path: Path, script: Path, body: str, function: str) -> set[str]:
-    """The processes `function` would stop, out of a made-up list."""
+def stopped(tmp_path: Path, script: Path, body: str) -> set[str]:
+    """The processes the functions of `script` would stop, out of a made-up list."""
     wrapper = tmp_path / "stop.ps1"
     wrapper.write_text(
         r"""
 $ErrorActionPreference = 'Stop'
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:UNIOVER_TEST_SCRIPT, [ref]$null, [ref]$null)
-$found = $ast.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $env:UNIOVER_TEST_FUNCTION) }, $true)
-Invoke-Expression $found.Extent.Text
+$found = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+foreach ($function in $found) { Invoke-Expression $function.Extent.Text }
 function Get-CimInstance {
     [pscustomobject]@{ ProcessId = 900001; CommandLine = '"C:\a\UniOver\uniover.exe" --run' }
     [pscustomobject]@{ ProcessId = 900002; CommandLine = '"C:\a\UniOver\uniover.exe"' }
@@ -425,7 +483,7 @@ function Stop-Process { param($Id, [switch]$Force) Write-Output ([string]$Id) }
         capture_output=True,
         text=True,
         timeout=120,
-        env=os.environ | {"UNIOVER_TEST_SCRIPT": str(script), "UNIOVER_TEST_FUNCTION": function},
+        env=os.environ | {"UNIOVER_TEST_SCRIPT": str(script)},
     )
     assert done.returncode == 0, done.stderr
     return set(done.stdout.split())
@@ -433,11 +491,69 @@ function Stop-Process { param($Id, [switch]$Force) Write-Output ([string]$Id) }
 
 def test_the_uninstaller_stops_the_program_of_this_install_only(tmp_path: Path) -> None:
     call = r"Stop-InstalledProcesses 'C:\a\UniOver'"
-    assert stopped(tmp_path, UNINSTALL, call, "Stop-InstalledProcesses") == {
+    assert stopped(tmp_path, UNINSTALL, call) == {
         "900001",
         "900002",
         "900003",
     }
+
+
+def process(image: str, line: str) -> str:
+    name = image.rpartition("\\")[2]
+    return (
+        "function Get-CimInstance { [pscustomobject]@{ ProcessId = 900001; "
+        f"Name = '{name}'; ExecutablePath = '{image}'; CommandLine = '{line}' }} }}\n"
+    )
+
+
+SHELL = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+SCRIPT_HOST = r"C:\Windows\System32\wscript.exe"
+
+
+@pytest.mark.parametrize(
+    ("image", "line"),
+    [
+        (r"C:\Windows\notepad.exe", r'notepad.exe "{base}\app\README.md"'),
+        (r"C:\Code\Code.exe", r'"C:\Code\Code.exe" "{base}\runtime"'),
+        (r"C:\Tools\backup.exe", r'backup.exe --from "{base}\uniover.exe" --to D:\copy'),
+        (SHELL, r'powershell.exe -File "C:\my\copy.ps1" -From "{base}\app\tools"'),
+        (SHELL, r'powershell.exe -Command "Get-Content -Wait {base}\runtime\state.json"'),
+        (SCRIPT_HOST, r'wscript.exe //B "C:\my\copy.vbs" "{base}\launcher.vbs"'),
+        (r"C:\uv\uv.exe", r'uv.exe run --project "C:\my\tool" tool "{base}\app\x"'),
+        (r"C:\a\UniOver2\uniover.exe", r'"C:\a\UniOver2\uniover.exe" --run'),
+        (r"{base}\runtime-tools\other.exe", r'"{base}\runtime-tools\other.exe"'),
+    ],
+)
+def test_the_uninstaller_spares_a_program_that_only_mentions_the_folder(
+    tmp_path: Path, image: str, line: str
+) -> None:
+    base = r"C:\a\UniOver"
+    body = process(image.replace("{base}", base), line.replace("{base}", base))
+    assert stopped(tmp_path, UNINSTALL, f"{body}Stop-InstalledProcesses '{base}'") == set()
+
+
+@pytest.mark.parametrize("base", [r"C:\a\UniOver", r"C:\a b\Uni [Over]"])
+@pytest.mark.parametrize(
+    ("image", "line"),
+    [
+        (r"{base}\uniover.exe", r'"{base}\uniover.exe" --run'),
+        (r"{base}\runtime\platform-tools\adb.exe", "adb -L tcp:5037 fork-server server"),
+        # The Python of a venv is started by its redirector: another image, the venv path first.
+        (r"C:\Python\python.exe", r'"{base}\runtime\venv-abc\Scripts\python.exe" -m x'),
+        (r"C:\Python\python.exe", r'"{base}\venv\Scripts\python.exe" -m x'),
+        (SHELL, r'powershell.exe -NoProfile -WindowStyle Hidden -File "{base}\launcher.ps1"'),
+        (SHELL, r'"' + SHELL + r'" -File "{base}\app.staging\abc\tools\run-agent.ps1"'),
+        (SHELL, r'powershell.exe -Sta -File "{base}\app\tools\tray-host.ps1" -StatePath x'),
+        (SCRIPT_HOST, r'"' + SCRIPT_HOST + r'" //B //Nologo "{base}\launcher.vbs"'),
+        (r"C:\uv\uv.exe", r'"C:\uv\uv.exe" run --project "{base}\app" uniover-agent run'),
+        (r"C:\uv\uv.exe", r'uv.exe run --project "{base}\agent-src" uniover-agent run'),
+    ],
+)
+def test_the_uninstaller_stops_everything_this_install_runs(
+    tmp_path: Path, base: str, image: str, line: str
+) -> None:
+    body = process(image.replace("{base}", base), line.replace("{base}", base))
+    assert stopped(tmp_path, UNINSTALL, f"{body}Stop-InstalledProcesses '{base}'") == {"900001"}
 
 
 @pytest.mark.parametrize(
@@ -458,4 +574,4 @@ $taskName = 'x'; $previousTaskName = 'x'
 {options}
 Stop-Agent
 """
-    assert stopped(tmp_path, INSTALLER, body, "Stop-Agent") == expected
+    assert stopped(tmp_path, INSTALLER, body) == expected

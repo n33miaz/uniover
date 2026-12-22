@@ -588,5 +588,5 @@ def test_manual_install_keeps_the_environment_backup_until_the_task_is_started()
     manual = installer[installer.index("$answer = Read-Host") - 200 :]
     before_question = manual[: manual.index("$answer = Read-Host")]
     assert "Remove-EnvironmentBackup" not in before_question
-    started = manual.index("Start-ScheduledTask -TaskName $taskName")
+    started = manual.index("Start-AgentTask")
     assert manual.index("Remove-EnvironmentBackup", started) > started
