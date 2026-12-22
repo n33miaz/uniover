@@ -29,7 +29,7 @@ const ROUTES: readonly { readonly method: string; readonly path: RegExp }[] = [
   { method: 'PATCH', path: new RegExp(`^identity/passkeys/${ID}$`) },
   { method: 'DELETE', path: new RegExp(`^identity/passkeys/${ID}$`) },
   { method: 'POST', path: /^devices\/pairing\/(approve|approve-own|deny)$/ },
-  { method: 'POST', path: new RegExp(`^devices/agents/${ID}/(maintenance|revoke)$`) },
+  { method: 'POST', path: new RegExp(`^devices/agents/${ID}/(maintenance|revoke|revoke-own)$`) },
   { method: 'PUT', path: new RegExp(`^shopping/group/members/${ID}$`) },
   { method: 'POST', path: /^shopping\/group\/leave$/ },
   { method: 'POST', path: new RegExp(`^shopping/group/invites/${ID}/revoke$`) },
