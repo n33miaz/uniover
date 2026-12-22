@@ -676,6 +676,63 @@ describe('TvAddFlowState', () => {
     expect(flow.step()).toBe('pc');
   });
 
+  /** Accepts on `pc-casa`, leaves before the create answers and returns the late refusal. */
+  const leaveBeforeRefusal = async () => {
+    await mount();
+    await flow.scan();
+    let reject!: (error: unknown) => void;
+    api.create.mockReturnValueOnce(new Promise((_, fail) => (reject = fail)));
+    void flow.accept();
+    flow.back();
+    return async () => {
+      reject(new HttpErrorResponse({ status: 409 }));
+      await settle();
+    };
+  };
+
+  it.each(['found', 'scan', 'pc'] as const)(
+    'drops a PC refused after the person went back to the %s step',
+    async (at) => {
+      const refuse = await leaveBeforeRefusal();
+      if (at === 'pc') flow.back();
+      if (at === 'scan') {
+        api.scan.mockReturnValueOnce(new Promise(() => undefined));
+        void flow.scan();
+      }
+      expect(flow.step()).toBe(at);
+      await refuse();
+      expect(flow.step()).toBe('pc');
+      expect(flow.pc()).toBeNull();
+      api.scan.mockClear();
+      flow.pc.set({ slug: 'pc-casa', name: 'pc-de-casa-2', online: true });
+      await flow.scan();
+      expect(api.scan).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the other PC chosen when an abandoned creation is refused', async () => {
+    const refuse = await leaveBeforeRefusal();
+    flow.back();
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    await flow.scan();
+    await refuse();
+    expect(flow.step()).toBe('found');
+    expect(flow.pc()?.slug).toBe('agente-casa');
+    expect(flow.pcChoosable({ slug: 'pc-casa', name: 'pc-de-casa-2', online: true })).toBe(false);
+  });
+
+  it('reconnects the TV the list shows by the time the creation is refused', async () => {
+    const refuse = await leaveBeforeRefusal();
+    store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('sua', { agentSlug: 'pc-casa' })]);
+    await refuse();
+    permission.ask.mockClear();
+    api.permissionNeeded.mockResolvedValue(false);
+    await flow.accept();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(permission.ask).not.toHaveBeenCalled();
+    expect(flow.step()).toBe('done');
+  });
+
   it.each(['before', 'after'] as const)(
     'reuses the TV still being created when accepting again %s it answers',
     async (when) => {
