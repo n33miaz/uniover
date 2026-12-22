@@ -17,6 +17,7 @@ describe('requiresIdempotencyKey', () => {
     ['POST', '/api/v1/devices/pairing/deny'],
     ['POST', '/api/v1/devices/agents/abc/maintenance'],
     ['POST', '/api/v1/devices/agents/abc/revoke'],
+    ['POST', '/api/v1/devices/agents/abc/revoke-own'],
     ['POST', '/api/v1/training/catalog/imports/wger'],
   ])('%s %s asks for a key', (method, url) => {
     expect(requiresIdempotencyKey(method, url)).toBe(true);

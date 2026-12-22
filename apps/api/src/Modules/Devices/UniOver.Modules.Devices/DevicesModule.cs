@@ -194,7 +194,9 @@ public static class DevicesModule
         group.MapConnectByCode();
         group.MapDenyPairing();
         group.MapListAgents();
+        group.MapListOwnAgents();
         group.MapRevokeAgent();
+        group.MapRevokeOwnAgent();
         group.MapPresenceToken();
         group.MapAgentTokenCheck();
         group.MapAgentAlerts();

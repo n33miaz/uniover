@@ -145,10 +145,14 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         "/api/v1/shopping/import/economize/file",
     ];
 
+    /// <summary>Os PCs da própria conta em Aparelhos: por papel o convidado entra, e o que o barra é a permissão <c>module:pc</c>.</summary>
+    private static readonly string[] OwnAgentRoutes = ["/api/v1/devices/agents/own", "/api/v1/devices/agents/{id:guid}/revoke-own"];
+
     private static bool IsGuestRoute(string method, string pattern) =>
         (pattern.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !TvPermissionMap.AdminRoutes.Any(r => IsRoute(r.Method, r.Pattern, method, pattern)))
         || (pattern.StartsWith("/api/v1/training/", StringComparison.Ordinal) && !TrainingPermissionMap.AdminRoutes.Any(r => IsRoute(r.Method, r.Pattern, method, pattern)))
         || GuestPcRoutes.Contains(pattern)
+        || OwnAgentRoutes.Contains(pattern)
         || (pattern.StartsWith(ShoppingPrefix, StringComparison.Ordinal) && !ShoppingOwnerRoutes.Contains(pattern))
         || GuestSessionRoutes.Contains(pattern)
         || IsRoute("POST", ClientEventsRoute, method, pattern)
@@ -298,10 +302,10 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             }
         }
 
-        // Em Aparelhos o convidado alcança só a aprovação do próprio computador e o relato de erros do app (o POST: o GET da mesma
+        // Em Aparelhos o convidado alcança só a aprovação, a lista e a remoção do próprio computador e o relato de erros do app (o POST: o GET da mesma
         // rota é do dono); nada do que é do administrador.
         allowed.Where(p => p.Contains("/devices/", StringComparison.Ordinal)).Distinct()
-            .Should().BeEquivalentTo([TvPermissionMap.OwnPairingRoute, .. TvPermissionMap.ConnectRoutes, ClientEventsRoute]);
+            .Should().BeEquivalentTo([TvPermissionMap.OwnPairingRoute, .. TvPermissionMap.ConnectRoutes, .. OwnAgentRoutes, ClientEventsRoute]);
         allowedCalls.Should().Contain($"POST {ClientEventsRoute}");
         allowedCalls.Should().NotContain($"GET {ClientEventsRoute}");
         allowed.Where(p => !p.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !p.StartsWith("/api/v1/training/", StringComparison.Ordinal)

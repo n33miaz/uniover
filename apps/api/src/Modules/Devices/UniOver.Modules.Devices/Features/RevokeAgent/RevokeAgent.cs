@@ -16,7 +16,8 @@ namespace UniOver.Modules.Devices.Features.RevokeAgent;
 
 internal sealed record RevokeAgentRequest(string? Reason);
 
-internal sealed record RevokeAgentCommand(Guid UserId, Guid AgentId, string? Reason, ClientInfo Client);
+/// <param name="OwnOnly">Só vale para o PC que <paramref name="UserId"/> pareou; o de outra conta responde como inexistente.</param>
+internal sealed record RevokeAgentCommand(Guid UserId, Guid AgentId, string? Reason, ClientInfo Client, bool OwnOnly = false);
 
 internal sealed record RevokeAgentResponse(Guid Id, bool Revoked);
 
@@ -28,13 +29,13 @@ internal sealed class RevokeAgentHandler(
     TimeProvider time,
     RevokedAgentCloser connections)
 {
-    /// <summary><c>false</c> quando o agente não existe. Revogar de novo um revogado é sucesso e não repete evento nem auditoria.</summary>
+    /// <summary><c>false</c> quando o agente não existe para quem pede. Revogar de novo um revogado é sucesso e não repete evento nem auditoria.</summary>
     public async Task<bool> HandleAsync(RevokeAgentCommand command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
 
         var agent = await db.Agents.SingleOrDefaultAsync(a => a.Id == command.AgentId, cancellationToken);
-        if (agent is null)
+        if (agent is null || (command.OwnOnly && agent.PairedBy != command.UserId))
         {
             return false;
         }
@@ -74,12 +75,44 @@ internal static class RevokeAgentEndpoint
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-    private static async Task<IResult> HandleAsync(
+    /// <summary>A conta remove um PC que ela mesma pareou, sem depender do administrador. Também sem passkey, pelo mesmo motivo.</summary>
+    public static void MapRevokeOwnAgent(this IEndpointRouteBuilder group) =>
+        group.MapPost("/agents/{id:guid}/revoke-own", HandleOwnAsync)
+            .RequireAuthorization(AccessPermissions.Policy(AccessPermissions.PcModule))
+            .RequireRateLimiting(RateLimitPolicies.Commands)
+            .RequireIdempotency<DevicesDbContext>()
+            .Produces<RevokeAgentResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+    private static Task<IResult> HandleAsync(
         Guid id,
         ICurrentUser current,
         HttpContext http,
         RevokeAgentRequest? request,
         RevokeAgentHandler handler,
+        CancellationToken cancellationToken) =>
+        RevokeAsync(id, current, http, request, handler, ownOnly: false, cancellationToken);
+
+    private static Task<IResult> HandleOwnAsync(
+        Guid id,
+        ICurrentUser current,
+        HttpContext http,
+        RevokeAgentRequest? request,
+        RevokeAgentHandler handler,
+        CancellationToken cancellationToken) =>
+        RevokeAsync(id, current, http, request, handler, ownOnly: true, cancellationToken);
+
+    private static async Task<IResult> RevokeAsync(
+        Guid id,
+        ICurrentUser current,
+        HttpContext http,
+        RevokeAgentRequest? request,
+        RevokeAgentHandler handler,
+        bool ownOnly,
         CancellationToken cancellationToken)
     {
         if (current.UserId is not { } userId)
@@ -96,7 +129,7 @@ internal static class RevokeAgentEndpoint
             });
         }
 
-        return await handler.HandleAsync(new RevokeAgentCommand(userId, id, reason, ClientInfo.From(http)), cancellationToken)
+        return await handler.HandleAsync(new RevokeAgentCommand(userId, id, reason, ClientInfo.From(http), ownOnly), cancellationToken)
             ? TypedResults.Ok(new RevokeAgentResponse(id, true))
             : TypedResults.NotFound();
     }

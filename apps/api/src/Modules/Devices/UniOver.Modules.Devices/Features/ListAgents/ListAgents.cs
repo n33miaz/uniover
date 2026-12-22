@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.PresenceService;
@@ -50,6 +51,21 @@ internal sealed record AgentSummary(
 /// </summary>
 internal sealed record PresenceServiceSummary(string Session, string Agent, string ServiceVersion, DateTimeOffset ReportedAt);
 
+/// <summary>
+/// O PC como a conta que o pareou o vê: só o que serve para reconhecê-lo e cuidar dele. Endereço da TV, tempo ligado, serviço de
+/// presença, registro e manutenção ficam de fora: o ADR 0027 os reserva ao administrador (<see cref="AgentSummary"/>).
+/// </summary>
+internal sealed record OwnAgentSummary(
+    Guid Id,
+    string Slug,
+    string Name,
+    string Platform,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? LastSeenAt,
+    bool Connected,
+    string? AgentVersion,
+    bool UpdatePending);
+
 internal sealed class ListAgentsHandler(
     DevicesDbContext db,
     IAgentPresenceReader presence,
@@ -77,6 +93,37 @@ internal sealed class ListAgentsHandler(
             snapshots.GetValueOrDefault(a.Id),
             publishedBuild,
             a.Revoked ? null : presenceService?.Get(a.Slug)))];
+    }
+
+    /// <summary>Os PCs que a conta pareou e que não foram removidos, do mais antigo ao mais novo.</summary>
+    public async Task<IReadOnlyList<OwnAgentSummary>> HandleOwnAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var agents = await db.Agents.AsNoTracking()
+            .Where(a => a.PairedBy == userId && a.RevokedAt == null)
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new { a.Id, a.Slug, a.Name, a.Platform, a.CreatedAt })
+            .ToListAsync(cancellationToken);
+
+        var ids = agents.Select(a => a.Id).ToList();
+        var snapshots = await db.AgentPresenceSnapshots.AsNoTracking()
+            .Where(snapshot => ids.Contains(snapshot.AgentId))
+            .ToDictionaryAsync(snapshot => snapshot.AgentId, cancellationToken);
+
+        return [.. agents.Select(a =>
+        {
+            var all = Summarize(
+                a.Id, a.Slug, a.Name, a.Platform, a.CreatedAt, false, presence.Get(a.Slug), snapshots.GetValueOrDefault(a.Id), publishedBuild, null);
+            return new OwnAgentSummary(
+                all.Id,
+                all.Slug,
+                all.Name,
+                all.Platform,
+                all.CreatedAt,
+                all.LastSeenAt,
+                all.Connected,
+                all.AgentVersion,
+                all.Update?.State == AgentUpdateSummary.Pending);
+        })];
     }
 
     private static AgentSummary Summarize(
@@ -147,4 +194,26 @@ internal static class ListAgentsEndpoint
             TypedResults.Ok(await handler.HandleAsync(cancellationToken)))
             .RequireAuthorization()
             .ProducesProblem(StatusCodes.Status401Unauthorized);
+
+    /// <summary>Qualquer conta ativa com o módulo do PC, administradora ou convidada, e só os PCs que ela mesma pareou.</summary>
+    public static void MapListOwnAgents(this IEndpointRouteBuilder group) =>
+        group.MapGet("/agents/own", HandleOwnAsync)
+            .RequireAuthorization(AccessPermissions.Policy(AccessPermissions.PcModule))
+            .RequireRateLimiting(RateLimitPolicies.Commands)
+            .Produces<IReadOnlyList<OwnAgentSummary>>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+    private static async Task<IResult> HandleOwnAsync(
+        ICurrentUser current, HttpContext http, ListAgentsHandler handler, CancellationToken cancellationToken)
+    {
+        if (current.UserId is not { } userId)
+        {
+            return RemoteCareProblems.Unauthenticated();
+        }
+
+        http.Response.Headers.CacheControl = "no-store";
+        return TypedResults.Ok(await handler.HandleOwnAsync(userId, cancellationToken));
+    }
 }
