@@ -101,13 +101,35 @@ export class DevicesApi {
     return code;
   }
 
-  async currentPc(): Promise<{ readonly id: string; readonly name: string } | null> {
+  /** Pede a aprovação da tela de bloqueio (depois da passkey) e devolve quantas conexões abriram. */
+  async approveUnlock(id: string): Promise<number> {
+    const dto = await firstValueFrom(
+      this.http.post<{ opened?: unknown }>(
+        `${BASE}/agents/${encodeURIComponent(id)}/unlock-approval`,
+        null,
+      ),
+    );
+    const opened = dto?.opened;
+    if (typeof opened !== 'number' || !Number.isInteger(opened) || opened < 1) {
+      throw new Error('resposta inesperada de unlock-approval');
+    }
+    return opened;
+  }
+
+  /** O PC em uso; `unlock`: ele está conectado e anuncia que aceita aprovar a tela de bloqueio. */
+  async currentPc(): Promise<{
+    readonly id: string;
+    readonly name: string;
+    readonly unlock: boolean;
+  } | null> {
     const dto = await firstValueFrom(
       this.http.get<components['schemas']['PcStatusResponse']>(
         `${APP_CONFIG.apiBase}/v1/pc/status`,
       ),
     );
-    return dto?.agentId ? { id: dto.agentId, name: dto.name ?? 'PC' } : null;
+    if (!dto?.agentId) return null;
+    const unlock = dto.online === true && !!dto.capabilities?.includes('pc.unlock.v1');
+    return { id: dto.agentId, name: dto.name ?? 'PC', unlock };
   }
 
   /** A última baliza de partida e a última conexão recusada de cada computador (só o administrador). */

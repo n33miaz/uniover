@@ -22,6 +22,10 @@
       </button>
     </div>
 
+    @if (owned() && approvable()) {
+      <app-unlock-approve [agentId]="agentId()" />
+    }
+
     <div [attr.aria-live]="'polite'">
       @if (failed()) {
         <p class="error ui-notice bad" role="alert" i18n="@@devices.unlock-trust.failed">

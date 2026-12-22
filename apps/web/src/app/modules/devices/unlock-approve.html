@@ -1,0 +1,18 @@
+@if (!gone()) {
+  <button
+    type="button"
+    class="approve primary ui-btn"
+    [disabled]="busy() || waiting()"
+    (click)="approve()"
+    i18n="@@devices.unlock-approve.button"
+  >
+    Liberar Tela de Bloqueio
+  </button>
+  <div [attr.aria-live]="'polite'">
+    @if (error(); as text) {
+      <p class="error ui-notice bad">{{ text }}</p>
+    } @else if (done(); as text) {
+      <p class="done">{{ text }}</p>
+    }
+  </div>
+}

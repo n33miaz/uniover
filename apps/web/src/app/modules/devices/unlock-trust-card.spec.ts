@@ -128,7 +128,7 @@ describe('DevicesApi unlock trust', () => {
   it('reads the computer in use', async () => {
     const read = api.currentPc();
     http.expectOne('/api/v1/pc/status').flush({ agentId: 'g1', name: 'PC' });
-    expect(await read).toEqual({ id: 'g1', name: 'PC' });
+    expect(await read).toEqual({ id: 'g1', name: 'PC', unlock: false });
   });
 
   it('refuses an answer out of shape', async () => {

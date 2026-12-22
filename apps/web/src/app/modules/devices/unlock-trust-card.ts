@@ -2,6 +2,7 @@ import { Component, Injectable, OnInit, computed, inject, input, signal } from '
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { DevicesApi } from './devices-api';
+import { UnlockApprove } from './unlock-approve';
 
 /** `off`: trava desligada no servidor · `failed`: não deu para saber se a conta tem passkey. */
 export type UnlockGate = 'off' | 'needs-passkey' | 'ready' | 'failed';
@@ -30,6 +31,7 @@ export class UnlockTrustGate {
 /** Código da trava (ADR 0042), guardado só com o cartão aberto; a primeira leitura só diz se o PC é da conta. */
 @Component({
   selector: 'app-unlock-trust-card',
+  imports: [UnlockApprove],
   templateUrl: './unlock-trust-card.html',
   styleUrl: './unlock-trust-card.css',
 })
@@ -38,8 +40,12 @@ export class UnlockTrustCard implements OnInit {
 
   readonly agentId = input.required<string>();
   readonly name = input.required<string>();
+  /** O PC está conectado e aceita aprovações agora. */
+  readonly approvable = input(false);
 
   protected readonly available = signal(false);
+  /** A API já respondeu que este PC é da conta. */
+  protected readonly owned = signal(false);
   protected readonly open = signal(false);
   protected readonly loading = signal(false);
   protected readonly failed = signal(false);
@@ -74,6 +80,7 @@ export class UnlockTrustCard implements OnInit {
       const code = await this.api.unlockTrustCode(this.agentId());
       if (request !== this.request) return;
       this.available.set(code !== null);
+      this.owned.set(code !== null);
       this.code.set(this.open() ? code : null);
     } catch {
       if (request !== this.request) return;
