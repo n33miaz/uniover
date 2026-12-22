@@ -350,6 +350,7 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         "ICONS_DIR",
         "TV_CLEANUP_KEEP",
         "PC_CONTROL",
+        "PC_HOTSPOT",
         "PC_APPS",
         "PC_SHUTDOWN_DELAY_SECONDS",
         "UPDATE_DRILL",

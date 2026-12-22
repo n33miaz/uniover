@@ -139,6 +139,12 @@ def _parser() -> argparse.ArgumentParser:
     pc_parser.add_argument(
         "state", choices=("on", "off", "status"), help="`on` liga, `off` desliga, `status` mostra"
     )
+    hotspot_parser = sub.add_parser(
+        "pc-hotspot", help="consulta o hotspot móvel do Windows (só leitura, ADR 0032)"
+    )
+    hotspot_parser.add_argument(
+        "action", choices=("status",), help="`status` mostra o que o Windows permite e o estado"
+    )
     presence_parser = sub.add_parser(
         "presence",
         help="instala ou tira o serviço que mostra no app o PC ligado mesmo sem sessão (pede UAC)",
@@ -395,6 +401,10 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
             from uniover_agent.composition import pc  # noqa: PLC0415
 
             return pc.pc_control(settings, args.state)
+        if command == "pc-hotspot":
+            from uniover_agent.composition import pc  # noqa: PLC0415
+
+            return pc.pc_hotspot_status(settings)
         if command == "presence":
             from uniover_agent.composition import presence  # noqa: PLC0415
 

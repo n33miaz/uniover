@@ -123,8 +123,8 @@ hardware do PC do agente.
   agente não muda essa opção, porque ela fica em `HKLM` e exige administrador.
 - **Serviço do Windows:** cada consulta pode iniciar o `icssvc`. É o mesmo que abrir a página do hotspot nas
   Configurações, mas é uma mudança visível no estado dos serviços.
-- Esta fatia não muda nada no comportamento do agente: a consulta só existe com a chave ligada, e nada a chama
-  ainda.
+- Esta fatia não muda o comportamento do agente por conta própria: a consulta só existe com a chave ligada, e o
+  único chamador é o comando local `pc-hotspot` (somente leitura), que nada liga nem configura.
 
 ## Alternativas consideradas
 
