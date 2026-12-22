@@ -69,6 +69,7 @@ from uniover_agent.care_setup import (
     build_diagnostics,
     roll_back_if_in_trial,
 )
+from uniover_agent.composition.connection_hello import HelloAnnouncer
 from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
 from uniover_agent.composition.pairing import StoreFactory
 from uniover_agent.composition.pc import PcSetup, build_pc
@@ -137,7 +138,6 @@ from uniover_agent.core.api_features import (
     ADB_PERMISSION_FEATURE,
     FEATURES_TIMEOUT_SECONDS,
     HANDOVER_FEATURE,
-    HELLO_UPTIME_FEATURE,
     KEEPALIVE_LOOP_LAG_FEATURE,
     NOT_PAIRED_FEATURE,
     TV_STATE_HARDWARE_FEATURE,
@@ -1345,20 +1345,11 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
         loop_lag_gate.sent()
         return main_loop_lag.take_keepalive_lag_ms()
 
-    uptime_held_back = False
+    async def resend_hello() -> None:
+        # O supervisor nasce logo abaixo e, por sua vez, lê o tempo ligado de `greeting`.
+        await supervisor.hello_now()
 
-    def hello_uptime_seconds() -> int | None:
-        nonlocal uptime_held_back
-        # Só para a API que aceita o campo, e só depois de a consulta desta conexão responder: a
-        # lista da conexão anterior não vale para uma API que pode ter voltado de versão.
-        if not features.supports_confirmed(HELLO_UPTIME_FEATURE):
-            uptime_held_back = features.supports(HELLO_UPTIME_FEATURE)
-            return None
-        uptime_held_back = False
-        # Fora do Windows não há leitura e o campo não vai.
-        seconds = windows_uptime_seconds()
-        return None if seconds is None else int(seconds)
-
+    greeting = HelloAnnouncer(features, windows_uptime_seconds, resend_hello)
     supervisor = ConnectionSupervisor(
         transport,
         process_when_owner if handover else process,
@@ -1396,7 +1387,7 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
         on_disconnected=on_disconnected,
         os_description=describe_os(),
         pc_mouse=pc.mouse_settings if pc is not None else None,
-        uptime_seconds=hello_uptime_seconds,
+        uptime_seconds=greeting.hello_uptime_seconds,
         tv=(settings.tv_kind, settings.tv_host) if tv is not None and settings.tv_host else None,
         update_status=lambda: update_body(update_source.read()),
         on_startup_failure=delivery.connection_failed,
@@ -1416,50 +1407,20 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
     # A API passou a listar uma capacidade nova (ex.: depois de um deploy dela): declara já, sem
     # esperar o `hello` de 5 minutos.
     features.on_added = supervisor.hello_now
-    hello_tasks: set[asyncio.Task[None]] = set()
-
-    async def hello_with_uptime() -> None:
-        # Conferido só quando a tarefa roda: se a lista ganhou algo, o `on_added` já montou um
-        # hello com o tempo ligado e este não precisa sair.
-        if not uptime_held_back:
-            return
-        try:
-            await supervisor.hello_now()
-        except Exception as exc:
-            _log.info("hello com o tempo ligado fica para o periódico (%s)", type(exc).__name__)
-
-    def on_api_answered() -> None:
-        # A API desta conexão respondeu, com a mesma lista ou outra: o hello que saiu sem o tempo
-        # ligado (esperando a confirmação) pode levá-lo agora.
-        if uptime_held_back and features.supports_confirmed(HELLO_UPTIME_FEATURE):
-            task = asyncio.get_running_loop().create_task(hello_with_uptime())
-            hello_tasks.add(task)
-            task.add_done_callback(hello_tasks.discard)
-
-    features.on_change(on_api_answered)
-    features.on_confirmed(on_api_answered)
-
-    async def hello_with_change() -> None:
-        try:
-            await supervisor.hello_now()
-        except Exception as exc:
-            _log.info("hello com a mudança fica para o periódico (%s)", type(exc).__name__)
-
-    def hello_soon() -> None:
-        # O que este PC declara mudou: o `hello` leva já, sem esperar o periódico.
-        task = asyncio.get_running_loop().create_task(hello_with_change())
-        hello_tasks.add(task)
-        task.add_done_callback(hello_tasks.discard)
+    features.on_change(greeting.on_api_answered)
+    features.on_confirmed(greeting.on_api_answered)
 
     if pc is not None and pc.unlock is not None:
         # A resposta do ajudante chega na thread da pergunta. Uma que chegue antes de o `hello` de
         # uma conexão nova terminar não o reenvia: a lista confirmada depois dele pergunta de novo.
-        pc.unlock.on_change = partial(MainLoopCaller(asyncio.get_running_loop()), hello_soon)
+        pc.unlock.on_change = partial(
+            MainLoopCaller(asyncio.get_running_loop()), greeting.hello_soon
+        )
         features.on_confirmed(pc.unlock.refresh)
         features.on_change(pc.unlock.refresh)
     if tv is not None:
         # O `adb` apareceu depois da partida (baixado em segundo plano).
-        tv.adb_declared.append(tv_hop.to_main(hello_soon))
+        tv.adb_declared.append(tv_hop.to_main(greeting.hello_soon))
     # O sinal de vida do agente reflete o laço de conexão: preso, ele deixa de ser dado.
     diary.require_healthy(lambda: not supervisor.is_stalled())
     _log.info("agente %s iniciando (api %s)", agent_id, api_url)
