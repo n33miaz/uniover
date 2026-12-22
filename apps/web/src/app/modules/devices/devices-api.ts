@@ -6,7 +6,10 @@ import { APP_CONFIG } from '../../core/config/app-config';
 import { AgentBeacon, readAgentBeacons } from './agent-beacon';
 
 /** Aparelho pareado, como a API lista (tipo gerado do OpenAPI). */
-export type DeviceAgent = components['schemas']['AgentSummary'];
+export type DeviceAgent = Omit<components['schemas']['AgentSummary'], 'own'> & {
+  /** Quem olha a lista pareou este PC (e pode renomeá-lo). Uma API antiga não manda. */
+  own?: boolean;
+};
 
 /** Um computador da própria conta: só o que ela precisa para cuidar dele. */
 export type OwnPc = components['schemas']['OwnAgentSummary'];
@@ -293,6 +296,18 @@ export class DevicesApi {
   async revoke(id: string): Promise<void> {
     const body: components['schemas']['RevokeAgentRequest'] = { reason: null };
     await firstValueFrom(this.http.post(`${BASE}/agents/${encodeURIComponent(id)}/revoke`, body));
+  }
+
+  /** Troca o nome de um computador da própria conta e devolve o nome guardado; 404: ele já não é dela. */
+  async renameOwn(id: string, name: string): Promise<string> {
+    const body: components['schemas']['RenameAgentRequest'] = { name };
+    const response = await firstValueFrom(
+      this.http.post<components['schemas']['RenameAgentResponse']>(
+        `${BASE}/agents/${encodeURIComponent(id)}/rename-own`,
+        body,
+      ),
+    );
+    return response.name;
   }
 
   /** Como `revoke`, para um computador da própria conta; 404: ele já não é dela. */

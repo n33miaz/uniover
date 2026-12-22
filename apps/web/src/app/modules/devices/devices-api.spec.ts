@@ -154,6 +154,15 @@ describe('DevicesApi', () => {
     await done;
   });
 
+  it('renames a computer of the account and returns the stored name', async () => {
+    const done = api.renameOwn('a 1', ' Sala ');
+    const write = http.expectOne('/api/v1/devices/agents/a%201/rename-own');
+    expect(write.request.method).toBe('POST');
+    expect(write.request.body).toEqual({ name: ' Sala ' });
+    write.flush({ id: 'a 1', name: 'Sala' });
+    expect(await done).toBe('Sala');
+  });
+
   it('asks for the log with a JSON body and reads the numbers the API may send as text', async () => {
     const done = api.logs('a 1');
     const request = http.expectOne('/api/v1/devices/agents/a%201/logs');

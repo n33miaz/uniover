@@ -13,6 +13,7 @@ import { AgentAlert, DeviceAgent, DeviceTv, DevicesApi, MaintenanceAction } from
 import { type GuestPairOutcome, GuestPairSheet, hasTvModule } from './guest-pair-sheet';
 import { InstallerOffers } from './installer-offer';
 import { OwnPcs } from './own-pcs';
+import { OwnPcName } from './own-pcs.name';
 import { PairOutcome, PairSheet } from './pair-sheet';
 import { ScanConnect } from './scan-connect';
 import { formatCodeInput } from './pairing-code';
@@ -58,6 +59,7 @@ const outdatedText = () =>
     RouterLink,
     NgTemplateOutlet,
     OwnPcs,
+    OwnPcName,
     UnlockTrustCard,
   ],
   templateUrl: './devices.page.html',
@@ -697,6 +699,15 @@ export class DevicesPage {
       false,
     );
     await this.load();
+  }
+
+  protected onRenamed(agent: DeviceAgent, name: string): void {
+    this.agents.update(
+      (list) => list?.map((item) => (item.id === agent.id ? { ...item, name } : item)) ?? null,
+    );
+    this.say($localize`:@@devices.renamed:Nome do computador alterado.`);
+    // Os avisos de queda trazem o nome do computador.
+    void this.loadExtras();
   }
 
   protected askRevoke(agent: DeviceAgent): void {

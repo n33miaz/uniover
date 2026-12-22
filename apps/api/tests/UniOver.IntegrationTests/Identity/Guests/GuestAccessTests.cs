@@ -146,7 +146,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     ];
 
     /// <summary>Os PCs da própria conta em Aparelhos: o convidado entra sem permissão nenhuma; cada rota só alcança o que a conta pareou.</summary>
-    private static readonly string[] OwnAgentRoutes = ["/api/v1/devices/agents/own", "/api/v1/devices/agents/{id:guid}/revoke-own"];
+    private static readonly string[] OwnAgentRoutes = ["/api/v1/devices/agents/own", "/api/v1/devices/agents/{id:guid}/revoke-own", "/api/v1/devices/agents/{id:guid}/rename-own"];
 
     /// <summary>Recusar um código: quem o tem já poderia aprová-lo, então recusar não dá poder novo nem pede senha.</summary>
     private const string DenyPairingRoute = "/api/v1/devices/pairing/deny";

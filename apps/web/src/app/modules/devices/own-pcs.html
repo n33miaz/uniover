@@ -26,6 +26,12 @@
             <li class="item ui-card ui-rise">
               <div class="info">
                 <strong class="name">{{ pc.name }}</strong>
+                <app-own-pc-name
+                  [pcId]="pc.id"
+                  [name]="pc.name"
+                  (renamed)="onRenamed(pc, $event)"
+                  (gone)="load()"
+                />
                 <div class="chips">
                   <span class="chip connection ui-chip" [class.accent]="pc.connected">{{
                     connection(pc)

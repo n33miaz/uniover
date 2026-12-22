@@ -26,6 +26,7 @@ using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.PollPairing;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
+using UniOver.Modules.Devices.Features.RenameAgent;
 using UniOver.Modules.Devices.Features.RevokeAgent;
 using UniOver.Modules.Devices.Features.StartPairing;
 using UniOver.Modules.Devices.Features.Tokens;
@@ -101,6 +102,7 @@ public static class DevicesModule
         services.AddScoped<ApprovePairingHandler>();
         services.AddScoped<DenyPairingHandler>();
         services.AddScoped<ListAgentsHandler>();
+        services.AddScoped<RenameAgentHandler>();
         services.AddScoped<RevokeAgentHandler>();
         services.AddScoped<AgentOutageMonitor>();
         services.AddScoped<IOutageCheck>(sp => sp.GetRequiredService<AgentOutageMonitor>());
@@ -197,6 +199,7 @@ public static class DevicesModule
         group.MapListOwnAgents();
         group.MapRevokeAgent();
         group.MapRevokeOwnAgent();
+        group.MapRenameOwnAgent();
         group.MapPresenceToken();
         group.MapAgentTokenCheck();
         group.MapAgentAlerts();

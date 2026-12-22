@@ -610,6 +610,28 @@ test.describe('convidado com o controle do PC', () => {
     expect(sent).toContain('POST /agents/00000000-0000-4000-8000-000000000002/revoke-own');
     expect(sent).not.toContain('GET /agents');
   });
+
+  test('renomeia um computador no lugar, pelo teclado', async ({ page }, info) => {
+    seedGuest(['module:pc']);
+    devices.agents.push(storedAgent({ name: 'PC de casa' }));
+
+    await page.goto('/ajustes/dispositivos');
+    const names = page.locator('app-own-pcs .item .name');
+    await page.getByRole('button', { name: 'Renomear PC de casa' }).press('Enter');
+    const field = page.getByRole('textbox', { name: 'Novo nome de PC de casa' });
+    await expect(field).toBeFocused();
+    await field.fill('PC da sala');
+    await expectNoHorizontalScroll(page);
+    await settle(page);
+    await screenshot(page, info.outputPath('own-pc-rename.png'));
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(seriousViolations(violations)).toEqual([]);
+
+    await field.press('Enter');
+    await expect(page.getByText('Nome do computador alterado.')).toBeVisible();
+    await expect(names).toHaveText(['PC da sala']);
+    await expect(page.getByRole('button', { name: 'Renomear PC da sala' })).toBeFocused();
+  });
 });
 
 test.describe('aprovar com "Para Quem é a TV"', () => {

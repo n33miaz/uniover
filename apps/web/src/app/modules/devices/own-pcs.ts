@@ -3,13 +3,14 @@ import { problemOf } from '../../core/auth/api-problem';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { DevicesApi, OwnPc } from './devices-api';
+import { OwnPcName } from './own-pcs.name';
 import { UnlockApprove } from './unlock-approve';
 import { UnlockTrustCard } from './unlock-trust-card';
 
-/** Os computadores que a própria conta pareou: vê, tira o acesso e abre a trava de cada um, sem o administrador. */
+/** Os computadores que a própria conta pareou: vê, renomeia, tira o acesso e abre a trava de cada um, sem o administrador. */
 @Component({
   selector: 'app-own-pcs',
-  imports: [LoadingSkeleton, UnlockApprove, UnlockTrustCard],
+  imports: [LoadingSkeleton, OwnPcName, UnlockApprove, UnlockTrustCard],
   templateUrl: './own-pcs.html',
   styleUrl: './devices.page.css',
 })
@@ -101,6 +102,15 @@ export class OwnPcs {
       this.revokingId.set(null);
       this.busy.set(false);
     }
+  }
+
+  protected onRenamed(pc: OwnPc, name: string): void {
+    this.pcs.update(
+      (list) => list?.map((item) => (item.id === pc.id ? { ...item, name } : item)) ?? null,
+    );
+    this.say($localize`:@@devices.renamed:Nome do computador alterado.`);
+    // Passa à frente de uma leitura em andamento, que ainda traria o nome antigo.
+    void this.load();
   }
 
   private say(text: string | null, error = false): void {
