@@ -87,7 +87,8 @@ internal sealed class StepUpRequirementHandler(IdentityDbContext db, ICurrentUse
 
 /// <summary>
 /// Troca o 403 vazio por um ProblemDetails <c>step-up-required</c> com a ação, para o app abrir o fluxo de
-/// confirmação e repetir o pedido. Todo o resto (inclusive o 401) segue o tratamento padrão.
+/// confirmação e repetir o pedido. Só quando a confirmação é a única coisa que falta: se o papel, a permissão ou a conta
+/// também recusam, confirmar não abriria a rota. Todo o resto (inclusive o 401) segue o tratamento padrão.
 /// </summary>
 internal sealed class StepUpAuthorizationResponder(IProblemDetailsService problems) : IAuthorizationMiddlewareResultHandler
 {
@@ -100,8 +101,9 @@ internal sealed class StepUpAuthorizationResponder(IProblemDetailsService proble
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(authorizeResult);
 
-        var missing = authorizeResult.Forbidden
-            ? authorizeResult.AuthorizationFailure?.FailedRequirements.OfType<StepUpRequirement>().FirstOrDefault()
+        var failed = authorizeResult.Forbidden ? authorizeResult.AuthorizationFailure?.FailedRequirements.ToList() : null;
+        var missing = failed is not null && failed.All(r => r is StepUpRequirement)
+            ? failed.OfType<StepUpRequirement>().FirstOrDefault()
             : null;
         if (missing is null)
         {
