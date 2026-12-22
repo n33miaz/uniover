@@ -99,6 +99,39 @@ describe('ScreenPage gestures tips', () => {
     expect(root.querySelector('app-pc-screen-tips-sheet')).toBeNull();
   });
 
+  it('reopens the gestures sheet after dismissing it, without resetting the seen state', async () => {
+    const { fixture, root } = setup();
+    fixture.componentInstance.openTips();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // The sheet is open and the tips are marked as seen for this account.
+    expect(root.querySelector('app-pc-screen-tips-sheet')).not.toBeNull();
+    expect(localStorage.getItem(screenTipsSeenKey('account-1'))).not.toBeNull();
+
+    // Dismiss the sheet (user taps X, Esc, or backdrop).
+    const sheet = root.querySelector('app-pc-screen-tips-sheet')!;
+    sheet.dispatchEvent(new Event('closed', { bubbles: true }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // The sheet is closed.
+    expect(root.querySelector('app-pc-screen-tips-sheet')).toBeNull();
+    // The seen state persists in localStorage.
+    expect(localStorage.getItem(screenTipsSeenKey('account-1'))).not.toBeNull();
+
+    // Reopen through the component's openTips() method (the affordance used by the bottom keys/menu).
+    fixture.componentInstance.openTips();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // The sheet opens again.
+    expect(root.querySelector('app-pc-screen-tips-sheet')).not.toBeNull();
+    expect(root.querySelector('app-pc-screen-tips-sheet')?.textContent).toContain('Dois toques');
+    // The seen state is still there (not reset by reopening).
+    expect(localStorage.getItem(screenTipsSeenKey('account-1'))).not.toBeNull();
+  });
+
   it('does not open the sheet when the parameter turns the tips off', () => {
     const { fixture, root } = setup({ config: { enabled: false, markUntilOpened: true } });
     fixture.componentInstance.openTips();
