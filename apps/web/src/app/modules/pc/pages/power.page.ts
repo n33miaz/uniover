@@ -13,6 +13,7 @@ import type { PcPowerOutcome } from '../../../core/modules/pc-availability';
 import { PcConfirmSheet } from '../ui/confirm-sheet';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { PcStore } from '../data/pc-store';
+import { AccountScope } from '../../../core/session/account-scope';
 import { PcCountdownState, type PcCountdown } from '../data/pc-countdown';
 import type { PcFailure } from '../data/pc-failure';
 import type { PcPowerAction } from '../data/pc-types';
@@ -122,6 +123,7 @@ export class PowerPage {
   protected readonly sheetError = signal<string | null>(null);
   /** O desligamento ou o reinício foi pedido há pouco: mostra o botão que cancela a contagem. */
   private readonly held = inject(PcCountdownState);
+  private readonly account = inject(AccountScope).id;
   protected readonly countdown = computed<Countdown | null>(
     () => this.held.current()?.kind ?? null,
   );
@@ -292,6 +294,7 @@ export class PowerPage {
   protected async confirm(action: Confirmed): Promise<void> {
     if (this.busy()) return;
     if (action === 'SHUTDOWN' || action === 'RESTART') {
+      const account = this.account();
       let countdownId: string | null = null;
       const started = await this.send(async () => {
         const result = await this.store.startCountdown(action);
@@ -300,7 +303,7 @@ export class PowerPage {
       });
       if (!started) return;
       this.sheet()?.close();
-      this.showCancel(action, countdownId);
+      this.showCancel(account, action, countdownId);
       return;
     }
     if (!(await this.run(action, true))) return;
@@ -343,8 +346,9 @@ export class PowerPage {
     return true;
   }
 
-  private showCancel(kind: Countdown, countdownId: string | null): void {
+  private showCancel(account: string | null, kind: Countdown, countdownId: string | null): void {
     this.held.begin({
+      account,
       kind,
       countdownId,
       seenOutcome: untracked(() => this.store.powerOutcome())?.countdownId ?? null,

@@ -1,4 +1,6 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { AccountScope } from '../../../core/session/account-scope';
 import { PcCountdownState } from '../data/pc-countdown';
 import { PcStore } from '../data/pc-store';
 import type { PcFailure } from '../data/pc-failure';
@@ -9,6 +11,7 @@ describe('PowerPage', () => {
   let store: FakePcStore;
   let fixture: ReturnType<typeof TestBed.createComponent<PowerPage>>;
   let root: HTMLElement;
+  const account = signal<string | null>('account-a');
 
   const action = (name: string) =>
     [...root.querySelectorAll<HTMLButtonElement>('.action')].find(
@@ -27,7 +30,13 @@ describe('PowerPage', () => {
 
   beforeEach(() => {
     store = createFakePcStore();
-    TestBed.configureTestingModule({ providers: [{ provide: PcStore, useValue: store }] });
+    account.set('account-a');
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: PcStore, useValue: store },
+        { provide: AccountScope, useValue: { id: account } },
+      ],
+    });
     fixture = TestBed.createComponent(PowerPage);
     fixture.detectChanges();
     root = fixture.nativeElement;
@@ -109,6 +118,20 @@ describe('PowerPage', () => {
     await settle();
   };
 
+  it('a countdown answered after an account switch stays with the account that asked', async () => {
+    let answer!: (result: { failure: PcFailure | null; countdownId: string | null }) => void;
+    store.startCountdown.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await shutDown();
+    account.set('account-b');
+    answer({ failure: null, countdownId: 'from-a' });
+    await settle();
+    expect(root.querySelector('.cancel')).toBeNull();
+
+    account.set('account-a');
+    await settle();
+    expect(root.querySelector('.cancel')).not.toBeNull();
+  });
+
   describe('with the countdown the API returned', () => {
     beforeEach(() => {
       store.startCountdown.mockResolvedValue({ failure: null, countdownId: 'desta-tela' });
@@ -170,6 +193,7 @@ describe('PowerPage', () => {
       // Another power sheet started a newer countdown while this cancel was on its way.
       const held = TestBed.inject(PcCountdownState);
       held.begin({
+        account: 'account-a',
         kind: 'RESTART',
         countdownId: 'mais-nova',
         seenOutcome: null,
