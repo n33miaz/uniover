@@ -114,9 +114,11 @@ public sealed class TvDirectUsedRetentionEdgeTests
         await TvDirectUsedRetention.PurgeExpiredAsync(db, new FixedClock(now), Ct);
 
         var expected = now - TvDirectUsedRetention.Retention;
+        spy.Commands.Should().HaveCount(2);
         spy.Floors.Should().HaveCount(2);
         spy.Floors.Should().OnlyContain(f => f == expected);
-        spy.EventTypes.Should().OnlyContain(t => t == TvDirectUsed.EventType);
+        // The event type is a const, so EF writes it into the SQL text instead of sending a parameter.
+        spy.Commands.Should().AllSatisfy(sql => sql.Should().Contain($"type = '{TvDirectUsed.EventType}'"));
     }
 
     [Fact]
@@ -246,8 +248,6 @@ public sealed class TvDirectUsedRetentionEdgeTests
 
         public List<DateTimeOffset> Floors { get; } = [];
 
-        public List<string> EventTypes { get; } = [];
-
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
@@ -260,14 +260,9 @@ public sealed class TvDirectUsedRetentionEdgeTests
             Commands.Add(command.CommandText);
             foreach (DbParameter p in command.Parameters)
             {
-                switch (p.Value)
+                if (p.Value is DateTimeOffset at)
                 {
-                    case DateTimeOffset at:
-                        Floors.Add(at);
-                        break;
-                    case string text:
-                        EventTypes.Add(text);
-                        break;
+                    Floors.Add(at);
                 }
             }
 
