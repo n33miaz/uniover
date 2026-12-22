@@ -59,6 +59,8 @@ FUNCTIONS = (
     "Touch-Alive",
     "Get-FreeMegabytes",
     "Read-Shared",
+    "Set-ChildJobLimit",
+    "New-ChildJob",
     "Invoke-Bounded",
     "Start-Hidden",
     "Set-StopReason",
@@ -783,3 +785,19 @@ def test_a_child_that_really_runs_past_the_deadline_is_still_killed_after_a_jump
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.split()[-1] == "timedout=True"
+
+
+@pytest.mark.parametrize("no_job", ["0", "1"])
+def test_a_child_that_ends_in_time_leaves_what_it_started_running(pc: Pc, no_job: str) -> None:
+    # Só o prazo vencido (ou a morte do supervisor) encerra o que o filho abriu; o fim normal não. O
+    # mesmo vale quando a compilação das funções do Windows falha e não há job.
+    flag = pc.base / "lasting"
+    uv = fake_uv(pc, f'start "" /b cmd /c "ping -n 4 127.0.0.1 > nul & echo x>{flag}"', "exit /b 7")
+    done = pc.run(
+        f"$env:UNIOVER_SUPERVISOR_TEST_NO_ATOMIC_MOVE = '{no_job}'\n"
+        f"$r = Invoke-Bounded '{uv}' '' 30\n"
+        f"'early=' + (Test-Path -LiteralPath '{flag}') + ' code=' + $r.ExitCode\n"
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split()[-2:] == ["early=False", "code=7"]
+    assert wait_for(flag.exists, 30), "o fim normal do filho encerrou o que ele deixou rodando"

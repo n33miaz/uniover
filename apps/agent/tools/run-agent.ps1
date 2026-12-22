@@ -140,6 +140,7 @@ function Test-UvVersion([string]$Uv) {
 $script:atomicMove = $null
 function Initialize-AtomicMove {
     # Prepara a troca atomica (MoveFileEx, compilado com Add-Type) uma vez por processo e devolve se ela esta disponivel.
+    # As funcoes do job dos filhos (New-ChildJob) vao na mesma compilacao: uma segunda atrasaria a partida.
     # Se a compilacao falhar (compilador bloqueado, politica da maquina), fica registrado e o supervisor segue no modo
     # antigo (Move-Item), sem tentar compilar de novo a cada gravacao: gravar com uma janela curta e melhor que nao gravar
     # o ponteiro e travar a volta atras. UNIOVER_SUPERVISOR_TEST_NO_ATOMIC_MOVE=1 simula a falha nos testes.
@@ -148,7 +149,14 @@ function Initialize-AtomicMove {
     try {
         if ($env:UNIOVER_SUPERVISOR_TEST_NO_ATOMIC_MOVE -eq '1') { throw 'compilacao desligada pelo teste' }
         if (-not ('UniOver.NativeFile' -as [type])) {
-            Add-Type -Namespace UniOver -Name NativeFile -ErrorAction Stop -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool MoveFileEx(string from, string to, int flags);'
+            Add-Type -Namespace UniOver -Name NativeFile -ErrorAction Stop -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool MoveFileEx(string from, string to, int flags);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateJobObject(IntPtr security, IntPtr name);
+[DllImport("kernel32.dll")] public static extern bool SetInformationJobObject(IntPtr job, int kind, byte[] info, int size);
+[DllImport("kernel32.dll")] public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+[DllImport("kernel32.dll")] public static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+[DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
+'@
         }
         $script:atomicMove = [bool]('UniOver.NativeFile' -as [type])
     } catch { }
@@ -427,6 +435,28 @@ function Read-Shared([string]$Path) {
     } catch { return '' }
 }
 
+function Set-ChildJobLimit([IntPtr]$Job, [int]$Flags) {
+    # JOBOBJECT_EXTENDED_LIMIT_INFORMATION (classe 9) zerada, so com LimitFlags, que fica no byte 16 em 32 e em 64 bits.
+    $size = 112
+    if ([IntPtr]::Size -eq 8) { $size = 144 }
+    $info = New-Object byte[] $size
+    [BitConverter]::GetBytes($Flags).CopyTo($info, 16)
+    return [UniOver.NativeFile]::SetInformationJobObject($Job, 9, $info, $size)
+}
+
+function New-ChildJob {
+    # Um job que encerra tudo que estiver nele quando este supervisor fecha o handle ou morre (KILL_ON_JOB_CLOSE, 0x2000).
+    # O `taskkill /T` mata a arvore que fotografou: um processo criado logo depois da foto, ou cujo pai ja saiu, ficava
+    # vivo. Sem as funcoes do Windows devolve zero, e o prazo conta so com o `taskkill`, como antes.
+    if (-not (Initialize-AtomicMove)) { return [IntPtr]::Zero }
+    $job = [UniOver.NativeFile]::CreateJobObject([IntPtr]::Zero, [IntPtr]::Zero)
+    if ($job -ne [IntPtr]::Zero -and -not (Set-ChildJobLimit $job 0x2000)) {
+        [void][UniOver.NativeFile]::CloseHandle($job)
+        return [IntPtr]::Zero
+    }
+    return $job
+}
+
 function Invoke-Bounded([string]$File, [string]$Arguments, [double]$TimeoutSeconds) {
     # Roda um filho e espera NO MAXIMO $TimeoutSeconds, dando sinal de vida enquanto espera. Passado o prazo o filho e
     # toda a arvore dele morrem. A saida vai para arquivos (nunca pipe: um neto que herdasse a ponta do pipe prenderia a
@@ -435,13 +465,17 @@ function Invoke-Bounded([string]$File, [string]$Arguments, [double]$TimeoutSecon
     $outFile = Join-Path $runtime ('child-' + $stamp + '.out')
     $errFile = Join-Path $runtime ('child-' + $stamp + '.err')
     $result = @{ TimedOut = $false; ExitCode = $null; Output = '' }
+    $child = $null
+    # Criado antes do filho: entre a partida dele e a entrada no job so resta uma chamada.
+    $job = New-ChildJob
     try {
         # O cmd.exe faz o redirecionamento para os arquivos (ProcessStartInfo so redireciona para pipe) e devolve o codigo
         # do filho; a arvore inteira (cmd e filho) morre junto no prazo.
         $line = '/d /s /c ""' + $File + '" ' + $Arguments + ' > "' + $outFile + '" 2> "' + $errFile + '""'
         $child = Start-Hidden ($env:ComSpec) $line
         # Sem tocar no Handle logo apos iniciar, o Windows PowerShell 5.1 devolve ExitCode nulo.
-        $null = $child.Handle
+        $handle = $child.Handle
+        if ($job -ne [IntPtr]::Zero) { [void][UniOver.NativeFile]::AssignProcessToJobObject($job, $handle) }
         # O prazo conta pelo relogio, que salta numa suspensao do PC: o filho (e o supervisor) dormiram junto e ao acordar o
         # prazo ja pareceria vencido. Como no lancador, um salto entre duas voltas (de 2 s) alonga o prazo pelo que passou.
         # Gancho de teste: UNIOVER_SUPERVISOR_TEST_CLOCK_JUMP="<apos s>:<salto s>" faz o relogio saltar uma vez;
@@ -479,6 +513,7 @@ function Invoke-Bounded([string]$File, [string]$Arguments, [double]$TimeoutSecon
             if ($tick -ge $deadline) {
                 $result.TimedOut = $true
                 & taskkill.exe /PID $child.Id /T /F *> $null
+                if ($job -ne [IntPtr]::Zero) { [void][UniOver.NativeFile]::TerminateJobObject($job, 1) }
                 [void]$child.WaitForExit(10000)
                 break
             }
@@ -488,6 +523,11 @@ function Invoke-Bounded([string]$File, [string]$Arguments, [double]$TimeoutSecon
         $result.ExitCode = -1
         $result.Output = 'nao consegui iniciar o processo'
     } finally {
+        if ($job -ne [IntPtr]::Zero) {
+            # O filho que acabou sozinho pode ter deixado algo rodando de proposito: so o prazo e a morte do supervisor encerram.
+            if (-not $result.TimedOut -and $null -ne $child -and $child.HasExited) { [void](Set-ChildJobLimit $job 0) }
+            [void][UniOver.NativeFile]::CloseHandle($job)
+        }
         $text = (Read-Shared $outFile) + "`n" + (Read-Shared $errFile)
         if ($text.Trim()) { $result.Output = $text }
         Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue

@@ -11,6 +11,7 @@ teste abriu (pela árvore do PID dele).
 
 import json
 import os
+import random
 import subprocess
 import sys
 import time
@@ -73,6 +74,20 @@ def pulse(pc: Pc) -> float:
         return 0.0
 
 
+def new_marker() -> int:
+    """Um `ping -n` só deste teste: a contagem é da máquina inteira, onde outra suíte pode rodar junto."""
+    return random.randrange(1_000_000, 1_000_000_000)  # noqa: S311 - identificador, não segredo
+
+
+def unlinked_child(marker: int, ready: Path) -> list[str]:
+    """Linhas de um filho preso cujo neto perdeu o pai: `taskkill /T` não o alcança pela árvore."""
+    return [
+        f'cmd /c start "" /b ping -n {marker} 127.0.0.1 ^> nul',
+        f'echo x>"{ready}"',
+        "ping -n 300 127.0.0.1 > nul",
+    ]
+
+
 def hung_children(marker: int) -> int:
     """Quantos `ping -n <marker>` (o filho preso do teste) ainda existem."""
     script = (
@@ -131,7 +146,7 @@ def test_the_status_survives_a_missing_instant_while_the_temporary_file_is_in_pl
 def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_moving(
     pc: Pc,
 ) -> None:
-    marker = 617
+    marker = new_marker()
     skew_file = pc.bin.parent / "clock-skew.txt"
     pc.uv(
         ["ping -n 300 127.0.0.1 > nul", "exit /b 0"],
@@ -187,13 +202,61 @@ def test_the_free_disk_of_the_machine_running_the_tests_does_not_stop_an_update(
     # Um disco quase cheio no CI ou na máquina do desenvolvedor (abaixo do mínimo do supervisor) fazia
     # o supervisor recusar a atualização ("pouco espaço em disco") e o teste do prazo nunca via `updating`.
     monkeypatch.setenv("UNIOVER_SUPERVISOR_MIN_FREE_MB", "1")
+    marker = new_marker()
     pc.uv(
-        ["ping -n 300 127.0.0.1 > nul", "exit /b 0"], update_lines=["ping -n 618 127.0.0.1 > nul"]
+        ["ping -n 300 127.0.0.1 > nul", "exit /b 0"],
+        update_lines=[f"ping -n {marker} 127.0.0.1 > nul"],
     )
     with pc.running():
         assert wait_for(lambda: status(pc).get("outcome") == "updating", 40), pc.supervisor_log()
         assert "pouco espaco" not in pc.supervisor_log()
-    assert wait_for(lambda: hung_children(618) == 0, 30), "o filho preso sobreviveu ao teste"
+    # `running` só volta com o job do supervisor vazio: não há o que esperar.
+    assert hung_children(marker) == 0, "o filho preso sobreviveu ao teste"
+
+
+def test_the_harness_ends_a_child_that_the_process_tree_no_longer_shows(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `taskkill /T` mata a árvore que fotografou: um filho nascido logo depois da foto, ou de um pai que
+    # já saiu, ficava vivo pelos seus 618 s e nenhuma espera de 30 s bastava.
+    monkeypatch.setenv("UNIOVER_SUPERVISOR_MIN_FREE_MB", "1")
+    marker = new_marker()
+    ready = pc.bin.parent / "unlinked"
+    pc.uv(["ping -n 300 127.0.0.1 > nul"], update_lines=unlinked_child(marker, ready))
+    with pc.running():
+        assert wait_for(ready.exists, 40), pc.supervisor_log()
+        assert hung_children(marker) == 1
+    assert hung_children(marker) == 0
+
+
+def test_the_deadline_also_ends_a_child_that_the_process_tree_no_longer_shows(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("UNIOVER_SUPERVISOR_MIN_FREE_MB", "1")
+    marker = new_marker()
+    ready = pc.bin.parent / "unlinked"
+    pc.uv(["ping -n 300 127.0.0.1 > nul"], update_lines=unlinked_child(marker, ready))
+    with pc.running(UNIOVER_SUPERVISOR_UPDATE_TIMEOUT_SECONDS="6"):
+        wait_for_outcome(pc, "failed", 60)
+        assert ready.exists()
+        assert hung_children(marker) == 0, "um processo da atualização sobreviveu ao prazo"
+
+
+def test_an_update_does_not_outlive_a_supervisor_that_dies_alone(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("UNIOVER_SUPERVISOR_MIN_FREE_MB", "1")
+    marker = new_marker()
+    ready = pc.bin.parent / "unlinked"
+    pc.uv(["ping -n 300 127.0.0.1 > nul"], update_lines=unlinked_child(marker, ready))
+    with pc.running() as supervisor:
+        assert wait_for(ready.exists, 40), pc.supervisor_log()
+        assert hung_children(marker) == 1
+        supervisor.kill()
+        supervisor.wait(timeout=10)
+        assert wait_for(lambda: hung_children(marker) == 0, 20), (
+            "a atualização ficou sem supervisor"
+        )
 
 
 def test_a_hung_update_deadline_survives_a_transient_empty_read_and_a_stalled_observer(
@@ -269,7 +332,7 @@ def test_a_failed_sync_with_a_nearly_full_disk_keeps_the_environment_and_starts_
 
 
 def test_a_hung_sync_is_killed_at_its_deadline_and_the_supervisor_goes_on(pc: Pc) -> None:
-    marker = 623
+    marker = new_marker()
     pc.uv(
         ["ping -n 300 127.0.0.1 > nul", "exit /b 0"],
         sync_lines=[f"ping -n {marker} 127.0.0.1 > nul", "exit /b 0"],
@@ -283,7 +346,7 @@ def test_a_hung_sync_is_killed_at_its_deadline_and_the_supervisor_goes_on(pc: Pc
 
 
 def test_an_update_killed_mid_swap_without_app_asks_the_launcher_to_restore_it(pc: Pc) -> None:
-    marker = 631
+    marker = new_marker()
     pc.uv(
         ["ping -n 300 127.0.0.1 > nul", "exit /b 0"],
         update_lines=[f'rmdir /s /q "{pc.base / "app"}"', f"ping -n {marker} 127.0.0.1 > nul"],
