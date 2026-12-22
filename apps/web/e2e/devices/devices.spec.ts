@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page } from '@playwright/test';
-import { IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
+import { GUEST, IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { passkeyPassword } from '../auth/passkey-form';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
@@ -787,4 +787,47 @@ test.describe('dispositivos', () => {
       page.getByRole('button', { name: 'Reiniciar o programa de PC de casa' }),
     ).toBeVisible();
   });
+});
+
+test('a conta vê o botão de liberar só nos próprios PCs que aceitam agora', async ({
+  page,
+}, info) => {
+  identity.guests.push({
+    id: '00000000-0000-4000-8000-0000000000aa',
+    displayName: GUEST.displayName,
+    email: GUEST.email,
+    password: GUEST.password,
+    createdAt: '2026-10-19T15:00:00Z',
+    disabledAt: null,
+    permissions: ['module:pc'],
+  });
+  identity.role = 'guest';
+  identity.loggedIn = true;
+  const second = storedAgent({ id: '00000000-0000-4000-8000-000000000002', name: 'Notebook' });
+  devices.agents.push(storedAgent({ canUnlock: true }), second);
+  await page.route('**/api/v1/devices/info', (route) =>
+    route.fulfill({ json: { features: ['pc.unlock.v1'] } }),
+  );
+  await page.route('**/api/v1/devices/agents/*/unlock-trust', (route) =>
+    route.fulfill({ json: { device: 'agent-pc', keys: ['k'], code: '7KQ2-M4TD-0XPA-9BCE' } }),
+  );
+  await page.route('**/api/v1/identity/passkeys', (route) =>
+    route.fulfill({
+      json: [{ id: 'p1', name: 'Celular', createdAt: '2026-10-19T15:00:00Z', lastUsedAt: null }],
+    }),
+  );
+
+  const approve = page.getByRole('button', { name: /^Liberar Tela de Bloqueio/ });
+  await page.goto('/ajustes/dispositivos');
+  await expect(approve).toHaveCount(1);
+  await expect(approve).toHaveAccessibleName('Liberar Tela de Bloqueio de PC de casa');
+
+  second.canUnlock = true;
+  await page.reload();
+  await expect(approve).toHaveCount(2);
+  await expectNoHorizontalScroll(page);
+  await settle(page);
+  await screenshot(page, `test-results/devices-own-unlock-${info.project.name}.png`);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(seriousViolations(violations)).toEqual([]);
 });

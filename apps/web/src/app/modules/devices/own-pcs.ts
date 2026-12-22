@@ -3,12 +3,13 @@ import { problemOf } from '../../core/auth/api-problem';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { DevicesApi, OwnPc } from './devices-api';
+import { UnlockApprove } from './unlock-approve';
 import { UnlockTrustCard } from './unlock-trust-card';
 
 /** Os computadores que a própria conta pareou: vê, tira o acesso e abre a trava de cada um, sem o administrador. */
 @Component({
   selector: 'app-own-pcs',
-  imports: [LoadingSkeleton, UnlockTrustCard],
+  imports: [LoadingSkeleton, UnlockApprove, UnlockTrustCard],
   templateUrl: './own-pcs.html',
   styleUrl: './devices.page.css',
 })
@@ -17,8 +18,6 @@ export class OwnPcs {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly unlockReady = input(false);
-  /** O PC em uso que aceita aprovar a tela de bloqueio agora. */
-  readonly unlockPc = input<string | null>(null);
   readonly retried = output<void>();
   /** O resultado para a página mostrar; `text` nulo limpa o anterior. */
   readonly notice = output<{ text: string | null; error: boolean }>();

@@ -19,6 +19,10 @@ export class UnlockApprove {
   private readonly countdown = createCountdown();
 
   readonly agentId = input.required<string>();
+  /** O nome do PC, para o leitor de tela distinguir os botões quando a lista tem mais de um. */
+  readonly name = input<string | null>(null);
+  /** Falso tira só o botão: a aprovação em andamento termina e mostra o resultado. */
+  readonly available = input(true);
 
   protected readonly busy = signal(false);
   /** 404: a rota não existe ou o PC não é desta conta. */
@@ -41,6 +45,16 @@ export class UnlockApprove {
       ? $localize`:@@devices.unlock-approve.one:1 conexão aberta.`
       : $localize`:@@devices.unlock-approve.many:${count}:count: conexões abertas.`;
   });
+
+  protected readonly label = computed(() => {
+    const name = this.name();
+    return name === null
+      ? null
+      : $localize`:@@devices.unlock-approve.label:Liberar Tela de Bloqueio de ${name}:name:`;
+  });
+  protected readonly shown = computed(
+    () => !this.gone() && (this.available() || this.busy() || !!this.error() || !!this.done()),
+  );
 
   protected async approve(): Promise<void> {
     if (this.busy() || this.waiting()) return;

@@ -82,7 +82,7 @@ export class DevicesPage {
   /** As TVs e o computador de cada uma; sem elas a seção some. */
   protected readonly tvs = signal<readonly DeviceTv[]>([]);
   protected readonly unlockGate = signal<UnlockGate>('off');
-  /** O PC em uso que aceita aprovar a tela de bloqueio agora. */
+  /** Só na tela do administrador: o PC em uso que aceita aprovar agora. A lista própria já diz isso de cada PC. */
   protected readonly unlockPc = signal<string | null>(null);
   protected readonly pairing = signal(false);
   protected readonly connecting = signal(false);
@@ -506,7 +506,7 @@ export class DevicesPage {
 
   protected async loadUnlockGate(): Promise<void> {
     const gate = await this.unlockTrust.read();
-    if (gate === 'ready') {
+    if (gate === 'ready' && this.canManage) {
       try {
         const pc = await this.api.currentPc();
         this.unlockPc.set(pc?.unlock ? pc.id : null);

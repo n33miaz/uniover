@@ -1,13 +1,16 @@
-@if (!gone()) {
-  <button
-    type="button"
-    class="approve primary ui-btn"
-    [disabled]="busy() || waiting()"
-    (click)="approve()"
-    i18n="@@devices.unlock-approve.button"
-  >
-    Liberar Tela de Bloqueio
-  </button>
+@if (shown()) {
+  @if (available()) {
+    <button
+      type="button"
+      class="approve primary ui-btn"
+      [disabled]="busy() || waiting()"
+      [attr.aria-label]="label()"
+      (click)="approve()"
+      i18n="@@devices.unlock-approve.button"
+    >
+      Liberar Tela de Bloqueio
+    </button>
+  }
   <div [attr.aria-live]="'polite'">
     @if (error(); as text) {
       <p class="error ui-notice bad">{{ text }}</p>
