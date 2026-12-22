@@ -155,6 +155,21 @@ describe('ConnectPage', () => {
     expect(el.querySelector<HTMLAnchorElement>('details.more a.checksum')?.href).toBe(CHECKSUM_URL);
   });
 
+  it('says how to remove an install that stopped at the QR step', async () => {
+    const { el } = await render();
+    const [installed] = texts(el, 'details.more');
+    expect(installed).toContain(
+      'Se a primeira instalação parar no QR, ele ainda não aparece nessa lista: abra o arquivo de novo e termine antes de remover.',
+    );
+  });
+
+  it('does not promise the PC stays awake, since the power change can fail', async () => {
+    const { el } = await render();
+    const [installed] = texts(el, 'details.more');
+    expect(installed).toContain('Tenta impedir que o PC suspenda na tomada (a tela ainda apaga).');
+    expect(installed).not.toContain('o PC não entra em suspensão');
+  });
+
   it('keeps what will be installed and how to check the file one tap away', async () => {
     const { el } = await render();
     expect(texts(el, 'details.more > summary')).toEqual([

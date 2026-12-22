@@ -148,7 +148,7 @@
               Inicia com o Windows, fica perto do relógio e se atualiza sozinho.
             </li>
             <li i18n="@@devices.connect-page.installed-power">
-              Na tomada, o PC não entra em suspensão (a tela ainda apaga).
+              Tenta impedir que o PC suspenda na tomada (a tela ainda apaga).
             </li>
             <li i18n="@@devices.connect-page.installed-admin">
               Pede permissão de administrador para energia, rede e a tela de bloqueio. Se você
@@ -156,6 +156,10 @@
             </li>
             <li i18n="@@devices.connect-page.installed-remove">
               Para remover: Configurações, Aplicativos, Aplicativos instalados, UniOver Agent.
+            </li>
+            <li i18n="@@devices.connect-page.installed-remove-early">
+              Se a primeira instalação parar no QR, ele ainda não aparece nessa lista: abra o
+              arquivo de novo e termine antes de remover.
             </li>
           </ul>
         </details>
@@ -278,10 +282,7 @@
   @if (approver() === 'owner') {
     <app-pair-sheet (done)="onPaired($event)" (closed)="approving.set(false)" />
   } @else if (approver() === 'guest') {
-    <app-guest-pair-sheet
-      (done)="onApproved($event)"
-      (closed)="approving.set(false)"
-    />
+    <app-guest-pair-sheet (done)="onApproved($event)" (closed)="approving.set(false)" />
   }
 }
 
