@@ -213,6 +213,10 @@ function Remove-SecureDesktopService([string]$Base) {
     else { Say "Servico da tela de bloqueio mantido (codigo $code)." }
 }
 
+function Get-OwnedItemPattern {
+    return '^(app(\.(previous|staging|new))?|runtime|agent-src|venv|launcher\.(ps1|vbs)|run-agent(\.fallback)?\.ps1|uniover\.exe(\.(old|new))?)$'
+}
+
 function Test-OwnedPath([string]$Path, [string]$Base) {
     # A program or script of this install: the first name below $Base decides, compared whole and without wildcards.
     try {
@@ -221,8 +225,7 @@ function Test-OwnedPath([string]$Path, [string]$Base) {
         $root = (Get-FullPath $Base) + '\'
     } catch { return $false }
     if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
-    $item = $full.Substring($root.Length).Split('\')[0]
-    return $item -match '^(app(\.(previous|staging|new))?|runtime|agent-src|venv|launcher\.(ps1|vbs)|run-agent(\.fallback)?\.ps1|uniover\.exe(\.(old|new))?)$'
+    return $full.Substring($root.Length).Split('\')[0] -match (Get-OwnedItemPattern)
 }
 
 function Test-OwnProcess($Process, [string]$Base) {

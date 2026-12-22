@@ -29,6 +29,8 @@ from .test_installer_swap import (
 )
 from .test_uninstall_windows import UNINSTALL, Pc
 
+LAUNCHER = INSTALLER.with_name("launcher.ps1")
+
 pytestmark = pytest.mark.skipif(not POWERSHELL.is_file(), reason="precisa do Windows")
 
 SETUP = Path(__file__).parents[2] / "windows-installer" / "Setup.cs"
@@ -473,8 +475,11 @@ function Stop-ScheduledTask { }
 function Start-Sleep { }
 function Wait-Process { }
 function Stop-Process { param($Id, [switch]$Force) Write-Output ([string]$Id) }
+$script:killed = @()
+function taskkill.exe { $script:killed += [string]$args[1] }
 """
-        + body,
+        + body
+        + "\n$script:killed\n",
         encoding="ascii",
     )
     done = subprocess.run(  # noqa: S603 - system PowerShell running the test's own script
@@ -510,50 +515,127 @@ SHELL = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
 SCRIPT_HOST = r"C:\Windows\System32\wscript.exe"
 
 
-@pytest.mark.parametrize(
-    ("image", "line"),
-    [
-        (r"C:\Windows\notepad.exe", r'notepad.exe "{base}\app\README.md"'),
-        (r"C:\Code\Code.exe", r'"C:\Code\Code.exe" "{base}\runtime"'),
-        (r"C:\Tools\backup.exe", r'backup.exe --from "{base}\uniover.exe" --to D:\copy'),
-        (SHELL, r'powershell.exe -File "C:\my\copy.ps1" -From "{base}\app\tools"'),
-        (SHELL, r'powershell.exe -Command "Get-Content -Wait {base}\runtime\state.json"'),
-        (SCRIPT_HOST, r'wscript.exe //B "C:\my\copy.vbs" "{base}\launcher.vbs"'),
-        (r"C:\uv\uv.exe", r'uv.exe run --project "C:\my\tool" tool "{base}\app\x"'),
-        (r"C:\a\UniOver2\uniover.exe", r'"C:\a\UniOver2\uniover.exe" --run'),
-        (r"{base}\runtime-tools\other.exe", r'"{base}\runtime-tools\other.exe"'),
-    ],
-)
-def test_the_uninstaller_spares_a_program_that_only_mentions_the_folder(
-    tmp_path: Path, image: str, line: str
-) -> None:
-    base = r"C:\a\UniOver"
+ONLY_MENTIONS = [
+    (r"C:\Windows\notepad.exe", r'notepad.exe "{base}\app\README.md"'),
+    (r"C:\Code\Code.exe", r'"C:\Code\Code.exe" "{base}\runtime"'),
+    (r"C:\Tools\backup.exe", r'backup.exe --from "{base}\uniover.exe" --to D:\copy'),
+    (SHELL, r'powershell.exe -File "C:\my\copy.ps1" -From "{base}\app\tools"'),
+    (SHELL, r'powershell.exe -Command "Get-Content -Wait {base}\runtime\state.json"'),
+    (SCRIPT_HOST, r'wscript.exe //B "C:\my\copy.vbs" "{base}\launcher.vbs"'),
+    (r"C:\uv\uv.exe", r'uv.exe run --project "C:\my\tool" tool "{base}\app\x"'),
+    (r"C:\a\UniOver2\uniover.exe", r'"C:\a\UniOver2\uniover.exe" --run'),
+    (r"{base}\runtime-tools\other.exe", r'"{base}\runtime-tools\other.exe"'),
+]
+
+RUNS_FROM_INSTALL = [
+    (r"{base}\uniover.exe", r'"{base}\uniover.exe" --run'),
+    (r"{base}\runtime\platform-tools\adb.exe", "adb -L tcp:5037 fork-server server"),
+    # The Python of a venv is started by its redirector: another image, the venv path first.
+    (r"C:\Python\python.exe", r'"{base}\runtime\venv-abc\Scripts\python.exe" -m x'),
+    (r"C:\Python\python.exe", r'"{base}\venv\Scripts\python.exe" -m x'),
+    (SHELL, r'powershell.exe -NoProfile -WindowStyle Hidden -File "{base}\launcher.ps1"'),
+    (SHELL, r'"' + SHELL + r'" -File "{base}\app.staging\abc\tools\run-agent.ps1"'),
+    (SHELL, r'powershell.exe -Sta -File "{base}\app\tools\tray-host.ps1" -StatePath x'),
+    (SCRIPT_HOST, r'"' + SCRIPT_HOST + r'" //B //Nologo "{base}\launcher.vbs"'),
+    (r"C:\uv\uv.exe", r'"C:\uv\uv.exe" run --project "{base}\app" uniover-agent run'),
+    (r"C:\uv\uv.exe", r'uv.exe run --project "{base}\agent-src" uniover-agent run'),
+]
+BASES = [r"C:\a\UniOver", r"C:\a b\Uni [Over]"]
+
+
+def stop_call(script: Path, base: str) -> str:
+    """How each script is asked to stop the processes of the install in `base`."""
+    if script == UNINSTALL:
+        return f"Stop-InstalledProcesses '{base}'"
+    if script == LAUNCHER:
+        return f"$base = '{base}'\nStop-Leftovers"
+    return (
+        f"$base = '{base}'; $anchor = 'C:\\z\\UniOver'; $program = \"$anchor\\uniover.exe\"\n"
+        "$taskName = 'x'; $previousTaskName = 'x'\nStop-Agent"
+    )
+
+
+def stopped_one(tmp_path: Path, script: Path, base: str, image: str, line: str) -> set[str]:
     body = process(image.replace("{base}", base), line.replace("{base}", base))
-    assert stopped(tmp_path, UNINSTALL, f"{body}Stop-InstalledProcesses '{base}'") == set()
+    return stopped(tmp_path, script, body + stop_call(script, base))
 
 
-@pytest.mark.parametrize("base", [r"C:\a\UniOver", r"C:\a b\Uni [Over]"])
+@pytest.mark.parametrize("script", [UNINSTALL, INSTALLER, LAUNCHER], ids=lambda path: path.stem)
+@pytest.mark.parametrize("base", BASES)
+@pytest.mark.parametrize(("image", "line"), ONLY_MENTIONS)
+def test_a_program_that_only_mentions_the_folder_is_spared(
+    tmp_path: Path, script: Path, base: str, image: str, line: str
+) -> None:
+    assert stopped_one(tmp_path, script, base, image, line) == set()
+
+
+@pytest.mark.parametrize("script", [UNINSTALL, INSTALLER], ids=lambda path: path.stem)
+@pytest.mark.parametrize("base", BASES)
+@pytest.mark.parametrize(("image", "line"), RUNS_FROM_INSTALL)
+def test_everything_this_install_runs_is_stopped(
+    tmp_path: Path, script: Path, base: str, image: str, line: str
+) -> None:
+    assert stopped_one(tmp_path, script, base, image, line) == {"900001"}
+
+
+# What opens the launcher, or is the launcher: stopping one of these would take the new one down.
+STARTS_THE_LAUNCHER = [
+    (r"{base}\uniover.exe", r'"{base}\uniover.exe" --run'),
+    (SHELL, r'powershell.exe -File "{base}\launcher.ps1"'),
+    (SCRIPT_HOST, r'wscript.exe //B "{base}\launcher.vbs"'),
+]
+
+
+@pytest.mark.parametrize("base", BASES)
 @pytest.mark.parametrize(
     ("image", "line"),
-    [
-        (r"{base}\uniover.exe", r'"{base}\uniover.exe" --run'),
-        (r"{base}\runtime\platform-tools\adb.exe", "adb -L tcp:5037 fork-server server"),
-        # The Python of a venv is started by its redirector: another image, the venv path first.
-        (r"C:\Python\python.exe", r'"{base}\runtime\venv-abc\Scripts\python.exe" -m x'),
-        (r"C:\Python\python.exe", r'"{base}\venv\Scripts\python.exe" -m x'),
-        (SHELL, r'powershell.exe -NoProfile -WindowStyle Hidden -File "{base}\launcher.ps1"'),
-        (SHELL, r'"' + SHELL + r'" -File "{base}\app.staging\abc\tools\run-agent.ps1"'),
-        (SHELL, r'powershell.exe -Sta -File "{base}\app\tools\tray-host.ps1" -StatePath x'),
-        (SCRIPT_HOST, r'"' + SCRIPT_HOST + r'" //B //Nologo "{base}\launcher.vbs"'),
-        (r"C:\uv\uv.exe", r'"C:\uv\uv.exe" run --project "{base}\app" uniover-agent run'),
-        (r"C:\uv\uv.exe", r'uv.exe run --project "{base}\agent-src" uniover-agent run'),
-    ],
+    [case for case in RUNS_FROM_INSTALL if not re.search(r"(uniover\.exe|launcher\.)", case[1])],
 )
-def test_the_uninstaller_stops_everything_this_install_runs(
+def test_the_launcher_stops_every_leftover_agent(
     tmp_path: Path, base: str, image: str, line: str
 ) -> None:
-    body = process(image.replace("{base}", base), line.replace("{base}", base))
-    assert stopped(tmp_path, UNINSTALL, f"{body}Stop-InstalledProcesses '{base}'") == {"900001"}
+    assert stopped_one(tmp_path, LAUNCHER, base, image, line) == {"900001"}
+
+
+@pytest.mark.parametrize("base", BASES)
+@pytest.mark.parametrize(("image", "line"), STARTS_THE_LAUNCHER)
+def test_the_launcher_spares_what_starts_it(
+    tmp_path: Path, base: str, image: str, line: str
+) -> None:
+    assert stopped_one(tmp_path, LAUNCHER, base, image, line) == set()
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [("$Package = 'agent.zip'", {"900001"}), ("$Uninstall = $true", {"900001"}), ("", set())],
+)
+def test_the_install_script_spares_the_window_in_the_default_folder(
+    tmp_path: Path, options: str, expected: set[str]
+) -> None:
+    """Data and program in the same folder: the program is under `$base` too."""
+    base = r"C:\a\UniOver"
+    body = f"""
+$base = '{base}'; $anchor = '{base}'; $program = '{base}\\uniover.exe'
+$taskName = 'x'; $previousTaskName = 'x'
+{options}
+Stop-Agent
+"""
+    window = process(rf"{base}\uniover.exe", rf'"{base}\uniover.exe"')
+    assert stopped(tmp_path, INSTALLER, window + body) == set()
+    agent = process(rf"{base}\uniover.exe", rf'"{base}\uniover.exe" --run')
+    assert stopped(tmp_path, INSTALLER, agent + body) == expected
+
+
+def test_the_three_scripts_share_one_ownership_rule() -> None:
+    def rule(script: Path) -> list[str]:
+        text = script.read_text(encoding="utf-8-sig")
+        return [
+            re.search(rf"(?ms)^function {name}\b.*?^}}$", text)[0]
+            for name in ("Get-FullPath", "Test-OwnedPath", "Test-OwnProcess")
+        ]
+
+    assert rule(INSTALLER) == rule(UNINSTALL)
+    assert rule(LAUNCHER) == rule(UNINSTALL)
 
 
 @pytest.mark.parametrize(
