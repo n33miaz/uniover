@@ -95,7 +95,14 @@ function trimTrailing(url: string): string {
 }
 
 function linksOf(message: Json, limit: number): ExportedLink[] {
-  const timestamp = Number(message['timestamp_ms'] ?? message['timestamp']);
+  const rawTimestamp = message['timestamp_ms'] ?? message['timestamp'];
+  if (
+    typeof rawTimestamp !== 'number' &&
+    (typeof rawTimestamp !== 'string' || !rawTimestamp.trim())
+  ) {
+    return [];
+  }
+  const timestamp = Number(rawTimestamp);
   const date = new Date(timestamp);
   if (!Number.isFinite(timestamp) || Number.isNaN(date.getTime())) return [];
   const captured_at = date.toISOString();
