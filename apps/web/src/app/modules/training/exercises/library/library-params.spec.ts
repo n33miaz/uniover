@@ -38,6 +38,20 @@ describe('library params', () => {
     expect(toQueryParams({ ...EMPTY_LIBRARY_PARAMS, q: '   ' })['q']).toBeNull();
   });
 
+  it('keeps a standalone muscle and equipment through the address and back', () => {
+    const params = { ...EMPTY_LIBRARY_PARAMS, muscle: 'triceps', equipment: 'barbell' };
+
+    const restored = parseLibraryParams(convertToParamMap(toQueryParams(params)));
+
+    expect(toCatalogQuery(restored)).toEqual({
+      text: '',
+      group: undefined,
+      muscle: 'triceps',
+      equipment: 'barbell',
+    });
+    expect(paramsKey(restored)).toBe(paramsKey(params));
+  });
+
   it('builds the catalog query: empty fields do not filter', () => {
     expect(toCatalogQuery(EMPTY_LIBRARY_PARAMS)).toEqual({
       text: '',
