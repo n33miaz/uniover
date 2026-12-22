@@ -29,7 +29,7 @@ internal sealed class CompletePasskeyRegistrationHandler(
     // Só estes formatos de atestação são aceitos: a atestação direta não é pedida e o resto não agrega nada ao app.
     private static readonly string[] AcceptedFormats = ["none", "packed"];
 
-    /// <summary>Nulo quando o desafio é inválido ou a atestação não confere (a borda devolve um erro único).</summary>
+    /// <summary>Nulo quando o desafio é inválido, a conta não está ativa ou a atestação não confere (a borda devolve um erro único).</summary>
     public async Task<PasskeySummary?> HandleAsync(
         CompletePasskeyRegistrationCommand command, CancellationToken cancellationToken = default)
     {
@@ -38,6 +38,14 @@ internal sealed class CompletePasskeyRegistrationHandler(
         var challenge = await challenges.ConsumeAsync(
             command.ChallengeId, command.UserId, ChallengePurposes.Register, cancellationToken);
         if (challenge is null)
+        {
+            return null;
+        }
+
+        // A conta pode ter sido pausada ou desativada entre as opções e esta resposta.
+        var active = await db.Users.AnyAsync(
+            u => u.Id == command.UserId && u.DisabledAt == null && u.PausedAt == null, cancellationToken);
+        if (!active)
         {
             return null;
         }

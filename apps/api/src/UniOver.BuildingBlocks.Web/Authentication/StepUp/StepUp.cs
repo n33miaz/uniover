@@ -71,10 +71,9 @@ public sealed class StepUpRequirement(string action) : IAuthorizationRequirement
 }
 
 /// <summary>
-/// Ações que uma conta de CONVIDADO confirma com a senha de novo (ela não tem passkey: o passo forte do dono não existe
-/// para ela). A lista é fechada de propósito: a senha nunca vira um atalho para as ações que pedem passkey (criar convite,
-/// mudar permissões, trocar o computador de uma TV...). Cada ação aqui só vale na rota que a exige, e a rota limita o que
-/// o convidado alcança (a própria TV, nada além).
+/// Ações que uma conta de CONVIDADO confirma com a senha de novo. A lista é fechada de propósito: a senha nunca vira um
+/// atalho para as ações que pedem passkey (as do próprio convidado estão em <see cref="GuestPasskeyActions"/>). Cada ação
+/// aqui só vale na rota que a exige, e a rota limita o que o convidado alcança (a própria TV, nada além).
 /// </summary>
 public static class GuestStepUpActions
 {
@@ -82,6 +81,26 @@ public static class GuestStepUpActions
     public const string PairSelf = "devices.pair-self";
 
     public static IReadOnlyList<string> All { get; } = [PairSelf];
+
+    public static bool IsAllowed(string? action) => action is not null && All.Contains(action, StringComparer.Ordinal);
+}
+
+/// <summary>
+/// Ações que uma conta de CONVIDADO confirma com a passkey dela (ADR 0042). A lista é fechada: as rotas de confirmação e a
+/// política de cada ação recusam o convidado em qualquer outra, então uma ação nova nasce só do administrador.
+/// </summary>
+public static class GuestPasskeyActions
+{
+    /// <summary>Agir na tela de bloqueio do PC que a própria conta pareou.</summary>
+    public const string PcUnlock = "devices.pc-unlock";
+
+    /// <summary>Remover uma passkey da própria conta.</summary>
+    public const string PasskeyRemove = "identity.passkey-remove";
+
+    /// <summary>Confirmar a entrada por QR: a conta que tem passkey precisa dela, senão perderia o QR.</summary>
+    public const string QrLoginApprove = "identity.qr-login-approve";
+
+    public static IReadOnlyList<string> All { get; } = [PcUnlock, PasskeyRemove, QrLoginApprove];
 
     public static bool IsAllowed(string? action) => action is not null && All.Contains(action, StringComparer.Ordinal);
 }

@@ -41,7 +41,8 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     /// sessões, com o encerramento de uma delas ou de todas as outras (sempre só da própria conta). Entram também a troca da
     /// senha com um código de recuperação e o cadastro do próprio autenticador (consulta, início e confirmação): as três
     /// rotas do autenticador e a de recuperação usam a política de conta ativa e agem só sobre <c>current.UserId</c> (o início
-    /// do autenticador ainda exige a senha da conta); a passkey de reconfirmação é exigida só do dono, que é quem a tem.
+    /// do autenticador ainda exige a senha da conta); nelas a passkey de reconfirmação é exigida só do dono. Por fim, as próprias
+    /// passkeys e a confirmação com elas, que para o convidado só vale na lista fechada (<see cref="GuestPasskeyActions"/>).
     /// </summary>
     private static readonly string[] GuestSessionRoutes =
     [
@@ -59,6 +60,12 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         "/api/v1/identity/auth/qr/approve",
         "/api/v1/identity/auth/qr/deny",
         "/api/v1/identity/step-up/password",
+        "/api/v1/identity/step-up/options",
+        "/api/v1/identity/step-up/complete",
+        "/api/v1/identity/passkeys",
+        "/api/v1/identity/passkeys/{id:guid}",
+        "/api/v1/identity/passkeys/registration/options",
+        "/api/v1/identity/passkeys/registration/complete",
         "/api/v1/identity/sessions",
         "/api/v1/identity/sessions/{id:guid}/revoke",
         "/api/v1/identity/sessions/others/revoke",
@@ -380,9 +387,6 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             (HttpMethod.Get, "/api/v1/training/goals", null),
             (HttpMethod.Get, "/api/v1/training/catalog/credits", null),
             (HttpMethod.Post, "/api/v1/training/catalog/imports/wger", null),
-            (HttpMethod.Get, "/api/v1/identity/passkeys", null),
-            (HttpMethod.Post, "/api/v1/identity/passkeys/registration/options", new { password = guest.Password }),
-            (HttpMethod.Post, "/api/v1/identity/step-up/options", new { action = "identity.guest-invite" }),
             (HttpMethod.Post, "/api/v1/identity/guest-invites", new { displayName = "Outro" }),
             (HttpMethod.Get, "/api/v1/identity/guest-invites", null),
             (HttpMethod.Get, "/api/v1/identity/guests", null),
@@ -473,7 +477,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             HttpMethod.Post, "/api/v1/identity/me/password/recover-with-code",
             new { recoveryCode = recoveryCodes[0], newPassword }, bearer: token);
 
-        // O convidado não tem passkey: só o dono passa pela reconfirmação; para ele a troca vale de primeira (204, não 403).
+        // Só o dono passa pela reconfirmação com a passkey; para ele a troca vale de primeira (204, não 403).
         recovered.StatusCode.Should().Be(HttpStatusCode.NoContent);
         using var oldPassword = await app.LoginRawAsync(guest.Email, guest.Password);
         using var freshPassword = await app.LoginRawAsync(guest.Email, newPassword);

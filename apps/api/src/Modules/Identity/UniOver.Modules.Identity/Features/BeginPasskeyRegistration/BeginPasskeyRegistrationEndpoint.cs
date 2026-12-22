@@ -11,7 +11,7 @@ internal static class BeginPasskeyRegistrationEndpoint
 {
     public static void MapBeginPasskeyRegistration(this IEndpointRouteBuilder group) =>
         group.MapPost("/passkeys/registration/options", HandleAsync)
-            .RequireAuthorization()
+            .RequireAuthorization(IdentityAuth.ActiveAccountSessionPolicy)
             .RequireRateLimiting(RateLimitPolicies.Login)
             .Produces<BeginPasskeyRegistrationResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

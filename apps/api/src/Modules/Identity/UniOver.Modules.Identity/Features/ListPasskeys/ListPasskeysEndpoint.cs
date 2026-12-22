@@ -9,7 +9,7 @@ namespace UniOver.Modules.Identity.Features.ListPasskeys;
 internal static class ListPasskeysEndpoint
 {
     public static void MapListPasskeys(this IEndpointRouteBuilder group) =>
-        group.MapGet("/passkeys", HandleAsync).RequireAuthorization()
+        group.MapGet("/passkeys", HandleAsync).RequireAuthorization(IdentityAuth.ActiveAccountSessionPolicy)
             .Produces<IReadOnlyList<PasskeySummary>>()
             .ProducesProblem(StatusCodes.Status401Unauthorized);
 

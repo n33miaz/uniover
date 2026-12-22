@@ -14,7 +14,7 @@ internal sealed record RenamePasskeyRequest(string? Name);
 internal static class RenamePasskeyEndpoint
 {
     public static void MapRenamePasskey(this IEndpointRouteBuilder group) =>
-        group.MapPatch("/passkeys/{id:guid}", HandleAsync).RequireAuthorization()
+        group.MapPatch("/passkeys/{id:guid}", HandleAsync).RequireAuthorization(IdentityAuth.ActiveAccountSessionPolicy)
             .RequireIdempotency<IdentityDbContext>()
             .Produces<PasskeySummary>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

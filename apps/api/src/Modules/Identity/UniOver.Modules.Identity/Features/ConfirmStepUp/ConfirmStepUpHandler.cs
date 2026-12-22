@@ -41,6 +41,14 @@ internal sealed class ConfirmStepUpHandler(
             return null;
         }
 
+        // O papel vem do banco, e não do token nem do desafio: a lista fechada do convidado vale também na conclusão.
+        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == command.UserId, cancellationToken);
+        if (user is null || user.IsBlocked || !StepUpActions.CanConfirmWithPasskey(user.Role, action))
+        {
+            await FailAsync(command, action, "account", cancellationToken);
+            return null;
+        }
+
         // Sessão já encerrada (logout ou reuso do refresh) não pode abrir confirmação nova.
         var sessionAlive = await db.RefreshTokens.AnyAsync(
             t => t.FamilyId == command.SessionId && t.UserId == command.UserId && t.RevokedAt == null, cancellationToken);
