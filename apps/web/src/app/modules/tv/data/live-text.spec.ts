@@ -373,6 +373,19 @@ describe('LiveTextSync', () => {
       expect(sentTexts()).toEqual(['a', 'ab']);
     });
 
+    it('retries a queued text after a failure and succeeds on recovery, preserving the text', async () => {
+      type('a');
+      type('ab');
+      await finish(failure('network'));
+      await wait(TAIL);
+      // Queued text 'ab' is dispatched; transport recovers and it succeeds.
+      await finish();
+      expect(sentTexts()).toEqual(['a', 'ab']);
+      expect(sync.status()).toBe('sent');
+      expect(sync.failure()).toBeNull();
+      expect(sync.hasPending()).toBe(false);
+    });
+
     it('waits for the Retry-After after a rate limit, even for a change that would go at once', async () => {
       type('bat');
       await finish(failure('rate-limited', 7));
