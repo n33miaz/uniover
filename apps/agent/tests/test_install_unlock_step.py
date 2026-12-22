@@ -103,6 +103,9 @@ $DataRoot = Join-Path $DataParent 'desktop'
 $DataLogs = Join-Path $DataRoot 'logs'
 $HelperLog = Join-Path $DataLogs 'desktop-helper.log'
 $LogFile = Join-Path $root 'install.log'
+# The script listed the session keys while loading, from the real data folder: list the test one.
+$KnownDataFiles = @($KnownDataFiles | Where-Object { $_ -notlike 'session-*.key' }) +
+    @(Get-SessionKeyNames $DataRoot)
 foreach ($path in @($ProgramRoot, $DataRoot, $HelperLog)) {
     if (-not $path.StartsWith($root + '\')) { throw "outside the test folder: $path" }
 }
@@ -569,7 +572,7 @@ def test_a_brief_reader_does_not_stop_the_restoration(pc: Pc) -> None:
 
 def test_uninstall_with_a_file_held_removes_the_rest_and_can_be_run_again(pc: Pc) -> None:
     pc.file.write_text(OLD, encoding="ascii")
-    key, helper_log = pc.data / "session-1.key", pc.data / "logs" / "desktop-helper.log"
+    key, helper_log = pc.data / "session-4242.key", pc.data / "logs" / "desktop-helper.log"
     leftover = pc.data / "unlock.json.previous"
     for path in (key, helper_log, leftover):
         path.write_text("x", encoding="ascii")
@@ -639,8 +642,12 @@ def test_a_reinstall_that_cannot_close_the_file_keeps_the_lock_and_says_so(pc: P
     pc.file.write_text(OLD, encoding="ascii")
     # Nobody, not even the owner, may change this access list.
     rules = [f"*{OWNER_RIGHTS}:(RX)", f"*{USERS}:(R)"]
+    # An elevated runner creates the file with explicit rules of these two, which stay when
+    # inheritance goes. Removed first, while this account may still change the list.
+    _icacls(pc.file, "/remove:g", f"*{SYSTEM}", f"*{ADMINS}")
     _icacls(pc.file, "/inheritance:r", "/grant:r", *rules)
     before = presence_elevation._read_security(pc.file)
+    assert {sid for sid, _mask in before.grants} == {OWNER_RIGHTS, USERS}
     assert pc.run("install") == "ok"
     assert pc.file.read_text(encoding="ascii") == OLD
     assert presence_elevation._read_security(pc.file) == before
