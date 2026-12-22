@@ -97,8 +97,10 @@ check "guards,rest" "helper novo em Guards roda guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/NovoHelper.cs"
 check "guards,rest" "teste de Guards roda guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs"
-check "training,guards" "mapa de permissões de Training roda training e guards" \
+check "training,identity,guards" "mapa de permissões de Training roda training, identity e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs"
+check "$all_parts" "fixture compartilhada de Identity (IdentityApp) roda todas as partes" \
+  "apps/api/tests/UniOver.IntegrationTests/Identity/IdentityApp.cs"
 check "training,identity,tv,tv-b,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
 check "guards,rest" "testes de Guards e Edge rodam guards e rest" \
