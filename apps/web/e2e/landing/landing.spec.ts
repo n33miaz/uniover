@@ -618,7 +618,7 @@ test('os links de código das explicações técnicas têm área de toque inteir
   expect(await smallTargets(page)).toEqual([]);
 });
 
-for (const width of [360, 390, 820, 1366]) {
+for (const width of [360, 390, 412, 820, 1366]) {
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`cabe em ${width} px no tema ${colorScheme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: width < 800 ? 800 : 820 });
