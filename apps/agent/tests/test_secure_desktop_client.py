@@ -748,5 +748,75 @@ def test_state_tolerates_transient_refusals_for_a_time_window_not_a_count() -> N
         seen.append(client.desktop())
         now[0] += 0.25
     assert seen == [bridge.UNSETTLED_DESKTOP] * 6
-    now[0] += 5.0
-    assert client.desktop() is None
+    for _ in range(3):
+        last = client.desktop()
+        now[0] += 0.25
+    assert last is None
+
+
+def test_a_transient_refusal_starting_a_second_lock_does_not_close_the_screen() -> None:
+    # Nobody asks the helper while the PC is unlocked, so no good answer ends the first streak.
+    now = [100.0]
+    client = bridge.BrokerClient(
+        lambda: (LoopChannel(_session(UnreadableDesktop(100))), SECRET),
+        monotonic=lambda: now[0],
+    )
+    assert secure_state(lambda: client) == STATE_OK
+    now[0] += 60.0
+    second_lock = []
+    for _ in range(12):
+        second_lock.append(secure_state(lambda: client))
+        now[0] += 0.25
+    assert second_lock[:8] == [STATE_OK] * 8
+    assert second_lock[8:] == [STATE_LOCKED] * 4
+
+
+def test_state_and_input_do_not_wait_for_a_capture_in_flight() -> None:
+    import threading  # noqa: PLC0415
+
+    desktop = GateDesktop()
+    client = bridge.BrokerClient(lambda: (LoopChannel(_session(desktop)), SECRET))
+    shots: list[object] = []
+    answers: list[object] = []
+
+    def ask() -> None:
+        answers.append(client.desktop())
+        answers.append(client.send([InputEvent("keyboard", 0, vk=65)]))
+
+    grabber = threading.Thread(
+        target=lambda: shots.append(client.capture((0, 0, 1, 1))), daemon=True
+    )
+    asker = threading.Thread(target=ask, daemon=True)
+    grabber.start()
+    try:
+        assert desktop.grabbing.wait(5)
+        asker.start()
+        asker.join(2)
+        during = list(answers)
+    finally:
+        desktop.gate.set()
+        grabber.join(5)
+    assert during == ["winlogon", 1]
+    assert shots == [(1, 1, b"\x80" * 3)]
+
+
+def test_a_lost_capture_connection_keeps_the_state_connection() -> None:
+    channels: list[LoopChannel] = []
+
+    def opener() -> tuple[Any, bytes]:
+        channels.append(LoopChannel(_session(FakeDesktop())))
+        return channels[-1], SECRET
+
+    client = bridge.BrokerClient(opener, state_cache_seconds=0)
+    assert client.desktop() == "winlogon"
+    assert client.capture((0, 0, 1, 1)) is not None
+    assert len(channels) == 2
+
+    def broken(_data: bytes) -> None:
+        raise OSError
+
+    channels[1].write = broken  # type: ignore[method-assign]
+    assert client.capture((0, 0, 1, 1)) is None
+    assert channels[1].closed
+    assert client.desktop() == "winlogon"
+    assert not channels[0].closed

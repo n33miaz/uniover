@@ -1151,26 +1151,36 @@ def test_client_and_helper_talk_over_the_real_pipe(monkeypatch: pytest.MonkeyPat
     if worker.current() is None:
         worker.close()
         pytest.skip("no interactive input desktop (service session)")
-    server = win.create_pipe(session, sid, first=True)
+    # One pipe instance per connection: state and capture use separate ones. Only SYSTEM may add
+    # instances, so here the test, which stands in for it, gets that right too.
+    owned = win.pipe_sddl
+    monkeypatch.setattr(
+        win, "pipe_sddl", lambda user: owned(user).replace("D:P", f"D:P(A;;GA;;;{sid})", 1)
+    )
+    servers = [win.create_pipe(session, sid, first=first) for first in (True, False)]
     secret = b"\x11" * SECRET_BYTES
     clock = time.monotonic
-    broker = BrokerSession(
-        secret,
-        worker,
-        AuditCounters(),
-        RateLimiter(100.0, 100.0, clock),
-        RateLimiter(10.0, 10.0, clock),
-        RateLimiter(10.0, 10.0, clock),
-    )
-    slots = threading.BoundedSemaphore(1)
-    slots.acquire()
+    audit = AuditCounters()
+    shared = threading.Lock()
+    slots = threading.BoundedSemaphore(2)
 
-    def serve() -> None:
+    def serve(server: int) -> None:
         win.accept(server)
-        _serve(win.PipeChannel(server), broker, threading.Lock(), slots)
+        slots.acquire()
+        broker = BrokerSession(
+            secret,
+            worker,
+            audit,
+            RateLimiter(100.0, 100.0, clock),
+            RateLimiter(10.0, 10.0, clock),
+            RateLimiter(10.0, 10.0, clock),
+            lock=shared,
+        )
+        _serve(win.PipeChannel(server), broker, shared, slots)
 
-    thread = threading.Thread(target=serve, daemon=True)
-    thread.start()
+    threads = [threading.Thread(target=serve, args=(end,), daemon=True) for end in servers]
+    for thread in threads:
+        thread.start()
     client = BrokerClient(lambda: (win.open_client(session, 500), secret))
     try:
         assert (client.desktop() or "").lower() == "winlogon"
@@ -1178,8 +1188,9 @@ def test_client_and_helper_talk_over_the_real_pipe(monkeypatch: pytest.MonkeyPat
         assert shot is not None
         assert shot[:2] == (4, 3)
         assert len(shot[2]) == 4 * 3 * 3
-        assert broker.audit.captures == 1
+        assert audit.captures == 1
     finally:
-        client._drop()
-        thread.join(timeout=5)
+        client.close()
+        for thread in threads:
+            thread.join(timeout=5)
         worker.close()

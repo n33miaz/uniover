@@ -48,7 +48,8 @@ SYSTEM_SID: Final = "S-1-5-18"
 LOG_DIR: Final = "logs"
 SERVICE_LOG: Final = "desktop.log"
 HELPER_LOG: Final = "desktop-helper.log"
-# Conexões que o ajudante atende ao mesmo tempo (o agente usa uma para a entrada e uma para a tela).
+# Conexões que o ajudante atende ao mesmo tempo (o agente usa três: a entrada e, no processo
+# da tela, o estado e a captura).
 PIPE_INSTANCES: Final = 4
 # GENERIC_READ | FILE_WRITE_DATA: o cliente não cria outra instância nem troca a ACL.
 PIPE_CLIENT_ACCESS: Final = 0x80000000 | 0x2

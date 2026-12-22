@@ -80,28 +80,19 @@ def _win32_opener(session: int | None = None, timeout_ms: int = CONNECT_TIMEOUT_
     return open_channel
 
 
-class BrokerClient:
-    """Uma conexão preguiçosa e compartilhada com o ajudante. Thread-safe: a entrada e a tela podem
-    chamar de threads diferentes. Falhou, fica `retry_seconds` sem tentar (o caminho sem serviço
-    não paga uma tentativa de pipe por evento)."""
+class _Link:
+    """Uma conexão preguiçosa com o ajudante: um pedido por vez. Falhou, fica `retry_seconds` sem
+    tentar (o caminho sem serviço não paga uma tentativa de pipe por evento)."""
 
     def __init__(
-        self,
-        opener: Opener | None = None,
-        *,
-        retry_seconds: float = RETRY_SECONDS,
-        state_cache_seconds: float = STATE_CACHE_SECONDS,
-        monotonic: Callable[[], float] = time.monotonic,
+        self, opener: Opener, retry_seconds: float, monotonic: Callable[[], float]
     ) -> None:
-        self._opener = opener or _win32_opener()
+        self._opener = opener
         self._retry = retry_seconds
-        self._state_cache = state_cache_seconds
         self._monotonic = monotonic
         self._lock = threading.Lock()
         self._channel: Channel | None = None
         self._blocked_until = 0.0
-        self._state: tuple[float, str | None] | None = None
-        self._state_misses_since: float | None = None
         self._warned = False
 
     def _connect(self) -> Channel | None:
@@ -145,7 +136,11 @@ class BrokerClient:
             self._channel = None
         self._blocked_until = self._monotonic() + self._retry
 
-    def _ask(self, message: dict[str, Any]) -> tuple[dict[str, Any], bytes] | None:
+    def close(self) -> None:
+        with self._lock:
+            self._drop()
+
+    def ask(self, message: dict[str, Any]) -> tuple[dict[str, Any], bytes] | None:
         with self._lock:
             channel = self._connect()
             if channel is None:
@@ -159,22 +154,53 @@ class BrokerClient:
                 self._drop()
                 return None
 
+
+class BrokerClient:
+    """O cliente do ajudante, compartilhado e thread-safe: a entrada e a tela podem chamar de
+    threads diferentes. A captura tem conexão própria: ela ocupa a dela até o último pixel chegar,
+    e o estado (lido no loop da tela) e a entrada não podem esperar por isso."""
+
+    def __init__(
+        self,
+        opener: Opener | None = None,
+        *,
+        retry_seconds: float = RETRY_SECONDS,
+        state_cache_seconds: float = STATE_CACHE_SECONDS,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        chosen = opener or _win32_opener()
+        self._control = _Link(chosen, retry_seconds, monotonic)
+        self._frames = _Link(chosen, retry_seconds, monotonic)
+        self._state_cache = state_cache_seconds
+        self._monotonic = monotonic
+        self._state: tuple[float, str | None] | None = None
+        # A primeira e a última recusa passageira da sequência em curso.
+        self._state_misses: tuple[float, float] | None = None
+
+    def close(self) -> None:
+        self._control.close()
+        self._frames.close()
+
     def desktop(self) -> str | None:
         """O desktop de entrada visto pelo ajudante (`None`: sem ajudante; vazio: o ajudante
         respondeu, mas o desktop está trocando)."""
         now = self._monotonic()
         if self._state is not None and now - self._state[0] < self._state_cache:
             return self._state[1]
-        answer = self._ask({"op": "state"})
+        answer = self._control.ask({"op": "state"})
         # Recusa passageira (desktop trocando, limite de taxa, leitura falha): não vale como "sem
         # ajudante", que fecharia a tela no celular por um instante de folga.
         if answer and answer[0].get("error") in TRANSIENT_ERRORS:
-            if self._state_misses_since is None:
-                self._state_misses_since = now
-            if now - self._state_misses_since < STATE_PATIENCE_SECONDS:
+            since, last = self._state_misses or (now, now)
+            # Com o PC desbloqueado ninguém pergunta, e a sequência ficaria aberta até o bloqueio
+            # seguinte: um intervalo maior que o de perguntas seguidas começa outra.
+            if now - last > self._state_cache + STATE_PATIENCE_SECONDS:
+                since = now
+            self._state_misses = (since, now)
+            if now - since < STATE_PATIENCE_SECONDS:
                 return UNSETTLED_DESKTOP
         else:
-            self._state_misses_since = None
+            self._state_misses = None
         name = answer[0].get("desktop") if answer and answer[0].get("ok") else None
         value = name if isinstance(name, str) else None
         self._state = (now, value)
@@ -184,7 +210,7 @@ class BrokerClient:
         """Quantos eventos o ajudante enviou; `None` quando não há ajudante ou ele recusou."""
         total = 0
         for start in range(0, len(events), 256):
-            answer = self._ask(input_message(events[start : start + 256]))
+            answer = self._control.ask(input_message(events[start : start + 256]))
             if answer is None or not answer[0].get("ok"):
                 return None if total == 0 else total
             sent = answer[0].get("sent")
@@ -196,7 +222,7 @@ class BrokerClient:
         return total
 
     def capture(self, bbox: tuple[int, int, int, int]) -> tuple[int, int, bytes] | None:
-        answer = self._ask(capture_message(bbox))
+        answer = self._frames.ask(capture_message(bbox))
         if answer is None:
             return None
         if not answer[0].get("ok"):
