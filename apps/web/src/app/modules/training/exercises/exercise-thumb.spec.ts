@@ -30,4 +30,19 @@ describe('ExerciseThumb', () => {
       expect(el.querySelector('.placeholder app-training-glyph'), String(slug)).not.toBeNull();
     }
   });
+
+  it('replaces the illustration with the neutral frame when the slug changes to one without a confirmed illustration', () => {
+    const fixture = TestBed.createComponent(ExerciseThumb);
+    fixture.componentRef.setInput('slug', 'supino-reto-com-barra');
+    fixture.detectChanges();
+    let el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('img')).not.toBeNull();
+    expect(el.querySelector('.placeholder')).toBeNull();
+
+    fixture.componentRef.setInput('slug', 'prancha-isometrica');
+    fixture.detectChanges();
+    el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.querySelector('.placeholder app-training-glyph')).not.toBeNull();
+  });
 });
