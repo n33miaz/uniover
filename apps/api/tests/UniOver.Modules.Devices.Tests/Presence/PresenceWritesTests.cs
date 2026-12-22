@@ -238,9 +238,10 @@ public sealed class PresenceWritesTests
         time.Advance(TimeSpan.FromMinutes(5));
         var at = time.GetUtcNow();
         session.Push(HelloWithUptime(90 + 1 + 300));
-        await WaitUntil(() => presence.Get(Slug)?.LastMessageAt == at, "hello periódico");
+        // LastMessageAt muda antes do Host (o quadro é marcado e só depois o hello é lido): espera o valor conferido.
+        await WaitUntil(() => presence.Get(Slug)?.Host?.BootedAt == Start.AddSeconds(-91), "hello periódico");
 
-        presence.Get(Slug)!.Host!.BootedAt.Should().Be(Start.AddSeconds(-91), "a memória guarda o valor do último hello");
+        presence.Get(Slug)!.LastMessageAt.Should().Be(at);
         presence.Get(Slug)!.Host!.Os.Should().Be("Windows 11 (10.0.26200)");
 
         session.EndOfStream();
