@@ -1,6 +1,7 @@
 """Isolamento: nenhum teste toca na configuração nem no certificado reais do usuário."""
 
 import faulthandler
+import logging
 import os
 import sys
 import threading
@@ -409,20 +410,21 @@ def restore_migration_env() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def restore_root_logging() -> Iterator[None]:
-    """`configure_logging` troca os destinos do logger raiz, e cada um escreve numa thread de
-    fundo (`OffloadHandler`) no fluxo que o pytest capturava naquele teste. Sem devolver o
-    que havia, o destino sobrevive ao teste e escreve num fluxo já fechado."""
-    import logging  # noqa: PLC0415
-
+def restore_logging() -> Iterator[None]:
+    """`configure_logging` troca os destinos do logger raiz e `run` põe o do diagnóstico no logger
+    do agente, cada um escrevendo numa thread de fundo (`OffloadHandler`). Sem tirar o que o teste
+    pôs, o destino sobrevive a ele e escreve num fluxo já fechado ou no `diagnostics.jsonl` de
+    outro teste. Os do pytest (`caplog`, relatório) são trocados por fase e ficam como estão."""
     root = logging.getLogger()
-    before = list(root.handlers)
+    loggers = (root, logging.getLogger("uniover_agent"))
+    before = [list(logger.handlers) for logger in loggers]
     level = root.level
     yield
-    for handler in list(root.handlers):
-        if handler not in before:
-            root.removeHandler(handler)
-            handler.close()
+    for logger, kept in zip(loggers, before, strict=True):
+        for handler in list(logger.handlers):
+            if handler not in kept and type(handler).__module__ != "_pytest.logging":
+                logger.removeHandler(handler)
+                handler.close()
     root.setLevel(level)
 
 
