@@ -57,3 +57,4 @@ que o código é como é, sem precisar adivinhar.
 | [0039](0039-instalador-guiado-do-windows.md) | Instalador guiado do Windows num único arquivo | Aceito |
 | [0040](0040-trabalhador-de-midia-no-pc.md) | Trabalhador de mídia no PC do dono | Proposto |
 | [0041](0041-confirmacao-para-agir-na-tela-de-bloqueio.md) | Confirmação por passkey para agir na tela de bloqueio | Proposto |
+| [0042](0042-origem-da-trava-e-passkey-das-contas-convidadas.md) | Origem dos valores da trava de tela e passkey das contas convidadas | Proposto |
