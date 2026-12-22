@@ -1,9 +1,8 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   DestroyRef,
   Injectable,
   InjectionToken,
-  Injector,
   computed,
   effect,
   inject,
@@ -12,19 +11,18 @@ import {
 } from '@angular/core';
 import { Subject, firstValueFrom } from 'rxjs';
 import { problemOf } from '../auth/api-problem';
-import { APP_CONFIG } from '../config/app-config';
 import { PcAvailability, type PcStatus } from '../modules/pc-availability';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { SessionState } from '../session/session-state';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
 import { DirectUsage } from './direct-usage';
+import { PcChoice } from './pc-choice';
+import { PcHttp } from './pc-http';
 
 /** A capacidade que o agente do PC declara quando oferece o canal direto (WebRTC). */
 export const PC_RTC_CAPABILITY = 'pc.rtc.v1';
 /** A capacidade que o agente declara quando o canal também leva as teclas e o texto da TV (escopo `tv` da oferta). */
 export const TV_RTC_CAPABILITY = 'tv.rtc.v1';
-
-const BASE = `${APP_CONFIG.apiBase}/v1/pc/rtc`;
 
 /** Esperas (ms) entre as tentativas de abrir o canal depois de uma falha; a última se repete. */
 export const DIRECT_BACKOFF_MS: readonly number[] = [5_000, 15_000, 60_000];
@@ -190,11 +188,7 @@ export const PC_RTC_FACTORY = new InjectionToken<(() => RTCPeerConnection) | nul
 /** A sinalização do canal direto: a oferta e o fechamento passam pela API autenticada. */
 @Injectable({ providedIn: 'root' })
 export class DirectSignaling {
-  private readonly injector = inject(Injector);
-
-  private get http(): HttpClient {
-    return this.injector.get(HttpClient);
-  }
+  private readonly http = inject(PcHttp);
 
   async offer(
     sdp: string,
@@ -210,7 +204,8 @@ export class DirectSignaling {
             ...(request.tvId !== null ? { tvId: request.tvId } : {}),
             ...(request.parentSessionId ? { parentSessionId: request.parentSessionId } : {}),
           };
-    const body = await firstValueFrom(this.http.post<unknown>(`${BASE}/offer`, payload));
+    const namesPc = request.scopes.includes('pc') || request.scopes.includes('screen');
+    const body = await firstValueFrom(this.http.offer<unknown>(payload, namesPc));
     const dto = body as Record<string, unknown> | null;
     if (
       !dto ||
@@ -235,13 +230,7 @@ export class DirectSignaling {
   }
 
   async close(sessionId: string, keepalive = false): Promise<void> {
-    await firstValueFrom(
-      this.http.post(
-        `${BASE}/${encodeURIComponent(sessionId)}/close`,
-        null,
-        keepalive ? { keepalive: true } : {},
-      ),
-    );
+    await firstValueFrom(this.http.session(sessionId, 'close', null, keepalive));
   }
 }
 
@@ -433,6 +422,7 @@ function failureFor(code: string | undefined): HttpErrorResponse {
 export class DirectChannel {
   private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
+  private readonly choice = inject(PcChoice);
   private readonly signaling = inject(DirectSignaling);
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly usage = inject(DirectUsage);
@@ -510,6 +500,8 @@ export class DirectChannel {
   /** Fechamentos que esperam o `bye` sair (ver {@link BYE_FLUSH_MS}): a destruição do serviço os executa na hora. */
   private readonly delayedCloses = new Map<ReturnType<typeof setTimeout>, () => void>();
   private account = this.session.accountId();
+  /** The close request of the last channel, so a change of PC can wait for it. */
+  private closing: Promise<void> = Promise.resolve();
 
   /** O canal está aberto e o agente aceitou o token. */
   private readonly open = signal(false);
@@ -542,6 +534,7 @@ export class DirectChannel {
       this.availability.status();
       this.session.accountId();
       this.session.expiresAt();
+      this.choice.id();
       this.tvTarget();
       untracked(() => {
         // O token de acesso foi renovado: o acesso pode ter voltado, e a próxima avaliação tenta o canal.
@@ -549,23 +542,35 @@ export class DirectChannel {
         // Outra conta na aba: o canal era do PC da anterior.
         if (this.session.accountId() !== this.account) {
           this.account = this.session.accountId();
-          this.suspended = false;
-          this.revoked = false;
-          this.takePendingRetry(this.account, this.link);
-          this.refused = false;
-          this.attempts = 0;
-          this.lastStalledRetryAt = Number.NEGATIVE_INFINITY;
-          this.clearBackoff();
-          this.offerRefusal.set(null);
-          this.openFailure.set(null);
-          this.teardown('account', { quiet: true });
+          this.startOver('account');
         }
         this.evaluate();
       });
     });
-    inject(DestroyRef).onDestroy(() => this.destroy());
+    const stayed = this.choice.onLeave(() => {
+      this.startOver('rescope');
+      return this.closing;
+    });
+    inject(DestroyRef).onDestroy(() => {
+      stayed();
+      this.destroy();
+    });
     // Comando em voo ou algo segurado no PC (botão, tecla): uma recarga o cortaria no meio.
     registerUnsavedWork(() => this.pending.size > 0 || this.busyProbe?.() === true, 'live');
+  }
+
+  /** The channel and everything learned from its failures belong to the previous account or PC. */
+  private startOver(reason: 'account' | 'rescope'): void {
+    this.suspended = false;
+    this.revoked = false;
+    this.takePendingRetry(this.account, this.link);
+    this.refused = false;
+    this.attempts = 0;
+    this.lastStalledRetryAt = Number.NEGATIVE_INFINITY;
+    this.clearBackoff();
+    this.offerRefusal.set(null);
+    this.openFailure.set(null);
+    this.teardown(reason, { quiet: true });
   }
 
   /**
@@ -911,10 +916,11 @@ export class DirectChannel {
    */
   private pcMoved(): boolean {
     const link = this.link;
+    if (link === null || link.agentId === null) return false;
+    const chosen = this.choice.id();
+    if (chosen !== null) return link.agentId !== chosen;
     const status = this.availability.status();
     return (
-      link !== null &&
-      link.agentId !== null &&
       status?.online === true &&
       status.agentId !== undefined &&
       status !== link.statusAtAnswer &&
@@ -997,6 +1003,11 @@ export class DirectChannel {
       }
       link.sessionId = answer.sessionId;
       link.agentId = answer.agentId ?? null;
+      const chosen = this.choice.id();
+      if (chosen !== null && answer.scopes?.includes('pc') && link.agentId !== chosen) {
+        // Never a command to a PC the person did not pick: this counts as a failed opening and follows its backoff.
+        throw new Error('offer answered by another pc');
+      }
       link.statusAtAnswer = this.availability.status();
       // A API escolheu outro PC depois da última leitura: relê o estado, para a tela mostrar o PC que recebe os comandos.
       const shown = link.statusAtAnswer?.agentId;
@@ -1040,6 +1051,9 @@ export class DirectChannel {
       if ((link !== null && this.link !== link) || this.session.accountId() !== account) return;
       const refusal = offerRefusalOf(error);
       if (desired.has('pc') && this.owners.has('pc')) {
+        // The chosen PC may have been removed: the state is what tells it apart from a passing failure.
+        const missing = error instanceof HttpErrorResponse && error.status === 404;
+        if (missing && this.choice.id() !== null) void this.availability.refresh();
         this.offerRefusal.set(refusal);
         const cause = directOpenCauseOf(error, stage);
         this.openFailure.set(cause);
@@ -1411,7 +1425,7 @@ export class DirectChannel {
       this.delayedCloses.set(timer, closeRest);
     } else closeRest();
     if (link.sessionId !== null) {
-      void this.signaling.close(link.sessionId, keepalive).catch(() => undefined);
+      this.closing = this.signaling.close(link.sessionId, keepalive).catch(() => undefined);
       link.sessionId = null;
     }
   }

@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { PcChoice } from '../direct/pc-choice';
 import { SessionState } from '../session/session-state';
 import { PC_STATUS_PATH, PcAvailability, parsePcStatus } from './pc-availability';
 
@@ -22,6 +23,16 @@ describe('parsePcStatus', () => {
     expect(parsePcStatus({ ...base, agentId: 'pc-a' })?.agentId).toBe('pc-a');
     expect(parsePcStatus(base)).not.toHaveProperty('agentId');
     expect(parsePcStatus({ ...base, agentId: null })).not.toHaveProperty('agentId');
+  });
+
+  it('reads the id of each PC, and leaves it out when an older API does not send it', () => {
+    const pc = { name: 'Desk', online: true, current: true };
+    const read = parsePcStatus({
+      available: true,
+      online: true,
+      pcs: [{ ...pc, agentId: 'pc-desk' }, pc],
+    });
+    expect(read?.pcs).toEqual([{ ...pc, id: 'pc-desk' }, pc]);
   });
 
   it('reads the names of the home PCs on the same network, and drops what is not one', () => {
@@ -207,6 +218,159 @@ describe('PcAvailability', () => {
     http.expectOne(PC_STATUS_PATH).flush({ available: true, online: false, apps: [] });
     expect(await refreshed).toBe(true);
     expect(availability.available()).toBe(true);
+  });
+
+  describe('with two PCs', () => {
+    const DESK = { id: 'pc-desk', name: 'Desk' };
+    const NOTEBOOK = { id: 'pc-notebook', name: 'Notebook' };
+    const pcs = [
+      { agentId: DESK.id, name: DESK.name, online: true, current: true },
+      { agentId: NOTEBOOK.id, name: NOTEBOOK.name, online: true, current: false },
+    ];
+    const answer = (pc: { id: string; name: string }, online = true) => ({
+      available: true,
+      online,
+      apps: [],
+      agentId: pc.id,
+      name: pc.name,
+      pcs,
+    });
+    const asked = (pcId: string | null) =>
+      http.expectOne(
+        (request) => request.url === PC_STATUS_PATH && request.params.get('pcId') === pcId,
+      );
+    const missing = { status: 404, statusText: 'Not Found' };
+    const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    async function onDesk() {
+      signIn('conta-a');
+      const availability = TestBed.inject(PcAvailability);
+      const first = availability.refresh();
+      asked(null).flush(answer(DESK));
+      await first;
+      return { availability, choice: TestBed.inject(PcChoice) };
+    }
+
+    async function onNotebook() {
+      const context = await onDesk();
+      const used = context.availability.use(NOTEBOOK);
+      asked(NOTEBOOK.id).flush(answer(NOTEBOOK));
+      await used;
+      return context;
+    }
+
+    it('a change of PC drops the state at once and asks about the new one', async () => {
+      const { availability } = await onDesk();
+      expect(availability.inUse()).toBe(DESK.id);
+      const used = availability.use(NOTEBOOK);
+      expect(availability.status()).toBeNull();
+      expect(availability.inUse()).toBe(NOTEBOOK.id);
+      asked(NOTEBOOK.id).flush(answer(NOTEBOOK));
+      expect(await used).toBe(true);
+      expect(availability.status()?.name).toBe('Notebook');
+    });
+
+    it('an answer about the previous PC that arrives after the change is discarded', async () => {
+      const { availability } = await onDesk();
+      const late = availability.refresh();
+      const pending = asked(null);
+      const used = availability.use(NOTEBOOK);
+      pending.flush(answer(DESK));
+      expect(await late).toBe(false);
+      expect(availability.status()).toBeNull();
+      asked(NOTEBOOK.id).flush(answer(NOTEBOOK));
+      await used;
+      expect(availability.status()?.agentId).toBe(NOTEBOOK.id);
+    });
+
+    it('asks nothing about the new PC before the previous one was let go', async () => {
+      const { availability, choice } = await onDesk();
+      let release: () => void = () => undefined;
+      choice.onLeave(() => new Promise<void>((resolve) => (release = resolve)));
+      const used = availability.use(NOTEBOOK);
+      await settle();
+      http.expectNone((request) => request.url === PC_STATUS_PATH);
+      release();
+      await settle();
+      asked(NOTEBOOK.id).flush(answer(NOTEBOOK));
+      expect(await used).toBe(true);
+    });
+
+    it('choosing the PC already in use keeps the state and interrupts nothing', async () => {
+      const { availability, choice } = await onDesk();
+      const left = vi.fn();
+      choice.onLeave(left);
+      const used = availability.use(DESK);
+      expect(availability.online()).toBe(true);
+      asked(DESK.id).flush(answer({ ...DESK, name: 'Renamed' }));
+      await used;
+      expect(left).not.toHaveBeenCalled();
+      expect(choice.current()).toEqual({ ...DESK, name: 'Renamed' });
+    });
+
+    it('never moves to another PC by itself when the chosen one is off', async () => {
+      const { availability, choice } = await onNotebook();
+      const off = availability.refresh();
+      asked(NOTEBOOK.id).flush(answer(NOTEBOOK, false));
+      await off;
+      expect(availability.online()).toBe(false);
+      expect(availability.status()?.pcs).toHaveLength(2);
+      expect(choice.id()).toBe(NOTEBOOK.id);
+    });
+
+    it('a chosen PC with the control switched off is a PC that is off, with the others to pick', async () => {
+      const { availability } = await onNotebook();
+      const off = availability.refresh();
+      asked(NOTEBOOK.id).flush({ available: false, online: false, apps: [], pcs: [pcs[0]] });
+      await off;
+      expect(availability.status()).toMatchObject({
+        available: true,
+        online: false,
+        agentId: NOTEBOOK.id,
+        name: 'Notebook',
+        pcs: [{ id: DESK.id }],
+      });
+    });
+
+    it('the state of another PC never counts as the state of the chosen one', async () => {
+      const { availability } = await onNotebook();
+      const wrong = availability.refresh();
+      asked(NOTEBOOK.id).flush(answer(DESK));
+      await wrong;
+      expect(availability.online()).toBe(false);
+      expect(availability.status()?.agentId).toBe(NOTEBOOK.id);
+    });
+
+    it('forgets a chosen PC that was removed and goes back to the default', async () => {
+      const { availability, choice } = await onNotebook();
+      const refreshed = availability.refresh();
+      asked(NOTEBOOK.id).flush({}, missing);
+      await settle();
+      asked(null).flush({ ...answer(DESK), pcs: [pcs[0]] });
+      expect(await refreshed).toBe(true);
+      expect(choice.id()).toBeNull();
+      expect(choice.removed()).toEqual(NOTEBOOK);
+      expect(availability.status()?.agentId).toBe(DESK.id);
+    });
+
+    it('keeps the choice after a 404 that the list of PCs does not confirm', async () => {
+      const { availability, choice } = await onNotebook();
+      const listed = availability.refresh();
+      asked(NOTEBOOK.id).flush({}, missing);
+      await settle();
+      asked(null).flush(answer(DESK));
+      expect(await listed).toBe(false);
+
+      const silent = availability.refresh();
+      asked(NOTEBOOK.id).flush({}, missing);
+      await settle();
+      asked(null).flush({}, { status: 503, statusText: 'x' });
+      expect(await silent).toBe(false);
+
+      expect(choice.id()).toBe(NOTEBOOK.id);
+      expect(choice.removed()).toBeNull();
+      expect(availability.status()?.agentId).toBe(NOTEBOOK.id);
+    });
   });
 
   it('works where no HTTP client was provided (nothing breaks, nothing is claimed)', async () => {
