@@ -188,4 +188,125 @@ describe('extractVideoUrl', () => {
       expect(extractVideoUrl({ text: 'Veja:https://youtu.be/abc' })).toBe('https://youtu.be/abc');
     });
   });
+
+  describe('extra unmatched closing parentheses', () => {
+    it('strips extra unmatched closing parentheses at the end', () => {
+      expect(extractVideoUrl({ text: 'Link: https://youtube.com/watch?v=123)))' })).toBe(
+        'https://youtube.com/watch?v=123',
+      );
+      expect(extractVideoUrl({ text: 'Veja (https://youtu.be/abc)) aqui' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('keeps balanced parentheses inside the path', () => {
+      expect(extractVideoUrl({ text: 'https://example.org/a_(b)' })).toBe(
+        'https://example.org/a_(b)',
+      );
+      expect(extractVideoUrl({ text: 'https://example.org/a_(b))' })).toBe(
+        'https://example.org/a_(b)',
+      );
+    });
+  });
+
+  describe('credentialed URLs in text and title fields', () => {
+    it('returns null when text contains credentialed URL even if valid URL appears later', () => {
+      expect(extractVideoUrl({
+        text: 'https://user:pass@youtube.com/watch?v=123 e depois https://youtu.be/abc',
+      })).toBeNull();
+    });
+
+    it('returns null when title contains credentialed URL', () => {
+      expect(extractVideoUrl({
+        title: 'https://user:senha@instagram.com/reel/123',
+      })).toBeNull();
+    });
+
+    it('returns null when url field contains credentialed URL', () => {
+      expect(extractVideoUrl({
+        url: 'https://user:pass@tiktok.com/@user/video/123',
+      })).toBeNull();
+    });
+
+    it('returns null when credentials appear in any field with valid URL in another', () => {
+      expect(extractVideoUrl({
+        url: 'https://user:pass@youtube.com/watch?v=123',
+        text: 'https://youtu.be/abc',
+      })).toBeNull();
+      expect(extractVideoUrl({
+        text: 'https://user:pass@youtube.com/watch?v=123',
+        title: 'https://youtu.be/abc',
+      })).toBeNull();
+    });
+  });
+
+  describe('embedded wrapper schemes', () => {
+    it('skips blob:https://... and returns null when no safe URL follows', () => {
+      expect(extractVideoUrl({ url: 'blob:https://example.com/uuid-1234' })).toBeNull();
+      expect(extractVideoUrl({ text: 'blob:https://example.com/uuid-1234' })).toBeNull();
+    });
+
+    it('skips blob:https://... and extracts next safe URL from text', () => {
+      expect(extractVideoUrl({
+        text: 'blob:https://example.com/uuid-1234 e o vídeo https://youtu.be/abc',
+      })).toBe('https://youtu.be/abc');
+    });
+
+    it('skips view-source:https://... and extracts next safe URL', () => {
+      expect(extractVideoUrl({
+        text: 'view-source:https://evil.example/x e o vídeo https://youtu.be/abc',
+      })).toBe('https://youtu.be/abc');
+    });
+
+    it('skips javascript:https://... and extracts next safe URL', () => {
+      expect(extractVideoUrl({
+        text: 'javascript:https://evil.example/x e o vídeo https://youtu.be/abc',
+      })).toBe('https://youtu.be/abc');
+    });
+
+    it('returns null when only embedded wrapper URLs are present', () => {
+      expect(extractVideoUrl({ text: 'blob:https://example.com/uuid view-source:https://x.com' })).toBeNull();
+    });
+  });
+
+  describe('protocol-less domain links', () => {
+    it('extracts youtu.be links without protocol', () => {
+      expect(extractVideoUrl({ text: 'youtu.be/dQw4w9WgXcQ' })).toBe(
+        'https://youtu.be/dQw4w9WgXcQ',
+      );
+    });
+
+    it('extracts www.instagram.com/reel/... links without protocol', () => {
+      expect(extractVideoUrl({ text: 'www.instagram.com/reel/C3abc123/' })).toBe(
+        'https://www.instagram.com/reel/C3abc123/',
+      );
+    });
+
+    it('extracts instagram.com/reel/... links without protocol', () => {
+      expect(extractVideoUrl({ text: 'instagram.com/reel/C3abc123/' })).toBe(
+        'https://instagram.com/reel/C3abc123/',
+      );
+    });
+
+    it('extracts www.youtube.com/watch?v=... links without protocol', () => {
+      expect(extractVideoUrl({ text: 'www.youtube.com/watch?v=dQw4w9WgXcQ' })).toBe(
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      );
+    });
+
+    it('extracts tiktok.com links without protocol', () => {
+      expect(extractVideoUrl({ text: 'tiktok.com/@user/video/123' })).toBe(
+        'https://tiktok.com/@user/video/123',
+      );
+    });
+
+    it('extracts x.com and twitter.com links without protocol', () => {
+      expect(extractVideoUrl({ text: 'x.com/user/status/123' })).toBe(
+        'https://x.com/user/status/123',
+      );
+      expect(extractVideoUrl({ text: 'twitter.com/user/status/123' })).toBe(
+        'https://twitter.com/user/status/123',
+      );
+    });
+  });
 });
