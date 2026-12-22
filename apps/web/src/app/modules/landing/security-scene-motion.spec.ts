@@ -52,4 +52,15 @@ describe('landing security scene motion', () => {
     // One motion for the wide wire and one for the upright wire of narrow screens.
     expect(names.length).toBeGreaterThanOrEqual(2);
   });
+
+  it('moves the packet with transform and opacity alone, across and down', () => {
+    const names = [...new Set(animationsOf('.packet'))];
+    for (const name of names) {
+      expect(
+        keyframeProperties(name).filter((property) => !ALLOWED.includes(property)),
+        name,
+      ).toEqual([]);
+    }
+    expect(names.length).toBeGreaterThanOrEqual(2);
+  });
 });

@@ -218,6 +218,8 @@ svg {
 .wire {
   position: relative;
   height: 10px;
+  /* The packet measures its run across the wire in `cqw`. */
+  container-type: inline-size;
 }
 
 /* O tracejado é uma faixa um passo mais comprida que o fio, que anda só por transform dentro do recorte. */
@@ -250,6 +252,7 @@ svg {
 .intruder {
   position: absolute;
   top: -5px;
+  left: 0;
   width: 20px;
   height: 20px;
   border-radius: 6px;
@@ -264,16 +267,16 @@ svg {
 }
 
 .update .packet {
-  --from: 50%;
+  --from: 50cqw;
 }
 
 @keyframes travel {
   from {
-    left: var(--from, 100%);
+    transform: translateX(var(--from, 100cqw));
     opacity: 1;
   }
   to {
-    left: -10px;
+    transform: translateX(-10px);
     opacity: 1;
   }
 }
@@ -518,6 +521,15 @@ svg {
     left: -5px;
   }
 
+  /* Upright, the run is down the wire, whose height is fixed above. */
+  .packet {
+    top: 0;
+  }
+
+  .update .packet {
+    --from: 32px;
+  }
+
   .send.s1:not(.s3) .packet,
   .update.s1:not(.s3) .packet {
     animation-name: travel-y;
@@ -532,11 +544,11 @@ svg {
 
 @keyframes travel-y {
   from {
-    top: var(--from, 100%);
+    transform: translateY(var(--from, 64px));
     opacity: 1;
   }
   to {
-    top: -10px;
+    transform: translateY(-10px);
     opacity: 1;
   }
 }
