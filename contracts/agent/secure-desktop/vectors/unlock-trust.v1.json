@@ -1,0 +1,28 @@
+{
+  "description": "Vetores do código de confiança da trava (ADR 0042), para a API e a janela do instalador. `code` são os primeiros 80 bits do SHA-256 de `uniover-unlock-trust-v1`, `device` e as chaves em ordem ordinal (byte a byte, com maiúsculas antes de minúsculas), separados por \\n e sem \\n no fim, em base32 de Crockford. `keys` vem fora dessa ordem de propósito. As chaves privadas foram descartadas ao gerar.",
+  "vectors": [
+    {
+      "device": "pc-casa",
+      "keys": [
+        "8vh/JXG2QPXZUI1XrPuHUyxsGpHFSZG7BScRMOTmqic="
+      ],
+      "code": "F1RR-8H6R-KZVK-EY10"
+    },
+    {
+      "device": "notebook-do-quarto-2",
+      "keys": [
+        "kkZLdP+7mUG9/AjayFbDnmkag2xYP9n+gjrUtppZyLw=",
+        "W9bfv7J9Yrn7mmzE4uIgBclzwmSGRWBoMeVUYxGIYls="
+      ],
+      "code": "G1B4-SVDX-EWMQ-W643"
+    },
+    {
+      "device": "pc-casa",
+      "keys": [
+        "kkZLdP+7mUG9/AjayFbDnmkag2xYP9n+gjrUtppZyLw=",
+        "W9bfv7J9Yrn7mmzE4uIgBclzwmSGRWBoMeVUYxGIYls="
+      ],
+      "code": "4CFA-4H3W-6W1G-2NKN"
+    }
+  ]
+}

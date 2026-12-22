@@ -1,9 +1,11 @@
+using System.Data.Common;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSec.Cryptography;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
@@ -531,7 +533,167 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
         }
     }
 
-    private static async Task SetOwnerAsync(TransportApp app, Guid userId)
+    [Fact]
+    public async Task TheApprovalLine_IsAlreadyStored_WhenTheProofsArrive()
+    {
+        var seed = NewSeed();
+        await using var app = await StartAsync(seed);
+        await using var agent = await ConnectAsync(app);
+        await ConfirmAsync(app, await PasskeyAsync(app));
+
+        var http = ApproveAsync(app);
+        await AnswerCodesAsync(agent, IdOf(seed), NewCode());
+        var proofs = (await agent.ReceiveAsync())!.Value;
+
+        // O agente ainda não respondeu: a linha só pode ter sido gravada antes de as provas saírem.
+        proofs.GetProperty("type").GetString().Should().Be("pc.unlock.proofs.v1");
+        (await AuditAsync(app)).Should().Equal("pc_unlock_approved");
+
+        await agent.SendTextAsync(agent.Envelope("command.result.v1", FailedResult(), proofs.GetProperty("id").GetGuid()));
+        (await Within(http)).StatusCode.Should().Be(HttpStatusCode.BadGateway);
+    }
+
+    [Fact]
+    public async Task WhenTheApprovalLineCannotBeStored_NoProofLeaves()
+    {
+        var seed = NewSeed();
+        var failure = new ApprovalLineFailure();
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions
+        {
+            CommandInterceptor = failure,
+            ExtraSettings = new Dictionary<string, string?> { [Section + "Enabled"] = "true", [Section + "SigningKey"] = seed },
+        });
+        await using var agent = await ConnectAsync(app);
+        await ConfirmAsync(app, await PasskeyAsync(app));
+
+        var http = ApproveAsync(app);
+        await AnswerCodesAsync(agent, IdOf(seed), NewCode());
+        using var response = await Within(http);
+
+        failure.Hits.Should().Be(1, "a gravação da aprovação foi mesmo tentada");
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        await NothingWasSentAsync(app, agent);
+        (await AuditAsync(app)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheGeneralRateLimit_StopsTheRequest_WithoutAnAuditLine()
+    {
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions
+        {
+            ExtraSettings = new Dictionary<string, string?>
+            {
+                [Section + "Enabled"] = "true",
+                [Section + "SigningKey"] = NewSeed(),
+                ["RateLimiting:maintenance:Permitted"] = "1",
+            },
+        });
+
+        using var first = await ApproveAsync(app);
+        using var second = await ApproveAsync(app);
+
+        first.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        second.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (await TypeAsync(second)).Should().NotBe("unlock-rate-limited", "quem recusou foi o limite da rota, não o da aprovação");
+        (await AuditAsync(app)).Should().Equal("pc_unlock_refused_offline");
+    }
+
+    [Fact]
+    public async Task AnInvalidPreviousKey_IsIgnored_AndNeverLogged()
+    {
+        const string broken = "chave-anterior-fora-do-formato";
+        var seed = NewSeed();
+        await using var app = await StartAsync(seed, broken);
+        await using var agent = await ConnectAsync(app);
+        await ConfirmAsync(app, await PasskeyAsync(app));
+
+        var http = ApproveAsync(app);
+        await AnswerCodesAsync(agent, IdOf(seed), NewCode());
+        await AnswerProofsAsync(agent, true);
+
+        (await Within(http)).StatusCode.Should().Be(HttpStatusCode.OK, "a chave atual continua valendo");
+        app.App.Logs.Lines.Should().Contain(l => l.Contains("PreviousSigningKey", StringComparison.Ordinal), "o operador precisa saber");
+        app.App.Logs.Lines.Should().NotContain(l => l.Contains(broken, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task APresenceToken_IsRefused()
+    {
+        await using var app = await StartAsync(NewSeed());
+        await using var agent = await ConnectAsync(app);
+        await ConfirmAsync(app, await PasskeyAsync(app));
+        using var issued = await app.App.SendAsync(
+            HttpMethod.Post, $"/api/v1/devices/agents/{app.Agent.Slug}/presence-token", bearer: app.Agent.Token);
+        var token = (await DevicesApp.JsonAsync(issued)).GetProperty("token").GetString()!;
+
+        using var response = await ApproveAsync(app, bearer: token);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await NothingWasSentAsync(app, agent);
+        (await AuditAsync(app)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ADisabledOwner_IsRefused_EvenWithALiveTokenAndConfirmation()
+    {
+        await using var app = await StartAsync(NewSeed());
+        await using var agent = await ConnectAsync(app);
+        await ConfirmAsync(app, await PasskeyAsync(app));
+        await DisableOwnerAsync(app);
+
+        using var response = await Within(ApproveAsync(app));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await response.Content.ReadAsStringAsync(Ct)).Should().NotContain("step_up_required", "a recusa é da conta, não da passkey");
+        await NothingWasSentAsync(app, agent);
+        (await AuditAsync(app)).Should().Equal("pc_unlock_refused_role");
+    }
+
+    /// <summary>Desativa a conta que pareou o PC e passa do cache curto das permissões; o token de acesso segue válido.</summary>
+    internal static async Task DisableOwnerAsync(TransportApp app)
+    {
+        await using var devices = app.App.Db();
+        var owner = await devices.Agents.Where(a => a.Id == app.Agent.Id).Select(a => a.PairedBy).SingleAsync(Ct);
+        await using var identity = IdentityApp.CreateContext(app.App.Database.OwnerConnection);
+        var changed = await identity.Users.Where(u => u.Id == owner)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.DisabledAt, app.App.Time.GetUtcNow()), Ct);
+        changed.Should().Be(1);
+        app.App.Time.Advance(TimeSpan.FromMinutes(1));
+    }
+
+    /// <summary>O banco falha só na gravação da linha da aprovação.</summary>
+    private sealed class ApprovalLineFailure : DbCommandInterceptor
+    {
+        private int _hits;
+
+        public int Hits => Volatile.Read(ref _hits);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            FailOnApproval(command);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            FailOnApproval(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void FailOnApproval(DbCommand command)
+        {
+            if (command.CommandText.Contains("INSERT INTO devices.pairing_audit", StringComparison.OrdinalIgnoreCase)
+                && command.Parameters.Cast<DbParameter>().Any(p => p.Value is "pc_unlock_approved"))
+            {
+                Interlocked.Increment(ref _hits);
+                throw new InvalidOperationException("falha simulada do banco");
+            }
+        }
+    }
+
+    internal static async Task SetOwnerAsync(TransportApp app, Guid userId)
     {
         await using var db = app.App.Db();
         await db.Agents.Where(a => a.Id == app.Agent.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.PairedBy, userId), Ct);
