@@ -36,4 +36,8 @@ internal sealed class EfAgentDirectory(DevicesDbContext db) : IAgentDirectory
             .OrderBy(a => a.CreatedAt)
             .Select(a => new AgentListing(a.Slug, a.Name, a.Platform, false))
             .ToListAsync(cancellationToken);
+
+    // One row per slug, kept after the removal: whoever that row names is the answer.
+    public async Task<bool> WasPairedByAsync(Guid userId, string slug, CancellationToken cancellationToken = default) =>
+        await db.Agents.AsNoTracking().AnyAsync(a => a.Slug == slug && a.PairedBy == userId, cancellationToken);
 }

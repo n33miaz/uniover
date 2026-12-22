@@ -24,7 +24,7 @@ internal sealed record SelectNearbyTvResponse(string Status);
 /// <summary>
 /// Ao adicionar uma TV, qualquer TV que o computador achou na rede dele pode ser escolhida, não só a que ele já controla:
 /// a API manda o id opaco ao agente (<c>tv.select.v1</c>) e ele passa a controlá-la. Só nos computadores que
-/// <see cref="TvLinkedAgents.SearchableSlugsAsync"/> dá à conta, e nenhum endereço passa por aqui.
+/// a própria conta pareou (<see cref="TvLinkedAgents"/>), e nenhum endereço passa por aqui.
 /// </summary>
 internal sealed partial class SelectNearbyTvHandler(
     ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit, TimeProvider time)
@@ -98,9 +98,8 @@ internal static class SelectNearbyTvEndpoint
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "TV inválida.");
         }
 
-        // Um PC que a conta não alcança: a mesma resposta de um PC que não existe, sem nada chegar ao agente.
-        if (!await linked.CanSearchAsync(
-            origin.UserId, TvLinkedAgents.IsAdministrator(http.User), request.AgentSlug!, cancellationToken))
+        // Um PC que a conta não pareou: a mesma resposta de um PC que não existe, sem nada chegar ao agente.
+        if (!await linked.IsLinkedAsync(origin.UserId, request.AgentSlug!, cancellationToken))
         {
             return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "PC não encontrado.");
         }

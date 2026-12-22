@@ -27,4 +27,10 @@ public interface IAgentDirectory
     /// the others: a module only learns which PCs belong to the account asking.
     /// </summary>
     Task<IReadOnlyList<AgentListing>> ListActivePairedByAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether <paramref name="userId"/> paired this agent, removed ones included. Only yes or no: an agent of another
+    /// account and one that never existed both answer <c>false</c>, and nothing says whose it is.
+    /// </summary>
+    Task<bool> WasPairedByAsync(Guid userId, string slug, CancellationToken cancellationToken = default);
 }

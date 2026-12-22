@@ -150,9 +150,9 @@ internal sealed class ManageTvsHandler(
         if (request.AgentSlug is not null)
         {
             var listing = await agents.FindAsync(request.AgentSlug, cancellationToken);
-            // Same rule as creating a TV: it only moves to a PC this account is linked to. Keeping its PC is not a move.
+            // It only moves between PCs this account paired. Keeping its PC is not a move.
             if (listing is null || listing.Revoked
-                || (listing.Slug != tv.AgentSlug && !await linked.IsLinkedAsync(userId, listing.Slug, cancellationToken)))
+                || (listing.Slug != tv.AgentSlug && !await linked.CanMoveAsync(userId, tv.AgentSlug, listing.Slug, cancellationToken)))
             {
                 return (null, "invalid");
             }
@@ -528,7 +528,7 @@ internal static class ManageTvsEndpoint
         CreateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, TvLinkedAgents linked, CancellationToken ct)
     {
         if (request is null || TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
-        // A new TV only goes on a PC this account is linked to; another person's PC gets the same answer as an unknown one.
+        // A new TV only goes on a PC this account paired; another person's PC gets the same answer as an unknown one.
         if (request.AgentSlug is { } slug && !await linked.IsLinkedAsync(origin.UserId, slug, ct)) return Result(null, "invalid");
         var (tv, error) = await handler.CreateAsync(request, origin, ct);
         return Result(tv, error);
