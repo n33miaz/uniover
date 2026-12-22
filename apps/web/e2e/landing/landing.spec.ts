@@ -195,6 +195,27 @@ test('o toque no meio de cada controle das cenas chega ao próprio controle', as
   expect(missed).toEqual([]);
 });
 
+test('the links at the top take their own taps before any scene has been in view', async ({
+  page,
+}) => {
+  // With motion on, the scenes below wait tilted in 3D: far away, their projection may reach the top of the page.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await open(page);
+  const links = page.locator('.hero:not(.final) a');
+  await expect(links).toHaveCount(5);
+  const taken = await links.evaluateAll((nodes) =>
+    nodes.flatMap((node) => {
+      node.scrollIntoView({ block: 'nearest' });
+      const box = node.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return hit?.closest('.hero')
+        ? []
+        : [`${node.textContent!.trim()}: ${hit?.getAttribute('class') ?? 'nothing'}`];
+    }),
+  );
+  expect(taken).toEqual([]);
+});
+
 test('com movimento, cada cena se apresenta e só transform e opacity animam', async ({ page }) => {
   await open(page);
   expect(['opacity', 'transform']).toEqual(expect.arrayContaining(await animatedProperties(page)));

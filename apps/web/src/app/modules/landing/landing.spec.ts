@@ -275,6 +275,18 @@ describe('landing security scene', () => {
 });
 
 describe('landing training scene', () => {
+  it('keeps the drawn barbell out of hit testing and the controls in it', async () => {
+    const fixture = TestBed.createComponent(TrainingScene);
+    await fixture.whenStable();
+    const events = (selector: string) =>
+      [...host(fixture).querySelectorAll(selector)].map((e) => getComputedStyle(e).pointerEvents);
+    // The tilted, far away sleeves would otherwise take the taps meant for the links at the top of the page.
+    expect(events('.sleeve')).toEqual(['none', 'none']);
+    expect(new Set(events('.plate'))).toEqual(new Set(['none']));
+    expect(events('.device')).toEqual(['auto']);
+    expect(new Set(events('button'))).toEqual(new Set(['auto']));
+  });
+
   it('logs four sets, counts the rest only in view and starts over', async () => {
     vi.useFakeTimers();
     const fixture = TestBed.createComponent(TrainingScene);
