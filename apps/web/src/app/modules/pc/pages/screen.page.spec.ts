@@ -1376,6 +1376,8 @@ describe('Tela do PC (página)', () => {
     fixture.detectChanges();
     expect(root.querySelector('.loading')).toBeNull();
     expect(root.querySelector('.slow-open')?.textContent).toContain('demorando');
+    // The button could not be pressed here: the notice stands alone.
+    expect(root.querySelector('button.action')).toBeNull();
 
     // The page kept trying: the channel comes up and the screen opens by itself, with the light again.
     parent.set('sessao-pc');
