@@ -8,6 +8,16 @@ h1 {
   text-wrap: balance;
 }
 
+/* O que o convite libera (só quando o link traz a dica do módulo): uma linha curta entre o título e os campos. */
+.lead {
+  margin: calc(-1 * var(--space-3)) 0 var(--space-6);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: pretty;
+}
+
 form {
   display: flex;
   flex-direction: column;

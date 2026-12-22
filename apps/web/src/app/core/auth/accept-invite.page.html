@@ -3,6 +3,11 @@
     @case ('form') {
       <h1 i18n="@@auth.invite.title">Criar Conta</h1>
 
+      <!-- Só quando o link diz o módulo do convite: explica o acesso e por que a conta é necessária. -->
+      @if (lead(); as leadText) {
+        <p class="lead">{{ leadText }}</p>
+      }
+
       <form (submit)="submit($event)" novalidate>
         <app-auth-field
           #emailField
