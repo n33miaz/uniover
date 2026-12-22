@@ -296,6 +296,53 @@ def test_a_hung_update_deadline_does_not_depend_on_the_clock_of_the_observer(
     assert jumped == {"partida", "batimento", "agente"}
 
 
+def test_the_deadline_triggers_at_exact_equality_boundary(pc: Pc) -> None:
+    # A comparação do prazo no supervisor é `$tick -ge $deadline` (maior ou igual).
+    # O teste existente usa passos de 20 s com prazo de 45 s: cruza em 60 s, não na fronteira
+    # exata de 45 s. Este teste avança o relógio injetado em passos de 10 s até atingir
+    # exatamente o prazo de 50 s, verificando que o timeout dispara na fronteira de igualdade.
+    marker = new_marker()
+    skew_file = pc.bin.parent / "clock-skew.txt"
+    pc.uv(
+        ["ping -n 300 127.0.0.1 > nul", "exit /b 0"],
+        update_lines=[f"ping -n {marker} 127.0.0.1 > nul", "exit /b 0"],
+    )
+    with pc.running(
+        UNIOVER_SUPERVISOR_UPDATE_TIMEOUT_SECONDS="50",
+        UNIOVER_SUPERVISOR_TEST_CLOCK_SKEW_FILE=str(skew_file),
+    ) as supervisor:
+        assert wait_on_supervisor(
+            pc, supervisor, lambda: status(pc).get("outcome") == "updating"
+        ), pc.supervisor_log()
+        pulses: set[float] = set()
+        finished: dict[str, object] = {}
+        skew = 0
+
+        def finished_at_exact_boundary() -> bool:
+            nonlocal finished, skew
+            finished = status(pc)
+            if finished.get("outcome") not in (None, "updating"):
+                return True
+            seen = len(pulses)
+            pulses.add(pulse(pc))
+            # Avança 10 s por pulso: 0, 10, 20, 30, 40, 50 (fronteira exata).
+            if len(pulses) >= 2 and len(pulses) > seen and skew < 50:
+                skew += 10
+                write_clock_skew(skew_file, skew)
+            return False
+
+        wait_on_supervisor(pc, supervisor, finished_at_exact_boundary)
+        # O timeout deve disparar exatamente em skew == 50 (a fronteira de igualdade).
+        assert finished.get("outcome") == "failed", (finished, pc.supervisor_log())
+        assert "passou do prazo" in str(finished.get("reason")), finished
+        assert wait_for(lambda: "passou de 50 s" in pc.supervisor_log(), 5)
+        assert wait_for(
+            lambda: any(i["kind"] == "update.timed_out" for i in pc.diagnostics()), 30
+        ), pc.supervisor_log()
+        # O filho preso é morto no prazo exato.
+        assert wait_for(lambda: hung_children(marker) == 0, 30), "o filho preso sobreviveu ao prazo"
+
+
 def test_the_clock_skew_waits_for_the_supervisor_to_finish_reading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
