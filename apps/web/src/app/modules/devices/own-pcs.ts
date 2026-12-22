@@ -25,7 +25,7 @@ export class OwnPcs {
   protected readonly online = inject(ConnectivityService).online;
   protected readonly pcs = signal<readonly OwnPc[] | null>(null);
   protected readonly loadFailed = signal(false);
-  /** 403: a conta não tem o controle do PC, então não há lista a mostrar. */
+  /** 403: a API recusou a conta, então não há lista a mostrar. */
   protected readonly denied = signal(false);
   protected readonly revokingId = signal<string | null>(null);
   protected readonly busy = signal(false);

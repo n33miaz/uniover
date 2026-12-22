@@ -22,7 +22,7 @@ import { isWindowsPc } from './windows-pc';
 /** Parâmetro do endereço que o QR do agente traz (`?codigo=XXXX-XXXX`). */
 const CODE_PARAM = 'codigo';
 
-/** A permissão que a API pede para a conta ver e tirar os próprios computadores. */
+/** A permissão que a API pede para a conta abrir a trava de tela dos próprios computadores. */
 const PC_MODULE = 'module:pc';
 
 /** De quanto em quanto tempo o "Ligado há" é recalculado com a página aberta. */
@@ -38,7 +38,7 @@ const outdatedText = () =>
  *
  * O QR que o agente mostra no PC abre esta tela com o código no endereço: a folha de aprovação já sobe com ele
  * preenchido e o parâmetro sai do endereço na hora (o código não fica no histórico nem em cópia do link). Quem não
- * pode aprovar para os outros (convidado) vê só os PCs que ele mesmo pareou (`OwnPcs`, com o módulo do PC), baixa o conector
+ * pode aprovar para os outros (convidado) vê só os PCs que ele mesmo pareou (`OwnPcs`; a trava de tela pede o módulo do PC), baixa o conector
  * e aprova o PC dele como a PRÓPRIA TV (folha própria, com a senha reconfirmada). Em PC com Windows há ainda a folha "Conectar este PC".
  *
  * Manutenção remota (só o administrador, que é quem chega até aqui): cada aparelho mostra a versão instalada, o sistema,
@@ -92,9 +92,9 @@ export class DevicesPage {
   protected readonly canManage = !this.session.isGuest();
   /** Toda conta que não administra baixa o conector e aprova o PC dela sozinha (a API confere a senha recente e o limite). */
   protected readonly canPairSelf = !this.canManage;
-  /** Sem saber as permissões, pergunta à API: o 403 esconde a lista. */
-  protected readonly ownsPcs = computed(
-    () => !this.canManage && (this.session.knownPermissions()?.includes(PC_MODULE) ?? true),
+  /** Sem saber as permissões, pergunta à API. */
+  private readonly canUnlockOwn = computed(
+    () => this.session.knownPermissions()?.includes(PC_MODULE) ?? true,
   );
   private readonly ownPcs = viewChild(OwnPcs);
   protected readonly guestPairing = signal(false);
@@ -133,7 +133,7 @@ export class DevicesPage {
     const timer = setInterval(() => this.uptimeTick.update((tick) => tick + 1), UPTIME_REFRESH_MS);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
     if (this.canManage) void this.load();
-    else if (this.ownsPcs()) void this.loadUnlockGate();
+    else if (this.canUnlockOwn()) void this.loadUnlockGate();
     if (this.canPairSelf && this.windowsPc) this.installers.load();
     // Assina em vez de ler uma vez: com o app já aberto nesta tela, um novo QR muda só o endereço.
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {

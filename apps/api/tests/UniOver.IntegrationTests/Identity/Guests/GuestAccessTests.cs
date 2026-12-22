@@ -145,7 +145,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         "/api/v1/shopping/import/economize/file",
     ];
 
-    /// <summary>Os PCs da própria conta em Aparelhos: por papel o convidado entra, e o que o barra é a permissão <c>module:pc</c>.</summary>
+    /// <summary>Os PCs da própria conta em Aparelhos: o convidado entra sem permissão nenhuma; cada rota só alcança o que a conta pareou.</summary>
     private static readonly string[] OwnAgentRoutes = ["/api/v1/devices/agents/own", "/api/v1/devices/agents/{id:guid}/revoke-own"];
 
     private static bool IsGuestRoute(string method, string pattern) =>
@@ -258,11 +258,12 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             }
 
             // O convidado que entra por papel numa rota da TV só passa se a rota também exige uma permissão nomeada (a telemetria
-            // de erros, as rotas da própria sessão e o pareamento do próprio aparelho são a exceção, sem permissão: só gravam ou
+            // de erros, as rotas da própria sessão, o pareamento do próprio aparelho e a lista e a remoção dos PCs próprios são a exceção, sem permissão: só gravam ou
             // leem o que é da própria conta).
             var telemetry = MethodsOf(endpoint).All(method => IsRoute("POST", ClientEventsRoute, method, pattern));
             var ownPairing = pattern == TvPermissionMap.OwnPairingRoute || TvPermissionMap.ConnectRoutes.Contains(pattern);
-            if (asGuest && !GuestSessionRoutes.Contains(pattern) && !telemetry && !ownPairing && pattern != PcRtcUsageRoute
+            if (asGuest && !GuestSessionRoutes.Contains(pattern) && !telemetry && !ownPairing && !OwnAgentRoutes.Contains(pattern)
+                && pattern != PcRtcUsageRoute
                 && !policy.Requirements.OfType<PermissionRequirement>().Any())
             {
                 failures.Add($"{label}: o convidado alcança por papel sem exigir uma permissão nomeada");

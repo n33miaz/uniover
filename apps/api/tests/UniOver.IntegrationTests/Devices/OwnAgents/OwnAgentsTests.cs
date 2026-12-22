@@ -143,20 +143,37 @@ public sealed class OwnAgentsTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task WithoutThePcPermission_OrWithoutLogin_BothRoutesRefuse()
+    public async Task AGuestWithoutThePcModule_ListsAndRemovesOnlyTheOwnPcs()
     {
         await using var app = await StartAsync();
-        var guest = await app.NewGuestAsync(["module:tv"]);
+        var (guest, bia) = (await app.NewGuestAsync(["module:tv"]), await PcGuestAsync(app, "Bia"));
         var own = await PairOwnAsync(app, guest, "PC 1");
+        var other = await PairOwnAsync(app, bia, "PC da Bia");
 
-        foreach (var (bearer, expected) in new[] { (guest.Login.AccessToken, HttpStatusCode.Forbidden), (null, HttpStatusCode.Unauthorized) })
+        (await IdsAsync(app, guest.Login.AccessToken)).Should().Equal(own);
+        using (var refused = await RevokeRawAsync(app, other, guest.Login.AccessToken))
         {
-            using var list = await ListRawAsync(app, bearer);
-            using var revoke = await RevokeRawAsync(app, own, bearer);
-            list.StatusCode.Should().Be(expected);
-            revoke.StatusCode.Should().Be(expected);
+            refused.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
+        using var removed = await RevokeRawAsync(app, own, guest.Login.AccessToken);
+
+        removed.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await IsRevokedAsync(app, own)).Should().BeTrue();
+        (await IsRevokedAsync(app, other)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task WithoutLogin_BothRoutesRefuse()
+    {
+        await using var app = await StartAsync();
+        var own = await PairOwnAsync(app, await PcGuestAsync(app), "PC 1");
+
+        using var list = await ListRawAsync(app, null);
+        using var revoke = await RevokeRawAsync(app, own, null);
+
+        list.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        revoke.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await IsRevokedAsync(app, own)).Should().BeFalse();
     }
 

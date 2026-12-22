@@ -258,13 +258,9 @@ export async function mockDevicesApi(
       });
     }
 
-    // As rotas da própria conta: só com o módulo do PC, e a lista não traz os removidos.
+    // As rotas da própria conta: sem permissão nomeada, e a lista não traz os removidos.
     const revokeOwn = /^\/agents\/([^/]+)\/revoke-own$/.exec(path);
     if (path === '/agents/own' || revokeOwn) {
-      const allowed = identity.guests.at(-1)?.permissions ?? identity.guestPermissions;
-      if (identity.role === 'guest' && !allowed.includes('module:pc')) {
-        return problem(route, 403, 'forbidden', 'Sem acesso.');
-      }
       if (revokeOwn) {
         const agent = mock.agents.find((a) => a.id === revokeOwn[1]);
         if (!agent) return route.fulfill({ status: 404 });

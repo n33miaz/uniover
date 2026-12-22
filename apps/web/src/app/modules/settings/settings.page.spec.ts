@@ -210,12 +210,13 @@ describe('SettingsPage (a list of screens)', () => {
       ]);
     });
 
-    it('keeps the same groups for a guest without the TV, and without the connector row', async () => {
+    it('shows the device row to a guest without the TV and without the PC control', async () => {
       api.me.mockResolvedValue({ ...GUEST, permissions: ['module:training'] });
       const { el } = await render();
       expect(rows(el).map((row) => row.title)).toEqual([
         'Perfil',
         'Segurança',
+        'Dispositivos',
         'Sobre',
       ]);
       expect(headings(el)).toEqual(['Você', 'Aplicativo']);
