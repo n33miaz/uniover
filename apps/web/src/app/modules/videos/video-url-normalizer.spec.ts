@@ -139,6 +139,68 @@ describe('normalizeVideoUrl', () => {
     });
   });
 
+  describe('hostname and scheme variants', () => {
+    it.each([
+      [
+        'HTTPS://WWW.INSTAGRAM.COM/reel/C3abc123',
+        'https://www.instagram.com/reel/C3abc123/',
+        'instagram',
+      ],
+      ['https://YOUTU.BE/AbC', 'https://www.youtube.com/watch?v=AbC', 'youtube'],
+      ['https://M.TikTok.com/@creator', 'https://www.tiktok.com/@creator', 'tiktok'],
+      ['https://T.CO/AbC', 'https://t.co/AbC', 'twitter'],
+      ['https://Mobile.Twitter.com/uniover', 'https://x.com/uniover', 'twitter'],
+      ['https://mobile.x.com/uniover', 'https://x.com/uniover', 'twitter'],
+      ['http://help.instagram.com/about', 'https://www.instagram.com/about', 'instagram'],
+      ['http://tiktok.com/@creator', 'https://tiktok.com/@creator', 'tiktok'],
+      ['HTTP://VIMEO.COM/AbC', 'http://vimeo.com/AbC', 'other'],
+      ['vimeo.com/123', 'https://vimeo.com/123', 'other'],
+    ])('normalizes %s', (input, canonical_url, platform) => {
+      expect(normalizeVideoUrl(input)).toEqual({ canonical_url, platform });
+    });
+
+    it.each([
+      'https://notinstagram.com/reel/C3abc123',
+      'https://youtube.com.example.org/watch?v=abc',
+      'https://faketiktok.com/@creator',
+      'https://netflix.com/title/1',
+    ])('treats the lookalike or unknown host in %s as other', (input) => {
+      expect(normalizeVideoUrl(input)).toEqual({ canonical_url: input, platform: 'other' });
+    });
+  });
+
+  describe('paths, fragments and query parameters', () => {
+    it.each([
+      ['https://www.instagram.com/p/C3abc123/', 'https://www.instagram.com/p/C3abc123/'],
+      ['https://www.instagram.com/tv/C3abc123', 'https://www.instagram.com/tv/C3abc123/'],
+      ['https://www.instagram.com/creator', 'https://www.instagram.com/creator'],
+      [
+        'https://www.instagram.com/reel/C3abc123?igsh=1#comments',
+        'https://www.instagram.com/reel/C3abc123/#comments',
+      ],
+      ['https://www.youtube.com/shorts/AbC/', 'https://www.youtube.com/shorts/AbC'],
+      ['https://www.youtube.com/shorts/AbC#top', 'https://www.youtube.com/shorts/AbC'],
+      ['https://www.youtube.com/shorts/', 'https://www.youtube.com/shorts/'],
+      ['https://youtu.be/', 'https://www.youtube.com/watch'],
+      ['https://youtu.be/?t=5', 'https://www.youtube.com/watch?t=5'],
+      ['https://youtu.be/AbC/?t=', 'https://www.youtube.com/watch?v=AbC'],
+      ['https://youtu.be/AbC?time_continue=9', 'https://www.youtube.com/watch?v=AbC&t=9'],
+      [
+        'https://www.youtube.com/watch?v=AbC&time_continue=9&list=xyz#top',
+        'https://www.youtube.com/watch?v=AbC&t=9',
+      ],
+      ['https://www.youtube.com/watch', 'https://www.youtube.com/watch'],
+      ['https://www.youtube.com/watch?v=&si=1', 'https://www.youtube.com/watch?v='],
+      ['https://youtube.com/@creator/?si=1', 'https://www.youtube.com/@creator/'],
+      ['https://youtube-nocookie.com/embed/AbC', 'https://www.youtube.com/embed/AbC'],
+      ['https://www.youtube-nocookie.com/embed/AbC', 'https://www.youtube.com/embed/AbC'],
+      ['https://vimeo.com/1/?utm_custom=a&fbclid=b#t=30', 'https://vimeo.com/1/#t=30'],
+      ['https://vimeo.com/1?foo=', 'https://vimeo.com/1?foo='],
+    ])('normalizes %s', (input, canonical) => {
+      expect(normalizeVideoUrl(input).canonical_url).toBe(canonical);
+    });
+  });
+
   describe('immutability', () => {
     it.each([
       ['Instagram', 'https://www.instagram.com/reel/C3abc123/?igsh=xyz123'],
@@ -186,6 +248,26 @@ describe('normalizeVideoUrl', () => {
       expect(result.canonical_url).not.toContain('https:');
       expect(result.canonical_url).toBe('javascript:void(0)');
     });
+
+    it.each([
+      'mailto:someone@example.com',
+      'ftp://example.com/video.mp4',
+      'JAVASCRIPT:alert(1)',
+      '  javascript:alert(1)',
+    ])('preserves %s as other', (input) => {
+      expect(normalizeVideoUrl(input)).toEqual({ canonical_url: input, platform: 'other' });
+    });
+
+    it('preserves a non-http URL object as other', () => {
+      expect(normalizeVideoUrl(new URL('ftp://youtube.com/watch?v=AbC'))).toEqual({
+        canonical_url: 'ftp://youtube.com/watch?v=AbC',
+        platform: 'other',
+      });
+    });
+
+    it.each(['', 'https://', 'http://['])('returns unparseable input "%s" unchanged', (input) => {
+      expect(normalizeVideoUrl(input)).toEqual({ canonical_url: input, platform: 'other' });
+    });
   });
 
   it('keeps host:port input without scheme working', () => {
@@ -210,6 +292,27 @@ describe('isHttpUrl', () => {
     'vbscript:MsgBox(1)',
     'youtu.be/abc',
     '',
+  ])('rejects %s', (value) => {
+    expect(isHttpUrl(value)).toBe(false);
+  });
+
+  it('accepts an uppercase scheme and hostname', () => {
+    expect(isHttpUrl('HTTPS://EXAMPLE.COM/path?q=#fragment')).toBe(true);
+  });
+
+  it.each([
+    'mailto:someone@example.com',
+    'ftp://example.com/video.mp4',
+    '//example.com/video',
+    'http:example.com',
+    ' https://example.com',
+    'https://',
+    'http://[',
+    'https://exa mple.com',
+    'https://example.com:99999',
+    'https://user@example.com',
+    'https://user:pw@example.com',
+    'https://:pw@example.com',
   ])('rejects %s', (value) => {
     expect(isHttpUrl(value)).toBe(false);
   });
