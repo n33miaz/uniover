@@ -90,7 +90,7 @@ describe('QrApprovePage', () => {
     expect(api.qrApprove).toHaveBeenCalledWith('tok', CODE, null);
     expect(auth.authorized).toHaveBeenLastCalledWith(expect.any(Function));
     expect(text(el)).toContain('Computador Liberado');
-    expect(text(el)).toContain('Ele já está entrando na sua conta.');
+    expect(text(el)).toContain('Falta só confirmar no computador.');
   });
 
   it('cancels with the deny call and says the computer did not get in', async () => {
