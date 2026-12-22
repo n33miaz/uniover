@@ -167,6 +167,11 @@ public static class UniOverMenuGlyph {
         } else if (action == "log") {
             g.DrawRectangle(pen, 4.5f, 2.5f, 11, 15);
             for (int row = 7; row <= 13; row += 3) g.DrawLine(pen, 7, row, row == 13 ? 11 : 13, row);
+        } else if (action == "lock") {
+            g.DrawRectangle(pen, 4, 9, 12, 8);
+            g.DrawArc(pen, 6.5f, 2.5f, 7, 7, 180, 180);
+            g.DrawLine(pen, 6.5f, 6, 6.5f, 9);
+            g.DrawLine(pen, 13.5f, 6, 13.5f, 9);
         } else if (action == "update" || action == "restart") {
             g.DrawArc(pen, 4, 4, 12, 12, 0, 314);
             g.DrawLines(pen, new PointF[] { new PointF(15.5f, 3), new PointF(15.5f, 6.5f), new PointF(12, 6.5f) });
@@ -402,12 +407,18 @@ foreach ($entry in $initial.menu) {
         $command = 'ACTION ' + $sender.Tag
         # O pedido de parar leva a visualizacao que o menu mostrava: nunca derruba uma posterior.
         if ($sender.Tag -eq 'stop_screen') { $command += ' ' + $script:menuViewing }
+        # O da trava leva o que o texto dele dizia fazer.
+        if ($sender.Tag -eq 'lock') { $command += ' ' + $script:lockStep }
         [Console]::Out.WriteLine($command)
         [Console]::Out.Flush()
     })
     if ($action -eq 'stop_screen') {
         $item.Available = $false
         $script:stopItem = $item
+    }
+    if ($action -eq 'lock') {
+        $item.Available = $false
+        $script:lockItem = $item
     }
     [void]$menu.Items.Add($item)
 }
@@ -474,6 +485,8 @@ function Get-MenuScale {
     # Window height at 100 percent: shadow (14 + 26), inner padding (9 + 9) and every part.
     $height = 58
     foreach ($item in $menu.Items) {
+        # Most PCs never show this row: it takes room only while it is there.
+        if ($item.Tag -eq 'lock' -and -not $item.Available) { continue }
         $box = $boxes[[string]$item.Tag]
         if ($null -eq $box) { $box = 0, 40 }
         $height += $box[0] + $box[1]
@@ -659,6 +672,14 @@ $timer.add_Tick({
             # Menu ja aberto quando a visualizacao comecou: o item que surge agora vale para ela.
             if (-not $script:menuViewing) { $script:menuViewing = $script:viewing }
             if ($null -ne $script:stopItem) { $script:stopItem.Available = [bool]$script:viewing }
+            if ($null -ne $script:lockItem) {
+                $script:lockStep = [string]$view.lock.step
+                if ($script:lockStep) {
+                    $script:lockItem.Text = [string]$view.lock.label
+                    $script:lockItem.AccessibleName = $script:lockItem.Text
+                }
+                $script:lockItem.Available = [bool]$script:lockStep
+            }
             Apply-Theme
             $title = [string]$view.title
             $icon.Text = $title.Substring(0, [Math]::Min(63, $title.Length))

@@ -52,11 +52,13 @@ def test_host_state_keeps_the_menu_model_and_attention(tmp_path: Path) -> None:
     assert data["icon"].endswith("error.ico")
     # Ninguém vendo a tela: o host esconde o item de parar.
     assert data["viewing"] is None
+    assert data["lock"] is None
     assert [item["action"] for item in data["menu"] if item] == [
         "stop_screen",
         "open",
         "status",
         "log",
+        "lock",
         "update",
         "restart",
         "quit",
@@ -131,6 +133,14 @@ def test_host_state_tells_the_script_which_viewing_the_stop_item_ends(tmp_path: 
     assert data["menu"][0] == {"action": "stop_screen", "label": "Parar de mostrar a tela"}
 
 
+def test_host_state_tells_the_script_what_the_lock_item_does(tmp_path: Path) -> None:
+    state = tmp_path / "state.json"
+    tray_host._write_state(state, TrayView("connected", False, "UniOver", lock="off"), tmp_path)
+
+    data = json.loads(state.read_text(encoding="utf-8"))
+    assert data["lock"] == {"step": "off", "label": "Desligar a trava da tela"}
+
+
 def test_the_host_script_binds_the_stop_to_the_viewing_the_menu_showed() -> None:
     script = tray_host.host_script().read_text(encoding="ascii")
 
@@ -166,6 +176,7 @@ class _FakeHost:
         ("ACTION stop_screen " + "a" * 32, [("stop_screen", "a" * 32)]),
         ("ACTION stop_screen ", [("stop_screen", None)]),
         ("ACTION status", [("status", None)]),
+        ("ACTION lock update", [("lock", "update")]),
         ("ACTION apagar " + "a" * 32, []),
     ],
 )

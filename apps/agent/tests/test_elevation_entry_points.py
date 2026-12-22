@@ -1,4 +1,4 @@
-"""Only a person's command may open the Windows administrator request (#1044, requirement 4).
+"""Only a person's command or click may open the administrator request (#1044, requirement 4).
 
 Reads the shipped sources and scripts and fails when an elevation appears outside `ALLOWED`. Three
 rules, from the call itself up to whoever starts it:
@@ -46,6 +46,8 @@ ALLOWED: Final[dict[tuple[str, str, str], int]] = {
     (COMMAND, DESKTOP, "uninstall"): 1,
     (COMMAND, DESKTOP, "lock"): 1,
     (COMMAND, "src/uniover_agent/main.py", "main"): 6,
+    # The tray item of the lock (ADR 0042): runs the command above, only from the person's click.
+    (COMMAND, "src/uniover_agent/adapters/tray.py", "_switch_lock"): 1,
 }
 # Scripts a person starts; nothing in the agent runs them. Allowed as a whole.
 ALLOWED_SCRIPTS: Final = frozenset(
@@ -189,7 +191,8 @@ class _PythonUses(ast.NodeVisitor):
     def _command_line(self, node: ast.List | ast.Tuple) -> None:
         words = [item.value if isinstance(item, ast.Constant) else None for item in node.elts]
         for name, action in pairwise(words):
-            if name in COMMAND_NAMES and action in ACTIONS:
+            # An action that is not written there (`f"lock-{state}"`) may be any of them.
+            if name in COMMAND_NAMES and (action is None or action in ACTIONS):
                 self._add(COMMAND, node)
         self.generic_visit(node)
 
@@ -304,6 +307,7 @@ _FROM_COMPOSITION = "from uniover_agent.composition import"
         (ADAPTER, "import a.composition.presence\na.composition.presence.install()\n", 2, COMMAND),
         (ADAPTER, "from uniover_agent.composition.presence import install\n", 1, COMMAND),
         (ADAPTER, "popen_hidden([python, 'secure-desktop', 'install'])\n", 1, COMMAND),
+        (ADAPTER, "run([python, 'secure-desktop', f'lock-{state}'])\n", 1, COMMAND),
         (DESKTOP, "async def lock_watch():\n    await lock('on')\n", 2, COMMAND),
         ("src/uniover_agent/main.py", "def main():\n    x = 'runas'\n", 2, VERB),
         ("tools/run-agent.ps1", "# start\nStart-Process x -Verb RunAs\n", 2, VERB),

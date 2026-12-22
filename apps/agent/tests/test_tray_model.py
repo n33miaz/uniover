@@ -9,6 +9,7 @@ import pytest
 from uniover_agent.core.tray_model import (
     BALLOON_FRESH_FOR,
     HEARTBEAT_STALE,
+    LOCK_LABELS,
     MENU,
     NET_PROBLEM_AFTER,
     RECONNECT_GRACE,
@@ -195,6 +196,18 @@ def test_the_stop_item_exists_only_while_someone_is_viewing() -> None:
     assert labels(VIEWING)[0] == "Parar de mostrar a tela"
     assert labels(None) == labels(VIEWING)[1:]
     assert "Parar de mostrar a tela" not in labels(None)
+
+
+def test_the_lock_item_says_what_it_will_do_and_is_absent_without_a_step() -> None:
+    assert LOCK_LABELS == {
+        "on": "Ligar a trava da tela",
+        "update": "Atualizar a trava da tela",
+        "off": "Desligar a trava da tela",
+    }
+    for step, label in LOCK_LABELS.items():
+        shown = [entry for entry in menu_for(None, step) if entry is not None]
+        assert [entry.label for entry in shown if entry.action == "lock"] == [label]
+    assert all(entry is None or entry.action != "lock" for entry in menu_for(VIEWING))
 
 
 def test_a_fresh_drop_is_reconnecting_and_an_old_one_is_an_error() -> None:

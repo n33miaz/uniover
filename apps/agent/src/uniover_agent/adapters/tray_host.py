@@ -32,6 +32,7 @@ from uniover_agent.adapters.tray_win32 import own_image_path
 from uniover_agent.adapters.update_basics import DRILL_ENV
 from uniover_agent.core.tray_model import (
     FADE_FRAME_MS,
+    LOCK_LABELS,
     MENU,
     SPIN_TICK_MS,
     MenuEntry,
@@ -132,6 +133,8 @@ def _write_state(  # noqa: PLR0913 - estado, destino e opções da gravação
         "detail": view.detail,
         # A visualização da tela em curso (nulo esconde o item de parar).
         "viewing": view.screen_session,
+        # O que o item da trava faz e o texto dele (nulo esconde o item).
+        "lock": {"step": view.lock, "label": LOCK_LABELS[view.lock]} if view.lock else None,
         "menu": [
             None if entry is None else {"action": entry.action, "label": entry.label}
             for entry in MENU
@@ -398,12 +401,13 @@ def run_host(  # noqa: PLR0912, PLR0913, PLR0917, PLR0915 - integra processo e c
                     if time.monotonic() < next_refresh:
                         continue
                 elif line.startswith("ACTION "):
-                    # "Parar de mostrar a tela" traz junto a visualização que o menu mostrava.
-                    action, _, session = line[7:].partition(" ")
+                    # "Parar de mostrar a tela" traz junto a visualização que o menu mostrava, e o
+                    # item da trava, o que ele dizia fazer.
+                    action, _, shown = line[7:].partition(" ")
                     if any(
                         isinstance(entry, MenuEntry) and entry.action == action for entry in MENU
                     ):
-                        controller.handle(action, session or None)
+                        controller.handle(action, shown or None)
                 if stopping.is_set():
                     break
                 try:

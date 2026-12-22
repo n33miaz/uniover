@@ -65,6 +65,10 @@ que a pessoa lê no app, em outro aparelho, e digita.
   (`unlock_check_start_seconds` e `unlock_check_interval_seconds`) e o ícone da bandeja mostra um balão por mudança,
   lembrado em disco. Uma chave nova no servidor, com a fixada ainda publicada, não avisa.
 - **Comandos.** `uniover-agent secure-desktop lock-on` liga ou atualiza e `lock-off` desliga.
+- **Item da bandeja.** Um item do menu do ícone faz o mesmo que os comandos, e o texto diz se ele liga, atualiza ou
+  desliga. Só aparece com o serviço instalado e com o recurso oferecido pela API; para saber disso com a trava
+  desligada, a conferência também pergunta os candidatos e deixa em `runtime` só a palavra `off`. Um pedido de
+  administrador por clique; com o item no menu, o balão aponta para ele em vez do comando.
 - **Remoção.** Desligar usa `Clear-UnlockFile`, com elevação e sem nenhum valor; a janela diz que a proteção vai ser
   desligada. Desinstalar o serviço já apaga o arquivo (`install-desktop.ps1`).
 

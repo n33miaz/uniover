@@ -18,14 +18,16 @@ ao adicioná-lo ou atualizá-lo.
 import ctypes
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
 import tomllib
 import webbrowser
 from datetime import UTC, datetime
+from operator import attrgetter
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import pystray  # type: ignore[import-untyped]
 from pydantic import ValidationError
@@ -40,9 +42,11 @@ from uniover_agent.adapters.pc_screen_presence import (
     request_screen_stop,
     wait_tray_wake,
 )
+from uniover_agent.adapters.process import run_hidden
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.adapters.tray_assets import assets_dir, frame
 from uniover_agent.adapters.tray_controller import (
+    LOCK_FAILED,
     TrayController,
     TrayEnv,
     promote_in_background,
@@ -136,6 +140,34 @@ def _open_file(path: Path) -> None:
         os.startfile(path)  # noqa: S606 - abre o registro no programa padrão do usuário
 
 
+def _lock_installed() -> bool:
+    # Só carregados com a trava oferecida: o ícone segue leve em quem não a tem.
+    from uniover_agent.adapters.secure_desktop_windows import SERVICE_NAME  # noqa: PLC0415
+    from uniover_agent.adapters.windows_service import query_state  # noqa: PLC0415
+
+    return query_state(SERVICE_NAME) not in {"not_installed", "unknown"}
+
+
+def _switch_lock(state: Literal["on", "off"]) -> str:
+    """O mesmo comando que a pessoa digitaria, num processo à parte e sem janela: vazio se a trava
+    mudou, senão a última frase dele. Os prazos são os do comando."""
+    done = run_hidden(
+        [sys.executable, "-m", "uniover_agent.main", "secure-desktop", f"lock-{state}"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+    )
+    if done.returncode == 0:
+        return ""
+    # A falha sai em `stderr`; a desistência da pessoa, em `stdout`.
+    said = (done.stderr.strip() or done.stdout.strip()).splitlines()
+    if not said or any(line.startswith("Traceback") for line in said):
+        _log.warning("o comando da trava parou sem explicar (código %s)", done.returncode)
+        return LOCK_FAILED
+    return str(said[-1])
+
+
 class _Recorder:
     """Grava ocorrências de diagnóstico do ícone (componente `tray`); nunca levanta."""
 
@@ -215,6 +247,8 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
         stop_screen=request_screen_stop,
         record=recorder,
         site_url=site_url,
+        lock_installed=_lock_installed,
+        switch_lock=_switch_lock,
     )
     controller = TrayController(env)
     # Primeira leitura só para escolher o ícone: o balão espera o ícone aparecer (ver `refresh`).
@@ -238,30 +272,32 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
             recorder("tray.host_failed", "warn", describe_exception(exc))
         holder.clear()
 
-    def item(entry: MenuEntry | None, session: str | None) -> Any:
+    def item(entry: MenuEntry | None, shown: dict[str, str | None]) -> Any:
         if entry is None:
             return pystray.Menu.SEPARATOR
         return pystray.MenuItem(
             entry.label,
-            lambda *_: controller.handle(entry.action, session),
+            lambda *_: controller.handle(entry.action, shown.get(entry.action)),
             default=entry.default,
         )
 
     # O aviso de rede (sem internet, servidor fora, PC sem rede) fica no topo, sem ação, e só
     # aparece quando há motivo.
-    hint = {"text": first.hint}
+    showing = {"view": first}
+    in_menu = attrgetter("hint", "screen_session", "lock")
     hint_item = pystray.MenuItem(
-        lambda _item: hint["text"],
+        lambda _item: showing["view"].hint,
         None,
         enabled=False,
-        visible=lambda _item: bool(hint["text"]),
+        visible=lambda _item: bool(showing["view"].hint),
     )
-    screen = {"session": first.screen_session}
 
     def items() -> tuple[Any, ...]:
-        # Montado a cada `update_menu`: o item de parar leva a visualização que o menu mostra.
-        session = screen["session"]
-        return (hint_item, *[item(entry, session) for entry in menu_for(session)])
+        # Montado a cada `update_menu`: o item de parar leva a visualização que o menu mostra, e o
+        # da trava, o que ele diz fazer.
+        session, lock = showing["view"].screen_session, showing["view"].lock
+        shown = {"stop_screen": session, "lock": lock}
+        return (hint_item, *[item(entry, shown) for entry in menu_for(session, lock)])
 
     size = small_icon_size()
     icon = SharpIcon(
@@ -283,9 +319,8 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
             icon.ico_file, icon.icon_size = path, current
             icon.icon = image
         icon.title = view.title
-        if view.hint != hint["text"] or view.screen_session != screen["session"]:
-            hint["text"] = view.hint
-            screen["session"] = view.screen_session
+        before, showing["view"] = showing["view"], view
+        if in_menu(view) != in_menu(before):
             icon.update_menu()
 
     def refresh_loop() -> None:

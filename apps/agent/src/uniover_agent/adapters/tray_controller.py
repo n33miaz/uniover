@@ -15,6 +15,9 @@ quando avisar.
 - A trava da tela de bloqueio que precisa ser ligada de novo (ADR 0042) é a exceção: um balão por
   mudança, com ou sem `automatic_balloons`. O agente deixa a mudança em `LOCK_CHANGE_FILE`; a
   lembrança do aviso fica em `LOCK_WARNED_FILE` e vale também depois de reabrir o ícone.
+- O item da trava liga, atualiza ou desliga, conforme o que o agente deixou em `LOCK_CHANGE_FILE`, e
+  só existe com o serviço instalado. O pedido de administrador só nasce do clique, um por vez e fora
+  da thread do menu; a recusa e a falha viram um balão curto. O código nunca passa por aqui.
 - "Parar de mostrar a tela" pede o fim da visualização que o menu mostrava, nunca de outra.
 - Qualquer erro do próprio ícone vira ocorrência de diagnóstico (componente `tray`), que o agente
   envia à API.
@@ -23,17 +26,24 @@ quando avisar.
 import json
 import logging
 import re
+import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
-from uniover_agent.adapters.unlock_candidates import LOCK_CHANGE_FILE, LOCK_UP_TO_DATE
+from uniover_agent.adapters.unlock_candidates import (
+    LOCK_CHANGE_FILE,
+    LOCK_OFF,
+    LOCK_UP_TO_DATE,
+)
 from uniover_agent.core.diagnostics import describe_exception
 from uniover_agent.core.tray_model import (
+    LOCK_LABELS,
     VIEWING_RESUMES_WITHIN,
+    LockStep,
     TrayInputs,
     TrayView,
     should_notify_update_failure,
@@ -51,10 +61,14 @@ NOTIFIED_FILE: Final = "tray-notified.json"
 LOCK_WARNED_FILE: Final = "unlock-warned"
 _LOCK_CHANGE: Final = re.compile(rf"{LOCK_UP_TO_DATE}|[0-9a-f]{{64}}")
 LOCK_TITLE: Final = "Trava da Tela de Bloqueio"
-LOCK_MESSAGE: Final = (
+_LOCK_REASON: Final = (
     "Este PC foi pareado de novo ou o servidor trocou a chave. Para liberar a tela de bloqueio "
-    "pelo celular, ligue a trava de novo: uniover-agent secure-desktop lock-on"
+    "pelo celular, "
 )
+LOCK_MESSAGE: Final = f"{_LOCK_REASON}ligue a trava de novo: uniover-agent secure-desktop lock-on"
+# Com o item no menu, o aviso aponta para ele.
+LOCK_MENU_MESSAGE: Final = f'{_LOCK_REASON}use "{LOCK_LABELS["update"]}" no ícone do UniOver.'
+LOCK_FAILED: Final = "Não consegui pedir a mudança da trava. Veja o registro."
 TITLE: Final = "UniOver"
 VIEWING_TITLE: Final = "Tela do PC"
 VIEWING_MESSAGE: Final = (
@@ -87,6 +101,10 @@ class TrayEnv:
     # Balões que ninguém pediu (tela sendo vista, falha de atualização). Os do menu não dependem
     # disto.
     automatic_balloons: bool = False
+    # O serviço da tela de bloqueio está instalado? Só é perguntado com a trava oferecida.
+    lock_installed: Callable[[], bool] = lambda: False
+    # Muda a trava e espera o fim; devolve a frase do que impediu, ou vazio.
+    switch_lock: Callable[[Literal["on", "off"]], str] = lambda _: LOCK_FAILED
 
 
 class TrayController:
@@ -98,6 +116,8 @@ class TrayController:
         self._announced: str | None = None
         # O mesmo para a trava da tela de bloqueio.
         self._lock_warned: str | None = None
+        # Preso enquanto um pedido da trava está aberto: outro clique não faz nada.
+        self._lock_busy = threading.Lock()
         # Quando a visualização já avisada foi vista pela última vez (nulo: a próxima é nova).
         self._viewing_seen: datetime | None = None
         # O identificador da última sessão notificada ou emendada (some junto com `_viewing_seen`).
@@ -116,22 +136,25 @@ class TrayController:
     # -- itens do menu
     # ------------------------------------------------------------------------------------
 
-    def handle(self, action: str, screen_session: str | None = None) -> None:
+    def handle(self, action: str, shown: str | None = None) -> None:
         """Executa um item do menu. Falha de um item vira diagnóstico e nunca derruba o ícone.
 
-        `screen_session` é a visualização que o menu mostrava quando "Parar de mostrar a tela" foi
-        escolhido."""
+        `shown` é o que o menu mostrava quando o item foi escolhido: a visualização, em "Parar de
+        mostrar a tela", ou o que o item da trava dizia fazer."""
         try:
-            self._dispatch(action, screen_session)
+            self._dispatch(action, shown)
         except Exception as exc:
-            _log.warning("item do menu da bandeja falhou (%s)", action, exc_info=True)
-            self._env.record("tray.action_failed", "error", f"{action}: {describe_exception(exc)}")
+            self._action_failed(action, exc)
 
-    def _dispatch(self, action: str, screen_session: str | None) -> None:
+    def _action_failed(self, action: str, exc: Exception) -> None:
+        _log.warning("item do menu da bandeja falhou (%s)", action, exc_info=exc)
+        self._env.record("tray.action_failed", "error", f"{action}: {describe_exception(exc)}")
+
+    def _dispatch(self, action: str, shown: str | None) -> None:
         env = self._env
         if action == "stop_screen":
-            if screen_session and env.stop_screen(screen_session):
-                self._stopped_screen = screen_session
+            if shown and env.stop_screen(shown):
+                self._stopped_screen = shown
                 # O aparelho que pedir a tela de novo começa outra visualização.
                 self._viewing_seen = None
                 self._viewing_session = None
@@ -147,11 +170,11 @@ class TrayController:
                 env.open_file(path)
             else:
                 env.notify("Ainda não há registro para mostrar.", TITLE)
-        elif action == "update":
+        elif action == "lock":
+            self._start_lock(shown)
+        elif action in {"update", "restart"}:
             # Sem balão: quem pediu já sabe.
-            self._signal("update-now")
-        elif action == "restart":
-            self._signal("restart-now")
+            self._signal(f"{action}-now")
         elif action == "quit":
             # Só o ícone fecha: o agente e o supervisor seguem. Sem o sinal, o supervisor abriria o
             # ícone de novo.
@@ -159,6 +182,32 @@ class TrayController:
             env.stop()
         else:
             raise ValueError(f"item de menu desconhecido: {action}")
+
+    def _start_lock(self, step: str | None) -> None:
+        if step not in LOCK_LABELS:
+            raise ValueError("passo da trava desconhecido")
+        if not self._lock_busy.acquire(blocking=False):
+            return
+        state = "off" if step == "off" else "on"
+        try:
+            threading.Thread(
+                target=self._switch_lock, args=(state,), name="tray-lock", daemon=True
+            ).start()
+        except BaseException:
+            self._lock_busy.release()
+            raise
+
+    def _switch_lock(self, state: Literal["on", "off"]) -> None:
+        """Espera o pedido inteiro. Sem balão quando deu certo: o texto do item muda."""
+        try:
+            refusal = self._env.switch_lock(state)
+            if refusal:
+                self._env.notify(refusal, LOCK_TITLE)
+        except Exception as exc:
+            self._action_failed("lock", exc)
+            self._env.notify(LOCK_FAILED, LOCK_TITLE)
+        finally:
+            self._lock_busy.release()
 
     # -- estado e balão
     # ------------------------------------------------------------------------------------
@@ -173,10 +222,11 @@ class TrayController:
         env = self._env
         now = env.now()
         inputs = env.read_inputs(now)
-        view = view_of(inputs)
+        change = self._lock_change()
+        view = replace(view_of(inputs), lock=self._lock_step(change))
         self.inputs, self.view = inputs, view
         if announce:
-            self._maybe_warn_lock()
+            self._maybe_warn_lock(change, LOCK_MENU_MESSAGE if view.lock else LOCK_MESSAGE)
         if not env.automatic_balloons:
             return view
         if announce:
@@ -200,14 +250,30 @@ class TrayController:
             self._viewing_seen = now
             self._viewing_session = session
 
-    def _maybe_warn_lock(self) -> None:
+    def _lock_change(self) -> str | None:
+        try:
+            return (self._env.base / "runtime" / LOCK_CHANGE_FILE).read_text(encoding="ascii")
+        except OSError, ValueError:
+            return None
+
+    def _lock_step(self, change: str | None) -> LockStep | None:
+        step: LockStep
+        if change == LOCK_OFF:
+            step = "on"
+        elif change == LOCK_UP_TO_DATE:
+            step = "off"
+        elif change is not None and _LOCK_CHANGE.fullmatch(change):
+            step = "update"
+        else:
+            return None
+        return step if self._env.lock_installed() else None
+
+    def _maybe_warn_lock(self, change: str | None, message: str) -> None:
         """Um balão por mudança. Só o PC em dia apaga a lembrança: um arquivo que falta, não abre
         ou está pela metade não faz o mesmo aviso voltar."""
-        runtime = self._env.base / "runtime"
-        try:
-            change = (runtime / LOCK_CHANGE_FILE).read_text(encoding="ascii")
-        except OSError, ValueError:
+        if change is None:
             return
+        runtime = self._env.base / "runtime"
         if self._lock_warned is None:
             try:
                 self._lock_warned = (runtime / LOCK_WARNED_FILE).read_text(encoding="ascii")
@@ -217,7 +283,7 @@ class TrayController:
                 return  # sem saber se já avisou, a próxima leitura tenta de novo
         if change == self._lock_warned or not _LOCK_CHANGE.fullmatch(change):
             return
-        if change != LOCK_UP_TO_DATE and not self._env.notify(LOCK_MESSAGE, LOCK_TITLE):
+        if change != LOCK_UP_TO_DATE and not self._env.notify(message, LOCK_TITLE):
             return
         self._lock_warned = change
         try:
