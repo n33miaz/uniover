@@ -13,8 +13,11 @@ import pytest
 
 from uniover_agent.adapters import pc_hotspot_windows
 from uniover_agent.adapters.pc_hotspot_windows import WindowsHotspotProbe, parse_hotspot_status
+from uniover_agent.composition import pc as pc_composition
 from uniover_agent.composition.pc import hotspot_probe
+from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.config import Settings
+from uniover_agent.main import main
 from uniover_agent.ports.pc import PcUnsupported
 from uniover_agent.ports.pc_hotspot import (
     CAPABILITY_ENABLED,
@@ -209,3 +212,88 @@ def test_query_exists_only_when_turned_on_in_windows(monkeypatch: pytest.MonkeyP
 
     assert isinstance(hotspot_probe(settings, platform="win32"), WindowsHotspotProbe)
     assert hotspot_probe(settings, platform="linux") is None
+
+
+# ---- CLI `pc-hotspot status` (fatia 2) ----------------------------------------------------------
+
+
+def test_cli_status_when_disabled(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`pc-hotspot status` com a chave desligada: diz que está desligado e nem monta a consulta
+    (cada leitura acorda o serviço do hotspot no Windows)."""
+
+    def no_probe(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("a consulta não pode ser montada com a chave desligada")
+
+    monkeypatch.setattr(pc_composition, "WindowsHotspotProbe", no_probe)
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    assert main(["pc-hotspot", "status"]) == EXIT_OK
+    assert "desligado" in capsys.readouterr().out
+
+
+def test_cli_status_shows_the_hotspot_state(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`pc-hotspot status` com a chave ligada: mostra capacidade, estado, saída e aparelhos."""
+    fake = HotspotStatus(
+        CAPABILITY_ENABLED, state=STATE_OFF, uplink=UPLINK_WIFI, clients=1, max_clients=8
+    )
+
+    class FakeProbe:
+        def read(self) -> HotspotStatus:
+            return fake
+
+    monkeypatch.setenv(ENV, "1")
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        pc_composition, "hotspot_probe", lambda settings, platform=sys.platform: FakeProbe()
+    )
+
+    assert main(["pc-hotspot", "status"]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "enabled" in out
+    assert "off" in out
+    assert "wifi" in out
+    assert "1/8" in out
+
+
+def test_cli_status_when_capability_blocked(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Capacidade bloqueada: mostra só a capacidade, sem estado nem aparelhos."""
+
+    class FakeProbe:
+        def read(self) -> HotspotStatus:
+            return HotspotStatus(CAPABILITY_HARDWARE)
+
+    monkeypatch.setenv(ENV, "1")
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        pc_composition, "hotspot_probe", lambda settings, platform=sys.platform: FakeProbe()
+    )
+
+    assert main(["pc-hotspot", "status"]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "hardware" in out
+    assert "Estado" not in out
+
+
+def test_cli_status_probe_failure_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Quando a consulta falha, o CLI sai com erro e a mensagem vai para stderr."""
+
+    class FailingProbe:
+        def read(self) -> HotspotStatus:
+            raise OSError("a consulta do hotspot falhou")
+
+    monkeypatch.setenv(ENV, "1")
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        pc_composition, "hotspot_probe", lambda settings, platform=sys.platform: FailingProbe()
+    )
+
+    assert main(["pc-hotspot", "status"]) == EXIT_FAILURE
+    assert "Erro" in capsys.readouterr().err

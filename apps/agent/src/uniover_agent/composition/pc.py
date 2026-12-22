@@ -36,7 +36,7 @@ from uniover_agent.adapters.pc_windows import (
 )
 from uniover_agent.adapters.stall_dump import StallDumper
 from uniover_agent.adapters.system_clock import SystemClock
-from uniover_agent.composition.system import EXIT_OK
+from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.config import Settings, config_path, require_pc_direct_extra_ranges
 from uniover_agent.core import (
     PC_CLICK_V2_CAPABILITY,
@@ -859,6 +859,30 @@ def hotspot_probe(settings: Settings, platform: str = sys.platform) -> HotspotPr
     if not settings.pc_hotspot or platform != "win32":
         return None
     return WindowsHotspotProbe()
+
+
+def pc_hotspot_status(settings: Settings) -> int:
+    """`pc-hotspot status`: lê o que o Windows permite para o hotspot móvel e o estado atual
+    (ADR 0032, fatia 2). Só leitura: nada aqui liga, desliga ou configura o hotspot."""
+    probe = hotspot_probe(settings)
+    if probe is None:
+        if sys.platform != "win32":
+            print("O hotspot móvel só existe no Windows.")
+        else:
+            print("Hotspot desligado neste PC (pc_hotspot=false no agent.toml).")
+        return EXIT_OK
+    try:
+        status = probe.read()
+    except (PcUnsupported, OSError) as exc:
+        print(f"Erro: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+    print(f"Capacidade: {status.capability}")
+    if status.available:
+        print(f"Estado: {status.state}")
+        print(f"Saída: {status.uplink}")
+        print(f"Tarifada: {'sim' if status.metered else 'não'}")
+        print(f"Aparelhos: {status.clients}/{status.max_clients}")
+    return EXIT_OK
 
 
 def _windows_pc_input(settings: Settings) -> WindowsPcInput:

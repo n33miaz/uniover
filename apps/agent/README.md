@@ -23,6 +23,7 @@ uv run uniover-agent secure-desktop install     # controle e tela do PC também 
 uv run uniover-agent secure-desktop uninstall   # tira o serviço do desktop seguro (pede UAC)
 uv run uniover-agent secure-desktop status      # mostra se o serviço do desktop seguro está no ar
 uv run uniover-agent pc-control on|off|status   # liga, desliga ou mostra o controle deste PC pelo app (grava no agent.toml)
+uv run uniover-agent pc-hotspot status          # só lê o que o Windows permite do hotspot móvel (precisa de UNIOVER_PC_HOTSPOT=1)
 ```
 
 Várias TVs por PC, uma de cada vez: o `agent.toml` nomeia a TV em uso e o `tvs.json` (ao lado) guarda todas as TVs que
@@ -594,6 +595,23 @@ mídia, zoom, volume e o canal direto dividiam o laço com a TV, a rede, o diagn
   consulta de features a cada 15 s, no máximo, para o `hello` voltar a declarar a capacidade em segundos.
   A pergunta continua ocupando a vez até a janela fechar. O fechamento por tempo esgotado ou encerramento do agente não
   grava uma decisão. Na troca sem queda, a nova instância relê as decisões depois de assumir a instalação.
+
+### Hotspot do PC para a TV: roteiro de medição
+
+O agente só **consulta** o hotspot móvel do Windows ([ADR 0032](../../adr/0032-internet-da-tv-pelo-hotspot-do-pc.md));
+ele nunca o liga, nunca lê o nome da rede nem a senha. Cada consulta faz o Windows iniciar o serviço `icssvc`, por
+isso ela só roda quando alguém pede. No PC do agente, sem o agente mexer em nada:
+
+1. Com `UNIOVER_PC_HOTSPOT=1` (ou `pc_hotspot = true` no `agent.toml`), rode `uniover-agent pc-hotspot status` e anote capacidade, saída e se é tarifada.
+2. Nas Configurações do Windows, configure o hotspot com uma senha longa e ligue-o à mão. Rode o `status` de novo:
+   o estado deve virar `on`.
+3. Conecte a TV ao hotspot à mão. Anote a banda que o Windows usou, se a TV entrou, o endereço dela
+   (192.168.137.x) e se o app ainda controla a TV.
+4. Desconecte a TV e anote se o Windows desliga o hotspot sozinho, e depois de quanto tempo.
+5. Com o Hyper-V e o WSL ligados, repita os passos 2 e 3 e anote se algum deles perde a rede.
+6. Desligue o hotspot nas Configurações e anote em quanto tempo o `icssvc` volta a parar (`Get-Service icssvc`).
+
+Os resultados entram no ADR antes de qualquer fatia que ligue o hotspot pelo app.
 
 ## TV Samsung (Tizen)
 
