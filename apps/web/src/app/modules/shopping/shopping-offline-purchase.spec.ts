@@ -183,6 +183,53 @@ describe('ShoppingStore: a purchase opened without signal', () => {
     expect(serverLines()).toHaveLength(2);
   });
 
+  it('replays an opening whose answer was lost and ends with a single purchase', async () => {
+    const store = await withList();
+    bench.online = false;
+    await store.enqueue('openPurchase', 'mine', {});
+    await store.enqueue(
+      'purchaseItem',
+      'local-milk',
+      { productId: 'milk', quantity: 1, unitPrice: 4.5, picked: true },
+      'mine',
+    );
+    await store.settled();
+
+    const before = bench.server.batches.length;
+    const send = bench.server.send.bind(bench.server);
+    bench.server.send = async (operations) => {
+      await send(operations);
+      bench.server.send = send;
+      throw new Error('response lost');
+    };
+    bench.online = true;
+    await store.sync();
+    await store.settled();
+
+    expect(bench.server.rowsOf('purchase').map((row) => row.id)).toEqual(['mine']);
+    expect(store.pendingCount()).toBe(2);
+    expect(store.state()).toBe('attention');
+    expect(store.unconfirmedPurchase()).toBe('mine');
+
+    await store.sync();
+    await store.settled();
+
+    expect(bench.server.batches.slice(before)).toEqual([
+      ['openPurchase:mine'],
+      ['openPurchase:mine'],
+      ['purchaseItem:server-line-1'],
+    ]);
+    expect(bench.server.rowsOf('purchase').map((row) => row.id)).toEqual(['mine']);
+    expect(store.pendingCount()).toBe(0);
+    expect(store.state()).toBe('synced');
+    expect(store.notice()).toBeNull();
+    expect(store.unconfirmedPurchase()).toBeNull();
+    expect(serverLines()).toEqual([
+      { id: 'server-line-1', purchase: 'mine', product: 'milk', picked: true, price: 4.5 },
+      { id: 'server-line-2', purchase: 'mine', product: 'bread', picked: false, price: null },
+    ]);
+  });
+
   it('a tap made while the opening is still being sent lands on the line the server created', async () => {
     const store = await withList();
     const send = bench.server.send.bind(bench.server);
