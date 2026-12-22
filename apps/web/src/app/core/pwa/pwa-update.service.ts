@@ -909,7 +909,19 @@ export class PwaUpdateService {
       this.scheduleGuardRetry(win);
       return;
     }
+    // A swap whose wait expired, or one asked by another window, can take over while this screen is in use.
+    if (!this.screenIdle(win)) {
+      this.deferUntilIdle(win, CONTROLLER_CHANGE_KEY);
+      return;
+    }
     void this.reloadAutomatically(CONTROLLER_CHANGE_KEY, false);
+  }
+
+  /** Holds a reload while the screen is in use: it runs on the next navigation or once the screen has been idle. */
+  private deferUntilIdle(win: Window, key: string): void {
+    this.deferReload(win, key, false);
+    if (this.deferred) this.deferred.whenIdle = true;
+    this.armDeferredRetry(win, AUTO_APPLY_RETRY_MS);
   }
 
   /**
@@ -1176,6 +1188,9 @@ export class PwaUpdateService {
   private async refreshByTap(automatic = false): Promise<void> {
     this.applying = true;
     const usesBefore = this.useCount;
+    const controllerBefore = this.win?.navigator.serviceWorker?.controller;
+    // The worker can take over after its wait expired, during the steps below: `onControllerChange` ignores it then.
+    const tookOverLate = () => this.win?.navigator.serviceWorker?.controller !== controllerBefore;
     if (!automatic) this.applyingUpdate.set(true);
     let tookOver = false;
     try {
@@ -1203,12 +1218,9 @@ export class PwaUpdateService {
     const holdForUse = (newShellReady: boolean): void => {
       const used = usedMeanwhile();
       this.applying = false;
-      if (newShellReady && this.win) {
-        this.deferReload(this.win, AUTO_APPLY_KEY, false);
-        if (used && this.deferred) {
-          this.deferred.whenIdle = true;
-          this.armDeferredRetry(this.win, AUTO_APPLY_RETRY_MS);
-        }
+      if ((newShellReady || tookOverLate()) && this.win) {
+        if (used) this.deferUntilIdle(this.win, AUTO_APPLY_KEY);
+        else this.deferReload(this.win, AUTO_APPLY_KEY, false);
       }
       // O registro já saiu e a recarga ficou para depois: sem worker o app não abre offline, então registra de novo.
       if (this.win && this.enabled && !this.registration) void this.register(this.win);
@@ -1226,12 +1238,12 @@ export class PwaUpdateService {
       const outcome = others
         ? this.pendingWorkerOutcome()
         : await this.dropStaleWorker(() => !busyMeanwhile());
-      reloadReady = outcome !== 'kept';
-      if (outcome === 'kept' && busyMeanwhile()) {
+      reloadReady = outcome !== 'kept' || tookOverLate();
+      if (!reloadReady && busyMeanwhile()) {
         holdForUse(false);
         return;
       }
-      if (outcome === 'kept') {
+      if (!reloadReady) {
         this.failUpdate(others);
         return;
       }
