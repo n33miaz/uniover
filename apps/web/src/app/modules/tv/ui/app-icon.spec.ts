@@ -203,6 +203,15 @@ describe('AppIcon', () => {
       expect(css).not.toMatch(/filter:/);
     });
 
+    it('paints no background or inner line behind the image, even with the whole logo', () => {
+      const whole = css.match(/:host\(\.whole\)[^{]*\{[^}]*\}/g) ?? [];
+      expect(whole.length).toBeGreaterThan(0);
+      for (const rule of whole) {
+        expect(rule).not.toMatch(/background/);
+        expect(rule).not.toMatch(/box-shadow/);
+      }
+    });
+
     it('draws no edge of its own, and no rule keys on what the tile shows', () => {
       expect(css).not.toContain('with-image');
       expect(css).toMatch(/:host\s*\{[^}]*outline:\s*1px solid var\(--tile-edge,\s*transparent\)/);

@@ -57,15 +57,14 @@
 
 /*
  * O logo inteiro (`whole`, escolha da pessoa no painel de apps): cabe todo no azulejo, com uma folga em volta
- * (`--tile-pad`) sobre a superfície do tema e um fio por dentro, para o quadrado continuar visível.
+ * (`--tile-pad`). Como em todo azulejo, sem fundo e sem fio: o ícone é o mesmo nos atalhos e no TV Livre, e onde o logo
+ * é transparente aparece o que está atrás.
+ *
+ * Futuro: outros layouts de ícone (por exemplo, grade ou lista) entram como novas variantes do host aqui, mantendo a
+ * regra de nunca pintar fundo atrás da imagem.
  */
-:host(.whole) {
-  background: var(--a-surface);
-}
 :host(.whole) .image {
   padding: var(--tile-pad, 8px);
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--a-line);
   object-fit: contain;
 }
 
