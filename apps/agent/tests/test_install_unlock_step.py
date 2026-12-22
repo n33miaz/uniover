@@ -1,13 +1,15 @@
 """The installer step that writes `unlock.json` (ADR 0041), in Windows PowerShell and a test folder.
 
 Real: the step, its file and access list, the agent's loader and guard, and `run_helper` reading the
-file and logging. Stand-ins: elevation, the Service Control Manager and the pipe. The test account
+file and logging. Stand-ins: elevation, the Service Control Manager, the pipe and, in the first
+installation, showing the window (a person who types). The test account
 counts as Administrators, because only an elevated process can hand a file over to that group.
 """
 
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -35,6 +37,12 @@ NEXT_KEY = base64.b64encode(
 ).decode()
 WEAK_KEY = base64.b64encode(bytes([1]) + bytes(31)).decode()
 OLD = json.dumps({"device": DEVICE, "keys": [KEY]})
+TRUST = json.loads(
+    (AGENT.parents[1] / "contracts/agent/secure-desktop/vectors/unlock-trust.v1.json").read_text(
+        "utf-8"
+    )
+)["vectors"][0]
+SCRIPTS = ("unlock-trust.ps1", "install-desktop.ps1", "install-presence.ps1")
 
 # Runs the installer's own code (`check`) or the real helper up to its pipe (`helper`).
 PYTHON = r"""
@@ -81,7 +89,11 @@ HARNESS = r"""
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference = 'Stop'
 $root = $env:UNIOVER_TEST_ROOT
-. $env:UNIOVER_TEST_SCRIPT -Action $env:UNIOVER_TEST_ACTION -ServiceWaitSeconds 30
+$given = @{
+    Action = $env:UNIOVER_TEST_ACTION; ServiceWaitSeconds = 30; Source = $env:UNIOVER_TEST_SOURCE
+    UnlockDevice = $env:UNIOVER_TEST_DEVICE; UnlockKeys = $env:UNIOVER_TEST_KEYS
+}
+. $env:UNIOVER_TEST_SCRIPT @given
 $ProgramFilesRoot = Join-Path $root 'pf'
 $ProgramDataRoot = Join-Path $root 'pd'
 $ProgramParent = Join-Path $ProgramFilesRoot 'UniOver'
@@ -101,7 +113,22 @@ $Fail = $env:UNIOVER_TEST_FAIL
 $Binary = '"' + $ProgramRoot + '\python\python.exe" -I -m uniover_agent.main desktop-service'
 $Calls = New-Object System.Collections.Generic.List[string]
 $Starts = @{ Count = 0 }
-$Service = @{ Status = 'Running' }
+$Service = @{ Status = 'Running'; Registered = -not $env:UNIOVER_TEST_FIRST }
+# An alias wins over the functions the window's script defines later: nothing is ever shown.
+Set-Alias Show-UnlockWindow Show-TestWindow
+Set-Alias Show-UnlockMessage Show-TestMessage
+function Show-TestMessage([string]$Text) { $Calls.Add("message: $Text") }
+function Show-TestWindow($Window) {
+    $Calls.Add('window from: ' + (Get-Command New-UnlockWindow).ScriptBlock.File)
+    $Calls.Add('cancel: ' + $Window.Form.CancelButton.Text)
+    if ($env:UNIOVER_TEST_CODE) {
+        $Window.Field.Text = $env:UNIOVER_TEST_CODE
+        $click = [System.Reflection.BindingFlags]'Instance, NonPublic'
+        $method = $Window.Confirm.GetType().GetMethod('OnClick', $click)
+        [void]$method.Invoke($Window.Confirm, @([EventArgs]::Empty))
+    }
+    $Window.Form.Dispose()
+}
 
 function Add-Writer([string]$Path) {
     & (Join-Path $env:SystemRoot 'System32\icacls.exe') $Path /grant '*S-1-5-32-545:(M)' | Out-Null
@@ -121,7 +148,9 @@ function New-UnlockSecurity {
     return $security
 }
 function Test-Elevated { return ($Fail -ne 'not-elevated') }
-function Get-ServiceBinary { if ($Fail -ne 'no-service') { return $Binary } }
+function Get-ServiceBinary {
+    if ($Service.Registered -and $Fail -ne 'no-service') { return $Binary }
+}
 function Get-PresenceService {
     $status = if ($Fail -eq 'was-stopped') { 'Stopped' } else { $Service.Status }
     return [pscustomobject]@{ Status = $status }
@@ -166,14 +195,22 @@ function Start-PresenceService {
         if ($Fail -eq 'silent') { $script:ServiceWaitSeconds = 1; return }
         if ($Fail -eq 'open-before-load') { Add-Writer (Join-Path $DataRoot $UnlockName) }
     }
+    if ($Starts.Count -eq 2 -and $Fail -eq 'second-start') { throw 'the service did not start' }
+    if ($Starts.Count -ge 2 -and $Fail -eq 'no-restart') { throw 'the service did not start' }
     Invoke-TestPython 'helper' @('helper', $DataRoot)
+    $Service.Status = 'Running'
 }
 function Assert-InstallArguments { }
 function Install-Runtime {
     if ($Fail -eq 'runtime') { throw 'the runtime failed' }
+    if ($Source) {
+        $app = Join-Path $ProgramRoot 'app'
+        New-Item -ItemType Directory -Path $app | Out-Null
+        Copy-ProtectedScripts $app
+    }
     return 'python.exe'
 }
-function Register-PresenceService([string]$Python) { }
+function Register-PresenceService([string]$Python) { $Service.Registered = $true }
 function Set-ServiceBinary([string]$Binary) { }
 function Start-PreviousService { }
 function Remove-PresenceServiceEntry {
@@ -186,7 +223,11 @@ function Remove-DataFile([string]$Path) {
     if ($Path.EndsWith('\' + $UnlockName)) { $Calls.Add('lock goes: ' + $Service.Status) }
     & $RemoveDataFile $Path
 }
-function Set-ProtectedAcl([string]$Path, [object[]]$Rules) { }
+function Set-ProtectedAcl([string]$Path, [object[]]$Rules) {
+    if (-not $Path.EndsWith('\app\tools')) { return }
+    $acl = New-ProtectedAcl ($Rules + (New-Rule $me 'FullControl'))
+    (Get-Item -LiteralPath $Path).SetAccessControl($acl)
+}
 function New-ProtectedFolder([string]$Path, [object[]]$Rules) {
     New-Item -ItemType Directory -Path $Path | Out-Null
 }
@@ -218,6 +259,7 @@ class Pc:
     root: Path
     result: str = ""
     calls: list[str] = field(default_factory=list)
+    extra: dict[str, str] = field(default_factory=dict)
 
     @property
     def data(self) -> Path:
@@ -251,6 +293,7 @@ class Pc:
             "UNIOVER_TEST_FAIL": fail,
             "UNIOVER_TEST_SRC": str(AGENT / "src"),
             "UNIOVER_TEST_PYTHON": sys.executable,
+            **self.extra,
         }
         flags = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
         done = subprocess.run(  # noqa: S603 - the system PowerShell with the test's own script
@@ -633,7 +676,94 @@ def test_uninstall_removes_the_file_and_its_leftovers(pc: Pc) -> None:
     assert not pc.data.exists()
 
 
-def test_only_the_code_window_calls_the_step_and_the_installer_takes_no_values() -> None:
+def _install_with_candidates(  # noqa: PLR0913 - what changes in each test, all by name
+    pc: Pc, *, code: str = "", fail: str = "", first: bool = True, without: str = "", keys: str = ""
+) -> str:
+    pc.extra = {
+        "UNIOVER_TEST_SOURCE": str(AGENT),
+        "UNIOVER_TEST_DEVICE": TRUST["device"],
+        "UNIOVER_TEST_KEYS": keys or ",".join(TRUST["keys"]),
+        "UNIOVER_TEST_CODE": code,
+        "UNIOVER_TEST_FIRST": "1" if first else "",
+    }
+    if without:
+        pc.extra[f"UNIOVER_TEST_{without}"] = ""
+    return pc.run("install", fail=fail)
+
+
+def _on_screen(pc: Pc) -> list[str]:
+    return [call for call in pc.calls if call.startswith(("window", "message"))]
+
+
+def test_the_first_installation_turns_the_lock_on_in_the_same_elevation(pc: Pc) -> None:
+    assert _install_with_candidates(pc, code=TRUST["code"]) == "ok"
+    assert json.loads(pc.file.read_bytes()) == {"device": TRUST["device"], "keys": TRUST["keys"]}
+    # The window comes from the copy ordinary users cannot change.
+    tools = pc.root / "pf" / "UniOver" / "desktop" / "app" / "tools"
+    assert f"window from: {tools / 'unlock-trust.ps1'}" in pc.calls
+    assert pc.services == ["stop", "start", "stop", "start"]
+
+
+@pytest.mark.parametrize("earlier", [True, False], ids=["earlier-file", "no-file"])
+def test_not_now_installs_the_service_and_leaves_the_lock_as_it_was(pc: Pc, earlier: bool) -> None:
+    if earlier:
+        pc.file.write_text(OLD, encoding="ascii")
+    assert _install_with_candidates(pc) == "ok"
+    assert "cancel: Agora não" in pc.calls
+    assert len(_on_screen(pc)) == 1
+    assert pc.file.exists() is earlier
+    if earlier:
+        assert pc.file.read_text(encoding="ascii") == OLD
+    assert pc.services == ["stop", "start"]
+
+
+@pytest.mark.parametrize("missing", ["DEVICE", "KEYS"])
+def test_without_candidates_the_installation_shows_nothing(pc: Pc, missing: str) -> None:
+    assert _install_with_candidates(pc, code=TRUST["code"], without=missing) == "ok"
+    assert _on_screen(pc) == []
+    assert not pc.file.exists()
+    assert pc.services == ["stop", "start"]
+
+
+@pytest.mark.parametrize("earlier", [True, False], ids=["earlier-file", "no-file"])
+def test_a_lock_that_fails_keeps_the_service_and_the_earlier_file(pc: Pc, earlier: bool) -> None:
+    if earlier:
+        assert pc.run("set") == "ok"
+        pc.file.write_text(OLD, encoding="ascii")
+    assert _install_with_candidates(pc, code=TRUST["code"], fail="second-start") == "ok"
+    assert "NAO esta ligada" in _on_screen(pc)[-1]
+    assert pc.names == ({"logs", "unlock.json"} if earlier else {"logs"})
+    if earlier:
+        assert pc.file.read_text(encoding="ascii") == OLD
+    assert "delete" not in pc.calls
+    assert pc.services[-2:] == ["stop", "start"]
+
+
+def test_candidates_out_of_format_do_not_open_the_window(pc: Pc) -> None:
+    assert _install_with_candidates(pc, keys="x") == "ok"
+    assert _on_screen(pc) == ["message: Não deu certo: chave publica fora do formato"]
+    assert not pc.file.exists()
+
+
+def test_a_service_that_does_not_come_back_is_not_reported_as_installed(pc: Pc) -> None:
+    result = _install_with_candidates(pc, code=TRUST["code"], fail="no-restart")
+    assert result.startswith("failed: o servico foi instalado, mas nao voltou")
+    assert not pc.file.exists()
+
+
+def test_an_update_refreshes_the_scripts_and_does_not_open_the_window(pc: Pc) -> None:
+    tools = pc.root / "pf" / "UniOver" / "desktop" / "app" / "tools"
+    tools.mkdir(parents=True)
+    for name in SCRIPTS:
+        (tools / name).write_text("old", encoding="ascii")
+    assert _install_with_candidates(pc, code=TRUST["code"], first=False) == "ok"
+    assert _on_screen(pc) == []
+    assert not pc.file.exists()
+    for name in SCRIPTS:
+        assert (tools / name).read_bytes() == (AGENT / "tools" / name).read_bytes()
+
+
+def test_only_the_code_window_calls_the_step_and_receives_the_candidates() -> None:
     # Whoever picks the PC and the keys signs their own approval, so only the script that checks
     # them against the typed code (test_unlock_trust_step.py) may pass them on.
     text = SCRIPT.read_text(encoding="ascii")
@@ -651,5 +781,13 @@ def test_only_the_code_window_calls_the_step_and_the_installer_takes_no_values()
         assert len(found["unlock-trust.ps1"]) == 1
         assert [line.startswith(f"function {name}") for line in found[SCRIPT.name]] == [True]
     parameters = text[text.index("param(") : text.index("Set-StrictMode")]
-    assert "Device" not in parameters
-    assert "Key" not in parameters
+    assert re.findall(r"\$(\w*(?:Device|Key)\w*)", parameters) == ["UnlockDevice", "UnlockKeys"]
+    uses = [
+        line.strip()
+        for line in text[text.index("Set-StrictMode") :].splitlines()
+        if re.search(r"\$Unlock(Device|Keys)\b", line)
+    ]
+    # Only the condition that opens the window and the call that hands them over to be checked.
+    assert len(uses) == 2
+    assert uses[0].endswith("{ Invoke-FirstUnlock }")
+    assert "unlock-trust.ps1" in uses[1]

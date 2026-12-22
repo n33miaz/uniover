@@ -22,13 +22,18 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-. (Join-Path $PSScriptRoot 'install-desktop.ps1') -Action install -ServiceWaitSeconds $ServiceWaitSeconds
+# Na primeira instalacao quem abre a janela e install-desktop.ps1, ja carregado: as funcoes e as pastas sao as dele.
+if (-not (Test-Path -LiteralPath 'Function:\Edit-UnlockFile')) {
+    . (Join-Path $PSScriptRoot 'install-desktop.ps1') -Action install -ServiceWaitSeconds $ServiceWaitSeconds
+}
 
 $InstallLogName = 'desktop-unlock.log'
 $UnlockTrustDomain = 'uniover-unlock-trust-v1'
 $Crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 $UnlockCodeLength = 16
 $UnlockMaxWrong = 5
+# A instalacao troca por "Agora nao".
+$UnlockCancelText = 'Cancelar'
 
 # --- Calculo e decisao, sem janela ---
 
@@ -131,7 +136,7 @@ function New-UnlockWindow($Attempt) {
 
     $ok = New-Object System.Windows.Forms.Button
     $cancel = New-Object System.Windows.Forms.Button
-    $cancel.Text = 'Cancelar'
+    $cancel.Text = $UnlockCancelText
     $cancel.DialogResult = 'Cancel'
     $window = @{ Form = $form; Attempt = $Attempt; Field = $null; Status = $null; Confirm = $ok; Confirmed = $false }
     $form.Tag = $window
@@ -200,6 +205,10 @@ function Show-UnlockMessage([string]$Text) {
     [void][System.Windows.Forms.MessageBox]::Show($Text, 'UniOver')
 }
 
+function Show-UnlockFailure([string]$Reason) {
+    try { Show-UnlockMessage ((Expand-UnlockText 'N\u00e3o deu certo: ') + $Reason) } catch { Write-Log 'sem janela para o aviso' }
+}
+
 # --- Passo ---
 
 function Invoke-UnlockTrust {
@@ -244,6 +253,6 @@ try {
 } catch {
     $reason = $_.Exception.Message
     Write-Log "falhou: $reason"
-    try { Show-UnlockMessage ((Expand-UnlockText 'N\u00e3o deu certo: ') + $reason) } catch { Write-Log 'sem janela para o aviso' }
+    Show-UnlockFailure $reason
     exit 1
 }

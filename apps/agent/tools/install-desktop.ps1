@@ -1,14 +1,16 @@
 # Instala ou remove o servico do desktop seguro do UniOver (UniOverDesktop, ADR 0036). Roda com elevacao (UAC), oculto,
-# chamado por `uniover-agent secure-desktop install|uninstall`; nunca pede nada na tela.
+# chamado por `uniover-agent secure-desktop install|uninstall`. A unica coisa na tela e a janela de ligar a trava, na
+# primeira instalacao e so com os candidatos -UnlockDevice e -UnlockKeys (ADR 0042).
 #
 # Reaproveita install-presence.ps1 (mesmas conferencias de origem, Python proprio em %ProgramFiles%, ACLs protegidas,
 # volta ao anterior se algo falhar) e troca so o que e deste servico:
 #   - %ProgramFiles%\UniOver\desktop\{app,python}: o codigo e o Python que o servico roda (administradores e SYSTEM);
+#   - ...\desktop\app\tools: copia destes scripts e do unlock-trust.ps1, para ligar e desligar a trava depois;
 #   - servico UniOverDesktop: LocalSystem (so ele entra na sessao do console e no desktop seguro), inicio automatico,
 #     reinicio depois de falha, token restrito aos privilegios de lancar o ajudante na sessao do console;
 #   - %ProgramData%\UniOver\desktop: administradores e SYSTEM; usuarios so atravessam a pasta (o segredo de cada sessao
 #     tem ACL propria: SYSTEM e o usuario daquela sessao). Logs de auditoria em ...\desktop\logs.
-#   Nada aqui e segredo nem vem da API: nao ha passagem de token.
+#   Nada aqui e segredo: nao ha passagem de token.
 #   - %ProgramData%\UniOver\desktop\unlock.json (ADR 0041): instalar e atualizar nunca o criam nem mudam o conteudo
 #     (so tiram a leitura que uma versao anterior dava a usuarios); remover apaga. So o ajudante, como SYSTEM, o le.
 #     Set-UnlockFile o grava, e so unlock-trust.ps1 a chama (ver o comentario dela).
@@ -20,6 +22,9 @@ param(
     [string]$Source = '',
     [string]$Uv = '',
     [string]$RequesterSid = '',
+    # So candidatos, sem confianca: vao para a janela de unlock-trust.ps1, que os confere com o codigo digitado.
+    [string]$UnlockDevice = '',
+    [string]$UnlockKeys = '',
     [string]$PythonVersion = '3.14',
     [int]$ServiceWaitSeconds = 30
 )
@@ -43,6 +48,8 @@ $ProgramRoot = Join-Path $ProgramParent $ServiceFolder
 $DataRoot = Join-Path $DataParent $ServiceFolder
 $DataLogs = Join-Path $DataRoot 'logs'
 $DataParts = @()
+# O que a janela da trava carrega: unlock-trust.ps1 usa este script, que usa o da presenca.
+$ProtectedScripts = @('unlock-trust.ps1', 'install-desktop.ps1', 'install-presence.ps1')
 
 function Get-SessionKeyNames([string]$Folder) {
     # Um segredo por sessao do Windows, e o numero da sessao nao tem teto: vale o que esta na pasta.
@@ -82,7 +89,8 @@ $UnlockRetryMilliseconds = 200
 
 function Assert-InstallArguments {
     if ($RequesterSid -notmatch '^S-1-5-21(-\d+){4}$') { throw 'RequesterSid fora do formato' }
-    foreach ($file in @('pyproject.toml', 'uv.lock', 'src\uniover_agent\main.py', 'src\uniover_agent\composition\secure_desktop.py')) {
+    $scripts = @($ProtectedScripts | ForEach-Object { Join-Path $ScriptsFolder $_ })
+    foreach ($file in (@('pyproject.toml', 'uv.lock', 'src\uniover_agent\main.py', 'src\uniover_agent\composition\secure_desktop.py') + $scripts)) {
         if (-not (Test-Path -LiteralPath (Join-Path $Source $file))) { throw "codigo do agente incompleto: falta $file" }
     }
     if (-not (Test-Path -LiteralPath $Uv -PathType Leaf)) { throw 'uv nao encontrado' }
@@ -95,6 +103,7 @@ function Assert-InputsProtected {
     $owners = @($TrustedOwners) + @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, $RequesterSid)
     $code = Join-Path $Source 'src\uniover_agent'
     $tops = @($code, (Join-Path $Source 'pyproject.toml'), (Join-Path $Source 'uv.lock'), $Uv)
+    foreach ($name in $ProtectedScripts) { $tops += Join-Path (Join-Path $Source $ScriptsFolder) $name }
     $items = @($tops) + @(Get-ChildItem -LiteralPath $code -Recurse -Force | ForEach-Object { $_.FullName })
     foreach ($item in $items) {
         if (Test-ReparsePoint $item) { throw "'$item' e um link" }
@@ -234,7 +243,25 @@ function Restore-UnlockPrevious {
 
 function Install-Desktop {
     Restore-UnlockPrevious
+    $first = $null -eq (Get-ServiceBinary)
     Install-Presence
+    if ($first -and $UnlockDevice -and $UnlockKeys) { Invoke-FirstUnlock }
+}
+
+function Invoke-FirstUnlock {
+    # A janela da trava na elevacao que acabou de instalar o servico, pela copia protegida. O servico ja esta instalado:
+    # "Agora nao", fechar a janela ou uma falha so deixam a trava como estava (Edit-UnlockFile desfaz o que mudou).
+    try {
+        # Carregado aqui dentro, o que o script define some no fim desta funcao.
+        . (Join-Path $ProgramRoot "app\$ScriptsFolder\unlock-trust.ps1") -Lock on -Device $UnlockDevice -Keys $UnlockKeys -ServiceWaitSeconds $ServiceWaitSeconds
+        $UnlockCancelText = Expand-UnlockText 'Agora n\u00e3o'
+        Write-Log ('trava da tela de bloqueio na instalacao: codigo ' + (Invoke-UnlockTrust))
+    } catch {
+        $reason = $_.Exception.Message
+        Write-Log "trava da tela de bloqueio na instalacao: $reason"
+        try { Show-UnlockFailure $reason } catch { Write-Log 'sem o aviso da falha' }
+    }
+    if ((Get-PresenceService).Status -ne 'Running') { throw 'o servico foi instalado, mas nao voltou depois da troca da trava' }
 }
 
 function Read-LogFrom([string]$Path, [long]$Offset) {
@@ -266,8 +293,8 @@ function Wait-HelperLoaded([long]$Offset) {
 function Set-UnlockFile([string]$Device, [string[]]$Keys) {
     # Liga a trava ou troca as chaves. UM SO CHAMADOR, unlock-trust.ps1 (ADR 0042): ele passa exatamente o PC e as chaves
     # (base64) que conferiram com o codigo que a pessoa leu no celular e digitou na janela elevada. Nunca chamar com
-    # valores sem essa conferencia, nem ligar a argumentos deste script ou a um arquivo do agente: quem os escolhe
-    # assinaria a propria aprovacao.
+    # valores sem essa conferencia, nem direto dos argumentos deste script ou de um arquivo do agente: quem os
+    # escolhe assinaria a propria aprovacao.
     $json = ConvertTo-Json -InputObject ([ordered]@{ device = $Device; keys = @($Keys) }) -Compress
     Edit-UnlockFile $json
 }

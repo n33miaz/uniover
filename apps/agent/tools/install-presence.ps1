@@ -88,6 +88,10 @@ $PreviousSuffix = '.previous'
 $PendingMarker = 'install.pending'
 $script:RecoveryIncomplete = $false
 $ProgramParts = @('app', 'python')
+# Scripts de tools que um passo elevado posterior roda da copia protegida, ...\app\tools (so o desktop seguro tem algum).
+# Dentro de app: entram na mesma troca, volta e remocao do codigo.
+$ScriptsFolder = 'tools'
+$ProtectedScripts = @()
 $DataParts = @('presence.json', 'token.bin')
 $KnownDataFiles = @(
     'presence.json', 'token.bin', 'presence.json.previous', 'token.bin.previous',
@@ -506,6 +510,24 @@ function Copy-UvToProgram {
     return $copy
 }
 
+function Copy-ProtectedScripts([string]$App) {
+    # Usuarios so leem. A ACL entra antes dos arquivos, que a herdam, e o resultado e conferido: um script que outra conta
+    # possa mudar nao fica instalado.
+    if ($ProtectedScripts.Count -eq 0) { return }
+    $folder = Join-Path $App $ScriptsFolder
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    Set-ProtectedAcl $folder @((New-Rule $AdminsSid 'FullControl'), (New-Rule $SystemSid 'FullControl'), (New-Rule $UsersSid 'ReadAndExecute'))
+    $copies = @(foreach ($name in $ProtectedScripts) {
+        $copy = Join-Path $folder $name
+        [IO.File]::Copy((Join-Path (Join-Path $Source $ScriptsFolder) $name), $copy, $false)
+        $copy
+    })
+    foreach ($path in (@($folder) + $copies)) {
+        if (Test-OpenToOthers $path $WriteRights $TrustedOwners) { throw "'$path' pode ser alterada por outros usuarios deste PC" }
+    }
+    Write-Log ('scripts protegidos: ' + ($copies -join ', '))
+}
+
 function Install-Runtime {
     # Codigo e Python ficam em %ProgramFiles%: o servico nunca roda nada de uma pasta que o usuario possa alterar.
     if (-not (Test-Path -LiteralPath $ProgramRoot)) { New-Item -ItemType Directory -Path $ProgramRoot -Force | Out-Null }
@@ -517,6 +539,7 @@ function Install-Runtime {
     Copy-Item -LiteralPath (Join-Path $Source 'src\uniover_agent') -Destination $app -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $Source 'pyproject.toml') -Destination $app -Force
     Copy-Item -LiteralPath (Join-Path $Source 'uv.lock') -Destination $app -Force
+    Copy-ProtectedScripts $app
 
     $env:UV_PYTHON_INSTALL_DIR = $python
     $env:UV_NO_CACHE = '1'
