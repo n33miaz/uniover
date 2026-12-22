@@ -59,3 +59,4 @@ que o código é como é, sem precisar adivinhar.
 | [0041](0041-confirmacao-para-agir-na-tela-de-bloqueio.md) | Confirmação por passkey para agir na tela de bloqueio | Proposto |
 | [0042](0042-origem-da-trava-e-passkey-das-contas-convidadas.md) | Origem dos valores da trava de tela e passkey das contas convidadas | Proposto |
 | [0043](0043-de-quem-e-a-tv.md) | De quem é a TV | Proposto |
+| [0044](0044-estado-stopped-no-pc-screen-state-v1.md) | Estado `stopped` no `pc.screen.state.v1` sem nova versão | Aceito |
