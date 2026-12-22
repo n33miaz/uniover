@@ -22,6 +22,8 @@ uv run uniover-agent presence status      # mostra se o serviço de presença es
 uv run uniover-agent secure-desktop install     # controle e tela do PC também na tela de bloqueio, no UAC e no Ctrl+Alt+Del (pede UAC uma vez)
 uv run uniover-agent secure-desktop uninstall   # tira o serviço do desktop seguro (pede UAC)
 uv run uniover-agent secure-desktop status      # mostra se o serviço do desktop seguro está no ar
+uv run uniover-agent secure-desktop lock-on     # liga ou atualiza a trava da tela de bloqueio (pede UAC uma vez)
+uv run uniover-agent secure-desktop lock-off    # desliga a trava da tela de bloqueio (pede UAC uma vez)
 uv run uniover-agent pc-control on|off|status   # liga, desliga ou mostra o controle deste PC pelo app (grava no agent.toml)
 uv run uniover-agent pc-hotspot status          # só lê o que o Windows permite do hotspot móvel (precisa de UNIOVER_PC_HOTSPOT=1)
 ```
@@ -1583,6 +1585,10 @@ Decisão e modelo de ameaça no [ADR 0036](../../adr/0036-controle-e-tela-no-des
   modo manual (`-TvHost`) o serviço não é instalado. Depois, ou no modo manual,
   `uniover-agent secure-desktop install|uninstall|status`. Recusado, vale o comportamento anterior: o app mostra
   "bloqueado" e volta sozinho depois do desbloqueio.
+- **Trava da tela ([ADR 0042](../../adr/0042-origem-da-trava-e-passkey-das-contas-convidadas.md)):** fixa no PC o
+  identificador e as chaves que o serviço usa para conferir a liberação aprovada no app. `lock-on` liga ou atualiza e
+  `lock-off` desliga; o item do menu da bandeja faz o mesmo e só aparece com o serviço instalado e o recurso
+  oferecido pelo servidor. Para ligar ou atualizar, o código que o app mostra é digitado só na janela aberta no PC.
 - **Atualização:** o serviço roda uma cópia própria em `%ProgramFiles%\UniOver\desktop`, que a atualização do agente
   não renova. Depois de atualizar, rode `uniover-agent secure-desktop install` de novo; com versões de protocolo
   diferentes a ponte não é usada.
