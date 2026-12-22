@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   actorLabel,
   auditActionLabel,
@@ -44,42 +47,18 @@ const IDENTITY_ACTIONS = [
   'qr_login_succeeded',
   'audit_exported',
 ];
-const DEVICES_ACTIONS = [
-  'pairing_started',
-  'pairing_approved',
-  'pairing_denied',
-  'pairing_expired',
-  'pairing_token_issued',
-  'agent_revoked',
-  'agent_logs_viewed',
-  'agent_update_requested',
-  'agent_restart_requested',
-  'agent_rollback_requested',
-  'agent_offline',
-  'agent_online',
-  'pc_lock',
-  'pc_sleep',
-  'pc_shutdown',
-  'pc_shutdown_cancelled',
-  'pc_restart',
-  'pc_logoff',
-  'pc_hibernate',
-  'pc_monitor_off',
-  'pc_clipboard_read',
-  'pc_clipboard_write',
-  'pc_app_launch',
-  'pc_lock_failed',
-  'pc_sleep_failed',
-  'pc_shutdown_failed',
-  'pc_shutdown_cancel_failed',
-  'pc_restart_failed',
-  'pc_logoff_failed',
-  'pc_hibernate_failed',
-  'pc_monitor_off_failed',
-  'pc_clipboard_read_failed',
-  'pc_clipboard_write_failed',
-  'pc_app_launch_failed',
-];
+/** Lidos do mapa da própria API: um código novo lá sem nome aqui derruba o teste. */
+const DEVICES_SOURCE = readFileSync(
+  resolve(
+    process.cwd(),
+    '../api/src/Modules/Devices/UniOver.Modules.Devices/Audit/DevicesAuditSource.cs',
+  ),
+  'utf8',
+);
+const DEVICES_ACTIONS = Array.from(
+  DEVICES_SOURCE.matchAll(/\(PairingEvents\.\w+,\s*"([^"]+)"\)/g),
+  (match) => match[1],
+);
 const TV_ACTIONS = [
   'tv.add',
   'tv.remove',
@@ -144,6 +123,11 @@ function sources(
 }
 
 describe('action labels', () => {
+  it('reads every entry of the devices map of the API', () => {
+    expect(DEVICES_ACTIONS.length).toBe(DEVICES_SOURCE.match(/\(PairingEvents\./g)?.length);
+    expect(DEVICES_ACTIONS).toContain('pc_unlock_failed');
+  });
+
   it.each([...IDENTITY_ACTIONS, ...DEVICES_ACTIONS, ...TV_ACTIONS])(
     'has a plain-language name for %s, and it is not the code',
     (code) => {
@@ -235,6 +219,23 @@ describe('describeTarget', () => {
     'pc_clipboard_read_failed',
     'pc_clipboard_write_failed',
     'pc_app_launch_failed',
+    'presence_token_issued',
+    'presence_token_revoked',
+    'pc_direct_opened',
+    'pc_direct_closed',
+    'pc_screen_opened',
+    'pc_screen_closed',
+    'pc_unlock_approved',
+    'pc_unlock_refused_role',
+    'pc_unlock_refused_owner',
+    'pc_unlock_refused_limit',
+    'pc_unlock_refused_offline',
+    'pc_unlock_refused_outdated',
+    'pc_unlock_refused_busy',
+    'pc_unlock_refused_passkey',
+    'pc_unlock_refused_codes',
+    'pc_unlock_refused_key',
+    'pc_unlock_failed',
   ])('shows the device name as the target of %s', (action) => {
     expect(describeTarget(item({ action, target: 'PC da sala' }))).toBe('PC da sala');
   });
