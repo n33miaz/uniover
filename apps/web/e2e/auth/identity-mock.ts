@@ -96,7 +96,7 @@ export interface MockQrRequest {
   readonly userAgent: string;
   status: 'pending' | 'approved' | 'denied' | 'consumed';
   /** Instante (relógio do teste, em ms) em que o pedido vence; sem ele (pedido semeado pelo teste), não vence. */
-  readonly expiresAt?: number;
+  expiresAt?: number;
   /** Quem confirmou: a sessão do celular (o computador passa a ser esta conta). */
   approver?: { role: 'owner' | 'guest'; guest?: MockGuest };
 }
@@ -107,6 +107,8 @@ export interface MockQrRequest {
  */
 export interface QrServerMock {
   readonly requests: MockQrRequest[];
+  /** O relógio do servidor, em ms: o teste o adianta para vencer um prazo sem esperar por ele. */
+  now: () => number;
   /** Quanto o QR vale, em segundos (a tela o troca pouco antes de vencer). */
   expiresIn: number;
   /** A prova que a API pede ao celular: nada (sessão recente), a senha ou a passkey. */
@@ -115,8 +117,17 @@ export interface QrServerMock {
   sameNetwork: boolean;
 }
 
+/** Como a API: a aprovação abre um prazo novo para o computador confirmar, seja qual for o resto do QR. */
+const QR_COLLECT_WINDOW_MS = 60_000;
+
 export function newQrServer(): QrServerMock {
-  return { requests: [], expiresIn: 120, verification: 'none', sameNetwork: true };
+  return {
+    requests: [],
+    now: () => Date.now(),
+    expiresIn: 120,
+    verification: 'none',
+    sameNetwork: true,
+  };
 }
 
 export interface IdentityMock {
@@ -587,7 +598,7 @@ export async function mockIdentityApi(
         secret: randomBytes(32).toString('base64url'),
         userAgent: headers['user-agent'] ?? '',
         status: 'pending',
-        expiresAt: Date.now() + mock.qr.expiresIn * 1_000,
+        expiresAt: mock.qr.now() + mock.qr.expiresIn * 1_000,
       };
       mock.qr.requests.push(entry);
       return json(route, 200, {
@@ -601,7 +612,7 @@ export async function mockIdentityApi(
       if (!hasClientHeader) return problem(route, 400, 'validation-failed', 'Cabeçalho ausente.');
       const entry = mock.qr.requests.find((r) => r.secret === body?.['secret']);
       // Como a API: vencido, o pedido não vale mais, nem aprovado (uma confirmação tardia vê "expirou").
-      const late = entry?.expiresAt !== undefined && Date.now() >= entry.expiresAt;
+      const late = entry?.expiresAt !== undefined && mock.qr.now() >= entry.expiresAt;
       if (!entry || entry.status === 'consumed' || late) {
         return json(route, 200, { status: 'expired' });
       }
@@ -614,6 +625,9 @@ export async function mockIdentityApi(
         return json(route, 200, {
           status: 'approved',
           account: { displayName: account.displayName, email: account.email },
+          ...(entry.expiresAt !== undefined && {
+            expiresIn: Math.ceil((entry.expiresAt - mock.qr.now()) / 1_000),
+          }),
         });
       }
       // Como a API: o cookie de uma sessão viva neste navegador nunca é trocado pelo do QR.
@@ -696,7 +710,8 @@ export async function mockIdentityApi(
     // Entrada pelo QR, lado do celular (com sessão): ver, confirmar e recusar.
     if (method === 'POST' && path.startsWith('/auth/qr/')) {
       const entry = mock.qr.requests.find((r) => r.code === body?.['code']);
-      if (!entry || entry.status !== 'pending') {
+      const late = entry?.expiresAt !== undefined && mock.qr.now() >= entry.expiresAt;
+      if (!entry || entry.status !== 'pending' || late) {
         return problem(route, 410, 'qr-invalid', 'Este QR não vale mais.');
       }
       if (path === '/auth/qr/info') {
@@ -728,6 +743,7 @@ export async function mockIdentityApi(
           }
         }
         entry.status = 'approved';
+        entry.expiresAt = mock.qr.now() + QR_COLLECT_WINDOW_MS;
         entry.approver = { role: mock.role, guest: account };
         return route.fulfill({ status: 204 });
       }
