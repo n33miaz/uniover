@@ -77,10 +77,10 @@ def pc(tmp_path: Path) -> Pc:
 
 
 def pids_with(token: str) -> list[int]:
-    """Os processos vivos cuja linha de comando traz `token` (o `cmd` que faz o papel do agente)."""
+    """Os processos vivos cuja linha de comando traz `token` (o que faz o papel do agente)."""
     script = (
         "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and "
-        f"$_.CommandLine.Contains('{token}') -and $_.Name -eq 'cmd.exe' }} | "
+        f"$_.CommandLine.Contains('{token}') -and $_.Name -in 'cmd.exe', 'uniover-agent.exe' }} | "
         "ForEach-Object { $_.ProcessId }"
     )
     result = subprocess.run(  # noqa: S603 - Windows PowerShell do sistema, consulta só de leitura
@@ -104,6 +104,15 @@ def start_lookalike(command: str) -> subprocess.Popen[bytes]:
     )
 
 
+def agent_entry(app: Path) -> Path:
+    """Uma cópia do `cmd` como ponto de entrada do agente dentro de `app`: o que o processo roda é
+    desta instalação, não só o texto da linha de comando."""
+    entry = app / ".venv" / "Scripts" / "uniover-agent.exe"
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SYSTEM32 / "cmd.exe", entry)
+    return entry
+
+
 def escaping_agent(token: str) -> list[str]:
     """Agente falso: na primeira subida deixa um `run` desta instalação fora da própria árvore.
 
@@ -113,8 +122,8 @@ def escaping_agent(token: str) -> list[str]:
     return [
         f"if exist {escaped} goto stay",
         f"echo x> {escaped}",
-        'cmd /d /c start "" /b cmd /d /c '
-        f'"ping -n 300 127.0.0.1 > nul & rem uniover-agent run %~3 {token}"',
+        'cmd /d /c start "" /b "%~3\\.venv\\Scripts\\uniover-agent.exe" /d /c '
+        f'"ping -n 300 127.0.0.1 > nul & rem uniover-agent run {token}"',
         ":stay",
         "ping -n 300 127.0.0.1 > nul",
         "exit /b 0",
@@ -125,6 +134,7 @@ def escaping_agent(token: str) -> list[str]:
 def test_a_restart_stops_the_old_agent_before_the_new_one_starts(pc: Pc) -> None:
     token = f"escapou-{uuid.uuid4().hex}"
     pc.uv(escaping_agent(token))
+    agent_entry(pc.base / "app")
     others: list[subprocess.Popen[bytes]] = []
     try:
         with heartbeat(pc.alive), pc.running(UNIOVER_SUPERVISOR_STOP_WAIT_SECONDS="5"):
@@ -136,6 +146,8 @@ def test_a_restart_stops_the_old_agent_before_the_new_one_starts(pc: Pc) -> None
             app = pc.base / "app"
             others.append(start_lookalike(f"uniover-agent tray {app}"))
             others.append(start_lookalike(f"uniover-agent run {pc.base / 'app.previous'}"))
+            # Só cita o comando e a pasta desta versão: não é o agente.
+            others.append(start_lookalike(f"uniover-agent run {app}"))
 
             (pc.runtime / "restart-now").write_text("", encoding="ascii")
             assert wait_for(lambda: pc.starts() >= 2, 90), pc.supervisor_log()
@@ -189,13 +201,7 @@ def test_restart_waits_and_retries_while_an_old_agent_resists(
     ):
         assert wait_for(lambda: pc.starts() == 1, 60), pc.supervisor_log()
         with subprocess.Popen(  # noqa: S603 - processo do teste, sai pelo stdin
-            [
-                str(SYSTEM32 / "cmd.exe"),
-                "/d",
-                "/q",
-                "/k",
-                f"rem uniover-agent run {pc.base / 'app'}",
-            ],
+            [str(agent_entry(pc.base / "app")), "/d", "/q", "/k", "rem uniover-agent run"],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -341,11 +347,15 @@ def supervisor_routines(base: Path) -> str:
     stopping = source[
         source.index("function Get-ProcessTreeItems") : source.index("function Get-RunDescription")
     ]
+    ownership = source[
+        source.index("function Get-Tail") : source.index("function Stop-VenvUsers")
+    ]
     pointer = source[
         source.index("function Read-JsonFile") : source.index("function Update-Layout")
     ]
     return (
-        stopping
+        ownership
+        + stopping
         + pointer
         + f"""
 $base = {ps_quote(base)}
@@ -461,6 +471,49 @@ if (-not ($log -like '*depois da parada: CIM indisponivel*')) {{ throw ($log -jo
 $queries = 0; $failFrom = 0; $entries = @()
 if (-not (Stop-AgentLeftovers @{{}} $null $paths)) {{ throw 'sem sobra a partida devia seguir' }}
 if ($queries -ne 2) {{ throw "consultas $queries" }}
+""",
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@windows_only
+def test_a_command_that_only_mentions_the_install_is_not_an_old_agent(tmp_path: Path) -> None:
+    base = tmp_path / "Uni [Over] x"
+    app, venv = base / "app", base / "runtime" / "venv"
+    entry = venv / "Scripts" / "uniover-agent.exe"
+    python = venv / "Scripts" / "python.exe"
+    shell = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+    findstr, uv = r"C:\Windows\System32\findstr.exe", r"C:\uv\uv.exe"
+    mentions = [
+        (findstr, f'findstr.exe /c:"uniover-agent run" "{app}\\agent.log"'),
+        (shell, f'powershell.exe -Command "Select-String -Path {app}\\* uniover-agent run"'),
+        (r"C:\Windows\System32\cmd.exe", f'cmd.exe /c echo uniover-agent run "{venv}"'),
+        (uv, f'uv.exe run --project "C:\\my\\tool" uniover-agent run "{app}"'),
+    ]
+    agents = [
+        (uv, f'"{uv}" run --project "{app}" --no-dev uniover-agent run'),
+        (str(entry), f'"{entry}" run'),
+        (r"C:\Python\python.exe", f'"{python}" "{entry}" run'),
+        ("", f'"{app}\\.venv\\Scripts\\uniover-agent.exe" run'),
+    ]
+    records = "\n".join(
+        f"    [pscustomobject]@{{ ProcessId = {pid}; CreationDate = $created; "
+        f"ExecutablePath = {ps_quote(image)}; CommandLine = {ps_quote(line)} }}"
+        for pid, (image, line) in enumerate(mentions + agents, start=7001)
+    )
+    expected = ",".join(str(7001 + len(mentions) + i) for i in range(len(agents)))
+    result = run_routines(
+        tmp_path,
+        "mencoes.ps1",
+        FAKE_INVENTORY
+        + f"""
+$entries = @(
+{records}
+)
+$roots = @{{}}
+$null = Stop-AgentLeftovers $roots $null @({ps_quote(app)}, {ps_quote(venv)})
+$found = @($roots.Keys | Sort-Object) -join ','
+if ($found -ne '{expected}') {{ throw ('encontrados: ' + $found) }}
 """,
     )
     assert result.returncode == 0, result.stderr
