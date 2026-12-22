@@ -2225,7 +2225,9 @@ test.describe('painel Apps', () => {
     await names.click();
     await whole.click();
     const modalImage = dialog.locator('.row app-tv-app-icon img').first();
-    expect(await modalImage.evaluate((el) => getComputedStyle(el).objectFit)).toBe('contain');
+    await expect
+      .poll(() => modalImage.evaluate((el) => getComputedStyle(el).objectFit))
+      .toBe('contain');
     await settleMotion(page);
     await expectNoSeriousViolations(page);
     await page.keyboard.press('Escape');
