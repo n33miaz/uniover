@@ -35,6 +35,10 @@
         Para conectar um PC, abra esta tela nele (Windows).
       </p>
     }
+    <ng-container [ngTemplateOutlet]="unlockNotice" />
+    @if (unlockGate() === 'ready' && guestPc(); as pc) {
+      <app-unlock-trust-card [agentId]="pc.id" [name]="pc.name" />
+    }
     @if (guestPairing()) {
       <app-guest-pair-sheet
         [initialCode]="linkedCode()"
@@ -83,6 +87,7 @@
             Nenhum computador conectado. Instale o programa no PC.
           </p>
         } @else {
+          <ng-container [ngTemplateOutlet]="unlockNotice" />
           <ul class="list ui-plain ui-stagger">
             @for (agent of list; track agent.id) {
               <li class="item ui-card ui-rise">
@@ -179,6 +184,9 @@
                   }
                 </div>
                 @if (!agent.revoked) {
+                  @if (unlockGate() === 'ready') {
+                    <app-unlock-trust-card [agentId]="agent.id" [name]="agent.name" />
+                  }
                   @if (revokingId() === agent.id) {
                     <div
                       class="confirm ui-notice bad ui-rise"
@@ -430,3 +438,33 @@
     }
   }
 </div>
+
+<ng-template #unlockNotice>
+  @if (unlockGate() === 'needs-passkey' && hasActivePc()) {
+    <div class="unlock-passkey ui-card">
+      <p i18n="@@devices.unlock-trust.needs-passkey">
+        Para ligar a trava de tela num PC que você conectou, é preciso ter uma passkey.
+      </p>
+      <a
+        class="secondary ui-btn"
+        routerLink="/ajustes/seguranca"
+        i18n="@@devices.unlock-trust.add-passkey"
+        >Cadastrar Passkey</a
+      >
+    </div>
+  } @else if (unlockGate() === 'failed' && hasActivePc()) {
+    <div class="unlock-passkey ui-card">
+      <p role="alert" i18n="@@devices.unlock-trust.gate-failed">
+        Não foi possível conferir a trava de tela agora.
+      </p>
+      <button
+        type="button"
+        class="unlock-retry secondary ui-btn"
+        (click)="loadUnlockGate()"
+        i18n="@@devices.retry"
+      >
+        Tentar de Novo
+      </button>
+    </div>
+  }
+</ng-template>

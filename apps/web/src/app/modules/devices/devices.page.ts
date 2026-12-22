@@ -1,6 +1,7 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { isStepUpRequired, problemOf } from '../../core/auth/api-problem';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { SessionState } from '../../core/session/session-state';
@@ -14,6 +15,7 @@ import { InstallerOffers } from './installer-offer';
 import { PairOutcome, PairSheet } from './pair-sheet';
 import { ScanConnect } from './scan-connect';
 import { formatCodeInput } from './pairing-code';
+import { UnlockGate, UnlockTrustCard, UnlockTrustGate } from './unlock-trust-card';
 import { isWindowsPc } from './windows-pc';
 
 /** Parâmetro do endereço que o QR do agente traz (`?codigo=XXXX-XXXX`). */
@@ -42,12 +44,23 @@ const outdatedText = () =>
 @Component({
   selector: 'app-devices-page',
   host: { 'data-screen-ready': 'settings-data' },
-  imports: [PairSheet, ConnectSheet, AgentLogSheet, GuestPairSheet, LoadingSkeleton, ScanConnect],
+  imports: [
+    PairSheet,
+    ConnectSheet,
+    AgentLogSheet,
+    GuestPairSheet,
+    LoadingSkeleton,
+    ScanConnect,
+    RouterLink,
+    NgTemplateOutlet,
+    UnlockTrustCard,
+  ],
   templateUrl: './devices.page.html',
   styleUrl: './devices.page.css',
 })
 export class DevicesPage {
   private readonly api = inject(DevicesApi);
+  private readonly unlockTrust = inject(UnlockTrustGate);
   private readonly connectivity = inject(ConnectivityService);
   private readonly session = inject(SessionState);
   private readonly route = inject(ActivatedRoute);
@@ -63,6 +76,8 @@ export class DevicesPage {
   protected readonly beacons = signal<readonly AgentBeacon[]>([]);
   /** As TVs e o computador de cada uma; sem elas a seção some. */
   protected readonly tvs = signal<readonly DeviceTv[]>([]);
+  protected readonly unlockGate = signal<UnlockGate>('off');
+  protected readonly guestPc = signal<{ id: string; name: string } | null>(null);
   protected readonly pairing = signal(false);
   protected readonly connecting = signal(false);
   /** Código vindo do endereço (já no formato da tela) para a folha de aprovação. */
@@ -107,6 +122,7 @@ export class DevicesPage {
     const timer = setInterval(() => this.uptimeTick.update((tick) => tick + 1), UPTIME_REFRESH_MS);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
     if (this.canManage) void this.load();
+    else void this.loadUnlockGate();
     if (this.canPairSelf && this.windowsPc) this.installers.load();
     // Assina em vez de ler uma vez: com o app já aberto nesta tela, um novo QR muda só o endereço.
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
@@ -469,11 +485,30 @@ export class DevicesPage {
   protected async load(): Promise<void> {
     this.loadFailed.set(false);
     void this.loadExtras();
+    void this.loadUnlockGate();
     try {
       this.agents.set(await this.api.list());
     } catch {
       this.loadFailed.set(true);
     }
+  }
+
+  protected async loadUnlockGate(): Promise<void> {
+    const gate = await this.unlockTrust.read();
+    if (!this.canManage && gate !== 'off') {
+      try {
+        this.guestPc.set(await this.api.currentPc());
+      } catch (error) {
+        // 403: a conta não tem o controle do PC, então não há o que dizer sobre a trava.
+        return this.unlockGate.set(problemOf(error)?.status === 403 ? 'off' : 'failed');
+      }
+    }
+    this.unlockGate.set(gate);
+  }
+
+  protected hasActivePc(): boolean {
+    if (!this.canManage) return this.guestPc() !== null || this.unlockGate() === 'failed';
+    return this.agents()?.some((agent) => !agent.revoked) ?? false;
   }
 
   /** Avisos e TVs são acréscimos: se falharem, a lista de computadores segue como está. */

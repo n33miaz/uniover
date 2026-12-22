@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
@@ -56,6 +56,8 @@ export type MaintenanceAction = 'update' | 'restart' | 'rollback';
 /** Quantas linhas do registro a tela pede. */
 export const LOG_LINES = 300;
 
+const UNLOCK_CODE = /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/;
+
 const BASE = `${APP_CONFIG.apiBase}/v1/devices`;
 const TV_BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 
@@ -69,6 +71,43 @@ export class DevicesApi {
 
   list(): Promise<readonly DeviceAgent[]> {
     return firstValueFrom(this.http.get<DeviceAgent[]>(`${BASE}/agents`));
+  }
+
+  async unlockEnabled(): Promise<boolean> {
+    const info = await firstValueFrom(
+      this.http.get<components['schemas']['DevicesModuleInfo']>(`${BASE}/info`),
+    );
+    return Array.isArray(info?.features) && info.features.includes('pc.unlock.v1');
+  }
+
+  /** `null`: o PC não é desta conta (404) ou ela não tem o controle do PC (403). Rota fora do cliente gerado. */
+  async unlockTrustCode(id: string): Promise<string | null> {
+    let dto: Record<string, unknown> | null;
+    try {
+      dto = await firstValueFrom(
+        this.http.get<Record<string, unknown>>(
+          `${BASE}/agents/${encodeURIComponent(id)}/unlock-trust`,
+        ),
+      );
+    } catch (error) {
+      const status = error instanceof HttpErrorResponse ? error.status : 0;
+      if (status === 403 || status === 404) return null;
+      throw error;
+    }
+    const code = dto?.['code'];
+    if (typeof code !== 'string' || !UNLOCK_CODE.test(code)) {
+      throw new Error('resposta inesperada de unlock-trust');
+    }
+    return code;
+  }
+
+  async currentPc(): Promise<{ readonly id: string; readonly name: string } | null> {
+    const dto = await firstValueFrom(
+      this.http.get<components['schemas']['PcStatusResponse']>(
+        `${APP_CONFIG.apiBase}/v1/pc/status`,
+      ),
+    );
+    return dto?.agentId ? { id: dto.agentId, name: dto.name ?? 'PC' } : null;
   }
 
   /** A última baliza de partida e a última conexão recusada de cada computador (só o administrador). */
