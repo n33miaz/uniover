@@ -26,7 +26,9 @@ def quote(value: object) -> str:
 
 
 @contextmanager
-def started(arguments: list[str], executable: Path | None = None) -> Iterator[subprocess.Popen]:
+def started(
+    arguments: list[str], executable: Path | None = None
+) -> Iterator[subprocess.Popen[bytes]]:
     """A harmless process that waits on its standard input and is always ended here."""
     process = subprocess.Popen(  # noqa: S603 - system cmd, its copies, or the test venv Python
         arguments,
@@ -85,7 +87,7 @@ exit 0
     assert result.returncode == 0, (result.stdout, result.stderr)
 
 
-def wait_exit(process: subprocess.Popen) -> bool:
+def wait_exit(process: subprocess.Popen[bytes]) -> bool:
     try:
         process.wait(timeout=10)
     except subprocess.TimeoutExpired:
