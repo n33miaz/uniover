@@ -99,6 +99,22 @@ describe('classifyResult', () => {
     });
   });
 
+  it.each([408, 503])(
+    'names a generic %i by its status and doubles the backoff without a routing header',
+    (status) => {
+      expect(classifyResult(response(status), context)).toEqual({
+        action: 'retry',
+        delayMs: 2_000,
+        reason: `http-${status}`,
+      });
+      expect(classifyResult(response(status), { ...context, failures: 2 })).toEqual({
+        action: 'retry',
+        delayMs: 4_000,
+        reason: `http-${status}`,
+      });
+    },
+  );
+
   it('obeys Retry-After on 429 and falls back to backoff without it', () => {
     expect(classifyResult(response(429, { 'retry-after': '7' }), context)).toEqual({
       action: 'retry',
