@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import type { Locator, Page } from '@playwright/test';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
@@ -240,27 +241,83 @@ test.describe('página pública /conectar', () => {
   test.describe('no Windows com o Edge', () => {
     test.use({ userAgent: EDGE_UA });
 
-    test('a ajuda mostra as capturas reais do aviso e elas cabem no cartão', async ({ page }) => {
+    // Só a ajuda importa aqui. O WebKit cancela as imagens pedidas enquanto o pedido do arquivo ainda está aberto.
+    async function openEdgeHelp(page: Page, file: string) {
       identity.loggedIn = true;
       await page.goto('/conectar');
-      // Só as capturas importam aqui. O WebKit cancela as imagens pedidas enquanto o pedido do arquivo ainda está aberto.
       await page.evaluate(() =>
         document.addEventListener('click', (event) => {
           if ((event.target as Element).closest('a.download')) event.preventDefault();
         }),
       );
-      await page.getByRole('link', { name: 'Baixar para Windows' }).click();
+      const link = page.getByRole('link', { name: 'Baixar para Windows' });
+      // Até a descrição do instalador chegar, o link ainda é o do conector.
+      await expect(link).toHaveAttribute('download', file);
+      await link.click();
       const help = page.locator('app-download-help');
       await help.getByText('O Edge Avisou?').click();
-      const shots = help.getByRole('img', { name: 'Captura real do aviso' });
-      await expect(shots).toHaveCount(2);
-      for (const [index, width] of [500, 360].entries()) {
-        const shot = shots.nth(index);
-        await shot.scrollIntoViewIfNeeded();
-        await expect
-          .poll(() => shot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
-          .toBe(width);
+      return help;
+    }
+
+    async function expectInsideCard(page: Page, picture: Locator) {
+      await picture.scrollIntoViewIfNeeded();
+      const card = (await page.locator('app-auth-layout .card').boundingBox())!;
+      const box = (await picture.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+    }
+
+    test('a ajuda desenha o menu e a confirmação do programa e eles cabem no cartão', async ({
+      page,
+    }, info) => {
+      const help = await openEdgeHelp(page, INSTALLER.file);
+      const steps = help.getByRole('listitem');
+      await expect(steps).toHaveText([
+        /clique em ••• e depois em Manter\./,
+        /Manter mesmo assim\./,
+      ]);
+
+      for (const [index, buttons] of [
+        ['•••', 'Manter'],
+        ['Excluir ⌄', 'Manter mesmo assim'],
+      ].entries()) {
+        const drawing = steps.nth(index).locator('.drawing');
+        await expect(drawing).toBeVisible();
+        // O desenho só mostra onde: quem usa leitor de tela fica com o texto do passo ao lado.
+        await expect(drawing).toHaveAttribute('aria-hidden', 'true');
+        await expect(steps.nth(index).locator('.text')).toBeVisible();
+        await expect(drawing.locator('.name')).toHaveText(INSTALLER.file);
+        await expect(drawing.locator('.key')).toHaveText(buttons[0]);
+        await expect(drawing.locator('.pick')).toHaveText(buttons[1]);
+        await expectInsideCard(page, drawing);
+        expect(
+          await drawing.evaluate((root) => {
+            const outer = root.getBoundingClientRect();
+            return [...root.querySelectorAll('*')].every((part) => {
+              const inner = part.getBoundingClientRect();
+              return inner.left >= outer.left && inner.right <= outer.right;
+            });
+          }),
+        ).toBe(true);
       }
+      await expectNoHorizontalScroll(page);
+      await settle(page);
+      await screenshot(page, info.outputPath('conectar-edge-help.png'));
+    });
+
+    test('com o conector, a ajuda mostra a captura real do aviso e ela cabe no cartão', async ({
+      page,
+      context,
+    }) => {
+      await mockMissingInstaller(context);
+      const help = await openEdgeHelp(page, 'conectar-uniover.cmd');
+      await expect(help.locator('.drawing')).toHaveCount(0);
+      const shot = help.getByRole('img', { name: 'Captura real do aviso' });
+      await shot.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() => shot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+        .toBe(360);
+      await expectInsideCard(page, shot);
       await expectNoHorizontalScroll(page);
     });
   });
