@@ -17,7 +17,7 @@ from uniover_agent.ports import TransportError
 
 from .scheduler_tasks import POWERSHELL, SchedulerTasks, powershell
 from .test_connection import Harness
-from .test_supervisor_guardrails import CURRENT, Pc
+from .test_supervisor_guardrails import CURRENT, Pc, wait_for
 
 windows_only = pytest.mark.skipif(not POWERSHELL.is_file(), reason="needs Windows")
 TOOLS = Path(__file__).parents[1] / "tools"
@@ -134,7 +134,10 @@ def test_agent_starts_before_sync_and_update_when_the_environment_is_ready(tmp_p
         assert _steps(order, 2, 0.1) == ["agent"]  # nothing else before it connects
         _connect(pc)
         assert _steps(order, 3) == ["agent", "check", "update"], pc.supervisor_log()
-        line = re.search(r"partida: (.+)", pc.supervisor_log())
+        # The supervisor writes the line on its own lap, which may come after the update.
+        written = re.compile(r"partida: (.+)\n")
+        assert wait_for(lambda: bool(written.search(pc.supervisor_log())), 60), pc.supervisor_log()
+        line = written.search(pc.supervisor_log())
     assert line is not None
     assert re.fullmatch(
         r"trigger=task_repeat mode=agent_first supervisor_s=[\d.]+ agent_s=[\d.]+"
