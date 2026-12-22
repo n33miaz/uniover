@@ -479,6 +479,9 @@ function Invoke-Supervisor([string]$Script) {
     # So o primeiro supervisor deste lancador conta como partida (os seguintes sao atualizacao ou queda).
     if ($script:startTrigger) { $info.EnvironmentVariables['UNIOVER_START_TRIGGER'] = $script:startTrigger }
     $script:startTrigger = $null
+    # O arquivo do pulso existe antes do supervisor subir: com o disco cheio o `Touch-Alive` dele so consegue mudar a data de
+    # um arquivo que ja existe, e sem ele um supervisor sadio pareceria mudo.
+    try { if (-not (Test-Path -LiteralPath $alive)) { New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null; [System.IO.File]::WriteAllText($alive, 'x', [System.Text.Encoding]::ASCII) } } catch { }
     $process = [System.Diagnostics.Process]::Start($info)
     $startedAt = Get-WatchNow
     Initialize-WatchClock
@@ -493,9 +496,6 @@ function Invoke-Supervisor([string]$Script) {
     $writesPulse = $true
     try { $writesPulse = [bool](Select-String -LiteralPath $Script -Pattern 'supervisor-alive|Touch-Alive|Invoke-Bounded' -Quiet -ErrorAction Stop) } catch { }
     if (-not $writesPulse) { $limit = [double]::MaxValue }
-    # O arquivo do pulso existe antes do supervisor subir: com o disco cheio o `Touch-Alive` dele so consegue mudar a data de
-    # um arquivo que ja existe, e sem ele um supervisor sadio pareceria mudo.
-    try { if (-not (Test-Path -LiteralPath $alive)) { New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null; [System.IO.File]::WriteAllText($alive, 'x', [System.Text.Encoding]::ASCII) } } catch { }
     $previous = $startedAt
     $previousClocks = Get-ElapsedClocks
     $resumedAt = $startedAt

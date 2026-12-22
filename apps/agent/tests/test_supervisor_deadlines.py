@@ -383,7 +383,7 @@ def test_the_supervisor_brings_the_launcher_in_the_fixed_folder_up_to_date(pc: P
 
 
 def run_launcher(
-    tmp_path: Path, stale: str, extra: dict[str, str] | None = None
+    tmp_path: Path, stale: str, extra: dict[str, str] | None = None, script: Path | None = None
 ) -> subprocess.Popen[bytes]:
     return subprocess.Popen(  # noqa: S603 - Windows PowerShell do sistema; script do repositório
         [
@@ -392,7 +392,7 @@ def run_launcher(
             "-ExecutionPolicy",
             "Bypass",
             "-File",
-            str(isolated_launcher(tmp_path)),
+            str(script or isolated_launcher(tmp_path)),
         ],
         env=os.environ
         | {
@@ -800,12 +800,28 @@ def test_the_launcher_creates_the_pulse_file_before_the_supervisor_starts(tmp_pa
     # Com o disco cheio o `Touch-Alive` só muda a data de um arquivo que já existe.
     base = tmp_path / "UniOver"
     app = folder(base, "app", "x", CURRENT)
+    # O supervisor de mentira anota, na primeira linha, se o arquivo do pulso já existia.
     (app / "tools" / "run-agent.ps1").write_text(
-        counting_supervisor(touches=False), encoding="ascii"
+        "Add-Content -LiteralPath $env:UNIOVER_TEST_MARKER -Value ([string](Test-Path -LiteralPath "
+        "(Join-Path $env:LOCALAPPDATA 'UniOver\\runtime\\supervisor-alive')))\n"
+        "Start-Sleep -Seconds 300\n",
+        encoding="ascii",
     )
-    launcher = run_launcher(tmp_path, stale="300")
+    # A cópia de teste fica parada logo após a partida até o supervisor anotar: o que o lançador só
+    # fizer depois de `Process::Start` chega tarde em qualquer máquina, carregada ou não.
+    launcher_copy = isolated_launcher(tmp_path)
+    text = launcher_copy.read_text(encoding="ascii")
+    start_line = "$process = [System.Diagnostics.Process]::Start($info)\n"
+    assert text.count(start_line) == 1, "a linha da partida mudou: revise este teste"
+    hold = (
+        "    for ($i = 0; $i -lt 600 -and -not (Test-Path -LiteralPath $env:UNIOVER_TEST_MARKER); "
+        "$i++) { Start-Sleep -Milliseconds 100 }\n"
+    )
+    launcher_copy.write_text(text.replace(start_line, start_line + hold), encoding="ascii")
+    launcher = run_launcher(tmp_path, stale="300", script=launcher_copy)
     try:
         assert wait_for(lambda: starts(tmp_path) >= 1, 60)
-        assert (base / "runtime" / "supervisor-alive").exists()
+        seen = (tmp_path / "started.txt").read_text(encoding="utf-8-sig").split()
+        assert seen[0] == "True", "o supervisor rodou antes de o arquivo do pulso existir"
     finally:
         stop(launcher)
