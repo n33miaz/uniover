@@ -297,3 +297,65 @@ def test_a_script_reached_through_a_junction_is_refused(tmp_path: Path) -> None:
     refusal = presence_elevation.script_refusal(link / "install-presence.ps1")
     assert refusal is not None
     assert str(link) in refusal
+
+
+@windows_only
+@pytest.mark.parametrize("dangling", [True, False], ids=["sem-destino", "com-destino"])
+def test_nothing_behind_a_junction_is_touched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, dangling: bool
+) -> None:
+    import _winapi  # noqa: PLC0415 - só existe no Windows
+
+    real = tmp_path / "real"
+    (real / "tools").mkdir(parents=True)
+    script = tmp_path / "atalho" / "tools" / "install-presence.ps1"
+    _winapi.CreateJunction(str(real), str(tmp_path / "atalho"))
+    if dangling:
+        (real / "tools").rmdir()
+        real.rmdir()
+    else:
+        script.write_text("exit 0", encoding="ascii")
+    touched: list[Path] = []
+    real_lstat, real_read = os.lstat, presence_elevation._read_security
+
+    def lstat(path: Any, **options: Any) -> os.stat_result:
+        touched.append(Path(path))
+        return real_lstat(path, **options)
+
+    def read(path: Path) -> presence_elevation.PathSecurity:
+        touched.append(path)
+        return real_read(path)
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    monkeypatch.setattr(presence_elevation, "_read_security", read)
+    refusal = presence_elevation.script_refusal(script)
+    monkeypatch.undo()
+    assert refusal == f"'{tmp_path / 'atalho'}' é um link"
+    assert script not in touched
+    assert script.parent not in touched
+
+
+@windows_only
+def test_the_permissions_of_a_junction_are_never_asked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import _winapi  # noqa: PLC0415 - só existe no Windows
+
+    # O GetNamedSecurityInfoW seguiria a junção.
+    real = tmp_path / "real"
+    real.mkdir()
+    _winapi.CreateJunction(str(real), str(tmp_path / "atalho"))
+    calls: list[str] = []
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **_k: calls.append(name))
+    security = presence_elevation._read_security(tmp_path / "atalho")
+    assert security.reparse
+    assert calls == []
+
+
+@windows_only
+def test_a_missing_folder_without_links_still_names_the_script(tmp_path: Path) -> None:
+    script = tmp_path / "sumiu" / "tools" / "install-presence.ps1"
+    refusal = presence_elevation.script_refusal(script)
+    assert refusal is not None
+    assert refusal.startswith(f"não consegui ler as permissões de '{script}' (")
+    assert refusal.count("install-presence.ps1") == 2  # o erro também é o do script
