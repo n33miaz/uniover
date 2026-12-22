@@ -1057,7 +1057,8 @@ O que tem aqui (voce nao precisa mexer em nada):
   icons     as figuras dos apps da TV
 
 Se algo nao funcionar, rode de novo o instalador do UniOver.
-Para remover, execute o instalador com -Uninstall e, se quiser, apague esta pasta.
+Para remover, abra Configuracoes > Aplicativos > Aplicativos instalados, escolha UniOver Agent
+e clique em Desinstalar. Depois, se quiser, apague esta pasta.
 '@
     [System.IO.File]::WriteAllText((Join-Path $base 'LEIA-ME.txt'), $readme, [System.Text.UTF8Encoding]::new($false))
 }

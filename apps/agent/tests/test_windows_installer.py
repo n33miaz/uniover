@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -813,3 +814,87 @@ def test_old_startup_shortcuts_are_removed_only_after_the_task_is_registered() -
         positions = [branch.index(item) for item in order]
         assert positions == sorted(positions)
     assert manual.count("Cleanup-OldStartupShortcuts") == 1
+
+
+def test_the_readme_sends_people_to_installed_apps_to_remove_uniover(tmp_path: Path) -> None:
+    # O uniover.exe ignora `-Uninstall` e abre a instalacao: a dica aponta a entrada do Windows.
+    supervisor = RUNNER.read_text(encoding="utf-8")
+    name = re.search(r"\$ProductName = '([^']+)'", supervisor)
+    assert name is not None
+    installation._write_readme(tmp_path)
+    installer = INSTALLER.read_text(encoding="utf-8")
+    from_installer = installer.split("function Write-Readme", 1)[1].split("\n'@", 1)[0]
+    for readme in (from_installer, (tmp_path / "LEIA-ME.txt").read_text(encoding="utf-8")):
+        assert "-Uninstall" not in readme
+        assert "Aplicativos instalados" in readme
+        assert name.group(1) in readme
+
+
+CSC = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+
+
+@pytest.mark.skipif(not CSC.is_file(), reason="precisa do compilador do .NET Framework")
+def test_a_local_build_embeds_the_script_of_the_commit_it_declares(tmp_path: Path) -> None:
+    root = Path(__file__).parents[3]
+    repo = tmp_path / "repo"
+    installer_dir = root / "apps" / "windows-installer"
+    sources = [
+        *installer_dir.glob("*.cs"),
+        *(installer_dir / name for name in ("build.ps1", "uniover.ico", "uniover.manifest")),
+        INSTALLER,
+        UPDATE_CHANNEL,
+        root / "apps" / "web" / "public" / "icons" / "icon-192.png",
+        root / "VERSION",
+        root / ".gitattributes",
+    ]
+    for source in sources:
+        copy = repo / source.resolve().relative_to(root.resolve())
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes(source.read_bytes())
+
+    def run(*command: str) -> None:
+        done = subprocess.run(  # noqa: S603 - git e PowerShell em repositorio temporario
+            command,
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+            timeout=180,
+            # O Windows PowerShell nao carrega os modulos de um PSModulePath herdado do pwsh.
+            env={k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"},
+            creationflags=NO_WINDOW,
+        )
+        assert done.returncode == 0, done.stderr or done.stdout
+
+    run("git", "init", "-q")
+    run("git", "add", "-A")
+    identity = ("-c", "user.name=test", "-c", "user.email=test@example.invalid")
+    run("git", *identity, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "test: seed")
+    edited = repo / "apps" / "agent" / "tools" / "install-windows.ps1"
+    edited.write_bytes(edited.read_bytes() + b"# uncommitted change\r\n")
+    run(
+        POWERSHELL,
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        "& .\\apps\\windows-installer\\build.ps1",
+    )
+    # Le os recursos sem executar o programa: o que vai embutido e o que esta no pacote.
+    run(
+        POWERSHELL,
+        "-NoProfile",
+        "-Command",
+        "$ErrorActionPreference='Stop';"
+        "Add-Type -AssemblyName System.IO.Compression.FileSystem;"
+        "$out=Join-Path $PWD 'apps\\windows-installer\\out';"
+        "$exe=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $out 'uniover.exe')));"
+        "$memory=New-Object IO.MemoryStream;"
+        "$exe.GetManifestResourceStream('install-windows.ps1').CopyTo($memory);"
+        "[IO.File]::WriteAllBytes((Join-Path $PWD 'embedded.ps1'),$memory.ToArray())",
+    )
+    archive = repo / "apps" / "windows-installer" / "out" / "build" / "agent.zip"
+    with zipfile.ZipFile(archive) as package:
+        (entry,) = (n for n in package.namelist() if n.endswith("/tools/install-windows.ps1"))
+        assert (repo / "embedded.ps1").read_bytes() == package.read(entry)

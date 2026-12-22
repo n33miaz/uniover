@@ -264,8 +264,10 @@ namespace UniOver.Installer
                 if (qr.Image != null) qr.Image.Dispose();
                 qr.Image = Draw(status.Qr);
             }
-            qr.Visible = code.Visible = hasQr;
+            qr.Visible = hasQr;
             code.Text = status.Code;
+            // Without a QR the typed code is the only way left to pair.
+            code.Visible = status.Code.Length > 0;
             bar.Visible = !hasQr && running;
         }
 

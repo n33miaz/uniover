@@ -702,7 +702,9 @@ def _write_readme(root: Path) -> None:
         "  tv        a chave de acesso a sua TV\n"
         "  icons     as figuras dos apps da TV\n\n"
         "Se algo nao funcionar, rode de novo o instalador do UniOver.\n"
-        "Para remover, execute o instalador com -Uninstall e, se quiser, apague esta pasta.\n"
+        "Para remover, abra Configuracoes > Aplicativos > Aplicativos instalados, "
+        "escolha UniOver Agent\n"
+        "e clique em Desinstalar. Depois, se quiser, apague esta pasta.\n"
     )
     try:
         (root / "LEIA-ME.txt").write_text(text, encoding="utf-8")
