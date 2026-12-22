@@ -31,6 +31,7 @@ internal sealed class UnlockApprovalHandler(
     IAgentPresenceReader presence,
     IAgentGateway gateway,
     IAuthorizationService authorization,
+    IAccessGrants grants,
     UnlockSigningKeys keys,
     UnlockExchanges exchanges,
     UnlockAttemptLimiter limiter,
@@ -60,6 +61,12 @@ internal sealed class UnlockApprovalHandler(
 
         // O convidado não tem passkey, nem no próprio PC: a permissão de ver a tela não abre a tela de bloqueio.
         if (AccountRoles.Of(command.User) != AccountRoles.Owner)
+        {
+            return await RefuseAsync(command, null, PairingEvents.PcUnlockRefusedRole, UnlockProblems.Forbidden());
+        }
+
+        // A política da rota não consulta o banco para o administrador: sem isto, o token de uma conta desativada valeria até vencer.
+        if (!await grants.HasAsync(command.UserId, AccessPermissions.PcModule, cancellationToken))
         {
             return await RefuseAsync(command, null, PairingEvents.PcUnlockRefusedRole, UnlockProblems.Forbidden());
         }
