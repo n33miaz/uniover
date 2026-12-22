@@ -1,3 +1,5 @@
+using UniOver.BuildingBlocks.Web;
+
 namespace UniOver.Modules.Identity.Domain;
 
 /// <summary>
@@ -28,4 +30,12 @@ public static class StepUpActions
 
     /// <summary>Ações em que cada confirmação libera um pedido só: a política a gasta ao conferir.</summary>
     public static bool IsSingleUse(string action) => action == PcUnlock;
+
+    /// <summary>O administrador confirma qualquer ação com a passkey; as outras contas, só as de <see cref="GuestPasskeyActions"/>.</summary>
+    public static bool CanConfirmWithPasskey(string? role, string? action) => role switch
+    {
+        AccountRoles.Owner => true,
+        AccountRoles.Guest => GuestPasskeyActions.IsAllowed(action),
+        _ => false,
+    };
 }

@@ -12,7 +12,7 @@ internal static class CompletePasskeyRegistrationEndpoint
 {
     public static void MapCompletePasskeyRegistration(this IEndpointRouteBuilder group) =>
         group.MapPost("/passkeys/registration/complete", HandleAsync)
-            .RequireAuthorization()
+            .RequireAuthorization(IdentityAuth.ActiveAccountSessionPolicy)
             .RequireRateLimiting(RateLimitPolicies.Login)
             .Produces<PasskeySummary>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)

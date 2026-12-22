@@ -168,7 +168,7 @@ public static class IdentityModule
         services.AddScoped(sp => new GetModuleInfoHandler(version, sp.GetRequiredService<ITvModule>()));
 
         // Sair, "quem sou" e o bilhete de stream valem para o dono e para o convidado; o resto do módulo é só do dono.
-        // Escrever no próprio perfil também é dos dois, mas só de convidado ativo (revogado não escreve mais nada).
+        // Escrever no próprio perfil e cuidar das próprias passkeys também é dos dois, mas só de convidado ativo (revogado não escreve mais nada).
         services.AddAuthorizationBuilder()
             .AddPolicy(
                 IdentityAuth.AccountSessionPolicy,

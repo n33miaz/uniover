@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Identity.Domain;
@@ -164,6 +165,42 @@ public sealed class QrLoginPasskeyTests(PostgresFixture postgres)
         }
 
         approved.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AGuestWithAPasskey_ApprovesTheEntryWithIt()
+    {
+        await using var app = await PasskeyApp.StartAsync(postgres);
+        var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        using var authenticator = new VirtualAuthenticator();
+        await app.RegisterAsync(guest.Login, authenticator, password: guest.Password);
+        var (code, secret) = await StartAsync(app);
+
+        using var refused = await PostAsync(app, QrRoutes.Approve, new { code, password = guest.Password }, guest.Login.AccessToken);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await IdentityApp.JsonAsync(refused)).GetProperty("action").GetString().Should().Be(StepUpActions.QrLoginApprove);
+        using var confirm = await app.ConfirmAsync(guest.Login, authenticator, StepUpActions.QrLoginApprove);
+        confirm.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var approved = await PostAsync(app, QrRoutes.Approve, new { code }, guest.Login.AccessToken);
+
+        approved.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await ExpectStatusAsync(app, secret, "approved");
+    }
+
+    [Fact]
+    public async Task AGuestWithoutAPasskey_StillApprovesTheEntryWithThePassword()
+    {
+        await using var app = await PasskeyApp.StartAsync(postgres);
+        var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        app.Time.Advance(TimeSpan.FromMinutes(7));
+        var (code, secret) = await StartAsync(app);
+
+        using var info = await PostAsync(app, QrRoutes.Info, new { code }, guest.Login.AccessToken);
+        (await IdentityApp.JsonAsync(info)).GetProperty("verification").GetString().Should().Be("password");
+        using var approved = await PostAsync(app, QrRoutes.Approve, new { code, password = guest.Password }, guest.Login.AccessToken);
+
+        approved.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await ExpectStatusAsync(app, secret, "approved");
     }
 
     private static async Task ExpectStatusAsync(PasskeyApp app, string secret, string expected)

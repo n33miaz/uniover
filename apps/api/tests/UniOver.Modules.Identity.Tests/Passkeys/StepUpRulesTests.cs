@@ -83,6 +83,47 @@ public sealed class StepUpRulesTests
     }
 
     [Fact]
+    public void GuestPasskeyActions_AreExactlyTheThreeOfTheRecord_AndNeverThePasswordOnes()
+    {
+        GuestPasskeyActions.All.Should().BeEquivalentTo(
+            [StepUpActions.PcUnlock, StepUpActions.PasskeyRemove, StepUpActions.QrLoginApprove]);
+        GuestPasskeyActions.All.Should().NotIntersectWith(GuestStepUpActions.All);
+        GuestPasskeyActions.IsAllowed(null).Should().BeFalse();
+        GuestPasskeyActions.IsAllowed("Devices.pc-unlock").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("devices.pc-unlock", true)]
+    [InlineData("identity.passkey-remove", true)]
+    [InlineData("identity.qr-login-approve", true)]
+    [InlineData("identity.guest-invite", false)]
+    [InlineData("identity.permissions-change", false)]
+    [InlineData("identity.system-settings-change", false)]
+    [InlineData("identity.password-change", false)]
+    [InlineData("identity.factor-manage", false)]
+    [InlineData("identity.password-recovery", false)]
+    [InlineData("tv.bind-agent", false)]
+    [InlineData("tv.siri-token", false)]
+    [InlineData("devices.pc-power", false)]
+    [InlineData("devices.agent-maintenance", false)]
+    [InlineData("devices.pair-self", false)]
+    [InlineData("acao.nova", false)]
+    public async Task Guest_IsAcceptedOnlyInTheClosedList_ByTheRuleAndByThePolicy(string action, bool guestAllowed)
+    {
+        StepUpActions.CanConfirmWithPasskey(AccountRoles.Guest, action).Should().Be(guestAllowed);
+        StepUpActions.CanConfirmWithPasskey(AccountRoles.Owner, action).Should().BeTrue();
+        StepUpActions.CanConfirmWithPasskey(null, action).Should().BeFalse();
+        StepUpActions.CanConfirmWithPasskey("outro", action).Should().BeFalse();
+
+        var policy = await new StepUpPolicyProvider(Options.Create(new AuthorizationOptions())).GetPolicyAsync(StepUp.Policy(action));
+
+        string[] roles = guestAllowed ? [AccountRoles.Owner, AccountRoles.Guest] : [AccountRoles.Owner];
+        policy!.Requirements.OfType<AccountRoleRequirement>().Should().ContainSingle().Which.Roles.Should().BeEquivalentTo(roles);
+        policy.Requirements.OfType<ActiveAccountRequirement>().Should().HaveCount(guestAllowed ? 1 : 0);
+        policy.Requirements.OfType<StepUpRequirement>().Should().ContainSingle().Which.Action.Should().Be(action);
+    }
+
+    [Fact]
     public void Confirmation_IsValidOnlyBeforeItsExpiry()
     {
         var now = new DateTimeOffset(2026, 10, 18, 12, 0, 0, TimeSpan.Zero);

@@ -10,7 +10,7 @@ internal static class RequestStepUpEndpoint
 {
     public static void MapRequestStepUp(this IEndpointRouteBuilder group) =>
         group.MapPost("/step-up/options", HandleAsync)
-            .RequireAuthorization()
+            .RequireAuthorization(IdentityAuth.ActiveAccountSessionPolicy)
             .RequireRateLimiting(RateLimitPolicies.Login)
             .Produces<RequestStepUpResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -37,7 +37,16 @@ internal static class RequestStepUpEndpoint
             });
         }
 
-        var response = await handler.HandleAsync(userId, request!.Action!, cancellationToken);
-        return response is null ? IdentityProblems.NoPasskey() : TypedResults.Ok(response);
+        var result = await handler.HandleAsync(userId, request!.Action!, cancellationToken);
+        return result.Status switch
+        {
+            RequestStepUpStatus.Issued => TypedResults.Ok(result.Response),
+            RequestStepUpStatus.NoPasskey => IdentityProblems.NoPasskey(),
+            RequestStepUpStatus.ActionNotAllowed => ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["action"] = ["Esta ação não pode ser confirmada por esta conta."],
+            }),
+            _ => IdentityProblems.Unauthenticated(),
+        };
     }
 }

@@ -48,6 +48,25 @@ internal sealed class PasskeyApp : IAsyncDisposable
     public const string OtherDangerousRoute = "/api/test/other-dangerous";
     public const string DangerousAction = "teste.acao";
     public const string OtherAction = "teste.outra";
+
+    /// <summary>As ações que continuam só do administrador (ADR 0042): nem com passkey o convidado as confirma.</summary>
+    public static readonly string[] OwnerOnlyActions =
+    [
+        "identity.guest-invite",
+        "identity.permissions-change",
+        "identity.system-settings-change",
+        "identity.password-change",
+        "identity.factor-manage",
+        "identity.password-recovery",
+        "tv.bind-agent",
+        "tv.siri-token",
+        "devices.pc-power",
+        "devices.agent-maintenance",
+    ];
+
+    /// <summary>Rota de teste protegida pela política de <paramref name="action"/>, como um módulo a usaria.</summary>
+    public static string StepUpRoute(string action) => "/api/test/step-up/" + action;
+
     public const string TvControlRoute = "/api/test/permission/tv-control";
     public const string TvEditShortcutsRoute = "/api/test/permission/tv-edit-shortcuts";
     public const string TrainingRoute = "/api/test/permission/training";
@@ -209,9 +228,10 @@ internal sealed class PasskeyApp : IAsyncDisposable
             HttpMethod.Post, "/api/v1/identity/passkeys/registration/complete", new { challengeId, name, credential }, login.AccessToken);
 
     /// <summary>Cadastro completo com sucesso; devolve o corpo da resposta (201).</summary>
-    public async Task<JsonElement> RegisterAsync(LoggedIn login, VirtualAuthenticator authenticator, string? name = null)
+    public async Task<JsonElement> RegisterAsync(
+        LoggedIn login, VirtualAuthenticator authenticator, string? name = null, string? password = null)
     {
-        var (challengeId, options) = await BeginRegistrationAsync(login);
+        var (challengeId, options) = await BeginRegistrationAsync(login, password);
         using var response = await CompleteRegistrationRawAsync(login, challengeId, authenticator.CreateAttestation(options), name);
         response.StatusCode.Should().Be(System.Net.HttpStatusCode.Created);
         return await JsonAsync(response);
@@ -258,6 +278,10 @@ internal sealed class PasskeyApp : IAsyncDisposable
             var routes = (IEndpointRouteBuilder)app.Properties[RouteBuilderKey]!;
             routes.MapPost(DangerousRoute, () => Results.Ok("feito")).RequireAuthorization(StepUp.Policy(DangerousAction));
             routes.MapPost(OtherDangerousRoute, () => Results.Ok("feito")).RequireAuthorization(StepUp.Policy(OtherAction));
+            foreach (var action in GuestPasskeyActions.All.Concat(OwnerOnlyActions))
+            {
+                routes.MapPost(StepUpRoute(action), () => Results.Ok("feito")).RequireAuthorization(StepUp.Policy(action));
+            }
 
             // Rotas de módulo fictícias: usam a política por permissão do jeito que a TV e o Treino vão usar (só pelo
             // helper do BuildingBlocks), para provar o motor de autorização sem tocar em rota de outro módulo.

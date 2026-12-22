@@ -11,7 +11,7 @@ using UniOver.Modules.Identity.Persistence;
 namespace UniOver.Modules.Identity.Security;
 
 /// <summary>
-/// Monta, para nomes com o prefixo de confirmação, a política "autenticado + confirmação da ação". Qualquer outro
+/// Monta, para nomes com o prefixo de confirmação, a política "papel + confirmação da ação". Qualquer outro
 /// nome (inclusive a política padrão e a de fallback) vai para o provedor original: sem isso a regra de
 /// "autenticado por padrão" sumiria.
 /// </summary>
@@ -21,12 +21,18 @@ internal sealed class StepUpPolicyProvider(IOptions<AuthorizationOptions> option
     {
         if (StepUp.TryGetAction(policyName, out var action))
         {
-            // Só o dono: as ações perigosas (criar convite, remover passkey, aprovar pareamento) nunca são do convidado,
-            // que nem passkey tem.
-            return Task.FromResult<AuthorizationPolicy?>(new AuthorizationPolicyBuilder()
-                .RequireAccountRole(AccountRoles.Owner)
-                .AddRequirements(new StepUpRequirement(action))
-                .Build());
+            // Só o dono, salvo a lista fechada do que o convidado ativo confirma na própria conta.
+            var policy = new AuthorizationPolicyBuilder();
+            if (GuestPasskeyActions.IsAllowed(action))
+            {
+                policy.RequireAccountRole(AccountRoles.Owner, AccountRoles.Guest).RequireActiveAccount();
+            }
+            else
+            {
+                policy.RequireAccountRole(AccountRoles.Owner);
+            }
+
+            return Task.FromResult<AuthorizationPolicy?>(policy.AddRequirements(new StepUpRequirement(action)).Build());
         }
 
         return base.GetPolicyAsync(policyName);

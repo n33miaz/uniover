@@ -47,7 +47,7 @@ internal sealed class BeginPasskeyRegistrationHandler(
 
         var now = time.GetUtcNow();
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == command.UserId, cancellationToken);
-        if (user is null)
+        if (user is null || user.IsBlocked)
         {
             return new BeginPasskeyRegistrationResult(BeginPasskeyRegistrationStatus.Unauthenticated);
         }

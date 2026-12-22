@@ -10,7 +10,7 @@ internal static class ConfirmStepUpEndpoint
 {
     public static void MapConfirmStepUp(this IEndpointRouteBuilder group) =>
         group.MapPost("/step-up/complete", HandleAsync)
-            .RequireAuthorization()
+            .RequireAuthorization(IdentityAuth.ActiveAccountSessionPolicy)
             .RequireRateLimiting(RateLimitPolicies.Login)
             .Produces<ConfirmStepUpResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

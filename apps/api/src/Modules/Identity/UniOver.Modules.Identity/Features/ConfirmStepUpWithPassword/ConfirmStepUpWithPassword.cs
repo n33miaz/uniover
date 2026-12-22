@@ -37,7 +37,7 @@ internal sealed record ConfirmStepUpWithPasswordResult(
     TimeSpan RetryAfter = default);
 
 /// <summary>
-/// A confirmação do convidado: ele não tem passkey, então reafirma a identidade digitando a senha de novo. Grava a mesma
+/// A confirmação do convidado com a senha, para o que ele faz mesmo sem passkey: digitar a senha de novo. Grava a mesma
 /// <see cref="StepUpConfirmation"/> da passkey (presa à sessão e à ação, com a mesma validade curta), então quem a usa é a
 /// política de confirmação de sempre. Só vale para as ações da lista fechada <see cref="GuestStepUpActions"/>, só para
 /// conta de convidado, e errar a senha conta para o mesmo bloqueio do login (senão aqui se chutaria a senha sem custo).
@@ -63,7 +63,7 @@ internal sealed class ConfirmStepUpWithPasswordHandler(
             return new ConfirmStepUpWithPasswordResult(ConfirmStepUpWithPasswordStatus.Unauthenticated);
         }
 
-        // Só convidado: o dono tem passkey, e a senha nunca substitui o passo forte dele.
+        // Só convidado: o dono confirma com a passkey, e a senha nunca substitui o passo forte dele.
         if (!string.Equals(user.Role, AccountRoles.Guest, StringComparison.Ordinal))
         {
             return new ConfirmStepUpWithPasswordResult(ConfirmStepUpWithPasswordStatus.NotAGuest);
