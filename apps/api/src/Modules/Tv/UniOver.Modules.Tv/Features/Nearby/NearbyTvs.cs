@@ -23,9 +23,9 @@ internal sealed record NearbyTv(string Id, string Kind, string? Name, bool Contr
 internal sealed record NearbyTvsResponse(string Status, IReadOnlyList<NearbyTv> Items);
 
 /// <summary>
-/// Ao adicionar uma TV, o administrador vê primeiro as TVs que o computador escolhido achou na rede local dele. É só
-/// leitura (o agente lê a identificação das TVs) e só do administrador: a lista é do computador dele e nunca mistura TVs
-/// de outras contas.
+/// Ao adicionar uma TV, a pessoa vê primeiro as TVs que o computador escolhido achou na rede local dele. É só leitura (o
+/// agente lê a identificação das TVs) e só nos computadores que <see cref="TvLinkedAgents.SearchableSlugsAsync"/> dá à
+/// conta: para quem não é administrador, os que ela mesma pareou.
 /// </summary>
 internal sealed class NearbyTvsHandler(
     ITvDiscoveryReports reports, ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit, TimeProvider time)
@@ -78,7 +78,7 @@ internal sealed class NearbyTvsHandler(
 internal static class NearbyTvsEndpoint
 {
     public static void MapNearbyTvs(this IEndpointRouteBuilder group) =>
-        group.MapGet("/tvs/nearby", SearchAsync).RequireAuthorization(UniOverAuth.OwnerPolicy)
+        group.MapGet("/tvs/nearby", SearchAsync).RequireAuthorization(TvAuth.Module)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<NearbyTvsResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -95,10 +95,12 @@ internal static class NearbyTvsEndpoint
             return TvProblems.Unauthenticated();
         }
 
+        var isAdministrator = TvLinkedAgents.IsAdministrator(http.User);
+
         // No PC named: the API picks the one on the phone's network, else the most recently seen connected one.
         if (string.IsNullOrEmpty(agent))
         {
-            var choice = await resolver.ResolveAsync(origin.UserId, origin.Client.Ip, cancellationToken);
+            var choice = await resolver.ResolveAsync(origin.UserId, isAdministrator, origin.Client.Ip, cancellationToken);
             return choice.Slug is null
                 ? TypedResults.Ok(new NearbyTvsResponse("offline", []))
                 : TypedResults.Ok(await handler.SearchAsync(origin, choice.Slug, cancellationToken));
@@ -109,8 +111,8 @@ internal static class NearbyTvsEndpoint
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: BindAgentValidator.AgentRefused);
         }
 
-        // A PC another person of the home paired is not scanned: the same answer as a PC that does not exist.
-        if (!await linked.IsLinkedAsync(origin.UserId, agent!, cancellationToken))
+        // A PC this account may not search with is not scanned: the same answer as a PC that does not exist.
+        if (!await linked.CanSearchAsync(origin.UserId, isAdministrator, agent!, cancellationToken))
         {
             return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "PC não encontrado.");
         }

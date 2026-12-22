@@ -8,7 +8,7 @@ using UniOver.IntegrationTests.Infrastructure;
 namespace UniOver.IntegrationTests.Tv;
 
 /// <summary>
-/// "Parear de novo" da Android TV: só o dono, só por pedido dele, em dois passos (mostrar o código; entregar o digitado).
+/// "Parear de novo" da Android TV: só por pedido da pessoa, em dois passos (mostrar o código; entregar o digitado).
 /// O código é segredo de vida curta e nunca vai para a trilha de auditoria.
 /// </summary>
 [Collection(PostgresGroup.Name)]
@@ -212,17 +212,17 @@ public sealed class PairTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task OnlyTheOwnerCanPair_ADelegatedAccountWithControlCannot()
+    public async Task AnAccountThatOnlyUsesTheTv_CannotPairIt()
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await ConnectedAsync(app);
         var guest = await app.NewGuestAsync("Convidado", ["module:tv", "tv:control", "tv:power", "tv:launch"], 95);
 
         using var anonymous = await app.PostAsync("/api/v1/tv/pair", new { }, bearer: null);
-        using var forbidden = await app.PostAsync("/api/v1/tv/pair", new { }, bearer: guest.Login.AccessToken);
+        using var refused = await app.PostAsync("/api/v1/tv/pair", new { }, bearer: guest.Login.AccessToken);
 
         anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        forbidden.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        refused.StatusCode.Should().Be(HttpStatusCode.NotFound);
         await ExpectNothingReachedTheAgentAsync(app, agent);
     }
 

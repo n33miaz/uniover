@@ -126,13 +126,13 @@ public sealed class TvSelectNearbyTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Select_ByAGuest_IsForbidden()
+    public async Task Select_ByAGuest_OnTheAdministratorsPc_IsNotFound()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await app.NewGuestAsync("Visita", ["module:tv", "tv:control"], 86);
 
         using var response = await app.PostAsync(SelectUrl, new { agentSlug = TvApp.AgentSlug, tvId = TvId }, guest.Login.AccessToken);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 }
