@@ -11,6 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { skip } from 'rxjs';
+import { ModuleRegistry } from '../modules/module-registry';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { ApiProblem } from './api-problem';
 import { AuthField } from './auth-field';
@@ -51,6 +52,10 @@ interface PasswordAnnouncement {
  *
  * A tela tem cinco estados: o formulário; o endereço sem convite (`missing`) ou com convite fora do padrão
  * (`incomplete`); o convite que a API não aceita mais (`gone`); e o "tudo pronto" (`welcome`), que segue sozinho.
+ *
+ * O link pode trazer a dica de um módulo (`/convite?m=tv#...`): quando ela vale, a tela diz o que o convite libera e
+ * por que a conta é necessária, e o "tudo pronto" leva direto ao módulo (a convidada cai no controle da TV sem passar
+ * pela Início). A dica não é segredo nem autoriza nada: quem abre o acesso continua sendo o segredo do fragmento.
  */
 @Component({
   selector: 'app-accept-invite-page',
@@ -62,6 +67,7 @@ export class AcceptInvitePage {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly registry = inject(ModuleRegistry);
   private readonly injector = inject(Injector);
 
   private readonly emailField = viewChild<AuthField>('emailField');
@@ -72,6 +78,17 @@ export class AcceptInvitePage {
 
   /** Só em memória: nunca em signal, em armazenamento ou na tela. */
   #secret: string | null = null;
+
+  /** O módulo que a dica do link (`?m=`) nomeou, quando ele existe no catálogo e tem tela; `null` sem dica válida. */
+  private readonly invited = signal<{ readonly title: string; readonly path: string } | null>(null);
+
+  /** O que a tela diz antes dos campos quando sabe o que o convite libera (e por que a conta é necessária). */
+  protected readonly lead = computed(() => {
+    const invited = this.invited();
+    return invited
+      ? $localize`:@@auth.invite.module-lead:Você recebeu um convite para usar ${invited.title}:title:. Crie a conta para entrar direto: a senha é só sua, e mais ninguém a conhece.`
+      : null;
+  });
 
   protected readonly view = signal<InviteView>('form');
   protected readonly minLength = MIN_PASSWORD_LENGTH;
@@ -270,18 +287,29 @@ export class AcceptInvitePage {
     }
   }
 
-  /** Segue para o app: o guarda de papel leva a convidada direto ao controle da TV. */
+  /** Segue para o app: com dica de módulo, direto a ele (o convite da TV cai no controle); sem ela, à Início. */
   protected continueToApp(): void {
     if (this.continued) return;
     this.continued = true;
     clearTimeout(this.welcomeTimer);
-    void this.router.navigateByUrl('/', { replaceUrl: true });
+    void this.router.navigateByUrl(this.invited()?.path ?? '/', { replaceUrl: true });
+  }
+
+  /** A dica do link só vale para módulo do catálogo com tela; o resto (módulo planejado, `m` inventado) é ignorado. */
+  private readInvitedModule(): { readonly title: string; readonly path: string } | null {
+    const hint = this.route.snapshot.queryParamMap.get('m');
+    if (!hint) return null;
+    const definition = this.registry.find(hint);
+    const path = definition ? this.registry.path(definition) : null;
+    return definition && path ? { title: definition.title, path } : null;
   }
 
   /** Guarda o segredo se ele tem a forma certa, escolhe a tela e o tira do endereço (e do histórico). */
   private readFragment(fragment: string): void {
     const valid = INVITE_SECRET.test(fragment);
     this.#secret = valid ? fragment : null;
+    // Cada link traz a sua dica: lida junto do segredo, antes da navegação que tira os dois do endereço.
+    this.invited.set(this.readInvitedModule());
     if (this.view() !== 'welcome') {
       this.view.set(valid ? 'form' : 'incomplete');
       this.error.set(null);

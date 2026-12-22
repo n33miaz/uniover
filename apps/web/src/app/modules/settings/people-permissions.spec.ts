@@ -6,6 +6,7 @@ import {
   TV_PICKER_ACTIONS,
   applyModel,
   hasModule,
+  inviteModuleHint,
   modelLabel,
   modelOf,
   normalizePermissions,
@@ -47,6 +48,22 @@ describe('people permissions', () => {
 
     it('"only the Training" is the module and nothing of the TV', () => {
       expect(TRAINING_ONLY).toEqual(['module:training']);
+    });
+  });
+
+  describe('the module hint of the invite link', () => {
+    it('is the catalog id of the module when the list opens exactly one', () => {
+      expect(inviteModuleHint([...TV_CONTROL_ONLY])).toBe('tv');
+      expect(inviteModuleHint(['module:tv', 'tv:edit-shortcuts'])).toBe('tv');
+      expect(inviteModuleHint([...TRAINING_ONLY])).toBe('training');
+      expect(inviteModuleHint(['module:shopping'])).toBe('shopping');
+    });
+
+    it('is absent with no module, with more than one, and with an empty list', () => {
+      expect(inviteModuleHint([])).toBeNull();
+      expect(inviteModuleHint(['tv:control'])).toBeNull();
+      expect(inviteModuleHint(['module:tv', 'module:training'])).toBeNull();
+      expect(inviteModuleHint([...TV_CONTROL_ONLY, 'module:shopping'])).toBeNull();
     });
   });
 

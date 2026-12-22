@@ -21,7 +21,12 @@ import { homeModuleTitles } from './people-home';
 import { ModuleRegistry } from '../../core/modules/module-registry';
 import { PeoplePermissionPicker } from './people-permission-picker';
 import { PeoplePermissionsSheet } from './people-permissions-sheet';
-import { TV_CONTROL_ONLY, hasModule, permissionSummary } from './people-permissions';
+import {
+  TV_CONTROL_ONLY,
+  hasModule,
+  inviteModuleHint,
+  permissionSummary,
+} from './people-permissions';
 import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { SessionsSection } from './sessions-section';
@@ -199,9 +204,11 @@ export class GuestsSection {
     try {
       // Sem a confirmação recente com a passkey a API recusa (403) e o interceptador abre o diálogo e repete.
       const invite = await this.people.createInvite(name, this.permissions());
+      // Convite de um módulo só: o link leva a dica (`?m=`) para a tela de quem recebe explicar e levar direto a ele.
+      const hint = inviteModuleHint(invite.permissions);
       this.created.set({
         name: invite.displayName,
-        url: `${this.origin()}/convite#${invite.token}`,
+        url: `${this.origin()}/convite${hint ? `?m=${hint}` : ''}#${invite.token}`,
         expiresAt: invite.expiresAt,
         permissions: invite.permissions,
       });

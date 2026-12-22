@@ -117,6 +117,17 @@ export function hasModule(permissions: readonly string[]): boolean {
   return permissions.some((permission) => MODULES.includes(permission));
 }
 
+/**
+ * A dica de módulo do link do convite (`/convite?m=<id>#...`): o `id` do catálogo quando a lista abre EXATAMENTE UM
+ * módulo, e `null` com nenhum ou mais de um (aí quem recebe cai na Início, que mostra o que a conta pode abrir). Não é
+ * segredo: diz só o que o convite libera, para a tela de quem recebe explicar o acesso e levar direto a ele.
+ */
+export function inviteModuleHint(permissions: readonly string[]): string | null {
+  const modules = permissions.filter((permission) => MODULES.includes(permission));
+  if (modules.length !== 1) return null;
+  return modules[0].slice('module:'.length);
+}
+
 /** Qual modelo pronto a lista é (só conta o que a tela conhece); `custom` se não for nenhum. */
 export function modelOf(permissions: readonly string[]): PermissionModel {
   const list = visible(known(permissions));

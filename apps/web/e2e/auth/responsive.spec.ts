@@ -36,6 +36,16 @@ for (const width of [280, 320]) {
     await expect(page.getByRole('heading', { level: 1, name: 'Criar Conta' })).toBeVisible();
     await expectUsableCard(page, 'Continuar');
     await screenshot(page, info.outputPath(`invite-${width}.png`), { fullPage: true });
+
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ reducedMotion: 'reduce', colorScheme });
+      await page.goto(`/convite?m=tv#${'a'.repeat(43)}`);
+      await expect(page.locator('.lead')).toContainText('convite para usar TV');
+      await expectUsableCard(page, 'Continuar');
+      await screenshot(page, info.outputPath(`invite-tv-${colorScheme}-${width}.png`), {
+        fullPage: true,
+      });
+    }
   });
 
   test(`boas-vindas e aprovação por QR continuam utilizáveis em ${width} px`, async ({

@@ -31,6 +31,7 @@ describe('AcceptInvitePage', () => {
         provideRouter([
           { path: 'convite', component: AcceptInvitePage },
           { path: 'entrar', component: Blank },
+          { path: 'tv', component: Blank },
           // A Início é de toda conta, a do convidado também: sem guarda de papel, a rota `''` nunca redireciona a si mesma.
           { path: '', component: Blank },
         ]),
@@ -524,6 +525,51 @@ describe('AcceptInvitePage', () => {
         expect(el.querySelector('.wait')).toBeNull();
         expect(el.querySelector<HTMLButtonElement>('.submit')!.disabled).toBe(false);
       });
+    });
+  });
+
+  describe('module hint in the link', () => {
+    it('tells what a TV invite unlocks, and why the account is needed', async () => {
+      const el = await render(`/convite?m=tv#${SECRET}`);
+      expect(el.querySelector('form')).not.toBeNull();
+      expect(text(el, '.lead')).toContain('convite para usar TV');
+      expect(text(el, '.lead')).toContain('senha é só sua');
+    });
+
+    it('takes the guest straight to the TV control after accepting', async () => {
+      api.acceptInvite.mockResolvedValue({ accessToken: 't', expiresIn: 600 });
+      const el = await render(`/convite?m=tv#${SECRET}`);
+      await fillAndSubmit(el);
+      // Sem clicar em nada, o "tudo pronto" segue sozinho, direto ao módulo do convite.
+      await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/tv'), {
+        timeout: WELCOME_MS + 2_000,
+      });
+    });
+
+    it('ignores a hint that is not a known module: no lead, and the guest lands on the Início', async () => {
+      api.acceptInvite.mockResolvedValue({ accessToken: 't', expiresIn: 600 });
+      const el = await render(`/convite?m=banana#${SECRET}`);
+      expect(el.querySelector('.lead')).toBeNull();
+      await fillAndSubmit(el);
+      await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/'), {
+        timeout: WELCOME_MS + 2_000,
+      });
+    });
+
+    it('drops the hint when another link, without one, is pasted in the same tab', async () => {
+      api.acceptInvite.mockResolvedValue({ accessToken: 't', expiresIn: 600 });
+      const el = await render(`/convite?m=tv#${SECRET}`);
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl(`/convite#${'b'.repeat(43)}`);
+      await vi.waitFor(() => expect(el.querySelector('.lead')).toBeNull());
+      await fillAndSubmit(el);
+      await vi.waitFor(() => expect(router.url).toBe('/'), { timeout: WELCOME_MS + 2_000 });
+    });
+
+    it('ignores the hint of a planned module, which has no screen to land on', async () => {
+      const el = await render(`/convite?m=health#${SECRET}`);
+      expect(el.querySelector('form')).not.toBeNull();
+      expect(el.querySelector('.lead')).toBeNull();
     });
   });
 

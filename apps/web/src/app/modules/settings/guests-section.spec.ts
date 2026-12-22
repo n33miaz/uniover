@@ -309,12 +309,23 @@ describe('GuestsSection', () => {
       await fixture.whenStable();
       fixture.detectChanges();
       const link = el.querySelector<HTMLInputElement>('input.link')!;
-      expect(link.value).toBe(`${window.location.origin}/convite#${SECRET}`);
+      expect(link.value).toBe(`${window.location.origin}/convite?m=tv#${SECRET}`);
       expect(el.textContent).toContain('serve uma vez só');
       // O formulário se recolhe e o botão de convidar espera o link ser fechado.
       expect(el.querySelector('form.invite')).toBeNull();
       expect(button(el, 'Convidar Alguém')).toBeUndefined();
       expect(el.querySelector('.link-box .hint')?.textContent).toContain('Controlar a TV');
+    });
+
+    it('leaves the module hint out of a link that opens more than one module', async () => {
+      people.createInvite.mockResolvedValue(created('Dani', ['module:tv', 'module:training']));
+      const { fixture, el } = await render();
+      await startInvite(fixture, el);
+      submit(el);
+      await vi.waitFor(() => expect(el.querySelector('input.link')).not.toBeNull());
+      fixture.detectChanges();
+      const link = el.querySelector<HTMLInputElement>('input.link')!;
+      expect(link.value).toBe(`${window.location.origin}/convite#${SECRET}`);
     });
 
     it('sends the model "only the Training" when it is chosen', async () => {
@@ -436,7 +447,7 @@ describe('GuestsSection', () => {
 
       button(el, 'Copiar Link')!.click();
       await vi.waitFor(() =>
-        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/convite#${SECRET}`),
+        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/convite?m=tv#${SECRET}`),
       );
       await fixture.whenStable();
       fixture.detectChanges();
@@ -488,7 +499,7 @@ describe('GuestsSection', () => {
       await vi.waitFor(() => expect(button(el, 'Compartilhar')).toBeDefined());
       button(el, 'Compartilhar')!.click();
       await vi.waitFor(() => expect(share).toHaveBeenCalled());
-      expect(share.mock.calls[0][0].url).toContain('/convite#');
+      expect(share.mock.calls[0][0].url).toContain('/convite?m=tv#');
     });
 
     it('does not offer to share where the browser cannot', async () => {

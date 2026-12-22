@@ -198,7 +198,8 @@ test.describe('Pessoas: convidar escolhendo o que a pessoa poderá fazer', () =>
 
       const link = page.getByLabel('Link do convite');
       await expect(link).toBeVisible();
-      expect(await link.inputValue()).toMatch(/\/convite#[A-Za-z0-9_-]{43}$/);
+      // Convite de um módulo só leva a dica `?m=` no link; o de vários módulos, não.
+      expect(await link.inputValue()).toMatch(/\/convite(\?m=[a-z]+)?#[A-Za-z0-9_-]{43}$/);
       expect(invitePosts()).toHaveLength(1);
       expect(invitePosts()[0].body).toEqual({
         displayName: 'Raphael',

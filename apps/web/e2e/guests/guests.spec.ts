@@ -134,7 +134,8 @@ test.describe('convite do dono (passkey)', () => {
     const link = page.getByLabel('Link do convite');
     await expect(link).toBeVisible();
     const url = await link.inputValue();
-    expect(url).toMatch(/\/convite#[A-Za-z0-9_-]{43}$/);
+    // O modelo "só controlar a TV" leva no link a dica do módulo (`?m=tv`), que não é segredo.
+    expect(url).toMatch(/\/convite\?m=tv#[A-Za-z0-9_-]{43}$/);
     expect(identity.invites).toHaveLength(1);
     expect(url.endsWith(`#${identity.invites[0].token}`)).toBe(true);
     await expect(page.getByText('serve uma vez só')).toBeVisible();
