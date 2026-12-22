@@ -150,6 +150,7 @@ export class VideoInboxPage implements OnInit {
       previousAccount = accountId;
       this.items.set([]);
       this.selectedId.set(null);
+      this.previewId.set(null);
       this.filters.set(DEFAULT_TRIAGE_FILTERS);
       this.feedback.set(null);
       this.copiedId.set(null);

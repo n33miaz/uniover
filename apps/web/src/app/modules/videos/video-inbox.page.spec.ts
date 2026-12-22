@@ -180,6 +180,47 @@ describe('VideoInboxPage', () => {
     expect(el.textContent).not.toContain('previous');
   });
 
+  it('closes an open preview when the account changes', async () => {
+    await inboxService.captureShare({ url: 'https://www.instagram.com/reel/ABC/' });
+    const { harness, el } = await open();
+    el.querySelector<HTMLButtonElement>('.btn-preview')!.click();
+    harness.detectChanges();
+    expect(el.querySelector('app-video-player')).not.toBeNull();
+
+    session.setUser({ ...user, id: 'next-account' });
+    harness.detectChanges();
+    session.setUser(user);
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('.item-card')).not.toBeNull();
+    });
+    expect(el.querySelector('app-video-player')).toBeNull();
+  });
+
+  it('ends a list and an import in progress on sign out without an error', async () => {
+    const { harness, el } = await open();
+    const list = vi.spyOn(inboxService, 'list');
+    const importLinks = vi.spyOn(inboxService, 'importLinks');
+    const input = el.querySelector<HTMLInputElement>('.import-btn input[type=file]')!;
+    const file = new File([instagramLinksFixture([REEL_A])], 'links.json');
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    input.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(importLinks).toHaveBeenCalled());
+    const listing = inboxService.list();
+
+    session.clear();
+    harness.detectChanges();
+    await Promise.allSettled([listing, ...list.mock.results.map((result) => result.value)]);
+    await Promise.allSettled(importLinks.mock.results.map((result) => result.value));
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(el.querySelector('.notice')).toBeNull();
+    expect(el.querySelector('.item-card')).toBeNull();
+    expect(el.querySelector('.loading-state')).toBeNull();
+    expect(el.querySelector('.import-btn--busy')).toBeNull();
+  });
+
   it('resolves platform labels using their translation IDs', () => {
     const platforms = ['instagram', 'youtube', 'tiktok', 'twitter'] as const;
     try {

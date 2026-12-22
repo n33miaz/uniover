@@ -56,8 +56,8 @@ export class SettingsPage {
   };
 
   /**
-   * A área pessoal: Perfil e Segurança para todos (o convidado vê lá só as próprias sessões) e o conector do
-   * PC para todo convidado. Com o papel desconhecido a Segurança espera: não se sabe o que mostrar nela.
+   * A área pessoal: Perfil e Segurança para todos (cada conta cuida lá das próprias sessões e passkeys) e o conector
+   * do PC para todo convidado. Com o papel desconhecido a Segurança espera: não se sabe o que mostrar nela.
    */
   protected readonly personal = computed<readonly SettingsEntry[]>(() => {
     const entries = [this.profileEntry];

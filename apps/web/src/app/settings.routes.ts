@@ -32,7 +32,7 @@ export const SETTINGS_ROUTES: Routes = [
     loadComponent: () => import('./modules/settings/appearance.page').then((m) => m.AppearancePage),
   },
   {
-    // Sem `ownerOnlyGuard`: o convidado vê só as próprias sessões (a tela esconde as passkeys, que são do dono).
+    // Sem `ownerOnlyGuard`: toda conta cuida das próprias sessões e passkeys (ADR 0042); o atalho da Siri é só do dono.
     path: 'seguranca',
     data: { title: SETTINGS_TITLES.security, back: SETTINGS_BACK },
     loadComponent: () => import('./modules/settings/security.page').then((m) => m.SecurityPage),
