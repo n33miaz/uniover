@@ -17,7 +17,7 @@ describe('actionLabel', () => {
     ['identity.permissions-change', 'mudar as permissões de uma pessoa'],
     ['identity.qr-login-approve', 'liberar a entrada de um computador'],
     ['devices.pc-unlock', 'liberar a tela de bloqueio de um computador'],
-    ['devices.pair-self', 'conectar um computador à sua TV'],
+    ['devices.pair-self', 'conectar o seu computador'],
     ['identity.system-settings-change', 'mudar as configurações do sistema'],
     ['identity.factor-manage', 'configurar o autenticador'],
     ['identity.password-recovery', 'recuperar a senha'],

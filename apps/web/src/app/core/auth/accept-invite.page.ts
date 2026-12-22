@@ -312,7 +312,8 @@ export class AcceptInvitePage {
     this.invited.set(this.readInvitedModule());
     if (this.view() !== 'welcome') {
       this.view.set(valid ? 'form' : 'incomplete');
-      this.error.set(null);
+      // O limite é do servidor, por IP, e não do convite: enquanto a espera corre, o aviso continua explicando o botão.
+      if (!this.blocked()) this.error.set(null);
     }
     void this.router.navigate([], { relativeTo: this.route, replaceUrl: true });
   }

@@ -35,7 +35,7 @@ export function actionLabel(action: string | null): string {
     case 'devices.pc-unlock':
       return $localize`:@@auth.step-up.action.pc-unlock:liberar a tela de bloqueio de um computador`;
     case 'devices.pair-self':
-      return $localize`:@@auth.step-up.action.pair-self:conectar um computador à sua TV`;
+      return $localize`:@@auth.step-up.action.pair-self:conectar o seu computador`;
     case 'identity.system-settings-change':
       return $localize`:@@auth.step-up.action.system-settings-change:mudar as configurações do sistema`;
     case 'identity.factor-manage':
