@@ -178,7 +178,8 @@ SYSTEM_OK = "Energia, rede e firewall ajustados para o agente."
 DESKTOP_VALUES = {
     "Source": "C:\\Users\\Jo\u00e3o d'\u00c1vila\\app",
     "Uv": "C:\\uv\\$(throw 'ran')\\uv.exe",
-    "RequesterSid": "S-1-5-21-1",
+    # Whole on purpose: the firewall rule name carries the real one, which may start the same way.
+    "RequesterSid": "S-1-5-21-1-2-3-1001",
     "UnlockDevice": "pc'; throw 'ran'; '",
     "UnlockKeys": "AAA=,BBB=",
 }
