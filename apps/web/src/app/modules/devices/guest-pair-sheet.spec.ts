@@ -266,6 +266,43 @@ describe('GuestPairSheet', () => {
     expect(api.approveOwn).not.toHaveBeenCalled();
   });
 
+  it('stays open when dismissed while the approval is pending', async () => {
+    let answer!: () => void;
+    api.approveOwn.mockImplementation(() => new Promise<void>((resolve) => (answer = resolve)));
+    const { fixture, el, type, submit, done, closed } = await render();
+    type('guest-pair-password', 'minha-senha-123');
+    submit().click();
+    await vi.waitFor(() => expect(api.approveOwn).toHaveBeenCalled());
+    fixture.detectChanges();
+
+    const cancel = Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Cancelar',
+    )!;
+    expect(cancel.disabled).toBe(true);
+    const dialog = el.querySelector<HTMLDialogElement>('dialog')!;
+    // Esc
+    const escape = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    // Backdrop
+    Object.defineProperty(dialog, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 10, top: 10, right: 300, bottom: 500 }),
+    });
+    dialog.dispatchEvent(
+      Object.assign(new MouseEvent('pointerdown', { button: 0, clientX: 0, clientY: 0 }), {
+        isPrimary: true,
+      }),
+    );
+    dialog.dispatchEvent(new MouseEvent('click', { clientX: 0, clientY: 0 }));
+    expect(closed).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Enviando…');
+
+    answer();
+    await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+    expect(closed).not.toHaveBeenCalled();
+  });
+
   it('closes from the backdrop with the same exit path as Cancelar', async () => {
     const { el, closed } = await render();
     const dialog = el.querySelector<HTMLDialogElement>('dialog')!;
