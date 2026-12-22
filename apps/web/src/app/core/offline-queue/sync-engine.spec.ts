@@ -79,6 +79,18 @@ describe('SyncEngine', () => {
     expect(await listOf(kit.db)).toEqual([]);
   });
 
+  it('retries a 500 server error and delivers the item once on recovery', async () => {
+    const kit = setupQueue();
+    kit.transport.script = [ok(500), ok(201)];
+    const id = await kit.queue().enqueue(NEW_ITEM);
+    await settle(kit);
+    kit.runtime.advance(5 * 60_000);
+    await kit.engine().whenIdle();
+
+    expect(kit.transport.keys).toEqual([id, id]);
+    expect(await listOf(kit.db)).toEqual([]);
+  });
+
   it('removes the item on success, and only if it did not change while in flight', async () => {
     const kit = setupQueue();
     const gate = deferred();
