@@ -48,6 +48,12 @@ describe('parseRetryAfterMs', () => {
     expect(parseRetryAfterMs(undefined, now)).toBeNull();
   });
 
+  it('returns 0 when the HTTP date equals now (boundary)', () => {
+    const now = context.nowMs;
+    const httpDate = new Date(now).toUTCString();
+    expect(parseRetryAfterMs(httpDate, now)).toBe(0);
+  });
+
   it('caps absurd values', () => {
     expect(parseRetryAfterMs('99999999', 0)).toBe(RETRY_AFTER_MAX_MS);
   });
