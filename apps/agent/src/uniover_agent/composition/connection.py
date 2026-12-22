@@ -17,7 +17,7 @@ from typing import Any
 from uniover_agent.adapters.absence_diary import AbsenceDiary, windows_uptime_seconds
 from uniover_agent.adapters.agent_log_file import FileLogSource
 from uniover_agent.adapters.connection_marker import ConnectionMarker
-from uniover_agent.adapters.crash_trace import install_crash_trace, loop_exception_handler
+from uniover_agent.adapters.crash_trace import loop_exception_handler
 from uniover_agent.adapters.housekeeping import tidy
 from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.local_config import ConfigValue, update_config
@@ -33,7 +33,7 @@ from uniover_agent.adapters.pc_direct_aiortc import warm_up_aiortc
 from uniover_agent.adapters.pc_input_thread import MainLoopCaller
 from uniover_agent.adapters.power_countdown_file import PowerCountdownFile
 from uniover_agent.adapters.power_id_file import PowerIdFile
-from uniover_agent.adapters.run_state import PreviousRun, RunState
+from uniover_agent.adapters.run_state import RunState
 from uniover_agent.adapters.self_care_checks import ConnectionWatch
 from uniover_agent.adapters.single_instance import (
     ALREADY_RUNNING_MESSAGE,
@@ -70,6 +70,7 @@ from uniover_agent.care_setup import (
     roll_back_if_in_trial,
 )
 from uniover_agent.composition.connection_hello import HelloAnnouncer
+from uniover_agent.composition.connection_shared_state import SharedStateOpener
 from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
 from uniover_agent.composition.pairing import StoreFactory
 from uniover_agent.composition.pc import PcSetup, build_pc
@@ -921,30 +922,18 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
         accepted.clear()
         confirm_until[0] = clock.monotonic() + HANDOVER_CONFIRM_SECONDS
 
-    def begin_shared_state() -> PreviousRun | None:
-        install_crash_trace(installation_base() / "logs", kit.recorder)
-        return announce_start(run_state, kit, settings, build_version())
-
-    async def tidy_folder() -> None:
-        # Arruma a pasta (restos de atualização, estrutura): só mexe no que tem nome conhecido.
-        # Com prazo: uma pasta travada (disco cheio ou em disputa) não impede o agente de subir.
-        try:
-            async with asyncio.timeout(TIDY_TIMEOUT_SECONDS):
-                await asyncio.to_thread(tidy, installation_base())
-        except TimeoutError:
-            _log.warning(
-                "a arrumação da pasta passou de %.0f s; sigo sem ela", TIDY_TIMEOUT_SECONDS
-            )
-
-    async def start_shared_state() -> None:
-        begin_shared_state()
-        await tidy_folder()
-
+    shared_state = SharedStateOpener(
+        installation_base,
+        kit.recorder,
+        announce=lambda: announce_start(run_state, kit, settings, build_version()),
+        tidy=tidy,
+        tidy_timeout=TIDY_TIMEOUT_SECONDS,
+    )
     asyncio.get_running_loop().set_exception_handler(loop_exception_handler(kit.recorder))
     if not handover:
         # Um pedido de saída que sobrou de uma passagem que não terminou não vale para esta.
         exit_signal.clear()
-        await start_shared_state()
+        await shared_state.start()
     gate = EnvelopeGate(agent_id)
     envelopes = EnvelopeFactory(agent_id, gate, clock)
     transport = WebSocketTransport(
@@ -1572,7 +1561,7 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
             await clock.sleep(HANDOVER_POLL_SECONDS)
         # Sob a trava, antes de virar dona: a antiga ainda gravou POWER depois que esta nascer.
         await process.refresh_power_ids()
-        previous = begin_shared_state()
+        previous = shared_state.begin()
         if (
             pc is not None
             and pc.release_orphans is not None
@@ -1592,7 +1581,7 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
         owner.set()
         connection_mark.ready()
         _log.info("passagem concluída: esta execução é a dona do PC")
-        handover_tasks.append(asyncio.create_task(tidy_folder(), name="tidy"))
+        handover_tasks.append(asyncio.create_task(shared_state.tidy_folder(), name="tidy"))
         if tv is not None:
             preparing = asyncio.create_task(prepare_tv(), name="tv-prepare")
             handover_tasks.append(preparing)
