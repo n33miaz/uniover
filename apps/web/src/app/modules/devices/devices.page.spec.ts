@@ -132,7 +132,13 @@ describe('DevicesPage', () => {
     });
 
     describe('for a guest', () => {
-      const own = ['g1', 'g2'].map((id) => ({ ...PC, id, name: `PC ${id}`, updatePending: false }));
+      const own = ['g1', 'g2'].map((id) => ({
+        ...PC,
+        id,
+        name: `PC ${id}`,
+        updatePending: false,
+        canUnlock: id === 'g2',
+      }));
       const listOwn = vi.fn();
       const currentPc = vi.fn();
 
@@ -151,7 +157,7 @@ describe('DevicesPage', () => {
         passkeys.mockResolvedValue([{ id: 'p1' }]);
       });
 
-      it('offers one card for each own computer and approves only on the one in use', async () => {
+      it('offers one card for each own computer and approves where the list says so', async () => {
         asGuest(['module:pc']);
         const { fixture, el } = await render();
         await fixture.whenStable();
@@ -160,17 +166,18 @@ describe('DevicesPage', () => {
           'Trava de tela de PC g1',
           'Trava de tela de PC g2',
         ]);
-        expect(cards.map((card) => card.querySelectorAll('.approve').length)).toEqual([1, 0]);
+        const items = Array.from(el.querySelectorAll('.item'));
+        expect(items.map((item) => item.querySelectorAll('.approve').length)).toEqual([0, 1]);
         expect(api.list).not.toHaveBeenCalled();
       });
 
-      it('offers no approval when the computer in use cannot be read', async () => {
+      it('shows a single button on the computer in use, without asking which one it is', async () => {
         asGuest(['module:pc']);
-        currentPc.mockRejectedValue(new HttpErrorResponse({ status: 500 }));
+        listOwn.mockResolvedValue([{ ...own[0], canUnlock: true }]);
         const { fixture, el } = await render();
         await fixture.whenStable();
-        expect(el.querySelectorAll('app-unlock-trust-card')).toHaveLength(2);
-        expect(el.querySelector('.approve')).toBeNull();
+        expect(el.querySelectorAll('.approve')).toHaveLength(1);
+        expect(currentPc).not.toHaveBeenCalled();
       });
 
       it.each([
@@ -265,6 +272,19 @@ describe('DevicesPage', () => {
       await fixture.whenStable();
       fixture.detectChanges();
       expect(el.querySelectorAll('.item app-unlock-approve .approve')).toHaveLength(buttons);
+    });
+
+    it('approves only on the computer in use for the administrator, with the same button', async () => {
+      passkeys.mockResolvedValue([{ id: 'p1' }]);
+      api.list.mockResolvedValue([PC, { ...PC, id: 'a2', name: 'Notebook', canUnlock: true }]);
+      const currentPc = vi.fn().mockResolvedValue({ id: 'a1', name: 'PC', unlock: true });
+      TestBed.overrideProvider(DevicesApi, { useValue: { ...api, ...unlock, currentPc } });
+      const { fixture, el } = await render();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const items = Array.from(el.querySelectorAll('.item'));
+      expect(items.map((item) => item.querySelectorAll('.approve').length)).toEqual([1, 0]);
+      expect(el.querySelector('.approve')?.hasAttribute('aria-label')).toBe(false);
     });
   });
 

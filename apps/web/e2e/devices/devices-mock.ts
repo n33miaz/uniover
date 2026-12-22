@@ -26,6 +26,8 @@ export interface StoredAgent {
   canReadLogs: boolean;
   canMaintain: boolean;
   canRollback: boolean;
+  /** Só a lista da própria conta traz; ausente vale falso. */
+  canUnlock?: boolean;
   /** O estado da auto-atualização; `null` é o agente antigo, que nunca o contou. */
   update: StoredUpdate | null;
 }
@@ -283,6 +285,7 @@ export async function mockDevicesApi(
             connected: a.connected ?? false,
             agentVersion: a.agentVersion ?? null,
             updatePending: a.update?.state === 'pending',
+            canUnlock: !!a.connected && !!a.canUnlock,
           })),
       });
     }

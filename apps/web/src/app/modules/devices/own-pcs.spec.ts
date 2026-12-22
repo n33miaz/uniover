@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ApiProblem } from '../../core/auth/api-problem';
+import { StepUpService } from '../../core/auth/step-up/step-up.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { DevicesApi, OwnPc } from './devices-api';
 import { OwnPcs } from './own-pcs';
@@ -20,17 +21,25 @@ const HOME: OwnPc = {
 const WORK: OwnPc = { ...HOME, id: 'a2', name: 'Notebook', connected: false, updatePending: true };
 
 describe('OwnPcs', () => {
-  const api = { listOwn: vi.fn(), revokeOwn: vi.fn() };
+  const api = {
+    listOwn: vi.fn(),
+    revokeOwn: vi.fn(),
+    unlockTrustCode: vi.fn(),
+    approveUnlock: vi.fn(),
+  };
   const online = signal(true);
 
   beforeEach(() => {
     online.set(true);
     api.listOwn.mockReset().mockResolvedValue([HOME, WORK]);
     api.revokeOwn.mockReset().mockResolvedValue(undefined);
+    api.unlockTrustCode.mockReset().mockResolvedValue('7KQ2-M4TD-0XPA-9BCE');
+    api.approveUnlock.mockReset().mockResolvedValue(1);
     TestBed.configureTestingModule({
       providers: [
         { provide: DevicesApi, useValue: api },
         { provide: ConnectivityService, useValue: { online } },
+        { provide: StepUpService, useValue: { confirm: () => Promise.resolve(true) } },
       ],
     });
   });
@@ -167,6 +176,82 @@ describe('OwnPcs', () => {
     expect(notices.at(-1)).toEqual({
       text: 'Não foi possível tirar o acesso agora. Tente de novo.',
       error: true,
+    });
+  });
+
+  describe('screen unlock approval', () => {
+    const READY = [HOME, WORK].map((pc) => ({ ...pc, connected: true, canUnlock: true }));
+
+    async function renderReady(list: readonly OwnPc[], unlockReady = true) {
+      api.listOwn.mockResolvedValue(list);
+      const view = await render();
+      view.fixture.componentRef.setInput('unlockReady', unlockReady);
+      await view.settle();
+      const item = (index: number) => view.el.querySelectorAll('.item')[index];
+      const approve = (index: number) => item(index).querySelector<HTMLButtonElement>('.approve');
+      const reload = async (next: readonly OwnPc[]) => {
+        api.listOwn.mockResolvedValue(next);
+        await view.fixture.componentInstance.load();
+        await view.settle();
+      };
+      return { ...view, item, approve, reload };
+    }
+
+    it('offers the button only on the computer that can be unlocked, and names it', async () => {
+      const { el, approve } = await renderReady([HOME, READY[1]]);
+      expect(el.querySelectorAll('.approve')).toHaveLength(1);
+      expect(approve(0)).toBeNull();
+      expect(approve(1)?.getAttribute('aria-label')).toBe('Liberar Tela de Bloqueio de Notebook');
+    });
+
+    it('offers no button while the account cannot confirm with a passkey', async () => {
+      const { el } = await renderReady(READY, false);
+      expect(el.querySelector('.approve')).toBeNull();
+    });
+
+    it('still offers the button when the code of the lock cannot be read', async () => {
+      api.unlockTrustCode.mockRejectedValue(new ApiProblem(500, 'server', 'Falhou'));
+      const { el } = await renderReady(READY);
+      expect(el.querySelectorAll('.approve')).toHaveLength(2);
+    });
+
+    it('keeps the wait and the refusal of one computer away from the other', async () => {
+      const { item, approve, settle } = await renderReady(READY);
+      api.approveUnlock.mockRejectedValueOnce(new ApiProblem(429, 'unlock-rate-limited', 'Espere'));
+      approve(0)!.click();
+      await settle();
+      expect(item(0).textContent).toContain('Muitas tentativas');
+      expect(approve(0)!.disabled).toBe(true);
+      expect(item(1).textContent).not.toContain('Muitas tentativas');
+      expect(approve(1)!.disabled).toBe(false);
+
+      approve(1)!.click();
+      await settle();
+      expect(api.approveUnlock.mock.calls).toEqual([['a1'], ['a2']]);
+      expect(item(1).textContent).toContain('1 conexão aberta.');
+      expect(item(0).textContent).not.toContain('conexão aberta');
+    });
+
+    it('takes the button away when the list is read again with the computer off', async () => {
+      const { approve, item, reload } = await renderReady(READY);
+      await reload([{ ...READY[0], connected: false, canUnlock: false }, READY[1]]);
+      expect(approve(0)).toBeNull();
+      expect(item(0).querySelector('app-unlock-approve')?.childElementCount).toBe(0);
+      expect(approve(1)).not.toBeNull();
+    });
+
+    it('finishes a running approval and shows its result after the button left', async () => {
+      let finish: (opened: number) => void = () => undefined;
+      api.approveUnlock.mockReturnValue(new Promise<number>((resolve) => (finish = resolve)));
+      const { approve, item, reload, settle } = await renderReady(READY);
+      approve(0)!.click();
+      await settle();
+      await reload([{ ...READY[0], connected: false, canUnlock: false }, READY[1]]);
+      expect(approve(0)).toBeNull();
+      finish(2);
+      await settle();
+      expect(item(0).textContent).toContain('2 conexões abertas.');
+      expect(item(1).textContent).not.toContain('conexões abertas');
     });
   });
 

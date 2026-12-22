@@ -3,3 +3,8 @@
   flex-direction: column;
   gap: var(--space-2);
 }
+
+/* Sem nada a mostrar, não deixa um vão no cartão do PC. */
+:host(:empty) {
+  display: none;
+}

@@ -10,7 +10,6 @@
     @if (ownsPcs()) {
       <app-own-pcs
         [unlockReady]="unlockGate() === 'ready'"
-        [unlockPc]="unlockPc()"
         (retried)="loadOwn()"
         (notice)="say($event.text, $event.error)"
       >

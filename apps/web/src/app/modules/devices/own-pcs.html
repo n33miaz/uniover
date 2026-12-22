@@ -38,11 +38,8 @@
                 </div>
               </div>
               @if (unlockReady()) {
-                <app-unlock-trust-card
-                  [agentId]="pc.id"
-                  [name]="pc.name"
-                  [approvable]="unlockPc() === pc.id"
-                />
+                <app-unlock-trust-card [agentId]="pc.id" [name]="pc.name" />
+                <app-unlock-approve [agentId]="pc.id" [name]="pc.name" [available]="pc.canUnlock" />
               }
               @if (revokingId() === pc.id) {
                 <div
