@@ -141,6 +141,23 @@ describe('Compras: the screens', () => {
       expect(text()).toContain('Café extraforte');
       expect(text()).not.toContain('Café:');
     });
+
+    it('shows an item named "constructor" without kinds, in the bar and in the sheet', async () => {
+      await mount(ShoppingListPage);
+      await type('input[name="product"]', 'constructor');
+      await submit('form.ui-action-bar');
+
+      expect(text()).toContain('Constructor');
+      expect(text()).not.toContain('Constructor:');
+
+      const row = Array.from(el.querySelectorAll<HTMLButtonElement>('button.open')).find((b) =>
+        b.textContent!.includes('Constructor'),
+      )!;
+      row.click();
+      await settle();
+      expect(el.querySelector('dialog')!.hasAttribute('open')).toBe(true);
+      expect(el.querySelector('dialog')!.textContent).not.toContain('Qual tipo?');
+    });
   });
 
   describe('the market', () => {

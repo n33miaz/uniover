@@ -225,7 +225,8 @@ const VARIANTS: Readonly<Record<string, readonly string[]>> = {
 /** Os tipos a sugerir para o nome, ou nenhum (nome já detalhado, ou sem tipos conhecidos). */
 export function variantsOf(name: string): readonly string[] {
   const words = nameWords(name);
-  return words.length === 1 ? (VARIANTS[words[0]] ?? []) : [];
+  // O nome vem da pessoa: "constructor" não pode achar o que todo objeto herda.
+  return words.length === 1 && Object.hasOwn(VARIANTS, words[0]) ? VARIANTS[words[0]] : [];
 }
 
 /** O nome com o tipo escolhido: "Leite" + "sem lactose" = "Leite sem lactose". */

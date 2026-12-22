@@ -78,6 +78,13 @@ describe('item helpers', () => {
     expect(variantsOf('Pilhas')).toEqual([]);
     expect(withVariant('Leite ', 'sem lactose')).toBe('Leite sem lactose');
   });
+
+  it.each(['constructor', 'Constructors', '__proto__', 'toString', 'valueOf', 'hasOwnProperty'])(
+    'has no kinds for a name that every object answers to: %s',
+    (name) => {
+      expect(variantsOf(name)).toEqual([]);
+    },
+  );
 });
 
 describe('name normalization edges', () => {
