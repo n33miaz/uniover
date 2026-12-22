@@ -481,38 +481,26 @@ describe('AcceptInvitePage', () => {
       await vi.waitFor(() => expect(document.activeElement).toBe(el.querySelector('.copy')));
     });
 
-    it.each([
-      ['expired (410)', new ApiProblem(410, 'invite-invalid', 'x'), 'Este convite não vale mais'],
-      ['rate-limited (429)', new ApiProblem(429, '', 'x', null, null, 30), 'Muitas tentativas'],
-    ])(
-      'clears the %s message when a new invite is pasted in the same tab',
-      async (_name, problem, message) => {
-        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
-        const replacement = 'b'.repeat(43);
-        api.acceptInvite
-          .mockRejectedValueOnce(problem)
-          .mockResolvedValue({ accessToken: 't', expiresIn: 600 });
-        const el = await render();
-        await fillAndSubmit(el);
-        expect(el.textContent).toContain(message);
+    it('clears the expired (410) message when a new invite is pasted in the same tab', async () => {
+      api.acceptInvite
+        .mockRejectedValueOnce(new ApiProblem(410, 'invite-invalid', 'x'))
+        .mockResolvedValue({ accessToken: 't', expiresIn: 600 });
+      const el = await render();
+      await fillAndSubmit(el);
+      expect(el.textContent).toContain('Este convite não vale mais');
 
-        await harness.navigateByUrl(`/convite#${replacement}`);
-        harness.fixture.detectChanges();
-        expect(el.textContent).not.toContain(message);
-        expect(el.querySelector('form')).not.toBeNull();
+      const replacement = 'b'.repeat(43);
+      await harness.navigateByUrl(`/convite#${replacement}`);
+      harness.fixture.detectChanges();
+      expect(el.textContent).not.toContain('Este convite não vale mais');
 
-        // Past the server's wait: the old message stays gone and the new invite is the one sent.
-        await vi.advanceTimersByTimeAsync(30_000);
-        harness.fixture.detectChanges();
-        expect(notice(el)).toBeNull();
-        await fillAndSubmit(el);
-        expect(api.acceptInvite).toHaveBeenLastCalledWith(
-          replacement,
-          'ana@exemplo.com',
-          'uma-senha-longa',
-        );
-      },
-    );
+      await fillAndSubmit(el);
+      expect(api.acceptInvite).toHaveBeenLastCalledWith(
+        replacement,
+        'ana@exemplo.com',
+        'uma-senha-longa',
+      );
+    });
 
     describe('rate limit (429)', () => {
       const fakeClock = () =>
@@ -548,6 +536,44 @@ describe('AcceptInvitePage', () => {
         expect(notice(el)?.getAttribute('role')).toBe('status');
         expect(text(el, 'app-auth-notice')).toBe('Pronto, você já pode tentar de novo.');
         expect(el.querySelector<HTMLButtonElement>('.submit')!.disabled).toBe(false);
+      });
+
+      it('keeps saying why the button is off when a new invite is pasted during the wait', async () => {
+        fakeClock();
+        const replacement = 'b'.repeat(43);
+        api.acceptInvite
+          .mockRejectedValueOnce(new ApiProblem(429, '', 'x', null, null, 30))
+          .mockResolvedValue({ accessToken: 't', expiresIn: 600 });
+        const el = await render();
+        await fillAndSubmit(el);
+
+        await vi.advanceTimersByTimeAsync(10_000);
+        await harness.navigateByUrl(`/convite#${replacement}`);
+        harness.fixture.detectChanges();
+        expect(text(el, 'app-auth-notice')).toContain('Muitas tentativas seguidas');
+        expect(text(el, '.wait-time')).toBe('0:20');
+        expect(el.querySelector<HTMLButtonElement>('.submit')!.disabled).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(20_000);
+        harness.fixture.detectChanges();
+        expect(text(el, 'app-auth-notice')).toBe('Pronto, você já pode tentar de novo.');
+        await fillAndSubmit(el);
+        expect(api.acceptInvite).toHaveBeenLastCalledWith(
+          replacement,
+          'ana@exemplo.com',
+          'uma-senha-longa',
+        );
+      });
+
+      it('drops the "ready" status when a new invite is pasted after the wait', async () => {
+        fakeClock();
+        api.acceptInvite.mockRejectedValue(new ApiProblem(429, '', 'x', null, null, 2));
+        const el = await render();
+        await fillAndSubmit(el);
+        await vi.advanceTimersByTimeAsync(2_000);
+        await harness.navigateByUrl(`/convite#${'b'.repeat(43)}`);
+        harness.fixture.detectChanges();
+        expect(notice(el)).toBeNull();
       });
 
       it('explains the limit without a countdown when the server gives no time', async () => {
