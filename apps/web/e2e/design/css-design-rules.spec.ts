@@ -19,7 +19,6 @@ const HOVER_BASELINE = new Set([
 
 /** `:focus-within` outlines of modules still to be fixed (issue #1142), keyed by `file :: selector`. */
 const FOCUS_WITHIN_BASELINE = new Set([
-  'app/modules/tv/panels/apps-panel.css :: .search:focus-within',
   'app/modules/tv/ui/bottom-keys.css :: .pill:focus-within',
 ]);
 
