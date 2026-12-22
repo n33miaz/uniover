@@ -58,7 +58,8 @@ describe('ConnectSheet', () => {
 
   it('links to the public page with the browser warnings', async () => {
     const { el } = await render();
-    expect(el.querySelector('a.help')?.getAttribute('href')).toBe('/conectar');
+    // O parâmetro diz à página que o arquivo já baixou: quem segue o link não baixa outra vez.
+    expect(el.querySelector('a.help')?.getAttribute('href')).toBe('/conectar?tenho-arquivo=1');
   });
 
   it('on the Windows PC downloads the connector file from the site', async () => {

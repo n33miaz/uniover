@@ -34,6 +34,30 @@ describe('readInstallerOffer', () => {
     });
   });
 
+  it('accepts the latest-release address that github redirects to the asset', () => {
+    const latest = 'https://github.com/n33miaz/uniover/releases/latest/download/uniover.exe';
+    const offer = readInstallerOffer({
+      windows: { file: 'uniover.exe', url: latest, sha256: SHA, checksumUrl: `${latest}.sha256` },
+    });
+    expect(offer.url).toBe(latest);
+    expect(offer.checksumUrl).toBe(`${latest}.sha256`);
+  });
+
+  it.each([
+    ['an encoded climb', 'https://github.com/n33miaz/uniover/releases/%2e%2e/x/uniover.exe.sha256'],
+    ['a query', `${EXE_URL}.sha256?x=1`],
+    [
+      'a backslash the browser rewrites',
+      'https://github.com/n33miaz/uniover/releases/download\\v1/x.sha256',
+    ],
+  ])('drops a checksum address with %s', (_name, checksumUrl) => {
+    const offer = readInstallerOffer({
+      windows: { file: 'uniover.exe', url: EXE_URL, sha256: SHA, checksumUrl },
+    });
+    expect(offer.url).toBe(EXE_URL);
+    expect(offer.checksumUrl).toBeNull();
+  });
+
   it('keeps the connector script while the release has no installer', () => {
     expect(
       readInstallerOffer({
@@ -53,6 +77,41 @@ describe('readInstallerOffer', () => {
     ['nothing', null],
     ['no windows entry', {}],
     ['an unknown file', { windows: { file: 'setup.exe', url: EXE_URL } }],
+    [
+      'a name inherited from Object',
+      { windows: { file: 'constructor', url: '/conectar/constructor' } },
+    ],
+    [
+      'a url that serves another file',
+      { windows: { file: 'uniover.exe', url: '/conectar/instalador.json' } },
+    ],
+    [
+      'a query that only names the file',
+      {
+        windows: {
+          file: 'uniover.exe',
+          url: 'https://github.com/n33miaz/uniover/releases/download/v1/other.zip?/uniover.exe',
+        },
+      },
+    ],
+    [
+      'a fragment that only names the file',
+      {
+        windows: {
+          file: 'uniover.exe',
+          url: 'https://github.com/n33miaz/uniover/releases/download/v1/other.zip#/uniover.exe',
+        },
+      },
+    ],
+    [
+      'an encoded climb out of the releases',
+      {
+        windows: {
+          file: 'uniover.exe',
+          url: 'https://github.com/n33miaz/uniover/releases/%2e%2e/%2E%2E/x/releases/download/v1/uniover.exe',
+        },
+      },
+    ],
     [
       'another host',
       {
@@ -94,6 +153,44 @@ describe('readInstallerOffer', () => {
     });
     expect(offer.kind).toBe('exe');
     expect(offer.sha256).toBeNull();
+    expect(offer.checksumUrl).toBeNull();
+  });
+
+  it('links the checksum only on the releases, never to a page of the site', () => {
+    // O worker do app só deixa os instaladores locais seguirem para a rede: um código servido pelo site
+    // abriria a página guardada no cache em vez do arquivo.
+    const offer = readInstallerOffer({
+      windows: {
+        file: 'uniover.exe',
+        url: '/conectar/uniover.exe',
+        sha256: SHA,
+        checksumUrl: '/conectar/uniover.exe.sha256',
+      },
+    });
+    expect(offer.url).toBe('/conectar/uniover.exe');
+    expect(offer.checksumUrl).toBeNull();
+  });
+
+  it.each([
+    [
+      'another file',
+      'https://github.com/n33miaz/uniover/releases/download/v1/conectar-uniover.cmd.sha256',
+    ],
+    [
+      'the same file of another release',
+      'https://github.com/n33miaz/uniover/releases/download/v0.0.1/uniover.exe.sha256',
+    ],
+    ['the installer itself', EXE_URL],
+    [
+      'a name that only ends like it',
+      'https://github.com/n33miaz/uniover/releases/download/v1/fakeuniover.exe.sha256',
+    ],
+  ])('drops a checksum address that points to %s', (_name, checksumUrl) => {
+    // O código tem de ser o do arquivo oferecido: outro código faria a conferência falhar sem motivo.
+    const offer = readInstallerOffer({
+      windows: { file: 'uniover.exe', url: EXE_URL, sha256: SHA, checksumUrl },
+    });
+    expect(offer.url).toBe(EXE_URL);
     expect(offer.checksumUrl).toBeNull();
   });
 });
