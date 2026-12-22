@@ -32,6 +32,7 @@ dele passa ao novo; a resposta da aprovação traz `replacedAgentId` (nulo sem t
 
 Formato `<area>.<acao>.v<n>`. Mudança incompatível cria um novo `type` (`.v2`); nunca altere o significado de
 um `type` publicado. As duas versões convivem até o agente atualizar.
+Houve uma exceção, o estado `stopped` de `pc.screen.state.v1`: ver o [ADR 0044](../adr/0044-estado-stopped-no-pc-screen-state-v1.md).
 
 ## Mensagens da TV
 
