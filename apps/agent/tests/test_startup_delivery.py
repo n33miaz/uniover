@@ -6,12 +6,13 @@ import os
 import subprocess
 import sys
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
 from uniover_agent import main as main_module
-from uniover_agent.adapters.diagnostics_file import FileDiagnosticStore
+from uniover_agent.adapters.diagnostics_file import COMPACT_RETRY_SECONDS, FileDiagnosticStore
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.startup_trace import (
@@ -172,17 +173,41 @@ def test_real_processes_racing_for_the_same_window_record_it_once(tmp_path: Path
 # --- teto da fila com o arquivo de envio trancado -------------------------------------------
 
 
+def fill(path: Path, size: int) -> None:
+    """Fila com ocorrências distintas até passar de `size`, numa gravação só."""
+    data = bytearray()
+    index = 0
+    while len(data) <= size:
+        data += (json.dumps(asdict(make_event(index))) + "\n").encode("utf-8")
+        index += 1
+    path.write_bytes(data)
+
+
 def test_a_locked_sending_file_cannot_make_the_queue_grow_without_limit(tmp_path: Path) -> None:
-    store = FileDiagnosticStore(tmp_path, max_events=5)
+    cap = 2 * 160 * 1024
+    now = 0.0
+    store = FileDiagnosticStore(tmp_path, max_events=5, monotonic=lambda: now)
     # Uma pasta no lugar do arquivo de envio: regravá-lo falha, como com o arquivo trancado.
     (tmp_path / "diagnostics.sending.jsonl").mkdir()
     pending = tmp_path / "diagnostics.jsonl"
 
-    results = [store.append_confirmed(make_event(index)) for index in range(6000)]
+    # O enchimento é de uma vez: milhares de acréscimos estouravam o prazo numa máquina ocupada.
+    # A primeira compactação que falha ainda tira o arquivo vivo do caminho.
+    fill(pending, cap // 2)
+    assert store.append_confirmed(make_event(9996)) is True
+    assert (tmp_path / "diagnostics.incoming.jsonl").is_file()
+    assert not pending.exists()
+    # Daí em diante nada mais sai dele, e só o teto o segura.
+    fill(pending, cap - 1024)
+    results = [store.append_confirmed(make_event(9000 + index)) for index in range(40)]
 
-    assert pending.stat().st_size <= 2 * 160 * 1024 + 1024
+    assert cap < pending.stat().st_size <= cap + 1024
     assert results[0] is True
     assert results[-1] is False
+    # Vencida a espera, a compactação é tentada de novo, falha e o teto continua valendo.
+    now = COMPACT_RETRY_SECONDS
+    assert store.append_confirmed(make_event(9998)) is False
+    assert pending.stat().st_size <= cap + 1024
 
     (tmp_path / "diagnostics.sending.jsonl").rmdir()
     collected: list[str] = []
