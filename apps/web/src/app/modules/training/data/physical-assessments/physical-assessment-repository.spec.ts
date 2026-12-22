@@ -154,6 +154,58 @@ describe('PhysicalAssessmentRepository', () => {
     );
   });
 
+  it('omits documents from a different assessment in the explicit export', async () => {
+    const t = setupTraining();
+    t.pause();
+    const repository = TestBed.inject(PhysicalAssessmentRepository);
+    const exportService = TestBed.inject(PhysicalAssessmentExport);
+
+    const assessmentA = await repository.save({ assessedOn: '2026-10-01' });
+    const assessmentB = await repository.save({ assessedOn: '2026-10-02' });
+
+    const imageA1 = new Blob([new Uint8Array([0x41, 0x42, 0x43])], { type: 'image/png' });
+    const imageA2 = new Blob([new Uint8Array([0x44, 0x45, 0x46])], { type: 'image/png' });
+    const imageB1 = new Blob([new Uint8Array([0x47, 0x48, 0x49])], { type: 'image/png' });
+
+    await repository.addDocument(assessmentA.id, imageA1, 'a1.png');
+    await repository.addDocument(assessmentA.id, imageA2, 'a2.png');
+    await repository.addDocument(assessmentB.id, imageB1, 'b1.png');
+
+    t.runtime.advance(1000);
+    await repository.addDocument(assessmentA.id, new Blob([new Uint8Array([0x4A, 0x4B])], { type: 'image/png' }), 'a3.png');
+
+    const result = (await exportService.build(assessmentA.id)) as { assessment: { id: string; documents: { name: string }[] } } | null;
+    expect(result).not.toBeNull();
+    if (!result) return;
+    expect(result.assessment.id).toBe(assessmentA.id);
+    expect(result.assessment.documents).toHaveLength(3);
+    expect(result.assessment.documents.every((doc) => doc.name.startsWith('a'))).toBe(true);
+    expect(result.assessment.documents.some((doc) => doc.name === 'b1.png')).toBe(false);
+  });
+
+  it('sorts documents by addedAt ascending in the explicit export', async () => {
+    const t = setupTraining();
+    t.pause();
+    const repository = TestBed.inject(PhysicalAssessmentRepository);
+    const exportService = TestBed.inject(PhysicalAssessmentExport);
+
+    const assessment = await repository.save({ assessedOn: '2026-10-01' });
+
+    await repository.addDocument(assessment.id, new Blob([new Uint8Array([0x31])], { type: 'image/png' }), 'first.png');
+    t.runtime.advance(100);
+    await repository.addDocument(assessment.id, new Blob([new Uint8Array([0x32])], { type: 'image/png' }), 'second.png');
+    t.runtime.advance(100);
+    await repository.addDocument(assessment.id, new Blob([new Uint8Array([0x33])], { type: 'image/png' }), 'third.png');
+
+    const result = (await exportService.build(assessment.id)) as { assessment: { documents: { name: string; addedAt: string }[] } } | null;
+    expect(result).not.toBeNull();
+    if (!result) return;
+    expect(result.assessment.documents.map((doc) => doc.name)).toEqual(['first.png', 'second.png', 'third.png']);
+    const addedAts = result.assessment.documents.map((doc) => new Date(doc.addedAt).getTime());
+    expect(addedAts[0]).toBeLessThan(addedAts[1]);
+    expect(addedAts[1]).toBeLessThan(addedAts[2]);
+  });
+
   it('deletes a record and its documents atomically', async () => {
     const t = setupTraining();
     const repository = TestBed.inject(PhysicalAssessmentRepository);
