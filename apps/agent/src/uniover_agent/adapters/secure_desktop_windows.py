@@ -38,6 +38,8 @@ from uniover_agent.core.pc.secure_desktop import (
     DesktopTracker,
     InputEvent,
     PeerFacts,
+    Ready,
+    UnlockRequiredError,
     require_secure,
 )
 
@@ -180,12 +182,15 @@ class _Lane:
         self._jobs.put((work, future))
         return future.result(timeout=10)
 
-    def follow_secure(self) -> None:
-        # Conferido de novo na própria thread: o desktop pode ter mudado com o pedido na fila.
+    def follow_secure(self, ready: Ready = None) -> None:
+        # Conferido de novo na própria thread: o desktop, e a trava, podem ter mudado com o pedido
+        # na fila.
         name = self.tracker.follow()
         if name is None:
             raise OSError("desktop de entrada inacessível")
         require_secure(name, self.allowed)
+        if ready is not None and not ready():
+            raise UnlockRequiredError
 
     def close(self) -> None:
         self._jobs.put(None)
@@ -218,16 +223,16 @@ class DesktopWorker:
     def current(self) -> str | None:
         return self._input.call(self._input.tracker.follow)  # type: ignore[no-any-return]
 
-    def send(self, events: Sequence[InputEvent]) -> int:
+    def send(self, events: Sequence[InputEvent], *, ready: Ready = None) -> int:
         def work() -> int:
-            self._input.follow_secure()
+            self._input.follow_secure(ready)
             return self._send(events)
 
         return self._input.call(work)  # type: ignore[no-any-return]
 
-    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
         def work() -> tuple[int, int, bytes]:
-            self._capture.follow_secure()
+            self._capture.follow_secure(ready)
             return self._grab(request)
 
         return self._capture.call(work)  # type: ignore[no-any-return]

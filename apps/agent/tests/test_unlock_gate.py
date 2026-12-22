@@ -13,6 +13,8 @@ from uniover_agent.core.pc.secure_desktop import (
     CaptureRequest,
     InputEvent,
     RateLimiter,
+    Ready,
+    UnlockRequiredError,
     UserDesktopError,
     capture_message,
     input_message,
@@ -42,13 +44,17 @@ class FakeDesktop:
     def current(self) -> str | None:
         return self.name
 
-    def send(self, events: Sequence[InputEvent]) -> int:
+    def send(self, events: Sequence[InputEvent], *, ready: Ready = None) -> int:
         if self.unlocked_while_sending:
             raise UserDesktopError
+        if ready is not None and not ready():
+            raise UnlockRequiredError
         self.sent.extend(events)
         return len(events)
 
-    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
+        if ready is not None and not ready():
+            raise UnlockRequiredError
         self.grabs.append(request)
         width, height = request.right - request.left, request.bottom - request.top
         return width, height, b"\x01" * (width * height * 3)
