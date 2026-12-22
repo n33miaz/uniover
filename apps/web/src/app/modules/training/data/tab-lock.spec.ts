@@ -148,5 +148,85 @@ describe('withTabLock', () => {
       await expect(done).resolves.toBe('slow');
       expect(log).toEqual(['slow:start', 'slow:end']);
     });
+
+    it('allows a second tab to acquire the lock after the first tab releases it (release and takeover)', async () => {
+      const locks = exclusiveLocks();
+      installLocks(locks.manager);
+      const log: string[] = [];
+
+      // First tab acquires and completes
+      const first = gatedTask(log, 'first');
+      const firstDone = withTabLock('conta-1', first.run);
+      await vi.waitFor(() => expect(log).toEqual(['first:start']));
+      first.finish();
+      await expect(firstDone).resolves.toBe('first');
+      expect(log).toEqual(['first:start', 'first:end']);
+
+      // Second tab acquires after first releases
+      const second = gatedTask(log, 'second');
+      const secondDone = withTabLock('conta-1', second.run);
+      await vi.waitFor(() => expect(log).toEqual(['first:start', 'first:end', 'second:start']));
+      second.finish();
+      await expect(secondDone).resolves.toBe('second');
+      expect(log).toEqual(['first:start', 'first:end', 'second:start', 'second:end']);
+    });
+
+    it('allows a second tab to acquire the lock after the first tab fails (failure then takeover)', async () => {
+      const locks = exclusiveLocks();
+      installLocks(locks.manager);
+      const log: string[] = [];
+
+      // First tab acquires but fails
+      const failing = withTabLock('conta-1', () => Promise.reject(new Error('falhou')));
+      await expect(failing).rejects.toThrow('falhou');
+
+      // Second tab acquires after first fails
+      const second = gatedTask(log, 'second');
+      const secondDone = withTabLock('conta-1', second.run);
+      await vi.waitFor(() => expect(log).toEqual(['second:start']));
+      second.finish();
+      await expect(secondDone).resolves.toBe('second');
+      expect(log).toEqual(['second:start', 'second:end']);
+    });
+
+    it('queues multiple waiters and serves them in order after the holder releases', async () => {
+      const locks = exclusiveLocks();
+      installLocks(locks.manager);
+      const log: string[] = [];
+
+      // Another tab holds the lock
+      const holder = locks.hold('conta-1');
+      const waiter1 = gatedTask(log, 'waiter1');
+      const waiter2 = gatedTask(log, 'waiter2');
+      const waiter3 = gatedTask(log, 'waiter3');
+
+      const done1 = withTabLock('conta-1', waiter1.run);
+      const done2 = withTabLock('conta-1', waiter2.run);
+      const done3 = withTabLock('conta-1', waiter3.run);
+
+      await vi.waitFor(() => expect(log).toEqual([])); // all waiting
+
+      // Holder releases - waiters run sequentially
+      holder.release();
+
+      // First waiter
+      await vi.waitFor(() => expect(log).toEqual(['waiter1:start']));
+      waiter1.finish();
+      await expect(done1).resolves.toBe('waiter1');
+      await flush(); // let microtask queue process (waiter2 starts)
+      await vi.waitFor(() => expect(log).toEqual(['waiter1:start', 'waiter1:end', 'waiter2:start']));
+
+      // Second waiter
+      waiter2.finish();
+      await expect(done2).resolves.toBe('waiter2');
+      await flush(); // let microtask queue process (waiter3 starts)
+      await vi.waitFor(() => expect(log).toEqual(['waiter1:start', 'waiter1:end', 'waiter2:start', 'waiter2:end', 'waiter3:start']));
+
+      // Third waiter
+      waiter3.finish();
+      await expect(done3).resolves.toBe('waiter3');
+      await flush();
+      await vi.waitFor(() => expect(log).toEqual(['waiter1:start', 'waiter1:end', 'waiter2:start', 'waiter2:end', 'waiter3:start', 'waiter3:end']));
+    });
   });
 });
