@@ -9,6 +9,8 @@
 #   - %ProgramData%\UniOver\desktop: administradores e SYSTEM; usuarios so atravessam a pasta (o segredo de cada sessao
 #     tem ACL propria: SYSTEM e o usuario daquela sessao). Logs de auditoria em ...\desktop\logs.
 #   Nada aqui e segredo nem vem da API: nao ha passagem de token.
+#   - %ProgramData%\UniOver\desktop\unlock.json (ADR 0041): instalar e atualizar nunca criam nem mudam; remover apaga.
+#     Set-UnlockFile o grava, mas nada chama essa funcao ainda (ver o comentario dela).
 # Remover: para e apaga o servico, os logs e segredos conhecidos e a pasta do programa (sem seguir links).
 # O log deste script fica em %ProgramData%\UniOver\desktop-install.log.
 [CmdletBinding()]
@@ -51,6 +53,27 @@ $KnownDataFiles = @(
     'logs\desktop.log', 'logs\desktop.log.1', 'logs\desktop.log.2',
     'logs\desktop-helper.log', 'logs\desktop-helper.log.1', 'logs\desktop-helper.log.2'
 ) + @(Get-SessionKeyNames $DataRoot)
+
+# A trava da tela de bloqueio (ADR 0041): o arquivo que o ajudante le ao subir, o novo antes de entrar no lugar e o
+# anterior enquanto a troca nao foi confirmada.
+$UnlockName = 'unlock.json'
+$UnlockNew = 'unlock.json.new'
+$UnlockPrevious = 'unlock.json.previous'
+# So na remocao pedida: uma instalacao que falha tambem limpa os dados conhecidos, e nao pode desligar a trava.
+if ($Action -eq 'uninstall') { $KnownDataFiles += @($UnlockName, $UnlockNew, $UnlockPrevious) }
+$HelperLog = Join-Path $DataLogs 'desktop-helper.log'
+# O ajudante escreve isto depois de ler o arquivo; uma recusa sai antes, com o nome do arquivo na linha.
+$HelperReady = 'ajudante no ar na sess'
+# Sem aspas duplas: o Windows PowerShell as perde ao chamar um programa. O carregador e o do proprio ajudante, com a
+# conferencia de dono e permissoes dele; aqui so se acrescenta o teto de duas chaves (a atual e a anterior).
+$UnlockCheck = 'import sys; from pathlib import Path; from uniover_agent.composition import secure_desktop as d; ' +
+    'from uniover_agent.core.pc.unlock_gate import SignedProofs; d.UNLOCK_FILE = sys.argv[2]; ' +
+    'g = d._pinned_gate(Path(sys.argv[1]), 0); ' +
+    'sys.exit(0 if g and isinstance(g.verify, SignedProofs) and len(g.verify.keys) in (1, 2) else 1)'
+# Troca numa operacao so, levando a ACL do arquivo de origem ([IO.File]::Replace manteria a do antigo).
+$UnlockMove = 'import os, sys; os.replace(sys.argv[1], sys.argv[2])'
+# O mesmo arquivo com outro nome, dono e ACL inclusive: voltar atras nunca torna confiavel um que nao era.
+$UnlockKeep = 'import os, sys; os.link(sys.argv[1], sys.argv[2])'
 
 function Assert-InstallArguments {
     if ($RequesterSid -notmatch '^S-1-5-21(-\d+){4}$') { throw 'RequesterSid fora do formato' }
@@ -103,6 +126,151 @@ function Install-Data {
     Write-Log 'pastas de dados prontas'
 }
 
+function Test-Elevated {
+    $me = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    return $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function New-UnlockSecurity {
+    # Administradores e SYSTEM, sem herdar nada: nem o TrustedInstaller, que o ajudante tambem recusa.
+    $security = New-Object System.Security.AccessControl.FileSecurity
+    $security.SetAccessRuleProtection($true, $false)
+    foreach ($sid in @($AdminsSid, $SystemSid)) {
+        $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'Allow')))
+    }
+    $security.SetOwner($AdminsSid)
+    return $security
+}
+
+function Get-ServicePython {
+    # O Python registrado no servico, o mesmo que roda o ajudante: um codigo instalado sem a trava falha na conferencia.
+    $binary = Get-ServiceBinary
+    if (-not $binary) { throw 'o servico da tela de bloqueio nao esta instalado' }
+    if ($binary -notmatch '^"([^"]+)" ') { throw 'comando do servico inesperado' }
+    $python = [IO.Path]::GetFullPath($Matches[1])
+    if (-not $python.StartsWith((Join-Path $ProgramRoot 'python') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "Python fora da pasta do servico: '$python'" }
+    return $python
+}
+
+function Invoke-ServicePython([string]$What, [string]$Code, [string[]]$Arguments) {
+    Invoke-Checked $What (Get-ServicePython) (@('-I', '-c', $Code) + $Arguments) | Out-Null
+}
+
+function Get-DataEntry([string]$Name) {
+    # Pela lista da pasta: um link sem destino tambem aparece.
+    return Get-ChildItem -LiteralPath $DataRoot -Force | Where-Object { $_.Name -eq $Name }
+}
+
+function Read-LogFrom([string]$Path, [long]$Offset) {
+    # Nulo se o arquivo nao existe ou e menor que $Offset (o rodizio do log o trocou).
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $stream = New-Object System.IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+    try {
+        if ($stream.Length -lt $Offset) { return $null }
+        $stream.Position = $Offset
+        return (New-Object System.IO.StreamReader($stream, [Text.Encoding]::UTF8)).ReadToEnd()
+    } finally { $stream.Dispose() }
+}
+
+function Wait-HelperLoaded([long]$Offset) {
+    # "Servico no ar" nao basta: quem le o arquivo e o ajudante, que o servico lanca depois.
+    $deadline = [DateTime]::UtcNow.AddSeconds($ServiceWaitSeconds)
+    do {
+        $text = Read-LogFrom $HelperLog $Offset
+        if ($null -eq $text) { $text = [string](Read-LogFrom ($HelperLog + '.1') $Offset) + (Read-LogFrom $HelperLog 0) }
+        foreach ($line in ($text -split "`n")) {
+            if ($line.Contains($UnlockName)) { throw 'o ajudante recusou o arquivo (veja logs\desktop-helper.log)' }
+            if ($line.Contains($HelperReady)) { return }
+        }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "o ajudante nao confirmou a leitura em $ServiceWaitSeconds s"
+}
+
+function Set-UnlockFile([string]$Device, [string[]]$Keys) {
+    # Liga a trava ou troca as chaves. SEM CHAMADOR de proposito: o PC e as chaves (base64) precisam vir ja conferidos de
+    # uma origem que um usuario comum deste PC nao altere, e ela ainda nao existe. Nunca ligar a argumentos deste script
+    # nem a um arquivo do agente: quem os escolhe assinaria a propria aprovacao.
+    $json = ConvertTo-Json -InputObject ([ordered]@{ device = $Device; keys = @($Keys) }) -Compress
+    Edit-UnlockFile $json
+}
+
+function Clear-UnlockFile {
+    # Desliga a trava (volta ao ADR 0036). Sem chamador, como Set-UnlockFile.
+    Edit-UnlockFile ''
+}
+
+function Edit-UnlockFile([string]$Json) {
+    # Grava $Json (ou tira o arquivo, se vazio), reinicia o servico e so termina bem com o ajudante no ar depois de ler.
+    $target = Join-Path $DataRoot $UnlockName
+    $new = Join-Path $DataRoot $UnlockNew
+    $aside = Join-Path $DataRoot $UnlockPrevious
+    $had = $false; $touched = $false; $changed = $false; $running = $false
+    try {
+        if (-not (Test-Elevated)) { throw 'este passo so roda com elevacao' }
+        $running = (Get-ServicePython) -and (Get-PresenceService).Status -eq 'Running'
+        foreach ($folder in @($DataParent, $DataRoot, $DataLogs)) { Assert-TrustedFolder $folder }
+        $entry = Get-DataEntry $UnlockName
+        $had = $null -ne $entry
+        if ($had -and ($entry.PSIsContainer -or (Test-ReparsePoint $target))) { throw "'$target' nao e um arquivo comum" }
+        foreach ($leftover in @($new, $aside)) { Remove-DataFile $leftover }
+        if ($Json) {
+            # Texto invalido falha aqui, em vez de virar outro nome de PC.
+            $bytes = (New-Object System.Text.UTF8Encoding($false, $true)).GetBytes($Json)
+            # Nasce na propria pasta e ja com a ACL final: a troca leva a ACL da origem.
+            $stream = New-Object System.IO.FileStream($new, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough, (New-UnlockSecurity))
+            try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+            Invoke-ServicePython 'confere o arquivo novo' $UnlockCheck @($DataRoot, $UnlockNew)
+        } elseif (-not $had) {
+            Write-Log 'trava da tela de bloqueio ja desligada'
+            return
+        }
+        $touched = $true
+        Stop-PresenceService
+        if ($had) { Invoke-ServicePython 'guarda o arquivo anterior' $UnlockKeep @($target, $aside) }
+        $changed = $true
+        if ($Json) {
+            Invoke-ServicePython 'troca o arquivo' $UnlockMove @($new, $target)
+            Invoke-ServicePython 'confere o arquivo no lugar' $UnlockCheck @($DataRoot, $UnlockName)
+        } else {
+            Remove-DataFile $target
+        }
+        $offset = 0
+        if (Test-Path -LiteralPath $HelperLog) { $offset = (Get-Item -LiteralPath $HelperLog).Length }
+        Start-PresenceService
+        Wait-HelperLoaded $offset
+    } catch {
+        $reason = $_.Exception.Message
+        $back = (-not $touched) -or (Undo-UnlockEdit $changed $had $running)
+        $state = if (-not $touched) { 'nada mudou' } elseif (-not $back) { 'o estado anterior NAO voltou por inteiro' } elseif ($had) { 'o arquivo anterior foi mantido' } else { 'nenhum arquivo ficou' }
+        $what = if ($Json) { 'a protecao pedida para a tela de bloqueio NAO esta ligada' } else { 'a protecao da tela de bloqueio NAO foi desligada' }
+        throw "${what}: $reason; $state"
+    } finally {
+        try { Remove-DataFile $new } catch { Write-Log ("nao consegui apagar ${new}: " + $_.Exception.Message) }
+    }
+    try { Remove-DataFile $aside } catch { Write-Log ("nao consegui apagar ${aside}: " + $_.Exception.Message) }
+    Write-Log $(if ($Json) { 'trava da tela de bloqueio ligada: o ajudante leu o arquivo' } else { 'trava da tela de bloqueio desligada' })
+}
+
+function Undo-UnlockEdit([bool]$Changed, [bool]$Had, [bool]$Running) {
+    # O arquivo volta mesmo se o servico nao parar. Devolve verdadeiro so se tudo voltou.
+    $target = Join-Path $DataRoot $UnlockName
+    $steps = @({ Stop-PresenceService })
+    if ($Changed -and $Had) {
+        $steps += { Invoke-ServicePython 'devolve o arquivo anterior' $UnlockMove @((Join-Path $DataRoot $UnlockPrevious), $target) }
+    } elseif ($Changed) {
+        $steps += { Remove-DataFile $target }
+    }
+    if ($Running) { $steps += { Start-PresenceService } }
+    $back = $true
+    foreach ($step in $steps) {
+        try { & $step | Out-Null } catch {
+            $back = $false
+            Write-Log ('volta ao estado anterior: ' + $_.Exception.Message)
+        }
+    }
+    return $back
+}
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 try {
