@@ -61,11 +61,11 @@ internal static class ShoppingReads
     }
 
     /// <summary>
-    /// As pessoas do grupo, pelo nome, para a tela de pessoas. Quem criou o grupo recebe também quem pode ser incluído
-    /// (contas com a permissão do módulo que não estão neste grupo); os demais só veem quem já participa.
+    /// As pessoas do grupo, pelo nome, para a tela de pessoas. O administrador, no grupo que criou, recebe também quem pode
+    /// ser incluído (contas com a permissão do módulo que não estão neste grupo); os demais só veem quem já participa.
     /// </summary>
     private static async Task<IResult> PeopleAsync(
-        ICurrentUser current, ShoppingGroupService groups, ShoppingDbContext db, IAccountDirectory accounts, CancellationToken cancellationToken)
+        HttpContext http, ICurrentUser current, ShoppingGroupService groups, ShoppingDbContext db, IAccountDirectory accounts, CancellationToken cancellationToken)
     {
         if (current.UserId is not { } userId)
         {
@@ -86,7 +86,7 @@ internal static class ShoppingReads
             .Select(x => new PersonResponse(x.UserId, names.GetValueOrDefault(x.UserId, string.Empty), x.IsOwner, true))
             .ToList();
 
-        if (self.IsOwner)
+        if (self.IsOwner && AccountRoles.Of(http.User) == AccountRoles.Owner)
         {
             var inGroup = ids.ToHashSet();
             var candidates = await accounts.WithPermissionAsync(AccessPermissions.ShoppingModule, cancellationToken);

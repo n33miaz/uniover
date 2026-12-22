@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using UniOver.IntegrationTests.Infrastructure;
@@ -263,5 +264,86 @@ public sealed class ShoppingIsolationTests(PostgresFixture postgres)
         var members = await ShoppingClient.OkAsync(owner.GetAsync("/group/members"));
         members.EnumerateArray().Single(x => x.GetProperty("userId").GetGuid() == guestSession.UserId)
             .GetProperty("deleted").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AGuestWhoOwnsAGroup_SeesOnlyItsMembers_AndCannotAddAnyoneDirectly()
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var admin = new ShoppingClient(app, (await app.LoginAsync()).AccessToken);
+        var guestSession = await app.NewGuestAsync("Convidada", Shopping, 71);
+        var guest = new ShoppingClient(app, guestSession.Login.AccessToken);
+        var otherSession = await app.NewGuestAsync("Outra", Shopping, 72);
+        var other = new ShoppingClient(app, otherSession.Login.AccessToken);
+        await admin.GroupIdAsync();
+        await guest.GroupIdAsync();
+        var otherGroup = await other.GroupIdAsync();
+        await ShoppingClient.OkAsync(other.WriteAsync(HttpMethod.Post, "/group/invites", []));
+
+        var people = (await ShoppingClient.OkAsync(guest.GetAsync("/group/people"))).EnumerateArray()
+            .Select(x => x.GetProperty("userId").GetGuid())
+            .ToList();
+        people.Should().Equal(guestSession.UserId);
+
+        using (var refused = await guest.WriteAsync(HttpMethod.Put, $"/group/members/{otherSession.UserId}", []))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        // Nada mudou para a outra pessoa: o grupo é o mesmo e o convite dela continua valendo.
+        (await other.GroupIdAsync()).Should().Be(otherGroup);
+        (await ShoppingClient.OkAsync(other.GetAsync("/group/invites"))).GetArrayLength().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AGuestWhoOwnsAGroup_GetsTheSameRefusal_WhateverTheAccount_AndStillInvitesAndRemoves()
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var guest = new ShoppingClient(app, (await app.NewGuestAsync("Convidada", Shopping, 73)).Login.AccessToken);
+        var existing = await app.NewGuestAsync("Existente", Shopping, 74);
+        await new ShoppingClient(app, existing.Login.AccessToken).NewProductAsync("Meu produto");
+        var noPermission = await app.NewGuestAsync("Só treino", TrainingOnly, 75);
+        var removed = await app.NewGuestAsync("Retirada", Shopping, 76);
+        var removedClient = new ShoppingClient(app, removed.Login.AccessToken);
+        var groupId = await guest.GroupIdAsync();
+
+        // O convite aceito continua sendo o caminho de quem não administra, e tirar alguém do próprio grupo também vale.
+        var invite = await ShoppingClient.OkAsync(guest.WriteAsync(HttpMethod.Post, "/group/invites", []));
+        await ShoppingClient.OkAsync(removedClient.WriteAsync(
+            HttpMethod.Post, "/group/invites/accept", new() { ["token"] = invite.GetProperty("token").GetString() }));
+        (await removedClient.GroupIdAsync()).Should().Be(groupId);
+        await ShoppingClient.OkAsync(guest.WriteAsync(HttpMethod.Put, $"/group/members/{removed.UserId}", new() { ["deleted"] = true }));
+        (await removedClient.GroupIdAsync()).Should().NotBe(groupId);
+
+        var answers = new List<string>();
+        foreach (var id in new[] { existing.UserId, Guid.NewGuid(), removed.UserId, noPermission.UserId })
+        {
+            using var response = await guest.WriteAsync(HttpMethod.Put, $"/group/members/{id}", []);
+            var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!.AsObject();
+            body.Remove("traceId"); // Muda a cada pedido.
+            answers.Add($"{(int)response.StatusCode} {body.ToJsonString()}");
+        }
+
+        answers.Should().OnlyContain(x => x.StartsWith("403 ", StringComparison.Ordinal));
+        answers.Distinct().Should().ContainSingle("a recusa não diz se a conta existe");
+    }
+
+    [Fact]
+    public async Task AGuestWhoOwnsAGroup_CannotAddAnyone_ThroughTheOperationsBatchEither()
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var guestSession = await app.NewGuestAsync("Convidada", Shopping, 77);
+        var otherSession = await app.NewGuestAsync("Outra", Shopping, 78);
+        var other = new ShoppingClient(app, otherSession.Login.AccessToken);
+        var otherGroup = await other.GroupIdAsync();
+
+        var operations = new[] { otherSession.UserId, Guid.NewGuid() }
+            .Select(id => new { operationId = Guid.NewGuid(), kind = "member", id, body = new { deleted = false } });
+        using var response = await app.SendAsync(
+            HttpMethod.Post, ShoppingClient.Base + "/operations", new { operations }, guestSession.Login.AccessToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TrainingApp.JsonAsync(response)).EnumerateArray().Select(x => x.GetProperty("status").GetInt32()).Should().Equal(403, 403);
+        (await other.GroupIdAsync()).Should().Be(otherGroup);
     }
 }

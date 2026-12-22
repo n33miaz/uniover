@@ -1,5 +1,7 @@
+import { signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { ApiProblem, networkProblem } from '../../core/auth/api-problem';
+import { SessionState } from '../../core/session/session-state';
 import { ShoppingPeople } from './shopping-people';
 import { ShoppingPeopleApi, type ShoppingPerson } from './shopping-people-api';
 
@@ -44,9 +46,10 @@ describe('ShoppingPeople', () => {
   let el: HTMLElement;
   let changed: number;
 
-  async function render(): Promise<void> {
+  async function render(role: 'owner' | 'guest' = 'owner'): Promise<void> {
     TestBed.configureTestingModule({
       providers: [
+        { provide: SessionState, useValue: { role: signal(role) } },
         {
           provide: ShoppingPeopleApi,
           useValue: {
@@ -159,10 +162,23 @@ describe('ShoppingPeople', () => {
     expect(names('members')).toEqual(['Neemias', 'Raphael', 'Carla']);
   });
 
+  it('a guest who created the group removes people but gets no picker nor administrator hint', async () => {
+    await render('guest');
+
+    expect(names('members')).toEqual(['Neemias', 'Raphael']);
+    expect(el.querySelector('.candidates')).toBeNull();
+    expect(el.textContent).not.toContain('Adicionar');
+    expect(el.textContent).not.toContain('Sair do grupo');
+
+    await click('Tirar: Raphael');
+    expect(names('members')).toEqual(['Neemias']);
+    expect(el.textContent).not.toContain('Ajustes, Pessoas');
+  });
+
   it('a member only sees the people and can leave, after a second tap', async () => {
     api.isOwner = false;
     api.people = api.people.filter((person) => person.isMember);
-    await render();
+    await render('guest');
 
     expect(names('members')).toEqual(['Neemias', 'Raphael']);
     expect(el.querySelector('.candidates')).toBeNull();

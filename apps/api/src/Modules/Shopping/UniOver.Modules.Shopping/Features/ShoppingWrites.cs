@@ -141,6 +141,7 @@ internal static class ShoppingWrites
     private static async Task<IResult> PutMemberAsync(
         Guid userId,
         MemberRequest? request,
+        HttpContext http,
         ICurrentUser current,
         ShoppingWriter writer,
         ShoppingDbContext db,
@@ -155,6 +156,12 @@ internal static class ShoppingWrites
         if (request is null)
         {
             return MissingBody();
+        }
+
+        // Antes de ler qualquer coisa da conta pedida: a recusa é a mesma, exista a conta ou não.
+        if (!request.Deleted && AccountRoles.Of(http.User) != AccountRoles.Owner)
+        {
+            return ShoppingProblems.AdministratorOnly();
         }
 
         // O grupo atual de quem entra é lido (sem trava) só para ser travado junto com o de quem inclui, na ordem global:
@@ -974,6 +981,7 @@ internal static class ShoppingWrites
     /// </summary>
     private static async Task<IResult> OperationsAsync(
         ShoppingOperationsRequest? request,
+        HttpContext http,
         ICurrentUser current,
         ShoppingWriter writer,
         ShoppingDbContext db,
@@ -1001,7 +1009,7 @@ internal static class ShoppingWrites
             IResult result;
             try
             {
-                result = await DispatchAsync(operation, request.SentAt, current, writer, db, grants, cancellationToken);
+                result = await DispatchAsync(operation, request.SentAt, http, current, writer, db, grants, cancellationToken);
             }
             catch (JsonException)
             {
@@ -1040,13 +1048,14 @@ internal static class ShoppingWrites
     private static Task<IResult> DispatchAsync(
         ShoppingOperationRequest operation,
         DateTimeOffset? sentAt,
+        HttpContext http,
         ICurrentUser current,
         ShoppingWriter writer,
         ShoppingDbContext db,
         IAccessGrants grants,
         CancellationToken ct) => operation.Kind switch
     {
-        OperationKinds.Member => PutMemberAsync(operation.Id, Read<MemberRequest>(operation, sentAt), current, writer, db, grants, ct),
+        OperationKinds.Member => PutMemberAsync(operation.Id, Read<MemberRequest>(operation, sentAt), http, current, writer, db, grants, ct),
         OperationKinds.Product => PutProductAsync(operation.Id, Read<ProductRequest>(operation, sentAt), current, writer, db, ct),
         OperationKinds.ListItem => PutListItemAsync(operation.Id, Read<ListItemRequest>(operation, sentAt), current, writer, db, ct),
         OperationKinds.OpenPurchase => OpenPurchaseAsync(operation.Id, Read<OpenPurchaseRequest>(operation, sentAt), current, writer, db, ct),
