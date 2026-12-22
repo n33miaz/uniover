@@ -25,8 +25,6 @@ import { AccountScope } from '../../../core/session/account-scope';
 import { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/client-telemetry';
 import {
   HIDDEN_GRACE_MS,
-  LOCKED_RETRY_DELAYS_MS,
-  LOCKED_RETRY_LIMIT_MS,
   MAX_WIDTH,
   MIN_WIDTH,
   RECONNECT_DELAYS_MS,
@@ -60,6 +58,7 @@ import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcScreenControls } from '../ui/screen-controls';
 import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
 import { ScreenPageChrome } from './screen-page-chrome';
+import { ScreenPageLockedRetry } from './screen-page-locked-retry';
 import { ScreenPageNotices } from './screen-page-notices';
 import {
   arrangementChanged,
@@ -339,15 +338,6 @@ export class ScreenPage {
   private readonly visible = signal(true);
   /** Closes the paused session when the page stays hidden longer than `hiddenGraceMs`. */
   private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Monitor on show when the PC locked: a retry cancelled or given up takes it along. */
-  private lockedMonitorId: number | null = null;
-  /** Pending automatic reopen after `locked`: the monitor to ask for, how many attempts and how long they waited. */
-  private lockedRetry: {
-    monitorId: number | null;
-    attempt: number;
-    waited: number;
-    timer?: ReturnType<typeof setTimeout>;
-  } | null = null;
   private readonly telemetry = inject(ClientTelemetry);
   protected readonly cursor = this.connectionState.cursor;
   protected readonly state = this.connectionState.viewState;
@@ -493,6 +483,13 @@ export class ScreenPage {
   protected readonly reopenBlock = this.notices.reopenBlock;
   protected readonly idleNotice = this.notices.idleNotice;
   protected readonly notice = this.notices.notice;
+  /** Reopens the screen by itself while the PC stays on the Windows secure desktop. */
+  private readonly lockedRetry = new ScreenPageLockedRetry({
+    autoResume: this.autoResume,
+    canOpen: () => this.canOpen(),
+    stillLocked: () => !this.link && this.phase() === 'locked',
+    reopen: (monitorId) => void this.open(monitorId),
+  });
   protected readonly current = computed(
     () => this.monitors().find((item) => item.id === this.monitorId()) ?? null,
   );
@@ -543,7 +540,7 @@ export class ScreenPage {
       if (current === account) return;
       account = current;
       untracked(() => {
-        this.cancelLockedRetry();
+        this.lockedRetry.cancel();
         this.cancelReconnect();
         this.finish('idle');
         this.leaveFullscreen();
@@ -633,7 +630,7 @@ export class ScreenPage {
       this.visible.set(!hidden);
       if (hidden) {
         // Nothing reopens in the background: a locked PC is checked again when the page comes back.
-        this.cancelLockedRetry();
+        this.lockedRetry.cancel();
         // A short trip away (another app, the notification shade) keeps the session with the frames paused; only a long
         // one closes it, keeping the last frame for the return.
         this.link?.loop.stop();
@@ -652,12 +649,12 @@ export class ScreenPage {
         if (this.canOpen()) this.resumeNow();
       } else if (this.phase() === 'locked') {
         // A new round, even after the previous one gave up.
-        this.scheduleLockedRetry(this.lockedMonitorId);
+        this.lockedRetry.resume();
       }
     };
     const hide = () => {
       this.resumePending.set(false);
-      this.cancelLockedRetry();
+      this.lockedRetry.cancel();
       this.cancelReconnect();
       clearTimeout(this.hiddenTimer);
       this.finish('idle');
@@ -783,7 +780,7 @@ export class ScreenPage {
 
   protected stop(): void {
     this.resumePending.set(false);
-    this.cancelLockedRetry();
+    this.lockedRetry.cancel();
     this.cancelReconnect();
     this.finish('idle');
   }
@@ -803,8 +800,8 @@ export class ScreenPage {
     const parentSessionId = this.direct.pcSessionId();
     if (this.link || !this.factory || !this.canOpen() || !parentSessionId) return;
     if (this.probeLease.probing()) return;
-    // A manual open starts over; an automatic one keeps its count (see `scheduleLockedRetry`).
-    if (this.lockedRetry?.timer !== undefined) this.cancelLockedRetry();
+    // A manual open starts over; an automatic one keeps its count (see `ScreenPageLockedRetry`).
+    if (this.lockedRetry.scheduled) this.lockedRetry.cancel();
     this.phase.set('connecting');
     this.state.set('ok');
     this.failure.set(null);
@@ -914,7 +911,7 @@ export class ScreenPage {
     transport: TelemetryTransport = 'direct',
   ): void {
     if (link && this.link !== link) return;
-    this.cancelLockedRetry();
+    this.lockedRetry.cancel();
     this.telemetry.record({
       kind: 'command-failure',
       module: 'pc',
@@ -1144,7 +1141,7 @@ export class ScreenPage {
     link.painting = false;
     if (this.state() === 'locked') this.state.set('ok');
     // The first real frame after a reopen means the normal desktop is back.
-    if (this.lockedRetry !== null) this.cancelLockedRetry();
+    this.lockedRetry.cancel();
     // A frame from the new session: the reconnect is over and the next drop starts counting again.
     if (this.reconnecting() || this.reconnectAttempt > 0) this.cancelReconnect();
     link.loop.answered(!this.active());
@@ -1156,7 +1153,7 @@ export class ScreenPage {
    */
   private finish(next: ScreenPhase, keepView = false): void {
     const preferredMonitorId = this.monitorId();
-    if (next !== 'locked' && next !== 'connecting') this.cancelLockedRetry();
+    if (next !== 'locked' && next !== 'connecting') this.lockedRetry.cancel();
     if (next !== 'connecting' && next !== 'paused') this.cancelReconnect();
     const link = this.link;
     if (!link) {
@@ -1174,10 +1171,7 @@ export class ScreenPage {
     }
     if (keepView) this.phase.set(next);
     else this.clearView(next);
-    if (next === 'locked') {
-      this.lockedMonitorId = preferredMonitorId;
-      this.scheduleLockedRetry(preferredMonitorId);
-    }
+    if (next === 'locked') this.lockedRetry.start(preferredMonitorId);
   }
 
   /** Takes the last frame, the monitor list, the zoom and any pending touch off the screen and moves to `next`. */
@@ -1197,42 +1191,5 @@ export class ScreenPage {
     this.layout.set(null);
     this.painted.set(null);
     this.phase.set(next);
-  }
-
-  /**
-   * The PC closed the screen because Windows switched to the secure desktop (lock screen, UAC or a password prompt), which
-   * a process in the user session can neither capture nor send input to. Nothing here can answer that prompt, but it is
-   * usually short: the page tries again with a growing wait until a frame arrives, the user leaves or stops, or the limit
-   * passes. Each attempt is a normal open (same approval, same checks on the PC).
-   */
-  private scheduleLockedRetry(monitorId: number | null): void {
-    const retry = this.lockedRetry ?? { monitorId, attempt: 0, waited: 0 };
-    if (retry.timer !== undefined) return;
-    if (monitorId !== null) retry.monitorId = monitorId;
-    const delay =
-      LOCKED_RETRY_DELAYS_MS[Math.min(retry.attempt, LOCKED_RETRY_DELAYS_MS.length - 1)] ?? 0;
-    if (!this.canOpen() || delay <= 0 || retry.waited + delay > LOCKED_RETRY_LIMIT_MS) {
-      this.cancelLockedRetry();
-      return;
-    }
-    retry.attempt += 1;
-    retry.waited += delay;
-    retry.timer = setTimeout(() => {
-      if (this.lockedRetry !== retry) return;
-      retry.timer = undefined;
-      if (this.link || this.phase() !== 'locked' || !this.canOpen()) {
-        this.cancelLockedRetry();
-        return;
-      }
-      void this.open(retry.monitorId);
-    }, delay);
-    this.lockedRetry = retry;
-    this.autoResume.set(true);
-  }
-
-  private cancelLockedRetry(): void {
-    if (this.lockedRetry?.timer !== undefined) clearTimeout(this.lockedRetry.timer);
-    this.lockedRetry = null;
-    this.autoResume.set(false);
   }
 }
