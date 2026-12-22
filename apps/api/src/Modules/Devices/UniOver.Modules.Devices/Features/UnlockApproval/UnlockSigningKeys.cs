@@ -15,11 +15,16 @@ internal sealed class UnlockSigningKey : IDisposable
     private UnlockSigningKey(Key key)
     {
         _key = key;
-        KeyId = IdOf(key.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+        var publicKey = key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
+        KeyId = IdOf(publicKey);
+        PublicKey = Convert.ToBase64String(publicKey);
     }
 
     /// <summary>Como o PC nomeia a chave que fixou: o começo do SHA-256 da chave pública crua, em hexadecimal.</summary>
     public string KeyId { get; }
+
+    /// <summary>A chave pública crua em base64, como o PC a guarda.</summary>
+    public string PublicKey { get; }
 
     public static string IdOf(ReadOnlySpan<byte> publicKey) =>
         Convert.ToHexStringLower(SHA256.HashData(publicKey))[..KeyIdLength];
@@ -78,9 +83,18 @@ internal sealed partial class UnlockSigningKeys : IDisposable
         {
             LogPreviousKeyInvalid(logger);
         }
+
+        PublicKeys = _current is null ? [] : UnlockTrust.Order(
+            _previous is null ? [_current.PublicKey] : [_current.PublicKey, _previous.PublicKey]);
     }
 
     public bool Available => _current is not null;
+
+    /// <summary>
+    /// As chaves que um PC deve fixar agora: a atual e, durante uma troca, a anterior, na ordem do código. A anterior inválida
+    /// ou igual à atual não entra; sem a atual não há nenhuma.
+    /// </summary>
+    public IReadOnlyList<string> PublicKeys { get; } = [];
 
     /// <summary>A chave atual se o PC a fixou; senão a anterior, durante uma troca; nulo se ele não aceita nenhuma.</summary>
     public UnlockSigningKey? For(IReadOnlyCollection<string> keyIds) =>

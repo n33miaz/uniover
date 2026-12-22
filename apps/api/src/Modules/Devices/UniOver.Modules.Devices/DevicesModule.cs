@@ -206,7 +206,9 @@ public static class DevicesModule
         group.MapClientEventsList();
         group.MapAgentLogs();
         group.MapAgentMaintenance();
-        group.MapUnlockApproval(endpoints.ServiceProvider.GetRequiredService<UnlockSigningKeys>());
+        var unlockKeys = endpoints.ServiceProvider.GetRequiredService<UnlockSigningKeys>();
+        group.MapUnlockApproval(unlockKeys);
+        group.MapUnlockTrust(unlockKeys);
         endpoints.MapPcControl();
         endpoints.MapPcRtc();
         return endpoints;

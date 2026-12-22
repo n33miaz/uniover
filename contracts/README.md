@@ -14,6 +14,8 @@ editados à mão.
 - `agent/secure-desktop/messages/*.schema.json`: os quadros do pipe entre o agente e o ajudante do desktop seguro, **sem
   envelope** e identificados por `op`. Não geram tipos: o broker lê com `parse_request`, e
   `apps/agent/tests/test_secure_desktop_contract.py` prende o parser ao esquema. Os exemplos ficam em `agent/secure-desktop/examples/`.
+- `agent/secure-desktop/vectors/*.json`: valores fixos que duas linguagens calculam igual: a prova de desbloqueio e o código de
+  confiança da trava.
 - `agent/asyncapi.yaml`: AsyncAPI 3.0; WebSocket hoje, MQTT declarado como futuro (mesmo envelope). O canal `screen` (`pcScreenData`) é a exceção, sem envelope.
 - `agent/examples/valid` e `invalid`: exemplos usados pela validação (válido deve passar, inválido deve falhar).
 - `http/`: `openapi.json` gerado pela API; não editar à mão.
@@ -121,6 +123,8 @@ Com `agent.hello.uptime` em `features`, o `agent.hello.v1` leva `uptimeSeconds`:
 | `pc.unlock.result.v1` | agente para API | `requestId` e `accepted` (1 a 4 booleanos, na ordem das provas; verdadeiro é a prova que abriu a conexão dela). Sai em resposta a `pc.unlock.proofs.v1`, antes do `command.result.v1`; `correlationId` é o do comando. Desligado por padrão. |
 
 As quatro mensagens `pc.unlock.*` (ADR 0041) pedem só a capacidade `pc.unlock.v1` e vêm **desligadas por padrão**: a rota `POST /api/v1/devices/agents/{id}/unlock-approval` só existe com `Modules:Devices:UnlockApproval:Enabled` ligado e uma chave de assinatura válida. Cada prova vale por `ProofSeconds` (de 1 a 120, padrão 120).
+
+Com a aprovação ligada existem também duas rotas com os valores que o PC precisa fixar (ADR 0042). `GET /api/v1/devices/agents/{id}/unlock-trust` responde `device`, `keys` (as chaves públicas atual e anterior, em base64) e `code` à conta que pareou o PC; para qualquer outra, administrador incluído, o PC não existe (404). `GET /api/v1/devices/agents/{agentId}/unlock-candidates` responde `device` e `keys`, sem o código, só ao token daquele agente. O código tem 16 caracteres e é calculado como descrito em `agent/secure-desktop/vectors/unlock-trust.v1.json`; quem o calcula de valores recebidos confere antes que `device` é um identificador de agente (`a-z`, `0-9` e hífen) e que cada chave é base64 canônico de 32 bytes. A API não sabe se a conta tem passkey: é o app que só mostra o código a quem tem.
 
 O canal direto (`pc.rtc.v1`) é um acelerador opcional: o app e o PC trocam o mesmo conjunto de comandos por um canal de dados WebRTC, sem passar pela API. Os pedidos de clique, tecla, texto e mídia pela nuvem levam um `seq` opcional, de um contador só e crescente, e uma `epoch` (16 hexadecimais sorteados quando a página abre) que diz de qual página ele vem: o app declara no canal direto a época e o último número que emitiu (`ce` e `cs`), e o agente trata como anterior à troca de caminho o pedido da nuvem com a mesma época e `seq` até esse número (época diferente ou ausente fecha o canal) (ele executa, mas não fecha o canal). O movimento da nuvem (que tem numeração própria) nunca fecha o canal. A API só repassa o `seq` a quem declara `pc.rtc.v1`. A capacidade só é declarada depois de a API listar `pc.rtc.v1` em `features`, e o agente só a declara se a biblioteca está instalada e a configuração `pc_direct` está ligada. Sem o canal, tudo segue pela nuvem.
 
