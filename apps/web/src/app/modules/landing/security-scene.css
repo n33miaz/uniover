@@ -218,18 +218,30 @@ svg {
 .wire {
   position: relative;
   height: 10px;
+}
+
+/* O tracejado é uma faixa um passo mais comprida que o fio, que anda só por transform dentro do recorte. */
+.wire-track {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   border-radius: var(--radius-pill);
+}
+
+.wire-dashes {
+  position: absolute;
+  inset: 0 -20px 0 0;
   background: repeating-linear-gradient(90deg, var(--a-accent) 0 12px, transparent 0 20px);
   animation: flow 0.8s linear infinite;
 }
 
 @keyframes flow {
   to {
-    background-position: -20px 0;
+    transform: translateX(-20px);
   }
 }
 
-.revoke.s2 .wire {
+.revoke.s2 .wire-dashes {
   background: var(--a-line);
   animation: none;
 }
@@ -492,7 +504,12 @@ svg {
     width: 10px;
     height: 64px;
     margin: 0 auto;
+  }
+
+  .wire-dashes {
+    inset: 0 0 -20px;
     background: repeating-linear-gradient(var(--a-accent) 0 12px, transparent 0 20px);
+    animation-name: flow-y;
   }
 
   .packet,
@@ -504,6 +521,12 @@ svg {
   .send.s1:not(.s3) .packet,
   .update.s1:not(.s3) .packet {
     animation-name: travel-y;
+  }
+}
+
+@keyframes flow-y {
+  to {
+    transform: translateY(-20px);
   }
 }
 
