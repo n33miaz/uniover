@@ -147,11 +147,17 @@ def test_the_supervisor_creates_the_use_markers_with_an_old_date_and_keeps_an_ex
     marker = pc.runtime / "tv-last-use"
     pc_marker = pc.runtime / "pc-last-use"
     pc.uv(["ping -n 300 127.0.0.1 > nul", "exit /b 0"])
-    with heartbeat(pc.alive), pc.running():
-        assert wait_for(lambda: marker.exists() and pc_marker.exists(), 30), pc.supervisor_log()
+
+    def never_used(path: Path) -> bool:
+        return path.exists() and datetime.fromtimestamp(path.stat().st_mtime, UTC).year == 2000
+
     # Nunca usadas: a data é antiga (conta como parado), mas os arquivos já existem para o agente.
-    for created in (marker, pc_marker):
-        assert datetime.fromtimestamp(created.stat().st_mtime, UTC).year == 2000
+    # O arquivo nasce antes de receber a data: sair só porque ele existe encerraria o supervisor
+    # entre os dois passos.
+    with heartbeat(pc.alive), pc.running():
+        assert wait_for(lambda: never_used(marker) and never_used(pc_marker), 30), (
+            pc.supervisor_log()
+        )
     used = time.time() - 30
     os.utime(marker, (used, used))
     os.utime(pc_marker, (used, used))
