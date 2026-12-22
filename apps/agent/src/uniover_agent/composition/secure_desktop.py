@@ -18,6 +18,7 @@ import logging
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 
@@ -39,6 +40,7 @@ from uniover_agent.core.pc.secure_desktop import (
     encode_message,
     read_message,
 )
+from uniover_agent.core.pc.unlock_gate import DesktopWatch, SessionNotices, UnlockGate
 from uniover_agent.core.presence_service import ElevatedStep
 from uniover_agent.ports.presence import Elevator
 
@@ -145,7 +147,14 @@ def _forget_secrets(folder: Path) -> None:
 # ---------------------------------------------------------------------------------------------
 
 
-def run_helper(session: int, user_sid: str, *, limits: BrokerLimits | None = None) -> int:
+def run_helper(
+    session: int,
+    user_sid: str,
+    *,
+    limits: BrokerLimits | None = None,
+    gate: UnlockGate | None = None,
+) -> int:
+    """`gate=None` (o padrão, e o único em uso enquanto o pipe não leva a prova) é o ADR 0036."""
     from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
 
     _logging(win.HELPER_LOG)
@@ -169,6 +178,8 @@ def run_helper(session: int, user_sid: str, *, limits: BrokerLimits | None = Non
         win.grab_rgb,
         capture_tracker=DesktopTracker(win.Win32DesktopApi()),
     )
+    if gate is not None:
+        _watch_unlock(worker, gate, _session_notices)
     chosen = limits or BrokerLimits()
     audit = AuditCounters()
     shared = threading.Lock()
@@ -206,7 +217,33 @@ def run_helper(session: int, user_sid: str, *, limits: BrokerLimits | None = Non
             shared,
             slots,
             (secret, worker, events, captures, states),
+            gate=gate,
         )
+
+
+def _session_notices() -> SessionNotices:
+    from uniover_agent.adapters import session_notices_windows as notices  # noqa: PLC0415
+
+    return notices.WtsSessionNotices(notices.Win32NoticeApi())
+
+
+def _watch_unlock(
+    worker: Any, gate: UnlockGate, notices: Callable[[], SessionNotices], *, pause: float = 5.0
+) -> threading.Event:
+    """A vigia sobe antes do pipe e lê o desktop por `worker.current`, a thread que age. Se parar,
+    a trava já fechou; depois de `pause`, outra vigia com avisos novos (eles valem uma vez)."""
+    stop = threading.Event()
+
+    def keep() -> None:
+        while not stop.is_set():
+            try:
+                DesktopWatch(gate, worker.current, worker.secure_desktops, notices()).run(stop)
+            except Exception:  # a trava fica desarmada até a próxima vigia
+                _log.exception("vigia do desbloqueio parou")
+            stop.wait(pause)
+
+    threading.Thread(target=keep, name="unlock-watch", daemon=True).start()
+    return stop
 
 
 def _admit(  # noqa: PLR0913, PLR0917 - as partes do ajudante, montadas em `run_helper`
@@ -218,6 +255,8 @@ def _admit(  # noqa: PLR0913, PLR0917 - as partes do ajudante, montadas em `run_
     shared: threading.Lock,
     slots: threading.BoundedSemaphore,
     parts: tuple[bytes, Any, RateLimiter, RateLimiter, RateLimiter],
+    *,
+    gate: UnlockGate | None = None,
 ) -> None:
     channel = win.PipeChannel(handle)
     facts = win.client_facts(handle)
@@ -238,6 +277,7 @@ def _admit(  # noqa: PLR0913, PLR0917 - as partes do ajudante, montadas em `run_
         captures,
         states,
         secure_desktops=worker.secure_desktops,
+        gate=gate,
         lock=shared,
     )
     threading.Thread(target=_serve, args=(channel, broker, shared, slots), daemon=True).start()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 import types
 from collections.abc import Sequence
 from typing import Any
@@ -14,6 +15,7 @@ from uniover_agent import adapters
 from uniover_agent.composition import secure_desktop
 from uniover_agent.composition.system import EXIT_FAILURE
 from uniover_agent.core.pc.secure_desktop import AuditCounters, RateLimiter
+from uniover_agent.core.pc.unlock_gate import UnlockGate
 
 
 class _HaltError(Exception):
@@ -158,3 +160,176 @@ def test_admitted_session_checks_the_worker_allow_list(
 def test_helper_refuses_another_session(fake_win: _FakeWin) -> None:
     assert secure_desktop.run_helper(2, "S-1-5-21-1-2-3-1001") == EXIT_FAILURE
     assert fake_win.calls == []
+
+
+class _Notices:
+    def __init__(self) -> None:
+        self.started = threading.Event()
+
+    def start(self, changed: Any) -> bool:
+        self.started.set()
+        return True
+
+    def alive(self) -> bool:
+        return True
+
+    def stop(self) -> None:
+        pass
+
+
+def test_helper_without_a_gate_starts_no_watch(
+    fake_win: _FakeWin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The gate has no way to receive a proof yet: the helper must keep the previous behavior.
+    watched: list[Any] = []
+    monkeypatch.setattr(secure_desktop, "_watch_unlock", lambda *args: watched.append(args))
+    with pytest.raises(_HaltError):
+        secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001")
+    assert watched == []
+
+
+def test_helper_with_a_gate_starts_the_watch_before_the_pipe(
+    fake_win: _FakeWin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gate = UnlockGate(lambda _proof: None, lambda: 0.0)
+
+    def watch(worker: object, chosen: UnlockGate, notices: object) -> threading.Event:
+        fake_win.calls.append(("watch", chosen))
+        return threading.Event()
+
+    monkeypatch.setattr(secure_desktop, "_watch_unlock", watch)
+    monkeypatch.setattr(secure_desktop, "_session_notices", _Notices)
+    with pytest.raises(_HaltError):
+        secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001", gate=gate)
+    names = [call[0] if isinstance(call, tuple) else call for call in fake_win.calls]
+    assert names.index("watch") < names.index("create")
+    assert ("watch", gate) in fake_win.calls
+
+
+def test_watch_reads_the_desktop_on_the_input_thread_and_arms_after_notices() -> None:
+    read_on: list[int] = []
+
+    def current() -> str:
+        read_on.append(threading.get_ident())
+        return "Winlogon"
+
+    worker = types.SimpleNamespace(current=current, secure_desktops=frozenset({"winlogon"}))
+    gate = UnlockGate(lambda _proof: None, lambda: 0.0)
+    notices = _Notices()
+    stop = secure_desktop._watch_unlock(worker, gate, lambda: notices)
+    try:
+        deadline = time.monotonic() + 5
+        while not gate.armed and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert notices.started.is_set()
+        assert gate.armed
+        assert read_on and threading.get_ident() not in read_on
+    finally:
+        stop.set()
+    deadline = time.monotonic() + 5
+    while gate.armed and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert not gate.armed
+
+
+def test_admitted_session_gets_the_gate(
+    fake_win: _FakeWin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served: list[Any] = []
+    done = threading.Event()
+
+    def serve(_channel: object, broker: Any, *_rest: object) -> None:
+        served.append(broker)
+        done.set()
+
+    monkeypatch.setattr(secure_desktop, "admit_peer", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(secure_desktop, "_serve", serve)
+    monkeypatch.setattr(
+        fake_win, "client_facts", lambda _handle: types.SimpleNamespace(pid=7), raising=False
+    )
+    gate = UnlockGate(lambda _proof: None, lambda: 0.0)
+    worker = types.SimpleNamespace(secure_desktops=frozenset({"winlogon"}))
+    limiter = RateLimiter(1.0, 1.0, lambda: 0.0)
+    secure_desktop._admit(
+        fake_win,
+        100,
+        1,
+        "S-1-5-21-1-2-3-1001",
+        AuditCounters(),
+        threading.Lock(),
+        threading.BoundedSemaphore(1),
+        (b"s" * 32, worker, limiter, limiter, limiter),
+        gate=gate,
+    )
+    assert done.wait(5)
+    assert served[0].gate is gate
+
+
+class _DyingNotices(_Notices):
+    """Registers, then reports itself dead: the watch must disarm and start a fresh one."""
+
+    def __init__(self, lives: int) -> None:
+        super().__init__()
+        self.lives = lives
+        self.stopped = threading.Event()
+
+    def alive(self) -> bool:
+        self.lives -= 1
+        return self.lives > 0
+
+    def stop(self) -> None:
+        self.stopped.set()
+
+
+def test_watch_restarts_with_fresh_notices_after_they_die() -> None:
+    worker = types.SimpleNamespace(
+        current=lambda: "Winlogon", secure_desktops=frozenset({"winlogon"})
+    )
+    gate = UnlockGate(lambda _proof: None, lambda: 0.0)
+    made: list[_DyingNotices] = []
+
+    def fresh() -> _DyingNotices:
+        made.append(_DyingNotices(lives=1 if not made else 10_000))
+        return made[-1]
+
+    stop = secure_desktop._watch_unlock(worker, gate, fresh, pause=0.01)
+    try:
+        deadline = time.monotonic() + 5
+        while (len(made) < 2 or not gate.armed) and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert made[0].stopped.is_set()
+        assert len(made) == 2
+        assert made[1].started.is_set()
+        assert gate.armed
+    finally:
+        stop.set()
+    deadline = time.monotonic() + 5
+    while gate.armed and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert not gate.armed
+    assert len(made) == 2
+
+
+def test_watch_survives_notices_that_fail_to_build() -> None:
+    worker = types.SimpleNamespace(
+        current=lambda: "Winlogon", secure_desktops=frozenset({"winlogon"})
+    )
+    gate = UnlockGate(lambda _proof: None, lambda: 0.0)
+    calls: list[int] = []
+    notices = _Notices()
+
+    def fresh() -> _Notices:
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("no window")
+        return notices
+
+    stop = secure_desktop._watch_unlock(worker, gate, fresh, pause=0.01)
+    try:
+        deadline = time.monotonic() + 5
+        while not gate.armed and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert gate.armed
+        assert len(calls) == 2
+    finally:
+        stop.set()
