@@ -60,6 +60,11 @@ que a pessoa lê no app, em outro aparelho, e digita.
 - **Parear de novo.** O identificador muda e o arquivo antigo passa a recusar toda prova. O agente não lê o
   arquivo (só o serviço pode): ele compara os nomes curtos que o ajudante informa com os candidatos da API e avisa uma
   vez que é preciso ligar de novo. Nunca volta sozinho para o ADR 0036.
+- **Aviso.** Com a trava ligada, a resposta do ajudante ao `hello` leva `device` (o identificador fixado) e `keyIds`
+  (os nomes das chaves, nunca as chaves); desligada, não leva nenhum dos dois. O agente compara de tempos em tempos
+  (`unlock_check_start_seconds` e `unlock_check_interval_seconds`) e o ícone da bandeja mostra um balão por mudança,
+  lembrado em disco. Uma chave nova no servidor, com a fixada ainda publicada, não avisa.
+- **Comandos.** `uniover-agent secure-desktop lock-on` liga ou atualiza e `lock-off` desliga.
 - **Remoção.** Desligar usa `Clear-UnlockFile`, com elevação e sem nenhum valor; a janela diz que a proteção vai ser
   desligada. Desinstalar o serviço já apaga o arquivo (`install-desktop.ps1`).
 

@@ -8,12 +8,15 @@ import pytest
 
 from uniover_agent.adapters.tray_controller import (
     CLOSED_FLAG,
+    LOCK_MESSAGE,
+    LOCK_TITLE,
     NOTIFIED_FILE,
     VIEWING_MESSAGE,
     VIEWING_TITLE,
     TrayController,
     TrayEnv,
 )
+from uniover_agent.adapters.unlock_candidates import LOCK_CHANGE_FILE, LOCK_UP_TO_DATE
 from uniover_agent.core.tray_model import VIEWING_RESUMES_WITHIN, TrayInputs
 from uniover_agent.ports.diagnostics import Severity
 
@@ -468,3 +471,67 @@ class TestUpdateFailureBalloon:
         controller.refresh()
 
         assert len(world.balloons) == 1
+
+
+LOCK_BALLOON = (LOCK_MESSAGE, LOCK_TITLE)
+
+
+def _lock_change(world: World, change: str) -> None:
+    runtime = world.base / "runtime"
+    runtime.mkdir(exist_ok=True)
+    (runtime / LOCK_CHANGE_FILE).write_text(change, encoding="ascii")
+
+
+def test_a_lock_to_turn_on_again_warns_once_even_after_a_restart(world: World) -> None:
+    _lock_change(world, "a" * 64)
+    controller = world.controller()
+    controller.refresh(announce=False)
+    assert world.balloons == []  # the icon is not there yet
+    controller.refresh()
+    controller.refresh()
+    assert world.balloons == [LOCK_BALLOON]
+
+    world.controller().refresh()
+    assert world.balloons == [LOCK_BALLOON]
+
+    _lock_change(world, "b" * 64)
+    world.controller().refresh()
+    assert world.balloons == [LOCK_BALLOON] * 2
+
+
+def test_a_lock_warning_nobody_saw_is_tried_again(world: World) -> None:
+    _lock_change(world, "a" * 64)
+    controller = world.controller()
+    world.deliver = False
+    controller.refresh()
+    world.deliver = True
+    controller.refresh()
+    assert world.balloons == [LOCK_BALLOON]
+
+
+@pytest.mark.parametrize("change", [LOCK_UP_TO_DATE, "", "a" * 63, "pc-casa"])
+def test_a_lock_in_order_or_an_unfinished_file_warns_nothing(world: World, change: str) -> None:
+    _lock_change(world, change)
+    world.controller().refresh()
+    assert world.balloons == []
+
+
+def test_only_a_lock_in_order_lets_the_same_change_warn_again(world: World) -> None:
+    controller = world.controller()
+    _lock_change(world, "a" * 64)
+    controller.refresh()
+    for silent in ("", None):  # half written, then gone (feature off in the server)
+        if silent is None:
+            (world.base / "runtime" / LOCK_CHANGE_FILE).unlink()
+        else:
+            _lock_change(world, silent)
+        controller.refresh()
+        _lock_change(world, "a" * 64)
+        controller.refresh()
+    assert world.balloons == [LOCK_BALLOON]
+
+    _lock_change(world, LOCK_UP_TO_DATE)
+    controller.refresh()
+    _lock_change(world, "a" * 64)
+    world.controller().refresh()
+    assert world.balloons == [LOCK_BALLOON] * 2

@@ -6,12 +6,15 @@ quando avisar.
 - "Sair" só fecha o ícone. Deixa `runtime\tray-closed` (para o supervisor não o reabrir sozinho) e
   para o ícone; o agente não é tocado. O ícone volta pelo atalho "UniOver Agente" do menu Iniciar ou
   no próximo logon.
-- Nenhum balão do Windows abre sozinho: a tela sendo vista e a falha de atualização aparecem na
+- Nenhum balão de rotina abre sozinho: a tela sendo vista e a falha de atualização aparecem na
   legenda do ícone e no menu. Só abre balão o que a pessoa pede no menu ("Status" e "Ver Registro"
   sem registro).
 - `TrayEnv.automatic_balloons` (desligado) liga os dois balões automáticos: a falha de atualização,
   uma vez por resultado (a lembrança fica em `runtime\tray-notified.json`, então reabrir o ícone não
   repete o aviso), e o começo de uma visualização da tela.
+- A trava da tela de bloqueio que precisa ser ligada de novo (ADR 0042) é a exceção: um balão por
+  mudança, com ou sem `automatic_balloons`. O agente deixa a mudança em `LOCK_CHANGE_FILE`; a
+  lembrança do aviso fica em `LOCK_WARNED_FILE` e vale também depois de reabrir o ícone.
 - "Parar de mostrar a tela" pede o fim da visualização que o menu mostrava, nunca de outra.
 - Qualquer erro do próprio ícone vira ocorrência de diagnóstico (componente `tray`), que o agente
   envia à API.
@@ -19,6 +22,7 @@ quando avisar.
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -26,6 +30,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final
 
+from uniover_agent.adapters.unlock_candidates import LOCK_CHANGE_FILE, LOCK_UP_TO_DATE
 from uniover_agent.core.diagnostics import describe_exception
 from uniover_agent.core.tray_model import (
     VIEWING_RESUMES_WITHIN,
@@ -43,6 +48,13 @@ _log = logging.getLogger(__name__)
 
 CLOSED_FLAG: Final = "tray-closed"
 NOTIFIED_FILE: Final = "tray-notified.json"
+LOCK_WARNED_FILE: Final = "unlock-warned"
+_LOCK_CHANGE: Final = re.compile(rf"{LOCK_UP_TO_DATE}|[0-9a-f]{{64}}")
+LOCK_TITLE: Final = "Trava da Tela de Bloqueio"
+LOCK_MESSAGE: Final = (
+    "Este PC foi pareado de novo ou o servidor trocou a chave. Para liberar a tela de bloqueio "
+    "pelo celular, ligue a trava de novo: uniover-agent secure-desktop lock-on"
+)
 TITLE: Final = "UniOver"
 VIEWING_TITLE: Final = "Tela do PC"
 VIEWING_MESSAGE: Final = (
@@ -84,6 +96,8 @@ class TrayController:
         self.inputs: TrayInputs | None = None
         # O último aviso dado nesta execução: vale mesmo se o disco não deixar gravar a lembrança.
         self._announced: str | None = None
+        # O mesmo para a trava da tela de bloqueio.
+        self._lock_warned: str | None = None
         # Quando a visualização já avisada foi vista pela última vez (nulo: a próxima é nova).
         self._viewing_seen: datetime | None = None
         # O identificador da última sessão notificada ou emendada (some junto com `_viewing_seen`).
@@ -161,6 +175,8 @@ class TrayController:
         inputs = env.read_inputs(now)
         view = view_of(inputs)
         self.inputs, self.view = inputs, view
+        if announce:
+            self._maybe_warn_lock()
         if not env.automatic_balloons:
             return view
         if announce:
@@ -183,6 +199,31 @@ class TrayController:
         if same_session or renewed or self._env.notify(VIEWING_MESSAGE, VIEWING_TITLE):
             self._viewing_seen = now
             self._viewing_session = session
+
+    def _maybe_warn_lock(self) -> None:
+        """Um balão por mudança. Só o PC em dia apaga a lembrança: um arquivo que falta, não abre
+        ou está pela metade não faz o mesmo aviso voltar."""
+        runtime = self._env.base / "runtime"
+        try:
+            change = (runtime / LOCK_CHANGE_FILE).read_text(encoding="ascii")
+        except OSError, ValueError:
+            return
+        if self._lock_warned is None:
+            try:
+                self._lock_warned = (runtime / LOCK_WARNED_FILE).read_text(encoding="ascii")
+            except FileNotFoundError:
+                self._lock_warned = ""
+            except OSError, ValueError:
+                return  # sem saber se já avisou, a próxima leitura tenta de novo
+        if change == self._lock_warned or not _LOCK_CHANGE.fullmatch(change):
+            return
+        if change != LOCK_UP_TO_DATE and not self._env.notify(LOCK_MESSAGE, LOCK_TITLE):
+            return
+        self._lock_warned = change
+        try:
+            (runtime / LOCK_WARNED_FILE).write_text(change, encoding="ascii")
+        except OSError:
+            _log.warning("não consegui lembrar do aviso da trava")
 
     def _maybe_notify(self, inputs: TrayInputs, now: datetime) -> None:
         checked = inputs.update_checked_at

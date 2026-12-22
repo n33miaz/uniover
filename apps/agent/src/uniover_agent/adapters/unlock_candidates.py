@@ -6,6 +6,7 @@ recebe nem registra esse código.
 """
 
 import asyncio
+import hashlib
 import re
 import tomllib
 from base64 import b64decode, b64encode
@@ -21,11 +22,17 @@ from uniover_agent.config import ConfigError, Settings, require_api_url
 if TYPE_CHECKING:
     import httpx
 
+    from uniover_agent.adapters.secure_desktop_client import Opener
+
 # A regra da API (AgentSlug) e a de `unlock-trust.ps1`.
 _DEVICE: Final = re.compile(r"[a-z0-9][a-z0-9-]{1,38}[a-z0-9]")
 _KEY_BYTES: Final = 32
 _MAX_KEYS: Final = 2
 _UNEXPECTED: Final = "resposta da API fora do esperado"
+# Em `runtime`, do agente para o ícone da bandeja: o nome da mudança que pede para ligar a trava
+# de novo (`lock_change`), ou `LOCK_UP_TO_DATE`.
+LOCK_CHANGE_FILE: Final = "unlock-change"
+LOCK_UP_TO_DATE: Final = "ok"
 
 
 class UnlockSettings(Settings):
@@ -33,6 +40,9 @@ class UnlockSettings(Settings):
 
     # Quanto esperar pelos candidatos (a API grátis dorme; sem resposta, nada muda no PC).
     unlock_request_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    # A conferência do que o PC fixou: a primeira espera a rede e o ajudante do logon.
+    unlock_check_start_seconds: float = Field(default=60.0, ge=0, le=3600)
+    unlock_check_interval_seconds: float = Field(default=900.0, ge=60, le=86400)
 
 
 class UnlockCandidatesError(Exception):
@@ -43,6 +53,16 @@ class UnlockCandidatesError(Exception):
 class UnlockCandidates:
     device: str
     keys: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PinnedLock:
+    """O que o ajudante no ar diz ter fixado: só nomes, nunca as chaves."""
+
+    # `None`: ajudante anterior a este campo.
+    device: str | None
+    # Vazio: trava desligada (ou que recusa toda prova).
+    key_ids: tuple[str, ...]
 
 
 def _canonical(key: object) -> bool:
@@ -115,3 +135,42 @@ async def load_candidates() -> UnlockCandidates | None:
         raise UnlockCandidatesError("configuração inválida") from None
     except (ConfigError, vault.SecretStoreError) as exc:
         raise UnlockCandidatesError(str(exc)) from None
+
+
+def read_pinned(opener: Opener | None = None) -> PinnedLock | None:
+    """O que o ajudante fixou, pelo `hello` de uma conexão à parte; `None` sem resposta dele."""
+    from uniover_agent.adapters import secure_desktop_client as bridge  # noqa: PLC0415
+    from uniover_agent.core.pc import secure_desktop as pipe  # noqa: PLC0415
+
+    try:
+        channel, secret = (opener or bridge._win32_opener())()
+    except Exception:  # sem serviço, sem segredo da sessão ou fora do Windows
+        return None
+    try:
+        channel.write(pipe.encode_message(pipe.hello_message(secret)))
+        reply, _body = pipe.read_message(channel.read_exact)
+    except EOFError, OSError, pipe.ProtocolError:
+        return None
+    finally:
+        channel.close()
+    if not reply.get("ok"):
+        return None
+    device = reply.get("device")
+    known = isinstance(device, str) and _DEVICE.fullmatch(device)
+    return PinnedLock(device if known else None, bridge._loaded_keys(reply))
+
+
+def lock_change(pinned: PinnedLock, candidates: UnlockCandidates) -> str:
+    """O nome da diferença que pede para ligar a trava de novo, ou `LOCK_UP_TO_DATE`. Uma chave
+    nova no servidor, com a fixada ainda oferecida, não é diferença."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: PLC0415
+        Ed25519PublicKey,
+    )
+
+    from uniover_agent.core.pc.unlock_gate import key_id  # noqa: PLC0415
+
+    offered = {key_id(Ed25519PublicKey.from_public_bytes(b64decode(k))) for k in candidates.keys}
+    parts = sorted(set(pinned.key_ids) - offered)
+    if pinned.device not in {None, candidates.device}:
+        parts += [f"{pinned.device} {candidates.device}"]
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest() if parts else LOCK_UP_TO_DATE
