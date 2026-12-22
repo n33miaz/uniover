@@ -13,7 +13,8 @@ const SHOTS = process.env['LANDING_SHOTS'];
 async function open(page: Page): Promise<void> {
   await page.goto('/conhecer');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(page.locator('#boot-skeleton')).toHaveCount(0);
+  // The app's own loading cover outlives the static one; a capture taken under it measures the cover, not the page.
+  await expect(page.locator('#boot-skeleton, app-update-skeleton .bs-root')).toHaveCount(0);
 }
 
 const tv = (page: Page) => page.locator('app-landing-tv-scene');
@@ -410,7 +411,8 @@ for (const width of [360, 390, 820, 1366]) {
     await open(page);
     const links = await page.locator('.proofs a, .links a').evaluateAll((nodes) =>
       nodes.map((node) => {
-        // A letra do sistema muda de máquina para máquina: aqui ela fica uns 15% mais larga que a do Windows.
+        // The system font differs between machines: a wide one is pinned, then widened, so every machine sees the worst.
+        (node as HTMLElement).style.fontFamily = "Verdana, 'DejaVu Sans', sans-serif";
         (node as HTMLElement).style.letterSpacing = '0.08em';
         const style = getComputedStyle(node);
         const text = document.createRange();

@@ -460,14 +460,13 @@ li p {
     grid-template-columns: repeat(3, 1fr);
   }
 
-  .proofs,
   .facts {
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   }
 
-  /* Na coluna estreita, a letra de outro sistema é mais larga: o link entra na folga do cartão em vez de quebrar. */
-  .proofs a {
-    white-space: nowrap;
+  /* Four cards in two columns: a narrower card cannot hold the longest link in a wider system font. */
+  .proofs {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 
