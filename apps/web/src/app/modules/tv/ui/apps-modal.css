@@ -207,14 +207,26 @@
   font-weight: 700;
   text-align: center;
 }
-/* No telefone a linha cede vãos e a folga do número ao nome: uma palavra como "Configurações" tem de caber inteira. */
+/*
+ * No telefone a linha cede vãos, a folga do número e a da alça ao nome: "Configurações" tem de caber inteira (em 390 px
+ * sobram 114 px ao nome com os vãos de 4 px e a alça de 32 px; a palavra em negrito pede uns 129 px). A alça segue com
+ * 24 x 44 px de alvo e o ícone do mesmo tamanho; setas, foto e interruptor não mudam.
+ */
 @media (max-width: 430px) {
   .row {
-    gap: var(--space-1);
+    gap: 2px;
     padding-inline-end: var(--space-1);
   }
+  .grip {
+    width: 24px;
+  }
+  /* Largura fixa: do décimo app em diante o número usa um pouco dos vãos vizinhos, centrado, e não tira nada do nome. */
   .pos {
-    min-width: 12px;
+    display: flex;
+    justify-content: center;
+    width: 13px;
+    min-width: 0;
+    font-size: 0.75rem;
   }
 }
 .row.dragging {
