@@ -481,6 +481,39 @@ describe('AcceptInvitePage', () => {
       await vi.waitFor(() => expect(document.activeElement).toBe(el.querySelector('.copy')));
     });
 
+    it.each([
+      ['expired (410)', new ApiProblem(410, 'invite-invalid', 'x'), 'Este convite não vale mais'],
+      ['rate-limited (429)', new ApiProblem(429, '', 'x', null, null, 30), 'Muitas tentativas'],
+    ])(
+      'clears the %s message when a new invite is pasted in the same tab',
+      async (_name, problem, message) => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+        const replacement = 'b'.repeat(43);
+        api.acceptInvite
+          .mockRejectedValueOnce(problem)
+          .mockResolvedValue({ accessToken: 't', expiresIn: 600 });
+        const el = await render();
+        await fillAndSubmit(el);
+        expect(el.textContent).toContain(message);
+
+        await harness.navigateByUrl(`/convite#${replacement}`);
+        harness.fixture.detectChanges();
+        expect(el.textContent).not.toContain(message);
+        expect(el.querySelector('form')).not.toBeNull();
+
+        // Past the server's wait: the old message stays gone and the new invite is the one sent.
+        await vi.advanceTimersByTimeAsync(30_000);
+        harness.fixture.detectChanges();
+        expect(notice(el)).toBeNull();
+        await fillAndSubmit(el);
+        expect(api.acceptInvite).toHaveBeenLastCalledWith(
+          replacement,
+          'ana@exemplo.com',
+          'uma-senha-longa',
+        );
+      },
+    );
+
     describe('rate limit (429)', () => {
       const fakeClock = () =>
         vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
