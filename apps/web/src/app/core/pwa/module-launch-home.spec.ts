@@ -150,6 +150,43 @@ describe('ModuleLaunchHome', () => {
     expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBe('pc');
   });
 
+  it('keeps the module of the installed window when it reloads on the launch address of another module', () => {
+    sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
+    vi.spyOn(window, 'location', 'get').mockReturnValue(
+      new URL('http://localhost/treino/?uniover_app=treino') as unknown as Location,
+    );
+    setup();
+    expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBe('tv');
+  });
+
+  it('follows the latest launch address in a browser tab, which has no module of its own', () => {
+    standalone = false;
+    sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
+    vi.spyOn(window, 'location', 'get').mockReturnValue(
+      new URL('http://localhost/treino/?uniover_app=treino') as unknown as Location,
+    );
+    setup();
+    expect(sessionStorage.getItem(LAUNCHED_MODULE_KEY)).toBe('treino');
+  });
+
+  it('takes the app home on an iPhone that reports the installed app as fullscreen', () => {
+    standalone = false;
+    Object.defineProperty(window, 'matchMedia', {
+      value: (query: string) => ({ matches: query === '(display-mode: fullscreen)' }),
+      configurable: true,
+    });
+    const agent = vi.spyOn(window.navigator, 'userAgent', 'get');
+    sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');
+    setup();
+    // Elsewhere a site in full screen is not an installed app.
+    agent.mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/150.0 Safari/537.36');
+    leaveAndReturn(5_000);
+    expect(navigate).not.toHaveBeenCalled();
+    agent.mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148');
+    leaveAndReturn(5_000);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/tv');
+  });
+
   it('does not take a launch address outside the module start path as a module app', () => {
     vi.spyOn(window, 'location', 'get').mockReturnValue(
       new URL('http://localhost/?uniover_app=tv') as unknown as Location,
@@ -286,6 +323,27 @@ describe('ModuleLaunchHome', () => {
       document.body.click();
       vi.advanceTimersByTime(0);
     }
+
+    it.each(['/conectar/uniover.exe', '/conectar/conectar-uniover.cmd'])(
+      'downloads %s without leaving the screen, even over work in progress',
+      (file) => {
+        captureLinks();
+        const open = vi.spyOn(window, 'open').mockReturnValue(null);
+        const downloads: { href: string; download: boolean }[] = [];
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+          this: HTMLAnchorElement,
+        ) {
+          downloads.push({ href: this.href, download: this.hasAttribute('download') });
+        });
+        const { unsaved } = setup();
+        unsaved.register(() => true, 'form');
+        consumer?.({ targetURL: `http://localhost${file}` });
+        expect(downloads).toEqual([{ href: `http://localhost${file}`, download: true }]);
+        expect(navigate).not.toHaveBeenCalled();
+        expect(open).not.toHaveBeenCalled();
+        expect(document.querySelector('a[download]')).toBeNull();
+      },
+    );
 
     it('opens the link in a new window when this one holds work, so nothing is lost', () => {
       sessionStorage.setItem(LAUNCHED_MODULE_KEY, 'tv');

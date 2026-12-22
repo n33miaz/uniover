@@ -236,6 +236,8 @@ export class PwaUpdateService {
   private readonly idleWaitMs = inject(AUTO_APPLY_IDLE_WAIT_MS);
   /** O último toque, tecla ou rolagem nesta aba (`null`: nenhum desde a abertura). */
   private lastUseAt: number | null = null;
+  /** Conta os toques, teclas e rolagens: diz se a tela foi usada desde um instante, sem depender do relógio. */
+  private useCount = 0;
   private autoApplyTimer: number | undefined;
   private readonly destroyRef = inject(DestroyRef);
   private registration: ServiceWorkerRegistration | undefined;
@@ -247,7 +249,10 @@ export class PwaUpdateService {
   private checkRetryTimer: number | undefined;
   private watchdogTimer: number | undefined;
   /** Recarga automática adiada por trabalho não salvo (`undefined`: nada adiado); a guarda de laço só é gravada quando ela acontece. */
-  private deferred: { key: string; escalate: boolean; afterGuard?: boolean } | undefined;
+  private deferred:
+    { key: string; escalate: boolean; afterGuard?: boolean; whenIdle?: boolean } | undefined;
+  /** Um pedaço de código falhou durante uma troca em curso; se ela terminar sem recarregar, a recuperação acontece depois. */
+  private missedInSwap: { target: string | undefined } | undefined;
   private guardRetryTimer: number | undefined;
   /** O aviso de versão nova foi aceso só por um adiamento (nenhum worker novo o pediu). */
   private noticeFromDeferral = false;
@@ -462,6 +467,7 @@ export class PwaUpdateService {
     });
     const onUse = () => {
       this.lastUseAt = Date.now();
+      this.useCount++;
     };
     const useOptions = { capture: true, passive: true };
     for (const type of USE_EVENTS) win.addEventListener(type, onUse, useOptions);
@@ -747,6 +753,7 @@ export class PwaUpdateService {
   onNavigated(): void {
     this.cancelGrace();
     this.resumeUrl = undefined;
+    this.missedInSwap = undefined;
     this.navigationBlocked.set(false);
     this.navigationHeld.set(false);
     void this.runDeferred();
@@ -763,11 +770,12 @@ export class PwaUpdateService {
    * direto ao alvo em vez de largá-lo na tela de antes. Com a página saindo (`pagehide`), não faz nada (a falha é só a
    * importação abortada pela navegação). Com a saída só começada (`beforeunload`, sem `pagehide` nem `pageshow` depois),
    * espera `LEAVING_GRACE_MS` pelo `pagehide` e, em qualquer caso, só recarrega se a casca estiver confirmadamente velha (uma
-   * confirmação só, desfeita por `pagehide`, `pageshow` e navegação concluída). Devolve `true` se há uma recuperação em
-   * curso (ou começou agora) e `false` se a guarda a negou, para o erro seguir o caminho normal.
+   * confirmação só, desfeita por `pagehide`, `pageshow` e navegação concluída). Com uma troca em curso, guarda o alvo: a
+   * recarga dela o abre ou, se ela terminar sem recarregar, a recuperação recomeça (`recoverMissed`). Devolve `true` se há
+   * uma recuperação em curso (ou começou agora) e `false` se a guarda a negou, para o erro seguir o caminho normal.
    */
   recoverFromStaleShell(target?: string): boolean {
-    if (this.applying || this.checking || this.reloading) return true;
+    if (this.leftToSwap(target)) return true;
     const win = this.win;
     if (!win) return false;
     // A página está saindo: o pedaço que falhou foi abortado pela navegação da pessoa, não perdido pelo deploy.
@@ -781,7 +789,7 @@ export class PwaUpdateService {
 
   /** A recuperação em si, já sem dúvida de que a página fica: guarda de laço, trabalho não salvo e recarga. */
   private recoverNow(target: string | undefined): boolean {
-    if (this.applying || this.checking || this.reloading) return true;
+    if (this.leftToSwap(target)) return true;
     const win = this.win;
     if (!win) return false;
     // Uma recarga que só espera a guarda do deploy não adia a recuperação: o pedaço ausente já falhou e tem guarda própria.
@@ -791,11 +799,7 @@ export class PwaUpdateService {
       guardActive(win, CHUNK_RECOVERY_KEY, AUTO_RECOVERY_GUARD_MS)
     )
       return false;
-    // Só caminhos do próprio app: nada de `//host` nem de esquema.
-    if (target && target.startsWith('/') && !target.startsWith('//')) {
-      this.resumeUrl = withScopeSlash(target);
-      this.resumeAt = Date.now();
-    }
+    this.rememberTarget(target);
     if (this.deferred !== undefined && !waitingGuardOnly) {
       // Outra tentativa de navegar, vinda da pessoa: é um momento seguro para conferir. Se ainda assim há trabalho, a
       // navegação não vai acontecer e o aviso diz por quê.
@@ -808,6 +812,34 @@ export class PwaUpdateService {
       if (!started) this.explainBlockedNavigation();
     });
     return true;
+  }
+
+  /** Guarda para onde a próxima recarga vai. Só caminhos do próprio app: nada de `//host` nem de esquema. */
+  private rememberTarget(target: string | undefined): void {
+    if (!target?.startsWith('/') || target.startsWith('//')) return;
+    this.resumeUrl = withScopeSlash(target);
+    this.resumeAt = Date.now();
+  }
+
+  /**
+   * Há uma troca (ou recarga) em curso, que cuida da falha? O alvo fica guardado; a mesma falha chega de novo sem endereço
+   * pelo tratador global de erros, e não apaga o que já se sabia.
+   */
+  private leftToSwap(target: string | undefined): boolean {
+    if (this.reloading) return true;
+    if (!this.applying && !this.checking) return false;
+    if (!this.leaving) {
+      this.missedInSwap = { target: target ?? this.missedInSwap?.target };
+      this.rememberTarget(target);
+    }
+    return true;
+  }
+
+  /** A troca terminou sem recarregar: recupera a falha que ficou por conta dela. */
+  private recoverMissed(): void {
+    const missed = this.missedInSwap;
+    this.missedInSwap = undefined;
+    if (missed) this.recoverFromStaleShell(missed.target);
   }
 
   /** Quanto falta dos primeiros `LEAVING_GRACE_MS` de uma saída começada (`beforeunload`), em que o `pagehide` ainda é esperado. */
@@ -903,6 +935,7 @@ export class PwaUpdateService {
     const others = await this.otherTabsMayBeOpen().finally(() => (this.checking = false));
     if (others || this.unsaved.hasUnsaved()) {
       this.deferReload(win, key, escalate, !this.unsaved.hasUnsaved());
+      this.recoverMissed();
       return false;
     }
     writeStamp(win, key);
@@ -919,8 +952,8 @@ export class PwaUpdateService {
   /**
    * Deixa o aviso de versão nova à vista e guarda de onde veio a recarga (a guarda de laço `key` e se é o último recurso).
    * A recarga adiada confere nos momentos seguros (navegação concluída, nova tentativa de navegar, volta à aba), nunca no meio
-   * de uma digitação. Só a que espera a guarda de laço ou outra aba aberta tem relógio (`retryDeferred`): nada que a pessoa
-   * faça a destrava, e o aviso fica escondido por padrão. Nada disso liga o esqueleto.
+   * de uma digitação. Só a que espera a guarda de laço, outra aba aberta ou a tela parar de ser usada tem relógio
+   * (`retryDeferred`): nada que a pessoa faça a destrava, e o aviso fica escondido por padrão. Nada disso liga o esqueleto.
    */
   private deferReload(win: Window, key: string, escalate: boolean, heldByTabs = false): void {
     // Se o aviso só aparece por causa deste adiamento, ele sai junto com o adiamento.
@@ -930,7 +963,8 @@ export class PwaUpdateService {
     this.reloadHeldByTabs.set(heldByTabs);
     if (heldByTabs) this.armDeferredRetry(win, AUTO_APPLY_RETRY_MS);
     if (this.deferred !== undefined) {
-      this.deferred = { key, escalate: this.deferred.escalate || escalate };
+      const { escalate: before, whenIdle } = this.deferred;
+      this.deferred = { key, escalate: before || escalate, whenIdle };
       return;
     }
     this.deferred = { key, escalate };
@@ -977,8 +1011,8 @@ export class PwaUpdateService {
   }
 
   /**
-   * Nova tentativa da recarga adiada que nenhum momento seguro destravaria sozinho: a que esperava a guarda de laço ou outra
-   * aba aberta, e a de uma navegação que não aconteceu (sem aviso, a pessoa não sabe que precisa tocar de novo). Com a tela à
+   * Nova tentativa da recarga adiada que nenhum momento seguro destravaria sozinho: a que esperava a guarda de laço, outra
+   * aba aberta ou a tela parar de ser usada, e a de uma navegação que não aconteceu (sem aviso, a pessoa não sabe que precisa tocar de novo). Com a tela à
    * vista, só depois de `AUTO_APPLY_IDLE_WAIT_MS` sem uso; enquanto o adiamento durar, confere de novo a cada
    * `AUTO_APPLY_RETRY_MS`.
    */
@@ -988,6 +1022,7 @@ export class PwaUpdateService {
     if (!deferred || this.applying || this.reloading || this.leaving) return;
     if (
       deferred.afterGuard ||
+      deferred.whenIdle ||
       this.reloadHeldByTabs() ||
       this.navigationHeld() ||
       this.navigationBlocked()
@@ -1140,6 +1175,7 @@ export class PwaUpdateService {
    */
   private async refreshByTap(automatic = false): Promise<void> {
     this.applying = true;
+    const usesBefore = this.useCount;
     if (!automatic) this.applyingUpdate.set(true);
     let tookOver = false;
     try {
@@ -1153,19 +1189,33 @@ export class PwaUpdateService {
       this.finishWithoutReload();
       return;
     }
-    // Sem toque, a tela seguiu usável durante a espera pelo worker: o que foi digitado nela para a troca antes de qualquer
-    // coisa ser desfeita (o worker antigo e o precache que abre o app sem rede ficam). Com o worker novo no comando, a
-    // recarga fica adiada para o próximo momento seguro (tela limpa), como as outras recargas automáticas; sem ele, o worker
-    // novo segue esperando e a troca automática tenta de novo depois da guarda.
-    const typedMeanwhile = () => automatic && this.unsaved.hasUnsaved();
-    const holdForWork = (newShellReady: boolean): void => {
+    // Sem toque, a tela seguiu usável durante a espera pelo worker: o que foi digitado nela, ou um toque, tecla ou rolagem
+    // desde o começo da troca, a para antes de qualquer coisa ser desfeita (o worker antigo e o precache que abre o app sem
+    // rede ficam). Com o worker novo no comando, a recarga fica adiada para o próximo momento seguro (tela limpa, navegação ou
+    // tela parada); sem ele, o worker novo segue esperando e a troca automática tenta de novo depois da guarda. O toque numa
+    // tela que não abriu não conta como uso: é a recarga que a abre.
+    const usedMeanwhile = () =>
+      this.win !== null &&
+      this.useCount !== usesBefore &&
+      this.missedInSwap?.target === undefined &&
+      !this.screenIdle(this.win);
+    const busyMeanwhile = () => automatic && (this.unsaved.hasUnsaved() || usedMeanwhile());
+    const holdForUse = (newShellReady: boolean): void => {
+      const used = usedMeanwhile();
       this.applying = false;
-      if (newShellReady && this.win) this.deferReload(this.win, AUTO_APPLY_KEY, false);
+      if (newShellReady && this.win) {
+        this.deferReload(this.win, AUTO_APPLY_KEY, false);
+        if (used && this.deferred) {
+          this.deferred.whenIdle = true;
+          this.armDeferredRetry(this.win, AUTO_APPLY_RETRY_MS);
+        }
+      }
       // O registro já saiu e a recarga ficou para depois: sem worker o app não abre offline, então registra de novo.
       if (this.win && this.enabled && !this.registration) void this.register(this.win);
+      this.recoverMissed();
     };
-    if (typedMeanwhile()) {
-      holdForWork(tookOver);
+    if (busyMeanwhile()) {
+      holdForUse(tookOver);
       return;
     }
     await this.clearRuntimeCaches();
@@ -1175,10 +1225,10 @@ export class PwaUpdateService {
       const others = await this.otherTabsMayBeOpen();
       const outcome = others
         ? this.pendingWorkerOutcome()
-        : await this.dropStaleWorker(() => !typedMeanwhile());
+        : await this.dropStaleWorker(() => !busyMeanwhile());
       reloadReady = outcome !== 'kept';
-      if (outcome === 'kept' && typedMeanwhile()) {
-        holdForWork(false);
+      if (outcome === 'kept' && busyMeanwhile()) {
+        holdForUse(false);
         return;
       }
       if (outcome === 'kept') {
@@ -1186,8 +1236,8 @@ export class PwaUpdateService {
         return;
       }
     }
-    if (typedMeanwhile()) {
-      holdForWork(reloadReady);
+    if (busyMeanwhile()) {
+      holdForUse(reloadReady);
       return;
     }
     // A recarga vai acontecer: o esqueleto cobre a troca a partir daqui (pelo toque, ele já estava de pé).
@@ -1212,6 +1262,7 @@ export class PwaUpdateService {
     this.updateReady.set(false);
     this.waitingForUse.set(false);
     this.cancelDeferral();
+    this.recoverMissed();
   }
 
   /** Sem desfazer nada: há um worker mais novo esperando ou instalando (que a recarga não ativaria)? */
@@ -1230,6 +1281,7 @@ export class PwaUpdateService {
     this.updateReady.set(true);
     this.updateHeldByTabs.set(heldByTabs);
     this.updateError.set(true);
+    this.recoverMissed();
   }
 
   /**

@@ -2,6 +2,8 @@ import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, InjectionToken, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { SCOPED_MODULE_SLUGS, ScopedModuleSlug } from '../modules/module-slugs';
+import { isStandalone, readInstallEnv } from './install-env';
+import { INSTALLER_FILE_PATH } from './installer-file';
 import { UnsavedWork } from './unsaved-work';
 
 /**
@@ -89,7 +91,7 @@ function moduleOf(url: string | undefined | null, base: string): ScopedModuleSlu
  * Nunca por cima de trabalho em curso (`UnsavedWork`: editor sujo, escrita em voo, treino aberto, fila enviando, segredo
  * só na memória, uso ao vivo), nunca nas telas de entrada e segurança (`MODULE_HOME_EXEMPT_ROUTES`) e nunca depois de a
  * janela sair para escolher um arquivo ou foto (a escolha volta para a mesma tela). Só no app instalado
- * (`display-mode: standalone`) e só numa janela aberta pelo ícone de um módulo: o app principal e a aba do navegador não
+ * (`isStandalone`) e só numa janela aberta pelo ícone de um módulo: o app principal e a aba do navegador não
  * mudam. A navegação é dentro do app (sem recarregar).
  */
 @Injectable({ providedIn: 'root' })
@@ -118,7 +120,9 @@ export class ModuleLaunchHome {
     if (this.started || !win) return;
     this.started = true;
     // Mesmo com a regra desligada: é o que distingue o ícone deste módulo de um link para outro.
-    this.rememberLaunch(moduleOf(win.location.href, win.location.href));
+    // A janela instalada guarda o módulo com que nasceu: um link que ela abriu pode ter deixado no endereço o ícone de outro.
+    if (this.launchedModule(win) === null || !this.standalone(win))
+      this.rememberLaunch(moduleOf(win.location.href, win.location.href));
     const onRetry = () => {
       if (this.refusedLinks.length > 0) setTimeout(() => this.retryLink(win));
     };
@@ -190,7 +194,8 @@ export class ModuleLaunchHome {
   /**
    * Abre um endereço do site que o app instalado capturou. Com a tela limpa, navega dentro desta janela; com trabalho em
    * curso, abre outra janela, para nada se perder; recusada a janela, o link fica guardado para o próximo toque. O endereço
-   * que a janela já mostra (a abertura a frio por um link) e os de outra origem ficam como estão.
+   * que a janela já mostra (a abertura a frio por um link) e os de outra origem ficam como estão. O arquivo de instalação não
+   * é uma tela: baixa daqui mesmo, sem mexer nela.
    */
   private openLink(win: Window, target: string | undefined): void {
     if (!target) return;
@@ -201,11 +206,23 @@ export class ModuleLaunchHome {
       return;
     }
     if (url.origin !== win.location.origin || url.href === win.location.href) return;
-    if (!this.hasWork()) {
+    if (INSTALLER_FILE_PATH.test(url.pathname)) {
+      this.download(win.document, url.href);
+    } else if (!this.hasWork()) {
       void this.router.navigateByUrl(`${url.pathname}${url.search}${url.hash}`);
     } else if (!this.openWindow(win, url.href)) {
       this.refusedLinks.push(url.href);
     }
+  }
+
+  private download(doc: Document, href: string): void {
+    const anchor = doc.createElement('a');
+    anchor.href = href;
+    anchor.download = '';
+    anchor.style.display = 'none';
+    doc.body.append(anchor);
+    anchor.click();
+    anchor.remove();
   }
 
   /**
@@ -273,11 +290,6 @@ export class ModuleLaunchHome {
   }
 
   private standalone(win: Window): boolean {
-    try {
-      if ((win.navigator as Navigator & { standalone?: boolean }).standalone === true) return true;
-      return win.matchMedia?.('(display-mode: standalone)').matches === true;
-    } catch {
-      return false;
-    }
+    return isStandalone(readInstallEnv(win));
   }
 }
