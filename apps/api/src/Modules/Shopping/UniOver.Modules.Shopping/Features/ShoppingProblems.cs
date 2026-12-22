@@ -31,6 +31,9 @@ internal static class ShoppingProblems
     public static IResult OwnerOnly() =>
         Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Só quem criou o grupo gerencia as pessoas dele.");
 
+    public static IResult AdministratorOnly() =>
+        Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Só o administrador inclui pessoas direto. Use um convite.");
+
     /// <summary>O UUID da operação já foi usado fora deste grupo: nada é aplicado nem revelado.</summary>
     public static IResult OperationInUse() => Conflict(OperationInUseType, "Este identificador de operação já foi usado.");
 

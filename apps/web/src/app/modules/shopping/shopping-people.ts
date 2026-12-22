@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { problemOf } from '../../core/auth/api-problem';
+import { SessionState } from '../../core/session/session-state';
 import { uuidV7 } from '../../core/offline-queue/uuid-v7';
 import { ShoppingPeopleApi, type ShoppingPerson } from './shopping-people-api';
 
@@ -16,8 +17,8 @@ const MEMBER_ELSEWHERE = 'shopping-member-in-another-group';
 const GROUP_CHANGED = 'shopping-group-changed';
 
 /**
- * As pessoas do grupo de compras: quem divide a lista, quem pode entrar e a saída. Só quem criou o grupo adiciona e
- * tira pessoas; os demais veem quem participa e podem sair. Não há papel nenhum além desse: são grupos e pessoas.
+ * As pessoas do grupo de compras: quem divide a lista, quem pode entrar e a saída. Só quem criou o grupo tira
+ * pessoas, e só o administrador adiciona direto (os demais convidam por link); quem participa vê as pessoas e pode sair.
  */
 @Component({
   selector: 'app-shopping-people',
@@ -27,6 +28,7 @@ const GROUP_CHANGED = 'shopping-group-changed';
 })
 export class ShoppingPeople {
   private readonly api = inject(ShoppingPeopleApi);
+  private readonly session = inject(SessionState);
   /** Uma chave por toque em andamento; a mesma vale para tentar de novo, e some quando o servidor responde. */
   private readonly operations = new Map<string, string>();
 
@@ -35,6 +37,7 @@ export class ShoppingPeople {
 
   protected readonly state = signal<'loading' | 'ready' | 'failed'>('loading');
   protected readonly owner = signal(false);
+  protected readonly canAdd = computed(() => this.owner() && this.session.role() === 'owner');
   protected readonly people = signal<readonly ShoppingPerson[]>([]);
   protected readonly busy = signal(false);
   protected readonly notice = signal<string | null>(null);
