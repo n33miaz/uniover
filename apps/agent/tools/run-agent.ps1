@@ -569,20 +569,20 @@ function Get-Tail([string]$Text) {
     return $line.Substring(0, [Math]::Min($line.Length, 300))
 }
 
-function Test-VenvUser($Process, [string]$VenvPath) {
+function Test-RunsFrom($Process, [string]$Folder, [string]$Project) {
     # Same rule as Test-OwnProcess in launcher.ps1: what the process really runs decides. The path of the install in any
     # other argument proves nothing: an editor or a terminal may have it open.
-    $inside = $VenvPath.TrimEnd('\') + '\'
+    $inside = $Folder.TrimEnd('\') + '\'
     if (([string]$Process.ExecutablePath).StartsWith($inside, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
     $words = @([regex]::Matches([string]$Process.CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
     if ($words.Count -eq 0) { return $false }
     # The Python of a venv shows the image of the base Python, and the path of the venv only as its first word.
     if ($words[0].StartsWith($inside, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
-    # The uv the supervisor starts for this version of the app.
+    # The uv the supervisor starts for one version of the app.
     $image = if ($Process.ExecutablePath) { [string]$Process.ExecutablePath } else { $words[0] }
     if (($image -split '[\\/]')[-1] -notmatch '^uv(\.exe)?$') { return $false }
     $at = [array]::IndexOf($words, '--project')
-    return ($at -ge 0 -and $at + 1 -lt $words.Count -and $words[$at + 1].TrimEnd('\') -eq $source.TrimEnd('\'))
+    return ($at -ge 0 -and $at + 1 -lt $words.Count -and $words[$at + 1].TrimEnd('\') -eq $Project.TrimEnd('\'))
 }
 
 function Stop-VenvUsers {
@@ -591,7 +591,7 @@ function Stop-VenvUsers {
     $venvPath = $script:agentVenv
     if (-not $venvPath) { $venvPath = Join-Path $runtime 'venv' }
     Get-CimInstance Win32_Process -OperationTimeoutSec 30 -ErrorAction SilentlyContinue |
-        Where-Object { ($_.ProcessId -ne $PID) -and (Test-VenvUser $_ $venvPath) } |
+        Where-Object { ($_.ProcessId -ne $PID) -and (Test-RunsFrom $_ $venvPath $source) } |
         ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F *> $null }
     # O icone tambem saiu, de proposito: nao e queda dele (o proximo Update-Tray o abre de novo). Ate o ambiente ficar
     # pronto de novo, a espera nao o reabre.
@@ -693,16 +693,13 @@ function Stop-ProcessTrees([hashtable]$Roots, [string]$What, $ExitedParent) {
 
 function Get-AgentRunLeftovers([string[]]$ProcessPaths) {
     # Agentes `run` desta instalacao vivos agora: um que escapou da arvore do processo acompanhado ou sobrou de uma volta
-    # anterior. So o `run` (o icone da bandeja, `tray`, e o lancador ficam) e so os da pasta ou do ambiente desta versao,
-    # comparados como componente de caminho (`app` nao pode pegar `app.previous`, nem `venv` pegar `venv-<sha>`).
-    $places = @()
-    foreach ($place in $ProcessPaths) {
-        if ($place) { $places += ('(?i)' + [regex]::Escape($place.TrimEnd('\')) + '(?=["\\\s]|$)') }
-    }
+    # anterior. So o `run` (o icone da bandeja, `tray`, e o lancador ficam) e so os que rodam da pasta ou do ambiente desta
+    # versao (Test-RunsFrom): o caminho e o comando citados em outro argumento nao fazem de um programa o agente.
+    $places = @($ProcessPaths | Where-Object { $_ })
     Get-CimInstance Win32_Process -OperationTimeoutSec 30 -ErrorAction Stop | Where-Object {
-            $line = $_.CommandLine
-            ($_.ProcessId -ne $PID) -and $line -and ($line -match '(?i)uniover-agent(\.exe)?"?\s+run(\s|"|$)') -and
-                (@($places | Where-Object { $line -match $_ }).Count -gt 0)
+            $entry = $_
+            ($entry.ProcessId -ne $PID) -and ([string]$entry.CommandLine -match '(?i)uniover-agent(\.exe)?"?\s+run(\s|"|$)') -and
+                (@($places | Where-Object { Test-RunsFrom $entry $_ $_ }).Count -gt 0)
     }
 }
 
