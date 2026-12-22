@@ -58,6 +58,35 @@ public sealed class RefreshTests(PostgresFixture postgres)
         (await app.RefreshRawAsync(cookie.Value)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Theory]
+    [InlineData("refresh")]
+    [InlineData("challenge")]
+    public async Task RejectedWithoutACookie_AnsweredAfterASignIn_KeepsTheNewSession(string route)
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var auth = new Uri("https://localhost/api/v1/identity/auth/refresh");
+        var browser = new CookieContainer();
+
+        // A signed-out tab asks first, another tab signs in, and only then the browser receives the first answer.
+        using var late = route == "refresh" ? await app.RefreshRawAsync(null) : await app.ChallengeRawAsync(null);
+        using var login = await app.LoginRawAsync(app.OwnerEmail, app.OwnerPassword);
+        login.StatusCode.Should().Be(HttpStatusCode.OK);
+        Receive(login);
+        Receive(late);
+
+        late.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var kept = browser.GetCookies(auth)["uo_rt"];
+        kept.Should().NotBeNull("an answer to a request without a cookie has nothing to clear");
+        using var reload = await app.RefreshRawAsync(kept!.Value);
+        reload.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        void Receive(HttpResponseMessage response)
+        {
+            if (!response.Headers.TryGetValues("Set-Cookie", out var values)) return;
+            foreach (var value in values) browser.SetCookies(auth, value);
+        }
+    }
+
     [Fact]
     public async Task Refresh_ReplayedOutsideTheTolerance_RevokesTheWholeFamily()
     {

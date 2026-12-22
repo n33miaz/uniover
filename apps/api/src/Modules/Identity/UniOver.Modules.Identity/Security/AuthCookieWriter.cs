@@ -31,6 +31,19 @@ internal sealed class AuthCookieWriter(IOptions<IdentityModuleOptions> options, 
         response.Cookies.Delete(RefreshCookieName, Build(RefreshCookiePath, null));
     }
 
+    /// <summary>
+    /// Clears the cookie a refresh or challenge refused. A request that carried none has nothing to clear, and its late
+    /// answer would erase the session another tab has just opened: the browser applies answers in arrival order.
+    /// </summary>
+    public void DeleteRejectedRefresh(HttpContext http)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        if (http.Request.Cookies.ContainsKey(RefreshCookieName))
+        {
+            DeleteRefresh(http.Response);
+        }
+    }
+
     public void AppendStream(HttpResponse response, string ticket, TimeSpan maxAge)
     {
         ArgumentNullException.ThrowIfNull(response);

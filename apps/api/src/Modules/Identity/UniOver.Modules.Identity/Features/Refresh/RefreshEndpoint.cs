@@ -44,7 +44,7 @@ internal static class RefreshEndpoint
                 return IdentityProblems.GuestPausedUnauthenticated();
             default:
                 // O cookie não serve mais a ninguém: limpa para o navegador não reenviá-lo.
-                cookies.DeleteRefresh(http.Response);
+                cookies.DeleteRejectedRefresh(http);
                 return IdentityProblems.Unauthenticated();
         }
     }
