@@ -1,15 +1,12 @@
-import { HttpClient } from '@angular/common/http';
-import { Injectable, Injector, inject } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { APP_CONFIG } from '../config/app-config';
+import { PcHttp } from './pc-http';
 
 /** De quanto em quanto tempo o app conta à API os segundos de uso do canal direto. */
 export const DIRECT_USAGE_FLUSH_MS = 60_000;
 
 /** O teto da API para o total de uma sessão (`PcRtcSessions.MaxUsageTotalSeconds`). */
 export const DIRECT_USAGE_MAX_SECONDS = 3_600;
-
-const BASE = `${APP_CONFIG.apiBase}/v1/pc/rtc`;
 
 /**
  * Quanto do uso passou pelo canal direto (a "paridade" que a Saúde do Sistema mostra). A API vê cada comando da nuvem, mas o canal
@@ -20,7 +17,7 @@ const BASE = `${APP_CONFIG.apiBase}/v1/pc/rtc`;
  */
 @Injectable({ providedIn: 'root' })
 export class DirectUsage {
-  private readonly injector = inject(Injector);
+  private readonly http = inject(PcHttp);
   /** O total de segundos contados em cada sessão do canal. */
   private readonly totals = new Map<string, number>();
   /** As sessões com contagem nova desde o último envio. */
@@ -75,14 +72,9 @@ export class DirectUsage {
 
   private send(sessionId: string, totalSeconds: number, keepalive: boolean): void {
     try {
-      const http = this.injector.get(HttpClient);
-      firstValueFrom(
-        http.post(
-          `${BASE}/${encodeURIComponent(sessionId)}/usage`,
-          { totalSeconds },
-          keepalive ? { keepalive: true } : {},
-        ),
-      ).catch(() => undefined);
+      firstValueFrom(this.http.session(sessionId, 'usage', { totalSeconds }, keepalive)).catch(
+        () => undefined,
+      );
     } catch {
       // Sem cliente HTTP (ou falha ao montar o pedido): a medida se perde, o controle segue igual.
     }

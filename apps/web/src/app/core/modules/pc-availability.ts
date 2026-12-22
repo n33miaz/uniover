@@ -1,8 +1,8 @@
-import { HttpClient } from '@angular/common/http';
-import { Injectable, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Injectable, computed, inject, linkedSignal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { APP_CONFIG } from '../config/app-config';
-import { SessionState } from '../session/session-state';
+import { PcChoice, type ChosenPc } from '../direct/pc-choice';
+import { PcHttp, pcUrl } from '../direct/pc-http';
 
 /** Um favorito do PC: só o identificador e o nome (o caminho do programa nunca sai do computador). */
 export interface PcFavorite {
@@ -58,6 +58,8 @@ export interface PcStatus {
 
 /** Um PC da pessoa: o nome, se está conectado agora e se é o que o controle usa. */
 export interface PcSummary {
+  /** Absent with an API from before the choice of PC: such a PC can be shown, not picked. */
+  readonly id?: string;
   readonly name: string;
   readonly online: boolean;
   readonly current: boolean;
@@ -82,7 +84,9 @@ function parsePcs(raw: unknown): readonly PcSummary[] {
   return raw.flatMap((item: unknown): PcSummary[] => {
     const pc = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
     const name = parseName(pc['name']);
-    return name ? [{ name, online: pc['online'] === true, current: pc['current'] === true }] : [];
+    const id = parseName(pc['agentId']);
+    const flags = { online: pc['online'] === true, current: pc['current'] === true };
+    return name ? [{ ...(id ? { id } : {}), name, ...flags }] : [];
   });
 }
 
@@ -126,7 +130,7 @@ export interface PcVolumeLevel {
   readonly muted: boolean;
 }
 
-export const PC_STATUS_PATH = `${APP_CONFIG.apiBase}/v1/pc/status`;
+export const PC_STATUS_PATH = pcUrl('status');
 
 /** Lê o corpo de `/pc/status`; qualquer coisa fora do formato vale como "sem dados" (nunca inventa um computador). */
 export function parsePcStatus(dto: unknown): PcStatus | null {
@@ -187,9 +191,13 @@ function parseVolume(raw: unknown): PcVolumeLevel | null {
  */
 @Injectable({ providedIn: 'root' })
 export class PcAvailability {
-  private readonly injector = inject(Injector);
-  private readonly session = inject(SessionState);
-  private readonly current = signal<PcStatus | null>(null);
+  private readonly http = inject(PcHttp);
+  private readonly choice = inject(PcChoice);
+  /** O computador é o desta conta e o escolhido: outra conta ou outro PC nunca herda o estado do anterior. */
+  private readonly current = linkedSignal<string, PcStatus | null>({
+    source: () => this.choice.scope(),
+    computation: () => null,
+  });
 
   /** Existe um computador com o controle ligado? Só `true` depois de a API dizer que sim. */
   readonly available = computed(() => this.current()?.available === true);
@@ -202,31 +210,77 @@ export class PcAvailability {
   readonly power = computed(() => this.current()?.power ?? null);
   /** `null` até a primeira leitura bem-sucedida. */
   readonly status = this.current.asReadonly();
-
-  constructor() {
-    // O computador é o desta conta: outra conta na mesma aba nunca herda o estado da anterior.
-    let previous: string | null | undefined;
-    effect(() => {
-      const accountId = this.session.accountId();
-      untracked(() => {
-        if (previous !== undefined && previous !== accountId) this.current.set(null);
-        previous = accountId;
-      });
-    });
-  }
+  /** The PC that gets the commands: the chosen one, or the default the API reported. */
+  readonly inUse = computed(() => this.choice.id() ?? this.current()?.agentId ?? null);
 
   /**
    * Relê o estado. Devolve `false` quando a API não respondeu (rede, sessão, sem permissão): o estado anterior fica. Uma
    * resposta que sai de uma conta e chega depois de a aba trocar para outra é descartada: o status e os favoritos do PC
-   * de uma pessoa nunca aparecem para a seguinte.
+   * de uma pessoa nunca aparecem para a seguinte. O mesmo vale para a troca de PC, que antes espera o anterior soltar tudo.
    */
   async refresh(): Promise<boolean> {
-    const asked = this.session.accountId();
+    while (this.choice.leaving) await this.choice.leaving;
+    const scope = this.choice.scope();
+    const chosen = this.choice.current();
+    const stale = () => this.choice.scope() !== scope || this.choice.id() !== (chosen?.id ?? null);
     try {
-      const http = this.injector.get(HttpClient);
-      const parsed = parsePcStatus(await firstValueFrom(http.get<unknown>(PC_STATUS_PATH)));
-      if (!parsed || this.session.accountId() !== asked) return false;
-      this.current.set(parsed);
+      const parsed = await this.read();
+      if (!parsed || stale()) return false;
+      this.accept(parsed, chosen);
+      return true;
+    } catch (error) {
+      const missing = error instanceof HttpErrorResponse && error.status === 404;
+      return missing && chosen !== null && !stale() ? this.confirmRemoved(chosen, stale) : false;
+    }
+  }
+
+  /** Makes `pc` the one this device controls. The PC already in use is only remembered: nothing is interrupted. */
+  use(pc: ChosenPc): Promise<boolean> {
+    const samePc = this.choice.id() === null && this.current()?.agentId === pc.id;
+    this.choice.choose(pc, { samePc });
+    return this.refresh();
+  }
+
+  private async read(pc?: null): Promise<PcStatus | null> {
+    return parsePcStatus(await firstValueFrom(this.http.get<unknown>('status', { pc })));
+  }
+
+  private accept(status: PcStatus, chosen: ChosenPc | null): void {
+    if (chosen === null || status.agentId === chosen.id) {
+      this.current.set(status);
+      if (chosen && status.name && status.name !== chosen.name) {
+        this.choice.choose({ id: chosen.id, name: status.name }, { samePc: true });
+      }
+      return;
+    }
+    // The chosen PC does not answer for itself (its control is switched off). While there are others to pick, it is a PC
+    // that is off, never the state of another one; without them there is no PC at all, as today.
+    this.current.set(
+      status.pcs || status.available
+        ? {
+            available: true,
+            online: false,
+            apps: [],
+            capabilities: [],
+            volume: null,
+            agentId: chosen.id,
+            name: chosen.name,
+            ...(status.pcs ? { pcs: status.pcs } : {}),
+          }
+        : status,
+    );
+  }
+
+  /** A single 404 may be passing: the choice is only forgotten when the account's own list no longer has that PC. */
+  private async confirmRemoved(chosen: ChosenPc, stale: () => boolean): Promise<boolean> {
+    try {
+      const status = await this.read(null);
+      if (!status || stale() || status.pcs?.some((pc) => pc.id === chosen.id)) return false;
+      this.choice.forget();
+      const scope = this.choice.scope();
+      await this.choice.leaving;
+      if (this.choice.scope() !== scope || this.choice.id() !== null) return false;
+      this.current.set(status);
       return true;
     } catch {
       return false;
