@@ -15,6 +15,7 @@ const HOME: OwnPc = {
   connected: true,
   agentVersion: '0.1.0',
   updatePending: false,
+  canUnlock: false,
 };
 const WORK: OwnPc = { ...HOME, id: 'a2', name: 'Notebook', connected: false, updatePending: true };
 

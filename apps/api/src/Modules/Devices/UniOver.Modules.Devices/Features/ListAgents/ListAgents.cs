@@ -7,6 +7,7 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
+using UniOver.Modules.Devices.Features.UnlockApproval;
 using UniOver.Modules.Devices.Persistence;
 
 namespace UniOver.Modules.Devices.Features.ListAgents;
@@ -54,6 +55,7 @@ internal sealed record PresenceServiceSummary(string Session, string Agent, stri
 /// <summary>
 /// O PC como a conta que o pareou o vê: só o que serve para reconhecê-lo e cuidar dele. Endereço da TV, tempo ligado, serviço de
 /// presença, registro e manutenção ficam de fora: o ADR 0027 os reserva ao administrador (<see cref="AgentSummary"/>).
+/// <c>CanUnlock</c> só é verdadeiro com o PC conectado e a conexão viva declarando o destrave da tela de bloqueio.
 /// </summary>
 internal sealed record OwnAgentSummary(
     Guid Id,
@@ -64,7 +66,8 @@ internal sealed record OwnAgentSummary(
     DateTimeOffset? LastSeenAt,
     bool Connected,
     string? AgentVersion,
-    bool UpdatePending);
+    bool UpdatePending,
+    bool CanUnlock);
 
 internal sealed class ListAgentsHandler(
     DevicesDbContext db,
@@ -111,8 +114,9 @@ internal sealed class ListAgentsHandler(
 
         return [.. agents.Select(a =>
         {
+            var info = presence.Get(a.Slug);
             var all = Summarize(
-                a.Id, a.Slug, a.Name, a.Platform, a.CreatedAt, false, presence.Get(a.Slug), snapshots.GetValueOrDefault(a.Id), publishedBuild, null);
+                a.Id, a.Slug, a.Name, a.Platform, a.CreatedAt, false, info, snapshots.GetValueOrDefault(a.Id), publishedBuild, null);
             return new OwnAgentSummary(
                 all.Id,
                 all.Slug,
@@ -122,7 +126,8 @@ internal sealed class ListAgentsHandler(
                 all.LastSeenAt,
                 all.Connected,
                 all.AgentVersion,
-                all.Update?.State == AgentUpdateSummary.Pending);
+                all.Update?.State == AgentUpdateSummary.Pending,
+                info is { Connected: true } && info.Capabilities.Contains(UnlockApprovalHandler.Capability, StringComparer.Ordinal));
         })];
     }
 
