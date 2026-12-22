@@ -14,6 +14,7 @@ import os
 import stat
 import subprocess
 import sys
+from collections.abc import Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -108,29 +109,44 @@ class PathSecurity:
     grants: tuple[tuple[str, int], ...]
 
 
+@dataclass(frozen=True)
+class PathRule:
+    """Exigência de um nível do caminho: só `trusted` pode ser dono ou ter algum de `rights`."""
+
+    trusted: frozenset[str]
+    rights: int
+
+
 def script_refusal(script: Path) -> str | None:
     """Por que o script não pode subir com elevação, ou `None` se só a própria conta, os
     Administradores, o SYSTEM e o TrustedInstaller conseguem alterá-lo ou trocar uma pasta acima
     dele. Links nunca são seguidos: o caminho conferido é o que o PowerShell elevado abre."""
     target = Path(os.path.abspath(script))
-    chain: list[tuple[Path, PathSecurity]] = []
     try:
-        trusted = {_current_user_sid(), _ADMINS, _SYSTEM, _TRUSTED_INSTALLER}
-        for path in (target, *target.parents):
-            chain.append((path, _read_security(path)))
+        trusted = frozenset({_current_user_sid(), _ADMINS, _SYSTEM, _TRUSTED_INSTALLER})
+        rules = (PathRule(trusted, _WRITE_RIGHTS), PathRule(trusted, _SWAP_RIGHTS))
+        return path_refusal(target, rules)
     except OSError as exc:
         return f"não consegui ler as permissões de '{target}' ({exc})"
+
+
+def path_refusal(target: Path, rules: Sequence[PathRule]) -> str | None:
+    """Por que `target` não é confiável, ou `None`. A primeira regra vale para ele, a seguinte para
+    a pasta dele e assim por diante; a última vale também para todas as pastas acima. Nenhum nível
+    pode ser link. Levanta `OSError` se não deu para ler as permissões de algum."""
+    target = Path(os.path.abspath(target))
+    chain = [(path, _read_security(path)) for path in (target, *target.parents)]
     for path, security in chain:
         if security.reparse:
             return f"'{path}' é um link"
     for index, (path, security) in enumerate(chain):
-        rights = _WRITE_RIGHTS if index == 0 else _SWAP_RIGHTS
-        if security.owner not in trusted:
+        rule = rules[min(index, len(rules) - 1)]
+        if security.owner not in rule.trusted:
             return f"'{path}' tem como dono outra conta ({security.owner})"
         for sid, mask in security.grants:
-            if sid == _OWNER_RIGHTS and security.owner in trusted:
+            if sid == _OWNER_RIGHTS:  # o dono, já conferido
                 continue
-            if sid not in trusted and not _is_capability(sid) and mask & rights:
+            if sid not in rule.trusted and not _is_capability(sid) and mask & rule.rights:
                 return f"'{path}' pode ser alterada por {sid} (direitos {mask:#x})"
     return None
 

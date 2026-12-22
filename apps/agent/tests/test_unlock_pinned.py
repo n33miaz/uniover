@@ -2,7 +2,9 @@
 
 import base64
 import json
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -133,6 +135,64 @@ def test_a_pinned_file_others_may_write_gives_a_gate_that_refuses_every_proof(
     gate = _pinned(tmp_path, guard=guard)
     assert gate is not None  # a failed check never falls back to the ungated bridge
     assert guard.asked == [tmp_path / secure_desktop.UNLOCK_FILE]
+    assert not _opens(gate)
+
+
+def _link(link: Path, target: Path) -> None:
+    """A link any account can create: a junction on Windows, a symbolic link elsewhere."""
+    if sys.platform == "win32":
+        import _winapi  # noqa: PLC0415 - Windows only
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target)
+
+
+@pytest.mark.parametrize("dangling", [True, False], ids=["dangling", "live"])
+def test_a_link_in_place_of_the_pinned_file_closes_the_gate_unopened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dangling: bool
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    _link(tmp_path / secure_desktop.UNLOCK_FILE, target)
+    if dangling:
+        target.rmdir()
+    opened: list[Path] = []
+    real_open = Path.open
+
+    def spy(path: Path, *args: Any, **options: Any) -> Any:
+        opened.append(path)
+        return real_open(path, *args, **options)
+
+    monkeypatch.setattr(Path, "open", spy)
+    gate = _pinned(tmp_path)
+    assert gate is not None  # the entry exists: never the ungated bridge
+    assert not _opens(gate)
+    assert opened == []
+
+
+def test_a_refused_pinned_file_is_never_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, {"device": DEVICE, "keys": [_encoded(OWNER_KEY)]})
+    opened: list[Path] = []
+    monkeypatch.setattr(Path, "open", lambda path, *_args: opened.append(path))
+    gate = _pinned(tmp_path, guard=FakeGuard("the folder can be swapped"))
+    assert gate is not None
+    assert opened == []
+
+
+def test_a_pinned_file_that_vanishes_after_being_seen_closes_the_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, {"device": DEVICE, "keys": [_encoded(OWNER_KEY)]})
+
+    def gone(_path: Path, *_args: Any) -> Any:
+        raise FileNotFoundError(2, "gone")
+
+    monkeypatch.setattr(Path, "open", gone)
+    gate = _pinned(tmp_path)
+    assert gate is not None
     assert not _opens(gate)
 
 

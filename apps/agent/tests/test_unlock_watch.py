@@ -9,7 +9,12 @@ import pytest
 
 from tests.test_unlock_gate import PROOF, Clock, FakeDesktop, _input, _session
 from uniover_agent.core.pc.secure_desktop import ERROR_UNLOCK_REQUIRED, SECURE_DESKTOPS
-from uniover_agent.core.pc.unlock_gate import MAX_PROOF_SECONDS, DesktopWatch, UnlockGate
+from uniover_agent.core.pc.unlock_gate import (
+    MAX_PROOF_SECONDS,
+    Challenges,
+    DesktopWatch,
+    UnlockGate,
+)
 
 WTS_SESSION_LOCK = 0x7
 WTS_SESSION_UNLOCK = 0x8
@@ -258,6 +263,43 @@ def test_a_proof_check_ending_while_the_watch_stops_is_refused() -> None:
     lock.stopper.join(5.0)
     assert (authorized, opened) == (False, False)
     assert not gate.armed
+
+
+def test_no_code_is_given_while_nobody_watches_the_session() -> None:
+    clock = Clock()
+    challenges = Challenges(clock)
+    gate = UnlockGate(lambda _proof: None, clock, challenges=challenges)
+    assert gate.challenge() is None  # before the first watch
+    stop, thread = _run(_watch(gate, FakeDesktop(), FakeNotices()))
+    nonce = gate.challenge()
+    assert nonce is not None
+    _finish(stop, thread)
+    assert gate.challenge() is None  # between two watches
+    stop, thread = _run(_watch(gate, FakeDesktop(), FakeNotices()))
+    assert challenges.spend(nonce) is None
+    assert gate.challenge() is not None
+    _finish(stop, thread)
+
+
+def test_a_code_being_drawn_while_the_watch_stops_does_not_outlive_it() -> None:
+    gate: UnlockGate
+    stoppers: list[threading.Thread] = []
+
+    def draw(size: int) -> bytes:
+        stoppers.append(threading.Thread(target=gate.disarm, daemon=True))
+        stoppers[0].start()
+        stoppers[0].join(0.2)  # ends here unless the code is drawn under the gate's lock
+        return b"\x07" * size
+
+    clock = Clock()
+    challenges = Challenges(clock, random=draw)
+    gate = UnlockGate(lambda _proof: None, clock, challenges=challenges)
+    gate.arm()
+    nonce = gate.challenge()
+    stoppers[0].join(5.0)
+    assert not gate.armed
+    gate.arm()  # the watch is back
+    assert nonce is None or challenges.spend(nonce) is None
 
 
 def test_the_gate_window_is_the_longest_a_proof_may_sign() -> None:
