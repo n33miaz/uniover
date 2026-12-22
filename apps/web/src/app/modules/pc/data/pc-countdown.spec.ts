@@ -8,6 +8,7 @@ describe('PcCountdownState', () => {
   let state: PcCountdownState;
 
   const countdown = (countdownId: string, ms = 60_000) => ({
+    account: account(),
     kind: 'SHUTDOWN' as const,
     countdownId,
     seenOutcome: null,

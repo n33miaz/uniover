@@ -1891,6 +1891,7 @@ describe('Tela do PC (página)', () => {
       // Opening the fingers from 100 to 200 px apart: 2x.
       fire('pointerdown', 300, 200, 1);
       fire('pointerdown', 400, 200, 2);
+      fire('pointermove', 250, 200, 1);
       fire('pointermove', 200, 200, 1);
       fixture.detectChanges();
       expect(badge()?.textContent?.trim()).toMatch(/^2[.,]0x$/);

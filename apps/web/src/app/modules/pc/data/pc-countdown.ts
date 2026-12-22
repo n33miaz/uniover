@@ -30,9 +30,12 @@ export class PcCountdownState {
     });
   }
 
-  /** Holds a countdown for the active account, replacing only that account's previous one. */
-  begin(value: Omit<PcCountdown, 'account'>): PcCountdown {
-    const entry: PcCountdown = { ...value, account: this.account() };
+  /**
+   * Holds a countdown for the account that asked for it, replacing only that account's previous one. The caller reads the
+   * account before the request: by the time the answer arrives another one may be active.
+   */
+  begin(value: PcCountdown): PcCountdown {
+    const entry: PcCountdown = { ...value };
     const previous = this.held().get(entry.account);
     if (previous !== undefined) this.stopTimer(previous);
     const ms = entry.expiresAt - Date.now();

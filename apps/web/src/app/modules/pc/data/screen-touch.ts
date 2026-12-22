@@ -293,6 +293,8 @@ export class ScreenTouch {
   private fromEmpty = false;
   /** The distance between the fingers changed by more than a tremor: from here on the gesture also zooms. */
   private zooming = false;
+  /** A finger already reported a move in this two-finger gesture. */
+  private heard = false;
   /** "Rolar" ligado: dois dedos andando juntos rolam o PC (a pinça continua sendo zoom). */
   scrolling = true;
 
@@ -361,6 +363,7 @@ export class ScreenTouch {
     switch (this.phase) {
       case 'multi':
         this.moveMulti();
+        this.heard = true;
         return;
       case 'dragging':
         this.last = at;
@@ -384,6 +387,8 @@ export class ScreenTouch {
   up(id: number, timeMs: number): void {
     const finger = this.fingers.get(id);
     if (!finger) return;
+    // A finger that leaves has nothing more to report: a gesture still undecided is judged with what it has.
+    if (this.phase === 'multi' && this.intent === 'undecided') this.moveMulti();
     this.fingers.delete(id);
     switch (this.phase) {
       case 'first':
@@ -501,6 +506,7 @@ export class ScreenTouch {
     this.spread = Math.hypot(a.x - b.x, a.y - b.y);
     this.intent = this.scrolling && !this.fromEmpty ? 'undecided' : 'pinch';
     this.zooming = false;
+    this.heard = false;
   }
 
   private moveMulti(): void {
@@ -518,6 +524,9 @@ export class ScreenTouch {
         this.config.slopPx,
         this.config.twoFingers,
       );
+      // The first report moves one finger only, and fingers that walk together then look like a pinch. The next report
+      // settles it: from the other finger, or from the same one while the other stays still.
+      if (this.intent === 'pinch' && !this.heard) this.intent = 'undecided';
       if (this.intent === 'undecided') return;
     }
     if (this.intent === 'scroll') {

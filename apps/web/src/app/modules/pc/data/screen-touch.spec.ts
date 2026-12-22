@@ -369,6 +369,7 @@ describe('ScreenTouch', () => {
     const { handlers, touch, at } = setup();
     touch.down(1, 100, 100, at(0));
     touch.down(2, 140, 100, at(5));
+    touch.move(2, 170, 100);
     touch.move(2, 180, 100);
     expect(handlers.pinch).toHaveBeenCalledOnce();
     const [factor] = handlers.pinch.mock.calls[0];
@@ -434,6 +435,35 @@ describe('ScreenTouch', () => {
     const dy = handlers.scroll.mock.calls.reduce((total, [, y]) => total + y, 0);
     expect(dy).toBeCloseTo(40);
     expect(handlers.tap).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['right', 18],
+    ['right', 40],
+    ['left', -40],
+  ])('two fingers side by side moving %s by %i px a report scroll, never zoom', (_, step) => {
+    const { handlers, touch, at } = setup();
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 160, 100, at(5));
+    // The browser reports one finger at a time: between the two, the distance seems to change.
+    for (let report = 1; report <= 3; report++) {
+      touch.move(1, 100 + report * step, 100);
+      touch.move(2, 160 + report * step, 100);
+    }
+    expect(handlers.pinch).not.toHaveBeenCalled();
+    const dx = handlers.scroll.mock.calls.reduce((total, [x]) => total + x, 0);
+    expect(dx).toBeCloseTo(3 * step);
+  });
+
+  it('one finger moving away from a still one zooms from its second report', () => {
+    const { handlers, touch, at } = setup();
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 140, 100, at(5));
+    touch.move(2, 170, 100);
+    touch.move(2, 200, 100);
+    const zoom = handlers.pinch.mock.calls.reduce((total, [factor]) => total * factor, 1);
+    expect(zoom).toBeCloseTo(2.5);
+    expect(handlers.scroll).not.toHaveBeenCalled();
   });
 
   it('by default spreading two fingers zooms, and the rest of that gesture moves the image', () => {
