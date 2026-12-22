@@ -63,6 +63,21 @@ AUDIT_SECONDS: Final = 60.0
 # Na pasta do ajudante (só administradores e SYSTEM escrevem): o PC e as chaves de quem confirma.
 UNLOCK_FILE: Final = "unlock.json"
 MAX_UNLOCK_FILE_BYTES: Final = 64 * 1024
+# Coordenadas y dos pontos Ed25519 de ordem pequena, com as formas não canônicas (p e p + 1) e sem
+# o bit de sinal: a mesma lista de `ge25519_has_small_order` da libsodium. Com uma chave dessas, uma
+# assinatura feita sem chave privada pode conferir.
+SMALL_ORDER_Y: Final = frozenset(
+    bytes.fromhex(y)
+    for y in (
+        "00" * 32,
+        "01" + "00" * 31,
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "ec" + "ff" * 30 + "7f",
+        "ed" + "ff" * 30 + "7f",
+        "ee" + "ff" * 30 + "7f",
+    )
+)
 # O serviço só precisa disto (o instalador restringe o token do serviço a esta lista).
 SERVICE_PRIVILEGES: Final = (
     "SeTcbPrivilege",
@@ -260,9 +275,7 @@ def _pinned_gate(
         encoded = data["keys"]
         if not isinstance(encoded, list) or not encoded or len(raw) > MAX_UNLOCK_FILE_BYTES:
             raise ValueError("chaves fora do formato")
-        keys = [
-            Ed25519PublicKey.from_public_bytes(b64decode(key, validate=True)) for key in encoded
-        ]
+        keys = [_public_key(b64decode(key, validate=True)) for key in encoded]
         verify: Callable[[bytes], float | None] = SignedProofs(
             keys, data["device"], session, challenges
         )
@@ -270,6 +283,13 @@ def _pinned_gate(
         _log.error("%s fora do formato; toda prova será recusada", UNLOCK_FILE)
         verify = _refuse_proof
     return UnlockGate(verify, monotonic, max_holders=max_holders, challenges=challenges)
+
+
+def _public_key(raw: bytes) -> Ed25519PublicKey:
+    key = Ed25519PublicKey.from_public_bytes(raw)  # confere o tamanho; não confere o ponto
+    if raw[:-1] + bytes([raw[-1] & 0x7F]) in SMALL_ORDER_Y:
+        raise ValueError("chave de ordem pequena")
+    return key
 
 
 def _refuse_proof(_proof: bytes) -> float | None:
