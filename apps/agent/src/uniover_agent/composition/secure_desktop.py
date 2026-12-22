@@ -250,18 +250,22 @@ def _pinned_gate(
 ) -> UnlockGate | None:
     """A trava montada de `unlock.json`: `{"device": "<PC>", "keys": ["<Ed25519, 32 bytes em
     base64>", ...]}`, escrito pelo passo com elevação. Sem o arquivo, `None` (ADR 0036, recurso
-    desligado). Link, ilegível, fora do formato ou que outra conta possa alterar (`guard`): trava
-    que recusa toda prova, nunca ponte sem trava."""
+    desligado). Link (nele ou numa pasta acima, mesmo sem destino), ilegível, fora do formato ou que
+    outra conta possa alterar (`guard`): trava que recusa toda prova, nunca ponte sem trava."""
+    from uniover_agent.adapters.presence_elevation import first_link  # noqa: PLC0415
+
     challenges = Challenges(monotonic)
     path = folder / UNLOCK_FILE
     try:
-        entry = os.lstat(path)  # a própria entrada: um link sem destino também existe
+        link = first_link(path)
     except FileNotFoundError:
         return None
     except OSError:
         raw = b""
     else:
-        raw = b"" if _is_link(entry) else _read_pinned(path, guard)
+        if link is not None:
+            _log.error("%s recusado: '%s' é um link", UNLOCK_FILE, link)
+        raw = b"" if link is not None else _read_pinned(path, guard)
     try:
         data = json.loads(raw)
         encoded = data["keys"]
@@ -279,18 +283,16 @@ def _pinned_gate(
     return UnlockGate(verify, monotonic, max_holders=max_holders, challenges=challenges)
 
 
-def _is_link(entry: os.stat_result) -> bool:
-    attributes = getattr(entry, "st_file_attributes", 0)
-    return stat.S_ISLNK(entry.st_mode) or bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-
-
 def _read_pinned(path: Path, guard: FileGuard | None) -> bytes:
-    """O conteúdo, ou vazio se não é confiável ou não abre. Conferido antes de abrir (o recusado
-    nunca é aberto) e de novo aberto, quando o Windows não deixa trocá-lo: o conferido é o lido."""
-    if not _only_admins_write(path, guard):
-        return b""
+    """O conteúdo, ou vazio se não é um arquivo comum, não é confiável ou não abre. Conferido antes
+    de abrir (o recusado nunca é aberto) e de novo aberto, quando o Windows não deixa trocá-lo: se o
+    aberto é o do caminho, o conferido é o lido."""
     try:
+        if not stat.S_ISREG(os.lstat(path).st_mode) or not _only_admins_write(path, guard):
+            return b""
         with path.open("rb") as file:
+            if not os.path.samestat(os.fstat(file.fileno()), os.lstat(path)):
+                return b""
             return file.read(MAX_UNLOCK_FILE_BYTES + 1) if _only_admins_write(path, guard) else b""
     except OSError:  # inclusive se sumiu depois de visto
         return b""

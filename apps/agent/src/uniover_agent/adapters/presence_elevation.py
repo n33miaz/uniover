@@ -111,10 +111,12 @@ class PathSecurity:
 
 @dataclass(frozen=True)
 class PathRule:
-    """Exigência de um nível do caminho: só `trusted` pode ser dono ou ter algum de `rights`."""
+    """Exigência de um nível do caminho: só `trusted` pode ser dono ou ter algum de `rights`. Com
+    `allow_capabilities`, as regras para SIDs de pacote e de capacidade não contam."""
 
     trusted: frozenset[str]
     rights: int
+    allow_capabilities: bool = False
 
 
 def script_refusal(script: Path) -> str | None:
@@ -124,10 +126,29 @@ def script_refusal(script: Path) -> str | None:
     target = Path(os.path.abspath(script))
     try:
         trusted = frozenset({_current_user_sid(), _ADMINS, _SYSTEM, _TRUSTED_INSTALLER})
-        rules = (PathRule(trusted, _WRITE_RIGHTS), PathRule(trusted, _SWAP_RIGHTS))
+        # O AppData\Local dá controle total a um SID de capacidade.
+        rules = (
+            PathRule(trusted, _WRITE_RIGHTS, allow_capabilities=True),
+            PathRule(trusted, _SWAP_RIGHTS, allow_capabilities=True),
+        )
         return path_refusal(target, rules)
     except OSError as exc:
         return f"não consegui ler as permissões de '{target}' ({exc})"
+
+
+def is_link(entry: os.stat_result) -> bool:
+    attributes = getattr(entry, "st_file_attributes", 0)
+    return stat.S_ISLNK(entry.st_mode) or bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def first_link(target: Path) -> Path | None:
+    """O primeiro link da raiz do disco até `target`, ou `None`. Para nele: nada atrás de um link é
+    tocado. Levanta `FileNotFoundError` se, sem link antes, algum nível não existe."""
+    target = Path(os.path.abspath(target))
+    for path in (*reversed(target.parents), target):
+        if is_link(os.lstat(path)):
+            return path
+    return None
 
 
 def path_refusal(target: Path, rules: Sequence[PathRule]) -> str | None:
@@ -135,6 +156,12 @@ def path_refusal(target: Path, rules: Sequence[PathRule]) -> str | None:
     a pasta dele e assim por diante; a última vale também para todas as pastas acima. Nenhum nível
     pode ser link. Levanta `OSError` se não deu para ler as permissões de algum."""
     target = Path(os.path.abspath(target))
+    try:
+        link = first_link(target)
+    except FileNotFoundError:  # sem link até ali; a leitura abaixo diz o que falta
+        link = None
+    if link is not None:
+        return f"'{link}' é um link"
     chain = [(path, _read_security(path)) for path in (target, *target.parents)]
     for path, security in chain:
         if security.reparse:
@@ -146,7 +173,9 @@ def path_refusal(target: Path, rules: Sequence[PathRule]) -> str | None:
         for sid, mask in security.grants:
             if sid == _OWNER_RIGHTS:  # o dono, já conferido
                 continue
-            if sid not in rule.trusted and not _is_capability(sid) and mask & rule.rights:
+            if rule.allow_capabilities and _is_capability(sid):
+                continue
+            if sid not in rule.trusted and mask & rule.rights:
                 return f"'{path}' pode ser alterada por {sid} (direitos {mask:#x})"
     return None
 
@@ -221,8 +250,10 @@ class _Acl(ctypes.Structure):
 
 
 def _read_security(path: Path) -> PathSecurity:
-    """O dono, as regras de permitir e o atributo de link do caminho, sem seguir links."""
-    attributes = getattr(os.lstat(path), "st_file_attributes", 0)
+    """O dono, as regras de permitir e o atributo de link do caminho. De um link, só o atributo: o
+    `GetNamedSecurityInfoW` o seguiria."""
+    if is_link(os.lstat(path)):
+        return PathSecurity(True, "", ())
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)
     advapi.GetNamedSecurityInfoW.argtypes = (
         wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
@@ -246,8 +277,7 @@ def _read_security(path: Path) -> PathSecurity:
             grants: tuple[tuple[str, int], ...] = ((_EVERYONE, _GENERIC_ALL),)
         else:
             grants = _allowed(advapi, dacl.value)
-        reparse = bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-        return PathSecurity(reparse, _sid_text(owner.value), grants)
+        return PathSecurity(False, _sid_text(owner.value), grants)
     finally:
         ctypes.windll.kernel32.LocalFree(descriptor)
 

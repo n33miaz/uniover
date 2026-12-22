@@ -132,6 +132,19 @@ def test_a_folder_that_is_a_link_or_of_another_account_is_refused(
     assert f"'{path}'" in refusal
 
 
+@pytest.mark.parametrize(
+    "sid", ["S-1-15-2-1", "S-1-15-3-1024-1-2-3"], ids=["package", "capability"]
+)
+@pytest.mark.parametrize("path", [FILE, FOLDER, PARENT, PROGRAM_DATA, ROOT])
+def test_an_app_identifier_that_can_change_a_level_is_refused(
+    monkeypatch: pytest.MonkeyPatch, path: Path, sid: str
+) -> None:
+    security = PathSecurity(False, SYSTEM, (*CLOSED, (sid, 0x10000)))
+    refusal = _chain_refusal(monkeypatch, {path: security})
+    assert refusal is not None
+    assert sid in refusal
+
+
 @pytest.mark.parametrize("path", [FILE, FOLDER], ids=["file", "folder"])
 def test_the_trusted_installer_only_counts_above_the_folder(
     monkeypatch: pytest.MonkeyPatch, path: Path

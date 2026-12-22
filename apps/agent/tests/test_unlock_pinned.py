@@ -148,6 +148,27 @@ def _link(link: Path, target: Path) -> None:
         link.symlink_to(target)
 
 
+@pytest.mark.parametrize("state", ["dangling", "empty", "with-the-file"])
+@pytest.mark.parametrize("below", ["", "UniOver/desktop"], ids=["folder", "above"])
+def test_a_link_in_the_folders_of_the_pinned_file_closes_the_gate(
+    tmp_path: Path, state: str, below: str
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    _link(tmp_path / "link", target)
+    folder = tmp_path / "link" / below
+    if state == "with-the-file":
+        folder.mkdir(parents=True, exist_ok=True)
+        _write(folder, {"device": DEVICE, "keys": [_encoded(OWNER_KEY)]})
+    elif state == "dangling":
+        target.rmdir()
+    guard = FakeGuard()
+    gate = _pinned(folder, guard=guard)
+    assert gate is not None  # hiding the file behind a link never turns the gate off
+    assert not _opens(gate)
+    assert guard.asked == []
+
+
 @pytest.mark.parametrize("dangling", [True, False], ids=["dangling", "live"])
 def test_a_link_in_place_of_the_pinned_file_closes_the_gate_unopened(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dangling: bool
@@ -180,6 +201,51 @@ def test_a_refused_pinned_file_is_never_opened(
     gate = _pinned(tmp_path, guard=FakeGuard("the folder can be swapped"))
     assert gate is not None
     assert opened == []
+
+
+def test_only_a_regular_file_is_checked_and_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / secure_desktop.UNLOCK_FILE).mkdir()
+    opened: list[Path] = []
+    monkeypatch.setattr(Path, "open", lambda path, *_args: opened.append(path))
+    guard = FakeGuard()
+    gate = _pinned(tmp_path, guard=guard)
+    assert gate is not None
+    assert not _opens(gate)
+    assert guard.asked == []
+    assert opened == []
+
+
+def test_a_pinned_file_refused_once_open_closes_the_gate(tmp_path: Path) -> None:
+    class ChangedGuard(FakeGuard):
+        def refusal(self, path: Path) -> str | None:
+            super().refusal(path)
+            return None if len(self.asked) == 1 else "another account can write it now"
+
+    _write(tmp_path, {"device": DEVICE, "keys": [_encoded(OWNER_KEY)]})
+    guard = ChangedGuard()
+    gate = _pinned(tmp_path, guard=guard)
+    assert gate is not None
+    assert guard.asked == [tmp_path / secure_desktop.UNLOCK_FILE] * 2
+    assert not _opens(gate)
+
+
+def test_a_file_swapped_only_while_it_was_opened_closes_the_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The checked path is back in place, but the open file is another one.
+    other = tmp_path / "other"
+    other.mkdir()
+    _write(tmp_path, {"device": DEVICE, "keys": [_encoded(Ed25519PrivateKey.generate())]})
+    _write(other, {"device": DEVICE, "keys": [_encoded(OWNER_KEY)]})
+    real_open = Path.open
+    monkeypatch.setattr(
+        Path, "open", lambda _path, *args: real_open(other / secure_desktop.UNLOCK_FILE, *args)
+    )
+    gate = _pinned(tmp_path)
+    assert gate is not None
+    assert not _opens(gate)
 
 
 def test_a_pinned_file_that_vanishes_after_being_seen_closes_the_gate(
