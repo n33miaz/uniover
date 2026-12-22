@@ -50,6 +50,8 @@ export interface QrPanelConfig {
   readonly quietFailures: number;
   /** De quanto em quanto tempo a barra do tempo restante anda. */
   readonly tickMs: number;
+  /** Prazo para confirmar a conta aprovada se a resposta não disser quanto falta (o servidor dá 60 s). */
+  readonly confirmWindowMs: number;
 }
 
 export const QR_PANEL_CONFIG = new InjectionToken<QrPanelConfig>('QR_PANEL_CONFIG', {
@@ -64,6 +66,7 @@ export const QR_PANEL_CONFIG = new InjectionToken<QrPanelConfig>('QR_PANEL_CONFI
     retryMaxMs: 30_000,
     quietFailures: 3,
     tickMs: 1_000,
+    confirmWindowMs: 60_000,
   }),
 });
 
@@ -152,6 +155,9 @@ export class QrLoginPanel {
   /** O próximo passo (consultar, trocar o QR ou tentar de novo): um só temporizador por vez. */
   private timer: ReturnType<typeof setTimeout> | null = null;
   private ticker: ReturnType<typeof setInterval> | null = null;
+  /** Até quando a conta aprovada pode ficar na tela (relógio deste navegador), e quem vigia esse prazo. */
+  private confirmUntil = 0;
+  private confirmWatch: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
     const onVisibility = () => {
@@ -200,6 +206,7 @@ export class QrLoginPanel {
     const qr = this.qr();
     if (this.phase() !== 'confirm' || !qr) return;
     const mine = ++this.generation;
+    this.stopConfirmWatch();
     this.confirmFailed.set(false);
     this.phase.set('approved');
     try {
@@ -225,6 +232,7 @@ export class QrLoginPanel {
       }
       this.confirmFailed.set(true);
       this.phase.set('confirm');
+      this.watchConfirm();
     }
   }
 
@@ -242,6 +250,26 @@ export class QrLoginPanel {
   /** "Não Sou Eu": nada é aberto e outro QR vem na hora (a aprovação esquecida vence sozinha no servidor). */
   protected decline(): void {
     if (this.phase() !== 'confirm') return;
+    this.dropApproval();
+  }
+
+  /** Vigia o prazo pelo relógio, e não por um temporizador único, que atrasaria com o computador suspenso. */
+  private watchConfirm(): void {
+    this.stopConfirmWatch();
+    if (this.destroyed) return;
+    this.confirmWatch = setInterval(() => this.expireConfirm(), this.config.tickMs);
+    this.expireConfirm();
+  }
+
+  /** Ninguém confirmou a tempo: o nome e o e-mail saem da tela junto com a aprovação, que o servidor já não aceita. */
+  private expireConfirm(): void {
+    if (this.phase() !== 'confirm' || Date.now() < this.confirmUntil) return;
+    this.dropApproval();
+  }
+
+  /** A conta aprovada sai da tela e outro QR toma o lugar. */
+  private dropApproval(): void {
+    this.stopConfirmWatch();
     // Os botões somem com a troca de tela: quem usa o teclado fica no bloco, no palco, em vez de cair no corpo da página.
     const root = this.host.nativeElement;
     if (root.contains(this.doc.activeElement)) root.querySelector<HTMLElement>('.stage')?.focus();
@@ -380,6 +408,10 @@ export class QrLoginPanel {
         this.approver.set(result.account);
         this.confirmFailed.set(false);
         this.phase.set('confirm');
+        const seconds = Number(result.expiresIn);
+        this.confirmUntil =
+          Date.now() + (seconds > 0 ? seconds * 1_000 : this.config.confirmWindowMs);
+        this.watchConfirm();
         return;
       }
       // Recusado no celular: o aviso aparece sobre um QR novo, sem beco sem saída.
@@ -394,17 +426,22 @@ export class QrLoginPanel {
     }
   }
 
-  /** Aba escondida: ninguém está olhando o QR. Para os temporizadores, mas guarda o QR para quando ela voltar. */
+  /**
+   * Aba escondida: ninguém está olhando o QR. Para os temporizadores, mas guarda o QR para quando ela voltar. O prazo da
+   * conta aprovada segue correndo.
+   */
   private pause(): void {
     if (this.paused) return;
     this.paused = true;
-    this.clearTimers();
+    this.clearTimer();
+    this.stopTicker();
   }
 
   /** Aba de volta: QR perto de vencer (ou nenhum) pede outro na hora; senão a barra e as consultas seguem de onde estavam. */
   private resume(): void {
     if (!this.paused) return;
     this.paused = false;
+    this.expireConfirm();
     // O primeiro QR (ou a troca) ainda está a caminho: a resposta dele segue o fluxo, sem um segundo pedido.
     if (!this.active() || this.requesting === this.generation) return;
     const qr = this.qr();
@@ -446,8 +483,14 @@ export class QrLoginPanel {
     this.timer = null;
   }
 
+  private stopConfirmWatch(): void {
+    if (this.confirmWatch !== null) clearInterval(this.confirmWatch);
+    this.confirmWatch = null;
+  }
+
   private clearTimers(): void {
     this.clearTimer();
     this.stopTicker();
+    this.stopConfirmWatch();
   }
 }

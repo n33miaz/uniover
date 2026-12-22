@@ -362,6 +362,21 @@ public sealed class QrLoginTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Poll_AfterApproval_TellsHowLongTheAccountCanStillBeConfirmed()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres, Options());
+        var guest = await NewGuestAsync(app);
+        var (code, secret, _) = await StartAsync(app);
+        (await PollAsync(app, secret)).TryGetProperty("expiresIn", out var pending);
+        pending.ValueKind.Should().BeOneOf(JsonValueKind.Undefined, JsonValueKind.Null);
+        (await ApproveAsync(app, guest.Login.AccessToken, code)).Dispose();
+
+        (await PollAsync(app, secret)).GetProperty("expiresIn").GetInt32().Should().Be(60);
+        app.Time.Advance(TimeSpan.FromSeconds(45));
+        (await PollAsync(app, secret)).GetProperty("expiresIn").GetInt32().Should().Be(15);
+    }
+
+    [Fact]
     public async Task Approval_NotCollectedWithinTheWindow_Expires()
     {
         await using var app = await IdentityApp.StartAsync(postgres, Options());
