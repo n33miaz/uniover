@@ -9,8 +9,9 @@ import pytest
 
 from tests.test_unlock_gate import PROOF, Clock, FakeDesktop, _input, _session
 from uniover_agent.core.pc.secure_desktop import ERROR_UNLOCK_REQUIRED, SECURE_DESKTOPS
-from uniover_agent.core.pc.unlock_gate import WTS_SESSION_LOCK, DesktopWatch, UnlockGate
+from uniover_agent.core.pc.unlock_gate import DesktopWatch, UnlockGate
 
+WTS_SESSION_LOCK = 0x7
 WTS_SESSION_UNLOCK = 0x8
 WTS_SESSION_LOGOFF = 0x6
 
@@ -141,8 +142,10 @@ def test_unlock_notice_revokes_a_relock_the_poll_never_saw() -> None:
     _finish(stop, thread)
 
 
-@pytest.mark.parametrize("event", [WTS_SESSION_UNLOCK, WTS_SESSION_LOGOFF, 0x1, 0x2, 0xFF])
-def test_every_notice_but_lock_revokes(event: int) -> None:
+@pytest.mark.parametrize(
+    "event", [WTS_SESSION_LOCK, WTS_SESSION_UNLOCK, WTS_SESSION_LOGOFF, 0x1, 0x2, 0xFF]
+)
+def test_every_notice_revokes(event: int) -> None:
     gate = _unarmed(Clock())
     notices = FakeNotices()
     holder = object()
@@ -153,14 +156,18 @@ def test_every_notice_but_lock_revokes(event: int) -> None:
     _finish(stop, thread)
 
 
-def test_lock_notice_keeps_the_authorization() -> None:
-    gate = _unarmed(Clock())
+def test_an_authorization_from_before_the_lock_does_not_reach_the_lock_screen() -> None:
+    clock = Clock()
+    gate = _unarmed(clock)
+    desktop = FakeDesktop()  # Ctrl+Alt+Del or UAC: already the secure desktop
     notices = FakeNotices()
-    holder = object()
-    stop, thread = _run(_watch(gate, FakeDesktop(), notices))
-    assert gate.authorize(PROOF, holder)
-    notices.send(WTS_SESSION_LOCK)
-    assert gate.open(holder)
+    session = _session(clock, gate, desktop)
+    watch = DesktopWatch(gate, desktop.current, SECURE_DESKTOPS, notices, seconds=3600.0)
+    stop, thread = _run(watch)
+    assert gate.authorize(PROOF, session.connection)
+    assert _input(session)[0]["ok"]
+    notices.send(WTS_SESSION_LOCK)  # the desktop never went through the user's own
+    assert _input(session)[0] == {"ok": False, "error": ERROR_UNLOCK_REQUIRED}
     _finish(stop, thread)
 
 
