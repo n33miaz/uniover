@@ -69,6 +69,7 @@ async def viewing_lab() -> AsyncIterator[tuple[Lab, list[FakeScreen], Keeper]]:
     keeper = Keeper()
     lab.service._keep_screen_stop = keeper
     await lab.open_authenticated(device_id=_DEVICE, device_name=_NAME, clock=False)
+    lab.peer.callbacks.on_open()  # the phone only authenticates over an open channel
     try:
         yield lab, screens, keeper
     finally:
@@ -526,6 +527,20 @@ async def test_losing_the_api_without_a_control_channel_releases_the_held_stop(
     await lab.service.close(SESSION)
     await settle()
     assert keeper.released == []  # a visualização ainda espera a renovação
+
+    lab.service.api_disconnected()
+    assert keeper.released == [viewing_of(screens[0]).id]
+
+
+async def test_losing_the_api_before_the_new_channel_opens_releases_the_held_stop(
+    viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
+) -> None:
+    lab, screens, keeper = viewing_lab
+    await screen_offer(lab, "tela-1")
+    await lab.service.close(SESSION)
+    await lab.open(session="next-session", device_id=_DEVICE, device_name=_NAME)
+    await settle()
+    assert keeper.released == []
 
     lab.service.api_disconnected()
     assert keeper.released == [viewing_of(screens[0]).id]
