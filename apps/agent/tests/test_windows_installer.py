@@ -480,11 +480,12 @@ def test_the_installer_has_no_console_prompts_in_the_automatic_mode() -> None:
     assert "Write-Page 'Tudo pronto'" in installer
     assert "Show-TvOutcome $tvState" in automatic
     assert "pair --if-needed --no-browser --installing" in automatic
-    # Um aviso do Windows logo no comeco, depois o QR do celular, depois a TV, depois o inicio
-    # automatico.
+    # O uv e o Python (a regra do Firewall leva o caminho dele), o aviso do
+    # Windows, depois o QR do celular, depois a TV, depois o inicio automatico.
     order = [
-        "Set-SystemSettings",
         "Find-Uv",
+        "Find-AgentPython",
+        "Set-SystemSettings $agentPython",
         "Invoke-Prepare $uv",
         "Install-Adb",
         "uniover-agent pair",
@@ -668,6 +669,7 @@ def _run_cleanup(
                         "function Set-StartupNames {}",
                         "function Stop-Agent {}",
                         "function Unregister-ScheduledTask {}",
+                        "function Remove-FirewallRules {}",
                         "$launcher = Join-Path $base 'launcher.ps1'",
                         "$launcherVbs = Join-Path $base 'launcher.vbs'",
                         "$program = Join-Path $base 'uniover.exe'",

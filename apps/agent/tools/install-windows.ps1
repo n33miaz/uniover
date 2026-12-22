@@ -1170,6 +1170,28 @@ function Cleanup-OldStartupShortcuts([switch]$IncludeCurrent) {
     } catch { }
 }
 
+function Remove-FirewallRules {
+    # Tira do Firewall do Windows a regra do canal direto desta conta e a da descoberta da TV. Esta ultima e do computador:
+    # fica enquanto outra conta ainda tiver a sua regra do canal direto. Pede administrador uma vez, so se ha o que tirar;
+    # recusado, o resto da remocao segue. Devolve uma frase, ou nada. (O mesmo texto no instalador e no desinstalador.)
+    $shared = 'UniOver-SSDP-In'
+    $prefix = 'UniOver-Direct-UDP-In-'
+    $own = $prefix + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    try {
+        $present = @(Get-NetFirewallRule -Name @($shared, ($prefix + '*')) -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name })
+        $others = @($present | Where-Object { $_ -ne $shared -and $_ -ne $own })
+        $leaving = @($present | Where-Object { $_ -eq $own -or ($_ -eq $shared -and $others.Count -eq 0) })
+        if ($leaving.Count -eq 0) { return }
+        $command = "try { Remove-NetFirewallRule -Name '" + ($leaving -join "','") + "' -ErrorAction Stop; exit 0 } catch { exit 4 }"
+        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
+        $systemShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
+        if ($process.ExitCode -eq 0) { return 'Regras do UniOver removidas do Firewall do Windows.' }
+        return ('Regras do Firewall mantidas (codigo ' + $process.ExitCode + ').')
+    }
+    catch { return ('Regras do Firewall mantidas: ' + $_.Exception.Message) }
+}
+
 if ($Uninstall) {
     Set-StartupNames
     Stop-Agent
@@ -1181,6 +1203,8 @@ if ($Uninstall) {
     foreach ($file in @($program, "$program.old", "$program.new")) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $fallback -Force -ErrorAction SilentlyContinue
     Cleanup-OldStartupShortcuts -IncludeCurrent
+    $firewall = Remove-FirewallRules
+    if ($firewall) { Write-Host $firewall }
     Write-Host 'O UniOver foi desligado: ele nao inicia mais com o Windows e parou de funcionar neste computador.'
     Write-Host "Suas configuracoes e o pareamento ficaram em $base; apague essa pasta se quiser tirar tudo."
     exit 0
@@ -1202,7 +1226,44 @@ function Write-AgentLauncher {
     Copy-Item -LiteralPath $updatedWrapper -Destination $fallback -Force
 }
 
-function Set-SystemSettings {
+function Get-PythonImage([scriptblock]$Ask) {
+    # O executavel que o Firewall ve: o python.exe de um venv so abre o Python base, e e este que fica com a rede. $Ask
+    # recebe o codigo e o roda num Python; o caminho volta sem links (o uv usa um link para a versao). Nulo se nao deu.
+    $code = "import os,sys;print('UNIOVER-PYTHON='+os.path.realpath(sys._base_executable))"
+    $result = Invoke-Native { & $Ask $code }
+    if ($result.Code -eq 0 -and $result.Output -match '(?m)^UNIOVER-PYTHON=([A-Za-z]:\\[^\r\n]+\.exe)\r?$') { return $Matches[1] }
+    Write-InstallLog ('nao achei o Python do agente (codigo ' + $result.Code + '): ' + $result.Output)
+    return $null
+}
+
+function Find-AgentPython([string]$Uv) {
+    # O Python que o `uv sync` vai escolher (mesma versao pedida que .python-version; um teste confere), baixado agora se
+    # faltar: a regra do Firewall precisa do caminho antes do unico pedido de administrador. Falhou: segue sem a regra.
+    try {
+        return Invoke-NetworkStep 'achar o Python do agente' 'Nao consegui preparar o Python.' {
+            $image = Get-PythonImage { param($Code) & $Uv run --no-project --no-dev --python 3.14 python -I -X utf8 -c $Code }
+            if (-not $image) { throw 'O programa de base nao foi encontrado.' }
+            return $image
+        }
+    }
+    catch {
+        Write-InstallLog ('Regra do canal direto nao sera criada: ' + $_.Exception.Message)
+        return $null
+    }
+}
+
+function Confirm-AgentPython([string]$Expected) {
+    # O ambiente pronto pode ter ficado com outro Python (a ultima tentativa do uv sync troca a escolha): a regra nao o
+    # cobre e o registro diz isso. Nunca pede administrador de novo.
+    if (-not $Expected) { return }
+    $python = Join-Path $base 'runtime\venv\Scripts\python.exe'
+    $actual = Get-PythonImage { param($Code) & $python -I -X utf8 -c $Code }
+    if ($actual -and $actual -ine $Expected) {
+        Write-InstallLog "A regra do canal direto vale para $Expected, mas o agente usa $actual; rode o instalador de novo para corrigir."
+    }
+}
+
+function Set-SystemSettings([string]$AgentPython) {
     # UMA elevacao (UAC), so para o que exige administrador e evita manutencao depois. A parte elevada roda num
     # PowerShell separado e oculto com -EncodedCommand (nao ha arquivo em pasta de usuario que alguem possa trocar antes
     # de ele rodar elevado) e NAO mexe em nada do usuario: sem LOCALAPPDATA, sem tarefa, sem Cofre de Credenciais, sem
@@ -1238,8 +1299,29 @@ try {
     New-NetFirewallRule -Name 'UniOver-SSDP-In' -DisplayName 'UniOver descoberta da TV (SSDP)' -Direction Inbound -Protocol UDP -LocalPort 1900 -Action Allow -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
 }
 catch { $failed = $failed -bor 4 }
+# Canal direto com o celular (WebRTC): UDP de entrada so para o Python do agente. A porta muda a cada conexao, por isso o
+# programa e obrigatorio. Uma regra por conta do Windows, recriada a cada instalacao com o caminho atual.
+$program = '__AGENT_PYTHON__'
+$directRule = '__DIRECT_RULE__'
+if ($program) {
+    try {
+        Get-NetFirewallRule -Name $directRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
+        New-NetFirewallRule -Name $directRule -DisplayName 'UniOver canal direto com o celular' -Direction Inbound -Protocol UDP -Program $program -Action Allow -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
+        # Fechar a pergunta do Windows cria um bloqueio, que vence a permissao. Sai so o que o proprio Windows criou (o nome
+        # comeca assim) para este programa e que vale em rede privada ou de dominio (4 = so redes publicas).
+        foreach ($rule in @(Get-NetFirewallRule -Direction Inbound -Action Block -ErrorAction SilentlyContinue)) {
+            if ($rule.Name -notlike 'UDP Query User{*' -or [int]$rule.Profile -eq 4) { continue }
+            $blocked = [string]($rule | Get-NetFirewallApplicationFilter -ErrorAction Stop).Program
+            if ([Environment]::ExpandEnvironmentVariables($blocked) -ieq $program) { $rule | Remove-NetFirewallRule -ErrorAction Stop }
+        }
+    }
+    catch { $failed = $failed -bor 8 }
+}
 exit $failed
 '@
+    # O caminho entra como texto entre aspas simples, escapado pelo proprio PowerShell (as aspas curvas tambem fecham texto).
+    $directRule = 'UniOver-Direct-UDP-In-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $elevated = $elevated.Replace('__DIRECT_RULE__', $directRule).Replace('__AGENT_PYTHON__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($AgentPython))
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($elevated))
     # Tambem o PowerShell que sobe elevado vem de um caminho absoluto, nunca do PATH.
     $systemShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -1247,7 +1329,12 @@ exit $failed
         $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
     }
     catch {
+        Write-InstallLog ('Ajustes do sistema e regras do Firewall nao aplicados: ' + $_.Exception.Message)
         return 'Sem a permissao de administrador, o PC pode suspender e perder o Wi-Fi; rode de novo e aceite o aviso do Windows.'
+    }
+    if ($process.ExitCode -ne 0) { Write-InstallLog ('Ajustes do sistema com falha (codigo ' + $process.ExitCode + ': 1 energia, 2 placa de rede, 4 regra da TV, 8 regra do canal direto).') }
+    if ($process.ExitCode -eq 8 -or ($process.ExitCode -eq 0 -and -not $AgentPython)) {
+        return 'Energia e rede ajustadas; a regra do Firewall para o canal direto com o celular ficou de fora (veja instalacao.log).'
     }
     if ($process.ExitCode -eq 0) {
         return 'Energia, rede e firewall ajustados para o agente.'
@@ -1411,16 +1498,19 @@ function Invoke-AutomaticInstall {
     # pasta de instalacao: ela e decidida antes de a pagina abrir (sem pergunta: a padrao ou -InstallDir).
     Initialize-InstallFolder
     $script:currentStep = 'prepare'
-    Show-Step 'prepare' 'Aceite o aviso do Windows que vai aparecer. Outro pedido, para a tela de bloqueio, pode vir depois do QR.'
+    $consent = 'O Windows vai pedir sua permiss&atilde;o para: n&atilde;o suspender o PC na tomada; manter a placa de rede ligada; achar a TV na rede; e deixar o celular falar direto com este PC (uma regra no Firewall para o Python que o UniOver usa, s&oacute; na sua rede local, privada ou de dom&iacute;nio). '
+    Show-Step 'prepare' ($consent + 'O aviso aparece em instantes. Outro pedido, para a tela de bloqueio, pode vir depois do QR.')
     Open-Page
 
     # O pedido de permissao do Windows vem logo no comeco; um segundo (tela de bloqueio) pode vir depois do QR.
-    # Nenhuma atualizacao pede de novo.
-    $system = Set-SystemSettings
-    Show-Step 'prepare' 'Preparando este computador. Na primeira vez leva alguns minutos; em seguida aparece aqui um QR para o seu celular.'
-
+    # Nenhuma atualizacao pede de novo. Antes dele so o uv e o Python: a regra do Firewall leva o caminho do Python.
     New-Item -ItemType Directory -Path $base -Force | Out-Null
     $uv = Find-Uv
+    $agentPython = Find-AgentPython $uv
+    Show-Step 'prepare' ($consent + 'Aceite o aviso que vai aparecer agora.')
+    $system = Set-SystemSettings $agentPython
+    Show-Step 'prepare' 'Preparando este computador. Na primeira vez leva alguns minutos; em seguida aparece aqui um QR para o seu celular.'
+
     # O instalador e um caminho manual de recuperacao: pare o supervisor antigo antes de mover
     # qualquer pasta que ele possa estar usando. A auto-atualizacao usa o lancador estavel acima.
     Stop-Agent
@@ -1445,6 +1535,7 @@ function Invoke-AutomaticInstall {
     Set-ConfigValues $config (Get-BaseConfig)
 
     Invoke-Prepare $uv
+    Confirm-AgentPython $agentPython
 
     # A versao instalada se examina antes de seguir: se ela nao carrega neste computador, para aqui com uma frase simples.
     Invoke-SelfCheck $uv

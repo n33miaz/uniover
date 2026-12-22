@@ -434,13 +434,18 @@ qualquer falha ao abrir, queda ou parada do canal devolve tudo a ela, sem que o 
   o endereço do par é o agente: o processo da tela recebe as faixas extras já validadas na mensagem de início e as aplica na
   própria checagem. Por padrão o CGNAT segue de fora; a faixa extra opt-in (`pc_direct_extra_ranges`) o libera só para a
   conexão direta do PC (controle e tela).
-- **Firewall (para o dono).** O instalador não muda nada no Firewall. O pacote UDP do celular chega de fora para dentro, então
-  na PRIMEIRA vez o Windows pode perguntar se o `python.exe` pode receber conexões: marque "Redes privadas" (a de casa). Com a
-  rede de casa marcada como Pública e sem essa regra, ou em Wi-Fi com isolamento de clientes, ou em 5G, o canal não abre e o app
-  usa a nuvem (nada quebra, só não há o ganho). Quando o app negocia o canal e nenhum pacote chega em `pc_direct_connect_timeout_seconds`,
+- **Firewall (para o dono).** O pacote UDP do celular chega de fora para dentro. O instalador automático cria, no mesmo
+  pedido de administrador dos outros ajustes, uma regra de entrada UDP (`UniOver-Direct-UDP-In-<SID da conta>`) só para o
+  Python base que o agente usa (o `python.exe` do venv apenas o abre), nos perfis Privado e Domínio e só para a sub-rede
+  local. Outro programa que use esse mesmo Python também fica coberto. Rodar o instalador de novo recria a regra com o caminho
+  atual, sem duplicar, e tira o bloqueio de UDP que o Windows cria para esse Python quando alguém fecha a pergunta dele; um
+  bloqueio criado à mão ou por política fica. Uma atualização nunca pede administrador: se ela trocar o Python base, rode o
+  instalador de novo. Sem a regra (pedido recusado, falha anotada em `logs\instalacao.log` ou modo manual com `-TvHost`), o
+  Windows ainda pode perguntar na primeira vez: marque "Redes privadas". A desinstalação tira a regra, com um pedido de
+  administrador; `-NoDialogs` a mantém. Com a rede de casa marcada como Pública, ou em Wi-Fi com isolamento de clientes, ou
+  em 5G, o canal não abre e o app usa a nuvem (nada quebra, só não há o ganho). Quando o app negocia o canal e nenhum pacote chega em `pc_direct_connect_timeout_seconds`,
   o agente grava o diagnóstico `pc.direct_unreachable` (em Sistema) apontando o Firewall e o perfil da rede; marcar a rede como
-  Privada (Configurações, Rede) e aceitar o aviso uma vez resolve. No PC do dono a regra do Python base provavelmente já existe;
-  em um PC novo o aviso aparece.
+  Privada (Configurações, Rede) e rodar o instalador de novo resolve.
 - **Dependência.** `aiortc` e `aioice` (versões exatas, de pelo menos 7 dias de publicadas quando entraram; os hashes estão no
   `uv.lock`), sem o `av` (FFmpeg, ~70 MB, com x264 e x265 sob GPL), que o `uv` exclui; um
   módulo pequeno (`adapters/pc_direct_stub_av.py`) faz o papel dele para o `aiortc` poder ser importado. A
@@ -720,12 +725,12 @@ Para quem não é técnico: abrir **um** link no PC (`/conectar` do app, que bai
 grava um script do Windows Script Host e sai; o instalador roda sem janela (no Windows 10 2004 em diante, dentro de
 `conhost.exe --headless`, para o Terminal do Windows nunca abrir uma janela para ele) e mostra o andamento numa página
 local (`web\conectar.html`) com as etapas, no visual do app, clara e escura. A única janela é o aviso de permissão do
-Windows (UAC), uma vez, logo no começo. O modo automático:
+Windows (UAC), assim que o Python está pronto. O modo automático:
 
-1. pede a permissão do Windows (energia, rede, firewall) logo de início;
-2. acha o `uv` (PATH, `WinGet\Packages\astral-sh.uv_*`, `%USERPROFILE%\.local\bin`...) ou o instala pelo `winget`
+1. acha o `uv` (PATH, `WinGet\Packages\astral-sh.uv_*`, `%USERPROFILE%\.local\bin`...) ou o instala pelo `winget`
    (sem ele, pelo instalador oficial do uv), relê o PATH do registro e segue sozinho; o caminho achado fica em
    `runtime\uv-path.txt` para o supervisor;
+2. acha (ou baixa) o Python do agente e pede a permissão do Windows (energia, rede, regras do Firewall), com a lista na página;
 3. baixa o agente (commit exato, com `.version`), prepara e examina a versão;
 4. instala o `adb` se faltar (`winget` `Google.PlatformTools`; sem ele, o pacote oficial da Google em
    `tools\platform-tools`, aceito só com a assinatura digital válida da Google). Sem `adb` a instalação segue: o
