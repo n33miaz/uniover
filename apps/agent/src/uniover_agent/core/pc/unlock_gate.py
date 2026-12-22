@@ -14,9 +14,11 @@ pela API) acontece fora do PC; aqui ficam as regras que valem para qualquer form
   bloqueado para pedir a confirmação);
 - a trava é opcional: broker sem trava (`gate=None`) mantém exatamente o comportamento do
   ADR 0036. Nem todo usuário tem passkey e ninguém é obrigado a ter;
-- a autorização é da conexão do pipe que apresentou a prova (`holder`), não do ajudante: outra
-  conexão do mesmo usuário continua recusada; uma prova nova, de outra conexão, a toma para si;
-- `revoke()` fecha antes do vencimento: o broker a chama ao ver o desktop do usuário e o
+- a autorização é da conexão do pipe que apresentou a prova (`holder`), não do ajudante: cada
+  conexão abre com a sua própria prova e vence sozinha, sem mexer nas outras (o agente digita por
+  uma e vê a tela por outra); uma conexão sem prova continua recusada. Com `max_holders`
+  autorizações vivas, a de mais uma conexão é recusada; `release()` tira a da conexão que fechou;
+- `revoke()` fecha todas antes do vencimento: o broker a chama ao ver o desktop do usuário e o
   `DesktopWatch` sem depender de pedidos; a autorização vale para um bloqueio só;
 - só abre com um `DesktopWatch` rodando (`arm()`); sem ele, toda prova é recusada;
 - a janela nunca passa de `max_seconds`, mesmo que `verify` devolva um vencimento maior;
@@ -54,6 +56,12 @@ MAX_DEVICE_BYTES: Final = 255
 # Versão, código, janela em segundos e assinatura Ed25519: 99 bytes, sempre.
 PROOF: Final = struct.Struct(f"<B{NONCE_BYTES}sH{SIGNATURE_BYTES}s")
 PROOF_DOMAIN: Final = b"uniover-unlock-proof-v1\x00"
+# Janela mais longa que uma prova pode assinar: quem confirma (a API) assina no máximo isto, e uma
+# prova com janela maior é recusada, não encurtada. Também limita quanto tempo `UnlockGate` guarda
+# uma prova usada.
+MAX_PROOF_SECONDS: Final = 120
+# Conexões que o ajudante atende ao mesmo tempo (`PIPE_INSTANCES` do adaptador do Windows).
+MAX_HOLDERS: Final = 4
 WTS_SESSION_LOCK: Final = 0x7  # `WM_WTSSESSION_CHANGE`: só este aviso mantém a autorização
 
 
@@ -130,6 +138,7 @@ class SignedProofs:
     device: str
     session: int
     challenges: Challenges
+    max_seconds: int = MAX_PROOF_SECONDS
 
     def __post_init__(self) -> None:
         proof_message(self.device, self.session, bytes(NONCE_BYTES), 0)  # falha cedo se fora
@@ -138,7 +147,7 @@ class SignedProofs:
         if len(proof) != PROOF.size:
             return None
         version, nonce, seconds, signature = PROOF.unpack(proof)
-        if version != PROOF_VERSION or seconds <= 0:
+        if version != PROOF_VERSION or not 0 < seconds <= self.max_seconds:
             return None
         message = proof_message(self.device, self.session, nonce, seconds)
         if not any(_signed(key, signature, message) for key in self.keys):
@@ -163,27 +172,26 @@ class UnlockGate:
     monotonic: Callable[[], float]
     max_seconds: float = 120.0
     max_proofs: int = 64
+    max_holders: int = MAX_HOLDERS
     # Desafios que `verify` gasta; `revoke()` os descarta. Sem eles, `challenge()` dá `None`.
     challenges: Challenges | None = None
-    _until: float = field(init=False, default=0.0)
     armed: bool = field(init=False, default=False)  # só o `DesktopWatch` liga e desliga
     _epoch: int = field(init=False, default=0)
-    # A conexão que apresentou a prova: só ela age. Guardar a referência impede que outro objeto
-    # receba a mesma identidade enquanto a autorização existe.
-    _holder: object | None = field(init=False, default=None, repr=False)
+    # Por identidade, cada conexão que apresentou a sua prova e até quando ela age. Guardar a
+    # referência impede que outro objeto receba a mesma identidade enquanto a autorização existe.
+    _holders: dict[int, tuple[object, float]] = field(init=False, default_factory=dict, repr=False)
     _used: dict[bytes, float] = field(init=False, default_factory=dict, repr=False)
     _lock: threading.Lock = field(init=False, default_factory=threading.Lock, repr=False)
 
     def authorize(self, proof: bytes, holder: object) -> bool:
         """Abre para `holder` (a conexão que apresentou a prova) com uma prova válida, nova e
-        ainda não vencida; a autorização anterior, de qualquer conexão, deixa de valer. Recusada,
-        nada muda."""
+        ainda não vencida; a das outras conexões não muda. Recusada, nada muda."""
         digest = hashlib.sha256(proof).digest()
-        with self._lock:
-            epoch, armed = self._epoch, self.armed
-        if not armed:
-            return False  # sem vigia, não gasta o código de quem confirma
         try:
+            with self._lock:
+                epoch = self._epoch
+                if not self.armed or not self._has_room(holder, self.monotonic()):
+                    return False  # sem vigia ou sem lugar, não gasta o código de quem confirma
             expiry = self.verify(proof)
             now = self.monotonic()
         except Exception:  # falha fecha a trava
@@ -194,22 +202,34 @@ class UnlockGate:
             self._used = {key: until for key, until in self._used.items() if until > now}
             if epoch != self._epoch or digest in self._used:
                 return False  # revogada (ou vigia parada) durante `verify`, ou prova repetida
-            if len(self._used) >= self.max_proofs:
+            if len(self._used) >= self.max_proofs or not self._has_room(holder, now):
                 return False
             self._used[digest] = expiry
-            self._until = min(expiry, now + self.max_seconds)
-            self._holder = holder
+            self._holders[id(holder)] = (holder, min(expiry, now + self.max_seconds))
             return True
+
+    def _has_room(self, holder: object, now: float) -> bool:
+        """Sob a tranca: `holder` já tem lugar, ou sobra um entre as autorizações ainda vivas."""
+        if not math.isfinite(now):
+            return False
+        self._holders = {key: held for key, held in self._holders.items() if now < held[1]}
+        return id(holder) in self._holders or len(self._holders) < self.max_holders
 
     def open(self, holder: object) -> bool:
         """`holder` tem autorização válida neste instante? Erro ao consultar: fechada."""
         with self._lock:
-            if self._holder is None or holder is not self._holder:
+            held = self._holders.get(id(holder))
+            if held is None:
                 return False
             try:
-                return self.monotonic() < self._until
+                return self.monotonic() < held[1]
             except Exception:  # falha fecha a trava
                 return False
+
+    def release(self, holder: object) -> None:
+        """A conexão fechou: só a autorização dela deixa de valer."""
+        with self._lock:
+            self._holders.pop(id(holder), None)
 
     def challenge(self) -> bytes | None:
         """Um código para quem vai confirmar; `None` sem desafios configurados ou se recusado."""
@@ -227,8 +247,7 @@ class UnlockGate:
     def revoke(self) -> None:
         with self._lock:
             self._epoch += 1
-            self._until = 0.0
-            self._holder = None
+            self._holders.clear()
             if self.challenges is not None:
                 self.challenges.drop()  # sob a tranca: nenhum código de antes sobra para depois
 

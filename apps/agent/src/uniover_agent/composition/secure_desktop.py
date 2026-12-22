@@ -14,13 +14,17 @@ recusadas com o pid, contagens por minuto e nomes de desktop; nunca teclas nem i
 import asyncio
 import contextlib
 import ctypes
+import json
 import logging
 import sys
 import threading
 import time
+from base64 import b64decode
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.config import agent_source_dir
@@ -40,7 +44,14 @@ from uniover_agent.core.pc.secure_desktop import (
     encode_message,
     read_message,
 )
-from uniover_agent.core.pc.unlock_gate import DesktopWatch, SessionNotices, UnlockGate
+from uniover_agent.core.pc.unlock_gate import (
+    MAX_HOLDERS,
+    Challenges,
+    DesktopWatch,
+    SessionNotices,
+    SignedProofs,
+    UnlockGate,
+)
 from uniover_agent.core.presence_service import ElevatedStep
 from uniover_agent.ports.presence import Elevator
 
@@ -49,6 +60,9 @@ _log = logging.getLogger(__name__)
 EXIT_DECLINED: Final = 9
 SCRIPT_NAME: Final = "install-desktop.ps1"
 AUDIT_SECONDS: Final = 60.0
+# Na pasta do ajudante (só administradores e SYSTEM escrevem): o PC e as chaves de quem confirma.
+UNLOCK_FILE: Final = "unlock.json"
+MAX_UNLOCK_FILE_BYTES: Final = 64 * 1024
 # O serviço só precisa disto (o instalador restringe o token do serviço a esta lista).
 SERVICE_PRIVILEGES: Final = (
     "SeTcbPrivilege",
@@ -154,7 +168,7 @@ def run_helper(
     limits: BrokerLimits | None = None,
     gate: UnlockGate | None = None,
 ) -> int:
-    """`gate=None` (o padrão, e o único em uso enquanto o pipe não leva a prova) é o ADR 0036."""
+    """Sem `gate`, a trava vem de `unlock.json` (`_pinned_gate`); sem o arquivo, é o ADR 0036."""
     from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
 
     _logging(win.HELPER_LOG)
@@ -171,6 +185,8 @@ def run_helper(
     except OSError as exc:
         _log.error("privilégios ainda no token do ajudante (%s); saindo", exc)
         return EXIT_FAILURE
+    if gate is None:
+        gate = _pinned_gate(win.data_dir(), session, max_holders=win.PIPE_INSTANCES)
     secret = win.write_secret(session, user_sid)
     worker = win.DesktopWorker(
         DesktopTracker(win.Win32DesktopApi()),
@@ -219,6 +235,45 @@ def run_helper(
             (secret, worker, events, captures, states),
             gate=gate,
         )
+
+
+def _pinned_gate(
+    folder: Path,
+    session: int,
+    *,
+    monotonic: Callable[[], float] = time.monotonic,
+    max_holders: int = MAX_HOLDERS,
+) -> UnlockGate | None:
+    """A trava montada de `unlock.json`: `{"device": "<PC>", "keys": ["<Ed25519, 32 bytes em
+    base64>", ...]}`, escrito pelo passo com elevação. Sem o arquivo, `None` (ADR 0036, recurso
+    desligado). Ilegível ou fora do formato: trava que recusa toda prova, nunca ponte sem trava."""
+    challenges = Challenges(monotonic)
+    try:
+        with (folder / UNLOCK_FILE).open("rb") as file:
+            raw = file.read(MAX_UNLOCK_FILE_BYTES + 1)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raw = b""
+    try:
+        data = json.loads(raw)
+        encoded = data["keys"]
+        if not isinstance(encoded, list) or not encoded or len(raw) > MAX_UNLOCK_FILE_BYTES:
+            raise ValueError("chaves fora do formato")
+        keys = [
+            Ed25519PublicKey.from_public_bytes(b64decode(key, validate=True)) for key in encoded
+        ]
+        verify: Callable[[bytes], float | None] = SignedProofs(
+            keys, data["device"], session, challenges
+        )
+    except Exception:  # fora do formato: fechada
+        _log.error("%s fora do formato; toda prova será recusada", UNLOCK_FILE)
+        verify = _refuse_proof
+    return UnlockGate(verify, monotonic, max_holders=max_holders, challenges=challenges)
+
+
+def _refuse_proof(_proof: bytes) -> float | None:
+    return None
 
 
 def _session_notices() -> SessionNotices:
@@ -306,6 +361,7 @@ def _serve(
     except EOFError, OSError:
         return
     finally:
+        broker.close()  # antes da vaga: quem entra no lugar já encontra a autorização livre
         channel.close()
         slots.release()
 

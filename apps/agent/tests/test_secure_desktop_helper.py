@@ -7,14 +7,21 @@ import threading
 import time
 import types
 from collections.abc import Sequence
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from uniover_agent import adapters
 from uniover_agent.composition import secure_desktop
 from uniover_agent.composition.system import EXIT_FAILURE
-from uniover_agent.core.pc.secure_desktop import AuditCounters, RateLimiter
+from uniover_agent.core.pc.secure_desktop import (
+    AuditCounters,
+    BrokerSession,
+    DesktopPort,
+    ProtocolError,
+    RateLimiter,
+)
 from uniover_agent.core.pc.unlock_gate import UnlockGate
 
 
@@ -81,8 +88,9 @@ class _FakeWin(types.ModuleType):
 
 
 @pytest.fixture
-def fake_win(monkeypatch: pytest.MonkeyPatch) -> _FakeWin:
+def fake_win(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _FakeWin:
     fake = _FakeWin(create_limit=5)
+    fake.data_dir = lambda: tmp_path  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "uniover_agent.adapters.secure_desktop_windows", fake)
     monkeypatch.setattr(adapters, "secure_desktop_windows", fake, raising=False)
     monkeypatch.setattr(secure_desktop, "_logging", lambda _name: None)
@@ -204,6 +212,28 @@ def test_helper_with_a_gate_starts_the_watch_before_the_pipe(
     names = [call[0] if isinstance(call, tuple) else call for call in fake_win.calls]
     assert names.index("watch") < names.index("create")
     assert ("watch", gate) in fake_win.calls
+
+
+def test_helper_with_a_pinned_file_watches_and_serves_with_that_gate(
+    fake_win: _FakeWin, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Even a broken file arms the gate: it must never fall back to the ungated bridge.
+    (tmp_path / secure_desktop.UNLOCK_FILE).write_text("{broken", encoding="utf-8")
+    watched: list[UnlockGate] = []
+
+    def watch(worker: object, chosen: UnlockGate, notices: object) -> threading.Event:
+        watched.append(chosen)
+        fake_win.calls.append(("watch", chosen))
+        return threading.Event()
+
+    monkeypatch.setattr(secure_desktop, "_watch_unlock", watch)
+    with pytest.raises(_HaltError):
+        secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001")
+    assert len(watched) == 1
+    assert isinstance(watched[0], UnlockGate)
+    assert watched[0].max_holders == fake_win.PIPE_INSTANCES
+    names = [call[0] if isinstance(call, tuple) else call for call in fake_win.calls]
+    assert names.index("watch") < names.index("create")
 
 
 def test_watch_reads_the_desktop_on_the_input_thread_and_arms_after_notices() -> None:
@@ -333,3 +363,30 @@ def test_watch_survives_notices_that_fail_to_build() -> None:
         assert len(calls) == 2
     finally:
         stop.set()
+
+
+@pytest.mark.parametrize("broken", [EOFError, OSError, ProtocolError])
+def test_a_closed_pipe_connection_loses_its_authorization_before_its_slot_is_free(
+    broken: type[Exception],
+) -> None:
+    gate = UnlockGate(lambda _proof: 60.0, lambda: 0.0)
+    gate.arm()
+    unused = RateLimiter(1, 1, lambda: 0.0)
+    broker = BrokerSession(
+        b"s" * 32, cast(DesktopPort, None), AuditCounters(), unused, unused, unused, gate=gate
+    )
+    kept = object()
+    assert gate.authorize(b"a", broker.connection)
+    assert gate.authorize(b"b", kept)
+    open_at_release: list[bool] = []
+
+    def read_exact(_size: int) -> bytes:
+        raise broken
+
+    channel = types.SimpleNamespace(read_exact=read_exact, close=lambda: None)
+    slots = types.SimpleNamespace(
+        release=lambda: open_at_release.append(gate.open(broker.connection))
+    )
+    secure_desktop._serve(channel, broker, threading.Lock(), cast(Any, slots))
+    assert open_at_release == [False]
+    assert gate.open(kept)

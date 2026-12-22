@@ -30,10 +30,13 @@ from uniover_agent.core.pc.secure_desktop import (
     Op,
     ProtocolError,
     capture_message,
+    challenge_message,
     hello_message,
     input_message,
     parse_request,
+    unlock_message,
 )
+from uniover_agent.core.pc.unlock_gate import PROOF
 
 SECURE = Path(__file__).resolve().parents[3] / "contracts" / "agent" / "secure-desktop"
 
@@ -413,6 +416,8 @@ def test_frames_the_agent_builds_fit_the_schema() -> None:
             [InputEvent("mouse", 0x8001, 32768, 32768), InputEvent("keyboard", 2, vk=13, scan=28)]
         ),
         capture_message((-1920, 0, 0, 1080)),
+        challenge_message(),
+        unlock_message(bytes(range(PROOF.size))),
     ]
     for frame in built:
         wire = json.loads(json.dumps(frame))
@@ -427,6 +432,9 @@ def test_schema_bounds_follow_the_broker_constants() -> None:
     secret = hello_schema["properties"]["secret"]
     assert secret["pattern"] == f"^[0-9A-Fa-f]{{{SECRET_BYTES * 2}}}$"
     assert secret["minLength"] == secret["maxLength"] == SECRET_BYTES * 2
+    proof = SCHEMAS["unlock"][1]["properties"]["proof"]
+    assert proof["pattern"] == f"^[0-9A-Fa-f]{{{PROOF.size * 2}}}$"
+    assert proof["minLength"] == proof["maxLength"] == PROOF.size * 2
     batch = input_schema["properties"]["events"]
     assert batch["maxItems"] == MAX_EVENTS
     for side in [
