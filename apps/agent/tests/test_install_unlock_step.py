@@ -135,12 +135,31 @@ function Invoke-ServicePython([string]$What, [string]$Code, [string[]]$Arguments
     Invoke-TestPython $What (@('check', $Code) + $Arguments)
     if ($swap -and $Fail -eq 'open-after-move') { Add-Writer $Arguments[1] }
 }
-function Stop-PresenceService { $Calls.Add('stop') }
+$Held = @{ Stream = $null }
+function Hold-File([string]$Name) {
+    # An ordinary reader: it shares reading and writing, never deletion.
+    $path = Join-Path $DataRoot $Name
+    $Held.Stream = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
+}
+function Start-Sleep([int]$Milliseconds) {
+    if ($Fail -eq 'hold-previous-briefly' -and $Held.Stream) { $Held.Stream.Dispose() }
+    [Threading.Thread]::Sleep($Milliseconds)
+}
+function Set-ServiceStart([string]$Mode) {
+    $Calls.Add("autostart: $Mode")
+    if ($Fail -eq 'hold-previous-no-disable') { throw 'the start type did not change' }
+}
+function Stop-PresenceService {
+    $Calls.Add('stop')
+    if ($Fail -eq 'no-stop' -and $Starts.Count -eq 1) { throw 'the service did not stop' }
+}
 function Start-PresenceService {
     $Calls.Add('start')
     $Starts.Count++
     if ($Starts.Count -eq 1) {
-        if ($Fail -eq 'start' -or $Fail -eq 'was-stopped') { throw 'the service did not start' }
+        if ($Fail -in @('start', 'was-stopped', 'no-stop')) { throw 'the service did not start' }
+        if ($Fail -like 'hold-previous*') { Hold-File $UnlockPrevious; throw 'the start failed' }
+        if ($Fail -eq 'hold-new') { Hold-File $UnlockName; throw 'the start failed' }
         if ($Fail -eq 'silent') { $script:ServiceWaitSeconds = 1; return }
         if ($Fail -eq 'open-before-load') { Add-Writer (Join-Path $DataRoot $UnlockName) }
     }
@@ -166,7 +185,7 @@ try {
     switch ($env:UNIOVER_TEST_STEP) {
         'set' { Set-UnlockFile $given.device @($given.keys) }
         'clear' { Clear-UnlockFile }
-        'install' { Install-Presence }
+        'install' { Install-Desktop }
         'uninstall' { Uninstall-Presence }
         'none' { }
     }
@@ -404,6 +423,81 @@ def test_a_removal_the_helper_does_not_confirm_puts_the_file_back(pc: Pc) -> Non
     assert pc.file.read_text(encoding="ascii") == OLD
     assert _users_masks(pc.file) == [READ_ONLY]
     assert pc.names == {"logs", "unlock.json"}
+
+
+@pytest.mark.parametrize("step", ["set", "clear"])
+def test_a_file_held_by_a_reader_stays_and_the_step_can_be_retried(pc: Pc, step: str) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    with pc.file.open("rb"):
+        result = pc.run(step, keys=(NEXT_KEY,))
+        assert "em uso por outro programa; tente de novo" in result
+        assert result.endswith("o arquivo anterior foi mantido")
+        assert pc.file.read_text(encoding="ascii") == OLD
+        assert pc.names == {"logs", "unlock.json"}
+        assert pc.services[-2:] == ["stop", "start"]
+    assert pc.run(step, keys=(NEXT_KEY,)) == "ok"
+    assert pc.names == ({"logs", "unlock.json"} if step == "set" else {"logs"})
+
+
+@pytest.mark.parametrize("after", ["set", "clear", "install"])
+def test_a_failed_restoration_keeps_the_helper_stopped_until_the_file_is_back(
+    pc: Pc, after: str
+) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    result = pc.run("clear", fail="hold-previous")
+    assert result.endswith("o estado anterior NAO voltou por inteiro; o servico ficou parado")
+    assert pc.services == ["stop", "start", "stop"]
+    # Without the file the helper has no lock, so a reboot must not start it either.
+    assert "autostart: disabled" in pc.calls
+    assert pc.names == {"logs", "unlock.json.previous"}
+    # The only good copy goes back in place before anything else, even if the next step fails.
+    failed = pc.run(after, keys=(WEAK_KEY,), fail="runtime" if after == "install" else "start")
+    assert failed.startswith("failed: ")
+    assert pc.calls[1] == "autostart: delayed-auto"
+    assert pc.file.read_text(encoding="ascii") == OLD
+    assert pc.names == {"logs", "unlock.json"}
+
+
+def test_a_new_file_that_cannot_be_undone_keeps_the_helper_stopped(pc: Pc) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    result = pc.run("set", keys=(NEXT_KEY,), fail="hold-new")
+    assert result.endswith("o estado anterior NAO voltou por inteiro; o servico ficou parado")
+    assert pc.services == ["stop", "start", "stop"]
+    assert (pc.data / "unlock.json.previous").read_text(encoding="ascii") == OLD
+    # A file is in place, so the lock stays on after a reboot.
+    assert "autostart: disabled" not in pc.calls
+
+
+@pytest.mark.parametrize(
+    ("fail", "report"),
+    [
+        ("no-stop", "o servico NAO parou"),
+        ("hold-previous-no-disable", "o servico AINDA sobe com o Windows, sem a trava"),
+    ],
+)
+def test_a_rollback_that_leaves_the_service_unsafe_says_so(pc: Pc, fail: str, report: str) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    result = pc.run("clear", fail=fail)
+    assert result.endswith(f"o estado anterior NAO voltou por inteiro; {report}")
+    assert pc.services == ["stop", "start", "stop"]
+
+
+def test_a_brief_reader_does_not_stop_the_restoration(pc: Pc) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    result = pc.run("clear", fail="hold-previous-briefly")
+    assert result.endswith("o arquivo anterior foi mantido")
+    assert pc.file.read_text(encoding="ascii") == OLD
+    assert pc.names == {"logs", "unlock.json"}
+    assert pc.services == ["stop", "start", "stop", "start"]
+
+
+def test_uninstall_with_the_file_held_can_be_run_again(pc: Pc) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    with pc.file.open("rb"):
+        assert pc.run("uninstall").startswith("failed: ")
+        assert pc.file.read_text(encoding="ascii") == OLD
+    assert pc.run("uninstall") == "ok"
+    assert not pc.data.exists()
 
 
 @pytest.mark.parametrize("fail", ["", "runtime"], ids=["installed", "failed"])
