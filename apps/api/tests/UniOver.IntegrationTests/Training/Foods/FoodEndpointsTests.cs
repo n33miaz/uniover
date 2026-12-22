@@ -209,6 +209,11 @@ public sealed class FoodEndpointsTests(PostgresFixture postgres)
             clientUpdatedAt = now,
         }, ownerA.AccessToken, Guid.NewGuid())) create.StatusCode.Should().Be(HttpStatusCode.OK);
 
+        using var ownPull = await app.SendAsync(HttpMethod.Get, "/api/v1/training/foods", bearer: ownerA.AccessToken);
+        ownPull.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TrainingApp.JsonAsync(ownPull)).GetProperty("items").EnumerateArray()
+            .Should().ContainSingle(item => item.GetProperty("id").GetGuid() == foodId);
+
         using var pull = await app.SendAsync(HttpMethod.Get, "/api/v1/training/foods", bearer: accountB.Login.AccessToken);
         pull.StatusCode.Should().Be(HttpStatusCode.OK);
         (await TrainingApp.JsonAsync(pull)).GetProperty("items").EnumerateArray()
