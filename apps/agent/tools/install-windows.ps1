@@ -261,23 +261,65 @@ function Open-Page {
     catch { }
 }
 
+function Get-FullPath([string]$Path) {
+    return [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+}
+
+# The ownership rule below is the same text in uninstall-windows.ps1 and launcher.ps1 (a test compares them): each
+# script runs on its own.
+function Get-OwnedItemPattern {
+    return '^(app(\.(previous|staging|new))?|runtime|agent-src|venv|launcher\.(ps1|vbs)|run-agent(\.fallback)?\.ps1|uniover\.exe(\.(old|new))?)$'
+}
+
+function Test-OwnedPath([string]$Path, [string]$Base) {
+    # A program or script of this install: the first name below $Base decides, compared whole and without wildcards.
+    try {
+        if (-not $Path -or -not [System.IO.Path]::IsPathRooted($Path)) { return $false }
+        $full = Get-FullPath $Path
+        $root = (Get-FullPath $Base) + '\'
+    } catch { return $false }
+    if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    return $full.Substring($root.Length).Split('\')[0] -match (Get-OwnedItemPattern)
+}
+
+function Test-OwnProcess($Process, [string]$Base) {
+    # The process runs a program of this install, or a host (PowerShell, Script Host, uv) opened to run one of its scripts.
+    # A path of ours in any other argument proves nothing: an editor or a backup may have it open.
+    if (Test-OwnedPath $Process.ExecutablePath $Base) { return $true }
+    $words = @([regex]::Matches([string]$Process.CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
+    if ($words.Count -eq 0) { return $false }
+    # The Python of a venv shows the image of the base Python, and the path of the venv only as its first word.
+    if (Test-OwnedPath $words[0] $Base) { return $true }
+    $image = if ($Process.ExecutablePath) { [string]$Process.ExecutablePath } else { $words[0] }
+    $hostName = ($image -split '[\\/]')[-1] -replace '\.exe$', ''
+    for ($i = 1; $i -lt $words.Count; $i++) {
+        $word = $words[$i]
+        $next = if ($i + 1 -lt $words.Count) { $words[$i + 1] } else { '' }
+        if ($hostName -match '^(powershell|pwsh)$') {
+            if ($word -match '^[-/](c|command|e|ec|enc|encodedcommand)$') { return $false }
+            if ($word -match '^[-/]f(i|il|ile)?$') { return (Test-OwnedPath $next $Base) }
+        } elseif ($hostName -match '^[wc]script$') {
+            if (-not $word.StartsWith('/')) { return (Test-OwnedPath $word $Base) }
+        } elseif ($hostName -eq 'uv') {
+            if ($word -eq '--project') { return (Test-OwnedPath $next $Base) }
+        } else { return $false }
+    }
+    return $false
+}
+
 function Stop-Agent {
     # Parar a tarefa e os processos que ela deixou: pasta em uso nao pode ser trocada.
     foreach ($name in @($taskName, $previousTaskName, 'UniOver agente') | Select-Object -Unique) {
         Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
     }
     $mine = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-        $_.CommandLine -and ($_.ProcessId -ne $PID) -and (
-            $_.CommandLine -like "*$base\launcher.ps1*" -or
-            $_.CommandLine -like "*$base\run-agent.ps1*" -or
-            $_.CommandLine -like "*$base\runtime*" -or
-            $_.CommandLine -like "*$base\app*" -or
-            # Layout antigo: sem isto o agente de antes continua vivo ao lado do novo.
-            $_.CommandLine -like "*$base\agent-src*" -or
-            $_.CommandLine -like "*$base\venv*" -or
-            # O programa instalado e o lancador dele ficam na pasta fixa. A janela do instalador (sem --run) continua.
-            (($Package -or $Uninstall) -and ($_.CommandLine -like "*$program*--run*" -or $_.CommandLine -like "*$anchor\launcher.ps1*"))
-        )
+        if ($_.ProcessId -eq $PID) { return $false }
+        # O programa instalado e o lancador dele ficam na pasta fixa. A janela do instalador (sem --run) continua.
+        $ran = if ($_.ExecutablePath) { [string]$_.ExecutablePath } else { [regex]::Match([string]$_.CommandLine, '^\s*"?([^"]*?\.exe)').Groups[1].Value }
+        if ($ran -match '\\uniover\.exe(\.(old|new))?$' -and (Test-OwnedPath $ran $anchor)) {
+            return ($Package -or $Uninstall) -and ([string]$_.CommandLine -match '\s--run(\s|$)')
+        }
+        (Test-OwnProcess $_ $base) -or (($Package -or $Uninstall) -and (Test-OwnProcess $_ $anchor))
     }
     foreach ($process in $mine) {
         Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
