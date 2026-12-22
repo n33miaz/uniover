@@ -525,6 +525,11 @@ ONLY_MENTIONS = [
     (r"C:\uv\uv.exe", r'uv.exe run --project "C:\my\tool" tool "{base}\app\x"'),
     (r"C:\a\UniOver2\uniover.exe", r'"C:\a\UniOver2\uniover.exe" --run'),
     (r"{base}\runtime-tools\other.exe", r'"{base}\runtime-tools\other.exe"'),
+    # Once the host has something else to run, a later -File or -f belongs to that, not to the host.
+    (SHELL, r'powershell.exe C:/my/copy.ps1 -File "{base}\launcher.ps1"'),
+    (SHELL, r'powershell.exe -NoProfile Copy-Item -f "{base}\launcher.ps1" D:/copy'),
+    (SHELL, r'powershell.exe -com Copy-Item -f "{base}\launcher.ps1" D:/copy'),
+    (SHELL, r'powershell.exe C:/my/lint.ps1 -File "{base}\app\tools\run-agent.ps1"'),
 ]
 
 RUNS_FROM_INSTALL = [
@@ -539,6 +544,9 @@ RUNS_FROM_INSTALL = [
     (SCRIPT_HOST, r'"' + SCRIPT_HOST + r'" //B //Nologo "{base}\launcher.vbs"'),
     (r"C:\uv\uv.exe", r'"C:\uv\uv.exe" run --project "{base}\app" uniover-agent run'),
     (r"C:\uv\uv.exe", r'uv.exe run --project "{base}\agent-src" uniover-agent run'),
+    # Host options that take a value come before -File.
+    (SHELL, r'powershell.exe -ep Bypass -w Hidden -v 5.1 -File "{base}\app\a.ps1"'),
+    (SHELL, r'pwsh.exe -of Text -wd C:/x -ExecutionPolicy Bypass -f "{base}\app\a.ps1"'),
 ]
 BASES = [r"C:\a\UniOver", r"C:\a b\Uni [Over]"]
 
