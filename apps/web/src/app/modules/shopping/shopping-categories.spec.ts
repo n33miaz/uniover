@@ -4,7 +4,12 @@ import {
   categorize,
   categoryLabel,
   categoryOf,
+  categoryOrder,
+  COMMON_NAMES,
+  FALLBACK_CATEGORY,
+  isCategory,
   itemEmoji,
+  nameWords,
   variantsOf,
   withVariant,
 } from './shopping-categories';
@@ -72,5 +77,90 @@ describe('item helpers', () => {
     expect(variantsOf('Leite integral')).toEqual([]);
     expect(variantsOf('Pilhas')).toEqual([]);
     expect(withVariant('Leite ', 'sem lactose')).toBe('Leite sem lactose');
+  });
+});
+
+describe('name normalization edges', () => {
+  it.each(['', '   ', '\t\n'])('has no words, category, emoji or kinds for %j', (name) => {
+    expect(nameWords(name)).toEqual([]);
+    expect(categorize(name)).toBe(FALLBACK_CATEGORY);
+    expect(itemEmoji(name)).toBeNull();
+    expect(variantsOf(name)).toEqual([]);
+  });
+
+  it('ignores case, accents, the form of the accents and repeated whitespace', () => {
+    expect(nameWords('  PÃO\t\nFrancês ')).toEqual(['pao', 'france']);
+    expect(nameWords('Maçã'.normalize('NFD'))).toEqual(['maca']);
+    expect(categorize(' cReMe \t dE   LEITE ')).toBe('mercearia');
+    expect(itemEmoji('LIMÃO')).toBe('🍋');
+    expect(variantsOf('  FEIJÃO ')).toContain('carioca');
+  });
+
+  it('drops one final "s", and only from words longer than three letters', () => {
+    expect(nameWords('gás uvas chass')).toEqual(['gas', 'uva', 'chas']);
+    expect(categorize('Limões')).toBe('hortifruti');
+    expect(categorize('Pães')).toBe('padaria');
+    expect(variantsOf('Cafés')).toContain('descafeinado');
+  });
+
+  it('keeps punctuation as part of the word, as the API does', () => {
+    expect(nameWords('Leite, (integral)')).toEqual(['leite,', '(integral)']);
+    expect(categorize('Leite, integral')).toBe(FALLBACK_CATEGORY);
+    expect(categorize('Couve-flor')).toBe(FALLBACK_CATEGORY);
+  });
+});
+
+describe('keyword matching edges', () => {
+  it('matches only whole words, and a compound only when they are adjacent and in order', () => {
+    expect(categorize('Leiteira')).toBe('outros');
+    expect(categorize('Creme para leite')).toBe('laticinios');
+    expect(categorize('Leite de creme')).toBe('laticinios');
+    expect(itemEmoji('Papel muito higiênico')).toBeNull();
+  });
+
+  it('prefers more words over more letters, then more letters over table order', () => {
+    expect(categorize('Desengordurante pão de forma')).toBe('padaria');
+    expect(categorize('Alho detergente')).toBe('limpeza');
+    expect(itemEmoji('Sal abacaxi')).toBe('🍍');
+  });
+
+  it.each(['Sal uva', 'Uva sal'])(
+    'breaks a full tie by table order, not name order: %s',
+    (name) => {
+      expect(categorize(name)).toBe('hortifruti');
+      expect(itemEmoji(name)).toBe('🍇');
+    },
+  );
+});
+
+describe('category keys', () => {
+  it('accepts only the exact keys', () => {
+    for (const key of CATEGORY_KEYS) expect(isCategory(key)).toBe(true);
+    for (const value of [null, undefined, '', ' pet', 'Pet', 'Bebê']) {
+      expect(isCategory(value)).toBe(false);
+    }
+  });
+
+  it('orders by aisle, with the fallback last', () => {
+    expect(CATEGORY_KEYS.map(categoryOrder)).toEqual(CATEGORY_KEYS.map((_, index) => index));
+    expect(categoryOrder(FALLBACK_CATEGORY)).toBe(CATEGORY_KEYS.length - 1);
+  });
+
+  it('keeps a chosen "Outros" and does not accept a section in another case', () => {
+    expect(categoryOf({ name: 'Leite', section: 'outros' })).toBe('outros');
+    expect(categoryOf({ name: 'Leite', section: 'Bebidas' })).toBe('laticinios');
+  });
+});
+
+describe('suggestions', () => {
+  it('collapses repeated whitespace when joining a name and a kind', () => {
+    expect(withVariant('  Pão \t ', 'de   forma')).toBe('Pão de forma');
+  });
+
+  it('offers common names once each, all of them with a known aisle', () => {
+    expect(new Set(COMMON_NAMES.map((name) => nameWords(name).join(' '))).size).toBe(
+      COMMON_NAMES.length,
+    );
+    expect(COMMON_NAMES.filter((name) => categorize(name) === FALLBACK_CATEGORY)).toEqual([]);
   });
 });
