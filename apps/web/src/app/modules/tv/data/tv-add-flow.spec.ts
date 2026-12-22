@@ -605,7 +605,7 @@ describe('TvAddFlowState', () => {
     void flow.accept();
     flow.back();
     flow.back();
-    flow.pc.set(flow.pcs()!.find((pc) => pc.slug === 'pc-casa')!);
+    flow.pc.set({ slug: 'pc-quarto', name: 'pc-do-quarto', online: true });
     await flow.scan();
     api.create.mockResolvedValue({ id: 'outra' });
     void flow.accept();
@@ -617,6 +617,89 @@ describe('TvAddFlowState', () => {
     });
     await flow.finish();
     expect(store.selectTv).toHaveBeenCalledWith('outra');
+  });
+
+  it('clears a refused PC on the way back to the PC step and runs no scan for it', async () => {
+    await mount();
+    api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
+    await toAccept();
+    flow.back();
+    expect(flow.step()).toBe('pc');
+    expect(flow.pc()).toBeNull();
+    api.scan.mockClear();
+    flow.pc.set({ slug: 'pc-casa', name: 'pc-de-casa-2', online: true });
+    await flow.scan();
+    expect(api.scan).not.toHaveBeenCalled();
+    expect(flow.step()).toBe('pc');
+  });
+
+  it.each(['before', 'after'] as const)(
+    'reuses the TV still being created when accepting again %s it answers',
+    async (when) => {
+      await mount();
+      await flow.scan();
+      let resolve!: (value: unknown) => void;
+      api.create.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+      void flow.accept();
+      flow.back();
+      if (when === 'after') {
+        resolve({ id: 'nova' });
+        await settle();
+      }
+      void flow.accept();
+      resolve({ id: 'nova' });
+      await settle();
+      expect(api.create).toHaveBeenCalledTimes(1);
+      expect(permission.ask).toHaveBeenCalledExactlyOnceWith('nova');
+      expect(flow.step()).toBe('done');
+    },
+  );
+
+  it('still asks for the code when the list already shows the TV created before going back', async () => {
+    await mount([ANDROID]);
+    await flow.scan();
+    let resolve!: (value: unknown) => void;
+    api.create.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+    void flow.accept();
+    flow.back();
+    resolve({ id: 'nova' });
+    await settle();
+    store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('nova', { agentSlug: 'pc-casa' })]);
+    await flow.accept();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(flow.phase()).toBe('show-code');
+    await flow.pair(false);
+    expect(api.pair).toHaveBeenCalledWith('nova', undefined);
+  });
+
+  it('creates again after an abandoned creation fails', async () => {
+    await mount();
+    await flow.scan();
+    let reject!: (error: unknown) => void;
+    api.create.mockReturnValueOnce(new Promise((_, fail) => (reject = fail)));
+    void flow.accept();
+    flow.back();
+    reject(new HttpErrorResponse({ status: 500 }));
+    await settle();
+    await flow.accept();
+    expect(api.create).toHaveBeenCalledTimes(2);
+    expect(flow.step()).toBe('done');
+  });
+
+  it('shows the failure of a creation still on its way to the attempt that waits for it', async () => {
+    await mount();
+    await flow.scan();
+    let reject!: (error: unknown) => void;
+    api.create.mockReturnValueOnce(new Promise((_, fail) => (reject = fail)));
+    void flow.accept();
+    flow.back();
+    void flow.accept();
+    reject(new HttpErrorResponse({ status: 500 }));
+    await settle();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(flow.failure()).toBe('failed');
+    await flow.accept();
+    expect(api.create).toHaveBeenCalledTimes(2);
   });
 
   it('cancels an Android code request that is still on its way when the person goes back', async () => {

@@ -160,6 +160,8 @@ export class TvAddFlowState implements OnDestroy {
       (this.phase() === 'confirm' || (this.phase() === 'waiting' && !this.tracked())),
   );
   private created: { slug: string; id: string } | null = null;
+  /** A criação de cada PC neste passo a passo, a caminho ou pronta: voltar não a repete. A que falha sai daqui. */
+  private readonly creations = new Map<string, Promise<{ id: string }>>();
   /** As TVs para as quais o PC trocou neste passo a passo: elas sempre pedem o aceite, mesmo num PC que já tinha TV. */
   private readonly switched = new Set<string>();
   /** Cada pedido leva o número da vez; voltar ou sair invalida o que ainda estava a caminho. */
@@ -236,7 +238,7 @@ export class TvAddFlowState implements OnDestroy {
 
   async scan(): Promise<void> {
     const pc = this.pc();
-    if (!pc || this.busy) return;
+    if (!pc || !this.pcChoosable(pc) || this.busy) return;
     const run = ++this.run;
     this.scanStatus.set(null);
     this.step.set('scan');
@@ -266,15 +268,16 @@ export class TvAddFlowState implements OnDestroy {
     if (!tv.controlled && !(await this.switchTo(run, pc, tv))) return;
     const fresh = this.switched.has(tv.id);
     const known = (this.store.tvs() ?? []).find((item) => item.agentSlug === pc.slug);
-    if (known) {
+    // Uma TV criada aqui ainda espera o aceite, mesmo que a lista já a mostre.
+    if (known && !this.creations.has(pc.slug)) {
       this.created = { slug: pc.slug, id: known.id };
       if (!fresh) {
         await this.reconnect(run, known.id, tv.kind);
         return;
       }
-    } else if (this.created?.slug !== pc.slug) {
+    } else {
       try {
-        const made = await this.send(run, () => this.api.create(pc.slug, this.tvName(tv)));
+        const made = await this.send(run, () => this.createOnce(pc.slug, this.tvName(tv)));
         if (run !== this.run) return;
         this.created = { slug: pc.slug, id: made.id };
       } catch (error) {
@@ -466,7 +469,12 @@ export class TvAddFlowState implements OnDestroy {
     this.dropPair();
     this.code.set('');
     const step = this.step();
-    this.step.set(step === 'accept' ? 'found' : step === 'pc' && ADD_SHOW_INTRO ? 'intro' : 'pc');
+    const pc = this.pc();
+    // Um PC recusado não segue escolhido: a volta vai direto à escolha do PC.
+    const unusable = pc !== null && !this.pcChoosable(pc);
+    if (unusable) this.pc.set(null);
+    if (step === 'accept' && !unusable) this.step.set('found');
+    else this.step.set(step === 'pc' && ADD_SHOW_INTRO ? 'intro' : 'pc');
   }
 
   /** "Concluir": a lista é relida, a TV nova passa a ser a do controle e o apelido (se houver) fica nela. */
@@ -505,6 +513,16 @@ export class TvAddFlowState implements OnDestroy {
       default:
         return $localize`:@@tv.add.fail.generic:Não deu para conectar agora. Tente de novo.`;
     }
+  }
+
+  private createOnce(slug: string, name: string): Promise<{ id: string }> {
+    let request = this.creations.get(slug);
+    if (!request) {
+      request = this.api.create(slug, name);
+      this.creations.set(slug, request);
+      request.catch(() => this.creations.delete(slug));
+    }
+    return request;
   }
 
   private createFailure(error: unknown): AddFailure {

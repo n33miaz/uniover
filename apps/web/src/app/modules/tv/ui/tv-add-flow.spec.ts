@@ -825,6 +825,16 @@ describe('TvAddFlow', () => {
     expect(button('Procurar TVs')?.disabled).toBe(true);
   });
 
+  it('keeps the scan off after going back from a PC that turned out to have a TV', async () => {
+    await mount();
+    api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
+    await toAccept();
+    root.querySelector<HTMLButtonElement>('button.back')?.click();
+    await settle();
+    expect(text()).toContain('Qual PC vai conectar a TV?');
+    expect(button('Procurar TVs')?.disabled).toBe(true);
+  });
+
   it('keeps the other PC reachable by keyboard after the chosen one turns out to have a TV', async () => {
     api.pcs.mockResolvedValue([
       { slug: 'pc-casa', name: 'pc-de-casa-2', online: true },
