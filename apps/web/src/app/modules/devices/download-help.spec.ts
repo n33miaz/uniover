@@ -40,24 +40,31 @@ describe('DownloadHelp', () => {
     expect(el.querySelectorAll('img')).toHaveLength(0);
   });
 
-  it('shows the real Edge screens that match the file', () => {
-    const images = (el: HTMLElement) =>
-      Array.from(el.querySelectorAll<HTMLImageElement>('ol img')).map((i) => [
-        i.getAttribute('src'),
-        i.getAttribute('width'),
-        i.getAttribute('height'),
-      ]);
-    const exe = render('edge', 'exe');
-    expect(images(exe)).toEqual([
-      ['/conectar/ajuda/edge-exe-1.webp', '500', '306'],
-      ['/conectar/ajuda/edge-exe-2.webp', '360', '526'],
+  const images = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll<HTMLImageElement>('ol img')).map((i) => [
+      i.getAttribute('src'),
+      i.getAttribute('width'),
+      i.getAttribute('height'),
     ]);
+
+  it('draws the Edge warning with the name of the file the page offers', () => {
+    const exe = render('edge', 'exe');
+    expect(images(exe)).toEqual([]);
+    expect(texts(exe, 'ol .drawing .name')).toEqual(['uniover.exe', 'uniover.exe']);
+    expect(texts(exe, 'ol .drawing .pick')).toEqual(['Manter', 'Manter mesmo assim']);
+    expect(
+      Array.from(exe.querySelectorAll('ol .drawing')).map((d) => d.getAttribute('aria-hidden')),
+    ).toEqual(['true', 'true']);
     expect(texts(exe, 'ol .text')).toEqual([
       'Na lista de downloads, passe o mouse no arquivo, clique em ••• e depois em Manter.',
       'Clique na seta ao lado de Excluir e depois em Manter mesmo assim.',
     ]);
+  });
+
+  it('shows the real Edge screen for the script file', () => {
     const cmd = render('edge', 'cmd');
     expect(images(cmd)).toEqual([['/conectar/ajuda/edge-cmd-1.webp', '360', '146']]);
+    expect(cmd.querySelectorAll('.drawing')).toHaveLength(0);
     expect(texts(cmd, 'ol .text')).toEqual([
       'Na lista de downloads, clique em Manter, abaixo do nome do arquivo.',
     ]);

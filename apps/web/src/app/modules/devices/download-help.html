@@ -22,6 +22,29 @@
             [attr.loading]="'lazy'"
           />
         }
+        @if (step.drawing; as drawing) {
+          <!-- O texto do passo já diz o que fazer; o desenho só mostra onde. -->
+          <span class="drawing" aria-hidden="true">
+            <span class="file">
+              <span class="name">{{ drawnFile }}</span>
+              @if (drawing === 'menu') {
+                <span class="key">•••</span>
+              } @else {
+                <span class="key" i18n="@@devices.download-help.drawing-delete">Excluir ⌄</span>
+              }
+            </span>
+            <span class="menu">
+              @if (drawing === 'menu') {
+                <span i18n="@@devices.download-help.drawing-delete-item">Excluir</span>
+                <span class="pick" i18n="@@devices.download-help.drawing-keep">Manter</span>
+              } @else {
+                <span class="pick" i18n="@@devices.download-help.drawing-keep-anyway"
+                  >Manter mesmo assim</span
+                >
+              }
+            </span>
+          </span>
+        }
       </li>
     }
   </ol>

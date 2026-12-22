@@ -9,17 +9,25 @@ export interface HelpShot {
   readonly height: number;
 }
 
-/** Um passo da ajuda: o texto com os botões exatos e, quando há, a captura real da tela em que ele acontece. */
+/** As telas do aviso desenhadas na própria página: o menu do arquivo na lista e a confirmação. */
+export type HelpDrawing = 'menu' | 'confirm';
+
+/** Um passo da ajuda: o texto com os botões exatos e, quando há, a captura real ou o desenho da tela em que ele acontece. */
 export interface HelpStep {
   readonly text: string;
   readonly image: HelpShot | null;
+  readonly drawing: HelpDrawing | null;
 }
 
 /** Capturas reais (navegador e Windows), feitas pelo workflow `capture-download-help` e servidas em `/conectar/ajuda/`. */
 const SHOTS: Readonly<Record<string, readonly [width: number, height: number]>> = {
   'edge-cmd-1': [360, 146],
-  'edge-exe-1': [500, 306],
-  'edge-exe-2': [360, 526],
+};
+
+/** Desenhos no lugar de captura: levam o nome do arquivo que a página oferece. */
+const DRAWINGS: Readonly<Record<string, HelpDrawing>> = {
+  'edge-exe-1': 'menu',
+  'edge-exe-2': 'confirm',
 };
 
 function shot(name: string): HelpShot | null {
@@ -57,26 +65,30 @@ function browserSteps(browser: BrowserName, kind: InstallerKind): readonly HelpS
       $localize`:@@devices.download-help.other-1:Se o navegador perguntar, escolha manter o arquivo.`,
     ],
   };
-  return texts[browser].map((text, i) => ({ text, image: shot(`${browser}-${kind}-${i + 1}`) }));
+  return texts[browser].map((text, i) => step(text, `${browser}-${kind}-${i + 1}`));
+}
+
+function step(text: string, screen: string): HelpStep {
+  return { text, image: shot(screen), drawing: DRAWINGS[screen] ?? null };
 }
 
 function windowsSteps(kind: InstallerKind): readonly HelpStep[] {
   return [
-    {
-      text: $localize`:@@devices.download-help.windows-1:Se aparecer “O Windows protegeu o computador”, clique em Mais informações.`,
-      image: shot(`windows-${kind}-1`),
-    },
-    {
-      text: $localize`:@@devices.download-help.windows-2:Confira o nome do arquivo e clique em Executar assim mesmo.`,
-      image: shot(`windows-${kind}-2`),
-    },
+    step(
+      $localize`:@@devices.download-help.windows-1:Se aparecer “O Windows protegeu o computador”, clique em Mais informações.`,
+      `windows-${kind}-1`,
+    ),
+    step(
+      $localize`:@@devices.download-help.windows-2:Confira o nome do arquivo e clique em Executar assim mesmo.`,
+      `windows-${kind}-2`,
+    ),
   ];
 }
 
 /**
  * A dica do aviso que pode aparecer no passo em curso, recolhida: quem viu o aviso abre, quem não viu segue adiante.
- * `browser` ensina a guardar o arquivo no navegador em uso; `windows`, a passar pelo aviso ao abrir. Só capturas reais;
- * sem captura, fica o texto.
+ * `browser` ensina a guardar o arquivo no navegador em uso; `windows`, a passar pelo aviso ao abrir. Captura real ou
+ * desenho; sem um dos dois, fica o texto.
  */
 @Component({
   selector: 'app-download-help',
@@ -88,6 +100,8 @@ export class DownloadHelp {
   readonly kind = input.required<InstallerKind>();
   readonly browser = input.required<BrowserName>();
 
+  /** Só o programa tem desenho. */
+  protected readonly drawnFile = 'uniover.exe';
   protected readonly browserLabel = computed(() => {
     const browser = this.browser();
     return browser === 'other' ? null : BROWSERS[browser];
