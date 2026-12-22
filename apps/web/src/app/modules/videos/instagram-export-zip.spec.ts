@@ -166,6 +166,32 @@ describe('readInstagramExportZip hardening', () => {
     expect(links.map((l) => l.url)).toEqual(['https://youtu.be/bbbbbbbbbbb']);
   });
 
+  it('skips timestamps that would be coerced to the Unix epoch', async () => {
+    const zip = await buildZip([
+      part(
+        1,
+        selfDoc([
+          { timestamp_ms: false, content: 'https://youtu.be/aaaaaaaaaaa' },
+          { timestamp_ms: '  ', content: 'https://youtu.be/bbbbbbbbbbb' },
+          { timestamp: null, content: 'https://youtu.be/ccccccccccc' },
+          { timestamp_ms: [], content: 'https://youtu.be/ddddddddddd' },
+          { timestamp_ms: true, content: 'https://youtu.be/ggggggggggg' },
+          { timestamp_ms: '17636abc', content: 'https://youtu.be/hhhhhhhhhhh' },
+          { timestamp_ms: 'Infinity', content: 'https://youtu.be/iiiiiiiiiii' },
+          { timestamp_ms: '8640000000000001', content: 'https://youtu.be/jjjjjjjjjjj' },
+          { timestamp_ms: 0, content: 'https://youtu.be/eeeeeeeeeee' },
+          { timestamp_ms: '1763650000000', content: 'https://youtu.be/fffffffffff' },
+        ]),
+      ),
+    ]);
+
+    const links = await readInstagramExportZip(zip);
+    expect(links.map(({ url, captured_at }) => [url, captured_at])).toEqual([
+      ['https://youtu.be/eeeeeeeeeee', new Date(0).toISOString()],
+      ['https://youtu.be/fffffffffff', new Date(1763650000000).toISOString()],
+    ]);
+  });
+
   it('trims a long punctuation run quickly and drops oversized urls', async () => {
     const zip = await buildZip([
       part(
