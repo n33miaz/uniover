@@ -875,10 +875,15 @@ class TvSessionManager:
         pedido de permissão) passa por aqui. A sessão fica dormindo; o próximo comando a reabre.
         """
         async with self._lock:
-            await self._close_channels()
+            # Antes de fechar, como em `hibernate_if_idle`: o canal que cai aqui não dispara a
+            # recuperação e um comando espera o lock em vez de usar um canal meio fechado.
             if self._state is not SessionState.REPAIRING:
                 self._state = SessionState.HIBERNATING
-                self._set_connection("hibernating")
+            try:
+                await self._close_channels()
+            finally:
+                if self._state is not SessionState.REPAIRING:
+                    self._set_connection("hibernating")
             return await action()
 
     async def permission_granted(self) -> None:

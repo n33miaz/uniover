@@ -166,3 +166,106 @@ async def test_an_os_error_while_closing_still_closes_the_other_channels(
     assert not adb.connected
     assert manager.state is SessionState.HIBERNATING
     assert f"falha ao fechar canal da TV: {type(error).__name__}" in caplog.messages
+
+
+class WhileClosed:
+    """Uma sessão aberta cujo `while_closed` está parado no fechamento do controle."""
+
+    def __init__(self, *extra: FakeTvChannel) -> None:
+        self.remote = GatedCloseRemote()
+        self.manager = TvSessionManager(FakeClock(), self.remote)
+        for channel in extra:
+            self.manager.add_channel(channel)
+        self.in_action = asyncio.Event()
+        self.end_action = asyncio.Event()
+
+    async def action(self) -> None:
+        self.in_action.set()
+        await self.end_action.wait()
+
+    async def start(self) -> asyncio.Task[None]:
+        await self.manager.wake()
+        task = asyncio.create_task(self.manager.while_closed(self.action))
+        await self.remote.closing.wait()
+        return task
+
+    async def finish(self, task: asyncio.Task[None]) -> None:
+        self.remote.release.set()
+        self.end_action.set()
+        await task
+        await self.manager.settle()
+
+
+async def test_a_drop_while_closing_for_an_action_does_not_reopen_by_itself() -> None:
+    rig = WhileClosed()
+    running = await rig.start()
+    rig.remote.drop()
+    await rig.finish(running)
+
+    assert rig.remote.connects == 1
+    assert rig.manager.state is SessionState.HIBERNATING
+    assert rig.manager.snapshot().connection == "hibernating"
+
+
+async def test_a_command_while_closing_for_an_action_waits_and_then_reopens() -> None:
+    rig = WhileClosed()
+    running = await rig.start()
+    command = asyncio.create_task(rig.manager.send_key("HOME"))
+    # Cede a vez só para o comando chegar à sessão com o canal ainda fechando.
+    await asyncio.sleep(0)
+    assert rig.remote.keys == []
+
+    rig.remote.release.set()
+    await rig.in_action.wait()
+    assert not command.done()
+    await rig.finish(running)
+    await command
+
+    assert rig.remote.keys == ["HOME"]
+    assert rig.remote.connects == 2
+
+
+async def test_cancelling_while_closing_for_an_action_leaves_no_hot_session() -> None:
+    adb = FakeTvChannel()
+    rig = WhileClosed(adb)
+    running = await rig.start()
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+    assert not rig.in_action.is_set()
+    assert rig.manager.state is SessionState.HIBERNATING
+    assert rig.manager.snapshot().connection == "hibernating"
+    rig.remote.drop()
+    await rig.manager.settle()
+    assert rig.remote.connects == 1
+
+
+async def test_an_unexpected_error_while_closing_for_an_action_leaves_no_hot_session() -> None:
+    remote = FakeTvRemote()
+    manager = TvSessionManager(FakeClock(), remote)
+    manager.add_channel(FailingCloseChannel(RuntimeError("unexpected")))
+    await manager.wake()
+    ran: list[None] = []
+
+    async def action() -> None:
+        ran.append(None)
+
+    with pytest.raises(RuntimeError):
+        await manager.while_closed(action)
+
+    assert ran == []
+    assert manager.state is SessionState.HIBERNATING
+    assert manager.snapshot().connection == "hibernating"
+
+
+async def test_repairing_marked_while_closing_for_an_action_is_kept() -> None:
+    rig = WhileClosed()
+    running = await rig.start()
+    rig.manager.mark_repairing()
+    rig.remote.drop()
+    await rig.finish(running)
+
+    assert rig.manager.state is SessionState.REPAIRING
+    assert rig.manager.snapshot().connection == "disconnected"
+    assert rig.remote.connects == 1
