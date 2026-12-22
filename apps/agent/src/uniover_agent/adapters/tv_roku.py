@@ -2,7 +2,12 @@
 
 Nos modos "Padrão" e "Permissivo" de "Controle por aplicativos móveis" o Roku aceita comandos da
 rede local sem aceite na tela. Um Roku que não é TV (Express, Stick) só leva volume e energia à TV
-pelo HDMI-CEC: esses comandos valem como melhor esforço e nunca viram erro.
+pelo HDMI-CEC. Volume e energia são melhor esforço: uma resposta sem sucesso ao comando não vira
+erro, salvo o 403; falta de resposta continua sendo erro.
+
+O volume é recusado como `unsupported`, sem envio, quando o Roku informa que não é TV, algum dos
+campos de volume (por HDMI-CEC ou o documentado) diz "não" e nenhum diz "sim". Campos ausentes, por
+si sós, não recusam. `UNIOVER_TV_ROKU_REFUSE_VOLUME_WITHOUT_CEC=0` desliga a recusa.
 """
 
 import asyncio
