@@ -260,6 +260,13 @@ export async function mockDevicesApi(
 
     // As rotas da própria conta: sem permissão nomeada, e a lista não traz os removidos.
     const revokeOwn = /^\/agents\/([^/]+)\/revoke-own$/.exec(path);
+    const renameOwn = /^\/agents\/([^/]+)\/rename-own$/.exec(path);
+    if (renameOwn) {
+      const agent = mock.agents.find((a) => a.id === renameOwn[1] && !a.revoked);
+      if (!agent) return route.fulfill({ status: 404 });
+      agent.name = String(body?.['name'] ?? '').trim();
+      return route.fulfill({ status: 200, json: { id: agent.id, name: agent.name } });
+    }
     if (path === '/agents/own' || revokeOwn) {
       if (revokeOwn) {
         const agent = mock.agents.find((a) => a.id === revokeOwn[1]);

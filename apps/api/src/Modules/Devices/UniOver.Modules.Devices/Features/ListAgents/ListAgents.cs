@@ -23,7 +23,8 @@ namespace UniOver.Modules.Devices.Features.ListAgents;
 /// <c>CanRollback</c> diz que há uma versão anterior guardada para voltar atrás. <c>BootedAt</c> é desde quando o PC está ligado,
 /// com o agente conectado (vem do <c>hello</c> desta conexão) ou, sem ele, com o serviço de presença no ar; nunca é gravado.
 /// <c>Presence</c> é o que o serviço de presença do PC (ADR 0025) contou por último, só com a conexão dele no ar: nulo sem
-/// serviço instalado ou com ele fora do ar. É o que separa "desligado" de "ligado, sem sessão".
+/// serviço instalado ou com ele fora do ar. É o que separa "desligado" de "ligado, sem sessão". <c>Own</c> diz só se quem
+/// pergunta pareou o PC (e então pode renomeá-lo); quem pareou o PC dos outros não sai na lista.
 /// </summary>
 internal sealed record AgentSummary(
     Guid Id,
@@ -44,7 +45,8 @@ internal sealed record AgentSummary(
     AgentUpdateSummary? Update = null,
     bool CanRollback = false,
     DateTimeOffset? BootedAt = null,
-    PresenceServiceSummary? Presence = null);
+    PresenceServiceSummary? Presence = null,
+    bool Own = false);
 
 /// <summary>
 /// O relato do serviço de presença, como a lista o mostra. <c>Session</c>: <c>none</c> (ninguém entrou no Windows),
@@ -76,11 +78,14 @@ internal sealed class ListAgentsHandler(
     PublishedBuild publishedBuild,
     PresenceServiceStates? presenceService = null)
 {
-    public async Task<IReadOnlyList<AgentSummary>> HandleAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<AgentSummary>> HandleAsync(CancellationToken cancellationToken = default) =>
+        HandleAsync(null, cancellationToken);
+
+    public async Task<IReadOnlyList<AgentSummary>> HandleAsync(Guid? viewerId, CancellationToken cancellationToken = default)
     {
         var agents = await db.Agents.AsNoTracking()
             .OrderBy(a => a.CreatedAt)
-            .Select(a => new { a.Id, a.Slug, a.Name, a.Platform, a.CreatedAt, Revoked = a.RevokedAt != null })
+            .Select(a => new { a.Id, a.Slug, a.Name, a.Platform, a.CreatedAt, a.PairedBy, Revoked = a.RevokedAt != null })
             .ToListAsync(cancellationToken);
 
         var snapshots = await db.AgentPresenceSnapshots.AsNoTracking()
@@ -96,7 +101,8 @@ internal sealed class ListAgentsHandler(
             presence.Get(a.Slug),
             snapshots.GetValueOrDefault(a.Id),
             publishedBuild,
-            a.Revoked ? null : presenceService?.Get(a.Slug)))];
+            a.Revoked ? null : presenceService?.Get(a.Slug)) with
+        { Own = a.PairedBy == viewerId })];
     }
 
     /// <summary>Os PCs que a conta pareou e que não foram removidos, do mais antigo ao mais novo.</summary>
@@ -196,8 +202,8 @@ internal sealed class ListAgentsHandler(
 internal static class ListAgentsEndpoint
 {
     public static void MapListAgents(this IEndpointRouteBuilder group) =>
-        group.MapGet("/agents", async (ListAgentsHandler handler, CancellationToken cancellationToken) =>
-            TypedResults.Ok(await handler.HandleAsync(cancellationToken)))
+        group.MapGet("/agents", async (ICurrentUser current, ListAgentsHandler handler, CancellationToken cancellationToken) =>
+            TypedResults.Ok(await handler.HandleAsync(current.UserId, cancellationToken)))
             .RequireAuthorization()
             .ProducesProblem(StatusCodes.Status401Unauthorized);
 

@@ -42,6 +42,21 @@ public sealed class OwnAgentsTests(PostgresFixture postgres)
     private static Task<HttpResponseMessage> RevokeRawAsync(DevicesApp app, Guid id, string? bearer, object? body = null) =>
         app.SendAsync(HttpMethod.Post, RevokeUrl(id), body, bearer);
 
+    private static Task<HttpResponseMessage> RenameRawAsync(DevicesApp app, Guid id, string? name, string? bearer) =>
+        app.SendAsync(HttpMethod.Post, $"/api/v1/devices/agents/{id}/rename-own", new { name }, bearer);
+
+    private static async Task<string> NameAsync(DevicesApp app, Guid id)
+    {
+        await using var db = app.Db();
+        return (await db.Agents.SingleAsync(a => a.Id == id, Ct)).Name;
+    }
+
+    private static async Task<PairingAuditEntry[]> RenamesAsync(DevicesApp app)
+    {
+        await using var db = app.Db();
+        return await db.PairingAudit.Where(a => a.Event == "agent_renamed").ToArrayAsync(Ct);
+    }
+
     private static async Task<JsonElement[]> ListAsync(DevicesApp app, string bearer)
     {
         using var response = await ListRawAsync(app, bearer);
@@ -161,6 +176,96 @@ public sealed class OwnAgentsTests(PostgresFixture postgres)
         removed.StatusCode.Should().Be(HttpStatusCode.OK);
         (await IsRevokedAsync(app, own)).Should().BeTrue();
         (await IsRevokedAsync(app, other)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RenamingAPc_ShowsTheNewNameAtOnce_AndRepeatingItRecordsNothingMore()
+    {
+        await using var app = await StartAsync();
+        var guest = await PcGuestAsync(app);
+        var own = await PairOwnAsync(app, guest, "PC 1");
+        var other = await PairOwnAsync(app, guest, "PC 2");
+
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            using var renamed = await RenameRawAsync(app, own, "  PC da sala ", guest.Login.AccessToken);
+            renamed.StatusCode.Should().Be(HttpStatusCode.OK, $"tentativa {attempt}");
+            (await DevicesApp.JsonAsync(renamed)).GetProperty("name").GetString().Should().Be("PC da sala");
+        }
+
+        (await ListAsync(app, guest.Login.AccessToken)).Select(a => a.GetProperty("name").GetString())
+            .Should().BeEquivalentTo("PC da sala", "PC 2");
+        (await NameAsync(app, other)).Should().Be("PC 2");
+        var line = (await RenamesAsync(app)).Should().ContainSingle().Subject;
+        (line.AgentId, line.UserId).Should().Be((own, guest.UserId));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    [InlineData("-PC")]
+    [InlineData("PC <1>")]
+    [InlineData("1234567890123456789012345678901234567890123456789012345678901")]
+    public async Task AnInvalidName_IsRefused_AndTheOldOneStays(string? name)
+    {
+        await using var app = await StartAsync();
+        var guest = await PcGuestAsync(app);
+        var own = await PairOwnAsync(app, guest, "PC 1");
+
+        using var response = await RenameRawAsync(app, own, name, guest.Login.AccessToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await NameAsync(app, own)).Should().Be("PC 1");
+        (await RenamesAsync(app)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RenamingAPcThatIsNotTheCallers_AnswersLikeOneThatDoesNotExist()
+    {
+        await using var app = await StartAsync();
+        var (raphael, bia) = (await PcGuestAsync(app), await PcGuestAsync(app, "Bia"));
+        var owner = await app.LoginAsync();
+        var ofBia = await PairOwnAsync(app, bia, "PC da Bia");
+        var removed = await PairOwnAsync(app, raphael, "PC vendido");
+        using (var revoked = await RevokeRawAsync(app, removed, raphael.Login.AccessToken))
+        {
+            revoked.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // O administrador também não renomeia o PC de um convidado.
+        foreach (var (target, name, bearer) in new[]
+        {
+            (ofBia, "PC da Bia", raphael.Login.AccessToken),
+            (ofBia, "PC da Bia", owner.AccessToken),
+            (removed, "PC vendido", raphael.Login.AccessToken),
+        })
+        {
+            using var other = await RenameRawAsync(app, target, "Meu PC", bearer);
+            using var unknown = await RenameRawAsync(app, Guid.NewGuid(), "Meu PC", bearer);
+
+            other.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await UnlockTrustTests.ShapeAsync(other)).Should().Be(await UnlockTrustTests.ShapeAsync(unknown));
+            (await NameAsync(app, target)).Should().Be(name);
+        }
+
+        (await RenamesAsync(app)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheAdministratorList_SaysOnlyWhetherEachPcIsTheCallersOwn()
+    {
+        await using var app = await StartAsync();
+        var owner = await app.LoginAsync();
+        var ofGuest = await PairOwnAsync(app, await PcGuestAsync(app), "PC do convidado");
+        var (mine, _, _, _) = await app.PairAsync(owner, "PC do dono");
+
+        using var response = await app.SendAsync(HttpMethod.Get, "/api/v1/devices/agents", bearer: owner.AccessToken);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var listed = (await DevicesApp.JsonAsync(response)).EnumerateArray().ToArray();
+
+        listed.ToDictionary(a => a.GetProperty("id").GetGuid(), a => a.GetProperty("own").GetBoolean())
+            .Should().BeEquivalentTo(new Dictionary<Guid, bool> { [ofGuest] = false, [mine] = true });
+        listed.Should().OnlyContain(a => !a.EnumerateObject().Any(p => p.Name.StartsWith("pairedBy", StringComparison.OrdinalIgnoreCase)));
     }
 
     [Fact]

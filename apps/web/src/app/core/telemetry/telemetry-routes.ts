@@ -91,6 +91,7 @@ export const API_ROUTES: readonly string[] = [
   'devices/agents/:id/logs',
   'devices/agents/:id/maintenance',
   'devices/agents/:id/presence-token',
+  'devices/agents/:id/rename-own',
   'devices/agents/:id/revoke',
   'devices/agents/:id/revoke-own',
   'devices/agents/:id/token',

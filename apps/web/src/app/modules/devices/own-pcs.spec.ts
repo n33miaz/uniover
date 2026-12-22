@@ -24,6 +24,7 @@ describe('OwnPcs', () => {
   const api = {
     listOwn: vi.fn(),
     revokeOwn: vi.fn(),
+    renameOwn: vi.fn(),
     unlockTrustCode: vi.fn(),
     approveUnlock: vi.fn(),
   };
@@ -33,6 +34,7 @@ describe('OwnPcs', () => {
     online.set(true);
     api.listOwn.mockReset().mockResolvedValue([HOME, WORK]);
     api.revokeOwn.mockReset().mockResolvedValue(undefined);
+    api.renameOwn.mockReset().mockImplementation((_, name: string) => Promise.resolve(name));
     api.unlockTrustCode.mockReset().mockResolvedValue('7KQ2-M4TD-0XPA-9BCE');
     api.approveUnlock.mockReset().mockResolvedValue(1);
     TestBed.configureTestingModule({
@@ -176,6 +178,98 @@ describe('OwnPcs', () => {
     expect(notices.at(-1)).toEqual({
       text: 'Não foi possível tirar o acesso agora. Tente de novo.',
       error: true,
+    });
+  });
+
+  describe('renaming', () => {
+    async function renderRename() {
+      const view = await render();
+      const item = (index: number) => view.el.querySelectorAll('.item')[index];
+      const field = (index: number) => item(index).querySelector('input');
+      const open = async (index: number) => {
+        item(index).querySelector<HTMLButtonElement>('.rename')!.click();
+        await view.settle();
+      };
+      const type = async (index: number, value: string) => {
+        field(index)!.value = value;
+        field(index)!.dispatchEvent(new Event('input'));
+        await view.settle();
+      };
+      const save = async (index: number) => {
+        item(index).querySelector<HTMLButtonElement>('.rename-save')!.click();
+        await view.settle();
+      };
+      return { ...view, item, field, open, type, save };
+    }
+
+    it('names the computer on every control', async () => {
+      const { item, field, open } = await renderRename();
+      expect(item(0).querySelector('.rename')?.getAttribute('aria-label')).toBe(
+        'Renomear PC de casa',
+      );
+      await open(0);
+      expect(field(0)?.getAttribute('aria-label')).toBe('Novo nome de PC de casa');
+      expect(item(0).querySelector('.rename-save')?.getAttribute('aria-label')).toBe(
+        'Salvar o novo nome de PC de casa',
+      );
+      expect(item(0).querySelector('.rename-cancel')?.getAttribute('aria-label')).toBe(
+        'Cancelar a troca de nome de PC de casa',
+      );
+    });
+
+    it('keeps two computers in edition apart and saves only the chosen one', async () => {
+      const { names, field, open, type, save, notices } = await renderRename();
+      await open(0);
+      await open(1);
+      await type(0, 'Sala');
+      await type(1, '  Escritório ');
+      api.listOwn.mockResolvedValue([HOME, { ...WORK, name: 'Escritório' }]);
+      await save(1);
+      expect(api.renameOwn.mock.calls).toEqual([['a2', 'Escritório']]);
+      expect(names()).toEqual(['PC de casa', 'Escritório']);
+      expect(field(0)?.value).toBe('Sala');
+      expect(field(1)).toBeNull();
+      expect(notices.at(-1)).toEqual({ text: 'Nome do computador alterado.', error: false });
+    });
+
+    it('changes nothing when cancelled', async () => {
+      const { item, names, field, open, type, settle } = await renderRename();
+      await open(0);
+      await type(0, 'Sala');
+      item(0).querySelector<HTMLButtonElement>('.rename-cancel')!.click();
+      await settle();
+      expect(field(0)).toBeNull();
+      expect(names()).toEqual(['PC de casa', 'Notebook']);
+      expect(api.renameOwn).not.toHaveBeenCalled();
+    });
+
+    it('keeps what was typed and says why when the name is refused', async () => {
+      api.renameOwn.mockRejectedValue(new ApiProblem(400, 'validation', 'Inválido'));
+      const { item, field, open, type, save } = await renderRename();
+      await open(0);
+      await type(0, '-Sala');
+      await save(0);
+      expect(field(0)?.value).toBe('-Sala');
+      expect(item(0).querySelector('[role=alert]')?.textContent).toContain('Use letras, números');
+    });
+
+    it('reads the list again when the computer is already gone', async () => {
+      api.renameOwn.mockRejectedValue(new ApiProblem(404, 'not-found', 'Não encontrado'));
+      const { names, open, type, save } = await renderRename();
+      await open(0);
+      await type(0, 'Sala');
+      api.listOwn.mockResolvedValue([WORK]);
+      await save(0);
+      expect(names()).toEqual(['Notebook']);
+    });
+
+    it('turns renaming off without a network', async () => {
+      const { item, open, settle } = await renderRename();
+      await open(0);
+      online.set(false);
+      await settle();
+      expect(item(0).querySelector<HTMLButtonElement>('.rename-save')!.disabled).toBe(true);
+      expect(item(1).querySelector<HTMLButtonElement>('.rename')!.disabled).toBe(true);
     });
   });
 

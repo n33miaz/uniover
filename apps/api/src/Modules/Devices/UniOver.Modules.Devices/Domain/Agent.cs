@@ -79,6 +79,24 @@ public sealed class Agent
         };
     }
 
+    /// <summary>Troca o nome e devolve <c>true</c>; o mesmo nome não muda nada. O slug, que é o <c>agentId</c> do envelope, fica.</summary>
+    public bool Rename(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (IsRevoked)
+        {
+            throw new InvalidOperationException("Um agente revogado não muda de nome.");
+        }
+
+        if (string.Equals(Name, name, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        Name = name;
+        return true;
+    }
+
     public void IssueToken(byte[] tokenHash)
     {
         ArgumentNullException.ThrowIfNull(tokenHash);

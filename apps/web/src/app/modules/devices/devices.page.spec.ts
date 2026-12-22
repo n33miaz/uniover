@@ -64,6 +64,7 @@ describe('DevicesPage', () => {
     approve: vi.fn(),
     deny: vi.fn(),
     revoke: vi.fn(),
+    renameOwn: vi.fn(),
     logs: vi.fn(),
     maintain: vi.fn(),
     alerts: vi.fn(),
@@ -85,6 +86,7 @@ describe('DevicesPage', () => {
     api.approve.mockReset().mockResolvedValue(undefined);
     api.deny.mockReset().mockResolvedValue(undefined);
     api.revoke.mockReset().mockResolvedValue(undefined);
+    api.renameOwn.mockReset().mockResolvedValue('Sala');
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -110,6 +112,33 @@ describe('DevicesPage', () => {
       )!;
     return { fixture, el, button };
   }
+
+  it('offers the rename only for the computers the administrator paired', async () => {
+    api.list.mockResolvedValue([
+      { ...PC, own: true },
+      { ...PC, id: 'a2', name: 'PC do convidado', own: false },
+      { ...PC, id: 'a3', name: 'PC antigo', own: true, revoked: true },
+    ]);
+    const { fixture, el } = await render();
+    const offered = Array.from(el.querySelectorAll('.rename'));
+    expect(offered.map((b) => b.getAttribute('aria-label'))).toEqual(['Renomear PC de casa']);
+
+    (offered[0] as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const field = el.querySelector<HTMLInputElement>('.rename-form input')!;
+    field.value = 'Sala';
+    field.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('.rename-save')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.renameOwn).toHaveBeenCalledWith('a1', 'Sala');
+    expect(el.querySelector('.name')?.textContent).toBe('Sala');
+    expect(el.textContent).toContain('Nome do computador alterado.');
+  });
 
   describe('screen lock card', () => {
     const unlock = { unlockEnabled: vi.fn(), unlockTrustCode: vi.fn() };

@@ -120,6 +120,14 @@
                       }
                     </div>
                   </div>
+                  @if (agent.own && !agent.revoked) {
+                    <app-own-pc-name
+                      [pcId]="agent.id"
+                      [name]="agent.name"
+                      (renamed)="onRenamed(agent, $event)"
+                      (gone)="load()"
+                    />
+                  }
                   @if (!agent.revoked) {
                     <dl
                       class="status-summary"
