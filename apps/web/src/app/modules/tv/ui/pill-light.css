@@ -87,14 +87,17 @@
   }
 }
 /*
- * Foco do teclado na pílula: sem fio nem fundo; a metade em foco acende a mesma luz do passar do mouse (`.hl`, mesma
- * transformação, opacidade, tempo e curva), um pouco mais forte para achar o foco. Fora do bloco de hover, para valer
+ * Foco do teclado na pílula: a metade em foco acende a mesma luz do passar do mouse (`.hl`, mesma transformação,
+ * opacidade, tempo e curva), um pouco mais forte para achar o foco. No claro a luz sozinha não chega a 3:1 contra a
+ * pílula, então a tecla ganha também um contorno no acento; no escuro fica sem fio. Fora do bloco de hover, para valer
  * também no toque; `:focus-visible` não liga após clique ou toque.
  */
 .pill-btn:focus-visible {
-  /* Transparente: some na tela, mas o modo de alto contraste o troca por uma cor do sistema. */
+  /* Transparente no escuro: some na tela, mas o modo de alto contraste o troca por uma cor do sistema. */
   outline: 2px solid transparent;
+  outline-color: light-dark(var(--a-accent), transparent);
   outline-offset: -2px;
+  border-radius: inherit;
 }
 .pill:has(.more:focus-visible) .hl.more,
 .pill:has(.less:focus-visible) .hl.less {

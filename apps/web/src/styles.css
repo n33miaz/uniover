@@ -354,8 +354,8 @@ textarea:-webkit-autofill {
   caret-color: var(--a-ink);
 }
 
-input:-webkit-autofill:focus,
-textarea:-webkit-autofill:focus {
+input:-webkit-autofill:focus-visible,
+textarea:-webkit-autofill:focus-visible {
   box-shadow:
     0 0 0 100rem var(--a-surface-2) inset,
     var(--a-ring);
@@ -689,7 +689,7 @@ button.ui-row:active {
   transition: border-color var(--dur-fast) linear;
 }
 
-.ui-input:focus {
+.ui-input:focus-visible {
   border-color: var(--a-accent);
   box-shadow: var(--a-ring);
 }

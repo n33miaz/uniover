@@ -62,9 +62,15 @@ function splitSelectors(header: string): string[] {
   return parts;
 }
 
-/** A selector that targets `:focus` or `:focus-within` (both show on mouse and touch focus too). */
+/**
+ * A selector that targets `:focus` or `:focus-within` (both show on mouse and touch focus too). It is allowed when a
+ * `:focus-visible` outside any parentheses narrows it to keyboard focus, as in `.a:focus-within .b:focus-visible`.
+ */
 function isPlainFocus(selector: string): boolean {
-  return /:focus(?![\w-])|:focus-within/.test(selector);
+  let top = selector;
+  while (/\([^()]*\)/.test(top)) top = top.replace(/\([^()]*\)/g, '');
+  if (/:focus-visible/i.test(top)) return false;
+  return /:focus(?![\w-])|:focus-within/i.test(selector);
 }
 
 function scan(file: string): { hover: string[]; outline: string[] } {
@@ -84,8 +90,9 @@ function scanText(rel: string, source: string): { hover: string[]; outline: stri
     buffer = '';
     if (
       rule &&
-      /^outline(-color|-style|-width)?:/.test(decl) &&
-      !/^outline[^:]*:\s*(none|0)\b/.test(decl) &&
+      ((/^outline(-color|-style|-width)?:/i.test(decl) &&
+        !/^outline[^:]*:\s*(none|0)\b/i.test(decl)) ||
+        /^box-shadow:.*var\(--a-ring\)/i.test(decl)) &&
       !FOCUS_WITHIN_BASELINE.has(`${rel} :: ${rule.header}`) &&
       splitSelectors(rule.header).some(isPlainFocus)
     ) {
@@ -99,14 +106,10 @@ function scanText(rel: string, source: string): { hover: string[]; outline: stri
     if (ch === '{') {
       const header = buffer.replace(/\s+/g, ' ').trim();
       buffer = '';
-      const kind = header.startsWith('@media')
-        ? 'media'
-        : header.startsWith('@')
-          ? 'other'
-          : 'rule';
-      if (kind === 'rule' && header.includes(':hover')) {
+      const kind = /^@media/i.test(header) ? 'media' : header.startsWith('@') ? 'other' : 'rule';
+      if (kind === 'rule' && /:hover/i.test(header)) {
         const guarded = stack.some(
-          (f) => f.kind === 'media' && /(?<![\w-])\(\s*hover:\s*hover\s*\)/.test(f.header),
+          (f) => f.kind === 'media' && /(?<![\w-])\(\s*hover:\s*hover\s*\)/i.test(f.header),
         );
         if (!guarded && !HOVER_BASELINE.has(`${rel} :: ${header}`)) {
           hover.push(`${rel}:${lineAt(pos)} :hover outside @media (hover: hover): ${header}`);
@@ -201,6 +204,33 @@ test.describe('CSS design rules', () => {
     expect(
       scanText('x.css', '.a:has(input:focus-visible) { outline: 2px solid red; }').outline,
     ).toEqual([]);
+  });
+
+  test('scanner: only the focus that shows is judged, under a :focus-within ancestor too', () => {
+    const outline = (selector: string) =>
+      scanText('x.css', `${selector} { outline: 2px solid red; }`).outline;
+    expect(outline('.a:focus-within .b:focus-visible')).toEqual([]);
+    expect(outline('.a:focus-within .b')).toHaveLength(1);
+    expect(outline('.a:focus:not(:focus-visible)')).toHaveLength(1);
+  });
+
+  test('scanner: upper case does not hide a violation', () => {
+    expect(scanText('x.css', '.a:FOCUS { OUTLINE: 2px solid red; }').outline).toHaveLength(1);
+    expect(scanText('x.css', '.a:Focus-Within { Outline: 2px solid red; }').outline).toHaveLength(
+      1,
+    );
+    expect(scanText('x.css', '.a:focus { OUTLINE: NONE; }').outline).toEqual([]);
+    expect(scanText('x.css', '.a:HOVER { color: red; }').hover).toHaveLength(1);
+    expect(scanText('x.css', '@MEDIA (HOVER: HOVER) { .a:hover { color: red; } }').hover).toEqual(
+      [],
+    );
+  });
+
+  test('scanner: the focus ring token on a plain :focus selector is flagged', () => {
+    expect(scanText('x.css', '.a:focus { box-shadow: var(--a-ring); }').outline).toHaveLength(1);
+    expect(scanText('x.css', '.a:focus-visible { box-shadow: var(--a-ring); }').outline).toEqual(
+      [],
+    );
   });
 
   test('add-photo keeps a keyboard focus ring where :has() is unsupported', () => {
