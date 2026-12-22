@@ -6,8 +6,8 @@ import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { AGENT_PYTHON, Child, STEP_TIMEOUT_MS, agentPythonExists } from './agent-process';
 import { mockPcApi } from './pc-mock';
 import { realRtcSkipReason } from './real-screen-gate';
-import { leavePcModule, routeScreenToNativeRtc } from './real-screen-rtc';
-import { type Rehearsal, nearColor, paintedPixel, routeScreenOffer } from './real-screen-worker';
+import { leavePcModule, routeReadyScreenOffer, routeScreenToNativeRtc } from './real-screen-rtc';
+import { type Rehearsal, nearColor, paintedPixel } from './real-screen-worker';
 
 /**
  * Ensaio real da negociação da tela do PC, sem janela e sem capturar o desktop: o WebRTC do Chromium de verdade negocia
@@ -78,7 +78,7 @@ test.describe('tela do PC com WebRTC real do navegador e do worker (/pc/tela)', 
     page,
   }) => {
     test.setTimeout(90_000);
-    const rehearsal = await routeScreenOffer(context);
+    const rehearsal = await routeReadyScreenOffer(context);
     rehearsalInUse = rehearsal;
     await openScreen(page);
 
@@ -99,9 +99,22 @@ test.describe('tela do PC com WebRTC real do navegador e do worker (/pc/tela)', 
     await expectCleanEnd(rehearsal.worker.child);
   });
 
+  test('a slow worker start stays outside the opening deadline', async ({ context, page }) => {
+    // Room for the worker's 60 s startup bound plus the 30 s canvas assertion.
+    test.setTimeout(120_000);
+    // Longer than the app's 20 s opening deadline.
+    rehearsalInUse = await routeReadyScreenOffer(context, 21);
+    await openScreen(page);
+
+    await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible({
+      timeout: STEP_TIMEOUT_MS,
+    });
+    expect(rehearsalInUse.offers).toBe(1);
+  });
+
   test('com o token errado o worker fecha o canal sem enviar quadro', async ({ context, page }) => {
     test.setTimeout(90_000);
-    const rehearsal = await routeScreenOffer(context);
+    const rehearsal = await routeReadyScreenOffer(context);
     rehearsalInUse = rehearsal;
     rehearsal.appToken = randomBytes(24).toString('hex');
     await openScreen(page);
