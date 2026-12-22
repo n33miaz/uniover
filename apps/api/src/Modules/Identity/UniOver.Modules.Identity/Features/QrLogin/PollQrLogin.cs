@@ -175,6 +175,17 @@ internal sealed class PollQrLoginHandler(
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
+        // A linha da conta, travada: uma pausa ou revogação em voo termina antes e esta leitura já a vê, ou só começa
+        // depois e a revogação dela alcança a sessão que nasce aqui. Sem a trava, a sessão escaparia da pausa.
+        var locked = await db.Users
+            .FromSqlInterpolated($"SELECT * FROM identity.users WHERE id = {userId} FOR UPDATE")
+            .AsNoTracking()
+            .SingleOrDefaultAsync(cancellationToken);
+        if (locked is null || locked.IsBlocked)
+        {
+            return Of(QrLoginStatuses.Denied);
+        }
+
         // Quem consome é quem consegue marcar a linha: dois pedidos ao mesmo tempo (duas abas com o mesmo segredo, ou o
         // reenvio de uma resposta perdida) nunca recebem duas sessões. O perdedor vê "expirou".
         var requestId = request.Id;
@@ -197,7 +208,7 @@ internal sealed class PollQrLoginHandler(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        var access = tokens.Issue(userId, familyId, account.Role, UniOverAuth.ApiAudience, settings.AccessLifetime, now);
+        var access = tokens.Issue(userId, familyId, locked.Role, UniOverAuth.ApiAudience, settings.AccessLifetime, now);
         return new PollQrLoginResult(
             QrLoginStatuses.Approved,
             access.Value,
