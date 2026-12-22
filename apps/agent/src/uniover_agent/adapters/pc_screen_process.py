@@ -6,12 +6,14 @@ import json
 import logging
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from uniover_agent.adapters.pc_screen_job import ScreenJob
 from uniover_agent.adapters.pc_screen_presence import STOP_DELIVERED, TRAY_UNAVAILABLE
 from uniover_agent.adapters.process import exec_hidden
 from uniover_agent.core.pc.lan import ExtraRanges
+from uniover_agent.core.pc.unlock_exchange import UNLOCK_CODES, UNLOCK_KINDS, UNLOCK_PRESENT
 from uniover_agent.ports.pc_direct import DirectUnavailable, ScreenViewing
 
 _log = logging.getLogger(__name__)
@@ -97,6 +99,32 @@ class ScreenProcess:
         self._stdout_task: asyncio.Task[None] | None = None
         self._last_error: ScreenWorkerError | None = None
         self._stop_reported = False
+        # O pedido de liberação que espera a resposta do processo: o número dele e quem espera.
+        self._unlock_turn = 0
+        self._unlock: asyncio.Future[list[Any]] | None = None
+
+    async def unlock_codes(self) -> list[str]:
+        """Os códigos das conexões do processo da tela com o ajudante (`UnlockSource`)."""
+        return await self._ask_unlock({"k": UNLOCK_CODES})
+
+    async def unlock_present(self, proofs: Sequence[str]) -> list[bool]:
+        return await self._ask_unlock({"k": UNLOCK_PRESENT, "proofs": list(proofs)})
+
+    async def _ask_unlock(self, message: dict[str, Any]) -> list[Any]:
+        """Pela entrada e saída que o processo já tem. Vazio se ele não está de pé."""
+        process, reading = self._process, self._stdout_task
+        if self._stopped or process is None or process.stdin is None or reading is None:
+            return []
+        self._unlock_turn += 1
+        self._unlock = answer = asyncio.get_running_loop().create_future()
+        line = json.dumps({**message, "id": self._unlock_turn}).encode("ascii") + b"\n"
+        try:
+            process.stdin.write(line)
+            await process.stdin.drain()
+        except OSError:
+            return []
+        await asyncio.wait((answer, reading), return_when=asyncio.FIRST_COMPLETED)
+        return answer.result() if answer.done() else []
 
     async def accept_offer(
         self,
@@ -290,6 +318,12 @@ class ScreenProcess:
                             self._report_worker_error(data, startup=False)
                     elif isinstance(data, dict) and data.get("k") == STOP_DELIVERED:
                         self._stop_reported = True
+                    elif isinstance(data, dict) and data.get("k") in UNLOCK_KINDS:
+                        waiting, values = self._unlock, data.get("values")
+                        if waiting is None or waiting.done() or not isinstance(values, list):
+                            continue
+                        if data.get("id") == self._unlock_turn:
+                            waiting.set_result(values)
 
     def stop(self) -> None:
         self._stopped = True

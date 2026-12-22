@@ -355,6 +355,26 @@ class EnvelopeFactory:
         body: dict[str, Any] = {"text": text, "at": self._utc_now()}
         return self._build("pc.clipboard.v1", body, correlation_id)
 
+    def pc_unlock_codes(
+        self,
+        request_id: str,
+        session: int,
+        key_ids: Sequence[str],
+        codes: Sequence[str],
+        correlation_id: str,
+    ) -> dict[str, Any]:
+        """`pc.unlock.codes.v1`: os códigos do ajudante. Nunca vão para o registro."""
+        body = {"requestId": request_id, "session": session}
+        lists = {"keyIds": list(key_ids), "codes": list(codes)}
+        return self._build("pc.unlock.codes.v1", {**body, **lists}, correlation_id)
+
+    def pc_unlock_result(
+        self, request_id: str, accepted: Sequence[bool], correlation_id: str
+    ) -> dict[str, Any]:
+        """`pc.unlock.result.v1`: quais provas abriram a conexão delas."""
+        body = {"requestId": request_id, "accepted": list(accepted)}
+        return self._build("pc.unlock.result.v1", body, correlation_id)
+
     def pc_device_state(self, device_id: str, state: str) -> dict[str, Any]:
         """`pc.device.state.v1`: a decisão do dono do PC sobre um aparelho (pendente, recusado,
         aprovado). O identificador é o que a API mandou no envelope."""

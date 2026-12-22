@@ -484,7 +484,10 @@ async def test_the_worker_answers_the_offer_only_with_a_live_tray(
     offered = {"sdp": "oferta", "token": "bilhete", "tokenTtlSeconds": 10, "maxLifetimeSeconds": 60}
 
     def read_pipe(
-        loop: asyncio.AbstractEventLoop, raw: asyncio.Future[bytes], _closed: asyncio.Event
+        loop: asyncio.AbstractEventLoop,
+        raw: asyncio.Future[bytes],
+        _closed: asyncio.Event,
+        *_: object,
     ) -> None:
         loop.call_soon_threadsafe(raw.set_result, json.dumps(offered).encode("ascii"))
 
@@ -522,7 +525,10 @@ async def test_the_tray_tooltip_names_the_viewing_device(
     titles: list[str] = []
 
     def read_pipe(
-        loop: asyncio.AbstractEventLoop, raw: asyncio.Future[bytes], _closed: asyncio.Event
+        loop: asyncio.AbstractEventLoop,
+        raw: asyncio.Future[bytes],
+        _closed: asyncio.Event,
+        *_: object,
     ) -> None:
         loop.call_soon_threadsafe(raw.set_result, offered)
 
