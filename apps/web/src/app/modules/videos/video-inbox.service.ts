@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, effect, inject } from '@angular/core';
 import { SessionState } from '../../core/session/session-state';
 import { VIDEO_INBOX_DB_FACTORY, VideoInboxDb } from './video-inbox-db';
 import {
@@ -32,6 +32,18 @@ export class VideoInboxService {
 
   private database: VideoInboxDb | undefined;
   private account: string | undefined;
+
+  constructor() {
+    // Sign out or another account: close at once, without waiting for the next call. The data stays on the device,
+    // and a closed Dexie instance never reopens, so a call still running on it cannot bring it back.
+    effect(() => {
+      const accountId = this.session.accountId();
+      if (this.account === accountId) return;
+      this.database?.close();
+      this.database = undefined;
+      this.account = undefined;
+    });
+  }
 
   private db(): VideoInboxDb {
     const accountId = this.session.accountId();

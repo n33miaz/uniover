@@ -1,3 +1,4 @@
+import { signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { IDBFactory as FakeIDBFactory, IDBKeyRange as FakeIDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,11 +15,13 @@ import { formatTriageText } from './video-triage';
 
 describe('VideoInboxService', () => {
   let service: VideoInboxService;
-  let fakeSession: { accountId: () => string | null };
+  let fakeSession: { accountId: WritableSignal<string | null> };
+  let opened: VideoInboxDb[];
 
   beforeEach(() => {
     const fakeIdb = new FakeIDBFactory();
-    fakeSession = { accountId: () => 'test-account-1' };
+    fakeSession = { accountId: signal<string | null>('test-account-1') };
+    opened = [];
 
     TestBed.configureTestingModule({
       providers: [
@@ -26,11 +29,14 @@ describe('VideoInboxService', () => {
         { provide: SessionState, useValue: fakeSession },
         {
           provide: VIDEO_INBOX_DB_FACTORY,
-          useValue: (accountId: string) =>
-            new VideoInboxDb(`test-inbox-${accountId}`, {
+          useValue: (accountId: string) => {
+            const db = new VideoInboxDb(`test-inbox-${accountId}`, {
               indexedDB: fakeIdb,
               IDBKeyRange: FakeIDBKeyRange,
-            }),
+            });
+            opened.push(db);
+            return db;
+          },
         },
       ],
     });
@@ -165,7 +171,7 @@ describe('VideoInboxService', () => {
     await service.updateTriage(original.id, () => triage);
     const text = formatTriageText(await service.list());
 
-    fakeSession.accountId = () => 'new-account';
+    fakeSession.accountId.set('new-account');
     const replacement = await service.captureShare({ url: 'https://www.instagram.com/p/Example/' });
     const summary = await service.restoreTriage(`${text}\nLIXO (1): unknown`);
     expect(summary).toEqual({ restored: 1, skipped: 1 });
@@ -204,9 +210,9 @@ describe('VideoInboxService', () => {
   it('keeps a pending share for retry and uses its capture time', async () => {
     const timestamp = Date.now() - 60_000;
     const id = stashPendingShare({ text: '', title: 'https://example.org/video', timestamp })!;
-    fakeSession.accountId = () => null;
+    fakeSession.accountId.set(null);
     await expect(service.processPendingShare(id)).rejects.toThrow();
-    fakeSession.accountId = () => 'test-account-1';
+    fakeSession.accountId.set('test-account-1');
     await Promise.all([service.processPendingShare(id), service.processPendingShare(id)]);
     expect(await service.list()).toMatchObject([
       {
@@ -214,7 +220,7 @@ describe('VideoInboxService', () => {
         captured_at: new Date(timestamp).toISOString(),
       },
     ]);
-    fakeSession.accountId = () => 'test-account-2';
+    fakeSession.accountId.set('test-account-2');
     expect(await service.list()).toEqual([]);
   });
 
@@ -332,6 +338,73 @@ describe('VideoInboxService', () => {
       const result = await service.captureShare({ text: 'javascript:alert(document.cookie)' });
       expect(result).toBeNull();
       expect(await service.list()).toHaveLength(0);
+    });
+  });
+
+  describe('account changes', () => {
+    const url = 'https://www.instagram.com/reel/Example/';
+    const exported = {
+      url,
+      captured_at: '2026-01-02T12:00:00.000Z',
+      title: null,
+      author: null,
+    };
+
+    function switchTo(accountId: string | null): void {
+      fakeSession.accountId.set(accountId);
+      TestBed.tick();
+    }
+
+    it('closes the database on sign out and finds the links on the next sign in', async () => {
+      const saved = (await service.captureShare({ url }))!;
+
+      switchTo(null);
+      expect(opened[0].isOpen()).toBe(false);
+
+      switchTo('test-account-1');
+      expect(await service.list()).toMatchObject([{ id: saved.id }]);
+    });
+
+    it('closes the database when another account takes over, which sees no links', async () => {
+      await service.captureShare({ url });
+
+      switchTo('test-account-2');
+      expect(opened[0].isOpen()).toBe(false);
+      expect(await service.list()).toEqual([]);
+    });
+
+    it('rejects every call without an account and opens no database', async () => {
+      await service.list();
+      switchTo(null);
+
+      for (const call of [
+        () => service.list(),
+        () => service.captureShare({ url }),
+        () => service.importLinks([exported]),
+        () => service.updateTriage('id', () => ({ triage: 'keep' })),
+        () => service.restoreTriage('text'),
+        () => service.delete('id'),
+      ]) {
+        await expect(call()).rejects.toThrow('É preciso entrar');
+      }
+      expect(opened).toHaveLength(1);
+      expect(opened[0].isOpen()).toBe(false);
+    });
+
+    it.each([
+      ['still opening', false],
+      ['already open', true],
+    ])('settles calls running on a database %s without reopening it', async (_, open) => {
+      if (open) await service.list();
+      const running = [service.list(), service.importLinks([exported])];
+
+      switchTo('test-account-2');
+      for (const result of await Promise.allSettled(running)) {
+        if (result.status === 'rejected') expect(result.reason.name).toBe('DatabaseClosedError');
+      }
+      expect(opened).toHaveLength(1);
+      expect(opened[0].isOpen()).toBe(false);
+      expect(await service.list()).toEqual([]);
     });
   });
 
