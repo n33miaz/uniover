@@ -381,26 +381,45 @@ def run_generator(
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
 @pytest.mark.parametrize(
-    "value", ["", "  ", "abc", "0", "-3", "NaN", "Infinity", "5", "5.9", "69", "200"]
+    "value",
+    [
+        "",
+        "  ",
+        "abc",
+        "0",
+        "-3",
+        "NaN",
+        "Infinity",
+        "5",
+        "5.9",
+        "35",
+        "38",
+        "39",
+        "40",
+        "50",
+        "68",
+        "69",
+        "200",
+    ],
 )
 def test_the_icon_generator_rejects_an_invalid_badge_radius(value: str, tmp_path: Path) -> None:
     before = {p.name: p.stat().st_mtime_ns for p in assets_dir().glob("*.ico")}
 
-    done = run_generator(tmp_path, value)
+    done = run_generator(tmp_path, value, sharp_stub(tmp_path / "stub"))
 
-    assert done.returncode != 0
-    assert "UNIOVER_BADGE must be a number from 6 to 68" in done.stderr
+    assert done.returncode != 0, done.stderr
+    assert "UNIOVER_BADGE must be a number from 6 to 34" in done.stderr
     copied = tmp_path / "apps" / "agent" / "assets" / "tray"
     assert not [p for p in copied.glob("*.ico") if p.stat().st_mtime_ns > max(before.values())]
     assert before == {p.name: p.stat().st_mtime_ns for p in assets_dir().glob("*.ico")}
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
-@pytest.mark.parametrize("value", [None, "17", "25", "38"])
+@pytest.mark.parametrize("value", [None, "17", "25", "34"])
 def test_the_icon_generator_accepts_a_radius_that_fits_the_arrows(
     value: str | None, tmp_path: Path
 ) -> None:
-    """O padrão e os extremos da faixa que cabe no desenho (17 a 38) geram os .ico sem erro."""
+    """The default radius and both ends of the usable range (17 to 34) generate icons."""
     done = run_generator(tmp_path, value, sharp_stub(tmp_path / "stub"))
 
     assert done.returncode == 0, done.stderr
@@ -409,11 +428,11 @@ def test_the_icon_generator_accepts_a_radius_that_fits_the_arrows(
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
-@pytest.mark.parametrize("value", ["6", "10", "16", "39", "40", "50", "68"])
+@pytest.mark.parametrize("value", ["6", "10", "16"])
 def test_the_icon_generator_rejects_a_radius_that_cuts_the_arrows(
     value: str, tmp_path: Path
 ) -> None:
-    """Raio de 6 a 68 que joga a ponta de alguma seta para fora do desenho também é recusado."""
+    """A radius within the numeric bounds can still put the arrow tips outside the icon."""
     done = run_generator(tmp_path, value)
 
     assert done.returncode != 0
@@ -425,7 +444,7 @@ def test_the_icon_generator_rejects_a_radius_that_cuts_the_arrows(
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="precisa do node")
-@pytest.mark.parametrize("value", ["17", "25", "38"])
+@pytest.mark.parametrize("value", ["17", "25", "34"])
 def test_the_icon_generator_accepts_a_radius_whose_arrows_fit(value: str, tmp_path: Path) -> None:
     done = run_generator(tmp_path, value)
 
