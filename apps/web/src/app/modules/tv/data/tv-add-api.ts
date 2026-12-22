@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, firstValueFrom, timeout } from 'rxjs';
 import type { TvDiscoveryV1BodyTvsItemKind } from '../../../core/api/generated/agent/tv_discovery_v1';
 import { APP_CONFIG } from '../../../core/config/app-config';
+import { SessionState } from '../../../core/session/session-state';
 import { parseState } from './tv-types';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
@@ -21,6 +22,8 @@ export interface AddPc {
   readonly slug: string;
   readonly name: string;
   readonly online: boolean;
+  /** Only for an account that is not the administrator: the TV this PC drives, or `null` when it has none. */
+  readonly tvId?: string | null;
 }
 
 /** Os tipos de TV que a procura do PC devolve (`tv.discovery.v1`) e que o passo a passo sabe conectar. */
@@ -56,15 +59,21 @@ export interface AddCreated {
 }
 
 /**
- * As rotas do passo a passo "Conectar nova TV" (só do administrador; a API recusa as outras contas): os PCs, as TVs que
- * um PC acha na rede (`tv.discover.v1`), criar a TV ligada ao PC (pede a passkey) e parear a Android TV (`tv.pair.v1`).
+ * As rotas do passo a passo "Conectar nova TV": os PCs, as TVs que um PC acha na rede (`tv.discover.v1`), criar a TV
+ * ligada ao PC (só do administrador, pede a passkey) e parear a Android TV (`tv.pair.v1`). As outras contas só alcançam os
+ * PCs que elas mesmas parearam.
  */
 @Injectable({ providedIn: 'root' })
 export class TvAddApi {
   private readonly http = inject(HttpClient);
+  private readonly session = inject(SessionState);
 
+  /** The administrator reads the PCs from the TV settings; the other accounts, only their own, with the TV of each one. */
   async pcs(): Promise<AddPc[]> {
-    const dto = await firstValueFrom(this.http.get<{ agents?: unknown }>(`${BASE}/config`));
+    const own = this.session.isGuest();
+    const dto = await firstValueFrom(
+      this.http.get<{ agents?: unknown }>(`${BASE}/config${own ? '/agent' : ''}`),
+    );
     const agents = Array.isArray(dto?.agents) ? (dto.agents as Record<string, unknown>[]) : [];
     return agents
       .filter((pc) => typeof pc?.['slug'] === 'string')
@@ -72,6 +81,7 @@ export class TvAddApi {
         slug: pc['slug'] as string,
         name: typeof pc['name'] === 'string' ? pc['name'] : (pc['slug'] as string),
         online: pc['online'] === true,
+        ...(own ? { tvId: typeof pc['tvId'] === 'string' ? pc['tvId'] : null } : {}),
       }));
   }
 
@@ -125,7 +135,7 @@ export class TvAddApi {
   }
 
   /**
-   * O "Permitir" desta TV ainda é pedido, segundo a lista do administrador? `null` quando a TV não está nela: isso não
+   * O "Permitir" desta TV ainda é pedido, segundo a lista de TVs da conta? `null` quando a TV não está nela: isso não
    * diz nada do aceite.
    */
   async permissionNeeded(tvId: string): Promise<boolean | null> {

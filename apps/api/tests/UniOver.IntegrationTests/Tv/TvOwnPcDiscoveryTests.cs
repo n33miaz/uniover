@@ -27,6 +27,8 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
 
     private static readonly string[] TvOnly = ["module:tv", "tv:control"];
 
+    private static readonly string[] OwnPcFields = ["slug", "name", "platform", "online", "tvId"];
+
     private static readonly object[] PairBodies = [new { }, new { code = Code }, new { cancel = true }];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -107,13 +109,21 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
         body.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()).Should().Equal(TvId);
     }
 
-    private static async Task<List<string?>> OwnSlugsAsync(TvApp app, string? bearer = "")
+    private static async Task<List<string?>> OwnSlugsAsync(TvApp app, string? bearer = "") =>
+        [.. (await OwnPcsAsync(app, bearer)).Select(pc => pc.Slug)];
+
+    /// <summary>Each own PC with the TV it drives.</summary>
+    private static async Task<List<(string? Slug, Guid? Tv)>> OwnPcsAsync(TvApp app, string? bearer = "")
     {
         using var response = await app.GetAsync(OwnPcsUrl, bearer);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await TvApp.JsonAsync(response);
-        body.EnumerateObject().Select(p => p.Name).Should().Equal(["agents"], "nothing about any TV comes along");
-        return [.. body.GetProperty("agents").EnumerateArray().Select(a => a.GetProperty("slug").GetString())];
+        body.EnumerateObject().Select(p => p.Name).Should().Equal(["agents"], "nothing about the default TV comes along");
+        var agents = body.GetProperty("agents").EnumerateArray().ToList();
+        agents.Should().OnlyContain(a => a.EnumerateObject().Select(p => p.Name)
+            .SequenceEqual(OwnPcFields));
+        return [.. agents.Select(a => (a.GetProperty("slug").GetString(),
+            a.GetProperty("tvId").ValueKind == JsonValueKind.Null ? (Guid?)null : a.GetProperty("tvId").GetGuid()))];
     }
 
     private static async Task RefusedLikeAnUnknownPcAsync(TvApp app, string slug, string token)
@@ -242,6 +252,45 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
         (await TvApp.JsonAsync(search)).GetProperty("status").GetString().Should().Be("offline");
 
         await NothingReachedAsync(app, agent, await TvOfAsync(app, app.Agent.Slug));
+    }
+
+    [Fact]
+    public async Task EachOwnPc_SaysTheTvItDrives_OrNone_AndNeverATvOfAnotherAccount()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var guest = await app.NewGuestAsync("Raphael", TvOnly, 107);
+        var other = await app.NewGuestAsync("Vizinha", TvOnly, 108);
+        var token = guest.Login.AccessToken;
+        var (with, tv) = await PairOwnAsync(app, guest, "PC Sala");
+        var (without, removed) = await PairOwnAsync(app, guest, "PC Quarto");
+        var (foreign, foreignTv) = await PairOwnAsync(app, other, "PC Vizinha");
+        var (_, sharedTv) = await ShareTvAsync(app, guest);
+        await using (var db = app.Db())
+        {
+            await db.TvMembers.Where(m => m.TvId == removed).ExecuteDeleteAsync(Ct);
+            await db.Tvs.Where(t => t.Id == removed).ExecuteDeleteAsync(Ct);
+        }
+
+        var own = await OwnPcsAsync(app, token);
+
+        own.Should().BeEquivalentTo(new (string?, Guid?)[] { (with.Slug, tv), (without.Slug, null) });
+        own.Select(pc => pc.Tv).Should().NotContain([sharedTv, foreignTv, await TvOfAsync(app, app.Agent.Slug)]);
+        (await OwnPcsAsync(app, other.Login.AccessToken)).Should().Equal((foreign.Slug, foreignTv));
+        (await OwnPcsAsync(app)).Select(pc => pc.Tv).Should().NotContain([tv, foreignTv]);
+    }
+
+    [Fact]
+    public async Task AnOwnPcWhoseTvTheAccountCannotSee_SaysNone()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var guest = await app.NewGuestAsync("Raphael", TvOnly, 109);
+        var (pc, tv) = await PairOwnAsync(app, guest, "PC Raphael");
+        await using (var db = app.Db())
+        {
+            await db.TvMembers.Where(m => m.TvId == tv && m.UserId == guest.UserId).ExecuteDeleteAsync(Ct);
+        }
+
+        (await OwnPcsAsync(app, guest.Login.AccessToken)).Should().Equal((pc.Slug, null));
     }
 
     [Fact]

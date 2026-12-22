@@ -12,8 +12,8 @@ internal sealed class GetConfigHandler(ITvAgentResolver agents, TvConfigView vie
     public async Task<TvConfigResponse> HandleAsync(Guid userId, CancellationToken cancellationToken) =>
         await view.ReadAsync(await agents.ResolveAsync(cancellationToken), userId, cancellationToken);
 
-    public Task<OwnTvAgentsResponse> ListOwnAsync(Guid userId, CancellationToken cancellationToken) =>
-        view.ReadOwnAsync(userId, cancellationToken);
+    public Task<OwnTvAgentsResponse> ListOwnAsync(Guid userId, bool isAdministrator, CancellationToken cancellationToken) =>
+        view.ReadOwnAsync(userId, isAdministrator, cancellationToken);
 }
 
 internal static class GetConfigEndpoint
@@ -34,11 +34,11 @@ internal static class GetConfigEndpoint
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
-        // Any account with the TV module: its own PCs only. Kept apart from GET /config, whose answer describes the default
-        // TV and the PC behind it, so that data never depends on a filter by role.
+        // Any account with the TV module: its own PCs only, each with the TV it drives. Kept apart from GET /config, whose
+        // answer describes the default TV and the PC behind it, so that data never depends on a filter by role.
         group.MapGet("/config/agent", async (HttpRequest request, ICurrentUser current, GetConfigHandler handler, CancellationToken cancellationToken) =>
                 LegacyConfigRoute.RejectTvId(request) ?? (current.UserId is { } userId
-                    ? TypedResults.Ok(await handler.ListOwnAsync(userId, cancellationToken))
+                    ? TypedResults.Ok(await handler.ListOwnAsync(userId, TvLinkedAgents.IsAdministrator(request.HttpContext.User), cancellationToken))
                     : TvProblems.Unauthenticated()))
             .RequireAuthorization(TvAuth.Module)
             .Produces<OwnTvAgentsResponse>()

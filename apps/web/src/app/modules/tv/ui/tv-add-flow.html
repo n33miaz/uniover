@@ -101,17 +101,24 @@
                 (click)="flow.pc.set(item)"
               >
                 <span class="ui-tile"><app-tv-icon name="keyboard" /></span>
-                <span class="ui-row-text"
-                  ><strong class="ui-row-title">{{ item.name }}</strong></span
-                >
+                <span class="ui-row-text">
+                  <strong class="ui-row-title">{{ item.name }}</strong>
+                  @if (flow.pcState(item) === 'no-tv') {
+                    <span class="ui-row-sub" i18n="@@tv.add.pc.no-tv"
+                      >Este PC não tem uma TV no UniOver.</span
+                    >
+                  }
+                </span>
               </button>
             </li>
           }
         </ul>
         @if (!flow.anyChoosable()) {
-          <p class="note" role="status" i18n="@@tv.add.pc.none-on">
-            Nenhum PC está ligado agora. Ligue o PC com o conector e atualize a lista.
-          </p>
+          @if (flow.anyWithTv()) {
+            <p class="note" role="status" i18n="@@tv.add.pc.none-on">
+              Nenhum PC está ligado agora. Ligue o PC com o conector e atualize a lista.
+            </p>
+          }
           <button type="button" class="ui-btn" (click)="flow.loadPcs()" i18n="@@tv.add.pc.reload">
             Atualizar a lista
           </button>
@@ -127,9 +134,13 @@
         </p>
       }
       <p class="note">
-        <span i18n="@@tv.add.pc.missing"
-          >O PC não aparece ou já tem TV? Instale o conector em outro PC.</span
-        >
+        @if (flow.ownOnly()) {
+          <span i18n="@@tv.add.pc.missing-own">O PC não aparece? Instale o conector nele.</span>
+        } @else {
+          <span i18n="@@tv.add.pc.missing"
+            >O PC não aparece ou já tem TV? Instale o conector em outro PC.</span
+          >
+        }
         <a routerLink="/conectar" i18n="@@tv.add.pc.install">Página Conectar</a>
       </p>
       <button
@@ -236,7 +247,9 @@
           }
         </ul>
         @if (flow.tv(); as chosen) {
-          @if (!chosen.controlled) {
+          @if (flow.blocked()) {
+            <p class="bad" role="status">{{ flow.permissionText }}</p>
+          } @else if (!chosen.controlled) {
             <p class="note" i18n="@@tv.add.found.switch">
               {{ flow.pc()?.name }} vai passar a controlar esta TV. Depois a TV pede para aceitar o
               UniOver.
@@ -255,7 +268,9 @@
         <button type="button" class="ui-btn" (click)="flow.scan()" i18n="@@tv.add.scan.retry">
           Procurar de novo
         </button>
-        @if (flow.tv()) {
+        @if (flow.blocked()) {
+          <!-- A razão está escrita acima: nenhum botão que acabaria recusado, com a TV do PC já trocada. -->
+        } @else if (flow.tv()) {
           <button
             type="button"
             class="ui-btn primary go"
@@ -405,7 +420,7 @@
             >
               Escolher outro PC
             </button>
-          } @else {
+          } @else if (flow.failure() !== 'permission') {
             <button
               type="button"
               class="ui-btn primary go"
@@ -473,9 +488,15 @@
           [value]="flow.nickname()"
           (input)="typeNickname($event)"
         />
-        <small i18n="@@tv.add.done.nick-hint-shared"
-          >Todos que usam esta TV veem. Aparece no topo do controle no lugar da marca.</small
-        >
+        @if (flow.ownOnly()) {
+          <small i18n="@@tv.add.done.nick-hint-own"
+            >Só você vê. Aparece no topo do controle no lugar da marca.</small
+          >
+        } @else {
+          <small i18n="@@tv.add.done.nick-hint-shared"
+            >Todos que usam esta TV veem. Aparece no topo do controle no lugar da marca.</small
+          >
+        }
       </div>
       <button
         type="button"

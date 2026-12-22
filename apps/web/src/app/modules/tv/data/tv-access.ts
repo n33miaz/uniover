@@ -29,6 +29,8 @@ export class TvAccess {
   readonly power = this.action('tv:power');
   /** Abrir apps e atualizar a lista deles (`tv:launch`). */
   readonly launch = this.action('tv:launch');
+  /** Holding the screen that lets the TV show a pairing code (`/permission/lease`): `tv:control` or `tv:launch`. */
+  readonly prompt = computed(() => this.control() || this.launch());
   /** Renomear, fixar e reordenar os atalhos (`tv:edit-shortcuts`). */
   readonly editShortcuts = this.action('tv:edit-shortcuts');
 

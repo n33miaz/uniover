@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SessionState } from '../../../core/session/session-state';
+import { TvAddApi } from '../data/tv-add-api';
+import { TvOwnPcs } from '../data/tv-own-pcs';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
@@ -157,7 +159,14 @@ describe('TvMenu', () => {
 
   it('never shows the guest what changes the TV for everybody', () => {
     mount(GUEST_TV);
-    expect(rows()).toEqual(['Apps da TV', 'Mais botões', 'Personalizar', 'Limpar', 'Ajuda']);
+    expect(rows()).toEqual([
+      'Apps da TV',
+      'Mais botões',
+      'Personalizar',
+      'Limpar',
+      'Conectar nova TV',
+      'Ajuda',
+    ]);
     expect(headings()).toEqual(['Na TV']);
     expect(root.querySelector('a[href="/ajustes/sistema"]')).toBeNull();
     expect(root.querySelector('a[href="/tv/configurar"]')).toBeNull();
@@ -165,9 +174,23 @@ describe('TvMenu', () => {
 
   it('drops the rows the guest has no permission for, and the group that would be left empty', () => {
     mount(['module:tv']);
-    expect(rows()).toEqual([]);
-    expect(root.querySelector('.ui-group')).toBeNull();
+    expect(rows()).toEqual(['Conectar nova TV']);
+    expect(root.querySelectorAll('.ui-group')).toHaveLength(1);
     expect(root.querySelector('.on-tv')).toBeNull();
+  });
+
+  it('opens the step by step for an account with an own PC, and leads to connecting one without', async () => {
+    mount(['module:tv']);
+    control('Conectar nova TV')!.click();
+    expect(chosen).toEqual(['add']);
+
+    vi.spyOn(TestBed.inject(TvAddApi), 'pcs').mockResolvedValue([]);
+    await TestBed.inject(TvOwnPcs).load();
+    fixture.detectChanges();
+    expect(control('Conectar nova TV')).toBeUndefined();
+    expect(root.querySelector('a.ui-row[href="/conectar"]')?.textContent?.trim()).toBe(
+      'Conectar nova TV',
+    );
   });
 
   describe('the actions on the TV', () => {
@@ -298,7 +321,7 @@ describe('TvMenu', () => {
 
     it('is not there for an account that controls nothing and administers nothing', () => {
       mount(['module:tv', 'tv:launch']);
-      expect(rows()).toEqual(['Apps da TV']);
+      expect(rows()).toEqual(['Apps da TV', 'Conectar nova TV']);
     });
   });
 

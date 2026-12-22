@@ -2,6 +2,7 @@ import { Component, computed, inject, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SessionState } from '../../../core/session/session-state';
 import { TvAccess } from '../data/tv-access';
+import { TvOwnPcs } from '../data/tv-own-pcs';
 import { TV_SETUP_ROUTE, TvHelpGuides } from '../data/tv-help-guides';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvRoundKeys } from '../data/tv-round-keys';
@@ -42,6 +43,7 @@ export class TvMenu {
   protected readonly guides = inject(TvHelpGuides);
   private readonly selection = inject(TvSelection);
   private readonly session = inject(SessionState);
+  private readonly ownPcs = inject(TvOwnPcs);
   private readonly isGuest = this.session.isGuest;
 
   readonly choose = output<TvMenuChoice>();
@@ -55,6 +57,8 @@ export class TvMenu {
   protected readonly canAdd = computed(
     () => this.session.role() === 'owner' && !this.unconfigured(),
   );
+  /** The same entry for the other accounts, which only reach their own PCs: a block of its own, not "Para todos". */
+  protected readonly ownEntry = computed(() => (this.isGuest() ? this.ownPcs.entry() : null));
   /** Mesma regra da página: sem TV configurada, ou lista vazia com o agente fora do ar. */
   private readonly unconfigured = computed(
     () =>

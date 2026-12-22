@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
+import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
@@ -142,6 +143,71 @@ describe('TvAddFlow', () => {
     await settle();
     expect(text()).toContain('Passo 2 de 6');
     expect(text()).toContain('Qual PC vai conectar a TV?');
+  });
+
+  describe('for an account that is not the administrator', () => {
+    const OWN = { slug: 'pc-ana', name: 'pc-da-ana', online: true, tvId: 'tv-ana' };
+    const EMPTY = { slug: 'pc-novo', name: 'pc-novo', online: true, tvId: null };
+    const NO_TV = 'Este PC não tem uma TV no UniOver.';
+
+    const signIn = (permissions: string[]) =>
+      TestBed.inject(SessionState).setUser({
+        id: 'ana',
+        email: 'ana@example.com',
+        displayName: 'Ana',
+        role: 'guest',
+        permissions,
+      });
+    const mountOwn = async (
+      pcs: unknown[],
+      found: AddFoundTv[],
+      permissions = ['module:tv', 'tv:control'],
+    ) => {
+      api.pcs.mockResolvedValue(pcs);
+      await mount(found, undefined, true);
+      signIn(permissions);
+      button('Começar')?.click();
+      await settle();
+    };
+    const radio = (name: string) =>
+      [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((item) =>
+        item.textContent?.includes(name),
+      )!;
+
+    it('says in the row that an own PC has no TV, and keeps it out of the choice', async () => {
+      await mountOwn([EMPTY, OWN], [SAMSUNG]);
+      expect(radio('pc-novo').disabled).toBe(true);
+      expect(radio('pc-novo').textContent).toContain(NO_TV);
+      expect(radio('pc-da-ana').disabled).toBe(false);
+      expect(radio('pc-da-ana').getAttribute('aria-checked')).toBe('true');
+      expect(radio('pc-da-ana').textContent).not.toContain(NO_TV);
+      expect(root.querySelector('a[href="/conectar"]')).not.toBeNull();
+    });
+
+    it('offers no search and does not ask to turn a PC on when none has a TV', async () => {
+      await mountOwn([EMPTY], [SAMSUNG]);
+      expect(text()).toContain(NO_TV);
+      expect(text()).not.toContain('Nenhum PC está ligado agora');
+      expect(button('Procurar TVs')?.disabled ?? true).toBe(true);
+    });
+
+    it('explains the missing permission in place of the button, before the TV changes', async () => {
+      await mountOwn([OWN], [{ ...SAMSUNG, controlled: false }], ['module:tv', 'tv:launch']);
+      button('Procurar TVs')?.click();
+      await settle();
+      expect(root.querySelector('.bad[role="status"]')?.textContent).toContain(
+        'Sua conta não pode controlar a TV',
+      );
+      expect(button('Conectar esta TV')).toBeUndefined();
+      expect(api.select).not.toHaveBeenCalled();
+    });
+
+    it('says the nickname is only for the account', async () => {
+      await mountOwn([OWN], [{ ...SAMSUNG, kind: 'roku' }]);
+      await toAccept();
+      expect(text()).toContain('Só você vê.');
+      expect(text()).not.toContain('Todos que usam esta TV veem');
+    });
   });
 
   it('goes back from the PCs to how it works', async () => {

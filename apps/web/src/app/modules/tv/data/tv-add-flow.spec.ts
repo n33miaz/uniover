@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
+import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
@@ -131,6 +132,109 @@ describe('TvAddFlowState', () => {
     expect(flow.stepNumber()).toBe(2);
     flow.back();
     expect(flow.step()).toBe('intro');
+  });
+
+  describe('for an account that is not the administrator', () => {
+    const OWN = { slug: 'pc-ana', name: 'pc-da-ana', online: true, tvId: 'tv-ana' };
+    const EMPTY = { slug: 'pc-novo', name: 'pc-novo', online: true, tvId: null };
+
+    const mountOwn = async (
+      found: AddFoundTv[],
+      permissions = ['module:tv', 'tv:control'],
+      pcs: unknown[] = [EMPTY, OWN],
+    ) => {
+      await mount(found);
+      TestBed.inject(SessionState).setUser({
+        id: 'ana',
+        email: 'ana@example.com',
+        displayName: 'Ana',
+        role: 'guest',
+        permissions,
+      });
+      api.pcs.mockResolvedValue(pcs);
+      await flow.loadPcs();
+    };
+
+    it('keeps an own PC without a TV out of the choice and marks the one that has it', async () => {
+      await mountOwn([SAMSUNG]);
+      expect(flow.pcs()?.map((pc) => flow.pcState(pc))).toEqual(['no-tv', 'ready']);
+      expect(flow.pcs()?.map((pc) => flow.pcChoosable(pc))).toEqual([false, true]);
+      expect(flow.pc()?.slug).toBe('pc-ana');
+    });
+
+    it('has nothing to choose when no own PC has a TV', async () => {
+      await mountOwn([SAMSUNG], undefined, [EMPTY]);
+      expect(flow.anyChoosable()).toBe(false);
+      expect(flow.anyWithTv()).toBe(false);
+      expect(flow.pc()).toBeNull();
+    });
+
+    it('switches to a new Android TV and pairs the TV of the PC, creating none', async () => {
+      await mountOwn([OTHER]);
+      api.scan
+        .mockResolvedValueOnce({ status: 'ok', items: [OTHER] })
+        .mockResolvedValue({ status: 'ok', items: [{ ...OTHER, controlled: true }] });
+      await toAccept();
+      expect(api.select).toHaveBeenCalledWith('pc-ana', 'n2');
+      expect(flow.phase()).toBe('show-code');
+      await flow.pair(false);
+      flow.code.set('A3F09C');
+      await flow.pair(true);
+      expect(api.pair.mock.calls.map((call) => call[0])).toEqual(['tv-ana', 'tv-ana']);
+      expect(api.pair.mock.calls[1][1]).toBe('A3F09C');
+      expect(api.create).not.toHaveBeenCalled();
+      expect(flow.step()).toBe('done');
+      flow.ngOnDestroy();
+    });
+
+    it('asks "Allow" on the TV of the PC, creating none', async () => {
+      await mountOwn([SAMSUNG]);
+      permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+      await toAccept();
+      expect(permission.ask).toHaveBeenCalledWith('tv-ana');
+      expect(api.create).not.toHaveBeenCalled();
+      flow.ngOnDestroy();
+    });
+
+    it.each([
+      ['a Samsung', { ...SAMSUNG, controlled: false }, ['module:tv', 'tv:launch']],
+      ['an Android TV', OTHER, ['module:tv']],
+    ] as const)(
+      'does not switch the PC to %s the account may not ask to accept',
+      async (_name, found, permissions) => {
+        await mountOwn([found], [...permissions]);
+        await flow.scan();
+        expect(flow.blocked()).toBe(true);
+        await flow.accept();
+        expect(flow.failure()).toBe('permission');
+        expect(api.select).not.toHaveBeenCalled();
+        expect(permission.ask).not.toHaveBeenCalled();
+      },
+    );
+
+    it('lets who only opens apps ask an Android TV for the code', async () => {
+      await mountOwn([OTHER], ['module:tv', 'tv:launch']);
+      await flow.scan();
+      expect(flow.blocked()).toBe(false);
+    });
+
+    it('chooses no TV on finish when the account changed while the list was read', async () => {
+      await mountOwn([{ ...SAMSUNG, kind: 'roku' }]);
+      await acceptAll();
+      expect(flow.step()).toBe('done');
+      store.refreshTvs.mockImplementation(async () => {
+        TestBed.inject(SessionState).setUser({
+          id: 'bia',
+          email: 'bia@example.com',
+          displayName: 'Bia',
+          role: 'guest',
+          permissions: ['module:tv'],
+        });
+      });
+      await flow.finish();
+      expect(store.selectTv).not.toHaveBeenCalled();
+      expect(prefs.set).not.toHaveBeenCalled();
+    });
   });
 
   it('picks the first PC that is on and has no TV', async () => {

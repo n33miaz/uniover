@@ -457,6 +457,52 @@ describe('TvPage', () => {
       expect(root.querySelector('app-tv-pair-sheet dialog')).not.toBeNull();
     });
 
+    describe('to an account that is not the administrator', () => {
+      const signIn = async (tvId: string | null, permissions: string[]) => {
+        store.tvs.set([makeTv('casa', { isDefault: true })]);
+        const pcs = TestBed.inject(TvAddApi).pcs as unknown as ReturnType<typeof vi.fn>;
+        pcs.mockResolvedValue([{ slug: 'pc-ana', name: 'pc-da-ana', online: true, tvId }]);
+        TestBed.inject(SessionState).setUser({
+          id: 'ana',
+          email: 'ana@example.com',
+          displayName: 'Ana',
+          role: 'guest',
+          permissions,
+        });
+        store.status.set('not-paired');
+        await render();
+        await render();
+      };
+      const pairButton = () => root.querySelector<HTMLButtonElement>('.pairing button');
+
+      it('offers re-pairing when an own PC drives the TV, and closes it with the account', async () => {
+        await signIn('casa', ['module:tv', 'tv:control']);
+        pairButton()!.click();
+        await render();
+        expect(root.querySelector('app-tv-pair-sheet')).not.toBeNull();
+
+        TestBed.inject(SessionState).setUser({
+          id: 'bia',
+          email: 'bia@example.com',
+          displayName: 'Bia',
+          role: 'guest',
+          permissions: ['module:tv', 'tv:control'],
+        });
+        await render();
+        expect(root.querySelector('app-tv-pair-sheet')).toBeNull();
+      });
+
+      it.each([
+        ['the TV is only shared with it', 'outra', ['module:tv', 'tv:control']],
+        ['the own PC has no TV', null, ['module:tv', 'tv:control']],
+        ['it may not ask the TV for a code', 'casa', ['module:tv']],
+      ] as const)('does not offer it when %s', async (_name, tvId, permissions) => {
+        await signIn(tvId, [...permissions]);
+        expect(root.querySelector('.pairing')).not.toBeNull();
+        expect(pairButton()).toBeNull();
+      });
+    });
+
     it('does not offer re-pairing to a guest', async () => {
       TestBed.inject(SessionState).setUser({
         id: 'g',
@@ -1641,13 +1687,25 @@ describe('TvPage', () => {
         expect(root.querySelector('h1 .chevron')).not.toBeNull();
       });
 
-      it('never offers the menu entry to a guest', async () => {
+      it('leads a guest without an own PC to connecting one, from the menu', async () => {
         await showTvs([CASA]);
         becomeGuest();
         await render();
+        await render();
         menuButton().click();
         await render();
-        expect(root.querySelector('app-tv-menu')?.textContent).not.toContain('Conectar nova TV');
+        expect(root.querySelector('app-tv-menu a[href="/conectar"]')?.textContent?.trim()).toBe(
+          'Conectar nova TV',
+        );
+      });
+
+      it('closes the add flow when another account takes the session', async () => {
+        await openAddFlow();
+        const user = TestBed.inject(SessionState).user()!;
+        TestBed.inject(SessionState).setUser({ ...user, id: 'outra-conta' });
+        await render();
+        expect(addFlow()).toBeNull();
+        expect(dialogs()).toHaveLength(0);
       });
 
       it('does not open the add flow when the TV list empties while the menu closes', async () => {
@@ -1819,7 +1877,11 @@ describe('TvPage for a guest', () => {
   const open = async () => {
     const store = createFakeTvStore();
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: TvStore, useValue: store }],
+      providers: [
+        provideRouter([]),
+        { provide: TvStore, useValue: store },
+        { provide: TvAddApi, useValue: { pcs: vi.fn().mockResolvedValue([]) } },
+      ],
     });
     TestBed.inject(SessionState).setUser({
       id: '1',
@@ -1872,7 +1934,7 @@ describe('TvPage for a guest', () => {
       [...root.querySelectorAll('app-tv-menu .ui-row-title, app-tv-menu .tile span')].map((el) =>
         el.textContent?.trim(),
       ),
-    ).toEqual(['Apps da TV', 'Mais botões', 'Personalizar', 'Limpar', 'Ajuda']);
+    ).toEqual(['Apps da TV', 'Mais botões', 'Personalizar', 'Limpar', 'Conectar nova TV', 'Ajuda']);
     expect(root.querySelector('app-tv-menu a[href="/ajustes/sistema"]')).toBeNull();
     expect(root.querySelector('app-tv-menu .ui-chip')).toBeNull();
     expect(root.querySelector('app-tv-menu #tv-menu-for-all')).toBeNull();
@@ -1931,7 +1993,11 @@ describe('TvPage by permission', () => {
   const open = async (role: 'guest' | 'owner', ...permissions: string[]) => {
     store = createFakeTvStore();
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: TvStore, useValue: store }],
+      providers: [
+        provideRouter([]),
+        { provide: TvStore, useValue: store },
+        { provide: TvAddApi, useValue: { pcs: vi.fn().mockResolvedValue([]) } },
+      ],
     });
     grant(role, ...permissions);
     fixture = TestBed.createComponent(TvPage);
@@ -1977,7 +2043,7 @@ describe('TvPage by permission', () => {
       [...root.querySelectorAll('app-tv-menu .ui-row-title, app-tv-menu .tile span')].map((el) =>
         el.textContent?.trim(),
       ),
-    ).toEqual(['Mais botões', 'Personalizar', 'Limpar', 'Ajuda']);
+    ).toEqual(['Mais botões', 'Personalizar', 'Limpar', 'Conectar nova TV', 'Ajuda']);
     [...root.querySelectorAll<HTMLButtonElement>('app-tv-menu button.tile')]
       .find((row) => row.textContent?.includes('Limpar'))!
       .click();
@@ -2002,13 +2068,13 @@ describe('TvPage by permission', () => {
     expect(h1.querySelector('[aria-haspopup]')).toBeNull();
   });
 
-  it('view only: the state, the name and a single sentence; nothing to tap but the state dot', async () => {
+  it('view only: the state, the name and a single sentence; nothing to tap but the state dot and the menu', async () => {
     await open('guest', 'module:tv');
-    expect(labels()).toEqual(['Voltar ao Início', STATE]);
+    expect(labels()).toEqual(['Voltar ao Início', 'Mais opções', STATE]);
     expect(message()).toBe('Você pode ver a TV, mas não controlá-la.');
     expect(root.querySelector('app-tv-control')).toBeNull();
     expect(root.querySelectorAll('.shortcut.still')).toHaveLength(3);
-    expect(buttonLabels()).toEqual(['Estado do controle: Conectada']);
+    expect(buttonLabels()).toEqual(['Mais opções', 'Estado do controle: Conectada']);
     expect(root.querySelector('.reason')).toBeNull();
   });
 
@@ -2024,7 +2090,11 @@ describe('TvPage by permission', () => {
   it('the owner whose response carries no list is not locked out of anything', async () => {
     store = createFakeTvStore();
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: TvStore, useValue: store }],
+      providers: [
+        provideRouter([]),
+        { provide: TvStore, useValue: store },
+        { provide: TvAddApi, useValue: { pcs: vi.fn().mockResolvedValue([]) } },
+      ],
     });
     TestBed.inject(SessionState).setUser({
       id: '1',
@@ -2040,7 +2110,7 @@ describe('TvPage by permission', () => {
 
   it('power alone shows the power button, and the header keeps its three groups', async () => {
     await open('guest', 'module:tv', 'tv:power');
-    expect(labels()).toEqual(['Voltar ao Início', STATE, 'Desligar a TV']);
+    expect(labels()).toEqual(['Voltar ao Início', 'Mais opções', STATE, 'Desligar a TV']);
     expect(root.querySelector('.head')!.children).toHaveLength(3);
   });
 
@@ -2081,7 +2151,7 @@ describe('TvPage by permission', () => {
     await render();
     expect(root.querySelector('app-tv-control')).toBeNull();
     expect(message()).toBe('Você pode ver a TV, mas não controlá-la.');
-    expect(labels()).toEqual(['Voltar ao Início', STATE]);
+    expect(labels()).toEqual(['Voltar ao Início', 'Mais opções', STATE]);
   });
 
   it('closes a sheet or panel that was open when the permission to use it goes away', async () => {

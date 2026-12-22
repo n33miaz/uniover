@@ -4779,11 +4779,42 @@
         ],
         "type": "object"
       },
+      "OwnTvAgentChoice": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "tvId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "platform",
+          "online",
+          "tvId"
+        ],
+        "type": "object"
+      },
       "OwnTvAgentsResponse": {
         "properties": {
           "agents": {
             "items": {
-              "$ref": "#/components/schemas/TvAgentChoice"
+              "$ref": "#/components/schemas/OwnTvAgentChoice"
             },
             "type": "array"
           }

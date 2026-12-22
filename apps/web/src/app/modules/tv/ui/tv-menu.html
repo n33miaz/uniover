@@ -94,6 +94,32 @@
   </section>
 }
 
+@if (ownEntry(); as entry) {
+  <div class="ui-group">
+    @if (entry === 'connect') {
+      <!-- Sem PC próprio não há o que procurar: antes vem conectar um. -->
+      <a class="ui-row" routerLink="/conectar">
+        <span class="ui-tile"><app-tv-icon name="plus" /></span>
+        <span class="ui-row-text">
+          <span class="ui-row-title" i18n="@@tv.menu.add">Conectar nova TV</span>
+        </span>
+      </a>
+    } @else {
+      <button
+        type="button"
+        class="ui-row"
+        [attr.aria-haspopup]="'dialog'"
+        (click)="choose.emit('add')"
+      >
+        <span class="ui-tile"><app-tv-icon name="plus" /></span>
+        <span class="ui-row-text">
+          <span class="ui-row-title" i18n="@@tv.menu.add">Conectar nova TV</span>
+        </span>
+      </button>
+    }
+  </div>
+}
+
 @if (canBind()) {
   <section class="for-all" aria-labelledby="tv-menu-for-all">
     <h3 id="tv-menu-for-all" class="ui-section-label" i18n="@@tv.menu.for-all">Para todos</h3>
