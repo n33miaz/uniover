@@ -41,7 +41,8 @@ def test_the_supervisor_knows_the_exit_code_the_agent_uses() -> None:
 
 
 def test_an_agent_that_finds_another_owner_is_no_crash_for_a_version_in_proof(pc: Pc) -> None:
-    pc.uv([f"exit /b {EXIT_ALREADY_RUNNING}"])
+    # A saida demora mais que o 1 s de confirmacao dos testes, como num PC carregado.
+    pc.uv(["ping -n 3 127.0.0.1 > nul", f"exit /b {EXIT_ALREADY_RUNNING}"])
     trial = pc.runtime / "update-trial.txt"
     # Mais uma queda de verdade e a versao seria rejeitada e a anterior voltaria.
     trial.write_text(CURRENT + "|2", encoding="ascii")
@@ -49,7 +50,14 @@ def test_an_agent_that_finds_another_owner_is_no_crash_for_a_version_in_proof(pc
     previous.mkdir()
     (previous / "marker.txt").write_text("anterior", encoding="ascii")
     # O pulso fresco representa o outro dono vivo durante todas as tentativas.
-    with heartbeat(pc.alive), pc.running(UNIOVER_SUPERVISOR_OWNED_WAIT_SECONDS=OWNED_WAIT):
+    # Com o prazo real de confirmacao: com 1 s esse pulso confirmaria a versao antes da saida.
+    with (
+        heartbeat(pc.alive),
+        pc.running(
+            UNIOVER_SUPERVISOR_OWNED_WAIT_SECONDS=OWNED_WAIT,
+            UNIOVER_SUPERVISOR_CONFIRM_SECONDS="600",
+        ),
+    ):
         assert wait_for(lambda: pc.supervisor_log().count("outro agente ja roda") >= 3, 90), (
             pc.supervisor_log()
         )
