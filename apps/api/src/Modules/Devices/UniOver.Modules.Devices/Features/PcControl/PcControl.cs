@@ -21,6 +21,7 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// <summary>
 /// <c>Capabilities</c>: as capacidades <c>pc.*</c> opcionais que o agente declarou (<c>pc.key.v2</c>, <c>pc.text.v2</c>, <c>pc.click.v2</c>...), para a tela
 /// esconder o que o PC não entende. Vazio com agente antigo, sem PC ou sem conexão ainda.
+/// <c>AgentId</c>: o PC em uso, o mesmo que os comandos alcançam; o app o compara com o da oferta do canal direto.
 /// </summary>
 internal sealed record PcStatusResponse(
     bool Available,
@@ -33,7 +34,8 @@ internal sealed record PcStatusResponse(
     PcPowerNotice? Power = null,
     string? Name = null,
     IReadOnlyList<PcSummary>? Pcs = null,
-    IReadOnlyList<PcNearbySummary>? Nearby = null);
+    IReadOnlyList<PcNearbySummary>? Nearby = null,
+    Guid? AgentId = null);
 
 /// <summary>Um PC da pessoa, para o seletor do cabeçalho: o nome que ela deu (ou o do computador) e qual deles o controle usa agora.</summary>
 internal sealed record PcSummary(string Name, bool Online, bool Current);
@@ -499,7 +501,7 @@ internal sealed partial class PcControlHandler(
             ? new PcStatusResponse(false, false, [], [], Nearby: nearby is null ? null : await nearby.FindAsync(userId, callerIp, cancellationToken))
             : new PcStatusResponse(true, target.Connected, apps.Get(target.Slug), OptionalCapabilities(target), VolumeOf(target), SystemFamily(target.Os),
                 target.Mouse is { } mouse ? new PcMouseSettings(mouse.Acceleration, mouse.Speed) : null, powerNotices.Get(target.Slug),
-                target.Name, [.. candidates.Select(c => new PcSummary(c.Name, c.Connected, c.AgentId == target.AgentId))]));
+                target.Name, [.. candidates.Select(c => new PcSummary(c.Name, c.Connected, c.AgentId == target.AgentId))], AgentId: target.AgentId));
     }
 
     /// <summary>

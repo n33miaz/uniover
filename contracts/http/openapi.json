@@ -5254,6 +5254,13 @@
       },
       "PcRtcOfferResponse": {
         "properties": {
+          "agentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "expiresInSeconds": {
             "format": "int32",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -5307,6 +5314,13 @@
       },
       "PcStatusResponse": {
         "properties": {
+          "agentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "apps": {
             "items": {
               "$ref": "#/components/schemas/PcApp"

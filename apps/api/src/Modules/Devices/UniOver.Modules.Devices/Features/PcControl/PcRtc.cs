@@ -256,7 +256,8 @@ internal sealed partial class PcRtcHandler(
             cancellationToken.ThrowIfCancellationRequested();
 
             return TypedResults.Ok(new PcRtcOfferResponse(
-                session.Id, answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted)));
+                session.Id, answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted),
+                (granted & (PcRtcScopes.Pc | PcRtcScopes.Screen)) != PcRtcScopes.None ? target.AgentId : null));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
