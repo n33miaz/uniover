@@ -133,6 +133,18 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>pc.text.v3</c>.</summary>
     public const string PcTextV3 = "pc.text.v3";
 
+    /// <summary>Tipo de mensagem <c>pc.unlock.codes.v1</c>.</summary>
+    public const string PcUnlockCodesV1 = "pc.unlock.codes.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.unlock.proofs.v1</c>.</summary>
+    public const string PcUnlockProofsV1 = "pc.unlock.proofs.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.unlock.request.v1</c>.</summary>
+    public const string PcUnlockRequestV1 = "pc.unlock.request.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.unlock.result.v1</c>.</summary>
+    public const string PcUnlockResultV1 = "pc.unlock.result.v1";
+
     /// <summary>Tipo de mensagem <c>pc.volume.state.v1</c>.</summary>
     public const string PcVolumeStateV1 = "pc.volume.state.v1";
 
@@ -271,6 +283,10 @@ public static class AgentMessageTypes
         PcTextV1,
         PcTextV2,
         PcTextV3,
+        PcUnlockCodesV1,
+        PcUnlockProofsV1,
+        PcUnlockRequestV1,
+        PcUnlockResultV1,
         PcVolumeStateV1,
         PcVolumeV1,
         PresenceStateV1,

@@ -80,6 +80,30 @@ public static class PairingEvents
             PcMonitorOffFailed, PcClipboardReadFailed, PcClipboardWriteFailed, PcAppLaunchFailed,
         ];
 
+    // Aprovação para agir na tela de bloqueio (ADR 0041): uma linha por aprovação e por recusa, com o motivo no próprio código.
+    // `failed` vem depois de `approved`: a prova foi assinada, mas o PC não abriu todas as conexões. Nunca leva código nem prova.
+    public const string PcUnlockApproved = "pc_unlock_approved";
+    public const string PcUnlockRefusedRole = "pc_unlock_refused_role";
+    public const string PcUnlockRefusedOwner = "pc_unlock_refused_owner";
+    public const string PcUnlockRefusedLimit = "pc_unlock_refused_limit";
+    public const string PcUnlockRefusedOffline = "pc_unlock_refused_offline";
+    public const string PcUnlockRefusedOutdated = "pc_unlock_refused_outdated";
+    public const string PcUnlockRefusedBusy = "pc_unlock_refused_busy";
+    public const string PcUnlockRefusedPasskey = "pc_unlock_refused_passkey";
+    public const string PcUnlockRefusedCodes = "pc_unlock_refused_codes";
+    public const string PcUnlockRefusedKey = "pc_unlock_refused_key";
+    public const string PcUnlockFailed = "pc_unlock_failed";
+
+    /// <summary>As recusas e falhas da aprovação de desbloqueio.</summary>
+    public static readonly string[] PcUnlockFailures =
+        [
+            PcUnlockRefusedRole, PcUnlockRefusedOwner, PcUnlockRefusedLimit, PcUnlockRefusedOffline, PcUnlockRefusedOutdated,
+            PcUnlockRefusedBusy, PcUnlockRefusedPasskey, PcUnlockRefusedCodes, PcUnlockRefusedKey, PcUnlockFailed,
+        ];
+
+    /// <summary>Tudo que a trilha unificada mostra como falha entre as ações do PC.</summary>
+    public static readonly string[] AllPcFailures = [.. PcFailures, .. PcUnlockFailures];
+
     /// <summary>A linha de tentativa que corresponde a uma ação do PC auditada no sucesso; nulo para o que não é dessas.</summary>
     public static string? PcFailureOf(string succeededEvent) => succeededEvent switch
     {

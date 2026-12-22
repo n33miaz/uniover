@@ -50,6 +50,10 @@ from .pc_tap_v1 import PcTapV1Message
 from .pc_text_v1 import PcTextV1Message
 from .pc_text_v2 import PcTextV2Message
 from .pc_text_v3 import PcTextV3Message
+from .pc_unlock_codes_v1 import PcUnlockCodesV1Message
+from .pc_unlock_proofs_v1 import PcUnlockProofsV1Message
+from .pc_unlock_request_v1 import PcUnlockRequestV1Message
+from .pc_unlock_result_v1 import PcUnlockResultV1Message
 from .pc_volume_state_v1 import PcVolumeStateV1Message
 from .pc_volume_v1 import PcVolumeV1Message
 from .presence_state_v1 import PresenceStateV1Message
@@ -127,6 +131,10 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "pc.text.v1": PcTextV1Message,
     "pc.text.v2": PcTextV2Message,
     "pc.text.v3": PcTextV3Message,
+    "pc.unlock.codes.v1": PcUnlockCodesV1Message,
+    "pc.unlock.proofs.v1": PcUnlockProofsV1Message,
+    "pc.unlock.request.v1": PcUnlockRequestV1Message,
+    "pc.unlock.result.v1": PcUnlockResultV1Message,
     "pc.volume.state.v1": PcVolumeStateV1Message,
     "pc.volume.v1": PcVolumeV1Message,
     "presence.state.v1": PresenceStateV1Message,

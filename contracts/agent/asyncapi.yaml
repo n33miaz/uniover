@@ -125,6 +125,16 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/tv.livre.photo.v1.schema.json'
+      pcUnlockRequest:
+        name: pc.unlock.request.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.unlock.request.v1.schema.json'
+      pcUnlockProofs:
+        name: pc.unlock.proofs.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.unlock.proofs.v1.schema.json'
       agentLogsRequest:
         name: agent.logs.request.v1
         contentType: application/json
@@ -339,6 +349,16 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/tv.livre.state.v1.schema.json'
+      pcUnlockCodes:
+        name: pc.unlock.codes.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.unlock.codes.v1.schema.json'
+      pcUnlockResult:
+        name: pc.unlock.result.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.unlock.result.v1.schema.json'
       agentLogs:
         name: agent.logs.v1
         contentType: application/json
@@ -656,6 +676,34 @@ operations:
     summary: A API recebe o estado do TV Livre na TV depois de cada ação.
     messages:
       - $ref: '#/channels/agentEvents/messages/tvLivreState'
+  sendPcUnlockRequest:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: O dono confirmou com a passkey; a API pede os códigos do ajudante do desktop seguro.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/pcUnlockRequest'
+  receivePcUnlockCodes:
+    action: receive
+    channel:
+      $ref: '#/channels/agentEvents'
+    summary: A API recebe um código por conexão do agente com o ajudante.
+    messages:
+      - $ref: '#/channels/agentEvents/messages/pcUnlockCodes'
+  sendPcUnlockProofs:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API entrega uma prova assinada para cada código.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/pcUnlockProofs'
+  receivePcUnlockResult:
+    action: receive
+    channel:
+      $ref: '#/channels/agentEvents'
+    summary: A API recebe o que o ajudante respondeu a cada prova.
+    messages:
+      - $ref: '#/channels/agentEvents/messages/pcUnlockResult'
   sendAgentLogsRequest:
     action: send
     channel:

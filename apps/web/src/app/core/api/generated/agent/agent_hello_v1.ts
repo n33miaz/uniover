@@ -73,6 +73,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'pc.op.v1'
   | 'pc.device.v1'
   | 'pc.target.v1'
+  | 'pc.unlock.v1'
   | 'pc.mouse.v1'
   | 'net.wake.v1';
 export type AgentHelloV1BodyTvKind = 'android' | 'samsung' | 'roku';
