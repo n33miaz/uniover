@@ -9,7 +9,9 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import quote
 
+from uniover_agent.adapters.absence_diary import windows_uptime_seconds
 from uniover_agent.adapters.local_config import save_agent_config
+from uniover_agent.adapters.local_networks import WakeTarget, local_wake_target
 from uniover_agent.adapters.pairing_http import HttpPairingClient, probe_api
 from uniover_agent.adapters.pairing_page import (
     can_open_browser,
@@ -209,4 +211,22 @@ async def status(settings: Settings, open_store: StoreFactory) -> int:
     # Não abre o canal do agente: uma segunda conexão derrubaria a do agente em execução.
     reachable = await probe_api(api_url)
     print(f"API {'alcançável' if reachable else 'sem resposta (pode estar acordando)'}: {api_url}")
+    for line in recovery_lines(windows_uptime_seconds(), local_wake_target()):
+        print(line)
     return EXIT_OK
+
+
+def recovery_lines(uptime_seconds: float | None, target: WakeTarget | None) -> list[str]:
+    """Há quanto tempo o PC está ligado (volta de uma queda) e o MAC para acordá-lo pela rede.
+
+    Só lê o próprio PC: nada sai pela rede e nenhum ajuste da máquina muda."""
+    lines: list[str] = []
+    if uptime_seconds is not None:
+        hours, minutes = divmod(int(uptime_seconds) // 60, 60)
+        lines.append(
+            f"Ligado há {hours} h {minutes} min." if hours else f"Ligado há {minutes} min."
+        )
+    if target is not None:
+        note = "" if target.wired else " (Wi-Fi: o Wake-on-LAN costuma exigir cabo)"
+        lines.append(f"MAC para o Wake-on-LAN: {target.mac}{note}")
+    return lines

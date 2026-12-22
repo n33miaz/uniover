@@ -34,6 +34,8 @@ _IF_ETHERNET = 6
 _IF_WIFI = 71
 # Só Ethernet e Wi-Fi: banda larga móvel (243/244), PPP (23) e túnel (131) nunca levam a uma TV.
 _REAL_ADAPTER_TYPES = frozenset({_IF_ETHERNET, _IF_WIFI})
+# Tamanho do endereço físico (MAC) de uma placa Ethernet ou Wi-Fi.
+_MAC_LENGTH = 6
 _PRIVATE_NETWORKS = (
     ipaddress.IPv4Network("10.0.0.0/8"),
     ipaddress.IPv4Network("172.16.0.0/12"),
@@ -91,6 +93,50 @@ class AdapterRow:
     friendly_name: str
     if_type: int
     up: bool
+    mac: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class WakeTarget:
+    """O MAC que outro aparelho da rede mira para acordar este PC (Wake-on-LAN)."""
+
+    mac: str
+    wired: bool
+
+
+def wake_target(rows: Iterable[AdapterRow], default_ip: str | None) -> WakeTarget | None:
+    """A placa real e ligada que serve ao Wake-on-LAN (separado para testar sem Windows).
+
+    Prefere o cabo: com o PC desligado, o Wi-Fi quase nunca escuta o pacote mágico. Entre placas
+    do mesmo tipo, a da rota padrão vem primeiro. `None` sem placa real com MAC.
+    """
+    candidates = [
+        row
+        for row in rows
+        if row.up
+        and row.mac
+        and row.if_type in _REAL_ADAPTER_TYPES
+        and not is_virtual_adapter(row.description, row.friendly_name)
+    ]
+    if not candidates:
+        return None
+    best = min(
+        candidates,
+        key=lambda row: (row.if_type != _IF_ETHERNET, row.address != default_ip),
+    )
+    return WakeTarget(best.mac, best.if_type == _IF_ETHERNET)
+
+
+def local_wake_target() -> WakeTarget | None:
+    """`wake_target` das placas deste PC; `None` fora do Windows ou se a leitura falhar."""
+    if sys.platform != "win32":
+        return None
+    try:
+        rows = _read_adapters()
+    except OSError, AttributeError, ValueError:
+        _log.debug("não consegui ler o MAC das placas", exc_info=True)
+        return None
+    return None if rows is None else wake_target(rows, local_ipv4())
 
 
 def local_ipv4() -> str | None:
@@ -205,6 +251,11 @@ def _read_adapters() -> list[AdapterRow] | None:
     adapter = ctypes.cast(buffer, ctypes.POINTER(Adapter))
     while adapter:
         item = adapter.contents
+        mac = (
+            ":".join(f"{byte:02X}" for byte in item.physical_address[:_MAC_LENGTH])
+            if item.physical_address_length == _MAC_LENGTH
+            else ""
+        )
         unicast = item.first_unicast
         while unicast:
             entry = unicast.contents
@@ -219,6 +270,7 @@ def _read_adapters() -> list[AdapterRow] | None:
                         item.friendly_name or "",
                         int(item.if_type),
                         item.oper_status == _OPER_STATUS_UP,
+                        mac,
                     )
                 )
             unicast = entry.next
