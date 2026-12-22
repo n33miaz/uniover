@@ -10,6 +10,7 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.Config;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Ports;
 
@@ -92,7 +93,7 @@ internal sealed class PairThrottle(TimeProvider time)
 }
 
 /// <summary>
-/// Parear a Android TV de novo, em passos e só por toque do dono: pedir o código (a TV o mostra na tela), entregar o
+/// Parear a Android TV de novo, em passos e só por toque da pessoa: pedir o código (a TV o mostra na tela), entregar o
 /// código digitado e cancelar (a folha fechou). O agente nunca inicia isto sozinho. O código é segredo de vida curta: vai
 /// só no corpo da mensagem ao agente, nunca para a auditoria, o registro nem a resposta.
 /// </summary>
@@ -147,11 +148,12 @@ internal static class PairEndpoint
     public const string TooSoonType = "pair-too-soon";
 
     public static void MapPair(this IEndpointRouteBuilder group) =>
-        group.MapPost("/pair", HandleAsync).RequireAuthorization(UniOverAuth.OwnerPolicy)
+        group.MapPost("/pair", HandleAsync).RequireAuthorization(TvAuth.Module)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<TvCommandOk>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status502BadGateway)
@@ -164,11 +166,20 @@ internal static class PairEndpoint
         HttpContext http,
         ITvCurrentSelection selection,
         PairHandler handler,
+        TvLinkedAgents linked,
         CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
         {
             return TvProblems.Unauthenticated();
+        }
+
+        // The administrator pairs any TV. Any other account only pairs a TV driven by a PC it paired itself: one it merely
+        // uses (shared, or the default TV) gets the answer of a TV it cannot see, and nothing reaches the agent.
+        if (!TvLinkedAgents.IsAdministrator(http.User)
+            && !await linked.CanSearchAsync(origin.UserId, isAdministrator: false, selection.Current.AgentSlug, cancellationToken))
+        {
+            return Results.NotFound();
         }
 
         var errors = PairValidator.Validate(request);

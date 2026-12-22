@@ -51,9 +51,15 @@ internal sealed record TvConfigResponse(
     string AgentStatus,
     IReadOnlyList<TvAgentChoice> Agents);
 
+/// <summary>The PCs the caller paired and did not remove: where choosing a TV starts. Nothing about any TV or other account.</summary>
+internal sealed record OwnTvAgentsResponse(IReadOnlyList<TvAgentChoice> Agents);
+
 /// <summary>Monta a <see cref="TvConfigResponse"/> a partir do valor resolvido, do diretório de agentes e da presença.</summary>
 internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence presence, TvLinkedAgents linked)
 {
+    public async Task<OwnTvAgentsResponse> ReadOwnAsync(Guid userId, CancellationToken cancellationToken) =>
+        new([.. (await directory.ListActivePairedByAsync(userId, cancellationToken)).Select(ToChoice)]);
+
     /// <summary>The list of choices only brings the PCs <paramref name="userId"/> is linked to (see <see cref="TvLinkedAgents"/>).</summary>
     public async Task<TvConfigResponse> ReadAsync(TvAgentBinding binding, Guid userId, CancellationToken cancellationToken)
     {
@@ -61,8 +67,7 @@ internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence p
 
         var active = await directory.ListActiveAsync(cancellationToken);
         var mine = await linked.SlugsAsync(userId, cancellationToken);
-        var choices = active.Where(a => mine.Contains(a.Slug))
-            .Select(a => new TvAgentChoice(a.Slug, a.Name, a.Platform, presence.IsOnline(a.Slug))).ToList();
+        var choices = active.Where(a => mine.Contains(a.Slug)).Select(ToChoice).ToList();
 
         AgentListing? current = null;
         var status = TvAgentStatus.Unknown;
@@ -85,4 +90,6 @@ internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence p
             status,
             choices);
     }
+
+    private TvAgentChoice ToChoice(AgentListing agent) => new(agent.Slug, agent.Name, agent.Platform, presence.IsOnline(agent.Slug));
 }

@@ -14,7 +14,8 @@ internal sealed record NearbyPcChoice(string? Slug, string? Name, string Reason)
 }
 
 /// <summary>
-/// When the phone does not name a PC, picks the one to scan from the PCs this account is linked to and that are connected now:
+/// When the phone does not name a PC, picks the one to scan from the PCs this account may search with
+/// (<see cref="TvLinkedAgents.SearchableSlugsAsync"/>) and that are connected now:
 /// the one on the phone's network (same public address), else the most recently seen. PCs that can scan come first, so a
 /// recent PC with an old agent never hides one that can answer. Only reads what the API already keeps.
 /// </summary>
@@ -22,9 +23,9 @@ internal sealed partial class NearbyPcResolver(
     TvLinkedAgents linked, IAgentDirectory directory, IAgentPresenceReader presence, IAgentNetwork network,
     ILogger<NearbyPcResolver> logger)
 {
-    public async Task<NearbyPcChoice> ResolveAsync(Guid userId, string? phoneIp, CancellationToken cancellationToken)
+    public async Task<NearbyPcChoice> ResolveAsync(Guid userId, bool isAdministrator, string? phoneIp, CancellationToken cancellationToken)
     {
-        var slugs = await linked.SlugsAsync(userId, cancellationToken);
+        var slugs = await linked.SearchableSlugsAsync(userId, isAdministrator, cancellationToken);
         var connected = new List<(string Slug, AgentPresenceInfo Info)>();
         foreach (var slug in slugs.Order(StringComparer.Ordinal))
         {

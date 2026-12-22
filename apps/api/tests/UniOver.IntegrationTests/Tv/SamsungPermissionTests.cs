@@ -260,7 +260,7 @@ public sealed class SamsungPermissionTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Nearby_ListsWhatTheComputerFound_WithoutAddresses_AndOnlyForTheAdministrator()
+    public async Task Nearby_ListsWhatTheComputerFound_WithoutAddresses_AndNotForAMemberOfItsTv()
     {
         var s = await StartScenarioAsync();
         await using var app = s.App;
@@ -293,9 +293,9 @@ public sealed class SamsungPermissionTests(PostgresFixture postgres)
         items.SelectMany(item => item.EnumerateObject().Select(p => p.Name)).Distinct()
             .Should().BeEquivalentTo(["id", "kind", "name", "controlled"], "nada de endereço IP nem de MAC chega à tela");
 
-        // Quem não é administrador não procura TVs na rede de ninguém.
+        // Quem só usa a TV deste computador, sem o ter pareado, não procura TVs na rede dele: é como se ele não existisse.
         using var guest = await app.GetAsync($"/api/v1/tv/tvs/nearby?agent={s.RaphaelAgent.Slug}", s.Raphael.Login.AccessToken);
-        guest.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        guest.StatusCode.Should().Be(HttpStatusCode.NotFound);
         using var anonymous = await app.GetAsync($"/api/v1/tv/tvs/nearby?agent={s.RaphaelAgent.Slug}", bearer: null);
         anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
