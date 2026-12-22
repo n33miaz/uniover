@@ -9,6 +9,7 @@ import pytest
 from uniover_agent.adapters import current_pointer as pointer
 from uniover_agent.adapters import housekeeping
 
+from . import conftest
 from .test_current_pointer import NEW, OLD, OLDER, make_slot
 
 NOW = 1_800_000_000.0
@@ -318,6 +319,23 @@ def test_a_root_that_cannot_be_listed_still_returns_the_folders_created(
 
 
 # ---- versões preparadas: ponteiro e variável de ambiente ----
+
+
+def test_the_shared_fixture_clears_a_running_dir_inherited_from_a_real_installation(
+    tmp_path: Path,
+) -> None:
+    # O supervisor de uma instalação real deixa `UNIOVER_APP_DIR` no ambiente do processo. Se a
+    # fixture compartilhada não o apaga, um `app.staging/<sha>` de outra instalação protege aqui o
+    # slot de mesmo nome (a proteção olha só o nome), e os testes que esperam a remoção falham
+    # mesmo com a implementação correta.
+    patch = pytest.MonkeyPatch()
+    other_install = Path("X:\\outra-instalacao") / pointer.STAGING_DIR / OLD
+    patch.setenv("UNIOVER_APP_DIR", str(other_install))
+    try:
+        conftest.isolated_env.__wrapped__(patch, tmp_path)  # type: ignore[attr-defined]
+        assert "UNIOVER_APP_DIR" not in os.environ
+    finally:
+        patch.undo()
 
 
 @pytest.mark.parametrize("kind", ["blank", "app-root", "loose-name", "staging"])
