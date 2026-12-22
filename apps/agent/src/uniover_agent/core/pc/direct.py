@@ -933,8 +933,10 @@ class PcDirectService:
         # Uma reconciliação em curso perdeu a conexão que a confirmaria: a próxima conexão a refaz.
         self._cancel_reconcile()
         session = self._current
-        if session is None or session.closed:
+        # Um canal que ainda negocia não tem como renovar a tela: a parada não espera por ele.
+        if session is None or session.closed or not session.opened:
             self._release_viewing()
+        if session is None or session.closed:
             return
         # O canal segue: a visualização espera a renovação dele como num fim comum, com a parada
         # do dono ainda segura, e se solta no fim do prazo.

@@ -129,7 +129,11 @@ function Set-ScheduledTask {
     $trg = if ($PSBoundParameters.ContainsKey('Trigger')) { $Trigger } else { $task.Triggers }
     $set = if ($PSBoundParameters.ContainsKey('Settings')) { $Settings } else { $task.Settings }
     Assert-FakePriority $Settings
-    Save-FakeTask $task.TaskName $new $trg $set $task.Principal $task.State $task.Description
+    $saved = Save-FakeTask $task.TaskName $new $trg $set $task.Principal $task.State $task.Description
+    # Lets a test fail an update that is already written, so there is something to roll back.
+    $refused = $env:UNIOVER_FAKE_REFUSE_AFTER_WRITE
+    if ($refused -and "$($new.Arguments)".Contains($refused)) { throw 'refused after the write' }
+    $saved
 }
 
 function Unregister-ScheduledTask {

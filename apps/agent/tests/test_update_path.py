@@ -497,6 +497,7 @@ def test_a_powercfg_that_never_works_stops_being_retried_after_a_few_starts(
 def test_the_real_launcher_swap_works_in_task_scheduler_and_rolls_back_on_failure(
     scheduler_tasks: SchedulerTasks,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Contra o Agendador falso, com uma tarefa de teste de nome único."""
     name = scheduler_tasks.name()
@@ -519,7 +520,23 @@ def test_the_real_launcher_swap_works_in_task_scheduler_and_rolls_back_on_failur
     old_action = f'wscript.exe|//B //Nologo "{old_script}"'
     assert actions() == [old_action]
 
-    # Falha: um caractere que o XML da tarefa não admite; a tarefa volta ao que era (rollback).
+    def whole_task() -> str:
+        shown = powershell(
+            f"Get-ScheduledTask -TaskName '{name}' | "
+            "Select-Object Actions,Triggers,Settings | ConvertTo-Json -Depth 5 -Compress"
+        )
+        assert shown.stdout.strip(), shown.stderr
+        return shown.stdout
+
+    # Falha depois de a troca já estar gravada: a tarefa volta inteira ao que era (rollback).
+    before = whole_task()
+    with monkeypatch.context() as refusing:
+        refusing.setenv("UNIOVER_FAKE_REFUSE_AFTER_WRITE", "launcher.vbs")
+        undone = powershell(launcher_task_script(new_root, name))
+    assert undone.returncode == 3, undone.stderr
+    assert whole_task() == before
+
+    # Falha: um caractere que o XML da tarefa não admite; nada chega a ser gravado.
     broken = new_root / "x\x01y"
     failed = powershell(launcher_task_script(broken, name))
     assert failed.returncode == 3, failed.stderr

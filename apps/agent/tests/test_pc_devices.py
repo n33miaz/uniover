@@ -354,6 +354,12 @@ async def test_a_store_that_cannot_load_or_save_does_not_break_the_decision() ->
         (" \u200d\t\u200c ", "um aparelho"),  # ZWJ/ZWNJ around whitespace
         ("\u200d" * 70, "um aparelho"),
         ("\U0001f468\u200d\U0001f469", "\U0001f468\u200d\U0001f469"),  # emoji joiners preserved
+        (chr(0x301), "um aparelho"),  # a combining mark with no base letter
+        (chr(0xFE0F), "um aparelho"),  # a variation selector alone
+        (chr(0x301) + " " + chr(0xFE0F) + chr(0x20E3), "um aparelho"),
+        ("e" + chr(0x301), "e" + chr(0x301)),
+        (chr(0x915) + chr(0x93F), chr(0x915) + chr(0x93F)),  # Devanagari letter and vowel sign
+        (chr(0x2764) + chr(0xFE0F), chr(0x2764) + chr(0xFE0F)),
     ],
 )
 def test_the_name_the_owner_sees_is_cleaned(raw: str | None, expected: str) -> None:

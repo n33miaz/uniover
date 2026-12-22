@@ -182,6 +182,13 @@ def test_beats_in_the_same_bucket_keep_only_the_lowest_sample() -> None:
     assert len(rig.clock._buckets) == 1
 
 
+def test_the_lowest_sample_wins_across_buckets() -> None:
+    rig = Rig()
+    rig.confirm(latency=0.2)
+    rig.beat(0.4, advance=20.0)  # outro balde, um pouco acima do mínimo
+    assert rig.clock.age(rig.stamp(10.0)) == pytest.approx(9.8)
+
+
 def test_a_beat_ten_seconds_after_the_bucket_start_opens_a_new_bucket() -> None:
     rig = Rig()
     rig.confirm()
