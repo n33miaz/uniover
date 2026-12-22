@@ -506,8 +506,8 @@ def test_the_real_launcher_swap_works_in_task_scheduler_and_rolls_back_on_failur
         )
         return [line for line in shown.stdout.splitlines() if line.strip()]
 
-    if scheduler_tasks.register(name, old_script).returncode != 0:
-        pytest.skip("o Agendador não aceitou registrar a tarefa de teste")
+    registered = scheduler_tasks.register(name, old_script)
+    assert registered.returncode == 0, registered.stderr or registered.stdout
     old_action = f'wscript.exe|//B //Nologo "{old_script}"'
     assert actions() == [old_action]
 
@@ -565,8 +565,8 @@ def test_task_rename_keeps_the_old_task_until_the_new_one_is_verified(
             == "yes"
         )
 
-    if scheduler_tasks.register(old_name, tmp_path / "old.vbs").returncode != 0:
-        pytest.skip("o Agendador não aceitou registrar a tarefa temporária")
+    registered = scheduler_tasks.register(old_name, tmp_path / "old.vbs")
+    assert registered.returncode == 0, registered.stderr or registered.stdout
     assert present(old_name)
     broken = root / "x\x01y"
     failed = powershell(launcher_task_script(broken, new_name, old_name))
@@ -579,6 +579,40 @@ def test_task_rename_keeps_the_old_task_until_the_new_one_is_verified(
     scheduler_tasks.disable(new_name)
     assert present(new_name)
     assert not present(old_name)
+
+
+def test_the_task_carries_the_startup_label_task_manager_shows(
+    scheduler_tasks: SchedulerTasks, tmp_path: Path
+) -> None:
+    """A tarefa leva o rótulo de inicialização na descrição, nova ou já existente."""
+    name = scheduler_tasks.name()
+    root = tmp_path / "UniOver"
+    root.mkdir()
+    (root / "launcher.vbs").write_text("' idle\n", encoding="ascii")
+
+    def description() -> str:
+        return powershell(f"(Get-ScheduledTask -TaskName '{name}').Description").stdout.strip()
+
+    registered = scheduler_tasks.register(name, tmp_path / "old.vbs")
+    assert registered.returncode == 0, registered.stderr or registered.stdout
+    assert description() == ""
+
+    updated = powershell(launcher_task_script(root, name))
+    assert updated.returncode == 0, updated.stderr or updated.stdout
+    scheduler_tasks.disable(name)
+    assert description() == installation.STARTUP_APP_NAME
+
+    # Sem a tarefa, o registro novo já nasce com o rótulo.
+    powershell(f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false")
+    fresh = powershell(launcher_task_script(root, name))
+    assert fresh.returncode == 0, fresh.stderr or fresh.stdout
+    scheduler_tasks.disable(name)
+    assert description() == installation.STARTUP_APP_NAME
+
+
+def test_installed_pcs_redo_the_task_when_the_label_lands_in_the_description() -> None:
+    # O marcador da geração anterior não vale: a descrição nova tem de chegar aos PCs instalados.
+    assert installation.LAUNCHER_TASK_VERSION != f"wscript-4-priority-{installation.TASK_PRIORITY}"
 
 
 def test_the_updated_supervisor_starts_the_agent_and_the_tray_with_a_fake_uv(

@@ -68,7 +68,8 @@ def test_installer_registers_the_highest_priority_accepted(
     script = (
         "$ErrorActionPreference='Stop'; function Test-AgentProgram { $false }\n"
         f"$source='{TOOLS.parent}'; $launcherVbs='{TOOLS / 'launcher.vbs'}'\n"
-        f"$taskName='{name}'; $previousTaskName=$taskName\n{body}\nRegister-AgentTask"
+        f"$taskName='{name}'; $previousTaskName=$taskName; $startupAppName=$taskName\n"
+        f"{body}\nRegister-AgentTask"
     )
     done = powershell(script)
     assert done.returncode == 0, done.stderr

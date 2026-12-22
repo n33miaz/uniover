@@ -1001,7 +1001,8 @@ function Register-AgentTask {
     foreach ($priority in (@($wantedPriority, 2, 4, 7) | Where-Object { $_ -ge $wantedPriority } | Select-Object -Unique)) {
         try {
             $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -Priority $priority
-            Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+            # O rotulo de inicializacao tambem vai na descricao da tarefa.
+            Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Description $startupAppName -Force -ErrorAction Stop | Out-Null
             $registered = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
             if ([int]$registered.Settings.Priority -eq $priority) { break }
         }
