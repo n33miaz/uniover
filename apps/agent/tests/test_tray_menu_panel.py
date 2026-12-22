@@ -373,3 +373,46 @@ def test_a_folder_with_an_apostrophe_still_drives_the_menu(tmp_path: Path) -> No
     folder = tmp_path / "O'Brien"
     folder.mkdir()
     assert drive_menu(folder, VIEWING, 'Open-Menu\nSay "open $($menu.Visible)"') == ["open True"]
+
+
+def test_every_row_stays_on_the_screen_at_a_scale_too_tall_for_it(tmp_path: Path) -> None:
+    said = drive_menu(
+        tmp_path,
+        VIEWING,
+        """
+        Open-Menu
+        $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $panel = $menu.Panel
+        $quit = (Get-Row 'quit').Bounds
+        Say "$($panel.Contains($quit)) $($work.Contains($menu.RectangleToScreen($panel)))"
+        """,
+        scale=500,
+    )
+    assert said == ["True True"]
+
+
+def test_a_new_revision_with_nothing_new_to_show_does_not_redraw(tmp_path: Path) -> None:
+    said = drive_menu(
+        tmp_path,
+        CONNECTED,
+        """
+        $base = Get-Content -Raw -Encoding UTF8 -LiteralPath $StatePath | ConvertFrom-Json
+        Open-Menu
+        $script:drawn = 0
+        $menu.add_Invalidated({ $script:drawn++ })
+        function Write-Beat([int]$Revision) {
+            $base.rev = $Revision
+            [IO.File]::WriteAllText($StatePath, ($base | ConvertTo-Json -Depth 5))
+            Wait-Ui 800
+        }
+        # The first write only settles the layout of the text this driver writes.
+        Write-Beat 1
+        $script:drawn = 0
+        Write-Beat 2
+        Say "same $($script:drawn) $($script:revision)"
+        $base.detail = 'TV desligada'
+        Write-Beat 3
+        Say "changed $($script:drawn -gt 0) $($detailLabel.Text)"
+        """,
+    )
+    assert said == ["same 0 2", "changed True TV desligada"]
