@@ -683,6 +683,9 @@ function Install-Presence {
 function Uninstall-Presence {
     Stop-PresenceService
     Remove-PresenceServiceEntry
+    # O Windows pode ter religado, entre os dois passos, um servico que tinha caido. Apagado, ele nao sobe mais: parado
+    # aqui, nada roda sem os arquivos que saem abaixo.
+    Stop-PresenceService
     # So apaga nos dados se as tres pastas forem de verdade (sem link) e de administrador: pastas que a instalacao nao
     # criou (outra conta pode cria-las em %ProgramData%) ficam como estao.
     $trusted = $true
@@ -692,14 +695,22 @@ function Uninstall-Presence {
             $trusted = $false
         }
     }
+    # Um item preso por outro programa nao segura o resto: fica no log, e a remocao termina em falha para ser repetida.
+    $left = New-Object System.Collections.Generic.List[string]
     if ($trusted -and (Test-Path -LiteralPath $DataRoot)) {
-        foreach ($name in $KnownDataFiles) { Remove-DataFile (Join-Path $DataRoot $name) }
-        Remove-EmptyFolder $DataLogs
-        Remove-EmptyFolder $DataRoot
-        Remove-EmptyFolder $DataParent
+        $files = @($KnownDataFiles | ForEach-Object { Join-Path $DataRoot $_ })
+        foreach ($path in ($files + @($DataLogs, $DataRoot, $DataParent))) {
+            try {
+                if ($files -contains $path) { Remove-DataFile $path } else { Remove-EmptyFolder $path }
+            } catch {
+                $left.Add($path)
+                Write-Log ("nao consegui apagar ${path}: " + $_.Exception.Message)
+            }
+        }
     }
     Remove-ProgramFolder $ProgramRoot
     Remove-EmptyFolder $ProgramParent
+    if ($left.Count -gt 0) { throw ('dados que nao sairam: ' + ($left -join ', ') + '; rode a remocao de novo') }
 }
 
 # Carregado com `. install-presence.ps1` (os testes), so define as funcoes.

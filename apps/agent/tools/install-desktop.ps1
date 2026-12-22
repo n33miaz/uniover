@@ -9,7 +9,8 @@
 #   - %ProgramData%\UniOver\desktop: administradores e SYSTEM; usuarios so atravessam a pasta (o segredo de cada sessao
 #     tem ACL propria: SYSTEM e o usuario daquela sessao). Logs de auditoria em ...\desktop\logs.
 #   Nada aqui e segredo nem vem da API: nao ha passagem de token.
-#   - %ProgramData%\UniOver\desktop\unlock.json (ADR 0041): instalar e atualizar nunca criam nem mudam; remover apaga.
+#   - %ProgramData%\UniOver\desktop\unlock.json (ADR 0041): instalar e atualizar nunca o criam nem mudam o conteudo
+#     (so tiram a leitura que uma versao anterior dava a usuarios); remover apaga. So o ajudante, como SYSTEM, o le.
 #     Set-UnlockFile o grava, mas nada chama essa funcao ainda (ver o comentario dela).
 # Remover: para e apaga o servico, os logs e segredos conhecidos e a pasta do programa (sem seguir links).
 # O log deste script fica em %ProgramData%\UniOver\desktop-install.log.
@@ -75,7 +76,7 @@ $UnlockMove = 'import os, sys; os.replace(sys.argv[1], sys.argv[2])'
 # O mesmo arquivo com outro nome, dono e ACL inclusive: voltar atras nunca torna confiavel um que nao era.
 $UnlockKeep = 'import os, sys; os.link(sys.argv[1], sys.argv[2])'
 
-# Um leitor comum pode segurar o arquivo por um instante: quantas vezes tentar e quanto esperar entre elas.
+# Um antivirus ou uma copia de seguranca pode segurar o arquivo por um instante: quantas vezes tentar e quanto esperar.
 $UnlockTries = 5
 $UnlockRetryMilliseconds = 200
 
@@ -128,6 +129,34 @@ function Install-Data {
         Set-ProtectedAcl $folder $rules
     }
     Write-Log 'pastas de dados prontas'
+    Close-UnlockFiles
+}
+
+function Get-UsersRules($Security) {
+    return $Security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+        Where-Object { $_.IdentityReference -eq $UsersSid }
+}
+
+function Close-UnlockFiles {
+    # Uma versao anterior deixava usuarios lerem o arquivo, e quem le pode segura-lo aberto e atrasar uma troca ou a
+    # remocao. Sai so essa regra: conteudo, dono e as outras regras ficam. Uma falha nao para a instalacao.
+    foreach ($name in @($UnlockName, $UnlockNew, $UnlockPrevious)) {
+        $path = Join-Path $DataRoot $name
+        try {
+            $entry = Get-DataEntry $name
+            if ($null -eq $entry) { continue }
+            if ($entry.PSIsContainer -or (Test-ReparsePoint $path)) { throw 'nao e um arquivo comum' }
+            $security = [IO.File]::GetAccessControl($path, 'Access')
+            $rules = @(Get-UsersRules $security)
+            if ($rules.Count -eq 0) { continue }
+            # Um arquivo que usuarios podiam mudar e recusado pelo ajudante; fecha-lo agora o tornaria confiavel.
+            if ($rules | Where-Object { ([int]$_.FileSystemRights) -band $WriteRights }) { throw 'usuarios podem muda-lo' }
+            $security.PurgeAccessRules($UsersSid)
+            [IO.File]::SetAccessControl($path, $security)
+            if (@(Get-UsersRules ([IO.File]::GetAccessControl($path, 'Access'))).Count -ne 0) { throw 'a leitura de usuarios nao saiu' }
+            Write-Log "$path fechado para usuarios"
+        } catch { Write-Log ("$path continua como estava: " + $_.Exception.Message) }
+    }
 }
 
 function Test-Elevated {
@@ -136,15 +165,13 @@ function Test-Elevated {
 }
 
 function New-UnlockSecurity {
-    # Nada herdado: Administradores e SYSTEM mandam (nem o TrustedInstaller entra, que o ajudante tambem recusa). Usuarios
-    # so leem este arquivo: o agente roda como quem esta logado e tira daqui os identificadores das chaves publicas
-    # aceitas; nao ha segredo nele. A pasta fica como Install-Data a deixa.
+    # Nada herdado: so Administradores e SYSTEM (nem o TrustedInstaller entra, que o ajudante tambem recusa). Usuarios nem
+    # leem: o agente recebe do ajudante os identificadores das chaves, e quem le pode segurar o arquivo aberto.
     $security = New-Object System.Security.AccessControl.FileSecurity
     $security.SetAccessRuleProtection($true, $false)
     foreach ($sid in @($AdminsSid, $SystemSid)) {
         $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'Allow')))
     }
-    $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($UsersSid, 'Read', 'Allow')))
     $security.SetOwner($AdminsSid)
     return $security
 }
