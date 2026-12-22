@@ -221,12 +221,22 @@ export class QrLoginPanel {
         this.qr.set(null);
         this.approver.set(null);
         this.phase.set('idle');
-        void this.auth.renew();
-        return;
+        return void this.rereadSession(mine);
       }
       this.confirmFailed.set(true);
       this.phase.set('confirm');
     }
+  }
+
+  /**
+   * Relê a sessão que o 409 anunciou. Se ela não se abrir aqui (acabou nesse meio-tempo, ou não houve resposta), o QR
+   * volta a partir do resultado: quem já estava `anonymous` segue assim, sem mudança de estado que o trouxesse.
+   */
+  private async rereadSession(mine: number): Promise<void> {
+    const outcome = await this.auth.renew();
+    // Destruída a tela, ou um QR já pedido pela mudança de estado: nada a fazer.
+    if (mine !== this.generation) return;
+    if (outcome !== 'renewed' && this.auth.status() !== 'authenticated') this.start();
   }
 
   /** "Não Sou Eu": nada é aberto e outro QR vem na hora (a aprovação esquecida vence sozinha no servidor). */

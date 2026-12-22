@@ -333,6 +333,99 @@ describe('QrLoginPanel', () => {
     expect(api.qrStart).toHaveBeenCalledTimes(1);
   });
 
+  describe('after a 409 on confirmation, when the re-read finds no open session', () => {
+    async function refusedConfirmation() {
+      api.qrStart
+        .mockResolvedValueOnce(started('CODE1234CODE1234', 'primeiro'))
+        .mockResolvedValue(started('OTHER567OTHER567', 'segundo'));
+      api.qrPoll.mockResolvedValueOnce(approved);
+      api.qrConfirm.mockRejectedValue(new ApiProblem(409, 'qr-session-open', 'x'));
+      const screen = await render();
+      await settle(screen.fixture, 1_000);
+      return screen;
+    }
+
+    async function confirm({ fixture, el }: Awaited<ReturnType<typeof render>>) {
+      buttonNamed(el, 'Confirmar Entrada')!.click();
+      await settle(fixture);
+    }
+
+    /** The re-read stays in flight until the test answers it. */
+    function heldRenew() {
+      let answer: (outcome: string) => void = () => undefined;
+      auth.renew.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      return (outcome: string) => answer(outcome);
+    }
+
+    it('shows a fresh QR when the browser was already signed out and stays so', async () => {
+      // The other session ended in between: the 401 leaves the status at `anonymous`, with no change to react to.
+      auth.renew.mockResolvedValue('unauthenticated');
+      const screen = await refusedConfirmation();
+      await confirm(screen);
+
+      expect(api.qrStart).toHaveBeenCalledTimes(2);
+      expect(screen.el.querySelector('app-qr-code svg path')).not.toBeNull();
+      await settle(screen.fixture, 1_000);
+      expect(api.qrPoll).toHaveBeenLastCalledWith('segundo');
+      expect(screen.signedIn).not.toHaveBeenCalled();
+    });
+
+    it('shows a fresh QR when the re-read gets no answer, and drops it once the session opens', async () => {
+      auth.renew.mockImplementation(async () => {
+        status.set('pending');
+        return 'unavailable';
+      });
+      const screen = await refusedConfirmation();
+      await confirm(screen);
+
+      expect(api.qrStart).toHaveBeenCalledTimes(2);
+      expect(screen.el.querySelector('app-qr-code svg path')).not.toBeNull();
+
+      status.set('authenticated');
+      await settle(screen.fixture);
+      expect(text(screen.el)).toBe('');
+    });
+
+    it('stays out of the way when the re-read opens the session', async () => {
+      auth.renew.mockImplementation(async () => {
+        status.set('authenticated');
+        return 'renewed';
+      });
+      const screen = await refusedConfirmation();
+      await confirm(screen);
+      await settle(screen.fixture, 30_000);
+
+      expect(api.qrStart).toHaveBeenCalledTimes(1);
+      expect(text(screen.el)).toBe('');
+    });
+
+    it('asks for one QR only when the status change already brought it back', async () => {
+      status.set('pending');
+      const answer = heldRenew();
+      const screen = await refusedConfirmation();
+      await confirm(screen);
+
+      status.set('anonymous');
+      await settle(screen.fixture);
+      answer('unauthenticated');
+      await settle(screen.fixture);
+
+      expect(api.qrStart).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks for nothing when the screen is gone before the re-read answers', async () => {
+      const answer = heldRenew();
+      const screen = await refusedConfirmation();
+      await confirm(screen);
+
+      screen.fixture.destroy();
+      answer('unauthenticated');
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(api.qrStart).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('says so when the confirmation fails, keeps the account on screen and clears the notice on the next try', async () => {
     api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo'));
     api.qrPoll.mockResolvedValueOnce(approved);
