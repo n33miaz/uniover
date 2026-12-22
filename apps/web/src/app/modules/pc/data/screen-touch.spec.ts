@@ -370,6 +370,8 @@ describe('ScreenTouch', () => {
     // Start a two-finger pinch gesture
     touch.down(1, 100, 100, at(0));
     touch.down(2, 140, 100, at(5));
+    touch.move(2, 180, 100);
+    // The first report never decides the gesture: the second one makes it a pinch.
     touch.move(2, 200, 100);
     expect(handlers.pinch).toHaveBeenCalled();
     // Cancel the in-progress pinch
