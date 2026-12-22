@@ -138,7 +138,6 @@ public sealed class TrainingAccessTests(PostgresFixture postgres)
             ("POST", "/api/v1/identity/guest-invites", new { displayName = "Outra", permissions = TrainingOnly }),
             ("PUT", $"/api/v1/identity/guests/{member.UserId}/permissions", new { permissions = TvAndTraining }),
             ("POST", $"/api/v1/identity/guests/{member.UserId}/revoke", null),
-            ("GET", "/api/v1/identity/passkeys", null),
             ("GET", "/api/v1/devices/agents", null),
         ]);
         foreach (var (method, url, body) in forbidden)
@@ -155,9 +154,12 @@ public sealed class TrainingAccessTests(PostgresFixture postgres)
         using var stream = await app.Client.SendAsync(events, HttpCompletionOption.ResponseHeadersRead, Ct);
         stream.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        // O que ele tem é o Treino e o próprio perfil.
+        // O que ele tem é o Treino, o próprio perfil e as próprias passkeys (ADR 0042).
         (await StatusAsync(app, "/api/v1/training/routines", token)).Should().Be(HttpStatusCode.OK);
         (await StatusAsync(app, "/api/v1/identity/me", token)).Should().Be(HttpStatusCode.OK);
+        using var passkeys = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/passkeys", bearer: token);
+        passkeys.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TrainingApp.JsonAsync(passkeys)).GetArrayLength().Should().Be(0, "a lista é só a da própria conta, que não tem nenhuma");
     }
 
     [Fact]
@@ -300,7 +302,6 @@ public sealed class TrainingAccessTests(PostgresFixture postgres)
             ("GET", "/api/v1/identity/guest-invites", null),
             ("POST", "/api/v1/identity/guest-invites", new { displayName = "Outro", permissions = TrainingOnly }),
             ("PUT", $"/api/v1/identity/guests/{raphael.UserId}/permissions", new { permissions = TvAndTraining }),
-            ("GET", "/api/v1/identity/passkeys", null),
             ("GET", "/api/v1/devices/agents", null),
             ("POST", "/api/v1/training/catalog/imports/wger?dryRun=true", null),
         })
@@ -308,6 +309,11 @@ public sealed class TrainingAccessTests(PostgresFixture postgres)
             using var response = await CallAsync(app, method, url, body, token);
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden, $"{method} {url}");
         }
+
+        // As passkeys que ela lista são só as da própria conta (ADR 0042).
+        using var passkeys = await app.SendAsync(HttpMethod.Get, "/api/v1/identity/passkeys", bearer: token);
+        passkeys.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TrainingApp.JsonAsync(passkeys)).GetArrayLength().Should().Be(0, "a lista é só a da própria conta, que não tem nenhuma");
 
         // A rotina dela é dela: o administrador não a enxerga na própria leitura.
         using var ownerPull = await app.PullRoutinesAsync(owner);
