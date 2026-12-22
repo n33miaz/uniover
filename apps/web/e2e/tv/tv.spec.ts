@@ -3098,6 +3098,20 @@ function iconShortcuts(): MockShortcut[] {
 }
 const ICON_NAMES = ['CineVS', 'Spotify', 'Configurações', 'Play Store', 'Atalho 5', 'YouTube'];
 
+/** As palavras do nome partidas no meio: as que têm caixa em mais de uma linha. */
+const brokenWords = (name: Locator) =>
+  name.evaluate((el) => {
+    const node = el.firstChild as Text;
+    return [...node.data.matchAll(/\S+/g)]
+      .filter((match) => {
+        const range = document.createRange();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
+      })
+      .map((match) => match[0]);
+  });
+
 const imageLoaded = (image: Locator) =>
   image.evaluate(
     (el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0,
@@ -3422,19 +3436,7 @@ test.describe('ícones dos apps', () => {
         expect(lines, `linhas do nome ${index + 1}`).toBeLessThanOrEqual(2);
         // Nenhuma palavra do nome é partida no meio (sem hifenização nem quebra dentro da palavra): cada palavra tem uma
         // única caixa de linha. Quantas linhas o nome usa depende da fonte do sistema, e isto não.
-        const broken = await row.locator('.name').evaluate((el) => {
-          const node = el.firstChild as Text;
-          return [...node.data.matchAll(/\S+/g)]
-            .filter((match) => {
-              const range = document.createRange();
-              range.setStart(node, match.index);
-              range.setEnd(node, match.index + match[0].length);
-              return (
-                new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1
-              );
-            })
-            .map((match) => match[0]);
-        });
+        const broken = await brokenWords(row.locator('.name'));
         expect(broken, `palavras partidas no meio no nome ${index + 1}`).toEqual([]);
       }
       // O de nome longo corta com reticências (nunca estoura a linha).
@@ -3457,6 +3459,41 @@ test.describe('ícones dos apps', () => {
         .evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(overflow, 'sem rolagem horizontal no painel').toBeLessThanOrEqual(0);
       await expectNoHorizontalScroll(page);
+    });
+
+    test('do décimo app em diante o número de dois algarismos não parte o nome nem encosta nos vizinhos', async ({
+      page,
+    }) => {
+      tv.shortcuts = Array.from({ length: 12 }, (_, index) => ({
+        ...iconShortcuts()[2],
+        id: `00000000-0000-4000-8000-0000000002${String(index).padStart(2, '0')}`,
+        position: index + 1,
+        package: `exemplo.ajustes${index + 1}`,
+      }));
+      await openTv(page);
+      await openApps(page);
+      const rows = appsDialog(page).locator('.row');
+      await expect(rows).toHaveCount(12);
+      await settleMotion(page);
+      for (const index of [8, 9, 10, 11]) {
+        const row = rows.nth(index);
+        await row.scrollIntoViewIfNeeded();
+        await expect(row.locator('.pos')).toHaveText(String(index + 1));
+        expect(await brokenWords(row.locator('.name')), `nome ${index + 1} inteiro`).toEqual([]);
+        // O número pode passar da própria caixa, mas não dos vãos: fica entre as setas e o ícone.
+        const digits = await row.locator('.pos').evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const rect = range.getBoundingClientRect();
+          return { left: rect.left, right: rect.right };
+        });
+        const moves = (await row.locator('.moves').boundingBox())!;
+        const tile = (await row.locator('app-tv-app-icon').boundingBox())!;
+        expect(digits.left, 'número depois das setas').toBeGreaterThanOrEqual(
+          moves.x + moves.width - 0.5,
+        );
+        expect(digits.right, 'número antes do ícone').toBeLessThanOrEqual(tile.x + 0.5);
+      }
     });
 
     test('cada linha de quem edita tem as setas empilhadas e o interruptor, e a busca segue valendo', async ({
@@ -3484,6 +3521,10 @@ test.describe('ícones dos apps', () => {
             card.x + card.width + 0.5,
           );
         }
+        // A alça cede largura ao nome no telefone, mas segue um alvo de toque de 24 x 44 px.
+        const grip = (await row.locator('.grip').boundingBox())!;
+        expect(grip.width, 'largura da alça').toBeGreaterThanOrEqual(23.5);
+        expect(grip.height, 'altura da alça').toBeGreaterThanOrEqual(43.5);
         const switchBox = (await row.locator('.ui-switch').boundingBox())!;
         expect(switchBox.x + switchBox.width, 'interruptor dentro da linha').toBeLessThanOrEqual(
           card.x + card.width + 0.5,
