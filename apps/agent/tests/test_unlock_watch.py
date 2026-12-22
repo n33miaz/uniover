@@ -9,7 +9,7 @@ import pytest
 
 from tests.test_unlock_gate import PROOF, Clock, FakeDesktop, _input, _session
 from uniover_agent.core.pc.secure_desktop import ERROR_UNLOCK_REQUIRED, SECURE_DESKTOPS
-from uniover_agent.core.pc.unlock_gate import DesktopWatch, UnlockGate
+from uniover_agent.core.pc.unlock_gate import MAX_PROOF_SECONDS, DesktopWatch, UnlockGate
 
 WTS_SESSION_LOCK = 0x7
 WTS_SESSION_UNLOCK = 0x8
@@ -217,3 +217,48 @@ def test_watch_stopping_during_verify_wins() -> None:
     holder = object()
     assert not gate.authorize(PROOF, holder)
     assert not gate.open(holder)
+
+
+class _PausedLock:
+    """The gate's lock; the stopping thread waits right after it first lets the lock go."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.stopper: threading.Thread | None = None
+        self.let_go = threading.Event()
+        self.resume = threading.Event()
+
+    def __enter__(self) -> None:
+        self.lock.acquire()
+
+    def __exit__(self, *_error: object) -> None:
+        self.lock.release()
+        if threading.current_thread() is self.stopper and not self.let_go.is_set():
+            self.let_go.set()
+            self.resume.wait(5.0)
+
+
+def test_a_proof_check_ending_while_the_watch_stops_is_refused() -> None:
+    lock = _PausedLock()
+    gate: UnlockGate
+
+    def verify(_proof: bytes) -> float | None:
+        lock.stopper = threading.Thread(target=gate.disarm, daemon=True)
+        lock.stopper.start()
+        assert lock.let_go.wait(5.0)  # disarmed; anything `disarm` does in a second step is pending
+        return 60.0
+
+    gate = UnlockGate(verify, Clock())
+    gate.arm()
+    gate._lock = lock  # type: ignore[assignment]
+    holder = object()
+    authorized, opened = gate.authorize(PROOF, holder), gate.open(holder)
+    lock.resume.set()
+    assert lock.stopper is not None
+    lock.stopper.join(5.0)
+    assert (authorized, opened) == (False, False)
+    assert not gate.armed
+
+
+def test_the_gate_window_is_the_longest_a_proof_may_sign() -> None:
+    assert UnlockGate(lambda _proof: None, Clock()).max_seconds == MAX_PROOF_SECONDS
