@@ -5670,7 +5670,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path: {
           appId: string;
@@ -5786,7 +5789,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -5904,7 +5910,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -5931,6 +5940,15 @@ export interface paths {
         };
         /** @description Forbidden */
         403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Not Found */
+        404: {
           headers: {
             [name: string]: unknown;
           };
@@ -6002,7 +6020,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -6120,7 +6141,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -6238,7 +6262,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -6356,7 +6383,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -6472,7 +6502,10 @@ export interface paths {
     };
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -6499,6 +6532,15 @@ export interface paths {
         };
         /** @description Forbidden */
         403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Not Found */
+        404: {
           headers: {
             [name: string]: unknown;
           };
@@ -6572,7 +6614,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -6690,7 +6735,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -6817,7 +6865,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path: {
           sessionId: string;
@@ -6848,6 +6899,15 @@ export interface paths {
         };
         /** @description Unauthorized */
         401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Not Found */
+        404: {
           headers: {
             [name: string]: unknown;
           };
@@ -6901,7 +6961,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path: {
           sessionId: string;
@@ -6963,7 +7026,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path: {
           sessionId: string;
@@ -7047,7 +7113,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -7087,6 +7156,15 @@ export interface paths {
         };
         /** @description Forbidden */
         403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Not Found */
+        404: {
           headers: {
             [name: string]: unknown;
           };
@@ -7156,7 +7234,10 @@ export interface paths {
     };
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -7174,6 +7255,15 @@ export interface paths {
         };
         /** @description Unauthorized */
         401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/problem+json': components['schemas']['ProblemDetails'];
+          };
+        };
+        /** @description Not Found */
+        404: {
           headers: {
             [name: string]: unknown;
           };
@@ -7211,7 +7301,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -7329,7 +7422,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -7447,7 +7543,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          pcId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -16942,6 +17041,8 @@ export interface components {
       volume?: null | components['schemas']['PcVolumeState'];
     };
     PcSummary: {
+      /** Format: uuid */
+      agentId: string;
       current: boolean;
       name: string;
       online: boolean;

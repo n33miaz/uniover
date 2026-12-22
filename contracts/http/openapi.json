@@ -5480,6 +5480,10 @@
       },
       "PcSummary": {
         "properties": {
+          "agentId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "current": {
             "type": "boolean"
           },
@@ -5491,6 +5495,7 @@
           }
         },
         "required": [
+          "agentId",
           "name",
           "online",
           "current"
@@ -15561,6 +15566,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15665,6 +15679,17 @@
     },
     "/api/v1/pc/click": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -15783,6 +15808,17 @@
     },
     "/api/v1/pc/clipboard/read": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -15813,6 +15849,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "409": {
             "content": {
@@ -15872,6 +15918,17 @@
     },
     "/api/v1/pc/clipboard/write": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -15990,6 +16047,17 @@
     },
     "/api/v1/pc/key": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -16108,6 +16176,17 @@
     },
     "/api/v1/pc/key/release": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -16226,6 +16305,17 @@
     },
     "/api/v1/pc/media": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -16344,6 +16434,17 @@
     },
     "/api/v1/pc/now-playing": {
       "get": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -16374,6 +16475,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "409": {
             "content": {
@@ -16433,6 +16544,17 @@
     },
     "/api/v1/pc/pointer": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -16551,6 +16673,17 @@
     },
     "/api/v1/pc/power": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -16679,6 +16812,17 @@
     },
     "/api/v1/pc/rtc/offer": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -16735,6 +16879,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "409": {
             "content": {
@@ -16803,6 +16957,15 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -16844,6 +17007,16 @@
               }
             },
             "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "410": {
             "content": {
@@ -16888,6 +17061,15 @@
             "in": "path",
             "name": "sessionId",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -16941,6 +17123,15 @@
             "in": "path",
             "name": "sessionId",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -17025,6 +17216,17 @@
     },
     "/api/v1/pc/status": {
       "get": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -17046,6 +17248,16 @@
             },
             "description": "Unauthorized"
           },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
           "429": {
             "content": {
               "application/problem\u002Bjson": {
@@ -17064,6 +17276,17 @@
     },
     "/api/v1/pc/text": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -17182,6 +17405,17 @@
     },
     "/api/v1/pc/volume": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -17300,6 +17534,17 @@
     },
     "/api/v1/pc/zoom": {
       "post": {
+        "parameters": [
+          {
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "in": "query",
+            "name": "pcId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
