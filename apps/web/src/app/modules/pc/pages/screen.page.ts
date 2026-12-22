@@ -15,7 +15,6 @@ import {
 } from '@angular/core';
 import {
   DirectChannel,
-  DirectOfferRefusal,
   DirectSignaling,
   PC_RTC_FACTORY,
   gatherDirectIce,
@@ -57,6 +56,7 @@ import { ScreenInput } from '../input/screen-input';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcScreenControls } from '../ui/screen-controls';
 import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
+import { ScreenPageApproval } from './screen-page-approval';
 import { ScreenPageChrome } from './screen-page-chrome';
 import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
@@ -410,27 +410,15 @@ export class ScreenPage {
   protected readonly tipsOpen = signal(false);
   protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
   private readonly tipsSeen = inject(PcScreenTipsSeen);
-  protected readonly retryingApproval = signal(false);
-  protected readonly directBlock = computed<DirectOfferRefusal | null>(() => {
-    const storeKind = this.store.notice()?.kind;
-    const offerKind = this.direct.pcOfferRefusal();
-    if (offerKind === 'forbidden') return offerKind;
-    if (
-      storeKind === 'device-denied' ||
-      storeKind === 'device-pending' ||
-      storeKind === 'device-unknown'
-    ) {
-      return storeKind;
-    }
-    return offerKind;
+  private readonly approval = new ScreenPageApproval({
+    storeNotice: this.store.notice,
+    offerRefusal: this.direct.pcOfferRefusal,
+    accountId: this.accountId,
+    requestApproval: () => this.store.requestApproval(),
   });
-  /** A casca (`PcPage`) já mostra o botão "Tentar de Novo" quando `store.notice()` está pendente; aqui evita duplicar. */
-  protected readonly showApprovalRetry = computed(() => {
-    const block = this.directBlock();
-    if (block !== 'device-pending' && block !== 'device-unknown') return false;
-    const kind = this.store.notice()?.kind;
-    return kind !== 'device-pending' && kind !== 'device-unknown';
-  });
+  protected readonly retryingApproval = this.approval.retrying;
+  protected readonly directBlock = this.approval.directBlock;
+  protected readonly showApprovalRetry = this.approval.showRetry;
   protected readonly canOpen = computed(
     () => this.access.allowed() && this.factory !== null && this.direct.pcSessionId() !== null,
   );
@@ -528,7 +516,7 @@ export class ScreenPage {
         this.state.set('ok');
         this.failure.set(null);
         this.touchNotice.set(null);
-        this.retryingApproval.set(false);
+        this.approval.reset();
       });
     });
     // O palco ou a moldura muda de tamanho (girar o aparelho, a barra do navegador, as teclas de baixo): o zoom e o
@@ -746,15 +734,8 @@ export class ScreenPage {
     this.finish('idle');
   }
 
-  protected async retryApproval(): Promise<void> {
-    if (this.retryingApproval()) return;
-    const account = this.accountId();
-    this.retryingApproval.set(true);
-    try {
-      await this.store.requestApproval();
-    } finally {
-      if (this.accountId() === account) this.retryingApproval.set(false);
-    }
+  protected retryApproval(): Promise<void> {
+    return this.approval.retry();
   }
 
   protected async open(preferredMonitorId: number | null = null): Promise<void> {
