@@ -730,7 +730,13 @@ Windows (UAC), assim que o Python está pronto. O modo automático:
 1. acha o `uv` (PATH, `WinGet\Packages\astral-sh.uv_*`, `%USERPROFILE%\.local\bin`...) ou o instala pelo `winget`
    (sem ele, pelo instalador oficial do uv), relê o PATH do registro e segue sozinho; o caminho achado fica em
    `runtime\uv-path.txt` para o supervisor;
-2. acha (ou baixa) o Python do agente e pede a permissão do Windows (energia, rede, regras do Firewall), com a lista na página;
+2. mostra na página a lista de permissões, acha (ou baixa) o Python do agente e pede a permissão do Windows (energia, rede,
+   regras do Firewall). A lista e o passo de administrador saem de `tools/windows-permissions.json`, um item por permissão:
+   `id` fixo, `text` (o que é e por quê), `administrator` e `enabled` (padrão `true`; com `false` ela não é listada nem
+   aplicada). O instalador lê o manifesto do pacote que traz ou, no `.cmd`, do ramo `-Ref`. Só os `id` seguem para o passo
+   de administrador, que os confere numa lista fechada; um desconhecido é recusado. Com o manifesto ausente ou quebrado
+   valem todas as permissões da lista fechada. Os dois casos ficam em `logs\instalacao.log`. Permissão nova: um item no
+   manifesto e o mesmo `id` no `install-windows.ps1` (um teste falha se divergirem);
 3. baixa o agente (commit exato, com `.version`), prepara e examina a versão;
 4. instala o `adb` se faltar (`winget` `Google.PlatformTools`; sem ele, o pacote oficial da Google em
    `tools\platform-tools`, aceito só com a assinatura digital válida da Google). Sem `adb` a instalação segue: o
@@ -905,7 +911,8 @@ elevado. Parâmetros: `-Action` (`install` ou `uninstall`, obrigatório), `-Sour
 
 Os demais arquivos de `tools/`: `launcher.ps1` e `launcher.vbs` (lançador estável da tarefa), `run-agent.ps1`
 (supervisor), `tray-host.ps1` e `tray-open.vbs` (bandeja), `conectar-uniover.cmd` (instalação em um clique),
-`windows-startup.json` (nomes da tarefa e da entrada de inicialização), `update-channel.json` (`production_ref`),
+`windows-startup.json` (nomes da tarefa e da entrada de inicialização), `windows-permissions.json` (permissões que o
+instalador pede ao Windows), `update-channel.json` (`production_ref`),
 `build_tray_icons.mjs`, `check_memory_protection.py`, `measure_tv_session.py`, `sign_agent_manifest.py` e os do ensaio
 de atualização (`upgrade-drill.ps1`, `upgrade_drill*.py`).
 

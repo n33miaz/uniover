@@ -1,0 +1,28 @@
+{
+  "grants": [
+    {
+      "id": "power-ac",
+      "text": "não suspender o PC na tomada, para ele responder ao celular a qualquer hora",
+      "administrator": true,
+      "enabled": true
+    },
+    {
+      "id": "network-card-power",
+      "text": "manter a placa de rede ligada, para o Wi-Fi não cair",
+      "administrator": true,
+      "enabled": true
+    },
+    {
+      "id": "tv-discovery-firewall",
+      "text": "achar a TV na rede (uma regra no Firewall para a resposta da TV, só na sua rede local, privada ou de domínio)",
+      "administrator": true,
+      "enabled": true
+    },
+    {
+      "id": "direct-channel-firewall",
+      "text": "deixar o celular falar direto com este PC, para o controle responder mais rápido (uma regra no Firewall para o Python que o UniOver usa, só na sua rede local, privada ou de domínio)",
+      "administrator": true,
+      "enabled": true
+    }
+  ]
+}
