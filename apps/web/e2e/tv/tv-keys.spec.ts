@@ -211,21 +211,26 @@ const ringContrast = (page: Page, label: string) =>
     };
   });
 
-test('no tema claro o foco do teclado nas metades da pílula tem contraste de pelo menos 3:1', async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
-  await openTv(page);
-  for (const { label } of PILL_HALVES) {
-    for (let step = 0; step < 40; step++) {
-      await page.keyboard.press('Tab');
-      if (await key(page, label).evaluate((el) => el === document.activeElement)) break;
+for (const [theme, colorScheme] of [
+  ['claro', 'light'],
+  ['escuro', 'dark'],
+] as const) {
+  test(`no tema ${theme} o foco do teclado nas metades da pílula tem contraste de pelo menos 3:1`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme });
+    await openTv(page);
+    for (const { label } of PILL_HALVES) {
+      for (let step = 0; step < 40; step++) {
+        await page.keyboard.press('Tab');
+        if (await key(page, label).evaluate((el) => el === document.activeElement)) break;
+      }
+      const ring = await ringContrast(page, label);
+      expect(ring.style).toBe('solid');
+      expect(ring.ratio, label).toBeGreaterThanOrEqual(3);
     }
-    const ring = await ringContrast(page, label);
-    expect(ring.style).toBe('solid');
-    expect(ring.ratio, label).toBeGreaterThanOrEqual(3);
-  }
-});
+  });
+}
 
 test('o clique do mouse não acende a metade da pílula pelo foco', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
