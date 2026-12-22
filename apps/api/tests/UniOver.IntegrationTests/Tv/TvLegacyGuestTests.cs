@@ -47,7 +47,9 @@ public sealed class TvLegacyGuestTests(PostgresFixture postgres)
         ("GET", "/api/v1/devices/agents", null, false),
         ("GET", "/api/v1/training/exercises", null, false),
         ("GET", "/api/v1/identity/guests", null, false),
-        ("GET", "/api/v1/identity/passkeys", null, false),
+
+        // As próprias passkeys abriram depois, para toda conta convidada ativa (ADR 0042).
+        ("GET", "/api/v1/identity/passkeys", null, true),
     ];
 
     /// <summary>O modelo "TV inteira sem editar atalhos", por extenso e na ordem do catálogo.</summary>
@@ -99,6 +101,10 @@ public sealed class TvLegacyGuestTests(PostgresFixture postgres)
         }
 
         mistakes.Should().BeEmpty();
+
+        // A lista de passkeys é só a da própria conta, que não tem nenhuma.
+        using var passkeys = await app.GetAsync("/api/v1/identity/passkeys", bearer: login.AccessToken);
+        (await TvApp.JsonAsync(passkeys)).GetArrayLength().Should().Be(0);
 
         // O fluxo ao vivo também abre para ela.
         using var stream = await app.OpenEventsAsync(await app.StreamTicketAsync(login.AccessToken));
