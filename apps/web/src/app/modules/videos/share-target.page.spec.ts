@@ -182,7 +182,7 @@ describe('ShareTargetPage', () => {
     expect(pending?.url).toBe('https://youtu.be/abc');
 
     accountRole = 'guest';
-    accountPermissions = ['module:videos'];
+    accountPermissions = ['module:tv'];
     await router.navigateByUrl(`/videos?share=${pending!.id}`);
     const service = TestBed.inject(VideoInboxService);
     await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
@@ -242,16 +242,43 @@ describe('ShareTargetPage', () => {
     expect(peekPendingShare(other.id)).not.toBeNull();
   });
 
-  it('blocks guest without module:videos permission and redirects to home', async () => {
-    authStatus = 'authenticated';
+  it('saves a share of a guest who only has the TV in the database of that account', async () => {
     accountRole = 'guest';
     accountPermissions = ['module:tv'];
 
-    await open('/videos/compartilhar?url=https%3A%2F%2Fyoutube.com%2Fwatch%3Fv%3D123');
+    await open('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Fabc');
 
-    const router = TestBed.inject(Router);
-    expect(router.url).toBe('/');
+    expect(TestBed.inject(Router).url).toBe('/videos');
+    const db = TestBed.inject(VIDEO_INBOX_DB_FACTORY)('test-account');
+    await vi.waitFor(async () => expect(await db.items.count()).toBe(1));
+    db.close();
     expect(peekPendingShare()).toBeNull();
+  });
+
+  it('does not show the links of one account to another on the same device', async () => {
+    accountRole = 'guest';
+    accountPermissions = ['module:tv'];
+    await open('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Ffirst');
+    const service = TestBed.inject(VideoInboxService);
+    await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
+
+    currentAccountId = 'other-account';
+    expect(await service.list()).toEqual([]);
+    await harness.navigateByUrl('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Fsecond');
+    await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
+    expect((await service.list())[0].raw_text).toBe('https://youtu.be/second');
+
+    currentAccountId = 'test-account';
+    expect((await service.list()).map((item) => item.raw_text)).toEqual(['https://youtu.be/first']);
+  });
+
+  it('keeps the share of a guest whose permissions are not known yet', async () => {
+    accountRole = 'guest';
+
+    await open('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Fabc');
+
+    expect(TestBed.inject(Router).url).toBe('/');
+    expect(peekPendingShare()?.url).toBe('https://youtu.be/abc');
   });
 
   it('truncates parameters exceeding MAX_SHARE_PARAM_LENGTH before stashing', async () => {

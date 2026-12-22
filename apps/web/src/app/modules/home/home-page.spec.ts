@@ -494,16 +494,16 @@ describe('HomePage', () => {
       permissions: ['module:training'],
     });
     const { fixture, el } = await render();
-    expect(titles(el)).toEqual(['Treino']);
+    expect(titles(el)).toEqual(['Treino', 'Vídeos']);
     expect(el.querySelector('.shortcuts')).toBeNull();
     expect(el.querySelector('.agent-status')).toBeNull();
     expect(el.querySelector('.grid')?.classList.contains('guest-grid')).toBe(true);
     showSoon(['pc', 'network', 'backup']);
     await fixture.whenStable();
-    expect(titles(el)).toEqual(['Treino', 'Rede da Casa', 'Backup de Fotos', 'PC']);
+    expect(titles(el)).toEqual(['Treino', 'Vídeos', 'Rede da Casa', 'Backup de Fotos', 'PC']);
     el.querySelector<HTMLButtonElement>('button.edit')!.click();
     await fixture.whenStable();
-    expect(el.querySelectorAll('app-home-edit-sheet [data-id]')).toHaveLength(4);
+    expect(el.querySelectorAll('app-home-edit-sheet [data-id]')).toHaveLength(5);
   });
 
   it('shows the Compras card only to a guest who has its permission', async () => {
@@ -538,7 +538,8 @@ describe('HomePage', () => {
       role: 'guest',
       permissions: [],
     });
-    showSoon(['pc', 'network', 'backup']);
+    // Com os Vídeos, que toda conta tem, dois "em breve" deixam a grade ímpar.
+    showSoon(['pc', 'network']);
     const guest = await render();
     const guestLast = guest.el.querySelector<HTMLElement>('article[data-module="pc"]')!;
     expect(guestLast.parentElement?.classList.contains('centered-last')).toBe(true);
@@ -893,7 +894,7 @@ describe('HomePage', () => {
       expect(el.querySelector('article[data-module="videos"]')).toBeNull();
     });
 
-    it('is hidden for a guest without videos permission', async () => {
+    it('appears for a guest who only has the TV', async () => {
       TestBed.inject(SessionState).setUser({
         id: 'guest',
         email: 'g@exemplo.com',
@@ -902,18 +903,7 @@ describe('HomePage', () => {
         permissions: ['module:tv'],
       });
       const { el } = await render();
-      expect(el.querySelector('article[data-module="videos"]')).toBeNull();
-    });
-
-    it('appears for a guest with videos permission', async () => {
-      TestBed.inject(SessionState).setUser({
-        id: 'guest',
-        email: 'g@exemplo.com',
-        displayName: 'Raphael',
-        role: 'guest',
-        permissions: ['module:videos'],
-      });
-      const { el } = await render();
+      expect(el.querySelector('article[data-module="tv"]')).not.toBeNull();
       expect(el.querySelector('article[data-module="videos"]')).not.toBeNull();
     });
   });

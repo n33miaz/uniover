@@ -46,3 +46,7 @@ de ameaças explícito. As ameaças analisadas:
   extensões, que leem o DOM ativo já com os dados decifrados.
 - **Armazenamento só no servidor, sem IndexedDB local:** impede receber shares offline e navegar na caixa sem
   conectividade.
+
+## Atualização (22/12/2026)
+
+Toda conta com sessão usa os Vídeos, sem permissão do administrador: os dados ficam só no aparelho e separados por conta.

@@ -24,6 +24,11 @@ describe('canUseModule', () => {
     expect(canUseModule('guest', [], 'tv')).toBe(false);
   });
 
+  it('opens Videos to every account without a permission', () => {
+    expect(canUseModule('guest', [], 'videos')).toBe(true);
+    expect(canUseModule('guest', ['module:tv'], 'videos')).toBe(true);
+  });
+
   it('does not lock the guest out when the list is not known (offline, an answer without a list)', () => {
     expect(canUseModule('guest', null, 'training')).toBe(true);
     expect(canUseModule('guest', null, 'tv')).toBe(true);
