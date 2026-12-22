@@ -8,6 +8,7 @@ import {
   inject,
   resource,
   signal,
+  untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -20,6 +21,7 @@ import { SessionState } from '../../core/session/session-state';
 import { TvApi } from './data/tv-api';
 import { TvAccess } from './data/tv-access';
 import { TvHelpGuides } from './data/tv-help-guides';
+import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
 import { tvShortName } from './data/tv-name';
@@ -121,7 +123,7 @@ export class TvPage {
   protected readonly isGuest = this.session.isGuest;
 
   protected readonly powerOpen = signal(false);
-  /** A folha de pareamento: só abre pelo toque do dono em "Parear de novo", nunca sozinha. */
+  /** A folha de pareamento: só abre pelo toque em "Parear de novo", nunca sozinha. */
   protected readonly pairOpen = signal(false);
   protected readonly customizeOpen = signal(false);
   /** A folha "Limpar a TV?" (a limpeza é um item do menu, e a confirmação mora aqui, como a de desligar). */
@@ -132,7 +134,7 @@ export class TvPage {
   /** A folha que troca de TV, e o título que a abriu (o foco volta a ele). */
   protected readonly switchOpen = signal(false);
   protected readonly switchOpener = signal<HTMLElement | null>(null);
-  /** O passo a passo "Conectar nova TV", aberto pela folha de trocar de TV (só o administrador). */
+  /** O passo a passo "Conectar nova TV", aberto pela folha de trocar de TV ou pelo menu. */
   protected readonly addOpen = signal(false);
   /** Quem abriu o passo a passo (o título, pela folha de trocar de TV, ou os três pontos, pelo menu): o foco volta a ele. */
   protected readonly addOpener = signal<HTMLElement | null>(null);
@@ -173,14 +175,22 @@ export class TvPage {
 
   /** A conta dona (a que administra) é a única que troca o computador da TV. */
   protected readonly isOwner = computed(() => !this.isGuest());
-  /** Só o administrador conecta TV nova (a mesma condição do botão na folha de trocar de TV). */
-  protected readonly canAdd = computed(() => this.session.role() === 'owner');
+  private readonly ownPcs = inject(TvOwnPcs);
+  /** Who uses the screen: another account, or the same one with another role, starts over. */
+  private readonly who = computed(() => `${this.session.accountId()}:${this.session.role()}`);
+  /** The account may connect a TV. Where the entry leads may change with the flow open, so that does not close it. */
+  protected readonly canAdd = computed(() => this.ownPcs.entry() !== null);
+  /** Pairing the TV again: the administrator, or the owner of the PC that drives it when the TV may ask it for a code. */
+  protected readonly canPair = computed(
+    () =>
+      this.isOwner() || (this.access.prompt() && this.ownPcs.drives(this.store.selectedTv()?.id)),
+  );
   /** O botão dos três pontos só existe se o menu tem alguma linha para esta conta. */
   protected readonly hasMenu = computed(
     () =>
       this.access.view() &&
       !this.noPcEver() &&
-      (this.access.apps() || this.access.control() || this.isOwner()),
+      (this.access.apps() || this.access.control() || this.isOwner() || this.canAdd()),
   );
   private readonly tvListEmpty = computed(() => this.store.tvs()?.length === 0);
   protected readonly unconfigured = computed(
@@ -188,7 +198,7 @@ export class TvPage {
       this.store.status() === 'unconfigured' ||
       (this.tvListEmpty() && this.store.status() === 'agent-off'),
   );
-  /** A TV não tem pareamento válido (recusa confirmada ou nunca pareada); só o dono pode recomeçar o pareamento. */
+  /** A TV não tem pareamento válido (recusa confirmada ou nunca pareada); quem recomeça o pareamento: `canPair`. */
   protected readonly notPaired = computed(() => this.store.status() === 'not-paired');
   /**
    * "Tentar de Novo" para o agente fora do ar e para a leitura sem resposta: sem rede ou com o servidor acordando a tela já
@@ -324,6 +334,25 @@ export class TvPage {
       });
     });
 
+    // The own PCs, read when the screen opens for another account and again when the TV loses its pairing.
+    effect(() => {
+      this.session.accountId();
+      this.notPaired();
+      if (this.isGuest() && this.access.view()) untracked(() => void this.ownPcs.load());
+    });
+
+    // Another account (or none) took the session: what the previous one was doing closes and its choices are forgotten.
+    let who = this.who();
+    effect(() => {
+      const now = this.who();
+      if (now === who) return;
+      who = now;
+      this.addOpen.set(false);
+      this.pairOpen.set(false);
+      this.addWanted = false;
+      this.pendingChoice = null;
+    });
+
     // A sessão pode trazer outra lista de permissões com a tela aberta: o que a pessoa deixou de poder usar fecha, em vez
     // de ficar aberto (ou de reaparecer se a permissão voltar).
     effect(() => {
@@ -338,6 +367,7 @@ export class TvPage {
       }
       if (!this.store.multiple()) this.switchOpen.set(false);
       if (!this.canAdd()) this.addOpen.set(false);
+      if (!this.canPair()) this.pairOpen.set(false);
       if (!this.access.editShortcuts()) {
         this.suggestion.set(null);
         this.picker.set(null);
@@ -403,9 +433,12 @@ export class TvPage {
     const wanted = this.addWanted;
     this.addWanted = false;
     if (!wanted || !this.canAdd()) return;
-    // A conta pode deixar de administrar entre a saída da folha e a abertura do passo a passo.
+    // A conta pode mudar (ou perder o módulo) entre a saída da folha e a abertura do passo a passo.
+    const who = this.who();
     this.addOpener.set(this.switchOpener());
-    afterNextRender(() => this.addOpen.set(this.canAdd()), { injector: this.injector });
+    afterNextRender(() => this.addOpen.set(this.canAdd() && who === this.who()), {
+      injector: this.injector,
+    });
   }
 
   protected openMenu(opener: HTMLElement): void {
@@ -432,12 +465,13 @@ export class TvPage {
       return;
     }
     const opener = this.menuOpener();
+    const who = this.who();
     if (!choice || !opener) return;
     // Com o menu ainda no DOM a tela está inerte: o painel seguinte só abre depois que ele sair.
     afterNextRender(
       () => {
         // E de novo: a saída do menu e a abertura do próximo painel são dois momentos, e a permissão pode cair entre eles.
-        if (!this.canChoose(choice)) return;
+        if (who !== this.who() || !this.canChoose(choice)) return;
         if (choice === 'customize') this.openCustomize(opener);
         else if (choice === 'add') {
           this.addOpener.set(opener);
@@ -469,7 +503,7 @@ export class TvPage {
       case 'inputs':
         return this.access.inputs();
       case 'add':
-        return this.canAdd() && !this.unconfigured();
+        return this.canAdd() && (this.isGuest() || !this.unconfigured());
     }
   }
 

@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { SessionState } from '../../../core/session/session-state';
 import { TV_ADD_DEADLINES_MS, TvAddApi } from './tv-add-api';
 
 describe('TvAddApi', () => {
@@ -15,7 +16,10 @@ describe('TvAddApi', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    localStorage.clear();
+    http.verify();
+  });
 
   it('reads the PCs from the config, using the slug when a PC has no name', async () => {
     const result = api.pcs();
@@ -29,6 +33,27 @@ describe('TvAddApi', () => {
     expect(await result).toEqual([
       { slug: 'pc-casa', name: 'pc-de-casa', online: true },
       { slug: 'pc-sala', name: 'pc-sala', online: false },
+    ]);
+  });
+
+  it('reads only the own PCs of another account, each with the TV it drives or none', async () => {
+    TestBed.inject(SessionState).setUser({
+      id: 'ana',
+      email: 'ana@example.com',
+      displayName: 'Ana',
+      role: 'guest',
+      permissions: ['module:tv'],
+    });
+    const result = api.pcs();
+    http.expectOne('/api/v1/tv/config/agent').flush({
+      agents: [
+        { slug: 'pc-ana', name: 'pc-da-ana', online: true, tvId: 'tv-ana' },
+        { slug: 'pc-novo', name: 'pc-novo', online: true, tvId: null },
+      ],
+    });
+    expect(await result).toEqual([
+      { slug: 'pc-ana', name: 'pc-da-ana', online: true, tvId: 'tv-ana' },
+      { slug: 'pc-novo', name: 'pc-novo', online: true, tvId: null },
     ]);
   });
 

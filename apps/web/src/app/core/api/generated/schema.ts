@@ -16994,8 +16994,16 @@ export interface components {
       slug: string;
       updatePending: boolean;
     };
+    OwnTvAgentChoice: {
+      name: string;
+      online: boolean;
+      platform: string;
+      slug: string;
+      /** Format: uuid */
+      tvId: null | string;
+    };
     OwnTvAgentsResponse: {
-      agents: components['schemas']['TvAgentChoice'][];
+      agents: components['schemas']['OwnTvAgentChoice'][];
     };
     PairRequest: {
       cancel?: null | boolean;

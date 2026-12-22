@@ -1,9 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { isStepUpRequired, problemOf } from '../../../core/auth/api-problem';
+import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
+import { TvAccess } from './tv-access';
 import {
   AddFoundTv,
   AddPc,
@@ -49,6 +51,7 @@ export type AddFailure =
   | 'offline'
   | 'gone'
   | 'switch'
+  | 'permission'
   | 'failed';
 /** Como a procura acabou: o que a API disse ou `timeout` (a resposta não veio a tempo). */
 export type AddScanOutcome = AddScanStatus | 'timeout';
@@ -100,11 +103,14 @@ export const ADD_KIND_ACCEPT: Readonly<Record<AddTvKind, 'code' | 'allow' | 'non
 };
 
 /**
- * O estado do passo a passo "Conectar nova TV" (só o administrador), sem tela: vai nos `providers` do componente que o
+ * O estado do passo a passo "Conectar nova TV", sem tela: vai nos `providers` do componente que o
  * mostra. Segue o caminho real do conector: escolher o PC ligado que ainda não tem TV, o PC procura as TVs da rede
  * (`tv.discover.v1`), escolher qualquer TV achada (o PC passa a controlá-la: `tv.select.v1`), criar a TV (passkey) e aceitar nela: o "Permitir"
  * da Samsung com contagem e "tentar de novo" quando vence, ou o código da Android TV (`tv.pair.v1`). No fim, o apelido
  * opcional; `finish` passa o controle para a TV nova.
+ *
+ * Para quem não é o administrador a TV já existe (parear o PC a criou, `AddPc.tvId`): nada é criado, e o PC sem TV fica
+ * fora da escolha.
  */
 @Injectable()
 export class TvAddFlowState implements OnDestroy {
@@ -114,6 +120,8 @@ export class TvAddFlowState implements OnDestroy {
   private readonly paint = inject(WAIT_FOR_PAINT);
   private readonly store = inject(TvStore);
   private readonly prefs = inject(TvPrefs);
+  private readonly access = inject(TvAccess);
+  private readonly session = inject(SessionState);
 
   /** Quantos segundos a contagem do "Permitir" mostra e espera. */
   allowSeconds = ALLOW_SECONDS;
@@ -139,6 +147,16 @@ export class TvAddFlowState implements OnDestroy {
   readonly code = signal('');
   readonly nickname = signal('');
   readonly nameMax = TV_NAME_MAX;
+  /** An account that is not the administrator: only its own PCs, and the nickname is only for itself. */
+  readonly ownOnly = this.session.isGuest;
+  /**
+   * The chosen TV is new to the PC, so it will ask to be accepted, and this account may not ask it to: said before
+   * anything changes.
+   */
+  readonly blocked = computed(() => {
+    const tv = this.tv();
+    return tv !== null && !tv.controlled && !this.mayAsk(tv.kind);
+  });
   readonly codeOk = computed(() => isPairCode(this.code()));
   private readonly taken = computed(
     () => new Set((this.store.tvs() ?? []).map((tv) => tv.agentSlug)),
@@ -193,7 +211,8 @@ export class TvAddFlowState implements OnDestroy {
     this.code.set('');
   }
 
-  pcState(pc: AddPc): 'ready' | 'off' | 'taken' {
+  pcState(pc: AddPc): 'ready' | 'off' | 'taken' | 'no-tv' {
+    if (pc.tvId === null) return 'no-tv';
     const taken = this.taken().has(pc.slug) || this.refused().has(pc.slug);
     if (taken && this.created?.slug !== pc.slug) return 'taken';
     return pc.online ? 'ready' : 'off';
@@ -204,11 +223,14 @@ export class TvAddFlowState implements OnDestroy {
    * fora o que a API recusou com uma TV que esta lista não mostra (escolhê-lo de novo daria o mesmo erro).
    */
   pcChoosable(pc: AddPc): boolean {
-    return pc.online && !this.refused().has(pc.slug);
+    return pc.online && pc.tvId !== null && !this.refused().has(pc.slug);
   }
 
   /** Algum PC da lista pode ser escolhido agora; sem nenhum, a tela oferece reler a lista. */
   readonly anyChoosable = computed(() => (this.pcs() ?? []).some((pc) => this.pcChoosable(pc)));
+
+  /** Some PC of the list has a TV (or may get one), so turning a PC on helps. */
+  readonly anyWithTv = computed(() => (this.pcs() ?? []).some((pc) => pc.tvId !== null));
 
   tvName(tv: AddFoundTv): string {
     return tv.name ?? ADD_KIND_LABELS[tv.kind];
@@ -264,13 +286,19 @@ export class TvAddFlowState implements OnDestroy {
   async accept(): Promise<void> {
     const pc = this.pc();
     const tv = this.tv();
-    if (!pc || !tv || this.busy) return;
+    if (!pc || pc.tvId === null || !tv || this.busy) return;
     const run = ++this.run;
     this.phase.set('creating');
     this.step.set('accept');
+    if (this.blocked()) {
+      this.fail('permission');
+      return;
+    }
     if (!tv.controlled && !(await this.switchTo(run, pc, tv))) return;
     const fresh = this.switched.has(tv.id);
-    const known = (this.store.tvs() ?? []).find((item) => item.agentSlug === pc.slug);
+    const known = pc.tvId
+      ? { id: pc.tvId }
+      : (this.store.tvs() ?? []).find((item) => item.agentSlug === pc.slug);
     // Uma TV criada aqui ainda espera o aceite, mesmo que a lista já a mostre.
     if (known && !this.creations.has(pc.slug)) {
       this.created = { slug: pc.slug, id: known.id };
@@ -291,10 +319,22 @@ export class TvAddFlowState implements OnDestroy {
     }
     if (run !== this.run) return;
     // A API sempre cria a TV com "permissão não pedida": o aviso da Samsung sempre é pedido aqui.
-    const how = ADD_KIND_ACCEPT[tv.kind];
-    if (how === 'code') this.phase.set('show-code');
+    await this.askTv(tv.kind);
+  }
+
+  /** The accept each kind asks for, when the account may ask the TV for it. */
+  private async askTv(kind: AddTvKind): Promise<void> {
+    const how = ADD_KIND_ACCEPT[kind];
+    if (!this.mayAsk(kind)) this.fail('permission');
+    else if (how === 'code') this.phase.set('show-code');
     else if (how === 'allow') await this.askAllow();
     else this.step.set('done');
+  }
+
+  /** "Permitir" is asked with `tv:control`; the code needs the waiting screen, of whoever controls or opens apps. */
+  private mayAsk(kind: AddTvKind): boolean {
+    const how = ADD_KIND_ACCEPT[kind];
+    return how === 'none' || (how === 'allow' ? this.access.control() : this.access.prompt());
   }
 
   /**
@@ -363,8 +403,7 @@ export class TvAddFlowState implements OnDestroy {
       return;
     }
     if (run !== this.run) return;
-    if (forgot && ADD_KIND_ACCEPT[kind] === 'code') this.phase.set('show-code');
-    else if (forgot) await this.askAllow();
+    if (forgot) await this.askTv(kind);
     else this.step.set('done');
   }
 
@@ -487,12 +526,17 @@ export class TvAddFlowState implements OnDestroy {
   async finish(): Promise<void> {
     const id = this.created?.id;
     if (!id) return;
+    const account = this.session.accountId();
     await this.within(this.store.refreshTvs());
+    // The account changed meanwhile: neither the choice nor the nickname belongs to the new one.
+    if (account !== this.session.accountId()) return;
     this.store.selectTv(id);
     if (this.store.selectedTv()?.id !== id) return;
     const name = this.nickname().trim();
     if (name) this.prefs.set({ name });
   }
+
+  readonly permissionText = $localize`:@@tv.add.fail.permission:Sua conta não pode controlar a TV, e esta TV precisa disso para aceitar o UniOver. Peça a quem administra o app para liberar o controle.`;
 
   failureText(): string {
     switch (this.failure()) {
@@ -508,6 +552,8 @@ export class TvAddFlowState implements OnDestroy {
         return $localize`:@@tv.add.fail.gone:A TV não apareceu mais na rede do PC. Ligue a TV e procure de novo.`;
       case 'switch':
         return $localize`:@@tv.add.fail.switch:O PC não confirmou a troca de TV. Confira se o PC e a TV estão ligados e tente de novo.`;
+      case 'permission':
+        return this.permissionText;
       case 'code':
         return $localize`:@@tv.add.fail.code:O código não serviu ou venceu. Peça outro.`;
       case 'stepup':
@@ -557,7 +603,7 @@ export class TvAddFlowState implements OnDestroy {
   }
 
   /**
-   * A TV ainda espera o "Permitir"? Lê a lista do administrador (a lista de pendentes da conta só traz as TVs da
+   * A TV ainda espera o "Permitir"? Lê a lista de TVs da conta (a lista de pendentes da conta só traz as TVs da
    * própria conta). A API só vê o aceite como o pedido deixando de constar, e só guarda o pedido que o agente anunciou
    * com a TV já criada: numa TV nova o campo fica falso antes, durante e depois do aceite. Por isso só vale como aceite
    * depois de ver o pedido (`tracked`); sem isso a pessoa confirma (`confirmAllow`). TV fora da lista e erro de leitura

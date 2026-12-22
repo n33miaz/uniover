@@ -1,4 +1,5 @@
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Ports;
 
 namespace UniOver.Modules.Tv.Features.Config;
@@ -51,21 +52,39 @@ internal sealed record TvConfigResponse(
     string AgentStatus,
     IReadOnlyList<TvAgentChoice> Agents);
 
-/// <summary>The PCs the caller paired and did not remove: where choosing a TV starts. Nothing about any TV or other account.</summary>
-internal sealed record OwnTvAgentsResponse(IReadOnlyList<TvAgentChoice> Agents);
+/// <summary>
+/// A PC the caller paired. <c>TvId</c> is the TV it drives; null when it drives none, or one the caller cannot see (every
+/// route would answer 404 to that id).
+/// </summary>
+internal sealed record OwnTvAgentChoice(string Slug, string Name, string Platform, bool Online, Guid? TvId);
+
+/// <summary>The PCs the caller paired and did not remove: where choosing a TV starts. Nothing about any other account.</summary>
+internal sealed record OwnTvAgentsResponse(IReadOnlyList<OwnTvAgentChoice> Agents);
 
 /// <summary>Monta a <see cref="TvConfigResponse"/> a partir do valor resolvido, do diretório de agentes e da presença.</summary>
-internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence presence)
+internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence presence, TvSelectionService selection)
 {
-    public async Task<OwnTvAgentsResponse> ReadOwnAsync(Guid userId, CancellationToken cancellationToken) =>
-        new([.. (await directory.ListActivePairedByAsync(userId, cancellationToken)).Select(ToChoice)]);
+    public async Task<OwnTvAgentsResponse> ReadOwnAsync(Guid userId, bool isAdministrator, CancellationToken cancellationToken)
+    {
+        var own = await directory.ListActivePairedByAsync(userId, cancellationToken);
+        if (own.Count == 0)
+        {
+            return new OwnTvAgentsResponse([]);
+        }
+
+        // The PC of a TV is unique, so each PC has at most one TV here.
+        var tvs = (await selection.ListVisibleAsync(userId, isAdministrator, cancellationToken))
+            .ToDictionary(tv => tv.AgentSlug, tv => tv.Id, StringComparer.Ordinal);
+        return new OwnTvAgentsResponse([.. own.Select(a => new OwnTvAgentChoice(
+            a.Slug, a.Name, a.Platform, presence.IsOnline(a.Slug), tvs.TryGetValue(a.Slug, out var tvId) ? tvId : null))]);
+    }
 
     /// <summary>The list of choices only brings the PCs <paramref name="userId"/> paired, even when the TV is on another one.</summary>
     public async Task<TvConfigResponse> ReadAsync(TvAgentBinding binding, Guid userId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(binding);
 
-        var own = await ReadOwnAsync(userId, cancellationToken);
+        var own = await directory.ListActivePairedByAsync(userId, cancellationToken);
 
         AgentListing? current = null;
         var status = TvAgentStatus.Unknown;
@@ -86,7 +105,7 @@ internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence p
             current?.Name,
             TvConfigSource.Of(binding.Source),
             status,
-            own.Agents);
+            [.. own.Select(ToChoice)]);
     }
 
     private TvAgentChoice ToChoice(AgentListing agent) => new(agent.Slug, agent.Name, agent.Platform, presence.IsOnline(agent.Slug));

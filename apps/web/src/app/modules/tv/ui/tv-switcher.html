@@ -149,7 +149,11 @@
   </div>
 }
 
-@if (owner()) {
+@if (entry() === 'connect') {
+  <a class="ui-btn primary add" routerLink="/conectar" (focus)="onFocus({ type: 'connect' })">
+    <app-tv-icon name="plus" /><span i18n="@@tv.switcher.connect">Conectar nova TV</span>
+  </a>
+} @else if (entry() === 'flow') {
   <button
     type="button"
     class="ui-btn primary add"

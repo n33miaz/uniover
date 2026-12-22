@@ -2,6 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SessionState } from '../../../core/session/session-state';
 import { hiddenInfo } from '../data/tv-hidden';
+import { TvAddApi } from '../data/tv-add-api';
+import { TvOwnPcs } from '../data/tv-own-pcs';
 import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
 import { linkLabel } from '../data/tv-status';
@@ -429,7 +431,7 @@ describe('TvSwitcher', () => {
   });
 
   describe('"Conectar nova TV" by account', () => {
-    const mountAs = (role: 'owner' | 'guest' | null) => {
+    const mountAs = (role: 'owner' | 'guest' | null, permissions: string[] = []) => {
       store = createFakeTvStore();
       store.tvs.set([CASA, AMIGO, OFFLINE]);
       TestBed.configureTestingModule({
@@ -441,13 +443,29 @@ describe('TvSwitcher', () => {
           email: 'u@example.com',
           displayName: 'Ana',
           role: role === 'guest' ? 'guest' : 'owner',
-          permissions: [],
+          permissions,
         });
       }
       fixture = TestBed.createComponent(TvSwitcher);
       fixture.detectChanges();
       root = fixture.nativeElement;
     };
+
+    it('opens the add flow for another account, and leads to connecting a PC when it has none', async () => {
+      mountAs('guest', ['module:tv']);
+      let added = 0;
+      fixture.componentInstance.add.subscribe(() => added++);
+      root.querySelector<HTMLButtonElement>('button.add')!.click();
+      expect(added).toBe(1);
+
+      vi.spyOn(TestBed.inject(TvAddApi), 'pcs').mockResolvedValue([]);
+      await TestBed.inject(TvOwnPcs).load();
+      fixture.detectChanges();
+      expect(root.querySelector('button.add')).toBeNull();
+      const link = root.querySelector<HTMLAnchorElement>('a.add')!;
+      expect(link.getAttribute('href')).toBe('/conectar');
+      expect(link.textContent?.trim()).toBe('Conectar nova TV');
+    });
 
     it('opens the add flow for the owner instead of leaving the remote', () => {
       mountAs('owner');
@@ -461,11 +479,14 @@ describe('TvSwitcher', () => {
       expect(added).toBe(1);
     });
 
-    it.each(['guest', null] as const)('offers no way to connect a TV for role %s', (role) => {
-      mountAs(role);
-      expect(root.querySelector('.add')).toBeNull();
-      expect(root.textContent).not.toContain('Conectar nova TV');
-    });
+    it.each(['guest', null] as const)(
+      'offers no way to connect a TV without the module, role %s',
+      (role) => {
+        mountAs(role);
+        expect(root.querySelector('.add')).toBeNull();
+        expect(root.textContent).not.toContain('Conectar nova TV');
+      },
+    );
 
     it('sends the owner focus to the add button when the hidden section disappears', async () => {
       mountAs('owner');

@@ -332,12 +332,12 @@ test.describe('(c) só ver', () => {
     await expect(page.getByText(VIEW_ONLY_TEXT, { exact: true })).toBeVisible();
     await expect(okButton(page)).toHaveCount(0);
     await expect(power(page)).toHaveCount(0);
-    await expect(menuButton(page)).toHaveCount(0);
     await expect(titleButton(page)).toHaveCount(0);
     await expect(page.locator('.shortcuts .shortcut.still')).toHaveCount(3);
     await expect(page.locator('.shortcuts button')).toHaveCount(0);
-    // A única coisa tocável de verdade é o ponto de estado (e o botão redondo que leva aos Ajustes).
-    await expect(page.locator('app-tv-page button')).toHaveCount(1);
+    // Tocáveis de verdade: o ponto de estado e o menu, que para esta conta só tem "Conectar nova TV".
+    await expect(page.locator('app-tv-page button')).toHaveCount(2);
+    await expect(menuButton(page)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Estado do controle/ })).toBeVisible();
 
     await shoot(page, 'c-ver', info.project.name);

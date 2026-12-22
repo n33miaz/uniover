@@ -215,7 +215,7 @@
       />
     }
     @if (notPaired()) {
-      <app-tv-pairing-notice [owner]="isOwner()" (pair)="pairOpen.set(true)" />
+      <app-tv-pairing-notice [canPair]="canPair()" (pair)="pairOpen.set(true)" />
     }
   }
 </div>
@@ -324,7 +324,7 @@
   <app-power-sheet (closed)="powerOpen.set(false)" />
 }
 
-@if (pairOpen() && isOwner()) {
+@if (pairOpen() && canPair()) {
   <app-tv-pair-sheet (closed)="pairOpen.set(false)" />
 }
 

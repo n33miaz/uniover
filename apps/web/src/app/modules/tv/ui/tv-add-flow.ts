@@ -27,7 +27,7 @@ const NEXT_KEYS = ['ArrowDown', 'ArrowRight'];
 const PREVIOUS_KEYS = ['ArrowUp', 'ArrowLeft'];
 
 /**
- * "Conectar nova TV" dentro do controle (só o administrador; vai num `TvPanel`). Só a tela: o passo a passo fica em
+ * "Conectar nova TV" dentro do controle (vai num `TvPanel`). Só a tela: o passo a passo fica em
  * `TvAddFlowState`, um por painel aberto. A cada passo novo o foco vai ao título dele; dentro do passo, quando o que
  * tinha o foco some (o botão tocado, o aviso que acabou), o foco vai ao que entrou no lugar (`data-focus`) ou ao título.
  * "Concluir" espera a TV nova virar a do controle e avisa a página (`finished`) para fechar o painel.

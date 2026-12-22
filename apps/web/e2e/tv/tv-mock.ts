@@ -148,6 +148,8 @@ export interface TvMock {
    * confirmado ou a TV que já estava desligada. O pedido sem corpo, de antes, responde `sent`.
    */
   powerOffOutcome: 'off' | 'already_off';
+  /** Os PCs que a conta convidada da sessão pareou (`GET /config/agent`); a TV de cada um sai de `tvs`, se ela a vê. */
+  ownPcs: { slug: string; name: string; online: boolean }[];
   /** As TVs que cada computador achou na rede dele, como `GET /tvs/nearby?agent=` devolve (sem entrada: lista vazia). */
   nearby: Record<string, { status: string; items: Record<string, unknown>[] }>;
   /** Enquanto houver uma promessa aqui, `GET /tvs/nearby` espera por ela (para ver o "Procurando TVs…"). */
@@ -189,7 +191,11 @@ const PROBLEM_BASE = 'https://uniover.app/problems/';
 function requiredPermission(method: string, path: string): string | null {
   if (
     method === 'GET' &&
-    (path === '/state' || path === '/shortcuts' || path === '/tvs' || path === '/layout')
+    (path === '/state' ||
+      path === '/shortcuts' ||
+      path === '/tvs' ||
+      path === '/layout' ||
+      path === '/config/agent')
   ) {
     return 'module:tv';
   }
@@ -317,6 +323,7 @@ export async function mockTvApi(context: BrowserContext, identity: IdentityMock)
     },
     cleanupGate: null,
     powerOffOutcome: 'off',
+    ownPcs: [],
     nearby: {},
     nearbyGate: null,
     permissionAnswer: 'asked',
@@ -455,9 +462,9 @@ export async function mockTvApi(context: BrowserContext, identity: IdentityMock)
       return json(route, 200, { ok: true, latencyMs: 40 });
     }
 
-    // Parear a Android TV: só o dono (a API recusa as outras contas com 403) e só em dois passos que ele mesmo pede.
+    // Parear a Android TV: o dono, ou quem pareou o PC desta TV, e só em dois passos que a pessoa mesma pede.
     if (method === 'POST' && path === '/pair') {
-      if (identity.role !== 'owner') {
+      if (identity.role !== 'owner' && !mock.ownPcs.some((pc) => pc.slug === chosen?.agentSlug)) {
         mock.denied.push({ method, path, body, tvId });
         return problem(route, { status: 403, kind: 'forbidden' });
       }
@@ -647,25 +654,40 @@ async function handleTvs(
     return true;
   }
 
-  // As TVs que o computador achou na rede dele (só o administrador; leva uns segundos de verdade).
+  // Os PCs da própria conta, cada um com a TV que controla; `null` sem TV ou com uma que a conta não vê.
+  if (method === 'GET' && path === '/config/agent') {
+    const visible = visibleTvs(mock, identity);
+    const agents = mock.ownPcs.map((pc) => ({
+      ...pc,
+      platform: 'windows',
+      tvId: visible.find((tv) => tv.agentSlug === pc.slug)?.id ?? null,
+    }));
+    await json(route, 200, { agents });
+    return true;
+  }
+
+  // Procurar e trocar de TV: o administrador, ou a conta que pareou o PC; o PC de outra pessoa é como um que não existe.
+  const reaches = (slug: string) => owner || mock.ownPcs.some((pc) => pc.slug === slug);
+
+  // As TVs que o computador achou na rede dele (leva uns segundos de verdade).
   if (method === 'GET' && path === '/tvs/nearby') {
-    if (!owner) {
-      await problem(route, { status: 403, kind: 'forbidden' });
+    const agent = new URL(route.request().url()).searchParams.get('agent') ?? '';
+    if (!reaches(agent)) {
+      await problem(route, { status: 404, kind: 'not-found' });
       return true;
     }
     if (mock.nearbyGate) await mock.nearbyGate;
-    const agent = new URL(route.request().url()).searchParams.get('agent') ?? '';
     await json(route, 200, mock.nearby[agent] ?? { status: 'ok', items: [] });
     return true;
   }
 
   // O PC passa a controlar a TV escolhida: a próxima procura já a mostra como a dele.
   if (method === 'POST' && path === '/tvs/nearby/select') {
-    if (!owner) {
-      await problem(route, { status: 403, kind: 'forbidden' });
+    const { agentSlug, tvId } = (route.request().postDataJSON() ?? {}) as Record<string, string>;
+    if (!reaches(agentSlug)) {
+      await problem(route, { status: 404, kind: 'not-found' });
       return true;
     }
-    const { agentSlug, tvId } = (route.request().postDataJSON() ?? {}) as Record<string, string>;
     const list = mock.nearby[agentSlug];
     if (list) list.items = list.items.map((item) => ({ ...item, controlled: item['id'] === tvId }));
     await json(route, 200, {
