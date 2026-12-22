@@ -30,6 +30,9 @@ import { type DesktopSystem, browserName, desktopSystem, isPhone } from './windo
 /** Caminho desta página, para o endereço que a pessoa leva do celular (ou de outro computador) ao PC. */
 const PAGE_PATH = '/conectar';
 
+/** Chegada pela ajuda da folha de conectar ("Se o navegador avisar"): o arquivo já baixou lá, a página abre no passo dele. */
+const HAVE_FILE_PARAM = 'tenho-arquivo';
+
 /** O leitor de tela precisa deste instante para conhecer a região dos avisos antes do primeiro texto. */
 const REGION_MS = 100;
 
@@ -161,6 +164,15 @@ export class ConnectPage {
     // Só descobre se há sessão (renovando o cookie); nunca leva a outra tela, porque a página é pública.
     void inject(AuthService).init();
     this.offers.load();
+    // Só sobre uma visita parada ou já concluída: uma instalação no meio do caminho continua no passo dela.
+    const idle = this.phase() === 'start' || this.phase() === 'connected';
+    if (!this.notDesktop && idle && this.route.snapshot.queryParamMap.has(HAVE_FILE_PARAM)) {
+      // Como o botão "já tenho o arquivo": a instalação que já deu um computador não serve para este.
+      if (this.phase() === 'connected') this.visit.restart();
+      this.startOver();
+      this.visit.begin('open');
+    }
+    this.dropHaveFile();
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
       const timer = setTimeout(() => this.drawn.set(true), REGION_MS);
@@ -271,6 +283,18 @@ export class ConnectPage {
     const user = this.session.user()?.id;
     const program = this.program();
     if (user && program) void this.handOver(user, program);
+  }
+
+  /** A chegada pela folha vale uma vez: sem limpar o endereço, voltar ao começo e recarregar pularia de novo para o arquivo. */
+  private dropHaveFile(): void {
+    if (!this.route.snapshot.queryParamMap.has(HAVE_FILE_PARAM)) return;
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [HAVE_FILE_PARAM]: null },
+      queryParamsHandling: 'merge',
+      preserveFragment: true,
+      replaceUrl: true,
+    });
   }
 
   /** O instalador abriu a página: guarda a porta dele e limpa o endereço, para recarregar não repetir a entrega. */

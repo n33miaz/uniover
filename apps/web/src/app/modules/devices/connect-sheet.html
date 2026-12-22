@@ -55,7 +55,14 @@
     só.
   </p>
 
-  <a class="help" routerLink="/conectar" i18n="@@devices.connect.help">Se o navegador avisar</a>
+  <!-- O arquivo já baixou por esta folha: a página abre direto no passo de abrir, sem mandar baixar de novo. -->
+  <a
+    class="help"
+    routerLink="/conectar"
+    [queryParams]="{ 'tenho-arquivo': '1' }"
+    i18n="@@devices.connect.help"
+    >Se o navegador avisar</a
+  >
 
   <div class="footer">
     <button type="button" class="secondary ui-btn" (click)="close()" i18n="@@devices.connect.close">

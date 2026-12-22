@@ -3,12 +3,12 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Component, output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { ActivatedRoute, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
 import { ConnectPage } from './connect.page';
 import { CONNECT_VISIT_CONFIG, VISIT_KEY } from './connect-visit';
-import { CONNECT_LINK_CONFIG, LEAVE_TO } from './connect-link';
+import { CONNECT_LINK_CONFIG, LEAVE_TO, SESSION_KEY } from './connect-link';
 import { DevicesApi } from './devices-api';
 import { INSTALLER_OFFER_PATH, InstallerOffers } from './installer-offer';
 import { type PairOutcome, PairSheet } from './pair-sheet';
@@ -54,6 +54,7 @@ describe('ConnectPage', () => {
   let held: ((status: unknown) => void)[] = [];
   const answer = (status: unknown) => held.splice(0).forEach((reply) => reply(status));
   let fragment: string | null = null;
+  let query: Record<string, string> = {};
   let left: string[] = [];
 
   beforeEach(() => {
@@ -62,6 +63,7 @@ describe('ConnectPage', () => {
     held = [];
     left = [];
     fragment = null;
+    query = {};
     auth.init.mockReset().mockResolvedValue(undefined);
     devices.openConnectSession
       .mockReset()
@@ -81,7 +83,7 @@ describe('ConnectPage', () => {
         { provide: LEAVE_TO, useValue: (url: string) => left.push(url) },
         {
           provide: ActivatedRoute,
-          useFactory: () => ({ snapshot: { fragment } }),
+          useFactory: () => ({ snapshot: { fragment, queryParamMap: convertToParamMap(query) } }),
         },
         {
           provide: CONNECT_VISIT_CONFIG,
@@ -291,6 +293,23 @@ describe('ConnectPage', () => {
     ]);
   });
 
+  it('keeps following the downloaded file when the offer changes after the click', async () => {
+    const { el, fixture } = await render();
+    const link = el.querySelector<HTMLAnchorElement>('a.download')!;
+    link.addEventListener('click', (event) => event.preventDefault());
+    link.click();
+    await fixture.whenStable();
+    // O site publica o instalador enquanto o download corre: os passos seguem o arquivo que a pessoa baixou.
+    TestBed.inject(InstallerOffers).windows.set(EXE_OFFER);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(h1(el)).toBe('Espere o Download');
+    expect(el.querySelector('.todo')?.textContent).toContain('conectar-uniover.cmd');
+    const again = el.querySelector<HTMLAnchorElement>('p.again a.text-link')!;
+    expect(again.getAttribute('href')).toBe('/conectar/conectar-uniover.cmd');
+    expect(again.getAttribute('download')).toBe('conectar-uniover.cmd');
+  });
+
   it('moves on when the person comes back to the tab, but not after they chose to go back', async () => {
     const { el, fixture } = await render();
     const link = el.querySelector<HTMLAnchorElement>('a.download')!;
@@ -313,6 +332,79 @@ describe('ConnectPage', () => {
     page.fixture.destroy();
     expect(h1((await render()).el)).toBe('Instale o UniOver');
     expect(sessionStorage.getItem(VISIT_KEY)).toContain('install');
+  });
+
+  it('opens at the file step when it arrives from the help of the connect sheet', async () => {
+    query = { 'tenho-arquivo': '1' };
+    const { el } = await render();
+    expect(step(el)).toBe('Passo 3 de 6 · Abrir o Arquivo');
+    expect(h1(el)).toBe('Abra o Arquivo');
+    // Quem veio da folha já tem o arquivo: nem outro download, nem o primeiro passo de novo.
+    expect(el.querySelector('a.download')).toBeNull();
+    expect(el.querySelector('button.have-file')).toBeNull();
+    expect(el.querySelector<HTMLButtonElement>('button.next')?.textContent?.trim()).toBe('Já Abri');
+  });
+
+  it('opens at the file step from the connect sheet after this tab already connected a computer', async () => {
+    signIn();
+    const now = Date.now();
+    sessionStorage.setItem(
+      VISIT_KEY,
+      JSON.stringify({
+        phase: 'connected',
+        startedAt: now,
+        userId: 'owner-1',
+        pc: { id: 'pc-0', name: 'Sala' },
+        seen: ['pc-0'],
+        at: now,
+      }),
+    );
+    query = { 'tenho-arquivo': '1' };
+    const { el } = await render();
+    // O computador anterior já terminou: o arquivo novo é de outro, e a página não volta a mostrar o antigo.
+    expect(step(el)).toBe('Passo 3 de 6 · Abrir o Arquivo');
+    expect(h1(el)).toBe('Abra o Arquivo');
+  });
+
+  it('keeps an installation under way when the connect sheet help arrives', async () => {
+    signIn();
+    const now = Date.now();
+    sessionStorage.setItem(
+      VISIT_KEY,
+      JSON.stringify({
+        phase: 'install',
+        startedAt: now,
+        userId: 'owner-1',
+        pc: null,
+        seen: [],
+        at: now,
+      }),
+    );
+    query = { 'tenho-arquivo': '1' };
+    const { el } = await render();
+    expect(step(el)).toMatch(/^Passo 4 de 6/);
+  });
+
+  it('drops the help entry from the address, so going back and reloading stays on step one', async () => {
+    query = { 'tenho-arquivo': '1' };
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const { el } = await render();
+    expect(h1(el)).toBe('Abra o Arquivo');
+    expect(navigate).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: { 'tenho-arquivo': null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      }),
+    );
+  });
+
+  it('ignores the help entry on a phone, where nothing is installed', async () => {
+    query = { 'tenho-arquivo': '1' };
+    const { el } = await render(IPHONE);
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Abra no Computador');
+    expect(sessionStorage.getItem(VISIT_KEY) ?? '').not.toContain('"open"');
   });
 
   it('hides the sign in notice by itself and keeps it for screen readers', async () => {
@@ -407,6 +499,23 @@ describe('ConnectPage', () => {
       expect(devices.connectStatus).toHaveBeenCalledWith('install-2', expect.any(Number)),
     );
     expect(devices.connectStatus).not.toHaveBeenCalledWith('install-1', expect.any(Number));
+  });
+
+  it('starts another installation when the help of the connect sheet opens a new tab', async () => {
+    // Outra aba: a instalação que já deu um computador continua no navegador, a fase da visita não.
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ id: 'install-0', userId: 'owner-1', expiresAt: later(), done: true }),
+    );
+    query = { 'tenho-arquivo': '1' };
+    const page = await render();
+    expect(h1(page.el)).toBe('Abra o Arquivo');
+    page.el.querySelector<HTMLButtonElement>('button.next')!.click();
+    await page.fixture.whenStable();
+    await vi.waitFor(() =>
+      expect(devices.connectStatus).toHaveBeenCalledWith('install-1', expect.any(Number)),
+    );
+    expect(devices.connectStatus).not.toHaveBeenCalledWith('install-0', expect.any(Number));
   });
 
   it('hands the account to the installer of this computer, and only to this computer', async () => {

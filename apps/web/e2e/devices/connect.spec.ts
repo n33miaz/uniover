@@ -153,6 +153,24 @@ test.describe('conectar este PC', () => {
       await expect(sheet).toHaveCount(0);
     });
 
+    test('a ajuda da folha abre a página já no passo do arquivo, sem outro download', async ({
+      page,
+    }) => {
+      identity.loggedIn = true;
+      await page.goto('/ajustes/dispositivos');
+      await page.getByRole('button', { name: 'Conectar Este PC' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Conectar Este PC' });
+      const help = sheet.getByRole('link', { name: 'Se o navegador avisar' });
+      await expect(help).toHaveAttribute('href', '/conectar?tenho-arquivo=1');
+      await help.click();
+      await expect(page.getByRole('heading', { name: 'Abra o Arquivo' })).toBeVisible();
+      // A chegada vale uma vez: o endereço fica limpo, e recarregar segue no passo guardado da visita.
+      await expect(page).toHaveURL(/\/conectar$/);
+      // Quem veio da folha já baixou o arquivo: a página não oferece um segundo download.
+      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Já Abri' })).toBeVisible();
+    });
+
     test('sem a descrição do instalador, a folha baixa o conector do próprio site', async ({
       page,
       context,
@@ -210,6 +228,15 @@ test.describe('conectar este PC', () => {
       const text = await readFile((await download.path())!, 'utf8');
       expect(text).toContain('@echo off');
       expect(text).not.toContain('<html');
+    });
+
+    test('a navegação para o instalador local não recebe a casca guardada', async ({ page }) => {
+      await page.goto('/entrar');
+      await waitForServiceWorkerControl(page);
+      // O .exe só existe na imagem publicada; o que o teste exige é que o worker deixe a navegação
+      // seguir para a rede (o 404 do servidor) em vez de devolver a página guardada no cache.
+      const response = await page.goto('/conectar/uniover.exe');
+      expect(response?.status()).toBe(404);
     });
   });
 });
