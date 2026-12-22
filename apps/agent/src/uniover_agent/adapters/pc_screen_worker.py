@@ -12,6 +12,7 @@ import struct
 import sys
 import zlib
 from collections.abc import Callable
+from concurrent.futures import Future
 from contextlib import AbstractAsyncContextManager
 from ctypes import wintypes
 from dataclasses import dataclass, replace
@@ -620,7 +621,11 @@ class ScreenSession:
 
     async def watch_state(self, read: Callable[[], str]) -> None:
         while not self.closed.is_set():
-            await self.report_state(read())
+            # Com o PC bloqueado, a leitura espera a tranca que a liberação segura no pipe.
+            state = await _read_off_loop(read)
+            if self.closed.is_set():
+                return
+            await self.report_state(state)
             await asyncio.sleep(STATE_INTERVAL)
 
     async def watch_cursor(self, read: Callable[[], tuple[int, int] | None]) -> None:
@@ -844,6 +849,22 @@ class ScreenSession:
                     await self.peer.close()
 
 
+async def _read_off_loop(read: Callable[[], str]) -> str:
+    """Numa thread daemon, não no executor do laço: o encerramento não espera uma leitura presa."""
+    result: Future[str] = Future()
+
+    def call() -> None:
+        if not result.set_running_or_notify_cancel():
+            return
+        try:
+            result.set_result(read())
+        except Exception as exc:
+            result.set_exception(exc)
+
+    Thread(target=call, daemon=True).start()
+    return await asyncio.wrap_future(result)
+
+
 def _failure(code: str, exc: Exception) -> dict[str, str]:
     data = {
         "k": "error",
@@ -880,7 +901,7 @@ def answer_unlock(
             values = broker.unlock_codes(frames=True)
         elif broker is not None:
             values = broker.unlock_present(data["proofs"])
-    except ValueError, TypeError, KeyError:
+    except ValueError, TypeError, KeyError, RecursionError:
         return
     reply({"k": kind, "id": data.get("id"), "values": values})
 

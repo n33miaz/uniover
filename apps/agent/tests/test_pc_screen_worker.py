@@ -4,6 +4,8 @@ import asyncio
 import ctypes
 import json
 import sys
+import threading
+import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, nullcontext
@@ -835,6 +837,83 @@ async def test_locked_screen_is_reported_while_idle_and_ends_the_session() -> No
         await asyncio.gather(task, return_exceptions=True)
     reported = [json.loads(item)["state"] for item in channel.sent if "state" in str(item)]
     assert reported == ["elevated", "locked"]
+
+
+def stuck_read(release: threading.Event, calls: list[int]) -> Callable[[], str]:
+    """Uma leitura do estado presa na tranca do ajudante."""
+
+    def read() -> str:
+        calls.append(1)
+        release.wait(2)
+        return "elevated"
+
+    return read
+
+
+async def test_a_slow_state_read_does_not_hold_the_screen_loop() -> None:
+    measure, channel = session("192.168.1.6")
+    release = threading.Event()
+    calls: list[int] = []
+    started = time.monotonic()
+    task = asyncio.create_task(measure.watch_state(stuck_read(release, calls)))
+    try:
+        await asyncio.sleep(0.6)
+        assert time.monotonic() - started < 1.5
+        assert len(calls) == 1
+        measure.closed.set()
+        release.set()
+        await asyncio.wait_for(task, timeout=1)
+    finally:
+        release.set()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert channel.sent == []
+
+
+def test_closing_the_session_does_not_wait_for_a_stuck_state_read() -> None:
+    release = threading.Event()
+    calls: list[int] = []
+    measure, channel = session("192.168.1.6")
+
+    async def close_while_reading() -> None:
+        task = asyncio.create_task(measure.watch_state(stuck_read(release, calls)))
+        await eventually(lambda: bool(calls))
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    started = time.monotonic()
+    try:
+        asyncio.run(close_while_reading())
+        assert time.monotonic() - started < 1.5
+    finally:
+        release.set()
+    assert channel.sent == []
+
+
+async def test_a_deeply_nested_unlock_line_is_refused_and_the_pipe_stays_open(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    loop = asyncio.get_running_loop()
+    offer: asyncio.Future[bytes] = loop.create_future()
+    nested = b"[" * 1_000_000
+    valid = b'{"k":"unlock.codes","id":2}'
+    reads = iter([b"{}\n", nested + b"\n" + valid + b"\n", b""])
+    monkeypatch.setattr(
+        pc_screen_worker, "sys", SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: 0))
+    )
+    monkeypatch.setattr(pc_screen_worker, "os", SimpleNamespace(read=lambda *_: next(reads)))
+    replies: list[dict[str, Any]] = []
+    caplog.set_level("DEBUG")
+
+    pc_screen_worker._read_pipe(
+        loop,
+        offer,
+        asyncio.Event(),
+        lambda line: pc_screen_worker.answer_unlock(line, replies.append, lambda: None),
+    )
+
+    assert replies == [{"k": "unlock.codes", "id": 2, "values": []}]
+    assert "[[[[" not in caplog.text
 
 
 def test_same_pixels_with_swapped_dimensions_are_not_the_same_frame() -> None:
