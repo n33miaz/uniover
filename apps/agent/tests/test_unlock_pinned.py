@@ -2,7 +2,9 @@
 
 import base64
 import json
+import logging
 import sys
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +12,10 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from uniover_agent.adapters.diagnostics_file import DiagnosticsLogHandler, FileDiagnosticStore
+from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.composition import secure_desktop
+from uniover_agent.core.diagnostics import DiagnosticsRecorder
 from uniover_agent.core.pc.unlock_gate import UnlockGate, encode_proof, proof_message
 
 DEVICE = "pc-sala"
@@ -38,6 +43,37 @@ class FakeGuard:
         if isinstance(self.answer, OSError):
             raise self.answer
         return self.answer
+
+
+@pytest.fixture(autouse=True)
+def stray_log(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """The diagnostics log handler that `run` tests earlier in the process leave behind: every
+    refusal logged here opens its queue file, in a folder that is not the test's."""
+    store = FileDiagnosticStore(tmp_path_factory.mktemp("stray-log"))
+    handler = DiagnosticsLogHandler(DiagnosticsRecorder(store, SystemClock()))
+    log = logging.getLogger("uniover_agent")
+    log.addHandler(handler)
+    yield
+    log.removeHandler(handler)
+
+
+def _spy_on_opens(
+    monkeypatch: pytest.MonkeyPatch, folder: Path, answer: Callable[..., Any] = Path.open
+) -> list[Path]:
+    """Records, and hands to `answer`, what `Path.open` is asked for inside `folder`. Any other
+    file, such as a log handler's own, opens as usual and is not recorded."""
+    opened: list[Path] = []
+    real_open = Path.open
+
+    def spy(path: Path, *args: Any, **options: Any) -> Any:
+        # A junction's target read back from the link carries the `\\?\` prefix on Windows.
+        if not Path(str(path).removeprefix("\\\\?\\")).is_relative_to(folder):
+            return real_open(path, *args, **options)
+        opened.append(path)
+        return answer(path, *args, **options)
+
+    monkeypatch.setattr(Path, "open", spy)
+    return opened
 
 
 def _pinned(
@@ -178,14 +214,7 @@ def test_a_link_in_place_of_the_pinned_file_closes_the_gate_unopened(
     _link(tmp_path / secure_desktop.UNLOCK_FILE, target)
     if dangling:
         target.rmdir()
-    opened: list[Path] = []
-    real_open = Path.open
-
-    def spy(path: Path, *args: Any, **options: Any) -> Any:
-        opened.append(path)
-        return real_open(path, *args, **options)
-
-    monkeypatch.setattr(Path, "open", spy)
+    opened = _spy_on_opens(monkeypatch, tmp_path)
     gate = _pinned(tmp_path)
     assert gate is not None  # the entry exists: never the ungated bridge
     assert not _opens(gate)
@@ -196,8 +225,7 @@ def test_a_refused_pinned_file_is_never_opened(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write(tmp_path, {"device": DEVICE, "keys": [_encoded(OWNER_KEY)]})
-    opened: list[Path] = []
-    monkeypatch.setattr(Path, "open", lambda path, *_args: opened.append(path))
+    opened = _spy_on_opens(monkeypatch, tmp_path)
     gate = _pinned(tmp_path, guard=FakeGuard("the folder can be swapped"))
     assert gate is not None
     assert opened == []
@@ -207,8 +235,7 @@ def test_only_a_regular_file_is_checked_and_opened(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / secure_desktop.UNLOCK_FILE).mkdir()
-    opened: list[Path] = []
-    monkeypatch.setattr(Path, "open", lambda path, *_args: opened.append(path))
+    opened = _spy_on_opens(monkeypatch, tmp_path)
     guard = FakeGuard()
     gate = _pinned(tmp_path, guard=guard)
     assert gate is not None
@@ -240,11 +267,14 @@ def test_a_file_swapped_only_while_it_was_opened_closes_the_gate(
     _write(tmp_path, {"device": DEVICE, "keys": [_encoded(Ed25519PrivateKey.generate())]})
     _write(other, {"device": DEVICE, "keys": [_encoded(OWNER_KEY)]})
     real_open = Path.open
-    monkeypatch.setattr(
-        Path, "open", lambda _path, *args: real_open(other / secure_desktop.UNLOCK_FILE, *args)
+    opened = _spy_on_opens(
+        monkeypatch,
+        tmp_path,
+        lambda _path, *args: real_open(other / secure_desktop.UNLOCK_FILE, *args),
     )
     gate = _pinned(tmp_path)
     assert gate is not None
+    assert opened == [tmp_path / secure_desktop.UNLOCK_FILE]
     assert not _opens(gate)
 
 
@@ -256,9 +286,10 @@ def test_a_pinned_file_that_vanishes_after_being_seen_closes_the_gate(
     def gone(_path: Path, *_args: Any) -> Any:
         raise FileNotFoundError(2, "gone")
 
-    monkeypatch.setattr(Path, "open", gone)
+    opened = _spy_on_opens(monkeypatch, tmp_path, gone)
     gate = _pinned(tmp_path)
     assert gate is not None
+    assert opened == [tmp_path / secure_desktop.UNLOCK_FILE]
     assert not _opens(gate)
 
 
