@@ -18,7 +18,7 @@ const HOVER_BASELINE = new Set([
 ]);
 
 /** `:focus-within` outlines of modules still to be fixed (issue #1142), keyed by `file :: selector`. */
-const FOCUS_WITHIN_BASELINE = new Set(['app/modules/tv/ui/bottom-keys.css :: .pill:focus-within']);
+const FOCUS_WITHIN_BASELINE = new Set<string>();
 
 function cssFiles(dir: string): string[] {
   const out: string[] = [];
@@ -135,14 +135,14 @@ function missingAutofillCover(source: string): string[] {
   const text = withoutComments(source);
   const covers = [...text.matchAll(/([^{}]*)\{([^{}]*)\}/g)]
     .filter((m) => /box-shadow:[^;}]*inset/.test(m[2]))
-    .flatMap((m) => m[1].split(','))
+    .flatMap((m) => splitSelectors(m[1]))
     .map((sel) => sel.replace(/\s+/g, ' ').trim());
   const out: string[] = [];
   for (const m of text.matchAll(/([^{}]*):focus(?:-visible)?\s*\{([^{}]*)\}/g)) {
     if (!/box-shadow:\s*none/.test(m[2])) continue;
-    for (const part of m[1].split(',')) {
+    for (const part of splitSelectors(m[1])) {
       const subject = part.replace(/\s+/g, ' ').trim();
-      if (!/\binput\b|\.ui-input|\btextarea\b/.test(subject)) continue;
+      if (!targetsField(subject)) continue;
       const covered = covers.some((c) =>
         new RegExp(`^${escapeRegExp(subject)}:-webkit-autofill:focus(?:-visible)?$`).test(c),
       );
@@ -151,6 +151,15 @@ function missingAutofillCover(source: string): string[] {
     }
   }
   return out;
+}
+
+/** The tag `input` or `textarea`, or the class `.ui-input`; a longer name that contains the word is something else. */
+function targetsField(selector: string): boolean {
+  // Attribute values are text, not names.
+  const names = selector.replace(/\[[^\]]*\]/g, '[]');
+  return (
+    /(?<![\w.#:-])(?:input|textarea)(?![\w-])/i.test(names) || /\.ui-input(?![\w-])/.test(names)
+  );
 }
 
 function escapeRegExp(value: string): string {
@@ -191,6 +200,51 @@ test.describe('CSS design rules', () => {
     expect(missingAutofillCover(`${clearClass} ${coverInput}`)).toHaveLength(1);
     expect(missingAutofillCover(`${clearClass} ${coverClass}`)).toEqual([]);
     expect(missingAutofillCover('.ui-input:focus-visible { box-shadow: none; }')).toHaveLength(1);
+  });
+
+  const cleared = (selector: string) =>
+    missingAutofillCover(`${selector}:focus-visible { box-shadow: none; }`);
+
+  test('autofill cover: input and textarea tags and .ui-input are fields', () => {
+    for (const selector of [
+      'input',
+      'INPUT',
+      'textarea.big',
+      "input[type='text']",
+      '.form > textarea',
+      '.form input + .hint',
+      ':is(input, textarea)',
+      '.form :is(.a, input[required])',
+      '.ui-input',
+      'label.ui-input[data-wide]',
+    ]) {
+      expect(cleared(selector), selector).toHaveLength(1);
+    }
+  });
+
+  test('autofill cover: names that only contain the word are not fields', () => {
+    for (const selector of [
+      '.input',
+      '.input-wrapper',
+      '.my-textarea',
+      '#input',
+      '.ui-input-group',
+      '.x-ui-input',
+      'app-input',
+      'input-group',
+      "[data-for='input']",
+      "[title='.ui-input']",
+    ]) {
+      expect(cleared(selector), selector).toEqual([]);
+    }
+  });
+
+  test('autofill cover: a selector with commas inside :is() keeps its own cover', () => {
+    const cover =
+      ':is(input, textarea):-webkit-autofill:focus-visible { box-shadow: 0 0 0 9rem red inset; }';
+    expect(
+      missingAutofillCover(`:is(input, textarea):focus-visible { box-shadow: none; } ${cover}`),
+    ).toEqual([]);
   });
 
   // Regressions for the scanner itself: each of these slipped through before.
