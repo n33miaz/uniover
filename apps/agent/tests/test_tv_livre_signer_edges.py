@@ -3,6 +3,7 @@
 import hashlib
 import io
 import struct
+import time
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -99,7 +100,8 @@ def sign(key: rsa.RSAPrivateKey | ec.EllipticCurvePrivateKey, algorithm: int, da
 def unsigned_parts() -> tuple[bytes, bytes, bytes]:
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
-        archive.writestr("classes.dex", b"conteudo do launcher")
+        entry = zipfile.ZipInfo("classes.dex", date_time=(2026, 1, 1, 0, 0, 0))
+        archive.writestr(entry, b"conteudo do launcher")
     data = output.getvalue()
     eocd = data.rfind(b"PK\x05\x06")
     central_offset = struct.unpack_from("<I", data, eocd + 16)[0]
@@ -192,6 +194,14 @@ async def refuse_code(apk: Path, pin: str = "00" * 32) -> str:
 
 def pin_of(key: rsa.RSAPrivateKey | ec.EllipticCurvePrivateKey, cert: bytes | None = None) -> str:
     return hashlib.sha256(cert or certificate(key)).hexdigest()
+
+
+def test_the_unsigned_zip_does_not_depend_on_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "time", lambda: 1_000_000_000.0)
+    first = unsigned_parts()
+    monkeypatch.setattr(time, "time", lambda: 1_000_000_002.0)
+
+    assert unsigned_parts() == first
 
 
 # --- algoritmos aceitos -------------------------------------------------------------------------
