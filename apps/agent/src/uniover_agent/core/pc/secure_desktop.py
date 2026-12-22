@@ -68,6 +68,14 @@ class OtherDesktopError(Exception):
     """O desktop de entrada não está na lista de permitidos (`SECURE_DESKTOPS`)."""
 
 
+class UnlockRequiredError(Exception):
+    """A trava fechou com o pedido já na fila da thread do desktop: ele não age."""
+
+
+# Conferida na thread do desktop logo antes de agir; `None` (sem trava) não confere.
+Ready = Callable[[], bool] | None
+
+
 # ---------------------------------------------------------------------------------------------
 # Quadros
 # ---------------------------------------------------------------------------------------------
@@ -370,12 +378,13 @@ class DesktopPort(Protocol):
         """O nome do desktop de entrada (`None`: inacessível)."""
         ...
 
-    def send(self, events: Sequence[InputEvent]) -> int:
-        """Envia e devolve quantos o Windows aceitou."""
+    def send(self, events: Sequence[InputEvent], *, ready: Ready = None) -> int:
+        """Envia e devolve quantos o Windows aceitou; `ready()` falso na thread:
+        `UnlockRequiredError`."""
         ...
 
-    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
-        """Largura, altura e pixels RGB do recorte."""
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
+        """Largura, altura e pixels RGB do recorte; `ready` como em `send`."""
         ...
 
 
@@ -444,6 +453,8 @@ class BrokerSession:
             if self.gate is not None:
                 self.gate.revoke()  # desbloqueou durante o pedido: idem
             return self._refuse(ERROR_USER_DESKTOP)
+        except UnlockRequiredError:  # revogada com o pedido na fila: conferida de novo na thread
+            return self._refuse(ERROR_UNLOCK_REQUIRED)
         except OtherDesktopError:
             return self._refuse(ERROR_OTHER_DESKTOP)
         return {"ok": False, "error": ERROR_PROTOCOL}, b"", False
@@ -477,8 +488,12 @@ class BrokerSession:
         if not self._take(self.events, len(request.events)):
             return self._refuse(ERROR_RATE)
         try:
-            sent = self.desktop.send(request.events)
-        except UserDesktopError, OtherDesktopError:
+            sent = (
+                self.desktop.send(request.events)
+                if self.gate is None
+                else self.desktop.send(request.events, ready=self._gate_open)
+            )
+        except UserDesktopError, OtherDesktopError, UnlockRequiredError:
             raise
         except Exception:
             return self._refuse(ERROR_FAILED)
@@ -491,8 +506,12 @@ class BrokerSession:
         if not self._take(self.captures):
             return self._refuse(ERROR_RATE)
         try:
-            width, height, pixels = self.desktop.grab(request)
-        except UserDesktopError, OtherDesktopError:
+            width, height, pixels = (
+                self.desktop.grab(request)
+                if self.gate is None
+                else self.desktop.grab(request, ready=self._gate_open)
+            )
+        except UserDesktopError, OtherDesktopError, UnlockRequiredError:
             raise
         except Exception:
             return self._refuse(ERROR_FAILED)
