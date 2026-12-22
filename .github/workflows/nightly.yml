@@ -28,6 +28,7 @@ on:
       - ".github/scripts/plan-matrices.sh"
       - ".github/scripts/run-api-tests.sh"
       - ".github/scripts/check-api-parts.sh"
+      - ".github/scripts/install-playwright-browser.sh"
       - "apps/web/src/app/shared/ui/tv-icon.ts"
 
 permissions:
@@ -149,7 +150,7 @@ jobs:
       - name: Instalar o navegador do Playwright
         env:
           BROWSER: ${{ matrix.browser }}
-        run: npx playwright install --with-deps "$BROWSER"
+        run: bash ../../.github/scripts/install-playwright-browser.sh "$BROWSER"
       # O build de produção vem do webServer do próprio Playwright (playwright.config.ts).
       - name: E2E (${{ matrix.project }}, parte ${{ matrix.shard }} de ${{ matrix.total }})
         id: e2e
