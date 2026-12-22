@@ -17,4 +17,15 @@ describe('absenceDays', () => {
     expect(absenceDays('2026-13-40', '2026-13-41')).toEqual([]);
     expect(absenceDays('2026-01-01', '2028-01-01')).toEqual([]);
   });
+
+  it('accepts the inclusive maximum of 366 civil days (leap year)', () => {
+    const days = absenceDays('2024-01-01', '2024-12-31');
+    expect(days.length).toBe(366);
+    expect(days[0]).toBe('2024-01-01');
+    expect(days[365]).toBe('2024-12-31');
+  });
+
+  it('rejects the immediately larger range of 367 civil days', () => {
+    expect(absenceDays('2024-01-01', '2025-01-01')).toEqual([]);
+  });
 });
