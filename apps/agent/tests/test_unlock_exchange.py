@@ -277,13 +277,20 @@ async def test_a_screen_that_ends_during_the_question_gives_no_codes() -> None:
     assert await asyncio.wait_for(screen.unlock_codes(), 1) == []
 
 
+@pytest.mark.parametrize(
+    "reads",
+    [
+        [b'{"sdp"', b":1}\n{one", b"}\n{two}\n{cut"],
+        [b'{"sdp":1}\n{one}\n{two}\n'],  # requests that came in the same read as the offer
+    ],
+)
 async def test_the_worker_hands_over_whole_lines_after_the_offer(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, reads: list[bytes]
 ) -> None:
     loop = asyncio.get_running_loop()
     offer: asyncio.Future[bytes] = loop.create_future()
     closed = asyncio.Event()
-    chunks = iter([b'{"sdp"', b":1}\n{one", b"}\n{two}\n{cut", b""])
+    chunks = iter([*reads, b""])
     monkeypatch.setattr(
         pc_screen_worker, "sys", SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: 0))
     )
