@@ -314,6 +314,77 @@ test.describe('computador: o QR na tela de entrar', () => {
     await expect(page.getByRole('img', { name: 'QR para entrar pelo celular' })).toBeVisible();
   });
 
+  /** Para o relógio do servidor simulado; o que ele devolve é o único jeito de o tempo passar lá. */
+  function freezeServerClock(): (seconds: number) => void {
+    let at = Date.now();
+    qr.now = () => at;
+    return (seconds) => (at += seconds * 1_000);
+  }
+
+  /** O celular abre o pedido atual do computador e confirma. */
+  async function approveOnPhone(phone: Phone): Promise<void> {
+    await phone.page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
+    await phone.page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+    await expect(phone.page.getByRole('heading', { name: 'Computador Liberado' })).toBeVisible();
+  }
+
+  test('um QR vencido não abre no celular', async ({ page, browser }) => {
+    const advanceServer = freezeServerClock();
+    const phone = await openPhone(browser, qr, true);
+    await page.goto('/entrar');
+    await openQr(page);
+    const code = qr.requests[0].code;
+    advanceServer(121);
+
+    await phone.page.goto(`/entrar/qr?codigo=${code}`);
+    await expect(phone.page.getByRole('heading', { level: 1, name: 'QR Vencido' })).toBeVisible();
+    await phone.context.close();
+  });
+
+  test('aprovado perto do fim do QR, o computador ainda tem 60 s para confirmar', async ({
+    page,
+    browser,
+  }) => {
+    const advanceServer = freezeServerClock();
+    const phone = await openPhone(browser, qr, true);
+    await page.goto('/entrar');
+    await openQr(page);
+    advanceServer(100);
+    const approved = page.waitForResponse(
+      async (r) => r.url().endsWith('/auth/qr/poll') && (await r.json()).status === 'approved',
+    );
+    await approveOnPhone(phone);
+    expect((await (await approved).json()).expiresIn).toBe(60);
+
+    advanceServer(30);
+    await confirmOnPc(page, GUEST);
+
+    await expect.poll(() => pc.loggedIn).toBe(true);
+    await phone.context.close();
+  });
+
+  test('passados 60 s da aprovação, confirmar no computador não entra e vem outro QR', async ({
+    page,
+    browser,
+  }) => {
+    const advanceServer = freezeServerClock();
+    const phone = await openPhone(browser, qr, true);
+    await page.goto('/entrar');
+    await openQr(page);
+    await approveOnPhone(phone);
+    await expect(page.getByRole('button', { name: 'Confirmar Entrada' })).toBeVisible({
+      timeout: 15_000,
+    });
+    advanceServer(61);
+
+    await confirmOnPc(page, GUEST);
+
+    await openQr(page);
+    expect(qr.requests).toHaveLength(2);
+    expect(pc.loggedIn).toBe(false);
+    await phone.context.close();
+  });
+
   test('um QR que já foi confirmado não vale de novo no celular', async ({ page, browser }) => {
     const phone = await openPhone(browser, qr, true);
     await page.goto('/entrar');
