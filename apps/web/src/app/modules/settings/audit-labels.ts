@@ -133,6 +133,40 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.pc-clipboard-write-failed:Envio à área de transferência do PC falhou`;
     case 'pc_app_launch_failed':
       return $localize`:@@settings.audit.action.pc-app-launch-failed:Abertura de app no PC falhou`;
+    case 'presence_token_issued':
+      return $localize`:@@settings.audit.action.presence-token-issued:Serviço de presença do PC ativado`;
+    case 'presence_token_revoked':
+      return $localize`:@@settings.audit.action.presence-token-revoked:Serviço de presença do PC desativado`;
+    case 'pc_direct_opened':
+      return $localize`:@@settings.audit.action.pc-direct-opened:Conexão direta com o PC aberta`;
+    case 'pc_direct_closed':
+      return $localize`:@@settings.audit.action.pc-direct-closed:Conexão direta com o PC encerrada`;
+    case 'pc_screen_opened':
+      return $localize`:@@settings.audit.action.pc-screen-opened:Tela do PC vista ao vivo`;
+    case 'pc_screen_closed':
+      return $localize`:@@settings.audit.action.pc-screen-closed:Tela do PC deixou de ser vista`;
+    case 'pc_unlock_approved':
+      return $localize`:@@settings.audit.action.pc-unlock-approved:Liberação da tela de bloqueio aprovada`;
+    case 'pc_unlock_refused_role':
+      return $localize`:@@settings.audit.action.pc-unlock-refused-role:Tela de bloqueio não liberada: a conta não é de administrador`;
+    case 'pc_unlock_refused_owner':
+      return $localize`:@@settings.audit.action.pc-unlock-refused-owner:Tela de bloqueio não liberada: o PC não foi conectado por esta conta`;
+    case 'pc_unlock_refused_limit':
+      return $localize`:@@settings.audit.action.pc-unlock-refused-limit:Tela de bloqueio não liberada: muitas tentativas`;
+    case 'pc_unlock_refused_offline':
+      return $localize`:@@settings.audit.action.pc-unlock-refused-offline:Tela de bloqueio não liberada: PC sem sinal`;
+    case 'pc_unlock_refused_outdated':
+      return $localize`:@@settings.audit.action.pc-unlock-refused-outdated:Tela de bloqueio não liberada: o programa do PC não tem essa função`;
+    case 'pc_unlock_refused_busy':
+      return $localize`:@@settings.audit.action.pc-unlock-refused-busy:Tela de bloqueio não liberada: já havia um pedido em andamento`;
+    case 'pc_unlock_refused_passkey':
+      return $localize`:@@settings.audit.action.pc-unlock-refused-passkey:Tela de bloqueio não liberada: faltou a confirmação com a passkey`;
+    case 'pc_unlock_refused_codes':
+      return $localize`:@@settings.audit.action.pc-unlock-refused-codes:Tela de bloqueio não liberada: o PC não preparou a liberação`;
+    case 'pc_unlock_refused_key':
+      return $localize`:@@settings.audit.action.pc-unlock-refused-key:Tela de bloqueio não liberada: o PC não aceita a chave deste servidor`;
+    case 'pc_unlock_failed':
+      return $localize`:@@settings.audit.action.pc-unlock-failed:O PC não concluiu a liberação da tela de bloqueio`;
     // TV
     case 'tv.add':
       return $localize`:@@settings.audit.action.tv-add:TV criada`;
@@ -430,6 +464,23 @@ function describeBaseTarget(action: string, target: string): string | null {
     case 'pc_clipboard_read_failed':
     case 'pc_clipboard_write_failed':
     case 'pc_app_launch_failed':
+    case 'presence_token_issued':
+    case 'presence_token_revoked':
+    case 'pc_direct_opened':
+    case 'pc_direct_closed':
+    case 'pc_screen_opened':
+    case 'pc_screen_closed':
+    case 'pc_unlock_approved':
+    case 'pc_unlock_refused_role':
+    case 'pc_unlock_refused_owner':
+    case 'pc_unlock_refused_limit':
+    case 'pc_unlock_refused_offline':
+    case 'pc_unlock_refused_outdated':
+    case 'pc_unlock_refused_busy':
+    case 'pc_unlock_refused_passkey':
+    case 'pc_unlock_refused_codes':
+    case 'pc_unlock_refused_key':
+    case 'pc_unlock_failed':
       // Nesta fonte o alvo é o nome do aparelho no cadastro (texto de gente).
       return target;
     default:
