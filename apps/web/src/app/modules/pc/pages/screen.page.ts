@@ -61,6 +61,7 @@ import { ScreenPageChrome } from './screen-page-chrome';
 import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
 import { ScreenPageNotices } from './screen-page-notices';
+import { ScreenPageZoomBadge } from './screen-page-zoom-badge';
 import {
   arrangementChanged,
   chooseMonitor,
@@ -390,15 +391,13 @@ export class ScreenPage {
   readonly reconnectFallbackAfter = input(RECONNECT_FALLBACK_AFTER);
   /** How long (ms) a hidden page keeps the session with the frames paused; 0 closes it at once. */
   readonly hiddenGraceMs = input(HIDDEN_GRACE_MS);
-  private readonly zoomShown = signal(false);
-  private zoomTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly zoomFormat = new Intl.NumberFormat(inject(LOCALE_ID), {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
+  private readonly pinchZoom = new ScreenPageZoomBadge({
+    pinchTick: this.screenInput.pinchTick,
+    scale: this.screenInput.scale,
+    zoomBadgeMs: this.zoomBadgeMs,
+    locale: inject(LOCALE_ID),
   });
-  protected readonly zoomBadge = computed(() =>
-    this.zoomShown() ? `${this.zoomFormat.format(this.screenInput.scale())}x` : null,
-  );
+  protected readonly zoomBadge = this.pinchZoom.text;
   protected monitorLabel(index: number): string {
     return $localize`:@@pc.screen.monitor:Monitor ${index}:index:`;
   }
@@ -645,21 +644,10 @@ export class ScreenPage {
     const pageShow = () => this.leaving.set(false);
     this.doc.defaultView?.addEventListener('pagehide', pageHide);
     this.doc.defaultView?.addEventListener('pageshow', pageShow);
-    // Each pinch move shows the zoom value; it goes away by itself `zoomBadgeMs` after the last one.
-    effect(() => {
-      if (this.screenInput.pinchTick() === 0) return;
-      untracked(() => {
-        this.zoomShown.set(true);
-        if (this.zoomTimer !== null) clearTimeout(this.zoomTimer);
-        this.zoomTimer = setTimeout(() => {
-          this.zoomTimer = null;
-          this.zoomShown.set(false);
-        }, this.zoomBadgeMs());
-      });
-    });
+    this.pinchZoom.watchPinch();
     inject(DestroyRef).onDestroy(() => {
       this.loadingLight.destroy();
-      if (this.zoomTimer !== null) clearTimeout(this.zoomTimer);
+      this.pinchZoom.destroy();
       this.doc.removeEventListener('visibilitychange', visibility);
       this.doc.removeEventListener('fullscreenchange', fullscreenChange);
       this.doc.removeEventListener('webkitfullscreenchange', fullscreenChange);
