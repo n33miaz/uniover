@@ -148,6 +148,9 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     /// <summary>Os PCs da própria conta em Aparelhos: o convidado entra sem permissão nenhuma; cada rota só alcança o que a conta pareou.</summary>
     private static readonly string[] OwnAgentRoutes = ["/api/v1/devices/agents/own", "/api/v1/devices/agents/{id:guid}/revoke-own"];
 
+    /// <summary>Recusar um código: quem o tem já poderia aprová-lo, então recusar não dá poder novo nem pede senha.</summary>
+    private const string DenyPairingRoute = "/api/v1/devices/pairing/deny";
+
     private static bool IsGuestRoute(string method, string pattern) =>
         (pattern.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !TvPermissionMap.AdminRoutes.Any(r => IsRoute(r.Method, r.Pattern, method, pattern)))
         || (pattern.StartsWith("/api/v1/training/", StringComparison.Ordinal) && !TrainingPermissionMap.AdminRoutes.Any(r => IsRoute(r.Method, r.Pattern, method, pattern)))
@@ -157,6 +160,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         || GuestSessionRoutes.Contains(pattern)
         || IsRoute("POST", ClientEventsRoute, method, pattern)
         || pattern == TvPermissionMap.OwnPairingRoute
+        || pattern == DenyPairingRoute
         || TvPermissionMap.ConnectRoutes.Contains(pattern);
 
     private static bool IsRoute(string ruleMethod, string rulePattern, string method, string pattern) =>
@@ -261,7 +265,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             // de erros, as rotas da própria sessão, o pareamento do próprio aparelho e a lista e a remoção dos PCs próprios são a exceção, sem permissão: só gravam ou
             // leem o que é da própria conta).
             var telemetry = MethodsOf(endpoint).All(method => IsRoute("POST", ClientEventsRoute, method, pattern));
-            var ownPairing = pattern == TvPermissionMap.OwnPairingRoute || TvPermissionMap.ConnectRoutes.Contains(pattern);
+            var ownPairing = pattern is TvPermissionMap.OwnPairingRoute or DenyPairingRoute || TvPermissionMap.ConnectRoutes.Contains(pattern);
             if (asGuest && !GuestSessionRoutes.Contains(pattern) && !telemetry && !ownPairing && !OwnAgentRoutes.Contains(pattern)
                 && pattern != PcRtcUsageRoute
                 && !policy.Requirements.OfType<PermissionRequirement>().Any())
@@ -306,7 +310,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         // Em Aparelhos o convidado alcança só a aprovação, a lista e a remoção do próprio computador e o relato de erros do app (o POST: o GET da mesma
         // rota é do dono); nada do que é do administrador.
         allowed.Where(p => p.Contains("/devices/", StringComparison.Ordinal)).Distinct()
-            .Should().BeEquivalentTo([TvPermissionMap.OwnPairingRoute, .. TvPermissionMap.ConnectRoutes, .. OwnAgentRoutes, ClientEventsRoute]);
+            .Should().BeEquivalentTo([TvPermissionMap.OwnPairingRoute, DenyPairingRoute, .. TvPermissionMap.ConnectRoutes, .. OwnAgentRoutes, ClientEventsRoute]);
         allowedCalls.Should().Contain($"POST {ClientEventsRoute}");
         allowedCalls.Should().NotContain($"GET {ClientEventsRoute}");
         allowed.Where(p => !p.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !p.StartsWith("/api/v1/training/", StringComparison.Ordinal)
@@ -383,7 +387,6 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             (HttpMethod.Post, $"/api/v1/devices/agents/{Guid.NewGuid()}/logs", new { lines = 10 }),
             (HttpMethod.Post, $"/api/v1/devices/agents/{Guid.NewGuid()}/maintenance", new { action = "restart" }),
             (HttpMethod.Post, "/api/v1/devices/pairing/approve", new { userCode = "ABCD-EFGH" }),
-            (HttpMethod.Post, "/api/v1/devices/pairing/deny", new { userCode = "ABCD-EFGH" }),
             (HttpMethod.Get, "/api/v1/pc/status", null),
             (HttpMethod.Post, "/api/v1/pc/power", new { action = "LOCK" }),
             (HttpMethod.Get, "/api/v1/training/exercises", null),

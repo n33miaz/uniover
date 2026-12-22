@@ -282,7 +282,11 @@
   @if (approver() === 'owner') {
     <app-pair-sheet (done)="onPaired($event)" (closed)="approving.set(false)" />
   } @else if (approver() === 'guest') {
-    <app-guest-pair-sheet (done)="onApproved($event)" (closed)="approving.set(false)" />
+    <app-guest-pair-sheet
+      [withTv]="withTv()"
+      (done)="onPaired($event)"
+      (closed)="approving.set(false)"
+    />
   }
 }
 

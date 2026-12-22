@@ -10,7 +10,7 @@ import { ConnectSheet } from './connect-sheet';
 import { AgentLogSheet } from './agent-log-sheet';
 import { AgentBeacon, StartupLine, agoText, startupLine } from './agent-beacon';
 import { AgentAlert, DeviceAgent, DeviceTv, DevicesApi, MaintenanceAction } from './devices-api';
-import { GuestPairSheet } from './guest-pair-sheet';
+import { type GuestPairOutcome, GuestPairSheet, hasTvModule } from './guest-pair-sheet';
 import { InstallerOffers } from './installer-offer';
 import { OwnPcs } from './own-pcs';
 import { PairOutcome, PairSheet } from './pair-sheet';
@@ -96,6 +96,7 @@ export class DevicesPage {
   private readonly canUnlockOwn = computed(
     () => this.session.knownPermissions()?.includes(PC_MODULE) ?? true,
   );
+  protected readonly withTv = computed(() => hasTvModule(this.session));
   private readonly ownPcs = viewChild(OwnPcs);
   protected readonly guestPairing = signal(false);
   /** O código que a câmera do celular trouxe: conecta sem botão (`ScanConnect`). */
@@ -643,13 +644,23 @@ export class DevicesPage {
     this.guestPairing.set(true);
   }
 
-  protected onGuestPaired(): void {
+  protected onGuestPaired(outcome: GuestPairOutcome): void {
     this.guestPairing.set(false);
+    if (outcome.kind === 'denied') {
+      this.sayDenied();
+      return;
+    }
     this.loadOwn();
     this.say(
-      $localize`:@@devices.guest-paired:Computador conectado. A sua TV já aparece no controle.`,
+      outcome.tv
+        ? $localize`:@@devices.guest-paired:Computador conectado. A sua TV já aparece no controle.`
+        : $localize`:@@devices.guest-paired-pc:Computador conectado. Ele já aparece na lista de computadores.`,
       false,
     );
+  }
+
+  private sayDenied(): void {
+    this.say($localize`:@@devices.denied:Código recusado. Nenhum computador foi conectado.`, false);
   }
 
   protected openConnect(): void {
@@ -675,10 +686,7 @@ export class DevicesPage {
   protected async onPaired(outcome: PairOutcome): Promise<void> {
     this.pairing.set(false);
     if (outcome.kind === 'denied') {
-      this.say(
-        $localize`:@@devices.denied:Código recusado. Nenhum computador foi conectado.`,
-        false,
-      );
+      this.sayDenied();
       return;
     }
     const name = outcome.name;

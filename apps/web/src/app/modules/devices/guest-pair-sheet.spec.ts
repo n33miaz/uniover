@@ -9,12 +9,13 @@ import { DevicesApi } from './devices-api';
 import { GuestPairSheet, PAIR_SELF_ACTION } from './guest-pair-sheet';
 
 describe('GuestPairSheet', () => {
-  const api = { approveOwn: vi.fn() };
+  const api = { approveOwn: vi.fn(), deny: vi.fn() };
   const authApi = { stepUpWithPassword: vi.fn() };
   const calls: string[] = [];
 
   beforeEach(() => {
     calls.length = 0;
+    api.deny.mockReset().mockResolvedValue(undefined);
     api.approveOwn.mockReset().mockImplementation(() => {
       calls.push('approve');
       return Promise.resolve();
@@ -92,6 +93,7 @@ describe('GuestPairSheet', () => {
     it('asks no TV name and says the PC is controlled by the app', async () => {
       const { el, field, submit, type } = await renderWithoutTv();
       expect(el.querySelector('#guest-pair-name')).toBeNull();
+      expect(el.querySelector('#guest-pair-no-tv')).toBeNull();
       expect(el.textContent).toContain('Este PC passa a ser controlado pelo app.');
       expect(el.textContent).not.toContain('controlar a sua TV');
       expect(field('guest-pair-code').value).toBe('BCDF-2345');
@@ -105,16 +107,71 @@ describe('GuestPairSheet', () => {
       submit().click();
       await vi.waitFor(() => expect(api.approveOwn).toHaveBeenCalled());
 
-      expect(api.approveOwn).toHaveBeenCalledExactlyOnceWith('BCDF2345', null);
+      expect(api.approveOwn).toHaveBeenCalledExactlyOnceWith('BCDF2345', null, false);
       expect(calls).toEqual(['password', 'approve']);
       fixture.detectChanges();
-      await vi.waitFor(() => expect(done).toHaveBeenCalled());
+      await vi.waitFor(() =>
+        expect(done).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ kind: 'approved', tv: false }),
+        ),
+      );
+    });
+  });
+
+  it('lets an account with the TV say this PC has none', async () => {
+    const { fixture, field, type, submit, el, done } = await render();
+    type('guest-pair-name', 'a!');
+    field('guest-pair-no-tv').click();
+    fixture.detectChanges();
+    expect(el.querySelector('#guest-pair-name')).toBeNull();
+    expect(el.textContent).toContain('Este PC passa a ser controlado pelo app.');
+    type('guest-pair-password', 'minha-senha-123');
+    submit().click();
+    await vi.waitFor(() => expect(api.approveOwn).toHaveBeenCalled());
+    expect(api.approveOwn).toHaveBeenCalledExactlyOnceWith('BCDF2345', null, false);
+    await vi.waitFor(() =>
+      expect(done).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tv: false })),
+    );
+  });
+
+  describe('refusing a code that is not theirs', () => {
+    const refuse = (el: HTMLElement) =>
+      Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Não fui eu',
+      )!;
+
+    it('refuses without asking the password and tells the page', async () => {
+      const { el, done } = await render();
+      refuse(el).click();
+      await vi.waitFor(() => expect(done).toHaveBeenCalledExactlyOnceWith({ kind: 'denied' }));
+      expect(api.deny).toHaveBeenCalledExactlyOnceWith('BCDF2345');
+      expect(authApi.stepUpWithPassword).not.toHaveBeenCalled();
+      expect(api.approveOwn).not.toHaveBeenCalled();
+    });
+
+    it('needs a whole code', async () => {
+      const { el } = await render('bcd');
+      expect(refuse(el).disabled).toBe(true);
+    });
+
+    it.each([
+      [404, 'Código inválido ou vencido.'],
+      [500, 'Não foi possível recusar agora.'],
+    ])('explains a %i and stays open', async (status, message) => {
+      api.deny.mockRejectedValue(new HttpErrorResponse({ status }));
+      const { fixture, el, done } = await render();
+      refuse(el).click();
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(el.querySelector('.error')?.textContent).toContain(message);
+      });
+      expect(done).not.toHaveBeenCalled();
     });
   });
 
   it('shows no choice of people: the TV is only his', async () => {
     const { el } = await render();
-    expect(el.querySelector('input[role="switch"]')).toBeNull();
+    expect(el.querySelectorAll('input[role="switch"]:not(#guest-pair-no-tv)')).toHaveLength(0);
     expect(el.textContent).not.toContain('Para Quem é a TV');
   });
 

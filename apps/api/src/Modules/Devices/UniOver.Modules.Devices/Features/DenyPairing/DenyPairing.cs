@@ -48,10 +48,11 @@ internal sealed class DenyPairingHandler(DevicesDbContext db, PairingAuditWriter
 
 internal static class DenyPairingEndpoint
 {
-    // Recusar é ação protetora (impede um pareamento): só pede login, sem passkey.
+    // Recusar é ação protetora (impede um pareamento): vale para qualquer conta ativa, sem passkey nem senha.
+    // Quem tem o código já poderia aprová-lo, então recusar não dá poder novo.
     public static void MapDenyPairing(this IEndpointRouteBuilder group) =>
         group.MapPost("/pairing/deny", HandleAsync)
-            .RequireAuthorization()
+            .RequireAuthorization(PairingPolicies.ApproveOwnPermissionOnly)
             .RequireRateLimiting(RateLimitPolicies.Pairing)
             .RequireIdempotency<DevicesDbContext>()
             .Produces(StatusCodes.Status204NoContent)

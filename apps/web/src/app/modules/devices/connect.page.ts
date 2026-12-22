@@ -20,7 +20,7 @@ import { ConnectProgress } from './connect-progress';
 import { ConnectSteps } from './connect-steps';
 import { ConnectVisit } from './connect-visit';
 import type { ApprovedPc } from './devices-api';
-import { GuestPairSheet } from './guest-pair-sheet';
+import { GuestPairSheet, hasTvModule } from './guest-pair-sheet';
 import { type InstallerOffer, InstallerOffers } from './installer-offer';
 import { pairApprover } from './pair-approver';
 import { type PairOutcome, PairSheet } from './pair-sheet';
@@ -153,6 +153,7 @@ export class ConnectPage {
   private readonly pairing = pairApprover(this.session);
   protected readonly approver = this.pairing.approver;
   protected readonly approving = signal(false);
+  protected readonly withTv = computed(() => hasTvModule(this.session));
   /** Para onde voltar depois de entrar, com o programa que espera. */
   protected readonly returnTo = computed(() => {
     const program = this.program();

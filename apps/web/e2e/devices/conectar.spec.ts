@@ -449,8 +449,8 @@ test.describe('convidado com a TV', () => {
     // O apelido nasce vazio (a TV se chama "TV"): nenhuma sugestão feita do nome da conta.
     await expect(sheet.getByLabel('Como Chamar Esta TV?')).toHaveValue('');
     await sheet.getByLabel('Como Chamar Esta TV?').fill('Quarto');
-    // Nada de escolher pessoas: a TV é só dele.
-    await expect(sheet.getByRole('switch')).toHaveCount(0);
+    // Nada de escolher pessoas: a TV é só dele. A única chave é a de "este PC não controla TV".
+    await expect(sheet.getByRole('switch')).toHaveCount(1);
     await expect(sheet.getByRole('button', { name: 'Aprovar' })).toBeDisabled();
     await sheet.getByLabel('Sua senha').fill(GUEST.password);
     await expectNoHorizontalScroll(page);
@@ -482,6 +482,32 @@ test.describe('convidado com a TV', () => {
         memberIds: [GUEST_ID],
       },
     ]);
+  });
+
+  test('sem a TV não pergunta o nome dela e conecta só o computador', async ({ page }) => {
+    seedGuest(['module:pc']);
+    devices.openCodes.add('BCDF2345');
+
+    await page.goto('/ajustes/dispositivos?codigo=bcdf2345');
+    const sheet = page.getByRole('dialog', { name: 'Aprovar Este Computador' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByLabel('Como Chamar Esta TV?')).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: 'Não fui eu' })).toBeVisible();
+    await sheet.getByLabel('Sua senha').fill(GUEST.password);
+    await expectNoHorizontalScroll(page);
+    await sheet.getByRole('button', { name: 'Aprovar' }).click();
+
+    await expect(
+      page.getByText('Computador conectado. Ele já aparece na lista de computadores.'),
+    ).toBeVisible();
+    const approve = devices.requests.find((r) => r.path === '/pairing/approve-own')!;
+    expect(approve.body).toEqual({
+      userCode: 'BCDF2345',
+      name: null,
+      tvName: null,
+      createTv: false,
+    });
+    expect(devices.tvs).toEqual([]);
   });
 
   test('a folha de aprovar este computador fecha ao tocar no fundo', async ({ page }) => {
