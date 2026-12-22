@@ -199,7 +199,9 @@ test.describe('nenhuma tela deixa um alvo tocável sob a barra de baixo do celul
   test('PC: teclas de baixo, mouse, teclado e Trocar janela', async ({ context, page }, info) => {
     const identity = await mockIdentityApi(context);
     identity.loggedIn = true;
-    await mockPcApi(context, identity);
+    const pc = await mockPcApi(context, identity);
+    // The fourth bottom key only shows for a PC that declares the clipboard.
+    pc.status = { ...pc.status, capabilities: ['pc.clipboard.v1'] };
     await mockTvApi(context, identity);
     await installFakeEventSource(page);
     const inset = insetOf(info);

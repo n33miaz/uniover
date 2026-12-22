@@ -39,7 +39,7 @@ test.beforeEach(async ({ context, page }) => {
   pc = await mockPcApi(context, identity);
   pc.status = {
     ...pc.status,
-    capabilities: ['pc.rtc.v1', 'pc.screen.v1', 'pc.abs.v1'],
+    capabilities: ['pc.clipboard.v1', 'pc.rtc.v1', 'pc.screen.v1', 'pc.abs.v1'],
   };
   await mockTvApi(context, identity);
   await installFakeEventSource(page);
@@ -165,7 +165,7 @@ test.describe('tela do PC (/pc/tela)', () => {
   });
 
   test('mantém o Mouse como entrada quando o PC não oferece visualização', async ({ page }) => {
-    pc.status = { ...pc.status, capabilities: ['pc.rtc.v1'] };
+    pc.status = { ...pc.status, capabilities: ['pc.clipboard.v1', 'pc.rtc.v1'] };
     await page.goto('/pc', { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(/\/pc\/?$/);
     await expect(page.locator('app-pc-mouse-page')).toBeVisible();
