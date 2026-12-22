@@ -6,7 +6,16 @@ import { afterFrames, settle } from '../screens/screen-helpers';
 import { mockPcApi } from '../pc/pc-mock';
 import { mockShoppingApi } from '../shopping/shopping-mock';
 import { mockSystemApi } from '../system/system-mock';
-import { seedTraining } from '../training/support/training-seed';
+import { SEED_ROUTINE_IDS, seedTraining } from '../training/support/training-seed';
+import { seedBenchHistory } from '../training/support/today-seed';
+import {
+  beginWorkout,
+  concludeSet,
+  installClock,
+  openSessionMenu,
+  openToday,
+} from '../training/support/today-pages';
+import { openTraining } from '../training/support/training-pages';
 import { mockTrainingApi } from '../training/support/training-server';
 import { emitSse, installFakeEventSource, mockTvApi, sseUrls, TvMock } from '../tv/tv-mock';
 
@@ -575,6 +584,163 @@ test.describe('no default blue highlight', () => {
     }
     expect(failures, 'UA blue in the Customize sheet').toEqual([]);
   });
+
+  // The checkboxes and radios that only exist after a sheet opens or a form is filled, so the screen list above never
+  // reads them. Native ones and `.ui-switch` ones are both here.
+  const TOGGLES = 'input[type="checkbox"], input[type="radio"]';
+  const importAssessment = async (page: Page) => {
+    await openTraining(page, '/treino/corpo/avaliacoes/importar');
+    const assessment = {
+      assessedOn: '2026-04-05',
+      origin: 'Synthetic clinic',
+      measurements: [{ type: 'chest', reportedValue: 98, unit: 'cm', kind: 'measured' }],
+    };
+    await page.locator('#assessment-file').setInputFiles({
+      name: 'assessment.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ exportType: 'physical-assessment', assessment })),
+    });
+    await expect(page.locator('.candidate').first()).toBeVisible();
+  };
+  const toggleScreens: readonly {
+    name: string;
+    open: (page: Page) => Promise<void>;
+  }[] = [
+    {
+      name: 'measurements sheet',
+      open: async (page) => {
+        await openTraining(page, '/treino/corpo');
+        await page.getByRole('button', { name: /^Medidas\b/ }).click();
+        await expect(page.getByRole('dialog').locator(TOGGLES).first()).toBeVisible();
+      },
+    },
+    {
+      name: 'profile sheet',
+      open: async (page) => {
+        await openTraining(page, '/treino/corpo');
+        await page.getByRole('button', { name: 'Registros', exact: true }).click();
+        const section = page.locator('app-body-section').nth(1);
+        await section.getByRole('button', { name: 'Preencher Perfil' }).click();
+        await expect(page.getByRole('dialog').locator(TOGGLES).first()).toBeVisible();
+      },
+    },
+    {
+      name: 'exercise form',
+      open: async (page) => {
+        await openTraining(page, '/treino/exercicios/novo');
+        await expect(page.locator(TOGGLES).first()).toBeVisible();
+      },
+    },
+    {
+      name: 'routine editor',
+      open: async (page) => {
+        await openTraining(page, `/treino/rotinas/${SEED_ROUTINE_IDS.a}`);
+        await expect(page.locator(TOGGLES).first()).toBeAttached();
+      },
+    },
+    {
+      name: 'session menu sheet',
+      open: async (page) => {
+        await openToday(page);
+        await beginWorkout(page);
+        await page.getByRole('button', { name: 'Voltar' }).first().click();
+        await openSessionMenu(page);
+        await expect(page.getByRole('dialog').locator(TOGGLES).first()).toBeVisible();
+      },
+    },
+    {
+      name: 'set edit sheet',
+      open: async (page) => {
+        await installClock(page);
+        await openToday(page);
+        await beginWorkout(page);
+        await concludeSet(page);
+        await page.locator('.done .ui-row').first().click();
+        await expect(page.getByRole('dialog').locator(TOGGLES).first()).toBeVisible();
+      },
+    },
+    { name: 'assessment import', open: importAssessment },
+    {
+      name: 'assessment transfer',
+      open: async (page) => {
+        await importAssessment(page);
+        for (const box of await page.locator('.candidate input[type="checkbox"]').all())
+          await box.check();
+        await page.getByRole('button', { name: /^(Salvar|Importar|Confirmar)/ }).click();
+        await page.getByRole('button', { name: /Levar medidas ao Corpo/ }).click();
+        await expect(page.locator('.transfer-option input').first()).toBeVisible();
+      },
+    },
+  ];
+
+  for (const theme of ['light', 'dark'] as const) {
+    for (const screenWithToggles of toggleScreens) {
+      test(`training ${screenWithToggles.name}: checkboxes and radios use the brand accent (${theme})`, async ({
+        context,
+        page,
+      }) => {
+        const server = await mockTrainingApi(context);
+        seedTraining(server);
+        seedBenchHistory(server);
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        await screenWithToggles.open(page);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await settle(page);
+
+        // The brand token of this theme, resolved by the browser to the same form as a computed accent-color.
+        const brand = await page.evaluate(() => {
+          const probe = document.createElement('span');
+          probe.style.color = 'var(--a-accent)';
+          document.body.append(probe);
+          const colour = getComputedStyle(probe).color;
+          probe.remove();
+          return colour;
+        });
+        const sheet = page.getByRole('dialog');
+        const scope = (await sheet.count()) > 0 ? sheet : page.locator('body');
+        const toggles = scope.locator(TOGGLES).filter({ visible: true });
+        const total = await toggles.count();
+        expect(total, 'checkboxes and radios found').toBeGreaterThan(0);
+        const failures: string[] = [];
+        for (let i = 0; i < total; i++) {
+          const control = toggles.nth(i);
+          const read = async (phase: string) => {
+            const probes: Probe[] = await control.evaluate(
+              (el, props) => {
+                const cs = getComputedStyle(el);
+                const styles: Record<string, string> = { 'outline-style': cs.outlineStyle };
+                for (const prop of props) styles[prop] = cs.getPropertyValue(prop);
+                if (cs.outlineStyle === 'none' || cs.outlineWidth === '0px')
+                  styles['outline-color'] = 'transparent';
+                return [{ who: `${(el as HTMLInputElement).type} ${el.className}`, styles }];
+              },
+              [...PROPERTIES],
+            );
+            failures.push(...violations(probes, `#${i} ${phase}`));
+            expect(probes[0].styles['accent-color'], `#${i} ${phase}: accent-color`).toBe(brand);
+          };
+          await control.scrollIntoViewIfNeeded();
+          await read('rest');
+          if (await control.isDisabled()) continue;
+          const box = await control.boundingBox();
+          expect(box, `control #${i} has a box`).not.toBeNull();
+          await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+          await page.mouse.down();
+          await afterFrames(page, 2);
+          await read('pressed');
+          await page.mouse.move(0, 0);
+          await page.mouse.up();
+          await control.check();
+          await expect(control).toBeChecked();
+          await read('checked');
+          await page.keyboard.press('Shift');
+          await control.focus();
+          await read('focused');
+        }
+        expect(failures, 'UA blue on a checkbox or radio').toEqual([]);
+      });
+    }
+  }
 
   test('tv: power sheet with the schedule chips shows no UA blue', async ({ page }) => {
     tv.tvs = [
