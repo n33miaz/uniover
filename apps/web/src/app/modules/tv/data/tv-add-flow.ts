@@ -162,7 +162,10 @@ export class TvAddFlowState implements OnDestroy {
   private created: { slug: string; id: string } | null = null;
   /** A criação de cada PC neste passo a passo, a caminho ou pronta: voltar não a repete. A que falha sai daqui. */
   private readonly creations = new Map<string, Promise<{ id: string }>>();
-  /** As TVs para as quais o PC trocou neste passo a passo: elas sempre pedem o aceite, mesmo num PC que já tinha TV. */
+  /**
+   * As TVs para as quais o PC trocou, ou pode ter trocado sem confirmar a tempo, neste passo a passo: elas sempre pedem o
+   * aceite, mesmo num PC que já tinha TV.
+   */
   private readonly switched = new Set<string>();
   /** Cada pedido leva o número da vez; voltar ou sair invalida o que ainda estava a caminho. */
   private run = 0;
@@ -302,6 +305,8 @@ export class TvAddFlowState implements OnDestroy {
    */
   private async switchTo(run: number, pc: AddPc, tv: AddFoundTv): Promise<boolean> {
     this.phase.set('switching');
+    // Marked before asking: the PC may finish the switch after this step gives up or the person goes back.
+    this.switched.add(tv.id);
     let outcome: Exclude<AddSelectStatus, 'ok'> | 'timeout' | 'switch' | 'done';
     try {
       outcome = await this.send(run, async () => {
@@ -332,7 +337,6 @@ export class TvAddFlowState implements OnDestroy {
       this.fail(outcome === 'not_found' ? 'gone' : outcome);
       return false;
     }
-    this.switched.add(tv.id);
     const now = { ...tv, controlled: true };
     this.found.update((list) =>
       list.map((item) => (item.id === tv.id ? now : { ...item, controlled: false })),
@@ -344,21 +348,25 @@ export class TvAddFlowState implements OnDestroy {
 
   /**
    * A TV que este PC já controla guarda a chave (Android), o token (Samsung) ou não precisa de nada (Roku): reconectar
-   * nunca pede código nem "Permitir". Só uma Samsung que esqueceu o PC (a API mostra o pedido) pede o aviso de novo.
+   * nunca pede código nem "Permitir". Só uma Samsung que esqueceu o PC (a API mostra o pedido) pede o aviso de novo, e só
+   * uma Android TV que o PC diz não estar pareada (o código nunca foi concluído) pede o código.
    * Sem a leitura da API a falha fica na tela (com "Tentar de novo"): uma TV que esqueceu o PC não aparece conectada.
    */
   private async reconnect(run: number, id: string, kind: AddTvKind): Promise<void> {
     let forgot: boolean;
     try {
       forgot =
-        kind === 'samsung' &&
-        (await this.send(run, () => this.within(this.api.permissionNeeded(id)))) === true;
+        kind !== 'roku' &&
+        (await this.send(run, () =>
+          this.within(kind === 'samsung' ? this.api.permissionNeeded(id) : this.api.notPaired(id)),
+        )) === true;
     } catch (error) {
       if (run === this.run) this.fail(error instanceof StepTimeout ? 'timeout' : 'failed');
       return;
     }
     if (run !== this.run) return;
-    if (forgot) await this.askAllow();
+    if (forgot && ADD_KIND_ACCEPT[kind] === 'code') this.phase.set('show-code');
+    else if (forgot) await this.askAllow();
     else this.step.set('done');
   }
 

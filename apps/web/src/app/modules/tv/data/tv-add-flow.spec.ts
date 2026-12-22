@@ -22,6 +22,8 @@ describe('TvAddFlowState', () => {
     pair: ReturnType<typeof vi.fn>;
     cancelPair: ReturnType<typeof vi.fn>;
     permissionNeeded: ReturnType<typeof vi.fn>;
+    notPaired: ReturnType<typeof vi.fn>;
+    select: ReturnType<typeof vi.fn>;
   };
   let permission: {
     ask: ReturnType<typeof vi.fn>;
@@ -56,6 +58,8 @@ describe('TvAddFlowState', () => {
       }),
       cancelPair: vi.fn().mockResolvedValue(undefined),
       permissionNeeded: vi.fn().mockResolvedValue(true),
+      notPaired: vi.fn().mockResolvedValue(false),
+      select: vi.fn().mockResolvedValue('ok'),
     };
     order = [];
     lost = signal(false);
@@ -307,6 +311,45 @@ describe('TvAddFlowState', () => {
     expect(api.create).not.toHaveBeenCalled();
     expect(api.pair).not.toHaveBeenCalled();
     expect(flow.step()).toBe('done');
+  });
+
+  it('asks a known Android TV for the code when its pairing never finished', async () => {
+    await mount([ANDROID]);
+    api.notPaired.mockResolvedValue(true);
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    await acceptAll();
+    expect(api.notPaired).toHaveBeenCalledWith('casa');
+    expect(api.create).not.toHaveBeenCalled();
+    expect(flow.step()).toBe('accept');
+    expect(flow.phase()).toBe('show-code');
+  });
+
+  it('shows a retryable failure, not done, when a known Android TV state cannot be read', async () => {
+    await mount([ANDROID]);
+    api.notPaired.mockRejectedValueOnce(new Error('500'));
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    await acceptAll();
+    expect(flow.phase()).toBe('failed');
+    await flow.accept();
+    expect(flow.step()).toBe('done');
+  });
+
+  it('still asks for the code when a switch that was not confirmed in time shows up later', async () => {
+    await mount([SAMSUNG, OTHER]);
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    flow.switchMs = 0;
+    await flow.scan();
+    flow.tv.set(OTHER);
+    await flow.accept();
+    expect(flow.failure()).toBe('switch');
+
+    // The connector finished the switch after the step gave up: the search now shows the new TV as the PC's own.
+    flow.back();
+    api.scan.mockResolvedValue({ status: 'ok', items: [{ ...OTHER, controlled: true }] });
+    await flow.scan();
+    await flow.accept();
+    expect(flow.step()).toBe('accept');
+    expect(flow.phase()).toBe('show-code');
   });
 
   it('polls the admin list for the new TV, not the owner-only pending list', async () => {

@@ -2,11 +2,15 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Persistence;
+using UniOver.Modules.Tv.Ports;
 
 namespace UniOver.IntegrationTests.Tv;
 
@@ -126,4 +130,115 @@ public sealed class TvAddPcScopeTests(PostgresFixture postgres)
         JsonElement body = await TvApp.JsonAsync(response);
         body.GetProperty("agentSlug").GetString().Should().Be(mine.Slug);
     }
+
+    [Fact]
+    public async Task Update_ToAnotherPersonsPc_IsRefused_AndTheTvKeepsItsPc()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        using var authenticator = new VirtualAuthenticator();
+        await app.RegisterOwnerPasskeyAsync(authenticator);
+        await app.ConfirmOwnerActionAsync(authenticator, BindAction);
+        var person = await app.NewGuestAsync("Sogro", ["module:tv", "tv:control"], 85);
+        var theirs = await PairForAnotherPersonAsync(app, "PC do Sogro", person.UserId);
+        var mine = await app.PairAsync("Notebook");
+        var tvId = await CreateTvAsync(app, mine.Slug);
+
+        using var response = await app.SendAsync(HttpMethod.Patch, $"/api/v1/tv/tvs/{tvId}", new { agentSlug = theirs.Slug });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await using var tv = app.Db();
+        (await tv.Tvs.Where(t => t.Id == tvId).Select(t => t.AgentSlug).SingleAsync(Ct)).Should().Be(mine.Slug);
+    }
+
+    [Fact]
+    public async Task Update_ToThisAccountsOwnPc_AndResendingAnUnchangedPc_StillWork()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        using var authenticator = new VirtualAuthenticator();
+        await app.RegisterOwnerPasskeyAsync(authenticator);
+        await app.ConfirmOwnerActionAsync(authenticator, BindAction);
+        var mine = await app.PairAsync("Notebook");
+        var tvId = await CreateTvAsync(app, mine.Slug);
+        var next = await app.PairAsync("Desktop");
+
+        using var moved = await app.SendAsync(HttpMethod.Patch, $"/api/v1/tv/tvs/{tvId}", new { agentSlug = next.Slug });
+        moved.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // The PC now belongs to another person: renaming the TV with the PC it already has is not a change of PC.
+        await using (var devices = DevicesApp.CreateContext(app.Database.OwnerConnection))
+        {
+            await devices.Agents.Where(a => a.Slug == next.Slug)
+                .ExecuteUpdateAsync(set => set.SetProperty(a => a.PairedBy, Guid.NewGuid()), Ct);
+        }
+
+        using var renamed = await app.SendAsync(
+            HttpMethod.Patch, $"/api/v1/tv/tvs/{tvId}", new { agentSlug = next.Slug, name = "TV do Quarto" });
+        renamed.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Create_WhenAnotherRequestTakesThePcFirst_AnswersInUse_AndKeepsOneTv()
+    {
+        var race = new Race();
+        await using var app = await TvApp.StartAsync(postgres, Racing(race));
+        using var authenticator = new VirtualAuthenticator();
+        await app.RegisterOwnerPasskeyAsync(authenticator);
+        await app.ConfirmOwnerActionAsync(authenticator, BindAction);
+        var mine = await app.PairAsync("Notebook");
+        race.BeforeSaving = () => app.ExecuteSqlAsync(InsertTv(mine.Slug));
+
+        using var response = await app.PostAsync("/api/v1/tv/tvs", new { agentSlug = mine.Slug, name = "TV da Sala" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await using var tv = app.Db();
+        (await tv.Tvs.CountAsync(t => t.AgentSlug == mine.Slug, Ct)).Should().Be(1);
+        (await tv.CommandAudit.CountAsync(a => a.AgentId == mine.Slug, Ct)).Should().Be(0, "nothing was added by this request");
+    }
+
+    private static async Task<Guid> CreateTvAsync(TvApp app, string agentSlug)
+    {
+        using var created = await app.PostAsync("/api/v1/tv/tvs", new { agentSlug, name = "TV da Sala" });
+        created.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await TvApp.JsonAsync(created)).GetProperty("id").GetGuid();
+    }
+
+    private static string InsertTv(string agentSlug) =>
+        "INSERT INTO tv.tvs (id, name, agent_slug, is_default, created_at, updated_at, updated_by) " +
+        $"VALUES (gen_random_uuid(), 'TV', '{agentSlug}', false, now(), now(), gen_random_uuid())";
+
+    /// <summary>What the other request does right before this one saves; runs once.</summary>
+    private sealed class Race
+    {
+        public Func<Task>? BeforeSaving { get; set; }
+
+        public async Task RunOnceAsync()
+        {
+            var action = BeforeSaving;
+            BeforeSaving = null;
+            if (action is not null)
+            {
+                await action();
+            }
+        }
+    }
+
+    private sealed class RacingAudit(TvDbContext db, Race race) : ITvCommandAudit
+    {
+        public async Task RecordAsync(CommandAuditEntry entry, CancellationToken cancellationToken)
+        {
+            await race.RunOnceAsync();
+            db.CommandAudit.Add(entry);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private static TvAppOptions Racing(Race race) => new()
+    {
+        ConfigureServices = services =>
+        {
+            services.RemoveAll<ITvCommandAudit>();
+            services.AddSingleton(race);
+            services.AddScoped<ITvCommandAudit, RacingAudit>();
+        },
+    };
 }
