@@ -78,7 +78,7 @@ function New-ScheduledTaskPrincipal {
     [pscustomobject]@{ UserId = $UserId; LogonType = $LogonType; RunLevel = $RunLevel }
 }
 
-function Save-FakeTask([string]$Name, $Action, $Trigger, $Settings, $Principal, [string]$State) {
+function Save-FakeTask([string]$Name, $Action, $Trigger, $Settings, $Principal, [string]$State, [string]$Description) {
     foreach ($item in @($Action)) { Assert-FakeText $item.Arguments }
     $task = [pscustomobject]@{
         TaskName = $Name
@@ -87,6 +87,7 @@ function Save-FakeTask([string]$Name, $Action, $Trigger, $Settings, $Principal, 
         Settings = $Settings
         Principal = $Principal
         State = $State
+        Description = $Description
     }
     Export-Clixml -LiteralPath (Get-FakeFile $Name) -InputObject $task -Depth 4
     $task
@@ -94,13 +95,13 @@ function Save-FakeTask([string]$Name, $Action, $Trigger, $Settings, $Principal, 
 
 function Register-ScheduledTask {
     [CmdletBinding()] param(
-        [string]$TaskName, $Action, $Trigger, $Principal, $Settings, [switch]$Force
+        [string]$TaskName, $Action, $Trigger, $Principal, $Settings, [string]$Description, [switch]$Force
     )
     if ((Test-Path -LiteralPath (Get-FakeFile $TaskName)) -and -not $Force) {
         throw "task already exists: $TaskName"
     }
     Assert-FakePriority $Settings
-    Save-FakeTask $TaskName $Action $Trigger $Settings $Principal 'Ready'
+    Save-FakeTask $TaskName $Action $Trigger $Settings $Principal 'Ready' $Description
 }
 
 function Get-ScheduledTask {
@@ -116,13 +117,19 @@ function Get-ScheduledTask {
 }
 
 function Set-ScheduledTask {
-    [CmdletBinding()] param([string]$TaskName, $Action, $Trigger, $Settings)
+    [CmdletBinding()] param([string]$TaskName, $Action, $Trigger, $Settings, $InputObject)
+    if ($null -ne $InputObject) {
+        # The real Set-ScheduledTask has no -Description: the whole task object carries it.
+        Assert-FakePriority $InputObject.Settings
+        return Save-FakeTask $InputObject.TaskName $InputObject.Actions $InputObject.Triggers `
+            $InputObject.Settings $InputObject.Principal $InputObject.State $InputObject.Description
+    }
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
     $new = if ($PSBoundParameters.ContainsKey('Action')) { $Action } else { $task.Actions }
     $trg = if ($PSBoundParameters.ContainsKey('Trigger')) { $Trigger } else { $task.Triggers }
     $set = if ($PSBoundParameters.ContainsKey('Settings')) { $Settings } else { $task.Settings }
     Assert-FakePriority $Settings
-    Save-FakeTask $task.TaskName $new $trg $set $task.Principal $task.State
+    Save-FakeTask $task.TaskName $new $trg $set $task.Principal $task.State $task.Description
 }
 
 function Unregister-ScheduledTask {
@@ -137,7 +144,7 @@ function Unregister-ScheduledTask {
 
 function Set-FakeState([string]$TaskName, [string]$State) {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
-    Save-FakeTask $task.TaskName $task.Actions $task.Triggers $task.Settings $task.Principal $State
+    Save-FakeTask $task.TaskName $task.Actions $task.Triggers $task.Settings $task.Principal $State $task.Description
 }
 
 function Disable-ScheduledTask {

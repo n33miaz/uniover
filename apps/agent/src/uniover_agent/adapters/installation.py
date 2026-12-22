@@ -73,7 +73,7 @@ def _task_priority() -> int:
 
 TASK_PRIORITY = _task_priority()
 # Versão da tarefa registrada; mudar (o número ou a prioridade) refaz as tarefas já instaladas.
-LAUNCHER_TASK_VERSION = f"wscript-4-priority-{TASK_PRIORITY}"
+LAUNCHER_TASK_VERSION = f"wscript-5-desc-priority-{TASK_PRIORITY}"
 
 # Mesmo texto de `tools/launcher.vbs` (um teste confere): o WScript não tem console e `Run(..., 0)`
 # cria o PowerShell já oculto, então nada pisca no logon. Escrito daqui para não depender de a
@@ -338,7 +338,8 @@ def launcher_task_script(
 
     Tarefa existente: troca a AÇÃO (lançador sem console), os GATILHOS (logon e uma repetição a
     cada 10 min: se o agente caiu, sobe de novo; o mutex do lançador garante uma instância só) e as
-    CONFIGURAÇÕES (reinício automático por falha, 999 vezes a cada 1 min). A conta fica como está:
+    CONFIGURAÇÕES (reinício automático por falha, 999 vezes a cada 1 min), e grava o rótulo na
+    DESCRIÇÃO. A conta fica como está:
     a tarefa roda interativa, com o token no Cofre de Credenciais do usuário, que uma tarefa sem
     logon (S4U) não consegue abrir; por isso também não há gatilho de inicialização do sistema, que
     exigiria administrador. Confere pela leitura e, se algo falhar, devolve ação, gatilhos e
@@ -354,6 +355,7 @@ def launcher_task_script(
     arguments = PROGRAM_ARGUMENTS if program else f'//B //Nologo "{root / "launcher.vbs"}"'
     execute, arguments = execute.replace("'", "''"), arguments.replace("'", "''")
     old_name = previous_name.replace("'", "''")
+    desc = STARTUP_APP_NAME.replace("'", "''")
     wanted = (TASK_PRIORITY, *(p for p in TASK_PRIORITY_FALLBACKS if p > TASK_PRIORITY))
     each_priority = f"foreach ($pr in @({','.join(map(str, wanted))})) {{ try {{"
     # Recusada (ou lida de volta diferente), tenta a próxima; só a última recusa é uma falha.
@@ -368,6 +370,7 @@ def launcher_task_script(
         f"$arg='{arguments}'",
         f"$name='{name}'",
         f"$oldName='{old_name}'",
+        f"$desc='{desc}'",
         "try {",
         "$a=New-ScheduledTaskAction -Execute $exe -Argument $arg",
         "$task=Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue",
@@ -397,7 +400,7 @@ def launcher_task_script(
         each_priority,
         TASK_TRIGGERS_AND_SETTINGS,
         "Register-ScheduledTask -TaskName $name -Action $a -Trigger $t -Principal $p"
-        " -Settings $s -Force|Out-Null",
+        " -Settings $s -Description $desc -Force|Out-Null",
         next_priority,
         "}",
         "$read=Get-ScheduledTask -TaskName $name",
@@ -406,6 +409,11 @@ def launcher_task_script(
         " { throw 'conferencia' }",
         "if (@($read.Triggers).Count -ne 2 -or $read.Settings.RestartCount -ne 999)"
         " { throw 'conferencia' }",
+        # A tarefa que já existe ganha o rótulo na descrição aqui. O `Set-ScheduledTask` do Windows
+        # não tem `-Description`; o objeto inteiro, sim. É só o rótulo: uma recusa não desfaz a
+        # tarefa já conferida.
+        "try { if ($read.Description -cne $desc) { $read.Description=$desc;"
+        " Set-ScheduledTask -InputObject $read|Out-Null } } catch { }",
         "if ($oldName -ine $name -and",
         " (Get-ScheduledTask -TaskName $oldName -ErrorAction SilentlyContinue)) {",
         "Unregister-ScheduledTask -TaskName $oldName -Confirm:$false -ErrorAction Stop",

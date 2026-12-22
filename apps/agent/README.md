@@ -737,6 +737,9 @@ estado e uma linha curta (a TV, ou o motivo da queda; o que fazer está em **Sta
 tema do Windows ao vivo e fecha no Esc ou ao clicar fora; setas e Enter escolhem um item.
 O supervisor abre a bandeja em toda instalação Windows, com TV Samsung, Android ou sem TV configurada. O atalho
 **UniOver** na pasta Inicializar faz a entrada aparecer no Gerenciador de Tarefas e pede o ícone no logon.
+A tarefa do Agendador também leva o mesmo rótulo na descrição,
+e a limpeza dos nomes antigos reconhece os atalhos nossos mesmo quando o caminho embutido neles é de outra geração
+da pasta de origem (`agent-src`, `app`, `app.staging`).
 Desabilitar essa entrada impede o ícone no próximo logon; a tarefa do Agendador ainda inicia o supervisor e o
 agente para manter o controle disponível. Para interromper o início do agente, use a desinstalação.
 

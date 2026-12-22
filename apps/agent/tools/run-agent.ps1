@@ -1329,13 +1329,32 @@ function Ensure-TrayShortcut {
             if (-not $old -or $old -ieq $name -or $old -match '[\\/:*?"<>|]') { continue }
             foreach ($folder in @($programs, $startup)) {
                 $oldPath = Join-Path $folder ($old + '.lnk')
-                if (-not (Test-Path -LiteralPath $oldPath)) {
+                if (-not (Test-Path -LiteralPath $oldPath -PathType Leaf)) {
                     # Uma entrada antiga pode sobreviver no registro mesmo depois de o .lnk sumir.
                     if ($folder -eq $startup) { [void](Move-StartupApproval ($old + '.lnk') ($name + '.lnk')) }
                     continue
                 }
                 $oldLink = $shell.CreateShortcut($oldPath)
-                if ($oldLink.TargetPath -like '*wscript.exe' -and $oldLink.Arguments -eq $wanted) {
+                # O caminho embutido no atalho velho e o da pasta de origem da geracao que o criou
+                # (agent-src, app, app.staging): exigir o caminho atual deixaria o nome velho para
+                # sempre na aba Inicializar do Gerenciador de Tarefas. Nosso e o que abre, pelo
+                # wscript.exe, um tray-open.vbs de dentro de uma pasta nossa (a mesma prova do
+                # Cleanup-OldStartupShortcuts do instalador).
+                $ours = $false
+                # GetFileName aceita o alvo vazio de um atalho sem arquivo; Split-Path pararia a limpeza.
+                if ([System.IO.Path]::GetFileName([string]$oldLink.TargetPath) -ieq 'wscript.exe' -and
+                    ([string]$oldLink.Arguments).Trim() -match '^"([^"]+)"$') {
+                    $oldScript = ''
+                    try { $oldScript = [System.IO.Path]::GetFullPath($Matches[1]) } catch { }
+                    foreach ($root in @($base, $anchor)) {
+                        try {
+                            $inside = [System.IO.Path]::GetFullPath($root).TrimEnd('\') + '\'
+                            if ($oldScript.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase) -and
+                                ([System.IO.Path]::GetFileName($oldScript) -ieq 'tray-open.vbs')) { $ours = $true }
+                        } catch { }
+                    }
+                }
+                if ($ours) {
                     if ($folder -eq $startup -and -not (Move-StartupApproval ($old + '.lnk') ($name + '.lnk'))) { continue }
                     Remove-Item -LiteralPath $oldPath -Force
                 }

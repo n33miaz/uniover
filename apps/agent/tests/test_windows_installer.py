@@ -313,6 +313,8 @@ def test_the_task_survives_crashes_and_stays_interactive_for_the_credential_vaul
         "-RestartInterval (New-TimeSpan -Minutes 1)",
         "-MultipleInstances IgnoreNew",
         "-StartWhenAvailable",
+        # O rótulo de inicialização vai na descrição: os dois a gravam.
+        "-Description",
     ):
         assert fragment in updater
         assert fragment in action
@@ -325,6 +327,9 @@ def test_the_updater_replaces_action_triggers_and_settings_and_reverts_all_three
     assert "Set-ScheduledTask -TaskName $name -Action $a -Trigger $t -Settings $s" in script
     assert "-Action $old -Trigger $oldT -Settings $oldS" in script
     assert "$read.Settings.RestartCount -ne 999" in script
+    # A tarefa já instalada ganha o rótulo na descrição sem refazer ação, gatilhos nem limites.
+    assert "$read.Description" in script
+    assert "Set-ScheduledTask -InputObject $read" in script
     # Um agente já instalado refaz a tarefa quando a versão do ajuste muda.
     assert installation.LAUNCHER_TASK_VERSION != "wscript-1"
 
