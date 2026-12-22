@@ -24,8 +24,7 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerSh
 AGENT = Path(__file__).resolve().parents[1]
 SCRIPT = AGENT / "tools" / "install-desktop.ps1"
 ADMINS, SYSTEM, USERS = "S-1-5-32-544", "S-1-5-18", "S-1-5-32-545"
-# FILE_GENERIC_READ: read data, attributes, extended attributes and permissions, and synchronize.
-READ_ONLY = 0x120089
+OWNER_RIGHTS = "S-1-3-4"
 DEVICE = "pc-sala"
 # Two ordinary public keys (RFC 8032, tests 1 and 2) and one of small order.
 KEY = base64.b64encode(
@@ -79,6 +78,7 @@ logging.shutdown()
 """
 
 HARNESS = r"""
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference = 'Stop'
 $root = $env:UNIOVER_TEST_ROOT
 . $env:UNIOVER_TEST_SCRIPT -Action $env:UNIOVER_TEST_ACTION -ServiceWaitSeconds 30
@@ -101,6 +101,7 @@ $Fail = $env:UNIOVER_TEST_FAIL
 $Binary = '"' + $ProgramRoot + '\python\python.exe" -I -m uniover_agent.main desktop-service'
 $Calls = New-Object System.Collections.Generic.List[string]
 $Starts = @{ Count = 0 }
+$Service = @{ Status = 'Running' }
 
 function Add-Writer([string]$Path) {
     & (Join-Path $env:SystemRoot 'System32\icacls.exe') $Path /grant '*S-1-5-32-545:(M)' | Out-Null
@@ -122,7 +123,7 @@ function New-UnlockSecurity {
 function Test-Elevated { return ($Fail -ne 'not-elevated') }
 function Get-ServiceBinary { if ($Fail -ne 'no-service') { return $Binary } }
 function Get-PresenceService {
-    $status = if ($Fail -eq 'was-stopped') { 'Stopped' } else { 'Running' }
+    $status = if ($Fail -eq 'was-stopped') { 'Stopped' } else { $Service.Status }
     return [pscustomobject]@{ Status = $status }
 }
 function Invoke-ServicePython([string]$What, [string]$Code, [string[]]$Arguments) {
@@ -152,6 +153,8 @@ function Set-ServiceStart([string]$Mode) {
 function Stop-PresenceService {
     $Calls.Add('stop')
     if ($Fail -eq 'no-stop' -and $Starts.Count -eq 1) { throw 'the service did not stop' }
+    if ($Fail -eq 'never-stops') { throw 'the service did not stop' }
+    $Service.Status = 'Stopped'
 }
 function Start-PresenceService {
     $Calls.Add('start')
@@ -173,7 +176,16 @@ function Install-Runtime {
 function Register-PresenceService([string]$Python) { }
 function Set-ServiceBinary([string]$Binary) { }
 function Start-PreviousService { }
-function Remove-PresenceServiceEntry { }
+function Remove-PresenceServiceEntry {
+    $Calls.Add('delete')
+    # Windows restarts a service that crashed; it can happen just before the entry is deleted.
+    if ($Fail -eq 'restarted') { $Service.Status = 'Running' }
+}
+$RemoveDataFile = ${function:Remove-DataFile}
+function Remove-DataFile([string]$Path) {
+    if ($Path.EndsWith('\' + $UnlockName)) { $Calls.Add('lock goes: ' + $Service.Status) }
+    & $RemoveDataFile $Path
+}
 function Set-ProtectedAcl([string]$Path, [object[]]$Rules) { }
 function New-ProtectedFolder([string]$Path, [object[]]$Rules) {
     New-Item -ItemType Directory -Path $Path | Out-Null
@@ -188,6 +200,7 @@ try {
         'install' { Install-Desktop }
         'uninstall' { Uninstall-Presence }
         'none' { }
+        'accent' { throw 'não' }
     }
     $result = 'ok'
 } catch {
@@ -243,7 +256,8 @@ class Pc:
         done = subprocess.run(  # noqa: S603 - the system PowerShell with the test's own script
             [str(powershell_path()), *flags, str(harness)],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             env=env,
             check=False,
             timeout=110,
@@ -272,11 +286,48 @@ def _security_as_admin(path: Path) -> PathSecurity:
     return PathSecurity(found.reparse, ADMINS if found.owner == me else found.owner, grants)
 
 
+def _icacls(path: Path, *arguments: str) -> None:
+    icacls = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+    subprocess.run(  # noqa: S603 - the system icacls on the test's own file
+        [str(icacls), str(path), *arguments],
+        capture_output=True,
+        check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+def _write_with_old_access(path: Path, users: str = "R") -> None:
+    """The file as the previous version left it: ordinary users have a rule of their own."""
+    path.write_text(OLD, encoding="ascii")
+    me = presence_elevation._current_user_sid()
+    full = [f"*{sid}:(F)" for sid in (me, SYSTEM, ADMINS)]
+    _icacls(path, "/inheritance:r", "/grant:r", *full, f"*{USERS}:({users})")
+    assert _users_masks(path)
+
+
+def _install_log(pc: Pc) -> str:
+    return (pc.root / "install.log").read_text(encoding="utf-8")
+
+
+def _refusal(pc: Pc, monkeypatch: pytest.MonkeyPatch) -> str | None:
+    """The answer of the guard the helper uses, on the access list the step really left."""
+    security = _security_as_admin(pc.file)
+    closed = PathSecurity(False, ADMINS, ())
+    monkeypatch.setattr(
+        presence_elevation, "_read_security", lambda path: security if path == pc.file else closed
+    )
+    return AdminFileGuard().refusal(pc.file)
+
+
 def _users_masks(path: Path) -> list[int]:
     return [mask for sid, mask in presence_elevation._read_security(path).grants if sid == USERS]
 
 
-def test_the_step_writes_a_file_the_helper_loads_and_only_admins_write(
+def test_the_harness_reads_accents_whatever_the_python_encoding_is(pc: Pc) -> None:
+    assert pc.run("accent") == "failed: não"
+
+
+def test_the_step_writes_a_file_the_helper_loads_and_only_admins_open(
     pc: Pc, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert pc.run("set", "Sala do João", (KEY, NEXT_KEY)) == "ok"
@@ -286,20 +337,13 @@ def test_the_step_writes_a_file_the_helper_loads_and_only_admins_write(
     log = (pc.data / "logs" / "desktop-helper.log").read_text(encoding="utf-8")
     assert "ajudante no ar" in log
     assert "unlock.json" not in log
-    # The same guard the helper uses, on the access list the step really left.
-    security = _security_as_admin(pc.file)
-    assert {sid for sid, _mask in security.grants} == {ADMINS, SYSTEM, USERS}
-    assert _users_masks(pc.file) == [READ_ONLY]
-    closed = PathSecurity(False, ADMINS, ())
-    monkeypatch.setattr(
-        presence_elevation, "_read_security", lambda path: security if path == pc.file else closed
-    )
-    assert AdminFileGuard().refusal(pc.file) is None
+    assert {sid for sid, _mask in _security_as_admin(pc.file).grants} == {ADMINS, SYSTEM}
+    assert _refusal(pc, monkeypatch) is None
 
 
-def test_the_real_file_belongs_to_admins_and_lets_users_only_read(pc: Pc) -> None:
+def test_the_real_file_belongs_to_admins_and_is_closed_to_users(pc: Pc) -> None:
     pc.run("none")
-    assert "sddl:O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)" in pc.calls
+    assert "sddl:O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)" in pc.calls
 
 
 @pytest.mark.parametrize("right", ["W", "AD", "D", "WDAC", "WO", "M"])
@@ -307,19 +351,8 @@ def test_the_guard_refuses_the_file_once_users_can_change_it(
     pc: Pc, monkeypatch: pytest.MonkeyPatch, right: str
 ) -> None:
     assert pc.run("set") == "ok"
-    icacls = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
-    subprocess.run(  # noqa: S603 - the system icacls on the test's own file
-        [str(icacls), str(pc.file), "/grant", f"*{USERS}:({right})"],
-        capture_output=True,
-        check=True,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    security = _security_as_admin(pc.file)
-    closed = PathSecurity(False, ADMINS, ())
-    monkeypatch.setattr(
-        presence_elevation, "_read_security", lambda path: security if path == pc.file else closed
-    )
-    assert AdminFileGuard().refusal(pc.file) is not None
+    _icacls(pc.file, "/grant", f"*{USERS}:({right})")
+    assert _refusal(pc, monkeypatch) is not None
 
 
 @pytest.mark.parametrize(
@@ -367,7 +400,7 @@ def test_rotating_the_keys_swaps_the_file_in_one_step(pc: Pc) -> None:
     assert pc.run("set", keys=(NEXT_KEY, KEY)) == "ok"
     assert "old file still there: True" in pc.calls
     assert json.loads(pc.file.read_bytes())["keys"] == [NEXT_KEY, KEY]
-    assert _users_masks(pc.file) == [READ_ONLY]
+    assert _users_masks(pc.file) == []
     assert pc.names == {"logs", "unlock.json"}
     assert pc.services == ["stop", "start"]
 
@@ -387,7 +420,7 @@ def test_a_failure_leaves_the_previous_state(pc: Pc, fail: str, previous: bool) 
         # The very same file, with its own access list: never a trusted copy of an untrusted one.
         assert pc.file.read_text(encoding="ascii") == OLD
         assert (pc.file.stat().st_ino, presence_elevation._read_security(pc.file)) == before
-        assert _users_masks(pc.file) == [READ_ONLY]
+        assert _users_masks(pc.file) == []
         assert result.endswith("o arquivo anterior foi mantido")
         assert pc.names == {"logs", "unlock.json"}
     else:
@@ -421,7 +454,7 @@ def test_a_removal_the_helper_does_not_confirm_puts_the_file_back(pc: Pc) -> Non
     pc.file.write_text(OLD, encoding="ascii")
     assert "NAO foi desligada" in pc.run("clear", fail="silent")
     assert pc.file.read_text(encoding="ascii") == OLD
-    assert _users_masks(pc.file) == [READ_ONLY]
+    assert _users_masks(pc.file) == []
     assert pc.names == {"logs", "unlock.json"}
 
 
@@ -491,13 +524,84 @@ def test_a_brief_reader_does_not_stop_the_restoration(pc: Pc) -> None:
     assert pc.services == ["stop", "start", "stop", "start"]
 
 
-def test_uninstall_with_the_file_held_can_be_run_again(pc: Pc) -> None:
+def test_uninstall_with_a_file_held_removes_the_rest_and_can_be_run_again(pc: Pc) -> None:
     pc.file.write_text(OLD, encoding="ascii")
-    with pc.file.open("rb"):
-        assert pc.run("uninstall").startswith("failed: ")
+    key, helper_log = pc.data / "session-1.key", pc.data / "logs" / "desktop-helper.log"
+    leftover = pc.data / "unlock.json.previous"
+    for path in (key, helper_log, leftover):
+        path.write_text("x", encoding="ascii")
+    program = pc.root / "pf" / "UniOver" / "desktop"
+    (program / "app").mkdir()
+    (program / "app" / "main.py").write_text("x", encoding="ascii")
+    with pc.file.open("rb"), helper_log.open("rb"):
+        result = pc.run("uninstall")
+        assert result.startswith("failed: ")
+        assert "rode a remocao de novo" in result
         assert pc.file.read_text(encoding="ascii") == OLD
+        assert not program.exists()
+        assert pc.names == {"logs", "unlock.json"}
+        for path in (pc.file, helper_log):
+            assert str(path) in result
+            assert f"nao consegui apagar {path}: " in _install_log(pc)
     assert pc.run("uninstall") == "ok"
     assert not pc.data.exists()
+
+
+def test_uninstall_keeps_the_file_while_the_service_does_not_stop(pc: Pc) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    assert pc.run("uninstall", fail="never-stops") == "failed: the service did not stop"
+    assert pc.file.read_text(encoding="ascii") == OLD
+
+
+@pytest.mark.parametrize("fail", ["", "restarted"])
+def test_uninstall_removes_the_file_only_with_the_service_stopped(pc: Pc, fail: str) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    assert pc.run("uninstall", fail=fail) == "ok"
+    assert "lock goes: Stopped" in pc.calls
+    assert "lock goes: Running" not in pc.calls
+
+
+def test_a_reinstall_closes_an_old_file_to_users_and_changes_nothing_else(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_with_old_access(pc.file)
+    leftover = pc.data / "unlock.json.previous"
+    _write_with_old_access(leftover)
+    before = (pc.file.stat().st_ino, pc.file.stat().st_mtime_ns)
+    old = presence_elevation._read_security(pc.file)
+    # A reader that is already there does not get in the way.
+    with pc.file.open("rb"):
+        assert pc.run("install") == "ok"
+    assert pc.file.read_text(encoding="ascii") == OLD
+    assert (pc.file.stat().st_ino, pc.file.stat().st_mtime_ns) == before
+    new = presence_elevation._read_security(pc.file)
+    assert new.owner == old.owner
+    assert sorted(new.grants) == sorted(grant for grant in old.grants if grant[0] != USERS)
+    assert _users_masks(leftover) == []
+    assert _refusal(pc, monkeypatch) is None
+
+
+def test_a_reinstall_does_not_make_a_file_users_could_change_trusted(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_with_old_access(pc.file, users="M")
+    before = presence_elevation._read_security(pc.file)
+    assert pc.run("install") == "ok"
+    assert presence_elevation._read_security(pc.file) == before
+    assert f"{pc.file} continua como estava: " in _install_log(pc)
+    assert _refusal(pc, monkeypatch) is not None
+
+
+def test_a_reinstall_that_cannot_close_the_file_keeps_the_lock_and_says_so(pc: Pc) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    # Nobody, not even the owner, may change this access list.
+    rules = [f"*{OWNER_RIGHTS}:(RX)", f"*{USERS}:(R)"]
+    _icacls(pc.file, "/inheritance:r", "/grant:r", *rules)
+    before = presence_elevation._read_security(pc.file)
+    assert pc.run("install") == "ok"
+    assert pc.file.read_text(encoding="ascii") == OLD
+    assert presence_elevation._read_security(pc.file) == before
+    assert f"{pc.file} continua como estava: " in _install_log(pc)
 
 
 @pytest.mark.parametrize("fail", ["", "runtime"], ids=["installed", "failed"])
