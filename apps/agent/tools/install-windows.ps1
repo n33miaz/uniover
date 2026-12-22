@@ -1263,47 +1263,59 @@ function Confirm-AgentPython([string]$Expected) {
     }
 }
 
-function Set-SystemSettings([string]$AgentPython) {
+function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-ac', 'network-card-power', 'tv-discovery-firewall', 'direct-channel-firewall')) {
     # UMA elevacao (UAC), so para o que exige administrador e evita manutencao depois. A parte elevada roda num
     # PowerShell separado e oculto com -EncodedCommand (nao ha arquivo em pasta de usuario que alguem possa trocar antes
     # de ele rodar elevado) e NAO mexe em nada do usuario: sem LOCALAPPDATA, sem tarefa, sem Cofre de Credenciais, sem
     # donos de pasta. O resto deste instalador segue sem elevacao, como o usuario original. Devolve um texto de uma linha.
+    # De $Grants so entram nomes, e a parte elevada os confere na lista fechada dela: nada do manifesto vira comando.
+    if (-not $Grants) { return 'Nenhum ajuste do Windows foi pedido.' }
     $elevated = @'
 $ErrorActionPreference = 'Continue'
 $failed = 0
+$known = @('power-ac', 'network-card-power', 'tv-discovery-firewall', 'direct-channel-firewall')
+$asked = @('__GRANTS__' -split ',')
+$grants = @($asked | Where-Object { $known -ccontains $_ })
+if ($grants.Count -ne $asked.Count) { $failed = $failed -bor 16 }
 # Caminho absoluto: elevado, nada pode ser achado pelo PATH (uma pasta de usuario antes de System32 poria um
 # powercfg.exe qualquer rodando como administrador). SystemRoot e definido pelo Windows e aponta para a instalacao dele.
 $powercfg = Join-Path $env:SystemRoot 'System32\powercfg.exe'
 # Na tomada o PC nao suspende nem hiberna (o agente precisa dele acordado); a tela pode apagar.
-& $powercfg /change standby-timeout-ac 0
-if ($LASTEXITCODE -ne 0) { $failed = $failed -bor 1 }
-& $powercfg /change hibernate-timeout-ac 0
-if ($LASTEXITCODE -ne 0) { $failed = $failed -bor 1 }
+if ($grants -ccontains 'power-ac') {
+    & $powercfg /change standby-timeout-ac 0
+    if ($LASTEXITCODE -ne 0) { $failed = $failed -bor 1 }
+    & $powercfg /change hibernate-timeout-ac 0
+    if ($LASTEXITCODE -ne 0) { $failed = $failed -bor 1 }
+}
 # O Windows desliga o adaptador de rede "para economizar energia" e derruba o Wi-Fi. Vale a partir do proximo
 # reinicio do adaptador (nao o reiniciamos aqui para nao derrubar a internet no meio da instalacao).
-try {
-    $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
-    foreach ($adapter in @(Get-NetAdapter -Physical -ErrorAction Stop)) {
-        foreach ($key in @(Get-ChildItem -LiteralPath $class -ErrorAction SilentlyContinue)) {
-            $id = (Get-ItemProperty -LiteralPath $key.PSPath -Name NetCfgInstanceId -ErrorAction SilentlyContinue).NetCfgInstanceId
-            if ($id -eq $adapter.InterfaceGuid) {
-                Set-ItemProperty -LiteralPath $key.PSPath -Name PnPCapabilities -Value 24 -Type DWord -ErrorAction Stop
+if ($grants -ccontains 'network-card-power') {
+    try {
+        $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
+        foreach ($adapter in @(Get-NetAdapter -Physical -ErrorAction Stop)) {
+            foreach ($key in @(Get-ChildItem -LiteralPath $class -ErrorAction SilentlyContinue)) {
+                $id = (Get-ItemProperty -LiteralPath $key.PSPath -Name NetCfgInstanceId -ErrorAction SilentlyContinue).NetCfgInstanceId
+                if ($id -eq $adapter.InterfaceGuid) {
+                    Set-ItemProperty -LiteralPath $key.PSPath -Name PnPCapabilities -Value 24 -Type DWord -ErrorAction Stop
+                }
             }
         }
     }
+    catch { $failed = $failed -bor 2 }
 }
-catch { $failed = $failed -bor 2 }
 # Regra de entrada da descoberta da TV (SSDP, UDP 1900), so em redes privadas ou de dominio e so da propria sub-rede.
-try {
-    Get-NetFirewallRule -Name 'UniOver-SSDP-In' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
-    New-NetFirewallRule -Name 'UniOver-SSDP-In' -DisplayName 'UniOver descoberta da TV (SSDP)' -Direction Inbound -Protocol UDP -LocalPort 1900 -Action Allow -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
+if ($grants -ccontains 'tv-discovery-firewall') {
+    try {
+        Get-NetFirewallRule -Name 'UniOver-SSDP-In' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
+        New-NetFirewallRule -Name 'UniOver-SSDP-In' -DisplayName 'UniOver descoberta da TV (SSDP)' -Direction Inbound -Protocol UDP -LocalPort 1900 -Action Allow -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
+    }
+    catch { $failed = $failed -bor 4 }
 }
-catch { $failed = $failed -bor 4 }
 # Canal direto com o celular (WebRTC): UDP de entrada so para o Python do agente. A porta muda a cada conexao, por isso o
 # programa e obrigatorio. Uma regra por conta do Windows, recriada a cada instalacao com o caminho atual.
 $program = '__AGENT_PYTHON__'
 $directRule = '__DIRECT_RULE__'
-if ($program) {
+if ($program -and $grants -ccontains 'direct-channel-firewall') {
     try {
         Get-NetFirewallRule -Name $directRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
         New-NetFirewallRule -Name $directRule -DisplayName 'UniOver canal direto com o celular' -Direction Inbound -Protocol UDP -Program $program -Action Allow -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
@@ -1321,7 +1333,8 @@ exit $failed
 '@
     # O caminho entra como texto entre aspas simples, escapado pelo proprio PowerShell (as aspas curvas tambem fecham texto).
     $directRule = 'UniOver-Direct-UDP-In-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $elevated = $elevated.Replace('__DIRECT_RULE__', $directRule).Replace('__AGENT_PYTHON__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($AgentPython))
+    $names = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Grants -join ',')
+    $elevated = $elevated.Replace('__GRANTS__', $names).Replace('__DIRECT_RULE__', $directRule).Replace('__AGENT_PYTHON__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($AgentPython))
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($elevated))
     # Tambem o PowerShell que sobe elevado vem de um caminho absoluto, nunca do PATH.
     $systemShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -1332,11 +1345,12 @@ exit $failed
         Write-InstallLog ('Ajustes do sistema e regras do Firewall nao aplicados: ' + $_.Exception.Message)
         return 'Sem a permissao de administrador, o PC pode suspender e perder o Wi-Fi; rode de novo e aceite o aviso do Windows.'
     }
-    if ($process.ExitCode -ne 0) { Write-InstallLog ('Ajustes do sistema com falha (codigo ' + $process.ExitCode + ': 1 energia, 2 placa de rede, 4 regra da TV, 8 regra do canal direto).') }
-    if ($process.ExitCode -eq 8 -or ($process.ExitCode -eq 0 -and -not $AgentPython)) {
-        return 'Energia e rede ajustadas; a regra do Firewall para o canal direto com o celular ficou de fora (veja instalacao.log).'
+    if ($process.ExitCode -ne 0) { Write-InstallLog ('Ajustes do sistema com falha (codigo ' + $process.ExitCode + ': 1 energia, 2 placa de rede, 4 regra da TV, 8 regra do canal direto, 16 permissao desconhecida recusada).') }
+    if ($process.ExitCode -eq 8 -or ($process.ExitCode -eq 0 -and -not $AgentPython -and $Grants -ccontains 'direct-channel-firewall')) {
+        return 'Ajustes do Windows aplicados; a regra do Firewall para o canal direto com o celular ficou de fora (veja instalacao.log).'
     }
     if ($process.ExitCode -eq 0) {
+        if ($Grants.Count -lt 4) { return 'Ajustes do Windows da lista aplicados.' }
         return 'Energia, rede e firewall ajustados para o agente.'
     }
     return 'Alguns ajustes do sistema nao puderam ser aplicados; o agente funciona, mas o PC pode suspender ou perder o Wi-Fi.'
@@ -1498,17 +1512,20 @@ function Invoke-AutomaticInstall {
     # pasta de instalacao: ela e decidida antes de a pagina abrir (sem pergunta: a padrao ou -InstallDir).
     Initialize-InstallFolder
     $script:currentStep = 'prepare'
-    $consent = 'O Windows vai pedir sua permiss&atilde;o para: n&atilde;o suspender o PC na tomada; manter a placa de rede ligada; achar a TV na rede; e deixar o celular falar direto com este PC (uma regra no Firewall para o Python que o UniOver usa, s&oacute; na sua rede local, privada ou de dom&iacute;nio). '
-    Show-Step 'prepare' ($consent + 'O aviso aparece em instantes. Outro pedido, para a tela de bloqueio, pode vir depois do QR.')
+    Show-Step 'prepare' 'Preparando a lista do que o Windows vai pedir. Ela aparece aqui antes do aviso.'
     Open-Page
+    $grants = @(Read-WindowsGrants)
+    $consent = Get-ConsentText $grants
+    $soon = if ($grants) { 'O aviso aparece em instantes. Outro pedido' } else { 'Um pedido' }
+    Show-Step 'prepare' ($consent + $soon + ', para a tela de bloqueio, pode vir depois do QR.')
 
     # O pedido de permissao do Windows vem logo no comeco; um segundo (tela de bloqueio) pode vir depois do QR.
     # Nenhuma atualizacao pede de novo. Antes dele so o uv e o Python: a regra do Firewall leva o caminho do Python.
     New-Item -ItemType Directory -Path $base -Force | Out-Null
     $uv = Find-Uv
-    $agentPython = Find-AgentPython $uv
-    Show-Step 'prepare' ($consent + 'Aceite o aviso que vai aparecer agora.')
-    $system = Set-SystemSettings $agentPython
+    $agentPython = if ($grants.Id -ccontains 'direct-channel-firewall') { Find-AgentPython $uv }
+    if ($grants) { Show-Step 'prepare' ($consent + 'Aceite o aviso que vai aparecer agora.') }
+    $system = Set-SystemSettings $agentPython @($grants | ForEach-Object { $_.Id })
     Show-Step 'prepare' 'Preparando este computador. Na primeira vez leva alguns minutos; em seguida aparece aqui um QR para o seu celular.'
 
     # O instalador e um caminho manual de recuperacao: pare o supervisor antigo antes de mover
@@ -1614,6 +1631,72 @@ function Invoke-AutomaticInstall {
     foreach ($line in $summary) { Write-Host $line; Write-InstallLog $line }
 
     Show-TvOutcome $tvState
+}
+
+# A lista fechada das permissoes, com os mesmos nomes e textos de tools\windows-permissions.json (um teste confere). Vale
+# inteira quando o manifesto falta ou esta quebrado; um nome fora dela nunca chega ao passo elevado.
+$windowsGrants = [ordered]@{
+    'power-ac' = 'n&atilde;o suspender o PC na tomada, para ele responder ao celular a qualquer hora'
+    'network-card-power' = 'manter a placa de rede ligada, para o Wi-Fi n&atilde;o cair'
+    'tv-discovery-firewall' = 'achar a TV na rede (uma regra no Firewall para a resposta da TV, s&oacute; na sua rede local, privada ou de dom&iacute;nio)'
+    'direct-channel-firewall' = 'deixar o celular falar direto com este PC, para o controle responder mais r&aacute;pido (uma regra no Firewall para o Python que o UniOver usa, s&oacute; na sua rede local, privada ou de dom&iacute;nio)'
+}
+
+function Get-GrantManifest {
+    # O texto do manifesto da versao que vai ser instalada: do pacote que veio com o instalador ou, sem ele, do mesmo ramo
+    # deste script. Nao usa a copia ja instalada: ela pode ser de outra versao.
+    $path = 'apps/agent/tools/windows-permissions.json'
+    if (-not $Package) {
+        return Invoke-NetworkStep 'lista de permissoes' 'Nao consegui buscar a lista de permissoes.' {
+            $reply = Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 -Uri "https://raw.githubusercontent.com/n33miaz/uniover/$Ref/$path"
+            return [System.Text.Encoding]::UTF8.GetString($reply.RawContentStream.ToArray())
+        }
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $bundle = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Package).ProviderPath)
+    try {
+        $entry = @($bundle.Entries | Where-Object { ($_.FullName -split '/', 2)[1] -ceq $path })[0]
+        if (-not $entry) { throw 'o pacote nao traz a lista.' }
+        $reader = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+    }
+    finally { $bundle.Dispose() }
+}
+
+function Read-WindowsGrants {
+    # As permissoes que a pessoa ve e que o passo elevado aplica: a mesma lista, para as duas nunca divergirem.
+    try {
+        $entries = @((Get-GrantManifest | ConvertFrom-Json).grants)
+        if ($entries.Count -eq 0) { throw 'lista vazia.' }
+        $seen = @()
+        $chosen = @()
+        foreach ($entry in $entries) {
+            if ($entry.id -isnot [string]) { throw 'entrada sem nome.' }
+            if (@($windowsGrants.Keys) -cnotcontains $entry.id) {
+                $shown = $entry.id -replace '[^A-Za-z0-9._-]', '?'
+                Write-InstallLog ('Permissao desconhecida recusada: ' + $shown.Substring(0, [Math]::Min(60, $shown.Length)))
+                continue
+            }
+            $enabled = if ($entry.PSObject.Properties['enabled']) { $entry.enabled } else { $true }
+            # Todas as da lista fechada rodam no passo elevado: um manifesto que diga outra coisa esta errado.
+            $valid = $entry.text -is [string] -and $entry.text.Trim() -and $enabled -is [bool] -and $entry.administrator -is [bool] -and $entry.administrator
+            if (-not $valid -or $seen -ccontains $entry.id) { throw ('entrada invalida ou repetida: ' + $entry.id) }
+            $seen += $entry.id
+            if ($enabled) { $chosen += [pscustomobject]@{ Id = $entry.id; Text = [System.Net.WebUtility]::HtmlEncode($entry.text.Trim()) } }
+        }
+        return $chosen
+    }
+    catch {
+        Write-InstallLog ('Lista de permissoes ausente ou quebrada; usando a lista padrao: ' + $_.Exception.Message)
+        return @($windowsGrants.Keys | ForEach-Object { [pscustomobject]@{ Id = $_; Text = $windowsGrants[$_] } })
+    }
+}
+
+function Get-ConsentText($Grants) {
+    $texts = @($Grants | ForEach-Object { $_.Text })
+    if ($texts.Count -eq 0) { return '' }
+    $list = if ($texts.Count -eq 1) { $texts[0] } else { ($texts[0..($texts.Count - 2)] -join '; ') + '; e ' + $texts[-1] }
+    return 'O Windows vai pedir sua permiss&atilde;o para: ' + $list + '. '
 }
 
 if ($automatic) {
