@@ -1,8 +1,28 @@
 import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { OWNER, mockIdentityApi } from './identity-mock';
 
 test.use({ serviceWorkers: 'block' });
+
+/** Long enough for a navigation that does not wait for the sign-in to always cancel it. */
+const SLOW_SIGN_IN_MS = 300;
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/identity/auth/login', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, SLOW_SIGN_IN_MS));
+    await route.fallback();
+  });
+});
+
+async function signIn(page: Page) {
+  await page.goto('/entrar');
+  await page.getByLabel('E-mail').fill(OWNER.email);
+  await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  // The session only exists after the answer: leaving the page before it cancels the sign-in.
+  await expect(page).toHaveURL(/\/$/);
+}
 
 test('the owner reviews and ends another session in Security', async ({ page, context }, info) => {
   const mock = await mockIdentityApi(context);
@@ -14,10 +34,7 @@ test('the owner reviews and ends another session in Security', async ({ page, co
     lastUsedAt: '2026-10-25T10:00:00Z',
     isCurrent: false,
   });
-  await page.goto('/entrar');
-  await page.getByLabel('E-mail').fill(OWNER.email);
-  await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
-  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await signIn(page);
   await page.goto('/ajustes/seguranca');
   await expect(page.getByRole('heading', { name: 'Aparelhos com Acesso' })).toBeVisible();
   await expect(page.getByText('Chrome · Windows')).toBeVisible();
@@ -70,10 +87,7 @@ test('the owner ends a guest session without revoking the account', async ({ pag
       isCurrent: false,
     },
   ];
-  await page.goto('/entrar');
-  await page.getByLabel('E-mail').fill(OWNER.email);
-  await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
-  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await signIn(page);
   await page.goto('/ajustes/pessoas');
   await page.getByRole('button', { name: 'Acessos' }).click();
   await expect(page.getByRole('heading', { name: 'Acessos de Bia' })).toBeVisible();
