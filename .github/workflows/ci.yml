@@ -193,6 +193,8 @@ jobs:
         run: bash .github/scripts/plan-api-parts.test.sh
       - name: Testar os caminhos da rodada noturna
         run: bash .github/scripts/nightly-paths.test.sh
+      - name: Test the browser install retry
+        run: bash .github/scripts/install-playwright-browser.test.sh
       - name: Testar a conferência de termos
         run: python3 .github/scripts/check-terms.test.py
       - name: Testar os hooks de commit e o instalador
@@ -335,7 +337,7 @@ jobs:
             test -f "$spec" || { echo "::error::e2e-smoke.json lista $spec, que não existe."; exit 1; }
           done
       - name: Instalar o navegador do Playwright
-        run: npx playwright install --with-deps "$(jq -r .browser ../../.github/scripts/e2e-smoke.json | tr -d '\r')"
+        run: bash ../../.github/scripts/install-playwright-browser.sh "$(jq -r .browser ../../.github/scripts/e2e-smoke.json | tr -d '\r')"
       - name: E2E de fumaça
         run: |
           mapfile -t specs < <(jq -r '.specs[]' ../../.github/scripts/e2e-smoke.json | tr -d '\r')
