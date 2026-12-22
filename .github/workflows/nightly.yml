@@ -190,10 +190,16 @@ jobs:
               stop(`${what}: ${report.errors.length} error(s) outside tests: ${first}`);
             }
             const out = new Map();
+            // Os que não rodaram (num arquivo em série, os seguintes a uma falha), pela mesma regra do Playwright para o
+            // .last-run.json. O pulado de propósito tem resultado e expectedStatus "skipped".
+            const unrun = [];
             const walk = (suite) => {
               for (const spec of suite.specs ?? []) {
                 if (!spec.id || (spec.tests ?? []).length !== 1) stop(`${what}: spec without a single test (${spec.title})`);
-                out.set(spec.id, spec.tests[0].status);
+                const { status, expectedStatus, results = [] } = spec.tests[0];
+                out.set(spec.id, status);
+                if (status === 'skipped' && !results.some((r) => r.status === 'interrupted')
+                  && (!results.length || expectedStatus !== 'skipped')) unrun.push(spec.id);
               }
               (suite.suites ?? []).forEach(walk);
             };
@@ -201,24 +207,27 @@ jobs:
             if ([...out.values()].filter((s) => s === 'unexpected').length !== report.stats.unexpected) {
               stop(`${what}: failed tests do not match stats.unexpected`);
             }
-            return out;
+            return { statuses: out, unrun };
           };
-          const firstTests = tests(firstFile, 'first pass report');
+          const { statuses: firstTests, unrun } = tests(firstFile, 'first pass report');
           const failed = [...firstTests].filter(([, status]) => status === 'unexpected').map(([id]) => id);
           if (!failed.length) stop('first pass failed without a failed test in its report');
+          // A segunda passada tem que provar os dois grupos.
+          const owed = [...failed, ...unrun];
+          const summary = `${failed.length} failed and ${unrun.length} unrun test(s)`;
           if (mode === 'first') {
             const last = load(otherFile, 'first pass .last-run.json');
             const listed = Array.isArray(last.failedTests) ? [...new Set(last.failedTests)].sort() : null;
-            if (last.status !== 'failed' || JSON.stringify(listed) !== JSON.stringify([...failed].sort())) {
-              stop('first pass .last-run.json does not list exactly the failed tests of its report');
+            if (last.status !== 'failed' || JSON.stringify(listed) !== JSON.stringify([...owed].sort())) {
+              stop('first pass .last-run.json does not list exactly the failed and unrun tests of its report');
             }
-            console.log(`Rerunning ${failed.length} failed test(s)`);
+            console.log(`Rerunning ${summary}`);
           } else {
-            const rerun = tests(otherFile, 'rerun report');
-            const unproven = failed.filter((id) => !['expected', 'flaky'].includes(rerun.get(id)));
-            if (unproven.length) stop(`rerun did not pass ${unproven.length} of ${failed.length} failed test(s): ${unproven.join(', ')}`);
+            const { statuses: rerun } = tests(otherFile, 'rerun report');
+            const unproven = owed.filter((id) => !['expected', 'flaky'].includes(rerun.get(id)));
+            if (unproven.length) stop(`rerun did not pass ${unproven.length} of ${owed.length} failed or unrun test(s): ${unproven.join(', ')}`);
             if ([...rerun.values()].includes('unexpected')) stop('rerun report still has a failed test');
-            console.log(`Rerun passed all ${failed.length} failed test(s)`);
+            console.log(`Rerun passed all ${summary}`);
           }
           EOF
           set +e
