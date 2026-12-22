@@ -63,6 +63,14 @@ export class DirectionalRing {
   readonly arrowHoldMs = input(this.quick.holdMs);
   /** Duração do esmaecer da cor da seta. */
   readonly arrowFadeMs = input(this.quick.fadeMs);
+  /**
+   * A luz da seta precisa durar pelo menos o tempo de a cor crescer: num toque curto ou no Enter do teclado o `play()`
+   * acende e já agenda o esmaecer, e se a espera for menor que o `arrowGrowMs` a cor é cortada antes de preencher o
+   * setor. Vale o maior entre a espera pedida e o crescimento.
+   */
+  protected readonly arrowPressHoldMs = computed(() =>
+    Math.max(this.arrowHoldMs(), this.arrowGrowMs()),
+  );
   protected readonly sweeping = signal(false);
   /** Sem valor, a variável nem é escrita: vale o padrão compartilhado. */
   protected readonly withUnit = (value: number | null, unit: string) =>

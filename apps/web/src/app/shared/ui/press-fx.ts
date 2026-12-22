@@ -80,7 +80,7 @@ export const TV_PRESS_STILL = new InjectionToken<ReadonlySet<PressFxKind>>('TV_P
     '(pointerup)': 'dim()',
     '(pointercancel)': 'dim()',
     '(lostpointercapture)': 'dim()',
-    '(pointerleave)': 'dim()',
+    '(pointerleave)': 'onPointerLeave()',
     '(click)': 'play()',
     '(animationend)': 'onAnimationEnd($event)',
   },
@@ -99,6 +99,8 @@ export class PressFx {
   protected readonly lit = signal(false);
   private readonly el = inject(ElementRef<HTMLElement>);
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Há um toque em curso (do `pointerdown` até soltar, cancelar ou sair da tecla). */
+  private pressing = false;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
@@ -117,7 +119,13 @@ export class PressFx {
   protected onPointerDown(event: PointerEvent): void {
     // Botão secundário do mouse não envia comando nem dispara click: não acende.
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    this.pressing = true;
     this.lightUp();
+  }
+
+  /** Sair da tecla só encerra o toque se ele ainda está em curso; depois de soltar, não reinicia a espera. */
+  protected onPointerLeave(): void {
+    if (this.pressing) this.dim();
   }
 
   protected lightUp(): void {
@@ -133,6 +141,7 @@ export class PressFx {
 
   /** O toque acabou (clique, ou o dedo saiu para virar a página): a cor fica `holdMs` e então esmaece. */
   protected dim(): void {
+    this.pressing = false;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.lit.set(false), this.holdMs());
   }
