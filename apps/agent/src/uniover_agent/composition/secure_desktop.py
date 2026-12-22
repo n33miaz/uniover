@@ -9,7 +9,8 @@ r"""Montagem do serviço do desktop seguro (ADR 0036) e dos comandos que o insta
 - `secure-desktop lock-on | lock-off`: liga (ou atualiza) e desliga a trava da tela de bloqueio
   (ADR 0042), com um pedido de UAC, pela cópia protegida do script.
 - `lock_watch`: enquanto o agente serve, confere se o que o ajudante fixou ainda vale na API e
-  deixa a diferença para o ícone da bandeja avisar. Nunca muda a trava nem pede elevação.
+  deixa a diferença para o ícone da bandeja avisar e mostrar o item da trava. Nunca muda a trava
+  nem pede elevação.
 
 Registro de auditoria: `%ProgramData%\UniOver\desktop\logs` (lançamentos, conexões aceitas e
 recusadas com o pid, contagens por minuto e nomes de desktop; nunca teclas nem imagens).
@@ -34,6 +35,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from uniover_agent.adapters.unlock_candidates import (
     LOCK_CHANGE_FILE,
+    LOCK_OFF,
+    LOCK_UP_TO_DATE,
     PinnedLock,
     UnlockCandidates,
     UnlockCandidatesError,
@@ -615,6 +618,7 @@ async def lock(  # noqa: PLR0911 - um retorno por desfecho
     print("O Windows vai pedir permissão de administrador para a trava da tela de bloqueio.")
     result = await _elevated(ElevatedStep(script, arguments), elevator or _default_elevator())
     if result.outcome == "ok":
+        _tell_tray(state)
         print(f"Trava da tela de bloqueio {'ligada' if state == 'on' else 'desligada'}.")
         return EXIT_OK
     if result.outcome == "cancelled":
@@ -652,26 +656,45 @@ def _leave_change(path: Path, change: str | None) -> None:
     path.write_text(change, encoding="ascii")
 
 
+def _tell_tray(state: Literal["on", "off"]) -> None:
+    """O item da bandeja acompanha a trava sem esperar a próxima conferência. Só troca o que uma
+    conferência já deixou: sem o arquivo, ninguém sabe se o servidor oferece a trava."""
+    from uniover_agent.adapters.installation import installation_base  # noqa: PLC0415
+
+    path = installation_base() / "runtime" / LOCK_CHANGE_FILE
+    try:
+        if path.exists():
+            _leave_change(path, LOCK_UP_TO_DATE if state == "on" else LOCK_OFF)
+    except OSError as exc:  # a trava já mudou: a próxima conferência acerta o item
+        _log.info("item da bandeja sem a trava nova (%s)", type(exc).__name__)
+
+
 async def check_lock(
     runtime: Path,
     *,
     read: Callable[[], PinnedLock | None] = read_pinned,
     load: LoadCandidates = load_candidates,
 ) -> None:
-    """Deixa em `LOCK_CHANGE_FILE` a diferença entre o fixado e o oferecido. Sem trava, ou com o
-    recurso desligado na API (404), o arquivo sai; sem resposta, nada muda."""
+    """Deixa em `LOCK_CHANGE_FILE` a diferença entre o fixado e o oferecido, ou `LOCK_OFF` com
+    a trava desligada. Com o recurso desligado na API (404), o arquivo sai; sem resposta, fica o que
+    já se sabia."""
     pinned = await asyncio.to_thread(read)
     if pinned is None:
         return
-    candidates = None
-    if pinned.key_ids:  # sem trava ligada, a API nem é procurada
-        try:
-            candidates = await load()
-        except UnlockCandidatesError as exc:
-            _log.info("trava da tela de bloqueio sem conferência: %s", exc)
+    path = runtime / LOCK_CHANGE_FILE
+    try:
+        candidates = await load()
+        offered = candidates is not None
+    except UnlockCandidatesError as exc:
+        _log.info("trava da tela de bloqueio sem conferência: %s", exc)
+        if pinned.key_ids:
             return
-    change = lock_change(pinned, candidates) if candidates is not None else None
-    await asyncio.to_thread(_leave_change, runtime / LOCK_CHANGE_FILE, change)
+        # Desligada, a diferença antiga já não vale; que o servidor a oferece, sim.
+        candidates, offered = None, await asyncio.to_thread(path.exists)
+    change = LOCK_OFF if offered else None
+    if candidates is not None and pinned.key_ids:
+        change = lock_change(pinned, candidates)
+    await asyncio.to_thread(_leave_change, path, change)
 
 
 @contextlib.contextmanager

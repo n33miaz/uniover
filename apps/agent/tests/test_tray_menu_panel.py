@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from uniover_agent.core.tray_model import TrayView
+from uniover_agent.core.tray_model import LOCK_LABELS, LockStep, TrayView
 
 from .support_tray_menu import drive_menu
 from .test_tray_comes_back import POWERSHELL
@@ -416,3 +416,61 @@ def test_a_new_revision_with_nothing_new_to_show_does_not_redraw(tmp_path: Path)
         """,
     )
     assert said == ["same 0 2", "changed True TV desligada"]
+
+
+def test_the_lock_row_follows_the_state_and_the_click_says_what_it_showed(tmp_path: Path) -> None:
+    said = drive_menu(
+        tmp_path,
+        CONNECTED,
+        r"""
+        $base = Get-Content -Raw -Encoding UTF8 -LiteralPath $StatePath | ConvertFrom-Json
+        Open-Menu
+        Say "none $((Get-Row 'lock').Available) $($menu.Panel.Height)"
+        $console = [Console]::Out
+        foreach ($step in 'on', 'update', 'off', '') {
+            $base.lock = $null
+            if ($step) { $base.lock = @{ step = $step; label = "$step it" } }
+            [IO.File]::WriteAllText($StatePath, ($base | ConvertTo-Json -Depth 5))
+            Wait-Ui 800
+            $row = Get-Row 'lock'
+            if (-not $row.Available) { Say "gone $($menu.Panel.Height)"; continue }
+            $heard = New-Object IO.StringWriter
+            [Console]::SetOut($heard)
+            $row.PerformClick()
+            [Console]::SetOut($console)
+            $sent = $heard.ToString() -split "`r?`n" | Where-Object { $_ -like 'ACTION*' }
+            Say "$($row.Text)|$($row.AccessibleName)|$($sent -join ',')"
+            Open-Menu
+        }
+        """,
+    )
+    height = said[0].split()[-1]
+    assert said == [
+        f"none False {height}",
+        "on it|on it|ACTION lock on",
+        "update it|update it|ACTION lock update",
+        "off it|off it|ACTION lock off",
+        f"gone {height}",
+    ]
+
+
+@pytest.mark.parametrize("step", ["on", "update", "off"])
+def test_the_lock_row_has_an_icon_and_its_whole_text(tmp_path: Path, step: LockStep) -> None:
+    said = drive_menu(
+        tmp_path,
+        TrayView("connected", False, "UniOver", lock=step),
+        """
+        Open-Menu
+        $p = Get-Picture
+        $b = (Get-Row 'lock').Bounds
+        $icon = New-Object System.Drawing.Rectangle(($b.X + 10), $b.Y, 24, $b.Height)
+        $text = New-Object System.Drawing.Rectangle(($b.X + 40), $b.Y, 200, $b.Height)
+        Say "$((Get-Row 'lock').Text)"
+        Say "$(Get-Ink $p $icon) $(Get-Ink $p $text)"
+        """,
+    )
+    assert said[0] == LOCK_LABELS[step]
+    left, _, right, _, text_left, _, text_right, _ = map(int, said[1].split())
+    assert 2 <= left < right <= 22
+    # The text ends before the 190 px it may use: nothing was cut.
+    assert text_left < text_right < 185

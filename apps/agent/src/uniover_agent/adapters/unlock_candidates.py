@@ -30,9 +30,11 @@ _KEY_BYTES: Final = 32
 _MAX_KEYS: Final = 2
 _UNEXPECTED: Final = "resposta da API fora do esperado"
 # Em `runtime`, do agente para o ícone da bandeja: o nome da mudança que pede para ligar a trava
-# de novo (`lock_change`), ou `LOCK_UP_TO_DATE`.
+# de novo (`lock_change`), `LOCK_UP_TO_DATE` ou `LOCK_OFF` (desligada, e o servidor a oferece). Sem
+# o arquivo, o servidor não a oferece ou ninguém perguntou ainda.
 LOCK_CHANGE_FILE: Final = "unlock-change"
 LOCK_UP_TO_DATE: Final = "ok"
+LOCK_OFF: Final = "off"
 
 
 class UnlockSettings(Settings):

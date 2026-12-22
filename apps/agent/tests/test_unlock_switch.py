@@ -9,7 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from uniover_agent.adapters.unlock_candidates import UnlockCandidates, UnlockCandidatesError
+from uniover_agent.adapters.unlock_candidates import (
+    LOCK_CHANGE_FILE,
+    LOCK_OFF,
+    LOCK_UP_TO_DATE,
+    UnlockCandidates,
+    UnlockCandidatesError,
+)
 from uniover_agent.composition import presence, secure_desktop
 from uniover_agent.composition.secure_desktop import EXIT_DECLINED
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
@@ -62,6 +68,7 @@ def windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setenv("ProgramW6432", str(tmp_path / "Programs"))
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "Programs"))
     monkeypatch.setenv("UNIOVER_APP_DIR", str(tmp_path / "agent"))
+    monkeypatch.setenv("UNIOVER_HOME", str(tmp_path / "home"))
     return tmp_path / "Programs/UniOver/desktop/app/tools/unlock-trust.ps1"
 
 
@@ -128,6 +135,36 @@ async def test_each_end_of_the_window_says_what_happened(
     output = capsys.readouterr()
     assert ended == code
     assert text in output.out + output.err
+
+
+@pytest.mark.parametrize(
+    ("state", "result", "left"),
+    [
+        ("on", OK, LOCK_UP_TO_DATE),
+        ("off", OK, LOCK_OFF),
+        ("on", ElevationResult("cancelled"), "a" * 64),
+        ("off", TIMED_OUT, "a" * 64),
+    ],
+)
+async def test_only_a_changed_lock_updates_what_the_tray_reads(
+    state: str, result: ElevationResult, left: str, tmp_path: Path
+) -> None:
+    path = tmp_path / "home/runtime" / LOCK_CHANGE_FILE
+
+    async def switch() -> None:
+        await secure_desktop.lock(
+            "on" if state == "on" else "off",
+            elevator=FakeElevator(result),
+            load=offers(FOUND),
+            guard=FakeGuard(),
+        )
+
+    await switch()
+    assert not path.exists()  # no check yet: nobody knows whether the server offers it
+    path.parent.mkdir(parents=True)
+    path.write_text("a" * 64, encoding="ascii")
+    await switch()
+    assert path.read_text(encoding="ascii") == left
 
 
 async def test_no_code_is_a_parameter_an_argument_or_logged(

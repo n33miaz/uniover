@@ -27,6 +27,7 @@ from uniover_agent.adapters import secure_desktop_windows as win
 from uniover_agent.adapters.fakes import FakeSecretStore
 from uniover_agent.adapters.unlock_candidates import (
     LOCK_CHANGE_FILE,
+    LOCK_OFF,
     LOCK_UP_TO_DATE,
     PinnedLock,
     UnlockCandidates,
@@ -310,13 +311,25 @@ async def test_the_check_leaves_the_change_for_the_tray(
         assert value not in caplog.text
 
 
-async def test_a_server_without_the_feature_or_a_lock_turned_off_leaves_nothing(
-    tmp_path: Path,
+UNLOCKED = PinnedLock(None, ())
+NO_ANSWER = UnlockCandidatesError("a API não respondeu")
+
+
+@pytest.mark.parametrize("pinned", [OLD, UNLOCKED])
+async def test_a_server_without_the_feature_leaves_nothing(
+    pinned: PinnedLock, tmp_path: Path
 ) -> None:
+    await _check(tmp_path, pinned, OFFERED)
+    assert await _check(tmp_path, pinned, None) is None
+
+
+async def test_a_lock_turned_off_says_only_that_the_server_offers_it(tmp_path: Path) -> None:
+    assert await _check(tmp_path, UNLOCKED, NO_ANSWER) is None  # nothing is known yet
+    assert await _check(tmp_path, UNLOCKED, OFFERED) == LOCK_OFF
+    assert await _check(tmp_path, UNLOCKED, NO_ANSWER) == LOCK_OFF
+    # A change left from when the lock was on is over, even without an answer.
     await _check(tmp_path, OLD, OFFERED)
-    assert await _check(tmp_path, OLD, None) is None
-    await _check(tmp_path, OLD, OFFERED)
-    assert await _check(tmp_path, PinnedLock(None, ()), AssertionError("asked the API")) is None
+    assert await _check(tmp_path, UNLOCKED, NO_ANSWER) == LOCK_OFF
 
 
 def test_the_watch_runs_beside_the_agent_and_survives_a_failure(

@@ -6,7 +6,7 @@ legenda e no menu, não no ícone.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Final, Literal
 
@@ -18,7 +18,9 @@ from uniover_agent.core.update_report import UPDATING_STALE_AFTER
 
 ConnectionState = Literal["connected", "reconnecting", "error", "updating"]
 TrayState = ConnectionState | Literal["viewing"]
-MenuAction = Literal["stop_screen", "open", "status", "log", "update", "restart", "quit"]
+MenuAction = Literal["stop_screen", "open", "status", "log", "lock", "update", "restart", "quit"]
+# O que o item da trava da tela de bloqueio (ADR 0042) fará no próximo clique.
+LockStep = Literal["on", "update", "off"]
 
 # Desconectado há menos que isto é "reconectando" (queda de rede, API acordando); depois disso é
 # erro.
@@ -119,6 +121,8 @@ class TrayView:
     screen_session: str | None = None
     # A linha curta sob o estado, no menu; vazia não aparece.
     detail: str = ""
+    # O que o item da trava faz agora; nulo esconde o item do menu.
+    lock: LockStep | None = None
 
     @property
     def status_text(self) -> str:
@@ -300,12 +304,14 @@ class MenuEntry:
 
 
 # `None` é um separador. O "Sair" só fecha o ícone: o agente segue (ver `adapters/tray.py`).
-# O "Parar de mostrar a tela" só aparece enquanto alguém vê (ver `TrayView.screen_session`).
+# O "Parar de mostrar a tela" só aparece enquanto alguém vê (ver `TrayView.screen_session`) e o da
+# trava, quando há o que fazer com ela (ver `TrayView.lock`), com o texto de `LOCK_LABELS`.
 MENU: Final[tuple[MenuEntry | None, ...]] = (
     MenuEntry("stop_screen", "Parar de mostrar a tela"),
     MenuEntry("open", "Abrir UniOver", default=True),
     MenuEntry("status", "Status"),
     MenuEntry("log", "Ver Registro"),
+    MenuEntry("lock", "Trava da tela"),
     None,
     MenuEntry("update", "Atualizar Agora"),
     MenuEntry("restart", "Reiniciar"),
@@ -314,11 +320,26 @@ MENU: Final[tuple[MenuEntry | None, ...]] = (
 )
 
 
-def menu_for(screen_session: str | None) -> tuple[MenuEntry | None, ...]:
-    """Os itens visíveis agora: sem ninguém vendo a tela, não há o que parar."""
-    if screen_session:
-        return MENU
-    return tuple(entry for entry in MENU if entry is None or entry.action != "stop_screen")
+LOCK_LABELS: Final[dict[LockStep, str]] = {
+    "on": "Ligar a trava da tela",
+    "update": "Atualizar a trava da tela",
+    "off": "Desligar a trava da tela",
+}
+
+
+def menu_for(
+    screen_session: str | None, lock: LockStep | None = None
+) -> tuple[MenuEntry | None, ...]:
+    """Os itens visíveis agora: sem ninguém vendo a tela, não há o que parar; o da trava diz o que o
+    clique fará."""
+    hidden = {"stop_screen": not screen_session, "lock": lock is None}
+    return tuple(
+        replace(entry, label=LOCK_LABELS[lock])
+        if lock and entry and entry.action == "lock"
+        else entry
+        for entry in MENU
+        if entry is None or not hidden.get(entry.action, False)
+    )
 
 
 def should_notify_update_failure(
