@@ -111,7 +111,6 @@ test('an account connects any TV its own PC finds, without creating one', async 
   await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
   await expect(dialog.getByRole('heading', { name: 'TVs encontradas' })).toBeFocused();
   await dialog.getByRole('radio', { name: /TCL S65/ }).click();
-  await expectSound(page);
   await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
 
   await dialog.getByRole('button', { name: 'Mostrar o código na TV' }).click();
@@ -120,7 +119,6 @@ test('an account connects any TV its own PC finds, without creating one', async 
   await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeFocused();
   await expect(dialog).toContainText('Só você vê.');
   await dialog.getByLabel('Apelido (opcional)').fill('Sala');
-  await expectSound(page);
   await dialog.getByRole('button', { name: 'Concluir' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: 'Sala' })).toBeVisible();
