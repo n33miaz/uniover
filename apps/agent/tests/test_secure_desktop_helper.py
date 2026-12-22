@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import sys
 import threading
 import time
@@ -11,6 +13,8 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from uniover_agent import adapters
 from uniover_agent.composition import secure_desktop
@@ -22,7 +26,7 @@ from uniover_agent.core.pc.secure_desktop import (
     ProtocolError,
     RateLimiter,
 )
-from uniover_agent.core.pc.unlock_gate import UnlockGate
+from uniover_agent.core.pc.unlock_gate import UnlockGate, encode_proof, proof_message
 
 
 class _HaltError(Exception):
@@ -234,6 +238,105 @@ def test_helper_with_a_pinned_file_watches_and_serves_with_that_gate(
     assert watched[0].max_holders == fake_win.PIPE_INSTANCES
     names = [call[0] if isinstance(call, tuple) else call for call in fake_win.calls]
     assert names.index("watch") < names.index("create")
+
+
+# The seven y values that libsodium 1.0.20 lists in `ge25519_has_small_order`
+# (src/libsodium/crypto_core/ed25519/ref10/ed25519_ref10.c). It ignores the sign bit, so each one
+# stands for two encodings.
+SMALL_ORDER_Y = (
+    "0000000000000000000000000000000000000000000000000000000000000000",  # 0, order 4
+    "0100000000000000000000000000000000000000000000000000000000000000",  # 1, the identity
+    "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",  # order 8
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",  # order 8
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",  # p - 1, order 2
+    "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",  # p, same as 0
+    "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",  # p + 1, same as 1
+)
+SMALL_ORDER_KEYS = [
+    bytes.fromhex(y)[:31] + bytes([bytes.fromhex(y)[31] | sign])
+    for y in SMALL_ORDER_Y
+    for sign in (0x00, 0x80)
+]
+OWNER_KEY = Ed25519PrivateKey.generate()
+OWNER_PUBLIC = OWNER_KEY.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+
+def _gate_from_keys(folder: Path, *keys: bytes) -> UnlockGate:
+    document = {"device": "pc", "keys": [base64.b64encode(key).decode() for key in keys]}
+    (folder / secure_desktop.UNLOCK_FILE).write_text(json.dumps(document), encoding="utf-8")
+    gate = secure_desktop._pinned_gate(folder, 1, monotonic=lambda: 0.0)
+    assert gate is not None
+    gate.arm()
+    return gate
+
+
+def _owner_opens(gate: UnlockGate) -> bool:
+    nonce = gate.challenge()
+    assert nonce is not None
+    signature = OWNER_KEY.sign(proof_message("pc", 1, nonce, 60))
+    return gate.authorize(encode_proof(nonce, 60, signature), object())
+
+
+def test_small_order_list_matches_the_curve() -> None:
+    p = 2**255 - 19
+    d = -121665 * pow(121666, -1, p) % p
+
+    def add(a: tuple[int, int], b: tuple[int, int]) -> tuple[int, int]:
+        (x1, y1), (x2, y2) = a, b
+        t = d * x1 * x2 * y1 * y2 % p
+        x = (x1 * y2 + x2 * y1) * pow(1 + t, -1, p) % p
+        return x, (y1 * y2 + x1 * x2) * pow(1 - t, -1, p) % p
+
+    y = int.from_bytes(bytes.fromhex(SMALL_ORDER_Y[2]), "little")
+    square = (y * y - 1) * pow(d * y * y + 1, -1, p) % p
+    x = pow(square, (p + 3) // 8, p)
+    if x * x % p != square:
+        x = x * pow(2, (p - 1) // 4, p) % p
+    assert x * x % p == square
+    points = [(0, 1)]
+    while (following := add(points[-1], (x, y))) != (0, 1):
+        points.append(following)
+    assert len(set(points)) == 8  # the whole small-order subgroup
+    # Every 255-bit y that reduces to one of the points, with either sign bit.
+    encodings = {
+        (value | sign << 255).to_bytes(32, "little")
+        for _x, reduced in points
+        for value in (reduced, reduced + p)
+        if value < 2**255
+        for sign in (0, 1)
+    }
+    assert encodings == set(SMALL_ORDER_KEYS)
+    assert len(SMALL_ORDER_KEYS) == 14
+
+
+@pytest.mark.parametrize("key", SMALL_ORDER_KEYS, ids=bytes.hex)
+def test_a_small_order_key_never_accepts_a_proof_made_without_a_private_key(
+    tmp_path: Path, key: bytes
+) -> None:
+    gate = _gate_from_keys(tmp_path, key)
+    nonce = gate.challenge()
+    assert nonce is not None
+    forged = bytes([1]) + bytes(63)  # R is the identity and S is zero
+    # The forgery works for about one message in eight or more: try every window.
+    opened = [
+        seconds
+        for seconds in range(1, 121)
+        if gate.authorize(encode_proof(nonce, seconds, forged), object())
+    ]
+    assert opened == []
+
+
+@pytest.mark.parametrize("key", SMALL_ORDER_KEYS, ids=bytes.hex)
+@pytest.mark.parametrize("bad_first", [True, False])
+def test_one_small_order_key_among_good_ones_closes_the_gate(
+    tmp_path: Path, key: bytes, bad_first: bool
+) -> None:
+    keys = (key, OWNER_PUBLIC) if bad_first else (OWNER_PUBLIC, key)
+    assert not _owner_opens(_gate_from_keys(tmp_path, *keys))
+
+
+def test_a_normal_pinned_key_still_opens_the_gate(tmp_path: Path) -> None:
+    assert _owner_opens(_gate_from_keys(tmp_path, OWNER_PUBLIC))
 
 
 def test_watch_reads_the_desktop_on_the_input_thread_and_arms_after_notices() -> None:
