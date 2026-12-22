@@ -10,12 +10,9 @@ const SRC = join(process.cwd(), 'src');
 
 /**
  * Known violations that predate the rule, keyed by `file :: selector`. They belong to modules being reworked by
- * their own changes; remove an entry when the module is fixed. Anything not listed here fails the check.
+ * their own changes. Anything not listed here fails the check, and so does an entry that matches no violation.
  */
-const HOVER_BASELINE = new Set([
-  'app/modules/tv/ui/bottom-keys.css :: .round:is(:hover, .pressed, .lit)',
-  'app/modules/tv/ui/bottom-keys.css :: .pill:is(:hover, :has(.pill-btn.pressed), :has(.pill-btn.lit))',
-]);
+const HOVER_BASELINE = new Set<string>();
 
 /** `:focus-within` outlines of modules still to be fixed (issue #1142), keyed by `file :: selector`. */
 const FOCUS_WITHIN_BASELINE = new Set<string>();
@@ -70,15 +67,30 @@ function isPlainFocus(selector: string): boolean {
   return /:focus(?![\w-])|:focus-within/i.test(selector);
 }
 
-function scan(file: string): { hover: string[]; outline: string[] } {
+interface Scan {
+  readonly hover: string[];
+  readonly outline: string[];
+  /** Baseline keys that excused a violation. */
+  readonly excusedHover: string[];
+  readonly excusedOutline: string[];
+}
+
+function scan(file: string): Scan {
   return scanText(relative(SRC, file).replaceAll('\\', '/'), readFileSync(file, 'utf8'));
 }
 
-function scanText(rel: string, source: string): { hover: string[]; outline: string[] } {
+function scanText(
+  rel: string,
+  source: string,
+  hoverBaseline: ReadonlySet<string> = HOVER_BASELINE,
+  focusBaseline: ReadonlySet<string> = FOCUS_WITHIN_BASELINE,
+): Scan {
   const text = withoutComments(source);
   const lineAt = (index: number) => 1 + (text.slice(0, index).match(/\n/g)?.length ?? 0);
   const hover: string[] = [];
   const outline: string[] = [];
+  const excusedHover: string[] = [];
+  const excusedOutline: string[] = [];
   const stack: Frame[] = [];
   let buffer = '';
   const checkDeclaration = (pos: number) => {
@@ -90,12 +102,14 @@ function scanText(rel: string, source: string): { hover: string[]; outline: stri
       ((/^outline(-color|-style|-width)?:/i.test(decl) &&
         !/^outline[^:]*:\s*(none|0)\b/i.test(decl)) ||
         /^box-shadow:.*var\(--a-ring\)/i.test(decl)) &&
-      !FOCUS_WITHIN_BASELINE.has(`${rel} :: ${rule.header}`) &&
       splitSelectors(rule.header).some(isPlainFocus)
     ) {
-      outline.push(
-        `${rel}:${lineAt(pos)} outline outside :focus-visible: ${rule.header} { ${decl} }`,
-      );
+      const key = `${rel} :: ${rule.header}`;
+      if (focusBaseline.has(key)) excusedOutline.push(key);
+      else
+        outline.push(
+          `${rel}:${lineAt(pos)} outline outside :focus-visible: ${rule.header} { ${decl} }`,
+        );
     }
   };
   for (let pos = 0; pos < text.length; pos++) {
@@ -108,8 +122,10 @@ function scanText(rel: string, source: string): { hover: string[]; outline: stri
         const guarded = stack.some(
           (f) => f.kind === 'media' && /(?<![\w-])\(\s*hover:\s*hover\s*\)/i.test(f.header),
         );
-        if (!guarded && !HOVER_BASELINE.has(`${rel} :: ${header}`)) {
-          hover.push(`${rel}:${lineAt(pos)} :hover outside @media (hover: hover): ${header}`);
+        if (!guarded) {
+          const key = `${rel} :: ${header}`;
+          if (hoverBaseline.has(key)) excusedHover.push(key);
+          else hover.push(`${rel}:${lineAt(pos)} :hover outside @media (hover: hover): ${header}`);
         }
       }
       stack.push({ kind, header, line: lineAt(pos) });
@@ -124,7 +140,12 @@ function scanText(rel: string, source: string): { hover: string[]; outline: stri
       buffer += ch;
     }
   }
-  return { hover, outline };
+  return { hover, outline, excusedHover, excusedOutline };
+}
+
+/** Baseline entries that excused nothing: the violation is gone, so the entry must go too. */
+function deadEntries(baseline: ReadonlySet<string>, excused: readonly string[]): string[] {
+  return [...baseline].filter((key) => !excused.includes(key));
 }
 
 /**
@@ -175,6 +196,34 @@ test.describe('CSS design rules', () => {
   test('no visible outline on a plain :focus selector (use :focus-visible)', () => {
     const found = cssFiles(SRC).flatMap((f) => scan(f).outline);
     expect(found, 'a visible outline belongs to :focus-visible').toEqual([]);
+  });
+
+  test('every baseline entry still matches a violation', () => {
+    const scans = cssFiles(SRC).map((f) => scan(f));
+    const dead = [
+      ...deadEntries(
+        HOVER_BASELINE,
+        scans.flatMap((s) => s.excusedHover),
+      ),
+      ...deadEntries(
+        FOCUS_WITHIN_BASELINE,
+        scans.flatMap((s) => s.excusedOutline),
+      ),
+    ];
+    expect(dead, 'remove the baseline entries that match nothing').toEqual([]);
+  });
+
+  test('scanner: a baseline entry counts as used only when it excuses a violation', () => {
+    const baseline = new Set(['x.css :: .a:hover', 'x.css :: .b:focus', 'x.css :: .gone:hover']);
+    const css =
+      '.a:hover { color: red; } .b:focus { outline: 2px solid red; } ' +
+      '@media (hover: hover) { .gone:hover { color: red; } }';
+    const found = scanText('x.css', css, baseline, baseline);
+    expect(found.hover).toEqual([]);
+    expect(found.outline).toEqual([]);
+    expect(deadEntries(baseline, [...found.excusedHover, ...found.excusedOutline])).toEqual([
+      'x.css :: .gone:hover',
+    ]);
   });
 
   // Regression: `.ui-input:focus-visible { box-shadow: none }` outranks `input:-webkit-autofill:focus` in styles.css, so
