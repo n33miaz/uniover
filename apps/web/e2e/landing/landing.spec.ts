@@ -363,21 +363,63 @@ test('o dedo que rola a página não encerra a apresentação; o toque encerra',
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page);
   const touch = await realTouch(page);
-  const inside = () =>
+  const scrolled = () => page.evaluate(() => scrollY);
+  // The finger rests before lifting, so there is no fling: the page moves by what the finger travelled.
+  const drag = async (from: number, to: number) => {
+    await touch('touchStart', 16, from);
+    for (let step = 1; step <= 10; step++) {
+      await touch('touchMove', 16, from + ((to - from) * step) / 10);
+    }
+    await page.waitForTimeout(100);
+    await touch('touchEnd', 0, 0);
+    // Settled: the same scroll position in four samples in a row, 50 ms apart.
+    await page.evaluate(async () => {
+      let last = scrollY;
+      for (let still = 0; still < 4; ) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        still = scrollY === last ? still + 1 : 0;
+        last = scrollY;
+      }
+    });
+  };
+  // Inside: the scene covers the window from near its top to past its bottom. `missing` is how far the page still has to
+  // scroll to reach the middle of that range, which is only as tall as what the scene has over the window.
+  const place = () =>
     tv(page).evaluate((node) => {
       const box = node.getBoundingClientRect();
-      return box.top < 60 && box.bottom > innerHeight;
+      return {
+        inside: box.top < 60 && box.bottom > innerHeight,
+        missing: box.top - (innerHeight - box.height + 60) / 2,
+      };
     });
-  for (let swipe = 0; swipe < 10 && !(await inside()); swipe++) {
-    await touch('touchStart', 16, 700);
-    for (let y = 680; y >= 500; y -= 20) await touch('touchMove', 16, y);
-    await touch('touchEnd', 0, 0);
-    await page.waitForTimeout(400);
+  for (let swipe = 0; swipe < 10; swipe++) {
+    const { inside, missing } = await place();
+    if (inside) break;
+    const travel = Math.max(-400, Math.min(400, missing));
+    const from = travel > 0 ? 700 : 200;
+    await drag(from, from - travel);
   }
-  expect(await inside()).toBe(true);
+  expect((await place()).inside).toBe(true);
+
+  // One more scroll that surely starts on the scene, with what the scene itself hears from the finger.
+  await tv(page).evaluate((node) => {
+    for (const type of ['pointercancel', 'pointerup']) {
+      node.addEventListener(type, () => {
+        node.dataset[type] = String(Number(node.dataset[type] ?? 0) + 1);
+      });
+    }
+  });
+  const before = await scrolled();
+  await drag(400, 320);
+  expect(await scrolled()).toBeGreaterThan(before + 40);
+  await expect(tv(page)).toHaveAttribute('data-pointercancel', '1');
+  await expect(tv(page)).not.toHaveAttribute('data-pointerup');
+  expect((await place()).inside).toBe(true);
   expect(await states(tv(page), 5000)).toBeGreaterThan(2);
+
   await touch('touchStart', 16, 400);
   await touch('touchEnd', 0, 0);
+  await expect(tv(page)).toHaveAttribute('data-pointerup', '1');
   expect(await states(tv(page), 3000)).toBe(1);
 });
 
