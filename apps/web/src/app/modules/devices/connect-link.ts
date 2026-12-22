@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, InjectionToken, inject } from '@angular/core';
 import { problemOf } from '../../core/auth/api-problem';
+import { SessionState } from '../../core/session/session-state';
 import { type ApprovedPc, DevicesApi } from './devices-api';
 
 export interface ConnectLinkConfig {
@@ -61,15 +62,20 @@ export class ConnectLink {
   private readonly api = inject(DevicesApi);
   private readonly config = inject(CONNECT_LINK_CONFIG);
   private readonly leaveTo = inject(LEAVE_TO);
+  private readonly session = inject(SessionState);
   private memory: StoredSession | null = null;
-  private opening: Promise<StoredSession> | null = null;
+  private readonly opening = new Map<string, Promise<StoredSession>>();
 
   /** A instalação em curso desta conta, ou uma nova. */
   async begin(userId: string): Promise<string> {
     const saved = this.read(userId);
     if (saved && !saved.done) return saved.id;
-    this.opening ??= this.open(userId).finally(() => (this.opening = null));
-    return (await this.opening).id;
+    let opening = this.opening.get(userId);
+    if (!opening) {
+      opening = this.open(userId).finally(() => this.opening.delete(userId));
+      this.opening.set(userId, opening);
+    }
+    return (await opening).id;
   }
 
   /** A instalação que esta conta já tem neste navegador, mesmo a que já terminou. */
@@ -94,6 +100,8 @@ export class ConnectLink {
    */
   async handOver(userId: string, program: LocalProgram, leaving: () => void): Promise<void> {
     const ticket = await this.ticket(userId);
+    // Com outra conta aberta (ou nenhuma), o bilhete ligaria o computador à conta errada.
+    if (!this.isOpen(userId)) return;
     leaving();
     const query = new URLSearchParams({ state: program.state, ticket });
     this.leaveTo(`http://127.0.0.1:${program.port}/link?${query}`);
@@ -134,7 +142,7 @@ export class ConnectLink {
       return (await this.api.connectTicket(id)).ticket;
     } catch (error) {
       // A instalação guardada já tem computador ou venceu: esta é outra.
-      if (problemOf(error)?.status !== 404) throw error;
+      if (problemOf(error)?.status !== 404 || !this.isOpen(userId)) throw error;
       this.finish(id);
       return (await this.api.connectTicket(await this.begin(userId))).ticket;
     }
@@ -142,7 +150,13 @@ export class ConnectLink {
 
   private async open(userId: string): Promise<StoredSession> {
     const { id, expiresAt } = await this.api.openConnectSession();
-    return this.write({ id, userId, expiresAt });
+    const session = { id, userId, expiresAt };
+    // O lugar guardado é um só: a resposta atrasada de outra conta não toma o de quem está aqui.
+    return this.isOpen(userId) ? this.write(session) : session;
+  }
+
+  private isOpen(userId: string): boolean {
+    return this.session.user()?.id === userId;
   }
 
   private end(id: string, watch: LinkWatch): void {
