@@ -23,7 +23,8 @@
     "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/FakeAgent.cs",
     "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/TransportApp.cs",
     "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/SseReader.cs",
-    "apps/api/tests/UniOver.IntegrationTests/Devices/Pairing/DevicesApp.cs"
+    "apps/api/tests/UniOver.IntegrationTests/Devices/Pairing/DevicesApp.cs",
+    "apps/api/tests/UniOver.IntegrationTests/Identity/IdentityApp.cs"
   ],
   "restPaths": [
     "apps/api/tests/UniOver.IntegrationTests/AgentProtocol/**",
@@ -66,6 +67,7 @@
         "apps/api/src/Modules/Identity/**",
         "apps/api/tests/UniOver.Modules.Identity.Tests/**",
         "apps/api/tests/UniOver.IntegrationTests/Identity/**",
+        "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs",
         "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
       ]
     },
