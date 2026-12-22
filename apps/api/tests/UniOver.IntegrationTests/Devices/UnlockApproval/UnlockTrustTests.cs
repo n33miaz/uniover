@@ -52,7 +52,7 @@ public sealed class UnlockTrustTests(PostgresFixture postgres)
     private static string[] KeysOf(JsonElement body) => [.. body.GetProperty("keys").EnumerateArray().Select(k => k.GetString()!)];
 
     /// <summary>O que uma recusa mostra, sem o que muda a cada pedido (o caminho e o rastreio).</summary>
-    private static async Task<(HttpStatusCode, string?, string)> ShapeAsync(HttpResponseMessage response)
+    internal static async Task<(HttpStatusCode, string?, string)> ShapeAsync(HttpResponseMessage response)
     {
         var text = await response.Content.ReadAsStringAsync(Ct);
         if (response.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.Ordinal) == true)

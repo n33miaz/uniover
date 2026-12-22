@@ -145,6 +145,12 @@ describe('action labels', () => {
     expect(new Set(labels).size).toBe(labels.length);
   });
 
+  it('gives the missing permission as the reason, true for the old entries of the same code too', () => {
+    expect(knownActionLabel('pc_unlock_refused_role')).toBe(
+      'Tela de bloqueio não liberada: a conta não tinha permissão',
+    );
+  });
+
   it('names an old wake entry as a prepared connection', () => {
     expect(knownActionLabel('tv.wake')).toBe('Conexão Preparada');
   });
