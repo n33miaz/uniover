@@ -14,6 +14,7 @@ import pytest
 from uniover_agent.adapters import diagnostics_file
 from uniover_agent.adapters.diagnostics_file import FileDiagnosticStore
 from uniover_agent.core.diagnostics import DETAIL_LIMIT, MAX_COUNT
+from uniover_agent.core.redaction import scrub_personal
 
 from .test_diagnostics import make_event
 
@@ -380,6 +381,87 @@ def test_past_the_hard_limit_a_successful_compaction_makes_room(
     store.confirm(first)
     assert [e.detail for e in first] == ["falha 1", "falha 2"]
     assert [e.detail for e in store.take(10)] == ["falha 3"]
+
+
+# --- compactação que falha (arquivo de envio trancado) ----------------------------------------
+
+
+def count_redactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Cada linha relida e limpa por uma compactação entra na lista devolvida."""
+    seen: list[str] = []
+
+    def scrub(text: str) -> str:
+        seen.append(text)
+        return scrub_personal(text)
+
+    monkeypatch.setattr(diagnostics_file, "scrub_personal", scrub)
+    return seen
+
+
+def test_appends_with_a_blocked_sending_file_do_not_reread_the_queue_each_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    line = len(diagnostics_file._line(make_event(0))) + 1
+    monkeypatch.setattr(diagnostics_file, "_COMPACT_BYTES", 20 * line)
+    monkeypatch.setattr(diagnostics_file, "_HARD_LIMIT_BYTES", 60 * line)
+    redacted = count_redactions(monkeypatch)
+    store = FileDiagnosticStore(tmp_path, monotonic=FakeMonotonic())
+    (tmp_path / "diagnostics.sending.jsonl").mkdir()
+
+    results = [store.append_confirmed(make_event(index)) for index in range(200)]
+
+    # Uma tentativa só, com o que havia ao passar do limite: nem as linhas aceitas depois dela nem
+    # as recusadas pelo teto duro releem o arquivo.
+    assert len(redacted) <= 25
+    assert results[0] is True
+    assert results[-1] is False
+    assert (tmp_path / "diagnostics.jsonl").stat().st_size <= 62 * line
+
+
+def test_a_failed_compaction_is_tried_again_exactly_after_the_retry_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(diagnostics_file, "_COMPACT_BYTES", 1)
+    monkeypatch.setattr(diagnostics_file, "_HARD_LIMIT_BYTES", 1)
+    clock = FakeMonotonic()
+    store = FileDiagnosticStore(tmp_path, monotonic=clock, compact_retry_seconds=4.0)
+    sending = tmp_path / "diagnostics.sending.jsonl"
+    sending.mkdir()
+    assert store.append_confirmed(make_event(1)) is True
+    # A primeira falha levou a linha ao arquivo intermediário; esta fica no arquivo vivo.
+    assert store.append_confirmed(make_event(2)) is True
+    sending.rmdir()
+
+    clock.now += 3.999
+    assert store.append_confirmed(make_event(3)) is False
+
+    clock.now += 0.001
+    # Uma compactação esvazia o intermediário e a seguinte leva o arquivo vivo.
+    assert store.append_confirmed(make_event(4)) is False
+    assert store.append_confirmed(make_event(5)) is True
+    assert [e.detail for e in FileDiagnosticStore(tmp_path).take(10)] == [
+        "falha 1",
+        "falha 2",
+        "falha 5",
+    ]
+
+
+def test_a_successful_send_ends_the_wait_after_a_failed_compaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(diagnostics_file, "_COMPACT_BYTES", 1)
+    monkeypatch.setattr(diagnostics_file, "_HARD_LIMIT_BYTES", 1)
+    store = FileDiagnosticStore(tmp_path, monotonic=FakeMonotonic())
+    sending = tmp_path / "diagnostics.sending.jsonl"
+    sending.mkdir()
+    store.append_confirmed(make_event(1))
+    store.append_confirmed(make_event(2))
+    assert store.append_confirmed(make_event(3)) is False
+    sending.rmdir()
+
+    # O envio regravou o arquivo que estava trancado: a compactação volta sem esperar o relógio.
+    assert [e.detail for e in store.take(10)] == ["falha 1"]
+    assert store.append_confirmed(make_event(4)) is True
 
 
 # --- valores não finitos ----------------------------------------------------------------------

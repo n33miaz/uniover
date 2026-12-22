@@ -51,6 +51,8 @@ MAX_EVENTS: Final = 200
 _COMPACT_BYTES: Final = 160 * 1024
 # Passado isto, o arquivo vivo recusa ocorrências novas (a compactação não está dando conta).
 _HARD_LIMIT_BYTES: Final = 2 * _COMPACT_BYTES
+# Compactar relê e limpa o arquivo inteiro: depois de uma falha, só tenta de novo passado isto.
+COMPACT_RETRY_SECONDS: Final = 1.0
 _SEVERITIES: Final = frozenset({"info", "warn", "error"})
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z")
 
@@ -120,12 +122,16 @@ class FileDiagnosticStore:
         *,
         max_events: int = MAX_EVENTS,
         monotonic: Callable[[], float] = time.monotonic,
+        compact_retry_seconds: float = COMPACT_RETRY_SECONDS,
     ) -> None:
         self._pending = runtime / PENDING_FILE
         self._sending = runtime / SENDING_FILE
         self._incoming = runtime / INCOMING_FILE
         self._max = max_events
         self._monotonic = monotonic
+        self._compact_retry = compact_retry_seconds
+        # Quando a última compactação falhou; `None` depois de o arquivo de envio ser regravado.
+        self._compact_failed_at: float | None = None
         # id -> quando foi emprestado (só nesta execução: ao reiniciar, tudo volta a estar
         # disponível).
         self._leased: dict[str, float] = {}
@@ -204,10 +210,21 @@ class FileDiagnosticStore:
 
     def _compact_if_large(self) -> None:
         # A linha já está gravada: falhar ao compactar não pode fazê-la parecer perdida.
+        if self._pending_size() > _COMPACT_BYTES:
+            self._try_compact()
+
+    def _try_compact(self) -> None:
+        """Compacta, menos logo depois de uma falha.
+
+        Com o arquivo de envio trancado, cada tentativa relê e limpa a fila inteira para falhar no
+        fim; repetida a cada ocorrência, o custo de acrescentar crescia com o arquivo."""
+        failed_at = self._compact_failed_at
+        if failed_at is not None and self._monotonic() - failed_at < self._compact_retry:
+            return
         try:
-            if self._pending.stat().st_size > _COMPACT_BYTES:
-                self._compact()
+            self._compact()
         except OSError:
+            self._compact_failed_at = self._monotonic()
             _log.warning("não consegui compactar a fila do diagnóstico", exc_info=True)
 
     def _make_room(self) -> bool:
@@ -219,10 +236,7 @@ class FileDiagnosticStore:
         """
         if self._pending_size() <= _HARD_LIMIT_BYTES:
             return True
-        try:
-            self._compact()
-        except OSError:
-            _log.warning("não consegui compactar a fila do diagnóstico", exc_info=True)
+        self._try_compact()
         return self._pending_size() <= _HARD_LIMIT_BYTES
 
     def _pending_size(self) -> int:
@@ -266,14 +280,16 @@ class FileDiagnosticStore:
                 found.append(event)
         return found
 
-    @staticmethod
-    def _write(path: Path, events: list[DiagnosticEvent]) -> None:
-        if not events:
+    def _write_sending(self, events: list[DiagnosticEvent]) -> None:
+        path = self._sending
+        if events:
+            temporary = path.with_name(path.name + ".tmp")
+            temporary.write_text("".join(_line(event) + "\n" for event in events), encoding="utf-8")
+            os.replace(temporary, path)
+        else:
             path.unlink(missing_ok=True)
-            return
-        temporary = path.with_name(path.name + ".tmp")
-        temporary.write_text("".join(_line(event) + "\n" for event in events), encoding="utf-8")
-        os.replace(temporary, path)
+        # O arquivo aceitou a troca: a próxima compactação não precisa esperar.
+        self._compact_failed_at = None
 
     def _free(self, events: list[DiagnosticEvent]) -> list[DiagnosticEvent]:
         """As ocorrências que não estão emprestadas agora (empréstimo velho demais não vale)."""
@@ -293,7 +309,7 @@ class FileDiagnosticStore:
             except FileNotFoundError:
                 return events
         merged = (events + self._read(self._incoming))[-self._max :]
-        self._write(self._sending, merged)
+        self._write_sending(merged)
         self._incoming.unlink(missing_ok=True)
         return merged
 
@@ -311,7 +327,7 @@ class FileDiagnosticStore:
                     # e ele
                     # fica o mesmo nas leituras seguintes (é com ele que o lote é confirmado e
                     # deduplicado).
-                    self._write(self._sending, events)
+                    self._write_sending(events)
                     now = self._monotonic()
                     self._leased.update({event.id: now for event in taken})
                 return taken
@@ -323,9 +339,7 @@ class FileDiagnosticStore:
         done = {event.id for event in events}
         try:
             with self._lock:
-                self._write(
-                    self._sending, [e for e in self._read(self._sending) if e.id not in done]
-                )
+                self._write_sending([e for e in self._read(self._sending) if e.id not in done])
                 for key in done:
                     self._leased.pop(key, None)
         except OSError:
@@ -341,7 +355,7 @@ class FileDiagnosticStore:
                 known = {event.id for event in present}
                 missing = [event for event in events if event.id not in known]
                 if missing:
-                    self._write(self._sending, (missing + present)[: self._max])
+                    self._write_sending((missing + present)[: self._max])
         except OSError:
             _log.warning("não consegui devolver o diagnóstico à fila", exc_info=True)
 
