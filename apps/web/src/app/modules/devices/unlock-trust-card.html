@@ -1,0 +1,61 @@
+@if (available()) {
+  <div class="unlock-trust">
+    <div class="row">
+      <span
+        [id]="'unlock-' + agentId()"
+        class="ui-section-label"
+        i18n="@@devices.unlock-trust.title"
+        >Trava de tela de {{ name() }}</span
+      >
+      <button
+        type="button"
+        class="toggle secondary ui-btn"
+        [attr.aria-expanded]="open()"
+        [attr.aria-describedby]="'unlock-' + agentId()"
+        (click)="toggle()"
+      >
+        @if (open()) {
+          <ng-container i18n="@@devices.unlock-trust.close">Fechar</ng-container>
+        } @else {
+          <ng-container i18n="@@devices.unlock-trust.open">Mostrar Código</ng-container>
+        }
+      </button>
+    </div>
+
+    <div [attr.aria-live]="'polite'">
+      @if (failed()) {
+        <p class="error ui-notice bad" role="alert" i18n="@@devices.unlock-trust.failed">
+          Não foi possível buscar o código agora.
+        </p>
+        <button
+          type="button"
+          class="retry secondary ui-btn"
+          [disabled]="loading()"
+          (click)="fetch()"
+          i18n="@@devices.retry"
+        >
+          Tentar de Novo
+        </button>
+      } @else if (open()) {
+        @if (groups().length > 0) {
+          <p class="hint" i18n="@@devices.unlock-trust.hint">
+            Para ligar ou atualizar a trava, digite este código na janela que abriu no PC. Nunca
+            digite um código que o próprio PC mostrar.
+          </p>
+          <ol class="code ui-plain">
+            @for (group of groups(); track $index) {
+              <li>
+                <span aria-hidden="true">{{ group.text }}</span>
+                <span class="ui-visually-hidden"
+                  >{{ groupLabel($index + 1) }} {{ group.spoken }}</span
+                >
+              </li>
+            }
+          </ol>
+        } @else {
+          <p class="hint" i18n="@@devices.unlock-trust.loading">Buscando o código…</p>
+        }
+      }
+    </div>
+  </div>
+}

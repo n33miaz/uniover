@@ -109,6 +109,58 @@ describe('DevicesPage', () => {
     return { fixture, el, button };
   }
 
+  describe('screen lock card', () => {
+    const unlock = { unlockEnabled: vi.fn(), unlockTrustCode: vi.fn() };
+    const passkeys = vi.fn();
+
+    beforeEach(() => {
+      unlock.unlockEnabled.mockReset().mockResolvedValue(true);
+      unlock.unlockTrustCode.mockReset().mockResolvedValue('7KQ2-M4TD-0XPA-9BCE');
+      passkeys.mockReset().mockResolvedValue([]);
+      TestBed.overrideProvider(DevicesApi, { useValue: { ...api, ...unlock } });
+      TestBed.overrideProvider(AuthApi, { useValue: { passkeys } });
+    });
+
+    it('asks for a passkey, and for no code, when the account has none', async () => {
+      const { el } = await render();
+      const link = el.querySelector('.unlock-passkey a');
+      expect(link?.getAttribute('href')).toBe('/ajustes/seguranca');
+      expect(el.querySelector('app-unlock-trust-card')).toBeNull();
+      expect(unlock.unlockTrustCode).not.toHaveBeenCalled();
+    });
+
+    it('offers a guest the card of the computer in use', async () => {
+      passkeys.mockResolvedValue([{ id: 'p1' }]);
+      const currentPc = vi.fn().mockResolvedValue({ id: 'g1', name: 'PC da visita' });
+      TestBed.overrideProvider(DevicesApi, { useValue: { ...api, ...unlock, currentPc } });
+      TestBed.overrideProvider(SessionState, { useValue: { isGuest: () => true } });
+      const { fixture, el } = await render();
+      await fixture.whenStable();
+      expect(unlock.unlockTrustCode).toHaveBeenCalledWith('g1');
+      expect(el.querySelector('app-unlock-trust-card')?.textContent).toContain('PC da visita');
+      expect(api.list).not.toHaveBeenCalled();
+    });
+
+    it('says nothing to a guest without PC control', async () => {
+      passkeys.mockResolvedValue([{ id: 'p1' }]);
+      const currentPc = vi.fn().mockRejectedValue(new HttpErrorResponse({ status: 403 }));
+      TestBed.overrideProvider(DevicesApi, { useValue: { ...api, ...unlock, currentPc } });
+      TestBed.overrideProvider(SessionState, { useValue: { isGuest: () => true } });
+      const { fixture, el } = await render();
+      await fixture.whenStable();
+      expect(currentPc).toHaveBeenCalled();
+      expect(el.querySelector('.unlock-passkey, app-unlock-trust-card')).toBeNull();
+    });
+
+    it('offers the card on each computer to an account with a passkey', async () => {
+      passkeys.mockResolvedValue([{ id: 'p1' }]);
+      const { fixture, el } = await render();
+      await fixture.whenStable();
+      expect(el.querySelector('.item app-unlock-trust-card .toggle')).not.toBeNull();
+      expect(el.querySelector('.unlock-passkey')).toBeNull();
+    });
+  });
+
   it('lists the paired devices with state and last contact', async () => {
     const { el } = await render();
     const item = el.querySelector('.item')!;
