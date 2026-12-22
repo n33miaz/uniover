@@ -37,8 +37,8 @@ internal sealed record PcStatusResponse(
     IReadOnlyList<PcNearbySummary>? Nearby = null,
     Guid? AgentId = null);
 
-/// <summary>Um PC da pessoa, para o seletor do cabeçalho: o nome que ela deu (ou o do computador) e qual deles o controle usa agora.</summary>
-internal sealed record PcSummary(string Name, bool Online, bool Current);
+/// <summary>Um PC da pessoa, para o seletor do cabeçalho: o nome que ela deu (ou o do computador) e qual deles atende este pedido. <c>AgentId</c> é o que o app manda em <c>pcId</c> para escolhê-lo.</summary>
+internal sealed record PcSummary(Guid AgentId, string Name, bool Online, bool Current);
 
 /// <summary>
 /// Os ajustes do mouse do Windows do PC, só lidos pelo agente (capacidade <c>pc.mouse.v1</c>): <c>Acceleration</c> é o "aprimorar a precisão
@@ -496,12 +496,16 @@ internal sealed partial class PcControlHandler(
     public async Task<IResult> StatusAsync(Guid userId, string? callerIp, CancellationToken cancellationToken)
     {
         var candidates = await resolver.CandidatesAsync(userId, cancellationToken);
-        var target = PcAgentResolver.Choose(candidates, userId);
+        var target = resolver.InUse(candidates, userId);
+        // O PC nomeado pode estar com o controle desligado e a pessoa ter outro ligado: a lista vai junto, para o app poder trocar.
+        PcSummary[]? pcs = candidates.Count == 0
+            ? null
+            : [.. candidates.Select(c => new PcSummary(c.AgentId, c.Name, c.Connected, c.AgentId == target?.AgentId))];
         return TypedResults.Ok(target is null
-            ? new PcStatusResponse(false, false, [], [], Nearby: nearby is null ? null : await nearby.FindAsync(userId, callerIp, cancellationToken))
+            ? new PcStatusResponse(false, false, [], [], Pcs: pcs, Nearby: nearby is null ? null : await nearby.FindAsync(userId, callerIp, cancellationToken))
             : new PcStatusResponse(true, target.Connected, apps.Get(target.Slug), OptionalCapabilities(target), VolumeOf(target), SystemFamily(target.Os),
                 target.Mouse is { } mouse ? new PcMouseSettings(mouse.Acceleration, mouse.Speed) : null, powerNotices.Get(target.Slug),
-                target.Name, [.. candidates.Select(c => new PcSummary(c.Name, c.Connected, c.AgentId == target.AgentId))], AgentId: target.AgentId));
+                target.Name, pcs, AgentId: target.AgentId));
     }
 
     /// <summary>
@@ -885,7 +889,7 @@ internal static class PcControlEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var group = endpoints.MapGroup("/api/v1/pc");
+        var group = endpoints.MapGroup("/api/v1/pc").WithPcSelection();
 
         group.MapGet("/status", StatusAsync)
             .RequireAuthorization(ModulePolicy)

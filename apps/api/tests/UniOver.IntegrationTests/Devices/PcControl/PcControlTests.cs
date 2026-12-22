@@ -87,7 +87,7 @@ public sealed class PcControlTests(PostgresFixture postgres)
             HttpMethod.Post, $"/api/v1/pc/{path}", body, token ?? app.Login.AccessToken, userAgent: userAgent, operationId: operationId);
 
     /// <summary>O PC anuncia o favorito "navegador", como o agente faz ao conectar.</summary>
-    private static async Task AnnounceAppAsync(TransportApp app, FakeAgent agent)
+    internal static async Task AnnounceAppAsync(TransportApp app, FakeAgent agent)
     {
         await agent.SendTextAsync(agent.Envelope("pc.apps.v1", new JsonObject
         {
@@ -179,7 +179,7 @@ public sealed class PcControlTests(PostgresFixture postgres)
         var name = body.GetProperty("name").GetString();
         name.Should().NotBeNullOrWhiteSpace();
         var pc = body.GetProperty("pcs").EnumerateArray().Should().ContainSingle().Subject;
-        pc.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("name", "online", "current");
+        pc.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("agentId", "name", "online", "current");
         pc.GetProperty("name").GetString().Should().Be(name);
         pc.GetProperty("online").GetBoolean().Should().BeTrue();
         pc.GetProperty("current").GetBoolean().Should().BeTrue();
@@ -1655,7 +1655,7 @@ public sealed class PcControlTests(PostgresFixture postgres)
 
     // ---- energia ----
 
-    private static async Task ConfirmPcPowerAsync(TransportApp app, string action, TimeSpan? lifetime = null)
+    internal static async Task ConfirmPcPowerAsync(TransportApp app, string action, TimeSpan? lifetime = null)
     {
         if (action is not ("SHUTDOWN" or "RESTART" or "LOGOFF"))
         {
@@ -2497,7 +2497,7 @@ public sealed class PcControlTests(PostgresFixture postgres)
     }
 
     /// <summary>Pareia um PC para a convidada, pela aprovação dela mesma, e o conecta já com o controle do PC ligado.</summary>
-    private static async Task<(FakeAgent Agent, string Slug, GuestSession Guest)> GuestWithOwnPcAsync(
+    internal static async Task<(FakeAgent Agent, string Slug, GuestSession Guest)> GuestWithOwnPcAsync(
         TransportApp app, string label, bool connected = true)
     {
         var guest = await app.App.NewGuestAsync(["module:tv", "module:pc"], label);
