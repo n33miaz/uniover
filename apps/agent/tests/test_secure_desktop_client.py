@@ -18,6 +18,7 @@ from uniover_agent.core.pc.secure_desktop import (
     CaptureRequest,
     InputEvent,
     RateLimiter,
+    Ready,
     peer_refusal,
 )
 from uniover_agent.ports.pc import CAUSE_ELEVATED_WINDOW, CAUSE_SESSION_LOCKED
@@ -34,11 +35,11 @@ class FakeDesktop:
     def current(self) -> str:
         return self.name
 
-    def send(self, events: Sequence[InputEvent]) -> int:
+    def send(self, events: Sequence[InputEvent], *, ready: Ready = None) -> int:
         self.sent.extend(events)
         return len(events)
 
-    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
         width, height = request.right - request.left, request.bottom - request.top
         return width, height, b"\x80" * (width * height * 3)
 
@@ -367,7 +368,7 @@ class FlakyDesktop(FakeDesktop):
         super().__init__("Winlogon")
         self.failures = failures
 
-    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
         if self.failures > 0:
             self.failures -= 1
             raise OSError("grab failed")
@@ -613,7 +614,7 @@ class GateDesktop(FakeDesktop):
         self.grabbing = threading.Event()
         self.gate = threading.Event()
 
-    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
         self.grabbing.set()
         assert self.gate.wait(5)
         return super().grab(request)
@@ -800,7 +801,9 @@ def test_state_and_input_do_not_wait_for_a_capture_in_flight() -> None:
     assert shots == [(1, 1, b"\x80" * 3)]
 
 
-def test_a_lost_capture_connection_keeps_the_state_connection() -> None:
+def test_a_lost_capture_connection_keeps_the_state_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     channels: list[LoopChannel] = []
 
     def opener() -> tuple[Any, bytes]:
@@ -815,7 +818,7 @@ def test_a_lost_capture_connection_keeps_the_state_connection() -> None:
     def broken(_data: bytes) -> None:
         raise OSError
 
-    channels[1].write = broken  # type: ignore[method-assign]
+    monkeypatch.setattr(channels[1], "write", broken)
     assert client.capture((0, 0, 1, 1)) is None
     assert channels[1].closed
     assert client.desktop() == "winlogon"

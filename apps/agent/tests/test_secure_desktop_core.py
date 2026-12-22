@@ -41,6 +41,7 @@ from uniover_agent.core.pc.secure_desktop import (
     PeerFacts,
     ProtocolError,
     RateLimiter,
+    Ready,
     Stop,
     SupervisorTimings,
     UserDesktopError,
@@ -88,13 +89,13 @@ class FakeDesktop:
     def current(self) -> str | None:
         return self.name
 
-    def send(self, events: Sequence[InputEvent]) -> int:
+    def send(self, events: Sequence[InputEvent], *, ready: Ready = None) -> int:
         if self.fail:
             raise OSError("recusado")
         self.sent.extend(events)
         return len(events)
 
-    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
         self.grabs.append(request)
         width, height = request.right - request.left, request.bottom - request.top
         return width, height, b"\x01" * (width * height * 3)
@@ -570,10 +571,10 @@ class RacingDesktop(FakeDesktop):
         super().__init__(name)
         self.error = error
 
-    def send(self, events: Sequence[InputEvent]) -> int:
+    def send(self, events: Sequence[InputEvent], *, ready: Ready = None) -> int:
         raise self.error
 
-    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
         raise self.error
 
 
@@ -582,7 +583,7 @@ class BrokenGrab(FakeDesktop):
         super().__init__("Winlogon")
         self.pixels = pixels
 
-    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
         if self.pixels is None:
             raise OSError("BitBlt")
         return 2, 2, self.pixels
@@ -923,7 +924,7 @@ class OddGrab(FakeDesktop):
         super().__init__("Winlogon")
         self.result = (width, height, pixels)
 
-    def grab(self, request: CaptureRequest) -> tuple[int, int, bytes]:
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
         return self.result
 
 
