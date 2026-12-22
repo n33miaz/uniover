@@ -275,7 +275,7 @@ import {
               Parar
             </button>
           }
-        } @else if (!loading()) {
+        } @else if (!loading() && !slowOpen()) {
           <button
             type="button"
             class="action"
