@@ -299,11 +299,19 @@ async function gotoRoute(page: Page, path: string) {
   ]);
 }
 
+/** A redirect would leave the audit passing on another screen (Home has headings and controls too). */
+function expectRoute(page: Page, path: string) {
+  // The static server answers a prerendered route with a trailing slash.
+  const landed = new URL(page.url()).pathname.replace(/(?<=.)\/$/, '');
+  expect(landed, 'audited route').toBe(path);
+}
+
 /** Screens that only need the identity mock: open the route and wait for the first heading. */
 function openRoute(path: string) {
   return async (page: Page) => {
     await gotoRoute(page, path);
     await expect(page.getByRole('heading').first()).toBeVisible();
+    expectRoute(page, path);
     await settle(page);
   };
 }
@@ -361,6 +369,7 @@ test.describe('no default blue highlight', () => {
             await emitSse(page, 'tv.shortcuts', tv.shortcuts);
           }
           await expect(page.getByRole('heading').first()).toBeVisible();
+          expectRoute(page, surface.path);
           await settle(page);
         }
         const result = await tapAndCheck(page, index, surface.name);
@@ -373,6 +382,57 @@ test.describe('no default blue highlight', () => {
       expect(failures, 'UA blue after a tap').toEqual([]);
     });
   }
+
+  test('settings: the audit fails when the route redirects elsewhere', async ({ page }) => {
+    // `/sem-acesso` always redirects to Home, which has headings too.
+    await expect(openRoute('/sem-acesso')(page)).rejects.toThrow(/sem-acesso/);
+  });
+
+  test('home: the Customize sheet controls show no UA blue', async ({ page }) => {
+    await openRoute('/')(page);
+    await page.getByRole('button', { name: 'Editar', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Personalizar' });
+    await expect(sheet).toBeVisible();
+    await settle(page);
+    const inSheet = 'dialog button, dialog input';
+    const total = await page.locator(inSheet).count();
+    // Concluir, Voltar ao Padrão and, per module, two move buttons and a switch.
+    expect(total).toBeGreaterThan(5);
+    const failures = violations(await probeAll(page, inSheet), 'customize rest');
+    // Keyboard walk: the move buttons are only on screen while they have focus.
+    const focused = new Set<number>();
+    for (let step = 0; step < total * 2 && focused.size < total; step++) {
+      await page.keyboard.press('Tab');
+      await afterFrames(page, 2);
+      const index = await page.evaluate(
+        (selector) =>
+          Array.from(document.querySelectorAll(selector)).indexOf(document.activeElement!),
+        inSheet,
+      );
+      if (index < 0) continue;
+      focused.add(index);
+      failures.push(
+        ...violations(await probeAll(page, 'dialog :focus'), `customize focus #${index}`),
+      );
+    }
+    // The first "up" and the last "down" are disabled.
+    expect(focused.size, 'controls reached by keyboard').toBe(total - 2);
+    // Press and release outside each switch and footer button: the pressed state, with no click.
+    const pressable = sheet.locator('input, .done, .restore');
+    for (let i = 0; i < (await pressable.count()); i++) {
+      const control = pressable.nth(i);
+      await control.scrollIntoViewIfNeeded();
+      const box = await control.boundingBox();
+      expect(box, `control #${i} has a box`).not.toBeNull();
+      await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+      await page.mouse.down();
+      await afterFrames(page, 2);
+      failures.push(...violations(await probeAll(page, inSheet), `customize press #${i}`));
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+    }
+    expect(failures, 'UA blue in the Customize sheet').toEqual([]);
+  });
 
   test('tv: power sheet with the schedule chips shows no UA blue', async ({ page }) => {
     tv.tvs = [

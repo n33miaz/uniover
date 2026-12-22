@@ -94,7 +94,7 @@
   font-weight: 500;
 }
 
-.value:focus {
+.value:focus-visible {
   border-color: var(--a-accent);
   box-shadow: var(--a-ring);
 }

@@ -145,7 +145,7 @@
   resize: none;
 }
 
-.note-field:focus {
+.note-field:focus-visible {
   border-color: var(--a-accent);
   box-shadow: var(--a-ring);
 }

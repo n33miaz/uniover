@@ -190,6 +190,43 @@ test('o foco do teclado acende a metade da pílula como o passar do mouse, sem b
   }
 });
 
+/** Contraste WCAG entre o contorno da tecla em foco e o fundo da pílula. */
+const ringContrast = (page: Page, label: string) =>
+  key(page, label).evaluate((button) => {
+    const luminance = (colour: string) => {
+      const [r, g, b] = colour.match(/[\d.]+/g)!.map((raw) => {
+        const v = Number(raw) / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const style = getComputedStyle(button);
+    // Um contorno transparente não se vê: vale contraste nenhum.
+    if (/, 0\)$/.test(style.outlineColor)) return { style: style.outlineStyle, ratio: 1 };
+    const ring = luminance(style.outlineColor);
+    const back = luminance(getComputedStyle(button.closest('.pill')!).backgroundColor);
+    return {
+      style: style.outlineStyle,
+      ratio: (Math.max(ring, back) + 0.05) / (Math.min(ring, back) + 0.05),
+    };
+  });
+
+test('no tema claro o foco do teclado nas metades da pílula tem contraste de pelo menos 3:1', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
+  await openTv(page);
+  for (const { label } of PILL_HALVES) {
+    for (let step = 0; step < 40; step++) {
+      await page.keyboard.press('Tab');
+      if (await key(page, label).evaluate((el) => el === document.activeElement)) break;
+    }
+    const ring = await ringContrast(page, label);
+    expect(ring.style).toBe('solid');
+    expect(ring.ratio, label).toBeGreaterThanOrEqual(3);
+  }
+});
+
 test('o clique do mouse não acende a metade da pílula pelo foco', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openTv(page);
