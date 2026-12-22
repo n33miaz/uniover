@@ -809,7 +809,7 @@ def test_old_startup_shortcuts_are_removed_only_after_the_task_is_registered() -
         order = [
             "Register-AgentTask",
             "Cleanup-OldStartupShortcuts",
-            "Start-ScheduledTask -TaskName $taskName",
+            "Start-AgentTask",
         ]
         positions = [branch.index(item) for item in order]
         assert positions == sorted(positions)

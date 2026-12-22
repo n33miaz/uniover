@@ -484,13 +484,16 @@ def _register_launcher_task(
 ) -> bool:
     """Reaponta a tarefa do usuário para o lançador sem console, sem precisar de administrador.
 
-    À prova de falha: só troca depois de provar que o Script Host funciona, confere a tarefa depois
-    da troca e a devolve ao que era se a conferência falhar. `False` deixa tudo como estava.
+    À prova de falha: só troca depois de provar que o programa instalado ou, sem ele, o Script Host
+    funciona, confere a tarefa depois da troca e a devolve ao que era se a conferência falhar.
+    `False` deixa tudo como estava.
     """
     root = root if root is not None else anchor
-    if not os.path.exists(_wscript()) or not _write_launcher_vbs(anchor, root):
-        return False
+    # With the program the task never opens the .vbs; it is still written, for a later fallback.
+    launcher_ready = _write_launcher_vbs(anchor, root)
     program = _program_works(anchor, root)
+    if not program and not (launcher_ready and os.path.exists(_wscript())):
+        return False
     if not program and not _windows_script_host_works(root):
         _note(root, "tarefa mantida: o Windows Script Host não executou o script de prova")
         return False

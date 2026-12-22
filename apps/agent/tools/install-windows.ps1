@@ -940,14 +940,23 @@ function Test-AgentProgram {
     }
 }
 
-function Assert-AgentStarted {
+function Start-AgentTask {
+    # The task keeps the result of its last run, even when registered again: the run before this request is the reference.
+    $before = (Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop).LastRunTime
+    Start-ScheduledTask -TaskName $taskName
+    Assert-AgentStarted $before
+}
+
+function Assert-AgentStarted($PreviousRun) {
     # Start-ScheduledTask so faz o pedido: se o Windows conseguiu abrir o programa da tarefa aparece no estado dela.
     # Terminar com 0 tambem vale (o lancador sai quando outra instancia ja esta de pe).
+    # O resultado so conta quando a hora da ultima execucao muda; antes disso ele e de uma execucao anterior ao pedido.
     for ($try = 0; $try -lt 30; $try++) {
         $state = [string](Get-ScheduledTask -TaskName $taskName -ErrorAction Stop).State
         if ($state -eq 'Running') { return }
-        $result = [long](Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop).LastTaskResult
-        if ($state -eq 'Ready') {
+        $info = Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop
+        $result = [long]$info.LastTaskResult
+        if ($state -eq 'Ready' -and $info.LastRunTime -ne $PreviousRun) {
             if ($result -eq 0) { return }
             # 267009 rodando, 267011 ainda nao rodou, 267045 na fila: segue esperando. O resto e falha.
             if (@(267009, 267011, 267045) -notcontains $result) { break }
@@ -1442,8 +1451,7 @@ function Invoke-AutomaticInstall {
     Write-AgentLauncher
     Register-AgentTask
     Cleanup-OldStartupShortcuts
-    Start-ScheduledTask -TaskName $taskName
-    Assert-AgentStarted
+    Start-AgentTask
 
     # Chegou aqui: versao nova instalada, ambiente preparado, pareamento feito. O ambiente guardado pode sair.
     Remove-EnvironmentBackup
@@ -1543,8 +1551,7 @@ if ($answer -match '^[sS]') {
     Write-AgentLauncher
     Register-AgentTask
     Cleanup-OldStartupShortcuts
-    Start-ScheduledTask -TaskName $taskName
-    Assert-AgentStarted
+    Start-AgentTask
     Remove-EnvironmentBackup
     Write-InstallDiagnosis $uv
     Write-Host 'Pronto: o UniOver ja esta funcionando e vai iniciar sozinho.'
