@@ -34,6 +34,7 @@ from uniover_agent.adapters.pc_windows import (
     WindowsPcPower,
     read_mouse_settings,
 )
+from uniover_agent.adapters.secure_desktop_client import UnlockSupport
 from uniover_agent.adapters.stall_dump import StallDumper
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
@@ -193,6 +194,9 @@ class PcSetup:
     # A contagem de energia que não terminou no pedido (`pc.power.outcome.v1`): quem monta o agente
     # liga o envio ao que a API listou em `features`.
     power_outcomes: PowerOutcomes | None = None
+    # Se este PC declara a liberação da tela de bloqueio: quem monta o agente liga `on_change` ao
+    # reenvio do `hello`.
+    unlock: UnlockSupport | None = None
 
     def present(self, capability: str) -> bool:
         """Este PC tem o que a capacidade pede? Quem monta o `hello` só pergunta depois de a API
@@ -485,16 +489,19 @@ PinnedKeys = Callable[[], tuple[int, Sequence[str]]]
 
 
 def _pinned_keys() -> tuple[int, Sequence[str]]:
-    """A sessão do Windows e as chaves que valem nela; nenhuma com a trava desligada."""
+    """A sessão do Windows e as chaves que o ajudante dela carregou; nenhuma sem trava ou sem
+    conexão."""
     from uniover_agent.adapters import secure_desktop_client as bridge  # noqa: PLC0415
     from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
-    from uniover_agent.composition.secure_desktop import UNLOCK_FILE  # noqa: PLC0415
 
+    client = bridge.shared_client()
+    if client is None:
+        return 0, ()
     try:
         session = win.own_session()
     except OSError:
         return 0, ()
-    return session, bridge.pinned_key_ids(win.data_dir() / UNLOCK_FILE, win.secret_path(session))
+    return session, client.key_ids
 
 
 def _attach_unlock(  # noqa: PLR0913 - dependências da montagem
@@ -505,7 +512,7 @@ def _attach_unlock(  # noqa: PLR0913 - dependências da montagem
     probe: Callable[[], bool] | None,
     handlers: dict[str, Handler],
     capabilities: list[str],
-) -> dict[str, Callable[[], bool]]:
+) -> UnlockSupport:
     """A liberação da tela de bloqueio (ADR 0041). Devolve a condição da capacidade: ela só vai ao
     `hello` com a trava ligada e um ajudante que a conhece."""
     from uniover_agent.adapters import secure_desktop_client as bridge  # noqa: PLC0415
@@ -518,10 +525,11 @@ def _attach_unlock(  # noqa: PLR0913 - dependências da montagem
     exchange = UnlockExchange(sources, pinned, iso.sender, iso.lane_envelopes)
     handlers.update(exchange.handlers())
     capabilities.append(PC_UNLOCK_CAPABILITY)
-    support = bridge.UnlockSupport(
-        lambda: pinned()[1], probe if probe is not None else bridge.helper_supports_unlock
-    )
-    return {PC_UNLOCK_CAPABILITY: support}
+    support = bridge.UnlockSupport(probe if probe is not None else bridge.helper_supports_unlock)
+    client = bridge.shared_client()
+    if client is not None:
+        client.on_session = support.refresh
+    return support
 
 
 def _attach_direct(  # noqa: PLR0913
@@ -651,8 +659,8 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     (resultados, avisos de diagnóstico, o aviso do volume) volta ao laço do agente sem nunca prender
     a entrada. A thread só sobe em `PcSetup.start()`. `hibernation_probe` responde se a hibernação
     está ligada (só leitura; padrão: a pergunta do adaptador de energia), feita uma vez e só quando
-    o `hello` precisa (ver `HibernationProbe`). `unlock_pinned` lê as chaves da trava da tela de
-    bloqueio e `unlock_probe` pergunta ao ajudante se ele a conhece."""
+    o `hello` precisa (ver `HibernationProbe`). `unlock_pinned` diz as chaves que o
+    ajudante da tela de bloqueio carregou e `unlock_probe` pergunta a ele se há alguma."""
     if not settings.pc_control:
         return None
     if platform != "win32":
@@ -741,7 +749,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
             capabilities=capabilities,
         )
         if settings.secure_desktop_helper
-        else {}
+        else None
     )
     lane = _build_lane(
         settings=settings,
@@ -784,10 +792,11 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
             PC_HIBERNATE_CAPABILITY: HibernationProbe(
                 hibernation_probe or power_port.hibernation_available
             ),
-            **unlock,
+            **({PC_UNLOCK_CAPABILITY: unlock} if unlock is not None else {}),
         },
         mouse_settings=mouse_settings or read_mouse_settings,
         power_outcomes=outcomes,
+        unlock=unlock,
     )
 
 

@@ -109,12 +109,11 @@ def test_the_capability_needs_the_gate_on_a_helper_that_knows_it_and_an_api_that
         return True
 
     in_line(monkeypatch)
-    off, _, _ = assemble(key_ids=(), probe=probe)
-    assert not hello(off)
-    assert not hello(off)
     on, _, _ = assemble(probe=probe)
     assert not hello(on, features=())
-    assert asked == []  # neither the gate off nor an older API touches the helper
+    assert on.unlock is not None
+    on.unlock.refresh()
+    assert asked == []  # an older API never touches the helper
     hello(on)
     assert hello(on)
     assert asked
@@ -136,6 +135,7 @@ async def test_with_the_bridge_off_there_is_no_capability_and_a_request_is_refus
 async def test_a_request_has_no_device_and_leaves_the_queue_and_the_direct_channel_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(bridge, "shared_client", lambda: None)
     pc, process, transport = assemble(key_ids=())
     queued: list[str] = []
     monkeypatch.setattr(pc.lane, "accept", lambda command: queued.append(command.type))

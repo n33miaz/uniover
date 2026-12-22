@@ -37,6 +37,7 @@ from uniover_agent.core.pc.unlock_gate import (
     SignedProofs,
     UnlockGate,
     encode_proof,
+    key_id,
     proof_message,
 )
 
@@ -79,7 +80,8 @@ def _sign(nonce: bytes, seconds: int = 60, *, key: Ed25519PrivateKey = OWNER_KEY
 def _gate(clock: Clock) -> UnlockGate:
     challenges = Challenges(clock)
     verify = SignedProofs((OWNER_KEY.public_key(),), DEVICE, SESSION, challenges)
-    gate = UnlockGate(verify, clock, challenges=challenges)
+    names = (key_id(OWNER_KEY.public_key()),)
+    gate = UnlockGate(verify, clock, challenges=challenges, key_ids=names)
     gate.arm()
     return gate
 
@@ -210,17 +212,36 @@ def test_unlock_requests_share_the_helper_state_limit() -> None:
     assert _unlock(session, bytes(PROOF.size)) == {"ok": False, "error": ERROR_RATE}
 
 
-def test_a_connection_only_remembers_its_latest_challenges() -> None:
+def test_a_new_challenge_replaces_only_the_one_of_its_own_connection() -> None:
     clock = Clock()
-    challenges = Challenges(clock, max_open=64)
-    verify = SignedProofs((OWNER_KEY.public_key(),), DEVICE, SESSION, challenges)
-    gate = UnlockGate(verify, clock, challenges=challenges)
-    gate.arm()
-    session = _session(clock, gate)
+    gate = _gate(clock)
+    session, other = _session(clock, gate), _session(clock, gate)
+    kept = _challenge(other)
     first = _challenge(session)
-    for _ in range(16):
-        _challenge(session)
+    for _ in range(16):  # twice the codes the helper keeps open: abandoned ones take no place
+        last = _challenge(session)
     assert _unlock(session, _sign(first))["error"] == ERROR_UNLOCK_REQUIRED
+    assert _unlock(session, _sign(last)) == {"ok": True}
+    assert _unlock(other, _sign(kept)) == {"ok": True}
+
+
+def test_the_greeting_names_the_loaded_keys_only_with_a_gate_that_can_open() -> None:
+    clock = Clock()
+    hello = {"op": "hello", "v": PROTOCOL_VERSION, "secret": SECRET.hex()}
+
+    def greet(gate: UnlockGate | None, header: dict[str, Any]) -> dict[str, Any]:
+        limit = RateLimiter(1, 1, clock)
+        session = BrokerSession(
+            SECRET, FakeDesktop(), AuditCounters(), limit, limit, limit, gate=gate
+        )
+        return session.handle(header)[0]
+
+    plain = {"ok": True, "v": PROTOCOL_VERSION}
+    assert greet(_gate(clock), hello) == plain | {"keyIds": [key_id(OWNER_KEY.public_key())]}
+    assert greet(None, hello) == plain
+    assert greet(UnlockGate(lambda _proof: None, clock), hello) == plain
+    # Nothing about the gate reaches who does not know the secret.
+    assert "keyIds" not in greet(_gate(clock), hello | {"secret": "00" * 32})
 
 
 def test_parser_reads_the_two_requests_and_checks_the_proof_shape() -> None:

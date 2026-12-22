@@ -20,6 +20,7 @@ seguro depois de uma confirmação recente do dono, feita com a passkey dele em 
 - **Chaves fixadas.** O ajudante lê `%ProgramData%\UniOver\desktop\unlock.json` (`device` e `keys`). Essa pasta só
   aceita escrita de administradores e de `SYSTEM`. Sem o arquivo, a trava fica desligada e vale o ADR 0036. Com o
   arquivo ilegível ou fora do formato, a trava fica ligada e recusa toda prova; nunca volta para a ponte sem trava.
+  A resposta ao `hello` do pipe diz as chaves carregadas (`keyIds`), e só com ela o agente declara `pc.unlock.v1`.
 - **Janela curta.** A API assina no máximo 120 s (`MAX_PROOF_SECONDS`). O ajudante recusa uma prova com janela
   maior em vez de encurtá-la, e a autorização nunca passa de 120 s.
 - **Uma autorização, um bloqueio.** A autorização cai a cada aviso de sessão, inclusive o de bloqueio, quando o

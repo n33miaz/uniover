@@ -1,10 +1,8 @@
 """The agent side of the lock screen approval on the helper pipe: codes, proofs and their states."""
 
-import base64
 import json
-import os
 from collections.abc import Callable
-from pathlib import Path
+from functools import partial
 from typing import Any
 
 import pytest
@@ -131,16 +129,16 @@ def test_no_code_is_asked_for_by_normal_use() -> None:
     assert helper.open_codes() == 0
 
 
-def test_abandoned_approvals_reuse_the_open_code_instead_of_filling_the_helper() -> None:
+def test_abandoned_approvals_never_fill_the_helper_nor_repeat_a_code() -> None:
     helper = Helper()
     client = helper.client()
-    first = client.unlock_codes(frames=True)
+    seen: set[str] = set()
     for _ in range(12):
-        assert client.unlock_codes(frames=True) == first
-    assert helper.open_codes() == 2
-    # Too old to outlive another approval: a new one.
-    helper.clock.now += bridge.CODE_REUSE_SECONDS
-    assert not set(client.unlock_codes(frames=True)) & set(first)
+        codes = client.unlock_codes(frames=True)
+        assert len(codes) == 2 and not seen & set(codes)
+        seen |= set(codes)
+        assert helper.open_codes() == 2
+    assert client.unlock_present([_prove(code) for code in codes]) == [True, True]
 
 
 def test_a_used_or_refused_code_is_not_offered_again() -> None:
@@ -301,50 +299,80 @@ def test_the_probe_refuses_a_helper_with_the_gate_off_or_absent() -> None:
     assert not bridge.helper_supports_unlock(absent)
 
 
-def _pin(folder: Path, content: object) -> Path:
-    path = folder / "unlock.json"
-    path.write_text(json.dumps(content), encoding="utf-8")
-    os.utime(path, (100, 100))
-    return path
+@pytest.mark.parametrize("keys", [None, [], "0123456789abcdef", [7], ["0123"], ["Z" * 16]])
+def test_a_greeting_without_well_formed_keys_is_not_support(keys: object) -> None:
+    class Odd(OldChannel):
+        def write(self, data: bytes) -> None:
+            self.pending += encode_message({"ok": True, "v": 1, "keyIds": keys})
+
+    assert not bridge.helper_supports_unlock(lambda: (Odd(answers=True), SECRET))
 
 
-def _started(folder: Path, at: float) -> Path:
-    secret = folder / "session-3.key"
-    secret.write_text("00", encoding="ascii")
-    os.utime(secret, (at, at))
-    return secret
+def test_the_keys_are_the_ones_of_the_connection_in_use_and_end_with_it() -> None:
+    helper = Helper()
+    client = helper.client()
+    sessions: list[str] = []
+    client.on_session = lambda: sessions.append("changed")
+    assert client.key_ids == ()  # reading them never opens a connection
+    assert helper.channels == []
+    client.unlock_codes(frames=False)
+    assert helper.gate is not None
+    assert client.key_ids == helper.gate.key_ids != ()
+    assert sessions == ["changed"]
+    helper.channels[0].close()  # the helper restarted without the gate
+    helper.gate = None
+    assert client.send(KEY) is None
+    assert client.key_ids == ()
+    helper.clock.now += bridge.RETRY_SECONDS
+    assert client.send(KEY) == 1
+    assert client.key_ids == ()
+    assert sessions == ["changed"] * 3
 
 
-def test_pinned_keys_are_named_by_their_digest(tmp_path: Path) -> None:
-    raw = bytes(range(32))
-    key = base64.b64encode(raw).decode()
-    path = _pin(tmp_path, {"device": "pc", "keys": [key, key]})
-    # SHA-256 of 00..1f, as the contract names it.
-    assert bridge.pinned_key_ids(path, _started(tmp_path, 200)) == ["630dcd2966c43366"]
-    # Written after the helper started: that helper still runs without the gate.
-    assert bridge.pinned_key_ids(path, _started(tmp_path, 50)) == []
-
-
-@pytest.mark.parametrize("content", [{}, [], {"keys": []}, {"keys": ["AAAA"]}, {"keys": [1]}])
-def test_an_unusable_key_file_counts_as_gate_off(tmp_path: Path, content: object) -> None:
-    assert bridge.pinned_key_ids(_pin(tmp_path, content), _started(tmp_path, 200)) == []
-    assert bridge.pinned_key_ids(tmp_path / "absent.json", _started(tmp_path, 200)) == []
-
-
-def test_support_is_probed_in_the_background_and_only_with_the_gate_on() -> None:
-    keys: list[str] = []
+def test_support_is_probed_in_the_background_and_tells_only_what_was_not_declared() -> None:
     jobs: list[Callable[[], None]] = []
-    answers = [True, False]
-    support = bridge.UnlockSupport(lambda: keys, lambda: answers.pop(0), jobs.append)
-    assert not support()
-    assert jobs == []  # gate off: nothing is asked of the helper
-    keys.append("0123456789abcdef")
+    answers = [True, True, False]
+    changes: list[str] = []
+    support = bridge.UnlockSupport(partial(answers.pop, 0), jobs.append)
+    support.on_change = lambda: changes.append("changed")
+    support.refresh()
+    assert jobs == []  # no `hello` asked for it yet: the helper is left alone
     assert not support()
     assert not support()
     assert len(jobs) == 1  # one probe at a time
     jobs.pop()()
+    assert changes == ["changed"]
     assert support()
-    jobs.pop()()  # the helper was replaced by an older one
+    jobs.pop()()
+    assert changes == ["changed"]  # the last `hello` already said it
+    support.refresh()  # the helper was replaced by an older one
+    jobs.pop()()
+    assert changes == ["changed"] * 2
     assert not support()
-    keys.clear()
+
+
+def test_a_session_that_changes_during_the_probe_is_probed_again() -> None:
+    jobs: list[Callable[[], None]] = []
+    answers = [True, False]
+
+    def probe() -> bool:
+        if len(answers) == 2:
+            support.refresh()  # the helper went away right after it answered
+        return answers.pop(0)
+
+    support = bridge.UnlockSupport(probe, jobs.append)
+    support()
+    jobs.pop()()
+    assert answers == []
+    assert not support()
+
+
+def test_a_probe_that_fails_withdraws_the_support() -> None:
+    jobs: list[Callable[[], None]] = []
+    answers = [True]
+    support = bridge.UnlockSupport(answers.pop, jobs.append)
+    support()
+    jobs.pop()()
+    assert support()
+    jobs.pop()()  # IndexError: no affirmative answer
     assert not support()

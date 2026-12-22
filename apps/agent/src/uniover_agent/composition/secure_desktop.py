@@ -53,6 +53,7 @@ from uniover_agent.core.pc.unlock_gate import (
     SessionNotices,
     SignedProofs,
     UnlockGate,
+    key_id,
 )
 from uniover_agent.core.presence_service import ElevatedStep
 from uniover_agent.ports.file_guard import FileGuard
@@ -255,6 +256,7 @@ def _pinned_gate(
     from uniover_agent.adapters.presence_elevation import first_link  # noqa: PLC0415
 
     challenges = Challenges(monotonic)
+    key_ids: tuple[str, ...] = ()
     path = folder / UNLOCK_FILE
     try:
         link = first_link(path)
@@ -277,10 +279,13 @@ def _pinned_gate(
         verify: Callable[[bytes], float | None] = SignedProofs(
             keys, data["device"], session, challenges
         )
+        key_ids = tuple(dict.fromkeys(key_id(key) for key in keys))
     except Exception:  # fora do formato: fechada
         _log.error("%s fora do formato; toda prova será recusada", UNLOCK_FILE)
         verify = _refuse_proof
-    return UnlockGate(verify, monotonic, max_holders=max_holders, challenges=challenges)
+    return UnlockGate(
+        verify, monotonic, max_holders=max_holders, challenges=challenges, key_ids=key_ids
+    )
 
 
 def _read_pinned(path: Path, guard: FileGuard | None) -> bytes:
