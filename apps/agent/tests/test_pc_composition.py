@@ -305,6 +305,7 @@ def test_turned_on_declares_the_capability_and_every_command() -> None:
         "pc.volume.v1",
         "pc.op.v1",
         "pc.target.v1",
+        "pc.unlock.v1",  # só vai ao `hello` com a trava ligada (`present`)
     ]
     assert sorted(pc.handlers) == [
         "pc.app.launch.v1",
@@ -322,6 +323,8 @@ def test_turned_on_declares_the_capability_and_every_command() -> None:
         "pc.text.v1",
         "pc.text.v2",
         "pc.text.v3",
+        "pc.unlock.proofs.v1",
+        "pc.unlock.request.v1",
         "pc.volume.v1",
     ]
     assert [app.id for app in pc.apps] == ["notas"]

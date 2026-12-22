@@ -176,6 +176,7 @@ from uniover_agent.core.pc.power_outcomes import (
     PC_POWER_OUTCOME_ACK_TYPE,
     PC_POWER_OUTCOME_FEATURE,
 )
+from uniover_agent.core.pc.unlock_exchange import PC_UNLOCK_CAPABILITY, UNLOCK_TYPES
 from uniover_agent.core.self_care import SelfCare
 from uniover_agent.core.supervision import TaskHealth, keep_running, run_supervised
 from uniover_agent.core.tv.discovery import SELECT_CAPABILITY
@@ -271,6 +272,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PC_OP_CAPABILITY,
         PC_DEVICE_CAPABILITY,
         PC_TARGET_CAPABILITY,
+        PC_UNLOCK_CAPABILITY,
         NET_WAKE_CAPABILITY,
         SELECT_CAPABILITY,
     }
@@ -288,6 +290,15 @@ def _power_outcome_notices(pc: PcSetup | None) -> dict[str, Callable[[Command], 
         outcomes.acked(str(command.body["countdownId"]), str(command.body["outcome"]))
 
     return {PC_POWER_OUTCOME_ACK_TYPE: acked}
+
+
+def lane_detached_types(pc: PcSetup | None) -> frozenset[str]:
+    """Os `pc.*` que rodam fora da fila da entrada. A liberação da tela de bloqueio nunca entra
+    nela, nem com a ponte desligada: aí é recusada como tipo desconhecido, sem fechar o canal
+    direto."""
+    if pc is None:
+        return frozenset()
+    return UNLOCK_TYPES if pc.direct is None else UNLOCK_TYPES | RTC_TYPES
 
 
 def declarable_capabilities(
@@ -1078,7 +1089,7 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
         # (a oferta espera a biblioteca), tudo lá dentro.
         pc_lane=pc.lane if pc is not None else None,
         pc_host=pc.host if pc is not None else None,
-        lane_detached_types=RTC_TYPES if pc is not None and pc.direct is not None else (),
+        lane_detached_types=lane_detached_types(pc),
         notices=_power_outcome_notices(pc),
         on_command=(
             (lambda command: note_tv_message(command.type)) if note_tv_message is not None else None

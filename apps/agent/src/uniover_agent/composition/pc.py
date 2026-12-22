@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import logging
 import sys
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -99,6 +99,11 @@ from uniover_agent.core.pc.power_outcomes import (
     outcomes_after_hello,
 )
 from uniover_agent.core.pc.tv_bridge import Deliver
+from uniover_agent.core.pc.unlock_exchange import (
+    PC_UNLOCK_CAPABILITY,
+    UnlockExchange,
+    UnlockSource,
+)
 from uniover_agent.ports import (
     Clock,
     DirectPeerFactory,
@@ -462,6 +467,63 @@ def _build_input_isolation(  # noqa: PLR0913
     )
 
 
+class _LatestScreen:
+    """O processo da tela mais novo: cada renovação da tela sobe outro, com outras conexões."""
+
+    def __init__(self) -> None:
+        self.process: ScreenProcess | None = None
+
+    def keeping(self, build: Callable[[], ScreenProcess]) -> Callable[[], ScreenProcess]:
+        def create() -> ScreenProcess:
+            self.process = build()
+            return self.process
+
+        return create
+
+
+PinnedKeys = Callable[[], tuple[int, Sequence[str]]]
+
+
+def _pinned_keys() -> tuple[int, Sequence[str]]:
+    """A sessão do Windows e as chaves que valem nela; nenhuma com a trava desligada."""
+    from uniover_agent.adapters import secure_desktop_client as bridge  # noqa: PLC0415
+    from uniover_agent.adapters import secure_desktop_windows as win  # noqa: PLC0415
+    from uniover_agent.composition.secure_desktop import UNLOCK_FILE  # noqa: PLC0415
+
+    try:
+        session = win.own_session()
+    except OSError:
+        return 0, ()
+    return session, bridge.pinned_key_ids(win.data_dir() / UNLOCK_FILE, win.secret_path(session))
+
+
+def _attach_unlock(  # noqa: PLR0913 - dependências da montagem
+    iso: _InputIsolation,
+    screen: _LatestScreen,
+    *,
+    pinned: PinnedKeys,
+    probe: Callable[[], bool] | None,
+    handlers: dict[str, Handler],
+    capabilities: list[str],
+) -> dict[str, Callable[[], bool]]:
+    """A liberação da tela de bloqueio (ADR 0041). Devolve a condição da capacidade: ela só vai ao
+    `hello` com a trava ligada e um ajudante que a conhece."""
+    from uniover_agent.adapters import secure_desktop_client as bridge  # noqa: PLC0415
+
+    own = bridge.OwnConnection(bridge.shared_client)
+
+    def sources() -> Sequence[UnlockSource]:
+        return (own,) if screen.process is None else (own, screen.process)
+
+    exchange = UnlockExchange(sources, pinned, iso.sender, iso.lane_envelopes)
+    handlers.update(exchange.handlers())
+    capabilities.append(PC_UNLOCK_CAPABILITY)
+    support = bridge.UnlockSupport(
+        lambda: pinned()[1], probe if probe is not None else bridge.helper_supports_unlock
+    )
+    return {PC_UNLOCK_CAPABILITY: support}
+
+
 def _attach_direct(  # noqa: PLR0913
     *,
     settings: Settings,
@@ -476,6 +538,7 @@ def _attach_direct(  # noqa: PLR0913
     handlers: dict[str, Handler],
     silent_types: set[str],
     capabilities: list[str],
+    screen: _LatestScreen,
 ) -> PcDirectService | None:
     if not (settings.pc_direct and iso.lane_gate is not None and direct_available()):
         return None
@@ -491,6 +554,7 @@ def _attach_direct(  # noqa: PLR0913
         on_record,
         devices,
         absolute=absolute,
+        screen=screen,
     )
     handlers.update(pc_rtc_handlers(direct, iso.sender, iso.lane_envelopes))
     silent_types |= RTC_SILENT_TYPES
@@ -575,6 +639,8 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     stall_logs: Path | None = None,
     power_marker: PowerCountdownMarker | None = None,
     lag_recorder: LagRecorder | None = None,
+    unlock_pinned: PinnedKeys = _pinned_keys,
+    unlock_probe: Callable[[], bool] | None = None,
 ) -> PcSetup | None:
     """O controle do PC só existe quando está ligado neste PC (`pc_control`, ligado por padrão) e o
     sistema é o Windows. Desligado, nenhum comando `pc.*` é aceito e a capacidade não é declarada: a
@@ -585,7 +651,8 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     (resultados, avisos de diagnóstico, o aviso do volume) volta ao laço do agente sem nunca prender
     a entrada. A thread só sobe em `PcSetup.start()`. `hibernation_probe` responde se a hibernação
     está ligada (só leitura; padrão: a pergunta do adaptador de energia), feita uma vez e só quando
-    o `hello` precisa (ver `HibernationProbe`)."""
+    o `hello` precisa (ver `HibernationProbe`). `unlock_pinned` lê as chaves da trava da tela de
+    bloqueio e `unlock_probe` pergunta ao ajudante se ele a conhece."""
     if not settings.pc_control:
         return None
     if platform != "win32":
@@ -648,6 +715,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     if devices is not None:
         capabilities.append(PC_DEVICE_CAPABILITY)
     silent_types = set(PC_SILENT_TYPES) | {ABS_POINTER_TYPE}
+    screen = _LatestScreen()
     direct = _attach_direct(
         settings=settings,
         iso=iso,
@@ -661,6 +729,19 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         handlers=handlers,
         silent_types=silent_types,
         capabilities=capabilities,
+        screen=screen,
+    )
+    unlock = (
+        _attach_unlock(
+            iso,
+            screen,
+            pinned=unlock_pinned,
+            probe=unlock_probe,
+            handlers=handlers,
+            capabilities=capabilities,
+        )
+        if settings.secure_desktop_helper
+        else {}
     )
     lane = _build_lane(
         settings=settings,
@@ -702,7 +783,8 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         conditions={
             PC_HIBERNATE_CAPABILITY: HibernationProbe(
                 hibernation_probe or power_port.hibernation_available
-            )
+            ),
+            **unlock,
         },
         mouse_settings=mouse_settings or read_mouse_settings,
         power_outcomes=outcomes,
@@ -782,6 +864,7 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
     devices: DeviceApprovals | None = None,
     *,
     absolute: bool = False,
+    screen: _LatestScreen | None = None,
 ) -> PcDirectService:
     async def notify_closed(session_id: str, reason: str, tv: TvCounts | None) -> None:
         envelope = envelopes.pc_rtc_closed(
@@ -808,6 +891,7 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
     # As faixas extras são validadas uma vez, aqui na montagem; a mesma lista vale para o canal de
     # controle (serviço e par) e para a tela (o processo filho a recebe na mensagem de início).
     extra_ranges = require_pc_direct_extra_ranges(settings)
+    screen = screen or _LatestScreen()
     return PcDirectService(
         factory=factory or partial(build_peer, extra_ranges=extra_ranges),
         agent_id=agent_id,
@@ -825,7 +909,7 @@ def _build_direct(  # noqa: PLR0913, PLR0917 - dependências da montagem
         devices=devices,
         announce_reconcile=announce_reconcile,
         screen_factory=(
-            partial(ScreenProcess, record, extra_ranges)
+            screen.keeping(partial(ScreenProcess, record, extra_ranges))
             if sys.platform == "win32" and devices is not None
             else None
         ),
