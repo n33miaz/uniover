@@ -190,6 +190,13 @@ describe('Medição da tela do PC', () => {
     expect(lease.probing()).toBe(false);
   });
 
+  it('shows waiting for direct channel when authenticated but no direct session yet', () => {
+    const { fixture, root, session } = setup();
+    session.set(null);
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Aguardando o canal direto do PC na rede local.');
+  });
+
   it.each([
     ['monitor atual', MONITORS, false],
     ['monitor único', '{"k":"s.mon","width":1920,"height":1080}', false],
