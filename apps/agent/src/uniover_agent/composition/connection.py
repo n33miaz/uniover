@@ -30,6 +30,7 @@ from uniover_agent.adapters.pairing_http import fetch_api_features
 from uniover_agent.adapters.pc_approval_prompt import WindowsApprovalPrompt
 from uniover_agent.adapters.pc_device_store import JsonDeviceStore
 from uniover_agent.adapters.pc_direct_aiortc import warm_up_aiortc
+from uniover_agent.adapters.pc_input_thread import MainLoopCaller
 from uniover_agent.adapters.power_countdown_file import PowerCountdownFile
 from uniover_agent.adapters.power_id_file import PowerIdFile
 from uniover_agent.adapters.run_state import PreviousRun, RunState
@@ -1437,22 +1438,27 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
 
     features.on_change(on_api_answered)
     features.on_confirmed(on_api_answered)
+
+    async def hello_with_change() -> None:
+        try:
+            await supervisor.hello_now()
+        except Exception as exc:
+            _log.info("hello com a mudança fica para o periódico (%s)", type(exc).__name__)
+
+    def hello_soon() -> None:
+        # O que este PC declara mudou: o `hello` leva já, sem esperar o periódico.
+        task = asyncio.get_running_loop().create_task(hello_with_change())
+        hello_tasks.add(task)
+        task.add_done_callback(hello_tasks.discard)
+
+    if pc is not None and pc.unlock is not None:
+        # A resposta do ajudante chega na thread da pergunta. Uma que chegue antes de o `hello` de
+        # uma conexão nova terminar não o reenvia: a lista confirmada depois dele pergunta de novo.
+        pc.unlock.on_change = partial(MainLoopCaller(asyncio.get_running_loop()), hello_soon)
+        features.on_confirmed(pc.unlock.refresh)
+        features.on_change(pc.unlock.refresh)
     if tv is not None:
-        # O `adb` apareceu depois da partida (baixado em segundo plano): o `hello` leva já o que ele
-        # declarou, sem esperar o periódico.
-        hellos: set[asyncio.Task[None]] = set()
-
-        async def hello_after_adb() -> None:
-            try:
-                await supervisor.hello_now()
-            except Exception as exc:
-                _log.info("hello com o adb novo fica para o periódico (%s)", type(exc).__name__)
-
-        def hello_soon() -> None:
-            task = asyncio.get_running_loop().create_task(hello_after_adb())
-            hellos.add(task)
-            task.add_done_callback(hellos.discard)
-
+        # O `adb` apareceu depois da partida (baixado em segundo plano).
         tv.adb_declared.append(tv_hop.to_main(hello_soon))
     # O sinal de vida do agente reflete o laço de conexão: preso, ele deixa de ser dado.
     diary.require_healthy(lambda: not supervisor.is_stalled())

@@ -21,7 +21,6 @@ import math
 import re
 import struct
 import threading
-from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, Protocol, get_args
@@ -57,8 +56,6 @@ ERROR_RATE: Final = "rate"
 ERROR_FAILED: Final = "failed"
 ERROR_UNLOCK_REQUIRED: Final = "unlock_required"
 ERROR_UNLOCK_OFF: Final = "unlock_off"  # ajudante sem trava: `challenge` e `unlock` não se aplicam
-# Desafios lembrados por conexão (os mais recentes): só quem pediu o código apresenta a prova dele.
-MAX_CONNECTION_NONCES: Final = 8
 
 
 class ProtocolError(Exception):
@@ -440,10 +437,8 @@ class BrokerSession:
     gate: UnlockGate | None = None
     # Identidade desta conexão para a trava; nunca vem do pipe, então outra conexão não a imita.
     connection: object = field(init=False, default_factory=object, repr=False)
-    # Códigos que esta conexão pediu; só a thread dela os toca (um pedido por vez).
-    _nonces: deque[bytes] = field(
-        init=False, default_factory=lambda: deque(maxlen=MAX_CONNECTION_NONCES), repr=False
-    )
+    # O último código que esta conexão pediu, o único que vale; só a thread dela o toca.
+    _nonce: bytes | None = field(init=False, default=None, repr=False)
     # Guarda só as contagens e os limites, divididos entre as conexões. O trabalho no desktop corre
     # fora dela: a entrada de uma conexão não espera a captura de outra.
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -526,24 +521,28 @@ class BrokerSession:
         if not hmac.compare_digest(request.secret, self.secret):
             return self._refuse(ERROR_AUTH, keep=False)
         self.authenticated = True
-        return {"ok": True, "v": PROTOCOL_VERSION}, b"", True
+        # O que a trava carregou de fato: sem o campo, nenhuma prova abre este ajudante.
+        keys = self.gate.key_ids if self.gate is not None else ()
+        loaded = {"keyIds": list(keys)} if keys else {}
+        return {"ok": True, "v": PROTOCOL_VERSION, **loaded}, b"", True
 
     def _unlock(
         self, request: ChallengeRequest | UnlockRequest
     ) -> tuple[dict[str, Any], bytes, bool]:
-        """`challenge` dá um código desta conexão; `unlock` apresenta a prova assinada dele. Uma
-        prova recusada não gasta o código; a aceita o gasta em `Challenges` (vale uma vez)."""
+        """`challenge` dá um código desta conexão, no lugar do anterior dela; `unlock` apresenta a
+        prova assinada dele. Uma prova recusada não gasta o código; a aceita o gasta em
+        `Challenges` (vale uma vez)."""
         gate = self.gate
         if gate is None:
             return self._refuse(ERROR_UNLOCK_OFF)
         if isinstance(request, ChallengeRequest):
-            nonce = gate.challenge()
+            nonce = gate.challenge(self._nonce)
             if nonce is None:
                 return self._refuse(ERROR_RATE)
-            self._nonces.append(nonce)
+            self._nonce = nonce
             return {"ok": True, "nonce": nonce.hex()}, b"", True
         nonce = PROOF.unpack(request.proof)[1]
-        if nonce not in self._nonces or not gate.authorize(request.proof, self.connection):
+        if nonce != self._nonce or not gate.authorize(request.proof, self.connection):
             return self._refuse(ERROR_UNLOCK_REQUIRED)
         return {"ok": True}, b"", True
 

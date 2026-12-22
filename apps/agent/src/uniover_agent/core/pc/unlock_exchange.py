@@ -77,7 +77,8 @@ class UnlockExchange:
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sources = sources
-        # A sessão do Windows e as chaves que o PC fixou (nenhuma: trava desligada).
+        # A sessão do Windows e as chaves que o ajudante da conexão da entrada carregou (nenhuma:
+        # sem trava ou sem conexão).
         self._pinned = pinned
         self._sender = sender
         self._envelopes = envelopes
@@ -123,13 +124,14 @@ class UnlockExchange:
 
     async def _collect(self, command: Command) -> str | dict[str, Any]:
         self._pending = None
-        session, key_ids = self._pinned()
-        sources = self._sources() if key_ids else ()
+        sources = self._sources()
         answers = await asyncio.gather(*(_within(source.unlock_codes()) for source in sources))
         codes = [
             (source, code) for source, own in zip(sources, answers, strict=True) for code in own
         ][:MAX_CODES]
-        if not codes:
+        # Só depois dos códigos: pedir o código é o que abre, ou troca, a conexão com o ajudante.
+        session, key_ids = self._pinned()
+        if not codes or not key_ids:
             return UNLOCK_NO_CODES
         request_id = str(command.body["requestId"])
         own = [code for _source, code in codes]

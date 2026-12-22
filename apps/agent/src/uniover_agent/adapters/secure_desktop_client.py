@@ -9,15 +9,12 @@ repassa ao processo da tela) desliga o uso da ponte neste usuário.
 """
 
 import asyncio
-import hashlib
-import json
 import logging
 import os
+import re
 import threading
 import time
-from base64 import b64decode
 from collections.abc import Callable, Sequence
-from pathlib import Path
 from typing import Any, Final, Protocol
 
 from uniover_agent.core.pc.secure_desktop import (
@@ -25,7 +22,6 @@ from uniover_agent.core.pc.secure_desktop import (
     ERROR_NO_DESKTOP,
     ERROR_PROTOCOL,
     ERROR_RATE,
-    ERROR_UNLOCK_OFF,
     ERROR_UNLOCK_REQUIRED,
     ERROR_USER_DESKTOP,
     MAX_BODY_BYTES,
@@ -42,7 +38,6 @@ from uniover_agent.core.pc.secure_desktop import (
     unlock_message,
 )
 from uniover_agent.core.pc.unlock_exchange import MAX_CODES, proof_code
-from uniover_agent.core.pc.unlock_gate import PROOF
 from uniover_agent.ports.pc import CAUSE_SESSION_LOCKED, CAUSE_UNLOCK_REQUIRED
 
 _log = logging.getLogger(__name__)
@@ -58,9 +53,7 @@ STATE_PATIENCE_SECONDS: Final = 2.0
 UNSETTLED_DESKTOP: Final = ""
 # `challenge`, `unlock` e `state` dividem um limite do ajudante: esperas antes de tentar de novo.
 UNLOCK_BACKOFF_SECONDS: Final = (0.2, 0.4, 0.8)
-# O ajudante guarda um código por 120 s, em poucos lugares, e não há como devolvê-lo: o de uma
-# aprovação abandonada serve à seguinte enquanto sobra tempo para ela terminar.
-CODE_REUSE_SECONDS: Final = 60.0
+_KEY_ID: Final = re.compile(r"[0-9a-f]{16}")  # `keyIds` do contrato
 
 
 class BrokerBusyError(RuntimeError):
@@ -116,6 +109,7 @@ class _Link:
         retry_seconds: float,
         monotonic: Callable[[], float],
         pause: Callable[[float], None] = time.sleep,
+        on_session: Callable[[], None] = lambda: None,
     ) -> None:
         self._opener = opener
         self._retry = retry_seconds
@@ -125,8 +119,12 @@ class _Link:
         self._channel: Channel | None = None
         self._blocked_until = 0.0
         self._warned = False
-        # O código aberto que esta conexão pediu, e quando; cai com ela. Nunca vai para o registro.
-        self._code: tuple[str, float] | None = None
+        # Chamado, sob a tranca, quando uma conexão abre ou cai.
+        self._on_session = on_session
+        # O código aberto que esta conexão pediu; cai com ela. Nunca vai para o registro.
+        self._code: str | None = None
+        # As chaves que o ajudante desta conexão carregou; caem com ela.
+        self.key_ids: tuple[str, ...] = ()
 
     def _connect(self) -> Channel | None:
         if self._channel is not None:
@@ -155,6 +153,8 @@ class _Link:
             return None
         self._channel = channel
         self._warned = False
+        self.key_ids = _loaded_keys(reply)
+        self._on_session()
         return channel
 
     def _fail(self, message: str) -> None:
@@ -165,6 +165,7 @@ class _Link:
 
     def _drop(self, retry: float | None = None) -> None:
         self._code = None
+        self.key_ids = ()
         if self._channel is not None:
             self._channel.close()
             self._channel = None
@@ -173,6 +174,12 @@ class _Link:
     def close(self) -> None:
         with self._lock:
             self._drop()
+
+    def greet(self) -> tuple[str, ...]:
+        """Conecta, se preciso, e diz as chaves que o ajudante carregou."""
+        with self._lock:
+            self._connect()
+            return self.key_ids
 
     def ask(self, message: dict[str, Any]) -> tuple[dict[str, Any], bytes] | None:
         with self._lock:
@@ -192,25 +199,25 @@ class _Link:
         except (EOFError, OSError, ProtocolError) as exc:
             _log.info("conexão com o ajudante caiu (%s)", type(exc).__name__)
             self._drop(retry)
+            self._on_session()
             return None
         if reply.get("error") == ERROR_USER_DESKTOP or reply.get("desktop") == USER_DESKTOP:
             self._code = None  # desbloqueado: o ajudante descartou os códigos
         return reply, body
 
     def challenge(self) -> str | None:
-        """O código desta conexão: o que ainda está aberto ou um novo. Um ajudante anterior à trava
-        fecha a conexão: fica sem código, e a próxima entrada reconecta na hora."""
+        """Um código novo desta conexão, no lugar do anterior: o ajudante descarta os abertos sem
+        avisar (desbloqueio, aviso de sessão), então um guardado aqui pode já não valer. Um ajudante
+        anterior à trava fecha a conexão: fica sem código, e a próxima entrada reconecta na hora."""
         for pause in UNLOCK_BACKOFF_SECONDS:
             with self._lock:
-                now = self._monotonic()
-                if self._code is not None and now - self._code[1] < CODE_REUSE_SECONDS:
-                    return self._code[0]
+                self._code = None
                 reused = self._channel is not None
                 answer = self._ask(challenge_message(), retry=0)
                 reply = answer[0] if answer is not None else {}
                 if reply.get("ok"):
-                    self._code = (str(reply.get("nonce")), now)
-                    return self._code[0]
+                    self._code = str(reply.get("nonce"))
+                    return self._code
                 if reply.get("error") == ERROR_PROTOCOL:
                     self._drop(0)
             # Um pipe que já estava aberto pode ser o de um ajudante que saiu: mais uma tentativa.
@@ -223,7 +230,7 @@ class _Link:
         """Entrega a prova só se ela responde ao código aberto desta mesma conexão."""
         for pause in UNLOCK_BACKOFF_SECONDS:
             with self._lock:
-                if self._code is None or proof_code(proof) != self._code[0]:
+                if self._code is None or proof_code(proof) != self._code:
                     return False
                 answer = self._ask(unlock_message(bytes.fromhex(proof)), retry=0)
                 if answer is None or answer[0].get("error") != ERROR_RATE:
@@ -248,7 +255,9 @@ class BrokerClient:
         pause: Callable[[float], None] = time.sleep,
     ) -> None:
         chosen = opener or _win32_opener()
-        self._control = _Link(chosen, retry_seconds, monotonic, pause)
+        # A conexão da entrada abriu ou caiu: o ajudante pode ser outro (`UnlockSupport.refresh`).
+        self.on_session: Callable[[], None] = lambda: None
+        self._control = _Link(chosen, retry_seconds, monotonic, pause, self._session_changed)
         self._frames = _Link(chosen, retry_seconds, monotonic, pause)
         self._state_rate_until = 0.0
         self._state_cache = state_cache_seconds
@@ -257,9 +266,17 @@ class BrokerClient:
         # A primeira e a última recusa passageira da sequência em curso.
         self._state_misses: tuple[float, float] | None = None
 
+    def _session_changed(self) -> None:
+        self.on_session()  # lido na hora: quem monta o agente o liga depois
+
     def close(self) -> None:
         self._control.close()
         self._frames.close()
+
+    @property
+    def key_ids(self) -> tuple[str, ...]:
+        """As chaves carregadas pelo ajudante da conexão da entrada; vazio sem conexão."""
+        return self._control.key_ids
 
     def unlock_codes(self, *, frames: bool) -> list[str]:
         """Um código por conexão, pedido só quando a API pede a liberação. `frames`: também o da
@@ -368,29 +385,25 @@ class OwnConnection:
         return await asyncio.to_thread(client.unlock_present, proofs) if client else []
 
 
-def pinned_key_ids(path: Path, started: Path) -> list[str]:
-    """As chaves fixadas em `unlock.json`, pelo começo do SHA-256; vazio com a trava desligada.
-
-    O ajudante só lê o arquivo ao iniciar, quando também grava o segredo da sessão (`started`): um
-    arquivo mais novo que o segredo ainda não vale para ele."""
-    try:
-        if path.stat().st_mtime > started.stat().st_mtime:
-            return []
-        keys = [b64decode(key, validate=True) for key in json.loads(path.read_bytes())["keys"]]
-    except OSError, ValueError, TypeError, KeyError:
-        return []
-    if any(len(key) != 32 for key in keys):  # noqa: PLR2004 - chave Ed25519 crua
-        return []
-    return list(dict.fromkeys(hashlib.sha256(key).hexdigest()[:16] for key in keys))[:MAX_CODES]
+def _loaded_keys(reply: dict[str, Any]) -> tuple[str, ...]:
+    """As chaves que o ajudante diz ter carregado; vazio sem trava, com trava que recusa tudo, num
+    ajudante anterior a este campo ou fora do formato."""
+    keys = reply.get("keyIds")
+    if not isinstance(keys, list):
+        return ()
+    if not all(isinstance(key, str) and _KEY_ID.fullmatch(key) for key in keys):
+        return ()
+    return tuple(dict.fromkeys(keys))[:MAX_CODES]
 
 
 def helper_supports_unlock(opener: Opener | None = None) -> bool:
-    """O ajudante instalado conhece a operação? Uma prova vazia numa conexão à parte: não abre nada
-    nem gasta código, e o ajudante anterior a recusa como fora do protocolo."""
+    """O ajudante no ar carregou chaves que podem abrir a trava? Só o `hello` de uma conexão à
+    parte: não abre nada nem gasta código, e vale com o PC bloqueado ou não."""
     link = _Link(opener or _win32_opener(), 0, time.monotonic)
-    answer = link.ask(unlock_message(bytes(PROOF.size)))
-    link.close()
-    return answer is not None and answer[0].get("error") not in {ERROR_PROTOCOL, ERROR_UNLOCK_OFF}
+    try:
+        return bool(link.greet())
+    finally:
+        link.close()
 
 
 def _in_background(job: Callable[[], None]) -> None:
@@ -398,35 +411,62 @@ def _in_background(job: Callable[[], None]) -> None:
 
 
 class UnlockSupport:
-    """Declarar `pc.unlock.v1`? Só com a trava ligada e um ajudante que a conhece. A pergunta ao
-    ajudante corre em segundo plano e vale a partir do `hello` seguinte (ele se repete)."""
+    """Declarar `pc.unlock.v1`? Só com a resposta afirmativa do ajudante no ar. A pergunta corre em
+    segundo plano; quando a resposta difere do que o último `hello` declarou, `on_change` avisa."""
 
     def __init__(
         self,
-        key_ids: Callable[[], Sequence[str]],
         probe: Callable[[], bool] = helper_supports_unlock,
         start: Callable[[Callable[[], None]], None] = _in_background,
     ) -> None:
-        self._key_ids = key_ids
         self._probe = probe
         self._start = start
+        self._lock = threading.Lock()
+        self._asked = False
+        self._declared = False
         self._supported = False
         self._probing = False
+        self._again = False
+        # Chamado na thread da pergunta; quem monta o agente o leva ao laço dele.
+        self.on_change: Callable[[], None] = lambda: None
 
     def __call__(self) -> bool:
-        if not self._key_ids():
-            self._supported = False
-            return False
-        if not self._probing:
+        with self._lock:
+            self._asked = True
+            declared = self._declared = self._supported
+        self._ask_soon()
+        return declared
+
+    def refresh(self) -> None:
+        """A conexão com o ajudante ou com a API é outra: a resposta anterior pode não valer. Antes
+        do primeiro `hello` que a pede (API que não a lista), o ajudante não é procurado."""
+        if self._asked:
+            self._ask_soon(again=True)
+
+    def _ask_soon(self, *, again: bool = False) -> None:
+        with self._lock:
+            if self._probing:
+                self._again |= again  # a pergunta em curso pode ser de antes da troca
+                return
             self._probing = True
-            self._start(self._ask)
-        return self._supported
+        self._start(self._ask)
 
     def _ask(self) -> None:
-        try:
-            self._supported = self._probe()
-        finally:
-            self._probing = False
+        while True:
+            try:
+                supported = self._probe()
+            except Exception as exc:
+                _log.info("ajudante sem resposta sobre a liberação (%s)", type(exc).__name__)
+                supported = False
+            with self._lock:
+                if self._again:
+                    self._again = False
+                    continue
+                self._supported, self._probing = supported, False
+                changed = supported != self._declared
+            if changed:
+                self.on_change()
+            return
 
 
 def to_event(raw: Any) -> InputEvent:

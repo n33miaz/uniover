@@ -92,6 +92,11 @@ def proof_message(device: str, session: int, nonce: bytes, seconds: int) -> byte
     return PROOF_DOMAIN + where + nonce + struct.pack("<H", seconds)
 
 
+def key_id(key: Ed25519PublicKey) -> str:
+    """O nome de uma chave fixada no contrato com a API: o começo do SHA-256 dela."""
+    return hashlib.sha256(key.public_bytes_raw()).hexdigest()[:16]
+
+
 def encode_proof(nonce: bytes, seconds: int, signature: bytes) -> bytes:
     return PROOF.pack(PROOF_VERSION, nonce, seconds, signature)
 
@@ -107,9 +112,9 @@ class Challenges:
     _open: dict[bytes, float] = field(init=False, default_factory=dict, repr=False)
     _lock: threading.Lock = field(init=False, default_factory=threading.Lock, repr=False)
 
-    def issue(self) -> bytes | None:
-        """Um código novo, ou `None` (cheio, relógio ou sorteio com falha): nunca esquece um
-        aberto para dar lugar."""
+    def issue(self, replacing: bytes | None = None) -> bytes | None:
+        """Um código novo, ou `None` (cheio, relógio ou sorteio com falha): nunca esquece o de
+        outra conexão para dar lugar. `replacing`: o anterior de quem pede, que deixa de valer."""
         try:
             now = self.monotonic()
             nonce = self.random(NONCE_BYTES)
@@ -118,7 +123,9 @@ class Challenges:
         if not math.isfinite(now) or len(nonce) != NONCE_BYTES:
             return None
         with self._lock:
-            self._open = {key: until for key, until in self._open.items() if until > now}
+            self._open = {
+                key: until for key, until in self._open.items() if until > now and key != replacing
+            }
             if len(self._open) >= self.max_open or nonce in self._open:
                 return None
             self._open[nonce] = now + self.seconds
@@ -197,6 +204,8 @@ class UnlockGate:
     max_holders: int = MAX_HOLDERS
     # Desafios que `verify` gasta; `revoke()` os descarta. Sem eles, `challenge()` dá `None`.
     challenges: Challenges | None = None
+    # As chaves fixadas que `verify` aceita (`key_id`); vazio: nenhuma prova pode abrir.
+    key_ids: tuple[str, ...] = ()
     armed: bool = field(init=False, default=False)  # só o `DesktopWatch` liga e desliga
     _epoch: int = field(init=False, default=0)
     # Por identidade, cada conexão que apresentou a sua prova e até quando ela age. Guardar a
@@ -254,13 +263,14 @@ class UnlockGate:
         with self._lock:
             self._holders.pop(id(holder), None)
 
-    def challenge(self) -> bytes | None:
-        """Um código para quem vai confirmar; `None` sem vigia, sem desafios configurados ou se
-        recusado. Sob a tranca: um código sorteado enquanto a vigia para é descartado com ela."""
+    def challenge(self, replacing: bytes | None = None) -> bytes | None:
+        """Um código para quem vai confirmar, no lugar de `replacing`; `None` sem vigia, sem
+        desafios configurados ou se recusado. Sob a tranca: um código sorteado enquanto a vigia
+        para é descartado com ela."""
         with self._lock:
             if not self.armed or self.challenges is None:
                 return None
-            return self.challenges.issue()
+            return self.challenges.issue(replacing)
 
     def arm(self) -> None:
         with self._lock:

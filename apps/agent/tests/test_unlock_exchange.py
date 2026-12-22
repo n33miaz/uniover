@@ -147,8 +147,9 @@ async def test_without_codes_keys_or_connection_nothing_stays_in_progress() -> N
     assert (await Lab(Source()).request(str(uuid7()))).code == module.UNLOCK_NO_CODES
     source = Source(A)
     off = Lab(source, key_ids=())
+    # The keys belong to the connection that gave the codes: without them, no code leaves the PC.
     assert (await off.request(str(uuid7()))).code == module.UNLOCK_NO_CODES
-    assert source.asked == 0
+    assert off.sent == []
     lab, request_id = Lab(source), str(uuid7())
     lab.sent.fail = True
     assert (await lab.request(request_id)).status == "failed"
