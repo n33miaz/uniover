@@ -114,6 +114,31 @@ describe('GoalSheet', () => {
     await vi.waitFor(async () => expect(await goals.value('weekly_sessions')).toBe(4));
   });
 
+  it('corrects a rejected weekly goal in the same sheet, no write for the invalid input and one queued write for the corrected value', async () => {
+    const { type, save, error, fixture, trainingDb, db, goals } = await open('weekly_sessions');
+
+    // Enter an out-of-range value and try to save
+    type('15');
+    save();
+    await eventually(fixture, () => expect(error()).toBe('Use de 1 a 14 treinos por semana.'));
+
+    // No write to local DB and no queued request for the invalid input
+    expect(await trainingDb.goals.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+
+    // Correct to a valid value and save
+    type('4');
+    save();
+    await vi.waitFor(async () => expect(await goals.value('weekly_sessions')).toBe(4));
+
+    // Exactly one write to local DB and one queued request for the corrected value
+    expect(await trainingDb.goals.count()).toBe(1);
+    const queued = await db.outbox.toArray();
+    expect(queued).toHaveLength(1);
+    expect(queued[0].url).toMatch(/\/goals\/weekly_sessions$/);
+    expect(queued[0].body).toMatchObject({ value: 4 });
+  });
+
   it('starts from the current value, and removes the goal on request', async () => {
     const { el, fixture, goals, trainingDb } = await open('exercise_e1rm', 42.5);
 
