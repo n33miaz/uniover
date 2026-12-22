@@ -14,6 +14,7 @@ import { ApiProblem, isStepUpRequired, problemOf } from '../../core/auth/api-pro
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
+import type { SessionState } from '../../core/session/session-state';
 import { leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
 import { type ApprovedPc, DevicesApi } from './devices-api';
 import { MAX_TV_NICKNAME, formatCodeInput, isValidTvNickname, normalizeCode } from './pairing-code';
@@ -21,12 +22,29 @@ import { MAX_TV_NICKNAME, formatCodeInput, isValidTvNickname, normalizeCode } fr
 /** A ação que a API aceita confirmar com a senha: aprovar o pareamento do próprio PC. */
 export const PAIR_SELF_ACTION = 'devices.pair-self';
 
+const TV_MODULE = 'module:tv';
+
+/** Sem saber as permissões (resposta antiga ou sem rede), vale como antes: a folha oferece a TV e a pessoa decide. */
+export function hasTvModule(session: SessionState): boolean {
+  return session.knownPermissions()?.includes(TV_MODULE) ?? true;
+}
+
+/** O que a folha do convidado avisa à página; serve também a quem espera o aviso da folha do administrador. */
+export type GuestPairOutcome =
+  | {
+      readonly kind: 'approved';
+      readonly name: null;
+      readonly pc: ApprovedPc;
+      readonly tv: boolean;
+    }
+  | { readonly kind: 'denied' };
+
 /**
- * Folha do CONVIDADO que tem a TV ou o controle do PC: aprova o PC dele. Pede o código que o PC mostrou (já vem
- * preenchido quando a pessoa chegou pelo botão "Aprovar neste computador"), o nome da TV (só com a TV) e a senha de novo
- * (o passo forte de quem não tem passkey, que vale poucos minutos). Com a TV, ela nasce só para esta conta, nunca como a
- * padrão; sem a TV (só o controle do PC) o computador é pareado sem criar TV. O administrador vê e revoga em Ajustes. Sem
- * escolha de pessoas: isso é do administrador.
+ * Folha do CONVIDADO: aprova o PC dele. Pede o código que o PC mostrou (já vem preenchido quando a pessoa chegou pelo
+ * botão "Aprovar neste computador"), o nome da TV (só com a TV) e a senha de novo (o passo forte de quem não tem passkey,
+ * que vale poucos minutos). Com a TV, ela nasce só para esta conta, nunca como a padrão; sem a TV, ou quando a pessoa diz
+ * que este PC não controla uma, o computador é pareado sem criar TV. Recusar o código não pede senha. O administrador vê
+ * e revoga em Ajustes. Sem escolha de pessoas: isso é do administrador.
  */
 @Component({
   selector: 'app-guest-pair-sheet',
@@ -41,9 +59,9 @@ export class GuestPairSheet {
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
   readonly initialCode = input('');
-  /** A pessoa tem a TV: o PC vira a TV própria dela e a folha pergunta o nome. Sem ela, só o controle do PC. */
+  /** A conta tem o módulo da TV: o PC pode virar a TV própria dela e a folha pergunta o nome. */
   readonly withTv = input(true);
-  readonly done = output<ApprovedPc>();
+  readonly done = output<GuestPairOutcome>();
   readonly closed = output<void>();
 
   protected readonly maxName = MAX_TV_NICKNAME;
@@ -51,6 +69,9 @@ export class GuestPairSheet {
   /** Como a TV se chama para quem a usa; em branco, ela é só "TV". */
   protected readonly tvName = signal('');
   protected readonly password = signal('');
+  /** A pessoa diz que este PC não controla TV. */
+  private readonly noTv = signal(false);
+  protected readonly createTv = computed(() => this.withTv() && !this.noTv());
   protected readonly busy = signal(false);
   protected readonly leaving = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -64,8 +85,11 @@ export class GuestPairSheet {
       !this.busy() &&
       !this.leaving() &&
       this.normalized() !== null &&
-      (this.nameValid() || !this.withTv()) &&
+      (this.nameValid() || !this.createTv()) &&
       this.password().length > 0,
+  );
+  protected readonly canDeny = computed(
+    () => this.online() && !this.busy() && !this.leaving() && this.normalized() !== null,
   );
 
   constructor() {
@@ -87,6 +111,11 @@ export class GuestPairSheet {
 
   protected onNameInput(event: Event): void {
     this.tvName.set((event.target as HTMLInputElement).value);
+    this.error.set(null);
+  }
+
+  protected onNoTvChange(event: Event): void {
+    this.noTv.set((event.target as HTMLInputElement).checked);
     this.error.set(null);
   }
 
@@ -112,18 +141,47 @@ export class GuestPairSheet {
         (token) => this.authApi.stepUpWithPassword(token, PAIR_SELF_ACTION, this.password()),
         { stepUp: false },
       );
-      const pc = await this.api.approveOwn(
-        code,
-        this.withTv() ? this.tvName().trim() || null : null,
-      );
+      const tv = this.createTv();
+      const pc = tv
+        ? await this.api.approveOwn(code, this.tvName().trim() || null)
+        : await this.api.approveOwn(code, null, false);
       this.password.set('');
-      this.leaving.set(true);
-      leaveDialog(this.dialog().nativeElement, () => this.done.emit(pc));
+      this.finish({ kind: 'approved', name: null, pc, tv });
     } catch (error) {
-      this.error.set(this.errorText(problemOf(error)));
+      this.error.set(
+        this.errorText(
+          problemOf(error),
+          $localize`:@@devices.guest-pair.error.failed:Não foi possível aprovar agora. Tente de novo.`,
+        ),
+      );
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected async deny(): Promise<void> {
+    const code = this.normalized();
+    if (!code || !this.canDeny()) return;
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await this.api.deny(code);
+      this.finish({ kind: 'denied' });
+    } catch (error) {
+      this.error.set(
+        this.errorText(
+          problemOf(error),
+          $localize`:@@devices.pair.error.deny-failed:Não foi possível recusar agora. Tente de novo.`,
+        ),
+      );
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private finish(outcome: GuestPairOutcome): void {
+    this.leaving.set(true);
+    leaveDialog(this.dialog().nativeElement, () => this.done.emit(outcome));
   }
 
   private leave(): void {
@@ -132,7 +190,7 @@ export class GuestPairSheet {
     leaveDialog(this.dialog().nativeElement, () => this.closed.emit());
   }
 
-  private errorText(problem: ApiProblem | null): string {
+  private errorText(problem: ApiProblem | null, fallback: string): string {
     if (problem?.kind === 'invalid-password') {
       return $localize`:@@devices.guest-pair.error.password:Senha incorreta. Confira e tente de novo.`;
     }
@@ -157,6 +215,6 @@ export class GuestPairSheet {
     if (problem?.isNetwork) {
       return $localize`:@@devices.guest-pair.error.network:Sem conexão. Tente de novo.`;
     }
-    return $localize`:@@devices.guest-pair.error.failed:Não foi possível aprovar agora. Tente de novo.`;
+    return fallback;
   }
 }

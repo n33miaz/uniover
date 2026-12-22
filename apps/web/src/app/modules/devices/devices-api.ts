@@ -198,14 +198,16 @@ export class DevicesApi {
   }
 
   /**
-   * O convidado com a TV aprova o pareamento do PC dele para a PRÓPRIA TV: a TV nasce só com ele (nunca a padrão), com
-   * o apelido dado (ou "TV"). Exige a senha reconfirmada pouco antes (ver `AuthApi.stepUpWithPassword`).
+   * O convidado aprova o pareamento do PC dele. A TV nasce só com ele (nunca a padrão), com o apelido dado (ou "TV");
+   * com `createTv` falso o computador entra sem TV. Exige a senha reconfirmada pouco antes (ver
+   * `AuthApi.stepUpWithPassword`).
    */
-  approveOwn(userCode: string, tvName: string | null): Promise<ApprovedPc> {
+  approveOwn(userCode: string, tvName: string | null, createTv?: boolean): Promise<ApprovedPc> {
     const body: components['schemas']['ApproveOwnPairingRequest'] = {
       userCode,
       name: null,
       tvName,
+      ...(createTv === undefined ? {} : { createTv }),
     };
     return firstValueFrom(this.http.post<ApprovedPc>(`${BASE}/pairing/approve-own`, body));
   }

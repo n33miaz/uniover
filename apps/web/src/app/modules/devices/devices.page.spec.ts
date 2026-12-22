@@ -229,7 +229,12 @@ describe('DevicesPage', () => {
         button('Aprovar Este Computador').click();
         await fixture.whenStable();
         const sheet = fixture.debugElement.query(By.directive(GuestPairSheet));
-        (sheet.componentInstance as GuestPairSheet).done.emit({ id: 'g2', name: 'PC g2' });
+        (sheet.componentInstance as GuestPairSheet).done.emit({
+          kind: 'approved',
+          name: null,
+          pc: { id: 'g2', name: 'PC g2' },
+          tv: false,
+        });
         await fixture.whenStable();
         fixture.detectChanges();
         expect(Array.from(el.querySelectorAll('.item .name')).map((n) => n.textContent)).toEqual([
@@ -1274,7 +1279,7 @@ describe('DevicesPage deep link and connector', () => {
     expect(link.getAttribute('download')).toBe('uniover.exe');
   });
 
-  it('lets a guest with only the PC control download the connector and name his own TV', async () => {
+  it('lets a guest with only the PC control download the connector and pair without a TV', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS);
     TestBed.overrideProvider(AuthService, {
       useValue: { authorized: (call: (token: string) => unknown) => call('token') },
@@ -1292,7 +1297,7 @@ describe('DevicesPage deep link and connector', () => {
       harness.detectChanges();
       expect(el.querySelector('app-guest-pair-sheet')).not.toBeNull();
     });
-    expect(el.querySelector('#guest-pair-name')).not.toBeNull();
+    expect(el.querySelector('#guest-pair-name')).toBeNull();
     expect(el.querySelector<HTMLInputElement>('#guest-pair-code')!.value).toBe('BCDF-2345');
     expect(el.querySelector('a.download')).not.toBeNull();
     expect(api.list).not.toHaveBeenCalled();
@@ -1313,6 +1318,65 @@ describe('DevicesPage deep link and connector', () => {
       'Aprovar Este Computador',
     ]);
     expect(el.textContent).not.toContain('Peça ao administrador para aprovar.');
+  });
+
+  it.each([
+    [['module:tv'], 'Computador conectado. A sua TV já aparece no controle.'],
+    [['module:pc'], 'Computador conectado. Ele já aparece na lista de computadores.'],
+  ])('after a guest with %j pairs, says what to do next', async (permissions, message) => {
+    const approveOwn = vi.fn().mockResolvedValue({ id: 'a1', name: 'PC' });
+    Object.assign(api, { approveOwn });
+    TestBed.overrideProvider(AuthService, {
+      useValue: { authorized: (call: (token: string) => unknown) => call('token') },
+    });
+    TestBed.overrideProvider(AuthApi, {
+      useValue: { stepUpWithPassword: vi.fn().mockResolvedValue({}) },
+    });
+    TestBed.inject(SessionState).setUser({
+      id: 'guest-1',
+      email: 'g@example.com',
+      displayName: 'Alice',
+      role: 'guest',
+      permissions,
+    });
+    const { harness, el } = await open('/ajustes/dispositivos?codigo=bcdf2345');
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('#guest-pair-password')).not.toBeNull();
+    });
+    const password = el.querySelector<HTMLInputElement>('#guest-pair-password')!;
+    password.value = 'minha-senha-123';
+    password.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    el.querySelector<HTMLButtonElement>('app-guest-pair-sheet button[type="submit"]')!.click();
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.textContent).toContain(message);
+    });
+    expect(approveOwn).toHaveBeenCalledOnce();
+  });
+
+  it('after a guest refuses a code, says nothing was connected', async () => {
+    Object.assign(api, { deny: vi.fn().mockResolvedValue(undefined) });
+    TestBed.inject(SessionState).setUser({
+      id: 'guest-1',
+      email: 'g@example.com',
+      displayName: 'Alice',
+      role: 'guest',
+      permissions: ['module:pc'],
+    });
+    const { harness, el } = await open('/ajustes/dispositivos?codigo=bcdf2345');
+    const refuse = () =>
+      Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Não fui eu');
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(refuse()).toBeDefined();
+    });
+    refuse()!.click();
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.textContent).toContain('Código recusado. Nenhum computador foi conectado.');
+    });
   });
 
   it('offers Connect this PC only on Windows and opens its sheet', async () => {

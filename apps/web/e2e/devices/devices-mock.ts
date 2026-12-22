@@ -383,11 +383,13 @@ export async function mockDevicesApi(
         lastSeenAt: null,
       };
       mock.agents.push(agent);
-      mock.tvs.push({
-        name: (body?.['tvName'] as string | null) ?? 'TV',
-        agentSlug: agent.slug,
-        memberIds: [guest.id],
-      });
+      if (body?.['createTv'] !== false) {
+        mock.tvs.push({
+          name: (body?.['tvName'] as string | null) ?? 'TV',
+          agentSlug: agent.slug,
+          memberIds: [guest.id],
+        });
+      }
       return route.fulfill({
         status: 200,
         headers: { 'content-type': 'application/json' },

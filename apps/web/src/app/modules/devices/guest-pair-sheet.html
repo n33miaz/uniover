@@ -7,7 +7,7 @@
   <span class="grabber" aria-hidden="true"></span>
   <form (submit)="approve($event)" novalidate>
     <h2 id="guest-pair-title" i18n="@@devices.guest-pair.title">Aprovar Este Computador</h2>
-    @if (withTv()) {
+    @if (createTv()) {
       <p class="hint" i18n="@@devices.guest-pair.hint">
         Este PC passa a controlar a sua TV. Digite a sua senha para confirmar.
       </p>
@@ -35,6 +35,22 @@
     />
 
     @if (withTv()) {
+      <div class="ui-group tv-toggle">
+        <label class="person">
+          <span i18n="@@devices.pair.no-tv">Este PC não controla TV</span>
+          <input
+            id="guest-pair-no-tv"
+            type="checkbox"
+            role="switch"
+            class="ui-switch"
+            [checked]="!createTv()"
+            (change)="onNoTvChange($event)"
+          />
+        </label>
+      </div>
+    }
+
+    @if (createTv()) {
       <label for="guest-pair-name" i18n="@@devices.guest-pair.name">Como Chamar Esta TV?</label>
       <input
         id="guest-pair-name"
@@ -85,6 +101,16 @@
         </p>
       }
     </div>
+
+    <button
+      type="button"
+      class="link ui-tap"
+      [disabled]="!canDeny()"
+      (click)="deny()"
+      i18n="@@devices.guest-pair.deny"
+    >
+      Não fui eu
+    </button>
 
     <div class="footer">
       <button

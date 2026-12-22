@@ -398,6 +398,64 @@ public sealed class GuestSelfApprovalTests(PostgresFixture postgres)
         (await tv.TvMembers.CountAsync(Ct)).Should().Be(1);
     }
 
+    // ---- a recusa de um código ----
+
+    [Fact]
+    public async Task Guest_RefusesAnOpenCode_WithoutThePassword_AndNobodyCanApproveItAfterwards()
+    {
+        await using var app = await DevicesApp.StartAsync(postgres);
+        var guest = await app.NewGuestAsync(["module:training"], "Alice");
+        using var authenticator = new UniOver.IntegrationTests.Identity.Passkeys.VirtualAuthenticator();
+        var owner = await app.LoginAsync();
+        await app.RegisterPasskeyAsync(owner, authenticator);
+        var started = await app.StartAsync();
+
+        using var refused = await app.DenyRawAsync(guest.Login, started.UserCode);
+
+        refused.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await using var db = app.Db();
+        var denied = await db.PairingAudit.SingleAsync(a => a.Event == PairingEvents.Denied, Ct);
+        denied.UserId.Should().Be(guest.UserId);
+
+        using var again = await app.DenyRawAsync(guest.Login, started.UserCode);
+        again.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await app.ConfirmWithPasswordAsync(guest);
+        using var own = await app.ApproveOwnRawAsync(guest.Login, new { userCode = started.UserCode });
+        own.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await app.ConfirmApproveAsync(owner, authenticator);
+        using var admin = await app.ApproveRawAsync(owner, started.UserCode);
+        admin.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await db.Agents.CountAsync(Ct)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Guest_RefusingAnUnknownCode_Gets404()
+    {
+        await using var app = await DevicesApp.StartAsync(postgres);
+        var guest = await app.NewGuestAsync();
+
+        using var response = await app.DenyRawAsync(guest.Login, "BCDF-2345");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task APausedGuest_CannotRefuseACode()
+    {
+        await using var app = await DevicesApp.StartAsync(postgres);
+        var guest = await app.NewGuestAsync(["module:training"], "Alice");
+        var owner = await app.LoginAsync();
+        using var paused = await app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{guest.UserId}/pause", null, owner.AccessToken);
+        paused.StatusCode.Should().BeOneOf(HttpStatusCode.NoContent, HttpStatusCode.OK);
+        var started = await app.StartAsync();
+
+        using var response = await app.DenyRawAsync(guest.Login, started.UserCode);
+
+        response.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
+        await using var db = app.Db();
+        (await db.PairingAudit.CountAsync(a => a.Event == PairingEvents.Denied, Ct)).Should().Be(0);
+    }
+
     // ---- a reconfirmação com a senha ----
 
     [Fact]

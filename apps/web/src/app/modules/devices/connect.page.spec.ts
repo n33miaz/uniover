@@ -611,6 +611,34 @@ describe('ConnectPage', () => {
     await until(page, () => expect(h1(page.el)).toBe('Computador da Sala Está Conectado'));
   });
 
+  it.each([
+    [['module:tv'], true],
+    [['module:pc'], false],
+  ])('a guest with %j is asked for a TV name: %s', async (permissions, asked) => {
+    signIn('guest-1', 'guest', permissions);
+    const page = await render();
+    await walk(page, 2);
+    await press(page, 'Aprovar com o Código');
+    expect(page.el.querySelector('app-guest-pair-sheet')).not.toBeNull();
+    expect(page.el.querySelector('#guest-pair-name') !== null).toBe(asked);
+  });
+
+  it('says nothing was connected when a guest refuses the code', async () => {
+    signIn('guest-1', 'guest');
+    Object.assign(TestBed.inject(DevicesApi), { deny: vi.fn().mockResolvedValue(undefined) });
+    const page = await render();
+    await walk(page, 2);
+    await press(page, 'Aprovar com o Código');
+    const code = page.el.querySelector<HTMLInputElement>('#guest-pair-code')!;
+    code.value = 'BCDF2345';
+    code.dispatchEvent(new Event('input'));
+    await page.fixture.whenStable();
+    await press(page, 'Não fui eu');
+    await until(page, () =>
+      expect(page.el.textContent).toContain('Código recusado. Nada foi conectado.'),
+    );
+  });
+
   it('starts from zero when another account opens in the same tab', async () => {
     const page = await render();
     await walk(page, 2);

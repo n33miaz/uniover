@@ -52,7 +52,8 @@
     @if (guestPairing()) {
       <app-guest-pair-sheet
         [initialCode]="linkedCode()"
-        (done)="onGuestPaired()"
+        [withTv]="withTv()"
+        (done)="onGuestPaired($event)"
         (closed)="guestPairing.set(false)"
       />
     }
