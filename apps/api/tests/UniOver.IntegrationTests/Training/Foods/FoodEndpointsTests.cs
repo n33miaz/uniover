@@ -222,7 +222,7 @@ public sealed class FoodEndpointsTests(PostgresFixture postgres)
             carbsPer100g = 9m,
             fatPer100g = 9m,
             clientUpdatedAt = now.AddMinutes(1),
-        }, accountB.Login.AccessToken, Guid.NewGuid())) update.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }, accountB.Login.AccessToken, Guid.NewGuid())) update.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         using (var meal = await app.SendAsync(HttpMethod.Put, $"/api/v1/training/meals/{Guid.CreateVersion7()}", new
         {

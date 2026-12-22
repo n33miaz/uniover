@@ -24,7 +24,10 @@ internal sealed class UpsertFoodHandler(TrainingDbContext db, TimeProvider time)
         for (var attempt = 0; attempt < 8; attempt++)
         {
             var row = await db.Set<Food>().SingleOrDefaultAsync(f => f.Id == id, ct);
-            if (row is not null && (row.Source != FoodSources.Own || row.OwnerUserId != userId)) return new(UpsertFoodOutcome.Forbidden);
+            if (row is not null && row.Source != FoodSources.Own) return new(UpsertFoodOutcome.Forbidden);
+            // Another person's food and a new id that is not UUIDv7 get the same answer, so it never reveals that an id exists.
+            // Only new ids must be v7: catalog ids are deterministic v5, while a stored own food keeps syncing with any version.
+            if (row is null ? id.Version != 7 : row.OwnerUserId != userId) return new(UpsertFoodOutcome.NotFound);
             if (row is not null && !UniOver.Modules.Training.Domain.LastWriterWins.ShouldApply(request.ClientUpdatedAt.Value, row.ClientUpdatedAt)) return new(UpsertFoodOutcome.Ok, FoodResponse.From(row));
             row ??= new Food { Id = id, Source = FoodSources.Own, OwnerUserId = userId, CreatedAt = now };
             row.Name = request.Deleted ? row.Name : request.Name!.Trim();
