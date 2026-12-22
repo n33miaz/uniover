@@ -15,8 +15,8 @@ using UniOver.Modules.Tv.Ports;
 namespace UniOver.IntegrationTests.Tv;
 
 /// <summary>
-/// "Conectar nova TV" only offers and only acts on the PCs the signed-in account is linked to: the PCs it paired, or the
-/// PC of a TV it is a member of. A PC that another person of the same home paired is not listed, scanned or bound.
+/// "Conectar nova TV" only offers and only acts on the PCs the signed-in account paired. A PC that another person of the
+/// same home paired is not listed, scanned or bound, even when its TV is shared with the account.
 /// </summary>
 [Collection(PostgresGroup.Name)]
 public sealed class TvAddPcScopeTests(PostgresFixture postgres)
@@ -59,7 +59,7 @@ public sealed class TvAddPcScopeTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Config_ListsAnotherPersonsPc_WhenThisAccountIsAMemberOfItsTv()
+    public async Task Config_DoesNotListAnotherPersonsPc_EvenWhenThisAccountIsAMemberOfItsTv()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var person = await app.NewGuestAsync("Sogro", ["module:tv", "tv:control"], 82);
@@ -79,7 +79,7 @@ public sealed class TvAddPcScopeTests(PostgresFixture postgres)
             await tv.SaveChangesAsync(Ct);
         }
 
-        (await ListedSlugsAsync(app)).Should().Equal(TvApp.AgentSlug, theirs.Slug);
+        (await ListedSlugsAsync(app)).Should().Equal(TvApp.AgentSlug);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class TvAddPcScopeTests(PostgresFixture postgres)
         using var response = await app.GetAsync($"/api/v1/tv/tvs/nearby?agent={theirs.Slug}");
 
         // A scan sent to the PC would wait for its answer and come back 200 ("failed" or "offline"): 404 means the API
-        // refused before sending anything to a PC this account is not linked to.
+        // refused before sending anything to a PC this account did not pair.
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 

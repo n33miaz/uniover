@@ -97,10 +97,8 @@ internal sealed class BindAgentHandler(
         }
 
         // Só vale quem está pareado e não foi revogado; a mesma recusa serve para "nunca existiu" e "revogado".
-        // Not a PC another person of the home paired either: only the list the screen shows is valid.
         var listing = await directory.FindAsync(command.AgentSlug, cancellationToken);
-        if (listing is null || listing.Revoked
-            || !await linked.IsLinkedAsync(command.Origin.UserId, listing.Slug, cancellationToken))
+        if (listing is null || listing.Revoked)
         {
             return null;
         }
@@ -114,6 +112,11 @@ internal sealed class BindAgentHandler(
         {
             attempt++;
             var existing = await db.Tvs.SingleOrDefaultAsync(t => t.IsDefault, cancellationToken);
+            if (!await CanBindAsync(command.Origin.UserId, existing?.AgentSlug, listing.Slug, cancellationToken))
+            {
+                return null;
+            }
+
             if (existing is null)
             {
                 tv = ConfiguredTv.CreateDefault(command.Name, listing.Slug, command.Origin.UserId, now);
@@ -183,6 +186,16 @@ internal sealed class BindAgentHandler(
 
         return await view.ReadAsync(binding, command.Origin.UserId, cancellationToken);
     }
+
+    /// <summary>
+    /// Keeping the PC the TV already has is not a change of PC. A first TV goes on a PC this account paired, and an existing
+    /// one only moves between PCs of the same account.
+    /// </summary>
+    private async Task<bool> CanBindAsync(Guid userId, string? currentSlug, string newSlug, CancellationToken cancellationToken) =>
+        string.Equals(currentSlug, newSlug, StringComparison.Ordinal)
+        || (currentSlug is null
+            ? await linked.IsLinkedAsync(userId, newSlug, cancellationToken)
+            : await linked.CanMoveAsync(userId, currentSlug, newSlug, cancellationToken));
 
     /// <summary>
     /// O computador antigo para a manutenção que tinha agendada nesta TV e o novo recebe as preferências dela. Cada um é

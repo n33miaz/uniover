@@ -24,8 +24,8 @@ internal sealed record NearbyTvsResponse(string Status, IReadOnlyList<NearbyTv> 
 
 /// <summary>
 /// Ao adicionar uma TV, a pessoa vê primeiro as TVs que o computador escolhido achou na rede local dele. É só leitura (o
-/// agente lê a identificação das TVs) e só nos computadores que <see cref="TvLinkedAgents.SearchableSlugsAsync"/> dá à
-/// conta: para quem não é administrador, os que ela mesma pareou.
+/// agente lê a identificação das TVs) e só nos computadores que a própria conta pareou (<see cref="TvLinkedAgents"/>),
+/// qualquer que seja o papel dela.
 /// </summary>
 internal sealed class NearbyTvsHandler(
     ITvDiscoveryReports reports, ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit, TimeProvider time)
@@ -95,12 +95,10 @@ internal static class NearbyTvsEndpoint
             return TvProblems.Unauthenticated();
         }
 
-        var isAdministrator = TvLinkedAgents.IsAdministrator(http.User);
-
         // No PC named: the API picks the one on the phone's network, else the most recently seen connected one.
         if (string.IsNullOrEmpty(agent))
         {
-            var choice = await resolver.ResolveAsync(origin.UserId, isAdministrator, origin.Client.Ip, cancellationToken);
+            var choice = await resolver.ResolveAsync(origin.UserId, origin.Client.Ip, cancellationToken);
             return choice.Slug is null
                 ? TypedResults.Ok(new NearbyTvsResponse("offline", []))
                 : TypedResults.Ok(await handler.SearchAsync(origin, choice.Slug, cancellationToken));
@@ -111,8 +109,8 @@ internal static class NearbyTvsEndpoint
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: BindAgentValidator.AgentRefused);
         }
 
-        // A PC this account may not search with is not scanned: the same answer as a PC that does not exist.
-        if (!await linked.CanSearchAsync(origin.UserId, isAdministrator, agent!, cancellationToken))
+        // A PC this account did not pair is not scanned: the same answer as a PC that does not exist.
+        if (!await linked.IsLinkedAsync(origin.UserId, agent!, cancellationToken))
         {
             return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "PC não encontrado.");
         }
