@@ -10,6 +10,7 @@ using UniOver.IntegrationTests.Training.Goals;
 using UniOver.IntegrationTests.Training.Routines;
 using UniOver.IntegrationTests.Training.Sessions;
 using UniOver.Modules.Training.Domain;
+using UniOver.Modules.Training.Domain.Foods;
 using UniOver.Modules.Training.Domain.Goals;
 using UniOver.Modules.Training.Domain.Routines;
 using UniOver.Modules.Training.Domain.Sessions;
@@ -567,5 +568,116 @@ public sealed class TrainingIsolationTests(PostgresFixture postgres)
         {
             lines.Should().NotContain(l => l.Contains(secret, StringComparison.Ordinal), "dado de treino, saúde e credencial nunca vão ao log");
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Alimentos: o próprio de outra pessoa responde como um id que não serve; id novo tem de ser UUIDv7
+    // ---------------------------------------------------------------------------------------------------------
+
+    private static object FoodBody(string name, bool deleted = false) => new
+    {
+        name,
+        kcalPer100g = 100m,
+        proteinPer100g = 5m,
+        carbsPer100g = 20m,
+        fatPer100g = 2m,
+        clientUpdatedAt = DateTimeOffset.UtcNow,
+        deleted,
+    };
+
+    private static Task<HttpResponseMessage> PutFoodAsync(TrainingApp app, LoggedIn login, Guid id, string name, bool deleted = false) =>
+        app.SendAsync(HttpMethod.Put, $"/api/v1/training/foods/{id}", FoodBody(name, deleted), login.AccessToken, Guid.NewGuid());
+
+    private static async Task StoreFoodAsync(TrainingApp app, Guid id, string source, Guid? ownerUserId)
+    {
+        var then = DateTimeOffset.UtcNow.AddDays(-1);
+        using var db = TrainingApp.CreateContext(app.Database.RuntimeConnection);
+        db.Set<Food>().Add(new Food
+        {
+            Id = id, Source = source, SourceRef = source == FoodSources.Own ? null : "12345678", OwnerUserId = ownerUserId, Name = "Guardado",
+            CreatedAt = then, UpdatedAt = then, ClientUpdatedAt = then,
+        });
+        await db.SaveChangesAsync(Ct);
+    }
+
+    private static async Task<Food?> FindFoodAsync(TrainingApp app, Guid id)
+    {
+        using var db = TrainingApp.CreateContext(app.Database.RuntimeConnection);
+        return await db.Set<Food>().SingleOrDefaultAsync(f => f.Id == id, Ct);
+    }
+
+    [Fact]
+    public async Task AnotherPersonsCustomFood_AnswersLikeAnUnusableId_AndStaysUntouched()
+    {
+        await using var w = await StartAsync();
+        var app = w.App;
+        var v7 = Guid.CreateVersion7();
+        var legacy = Guid.NewGuid();
+        using (var created = await PutFoodAsync(app, w.Alice.Login, v7, "Guardado"))
+        {
+            created.EnsureSuccessStatusCode();
+        }
+
+        await StoreFoodAsync(app, legacy, FoodSources.Own, w.Alice.UserId);
+
+        var unusable = await ShapeOfAsync(PutFoodAsync(app, w.Bruno.Login, Guid.NewGuid(), "Invadido"));
+        unusable.Should().StartWith("404|");
+        foreach (var id in new[] { v7, legacy })
+        {
+            foreach (var deleted in new[] { false, true })
+            {
+                (await ShapeOfAsync(PutFoodAsync(app, w.Bruno.Login, id, "Invadido", deleted))).Should().Be(unusable);
+            }
+
+            var row = await FindFoodAsync(app, id);
+            row!.Name.Should().Be("Guardado");
+            row.DeletedAt.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task NewCustomFood_WithoutUuidV7_IsNotCreated()
+    {
+        await using var w = await StartAsync();
+        var id = Guid.NewGuid();
+
+        using var response = await PutFoodAsync(w.App, w.Alice.Login, id, "Novo");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await FindFoodAsync(w.App, id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task StoredFoodOfTheCaller_WithoutUuidV7_StillUpdatesAndDeletes()
+    {
+        await using var w = await StartAsync();
+        var id = Guid.NewGuid();
+        await StoreFoodAsync(w.App, id, FoodSources.Own, w.Alice.UserId);
+
+        using (var update = await PutFoodAsync(w.App, w.Alice.Login, id, "Editado"))
+        {
+            update.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await FindFoodAsync(w.App, id))!.Name.Should().Be("Editado");
+
+        using (var delete = await PutFoodAsync(w.App, w.Alice.Login, id, "Editado", deleted: true))
+        {
+            delete.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await FindFoodAsync(w.App, id))!.DeletedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task CatalogFood_StaysReadonly()
+    {
+        await using var w = await StartAsync();
+        var id = Guid.NewGuid();
+        await StoreFoodAsync(w.App, id, FoodSources.Off, ownerUserId: null);
+
+        using var response = await PutFoodAsync(w.App, w.Alice.Login, id, "Invadido");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }
