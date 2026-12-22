@@ -32,6 +32,16 @@ export function actionLabel(action: string | null): string {
       return $localize`:@@auth.step-up.action.permissions-change:mudar as permissões de uma pessoa`;
     case 'identity.qr-login-approve':
       return $localize`:@@auth.step-up.action.qr-login-approve:liberar a entrada de um computador`;
+    case 'devices.pc-unlock':
+      return $localize`:@@auth.step-up.action.pc-unlock:liberar a tela de bloqueio de um computador`;
+    case 'devices.pair-self':
+      return $localize`:@@auth.step-up.action.pair-self:conectar um computador à sua TV`;
+    case 'identity.system-settings-change':
+      return $localize`:@@auth.step-up.action.system-settings-change:mudar as configurações do sistema`;
+    case 'identity.factor-manage':
+      return $localize`:@@auth.step-up.action.factor-manage:configurar o autenticador`;
+    case 'identity.password-recovery':
+      return $localize`:@@auth.step-up.action.password-recovery:recuperar a senha`;
     default:
       return $localize`:@@auth.step-up.action.generic:fazer uma ação protegida`;
   }

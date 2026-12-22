@@ -16,6 +16,11 @@ describe('actionLabel', () => {
     ['tv.bind-agent', 'conectar um computador'],
     ['identity.permissions-change', 'mudar as permissões de uma pessoa'],
     ['identity.qr-login-approve', 'liberar a entrada de um computador'],
+    ['devices.pc-unlock', 'liberar a tela de bloqueio de um computador'],
+    ['devices.pair-self', 'conectar um computador à sua TV'],
+    ['identity.system-settings-change', 'mudar as configurações do sistema'],
+    ['identity.factor-manage', 'configurar o autenticador'],
+    ['identity.password-recovery', 'recuperar a senha'],
   ])('names %s in plain words', (action, text) => {
     expect(actionLabel(action)).toBe(text);
   });
