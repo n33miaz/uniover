@@ -234,8 +234,13 @@ def test_a_version_in_proof_that_runs_long_enough_is_confirmed(pc: Pc) -> None:
     trial = pc.runtime / "update-trial.txt"
     trial.write_text(CURRENT + "|0", encoding="ascii")
     with heartbeat(pc.alive), pc.running():
-        assert wait_for(lambda: not trial.exists(), 40), pc.supervisor_log()
-        assert wait_for(lambda: any(i["kind"] == "update.confirmed" for i in pc.diagnostics()), 5)
+        # O diagnóstico é o último passo da confirmação. O prazo cobre uma partida lenta do
+        # PowerShell (máquina carregada), que não é o que se prova aqui.
+        diagnostics = pc.runtime / "diagnostics.jsonl"
+        assert wait_for(
+            lambda: "update.confirmed" in read_now(diagnostics, encoding="utf-8"), 100
+        ), pc.supervisor_log()
+        assert not trial.exists()
         assert "se confirmou" in pc.supervisor_log()
 
 
@@ -244,9 +249,11 @@ def test_a_version_in_proof_with_a_mute_pulse_is_not_confirmed(pc: Pc) -> None:
     trial = pc.runtime / "update-trial.txt"
     trial.write_text(CURRENT + "|0", encoding="ascii")
     with pc.running():  # sem `last-alive`: nada prova que está bem
-        assert wait_for(lambda: pc.starts() >= 1, 30)
-        time.sleep(5)
+        # A segunda partida só vem depois de o supervisor dar o agente por mudo, ou seja, depois de
+        # voltas em que o prazo da confirmação já tinha passado e ele podia ter confirmado.
+        assert wait_for(lambda: pc.starts() >= 2, 100), pc.supervisor_log()
         assert trial.exists()
+        assert not any(i["kind"] == "update.confirmed" for i in pc.diagnostics())
 
 
 def test_the_exit_code_of_the_agent_is_logged_and_reported(pc: Pc) -> None:

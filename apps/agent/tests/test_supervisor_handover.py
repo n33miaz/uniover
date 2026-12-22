@@ -651,20 +651,20 @@ def test_an_api_that_cannot_hand_over_sends_the_update_down_the_reserve_path(
             "exit /b 0",
         ],
     )
-    with heartbeat(pc.alive), pc.running(**pc.environment()):
+    # A detecção de agente mudo fica fora do caminho: se ela reinicia o agente antigo, a troca é
+    # feita sem ele de pé e a passagem nem é tentada.
+    with pc.running(**pc.environment(), UNIOVER_SUPERVISOR_HANG_LAPS="1000000") as supervisor:
         assert wait_for(lambda: pc.starts() >= 1, 60), pc.supervisor_log()
         trigger_update(pc)
-        assert wait_for(lambda: "caminho de reserva" in pc.supervisor_log(), 60), (
-            pc.supervisor_log()
-        )
-        assert wait_for(lambda: "versao nova instalada" in pc.supervisor_log(), 30), (
-            pc.supervisor_log()
-        )
-        assert wait_for(lambda: read_now(pc.runtime / "stop-reason.txt") == "update", 10)
-        assert pc.handover_starts() == 1
-        assert wait_for((pc.runtime / "update-window.json").exists, 10)
-        window = json.loads(pc.text("update-window.json"))
-        assert window["mode"] == "restart"
+        # A saída do supervisor (42, para o lançador o reiniciar) é o fim da troca.
+        assert wait_for(lambda: supervisor.poll() is not None, 50), pc.supervisor_log()
+        assert supervisor.returncode == 42, pc.supervisor_log()
+    log = pc.supervisor_log()
+    assert "caminho de reserva" in log
+    assert "versao nova instalada" in log
+    assert pc.text("stop-reason.txt") == "update"
+    assert pc.handover_starts() == 1
+    assert json.loads(pc.text("update-window.json"))["mode"] == "restart"
 
 
 @pytest.mark.parametrize("how", ["default", "env-off", "file-off"])
