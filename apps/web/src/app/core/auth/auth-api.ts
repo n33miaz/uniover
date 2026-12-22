@@ -48,9 +48,9 @@ export type GuestSummary = Readonly<Schemas['GuestSummary']>;
 export type LoginSession = Readonly<Schemas['SessionSummary']>;
 export type QrLoginStarted = Readonly<Schemas['StartQrLoginResponse']>;
 export type QrLoginPoll = Readonly<Schemas['PollQrLoginResponse']>;
-/** O que a consulta devolve: o estado e, aprovado, a conta que aprovou. Nunca token nem validade. */
+/** O que a consulta devolve: o estado e, aprovado, a conta que aprovou e os segundos que restam para confirmar. Nunca token. */
 export type QrLoginPollStatus = Readonly<
-  Pick<Schemas['PollQrLoginResponse'], 'status' | 'account'>
+  Pick<Schemas['PollQrLoginResponse'], 'status' | 'account' | 'expiresIn'>
 >;
 export type QrLoginInfo = Readonly<Schemas['QrLoginInfoResponse']>;
 /** Desafio de uso único da recuperação; `challenge` nulo quando o token ainda não girou (basta um refresh comum). */
@@ -174,7 +174,7 @@ export class AuthApi {
     return this.send('POST', '/auth/qr/start');
   }
 
-  /** Consulta do computador. Aprovado, a resposta traz só a conta que aprovou: nenhuma sessão sai daqui. */
+  /** Consulta do computador. Aprovado, a resposta traz só a conta que aprovou e o prazo para confirmar: nenhuma sessão sai daqui. */
   qrPoll(secret: string): Promise<QrLoginPollStatus> {
     const body: Schemas['PollQrLoginRequest'] = { secret };
     return this.send('POST', '/auth/qr/poll', { body });

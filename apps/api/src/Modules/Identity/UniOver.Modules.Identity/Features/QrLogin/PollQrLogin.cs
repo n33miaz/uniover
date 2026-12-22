@@ -85,7 +85,10 @@ internal static class PollQrLoginEndpoint
 
         if (result.RefreshSecret is null)
         {
-            return TypedResults.Ok(new PollQrLoginResponse(result.Status, Account: result.Account));
+            return TypedResults.Ok(new PollQrLoginResponse(
+                result.Status,
+                ExpiresIn: result.Account is null ? null : result.ExpiresInSeconds,
+                Account: result.Account));
         }
 
         cookies.AppendRefresh(http.Response, result.RefreshSecret, result.RefreshMaxAge);
@@ -163,8 +166,11 @@ internal sealed class PollQrLoginHandler(
 
         if (!command.Confirm)
         {
+            // Arredonda para cima: o último segundo ainda é um prazo, e nunca zero.
             return new PollQrLoginResult(
-                QrLoginStatuses.Approved, Account: new QrLoginAccountResponse(account.DisplayName, account.Email));
+                QrLoginStatuses.Approved,
+                ExpiresInSeconds: (int)Math.Ceiling((request.ExpiresAt - now).TotalSeconds),
+                Account: new QrLoginAccountResponse(account.DisplayName, account.Email));
         }
 
         // Este navegador já tem uma sessão viva (outra entrada terminou antes): o cookie dela não é trocado pelo do QR.

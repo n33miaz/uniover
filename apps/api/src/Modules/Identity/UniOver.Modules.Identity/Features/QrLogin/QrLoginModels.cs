@@ -12,8 +12,8 @@ internal sealed record PollQrLoginRequest(string? Secret);
 
 /// <summary>
 /// <c>status</c>: <c>pending</c>, <c>approved</c>, <c>denied</c> ou <c>expired</c>. Texto fixo, que o app compara. Na
-/// consulta, <c>approved</c> traz só a <c>account</c> que aprovou; na confirmação, traz o token de acesso (o refresh vai
-/// no cookie).
+/// consulta, <c>approved</c> traz só a <c>account</c> que aprovou e, em <c>expiresIn</c>, os segundos que restam para
+/// confirmá-la; na confirmação, traz o token de acesso e a validade dele (o refresh vai no cookie).
 /// </summary>
 internal sealed record PollQrLoginResponse(
     string Status,
