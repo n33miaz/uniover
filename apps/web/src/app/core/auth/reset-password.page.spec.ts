@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { UnsavedWork } from '../pwa/unsaved-work';
 import { ApiProblem } from './api-problem';
 import { AuthApi } from './auth-api';
@@ -68,5 +69,52 @@ describe('ResetPasswordPage', () => {
     expect(unsaved.reasons()).toContain('secret');
     fixture.destroy();
     expect(unsaved.reasons()).not.toContain('secret');
+  });
+
+  describe('a new link that reaches the screen already open', () => {
+    const fresh = 'b'.repeat(43);
+
+    async function openAt(address: string) {
+      history.replaceState(null, '', '/');
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideRouter([{ path: 'redefinir-senha', component: ResetPasswordPage }]),
+          { provide: AuthApi, useValue: api },
+        ],
+      });
+      const harness = await RouterTestingHarness.create(address);
+      // The test router does not write to the address bar, which the page reads when it opens.
+      return { harness, el: harness.routeNativeElement! };
+    }
+
+    async function deliver(harness: RouterTestingHarness, token: string) {
+      await TestBed.inject(Router).navigateByUrl(`/redefinir-senha#token=${token}`);
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+    }
+
+    it('replaces the invalid link notice with the form and uses the new secret', async () => {
+      api.resetPassword.mockResolvedValue(undefined);
+      const { harness, el } = await openAt('/redefinir-senha');
+      expect(el.querySelector('form')).toBeNull();
+      await deliver(harness, fresh);
+      expect(el.querySelector('form')).not.toBeNull();
+      type(el, 'reset-password', 'nova-senha-segura');
+      type(el, 'reset-confirmation', 'nova-senha-segura');
+      el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+      expect(api.resetPassword).toHaveBeenCalledExactlyOnceWith(
+        fresh,
+        'nova-senha-segura',
+        undefined,
+      );
+
+      // A finished reset does not hide the next link either.
+      expect(el.querySelector('form')).toBeNull();
+      await deliver(harness, 'c'.repeat(43));
+      expect(el.querySelector<HTMLInputElement>('#reset-password')?.value).toBe('');
+    });
   });
 });

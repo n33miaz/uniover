@@ -1,6 +1,8 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { skip } from 'rxjs';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { ApiProblem } from './api-problem';
 import { AuthApi } from './auth-api';
@@ -86,31 +88,49 @@ export class ResetPasswordPage {
   constructor() {
     // O segredo do link só existe nesta memória (saiu do endereço): recarregar ou sair da tela o perde.
     registerUnsavedWork(() => this.#token !== null, 'secret');
+    this.readFragment(this.doc.defaultView?.location.hash.replace(/^#/, '') ?? '');
+    // Outro link aberto com esta tela à vista (o app instalado o recebe na mesma janela) só muda o fragmento: a tela
+    // recomeça com ele. A emissão vazia, de um endereço sem segredo, é ignorada.
+    inject(ActivatedRoute)
+      .fragment.pipe(skip(1), takeUntilDestroyed())
+      .subscribe((next) => next && this.readFragment(next));
+  }
+
+  /** Lê o segredo do link, tira-o do endereço e deixa a tela como nova para ele. */
+  private readFragment(fragment: string): void {
+    const token = new URLSearchParams(fragment).get('token');
+    this.#token = token && RESET_SECRET.test(token) ? token : null;
+    this.validLink.set(this.#token !== null);
+    this.password.set('');
+    this.confirmation.set('');
+    this.factor.set('');
+    this.factorRequired.set(false);
+    this.submitted.set(false);
+    this.done.set(false);
+    this.error.set(null);
     const win = this.doc.defaultView;
-    const hash = win?.location.hash.replace(/^#/, '') ?? '';
-    const token = new URLSearchParams(hash).get('token');
-    if (token && RESET_SECRET.test(token)) {
-      this.#token = token;
-      this.validLink.set(true);
-    }
-    if (hash) win?.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
+    if (fragment) win?.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
   }
 
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
-    if (this.busy() || !this.#token) return;
+    const token = this.#token;
+    if (this.busy() || !token) return;
     this.submitted.set(true);
     this.error.set(null);
     if (this.passwordIssue() || this.confirmationIssue()) return;
     this.busy.set(true);
     try {
-      await this.api.resetPassword(this.#token, this.password(), this.factor().trim() || undefined);
+      await this.api.resetPassword(token, this.password(), this.factor().trim() || undefined);
+      // Outro link chegou durante o envio: a resposta é do anterior e a tela já é do novo.
+      if (this.#token !== token) return;
       this.#token = null;
       this.password.set('');
       this.confirmation.set('');
       this.factor.set('');
       this.done.set(true);
     } catch (caught) {
+      if (this.#token !== token) return;
       const problem = caught instanceof ApiProblem ? caught : null;
       if (problem?.kind === 'second-factor-required') {
         this.factorRequired.set(true);

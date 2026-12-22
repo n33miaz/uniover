@@ -23,6 +23,7 @@ navegador sobre o app. O dono pediu mais de uma vez que a barra nunca apareça n
   trata como ícone apenas o `start_url` do próprio módulo, que segue a regra acima. Qualquer outro endereço do site
   (redefinição de senha, convite, uma tela de outro módulo) é aberto: na mesma janela com a tela limpa, ou numa janela
   nova se a tela guarda trabalho em curso. Isso vale mesmo com a volta à tela inicial desligada.
+  O arquivo de instalação (`/conectar/*.exe` e `*.cmd`) não é uma tela: é baixado, e a janela fica onde está.
 - O navegador pode recusar a janela nova, porque a entrega pelo `launchQueue` não é um toque na página. O link recusado
   fica guardado na memória (nunca gravado: pode levar o segredo de uma redefinição de senha) e o próximo toque da pessoa
   tenta abrir a janela de novo. Recusada outra vez, ele abre na mesma janela se o trabalho já acabou, ou segue guardado.

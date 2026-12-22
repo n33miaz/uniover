@@ -4,6 +4,7 @@ import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheFirst } from 'workbox-strategies';
 import { SCOPED_MODULE_SLUGS } from './app/core/modules/module-slugs';
+import { INSTALLER_FILE_PATH } from './app/core/pwa/installer-file';
 import { createClaimPolicy } from './app/core/pwa/sw-claim';
 import { LIST_CLIENTS_MESSAGE, answerClientsQuery } from './app/core/pwa/sw-clients';
 import { NavigationDeps, createNavigationHandler } from './app/core/pwa/sw-navigation';
@@ -102,7 +103,7 @@ registerRoute(
   },
 );
 
-const denylist = [/^\/api(\/|$)/, /^\/health(\/|$)/, /^\/openapi/, /^\/conectar\/.+\.(cmd|exe)$/];
+const denylist = [/^\/api(\/|$)/, /^\/health(\/|$)/, /^\/openapi/, INSTALLER_FILE_PATH];
 
 // Abertura pela rede primeiro (a versão mais nova já na entrada), com prazo curto e a página do precache do mesmo escopo
 // como reserva (ver sw-navigation.ts). Registrada antes do precache: as páginas `/`, `/tv/`... estão nele, e a rota do
