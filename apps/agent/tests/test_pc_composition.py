@@ -33,6 +33,9 @@ from uniover_agent.ports.pc_media import NowPlaying
 
 from .support import AGENT_ID, TOKEN, FakeApi, FakeAudio, dump, envelope
 
+# Maior que os prazos de 10 s dos roteiros, para a falha deles aparecer primeiro no registro.
+RUN_LIMIT_SECONDS = 30.0
+
 
 class FakeInput:
     def __init__(self) -> None:
@@ -124,6 +127,13 @@ class FakeLauncher:
 def parts(settings: Settings) -> tuple[Settings, FakeTransport, EnvelopeFactory]:
     clock = FakeClock()
     return settings, FakeTransport(), EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), clock)
+
+
+async def run_until_rejected(settings: Settings, store: FakeSecretStore) -> None:
+    """Roda o agente até o roteiro recusar a credencial, com prazo para a execução inteira: um
+    roteiro que falha derruba só a conexão dele, e o agente reconecta para sempre."""
+    async with asyncio.timeout(RUN_LIMIT_SECONDS):
+        assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
 
 
 def test_it_is_on_by_default() -> None:
@@ -495,7 +505,7 @@ async def test_run_registers_the_pc_use_marker_job_fed_by_the_pc_commands(
         settings = Settings(
             api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True, pc_control=True
         )
-        assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
+        await run_until_rejected(settings, store)
 
     # Sem TV neste agente: a única marca é a do controle do PC, e o job dela foi posto para rodar.
     assert [path for path, _ in created] == [tmp_path / "runtime" / "pc-last-use"]
@@ -552,7 +562,7 @@ async def test_run_serves_the_pc_commands_without_any_tv(
             pc_control=True,
             pc_apps=["Notas=notepad"],
         )
-        assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
+        await run_until_rejected(settings, store)
 
     hello = received[0]
     assert hello["body"]["capabilities"] == [
@@ -647,7 +657,7 @@ async def test_the_data_goes_out_before_the_result_of_the_command_that_asked_for
             pc_input_thread=input_thread,
             pc_clipboard_read=True,
         )
-        assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
+        await run_until_rejected(settings, store)
 
     order = [(m["type"], m.get("correlationId")) for m in received]
     for request, data in ((ids[0], "pc.media.state.v1"), (ids[1], "pc.clipboard.v1")):
@@ -723,7 +733,7 @@ async def hello_body(
         )
         # Só evita travar a suíte: um erro no roteiro deixaria o agente reconectando sem fim.
         async with asyncio.timeout(60):
-            assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
+            await run_until_rejected(settings, store)
     return dict(api.received[0]["body"])
 
 
@@ -932,7 +942,7 @@ async def volume_session(
         settings = Settings(
             api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True, pc_control=True
         )
-        assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
+        await run_until_rejected(settings, store)
     assert ("zoom", 2) in pc_input.calls
     return [*received, *api.received]
 
@@ -1095,7 +1105,7 @@ async def test_a_held_modifier_is_let_go_when_the_connection_drops_and_old_keys_
         settings = Settings(
             api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True, pc_control=True
         )
-        assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
+        await run_until_rejected(settings, store)
 
     results = {m["correlationId"]: m["body"] for m in received if m["type"] == "command.result.v1"}
     assert all(results[command_id] == {"ok": True} for command_id in ids[:3])
@@ -1124,7 +1134,7 @@ async def control_off_session() -> list[dict[str, Any]]:
         settings = Settings(
             api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True, pc_control=False
         )
-        assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
+        await run_until_rejected(settings, store)
     return [*received, *api.received]
 
 

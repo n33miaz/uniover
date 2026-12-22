@@ -170,23 +170,28 @@ async def test_a_direct_key_result_follows_the_send_and_is_awaited_not_assumed(
     # A resposta de uma tecla sai numa tarefa própria, depois do envio à TV: com ela retida, a
     # tecla já chegou e o resultado ainda não. Quem afere o resultado tem de esperar por ele.
     gate = threading.Event()
+    holding = threading.Event()
     original = CommandRunner.reply_result
+    released: list[bool] = []  # `wait` também volta no prazo: só `True` prova que foi solta
 
     async def held(
         self: CommandRunner, command: Command, result: CommandResult, reply: Reply | None = None
     ) -> None:
         if command.id == "d1":
-            await asyncio.to_thread(gate.wait, 5)
+            holding.set()
+            released.append(await asyncio.to_thread(gate.wait, 5))
         await original(self, command, result, reply)
 
     monkeypatch.setattr(CommandRunner, "reply_result", held)
     lab.submit_direct("DOWN", "d1")
     await wait_for(lambda: lab.remote.keys == ["DOWN"])
+    await wait_for(holding.is_set)
 
     assert lab.direct_results == []  # a tecla chegou; o resultado ainda não
     gate.set()
     await wait_for(lambda: len(lab.direct_results) == 1)
     assert [(r.status, r.command_id) for r in lab.direct_results] == [(ResultStatus.OK, "d1")]
+    assert released == [True]
 
 
 async def test_a_direct_key_waits_behind_an_earlier_cloud_key_even_with_the_main_loop_blocked(
@@ -194,10 +199,11 @@ async def test_a_direct_key_waits_behind_an_earlier_cloud_key_even_with_the_main
 ) -> None:
     release = threading.Event()
     original = lab.remote.connect
+    released: list[bool] = []
 
     async def slow_connect() -> None:
         # A abertura da sessão demora (na faixa): a tecla da nuvem segura a fila.
-        await asyncio.to_thread(release.wait, 2)
+        released.append(await asyncio.to_thread(release.wait, 2))
         await original()
 
     lab.remote.connect = slow_connect  # type: ignore[method-assign]
@@ -217,6 +223,7 @@ async def test_a_direct_key_waits_behind_an_earlier_cloud_key_even_with_the_main
     await wait_for(lambda: len(lab.remote.keys) == 2)
 
     assert lab.remote.keys == ["OK", "BACK"]
+    assert released == [True]
 
 
 async def test_stopping_the_lane_leaves_no_thread_behind() -> None:

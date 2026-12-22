@@ -34,7 +34,8 @@ class Rig:
         self.free: int | None = 50_000 * MIB
         self.store = Store()
         clock = FakeClock()
-        recorder = DiagnosticsRecorder(self.store, clock)  # type: ignore[arg-type]
+        # Sem janela de repetição: o gravador juntaria dois alarmes iguais e esconderia o excesso.
+        recorder = DiagnosticsRecorder(self.store, clock, window=0)  # type: ignore[arg-type]
         self.alarm = DiskAlarm(
             lambda: self.free,
             recorder,
@@ -142,7 +143,6 @@ class TestDiskRepetition:
     def test_the_alarm_fires_again_in_each_new_episode(self) -> None:
         rig = Rig()
         kinds: list[tuple[str, str]] = []
-        # Os MB mudam a cada episódio: o gravador junta textos idênticos dentro da janela.
         for episode in range(3):
             kinds += rig.look(episode * MIB)
             kinds += rig.look((50_000 + episode) * MIB)
@@ -341,12 +341,17 @@ class TestRegistryProxy:
 
 class TestReadNetworkPresence:
     def test_outside_windows_nothing_is_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def explode() -> None:
-            raise AssertionError("não devia ler as placas")
+        # Anota a chamada em vez de levantar: a leitura engole qualquer erro e responderia o mesmo.
+        reads: list[str] = []
+
+        def adapters() -> list[object]:
+            reads.append("adapters")
+            return []
 
         monkeypatch.setattr(sys, "platform", "linux")
-        monkeypatch.setattr(presence_module, "_read_adapters", explode)
+        monkeypatch.setattr(presence_module, "_read_adapters", adapters)
         assert presence_module.read_network_presence() == UNKNOWN_PRESENCE
+        assert reads == []
 
     def test_no_adapter_at_all_means_no_network(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(sys, "platform", "win32")
