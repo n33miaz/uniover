@@ -6,8 +6,9 @@ import { expect, test, waitForServiceWorkerControl } from '../fixtures';
 
 /**
  * Atualização totalmente automática: com a versão `a` aberta, um deploy (`b`) chega e o app passa sozinho para a versão
- * nova, sem toque e sem nunca mostrar o aviso de versão nova. Cobre os dois jeitos de a pessoa "entrar": voltar ao app que
- * já estava aberto (a aba volta a ficar à vista) e abrir o app de novo com o worker antigo ainda no comando.
+ * nova, sem toque e, com a tela parada, sem nunca mostrar o aviso de versão nova. Cobre os dois jeitos de a pessoa "entrar":
+ * voltar ao app que já estava aberto (a aba volta a ficar à vista) e abrir o app de novo com o worker antigo ainda no
+ * comando. Enquanto a pessoa segura a versão nova (texto digitado), o aviso fica à vista e some quando ela entra.
  *
  * Usa o mesmo servidor de duas versões do e2e de atualização (`e2e/server/two-versions-server.mjs`): `b` é uma cópia do
  * build com outro hash em todos os arquivos.
@@ -91,6 +92,7 @@ const hasWaitingWorker = (page: Page) =>
   page
     .evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting))
     .catch(() => false);
+const banner = (page: Page) => page.locator('app-update-banner .banner');
 const bannerSeen = (page: Page) =>
   page.evaluate((key) => sessionStorage.getItem(key) === '1', BANNER_SEEN_KEY);
 
@@ -222,7 +224,7 @@ test.describe('atualização automática', () => {
     expect(await bannerSeen(page)).toBe(false);
   });
 
-  test('com texto digitado na tela, a versão nova espera o campo ficar limpo e só então entra sozinha', async ({
+  test('com texto digitado na tela, o aviso aparece e a versão nova só entra, sozinha, com o campo limpo', async ({
     page,
   }) => {
     const before = await openVersionA(page);
@@ -249,6 +251,7 @@ test.describe('atualização automática', () => {
       .toBe(true);
     // Várias rodadas da nova tentativa automática (3 s cada) passam sem recarregar por cima do texto.
     await page.waitForTimeout(8_000);
+    await expect(banner(page), 'o aviso diz que há versão nova esperando').toBeVisible();
     expect(await mainScript(page)).toBe(before);
     await expect(field).toHaveValue('texto que a recarga perderia');
 
@@ -259,7 +262,8 @@ test.describe('atualização automática', () => {
         timeout: SWITCH_TIMEOUT_MS,
       })
       .not.toBe(before);
-    expect(await bannerSeen(page)).toBe(false);
+    await expect(homeCards(page).first()).toBeVisible({ timeout: 20_000 });
+    await expect(banner(page)).toHaveCount(0);
   });
 
   /**
@@ -324,6 +328,8 @@ test.describe('atualização automática', () => {
     // A janela limpa já abriu a página nova, ainda sob o worker antigo: a outra não perde nada com isso.
     expect(await mainScript(page)).not.toBe(before);
     expect(await hasWaitingWorker(page)).toBe(true);
+    // A outra janela ocupada segura o worker novo: a janela à vista avisa.
+    await expect(banner(page)).toBeVisible();
     expect(await mainScript(other)).toBe(before);
     await expect(field).toHaveValue('texto na outra janela');
 
@@ -337,7 +343,6 @@ test.describe('atualização automática', () => {
         .not.toBe(before);
     }
     // A janela que não pediu a troca recarrega quando o worker muda: a leitura espera essa recarga passar.
-    for (const each of [page, other])
-      await expect.poll(() => bannerSeen(each).catch(() => null)).toBe(false);
+    for (const each of [page, other]) await expect(banner(each)).toHaveCount(0);
   });
 });

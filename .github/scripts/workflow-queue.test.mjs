@@ -280,7 +280,10 @@ echo "trace of pass $n" > "test-results/trace-$n.zip"
 exit "$(cat "$FAKE_PW/$n.exit")"
 `;
 
-/** A Playwright JSON report: one spec per test ({ id, status }) in one file, plus the errors outside tests. */
+/**
+ * A Playwright JSON report: one spec per test ({ id, status, expectedStatus?, results? }) in one file, plus the errors
+ * outside tests.
+ */
 function report(tests, errors = []) {
   const count = (status) => tests.filter((t) => t.status === status).length;
   return JSON.stringify({
@@ -288,7 +291,11 @@ function report(tests, errors = []) {
     suites: [{
       title: 'a.spec.ts', file: 'a.spec.ts', specs: tests.map((t) => ({
         id: t.id, title: `test ${t.id}`, file: 'a.spec.ts', ok: t.status !== 'unexpected',
-        tests: [{ projectName: 'iphone-12', status: t.status, results: [] }],
+        tests: [{
+          projectName: 'iphone-12', status: t.status,
+          expectedStatus: t.expectedStatus ?? (t.status === 'skipped' ? 'skipped' : 'passed'),
+          results: t.results ?? [{ status: { expected: 'passed', skipped: 'skipped' }[t.status] ?? 'failed' }],
+        }],
       })),
     }],
     errors,
@@ -354,6 +361,51 @@ describe('nightly e2e rerun of failed tests', () => {
     assert.notEqual(run.status, 0);
     assert.equal(run.calls.length, 2);
   });
+
+  // One failure in a serial file: Playwright leaves the following tests unrun and lists them in .last-run.json too.
+  const unrun = (id) => ({ id, status: 'skipped', expectedStatus: 'passed' });
+  const skippedOnPurpose = { id: 'd', status: 'skipped' };
+  const serialReport = report([ok('a'), bad('b'), unrun('c'), skippedOnPurpose]);
+  const serialFail = { exit: 1, report: serialReport, lastrun: lastRun(['b', 'c']) };
+  const bothPass = { exit: 0, report: report([ok('b'), ok('c')]), lastrun: lastRun([]) };
+
+  test('a serial failure reruns, and passes when the failed and the unrun tests pass', () => {
+    const run = runE2eStep([serialFail, bothPass]);
+    assert.equal(run.status, 0, run.log);
+    assert.equal(run.calls.length, 2);
+  });
+
+  test('a serial failure with a test that never got a result reruns too', () => {
+    const first = report([bad('b'), { id: 'c', status: 'skipped', results: [] }]);
+    const run = runE2eStep([{ ...serialFail, report: first }, bothPass]);
+    assert.equal(run.status, 0, run.log);
+    assert.equal(run.calls.length, 2);
+  });
+
+  for (const [name, listed] of Object.entries({
+    'an unknown id': ['b', 'c', 'z'],
+    'a test skipped on purpose': ['b', 'c', 'd'],
+    'no unrun test': ['b'],
+  })) {
+    test(`no rerun after a serial failure whose list has ${name}`, () => {
+      const run = runE2eStep([{ ...serialFail, lastrun: lastRun(listed) }, bothPass]);
+      assert.equal(run.status, 1, run.log);
+      assert.equal(run.calls.length, 1, 'the first pass only');
+    });
+  }
+
+  for (const [name, tests] of Object.entries({
+    'left the unrun test out': [ok('b')],
+    'did not run the unrun test again': [ok('b'), unrun('c')],
+    'skipped the unrun test': [ok('b'), { id: 'c', status: 'skipped' }],
+  })) {
+    test(`a serial rerun that ${name} keeps the first failure`, () => {
+      const run = runE2eStep([serialFail, { exit: 0, report: report(tests), lastrun: lastRun([]) }]);
+      assert.equal(run.status, 1, run.log);
+      assert.equal(run.calls.length, 2);
+      assert.match(run.log, /rerun did not pass 1 of 2 failed or unrun /);
+    });
+  }
 
   // Each case would pass on a rerun; none may turn the shard green.
   const noRerun = {
