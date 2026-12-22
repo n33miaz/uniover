@@ -4727,6 +4727,9 @@
               "string"
             ]
           },
+          "canUnlock": {
+            "type": "boolean"
+          },
           "connected": {
             "type": "boolean"
           },
@@ -4767,7 +4770,8 @@
           "lastSeenAt",
           "connected",
           "agentVersion",
-          "updatePending"
+          "updatePending",
+          "canUnlock"
         ],
         "type": "object"
       },

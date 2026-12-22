@@ -10,6 +10,7 @@ using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.UnlockApproval;
 
 namespace UniOver.IntegrationTests.Devices.OwnAgents;
 
@@ -71,7 +72,9 @@ public sealed class OwnAgentsTests(PostgresFixture postgres)
 
         var own = await ListAsync(app, raphael.Login.AccessToken);
         own.Select(a => a.GetProperty("id").GetGuid()).Should().Equal(first, second);
-        own.Should().OnlyContain(a => !a.GetProperty("connected").GetBoolean() && !a.GetProperty("updatePending").GetBoolean());
+        own.Should().OnlyContain(a => !a.GetProperty("connected").GetBoolean()
+            && !a.GetProperty("updatePending").GetBoolean()
+            && !a.GetProperty("canUnlock").GetBoolean());
         (await IdsAsync(app, bia.Login.AccessToken)).Should().Equal(other);
         (await IdsAsync(app, owner.AccessToken)).Should().Equal([administrator.AgentId], "a lista própria do administrador não mostra o PC do convidado");
     }
@@ -200,13 +203,14 @@ public sealed class OwnAgentsTests(PostgresFixture postgres)
 
         // Lista fechada (ADR 0027): endereço da TV, tempo ligado, serviço de presença, registro e manutenção são do administrador.
         listed.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-            ["id", "slug", "name", "platform", "createdAt", "lastSeenAt", "connected", "agentVersion", "updatePending"]);
+            ["id", "slug", "name", "platform", "createdAt", "lastSeenAt", "connected", "agentVersion", "updatePending", "canUnlock"]);
         listed.GetProperty("id").GetGuid().Should().Be(app.Agent.Id);
         listed.GetProperty("slug").GetString().Should().Be(app.Agent.Slug);
         listed.GetProperty("connected").GetBoolean().Should().BeTrue();
         listed.GetProperty("agentVersion").GetString().Should().Be("1.2.3", "o commit instalado é da manutenção");
         listed.GetProperty("lastSeenAt").ValueKind.Should().Be(JsonValueKind.String);
         listed.GetProperty("updatePending").GetBoolean().Should().BeTrue();
+        listed.GetProperty("canUnlock").GetBoolean().Should().BeFalse("o agente não declarou o destrave");
 
         using var removed = await RevokeRawAsync(app.App, app.Agent.Id, app.Login.AccessToken);
 
@@ -215,4 +219,34 @@ public sealed class OwnAgentsTests(PostgresFixture postgres)
         (await app.HandshakeStatusAsync(app.Agent.Slug, app.Agent.Token)).Should().NotBe(HttpStatusCode.SwitchingProtocols);
         (await ListAsync(app.App, app.Login.AccessToken)).Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task CanUnlock_FollowsTheLiveConnectionOfEachPc()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        var other = await app.PairAnotherAsync("PC 2");
+        var agent = await ConnectWithAsync(app, app.Agent.Slug, app.Agent.Token, UnlockApprovalHandler.Capability);
+        await using var second = await ConnectWithAsync(app, other.Slug, other.Token, "agent.logs.v1");
+
+        (await CanUnlockAsync(app)).Should().BeEquivalentTo(
+            new Dictionary<Guid, bool> { [app.Agent.Id] = true, [other.Id] = false });
+
+        await agent.DisposeAsync();
+        await TransportApp.WaitUntilAsync(() => app.Presence.Get(app.Agent.Slug) is not { Connected: true }, "a desconexão do agente");
+
+        (await CanUnlockAsync(app)).Should().BeEquivalentTo(
+            new Dictionary<Guid, bool> { [app.Agent.Id] = false, [other.Id] = false });
+    }
+
+    private static async Task<FakeAgent> ConnectWithAsync(TransportApp app, string slug, string token, string capability)
+    {
+        var agent = await FakeAgent.ConnectAsync(app.Server, slug, token);
+        await agent.SendHelloAsync("1.2.3", [capability]);
+        await TransportApp.WaitUntilAsync(() => app.Presence.Get(slug) is { HelloAt: not null }, "o hello do agente");
+        return agent;
+    }
+
+    private static async Task<Dictionary<Guid, bool>> CanUnlockAsync(TransportApp app) =>
+        (await ListAsync(app.App, app.Login.AccessToken))
+            .ToDictionary(a => a.GetProperty("id").GetGuid(), a => a.GetProperty("canUnlock").GetBoolean());
 }

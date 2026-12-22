@@ -16718,6 +16718,7 @@ export interface components {
     };
     OwnAgentSummary: {
       agentVersion: null | string;
+      canUnlock: boolean;
       connected: boolean;
       /** Format: date-time */
       createdAt: string;
