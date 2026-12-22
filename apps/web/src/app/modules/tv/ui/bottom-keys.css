@@ -36,8 +36,13 @@ button:is(:disabled, .off) {
       border-color var(--press-fade-ms, 900ms) var(--ease-out),
       color 200ms ease-out;
   }
-  .round:is(:hover, .pressed, .lit) {
+  .round:is(.pressed, .lit) {
     transition-duration: 160ms, 200ms, 200ms;
+  }
+  @media (hover: hover) {
+    .round:hover {
+      transition-duration: 160ms, 200ms, 200ms;
+    }
   }
   /* Número novo do volume e troca dos ícones de reprodução. */
   .level strong[data-move] {
