@@ -255,7 +255,9 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
         using (response)
         {
             response.StatusCode.Should().Be(HttpStatusCode.OK);
-            (await DevicesApp.JsonAsync(response)).GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Equal("tv");
+            var granted = await DevicesApp.JsonAsync(response);
+            granted.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Equal("tv");
+            granted.GetProperty("agentId").ValueKind.Should().Be(JsonValueKind.Null, "o PC é de outra pessoa");
         }
 
         offer.GetProperty("body").GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Equal("tv");

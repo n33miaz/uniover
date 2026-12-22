@@ -16670,6 +16670,8 @@ export interface components {
       tvId?: null | string;
     };
     PcRtcOfferResponse: {
+      /** Format: uuid */
+      agentId?: null | string;
       /** Format: int32 */
       expiresInSeconds: number | string;
       scopes: string[];
@@ -16683,6 +16685,8 @@ export interface components {
       totalSeconds: null | number | string;
     };
     PcStatusResponse: {
+      /** Format: uuid */
+      agentId?: null | string;
       apps: components['schemas']['PcApp'][];
       available: boolean;
       capabilities: string[];

@@ -110,6 +110,32 @@ public sealed class PcRtcTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task TheOfferAndTheStatus_IdentifyTheSamePc_AndFollowTheChosenOne()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        var newer = await app.PairAnotherAsync("pc-novo");
+        await using var second = await FakeAgent.ConnectAsync(app.Server, newer.Slug, newer.Token);
+        await second.SendHelloAsync("0.1.0+3f2a9c1d4e5b", ["transport.keepalive.v1", Control, Rtc]);
+        await TransportApp.WaitUntilAsync(() => app.Presence.Get(newer.Slug)?.AgentVersion is not null, "hello do segundo PC");
+
+        var (beforeSwitch, _) = await OpenAsync(app, second);
+        beforeSwitch.GetProperty("agentId").GetGuid().Should().Be(newer.Id);
+        (await CurrentPcAsync(app)).Should().Be(newer.Id, "só ele está conectado");
+
+        // O PC mais antigo conecta e passa a ser o escolhido: o estado e a próxima oferta dizem o mesmo PC.
+        await using var first = await ConnectDirectAsync(app);
+        (await CurrentPcAsync(app)).Should().Be(app.Agent.Id);
+        var (afterSwitch, _) = await OpenAsync(app, first);
+        afterSwitch.GetProperty("agentId").GetGuid().Should().Be(app.Agent.Id);
+    }
+
+    private static async Task<Guid> CurrentPcAsync(TransportApp app)
+    {
+        using var response = await app.App.SendAsync(HttpMethod.Get, "/api/v1/pc/status", bearer: app.Login.AccessToken);
+        return (await DevicesApp.JsonAsync(response)).GetProperty("agentId").GetGuid();
+    }
+
+    [Fact]
     public async Task ScreenIsAnIndependentChannelForTheSameLoginAndPcSession()
     {
         await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions { PcScreen = true });

@@ -17,6 +17,13 @@ describe('parsePcStatus', () => {
     expect(parsePcStatus({ ...base, name: 3, pcs: 'x' })).not.toHaveProperty('name');
   });
 
+  it('reads the id of the PC in use, and leaves it out when an older API does not send it', () => {
+    const base = { available: true, online: true, apps: [] };
+    expect(parsePcStatus({ ...base, agentId: 'pc-a' })?.agentId).toBe('pc-a');
+    expect(parsePcStatus(base)).not.toHaveProperty('agentId');
+    expect(parsePcStatus({ ...base, agentId: null })).not.toHaveProperty('agentId');
+  });
+
   it('reads the names of the home PCs on the same network, and drops what is not one', () => {
     const base = { available: false, online: false, apps: [] };
     const read = parsePcStatus({

@@ -40,6 +40,11 @@ export interface PcStatus {
    * quem está no PC cancelou no aviso). Só vem por alguns minutos, só se for da contagem mais recente, e uma contagem nova a apaga.
    */
   readonly power?: PcPowerOutcome;
+  /**
+   * O id do PC em uso, o que recebe os comandos agora. O canal direto o compara com o do PC em que abriu: os nomes podem se
+   * repetir. Uma API anterior não o manda.
+   */
+  readonly agentId?: string;
   /** O nome do PC em uso: o que a pessoa deu ou, sem ele, o do computador. Uma API anterior não o manda. */
   readonly name?: string;
   /** Os PCs da pessoa com o controle ligado (o seletor do cabeçalho). */
@@ -132,6 +137,7 @@ export function parsePcStatus(dto: unknown): PcStatus | null {
   const system = body['system'];
   const mouse = parseMouse(body['mouse']);
   const power = parsePower(body['power']);
+  const agentId = parseName(body['agentId']);
   const name = parseName(body['name']);
   const pcs = parsePcs(body['pcs']);
   const nearby = parseNearby(body['nearby']);
@@ -152,6 +158,7 @@ export function parsePcStatus(dto: unknown): PcStatus | null {
     ...(system === 'windows' || system === 'macos' || system === 'linux' ? { system } : {}),
     ...(mouse ? { mouse } : {}),
     ...(power ? { power } : {}),
+    ...(agentId ? { agentId } : {}),
     ...(name ? { name } : {}),
     ...(pcs.length > 0 ? { pcs } : {}),
     ...(nearby.length > 0 ? { nearby } : {}),

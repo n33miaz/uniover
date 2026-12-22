@@ -13,7 +13,7 @@ import {
 import { Subject, firstValueFrom } from 'rxjs';
 import { problemOf } from '../auth/api-problem';
 import { APP_CONFIG } from '../config/app-config';
-import { PcAvailability } from '../modules/pc-availability';
+import { PcAvailability, type PcStatus } from '../modules/pc-availability';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { SessionState } from '../session/session-state';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
@@ -161,6 +161,8 @@ export interface DirectAnswer {
   readonly token: string;
   /** O que a API concedeu ao canal; uma API de antes não diz, e então é só o PC. */
   readonly scopes: readonly DirectScope[];
+  /** O PC da própria pessoa em que o canal abriu; ausente num canal só da TV ou com uma API de antes. */
+  readonly agentId?: string;
 }
 
 /** O que a oferta pede: os escopos e, com o da TV, qual TV (sem ela a API usa a única que a conta vê). */
@@ -223,7 +225,13 @@ export class DirectSignaling {
           (scope): scope is DirectScope => scope === 'pc' || scope === 'tv' || scope === 'screen',
         )
       : ['pc' as const];
-    return { sessionId: dto['sessionId'], sdp: dto['sdp'], token: dto['token'], scopes: granted };
+    return {
+      sessionId: dto['sessionId'],
+      sdp: dto['sdp'],
+      token: dto['token'],
+      scopes: granted,
+      ...(typeof dto['agentId'] === 'string' ? { agentId: dto['agentId'] } : {}),
+    };
   }
 
   async close(sessionId: string, keepalive = false): Promise<void> {
@@ -275,6 +283,10 @@ interface Link {
   readonly requested: ReadonlySet<DirectScope>;
   /** A TV que este canal pediu (`null`: a única que a conta vê). Trocar de TV refaz o canal: o agente é o da TV. */
   readonly tvId: string | null;
+  /** O PC da pessoa em que o canal abriu, como a oferta respondeu (`null`: só a TV, ou uma API de antes). */
+  agentId: string | null;
+  /** O estado do PC que a tela tinha quando a oferta respondeu: é mais velho que ela, então não diz que o PC mudou. */
+  statusAtAnswer: PcStatus | null;
   /** O `auth` já saiu no canal de entrada: o agente tem um canal a que o `bye` se refere (e nunca o recebe como primeira mensagem). */
   authSent: boolean;
 }
@@ -566,7 +578,8 @@ export class DirectChannel {
   canUse(): boolean {
     // Um canal só da TV (a tela do PC abriu por cima dele e ainda não o refez) não leva o PC: o agente recusaria cada mensagem
     // como violação e fecharia o canal. A nuvem leva até o canal ser refeito com o escopo do PC.
-    if (!this.open() || !this.grantedScopes().includes('pc')) return false;
+    // O PC em uso mudou: o canal ainda é do anterior, e a nuvem já leva ao novo até ele ser refeito.
+    if (!this.open() || !this.grantedScopes().includes('pc') || this.pcMoved()) return false;
     if (!this.adopted && this.cloudInFlight === 0 && this.cloudQuiet()) this.adopted = true;
     return this.adopted;
   }
@@ -892,6 +905,23 @@ export class DirectChannel {
     return desired;
   }
 
+  /**
+   * O PC em uso já não é o deste canal: uma leitura do estado posterior à oferta diz outro PC conectado. Sem PC conectado nada
+   * mudou (a API pode só ter reiniciado), e o canal segue.
+   */
+  private pcMoved(): boolean {
+    const link = this.link;
+    const status = this.availability.status();
+    return (
+      link !== null &&
+      link.agentId !== null &&
+      status?.online === true &&
+      status.agentId !== undefined &&
+      status !== link.statusAtAnswer &&
+      status.agentId !== link.agentId
+    );
+  }
+
   private evaluate(): void {
     if (!this.wanted || this.suspended || this.revoked || this.connecting) return;
     if (this.factory === null || document.visibilityState === 'hidden') return;
@@ -901,6 +931,11 @@ export class DirectChannel {
     if (this.refused && desired.has('pc')) return;
     const link = this.link;
     if (this.open() && link !== null) {
+      if (desired.has('pc') && this.pcMoved()) {
+        // Para a tela é uma queda: ela solta o que segurava no PC de antes, e o canal abre outra vez já no PC em uso.
+        this.teardown('rescope', { unexpected: true, renew: true });
+        return;
+      }
       // Alguém passou a querer algo que o canal aberto nunca pediu (a tela do PC abriu com o canal só da TV): refaz com a união.
       // O que a API já recusou não conta: ele foi pedido, e pedir de novo repetiria a recusa.
       const tvMoved = desired.has('tv') && link.tvId !== (this.tvTarget()?.tvId ?? null);
@@ -938,6 +973,8 @@ export class DirectChannel {
         sessionId: null,
         requested: desired,
         tvId: desired.has('tv') ? (this.tvTarget()?.tvId ?? null) : null,
+        agentId: null,
+        statusAtAnswer: null,
         authSent: false,
       };
       this.link = link;
@@ -959,6 +996,13 @@ export class DirectChannel {
         return;
       }
       link.sessionId = answer.sessionId;
+      link.agentId = answer.agentId ?? null;
+      link.statusAtAnswer = this.availability.status();
+      // A API escolheu outro PC depois da última leitura: relê o estado, para a tela mostrar o PC que recebe os comandos.
+      const shown = link.statusAtAnswer?.agentId;
+      if (link.agentId !== null && shown !== undefined && shown !== link.agentId) {
+        void this.availability.refresh();
+      }
       if (desired.has('pc') && this.owners.has('pc')) {
         // A causa da última falha fica até o canal abrir de fato (abaixo): a oferta aceita ainda não é sucesso.
         this.offerRefusal.set(null);

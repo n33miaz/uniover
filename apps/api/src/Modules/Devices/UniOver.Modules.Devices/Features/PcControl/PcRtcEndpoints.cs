@@ -24,8 +24,8 @@ internal sealed record PcRtcUsageRequest(int? TotalSeconds);
 
 internal sealed record PcRtcCandidateRequest(string? Candidate, string? SdpMid, int? SdpMLineIndex);
 
-/// <summary>A resposta da oferta: o SDP do agente (com a impressão digital DTLS dele), o token que a primeira mensagem do canal apresenta e os escopos que o canal ficou com (o que a pessoa pode agora).</summary>
-internal sealed record PcRtcOfferResponse(Guid SessionId, string Sdp, string Token, int ExpiresInSeconds, string[] Scopes);
+/// <summary>A resposta da oferta: o SDP do agente (com a impressão digital DTLS dele), o token que a primeira mensagem do canal apresenta e os escopos que o canal ficou com (o que a pessoa pode agora). <paramref name="AgentId"/> é o PC da própria pessoa em que ele abriu (o do estado do PC); nulo num canal só da TV, que pode ser de outra pessoa.</summary>
+internal sealed record PcRtcOfferResponse(Guid SessionId, string Sdp, string Token, int ExpiresInSeconds, string[] Scopes, Guid? AgentId = null);
 
 /// <summary>Os limites do que o app pode pedir: o que a API deixaria passar e o contrato recusasse viraria 500 em vez de 400.</summary>
 internal static class PcRtcValidator
