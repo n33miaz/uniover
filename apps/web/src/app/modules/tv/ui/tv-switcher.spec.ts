@@ -405,6 +405,29 @@ describe('TvSwitcher', () => {
     expect(fixture.nativeElement.querySelector('a')).toBeNull();
   });
 
+  it('renders rows when inventory loads and emits the picked TV id', () => {
+    store = createFakeTvStore();
+    store.tvs.set([]);
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), { provide: TvStore, useValue: store }],
+    });
+    fixture = TestBed.createComponent(TvSwitcher);
+    picked = [];
+    fixture.componentInstance.pick.subscribe((id) => picked.push(id));
+    fixture.detectChanges();
+    root = fixture.nativeElement;
+    expect(root.querySelectorAll('button.ui-row')).toHaveLength(0);
+
+    store.tvs.set([CASA, AMIGO]);
+    fixture.detectChanges();
+
+    expect(titles()).toEqual(['Casa', 'Quarto']);
+
+    const rowButtons = [...root.querySelectorAll('button.ui-row')] as HTMLButtonElement[];
+    rowButtons[1].click();
+    expect(picked).toEqual(['amigo']);
+  });
+
   describe('"Conectar nova TV" by account', () => {
     const mountAs = (role: 'owner' | 'guest' | null) => {
       store = createFakeTvStore();
