@@ -76,6 +76,9 @@ function Test-OwnProcess($Process, [string]$Base) {
         if ($hostName -match '^(powershell|pwsh)$') {
             if ($word -match '^[-/](c|command|e|ec|enc|encodedcommand)$') { return $false }
             if ($word -match '^[-/]f(i|il|ile)?$') { return (Test-OwnedPath $next $Base) }
+            # The first word that is neither an option nor the value of one starts what the host runs: the rest is its own.
+            if ($word -match '^[-/](ex[a-z]*|ep|w[a-z]*|v[a-z]*|o[a-z]*|if|inp[a-z]*|psc[a-z]*|config[a-z]*|settings[a-z]*|cus[a-z]*)$') { $i++ }
+            elseif ($word -notmatch '^[-/]') { return $false }
         } elseif ($hostName -match '^[wc]script$') {
             if (-not $word.StartsWith('/')) { return (Test-OwnedPath $word $Base) }
         } elseif ($hostName -eq 'uv') {
