@@ -115,10 +115,14 @@ test('com a página aberta no PC nem o QR é preciso: o programa recebe a conta'
   await installing();
   // O programa do PC: gasta o bilhete que a página lhe entrega e devolve o navegador.
   const received: URL[] = [];
-  await pc.context().route('http://127.0.0.1:47831/**', (route) => {
+  // It answers last, once the PC page has already changed: the order in which leaving its page too early collides.
+  let answer!: () => void;
+  const mayAnswer = new Promise<void>((resolve) => (answer = resolve));
+  await pc.context().route('http://127.0.0.1:47831/**', async (route) => {
     const url = new URL(route.request().url());
     received.push(url);
     hub.link(hub.tickets.get(url.searchParams.get('ticket')!)!, { id: 'pc-1', name: 'PC da Sala' });
+    await mayAnswer;
     return route.fulfill({ contentType: 'text/html', body: '<p>ok</p>' });
   });
   const opened = await pc.context().newPage();
@@ -128,6 +132,10 @@ test('com a página aberta no PC nem o QR é preciso: o programa recebe a conta'
   await expect.poll(() => received.length).toBe(1);
   expect(received[0].searchParams.get('state')).toBe('s'.repeat(32));
   await connectedOnPc('PC da Sala');
+  const answered = opened.waitForResponse('http://127.0.0.1:47831/**');
+  answer();
+  await answered;
+  await expect(opened.getByText('ok', { exact: true })).toBeVisible();
   await opened.goto('/conectar');
   await expect(
     opened.getByRole('heading', { level: 1, name: 'PC da Sala Está Conectado' }),
