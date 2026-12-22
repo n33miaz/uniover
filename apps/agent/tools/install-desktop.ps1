@@ -75,6 +75,10 @@ $UnlockMove = 'import os, sys; os.replace(sys.argv[1], sys.argv[2])'
 # O mesmo arquivo com outro nome, dono e ACL inclusive: voltar atras nunca torna confiavel um que nao era.
 $UnlockKeep = 'import os, sys; os.link(sys.argv[1], sys.argv[2])'
 
+# Um leitor comum pode segurar o arquivo por um instante: quantas vezes tentar e quanto esperar entre elas.
+$UnlockTries = 5
+$UnlockRetryMilliseconds = 200
+
 function Assert-InstallArguments {
     if ($RequesterSid -notmatch '^S-1-5-21(-\d+){4}$') { throw 'RequesterSid fora do formato' }
     foreach ($file in @('pyproject.toml', 'uv.lock', 'src\uniover_agent\main.py', 'src\uniover_agent\composition\secure_desktop.py')) {
@@ -164,6 +168,48 @@ function Get-DataEntry([string]$Name) {
     return Get-ChildItem -LiteralPath $DataRoot -Force | Where-Object { $_.Name -eq $Name }
 }
 
+function Test-FileInUse([string]$Path) {
+    try {
+        (New-Object System.IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)).Dispose()
+        return $false
+    } catch { return ($_.Exception.GetBaseException().HResult -band 0xFFFF) -eq 32 }  # ERROR_SHARING_VIOLATION
+}
+
+function Invoke-FileStep([string]$Path, [scriptblock]$Step) {
+    # Quem le $Path sem permitir a exclusao barra a troca e a remocao. Se ainda barrar no fim, o erro diz que da para repetir.
+    for ($try = 1; ; $try++) {
+        try { & $Step | Out-Null; return } catch {
+            if ($try -ge $UnlockTries) {
+                if (Test-FileInUse $Path) { throw "'$Path' esta em uso por outro programa; tente de novo" }
+                throw
+            }
+        }
+        Start-Sleep -Milliseconds $UnlockRetryMilliseconds
+    }
+}
+
+function Set-ServiceStart([string]$Mode) {
+    Invoke-Checked "partida do servico: $Mode" (Join-Path ([Environment]::SystemDirectory) 'sc.exe') @('config', $ServiceName, 'start=', $Mode) | Out-Null
+}
+
+function Restore-UnlockPrevious {
+    # So o *.previous na pasta: uma volta falhou e o servico ficou parado (Undo-UnlockEdit). Ele volta ao lugar antes de
+    # qualquer outra coisa, porque sem o arquivo o ajudante subiria sem a trava. Se era sobra de um desligamento que deu
+    # certo, a trava volta ligada: o erro possivel e recusar, nunca liberar.
+    $target = Join-Path $DataRoot $UnlockName
+    $aside = Join-Path $DataRoot $UnlockPrevious
+    if ((Test-Path -LiteralPath $target) -or -not (Test-Path -LiteralPath $aside)) { return }
+    foreach ($folder in @($DataParent, $DataRoot, $DataLogs)) { Assert-TrustedFolder $folder }
+    Invoke-FileStep $aside { Move-Entry $aside $target }
+    if ($null -ne (Get-PresenceService)) { Set-ServiceStart 'delayed-auto' }
+    Write-Log 'trava da tela de bloqueio: arquivo anterior de volta'
+}
+
+function Install-Desktop {
+    Restore-UnlockPrevious
+    Install-Presence
+}
+
 function Read-LogFrom([string]$Path, [long]$Offset) {
     # Nulo se o arquivo nao existe ou e menor que $Offset (o rodizio do log o trocou).
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
@@ -213,6 +259,7 @@ function Edit-UnlockFile([string]$Json) {
         if (-not (Test-Elevated)) { throw 'este passo so roda com elevacao' }
         $running = (Get-ServicePython) -and (Get-PresenceService).Status -eq 'Running'
         foreach ($folder in @($DataParent, $DataRoot, $DataLogs)) { Assert-TrustedFolder $folder }
+        Restore-UnlockPrevious
         $entry = Get-DataEntry $UnlockName
         $had = $null -ne $entry
         if ($had -and ($entry.PSIsContainer -or (Test-ReparsePoint $target))) { throw "'$target' nao e um arquivo comum" }
@@ -233,10 +280,10 @@ function Edit-UnlockFile([string]$Json) {
         if ($had) { Invoke-ServicePython 'guarda o arquivo anterior' $UnlockKeep @($target, $aside) }
         $changed = $true
         if ($Json) {
-            Invoke-ServicePython 'troca o arquivo' $UnlockMove @($new, $target)
+            Invoke-FileStep $target { Invoke-ServicePython 'troca o arquivo' $UnlockMove @($new, $target) }
             Invoke-ServicePython 'confere o arquivo no lugar' $UnlockCheck @($DataRoot, $UnlockName)
         } else {
-            Remove-DataFile $target
+            Invoke-FileStep $target { Remove-DataFile $target }
         }
         $offset = 0
         if (Test-Path -LiteralPath $HelperLog) { $offset = (Get-Item -LiteralPath $HelperLog).Length }
@@ -244,8 +291,8 @@ function Edit-UnlockFile([string]$Json) {
         Wait-HelperLoaded $offset
     } catch {
         $reason = $_.Exception.Message
-        $back = (-not $touched) -or (Undo-UnlockEdit $changed $had $running)
-        $state = if (-not $touched) { 'nada mudou' } elseif (-not $back) { 'o estado anterior NAO voltou por inteiro' } elseif ($had) { 'o arquivo anterior foi mantido' } else { 'nenhum arquivo ficou' }
+        $problem = if ($touched) { Undo-UnlockEdit $changed $had $running } else { '' }
+        $state = if (-not $touched) { 'nada mudou' } elseif ($problem) { "o estado anterior NAO voltou por inteiro; $problem" } elseif ($had) { 'o arquivo anterior foi mantido' } else { 'nenhum arquivo ficou' }
         $what = if ($Json) { 'a protecao pedida para a tela de bloqueio NAO esta ligada' } else { 'a protecao da tela de bloqueio NAO foi desligada' }
         throw "${what}: $reason; $state"
     } finally {
@@ -256,23 +303,41 @@ function Edit-UnlockFile([string]$Json) {
 }
 
 function Undo-UnlockEdit([bool]$Changed, [bool]$Had, [bool]$Running) {
-    # O arquivo volta mesmo se o servico nao parar. Devolve verdadeiro so se tudo voltou.
+    # O arquivo volta mesmo se o servico nao parar. Devolve vazio se tudo voltou, ou como o servico ficou. Com o arquivo
+    # fora do lugar o servico nao sobe: sem ele, o ajudante atenderia sem a trava.
     $target = Join-Path $DataRoot $UnlockName
-    $steps = @({ Stop-PresenceService })
-    if ($Changed -and $Had) {
-        $steps += { Invoke-ServicePython 'devolve o arquivo anterior' $UnlockMove @((Join-Path $DataRoot $UnlockPrevious), $target) }
-    } elseif ($Changed) {
-        $steps += { Remove-DataFile $target }
+    $aside = Join-Path $DataRoot $UnlockPrevious
+    $stopped = $true; $restored = $true
+    try { Stop-PresenceService | Out-Null } catch {
+        $stopped = $false
+        Write-Log ('volta ao estado anterior: ' + $_.Exception.Message)
     }
-    if ($Running) { $steps += { Start-PresenceService } }
-    $back = $true
-    foreach ($step in $steps) {
-        try { & $step | Out-Null } catch {
-            $back = $false
-            Write-Log ('volta ao estado anterior: ' + $_.Exception.Message)
+    try {
+        if ($Changed -and $Had) {
+            Invoke-FileStep $target { Invoke-ServicePython 'devolve o arquivo anterior' $UnlockMove @($aside, $target) }
+        } elseif ($Changed) {
+            Invoke-FileStep $target { Remove-DataFile $target }
+        }
+    } catch {
+        $restored = $false
+        Write-Log ('volta ao estado anterior: ' + $_.Exception.Message)
+    }
+    if ($Had -and -not (Test-Path -LiteralPath $target)) {
+        # O servico sobe com o Windows: ate o arquivo voltar (Restore-UnlockPrevious), nem assim.
+        try { Set-ServiceStart 'disabled' } catch {
+            Write-Log ('partida automatica: ' + $_.Exception.Message)
+            return 'o servico AINDA sobe com o Windows, sem a trava'
         }
     }
-    return $back
+    if (-not $stopped) { return 'o servico NAO parou' }
+    if (-not $restored) { return 'o servico ficou parado' }
+    if ($Running) {
+        try { Start-PresenceService | Out-Null } catch {
+            Write-Log ('volta ao estado anterior: ' + $_.Exception.Message)
+            return 'o servico nao subiu'
+        }
+    }
+    return ''
 }
 if ($MyInvocation.InvocationName -eq '.') { return }
 
@@ -280,7 +345,7 @@ try {
     Assert-ProgramPaths
     Initialize-InstallLog
     Write-Log "inicio: $Action (desktop seguro)"
-    if ($Action -eq 'install') { Install-Presence } else { Uninstall-Presence }
+    if ($Action -eq 'install') { Install-Desktop } else { Uninstall-Presence }
     Write-Log "fim: $Action (desktop seguro)"
     exit 0
 } catch {
