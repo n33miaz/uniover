@@ -52,6 +52,7 @@ from uniover_agent.adapters.pc_windows import USER_DESKTOP
 from uniover_agent.contracts.pc_screen_get_v1 import PcScreenGetV1Message
 from uniover_agent.core.pc.absolute import layout_print
 from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
+from uniover_agent.core.pc.unlock_exchange import UNLOCK_CODES, UNLOCK_KINDS
 from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS
 
 _log = logging.getLogger(__name__)
@@ -161,10 +162,20 @@ SECURE_CAPTURE_RETRY_SECONDS = 0.05
 # do relógio para a senha na tela de bloqueio passa disso raramente; fechar custa uma reabertura
 # inteira no celular. Bem abaixo do prazo de um quadro no celular (10 s).
 SECURE_CAPTURE_PATIENCE_SECONDS = 2.0
+# Com a trava ligada (ADR 0041), quanto o quadro espera a confirmação do dono: a liberação só
+# alcança a tela se este processo ainda existe. Também abaixo do prazo de um quadro.
+UNLOCK_PATIENCE_SECONDS = 6.0
+UNLOCK_RETRY_SECONDS = 0.25
+MAX_COMMAND_BYTES = 4096
 
 
 class DesktopLockedError(RuntimeError):
     """O desktop de entrada deixou de ser o do usuário."""
+
+
+class DesktopUnlockRequiredError(DesktopLockedError):
+    """O ajudante responde, mas a trava espera a confirmação do dono. O contrato da tela não tem
+    esse estado: o app recebe `locked`."""
 
 
 @dataclass(frozen=True)
@@ -262,7 +273,8 @@ def _capture_secure(  # noqa: PLR0913 - pontos de troca para os testes
         left, top, right, bottom = 0, 0, metrics(0), metrics(1)
     shot = None
     local_error: OSError | None = None
-    deadline = clock() + patience
+    started = clock()
+    deadline = started + patience
     while True:
         try:
             shot = broker.capture((left, top, right, bottom))
@@ -280,6 +292,12 @@ def _capture_secure(  # noqa: PLR0913 - pontos de troca para os testes
                 )
         except secure_desktop_client.BrokerBusyError:
             pass
+        except secure_desktop_client.BrokerUnlockRequiredError:
+            if clock() >= started + UNLOCK_PATIENCE_SECONDS:
+                raise DesktopUnlockRequiredError from None
+            pause(UNLOCK_RETRY_SECONDS)
+            deadline = clock() + patience  # liberada, uma recusa passageira ainda tem a folga dela
+            continue
         if clock() >= deadline:
             # A última falha da captura local fica como causa: o log não é o único rastro dela.
             raise DesktopLockedError from local_error
@@ -720,7 +738,9 @@ class ScreenSession:
                     start, cpu, peak = last_capture, process_time(), 0
                 try:
                     shot = await asyncio.to_thread(capture, request, self.crc)
-                except DesktopLockedError:
+                except DesktopLockedError as exc:
+                    if isinstance(exc, DesktopUnlockRequiredError):
+                        _log.info("tela fechada: a trava espera a confirmação do dono")
                     await self.report_state(STATE_LOCKED)
                     return
                 # Com marca, o receptor exibe pixels diferentes do recorte: não serve de base.
@@ -840,10 +860,36 @@ def _failure(code: str, exc: Exception) -> dict[str, str]:
     return data
 
 
+def answer_unlock(
+    line: bytes,
+    reply: Callable[[dict[str, Any]], None],
+    client: Callable[[], Any] | None = None,
+) -> None:
+    """Um pedido do processo do agente sobre a liberação da tela de bloqueio: os códigos das
+    conexões deste processo, ou as provas deles. Nada daqui vai para o registro."""
+    from uniover_agent.adapters import secure_desktop_client  # noqa: PLC0415
+
+    values: list[Any] = []
+    try:
+        data = json.loads(line)
+        kind = data["k"]
+        if kind not in UNLOCK_KINDS:
+            return
+        broker = (client or secure_desktop_client.shared_client)()
+        if broker is not None and kind == UNLOCK_CODES:
+            values = broker.unlock_codes(frames=True)
+        elif broker is not None:
+            values = broker.unlock_present(data["proofs"])
+    except ValueError, TypeError, KeyError:
+        return
+    reply({"k": kind, "id": data.get("id"), "values": values})
+
+
 def _read_pipe(
     loop: asyncio.AbstractEventLoop,
     offer: asyncio.Future[bytes],
     closed: asyncio.Event,
+    command: Callable[[bytes], None] = lambda _line: None,
 ) -> None:
     # Leitura crua em thread daemon evita esperar pelo pai no encerramento do loop.
     buffer = bytearray()
@@ -856,9 +902,15 @@ def _read_pipe(
             newline = buffer.find(b"\n")
             if 0 <= newline <= MAX_OFFER_BYTES:
                 loop.call_soon_threadsafe(offer.set_result, bytes(buffer[:newline]))
-                # Depois da oferta, só o EOF do pai encerra a sessão.
-                while os.read(sys.stdin.fileno(), 4096):
-                    pass
+                # Depois da oferta vêm só os pedidos de liberação, um por linha; o EOF do pai
+                # encerra a sessão.
+                del buffer[: newline + 1]
+                while chunk := os.read(sys.stdin.fileno(), 4096):
+                    buffer.extend(chunk)
+                    *lines, rest = buffer.split(b"\n")
+                    buffer = rest if len(rest) <= MAX_COMMAND_BYTES else bytearray()
+                    for line in lines:
+                        command(bytes(line))
                 break
     except OSError:
         pass
@@ -867,11 +919,25 @@ def _read_pipe(
             loop.call_soon_threadsafe(closed.set)
 
 
-async def _run_worker(reply: Callable[[dict[str, str]], None]) -> None:
+def _post(
+    loop: asyncio.AbstractEventLoop,
+    reply: Callable[[dict[str, Any]], None],
+    data: dict[str, Any],
+) -> None:
+    with contextlib.suppress(RuntimeError):  # o laço já fechou: ninguém espera a resposta
+        loop.call_soon_threadsafe(reply, data)
+
+
+async def _run_worker(reply: Callable[[dict[str, Any]], None]) -> None:
     loop = asyncio.get_running_loop()
     raw: asyncio.Future[bytes] = loop.create_future()
     closed = asyncio.Event()
-    Thread(target=_read_pipe, args=(loop, raw, closed), daemon=True).start()
+
+    # A resposta sai pelo laço, como as outras: duas threads não misturam linhas na saída.
+    def answer(line: bytes) -> None:
+        answer_unlock(line, lambda data: _post(loop, reply, data))
+
+    Thread(target=_read_pipe, args=(loop, raw, closed, answer), daemon=True).start()
 
     startup = asyncio.create_task(closed.wait())
     try:
@@ -908,7 +974,7 @@ async def _run_worker(reply: Callable[[dict[str, str]], None]) -> None:
 async def main() -> None:
     reported_error = False
 
-    def reply(data: dict[str, str]) -> None:
+    def reply(data: dict[str, Any]) -> None:
         nonlocal reported_error
         print(json.dumps(data), flush=True)
         reported_error = reported_error or "error" in data

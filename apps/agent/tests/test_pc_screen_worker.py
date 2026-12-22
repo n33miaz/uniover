@@ -689,7 +689,7 @@ async def test_worker_main_reports_invalid_offer_code(monkeypatch: pytest.Monkey
 
     class FakeThread:
         def __init__(self, target: Any, args: tuple[Any, ...], daemon: bool) -> None:
-            loop, raw, _closed = args
+            loop, raw, _closed, _answer = args
             loop.call_soon(raw.set_result, b"nao-e-um-json")
 
         def start(self) -> None:
@@ -719,7 +719,7 @@ async def test_worker_main_reports_dpi_failure_code(monkeypatch: pytest.MonkeyPa
 
     class FakeThread:
         def __init__(self, target: Any, args: tuple[Any, ...], daemon: bool) -> None:
-            loop, raw, _closed = args
+            loop, raw, _closed, _answer = args
             loop.call_soon(raw.set_result, raw_payload)
 
         def start(self) -> None:

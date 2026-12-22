@@ -16,6 +16,8 @@ class PcUnsupported(Exception):  # noqa: N818 - lê-se como fato: este sistema n
 # Códigos estáveis de `PcInputRefused.cause`: o app mostra um texto para cada um.
 CAUSE_SESSION_LOCKED = "session_locked"
 CAUSE_ELEVATED_WINDOW = "elevated_window"
+# A tela de bloqueio com a trava de confirmação ligada (ADR 0041), à espera do dono.
+CAUSE_UNLOCK_REQUIRED = "unlock_required"
 CAUSE_UNKNOWN = "failed"
 
 
