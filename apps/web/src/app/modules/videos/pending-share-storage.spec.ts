@@ -276,4 +276,20 @@ describe('pending-share-storage', () => {
     expect(peekPendingShare()).toBeNull();
     expect(localStorage.getItem(PENDING_SHARE_STORAGE_KEY)).toBeNull();
   });
+
+  it('keeps a localStorage share valid at exactly the one-hour boundary', () => {
+    const timestamp = Date.now();
+    const share = { id: 'boundary', timestamp, url: 'https://youtu.be/abc' };
+    localStorage.setItem(PENDING_SHARE_STORAGE_KEY, JSON.stringify(share));
+
+    vi.spyOn(Date, 'now').mockReturnValue(timestamp + 60 * 60 * 1000);
+    const peeked = peekPendingShare();
+    expect(peeked).not.toBeNull();
+    expect(peeked?.id).toBe('boundary');
+    expect(localStorage.getItem(PENDING_SHARE_STORAGE_KEY)).not.toBeNull();
+
+    vi.spyOn(Date, 'now').mockReturnValue(timestamp + 60 * 60 * 1000 + 1);
+    expect(peekPendingShare()).toBeNull();
+    expect(localStorage.getItem(PENDING_SHARE_STORAGE_KEY)).toBeNull();
+  });
 });
