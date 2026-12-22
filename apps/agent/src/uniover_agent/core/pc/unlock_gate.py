@@ -20,7 +20,8 @@ pela API) acontece fora do PC; aqui ficam as regras que valem para qualquer form
   autorizações vivas, a de mais uma conexão é recusada; `release()` tira a da conexão que fechou;
 - `revoke()` fecha todas antes do vencimento: o broker a chama ao ver o desktop do usuário e o
   `DesktopWatch` sem depender de pedidos; a autorização vale para um bloqueio só;
-- só abre com um `DesktopWatch` rodando (`arm()`); sem ele, toda prova é recusada;
+- só abre com um `DesktopWatch` rodando (`arm()`); sem ele, toda prova é recusada e nenhum
+  código é dado;
 - a janela nunca passa de `max_seconds`, mesmo que `verify` devolva um vencimento maior;
 - erro ao consultar a trava, erro em `verify`, relógio ou vencimento não finitos: fechada;
 - cada prova abre uma vez só enquanto vale (guarda-se o seu resumo até o vencimento dela); com
@@ -60,6 +61,21 @@ PROOF_DOMAIN: Final = b"uniover-unlock-proof-v1\x00"
 # prova com janela maior é recusada, não encurtada. Também limita quanto tempo `UnlockGate` guarda
 # uma prova usada.
 MAX_PROOF_SECONDS: Final = 120
+# Coordenadas y dos pontos Ed25519 de ordem pequena, com as formas não canônicas (p e p + 1) e sem
+# o bit de sinal: a mesma lista de `ge25519_has_small_order` da libsodium. Com uma chave dessas, uma
+# assinatura feita sem chave privada pode conferir.
+SMALL_ORDER_Y: Final = frozenset(
+    bytes.fromhex(y)
+    for y in (
+        "00" * 32,
+        "01" + "00" * 31,
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "ec" + "ff" * 30 + "7f",
+        "ed" + "ff" * 30 + "7f",
+        "ee" + "ff" * 30 + "7f",
+    )
+)
 # Conexões que o ajudante atende ao mesmo tempo (`PIPE_INSTANCES` do adaptador do Windows).
 MAX_HOLDERS: Final = 4
 
@@ -141,6 +157,8 @@ class SignedProofs:
 
     def __post_init__(self) -> None:
         proof_message(self.device, self.session, bytes(NONCE_BYTES), 0)  # falha cedo se fora
+        if any(_small_order(key) for key in self.keys):
+            raise ValueError("chave de ordem pequena")
 
     def __call__(self, proof: bytes) -> float | None:
         if len(proof) != PROOF.size:
@@ -153,6 +171,11 @@ class SignedProofs:
             return None
         spent = self.challenges.spend(nonce)
         return None if spent is None else spent + seconds
+
+
+def _small_order(key: Ed25519PublicKey) -> bool:
+    raw = key.public_bytes_raw()
+    return raw[:-1] + bytes([raw[-1] & 0x7F]) in SMALL_ORDER_Y
 
 
 def _signed(key: Ed25519PublicKey, signature: bytes, message: bytes) -> bool:
@@ -221,9 +244,10 @@ class UnlockGate:
             if held is None:
                 return False
             try:
-                return self.monotonic() < held[1]
+                now = self.monotonic()
             except Exception:  # falha fecha a trava
                 return False
+            return math.isfinite(now) and now < held[1]
 
     def release(self, holder: object) -> None:
         """A conexão fechou: só a autorização dela deixa de valer."""
@@ -231,8 +255,12 @@ class UnlockGate:
             self._holders.pop(id(holder), None)
 
     def challenge(self) -> bytes | None:
-        """Um código para quem vai confirmar; `None` sem desafios configurados ou se recusado."""
-        return None if self.challenges is None else self.challenges.issue()
+        """Um código para quem vai confirmar; `None` sem vigia, sem desafios configurados ou se
+        recusado. Sob a tranca: um código sorteado enquanto a vigia para é descartado com ela."""
+        with self._lock:
+            if not self.armed or self.challenges is None:
+                return None
+            return self.challenges.issue()
 
     def arm(self) -> None:
         with self._lock:

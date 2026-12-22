@@ -3,8 +3,12 @@
 import threading
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
 
+from tests.test_secure_desktop_helper import SMALL_ORDER_KEYS
 from uniover_agent.core.pc.unlock_gate import (
     NONCE_BYTES,
     Challenges,
@@ -116,6 +120,13 @@ def test_no_pinned_key_never_opens() -> None:
     gate = UnlockGate(SignedProofs((), DEVICE, SESSION, challenges), clock, challenges=challenges)
     gate.arm()
     assert not gate.authorize(_sign(_challenge(gate)), HOLDER)
+
+
+@pytest.mark.parametrize("raw", SMALL_ORDER_KEYS, ids=bytes.hex)
+def test_a_small_order_key_is_refused_by_the_verifier_itself(raw: bytes) -> None:
+    keys = (OWNER_KEY.public_key(), Ed25519PublicKey.from_public_bytes(raw))
+    with pytest.raises(ValueError, match="ordem pequena"):
+        SignedProofs(keys, DEVICE, SESSION, Challenges(Clock()))
 
 
 def test_a_forged_answer_does_not_spend_the_challenge() -> None:

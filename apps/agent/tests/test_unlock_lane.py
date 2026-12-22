@@ -45,7 +45,13 @@ def _real_worker() -> tuple[Any, list[str]]:
         touched.append("grab")
         return 2, 2, b"\x01" * 12
 
-    worker = win.DesktopWorker(Tracker(), send, grab)  # type: ignore[arg-type]
+    # Two lanes, as `run_helper` builds it.
+    worker = win.DesktopWorker(
+        Tracker(),  # type: ignore[arg-type]
+        send,
+        grab,
+        capture_tracker=Tracker(),  # type: ignore[arg-type]
+    )
     return worker, touched
 
 
@@ -64,7 +70,8 @@ def test_a_revoke_while_queued_on_the_desktop_thread_stops_the_request(operation
         busy.set()
         release.wait(5)
 
-    lane = worker._input
+    assert worker._capture is not worker._input
+    lane = worker._input if operation == "input" else worker._capture
     act = _input if operation == "input" else _capture
     with ThreadPoolExecutor(2) as pool:
         holder = pool.submit(lane.call, hold)

@@ -3,6 +3,8 @@
 from collections.abc import Sequence
 from typing import Any
 
+import pytest
+
 from uniover_agent.core.pc.secure_desktop import (
     ERROR_UNLOCK_REQUIRED,
     ERROR_USER_DESKTOP,
@@ -259,6 +261,15 @@ def test_broken_clock_on_authorize_does_not_open_past_the_cap() -> None:
     clock.now = float("nan")
     assert not gate.authorize(PROOF, HOLDER)
     clock.now = 1000.0
+    assert not gate.open(HOLDER)
+
+
+@pytest.mark.parametrize("now", ["-inf", "inf", "nan"])
+def test_a_non_finite_clock_closes_an_open_gate(now: str) -> None:
+    clock = Clock()
+    gate = _gate(clock)
+    assert gate.authorize(PROOF, HOLDER)
+    clock.now = float(now)
     assert not gate.open(HOLDER)
 
 

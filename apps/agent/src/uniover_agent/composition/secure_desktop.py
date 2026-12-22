@@ -16,6 +16,8 @@ import contextlib
 import ctypes
 import json
 import logging
+import os
+import stat
 import sys
 import threading
 import time
@@ -64,21 +66,6 @@ AUDIT_SECONDS: Final = 60.0
 # Na pasta do ajudante (só administradores e SYSTEM escrevem): o PC e as chaves de quem confirma.
 UNLOCK_FILE: Final = "unlock.json"
 MAX_UNLOCK_FILE_BYTES: Final = 64 * 1024
-# Coordenadas y dos pontos Ed25519 de ordem pequena, com as formas não canônicas (p e p + 1) e sem
-# o bit de sinal: a mesma lista de `ge25519_has_small_order` da libsodium. Com uma chave dessas, uma
-# assinatura feita sem chave privada pode conferir.
-SMALL_ORDER_Y: Final = frozenset(
-    bytes.fromhex(y)
-    for y in (
-        "00" * 32,
-        "01" + "00" * 31,
-        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
-        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
-        "ec" + "ff" * 30 + "7f",
-        "ed" + "ff" * 30 + "7f",
-        "ee" + "ff" * 30 + "7f",
-    )
-)
 # O serviço só precisa disto (o instalador restringe o token do serviço a esta lista).
 SERVICE_PRIVILEGES: Final = (
     "SeTcbPrivilege",
@@ -263,24 +250,26 @@ def _pinned_gate(
 ) -> UnlockGate | None:
     """A trava montada de `unlock.json`: `{"device": "<PC>", "keys": ["<Ed25519, 32 bytes em
     base64>", ...]}`, escrito pelo passo com elevação. Sem o arquivo, `None` (ADR 0036, recurso
-    desligado). Ilegível, fora do formato ou que outra conta possa alterar (`guard`): trava que
-    recusa toda prova, nunca ponte sem trava."""
+    desligado). Link, ilegível, fora do formato ou que outra conta possa alterar (`guard`): trava
+    que recusa toda prova, nunca ponte sem trava."""
     challenges = Challenges(monotonic)
     path = folder / UNLOCK_FILE
     try:
-        # Aberto, o Windows não deixa trocar o arquivo: o conferido é o mesmo que se lê.
-        with path.open("rb") as file:
-            raw = file.read(MAX_UNLOCK_FILE_BYTES + 1) if _only_admins_write(path, guard) else b""
+        entry = os.lstat(path)  # a própria entrada: um link sem destino também existe
     except FileNotFoundError:
         return None
     except OSError:
         raw = b""
+    else:
+        raw = b"" if _is_link(entry) else _read_pinned(path, guard)
     try:
         data = json.loads(raw)
         encoded = data["keys"]
         if not isinstance(encoded, list) or not encoded or len(raw) > MAX_UNLOCK_FILE_BYTES:
             raise ValueError("chaves fora do formato")
-        keys = [_public_key(b64decode(key, validate=True)) for key in encoded]
+        keys = [
+            Ed25519PublicKey.from_public_bytes(b64decode(key, validate=True)) for key in encoded
+        ]
         verify: Callable[[bytes], float | None] = SignedProofs(
             keys, data["device"], session, challenges
         )
@@ -288,6 +277,23 @@ def _pinned_gate(
         _log.error("%s fora do formato; toda prova será recusada", UNLOCK_FILE)
         verify = _refuse_proof
     return UnlockGate(verify, monotonic, max_holders=max_holders, challenges=challenges)
+
+
+def _is_link(entry: os.stat_result) -> bool:
+    attributes = getattr(entry, "st_file_attributes", 0)
+    return stat.S_ISLNK(entry.st_mode) or bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _read_pinned(path: Path, guard: FileGuard | None) -> bytes:
+    """O conteúdo, ou vazio se não é confiável ou não abre. Conferido antes de abrir (o recusado
+    nunca é aberto) e de novo aberto, quando o Windows não deixa trocá-lo: o conferido é o lido."""
+    if not _only_admins_write(path, guard):
+        return b""
+    try:
+        with path.open("rb") as file:
+            return file.read(MAX_UNLOCK_FILE_BYTES + 1) if _only_admins_write(path, guard) else b""
+    except OSError:  # inclusive se sumiu depois de visto
+        return b""
 
 
 def _only_admins_write(path: Path, guard: FileGuard | None) -> bool:
@@ -304,13 +310,6 @@ def _default_file_guard() -> FileGuard:
     from uniover_agent.adapters.file_guard_windows import AdminFileGuard  # noqa: PLC0415
 
     return AdminFileGuard()
-
-
-def _public_key(raw: bytes) -> Ed25519PublicKey:
-    key = Ed25519PublicKey.from_public_bytes(raw)  # confere o tamanho; não confere o ponto
-    if raw[:-1] + bytes([raw[-1] & 0x7F]) in SMALL_ORDER_Y:
-        raise ValueError("chave de ordem pequena")
-    return key
 
 
 def _refuse_proof(_proof: bytes) -> float | None:
