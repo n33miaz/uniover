@@ -64,7 +64,7 @@ test.beforeEach(async ({ context, page }) => {
   const identity = await mockIdentityApi(context);
   identity.loggedIn = true;
   pc = await mockPcApi(context, identity);
-  pc.status.capabilities = ['pc.screen.v1'];
+  pc.status.capabilities = ['pc.screen.v1', 'pc.clipboard.v1'];
   Object.assign(pc.status, { name: 'Notebook' });
   await mockTvApi(context, identity);
   await installFakeEventSource(page);

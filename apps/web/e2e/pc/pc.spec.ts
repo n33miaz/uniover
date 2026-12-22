@@ -314,6 +314,7 @@ test.describe('Mouse', () => {
   test('cabe na tela, sem rolagem lateral, alvos de 44 px e sem falha de acessibilidade', async ({
     page,
   }) => {
+    pc.status = { ...READY, apps: [...READY.apps], capabilities: ['pc.clipboard.v1'] };
     await openPc(page);
     await expectNoHorizontalScroll(page);
     expect(await smallTargets(page)).toEqual([]);

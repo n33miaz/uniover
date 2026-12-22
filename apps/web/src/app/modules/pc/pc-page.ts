@@ -399,9 +399,9 @@ export class PcPage {
   protected readonly padTipsOpen = signal(false);
   private readonly configuredKeys = inject(PC_BOTTOM_KEYS);
   private readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
-  /** The configured bar, without the gestures key when the guide is switched off. */
+  /** The configured bar, without the keys this PC or this app does not offer. */
   protected readonly bottomKeys = computed(() =>
-    this.configuredKeys.filter((key) => key !== 'gestures' || this.tipsConfig.enabled),
+    this.configuredKeys.filter((key) => this.offers(key)),
   );
   /** The first-visit dot goes on whichever entry (bar key or menu line) opens the guide. */
   private readonly tipsSeen = inject(PcScreenTipsSeen);
@@ -425,8 +425,7 @@ export class PcPage {
   /** What the bottom keys do not have; full screen only makes sense on the screen. */
   protected readonly menuItems = computed<readonly PcMenuItem[]>(() => {
     const items: PcMenuItem[] = PC_ALL_KEYS.filter(
-      (item) =>
-        !this.bottomKeys().includes(item) && (item !== 'gestures' || this.tipsConfig.enabled),
+      (item) => !this.bottomKeys().includes(item) && this.offers(item),
     );
     items.push('apps');
     if (this.onScreen()) items.push('fullscreen');
@@ -434,6 +433,17 @@ export class PcPage {
     items.push('options');
     return items;
   });
+
+  /**
+   * Gestures need the guide switched on; the clipboard needs a PC that declares it. Until the PC is connected its
+   * capabilities are unknown and the clipboard keeps its place, so the loading shape matches the usual bar.
+   */
+  private offers(key: PcBottomKey): boolean {
+    if (key === 'gestures') return this.tipsConfig.enabled;
+    if (key === 'clipboard')
+      return this.store.phase() !== 'ready' || this.store.supportsClipboard();
+    return true;
+  }
 
   /** The PC state drawn with the TV's dot: connected, connecting, PC off, or no PC set up. */
   protected readonly dotPhase = computed<TvPhase>(() => {

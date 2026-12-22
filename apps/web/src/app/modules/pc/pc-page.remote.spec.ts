@@ -13,7 +13,8 @@ import {
   screenTipsSeenKey,
 } from './data/screen-tips';
 import { PcPage } from './pc-page';
-import { createFakePcStore } from './pc-test-kit';
+import { PC_CLIPBOARD_CAPABILITY } from './data/pc-types';
+import { createFakePcStore, type FakePcStore } from './pc-test-kit';
 import { PC_BOTTOM_KEYS, PC_KEY_LOOK, type PcBottomKey } from './ui/pc-bottom-keys';
 
 @Component({ template: '' })
@@ -27,6 +28,14 @@ interface Shell {
 interface ActivePageHook {
   onActivate(page: object): void;
 }
+
+function pcStore(capabilities: readonly string[] = [], phase: 'loading' | 'ready' = 'ready') {
+  const store = createFakePcStore(phase);
+  store.capabilities.set(capabilities);
+  return store;
+}
+
+const withStore = (store: FakePcStore) => ({ provide: PcStore, useValue: store });
 
 async function open(url: string, providers: Provider[] = [], allowed = false) {
   const access = {
@@ -77,7 +86,10 @@ describe('PcPage remote', () => {
       const keys = (['keyboard', 'shortcuts', 'media', 'clipboard'] as const).filter(
         (key) => key !== removed,
       );
-      const { fixture } = await open('/pc/mouse', [{ provide: PC_BOTTOM_KEYS, useValue: keys }]);
+      const { fixture } = await open('/pc/mouse', [
+        { provide: PC_BOTTOM_KEYS, useValue: keys },
+        withStore(pcStore([PC_CLIPBOARD_CAPABILITY])),
+      ]);
       const labels = menuLabels(fixture);
       const wanted = removed === 'clipboard' ? 'Área de transferência' : PC_KEY_LOOK[removed].label;
       expect(labels).toContain(wanted);
@@ -91,6 +103,42 @@ describe('PcPage remote', () => {
       expect(menuLabels(fixture)).not.toContain(label);
     },
   );
+
+  describe('the clipboard option', () => {
+    const custom = { provide: PC_BOTTOM_KEYS, useValue: ['clipboard', 'keyboard', 'media'] };
+    const barKeys = (root: HTMLElement) =>
+      [...root.querySelectorAll<HTMLElement>('.bottom .key')].map((key) => key.dataset['key']);
+
+    it('is in neither the bar nor the menu on a PC without pc.clipboard.v1', async () => {
+      const { fixture, root } = await open('/pc/mouse', [withStore(pcStore())]);
+      expect(barKeys(root)).toEqual(['keyboard', 'shortcuts', 'media']);
+      expect(menuLabels(fixture)).not.toContain('Área de transferência');
+    });
+
+    it('is in the bar on a PC with pc.clipboard.v1', async () => {
+      const { root } = await open('/pc/mouse', [withStore(pcStore([PC_CLIPBOARD_CAPABILITY]))]);
+      expect(barKeys(root)).toEqual(['keyboard', 'shortcuts', 'media', 'clipboard']);
+    });
+
+    it('comes back to its place in a custom order when the PC declares it', async () => {
+      const store = pcStore();
+      const { fixture, root } = await open('/pc/mouse', [custom, withStore(store)]);
+      expect(barKeys(root)).toEqual(['keyboard', 'media']);
+      expect(menuLabels(fixture)).not.toContain('Área de transferência');
+
+      store.capabilities.set([PC_CLIPBOARD_CAPABILITY]);
+      fixture.detectChanges();
+      expect(barKeys(root)).toEqual(['clipboard', 'keyboard', 'media']);
+    });
+
+    it('keeps its place in the loading shape while the PC is still unknown', async () => {
+      const { root } = await open('/pc/mouse', [withStore(pcStore([], 'loading'))]);
+      const words = [...root.querySelectorAll('app-pc-loading .keys .word')].map((word) =>
+        word.textContent?.trim(),
+      );
+      expect(words).toEqual(['Teclado', 'Atalhos', 'Mídia', 'Transferência']);
+    });
+  });
 
   it('draws the TV remote header: the TV icons, the TV state dot and the short name PC', async () => {
     const { root } = await open('/pc');
