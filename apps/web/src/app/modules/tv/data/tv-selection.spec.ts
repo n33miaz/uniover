@@ -150,4 +150,29 @@ describe('TvSelection', () => {
     selection.setTvs([HOME, FRIEND]);
     expect(selection.selected()?.id).toBe('home');
   });
+
+  it('falls back to first TV when saved TV is gone and no default exists, preserving preference', () => {
+    const first = fresh();
+    first.setTvs([HOME, FRIEND]);
+    first.select('friend');
+    expect(first.selected()?.id).toBe('friend');
+    expect(stored()).toEqual({ id: 'friend', isDefault: false });
+
+    // Saved TV 'friend' is gone, and no default TV (HOME is also gone)
+    const next = fresh();
+    next.setTvs([tv('another'), tv('third')]);
+    // Falls back to first TV in list
+    expect(next.selected()?.id).toBe('another');
+    expect(next.tvId()).toBe('another');
+    // Stored preference preserved
+    expect(stored()).toEqual({ id: 'friend', isDefault: false });
+    // Scope uses the fallback TV (not default)
+    expect(next.scope()).toBe('another');
+
+    // When saved TV returns, it is selected again
+    next.setTvs([tv('another'), FRIEND, tv('third')]);
+    expect(next.selected()?.id).toBe('friend');
+    expect(next.tvId()).toBe('friend');
+    expect(next.scope()).toBe('friend');
+  });
 });
