@@ -62,7 +62,6 @@ PROOF_DOMAIN: Final = b"uniover-unlock-proof-v1\x00"
 MAX_PROOF_SECONDS: Final = 120
 # Conexões que o ajudante atende ao mesmo tempo (`PIPE_INSTANCES` do adaptador do Windows).
 MAX_HOLDERS: Final = 4
-WTS_SESSION_LOCK: Final = 0x7  # `WM_WTSSESSION_CHANGE`: só este aviso mantém a autorização
 
 
 def proof_message(device: str, session: int, nonce: bytes, seconds: int) -> bytes:
@@ -262,8 +261,9 @@ class SessionNotices(Protocol):
 
 @dataclass
 class DesktopWatch:
-    """Revoga a cada aviso de sessão que não seja bloqueio e quando o desktop sai da lista segura,
-    haja pedido ou não; erro ou avisos parados: fechada. `current` corre na thread presa ao
+    """Revoga a cada aviso de sessão, inclusive o de bloqueio (uma autorização dada no Ctrl+Alt+Del
+    ou no UAC não passa para a tela de bloqueio), e quando o desktop sai da lista segura, haja
+    pedido ou não; erro ou avisos parados: fechada. `current` corre na thread presa ao
     desktop que atende os pedidos; a trava só aceita prova enquanto `run` vigia, depois de registrar
     os avisos e conferir o desktop; `poll` dá `False` se os avisos pararam."""
 
@@ -273,9 +273,8 @@ class DesktopWatch:
     notices: SessionNotices
     seconds: float = 0.25
 
-    def changed(self, event: int) -> None:
-        if event != WTS_SESSION_LOCK:
-            self.gate.revoke()
+    def changed(self, _event: int) -> None:
+        self.gate.revoke()
 
     def poll(self) -> bool:
         try:

@@ -13,7 +13,7 @@ from uniover_agent.adapters.session_notices_windows import (
     WtsSessionNotices,
 )
 from uniover_agent.core.pc.secure_desktop import SECURE_DESKTOPS
-from uniover_agent.core.pc.unlock_gate import WTS_SESSION_LOCK, DesktopWatch, UnlockGate
+from uniover_agent.core.pc.unlock_gate import DesktopWatch, UnlockGate
 
 WTS_SESSION_UNLOCK = 0x8
 WINDOW = 0x1234
@@ -192,7 +192,6 @@ def test_watch_with_real_thread_revokes_on_unlock_and_disarms_on_loop_error() ->
         assert _wait(lambda: gate.armed)
         holder = object()
         assert gate.authorize(b"p", holder)
-        api.send(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK)
         assert gate.open(holder)
         api.send(WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK)
         assert not gate.open(holder)

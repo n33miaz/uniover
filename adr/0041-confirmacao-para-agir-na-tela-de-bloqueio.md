@@ -22,9 +22,10 @@ seguro depois de uma confirmação recente do dono, feita com a passkey dele em 
   arquivo ilegível ou fora do formato, a trava fica ligada e recusa toda prova; nunca volta para a ponte sem trava.
 - **Janela curta.** A API assina no máximo 120 s (`MAX_PROOF_SECONDS`). O ajudante recusa uma prova com janela
   maior em vez de encurtá-la, e a autorização nunca passa de 120 s.
-- **Uma autorização, um bloqueio.** A autorização cai a cada aviso de sessão que não seja bloqueio, quando o
+- **Uma autorização, um bloqueio.** A autorização cai a cada aviso de sessão, inclusive o de bloqueio, quando o
   desktop do usuário aparece e quando a vigia dos avisos para. Qualquer um desses fecha todas as conexões. Antes
-  de cada lote de entrada e de cada captura, a trava é conferida de novo na thread presa ao desktop.
+  de cada lote de entrada e de cada captura, a trava é conferida de novo na thread presa ao desktop. Se o aviso do
+  bloqueio atual chegar depois da confirmação, o dono confirma outra vez.
 - **Uma autorização por conexão.** O agente usa três conexões: a entrada (processo do agente), o estado e a captura
   (processo da tela). Cada uma pede o seu código, apresenta a sua prova e vence sozinha; a prova de uma não abre
   nem fecha outra, e uma conexão sem prova continua recusada. O ajudante guarda no máximo uma autorização por
@@ -41,12 +42,14 @@ seguro depois de uma confirmação recente do dono, feita com a passkey dele em 
   acontecem na mesma thread, a microssegundos um do outro.
 - **Mesmo usuário, mesma sessão.** Um programa do próprio usuário que conheça o segredo do pipe pode pedir um código
   e apresentar uma prova assinada para ele. Ele ainda depende da passkey do dono e da API; um aviso de sessão
-  falso só consegue revogar.
+  falso só consegue revogar. A autorização por conexão não é barreira contra esse programa: enquanto ela vale, ele
+  pode usar a conexão do próprio agente (duplicar o pipe ou injetar código no processo).
 - **Uma aprovação abre mais de uma conexão.** O ajudante não sabe quantas provas saíram de uma aprovação. A API
   precisa limitar quantos códigos assina por vez e só aceitar os que o agente pareado enviou; um código de outro
   programa incluído no pedido seria assinado junto.
-- **Lugares e códigos ocupados.** Um programa do mesmo usuário pode ocupar as conexões do ajudante ou os 8 códigos
-  abertos e impedir a confirmação por até 120 s. A trava continua fechada.
+- **Lugares e códigos ocupados.** Um programa do mesmo usuário pode impedir a confirmação ocupando os 8 códigos
+  abertos (cada um por até 120 s) ou as conexões do ajudante: uma conexão que não envia nada segura o lugar sem
+  limite de tempo. A trava continua fechada.
 - **Prova apresentada tarde.** O código vale 120 s e a janela conta de quando a prova é aceita: a aprovação pode
   fazer efeito até 120 s depois e durar mais 120 s, em cada conexão.
 - **API comprometida.** Quem tem a chave de assinatura da API autoriza. É o mesmo risco do ADR 0025.
