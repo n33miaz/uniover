@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Features.Selection;
 
 namespace UniOver.Modules.Tv.Features.Access;
@@ -17,17 +18,19 @@ internal sealed record TvAccessResponse(IReadOnlyList<TvAccessPerson> Items);
 /// filiação, a retirada que não devolve a padrão) mora em <see cref="TvSelectionService"/>; esta leitura só a repete
 /// por conta, para a tela do administrador nunca ter uma segunda cópia dela. É uma visão do administrador: a rota é dele.
 /// </summary>
-internal sealed class TvAccessHandler(TvSelectionService selection)
+internal sealed class TvAccessHandler(TvSelectionService selection, IAccountRoleDirectory roles)
 {
     /// <summary>Teto de contas por pedido; a casa tem poucas, e cada conta é uma consulta.</summary>
     public const int MaxPeople = 50;
 
     public async Task<TvAccessResponse> HandleAsync(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken)
     {
+        // The administrator sees every TV by role: reading them as a guest would answer only their memberships.
+        var owners = (await roles.OwnersAmongAsync(userIds, cancellationToken)).ToHashSet();
         var items = new List<TvAccessPerson>(userIds.Count);
         foreach (var userId in userIds)
         {
-            var visible = await selection.ListVisibleAsync(userId, isOwner: false, cancellationToken);
+            var visible = await selection.ListVisibleAsync(userId, owners.Contains(userId), cancellationToken);
             items.Add(new TvAccessPerson(userId, [.. visible.Select(t => t.Id)]));
         }
 

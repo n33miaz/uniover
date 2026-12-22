@@ -98,6 +98,7 @@ public static class TvModule
         services.AddSingleton<ISavedTvReader, EfSavedTvReader>();
         services.AddSingleton<ITvAgentResolver, TvAgentResolver>();
         services.AddHostedService<LegacyAgentImport>();
+        services.AddHostedService<ImplicitAccessConversion>();
         services.AddSingleton<ITvAgentPresence, DevicesAgentPresence>();
         services.AddSingleton<TvLinkWatcher>();
         services.AddHostedService(sp => sp.GetRequiredService<TvLinkWatcher>());

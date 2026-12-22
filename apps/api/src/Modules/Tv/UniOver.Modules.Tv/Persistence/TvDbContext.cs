@@ -26,6 +26,10 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
 
     public DbSet<TvMemberOptOut> TvMemberOptOuts => Set<TvMemberOptOut>();
 
+    public DbSet<TvMemberConversion> TvMemberConversions => Set<TvMemberConversion>();
+
+    public DbSet<TvMemberRemoval> TvMemberRemovals => Set<TvMemberRemoval>();
+
     public DbSet<TvLayout> TvLayouts => Set<TvLayout>();
 
     public DbSet<PowerSchedule> PowerSchedules => Set<PowerSchedule>();
@@ -150,6 +154,18 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             // Uma linha por conta; o usuário é do Identity, portanto só o UUID, sem FK entre schemas.
             e.HasKey(x => x.UserId);
             e.Property(x => x.UserId).ValueGeneratedNever();
+        });
+
+        modelBuilder.Entity<TvMemberConversion>(e =>
+        {
+            e.ToTable("tv_member_conversions");
+            e.HasKey(x => new { x.TvId, x.UserId });
+        });
+
+        modelBuilder.Entity<TvMemberRemoval>(e =>
+        {
+            e.ToTable("tv_member_removals");
+            e.HasKey(x => new { x.TvId, x.UserId });
         });
 
         modelBuilder.Entity<TvLayout>(e =>

@@ -67,6 +67,9 @@ migração SQL do módulo da TV que lesse outros schemas. Ela registra as filia�
   rodar de novo não cria nada.
 - Desfazer: apagar só as filiações registradas, direto, sem criar a marca de retirada (`TvMemberOptOut`). A retirada
   normal de membros criaria a marca e a conta deixaria de seguir a TV padrão.
+  Antes, `Modules__Tv__ConvertImplicitAccess=false` (ou a versão anterior), senão a próxima partida converte de novo:
+  `WITH c AS (DELETE FROM tv.tv_member_conversions RETURNING *) DELETE FROM tv.tv_members m USING c
+  WHERE (m.tv_id, m.user_id, m.added_at) = (c.tv_id, c.user_id, c.created_at);`
 
 **c. O convite cria o compartilhamento explícito (ponto 3).** O Identity guarda no convite as TVs escolhidas e, no
 aceite, o módulo da TV cria a filiação por uma porta de contrato, conferindo de novo que as TVs são de quem convidou.

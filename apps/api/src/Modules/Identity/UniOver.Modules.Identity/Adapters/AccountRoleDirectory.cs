@@ -29,4 +29,13 @@ internal sealed class AccountRoleDirectory(IdentityDbContext db) : IAccountRoleD
             u => u.Id == userId
                 && (u.PredatesModuleInvites || db.UserGrants.Any(g => g.UserId == userId && g.Permission == modulePermission)),
             cancellationToken);
+
+    public async Task<IReadOnlyList<ModuleAccount>> ListWithModuleAsync(string modulePermission, CancellationToken cancellationToken = default) =>
+        await db.Users.AsNoTracking()
+            .Where(u => u.DisabledAt == null)
+            .Where(u => u.Role == AccountRoles.Owner || u.PredatesModuleInvites
+                || db.UserGrants.Any(g => g.UserId == u.Id && g.Permission == modulePermission))
+            .OrderBy(u => u.Id)
+            .Select(u => new ModuleAccount(u.Id, u.Role == AccountRoles.Owner))
+            .ToListAsync(cancellationToken);
 }
