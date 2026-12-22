@@ -365,6 +365,52 @@ describe('ScreenTouch', () => {
     expect(handlers.tap).not.toHaveBeenCalled();
   });
 
+  it('cancelling a pinch gesture releases no button and the next tap works', () => {
+    const { handlers, touch, at } = setup();
+    // Start a two-finger pinch gesture
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 140, 100, at(5));
+    touch.move(2, 200, 100);
+    expect(handlers.pinch).toHaveBeenCalled();
+    // Cancel the in-progress pinch
+    touch.cancel();
+    // No button should be released (pinch doesn't press buttons)
+    expect(handlers.tap).not.toHaveBeenCalled();
+    expect(handlers.drag).not.toHaveBeenCalled();
+    // Verify the next gesture (a tap) starts with clean state
+    handlers.tap.mockClear();
+    handlers.pinch.mockClear();
+    touch.down(1, 200, 200, at(500));
+    touch.up(1, at(60));
+    at(DEFAULT_SCREEN_TOUCH.doubleTapMs + 50);
+    expect(handlers.tap).toHaveBeenCalledOnce();
+    expect(handlers.tap).toHaveBeenCalledWith('LEFT', 'CLICK', { x: 200, y: 200 });
+  });
+
+  it('cancelling a scroll gesture releases no button and the next tap works', () => {
+    const { handlers, touch, at } = setup();
+    touch.scrolling = true;
+    // Start a two-finger scroll gesture
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 160, 100, at(5));
+    touch.move(1, 100, 140);
+    touch.move(2, 160, 140);
+    expect(handlers.scroll).toHaveBeenCalled();
+    // Cancel the in-progress scroll
+    touch.cancel();
+    // No button should be released (scroll doesn't press buttons)
+    expect(handlers.tap).not.toHaveBeenCalled();
+    expect(handlers.drag).not.toHaveBeenCalled();
+    // Verify the next gesture (a tap) starts with clean state
+    handlers.tap.mockClear();
+    handlers.scroll.mockClear();
+    touch.down(1, 200, 200, at(500));
+    touch.up(1, at(60));
+    at(DEFAULT_SCREEN_TOUCH.doubleTapMs + 50);
+    expect(handlers.tap).toHaveBeenCalledOnce();
+    expect(handlers.tap).toHaveBeenCalledWith('LEFT', 'CLICK', { x: 200, y: 200 });
+  });
+
   it('two fingers zoom the image and send no click', () => {
     const { handlers, touch, at } = setup();
     touch.down(1, 100, 100, at(0));
