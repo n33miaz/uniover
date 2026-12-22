@@ -9,17 +9,22 @@ supervisor mudo é reiniciado pelo lançador. Nada toca a instalação real; só
 teste abriu (pela árvore do PID dele).
 """
 
+import ctypes
 import json
 import os
 import random
 import subprocess
 import sys
 import time
+from collections.abc import Callable
+from ctypes import wintypes
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from . import test_supervisor_guardrails
 from .launcher_isolation import isolated_launcher
 from .support import read_now, read_text_retrying
 from .test_launcher_recovery import POWERSHELL, TASKKILL, folder
@@ -72,6 +77,48 @@ def pulse(pc: Pc) -> float:
         return (pc.runtime / "supervisor-alive").stat().st_mtime
     except OSError:
         return 0.0
+
+
+# O silêncio que o lançador tolera antes de dar o supervisor por travado (`$staleSeconds`).
+MUTE_SECONDS = 900.0
+# Voltas do supervisor (batimentos novos) que bastam para qualquer passo destes testes.
+MAX_LAPS = 100
+
+
+def wait_on_supervisor(
+    pc: Pc, supervisor: subprocess.Popen[bytes], check: Callable[[], bool]
+) -> bool:
+    """Espera `check` enquanto o supervisor vive e bate. O limite são as voltas dele, não um prazo do
+    teste: numa máquina carregada elas demoram mais, mas não mudam de número."""
+    last = pulse(pc)
+    beat_at = time.monotonic()
+    laps = 0
+    while not check():
+        if supervisor.poll() is not None:
+            return check()
+        beat = pulse(pc)
+        if beat != last:
+            last, beat_at = beat, time.monotonic()
+            laps += 1
+        if laps > MAX_LAPS or time.monotonic() - beat_at > MUTE_SECONDS:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def write_clock_skew(path: Path, seconds: int) -> None:
+    """Grava o avanço do relógio. O supervisor lê o arquivo logo depois do batimento que libera esta
+    escrita, e o `ReadAllText` dele não deixa ninguém escrever enquanto lê: espera ele fechar."""
+    end = time.monotonic() + 10.0
+    while True:
+        try:
+            path.write_text(str(seconds), encoding="ascii")
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.05)
+        else:
+            return
 
 
 def new_marker() -> int:
@@ -155,17 +202,20 @@ def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_mov
     with pc.running(
         UNIOVER_SUPERVISOR_UPDATE_TIMEOUT_SECONDS="45",
         UNIOVER_SUPERVISOR_TEST_CLOCK_SKEW_FILE=str(skew_file),
-    ):
-        assert wait_for(lambda: status(pc).get("outcome") == "updating", 40), pc.supervisor_log()
+    ) as supervisor:
+        assert wait_on_supervisor(
+            pc, supervisor, lambda: status(pc).get("outcome") == "updating"
+        ), pc.supervisor_log()
         pulses: set[float] = set()
         finished: dict[str, object] = {}
         skew = 0
         skewed_at = 0.0
-        end = time.monotonic() + 60
-        while time.monotonic() < end:
+
+        def finished_after_a_pulse() -> bool:
+            nonlocal finished, skew, skewed_at
             finished = status(pc)
             if finished.get("outcome") not in (None, "updating"):
-                break
+                return True
             seen = len(pulses)
             pulses.add(pulse(pc))
             if len(pulses) >= 2 and len(pulses) > seen:
@@ -175,9 +225,11 @@ def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_mov
                 # uma vez só (45 s) somado a uma volta parada por carga passava de 60 s entre duas voltas, e o
                 # supervisor tomava por suspensão do PC e alongava o prazo em vez de matar o filho.
                 skew += 20
-                skew_file.write_text(str(skew), encoding="ascii")
+                write_clock_skew(skew_file, skew)
                 skewed_at = time.time()
-            time.sleep(0.5)
+            return False
+
+        wait_on_supervisor(pc, supervisor, finished_after_a_pulse)
         # O supervisor esperou o filho dando sinal de vida (o defeito era ficar mudo).
         assert len(pulses) >= 2, f"o sinal de vida parou durante a espera: {pulses}"
         assert finished.get("outcome") == "failed", (
@@ -192,8 +244,83 @@ def test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_mov
             lambda: any(i["kind"] == "update.timed_out" for i in pc.diagnostics()), 30
         ), pc.supervisor_log()
         # Seguiu a vida: o agente subiu depois do prazo, e o filho preso não ficou para trás.
-        assert wait_for(lambda: pc.starts() >= 1, 40), pc.supervisor_log()
+        assert wait_on_supervisor(pc, supervisor, lambda: pc.starts() >= 1), pc.supervisor_log()
         assert wait_for(lambda: hung_children(marker) == 0, 30), "o filho preso sobreviveu ao prazo"
+
+
+def test_a_hung_update_deadline_does_not_depend_on_the_clock_of_the_observer(
+    pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Máquina carregada, sem carga: o relógio de quem observa salta 61 s em cada etapa (a partida, o
+    # primeiro batimento novo e a subida do agente), antes de o supervisor ter dado a volta esperada.
+    ahead = 0.0
+    jumped: set[str] = set()
+
+    def jump(stage: str) -> None:
+        nonlocal ahead
+        if stage not in jumped:
+            jumped.add(stage)
+            ahead += 61
+
+    real_monotonic = time.monotonic
+    observer = SimpleNamespace(
+        monotonic=lambda: real_monotonic() + ahead, sleep=time.sleep, time=time.time
+    )
+    real_status, real_pulse, real_starts = status, pulse, pc.starts
+    first_pulse: list[float] = []
+
+    def late_status(target: Pc) -> dict[str, object]:
+        current = real_status(target)
+        jump("partida")
+        return current
+
+    def late_pulse(target: Pc) -> float:
+        value = real_pulse(target)
+        first_pulse.append(value)
+        if value != first_pulse[0]:
+            jump("batimento")
+        return value
+
+    def late_starts() -> int:
+        started = real_starts()
+        jump("agente")
+        return started
+
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "status", late_status)
+    monkeypatch.setattr(module, "pulse", late_pulse)
+    monkeypatch.setattr(pc, "starts", late_starts)
+    monkeypatch.setattr(module, "time", observer)
+    monkeypatch.setattr(test_supervisor_guardrails, "time", observer)
+    test_a_hung_update_child_is_killed_at_the_deadline_while_the_pulse_keeps_moving(pc)
+    assert jumped == {"partida", "batimento", "agente"}
+
+
+def test_the_clock_skew_waits_for_the_supervisor_to_finish_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "clock-skew.txt"
+    path.write_text("20", encoding="ascii")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING: como o `File.ReadAllText` do supervisor.
+    reader = kernel.CreateFileW(str(path), 0x80000000, 1, None, 3, 0, None)
+    assert reader != wintypes.HANDLE(-1).value
+    held = [wintypes.HANDLE(reader)]
+
+    def close_reader(_seconds: float = 0) -> None:
+        while held:
+            kernel.CloseHandle(held.pop())
+
+    monkeypatch.setattr(
+        sys.modules[__name__], "time", SimpleNamespace(monotonic=time.monotonic, sleep=close_reader)
+    )
+    try:
+        write_clock_skew(path, 40)
+        assert not held, "a escrita não encontrou o arquivo em leitura"
+    finally:
+        close_reader()
+    assert path.read_text(encoding="ascii") == "40"
 
 
 def test_the_free_disk_of_the_machine_running_the_tests_does_not_stop_an_update(

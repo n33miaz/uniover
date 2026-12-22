@@ -10,8 +10,8 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,6 +22,7 @@ import pytest
 from uniover_agent.adapters import pc_screen_presence, pc_screen_process, pc_screen_worker
 from uniover_agent.adapters.pc_screen_presence import (
     STOP_OWNER,
+    STOP_TRAY,
     TRAY_UNAVAILABLE,
     TrayBeat,
     TrayUnavailableError,
@@ -39,7 +40,7 @@ from uniover_agent.ports.pc_direct import DirectUnavailable
 
 from .test_pc_direct import Lab, _Approvals
 from .test_pc_screen_lifecycle import FakeScreen, offer
-from .test_pc_screen_stop import run_session, until
+from .test_pc_screen_stop import run_session
 from .test_pc_screen_stop_notice import worker_offer
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="objetos nomeados do Windows")
@@ -69,6 +70,17 @@ def held_viewing_reader() -> Iterator[None]:
         yield
     finally:
         kernel.CloseHandle(reader)
+
+
+async def event_or_end(event: asyncio.Event, session: asyncio.Task[None]) -> None:
+    """Espera o evento ou o fim da sessão. Sem prazo do teste: a sessão tem os dela e
+    sempre acaba."""
+    waiter = asyncio.create_task(event.wait())
+    try:
+        await asyncio.wait((waiter, session), return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        waiter.cancel()
+    assert event.is_set(), "a sessão acabou antes do evento"
 
 
 @windows_only
@@ -102,11 +114,30 @@ async def test_the_transmission_ends_when_the_tray_dies_mid_view(
 ) -> None:
     monkeypatch.setattr(pc_screen_worker, "capture_frame", lambda _r, _p: Capture(1, 1, 1, b"j"))
     monkeypatch.setattr(pc_screen_worker, "private_bytes", lambda: 0)
-    screen, channel, task = run_session(monkeypatch, screen_indicator)
+    # O carimbo só envelhece quando o teste manda: numa máquina lenta ele não vence antes da hora.
+    clock = pc_screen_presence.tray_tick()
+    monkeypatch.setattr(pc_screen_presence, "tray_tick", lambda _kernel=None: clock)
+    live_tray.beat()
+    shown = asyncio.Event()
+    answers: list[str | None] = []
+
+    @asynccontextmanager
+    async def indicator() -> AsyncIterator[Callable[[], str | None]]:
+        async with screen_indicator() as must_stop:
+
+            def asked() -> str | None:
+                answers.append(must_stop())
+                return answers[-1]
+
+            shown.set()
+            yield asked
+
+    screen, channel, task = run_session(monkeypatch, indicator)
     try:
-        await until(viewing_session)
+        await event_or_end(shown, task)
+        assert viewing_session() is not None
         channel.message(k="s.get")
-        await until(lambda: any(isinstance(item, bytes) for item in channel.sent))
+        await event_or_end(channel.frame_sent, task)
         assert not task.done()
 
         # Sem o leitor preso aqui, o resultado dependeria de a leitura de outra thread coincidir com
@@ -114,11 +145,13 @@ async def test_the_transmission_ends_when_the_tray_dies_mid_view(
         with held_viewing_reader():
             if death == "hung":
                 # O objeto segue lá, mas o carimbo para de ser renovado.
-                monkeypatch.setattr(pc_screen_presence, "TRAY_STALE_SECONDS", 0.3)
+                clock += round(pc_screen_presence.TRAY_STALE_SECONDS * 1000) + 1
             else:
                 getattr(live_tray, death)()
-            await asyncio.wait_for(task, timeout=2)
+            await task
 
+            # Foi a falta da bandeja que encerrou a sessão, não um prazo dela.
+            assert answers[-1] == STOP_TRAY
             assert screen.closed.is_set()
             screen.peer.close.assert_awaited_once()
             assert viewing_session() is None
@@ -128,6 +161,33 @@ async def test_the_transmission_ends_when_the_tray_dies_mid_view(
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@windows_only
+@pytest.mark.parametrize("death", ["suspend", "withdraw", "hung"])
+async def test_the_end_of_the_transmission_does_not_depend_on_the_clock_of_the_test(
+    monkeypatch: pytest.MonkeyPatch, live_tray: TrayBeat, death: str
+) -> None:
+    # Máquina carregada, sem carga: o relógio do laço salta 3 s depois de o quadro ser pedido.
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    ahead = 0.0
+    monkeypatch.setattr(loop, "time", lambda: real_time() + ahead)
+    refresh = ScreenSession.refresh_monitors
+    passed = asyncio.Event()
+
+    async def slow_refresh(self: ScreenSession) -> None:
+        nonlocal ahead
+        await refresh(self)
+        if self.frames_since_refresh and not passed.is_set():
+            ahead += 3
+            passed.set()
+            await asyncio.sleep(0.05)
+
+    monkeypatch.setattr(pc_screen_worker, "MONITOR_RECHECK_FRAMES", 1)
+    monkeypatch.setattr(ScreenSession, "refresh_monitors", slow_refresh)
+    await test_the_transmission_ends_when_the_tray_dies_mid_view(monkeypatch, live_tray, death)
+    assert passed.is_set()
 
 
 @windows_only
