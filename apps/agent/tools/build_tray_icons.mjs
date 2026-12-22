@@ -16,12 +16,11 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// O raio do recorte (`UNIOVER_BADGE`) é validado antes de qualquer outra coisa: o centro fica em `64 + OVERSHOOT - raio`.
-// Fora de `BADGE_MIN` a `BADGE_MAX` (ou vazio, não numérico), o script para sem escrever nenhum .ico; dentro dessa faixa,
-// `assertArrowsFit` ainda recusa o raio cujas setas passam de qualquer borda do desenho (na prática, de 17 a 38).
+// The cutout center is at 64 + OVERSHOOT - radius. A radius above 34 reaches past the top and left edges.
+// Arrow geometry can further narrow the accepted range to 17 through 34.
 const BADGE_RADIUS = 25;
 const BADGE_MIN = 6;
-const BADGE_MAX = 68;
+const BADGE_MAX = 34;
 function badgeRadius(raw) {
   if (raw === undefined) return BADGE_RADIUS;
   const radius = raw.trim() === '' ? Number.NaN : Number(raw);
@@ -96,14 +95,18 @@ function reachOf({ arrows }) {
 }
 // O contorno da ponta passa até 0,1 unidade (0,02 px a 16 px) do `EDGE_MARGIN`; além disso o desenho é cortado.
 const EDGE_TOLERANCE = 0.1;
-// Recusa o raio cujas setas saem do desenho de 64 por qualquer borda, em qualquer tamanho, antes de carregar o `sharp`.
+// Check arrow clearance and the top and left cutout edges before loading sharp.
 function assertArrowsFit(radius) {
   for (const size of [...ARROW_STROKE.keys(), 0]) {
     const geo = geometry(size, radius);
     const reach = reachOf(geo);
-    const { x } = geo.cutout;
+    const { x, y, radius: r } = geo.cutout;
     if (x + reach > 64 + EDGE_TOLERANCE || x - reach < -EDGE_TOLERANCE) {
       throw new Error(`UNIOVER_BADGE ${radius} puts the arrows outside the icon at ${size || 'master'} px (reach ${reach.toFixed(2)} from ${x})`);
+    }
+    // The cutout extends OVERSHOOT past the right and bottom edges by design.
+    if (x - r < -EDGE_TOLERANCE || y - r < -EDGE_TOLERANCE) {
+      throw new Error(`UNIOVER_BADGE ${radius} puts the cutout outside the icon at ${size || 'master'} px (cutout left/top at ${(x - r).toFixed(2)})`);
     }
   }
 }
