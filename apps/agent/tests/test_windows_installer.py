@@ -481,14 +481,15 @@ def test_the_installer_has_no_console_prompts_in_the_automatic_mode() -> None:
     assert "Show-TvOutcome $tvState" in automatic
     assert "pair --if-needed --no-browser --installing" in automatic
     # O uv e o Python (a regra do Firewall leva o caminho dele), o aviso do
-    # Windows, depois o QR do celular, depois a TV, depois o inicio automatico.
+    # O QR do celular, depois o unico aviso do Windows, depois a TV, depois o inicio automatico.
     order = [
         "Find-Uv",
         "Find-AgentPython",
-        "Set-SystemSettings $agentPython",
         "Invoke-Prepare $uv",
         "Install-Adb",
         "uniover-agent pair",
+        "Get-DesktopPlan $uv",
+        "Set-SystemSettings $agentPython",
         "'tv-find'",
         "tv-pair --if-needed --installing --code-on-phone",
         "Register-AgentTask",
@@ -525,7 +526,7 @@ def test_the_elevated_part_only_applies_system_settings() -> None:
     assert "Remove-NetFirewallRule" in block  # idempotente: recria a regra em vez de empilhar
     after = installer[installer.index("function Set-SystemSettings") :]
     assert "-EncodedCommand" in after
-    assert "-Verb RunAs -WindowStyle Hidden -Wait -PassThru" in after
+    assert "-Verb RunAs -WindowStyle Hidden -Wait:(-not $Desktop) -PassThru" in after
     assert (
         "catch {" in after[after.index("-Verb RunAs") :]
     )  # UAC recusado: segue sem as configuracoes

@@ -54,7 +54,6 @@ ALLOWED_SCRIPTS: Final = frozenset(
     {
         (VERB, "tools/install-windows.ps1"),
         (VERB, "tools/uninstall-windows.ps1"),
-        (COMMAND, "tools/install-windows.ps1"),
         (COMMAND, "tools/uninstall-windows.ps1"),
         (COMMAND, "tools/test-secure-desktop.ps1"),  # only names the command in a message
     }

@@ -1,6 +1,6 @@
 # Instala ou remove o servico do desktop seguro do UniOver (UniOverDesktop, ADR 0036). Roda com elevacao (UAC), oculto,
-# chamado por `uniover-agent secure-desktop install|uninstall`. A unica coisa na tela e a janela de ligar a trava, na
-# primeira instalacao e so com os candidatos -UnlockDevice e -UnlockKeys (ADR 0042).
+# chamado por `uniover-agent secure-desktop install|uninstall` ou dentro do pedido unico de install-windows.ps1. A unica
+# coisa na tela e a janela de ligar a trava, na primeira instalacao e so com os candidatos -UnlockDevice e -UnlockKeys (ADR 0042).
 #
 # Reaproveita install-presence.ps1 (mesmas conferencias de origem, Python proprio em %ProgramFiles%, ACLs protegidas,
 # volta ao anterior se algo falhar) e troca so o que e deste servico:
