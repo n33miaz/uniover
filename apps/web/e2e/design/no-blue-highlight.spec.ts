@@ -1,15 +1,22 @@
-import { Page } from '@playwright/test';
+import { BrowserContext, Page } from '@playwright/test';
 import { IdentityMock, mockIdentityApi } from '../auth/identity-mock';
+import { mockDevicesApi, storedAgent } from '../devices/devices-mock';
 import { expect, test } from '../fixtures';
 import { afterFrames, settle } from '../screens/screen-helpers';
 import { mockPcApi } from '../pc/pc-mock';
+import { mockShoppingApi } from '../shopping/shopping-mock';
+import { mockSystemApi } from '../system/system-mock';
+import { seedTraining } from '../training/support/training-seed';
+import { mockTrainingApi } from '../training/support/training-server';
 import { emitSse, installFakeEventSource, mockTvApi, sseUrls, TvMock } from '../tv/tv-mock';
 
 // Design rule (DESIGN.md 6.6, "Feedback de toque e foco"): no control may ever show the browser's default blue
 // highlight, hover, focus ring or accent. The brand accent is green, so any blue-ish colour that shows up in a
 // control's outline, background, border, shadow, accent-color or tap-highlight comes from a user-agent style.
-// The spec taps every control of the TV remote and the PC module (Chromium Pixel and WebKit iPhone emulation) and
-// reads the computed styles right after the tap.
+// The spec taps the controls of each screen below (Chromium Pixel and WebKit iPhone emulation) and reads the computed
+// styles right after the tap. On the screens added after tv, pc, home and settings, repeated controls that share every
+// CSS selector input (list rows) are tapped once.
+// Left out: `/videos/compartilhar` (it redirects at once, with nothing to tap) and the landing page.
 
 // The API is mocked by Playwright routes, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -138,7 +145,7 @@ async function selectionColour(page: Page): Promise<string> {
 const CONTROLS =
   'button, a[href], summary, [role="button"], [role="switch"], [role="tab"], input, select, textarea';
 
-async function audit(page: Page, label: string) {
+async function audit(page: Page, label: string, min: number) {
   await settle(page);
   const rest = violations(await probeAll(page, CONTROLS), `${label} rest`);
   expect(rest, 'controls at rest').toEqual([]);
@@ -149,7 +156,7 @@ async function audit(page: Page, label: string) {
   // Tap every enabled control, one at a time, and read its styles (and its ancestors') right away. A tap can open a
   // sheet or navigate, so the page is reopened for each one; `reopen` returns a page at the starting state.
   const total = await page.locator(CONTROLS).count();
-  expect(total, `${label}: controls found`).toBeGreaterThan(5);
+  expect(total, `${label}: controls found`).toBeGreaterThanOrEqual(min);
   return total;
 }
 
@@ -272,7 +279,8 @@ let tv: TvMock;
 
 async function openTv(page: Page) {
   await page.goto('/tv');
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  // Hundreds of reloads in one run: a slower machine needs more than the default 5 s for the stream to open.
+  await expect.poll(() => sseUrls(page), { timeout: 20_000 }).toEqual(['/api/v1/tv/events']);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('button').first()).toBeVisible();
@@ -316,12 +324,154 @@ function openRoute(path: string) {
   };
 }
 
-const SURFACES = [
-  { name: 'tv', open: openTv, path: '/tv' },
-  { name: 'pc', open: openPc, path: '/pc' },
-  { name: 'home', open: openRoute('/'), path: '/' },
-  { name: 'settings', open: openRoute('/ajustes'), path: '/ajustes' },
-] as const;
+interface Surface {
+  readonly name: string;
+  /** The pathname the audit must still be on after opening. */
+  readonly path: string;
+  /** Extra API mocks, registered once per test. */
+  readonly prepare?: (context: BrowserContext) => Promise<void>;
+  readonly open: (page: Page) => Promise<void>;
+  /** Fewest controls the screen must have, so an empty or broken screen cannot pass. */
+  readonly min: number;
+  /** Tap one of each distinct control instead of all of them (screens with long lists). */
+  readonly sample?: boolean;
+}
+
+/**
+ * A screen opened from a blank document (a link that differs only in its fragment would not load again), once
+ * `data-screen-ready` or the given text shows that its content arrived.
+ */
+function screen(
+  name: string,
+  url: string | (() => string),
+  options: Partial<Pick<Surface, 'path' | 'prepare' | 'min'>> & {
+    signedOut?: boolean;
+    /** Undoes what a tap changed in the mock, before the screen is loaded again. */
+    reset?: () => void;
+  } = {},
+): Surface {
+  const target = () => (typeof url === 'string' ? url : url());
+  const path = options.path ?? target().replace(/[?#].*$/, '');
+  return {
+    name,
+    path,
+    prepare: options.prepare,
+    min: options.min ?? 1,
+    sample: true,
+    open: async (page) => {
+      identity.loggedIn = !options.signedOut;
+      options.reset?.();
+      await page.goto('about:blank');
+      await page.goto(target());
+      await expect(page.getByRole('heading').first()).toBeVisible();
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+      expectRoute(page, path);
+      await settle(page);
+    },
+  };
+}
+
+const RESET_TOKEN = 'a'.repeat(43);
+const QR_CODE = 'Qr1aaaaaaaaaaaaa';
+let inviteToken = '';
+
+const prepareDevices = async (context: BrowserContext) => {
+  const devices = await mockDevicesApi(context, identity);
+  devices.agents.push(storedAgent());
+};
+const prepareShopping = async (context: BrowserContext) => {
+  await mockShoppingApi(context, identity);
+};
+const prepareTraining = async (context: BrowserContext) => {
+  seedTraining(await mockTrainingApi(context));
+};
+const prepareSystem = async (context: BrowserContext) => {
+  const system = await mockSystemApi(context, identity);
+  system.computers.push({
+    slug: 'pc-casa',
+    name: 'PC de casa',
+    platform: 'windows',
+    online: true,
+    revoked: false,
+  });
+  system.current = 'pc-casa';
+  system.source = 'saved';
+};
+
+const SURFACES: readonly Surface[] = [
+  { name: 'tv', open: openTv, path: '/tv', min: 6 },
+  { name: 'pc', open: openPc, path: '/pc', min: 6 },
+  { name: 'home', open: openRoute('/'), path: '/', min: 6 },
+  { name: 'settings', open: openRoute('/ajustes'), path: '/ajustes', min: 6 },
+  screen('devices', '/ajustes/dispositivos', { prepare: prepareDevices }),
+  screen('system', '/ajustes/sistema', { prepare: prepareSystem }),
+  screen('credits', '/ajustes/sobre/creditos', { prepare: prepareTraining }),
+  screen('shopping', '/compras', { prepare: prepareShopping }),
+  screen('shopping list', '/compras/lista', { prepare: prepareShopping }),
+  screen('shopping market', '/compras/mercado', { prepare: prepareShopping }),
+  screen('shopping history', '/compras/historico', { prepare: prepareShopping }),
+  screen('shopping details', '/compras/detalhes', { prepare: prepareShopping }),
+  screen('training today', '/treino', { prepare: prepareTraining }),
+  screen('training exercises', '/treino/exercicios', { prepare: prepareTraining }),
+  screen('training routines', '/treino/rotinas', { prepare: prepareTraining }),
+  screen('training progress', '/treino/progresso', { prepare: prepareTraining }),
+  screen('training food', '/treino/alimentacao', { prepare: prepareTraining }),
+  screen('training body', '/treino/corpo', { prepare: prepareTraining }),
+  screen('videos', '/videos'),
+  screen('install', '/conectar', { signedOut: true, prepare: prepareDevices }),
+  screen('sign-in', '/entrar', { signedOut: true }),
+  screen('password recovery', '/recuperar-senha', { signedOut: true }),
+  screen('password reset', `/redefinir-senha#token=${RESET_TOKEN}`, { signedOut: true }),
+  screen('invite', () => `/convite#${inviteToken}`, {
+    signedOut: true,
+    path: '/convite',
+    prepare: async () => {
+      inviteToken = identity.seedInvite().token;
+    },
+  }),
+  screen('welcome', '/boas-vindas', {
+    reset: () => {
+      identity.owner.confirmed = false;
+    },
+  }),
+  screen('qr approval', `/entrar/qr?codigo=${QR_CODE}`, {
+    reset: () => {
+      // Confirming or cancelling uses the request up.
+      identity.qr.requests.splice(0, identity.qr.requests.length, {
+        code: QR_CODE,
+        secret: 'qr-secret',
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+        status: 'pending',
+      });
+    },
+  }),
+  screen('shopping invite', '/compras/convite#convite-desconhecido-000000000', {
+    prepare: prepareShopping,
+  }),
+];
+
+/**
+ * Indexes of the controls to tap: one per distinct set of CSS selector inputs (tag, classes, state attributes and the
+ * same of two ancestors). The rest of a list is styled by the same rules and was already read at rest.
+ */
+async function distinctControls(page: Page): Promise<number[]> {
+  return page.locator(CONTROLS).evaluateAll((elements) => {
+    const attrs = ['type', 'role', 'aria-pressed', 'aria-checked', 'aria-selected', 'aria-current'];
+    const own = (el: Element | null) =>
+      el
+        ? [el.tagName, el.getAttribute('class'), ...attrs.map((a) => el.getAttribute(a))].join('|')
+        : '';
+    const first = new Map<string, number>();
+    elements.forEach((el, index) => {
+      const key = [el, el.parentElement, el.parentElement?.parentElement ?? null]
+        .map(own)
+        .concat(String(el.matches(':disabled')))
+        .join('>');
+      if (!first.has(key)) first.set(key, index);
+    });
+    return [...first.values()];
+  });
+}
 
 test.describe('no default blue highlight', () => {
   test.beforeEach(async ({ context, page }) => {
@@ -333,9 +483,10 @@ test.describe('no default blue highlight', () => {
   });
 
   for (const surface of SURFACES) {
-    test(`${surface.name}: global rules have no UA blue`, async ({ page }) => {
+    test(`${surface.name}: global rules have no UA blue`, async ({ context, page }) => {
+      await surface.prepare?.(context);
       await surface.open(page);
-      await audit(page, surface.name);
+      await audit(page, surface.name, surface.min);
       const root = await page.evaluate(() => {
         const cs = getComputedStyle(document.documentElement);
         return {
@@ -349,36 +500,27 @@ test.describe('no default blue highlight', () => {
       );
     });
 
-    test(`${surface.name}: tapping every control shows no UA blue`, async ({ page }) => {
+    test(`${surface.name}: tapping every control shows no UA blue`, async ({ context, page }) => {
       test.setTimeout(480_000);
+      await surface.prepare?.(context);
       await surface.open(page);
-      const total = await audit(page, surface.name);
+      const total = await audit(page, surface.name, surface.min);
+      const targets = surface.sample ? await distinctControls(page) : [...Array(total).keys()];
       const failures: string[] = [];
       const notTested: string[] = [];
       let tappedCount = 0;
-      for (let index = 0; index < total; index++) {
+      for (const [position, index] of targets.entries()) {
         // Fresh load: the previous tap may have opened a sheet, toggled a setting or moved to another route.
-        if (index > 0) {
-          await gotoRoute(page, surface.path);
-          if (surface.name === 'tv') {
-            // Hundreds of reloads in one run: a slower machine needs more than the default 5 s for the stream to open.
-            await expect
-              .poll(() => sseUrls(page), { timeout: 20_000 })
-              .toEqual(['/api/v1/tv/events']);
-            await emitSse(page, 'tv.state', tv.state);
-            await emitSse(page, 'tv.shortcuts', tv.shortcuts);
-          }
-          await expect(page.getByRole('heading').first()).toBeVisible();
-          expectRoute(page, surface.path);
-          await settle(page);
-        }
+        if (position > 0) await surface.open(page);
         const result = await tapAndCheck(page, index, surface.name);
         failures.push(...result.failures);
         notTested.push(...result.unverified);
         if (!result.skipped && result.unverified.length === 0) tappedCount++;
       }
       expect(notTested, 'controls that could not be tapped').toEqual([]);
-      expect(tappedCount, `${surface.name}: controls tapped`).toBeGreaterThan(5);
+      expect(tappedCount, `${surface.name}: controls tapped`).toBeGreaterThanOrEqual(
+        Math.min(surface.min, targets.length),
+      );
       expect(failures, 'UA blue after a tap').toEqual([]);
     });
   }
