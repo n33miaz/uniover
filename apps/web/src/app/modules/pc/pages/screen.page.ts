@@ -58,6 +58,7 @@ import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcScreenControls } from '../ui/screen-controls';
 import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
 import { ScreenPageChrome } from './screen-page-chrome';
+import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
 import { ScreenPageNotices } from './screen-page-notices';
 import {
@@ -389,9 +390,6 @@ export class ScreenPage {
   readonly reconnectFallbackAfter = input(RECONNECT_FALLBACK_AFTER);
   /** How long (ms) a hidden page keeps the session with the frames paused; 0 closes it at once. */
   readonly hiddenGraceMs = input(HIDDEN_GRACE_MS);
-  /** Between two laps the light's class comes off for `sweepGapMs`, so the next lap starts again. */
-  protected readonly sweepResting = signal(false);
-  private sweepTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly zoomShown = signal(false);
   private zoomTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly zoomFormat = new Intl.NumberFormat(inject(LOCALE_ID), {
@@ -405,40 +403,6 @@ export class ScreenPage {
     return $localize`:@@pc.screen.monitor:Monitor ${index}:index:`;
   }
 
-  /** One lap of the loading light ended: rest a moment and, if the image is still on its way, lap again. */
-  protected sweepLap(event: AnimationEvent): void {
-    if (event.target !== event.currentTarget || !event.animationName.endsWith('ring-sweep-out'))
-      return;
-    this.sweepResting.set(true);
-    if (this.sweepTimer !== null) clearTimeout(this.sweepTimer);
-    this.sweepTimer = setTimeout(() => {
-      this.sweepTimer = null;
-      this.sweepResting.set(false);
-    }, this.sweepGapMs());
-  }
-  /** The loading light: opening, reopening after a lock, or (warm) waiting for the direct channel. */
-  protected readonly loading = computed(() => {
-    // A frame on show stays while a new session replaces the old one (renewal or reconnect): no light over it.
-    if (this.hasFrame()) return false;
-    const phase = this.phase();
-    // A reopen that waits for the person (approve this phone) shows the reason and the button, not the light.
-    if (this.reopenBlock() !== null) return false;
-    // The monitor list marks the session live, but the image is only there with the first frame.
-    if (phase === 'connecting' || this.autoResume() || phase === 'live') return true;
-    return this.waitingDirect() && !this.waitedLong();
-  });
-  /** Warm, with nothing to tell yet: the page waits for the direct channel of the PC to come up and keeps trying. */
-  private readonly waitingDirect = computed(
-    () =>
-      this.warm() &&
-      this.phase() === 'idle' &&
-      !this.canOpen() &&
-      this.idleNotice() === null &&
-      this.reopenBlock() === null,
-  );
-  /** The wait above went past `openingPatienceMs`: the light stops and the page says the screen is slow to open. */
-  private readonly waitedLong = signal(false);
-  protected readonly slowOpen = computed(() => this.waitingDirect() && this.waitedLong());
   protected readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
   /** The page went to the background with the screen open: it reopens when it is back and the channel is ready. */
   private readonly resumePending = signal(false);
@@ -490,6 +454,23 @@ export class ScreenPage {
     stillLocked: () => !this.link && this.phase() === 'locked',
     reopen: (monitorId) => void this.open(monitorId),
   });
+  private readonly loadingLight = new ScreenPageLoading({
+    phase: this.phase,
+    hasFrame: this.hasFrame,
+    autoResume: this.autoResume,
+    reopenBlock: this.reopenBlock,
+    idleNotice: this.idleNotice,
+    canOpen: this.canOpen,
+    warm: this.warm,
+    sweepGapMs: this.sweepGapMs,
+    openingPatienceMs: this.openingPatienceMs,
+  });
+  protected readonly loading = this.loadingLight.loading;
+  protected readonly slowOpen = this.loadingLight.slowOpen;
+  protected readonly sweepResting = this.loadingLight.sweepResting;
+  protected sweepLap(event: AnimationEvent): void {
+    this.loadingLight.sweepLap(event);
+  }
   protected readonly current = computed(
     () => this.monitors().find((item) => item.id === this.monitorId()) ?? null,
   );
@@ -616,15 +597,7 @@ export class ScreenPage {
       // Left the screen: the layer is only hidden, so whatever would still block or cover the page goes away now.
       else untracked(() => this.resetHiddenLayer());
     });
-    // Warm and waiting for the direct channel: after `openingPatienceMs` the light gives way to a plain explanation.
-    effect((onCleanup) => {
-      if (!this.waitingDirect()) return;
-      const timer = setTimeout(() => this.waitedLong.set(true), this.openingPatienceMs());
-      onCleanup(() => {
-        clearTimeout(timer);
-        this.waitedLong.set(false);
-      });
-    });
+    this.loadingLight.watchPatience();
     const visibility = () => {
       const hidden = this.doc.visibilityState === 'hidden';
       this.visible.set(!hidden);
@@ -685,7 +658,7 @@ export class ScreenPage {
       });
     });
     inject(DestroyRef).onDestroy(() => {
-      if (this.sweepTimer !== null) clearTimeout(this.sweepTimer);
+      this.loadingLight.destroy();
       if (this.zoomTimer !== null) clearTimeout(this.zoomTimer);
       this.doc.removeEventListener('visibilitychange', visibility);
       this.doc.removeEventListener('fullscreenchange', fullscreenChange);
