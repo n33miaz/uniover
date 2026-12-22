@@ -802,6 +802,10 @@ export async function mockIdentityApi(
       return json(route, 200, { action, expiresAt: '2026-10-18T12:05:00Z' });
     }
     // Como a API: tudo o que é da conta e dos convites é só do dono.
+    // As passkeys são da própria conta: a convidada lista as dela (ainda nenhuma), antes do 403 das rotas só do dono.
+    if (mock.role === 'guest' && method === 'GET' && path === '/passkeys') {
+      return json(route, 200, []);
+    }
     if (mock.role === 'guest') return problem(route, 403, 'forbidden', 'Sem permissão.');
 
     const guestSessionList = /^\/guests\/([^/]+)\/sessions$/.exec(path);

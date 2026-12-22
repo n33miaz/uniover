@@ -431,11 +431,12 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     }
-    // Segurança da convidada: só as próprias sessões, sem passkeys.
+    // Segurança da convidada: as próprias passkeys e sessões.
     await page.goto('/ajustes/seguranca');
     await expect(page.getByRole('heading', { level: 1, name: 'Segurança' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Aparelhos com Acesso' })).toBeVisible();
-    await expect(page.getByText(/passkey/i)).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Passkeys' })).toBeVisible();
+    await expect(page.getByText('Nenhuma passkey cadastrada.')).toBeVisible();
     // Salvar o nome também é só da própria conta.
     await page.goto('/ajustes/perfil');
     await page.getByLabel('Como devemos te chamar').fill('Alice Souza');
@@ -443,14 +444,12 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     await expect(page.getByText('Nome salvo.')).toBeVisible();
 
     const adminRoute =
-      /\/api\/v1\/(devices|training)|\/api\/v1\/identity\/(passkeys|guests|guest-invites|step-up)/;
+      /\/api\/v1\/(devices|training)|\/api\/v1\/identity\/(guests|guest-invites|step-up)/;
     expect(urls.filter((path) => adminRoute.test(path))).toEqual([]);
     const sent = identity.requests.slice(before).map((r) => `${r.method} ${r.path}`);
-    expect(sent.filter((request) => /passkeys|guests|guest-invites|step-up/.test(request))).toEqual(
-      [],
-    );
+    expect(sent.filter((request) => /guests|guest-invites|step-up/.test(request))).toEqual([]);
     // Só a leitura pública da versão, o renovar da sessão, a própria conta, o salvar do nome, as próprias preferências da
-    // Início, a consulta do próprio autenticador (a Segurança dela o mostra) e a lista das próprias sessões.
+    // Início, a consulta do próprio autenticador e a lista das próprias passkeys e sessões (a Segurança dela os mostra).
     expect(new Set(sent.map((request) => request.replace(/^(GET|POST|PATCH|PUT) /, '')))).toEqual(
       new Set([
         '/health/version',
@@ -458,6 +457,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
         '/me',
         '/me/preferences',
         '/me/totp',
+        '/passkeys',
         '/sessions',
       ]),
     );
@@ -467,7 +467,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     const token = identity.issuedTokens.at(-1)!;
     const statuses = await page.evaluate(async (bearer) => {
       const out: number[] = [];
-      for (const path of ['/passkeys', '/guests', '/guest-invites']) {
+      for (const path of ['/guests', '/guest-invites']) {
         const response = await fetch('/api/v1/identity' + path, {
           headers: { Authorization: 'Bearer ' + bearer },
         });
@@ -475,7 +475,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       }
       return out;
     }, token);
-    expect(statuses).toEqual([403, 403, 403]);
+    expect(statuses).toEqual([403, 403]);
   });
 
   test('o Perfil da convidada mostra o que ela pode fazer, pelas permissões da conta', async ({

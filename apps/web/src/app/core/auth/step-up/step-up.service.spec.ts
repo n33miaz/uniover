@@ -1,9 +1,12 @@
 import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { ApiProblem } from '../api-problem';
 import { AuthApi } from '../auth-api';
 import { AuthService } from '../auth.service';
 import { UnsavedWork } from '../../pwa/unsaved-work';
+import { SessionState } from '../../session/session-state';
+import { GUEST_PASSKEY_ACTIONS } from './guest-passkey-actions';
 import { StepUpService } from './step-up.service';
 
 const OPTIONS = { challengeId: 'c-1', options: { challenge: 'AQID', rpId: 'localhost' } };
@@ -66,6 +69,7 @@ describe('StepUpService', () => {
   });
 
   afterEach(() => {
+    localStorage.clear(); // a dica do papel de convidado não pode passar para o próximo teste
     delete (window as unknown as Record<string, unknown>)['PublicKeyCredential'];
     Object.defineProperty(navigator, 'credentials', { value: undefined, configurable: true });
     document.body.querySelectorAll('app-step-up-dialog').forEach((el) => el.remove());
@@ -85,6 +89,48 @@ describe('StepUpService', () => {
     await stable();
     return result;
   }
+
+  describe('account that is not an administrator', () => {
+    const asGuest = () =>
+      TestBed.inject(SessionState).setUser({
+        id: '2',
+        email: 'a@b.c',
+        displayName: 'Alice',
+        role: 'guest',
+      });
+
+    it.each(GUEST_PASSKEY_ACTIONS)('opens the passkey confirmation for %s', async (action) => {
+      asGuest();
+      const result = open(action);
+      await vi.waitFor(() => expect(button('Confirmar')?.disabled).toBe(false));
+      expect(api.stepUpOptions).toHaveBeenCalledWith('tok', action);
+      service().cancel();
+      await result;
+    });
+
+    it.each(['devices.pair-self', 'identity.guest-invite', 'outra.coisa'])(
+      'does not open the passkey for %s',
+      async (action) => {
+        asGuest();
+        await expect(service().confirm(action)).resolves.toBe(false);
+        expect(dialog()).toBeNull();
+        expect(api.stepUpOptions).not.toHaveBeenCalled();
+      },
+    );
+
+    it('leads to the passkey settings when there is no passkey', async () => {
+      asGuest();
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      api.stepUpOptions.mockRejectedValue(new ApiProblem(409, 'no-passkey', 'x'));
+      const result = open('devices.pc-unlock');
+      await vi.waitFor(() => expect(button('Abrir Segurança')).toBeDefined());
+      expect(dialog()!.textContent).toContain('Cadastre uma em Ajustes, Segurança.');
+      expect(button('Cadastrar Passkey')).toBeUndefined();
+      button('Abrir Segurança')!.click();
+      await expect(result).resolves.toBe(false);
+      expect(navigate).toHaveBeenCalledWith('/ajustes/seguranca');
+    });
+  });
 
   it('opens an accessible dialog with Cancelar and Confirmar and no close button', async () => {
     const result = open();

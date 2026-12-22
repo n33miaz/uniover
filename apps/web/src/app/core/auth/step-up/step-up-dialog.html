@@ -79,6 +79,14 @@
         @case ('no-passkey') {
           @if (service.registrationError(); as message) {
             <p class="error ui-notice bad ui-rise" role="alert">{{ message }}</p>
+          } @else if (isGuest()) {
+            <p
+              class="error ui-notice bad ui-rise"
+              role="alert"
+              i18n="@@auth.step-up.no-passkey-settings"
+            >
+              Nenhuma passkey cadastrada. Cadastre uma em Ajustes, Segurança.
+            </p>
           } @else {
             <p class="error ui-notice bad ui-rise" role="alert" i18n="@@auth.step-up.no-passkey">
               Nenhuma passkey cadastrada. Cadastre uma para continuar.
@@ -99,15 +107,27 @@
       </button>
       @switch (service.phase()) {
         @case ('no-passkey') {
-          <button
-            #primaryAction
-            type="button"
-            class="primary ui-btn"
-            (click)="openRegistration()"
-            i18n="@@auth.step-up.registration.open"
-          >
-            Cadastrar Passkey
-          </button>
+          @if (isGuest()) {
+            <button
+              #primaryAction
+              type="button"
+              class="primary ui-btn"
+              (click)="service.openSettings()"
+              i18n="@@auth.step-up.open-settings"
+            >
+              Abrir Segurança
+            </button>
+          } @else {
+            <button
+              #primaryAction
+              type="button"
+              class="primary ui-btn"
+              (click)="openRegistration()"
+              i18n="@@auth.step-up.registration.open"
+            >
+              Cadastrar Passkey
+            </button>
+          }
         }
         @case ('blocked') {
           @if (service.error() === 'network') {

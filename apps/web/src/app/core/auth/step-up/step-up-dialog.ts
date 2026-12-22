@@ -8,6 +8,7 @@ import {
   inject,
   viewChild,
 } from '@angular/core';
+import { SessionState } from '../../session/session-state';
 import { onDialogBackdropClick } from '../../../shared/ui/dialog-motion';
 import { StepUpError, StepUpService } from './step-up.service';
 
@@ -83,6 +84,7 @@ function errorText(error: StepUpError): string {
 })
 export class StepUpDialog {
   protected readonly service = inject(StepUpService);
+  protected readonly isGuest = inject(SessionState).isGuest;
   private readonly injector = inject(Injector);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private readonly passwordField = viewChild<ElementRef<HTMLInputElement>>('passwordField');

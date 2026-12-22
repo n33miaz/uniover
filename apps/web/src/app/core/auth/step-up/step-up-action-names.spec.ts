@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { GUEST_PASSKEY_ACTIONS } from './guest-passkey-actions';
 import { actionLabel } from './step-up-dialog';
 
 /** Lidas do código da própria API: uma ação nova lá sem nome aqui derruba o teste. */
@@ -43,5 +44,17 @@ describe('names of the actions the API declares', () => {
 
   it.each(ACTIONS)('has a name for %s', (action) => {
     expect(actionLabel(action)).not.toBe(actionLabel(null));
+  });
+});
+
+describe('passkey actions of an account that is not an administrator', () => {
+  it('are the closed list of the API', () => {
+    const source = readFileSync(
+      join(API_SOURCE, 'UniOver.BuildingBlocks.Web/Authentication/StepUp/StepUp.cs'),
+      'utf8',
+    );
+    const body = /class GuestPasskeyActions\b[\s\S]*?^\}/m.exec(source)?.[0] ?? '';
+    const actions = Array.from(body.matchAll(/const string \w+ = "([^"]+)"/g), (m) => m[1]);
+    expect([...GUEST_PASSKEY_ACTIONS].sort()).toEqual(actions.sort());
   });
 });
