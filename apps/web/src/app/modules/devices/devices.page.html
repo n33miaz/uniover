@@ -7,11 +7,28 @@
     />
   }
   @if (!canManage) {
+    @if (ownsPcs()) {
+      <app-own-pcs
+        [unlockReady]="unlockGate() === 'ready'"
+        [unlockPc]="unlockPc()"
+        (retried)="loadOwn()"
+        (notice)="say($event.text, $event.error)"
+      >
+        <ng-container [ngTemplateOutlet]="unlockNotice" />
+      </app-own-pcs>
+    }
     <p class="empty ui-rise" role="status" i18n="@@devices.guest-pair.intro">
       Baixe o programa no PC e aprove aqui.
     </p>
     @if (message(); as text) {
-      <p class="message ui-notice ok ui-rise" role="status">{{ text }}</p>
+      <p
+        class="message ui-notice ui-rise"
+        [class.bad]="messageIsError()"
+        [class.ok]="!messageIsError()"
+        [attr.role]="messageIsError() ? 'alert' : 'status'"
+      >
+        {{ text }}
+      </p>
     }
     <button
       type="button"
@@ -34,14 +51,6 @@
       <p class="windows-only" i18n="@@devices.connect.windows-only">
         Para conectar um PC, abra esta tela nele (Windows).
       </p>
-    }
-    <ng-container [ngTemplateOutlet]="unlockNotice" />
-    @if (unlockGate() === 'ready' && guestPc(); as pc) {
-      <app-unlock-trust-card
-        [agentId]="pc.id"
-        [name]="pc.name"
-        [approvable]="unlockPc() === pc.id"
-      />
     }
     @if (guestPairing()) {
       <app-guest-pair-sheet

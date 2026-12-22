@@ -127,6 +127,21 @@ describe('DevicesApi', () => {
     await done;
   });
 
+  it('lists and revokes the computers of the account through its own routes', async () => {
+    const list = api.listOwn();
+    const read = http.expectOne('/api/v1/devices/agents/own');
+    expect(read.request.method).toBe('GET');
+    read.flush([{ id: 'a1', name: 'PC' }]);
+    expect((await list).map((pc) => pc.id)).toEqual(['a1']);
+
+    const done = api.revokeOwn('a 1');
+    const write = http.expectOne('/api/v1/devices/agents/a%201/revoke-own');
+    expect(write.request.method).toBe('POST');
+    expect(write.request.body).toEqual({ reason: null });
+    write.flush({ id: 'a 1', revoked: true });
+    await done;
+  });
+
   it('asks for the log with a JSON body and reads the numbers the API may send as text', async () => {
     const done = api.logs('a 1');
     const request = http.expectOne('/api/v1/devices/agents/a%201/logs');

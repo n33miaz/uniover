@@ -256,6 +256,37 @@ export async function mockDevicesApi(
       });
     }
 
+    // As rotas da própria conta: só com o módulo do PC, e a lista não traz os removidos.
+    const revokeOwn = /^\/agents\/([^/]+)\/revoke-own$/.exec(path);
+    if (path === '/agents/own' || revokeOwn) {
+      const allowed = identity.guests.at(-1)?.permissions ?? identity.guestPermissions;
+      if (identity.role === 'guest' && !allowed.includes('module:pc')) {
+        return problem(route, 403, 'forbidden', 'Sem acesso.');
+      }
+      if (revokeOwn) {
+        const agent = mock.agents.find((a) => a.id === revokeOwn[1]);
+        if (!agent) return route.fulfill({ status: 404 });
+        agent.revoked = true;
+        return route.fulfill({ status: 200, json: { id: agent.id, revoked: true } });
+      }
+      return route.fulfill({
+        status: 200,
+        json: mock.agents
+          .filter((a) => !a.revoked)
+          .map((a) => ({
+            id: a.id,
+            slug: a.slug,
+            name: a.name,
+            platform: a.platform,
+            createdAt: a.createdAt,
+            lastSeenAt: a.lastSeenAt,
+            connected: a.connected ?? false,
+            agentVersion: a.agentVersion ?? null,
+            updatePending: a.update?.state === 'pending',
+          })),
+      });
+    }
+
     if (method === 'GET' && path === '/agents') {
       return route.fulfill({
         status: 200,

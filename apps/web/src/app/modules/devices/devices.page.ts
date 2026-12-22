@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { isStepUpRequired, problemOf } from '../../core/auth/api-problem';
@@ -12,6 +12,7 @@ import { AgentBeacon, StartupLine, agoText, startupLine } from './agent-beacon';
 import { AgentAlert, DeviceAgent, DeviceTv, DevicesApi, MaintenanceAction } from './devices-api';
 import { GuestPairSheet } from './guest-pair-sheet';
 import { InstallerOffers } from './installer-offer';
+import { OwnPcs } from './own-pcs';
 import { PairOutcome, PairSheet } from './pair-sheet';
 import { ScanConnect } from './scan-connect';
 import { formatCodeInput } from './pairing-code';
@@ -20,6 +21,9 @@ import { isWindowsPc } from './windows-pc';
 
 /** Parâmetro do endereço que o QR do agente traz (`?codigo=XXXX-XXXX`). */
 const CODE_PARAM = 'codigo';
+
+/** A permissão que a API pede para a conta ver e tirar os próprios computadores. */
+const PC_MODULE = 'module:pc';
 
 /** De quanto em quanto tempo o "Ligado há" é recalculado com a página aberta. */
 export const UPTIME_REFRESH_MS = 30_000;
@@ -34,8 +38,8 @@ const outdatedText = () =>
  *
  * O QR que o agente mostra no PC abre esta tela com o código no endereço: a folha de aprovação já sobe com ele
  * preenchido e o parâmetro sai do endereço na hora (o código não fica no histórico nem em cópia do link). Quem não
- * pode aprovar para os outros (convidado) não vê lista: se a conta dele tem a TV, baixa o conector e aprova o PC dele como
- * a PRÓPRIA TV (folha própria, com a senha reconfirmada); sem a TV vê só o aviso. Em PC com Windows há ainda a folha "Conectar este PC".
+ * pode aprovar para os outros (convidado) vê só os PCs que ele mesmo pareou (`OwnPcs`, com o módulo do PC), baixa o conector
+ * e aprova o PC dele como a PRÓPRIA TV (folha própria, com a senha reconfirmada). Em PC com Windows há ainda a folha "Conectar este PC".
  *
  * Manutenção remota (só o administrador, que é quem chega até aqui): cada aparelho mostra a versão instalada, o sistema,
  * a TV e o último contato, e oferece "Ver registro" (folha com o fim do registro do agente), "Atualizar agora" e
@@ -53,6 +57,7 @@ const outdatedText = () =>
     ScanConnect,
     RouterLink,
     NgTemplateOutlet,
+    OwnPcs,
     UnlockTrustCard,
   ],
   templateUrl: './devices.page.html',
@@ -77,7 +82,6 @@ export class DevicesPage {
   /** As TVs e o computador de cada uma; sem elas a seção some. */
   protected readonly tvs = signal<readonly DeviceTv[]>([]);
   protected readonly unlockGate = signal<UnlockGate>('off');
-  protected readonly guestPc = signal<{ id: string; name: string } | null>(null);
   /** O PC em uso que aceita aprovar a tela de bloqueio agora. */
   protected readonly unlockPc = signal<string | null>(null);
   protected readonly pairing = signal(false);
@@ -88,6 +92,11 @@ export class DevicesPage {
   protected readonly canManage = !this.session.isGuest();
   /** Toda conta que não administra baixa o conector e aprova o PC dela sozinha (a API confere a senha recente e o limite). */
   protected readonly canPairSelf = !this.canManage;
+  /** Sem saber as permissões, pergunta à API: o 403 esconde a lista. */
+  protected readonly ownsPcs = computed(
+    () => !this.canManage && (this.session.knownPermissions()?.includes(PC_MODULE) ?? true),
+  );
+  private readonly ownPcs = viewChild(OwnPcs);
   protected readonly guestPairing = signal(false);
   /** O código que a câmera do celular trouxe: conecta sem botão (`ScanConnect`). */
   protected readonly scanned = signal<string | null>(null);
@@ -124,7 +133,7 @@ export class DevicesPage {
     const timer = setInterval(() => this.uptimeTick.update((tick) => tick + 1), UPTIME_REFRESH_MS);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
     if (this.canManage) void this.load();
-    else void this.loadUnlockGate();
+    else if (this.ownsPcs()) void this.loadUnlockGate();
     if (this.canPairSelf && this.windowsPc) this.installers.load();
     // Assina em vez de ler uma vez: com o app já aberto nesta tela, um novo QR muda só o endereço.
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
@@ -497,24 +506,21 @@ export class DevicesPage {
 
   protected async loadUnlockGate(): Promise<void> {
     const gate = await this.unlockTrust.read();
-    if (gate === 'ready' || (!this.canManage && gate !== 'off')) {
+    if (gate === 'ready') {
       try {
         const pc = await this.api.currentPc();
         this.unlockPc.set(pc?.unlock ? pc.id : null);
-        if (!this.canManage) this.guestPc.set(pc);
-      } catch (error) {
+      } catch {
+        // A falha só esconde o botão; a lista segue.
         this.unlockPc.set(null);
-        // Para o administrador a falha só esconde o botão; a lista segue.
-        if (this.canManage) return this.unlockGate.set(gate);
-        // 403: a conta não tem o controle do PC, então não há o que dizer sobre a trava.
-        return this.unlockGate.set(problemOf(error)?.status === 403 ? 'off' : 'failed');
       }
     }
     this.unlockGate.set(gate);
   }
 
   protected hasActivePc(): boolean {
-    if (!this.canManage) return this.guestPc() !== null || this.unlockGate() === 'failed';
+    // Na lista da própria conta, `OwnPcs` só mostra o aviso quando há computador.
+    if (!this.canManage) return true;
     return this.agents()?.some((agent) => !agent.revoked) ?? false;
   }
 
@@ -606,6 +612,14 @@ export class DevicesPage {
 
   protected onScanChanged(): void {
     if (this.canManage) void this.load();
+    else this.loadOwn();
+  }
+
+  protected loadOwn(): void {
+    const own = this.ownPcs();
+    if (!own) return;
+    void own.load();
+    void this.loadUnlockGate();
   }
 
   private closeSheets(): void {
@@ -631,6 +645,7 @@ export class DevicesPage {
 
   protected onGuestPaired(): void {
     this.guestPairing.set(false);
+    this.loadOwn();
     this.say(
       $localize`:@@devices.guest-paired:Computador conectado. A sua TV já aparece no controle.`,
       false,
@@ -707,7 +722,7 @@ export class DevicesPage {
     }
   }
 
-  private say(text: string | null, isError = false): void {
+  protected say(text: string | null, isError = false): void {
     this.message.set(text);
     this.messageIsError.set(isError);
   }

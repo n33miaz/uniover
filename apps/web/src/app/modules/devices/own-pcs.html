@@ -1,0 +1,111 @@
+@if (!denied()) {
+  <section class="section" aria-labelledby="own-pcs-title">
+    <h2 id="own-pcs-title" class="ui-section-label" i18n="@@devices.title">Computadores</h2>
+    @if (loadFailed()) {
+      <p class="empty bad ui-rise" role="alert" i18n="@@devices.load-failed">
+        Não foi possível carregar os computadores agora.
+      </p>
+      <button
+        type="button"
+        class="retry secondary ui-btn"
+        (click)="retried.emit()"
+        i18n="@@devices.retry"
+      >
+        Tentar de Novo
+      </button>
+    }
+    @if (pcs(); as list) {
+      @if (list.length === 0) {
+        <p class="empty ui-rise" i18n="@@devices.empty">
+          Nenhum computador conectado. Instale o programa no PC.
+        </p>
+      } @else {
+        <ng-content />
+        <ul class="list ui-plain ui-stagger">
+          @for (pc of list; track pc.id) {
+            <li class="item ui-card ui-rise">
+              <div class="info">
+                <strong class="name">{{ pc.name }}</strong>
+                <div class="chips">
+                  <span class="chip connection ui-chip" [class.accent]="pc.connected">{{
+                    connection(pc)
+                  }}</span>
+                  @if (pc.updatePending) {
+                    <span class="chip update-state ui-chip warn" i18n="@@devices.update.pending"
+                      >Atualização pendente</span
+                    >
+                  }
+                </div>
+              </div>
+              @if (unlockReady()) {
+                <app-unlock-trust-card
+                  [agentId]="pc.id"
+                  [name]="pc.name"
+                  [approvable]="unlockPc() === pc.id"
+                />
+              }
+              @if (revokingId() === pc.id) {
+                <div
+                  class="confirm ui-notice bad ui-rise"
+                  role="group"
+                  [attr.aria-label]="revokeQuestion(pc)"
+                >
+                  <div class="confirm-body">
+                    <p class="question">{{ revokeQuestion(pc) }}</p>
+                    <div class="actions">
+                      <button
+                        type="button"
+                        class="secondary ui-btn"
+                        [disabled]="busy()"
+                        (click)="revokingId.set(null)"
+                        i18n="@@devices.cancel"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        class="danger ui-btn"
+                        [disabled]="busy() || !online()"
+                        (click)="confirmRevoke(pc)"
+                        i18n="@@devices.revoke"
+                      >
+                        Tirar o Acesso
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              } @else {
+                <div class="actions">
+                  <button
+                    type="button"
+                    class="revoke secondary ui-btn"
+                    [disabled]="busy() || !online()"
+                    [attr.aria-label]="revokeLabel(pc)"
+                    (click)="askRevoke(pc)"
+                    i18n="@@devices.revoke"
+                  >
+                    Tirar o Acesso
+                  </button>
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      }
+    } @else if (!loadFailed()) {
+      <app-loading-skeleton
+        [kind]="'cards'"
+        [count]="2"
+        label="Carregando os computadores…"
+        i18n-label="@@devices.loading"
+        [reload]="false"
+        (retried)="retried.emit()"
+      />
+    }
+    @if (!online()) {
+      <p class="note ui-notice warn ui-rise" role="status" i18n="@@devices.offline">
+        Sem conexão: isto precisa de rede.
+      </p>
+    }
+  </section>
+}

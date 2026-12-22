@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../../app.routes';
@@ -11,6 +12,7 @@ import { ConnectivityService } from '../../core/connectivity/connectivity.servic
 import { SessionState } from '../../core/session/session-state';
 import { DeviceAgent, DevicesApi } from './devices-api';
 import { DevicesPage } from './devices.page';
+import { GuestPairSheet } from './guest-pair-sheet';
 import { InstallerOffers, readInstallerOffer } from './installer-offer';
 import published from '../../../../public/conectar/instalador.json';
 
@@ -129,27 +131,119 @@ describe('DevicesPage', () => {
       expect(unlock.unlockTrustCode).not.toHaveBeenCalled();
     });
 
-    it('offers a guest the card of the computer in use', async () => {
-      passkeys.mockResolvedValue([{ id: 'p1' }]);
-      const currentPc = vi.fn().mockResolvedValue({ id: 'g1', name: 'PC da visita' });
-      TestBed.overrideProvider(DevicesApi, { useValue: { ...api, ...unlock, currentPc } });
-      TestBed.overrideProvider(SessionState, { useValue: { isGuest: () => true } });
-      const { fixture, el } = await render();
-      await fixture.whenStable();
-      expect(unlock.unlockTrustCode).toHaveBeenCalledWith('g1');
-      expect(el.querySelector('app-unlock-trust-card')?.textContent).toContain('PC da visita');
-      expect(api.list).not.toHaveBeenCalled();
+    describe('for a guest', () => {
+      const own = ['g1', 'g2'].map((id) => ({ ...PC, id, name: `PC ${id}`, updatePending: false }));
+      const listOwn = vi.fn();
+      const currentPc = vi.fn();
+
+      function asGuest(permissions: readonly string[] | null) {
+        TestBed.overrideProvider(DevicesApi, {
+          useValue: { ...api, ...unlock, listOwn, currentPc },
+        });
+        TestBed.overrideProvider(SessionState, {
+          useValue: { isGuest: () => true, knownPermissions: () => permissions },
+        });
+      }
+
+      beforeEach(() => {
+        listOwn.mockReset().mockResolvedValue(own);
+        currentPc.mockReset().mockResolvedValue({ id: 'g1', name: 'PC g1', unlock: true });
+        passkeys.mockResolvedValue([{ id: 'p1' }]);
+      });
+
+      it('offers one card for each own computer and approves only on the one in use', async () => {
+        asGuest(['module:pc']);
+        const { fixture, el } = await render();
+        await fixture.whenStable();
+        const cards = Array.from(el.querySelectorAll('app-unlock-trust-card'));
+        expect(cards.map((card) => card.querySelector('.ui-section-label')?.textContent)).toEqual([
+          'Trava de tela de PC g1',
+          'Trava de tela de PC g2',
+        ]);
+        expect(cards.map((card) => card.querySelectorAll('.approve').length)).toEqual([1, 0]);
+        expect(api.list).not.toHaveBeenCalled();
+      });
+
+      it('offers no approval when the computer in use cannot be read', async () => {
+        asGuest(['module:pc']);
+        currentPc.mockRejectedValue(new HttpErrorResponse({ status: 500 }));
+        const { fixture, el } = await render();
+        await fixture.whenStable();
+        expect(el.querySelectorAll('app-unlock-trust-card')).toHaveLength(2);
+        expect(el.querySelector('.approve')).toBeNull();
+      });
+
+      it.each([
+        ['with a computer', own, 1],
+        ['without computers', [], 0],
+      ])('asks for a passkey only %s', async (_case, list, notices) => {
+        asGuest(['module:pc']);
+        listOwn.mockResolvedValue(list);
+        passkeys.mockResolvedValue([]);
+        const { el } = await render();
+        expect(el.querySelectorAll('.unlock-passkey')).toHaveLength(notices);
+      });
+
+      it('keeps the plain screen, without an error, when the API answers 403', async () => {
+        asGuest(null);
+        listOwn.mockRejectedValue(new HttpErrorResponse({ status: 403 }));
+        const { el, button } = await render();
+        expect(listOwn).toHaveBeenCalled();
+        expect(el.querySelector('[role=alert], .section, .unlock-passkey')).toBeNull();
+        expect(button('Aprovar Este Computador')).toBeDefined();
+      });
+
+      it('asks nothing about computers for an account known to lack the PC module', async () => {
+        asGuest(['module:tv']);
+        const { el } = await render();
+        expect(el.querySelector('app-own-pcs')).toBeNull();
+        expect(listOwn).not.toHaveBeenCalled();
+        expect(unlock.unlockEnabled).not.toHaveBeenCalled();
+      });
+
+      it('shows the new computer after an approval, without reloading the page', async () => {
+        asGuest(['module:pc']);
+        listOwn.mockResolvedValueOnce([own[0]]);
+        const { fixture, el, button } = await render();
+        expect(el.querySelectorAll('.item')).toHaveLength(1);
+        button('Aprovar Este Computador').click();
+        await fixture.whenStable();
+        const sheet = fixture.debugElement.query(By.directive(GuestPairSheet));
+        (sheet.componentInstance as GuestPairSheet).done.emit({ id: 'g2', name: 'PC g2' });
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(Array.from(el.querySelectorAll('.item .name')).map((n) => n.textContent)).toEqual([
+          'PC g1',
+          'PC g2',
+        ]);
+        expect(el.textContent).toContain('Computador conectado.');
+      });
+
+      it('shows the result of a removal in the page', async () => {
+        asGuest(['module:pc']);
+        const revokeOwn = vi.fn().mockRejectedValue(new HttpErrorResponse({ status: 500 }));
+        TestBed.overrideProvider(DevicesApi, {
+          useValue: { ...api, ...unlock, listOwn, currentPc, revokeOwn },
+        });
+        const { fixture, el } = await render();
+        el.querySelector<HTMLButtonElement>('.revoke')!.click();
+        await fixture.whenStable();
+        el.querySelector<HTMLButtonElement>('.confirm .danger')!.click();
+        await fixture.whenStable();
+        expect(el.querySelector('.message.bad[role=alert]')?.textContent).toContain(
+          'Não foi possível tirar o acesso agora.',
+        );
+        expect(el.querySelectorAll('.item')).toHaveLength(2);
+      });
     });
 
-    it('says nothing to a guest without PC control', async () => {
-      passkeys.mockResolvedValue([{ id: 'p1' }]);
-      const currentPc = vi.fn().mockRejectedValue(new HttpErrorResponse({ status: 403 }));
-      TestBed.overrideProvider(DevicesApi, { useValue: { ...api, ...unlock, currentPc } });
-      TestBed.overrideProvider(SessionState, { useValue: { isGuest: () => true } });
-      const { fixture, el } = await render();
-      await fixture.whenStable();
-      expect(currentPc).toHaveBeenCalled();
-      expect(el.querySelector('.unlock-passkey, app-unlock-trust-card')).toBeNull();
+    it('never asks for the own computers as the administrator', async () => {
+      const listOwn = vi.fn();
+      TestBed.overrideProvider(DevicesApi, { useValue: { ...api, ...unlock, listOwn } });
+      const { el } = await render();
+      expect(api.list).toHaveBeenCalled();
+      expect(listOwn).not.toHaveBeenCalled();
+      expect(el.querySelector('app-own-pcs')).toBeNull();
     });
 
     it('offers the card on each computer to an account with a passkey', async () => {

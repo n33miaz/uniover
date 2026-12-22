@@ -8,6 +8,9 @@ import { AgentBeacon, readAgentBeacons } from './agent-beacon';
 /** Aparelho pareado, como a API lista (tipo gerado do OpenAPI). */
 export type DeviceAgent = components['schemas']['AgentSummary'];
 
+/** Um computador da própria conta: só o que ela precisa para cuidar dele. */
+export type OwnPc = components['schemas']['OwnAgentSummary'];
+
 /** O computador que uma aprovação criou: diz qual esperar na lista, mesmo com outro entrando na mesma hora. */
 export interface ApprovedPc {
   readonly id: string;
@@ -71,6 +74,11 @@ export class DevicesApi {
 
   list(): Promise<readonly DeviceAgent[]> {
     return firstValueFrom(this.http.get<DeviceAgent[]>(`${BASE}/agents`));
+  }
+
+  /** Só os computadores que esta conta pareou (403 sem o controle do PC). */
+  listOwn(): Promise<readonly OwnPc[]> {
+    return firstValueFrom(this.http.get<OwnPc[]>(`${BASE}/agents/own`));
   }
 
   async unlockEnabled(): Promise<boolean> {
@@ -283,5 +291,13 @@ export class DevicesApi {
   async revoke(id: string): Promise<void> {
     const body: components['schemas']['RevokeAgentRequest'] = { reason: null };
     await firstValueFrom(this.http.post(`${BASE}/agents/${encodeURIComponent(id)}/revoke`, body));
+  }
+
+  /** Como `revoke`, para um computador da própria conta; 404: ele já não é dela. */
+  async revokeOwn(id: string): Promise<void> {
+    const body: components['schemas']['RevokeAgentRequest'] = { reason: null };
+    await firstValueFrom(
+      this.http.post(`${BASE}/agents/${encodeURIComponent(id)}/revoke-own`, body),
+    );
   }
 }
