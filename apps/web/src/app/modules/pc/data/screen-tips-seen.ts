@@ -14,6 +14,8 @@ export class PcScreenTipsSeen {
   private readonly config = inject(SCREEN_TIPS_CONFIG);
   /** Bumped on every mark, here or in another tab, so `fresh` reads the stored mark again. */
   private readonly tick = signal(0);
+  /** Keys marked in this visit, one per account: holds the mark when the storage refuses the write. */
+  private readonly marked = new Set<string>();
 
   constructor() {
     // Another tab of this site wrote the mark (or cleared the storage, `key` null): read it again.
@@ -32,16 +34,19 @@ export class PcScreenTipsSeen {
     this.tick();
     const account = this.account();
     if (!this.config.enabled || !this.config.markUntilOpened || account === null) return false;
-    return this.read(screenTipsSeenKey(account)) === null;
+    const key = screenTipsSeenKey(account);
+    return !this.marked.has(key) && this.read(key) === null;
   });
 
   markSeen(): void {
     const account = this.account();
     if (account !== null) {
+      const key = screenTipsSeenKey(account);
+      this.marked.add(key);
       try {
-        this.doc.defaultView?.localStorage.setItem(screenTipsSeenKey(account), String(Date.now()));
+        this.doc.defaultView?.localStorage.setItem(key, String(Date.now()));
       } catch {
-        // Sem armazenamento (modo privado cheio): o ponto volta na próxima visita, nada mais.
+        // Storage refused the write (private mode, full quota): the dot only comes back on the next visit.
       }
     }
     this.tick.update((value) => value + 1);

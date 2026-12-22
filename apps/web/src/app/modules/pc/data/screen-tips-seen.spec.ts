@@ -20,6 +20,7 @@ function storageFromAnotherTab(key: string | null): void {
 describe('PcScreenTipsSeen', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => {
+    vi.restoreAllMocks();
     TestBed.resetTestingModule();
     localStorage.clear();
   });
@@ -30,6 +31,23 @@ describe('PcScreenTipsSeen', () => {
     seen.markSeen();
     expect(seen.fresh()).toBe(false);
     expect(localStorage.getItem(screenTipsSeenKey('account-1'))).not.toBeNull();
+  });
+
+  it('keeps the mark until the page closes when the storage refuses the write', () => {
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const { seen, account } = setup();
+    expect(seen.fresh()).toBe(true);
+
+    expect(() => seen.markSeen()).not.toThrow();
+
+    expect(write).toHaveBeenCalled();
+    expect(seen.fresh()).toBe(false);
+    account.set('account-2');
+    expect(seen.fresh()).toBe(true);
+    account.set('account-1');
+    expect(seen.fresh()).toBe(false);
   });
 
   it('drops the dot when another tab marks the guide for this account', () => {
