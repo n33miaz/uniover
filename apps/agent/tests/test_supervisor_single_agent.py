@@ -347,9 +347,7 @@ def supervisor_routines(base: Path) -> str:
     stopping = source[
         source.index("function Get-ProcessTreeItems") : source.index("function Get-RunDescription")
     ]
-    ownership = source[
-        source.index("function Get-Tail") : source.index("function Stop-VenvUsers")
-    ]
+    ownership = source[source.index("function Get-Tail") : source.index("function Stop-VenvUsers")]
     pointer = source[
         source.index("function Read-JsonFile") : source.index("function Update-Layout")
     ]
