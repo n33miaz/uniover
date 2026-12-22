@@ -141,7 +141,7 @@ internal static class RefreshChallengeEndpoint
             case RefreshChallengeStatus.Conflict:
                 return IdentityProblems.Conflict();
             default:
-                cookies.DeleteRefresh(http.Response);
+                cookies.DeleteRejectedRefresh(http);
                 return IdentityProblems.Unauthenticated();
         }
     }
