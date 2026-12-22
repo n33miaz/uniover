@@ -261,10 +261,15 @@ OWNER_KEY = Ed25519PrivateKey.generate()
 OWNER_PUBLIC = OWNER_KEY.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 
 
+class _TrustedFile:
+    def refusal(self, path: Path) -> str | None:
+        return None
+
+
 def _gate_from_keys(folder: Path, *keys: bytes) -> UnlockGate:
     document = {"device": "pc", "keys": [base64.b64encode(key).decode() for key in keys]}
     (folder / secure_desktop.UNLOCK_FILE).write_text(json.dumps(document), encoding="utf-8")
-    gate = secure_desktop._pinned_gate(folder, 1, monotonic=lambda: 0.0)
+    gate = secure_desktop._pinned_gate(folder, 1, monotonic=lambda: 0.0, guard=_TrustedFile())
     assert gate is not None
     gate.arm()
     return gate

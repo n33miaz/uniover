@@ -169,7 +169,7 @@ class UnlockGate:
 
     verify: Callable[[bytes], float | None]
     monotonic: Callable[[], float]
-    max_seconds: float = 120.0
+    max_seconds: float = MAX_PROOF_SECONDS
     max_proofs: int = 64
     max_holders: int = MAX_HOLDERS
     # Desafios que `verify` gasta; `revoke()` os descarta. Sem eles, `challenge()` dá `None`.
@@ -241,14 +241,18 @@ class UnlockGate:
     def disarm(self) -> None:
         with self._lock:
             self.armed = False
-        self.revoke()
+            self._revoke()  # na mesma tranca: uma prova que termina agora não abre entre os dois
 
     def revoke(self) -> None:
         with self._lock:
-            self._epoch += 1
-            self._holders.clear()
-            if self.challenges is not None:
-                self.challenges.drop()  # sob a tranca: nenhum código de antes sobra para depois
+            self._revoke()
+
+    def _revoke(self) -> None:
+        """Sob a tranca."""
+        self._epoch += 1
+        self._holders.clear()
+        if self.challenges is not None:
+            self.challenges.drop()  # sob a tranca: nenhum código de antes sobra para depois
 
 
 class SessionNotices(Protocol):

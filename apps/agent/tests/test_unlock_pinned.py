@@ -24,6 +24,28 @@ class Clock:
         return self.now
 
 
+class FakeGuard:
+    """Answers who may write the file without touching its real access list."""
+
+    def __init__(self, answer: str | OSError | None = None) -> None:
+        self.answer = answer
+        self.asked: list[Path] = []
+
+    def refusal(self, path: Path) -> str | None:
+        self.asked.append(path)
+        if isinstance(self.answer, OSError):
+            raise self.answer
+        return self.answer
+
+
+def _pinned(
+    folder: Path, session: int = SESSION, guard: FakeGuard | None = None
+) -> UnlockGate | None:
+    return secure_desktop._pinned_gate(
+        folder, session, monotonic=Clock(), guard=guard or FakeGuard()
+    )
+
+
 def _encoded(key: Ed25519PrivateKey) -> str:
     raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     return base64.b64encode(raw).decode()
@@ -43,18 +65,20 @@ def _opens(gate: UnlockGate, key: Ed25519PrivateKey = OWNER_KEY) -> bool:
 
 
 def test_no_pinned_file_means_no_gate(tmp_path: Path) -> None:
-    assert secure_desktop._pinned_gate(tmp_path, SESSION) is None
-    assert secure_desktop._pinned_gate(tmp_path / "missing", SESSION) is None
+    guard = FakeGuard("anyone can write it")
+    assert _pinned(tmp_path, guard=guard) is None
+    assert _pinned(tmp_path / "missing", guard=guard) is None
+    assert guard.asked == []
 
 
 def test_pinned_keys_verify_proofs_for_this_pc_and_session(tmp_path: Path) -> None:
     other = Ed25519PrivateKey.generate()
     _write(tmp_path, {"device": DEVICE, "keys": [_encoded(other), _encoded(OWNER_KEY)]})
-    gate = secure_desktop._pinned_gate(tmp_path, SESSION, monotonic=Clock())
+    gate = _pinned(tmp_path)
     assert gate is not None
     assert _opens(gate)
     assert not _opens(gate, Ed25519PrivateKey.generate())
-    wrong_session = secure_desktop._pinned_gate(tmp_path, SESSION + 1, monotonic=Clock())
+    wrong_session = _pinned(tmp_path, SESSION + 1)
     assert wrong_session is not None
     assert not _opens(wrong_session)
 
@@ -72,19 +96,48 @@ def test_pinned_keys_verify_proofs_for_this_pc_and_session(tmp_path: Path) -> No
         {"device": "", "keys": [_encoded(OWNER_KEY)]},
         {"device": 7, "keys": [_encoded(OWNER_KEY)]},
         {"keys": [_encoded(OWNER_KEY)]},
+        # Valid even when cut at the limit: only the size check can refuse it.
+        pytest.param(
+            json.dumps({"device": DEVICE, "keys": [_encoded(OWNER_KEY)]})
+            + " " * secure_desktop.MAX_UNLOCK_FILE_BYTES,
+            id="over-the-size-limit",
+        ),
     ],
 )
 def test_a_broken_pinned_file_gives_a_gate_that_refuses_every_proof(
     tmp_path: Path, document: object
 ) -> None:
     _write(tmp_path, document)
-    gate = secure_desktop._pinned_gate(tmp_path, SESSION, monotonic=Clock())
+    gate = _pinned(tmp_path)
     assert gate is not None  # never falls back to the ungated bridge
     assert not _opens(gate)
 
 
 def test_an_unreadable_pinned_file_fails_closed(tmp_path: Path) -> None:
     (tmp_path / secure_desktop.UNLOCK_FILE).mkdir()  # exists, but reading it raises
+    gate = _pinned(tmp_path)
+    assert gate is not None
+    assert not _opens(gate)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["another account can write it", PermissionError(5, "denied"), FileNotFoundError(2, "gone")],
+    ids=["writable", "unreadable-permissions", "vanished"],
+)
+def test_a_pinned_file_others_may_write_gives_a_gate_that_refuses_every_proof(
+    tmp_path: Path, answer: str | OSError
+) -> None:
+    _write(tmp_path, {"device": DEVICE, "keys": [_encoded(OWNER_KEY)]})
+    guard = FakeGuard(answer)
+    gate = _pinned(tmp_path, guard=guard)
+    assert gate is not None  # a failed check never falls back to the ungated bridge
+    assert guard.asked == [tmp_path / secure_desktop.UNLOCK_FILE]
+    assert not _opens(gate)
+
+
+def test_a_pinned_file_of_an_ordinary_account_is_refused_without_a_fake(tmp_path: Path) -> None:
+    _write(tmp_path, {"device": DEVICE, "keys": [_encoded(OWNER_KEY)]})
     gate = secure_desktop._pinned_gate(tmp_path, SESSION, monotonic=Clock())
     assert gate is not None
     assert not _opens(gate)

@@ -53,6 +53,7 @@ from uniover_agent.core.pc.unlock_gate import (
     UnlockGate,
 )
 from uniover_agent.core.presence_service import ElevatedStep
+from uniover_agent.ports.file_guard import FileGuard
 from uniover_agent.ports.presence import Elevator
 
 _log = logging.getLogger(__name__)
@@ -258,14 +259,18 @@ def _pinned_gate(
     *,
     monotonic: Callable[[], float] = time.monotonic,
     max_holders: int = MAX_HOLDERS,
+    guard: FileGuard | None = None,
 ) -> UnlockGate | None:
     """A trava montada de `unlock.json`: `{"device": "<PC>", "keys": ["<Ed25519, 32 bytes em
     base64>", ...]}`, escrito pelo passo com elevação. Sem o arquivo, `None` (ADR 0036, recurso
-    desligado). Ilegível ou fora do formato: trava que recusa toda prova, nunca ponte sem trava."""
+    desligado). Ilegível, fora do formato ou que outra conta possa alterar (`guard`): trava que
+    recusa toda prova, nunca ponte sem trava."""
     challenges = Challenges(monotonic)
+    path = folder / UNLOCK_FILE
     try:
-        with (folder / UNLOCK_FILE).open("rb") as file:
-            raw = file.read(MAX_UNLOCK_FILE_BYTES + 1)
+        # Aberto, o Windows não deixa trocar o arquivo: o conferido é o mesmo que se lê.
+        with path.open("rb") as file:
+            raw = file.read(MAX_UNLOCK_FILE_BYTES + 1) if _only_admins_write(path, guard) else b""
     except FileNotFoundError:
         return None
     except OSError:
@@ -283,6 +288,22 @@ def _pinned_gate(
         _log.error("%s fora do formato; toda prova será recusada", UNLOCK_FILE)
         verify = _refuse_proof
     return UnlockGate(verify, monotonic, max_holders=max_holders, challenges=challenges)
+
+
+def _only_admins_write(path: Path, guard: FileGuard | None) -> bool:
+    try:
+        refusal = (guard or _default_file_guard()).refusal(path)
+    except Exception as exc:  # sem ler as permissões: não confia
+        refusal = f"permissões ilegíveis ({exc})"
+    if refusal is not None:
+        _log.error("%s recusado: %s", path.name, refusal)
+    return refusal is None
+
+
+def _default_file_guard() -> FileGuard:
+    from uniover_agent.adapters.file_guard_windows import AdminFileGuard  # noqa: PLC0415
+
+    return AdminFileGuard()
 
 
 def _public_key(raw: bytes) -> Ed25519PublicKey:
