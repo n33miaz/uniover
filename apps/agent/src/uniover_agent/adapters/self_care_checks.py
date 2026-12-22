@@ -316,12 +316,19 @@ DESCENDANTS_SCRIPT = (
     ",$out};"
 )
 
+# Supervisor é o PowerShell que RODA o `run-agent.ps1` (`-File`), na forma em que o lançador o abre.
+# Citar o caminho (`-Command`, argumento de outro script) não basta. `[char]34` é a aspa dupla, que
+# assim não precisa atravessar o escape da linha de comando.
 _FIND_SUPERVISORS = (
     "$ErrorActionPreference='SilentlyContinue';"
     "$all=@(Get-CimInstance Win32_Process -OperationTimeoutSec 30);"
+    "$q=[string][char]34;$path=[regex]::Escape($env:UNIOVER_RUNNER);"
+    "$word='(?:'+$q+'[^'+$q+']*'+$q+'|[^\\s'+$q+']+)';"
+    "$switch='(?:NoProfile|NoLogo|NonInteractive|Sta|(?:ExecutionPolicy|WindowStyle)\\s+\\w+)';"
+    "$runs='^\\s*'+$word+'(?:\\s+-'+$switch+')*\\s+-File\\s+"
+    "(?:'+$q+$path+$q+'|'+$path+')(?:\\s|$)';"
     "$found=@($all|Where-Object{$_.ProcessId -ne $PID -and $_.Name -eq 'powershell.exe' -and "
-    "$_.CommandLine -and "
-    "$_.CommandLine.IndexOf($env:UNIOVER_RUNNER,[StringComparison]::OrdinalIgnoreCase) -ge 0});"
+    "$_.CommandLine -match $runs});"
 )
 _LIST_SUPERVISORS_SCRIPT = _FIND_SUPERVISORS + "$found|ForEach-Object{[string]$_.ProcessId}"
 # Com `UNIOVER_ONLY_PIDS` só esses morrem: um supervisor NOVO (subido pelo lançador entre a
