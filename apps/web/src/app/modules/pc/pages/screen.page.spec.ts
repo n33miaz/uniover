@@ -930,6 +930,84 @@ describe('Tela do PC (página)', () => {
       expect(root.querySelector('.notice')).toBeNull();
     });
 
+    const setVisibility = (state: DocumentVisibilityState) => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    it('starts the recovery again when the page comes back after giving up', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { root, peer: first, signaling, createPeer, open } = setup();
+      await open(TWO_MONITORS);
+      root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
+      first.channel.receive('{"k":"s.state","state":"locked"}');
+      first.channel.dispatchEvent(new Event('close'));
+      createPeer.mockImplementation(() => {
+        const peer = new FakeConnection();
+        peer.setRemoteDescription = async () => {
+          peer.channel.dispatchEvent(new Event('open'));
+          queueMicrotask(() => {
+            peer.channel.receive('{"k":"s.state","state":"locked"}');
+            peer.channel.dispatchEvent(new Event('close'));
+          });
+        };
+        return peer;
+      });
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS + 60_000);
+      await flush();
+      const attempts = signaling.offer.mock.calls.length;
+
+      setVisibility('hidden');
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
+      expect(signaling.offer).toHaveBeenCalledTimes(attempts);
+
+      const next = new FakeConnection();
+      createPeer.mockImplementation(() => next);
+      setVisibility('visible');
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_DELAYS_MS[0]);
+      await flush();
+      expect(signaling.offer).toHaveBeenCalledTimes(attempts + 1);
+      next.channel.receive(JSON.stringify(TWO_MONITORS));
+      expect(JSON.parse(next.channel.send.mock.calls.at(-1)![0])).toMatchObject({ monitor: 3 });
+    });
+
+    it('keeps the chosen monitor when the page comes back while still locked', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { fixture, root, peer, createPeer, open } = setup();
+      await open(TWO_MONITORS);
+      root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
+      peer.channel.receive('{"k":"s.state","state":"locked"}');
+      peer.channel.dispatchEvent(new Event('close'));
+      fixture.detectChanges();
+      const next = new FakeConnection();
+      createPeer.mockImplementation(() => next);
+
+      setVisibility('hidden');
+      setVisibility('visible');
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_DELAYS_MS[0]);
+      await flush();
+      next.channel.receive(JSON.stringify(TWO_MONITORS));
+
+      expect(JSON.parse(next.channel.send.mock.calls.at(-1)![0])).toMatchObject({
+        k: 's.get',
+        monitor: 3,
+      });
+    });
+
+    it('cancels the recovery when the page is left after coming back', async () => {
+      const harness = await lockedAfterOpen();
+      const { signaling } = harness;
+
+      setVisibility('hidden');
+      setVisibility('visible');
+      window.dispatchEvent(new Event('pagehide'));
+      setVisibility('hidden');
+      setVisibility('visible');
+      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
+
+      expect(signaling.offer).toHaveBeenCalledTimes(1);
+    });
+
     it('does not reopen after the owner stopped sharing on the PC', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const { peer, signaling, open } = setup();

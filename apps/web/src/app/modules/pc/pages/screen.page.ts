@@ -339,6 +339,8 @@ export class ScreenPage {
   private readonly visible = signal(true);
   /** Closes the paused session when the page stays hidden longer than `hiddenGraceMs`. */
   private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Monitor on show when the PC locked: a retry cancelled or given up takes it along. */
+  private lockedMonitorId: number | null = null;
   /** Pending automatic reopen after `locked`: the monitor to ask for, how many attempts and how long they waited. */
   private lockedRetry: {
     monitorId: number | null;
@@ -626,13 +628,11 @@ export class ScreenPage {
         this.waitedLong.set(false);
       });
     });
-    let resumeLocked = false;
     const visibility = () => {
       const hidden = this.doc.visibilityState === 'hidden';
       this.visible.set(!hidden);
       if (hidden) {
         // Nothing reopens in the background: a locked PC is checked again when the page comes back.
-        resumeLocked = this.lockedRetry !== null;
         this.cancelLockedRetry();
         // A short trip away (another app, the notification shade) keeps the session with the frames paused; only a long
         // one closes it, keeping the last frame for the return.
@@ -650,14 +650,13 @@ export class ScreenPage {
       } else if (this.resumePending()) {
         // The reopen waits in `resumePending` until the direct channel is ready (see the effect above).
         if (this.canOpen()) this.resumeNow();
-      } else if (resumeLocked) {
-        resumeLocked = false;
-        if (this.phase() === 'locked') this.scheduleLockedRetry(null);
+      } else if (this.phase() === 'locked') {
+        // A new round, even after the previous one gave up.
+        this.scheduleLockedRetry(this.lockedMonitorId);
       }
     };
     const hide = () => {
       this.resumePending.set(false);
-      resumeLocked = false;
       this.cancelLockedRetry();
       this.cancelReconnect();
       clearTimeout(this.hiddenTimer);
@@ -1175,7 +1174,10 @@ export class ScreenPage {
     }
     if (keepView) this.phase.set(next);
     else this.clearView(next);
-    if (next === 'locked') this.scheduleLockedRetry(preferredMonitorId);
+    if (next === 'locked') {
+      this.lockedMonitorId = preferredMonitorId;
+      this.scheduleLockedRetry(preferredMonitorId);
+    }
   }
 
   /** Takes the last frame, the monitor list, the zoom and any pending touch off the screen and moves to `next`. */
