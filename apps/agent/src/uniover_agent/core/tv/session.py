@@ -265,6 +265,8 @@ class TvSessionManager:
         self._keep_hot = False
         # Serializa abrir e fechar: dois comandos chegando juntos esperam o mesmo aquecimento.
         self._lock = asyncio.Lock()
+        # `aclose` em curso: nada abre a sessão, e o canal que cai já estava sendo fechado.
+        self._closing = False
         # Quando o último `POWER` chegou à TV (relógio monotônico) e a fila de quem o repete.
         self._power_sent_at: float | None = None
         # Até quando a TV está ligando por Wake-on-LAN (relógio monotônico) e a tarefa que a segue.
@@ -587,7 +589,7 @@ class TvSessionManager:
 
     async def _power_off_precheck(self, now: float) -> PowerOffResult | None:
         """O que impede desligar antes de qualquer leitura; `None` quando a sessão está pronta."""
-        if self._state is SessionState.REPAIRING:
+        if self._state is SessionState.REPAIRING or self._closing:
             return PowerOffResult.UNCERTAIN
         guard = self._wol_guard_until
         if guard is not None and now < guard:
@@ -949,15 +951,22 @@ class TvSessionManager:
 
     async def aclose(self) -> None:
         """Encerramento do agente: cancela o que estiver em segundo plano e fecha os canais."""
-        tasks = list(self._tasks)
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        async with self._lock:
-            await self._close_channels()
-            if self._state is not SessionState.REPAIRING:
-                self._state = SessionState.HIBERNATING
-                self._set_connection("hibernating")
+        self._closing = True
+        try:
+            tasks = list(self._tasks)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            async with self._lock:
+                try:
+                    await self._close_channels()
+                finally:
+                    # Também no cancelamento: um canal meio fechado não pode seguir como quente.
+                    if self._state is not SessionState.REPAIRING:
+                        self._state = SessionState.HIBERNATING
+                        self._set_connection("hibernating")
+        finally:
+            self._closing = False
 
     async def settle(self) -> None:
         """Espera as recuperações em segundo plano terminarem (testes e encerramento)."""
@@ -1026,6 +1035,10 @@ class TvSessionManager:
         if self._state is SessionState.REPAIRING:
             raise TvSessionError(TV_UNREACHABLE, "religando o controle da TV; tente em instantes")
 
+    def _raise_if_closing(self) -> None:
+        if self._closing:
+            raise TvSessionError(TV_UNREACHABLE, "encerrando o controle da TV; tente em instantes")
+
     # --- abertura e fechamento ---------------------------------------------------------------
 
     async def _ensure_hot(
@@ -1039,6 +1052,7 @@ class TvSessionManager:
         segundo plano, cujo ritmo é o do driver.
         """
         self._raise_if_repairing()
+        self._raise_if_closing()
         if self._is_hot():
             return
         # Outra abertura em curso (o `wake` do app, por exemplo): este comando espera por ela, e se
@@ -1311,6 +1325,9 @@ class TvSessionManager:
             _log.warning("fechar canal da TV passou do tempo maximo")
         except TvChannelError as exc:
             _log.warning("falha ao fechar canal da TV: %s", exc)
+        except OSError as exc:
+            # Só o tipo: a mensagem do sistema pode trazer o endereço da TV.
+            _log.warning("falha ao fechar canal da TV: %s", type(exc).__name__)
 
     def _signal_wanted_unreachable(self) -> None:
         for callback in self._wanted_unreachable:
@@ -1330,7 +1347,7 @@ class TvSessionManager:
 
     def _channel_lost(self) -> None:
         """O canal fechou sem o agente pedir (a TV derrubou o serviço, a rede piscou)."""
-        if self._state is not SessionState.HOT:
+        if self._state is not SessionState.HOT or self._closing:
             return
         self._state = SessionState.HIBERNATING
         self._set_connection("disconnected")
