@@ -337,6 +337,20 @@ public sealed class PcControlSupportEdgeTests
     }
 
     [Fact]
+    public void Choose_ANamedPcIsTheOnlyAnswer_EvenOffline_AndNeverSomeoneElses()
+    {
+        var online = Candidate(User, true, 9, "online");
+        var offline = Candidate(User, false, 3, "offline");
+        var foreign = Candidate(Other, true, 20, "foreign");
+        PcCandidate[] all = [online, offline, foreign];
+
+        PcAgentResolver.Choose(all, User)!.Slug.Should().Be("online");
+        PcAgentResolver.Choose(all, User, offline.AgentId)!.Slug.Should().Be("offline");
+        PcAgentResolver.Choose(all, User, foreign.AgentId).Should().BeNull();
+        PcAgentResolver.Choose(all, User, Guid.NewGuid()).Should().BeNull();
+    }
+
+    [Fact]
     public void Choose_CarriesTheFieldsOfTheChosenCandidate()
     {
         var hello = T0.AddSeconds(3);

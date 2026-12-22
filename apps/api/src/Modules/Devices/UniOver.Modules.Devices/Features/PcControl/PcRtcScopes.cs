@@ -92,7 +92,8 @@ internal static class PcRtcOfferScopes
 
 /// <summary>
 /// A regra única de "a pessoa ainda pode levar isto pelo canal deste PC": a oferta a usa depois de o agente aceitar, e o reconcile a usa
-/// para cada sessão que o agente diz ter aberto. Escopo a escopo: o PC é o módulo <c>module:pc</c> E o computador da própria pessoa; a TV
+/// para cada sessão que o agente diz ter aberto. Escopo a escopo: o PC é o módulo <c>module:pc</c> E um computador da própria pessoa (o do
+/// canal, não o que ela usaria agora: com dois PCs, o canal do segundo não cai porque o primeiro é o escolhido); a TV
 /// é a que o módulo TV diz que ela pode controlar agora, e que é controlada por este mesmo agente.
 /// </summary>
 internal static class PcRtcRights
@@ -115,8 +116,7 @@ internal static class PcRtcRights
         var valid = PcRtcScopes.None;
         if ((scopes.HasFlag(PcRtcScopes.Pc) || scopes.HasFlag(PcRtcScopes.Screen))
             && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken)
-            && await resolver.ResolveAsync(userId, cancellationToken) is { } pc
-            && string.Equals(pc.Slug, agentSlug, StringComparison.Ordinal))
+            && await resolver.CanControlAsync(userId, agentSlug, cancellationToken))
         {
             valid |= scopes & PcRtcScopes.Pc;
             // A tela tem permissão própria: ela nunca vem de carona com o módulo, nem junto do escopo do PC.

@@ -349,23 +349,51 @@ internal sealed class PcAgentRevokedInvalidator(PcTargetCache cache) : IIntegrat
 /// naquele PC) E que foi pareado pela própria pessoa. Nunca há reserva no PC de outra pessoa, nem do dono para o
 /// convidado, nem de um convidado para o dono, nem de um convidado para outro: conceder <c>module:pc</c> libera a tela, não
 /// o computador de ninguém. Quem não tem PC próprio com o controle ligado recebe "nenhum PC". Com vários próprios, o
-/// conectado vence, e depois o mais antigo.
+/// conectado vence, e depois o mais antigo; se o pedido nomeou um (<see cref="PcSelectionFilter"/>), só ele serve, mesmo fora do ar.
 /// </summary>
 internal sealed class PcAgentResolver(DevicesDbContext db, IAgentPresenceReader presence, PcTargetCache cache)
 {
+    // O resolvedor é da requisição: o PC nomeado vale para tudo o que ela resolver, sem nenhuma rota precisar repassá-lo.
+    private Guid? _named;
+
+    /// <summary>Daqui em diante este pedido só alcança o PC <paramref name="agentId"/>, que quem chama já conferiu ser da pessoa.</summary>
+    public void UseOnly(Guid agentId) => _named = agentId;
+
     public async Task<PcTarget?> ResolveAsync(Guid userId, CancellationToken cancellationToken) =>
-        Choose(await CandidatesAsync(userId, cancellationToken), userId);
+        InUse(await CandidatesAsync(userId, cancellationToken), userId);
+
+    /// <summary>O PC que atende este pedido entre os candidatos: o que ele nomeou ou, sem nome, o da regra de sempre.</summary>
+    public PcTarget? InUse(IEnumerable<PcCandidate> candidates, Guid userId) => Choose(candidates, userId, _named);
+
+    /// <summary>
+    /// A pessoa pareou este PC e ele não foi revogado (com o controle ligado ou não)? A lista guardada só basta para um PC com sessão viva: a
+    /// revogação derruba a sessão antes de a lista ser esquecida, e um PC recém-pareado pode ainda não estar nela. Fora disso, lê o banco.
+    /// </summary>
+    public async Task<bool> OwnsAsync(Guid userId, Guid agentId, CancellationToken cancellationToken)
+    {
+        if (cache.TryGet(userId, out var known)
+            && known.FirstOrDefault(a => a.Id == agentId) is { } row
+            && presence.Get(row.Slug) is { Connected: true, ConnectedSince: not null })
+        {
+            return true;
+        }
+
+        return (await ReadAgentsAsync(userId, cancellationToken)).Any(a => a.Id == agentId);
+    }
+
+    /// <summary>
+    /// O PC <paramref name="agentSlug"/> é da pessoa e está com o controle ligado, seja ele o escolhido de agora ou não: um canal já aberto
+    /// continua valendo no PC em que abriu, mesmo que outro PC dela passe a ser o escolhido.
+    /// </summary>
+    public async Task<bool> CanControlAsync(Guid userId, string agentSlug, CancellationToken cancellationToken) =>
+        (await CandidatesAsync(userId, cancellationToken)).Any(c => string.Equals(c.Slug, agentSlug, StringComparison.Ordinal));
 
     /// <summary>Os PCs da própria pessoa com o controle ligado, do mais antigo ao mais novo (o cabeçalho do controle os lista).</summary>
     public async Task<IReadOnlyList<PcCandidate>> CandidatesAsync(Guid userId, CancellationToken cancellationToken)
     {
         if (!cache.TryGet(userId, out var agents))
         {
-            agents = await db.Agents.AsNoTracking()
-                .Where(a => a.RevokedAt == null && a.PairedBy == userId)
-                .Select(a => new PcAgentRow(a.Id, a.Slug, a.PairedBy, a.CreatedAt, a.Name))
-                .ToListAsync(cancellationToken);
-            cache.Set(userId, agents);
+            agents = await ReadAgentsAsync(userId, cancellationToken);
         }
 
         return [.. agents
@@ -379,6 +407,16 @@ internal sealed class PcAgentResolver(DevicesDbContext db, IAgentPresenceReader 
                 x.Info.Host?.Os,
                 x.Info.Host?.PcMouse,
                 x.Agent.Name))];
+    }
+
+    private async Task<IReadOnlyList<PcAgentRow>> ReadAgentsAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var agents = await db.Agents.AsNoTracking()
+            .Where(a => a.RevokedAt == null && a.PairedBy == userId)
+            .Select(a => new PcAgentRow(a.Id, a.Slug, a.PairedBy, a.CreatedAt, a.Name))
+            .ToListAsync(cancellationToken);
+        cache.Set(userId, agents);
+        return agents;
     }
 
     /// <summary>
@@ -399,13 +437,16 @@ internal sealed class PcAgentResolver(DevicesDbContext db, IAgentPresenceReader 
         return new PcTarget(row.Id, row.Slug, info.Connected, info.Capabilities, info.Connected && info.ConnectedSince is not null ? info.HelloAt : null);
     }
 
-    /// <summary>A regra pura: só os agentes da própria pessoa; o conectado primeiro e, entre iguais, o mais antigo.</summary>
-    public static PcTarget? Choose(IEnumerable<PcCandidate> candidates, Guid userId)
+    /// <summary>
+    /// A regra pura: só os agentes da própria pessoa; o conectado primeiro e, entre iguais, o mais antigo. Com <paramref name="named"/>, só
+    /// esse agente: se ele não está entre os candidatos não há PC, e nunca o outro.
+    /// </summary>
+    public static PcTarget? Choose(IEnumerable<PcCandidate> candidates, Guid userId, Guid? named = null)
     {
         ArgumentNullException.ThrowIfNull(candidates);
 
         var chosen = candidates
-            .Where(c => c.PairedBy == userId)
+            .Where(c => c.PairedBy == userId && (named is null || c.AgentId == named))
             .OrderByDescending(c => c.Connected)
             .ThenBy(c => c.CreatedAt)
             .FirstOrDefault();

@@ -609,6 +609,27 @@ public sealed class PcRtcScopesTests
     }
 
     [Theory]
+    [InlineData("pc-novo", true)]
+    [InlineData("pc-de-outro", false)]
+    public async Task StillValidAsyncJudgesThePcOfTheChannelAndNotTheOneTheAccountWouldUseNow(string channelPc, bool stays)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var cache = new PcTargetCache(new FakeTimeProvider(DateTimeOffset.UnixEpoch));
+        cache.Set(UserId,
+        [
+            new PcAgentRow(Guid.NewGuid(), "pc-casa", UserId, DateTimeOffset.UnixEpoch),
+            new PcAgentRow(Guid.NewGuid(), "pc-novo", UserId, DateTimeOffset.UnixEpoch.AddDays(1)),
+        ]);
+        var resolver = new PcAgentResolver(null!, new EveryPresence(), cache);
+        (await resolver.ResolveAsync(UserId, token))!.Slug.Should().Be("pc-casa");
+
+        var valid = await PcRtcRights.StillValidAsync(
+            resolver, new ModuleOnlyGrants(), null, UserId, false, PcRtcScopes.Pc, null, channelPc, token);
+
+        valid.Should().Be(stays ? PcRtcScopes.Pc : PcRtcScopes.None);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task StillValidAsyncChecksTheScreenPermissionWhenTheScreenComesWithTheTv(bool screenGranted)
@@ -652,6 +673,18 @@ public sealed class PcRtcScopesTests
 
         public Task<IReadOnlyList<string>> GetAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([AccessPermissions.PcModule]);
+    }
+
+    private sealed class EveryPresence : IAgentPresenceReader
+    {
+        public AgentPresenceInfo? Get(string agentId) => new(
+            agentId, true, DateTimeOffset.UnixEpoch, "1.0", [PcMessages.Capability], DateTimeOffset.UnixEpoch, HelloAt: DateTimeOffset.UnixEpoch);
+
+        public IReadOnlyList<AgentPresenceInfo> All() => [];
+
+        public TimeSpan ReconnectGrace => TimeSpan.Zero;
+
+        public DateTimeOffset? OfflineSince(string agentId) => null;
     }
 
     private sealed class OnePresence(AgentPresenceInfo info) : IAgentPresenceReader

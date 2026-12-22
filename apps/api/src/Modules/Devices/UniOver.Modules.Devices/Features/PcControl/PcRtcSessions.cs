@@ -447,6 +447,18 @@ internal sealed class PcRtcSessions(TimeProvider time)
         }
     }
 
+    /// <summary>A sessão é desta pessoa e leva o PC (ou a tela) de OUTRO agente? O canal só da TV pode ser de um computador que nem é dela.</summary>
+    public bool IsOnAnotherPc(Guid sessionId, Guid userId, Guid agentId)
+    {
+        lock (_gate)
+        {
+            return _sessions.TryGetValue(sessionId, out var session)
+                && session.UserId == userId
+                && (session.Scopes & (PcRtcScopes.Pc | PcRtcScopes.Screen)) != PcRtcScopes.None
+                && session.AgentId != agentId;
+        }
+    }
+
     /// <summary>As sessões de uma pessoa que cumprem a condição (a sessão, a senha, a conta ou a permissão dela mudou), sem tirá-las.</summary>
     public IReadOnlyList<PcRtcSession> FindWhere(Guid userId, Func<PcRtcSession, bool> match)
     {

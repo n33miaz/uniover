@@ -136,7 +136,7 @@ internal static class PcRtcEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var group = endpoints.MapGroup("/api/v1/pc/rtc");
+        var group = endpoints.MapGroup("/api/v1/pc/rtc").WithPcSelection();
 
         group.MapPost("/offer", OfferAsync)
             .RequireAuthorization(ModulePolicy)
