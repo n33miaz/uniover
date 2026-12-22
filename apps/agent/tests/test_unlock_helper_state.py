@@ -3,11 +3,15 @@
 import asyncio
 import hashlib
 import json
+import logging
 import os
+import socket
+import threading
 import time
 from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,6 +25,14 @@ from tests.test_unlock_pinned import FakeGuard, _encoded
 from uniover_agent.adapters import secure_desktop_client as bridge
 from uniover_agent.adapters import secure_desktop_windows as win
 from uniover_agent.adapters.fakes import FakeSecretStore
+from uniover_agent.adapters.unlock_candidates import (
+    LOCK_CHANGE_FILE,
+    LOCK_UP_TO_DATE,
+    PinnedLock,
+    UnlockCandidates,
+    UnlockCandidatesError,
+    read_pinned,
+)
 from uniover_agent.composition import connection as connection_module
 from uniover_agent.composition import pc as pc_module
 from uniover_agent.composition import secure_desktop
@@ -199,3 +211,154 @@ async def test_a_helper_that_goes_away_withdraws_the_declaration_at_once(
 
     declared = await _declarations(monkeypatch, probe, [True, False])
     assert declared[-2:] == [True, False]
+
+
+class SocketChannel:
+    """One end of a real byte stream, so the helper's own serving thread answers."""
+
+    def __init__(self, end: socket.socket) -> None:
+        self.end = end
+
+    def read_exact(self, size: int) -> bytes:
+        data = b""
+        while len(data) < size:
+            chunk = self.end.recv(size - len(data))
+            if not chunk:
+                raise EOFError
+            data += chunk
+        return data
+
+    def write(self, data: bytes) -> None:
+        self.end.sendall(data)
+
+    def close(self) -> None:
+        self.end.close()
+
+
+def _served(helper: Helper) -> bridge.Opener:
+    def open_channel() -> tuple[SocketChannel, bytes]:
+        channel, secret = helper.open()
+        mine, theirs = socket.socketpair()
+        slots = threading.BoundedSemaphore(1)
+        slots.acquire()
+        threading.Thread(
+            target=secure_desktop._serve,
+            args=(SocketChannel(theirs), channel.session, threading.Lock(), slots),
+            daemon=True,
+        ).start()
+        return SocketChannel(mine), secret
+
+    return open_channel
+
+
+def test_the_helper_names_the_pc_and_the_keys_it_pinned(tmp_path: Path) -> None:
+    _pin(tmp_path, OWNER_KEY)
+    opener = _served(_started_helper(tmp_path))
+    assert read_pinned(opener) == PinnedLock(DEVICE, tuple(_named(OWNER_KEY)))
+
+
+def test_a_helper_with_the_lock_off_or_refused_names_nothing(tmp_path: Path) -> None:
+    assert read_pinned(_served(Helper(gated=False))) == PinnedLock(None, ())
+    _pin(tmp_path, OWNER_KEY, device="")
+    assert read_pinned(_served(_started_helper(tmp_path))) == PinnedLock(None, ())
+
+
+def test_an_older_helper_still_names_its_keys(tmp_path: Path) -> None:
+    _pin(tmp_path, OWNER_KEY)
+    helper = _started_helper(tmp_path)  # answered by the session alone: no `device`
+    assert read_pinned(helper.open) == PinnedLock(None, tuple(_named(OWNER_KEY)))
+
+
+def test_no_helper_is_not_a_lock_turned_off() -> None:
+    def missing() -> tuple[bridge.Channel, bytes]:
+        raise FileNotFoundError
+
+    assert read_pinned(missing) is None
+
+
+KEY_ID = hashlib.sha256(bytes([7]) * 32).hexdigest()[:16]
+OFFERED = UnlockCandidates("pc-casa", ("BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",))
+PINNED = PinnedLock("pc-casa", (KEY_ID,))
+OLD = PinnedLock("pc-velho", (KEY_ID,))
+
+
+async def _check(
+    runtime: Path, pinned: PinnedLock | None, answer: UnlockCandidates | Exception | None
+) -> str | None:
+    async def load() -> UnlockCandidates | None:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    await secure_desktop.check_lock(runtime, read=lambda: pinned, load=load)
+    path = runtime / LOCK_CHANGE_FILE
+    return path.read_text(encoding="ascii") if path.exists() else None
+
+
+async def test_the_check_leaves_the_change_for_the_tray(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="uniover_agent")
+    runtime = tmp_path / "runtime"
+    assert await _check(runtime, PINNED, OFFERED) == LOCK_UP_TO_DATE
+    change = await _check(runtime, OLD, OFFERED)
+    assert change not in {None, LOCK_UP_TO_DATE}
+    # Without an answer of the helper or of the API nothing is known: the change stays.
+    assert await _check(runtime, None, AssertionError("asked the API")) == change
+    assert await _check(runtime, OLD, UnlockCandidatesError("a API não respondeu")) == change
+    for value in ("pc-casa", "pc-velho", KEY_ID, OFFERED.keys[0]):
+        assert value not in caplog.text
+
+
+async def test_a_server_without_the_feature_or_a_lock_turned_off_leaves_nothing(
+    tmp_path: Path,
+) -> None:
+    await _check(tmp_path, OLD, OFFERED)
+    assert await _check(tmp_path, OLD, None) is None
+    await _check(tmp_path, OLD, OFFERED)
+    assert await _check(tmp_path, PinnedLock(None, ()), AssertionError("asked the API")) is None
+
+
+def test_the_watch_runs_beside_the_agent_and_survives_a_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = SimpleNamespace(
+        secure_desktop_helper=True,
+        unlock_check_start_seconds=0,
+        unlock_check_interval_seconds=0.01,
+    )
+    monkeypatch.setattr(secure_desktop, "UnlockSettings", lambda: settings)
+    asked: list[Path] = []
+    twice = threading.Event()
+
+    async def check(runtime: Path) -> None:
+        asked.append(runtime)
+        if len(asked) > 1:
+            twice.set()
+        raise OSError("disk")
+
+    with secure_desktop.lock_watch(tmp_path, check=check):
+        assert twice.wait(10)
+    assert set(asked) == {tmp_path}
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("UNIOVER_SECURE_DESKTOP_HELPER", "false"), ("UNIOVER_UNLOCK_CHECK_START_SECONDS", "x")],
+)
+def test_the_watch_asks_nothing_when_the_bridge_is_off_or_the_setting_is_refused(
+    name: str, value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("UNIOVER_UNLOCK_CHECK_START_SECONDS", "0")
+    monkeypatch.setenv(name, value)
+    asked: list[Path] = []
+
+    async def check(runtime: Path) -> None:
+        asked.append(runtime)
+
+    with secure_desktop.lock_watch(tmp_path, check=check):
+        for thread in threading.enumerate():
+            if thread.name == "unlock-check":
+                thread.join(5)
+                assert not thread.is_alive()
+    assert asked == []

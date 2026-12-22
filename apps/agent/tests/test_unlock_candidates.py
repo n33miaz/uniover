@@ -1,8 +1,10 @@
 """The values this PC pins for the lock screen gate: asked with its own token and checked."""
 
 import base64
+import hashlib
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,11 +14,14 @@ import pytest
 from uniover_agent.adapters import secret_store_keyring
 from uniover_agent.adapters import unlock_candidates as candidates
 from uniover_agent.adapters.unlock_candidates import (
+    LOCK_UP_TO_DATE,
+    PinnedLock,
     UnlockCandidates,
     UnlockCandidatesError,
     UnlockSettings,
     fetch_candidates,
     load_candidates,
+    lock_change,
     parse_candidates,
 )
 
@@ -160,3 +165,47 @@ def test_the_wait_is_a_setting_with_a_default(
     assert UnlockSettings().unlock_request_timeout_seconds == 60
     config.write_text("unlock_request_timeout_seconds = 5", encoding="utf-8")
     assert UnlockSettings().unlock_request_timeout_seconds == 5
+
+
+IDS = [hashlib.sha256(base64.b64decode(key)).hexdigest()[:16] for key in KEYS]
+OFFERED = UnlockCandidates("pc-casa", (KEYS[0], KEYS[1]))
+
+
+@pytest.mark.parametrize("device", ["pc-casa", None])  # None: a helper older than the field
+@pytest.mark.parametrize("pinned", [IDS[:1], IDS[1:2], IDS[:2]])
+def test_values_the_server_still_offers_ask_for_nothing(
+    device: str | None, pinned: list[str]
+) -> None:
+    assert lock_change(PinnedLock(device, tuple(pinned)), OFFERED) == LOCK_UP_TO_DATE
+
+
+def test_each_difference_has_a_name_of_its_own_that_repeats_no_value() -> None:
+    changes = [
+        lock_change(PinnedLock(device, tuple(keys)), OFFERED)
+        for device, keys in (
+            ("pc-velho", IDS[:1]),
+            ("pc-antigo", IDS[:1]),
+            ("pc-casa", IDS[2:]),
+            (None, IDS[2:]),
+            ("pc-velho", IDS[2:]),
+        )
+    ]
+    assert changes[2] == changes[3]  # the same retired key, whatever the helper version
+    assert len(set(changes)) == 4
+    assert all(re.fullmatch("[0-9a-f]{64}", change) for change in changes)
+
+
+def test_the_checks_are_settings_with_defaults(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = tmp_path / "agent.toml"
+    monkeypatch.setenv("UNIOVER_CONFIG_FILE", str(config))
+    settings = UnlockSettings()
+    assert settings.unlock_check_start_seconds == 60
+    assert settings.unlock_check_interval_seconds == 900
+    config.write_text(
+        "unlock_check_start_seconds = 5\nunlock_check_interval_seconds = 120", encoding="utf-8"
+    )
+    settings = UnlockSettings()
+    assert settings.unlock_check_start_seconds == 5
+    assert settings.unlock_check_interval_seconds == 120

@@ -6,14 +6,15 @@ r"""Montagem do serviço do desktop seguro (ADR 0036) e dos comandos que o insta
   o pipe local do usuário daquela sessão e só age quando o desktop de entrada não é o dele.
 - `secure-desktop install | uninstall | status`: rodam como o usuário; instalar e tirar pedem UAC
   uma vez. Recusado o UAC, nada muda.
-- `python -m uniover_agent.composition.secure_desktop on | off`: liga (ou atualiza) e desliga a
-  trava da tela de bloqueio (ADR 0042), com um pedido de UAC, pela cópia protegida do script.
+- `secure-desktop lock-on | lock-off`: liga (ou atualiza) e desliga a trava da tela de bloqueio
+  (ADR 0042), com um pedido de UAC, pela cópia protegida do script.
+- `lock_watch`: enquanto o agente serve, confere se o que o ajudante fixou ainda vale na API e
+  deixa a diferença para o ícone da bandeja avisar. Nunca muda a trava nem pede elevação.
 
 Registro de auditoria: `%ProgramData%\UniOver\desktop\logs` (lançamentos, conexões aceitas e
 recusadas com o pid, contagens por minuto e nomes de desktop; nunca teclas nem imagens).
 """
 
-import argparse
 import asyncio
 import contextlib
 import ctypes
@@ -25,16 +26,21 @@ import sys
 import threading
 import time
 from base64 import b64decode
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any, Final, Literal
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from uniover_agent.adapters.unlock_candidates import (
+    LOCK_CHANGE_FILE,
+    PinnedLock,
     UnlockCandidates,
     UnlockCandidatesError,
+    UnlockSettings,
     load_candidates,
+    lock_change,
+    read_pinned,
 )
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.config import agent_source_dir
@@ -415,6 +421,9 @@ def _serve(
                 return
             # Sem o `shared` em volta: a sessão o toma só para contar e limitar.
             reply, body, keep = broker.handle(header)
+            verify = broker.gate.verify if broker.gate is not None else None
+            if reply.get("keyIds") and isinstance(verify, SignedProofs):
+                reply["device"] = verify.device  # o `hello` com a trava ligada
             channel.write(encode_message(reply, body))
             if not keep:
                 return
@@ -635,14 +644,64 @@ def status() -> int:
     return EXIT_OK
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="python -m uniover_agent.composition.secure_desktop",
-        description="Liga, atualiza ou desliga a trava da tela de bloqueio deste PC (pede UAC).",
-    )
-    parser.add_argument("state", choices=("on", "off"), help="`on` liga ou atualiza, `off` desliga")
-    return asyncio.run(lock(parser.parse_args(argv).state))
+def _leave_change(path: Path, change: str | None) -> None:
+    if change is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(change, encoding="ascii")
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+async def check_lock(
+    runtime: Path,
+    *,
+    read: Callable[[], PinnedLock | None] = read_pinned,
+    load: LoadCandidates = load_candidates,
+) -> None:
+    """Deixa em `LOCK_CHANGE_FILE` a diferença entre o fixado e o oferecido. Sem trava, ou com o
+    recurso desligado na API (404), o arquivo sai; sem resposta, nada muda."""
+    pinned = await asyncio.to_thread(read)
+    if pinned is None:
+        return
+    candidates = None
+    if pinned.key_ids:  # sem trava ligada, a API nem é procurada
+        try:
+            candidates = await load()
+        except UnlockCandidatesError as exc:
+            _log.info("trava da tela de bloqueio sem conferência: %s", exc)
+            return
+    change = lock_change(pinned, candidates) if candidates is not None else None
+    await asyncio.to_thread(_leave_change, runtime / LOCK_CHANGE_FILE, change)
+
+
+@contextlib.contextmanager
+def lock_watch(
+    runtime: Path, *, check: Callable[[Path], Awaitable[None]] = check_lock
+) -> Iterator[None]:
+    """Confere a trava em segundo plano enquanto o agente serve."""
+    stop = threading.Event()
+
+    async def once() -> None:
+        await check(runtime)
+
+    def keep() -> None:
+        try:
+            settings = UnlockSettings()
+        except ValueError as exc:  # a mensagem pode citar o arquivo de configuração
+            _log.warning("trava sem conferência: configuração inválida (%s)", type(exc).__name__)
+            return
+        if not settings.secure_desktop_helper:
+            return
+        pause = settings.unlock_check_start_seconds
+        while not stop.wait(pause):
+            pause = settings.unlock_check_interval_seconds
+            try:
+                asyncio.run(once())
+            except Exception as exc:  # a próxima conferência tenta de novo
+                _log.warning("a conferência da trava falhou (%s)", type(exc).__name__)
+
+    threading.Thread(target=keep, name="unlock-check", daemon=True).start()
+    try:
+        yield
+    finally:
+        stop.set()

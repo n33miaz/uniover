@@ -13,6 +13,7 @@ from uniover_agent.adapters.unlock_candidates import UnlockCandidates, UnlockCan
 from uniover_agent.composition import presence, secure_desktop
 from uniover_agent.composition.secure_desktop import EXIT_DECLINED
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
+from uniover_agent.main import main
 from uniover_agent.ports.presence import ElevationResult
 
 KEYS = tuple(base64.b64encode(bytes([value]) * 32).decode() for value in (7, 200))
@@ -139,7 +140,7 @@ async def test_no_code_is_a_parameter_an_argument_or_logged(
         "state", "elevator", "load", "guard"
     }  # fmt: skip
     with pytest.raises(SystemExit):
-        secure_desktop.main(["on", "F1RR-8H6R-KZVK-EY10"])
+        main(["secure-desktop", "lock-on", "F1RR-8H6R-KZVK-EY10"])
     capsys.readouterr()
     elevator = FakeElevator()
     await secure_desktop.lock("on", elevator=elevator, load=offers(FOUND), guard=FakeGuard())
@@ -159,7 +160,7 @@ def test_the_command_takes_only_the_state(state: str, monkeypatch: pytest.Monkey
         return EXIT_DECLINED
 
     monkeypatch.setattr(secure_desktop, "lock", lock)
-    assert secure_desktop.main([state]) == EXIT_DECLINED
+    assert main(["secure-desktop", f"lock-{state}"]) == EXIT_DECLINED
     assert asked == [state]
 
 

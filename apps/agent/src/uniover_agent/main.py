@@ -13,7 +13,11 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import ValidationError
 
-from uniover_agent.adapters.installation import legacy_wrapper_start, migrate_layout
+from uniover_agent.adapters.installation import (
+    installation_base,
+    legacy_wrapper_start,
+    migrate_layout,
+)
 from uniover_agent.adapters.single_instance import (
     ALREADY_RUNNING_MESSAGE,
     EXIT_ALREADY_RUNNING,
@@ -160,8 +164,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     secure_parser.add_argument(
         "action",
-        choices=("install", "uninstall", "status"),
-        help="`install` instala, `uninstall` tira, `status` mostra",
+        choices=("install", "uninstall", "status", "lock-on", "lock-off"),
+        help="`install` instala, `uninstall` tira, `status` mostra; `lock-on` liga ou atualiza e "
+        "`lock-off` desliga a trava da tela de bloqueio",
     )
     desktop_service = sub.add_parser("desktop-service", help=argparse.SUPPRESS)
     desktop_service.add_argument("--console", action="store_true", help=argparse.SUPPRESS)
@@ -285,6 +290,8 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
             return asyncio.run(secure_desktop.install())
         if args.action == "uninstall":
             return asyncio.run(secure_desktop.uninstall())
+        if args.action in {"lock-on", "lock-off"}:
+            return asyncio.run(secure_desktop.lock("on" if args.action == "lock-on" else "off"))
         return secure_desktop.status()
     if command == "presence" and args.action == "status":
         # Só pergunta ao Gerenciador de Serviços: não depende da pasta do usuário nem da
@@ -417,12 +424,13 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
             # O lançador novo já foi destacado; o wrapper legado fica sem o código antigo e não
             # deve abrir uma segunda conexão com a API.
             return system.EXIT_OK
-        from uniover_agent.composition import connection  # noqa: PLC0415
+        from uniover_agent.composition import connection, secure_desktop  # noqa: PLC0415
 
         # Uma vez por processo (o laço abaixo recomeça quando a TV muda de endereço).
         _keep_responsive()
         while True:
-            code = asyncio.run(connection.run(settings, open_store, kit, handover=handover))
+            with secure_desktop.lock_watch(installation_base() / "runtime"):
+                code = asyncio.run(connection.run(settings, open_store, kit, handover=handover))
             # Um recomeço (a TV mudou de endereço) já é desta execução, dona da instalação.
             handover = False
             if code == system.EXIT_NOT_PAIRED:
