@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- Só pela NSec.Cryptography que vem com ele (o mesmo Ed25519 da passkey): assina a prova de desbloqueio (ADR 0041). -->
+    <PackageReference Include="Fido2" />
     <!-- Mesma versão do EF Core central: sem isto o provedor do Npgsql puxa uma Relational mais antiga e os projetos
          que referenciam o módulo acusam conflito de versão (o Design, privado, só alinha o próprio módulo). -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />

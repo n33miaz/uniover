@@ -29,6 +29,7 @@ using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Features.RevokeAgent;
 using UniOver.Modules.Devices.Features.StartPairing;
 using UniOver.Modules.Devices.Features.Tokens;
+using UniOver.Modules.Devices.Features.UnlockApproval;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
 using UniOver.SharedKernel.Audit;
@@ -91,7 +92,8 @@ public static class DevicesModule
         // A chave é lida na criação dos singletons: para desligá-la ou religá-la é preciso
         // reiniciar a API; recarregar a configuração não altera sessões nem serviços já criados.
         var handoverEnabled = configuration.GetValue("Agent:Handover:Enabled", true);
-        services.AddSingleton(new GetModuleInfoHandler(version, handoverEnabled));
+        services.AddSingleton(sp => new GetModuleInfoHandler(
+            version, handoverEnabled, sp.GetRequiredService<UnlockSigningKeys>().Available));
         services.AddSingleton<PairingSignals>();
         services.AddScoped<ConnectSessionStore>();
         services.AddScoped<StartPairingHandler>();
@@ -121,6 +123,13 @@ public static class DevicesModule
         services.AddScoped<RemoteCareResolver>();
         services.AddScoped<AgentLogsHandler>();
         services.AddScoped<AgentMaintenanceHandler>();
+
+        // Aprovação para agir na tela de bloqueio (ADR 0041), desligada por padrão.
+        services.AddSingleton<UnlockSigningKeys>();
+        services.AddSingleton<UnlockExchanges>();
+        services.AddSingleton<UnlockAttemptLimiter>();
+        services.AddScoped<IAgentMessageHandler, UnlockMessageHandler>();
+        services.AddScoped<UnlockApprovalHandler>();
 
         // Controle do PC: os favoritos que cada agente anunciou ficam em memória (o agente os manda a cada conexão).
         services.AddSingleton<PcAppsStore>();
@@ -161,6 +170,7 @@ public static class DevicesModule
         services.AddScoped<UniOver.Modules.Identity.Contracts.IUserAccessListener, PcRtcAccessListener>();
         services.AddScoped<IIntegrationEventHandler<UniOver.Modules.Tv.Contracts.TvDirectAccessRemoved>, TvDirectAccessRemovedHandler>();
         services.AddAuthorizationBuilder()
+            .AddPolicy(UnlockApprovalEndpoint.Policy, UnlockApprovalEndpoint.ConfigurePolicy)
             .AddPolicy(PcRtcEndpoints.Policy, PcRtcEndpoints.ConfigurePolicy)
             .AddPolicy(PcRtcEndpoints.UsagePolicy, PcRtcEndpoints.ConfigureUsagePolicy)
             .AddPolicy(PairingPolicies.ApproveOwn, PairingPolicies.Configure)
@@ -196,6 +206,7 @@ public static class DevicesModule
         group.MapClientEventsList();
         group.MapAgentLogs();
         group.MapAgentMaintenance();
+        group.MapUnlockApproval(endpoints.ServiceProvider.GetRequiredService<UnlockSigningKeys>());
         endpoints.MapPcControl();
         endpoints.MapPcRtc();
         return endpoints;

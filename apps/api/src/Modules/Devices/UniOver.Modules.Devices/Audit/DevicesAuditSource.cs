@@ -56,6 +56,17 @@ internal static class DevicesAuditActions
         (PairingEvents.PcClipboardReadFailed, "pc_clipboard_read_failed"),
         (PairingEvents.PcClipboardWriteFailed, "pc_clipboard_write_failed"),
         (PairingEvents.PcAppLaunchFailed, "pc_app_launch_failed"),
+        (PairingEvents.PcUnlockApproved, "pc_unlock_approved"),
+        (PairingEvents.PcUnlockRefusedRole, "pc_unlock_refused_role"),
+        (PairingEvents.PcUnlockRefusedOwner, "pc_unlock_refused_owner"),
+        (PairingEvents.PcUnlockRefusedLimit, "pc_unlock_refused_limit"),
+        (PairingEvents.PcUnlockRefusedOffline, "pc_unlock_refused_offline"),
+        (PairingEvents.PcUnlockRefusedOutdated, "pc_unlock_refused_outdated"),
+        (PairingEvents.PcUnlockRefusedBusy, "pc_unlock_refused_busy"),
+        (PairingEvents.PcUnlockRefusedPasskey, "pc_unlock_refused_passkey"),
+        (PairingEvents.PcUnlockRefusedCodes, "pc_unlock_refused_codes"),
+        (PairingEvents.PcUnlockRefusedKey, "pc_unlock_refused_key"),
+        (PairingEvents.PcUnlockFailed, "pc_unlock_failed"),
     ];
 
     public static IReadOnlyList<string> All { get; } = [.. Map.Select(m => m.Action)];
@@ -78,7 +89,7 @@ internal static class DevicesAuditNormalizer
         PairingEvents.Expired => AuditOutcome.Failure,
 
         // A tentativa do controle do PC que o agente recusou, não conseguiu ou não respondeu a tempo.
-        _ when PairingEvents.PcFailures.Contains(storedEvent) => AuditOutcome.Failure,
+        _ when PairingEvents.AllPcFailures.Contains(storedEvent) => AuditOutcome.Failure,
         _ => AuditOutcome.Success,
     };
 
@@ -136,7 +147,7 @@ internal sealed class DevicesAuditSource(DevicesDbContext db) : IAuditSource
         {
             var denied = PairingEvents.Denied;
             var expired = PairingEvents.Expired;
-            var pcFailures = PairingEvents.PcFailures;
+            var pcFailures = PairingEvents.AllPcFailures;
             rows = outcome switch
             {
                 AuditOutcome.Denied => rows.Where(r => r.Event == denied),

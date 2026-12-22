@@ -22,4 +22,10 @@ public static class StepUpActions
     public const string PasswordChange = "identity.password-change";
     public const string FactorManage = "identity.factor-manage";
     public const string PasswordRecovery = "identity.password-recovery";
+
+    /// <summary>Do Devices (ADR 0041): agir na tela de bloqueio de um PC. Aqui só porque é de uso único.</summary>
+    public const string PcUnlock = "devices.pc-unlock";
+
+    /// <summary>Ações em que cada confirmação libera um pedido só: a política a gasta ao conferir.</summary>
+    public static bool IsSingleUse(string action) => action == PcUnlock;
 }

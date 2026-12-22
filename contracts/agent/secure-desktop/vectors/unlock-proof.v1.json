@@ -1,0 +1,25 @@
+{
+  "description": "Vetores da prova de desbloqueio (ADR 0041), lidos pelos testes da API e do agente. As chaves privadas foram descartadas ao gerar.",
+  "vectors": [
+    {
+      "device": "pc-casa",
+      "session": 2,
+      "code": "72d123c2b2d9083157292b50b2301645f9f97bc2b772be5a04c47b6c1dc7c39d",
+      "seconds": 120,
+      "publicKey": "a901fb27661703541bf3504a722b40b6eb0e5b25518d0656e1dfaceecd462a6d",
+      "keyId": "a9da2625ba7a1f12",
+      "message": "756e696f7665722d756e6c6f636b2d70726f6f662d7631000770632d636173610200000072d123c2b2d9083157292b50b2301645f9f97bc2b772be5a04c47b6c1dc7c39d7800",
+      "proof": "0172d123c2b2d9083157292b50b2301645f9f97bc2b772be5a04c47b6c1dc7c39d7800e32df7a3f9488925b311388260f06c8694455907662cf2c395cdf7b7e080c5d582a300916f7ec766610ca0827e0462b5228e4ee8716b5f6535e215ee65eda50d"
+    },
+    {
+      "device": "notebook-do-quarto",
+      "session": 4294967295,
+      "code": "cc9fd2a3d25b2a22e0b1be9e21d64b53fa7132e8a362886b1cc3e1dadd12c71c",
+      "seconds": 1,
+      "publicKey": "e435667b3d30ce11875361b98d1f9fef3305fde8f8547163aab37c96dc6b4830",
+      "keyId": "e23d6ffcc0cefe36",
+      "message": "756e696f7665722d756e6c6f636b2d70726f6f662d763100126e6f7465626f6f6b2d646f2d71756172746fffffffffcc9fd2a3d25b2a22e0b1be9e21d64b53fa7132e8a362886b1cc3e1dadd12c71c0100",
+      "proof": "01cc9fd2a3d25b2a22e0b1be9e21d64b53fa7132e8a362886b1cc3e1dadd12c71c01007e09f96d555dca126eb60517bbec60561422574b610cef80a6928760fe9fb91ac7ed9dada6ce30c08e0f25187178ddb2c7340032834ea275025780231c613208"
+    }
+  ]
+}

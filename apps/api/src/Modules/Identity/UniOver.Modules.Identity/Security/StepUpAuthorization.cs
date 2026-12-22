@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Persistence;
 
 namespace UniOver.Modules.Identity.Security;
@@ -34,7 +35,8 @@ internal sealed class StepUpPolicyProvider(IOptions<AuthorizationOptions> option
 
 /// <summary>
 /// Decide o requisito de confirmação consultando o banco do próprio módulo: precisa existir uma confirmação da
-/// mesma ação, na mesma sessão, ainda dentro da validade, e a sessão não pode ter sido encerrada.
+/// mesma ação, na mesma sessão, ainda dentro da validade, e a sessão não pode ter sido encerrada. Nas ações de uso único
+/// (<see cref="StepUpActions.IsSingleUse"/>) conferir também gasta a confirmação.
 /// </summary>
 internal sealed class StepUpRequirementHandler(IdentityDbContext db, ICurrentUser current, TimeProvider time)
     : AuthorizationHandler<StepUpRequirement>
@@ -52,9 +54,9 @@ internal sealed class StepUpRequirementHandler(IdentityDbContext db, ICurrentUse
         var now = time.GetUtcNow();
         var action = requirement.Action;
 
-        var confirmed = await db.StepUpConfirmations.AnyAsync(
+        var confirmations = db.StepUpConfirmations.Where(
             c => c.UserId == userId && c.SessionFamilyId == sessionId && c.Action == action && c.ExpiresAt > now);
-        if (!confirmed)
+        if (!await confirmations.AnyAsync())
         {
             return;
         }
@@ -62,10 +64,18 @@ internal sealed class StepUpRequirementHandler(IdentityDbContext db, ICurrentUse
         // O JWT de acesso sobrevive ao logout por alguns minutos; a confirmação não pode sobreviver junto.
         var sessionAlive = await db.RefreshTokens.AnyAsync(
             t => t.FamilyId == sessionId && t.UserId == userId && t.RevokedAt == null);
-        if (sessionAlive)
+        if (!sessionAlive)
         {
-            context.Succeed(requirement);
+            return;
         }
+
+        // Apagar é o que decide, e não a leitura lá de cima: dois pedidos ao mesmo tempo, com um toque só, não passam os dois.
+        if (StepUpActions.IsSingleUse(action) && await confirmations.ExecuteDeleteAsync() == 0)
+        {
+            return;
+        }
+
+        context.Succeed(requirement);
     }
 }
 

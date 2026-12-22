@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/pc.unlock.codes.v1.schema.json",
+  "title": "pc.unlock.codes.v1",
+  "description": "Agente para API: os códigos abertos do ajudante, um por conexão, a sessão do Windows dele e as chaves que ele aceita. Sai antes do command.result.v1 do mesmo comando (correlationId = id do comando) e repete o requestId de pc.unlock.request.v1. A API não os registra.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "pc.unlock.codes.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "body": {
+      "type": "object", "additionalProperties": false,
+      "required": ["requestId", "session", "keyIds", "codes"],
+      "properties": {
+        "requestId": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+        "session": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Sessão do Windows em que o ajudante roda." },
+        "keyIds": { "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": { "type": "string", "pattern": "^[0-9a-f]{16}$" }, "description": "As chaves públicas fixadas no PC (`keys` do unlock.json): os 16 primeiros caracteres do SHA-256 da chave crua de 32 bytes, em hexadecimal. A API assina com a chave atual se ela estiver aqui, ou com a anterior durante uma troca." },
+        "codes": { "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "description": "Códigos de 32 bytes em hexadecimal minúsculo, sem repetição." }
+      }
+    }
+  }
+}

@@ -61,12 +61,46 @@ public sealed class PairingOptions
     public TimeSpan MinPollInterval => TimeSpan.FromSeconds(MinPollIntervalSeconds);
 }
 
+/// <summary>
+/// Aprovação para agir na tela de bloqueio (<c>Modules:Devices:UnlockApproval</c>, ADR 0041). Desligada por padrão; sem uma
+/// chave válida, ligar não tem efeito. Lida na partida da API.
+/// </summary>
+public sealed class UnlockApprovalOptions
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>Janela que cada prova assina, em segundos (de 1 a 120, o máximo que o ajudante do PC aceita).</summary>
+    public int ProofSeconds { get; set; } = 120;
+
+    /// <summary>Chave Ed25519 só desta assinatura: semente de 32 bytes em base64. É segredo: vem do ambiente, nunca do repositório.</summary>
+    public string SigningKey { get; set; } = string.Empty;
+
+    /// <summary>A chave anterior, durante uma troca, para os PCs que ainda só fixaram ela.</summary>
+    public string PreviousSigningKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Tentativas por minuto de cada pessoa. Uma aprovação normal gasta duas (a que pede a passkey e a que vale). Fica abaixo
+    /// do limite da rota (<c>maintenance</c>) porque só esta recusa deixa linha na auditoria.
+    /// </summary>
+    public int AttemptsPerMinutePerPerson { get; set; } = 10;
+
+    /// <summary>Tentativas por minuto para cada PC.</summary>
+    public int AttemptsPerMinutePerPc { get; set; } = 6;
+
+    internal static bool IsValid(UnlockApprovalOptions o) =>
+        o.ProofSeconds is >= 1 and <= Features.UnlockApproval.UnlockProof.MaxSeconds
+        && o.AttemptsPerMinutePerPerson >= 1
+        && o.AttemptsPerMinutePerPc >= 1;
+}
+
 /// <summary>Tudo que é ajustável do módulo, em <c>Modules:Devices</c>.</summary>
 public sealed class DevicesModuleOptions
 {
     public const string SectionName = "Modules:Devices";
 
     public PairingOptions Pairing { get; set; } = new();
+
+    public UnlockApprovalOptions UnlockApproval { get; set; } = new();
 
     /// <summary>Permite solicitar ao agente uma leitura da área de transferência do PC.</summary>
     public bool PcClipboardRead { get; set; }
@@ -103,7 +137,8 @@ public sealed class DevicesModuleOptions
 
     /// <summary>Valores que quebrariam a regra (zero ou negativo); o módulo prefere cair na partida a se comportar mal.</summary>
     internal static bool IsValid(DevicesModuleOptions o) =>
-        o.Pairing.ExpiresMinutes is >= 1 and <= 60
+        UnlockApprovalOptions.IsValid(o.UnlockApproval)
+        && o.Pairing.ExpiresMinutes is >= 1 and <= 60
         && o.Pairing.MinPollIntervalSeconds is >= 1 and <= 600
         && o.Pairing.MaxActive >= 1
         && o.Pairing.MaxActivePerClient >= 1

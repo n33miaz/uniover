@@ -32,6 +32,23 @@ seguro depois de uma confirmação recente do dono, feita com a passkey dele em 
   conexão que atende (`max_holders`, 4) e a descarta quando a conexão fecha.
 - **Uma aprovação, uma prova por conexão.** Uma aprovação da passkey pode assinar uma prova para cada conexão do
   agente, cada uma sobre o código dela. O dono confirma uma vez para ver e digitar.
+- **Rota da API, desligada por padrão.** `POST /api/v1/devices/agents/{id}/unlock-approval` só existe com
+  `Modules:Devices:UnlockApproval:Enabled` ligado e uma chave de assinatura válida; sem isso, a API responde como a
+  uma rota desconhecida. Só o dono que pareou aquele PC é atendido: convidado, administrador que não pareou aquele
+  PC, token de agente e cookie de sessão não recebem assinatura.
+- **Uma passkey, uma aprovação.** A confirmação é de uso único: conferir a ação `devices.pc-unlock` também a apaga.
+  As recusas anteriores à conferência (agente fora do ar, sem a capacidade ou com outro pedido em andamento) não a
+  gastam.
+- **Os códigos só vêm do agente.** A API pede os códigos (`pc.unlock.request.v1`), recebe de 1 a 4, sem repetição
+  (`pc.unlock.codes.v1`), assina e entrega as provas (`pc.unlock.proofs.v1`); o agente diz quais abriram
+  (`pc.unlock.result.v1`). O PC assinado é o do cadastro, não o que o agente informar. As mensagens só vão para um
+  agente que declara `pc.unlock.v1`, e as duas para a mesma sessão dele. As provas nunca voltam pelo HTTP.
+- **Chave só para isso, com troca.** Uma chave Ed25519 própria, vinda da configuração, atual e anterior. O agente
+  informa quais chaves o PC fixou (o começo do SHA-256 da chave pública) e a API assina com a atual ou, durante uma
+  troca, com a anterior. Nenhuma das duas fixada: recusa.
+- **Limite e auditoria.** Tentativas limitadas por pessoa e por PC. Cada aprovação e cada recusa a uma conta deixa
+  uma linha com um código fixo; a da aprovação é gravada antes de as provas saírem. Códigos, provas e chaves nunca
+  vão para o registro. O pedido sem conta (401) e o limite geral da rota, mais alto, param antes e não deixam linha.
 
 ## Riscos que ficam
 
@@ -53,9 +70,14 @@ seguro depois de uma confirmação recente do dono, feita com a passkey dele em 
 - **Prova apresentada tarde.** O código vale 120 s e a janela conta de quando a prova é aceita: a aprovação pode
   fazer efeito até 120 s depois e durar mais 120 s, em cada conexão.
 - **API comprometida.** Quem tem a chave de assinatura da API autoriza. É o mesmo risco do ADR 0025.
-- **Ainda falta:** a rota da API que assina a prova depois da passkey, o passo do instalador que escreve
-  `unlock.json` e o cliente do agente que pede o código e entrega a prova. Até lá, nenhum PC tem o arquivo e o
-  comportamento é o do ADR 0036.
+- **Passkey no mesmo celular.** Uma passkey sincronizada com o celular que controla o PC vale como confirmação: o
+  WebAuthn não diz à API em que aparelho ela está. A API exige a verificação do usuário (biometria ou PIN),
+  mas quem tem o celular e o desbloqueio dele tem o app e a passkey.
+- **A confirmação não diz qual PC.** Ela é presa à sessão do app e à ação, não a um PC: quem controla a sessão do
+  dono durante a validade dela pode usá-la em outro PC do mesmo dono, uma vez só.
+- **Ainda falta:** o passo do instalador que escreve `unlock.json` e o cliente do agente que pede os códigos ao
+  ajudante, declara `pc.unlock.v1` e entrega as provas. Até lá, nenhum PC tem o arquivo, nenhum agente recebe o
+  pedido e o comportamento é o do ADR 0036.
 
 ## Alternativas
 
