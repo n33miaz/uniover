@@ -102,3 +102,9 @@ processo segue o desktop de entrada para injetar entrada e capturar a tela.
   `SendSAS`.
 - Chromium Remote Desktop: `remoting/host/win/launch_process_with_token.cc`.
 - Unified Remote: help.unifiedremote.com/article/77-installing-unified-remote-server-with-the-service-on-windows.
+
+## Atualização (22/12/2026): o instalador automático pede o administrador uma vez só
+
+O item 6 da decisão previa um UAC a mais para o serviço. O instalador automático (`install-windows.ps1`,
+`Set-SystemSettings`) agora faz um único pedido de administrador, depois do pareamento, para os ajustes do Windows e
+o serviço juntos. O resto do item 6 não muda.
