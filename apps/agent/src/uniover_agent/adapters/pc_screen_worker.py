@@ -905,12 +905,13 @@ def _read_pipe(
                 # Depois da oferta vêm só os pedidos de liberação, um por linha; o EOF do pai
                 # encerra a sessão.
                 del buffer[: newline + 1]
-                while chunk := os.read(sys.stdin.fileno(), 4096):
-                    buffer.extend(chunk)
+                while chunk:
                     *lines, rest = buffer.split(b"\n")
                     buffer = rest if len(rest) <= MAX_COMMAND_BYTES else bytearray()
                     for line in lines:
                         command(bytes(line))
+                    chunk = os.read(sys.stdin.fileno(), 4096)
+                    buffer.extend(chunk)
                 break
     except OSError:
         pass

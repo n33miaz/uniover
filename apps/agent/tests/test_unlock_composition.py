@@ -10,11 +10,11 @@ from uuid import uuid7
 import pytest
 
 from tests.test_pc_composition import FakeInput, FakeLauncher, FakePower
+from tests.test_pc_devices import make as approvals
 from tests.test_unlock_client import Helper, _prove
 from uniover_agent.adapters import secure_desktop_client as bridge
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.pc_screen_process import ScreenProcess
-from uniover_agent.composition import pc as pc_composition
 from uniover_agent.composition.connection import (
     build_handler,
     declarable_capabilities,
@@ -23,7 +23,7 @@ from uniover_agent.composition.connection import (
 from uniover_agent.composition.pc import PcSetup, build_pc
 from uniover_agent.config import Settings
 from uniover_agent.core import EnvelopeFactory, EnvelopeGate
-from uniover_agent.core.pc.direct import INPUT_TYPES, TV_TYPES
+from uniover_agent.core.pc.direct import INPUT_TYPES, RTC_TYPES, TV_TYPES
 from uniover_agent.core.pc.unlock_exchange import (
     PC_UNLOCK_CAPABILITY,
     UNLOCK_NO_CODES,
@@ -41,6 +41,7 @@ def assemble(
     key_ids: Sequence[str] = KEY_IDS,
     probe: Callable[[], bool] = lambda: True,
     helper_on: bool = True,
+    direct: bool = False,
 ) -> tuple[PcSetup, ProcessMessage, FakeTransport]:
     clock, transport = FakeClock(), FakeTransport()
     gate = EnvelopeGate(AGENT_ID)
@@ -54,6 +55,10 @@ def assemble(
         power=FakePower(),
         launcher=FakeLauncher(),
         audio=FakeAudio(),
+        gate=gate if direct else None,
+        agent_id=AGENT_ID,
+        devices=approvals()[0] if direct else None,
+        direct_available=lambda: direct,
         unlock_pinned=lambda: (2, key_ids),
         unlock_probe=probe,
     )
@@ -188,10 +193,29 @@ async def test_a_helper_code_out_of_the_contract_is_not_sent_or_logged(
     await process.aclose()
 
 
-def test_the_newest_screen_process_is_the_one_asked() -> None:
-    latest = pc_composition._LatestScreen()
-    create = latest.keeping(ScreenProcess)
-    first = create()
-    assert latest.process is first
-    second = create()
-    assert latest.process is second is not first
+async def test_with_the_direct_channel_only_the_newest_screen_process_is_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.setattr(bridge, "shared_client", lambda: None)
+    asked: list[ScreenProcess] = []
+
+    async def unlock_codes(self: ScreenProcess) -> list[str]:
+        asked.append(self)
+        return ["ab" * 32]
+
+    monkeypatch.setattr(ScreenProcess, "unlock_codes", unlock_codes)
+    pc, process, transport = assemble(direct=True)
+    assert pc.direct is not None
+    assert lane_detached_types(pc) == UNLOCK_TYPES | RTC_TYPES
+    create = pc.direct._screen_factory
+    assert create is not None
+    create()
+    newest = create()
+    await process(message("request", {"requestId": str(uuid7())}))
+    (reply,) = await results(transport, 1)
+    assert reply["body"] == {"ok": True}
+    assert asked == [newest]
+    (sent,) = [m["body"] for m in transport.sent if m["type"] == "pc.unlock.codes.v1"]
+    assert sent["codes"] == ["ab" * 32]
+    await process.aclose()
