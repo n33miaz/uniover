@@ -108,6 +108,25 @@ test.describe('phone (390x844)', () => {
   });
 });
 
+test.describe('portrait monitor on a short phone (390x600)', () => {
+  test.use({ viewport: { width: 390, height: 600 } });
+
+  test('the whole image of a portrait monitor fits the screen area', async ({ page }) => {
+    await openLoading(page);
+    await injectRtcScreenMonitors(page, [
+      { id: 1, primary: true, width: 1080, height: 1920 },
+      MONITORS[1],
+    ]);
+    await injectRtcScreenFrame(page, 1080, 1920, 1);
+    await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible();
+    await expectWholeImage(page);
+
+    await page.getByRole('button', { name: 'Mostrar as teclas' }).click();
+    await expect(page.getByRole('button', { name: 'Esconder as teclas' })).toBeVisible();
+    await expectWholeImage(page);
+  });
+});
+
 const SIZES = [
   { width: 390, height: 844 },
   { width: 360, height: 780 },
