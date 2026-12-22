@@ -239,14 +239,14 @@ def test_the_update_tests_leave_no_migration_variable_for_the_next_test(tmp_path
     assert leaks.read_text(encoding="utf-8") == "", "a test left migration variables behind"
 
 
-def lock_swaps_of(monkeypatch: pytest.MonkeyPatch, name: str, failures: int) -> list[str]:
-    """Another process holds `name`: its first `failures` swaps are refused, as under antivirus."""
+def lock_swaps_of(monkeypatch: pytest.MonkeyPatch, target: Path, failures: int) -> list[Path]:
+    """Another process holds `target`: its first `failures` swaps are refused, as by antivirus."""
     real = os.replace
-    refused: list[str] = []
+    refused: list[Path] = []
 
     def locked(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> None:
-        if Path(destination).name == name and len(refused) < failures:
-            refused.append(name)
+        if Path(destination) == target and len(refused) < failures:
+            refused.append(target)
             raise PermissionError("file in use")
         real(source, destination)
 
@@ -262,7 +262,7 @@ def test_a_briefly_locked_launcher_file_does_not_stop_the_update(
     base = installed_pc(tmp_path, monkeypatch)
     system = FakeSystem()
     forbid_real_system(monkeypatch, system)
-    refused = lock_swaps_of(monkeypatch, name, failures=2)
+    refused = lock_swaps_of(monkeypatch, base / name, failures=2)
 
     migrate_layout()
 
@@ -280,7 +280,7 @@ def test_a_launcher_file_that_stays_locked_is_logged_and_leaves_the_task_alone(
     base = installed_pc(tmp_path, monkeypatch)
     system = FakeSystem()
     forbid_real_system(monkeypatch, system)
-    lock_swaps_of(monkeypatch, name, failures=1000)
+    lock_swaps_of(monkeypatch, base / name, failures=1000)
 
     migrate_layout()
 
@@ -296,11 +296,14 @@ def test_a_temporary_file_that_cannot_be_removed_does_not_break_the_update(
 ) -> None:
     base = installed_pc(tmp_path, monkeypatch)
     forbid_real_system(monkeypatch, FakeSystem())
-    lock_swaps_of(monkeypatch, "launcher.ps1", failures=1000)
+    lock_swaps_of(monkeypatch, base / "launcher.ps1", failures=1000)
     unlink = Path.unlink
+    temporary = base / "launcher.ps1.new"
+    kept: list[Path] = []
 
     def held(path: Path, missing_ok: bool = False) -> None:
-        if path.name == "launcher.ps1.new":
+        if path == temporary:
+            kept.append(path)
             raise PermissionError("file in use")
         unlink(path, missing_ok=missing_ok)
 
@@ -308,6 +311,7 @@ def test_a_temporary_file_that_cannot_be_removed_does_not_break_the_update(
 
     assert migrate_layout() == base
 
+    assert kept, "the update never tried to remove its temporary file"
     log = (base / "logs" / "agent.log").read_text(encoding="utf-8")
     assert "could not update launcher.ps1 (PermissionError)" in log
 
@@ -386,14 +390,16 @@ def test_power_settings_that_need_admin_are_skipped_quietly_and_logged(
     assert (base / "app" / "tools" / "run-agent.ps1").exists()
 
 
-def watch_counter_removal(monkeypatch: pytest.MonkeyPatch, *, held: bool) -> list[str]:
+def watch_counter_removal(
+    monkeypatch: pytest.MonkeyPatch, counter: Path, *, held: bool
+) -> list[Path]:
     """Records each removal of the failed attempts counter; `held` refuses it, as an antivirus."""
     unlink = Path.unlink
-    requested: list[str] = []
+    requested: list[Path] = []
 
     def watched(path: Path, missing_ok: bool = False) -> None:
-        if path.name == "power-settings.failures":
-            requested.append(path.name)
+        if path == counter:
+            requested.append(path)
             if held:
                 raise PermissionError(32, "file in use", str(path))
         unlink(path, missing_ok=missing_ok)
@@ -419,7 +425,9 @@ def test_a_failed_powercfg_does_not_mark_the_adjustment_as_done_and_is_retried_n
     assert not marker.exists(), "o ajuste falhou: não pode constar como feito"
     system.calls.clear()
     system.power_code = 0  # na próxima inicialização o powercfg funciona
-    removals = watch_counter_removal(monkeypatch, held=held)
+    counter = base / "runtime" / "power-settings.failures"
+    assert counter.exists(), "the failed attempt must leave its counter"
+    removals = watch_counter_removal(monkeypatch, counter, held=held)
 
     migrate_layout()
 
@@ -453,7 +461,7 @@ def test_a_launcher_swap_blocked_by_another_process_does_not_skip_the_power_retr
     def blocked_launcher(
         source: str | os.PathLike[str], destination: str | os.PathLike[str]
     ) -> None:
-        if Path(destination).name == "launcher.ps1":
+        if Path(destination) == base / "launcher.ps1":
             raise PermissionError(32, "arquivo em uso por outro processo", str(destination))
         replace(source, destination)
 
