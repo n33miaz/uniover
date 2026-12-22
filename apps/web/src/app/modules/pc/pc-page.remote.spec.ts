@@ -162,6 +162,7 @@ describe('PcPage remote', () => {
           parsePcStatus({ available: true, online: true, apps: [], capabilities: [], ...body }),
         ),
         capabilities: signal([]),
+        inUse: signal(null),
       },
     });
     const title = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('h1 button.title')!;

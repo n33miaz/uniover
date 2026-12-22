@@ -30,6 +30,7 @@ function setup(initial: PcStatus | null = status()) {
     apps: () => current()?.apps ?? [],
     capabilities: () => current()?.capabilities ?? [],
     volume: () => current()?.volume ?? null,
+    inUse: () => null,
     refresh: vi.fn(() => Promise.resolve(true)),
   };
   const api = {

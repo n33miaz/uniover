@@ -18,6 +18,7 @@ import {
   STALL_MS,
   gatherDirectIce,
 } from '../../../core/direct/direct-channel';
+import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
@@ -215,7 +216,9 @@ export class PcScreenProbe {
     };
     this.doc.addEventListener('visibilitychange', visibility);
     this.doc.defaultView?.addEventListener('pagehide', hide);
+    const stayed = inject(PcChoice).onLeave(hide);
     inject(DestroyRef).onDestroy(() => {
+      stayed();
       this.doc.removeEventListener('visibilitychange', visibility);
       this.doc.defaultView?.removeEventListener('pagehide', hide);
       hide();

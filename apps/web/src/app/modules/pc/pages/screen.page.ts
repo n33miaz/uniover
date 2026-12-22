@@ -20,6 +20,7 @@ import {
   gatherDirectIce,
 } from '../../../core/direct/direct-channel';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
+import { PcChoice } from '../../../core/direct/pc-choice';
 import { AccountScope } from '../../../core/session/account-scope';
 import { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/client-telemetry';
 import {
@@ -502,6 +503,8 @@ export class ScreenPage {
   constructor() {
     // The picture on show is a session in use: an app update waits until it stops (hiding the page pauses it).
     registerUnsavedWork(() => this.phase() === 'live' && this.hasFrame(), 'live');
+    // Another PC: the session closes on its own terms, before the channel that carries it goes.
+    inject(DestroyRef).onDestroy(inject(PcChoice).onLeave(() => this.stop()));
     let account = this.accountId();
     effect(() => {
       const current = this.accountId();

@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
 import { APP_CONFIG } from '../../core/config/app-config';
+import { PcHttp } from '../../core/direct/pc-http';
 import { AgentBeacon, readAgentBeacons } from './agent-beacon';
 
 /** Aparelho pareado, como a API lista (tipo gerado do OpenAPI). */
@@ -71,6 +72,7 @@ const TV_BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 @Injectable({ providedIn: 'root' })
 export class DevicesApi {
   private readonly http = inject(HttpClient);
+  private readonly pcHttp = inject(PcHttp);
 
   list(): Promise<readonly DeviceAgent[]> {
     return firstValueFrom(this.http.get<DeviceAgent[]>(`${BASE}/agents`));
@@ -131,9 +133,7 @@ export class DevicesApi {
     readonly unlock: boolean;
   } | null> {
     const dto = await firstValueFrom(
-      this.http.get<components['schemas']['PcStatusResponse']>(
-        `${APP_CONFIG.apiBase}/v1/pc/status`,
-      ),
+      this.pcHttp.get<components['schemas']['PcStatusResponse']>('status'),
     );
     if (!dto?.agentId) return null;
     const unlock = dto.online === true && !!dto.capabilities?.includes('pc.unlock.v1');

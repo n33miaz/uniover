@@ -1,5 +1,5 @@
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
-import { SessionState } from '../../../core/session/session-state';
+import { PcChoice } from '../../../core/direct/pc-choice';
 import { PC_MODIFIERS, type PcClickModifier, type PcModifier } from './pc-types';
 
 /** Os modificadores que valem para o toque (`pc.click.v2`); o Windows fica armado, porque o clique não o leva. */
@@ -12,7 +12,7 @@ const CLICK_MODIFIERS: ReadonlySet<PcModifier> = new Set<PcClickModifier>(['CTRL
  */
 @Injectable({ providedIn: 'root' })
 export class PcArmed {
-  private readonly session = inject(SessionState);
+  private readonly choice = inject(PcChoice);
   private readonly value = signal<ReadonlySet<PcModifier>>(new Set());
 
   /** As armadas agora. */
@@ -20,7 +20,7 @@ export class PcArmed {
 
   constructor() {
     effect(() => {
-      this.session.accountId();
+      this.choice.scope();
       untracked(() => this.clear());
     });
   }

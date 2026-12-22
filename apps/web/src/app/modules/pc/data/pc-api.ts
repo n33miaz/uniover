@@ -1,8 +1,8 @@
-import { HttpClient } from '@angular/common/http';
-import { Injectable, Injector, inject } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { firstValueFrom, type Observable } from 'rxjs';
 import type { components } from '../../../core/api/generated/schema';
-import { APP_CONFIG } from '../../../core/config/app-config';
+import { PcHttp, type PcRequestOptions } from '../../../core/direct/pc-http';
+import { PcAvailability } from '../../../core/modules/pc-availability';
 import { PcDirect, DirectNotSent, type DirectCommandType } from './pc-direct';
 import { OPERATION_HEADER, newOperationId } from './pc-operation';
 import {
@@ -30,17 +30,24 @@ import {
   type PcVolumeChange,
 } from './pc-types';
 
-const BASE = `${APP_CONFIG.apiBase}/v1/pc`;
-
 type NowPlayingResponse = components['schemas']['PcNowPlaying'];
 type ClipboardResponse = components['schemas']['PcClipboardText'];
 type ClipboardWriteRequest = components['schemas']['PcClipboardWriteRequest'];
 type PowerRequest = components['schemas']['PcPowerRequest'];
 type PowerScheduled = components['schemas']['PcPowerScheduled'];
 
+/** How a release leaves: `keepalive` outlives the page; `pc` names the PC being left instead of the chosen one. */
+export interface PcReleaseOptions {
+  readonly keepalive?: boolean;
+  readonly pc?: string;
+}
+
+function releaseOptions({ keepalive, pc }: PcReleaseOptions): PcReleaseOptions {
+  return { ...(keepalive ? { keepalive } : {}), ...(pc !== undefined ? { pc } : {}) };
+}
+
 /**
- * Cliente da API do controle do PC. Usa o `HttpClient` do app (os interceptadores levam o Bearer e renovam a sessão); é
- * buscado só na hora da chamada. Nenhum comando passa pela fila offline: controle é em tempo real, e um movimento ou uma
+ * Cliente da API do controle do PC. Todo pedido sai pelo `PcHttp`, que diz à API qual é o PC escolhido. Nenhum comando passa pela fila offline: controle é em tempo real, e um movimento ou uma
  * tecla executados depois seriam piores que nenhum. Toda chamada responde 204 quando o PC executou.
  *
  * Os comandos de entrada (movimento, clique, tecla, texto, mídia) saem pelo canal direto (`PcDirect`) quando ele está
@@ -50,12 +57,9 @@ type PowerScheduled = components['schemas']['PcPowerScheduled'];
  */
 @Injectable({ providedIn: 'root' })
 export class PcApi {
-  private readonly injector = inject(Injector);
+  private readonly http = inject(PcHttp);
   private readonly direct = inject(PcDirect);
-
-  private get http(): HttpClient {
-    return this.injector.get(HttpClient);
-  }
+  private readonly availability = inject(PcAvailability);
 
   /**
    * Cada pedido de clique, tecla, texto e mídia pela nuvem leva um `seq` de um contador só (ver `PcDirect.nextCloudSeq`): é o
@@ -78,7 +82,7 @@ export class PcApi {
     if (scrollX !== 0) body['scrollX'] = scrollX;
     if (scrollY !== 0) body['scrollY'] = scrollY;
     if (seq !== undefined) body['seq'] = seq;
-    await this.cloud(this.http.post(`${BASE}/pointer`, body));
+    await this.cloud(this.http.post('pointer', body));
   }
 
   /**
@@ -91,7 +95,7 @@ export class PcApi {
   async click(
     button: PcClickButton,
     action?: 'CLICK' | 'DOUBLE' | 'DOWN' | 'UP',
-    options: { readonly keepalive?: boolean } & PcClickOptions = {},
+    options: PcReleaseOptions & PcClickOptions = {},
   ): Promise<void> {
     const body: Record<string, unknown> = action ? { button, action } : { button };
     if (options.modifiers?.length) body['modifiers'] = options.modifiers;
@@ -99,13 +103,9 @@ export class PcApi {
     if (gapMs > 0) body['gapMs'] = gapMs;
     const type = clickNeedsV2(options) ? 'pc.click.v2' : 'pc.click.v1';
     // O `keepalive` é da página que está morrendo: só a nuvem termina um pedido depois dela.
-    if (!options.keepalive && this.direct.canUse() && (await this.viaDirect(type, body))) return;
+    if (this.mayUseDirect(options) && (await this.viaDirect(type, body))) return;
     await this.cloud(
-      this.commandPost(
-        `${BASE}/click`,
-        { ...body, ...this.numbered() },
-        options.keepalive ? { keepalive: true } : {},
-      ),
+      this.commandPost('click', { ...body, ...this.numbered() }, releaseOptions(options)),
     );
   }
 
@@ -130,29 +130,18 @@ export class PcApi {
       (await this.viaDirect(keyNeedsV2(key, options) ? 'pc.key.v2' : 'pc.key.v1', body))
     )
       return;
-    await this.cloud(this.commandPost(`${BASE}/key`, { ...body, ...this.numbered() }));
+    await this.cloud(this.commandPost('key', { ...body, ...this.numbered() }));
   }
 
   /**
    * Solta um modificador que o app segurou (`DOWN`). Rota própria, com limite próprio: a soltura nunca espera na fila dos
    * apertos nem é recusada por eles. `keepalive` deixa o navegador terminar o pedido mesmo com a página fechando.
    */
-  async keyRelease(
-    key: PcHoldableKey,
-    options: { readonly keepalive?: boolean } = {},
-  ): Promise<void> {
-    if (
-      !options.keepalive &&
-      this.direct.canUse() &&
-      (await this.viaDirect('pc.key.v2', { key, action: 'UP' }))
-    )
+  async keyRelease(key: PcHoldableKey, options: PcReleaseOptions = {}): Promise<void> {
+    if (this.mayUseDirect(options) && (await this.viaDirect('pc.key.v2', { key, action: 'UP' })))
       return;
     await this.cloud(
-      this.commandPost(
-        `${BASE}/key/release`,
-        { key, ...this.numbered() },
-        options.keepalive ? { keepalive: true } : {},
-      ),
+      this.commandPost('key/release', { key, ...this.numbered() }, releaseOptions(options)),
     );
   }
 
@@ -160,7 +149,7 @@ export class PcApi {
   async text(text: string, target?: PcFocusTarget): Promise<void> {
     const body: Record<string, unknown> = target === undefined ? { text } : { text, target };
     if (this.direct.canUse() && (await this.viaDirect('pc.text.v1', body))) return;
-    await this.cloud(this.commandPost(`${BASE}/text`, { ...body, ...this.numbered() }));
+    await this.cloud(this.commandPost('text', { ...body, ...this.numbered() }));
   }
 
   /**
@@ -179,13 +168,13 @@ export class PcApi {
         ? 'pc.text.v2'
         : 'pc.text.v1';
     if (this.direct.canUse() && (await this.viaDirect(type, body))) return;
-    await this.cloud(this.commandPost(`${BASE}/text`, { ...body, ...this.numbered() }));
+    await this.cloud(this.commandPost('text', { ...body, ...this.numbered() }));
   }
 
   async media(action: PcMediaAction, steps = 1): Promise<void> {
     const body = steps > 1 ? { action, steps } : { action };
     if (this.direct.canUse() && (await this.viaDirect('pc.media.v1', body))) return;
-    await this.cloud(this.commandPost(`${BASE}/media`, { ...body, ...this.numbered() }));
+    await this.cloud(this.commandPost('media', { ...body, ...this.numbered() }));
   }
 
   /**
@@ -197,7 +186,7 @@ export class PcApi {
     if (clamped === 0) return;
     const body = { steps: clamped };
     if (this.direct.canUse() && (await this.viaDirect('pc.pointer.zoom.v1', body))) return;
-    await this.cloud(this.commandPost(`${BASE}/zoom`, { ...body, ...this.numbered() }));
+    await this.cloud(this.commandPost('zoom', { ...body, ...this.numbered() }));
   }
 
   /**
@@ -210,26 +199,34 @@ export class PcApi {
     if (change.muted !== undefined) body['muted'] = change.muted;
     if (Object.keys(body).length === 0) return;
     if (this.direct.canUse() && (await this.viaDirect('pc.volume.v1', body))) return;
-    await this.cloud(this.commandPost(`${BASE}/volume`, { ...body, ...this.numbered() }));
+    await this.cloud(this.commandPost('volume', { ...body, ...this.numbered() }));
   }
 
   /**
    * Suspender e desligar só valem com `confirm: true`: a API recusa sem ele. Desligar e reiniciar devolvem o identificador da
    * contagem aceita (`null` numa API anterior, que não o devolve); o cancelamento com `countdownId` só atinge essa contagem.
    */
-  async power(action: PcPowerAction, confirm = false, countdownId?: string): Promise<string | null> {
+  async power(
+    action: PcPowerAction,
+    confirm = false,
+    countdownId?: string,
+  ): Promise<string | null> {
     const body: Partial<PowerRequest> = {
       action,
       ...(confirm ? { confirm: true } : {}),
       ...(countdownId !== undefined ? { countdownId } : {}),
     };
-    const reply = (await this.cloud(this.commandPost(`${BASE}/power`, body))) as PowerScheduled | null;
+    // Always names the PC the screen shows: the default of the API may have moved since the last reading.
+    const pc = this.availability.inUse() ?? undefined;
+    const reply = (await this.cloud(
+      this.commandPost('power', body, { pc }),
+    )) as PowerScheduled | null;
     const id: unknown = reply?.countdownId;
     return typeof id === 'string' && id.length > 0 ? id : null;
   }
 
   async launch(appId: string): Promise<void> {
-    await this.cloud(this.commandPost(`${BASE}/apps/${encodeURIComponent(appId)}/launch`, null));
+    await this.cloud(this.commandPost(`apps/${encodeURIComponent(appId)}/launch`, null));
   }
 
   /**
@@ -238,7 +235,7 @@ export class PcApi {
    */
   async nowPlaying(): Promise<PcNowPlaying> {
     const body = (await this.cloud(
-      this.http.get<NowPlayingResponse>(`${BASE}/now-playing`),
+      this.http.get<NowPlayingResponse>('now-playing'),
     )) as NowPlayingResponse;
     return {
       status: playbackStatusOf(body.status),
@@ -253,16 +250,14 @@ export class PcApi {
    * guardar. Só pela nuvem, e só para um PC que declarou `pc.clipboard.v1`.
    */
   async readClipboard(): Promise<string> {
-    const body = (await this.cloud(
-      this.commandPost(`${BASE}/clipboard/read`, null),
-    )) as ClipboardResponse;
+    const body = (await this.cloud(this.commandPost('clipboard/read', null))) as ClipboardResponse;
     return body.text;
   }
 
   /** Troca o texto da área de transferência do PC (quem chama já conferiu com `clipboardTextFits`). */
   async writeClipboard(text: string): Promise<void> {
     const body: ClipboardWriteRequest = { text };
-    await this.cloud(this.commandPost(`${BASE}/clipboard/write`, body));
+    await this.cloud(this.commandPost('clipboard/write', body));
   }
 
   /**
@@ -285,6 +280,11 @@ export class PcApi {
     }
   }
 
+  /** The channel belongs to the chosen PC and dies with the page: a release for another PC, or for later, goes by the API. */
+  private mayUseDirect(options: PcReleaseOptions): boolean {
+    return !options.keepalive && options.pc === undefined && this.direct.canUse();
+  }
+
   /** O número do próximo pedido da nuvem e a época desta página: o agente só os compara juntos. */
   private numbered(): { seq: number; epoch: string } {
     return { seq: this.direct.nextCloudSeq(), epoch: this.direct.cloudEpoch };
@@ -296,11 +296,11 @@ export class PcApi {
    * perdido do celular até o PC. O movimento é de alta taxa e fica de fora.
    */
   private commandPost(
-    url: string,
+    path: string,
     body: unknown,
-    options: { keepalive?: boolean } = {},
+    options: Pick<PcRequestOptions, 'keepalive' | 'pc'> = {},
   ): Observable<unknown> {
-    return this.http.post(url, body, {
+    return this.http.post(path, body, {
       ...options,
       headers: { [OPERATION_HEADER]: newOperationId() },
     });
