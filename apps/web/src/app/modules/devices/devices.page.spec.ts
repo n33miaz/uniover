@@ -159,6 +159,19 @@ describe('DevicesPage', () => {
       expect(el.querySelector('.item app-unlock-trust-card .toggle')).not.toBeNull();
       expect(el.querySelector('.unlock-passkey')).toBeNull();
     });
+
+    it.each([
+      [true, 1],
+      [false, 0],
+    ])('computer in use accepting approvals: %s', async (accepts, buttons) => {
+      passkeys.mockResolvedValue([{ id: 'p1' }]);
+      const currentPc = vi.fn().mockResolvedValue({ id: 'a1', name: 'PC', unlock: accepts });
+      TestBed.overrideProvider(DevicesApi, { useValue: { ...api, ...unlock, currentPc } });
+      const { fixture, el } = await render();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(el.querySelectorAll('.item app-unlock-approve .approve')).toHaveLength(buttons);
+    });
   });
 
   it('lists the paired devices with state and last contact', async () => {

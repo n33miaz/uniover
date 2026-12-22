@@ -78,6 +78,8 @@ export class DevicesPage {
   protected readonly tvs = signal<readonly DeviceTv[]>([]);
   protected readonly unlockGate = signal<UnlockGate>('off');
   protected readonly guestPc = signal<{ id: string; name: string } | null>(null);
+  /** O PC em uso que aceita aprovar a tela de bloqueio agora. */
+  protected readonly unlockPc = signal<string | null>(null);
   protected readonly pairing = signal(false);
   protected readonly connecting = signal(false);
   /** Código vindo do endereço (já no formato da tela) para a folha de aprovação. */
@@ -495,10 +497,15 @@ export class DevicesPage {
 
   protected async loadUnlockGate(): Promise<void> {
     const gate = await this.unlockTrust.read();
-    if (!this.canManage && gate !== 'off') {
+    if (gate === 'ready' || (!this.canManage && gate !== 'off')) {
       try {
-        this.guestPc.set(await this.api.currentPc());
+        const pc = await this.api.currentPc();
+        this.unlockPc.set(pc?.unlock ? pc.id : null);
+        if (!this.canManage) this.guestPc.set(pc);
       } catch (error) {
+        this.unlockPc.set(null);
+        // Para o administrador a falha só esconde o botão; a lista segue.
+        if (this.canManage) return this.unlockGate.set(gate);
         // 403: a conta não tem o controle do PC, então não há o que dizer sobre a trava.
         return this.unlockGate.set(problemOf(error)?.status === 403 ? 'off' : 'failed');
       }

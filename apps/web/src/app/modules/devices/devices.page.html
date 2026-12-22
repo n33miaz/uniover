@@ -37,7 +37,11 @@
     }
     <ng-container [ngTemplateOutlet]="unlockNotice" />
     @if (unlockGate() === 'ready' && guestPc(); as pc) {
-      <app-unlock-trust-card [agentId]="pc.id" [name]="pc.name" />
+      <app-unlock-trust-card
+        [agentId]="pc.id"
+        [name]="pc.name"
+        [approvable]="unlockPc() === pc.id"
+      />
     }
     @if (guestPairing()) {
       <app-guest-pair-sheet
@@ -185,7 +189,11 @@
                 </div>
                 @if (!agent.revoked) {
                   @if (unlockGate() === 'ready') {
-                    <app-unlock-trust-card [agentId]="agent.id" [name]="agent.name" />
+                    <app-unlock-trust-card
+                      [agentId]="agent.id"
+                      [name]="agent.name"
+                      [approvable]="unlockPc() === agent.id"
+                    />
                   }
                   @if (revokingId() === agent.id) {
                     <div
@@ -443,7 +451,7 @@
   @if (unlockGate() === 'needs-passkey' && hasActivePc()) {
     <div class="unlock-passkey ui-card">
       <p i18n="@@devices.unlock-trust.needs-passkey">
-        Para ligar a trava de tela num PC que você conectou, é preciso ter uma passkey.
+        Para usar a trava de tela num PC que você conectou, é preciso ter uma passkey.
       </p>
       <a
         class="secondary ui-btn"
