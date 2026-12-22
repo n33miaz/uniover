@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, firstValueFrom, timeout } from 'rxjs';
 import type { TvDiscoveryV1BodyTvsItemKind } from '../../../core/api/generated/agent/tv_discovery_v1';
 import { APP_CONFIG } from '../../../core/config/app-config';
+import { parseState } from './tv-types';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 
@@ -137,6 +138,19 @@ export class TvAddApi {
         !!entry && typeof entry === 'object' && (entry as Record<string, unknown>)['id'] === tvId,
     ) as Record<string, unknown> | undefined;
     return item ? item['permissionNeeded'] === true : null;
+  }
+
+  /** The PC says this TV has no finished pairing (`not_paired`). Only an explicit report counts, not a TV that is off. */
+  async notPaired(tvId: string): Promise<boolean> {
+    const dto = await firstValueFrom(
+      within(
+        this.http.get<unknown>(`${BASE}/state`, { params: { tvId } }),
+        TV_ADD_DEADLINES_MS.read,
+      ),
+    );
+    const state = parseState(dto);
+    if (!state) throw new Error('Unexpected TV state format.');
+    return state.connection === 'not_paired';
   }
 
   /** Sem `code` a Android TV mostra o código na tela; com ele o pareamento termina. O código vai só no corpo. */

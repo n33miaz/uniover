@@ -176,6 +176,25 @@ describe('TvAddApi', () => {
     expect(await gone).toBeNull();
   });
 
+  it('reads from the TV state whether the pairing is missing', async () => {
+    const answers = [
+      [{ agentOnline: true, connection: 'not_paired' }, true],
+      [{ agentOnline: true, connection: 'hibernating' }, false],
+      [{ agentOnline: true, connection: 'disconnected' }, false],
+    ] as const;
+    for (const [body, expected] of answers) {
+      const result = api.notPaired('casa');
+      const request = http.expectOne((req) => req.url === '/api/v1/tv/state');
+      expect(request.request.params.get('tvId')).toBe('casa');
+      request.flush(body);
+      expect(await result).toBe(expected);
+    }
+
+    const bad = api.notPaired('casa');
+    http.expectOne((req) => req.url === '/api/v1/tv/state').flush(null);
+    await expect(bad).rejects.toThrow();
+  });
+
   it('asks the TV to show a code with an empty body and sends the code only in the body', async () => {
     const show = api.pair('nova');
     const first = http.expectOne((req) => req.url === '/api/v1/tv/pair');

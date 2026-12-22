@@ -25,6 +25,7 @@ describe('TvAddFlow', () => {
     pair: ReturnType<typeof vi.fn>;
     cancelPair: ReturnType<typeof vi.fn>;
     permissionNeeded: ReturnType<typeof vi.fn>;
+    notPaired: ReturnType<typeof vi.fn>;
     select: ReturnType<typeof vi.fn>;
   };
   let permission: {
@@ -60,6 +61,7 @@ describe('TvAddFlow', () => {
       pair: vi.fn().mockResolvedValue(undefined),
       cancelPair: vi.fn().mockResolvedValue(undefined),
       permissionNeeded: vi.fn().mockResolvedValue(true),
+      notPaired: vi.fn().mockResolvedValue(false),
       select: vi.fn().mockResolvedValue('ok'),
     };
     permission = {

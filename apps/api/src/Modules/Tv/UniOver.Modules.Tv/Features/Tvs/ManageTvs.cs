@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
@@ -56,7 +57,7 @@ internal sealed record TvAppsResponse(IReadOnlyList<TvAppOption> Items);
 internal sealed class ManageTvsHandler(
     TvDbContext db, IAgentDirectory agents, IAgentPresenceReader presence, TimeProvider time, ITvCommandAudit audit,
     ITvCleanupSettingsPublisher cleanupPublisher, TvLinkWatcher watcher, ITvAgentResolver resolver,
-    IEventBus? events = null, IAccountRoleDirectory? roles = null)
+    TvLinkedAgents linked, IEventBus? events = null, IAccountRoleDirectory? roles = null)
 {
     public async Task<TvListResponse> ListAsync(IReadOnlyList<TvTarget> visible, bool isOwner, CancellationToken cancellationToken)
     {
@@ -87,14 +88,28 @@ internal sealed class ManageTvsHandler(
         var now = time.GetUtcNow();
         var tv = ConfiguredTv.Create(name, listing.Slug, isDefault: false, origin.UserId, now);
         db.Tvs.Add(tv);
-        // A TV e a trilha usam o mesmo contexto, portanto nenhum dos dois fica sem o outro se a gravação falhar.
-        await audit.RecordAsync(CommandAuditEntry.Create(
-            origin.UserId, tv.AgentSlug, TvCommandNames.Add, AuditDetail(KindFromPresence(tv.AgentSlug) ?? "unknown", tv.AgentSlug), ok: true, errorCode: null,
-            latencyMs: null, origin.Client, now, tv.Id), cancellationToken);
-        // O RecordAsync já grava; o salvamento explícito garante a TV mesmo que o adaptador de trilha mude.
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            // A TV e a trilha usam o mesmo contexto, portanto nenhum dos dois fica sem o outro se a gravação falhar.
+            await audit.RecordAsync(CommandAuditEntry.Create(
+                origin.UserId, tv.AgentSlug, TvCommandNames.Add, AuditDetail(KindFromPresence(tv.AgentSlug) ?? "unknown", tv.AgentSlug), ok: true, errorCode: null,
+                latencyMs: null, origin.Client, now, tv.Id), cancellationToken);
+            // O RecordAsync já grava; o salvamento explícito garante a TV mesmo que o adaptador de trilha mude.
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (IsAgentTaken(ex))
+        {
+            // Another request put a TV on this PC after the check above: same answer as when it was already there.
+            db.ChangeTracker.Clear();
+            return (null, "agent-in-use");
+        }
+
         return (ToSummary(tv), null);
     }
+
+    /// <summary>The unique index on the PC refused the row: one PC drives one TV.</summary>
+    private static bool IsAgentTaken(DbUpdateException exception) =>
+        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ix_tvs_agent_slug" };
 
     public async Task<(TvSummary? Tv, string? Error)> UpdateAsync(Guid id, UpdateTvRequest request, TvCommandOrigin origin, CancellationToken cancellationToken)
     {
@@ -135,7 +150,9 @@ internal sealed class ManageTvsHandler(
         if (request.AgentSlug is not null)
         {
             var listing = await agents.FindAsync(request.AgentSlug, cancellationToken);
-            if (listing is null || listing.Revoked)
+            // Same rule as creating a TV: it only moves to a PC this account is linked to. Keeping its PC is not a move.
+            if (listing is null || listing.Revoked
+                || (listing.Slug != tv.AgentSlug && !await linked.IsLinkedAsync(userId, listing.Slug, cancellationToken)))
             {
                 return (null, "invalid");
             }
