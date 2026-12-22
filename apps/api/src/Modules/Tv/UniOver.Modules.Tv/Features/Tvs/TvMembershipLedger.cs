@@ -72,6 +72,23 @@ internal static class TvMembershipLedger
     }
 
     /// <summary>
+    /// Records, per TV, who a person took out and forgets who came back, in the same <c>SaveChanges</c> as the change. Not for
+    /// a deleted TV, where there is nothing left to stay out of. Only valid under the lock of <see cref="LockAsync"/>.
+    /// </summary>
+    public static async Task TrackRemovalsAsync(
+        TvDbContext db, Guid tvId, IReadOnlyCollection<Guid> removed, IReadOnlyCollection<Guid> added, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(removed);
+        ArgumentNullException.ThrowIfNull(added);
+
+        // Whoever is leaving was a member, and coming in erased any older row: no key can repeat.
+        var changed = removed.Concat(added).ToArray();
+        await db.TvMemberRemovals.Where(r => r.TvId == tvId && changed.Contains(r.UserId)).ExecuteDeleteAsync(cancellationToken);
+        db.TvMemberRemovals.AddRange(removed.Select(userId => TvMemberRemoval.Create(tvId, userId, now)));
+    }
+
+    /// <summary>
     /// Entre <paramref name="added"/>, quem ainda não tinha filiação em NENHUMA outra TV além de <paramref name="tvId"/>: pela regra da
     /// seleção, quem não tem filiação enxerga a TV padrão, e ao ganhar a primeira filiação (numa TV que não é a padrão) passa a ver só
     /// a dela e perde a padrão (menos o administrador, que vê todas e fica de fora, se <paramref name="roles"/> o conhece). Só vale com o bloqueio de <see cref="LockAsync"/> tomado e ANTES de gravar a mudança.

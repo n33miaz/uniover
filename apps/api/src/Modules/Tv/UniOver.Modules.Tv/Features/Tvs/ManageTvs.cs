@@ -272,6 +272,8 @@ internal sealed class ManageTvsHandler(
         await db.SiriTokens.Where(token => token.TvId == id).ExecuteDeleteAsync(cancellationToken);
         await db.TvLivre.Where(entry => entry.TvId == id).ExecuteDeleteAsync(cancellationToken);
         await db.CleanupReports.Where(report => report.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.TvMemberConversions.Where(conversion => conversion.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.TvMemberRemovals.Where(removal => removal.TvId == id).ExecuteDeleteAsync(cancellationToken);
         db.TvMembers.RemoveRange(members);
         db.Tvs.Remove(tv);
         await PublishAccessRemovedAsync(tv.AgentSlug, null, cancellationToken);
@@ -395,6 +397,7 @@ internal sealed class ManageTvsHandler(
         db.TvMembers.RemoveRange(removed);
         db.TvMembers.AddRange(added.Select(userId => TvMember.Create(id, userId, now)));
         await TvMembershipLedger.ReconcileAsync(db, id, [.. removed.Select(m => m.UserId)], added, now, cancellationToken);
+        await TvMembershipLedger.TrackRemovalsAsync(db, id, [.. removed.Select(m => m.UserId)], added, now, cancellationToken);
         if (removed.Count > 0)
         {
             // Quem saiu da TV deixa de levar teclas dela pelo canal direto (que não passa pela API a cada tecla): o aviso sai na outbox,

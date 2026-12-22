@@ -80,6 +80,12 @@ public sealed class TvModuleOptions
     /// </summary>
     public int PermissionLeaseSeconds { get; set; } = 15;
 
+    /// <summary>
+    /// Whether each start turns implicit access to a TV into a membership (ADR 0043, step b). Turn it off before undoing the
+    /// conversion, or the next start creates the memberships again.
+    /// </summary>
+    public bool ConvertImplicitAccess { get; set; } = true;
+
     public SseStreamOptions Sse { get; set; } = new();
 
     public TimeSpan InboxRetention => TimeSpan.FromDays(InboxRetentionDays);

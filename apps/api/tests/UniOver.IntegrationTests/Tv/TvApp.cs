@@ -56,6 +56,12 @@ internal sealed record TvAppOptions
     /// </summary>
     public bool ManualPowerOff { get; init; }
 
+    /// <summary>
+    /// Leaves the conversion of implicit access on at the start of the host. Off by default: most tests are about the
+    /// implicit rules, which stay in the code, and a conversion running along would change their data.
+    /// </summary>
+    public bool ConvertAtStart { get; init; }
+
     /// <summary>Slug do agente que controla a TV. O pareamento de "PC Casa" produz exatamente <c>pc-casa</c>.</summary>
     public string AgentId { get; init; } = TvApp.AgentSlug;
 
@@ -215,6 +221,7 @@ internal sealed class TvApp : IAsyncDisposable
             ["RateLimiting:pairing:Permitted"] = "100000",
             ["RateLimiting:siri:Permitted"] = options.SiriPermitted.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["RateLimiting:commands:Permitted"] = options.CommandsPermitted.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["Modules:Tv:ConvertImplicitAccess"] = options.ConvertAtStart ? "true" : "false",
             ["Logging:LogLevel:Default"] = "Debug",
 
             // O IP real do cliente só aparece na auditoria com os cabeçalhos de proxy ligados.

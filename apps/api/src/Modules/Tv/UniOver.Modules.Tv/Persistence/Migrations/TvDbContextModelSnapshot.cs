@@ -714,6 +714,26 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                     b.ToTable("tv_members", "tv");
                 });
 
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvMemberConversion", b =>
+                {
+                    b.Property<Guid>("TvId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tv_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.HasKey("TvId", "UserId")
+                        .HasName("pk_tv_member_conversions");
+
+                    b.ToTable("tv_member_conversions", "tv");
+                });
+
             modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvMemberOptOut", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -728,6 +748,26 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasName("pk_tv_member_optouts");
 
                     b.ToTable("tv_member_optouts", "tv");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvMemberRemoval", b =>
+                {
+                    b.Property<Guid>("TvId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tv_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset>("RemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at");
+
+                    b.HasKey("TvId", "UserId")
+                        .HasName("pk_tv_member_removals");
+
+                    b.ToTable("tv_member_removals", "tv");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvRemovalAuditEntry", b =>

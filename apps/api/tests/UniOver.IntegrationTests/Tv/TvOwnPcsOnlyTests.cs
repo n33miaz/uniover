@@ -291,7 +291,7 @@ public sealed class TvOwnPcsOnlyTests(PostgresFixture postgres)
 
         var expected = new Dictionary<Guid, Guid[]>
         {
-            [administrator] = [shared.Tv],
+            [administrator] = [ownTv, shared.Tv],
             [shared.PersonId] = [shared.Tv],
             [follower.UserId] = [ownTv],
             [removed.UserId] = [],
