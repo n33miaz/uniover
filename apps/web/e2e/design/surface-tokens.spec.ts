@@ -122,6 +122,7 @@ const NOT_DECORATION: [file: string, rule: string, why: string][] = [
   ['app/modules/landing/tv-scene.css', '.hue-0', 'drawn cover, hard edges'],
   ['app/modules/landing/tv-scene.css', '.hue-1', 'drawn cover, hard edges'],
   ['app/modules/landing/tv-scene.css', '.hue-2', 'drawn cover, hard edges'],
+  ['app/modules/landing/security-scene.css', '.wire-dashes', 'drawn dashed wire, hard edges'],
 ];
 
 /** Every gradient call of a stylesheet, with the rule and the property that hold it. */
