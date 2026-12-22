@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, RouteConfigLoadStart, Router } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { IDBFactory as FakeIDBFactory, IDBKeyRange as FakeIDBKeyRange } from 'fake-indexeddb';
 import { routes } from './app.routes';
@@ -314,33 +314,19 @@ describe('app routes for a guest', () => {
 
   afterEach(() => localStorage.clear());
 
-  it('opens the video inbox for a guest with permission', async () => {
-    signInAs(['module:videos']);
+  it.each([
+    ['only the TV', TV],
+    ['only the Treino', TRAINING],
+    ['no module at all', []],
+  ])('opens the video inbox for a guest with %s', async (_name, permissions) => {
+    signInAs(permissions);
     const { url, root } = await go('/videos');
     expect(url).toBe('/videos');
     expect(root.querySelector('app-video-inbox-page')).not.toBeNull();
   });
 
-  it('redirects a training-only guest before loading the videos module', async () => {
-    signInAs(TRAINING);
-    const loadedPaths: string[] = [];
-    const subscription = TestBed.inject(Router).events.subscribe((event) => {
-      if (event instanceof RouteConfigLoadStart && event.route.path) {
-        loadedPaths.push(event.route.path);
-      }
-    });
-    try {
-      const { url, root } = await go('/videos');
-      expect(url).toBe('/');
-      expect(root.querySelector('app-home-page')).not.toBeNull();
-      expect(loadedPaths).not.toContain('videos');
-    } finally {
-      subscription.unsubscribe();
-    }
-  });
-
   describe('who only has the TV', () => {
-    it.each([...OWNER_ONLY, '/treino', '/videos', '/ajustes/creditos'])(
+    it.each([...OWNER_ONLY, '/treino', '/ajustes/creditos'])(
       'sends %s to Início: it is not a screen this guest may use',
       async (url) => {
         const { url: landed, root } = await go(url);
@@ -432,7 +418,7 @@ describe('app routes for a guest', () => {
   });
 
   describe('who has no module at all', () => {
-    it.each([...OWNER_ONLY, '/treino', '/videos', '/ajustes/creditos'])(
+    it.each([...OWNER_ONLY, '/treino', '/ajustes/creditos'])(
       'sends %s to Início, not to a module',
       async (url) => {
         signInAs([]);

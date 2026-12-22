@@ -41,10 +41,7 @@ test('keeps a text-only share through sign-in and lists it once after reload', a
   await expect(item).toHaveCount(1);
 });
 
-test('redirects a guest without video permission from the inbox to the home page', async ({
-  context,
-  page,
-}) => {
+test('opens the inbox for a guest who only has the TV', async ({ context, page }) => {
   const identity = await mockIdentityApi(context);
   identity.guests.push({
     ...GUEST,
@@ -58,9 +55,8 @@ test('redirects a guest without video permission from the inbox to the home page
 
   await page.goto('/videos');
 
-  await expect(page).toHaveURL('/');
-  await expect(page.locator('app-home-page')).toBeVisible();
-  await expect(page.locator('app-video-inbox-page')).toBeHidden();
+  await expect(page).toHaveURL(/\/videos$/);
+  await expect(page.locator('app-video-inbox-page')).toBeVisible();
 });
 
 test('imports the Instagram export links file once, even when chosen twice', async ({

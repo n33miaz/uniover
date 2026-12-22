@@ -8,8 +8,11 @@ export function modulePermission(id: string): string {
   return `module:${id}`;
 }
 
+/** Áreas sem permissão: os dados ficam só no aparelho, separados por conta (ADR 0020); nada do administrador é usado. */
+const OPEN_MODULES: readonly string[] = ['videos'];
+
 /**
- * Se a pessoa pode abrir o módulo. O dono pode tudo. O convidado só o que a lista dele traz; sem lista (`null`: não se
+ * Se a pessoa pode abrir o módulo. O dono pode tudo. O convidado, as áreas abertas e o que a lista dele traz; sem lista (`null`: não se
  * sabe) vale como permitido, a mesma regra do guarda de papel: a falta de rede nunca tranca ninguém para fora, e a API
  * recusa o que não é da conta.
  *
@@ -21,7 +24,7 @@ export function canUseModule(
   permissions: readonly string[] | null,
   id: string,
 ): boolean {
-  if (role !== 'guest' || permissions === null) return true;
+  if (OPEN_MODULES.includes(id) || role !== 'guest' || permissions === null) return true;
   return permissions.includes(modulePermission(id));
 }
 
