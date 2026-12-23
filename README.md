@@ -42,6 +42,8 @@ O código é **público para leitura e avaliação técnica**, com todos os dire
 | Backup (`Backup`) | backup de fotos (Android primeiro) | depois |
 | Avisos (`Notifications`) | Web Push e central de avisos | depois |
 
+A página pública `/instalar` mostra como instalar o app no Android, no iPhone, no Windows e no Mac.
+
 ## Arquitetura
 
 - **Monólito modular:** um processo (.NET 10) compõe os módulos e serve o PWA na mesma origem.
@@ -64,7 +66,9 @@ uniover/
 │  ├─ api/      API .NET 10: solução, módulos e testes
 │  ├─ web/      PWA Angular 22
 │  ├─ agent/    agente local Python 3.14
-│  └─ tv-launcher/   tela inicial da TV (Android, Kotlin)
+│  ├─ mobile/   app Android (Capacitor) que abre o site
+│  ├─ tv-launcher/   tela inicial da TV (Android, Kotlin)
+│  └─ windows-installer/   instalador do agente para Windows
 ├─ contracts/   contratos entre linguagens (HTTP e agente)
 ├─ adr/         decisões de arquitetura
 ├─ assets-third-party/   material de terceiros com licença própria
@@ -88,6 +92,9 @@ uv --directory apps/agent run pytest
 
 # Tela inicial da TV (JDK 21 e Android SDK)
 cd apps/tv-launcher && ./gradlew testDebugUnitTest assembleRelease
+
+# Uma suíte só no GitHub Actions (api-part, web-unit, e2e ou agent; api-part exige -f filter=<parte>)
+gh workflow run suite.yml --ref <branch> -f suite=web-unit
 ```
 
 ## Canal de produção
