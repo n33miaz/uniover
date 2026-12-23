@@ -445,6 +445,7 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
         var connectionProbe = new ConnectionProbe(inPublisher);
         var transactionProbe = new TransactionProbe(inPublisher);
         var sender = new ObservingCleanupSender(connectionProbe, transactionProbe);
+        var presenceDrop = new PresenceDropSignal();
 
         const int presenceGraceSeconds = 150;
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions
@@ -461,6 +462,7 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
                     sender.Inner = ActivatorUtilities.CreateInstance<DevicesGatewayCommandSender>(provider);
                     return sender;
                 });
+                services.AddSingleton<IAgentPresenceListener>(presenceDrop);
             },
         });
 
@@ -537,7 +539,9 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
 
         // Expira primeiro a graça de presença enquanto a entrega inicial segue aguardando sessão, e depois encerra a espera
         // de reconexão para as chamadas enfileiradas no semáforo saírem sem abrir conexão nem transação.
+        // O fim da graça consulta o banco antes de gravar a queda: o relógio fica parado aqui até ela ser anunciada.
         app.Time.Advance(remainingGrace);
+        await presenceDrop.Dropped.WaitAsync(FakeAgent.Patience, ct);
         app.Presence.Get(app.Agent.Slug)?.Connected.Should().BeFalse();
         app.PassReconnectGrace();
         await Task.WhenAll(concurrent).WaitAsync(FakeAgent.Patience, ct);
@@ -580,6 +584,20 @@ public sealed class TvLinkRebindRaceTests(PostgresFixture postgres)
 
         public Task ReconcileAsync(string agentSlug, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Password=segredo-do-banco");
+    }
+
+    // A queda é anunciada depois de gravada na presença: quem espera este sinal já lê o agente como desconectado.
+    private sealed class PresenceDropSignal : IAgentPresenceListener
+    {
+        private readonly TaskCompletionSource _dropped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Dropped => _dropped.Task;
+
+        public void OnPresenceChanged(AgentPresenceInfo info)
+        {
+            if (!info.Connected)
+                _dropped.TrySetResult();
+        }
     }
 
     // Marca apenas a chamada ao publicador. O mesmo anúncio também agenda uma leitura de TV para atualizar o SSE.
