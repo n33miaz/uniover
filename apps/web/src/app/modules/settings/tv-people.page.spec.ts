@@ -165,6 +165,14 @@ describe('TvPeoplePage', () => {
     expect(el.textContent).not.toContain('Antiga');
   });
 
+  it('leaves a TV that is only shared with the account out of every person', async () => {
+    api.tvs.mockResolvedValue([SALA, { ...QUARTO, agentSlug: null }]);
+    signIn();
+    const { tvsOf } = await render();
+    expect(tvsOf('Neemias').map((tv) => tv.title)).toEqual(['Sala']);
+    expect(tvsOf('Bia')).toEqual([]);
+  });
+
   it('shows the empty state when there is no TV at all', async () => {
     api.tvs.mockResolvedValue([]);
     api.tvAccess.mockResolvedValue([]);

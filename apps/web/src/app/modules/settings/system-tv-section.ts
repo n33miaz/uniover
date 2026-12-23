@@ -8,12 +8,14 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
 import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { SystemApi, TvComputer, TvItem } from './system-api';
 import { TvEditSheet } from './tv-edit-sheet';
+import { isOwnTv } from './tv-ownership';
 
 /** O estado de uma TV em palavras da pessoa, e o tom do chip que o mostra. */
 interface RowState {
@@ -31,13 +33,14 @@ interface OpenSheet {
  * Sistema > TVs: as TVs do app. O administrador vê cada uma com o computador que a controla e se ele está ligado,
  * adiciona uma TV (um computador pareado que ainda não tem TV mais um nome) e, tocando numa TV, renomeia, troca o
  * computador, escolhe quem a usa e a remove (a padrão não). Tudo isso mora na folha de edição; a tela só lista e abre.
+ * Uma TV que só foi compartilhada com a conta aparece na lista, sem folha para abrir.
  *
  * Só carrega quando se sabe que a conta é do administrador (a rota é dele): quem não é nunca gera essa chamada. Escrita
  * nunca passa pela fila offline: sem rede, a folha explica ao tentar salvar.
  */
 @Component({
   selector: 'app-system-tv-section',
-  imports: [RouterLink, SettingsGlyph, LoadingSkeleton, TvEditSheet],
+  imports: [NgTemplateOutlet, RouterLink, SettingsGlyph, LoadingSkeleton, TvEditSheet],
   templateUrl: './system-tv-section.html',
   styleUrl: './system-tv-section.css',
 })
@@ -45,6 +48,7 @@ export class SystemTvSection {
   private readonly api = inject(SystemApi);
   private readonly session = inject(SessionState);
   private readonly injector = inject(Injector);
+  protected readonly isOwnTv = isOwnTv;
 
   protected readonly tvs = signal<readonly TvItem[] | null>(null);
   protected readonly computers = signal<readonly TvComputer[]>([]);
@@ -83,16 +87,14 @@ export class SystemTvSection {
     }
   }
 
-  /** O computador de uma TV, para a linha da lista: o nome dele e, se a API disser, o tipo da TV. */
+  /**
+   * A segunda linha de uma TV na lista: o computador dela (ou que ela é compartilhada) e, se a API disser, o tipo.
+   */
   protected computerText(tv: TvItem): string {
-    const computer = tv.agentSlug
-      ? this.computers().find((item) => item.slug === tv.agentSlug)
-      : undefined;
-    const name =
-      computer?.name ??
-      (tv.agentSlug
-        ? $localize`:@@settings.system.tv.not-found:Computador não encontrado`
-        : $localize`:@@settings.system.tv.none:Nenhum computador escolhido`);
+    const name = isOwnTv(tv)
+      ? (this.computers().find((item) => item.slug === tv.agentSlug)?.name ??
+        $localize`:@@settings.system.tv.not-found:Computador não encontrado`)
+      : $localize`:@@settings.system.tv.shared:Compartilhada com você`;
     if (tv.kind === 'samsung') return `${name} · Samsung`;
     if (tv.kind === 'roku') return `${name} · Roku`;
     return tv.kind === 'android' ? `${name} · Android` : name;

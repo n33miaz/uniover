@@ -5,6 +5,7 @@ import { SessionState } from '../../core/session/session-state';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { SettingsGlyph } from './settings-glyph';
 import { SystemApi, TvComputer, TvItem } from './system-api';
+import { isOwnTv } from './tv-ownership';
 
 /** Uma TV na linha de uma pessoa: o apelido que todos leem, o computador (nome técnico, só aqui) e o que a pessoa faz nela. */
 interface PersonTv {
@@ -73,11 +74,13 @@ export class TvPeoplePage {
       const active = guests.filter((guest) => guest.disabledAt === null);
       const access = await this.api.tvAccess(active.map((guest) => guest.id));
       const visible = new Map(access.map((person) => [person.userId, person.tvIds]));
-      this.tvCount.set(tvs.length);
+      // Quem usa cada TV só diz respeito às TVs da própria conta.
+      const own = tvs.filter(isOwnTv);
+      this.tvCount.set(own.length);
       this.rows.set([
-        this.ownerRow(tvs, config.agents),
+        this.ownerRow(own, config.agents),
         ...active.map((guest) =>
-          this.guestRow(guest, tvs, config.agents, visible.get(guest.id) ?? []),
+          this.guestRow(guest, own, config.agents, visible.get(guest.id) ?? []),
         ),
       ]);
     } catch {
@@ -85,7 +88,7 @@ export class TvPeoplePage {
     }
   }
 
-  /** A própria conta vê e controla todas as TVs da lista, que só traz as que ela enxerga. */
+  /** A própria conta vê e controla todas as TVs dela. */
   private ownerRow(tvs: readonly TvItem[], computers: readonly TvComputer[]): PersonRow {
     return {
       id: 'owner',

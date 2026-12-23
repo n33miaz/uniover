@@ -142,16 +142,29 @@ describe('SystemTvSection', () => {
     expect(api.tvConfig).not.toHaveBeenCalled();
   });
 
-  it('says that a TV whose computer is no longer paired cannot be found, and that one without a computer has none', async () => {
+  it('shows a TV that is only shared with the account as shared, with no sheet to open', async () => {
     signIn();
-    api.tvs.mockResolvedValue([
-      { ...CASA, agentSlug: 'pc-revogado', kind: null },
-      { ...AMIGO, agentSlug: null, kind: null },
-    ]);
+    api.tvs.mockResolvedValue([CASA, { ...AMIGO, agentSlug: null }]);
+    const { el, rows, sheet, settle } = await render();
+    const shared = el.querySelectorAll<HTMLElement>('ul.tvs li')[1];
+    expect(shared.querySelector('.ui-row-title')?.textContent?.trim()).toBe('Raphael');
+    expect(shared.querySelector('.ui-row-sub')?.textContent?.trim()).toBe(
+      'Compartilhada com você · Samsung',
+    );
+    expect(shared.querySelector('.chip')?.textContent?.trim()).toBe('Desligado');
+    expect(shared.querySelector('button, a, [tabindex], [aria-haspopup]')).toBeNull();
+    shared.querySelector<HTMLElement>('.ui-row')!.click();
+    await settle();
+    expect(sheet()).toBeUndefined();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('says that a TV whose computer is no longer paired cannot be found', async () => {
+    signIn();
+    api.tvs.mockResolvedValue([{ ...CASA, agentSlug: 'pc-revogado', kind: null }]);
     const { rows } = await render();
     expect(rows().map((row) => row.querySelector('.ui-row-sub')?.textContent?.trim())).toEqual([
       'Computador não encontrado',
-      'Nenhum computador escolhido',
     ]);
     expect(rows()[0].querySelector('.chip')?.textContent?.trim()).toBe('Não encontrado');
   });
