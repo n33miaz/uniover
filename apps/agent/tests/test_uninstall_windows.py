@@ -10,11 +10,14 @@ import os
 import re
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
 
 from uniover_agent.adapters.secret_store_keyring import SERVICE
+
+from .support_install_folders import FOLDER_CASES, FolderCase
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
 
@@ -95,8 +98,9 @@ class Pc:
         self.local = self.profile / "AppData" / "Local"
         self.roaming = self.profile / "AppData" / "Roaming"
         self.base = self.local / "UniOver"
+        self.tray = self.base / "app" / "tools" / TRAY
         self.log = root / "calls.log"
-        self.temp = root / "temp"
+        self.temp = root / "new"  # a backslash followed by n: notices show paths as they are
         self.temp.mkdir()
         self.startup = (
             self.roaming / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
@@ -128,7 +132,7 @@ class Pc:
             "LOCALAPPDATA": str(self.local),
             "APPDATA": str(self.roaming),
             "UNIOVER_TEST_LOG": str(self.log),
-            "UNIOVER_TEST_ID": self.root.name,
+            "UNIOVER_TEST_ID": uuid.uuid4().hex,
             "UNIOVER_TEST_SCRIPT": str(UNINSTALL),
             "UNIOVER_TEST_DIR": str(install_dir or ""),
             "UNIOVER_TEST_FORCE": "1" if force else "",
@@ -136,7 +140,7 @@ class Pc:
             "UNIOVER_TEST_NOREG": "1" if no_registry else "",
             "TEMP": str(self.temp),
             "TMP": str(self.temp),
-            "UNIOVER_TEST_TRAY": str(self.base / "app" / "tools" / TRAY),
+            "UNIOVER_TEST_TRAY": str(self.tray),
             "UNIOVER_TEST_FOREIGN": str(self.outside / "other.vbs"),
         }
         return subprocess.run(  # noqa: S603 - programas do sistema, com argumentos do teste
@@ -541,6 +545,112 @@ def test_a_path_outside_the_allowed_prefix_is_rejected_without_deleting(pc: Pc, 
     assert (pc.base / "config" / "agent.toml").exists()
 
 
+SAFE_BASE_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$parser = [System.Management.Automation.Language.Parser]
+$ast = $parser::ParseFile($env:UNIOVER_TEST_SCRIPT, [ref]$null, [ref]$null)
+$kind = [System.Management.Automation.Language.FunctionDefinitionAst]
+foreach ($fn in $ast.FindAll({ param($n) $n -is $kind }, $true)) {
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+foreach ($path in $env:UNIOVER_TEST_PATHS.Split('|')) {
+    try { [void](Assert-SafeBase $path); 'True' } catch { 'False' }
+}
+"""
+
+
+def test_only_the_listed_folders_may_have_items_deleted(pc: Pc) -> None:
+    paths = [
+        case.path(profile=pc.profile, local=pc.local, other=pc.outside) for case in FOLDER_CASES
+    ]
+    for case, path in zip(FOLDER_CASES, paths, strict=True):
+        if case.installs:
+            (Path(path) / "runtime").mkdir(parents=True, exist_ok=True)
+    done = subprocess.run(  # noqa: S603 - system PowerShell reading paths, nothing is deleted
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", SAFE_BASE_HARNESS],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "USERPROFILE": str(pc.profile),
+            "LOCALAPPDATA": str(pc.local),
+            "UNIOVER_TEST_SCRIPT": str(UNINSTALL),
+            "UNIOVER_TEST_PATHS": "|".join(paths),
+        },
+        timeout=60,
+        stdin=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    answers = dict(zip([c.name for c in FOLDER_CASES], done.stdout.split(), strict=True))
+    assert answers == {case.name: str(case.deletes) for case in FOLDER_CASES}
+
+
+def tree(folder: Path) -> dict[str, bytes]:
+    return {
+        str(item.relative_to(folder)): item.read_bytes() if item.is_file() else b""
+        for item in folder.rglob("*")
+    }
+
+
+@pytest.mark.parametrize("force", [False, True], ids=["keep-data", "force"])
+@pytest.mark.parametrize(
+    "case", [c for c in FOLDER_CASES if c.installs and not c.deletes], ids=lambda c: c.name
+)
+def test_an_install_on_another_disk_stops_starting_at_logon(
+    pc: Pc, case: FolderCase, force: bool
+) -> None:
+    # `new` keeps a backslash followed by n in the path: the notice must show it as it is.
+    chosen = Path(case.path(profile=pc.profile, local=pc.local, other=pc.outside / "new"))
+    chosen.mkdir(parents=True)
+    for name in ("app", "config", "runtime"):
+        (pc.base / name).rename(chosen / name)
+    pc.tray = chosen / "app" / "tools" / TRAY
+    (pc.base / "location.txt").write_text(str(chosen), encoding="utf-8")
+    (pc.base / "uniover.exe").write_bytes(b"MZ")
+    program = chosen / "runtime" / "agent.exe"
+    program.write_bytes(Path(CMD).read_bytes())
+    before = tree(chosen)
+    with subprocess.Popen(  # noqa: S603 - a copy of cmd.exe that waits, in the test folder
+        [str(program), "/d", "/k"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    ) as running:
+        try:
+            assert running.poll() is None
+            done = pc.run(force=force)
+            stopped = running.poll() is not None
+        finally:
+            running.kill()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert stopped
+    assert {"unregister:UniOver", "approval-left:False", "entry-left:False"} <= set(pc.calls())
+    assert not (pc.startup / "UniOver.lnk").exists()
+    assert not (pc.base / "launcher.ps1").exists()
+    assert not (pc.base / "uniover.exe").exists()
+    assert tree(chosen) == before
+    assert f"AVISO: O UniOver foi desinstalado. A pasta {chosen} ficou no disco" in done.stdout
+
+
+@pytest.mark.parametrize("pointer", ["missing", "relative"])
+def test_a_pointer_the_launcher_ignores_does_not_keep_the_install_starting(
+    pc: Pc, pointer: str
+) -> None:
+    # The launcher runs the fixed folder in this case, and its data stays even with force.
+    text = {"missing": str(pc.outside / "gone" / "UniOver"), "relative": "UniOver"}[pointer]
+    (pc.base / "location.txt").write_text(text, encoding="utf-8")
+    done = pc.run(force=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert {"unregister:UniOver", "approval-left:False", "entry-left:False"} <= set(pc.calls())
+    assert not (pc.base / "launcher.ps1").exists()
+    assert (pc.base / "config" / "agent.toml").exists()
+    assert "ficou no disco" not in done.stdout
+
+
 def test_declining_the_question_removes_nothing(pc: Pc) -> None:
     done = pc.run(force=True, decline=True)
     assert done.returncode == 3, done.stdout + done.stderr
@@ -563,7 +673,7 @@ def test_the_final_notice_says_nothing_was_deleted_after_a_refusal(pc: Pc) -> No
     done = pc.run(install_dir=pc.outside, force=True)
     assert done.returncode == 2, done.stdout + done.stderr
     assert "AVISO: Nada foi apagado." in done.stdout
-    assert "uniover-desinstalacao.log" in done.stdout
+    assert f"Detalhes em: {pc.temp}" in done.stdout
     assert "recusada" in pc.detail()
 
 

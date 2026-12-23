@@ -1,6 +1,7 @@
 # Desinstalador do UniOver Agent (Aplicativos instalados do Windows). Somente ASCII.
 # Pergunta Sim/Nao do Windows antes de remover (padrao Nao) e aviso ao terminar. -NoDialogs roda sem janelas.
 # A pasta de dados (configuracao e pareamento) so e apagada com -ForceRemoveFolder.
+# Uma pasta escolhida na instalacao (location.txt) fora da area em que o script apaga fica no disco; o resto sai.
 # Codigos de saida: 0 concluido; 1 falha inesperada; 2 pasta recusada pela trava de caminho (nada foi apagado);
 # 3 a pessoa respondeu Nao (nada foi apagado).
 [CmdletBinding()]
@@ -38,10 +39,11 @@ function Say([string]$Message) {
     try { Add-Content -LiteralPath $LogPath -Value ((Get-Date -Format 's') + ' ' + $Message) -Encoding UTF8 } catch { }
 }
 
-function Show-Box([string]$Text, [uint32]$Flags, [string]$Kind) {
+function Show-Box([string]$Text, [uint32]$Flags, [string]$Kind, [string]$Path) {
     # Devolve 6 (Sim), 7 (Nao) ou 1 (OK). Com -NoDialogs nada aparece: o texto sai na saida padrao.
+    # $Path entra no lugar de {caminho} depois das trocas: um \n ou \u dentro do caminho nao e quebra nem caractere.
     $title = Expand-Text 'Desinstalar o UniOver'
-    $body = Expand-Text $Text
+    $body = (Expand-Text $Text).Replace('{caminho}', $Path)
     if ($NoDialogs) {
         Write-Host ($Kind + ': ' + $body)
         if ($Kind -eq 'PERGUNTA') { if ($DeclineQuestion) { return 7 } else { return 6 } }
@@ -98,6 +100,18 @@ function Assert-SafeBase([string]$Candidate) {
         $walk = Split-Path -Parent $walk
     }
     return $full
+}
+
+function Resolve-RefusedFolder([string]$Pointer, [string]$Anchor) {
+    # A pasta do location.txt em que nada pode ser apagado, para achar os processos e os nomes desta instalacao. Um
+    # ponteiro que o lancador ignora (relativo, pasta que nao existe) ou uma raiz de disco vale como a pasta fixa.
+    try {
+        if ([System.IO.Path]::IsPathRooted($Pointer) -and (Test-Path -LiteralPath $Pointer -PathType Container)) {
+            $full = Get-FullPath $Pointer
+            if ($full.Length -gt 3) { return $full }
+        }
+    } catch { }
+    return $Anchor
 }
 
 function Remove-OwnedTree([string]$Path, [string]$Root) {
@@ -356,20 +370,28 @@ function Invoke-Uninstall {
     }
     $anchor = Join-Path $env:LOCALAPPDATA 'UniOver'
     $base = $anchor
+    $fromPointer = $false
+    $keepFolder = $false
     if ($InstallDir) {
         $base = $InstallDir
     } else {
         try {
             $chosen = ([System.IO.File]::ReadAllText((Join-Path $anchor 'location.txt'), [System.Text.Encoding]::UTF8) -split "`n")[0].Trim()
-            if ($chosen) { $base = $chosen }
+            if ($chosen) { $base = $chosen; $fromPointer = $true }
         } catch { }
     }
     try {
-        $base = Assert-SafeBase $base
         $anchor = Assert-SafeBase $anchor
+        try { $base = Assert-SafeBase $base } catch {
+            # A pasta que o instalador aceitou pode estar em outro disco: nada sai dela, mas o UniOver para de iniciar.
+            if (-not $fromPointer) { throw }
+            $keepFolder = $true
+            Say "Nada sera apagado na pasta escolhida: $($_.Exception.Message)"
+            $base = Resolve-RefusedFolder $base $anchor
+        }
     } catch {
         Say "Desinstalacao recusada, nada foi apagado: $($_.Exception.Message)"
-        try { [void](Show-Box ('Nada foi apagado. A pasta de instala\u00e7\u00e3o n\u00e3o foi aceita como segura.\n\nDetalhes em: ' + $LogPath) 0x50010 'AVISO') } catch { }
+        try { [void](Show-Box ('Nada foi apagado. A pasta de instala\u00e7\u00e3o n\u00e3o foi aceita como segura.\n\nDetalhes em: {caminho}') 0x50010 'AVISO' $LogPath) } catch { }
         return 2
     }
     Say "Pasta de instalacao: $base"
@@ -397,10 +419,14 @@ function Invoke-Uninstall {
     $labels = @($names.startup_app_name, 'UniOver Agente', 'UniOver agente')
     try { $labels += [System.IO.File]::ReadAllText((Join-Path $base 'runtime\startup-label.txt'), [System.Text.Encoding]::UTF8).Trim() } catch { }
     Remove-OwnedShortcuts $labels @($base, $anchor)
-    Remove-AgentCredentials (Get-CredentialService $base $CredentialService)
+    # O nome do servico so e lido de uma pasta aceita; nas outras vale o padrao.
+    $service = if ($keepFolder) { $CredentialService } else { Get-CredentialService $base $CredentialService }
+    Remove-AgentCredentials $service
     Remove-UninstallEntry $UninstallKeyName
     if ($ForceRemoveFolder) {
-        if ($anchor -ieq $base) {
+        if ($keepFolder) {
+            Remove-OwnedItems $anchor $AnchorItems
+        } elseif ($anchor -ieq $base) {
             Remove-OwnedItems $base ($DataItems + $AnchorItems)
         } else {
             Remove-OwnedItems $base $DataItems
@@ -412,7 +438,12 @@ function Invoke-Uninstall {
             $path = Join-Path $anchor $name
             if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-OwnedTree $path $anchor }
         }
-        Say "Configuracao e pareamento mantidos em $base. Rode com -ForceRemoveFolder para apagar tambem."
+        if (-not $keepFolder) { Say "Configuracao e pareamento mantidos em $base. Rode com -ForceRemoveFolder para apagar tambem." }
+    }
+    if ($keepFolder -and $base -ine $anchor) {
+        Say "O UniOver foi desinstalado. Pasta mantida no disco: $base"
+        [void](Show-Box 'O UniOver foi desinstalado. A pasta {caminho} ficou no disco: apague-a se n\u00e3o precisar mais dela.' 0x50040 'AVISO' $base)
+        return 0
     }
     Say 'O UniOver foi removido deste computador.'
     [void](Show-Box 'O UniOver foi removido deste computador.\n\nPara tirar este PC da lista do app, remova-o em Ajustes > Dispositivos.' 0x50040 'AVISO')
@@ -422,7 +453,7 @@ function Invoke-Uninstall {
 function Invoke-Guarded {
     try { return (Invoke-Uninstall) } catch {
         Say "Falha inesperada: $($_.Exception.Message)"
-        [void](Show-Box ('N\u00e3o foi poss\u00edvel concluir a remo\u00e7\u00e3o do UniOver. Nada mais foi apagado al\u00e9m do que j\u00e1 estava removido.\n\nDetalhes em: ' + $LogPath) 0x50010 'AVISO')
+        [void](Show-Box ('N\u00e3o foi poss\u00edvel concluir a remo\u00e7\u00e3o do UniOver. Nada mais foi apagado al\u00e9m do que j\u00e1 estava removido.\n\nDetalhes em: {caminho}') 0x50010 'AVISO' $LogPath)
         return 1
     }
 }

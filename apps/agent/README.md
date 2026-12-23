@@ -182,6 +182,10 @@ Escolher outra pasta é a opção avançada `-InstallDir`. A escolha vira uma su
 com uma frase simples se for de rede, de disco removível, protegida pelo Windows, longa demais, sem 1 GB livre ou sem
 escrita. Uma reinstalação mantém a pasta que já existe.
 
+A desinstalação só apaga arquivos em `%LOCALAPPDATA%\UniOver` ou numa pasta dentro do seu usuário. Se a pasta escolhida
+fica em outro lugar (outro disco, por exemplo), o UniOver para, deixa de iniciar com o Windows e sai de Aplicativos
+instalados; a pasta fica no disco e o aviso final diz onde ela está, para você apagar se quiser.
+
 `%LOCALAPPDATA%\UniOver` é a pasta **fixa**: guarda só o que o Windows precisa achar sempre no mesmo lugar (`launcher.vbs`
 e `launcher.ps1`, que a tarefa agendada abre) e o ponteiro `location.txt` (UTF-8) para a pasta escolhida. O resto vive
 na pasta de instalação (a própria pasta fixa, por padrão, então quem já tinha o UniOver instalado não migra nada):

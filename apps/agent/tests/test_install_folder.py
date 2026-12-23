@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from .support_install_folders import FOLDER_CASES
+
 INSTALLER = Path(__file__).parents[1] / "tools" / "install-windows.ps1"
 SYSTEM32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
 POWERSHELL = SYSTEM32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"
@@ -122,6 +124,23 @@ def test_a_short_local_folder_is_accepted_and_created(short: Path) -> None:
     assert result(out) == "OK"
     assert target.is_dir()
     assert not (target / ".escrita").exists()
+
+
+def test_the_installer_accepts_only_the_listed_folders(short: Path) -> None:
+    paths = [
+        case.path(profile=short / "p", local=short / "l", other=short / "d")
+        for case in FOLDER_CASES
+    ]
+    body = """
+$answers = foreach ($path in $env:UNIOVER_TEST_PATH.Split('|')) {
+    try { [void](Resolve-InstallFolder $path); 'True' } catch { 'False' }
+}
+Out-Result ($answers -join '|')
+"""
+    done, out = run(short, body, anchor=short / "l" / "UniOver", path="|".join(paths))
+    assert done.returncode == 0, done.stderr
+    answers = dict(zip([c.name for c in FOLDER_CASES], result(out).split("|"), strict=True))
+    assert answers == {case.name: str(case.installs) for case in FOLDER_CASES}
 
 
 def test_a_network_folder_is_refused_with_a_plain_sentence(short: Path) -> None:
