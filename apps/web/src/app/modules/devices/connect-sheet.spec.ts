@@ -123,6 +123,48 @@ describe('ConnectSheet', () => {
     expect(closed()).toBe(1);
   });
 
+  it.each([
+    [
+      'the close button',
+      (dialog: HTMLDialogElement) =>
+        Array.from(dialog.querySelectorAll('button'))
+          .find((b) => b.textContent?.trim() === 'Fechar')!
+          .click(),
+    ],
+    [
+      'Escape',
+      (dialog: HTMLDialogElement) =>
+        dialog.dispatchEvent(new Event('cancel', { cancelable: true })),
+    ],
+    [
+      'the backdrop',
+      (dialog: HTMLDialogElement) => {
+        const outside = { bubbles: true, button: 0, clientX: -1, clientY: -1 };
+        const down = new MouseEvent('pointerdown', outside);
+        Object.defineProperty(down, 'isPrimary', { value: true });
+        dialog.dispatchEvent(down);
+        dialog.dispatchEvent(new MouseEvent('click', outside));
+      },
+    ],
+  ])('gives the focus back to the opener after closing with %s', async (_way, dismiss) => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    try {
+      opener.focus();
+      const { el, closed } = await render();
+      // jsdom does not move the focus on showModal.
+      el.querySelector('button')!.focus();
+      expect(document.activeElement).not.toBe(opener);
+
+      dismiss(el.querySelector('dialog')!);
+
+      expect(closed()).toBe(1);
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      opener.remove();
+    }
+  });
+
   it('closes on Escape without leaving the browser to close it by itself', async () => {
     const { el, closed } = await render();
     const cancel = new Event('cancel', { cancelable: true });
