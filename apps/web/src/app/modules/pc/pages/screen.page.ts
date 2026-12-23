@@ -17,7 +17,6 @@ import {
   DirectChannel,
   DirectSignaling,
   PC_RTC_FACTORY,
-  gatherDirectIce,
 } from '../../../core/direct/direct-channel';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcChoice } from '../../../core/direct/pc-choice';
@@ -25,12 +24,8 @@ import { AccountScope } from '../../../core/session/account-scope';
 import { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/client-telemetry';
 import {
   HIDDEN_GRACE_MS,
-  MAX_WIDTH,
-  MIN_WIDTH,
   RECONNECT_DELAYS_MS,
   RECONNECT_FALLBACK_AFTER,
-  RENEW_MS,
-  START_TIMEOUT_MS,
   ScreenConnectionState,
   type ScreenFrameView,
   type ScreenLink,
@@ -40,16 +35,10 @@ import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
 import {
   ScreenFailureCause,
-  offerFailureCause,
   retryableScreenFailure,
   screenFailureCode,
 } from '../data/screen-failure';
-import {
-  ScreenFrameLoop,
-  ScreenViewerFrameAssembler,
-  parseViewerMessage,
-  type ScreenViewerFrame,
-} from '../data/screen-viewer';
+import type { ScreenViewerFrame } from '../data/screen-viewer';
 import { SCREEN_TIPS_CONFIG, screenTips } from '../data/screen-tips';
 import { PcScreenTipsSeen } from '../data/screen-tips-seen';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
@@ -63,12 +52,8 @@ import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
 import { ScreenPageNotices } from './screen-page-notices';
 import { ScreenPageZoomBadge } from './screen-page-zoom-badge';
-import {
-  arrangementChanged,
-  chooseMonitor,
-  closingPhase,
-  expectedFrameSize,
-} from './screen-page-helpers';
+import { ScreenPageSession } from './screen-page-session';
+import { closingPhase } from './screen-page-helpers';
 
 /** Where `position` falls along one monitor axis, in percent; `null` outside of it. */
 function axisPercent(position: number, origin: number, extent: number): number | null {
@@ -327,9 +312,6 @@ export class ScreenPage {
   private get link(): ScreenLink | null {
     return this.connectionState.link;
   }
-  private set link(link: ScreenLink | null) {
-    this.connectionState.link = link;
-  }
 
   protected readonly phase = this.connectionState.phase;
   protected readonly monitors = this.connectionState.monitors;
@@ -488,6 +470,22 @@ export class ScreenPage {
       painted.monitor.width === monitor.width &&
       painted.monitor.height === monitor.height
     );
+  });
+  private readonly session = new ScreenPageSession({
+    state: this.connectionState,
+    signaling: this.signaling,
+    current: this.current,
+    visible: this.visible,
+    active: () => this.active(),
+    resetView: () => {
+      this.settleTouch();
+      this.resetZoom();
+    },
+    paint: (link, frame, view) => this.paint(link, frame, view),
+    lost: (link, cause) => this.lost(link, cause),
+    fail: (link, cause, transport) => this.fail(link, cause, transport),
+    renew: (link) => this.renew(link),
+    stopped: () => this.finish('stopped'),
   });
   /** A posição do cursor em porcentagem da imagem. */
   protected readonly pointer = computed(() => {
@@ -745,89 +743,7 @@ export class ScreenPage {
     if (this.probeLease.probing()) return;
     // A manual open starts over; an automatic one keeps its count (see `ScreenPageLockedRetry`).
     if (this.lockedRetry.scheduled) this.lockedRetry.cancel();
-    this.phase.set('connecting');
-    this.state.set('ok');
-    this.failure.set(null);
-    let step: ScreenFailureCause = 'setup';
-    let offering = false;
-    let link: ScreenLink | null = null;
-    let connection: RTCPeerConnection | null = null;
-    try {
-      connection = this.factory();
-      const channel = connection.createDataChannel('screen', { ordered: true });
-      channel.binaryType = 'arraybuffer';
-      const active: ScreenLink = {
-        connection,
-        channel,
-        assembler: new ScreenViewerFrameAssembler(),
-        loop: new ScreenFrameLoop({
-          send: (text) => {
-            try {
-              channel.send(text);
-            } catch (error) {
-              this.lost(active, 'request-send');
-              throw error;
-            }
-          },
-          view: () => {
-            const monitor = this.current();
-            if (!monitor) return null;
-            const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, monitor.width));
-            active.requested = { view: { monitor, layout: this.layout() }, width };
-            return { monitor: monitor.id, width };
-          },
-          onTimeout: () => this.lost(active, 'frame-timeout'),
-        }),
-        parentSessionId,
-        sessionId: null,
-        painting: false,
-      };
-      link = active;
-      this.link = active;
-      this.monitorId.set(preferredMonitorId);
-      this.listen(active);
-      step = 'local-offer';
-      await connection.setLocalDescription(await connection.createOffer());
-      await gatherDirectIce(connection);
-      if (this.link !== active) return;
-      const sdp = connection.localDescription?.sdp;
-      if (!sdp) throw new Error('oferta ausente');
-      // Da falha do pedido só o tipo estável é lido: nada do corpo, da oferta ou do token vai para a tela ou o registro.
-      offering = true;
-      const answer = await this.signaling.offer(sdp, {
-        scopes: ['screen'],
-        tvId: null,
-        parentSessionId,
-      });
-      offering = false;
-      if (this.link !== active) {
-        void this.signaling.close(answer.sessionId, true).catch(() => undefined);
-        return;
-      }
-      active.sessionId = answer.sessionId;
-      step = 'scope-missing';
-      if (!answer.scopes.includes('screen')) throw new Error('escopo de tela ausente');
-      // O PC conta os 90 s da sessão a partir da oferta aceita, não do primeiro `s.mon`: a margem vale desde já.
-      active.renew = setTimeout(() => this.renew(active), RENEW_MS);
-      channel.addEventListener(
-        'open',
-        () => {
-          if (this.link !== active) return;
-          try {
-            channel.send(JSON.stringify({ k: 'auth', token: answer.token }));
-          } catch {
-            this.fail(active, 'auth-send');
-          }
-        },
-        { once: true },
-      );
-      step = 'remote-answer';
-      await connection.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
-    } catch (error) {
-      if (!link) connection?.close();
-      if (offering) this.fail(link, offerFailureCause(error), 'cloud');
-      else this.fail(link, step);
-    }
+    await this.session.open(this.factory, parentSessionId, preferredMonitorId);
   }
 
   /** A sessão caiu. Bloqueada, o PC avisa e fecha: é um aviso estável, não uma falha. */
@@ -953,93 +869,6 @@ export class ScreenPage {
     link.loop.restart();
   }
 
-  private listen(link: ScreenLink): void {
-    link.channel.addEventListener('close', () => this.lost(link, 'channel-closed'));
-    link.channel.addEventListener('error', () => this.lost(link, 'channel-error'));
-    link.connection.addEventListener('connectionstatechange', () => {
-      // `disconnected` é passageiro (o próprio WebRTC se recupera): só `failed` encerra.
-      if (link.connection.connectionState === 'failed') this.lost(link, 'connection-failed');
-    });
-    link.channel.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
-      if (this.link !== link) return;
-      try {
-        this.receive(link, data);
-      } catch {
-        this.lost(link, 'invalid-message');
-      }
-    });
-    link.watchdog = setTimeout(() => this.lost(link, 'start-timeout'), START_TIMEOUT_MS);
-  }
-
-  private receive(link: ScreenLink, data: unknown): void {
-    if (typeof data !== 'string') {
-      const requested = link.requested;
-      if (!(data instanceof ArrayBuffer) || link.painting || !requested) {
-        throw new Error('quadro inválido');
-      }
-      // Dentro do pedido em andamento, o PC pode anunciar outro arranjo antes de capturar.
-      const monitor = this.monitors().find((item) => item.id === requested.view.monitor.id);
-      if (!monitor) throw new Error('monitor do quadro indisponível');
-      const frame = link.assembler.push(data, expectedFrameSize(requested.width, monitor));
-      if (frame) {
-        link.painting = true;
-        // O toque aguarda o quadro de um pedido feito com o novo arranjo.
-        void this.paint(link, frame, requested.view).catch(() => this.fail(link, 'frame-paint'));
-      }
-      return;
-    }
-    const message = parseViewerMessage(data);
-    switch (message.k) {
-      case 's.mon': {
-        // O PC manda a lista de monitores assim que a sessão autoriza, sem esperar pedido: é o sinal de que está pronto.
-        const before = this.current();
-        const beforeLayout = this.layout();
-        const chosen = chooseMonitor(message.monitors, this.monitorId());
-        this.monitors.set(message.monitors);
-        this.monitorId.set(chosen.id);
-        this.layout.set(message.layout);
-        if (this.phase() !== 'live') {
-          clearTimeout(link.watchdog);
-          this.phase.set('live');
-          // Hidden, the frames wait for the page to come back (see `visibilitychange`).
-          if (this.visible()) link.loop.start();
-        } else {
-          // Se o monitor do pedido em andamento (não o selecionado) sumiu, o PC o descartou sem responder: ele é dado
-          // como perdido.
-          const requestedMonitorId = link.requested?.view.monitor.id;
-          const gone =
-            requestedMonitorId !== undefined &&
-            !message.monitors.some((item) => item.id === requestedMonitorId);
-          // Outra impressão é outro arranjo, mesmo com o monitor de mesmo número e tamanho (dois iguais, o primeiro desligado).
-          if (arrangementChanged({ gone, beforeLayout, layout: message.layout, before, chosen })) {
-            // Um toque que esperava o segundo e o zoom eram do quadro antigo: um clique atrasado cairia no lugar errado.
-            this.settleTouch();
-            this.resetZoom();
-            // O pedido em andamento termina antes; o próximo já leva o monitor e o tamanho novos.
-            link.loop.restart(gone);
-          }
-        }
-        break;
-      }
-      case 's.same':
-        if (this.state() === 'locked') this.state.set('ok');
-        link.loop.answered(!this.active());
-        break;
-      case 's.cur':
-        this.cursor.set(message.cursor);
-        break;
-      case 's.state':
-        // O estado chega sem ser pedido (a cada mudança) e não responde a nenhum `s.get`: não mexe no laço. Bloqueada,
-        // o PC fecha a sessão logo depois e `lost` mostra o aviso como fase própria, não como falha.
-        this.state.set(message.state);
-        if (message.state === 'stopped') {
-          // O dono parou no PC: nada de renovar. Pode chegar antes do `s.mon` (a renovação de uma visualização já parada).
-          this.finish('stopped');
-        }
-        break;
-    }
-  }
-
   /** Fim normal da sessão de tela (90 s): fecha esta e abre outra, em vez de esperar o PC encerrar. */
   private renew(link: ScreenLink): void {
     if (this.link !== link) return;
@@ -1103,15 +932,7 @@ export class ScreenPage {
       if (next === 'idle' && this.phase() !== 'failed') this.clearView('idle');
       return;
     }
-    this.link = null;
-    clearTimeout(link.watchdog);
-    clearTimeout(link.renew);
-    link.loop.stop();
-    link.channel.close();
-    link.connection.close();
-    if (link.sessionId !== null) {
-      void this.signaling.close(link.sessionId, true).catch(() => undefined);
-    }
+    this.session.close(link);
     if (keepView) this.phase.set(next);
     else this.clearView(next);
     if (next === 'locked') this.lockedRetry.start(preferredMonitorId);
