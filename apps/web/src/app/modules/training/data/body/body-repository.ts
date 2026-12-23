@@ -8,6 +8,7 @@ import {
   type BodyEntryIssue,
   type BodyEntryValues,
   type FatMethod,
+  hasAnyBodyValue,
   validateBodyEntry,
 } from '../../domain/body/body-limits';
 import { addDaysToKey } from '../../domain/body/date-key';
@@ -218,7 +219,34 @@ export class BodyRepository {
     if (id !== undefined && (previous === undefined || previous.deletedAt !== null)) {
       return { status: 'not-found' };
     }
+    return this.write(draft, previous);
+  }
 
+  /**
+   * Corrige só os campos de `changes` numa medição que já existe. O resto vem da linha guardada agora, não da que a tela
+   * leu ao abrir: o que chegou de outro aparelho nesse meio-tempo continua valendo.
+   */
+  async updateEntry(id: string, changes: BodyEntryDraft): Promise<BodyWriteResult> {
+    const previous = await this.get(id);
+    if (previous === undefined) return { status: 'not-found' };
+    return this.write({ ...previous, ...changes }, previous);
+  }
+
+  /** Apaga a pesagem: só o peso sai se a medição guarda outro valor medido; sem outro valor, a medição é apagada. */
+  async deleteWeighing(id: string): Promise<BodyWriteResult> {
+    const previous = await this.get(id);
+    if (previous === undefined) return { status: 'not-found' };
+    const withoutWeight = { ...previous, weightKg: null };
+    return hasAnyBodyValue(withoutWeight)
+      ? this.write(withoutWeight, previous)
+      : this.softDeleteEntry(id);
+  }
+
+  /** Valida a medição inteira e a grava no lugar de `previous` (ou como nova, sem ele). */
+  private async write(
+    draft: BodyEntryDraft,
+    previous: LocalBodyEntry | undefined,
+  ): Promise<BodyWriteResult> {
     const values: BodyEntryValues = {
       weightKg: draft.weightKg ?? null,
       bodyFatPct: draft.bodyFatPct ?? null,
@@ -253,7 +281,7 @@ export class BodyRepository {
 
     const stamp = this.nextStamp(previous?.clientUpdatedAt);
     const written: LocalBodyEntry = {
-      id: id ?? uuidV7(),
+      id: previous?.id ?? uuidV7(),
       measuredOn,
       ...values,
       note: values.note.trim(),
