@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/pc.files.cancel.v1.schema.json",
+  "title": "pc.files.cancel.v1",
+  "description": "API para agente: para um envio, uma busca ou uma mudança em andamento. `targetId` é o `transferId` ou o `changeId`. O que já terminou fica como está; a parte de um envio cancelado é apagada. Responde `command.result.v1`, também quando não havia nada em andamento. A API só a manda ao agente que declarou a capacidade `pc.files.v1`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "pc.files.cancel.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "oneOf": [{ "$ref": "../envelope.schema.json#/$defs/uuid" }, { "type": "null" }] },
+    "operationId": { "$ref": "../envelope.schema.json#/$defs/operationId" },
+    "deviceId": { "$ref": "../envelope.schema.json#/$defs/deviceId" },
+    "deviceName": { "$ref": "../envelope.schema.json#/$defs/deviceName" },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["targetId"],
+      "properties": {
+        "targetId": { "$ref": "../envelope.schema.json#/$defs/uuid" }
+      }
+    }
+  }
+}

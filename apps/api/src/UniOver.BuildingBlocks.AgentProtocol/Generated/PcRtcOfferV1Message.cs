@@ -30,8 +30,9 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
     /// no momento da oferta; o agente só os aplica. `scopes` com tv só vai a quem declara
     /// tv.rtc.v1. O escopo exclusivo screen só vai a quem declara pc.screen.v1, exige o aparelho
     /// aprovado e traz parentSessionId (a sessão de controle do PC à qual a tela fica
-    /// vinculada). Só vai a quem declara a capacidade pc.rtc.v1. `ticket` (opcional) só vai a
-    /// quem declara pc.rtc.reconcile.v1.
+    /// vinculada). O escopo exclusivo files (os bytes dos arquivos, num canal próprio) segue as
+    /// mesmas regras e só vai a quem declara pc.files.v1. Só vai a quem declara a capacidade
+    /// pc.rtc.v1. `ticket` (opcional) só vai a quem declara pc.rtc.reconcile.v1.
     /// </summary>
     public partial class PcRtcOfferV1Message
     {
@@ -117,7 +118,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         public long TokenTtlSeconds { get; set; }
     }
 
-    public enum PcRtcOfferV1BodyScopesItem { Pc, Screen, Tv };
+    public enum PcRtcOfferV1BodyScopesItem { Files, Pc, Screen, Tv };
 
     public partial class PcRtcOfferV1Message
     {
@@ -150,6 +151,8 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
             var value = reader.GetString();
             switch (value)
             {
+                case "files":
+                    return PcRtcOfferV1BodyScopesItem.Files;
                 case "pc":
                     return PcRtcOfferV1BodyScopesItem.Pc;
                 case "screen":
@@ -164,6 +167,9 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         {
             switch (value)
             {
+                case PcRtcOfferV1BodyScopesItem.Files:
+                    JsonSerializer.Serialize(writer, "files", options);
+                    return;
                 case PcRtcOfferV1BodyScopesItem.Pc:
                     JsonSerializer.Serialize(writer, "pc", options);
                     return;

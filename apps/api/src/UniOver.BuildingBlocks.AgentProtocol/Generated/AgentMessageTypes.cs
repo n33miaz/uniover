@@ -67,6 +67,36 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>pc.device.state.v1</c>.</summary>
     public const string PcDeviceStateV1 = "pc.device.state.v1";
 
+    /// <summary>Tipo de mensagem <c>pc.files.cancel.v1</c>.</summary>
+    public const string PcFilesCancelV1 = "pc.files.cancel.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.change.v1</c>.</summary>
+    public const string PcFilesChangeV1 = "pc.files.change.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.get.begin.v1</c>.</summary>
+    public const string PcFilesGetBeginV1 = "pc.files.get.begin.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.get.ready.v1</c>.</summary>
+    public const string PcFilesGetReadyV1 = "pc.files.get.ready.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.list.query.v1</c>.</summary>
+    public const string PcFilesListQueryV1 = "pc.files.list.query.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.list.v1</c>.</summary>
+    public const string PcFilesListV1 = "pc.files.list.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.put.begin.v1</c>.</summary>
+    public const string PcFilesPutBeginV1 = "pc.files.put.begin.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.put.ready.v1</c>.</summary>
+    public const string PcFilesPutReadyV1 = "pc.files.put.ready.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.roots.query.v1</c>.</summary>
+    public const string PcFilesRootsQueryV1 = "pc.files.roots.query.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.files.roots.v1</c>.</summary>
+    public const string PcFilesRootsV1 = "pc.files.roots.v1";
+
     /// <summary>Tipo de mensagem <c>pc.key.v1</c>.</summary>
     public const string PcKeyV1 = "pc.key.v1";
 
@@ -264,6 +294,16 @@ public static class AgentMessageTypes
         PcClipboardSetV1,
         PcClipboardV1,
         PcDeviceStateV1,
+        PcFilesCancelV1,
+        PcFilesChangeV1,
+        PcFilesGetBeginV1,
+        PcFilesGetReadyV1,
+        PcFilesListQueryV1,
+        PcFilesListV1,
+        PcFilesPutBeginV1,
+        PcFilesPutReadyV1,
+        PcFilesRootsQueryV1,
+        PcFilesRootsV1,
         PcKeyV1,
         PcKeyV2,
         PcMediaQueryV1,

@@ -28,6 +28,16 @@ from .pc_clipboard_query_v1 import PcClipboardQueryV1Message
 from .pc_clipboard_set_v1 import PcClipboardSetV1Message
 from .pc_clipboard_v1 import PcClipboardV1Message
 from .pc_device_state_v1 import PcDeviceStateV1Message
+from .pc_files_cancel_v1 import PcFilesCancelV1Message
+from .pc_files_change_v1 import PcFilesChangeV1Message
+from .pc_files_get_begin_v1 import PcFilesGetBeginV1Message
+from .pc_files_get_ready_v1 import PcFilesGetReadyV1Message
+from .pc_files_list_query_v1 import PcFilesListQueryV1Message
+from .pc_files_list_v1 import PcFilesListV1Message
+from .pc_files_put_begin_v1 import PcFilesPutBeginV1Message
+from .pc_files_put_ready_v1 import PcFilesPutReadyV1Message
+from .pc_files_roots_query_v1 import PcFilesRootsQueryV1Message
+from .pc_files_roots_v1 import PcFilesRootsV1Message
 from .pc_key_v1 import PcKeyV1Message
 from .pc_key_v2 import PcKeyV2Message
 from .pc_media_query_v1 import PcMediaQueryV1Message
@@ -110,6 +120,16 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "pc.clipboard.set.v1": PcClipboardSetV1Message,
     "pc.clipboard.v1": PcClipboardV1Message,
     "pc.device.state.v1": PcDeviceStateV1Message,
+    "pc.files.cancel.v1": PcFilesCancelV1Message,
+    "pc.files.change.v1": PcFilesChangeV1Message,
+    "pc.files.get.begin.v1": PcFilesGetBeginV1Message,
+    "pc.files.get.ready.v1": PcFilesGetReadyV1Message,
+    "pc.files.list.query.v1": PcFilesListQueryV1Message,
+    "pc.files.list.v1": PcFilesListV1Message,
+    "pc.files.put.begin.v1": PcFilesPutBeginV1Message,
+    "pc.files.put.ready.v1": PcFilesPutReadyV1Message,
+    "pc.files.roots.query.v1": PcFilesRootsQueryV1Message,
+    "pc.files.roots.v1": PcFilesRootsV1Message,
     "pc.key.v1": PcKeyV1Message,
     "pc.key.v2": PcKeyV2Message,
     "pc.media.query.v1": PcMediaQueryV1Message,

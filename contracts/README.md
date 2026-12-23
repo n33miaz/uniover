@@ -18,6 +18,7 @@ editados à mão.
   confiança da trava.
 - `agent/asyncapi.yaml`: AsyncAPI 3.0; WebSocket hoje, MQTT declarado como futuro (mesmo envelope). O canal `screen` (`pcScreenData`) é a exceção, sem envelope.
 - `agent/examples/valid` e `invalid`: exemplos usados pela validação (válido deve passar, inválido deve falhar).
+- `agent/examples/files/frame.v1.json`: quadros binários do canal `files`, com os bytes que o agente e o app precisam ler e escrever igual.
 - `http/`: `openapi.json` gerado pela API; não editar à mão.
 - `scripts/validate.mjs`: compila os esquemas e confere os exemplos.
 
@@ -141,6 +142,28 @@ O canal direto (`pc.rtc.v1`) é um acelerador opcional: o app e o PC trocam o me
 
 Falhas voltam em `command.result.v1` com `error.code` estável: `unsupported` (sistema sem suporte), `unknown_app` (favorito
 que não existe mais) e `failed` (o Windows recusou).
+
+### Arquivos do PC (`pc.files.v1`)
+
+A troca de arquivos tem dois caminhos. O **controle** (listar, mudar, começar e cancelar) usa as mensagens abaixo pela nuvem; os **bytes** vão pelo canal WebRTC `files`, direto entre o app e o PC, e nunca passam pela API. As mensagens só vão ao agente que declarou `pc.files.v1`, o que ele só faz com os arquivos ligados no PC e depois de a API listar a capacidade em `features`.
+
+Um endereço é sempre `{ root, path }`: o identificador de uma raiz que o agente publicou e a lista de nomes abaixo dela. O caminho do sistema nunca viaja, em nenhum sentido. Cada nome segue `fileName` do `envelope.schema.json`; o agente confere de novo e soma o que o esquema não expressa (forma NFC, 255 unidades UTF-16 por nome e 240 no caminho inteiro).
+
+| `type` | Direção | Corpo |
+|---|---|---|
+| `pc.files.roots.query.v1` | API para agente | Sem corpo: pede as raízes. O agente manda `pc.files.roots.v1` e só depois responde `command.result.v1`; o mesmo vale para os outros pedidos que têm resposta própria. |
+| `pc.files.roots.v1` | agente para API | `roots` (até 24 de `{ id, label }`) e `at`. `inbox` é a pasta dos arquivos recebidos; as outras só vêm com o gerenciador ligado no PC. |
+| `pc.files.list.query.v1` | API para agente | `folder`, `order` opcional (`name`, padrão, com as pastas primeiro, ou `recent`) e `cursor` opcional (o da página anterior). |
+| `pc.files.list.v1` | agente para API | `folder`, `items` (até 100 de `{ name, kind, size, modifiedAt, onPc }`), `cursor` quando há mais, e `at`. O agente fecha a página antes dos 100 quando os nomes fariam a mensagem passar de 64 KB. `size` é 0 em pasta; `onPc` falso é um item que só está na nuvem. |
+| `pc.files.change.v1` | API para agente | `changeId` (do app), `kind` e `folder` (onde a mudança acontece), mais: `folder` cria `newName`; `rename` troca o nome do único item de `names` por `newName`; `move` e `copy` levam `names` (1 a 100, sem repetir) para `to`, com `conflict` opcional; `recycle` manda `names` para a Lixeira. Não há exclusão definitiva. Responde `command.result.v1`. |
+| `pc.files.put.begin.v1` | API para agente | `transferId` (do app; repetido, retoma), `folder`, `name`, `size` e `conflict` opcional: enviar um arquivo ao PC. |
+| `pc.files.put.ready.v1` | agente para API | `transferId`, `offset` (o que já está guardado e conferido) e `at`. `offset` igual ao tamanho: não falta nada, o arquivo já tem o nome final. `missingBytes` só quando não cabe no disco, junto do erro `no_space`. |
+| `pc.files.get.begin.v1` | API para agente | `transferId`, `folder`, `name` e `offset` (o que o app já tem conferido): trazer um arquivo do PC. |
+| `pc.files.get.ready.v1` | agente para API | `transferId`, `size`, `offset` (de onde o agente vai mandar; 0 quando o arquivo mudou, e o app descarta o que tinha) e `at`. |
+| `pc.files.cancel.v1` | API para agente | `targetId`: o `transferId` ou o `changeId` do que está em andamento. |
+
+`conflict` decide o nome repetido: `rename` (padrão, vira `nome (2).ext`), `replace` (só depois de a pessoa responder) ou `refuse` (nada muda e o erro é `exists`). Os códigos de recusa são os de `RefusalReason` do agente (`core/pc/files/paths.py`), mais `exists` e os gerais (`unsupported`, `failed`). Nomes, caminhos e conteúdo nunca vão para registro nem trilha de auditoria.
+
 ## TV Livre
 
 Módulo opcional da Android TV e do Google TV (o launcher de `apps/tv-launcher`). O agente anuncia a capacidade
@@ -322,3 +345,25 @@ Quadros de tela são transmitidos em mensagens binárias pelo mesmo canal `"scre
 
 - **Fragmentação em pedaços (chunks):** O payload completo (cabeçalho de 16 bytes + `size` bytes do JPEG) é particionado em mensagens de até 16 KiB (`CHUNK_BYTES = 16.384`).
 - **Montagem no receptor:** O cliente (`ScreenViewerFrameAssembler`) lê os 16 bytes da primeira mensagem para obter as dimensões, sequência e tamanho total, acumula os pedaços seguintes até somar `size` bytes e devolve o quadro completo para decodificação e exibição. Imagens puras sem o cabeçalho `UOSF`, com tamanho superior a 8 MiB ou com pedaços que ultrapassem `size` são rejeitadas.
+
+### Protocolo do canal de arquivos (WebRTC `files` e cabeçalho binário `UOFF`)
+
+Os bytes dos arquivos usam um canal próprio de label `"files"`, ordenado e confiável, aberto com o escopo exclusivo `files` de `pc.rtc.offer.v1` (com `parentSessionId` e o aparelho, como a tela). A primeira mensagem é a mesma do canal da tela, `{"k": "auth", "token": "..."}`; depois dela só há mensagens binárias, nos dois sentidos. Quem começa, retoma ou cancela é a nuvem (`pc.files.*`): o canal só leva os bytes de uma troca que o agente já aceitou.
+
+O arquivo é dividido em blocos de 1 MiB (1.048.576 bytes; o último pode ser menor) e cada bloco em mensagens de até 16 KiB no total. Toda mensagem começa com um cabeçalho fixo de 36 bytes em ordem big-endian (`>4sBBH16sIQ`):
+
+| Offset | Tamanho | Campo | Tipo | Descrição e Limites |
+|---|---|---|---|---|
+| 0 | 4 bytes | `magic` | `4s` | Marca ASCII fixa `UOFF` (`0x554f4646`). |
+| 4 | 1 byte | `version` | `uint8` | Versão do protocolo, fixada em `1`. |
+| 5 | 1 byte | `flags` | `uint8` | `0` (pedaço no meio do bloco) ou um só destes: `1` (`END`, último pedaço do bloco), `2` (`ACK`, confirmação), `4` (`ABORT`, interrupção). |
+| 6 | 2 bytes | `length` | `uint16` | Bytes de conteúdo depois do cabeçalho, sem contar o SHA-256. |
+| 8 | 16 bytes | `transferId` | `16s` | O `transferId` da troca, em bytes. |
+| 24 | 4 bytes | `block` | `uint32` | Índice do bloco, a partir de 0. |
+| 28 | 8 bytes | `offset` | `uint64` | Posição no arquivo do primeiro byte de conteúdo. |
+
+- **Fim de bloco (`END`):** depois do conteúdo vêm 32 bytes com o SHA-256 do bloco inteiro. Quem recebe só grava o bloco depois de conferi-lo.
+- **Confirmação (`ACK`):** quem recebe responde a cada bloco, sem conteúdo; `offset` é o total já gravado e conferido e `block` o bloco que começa ali. Se não avançou, o bloco foi recusado e quem envia volta para esse `offset`; até lá, quem recebe descarta os quadros que já vinham a caminho. No envio ao PC, o `ACK` com `offset` igual ao tamanho só sai com o arquivo já no nome final.
+- **Interrupção (`ABORT`):** qualquer lado encerra a troca; o conteúdo é o código do motivo em ASCII (os mesmos do `error.code`, como `changed` ou `no_space`), com `block` e `offset` em 0.
+- **Arquivo vazio ou já completo:** não há quadro de dados; a resposta da nuvem já traz `offset` igual ao tamanho.
+- **Recusa:** marca, versão ou `flags` desconhecidas, tamanho que não bate, ou `transferId` que não é o da troca aberta encerram o canal. A troca pode ser retomada depois, do último bloco conferido.
