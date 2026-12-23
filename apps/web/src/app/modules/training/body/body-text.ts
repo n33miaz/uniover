@@ -42,7 +42,7 @@ export const formatKcal = (value: number): string => `${integer.format(value)}${
 /** Só o número de quilocalorias ("2.400"). */
 export const formatKcalNumber = (value: number): string => integer.format(value);
 
-/** O fator de atividade ("1,55"; "1,375"). */
+/** O fator de atividade ("1,55"; "1,38"). */
 export const formatFactor = (value: number): string => factorFormat.format(value);
 
 /** Número com uma casa para o campo de texto ("82,4"), com vírgula. */

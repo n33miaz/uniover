@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { setupBody } from '../data/body/body-data-test-kit';
 import type { LocalBodyProfile } from '../data/body/body-profile';
+import { ProfileRepository } from '../data/body/profile-repository';
 import { BodyProfileSheet } from './profile-sheet';
 
 describe('BodyProfileSheet', () => {
@@ -56,5 +57,27 @@ describe('BodyProfileSheet', () => {
     expect(unsaved.hasUnsaved()).toBe(true);
     fixture.destroy();
     expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
+  it('saves the profile with each activity factor it offers', async () => {
+    open(saved);
+    const offered = el.querySelectorAll('.factors input').length;
+    expect(offered).toBe(5);
+
+    for (let index = 0; index < offered; index++) {
+      TestBed.resetTestingModule();
+      open(saved);
+      const radio = el.querySelectorAll<HTMLInputElement>('.factors input')[index];
+      const save = vi.spyOn(TestBed.inject(ProfileRepository), 'save');
+
+      radio.click();
+      el.querySelector<HTMLButtonElement>('button[sheetAction]')!.click();
+
+      const result = await save.mock.results[0].value;
+      expect(result, radio.value).toMatchObject({
+        status: 'saved',
+        profile: { activityFactor: Number(radio.value) },
+      });
+    }
   });
 });
