@@ -192,17 +192,66 @@ describe('CI re-check after a partial re-run', () => {
     assert.deepEqual(dependents, ['notify']);
   });
 
-  test('only the alert depends on the Windows installer, which runs after the Release is public', () => {
+  test('only the version files and the alert depend on the Windows installer, which runs after the Release is public', () => {
     const installer = job('windows-installer');
     assert.match(installer, /^ {4}needs: publish$/m);
     assert.match(installer, /^ {4}if: needs\.publish\.result == 'success'$/m);
     const dependents = [...workflow.matchAll(/^ {2}([A-Za-z_-]+):\n(?: {4}.*\n)*? {4}needs: (.*)$/gm)]
       .filter(([, , needs]) => /\bwindows-installer\b/.test(needs))
       .map(([, name]) => name);
-    assert.deepEqual(dependents, ['notify']);
+    assert.deepEqual(dependents, ['version-files', 'notify']);
     const notify = job('notify');
     const pairs = notify.match(/^ +pairs=\((.*)\)$/m)[1].split(' ');
     assert.ok(pairs.includes('"windows-installer:$WINDOWS_INSTALLER_RESULT"'));
     assert.match(notify, new RegExp(`^ +required=${pairs.length}$`, 'm'), 'a complete release counts every job');
+  });
+});
+
+describe('version files of a release', () => {
+  test('are written after the installer is attached, with read access only, and hold nothing', () => {
+    const files = job('version-files');
+    assert.match(files, /^ {4}needs: windows-installer$/m);
+    assert.match(files, /^ {4}if: needs\.windows-installer\.result == 'success'$/m);
+    assert.match(files, /^ {4}permissions:\n {6}contents: read\n {4}\w/m);
+    assert.doesNotMatch(files, /secrets\.|environment:/);
+    assert.match(files, /node apps\/web\/scripts\/fetch-installer-release\.mjs /);
+    assert.doesNotMatch(workflow, /needs: .*version-files/);
+  });
+});
+
+describe('update drill of the PC program', () => {
+  const read = (name) => readFileSync(join(root, '.github/workflows', name), 'utf8').replace(/\r\n/g, '\n');
+  const jobOf = (text, name) => {
+    const start = text.indexOf(`\n  ${name}:\n`);
+    assert.ok(start >= 0, `the ${name} job exists`);
+    const next = text.slice(start + 1).search(/\n {2}[A-Za-z_-]+:\n/);
+    return text.slice(start, next < 0 ? undefined : start + 1 + next);
+  };
+  const nightly = read('nightly.yml');
+  const windows = read('agent-windows.yml');
+
+  test('runs whole on Windows every night, on the commit of the run, and a failure reaches the alert', () => {
+    const drill = jobOf(nightly, 'agent-update-drill');
+    assert.match(drill, /^ {4}runs-on: windows-latest$/m);
+    assert.match(drill, /ref: \$\{\{ needs\.plan\.outputs\.sha \}\}/);
+    assert.match(drill, /upgrade-drill\.ps1 -BaseSha /);
+    assert.match(jobOf(nightly, 'notify'), /needs: \[.*\bagent-update-drill\b.*\]/);
+  });
+
+  test('runs on a pull request only when a file of the update path changes', () => {
+    const drill = jobOf(windows, 'agent-update-drill');
+    assert.match(drill, /^ {4}needs: update-files$/m);
+    assert.match(drill, /^ {4}if: needs\.update-files\.outputs\.changed == 'true'$/m);
+    assert.match(drill, /upgrade-drill\.ps1 -BaseSha /);
+    const pattern = new RegExp(jobOf(windows, 'update-files').match(/^ +UPDATE_FILES: '(.*)'$/m)[1]);
+    for (const path of [
+      'apps/agent/tools/run-agent.ps1', 'apps/agent/tools/launcher.ps1', 'apps/agent/tools/upgrade_drill.py',
+      'apps/agent/tools/update-channel.json', 'apps/agent/src/uniover_agent/adapters/self_update.py',
+      'apps/agent/src/uniover_agent/adapters/update_lock.py', 'apps/agent/src/uniover_agent/adapters/current_pointer.py',
+      '.github/workflows/agent-windows.yml',
+    ]) assert.match(path, pattern);
+    for (const path of ['apps/agent/src/uniover_agent/main.py', 'apps/agent/README.md', 'apps/agent/tests/test_self_update.py']) {
+      assert.doesNotMatch(path, pattern);
+    }
   });
 });

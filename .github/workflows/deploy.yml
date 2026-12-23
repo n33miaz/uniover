@@ -830,6 +830,43 @@ jobs:
     with:
       attach: true
 
+  # The two files the site serves about versions, written for the Release that just became public: the installer with its
+  # SHA-256 and the phone shell version. The branch is protected and this job only reads, so they leave as an artifact, ready
+  # to commit, with a warning while the published commit still offers an older version. Nothing waits for this job.
+  version-files:
+    name: version-files
+    needs: windows-installer
+    if: needs.windows-installer.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Write the version files of the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < VERSION)
+          gh release download "v$version" --pattern uniover.exe --pattern uniover.exe.sha256 --dir installer
+          (cd installer && sha256sum --check --strict uniover.exe.sha256)
+          node apps/web/scripts/fetch-installer-release.mjs apps/web/public "$version" installer/uniover.exe.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version-files
+          path: |
+            apps/web/public/conectar/instalador.json
+            apps/web/public/app-shell.json
+          if-no-files-found: error
+          overwrite: true
+
   # O módulo TV Livre do agente baixa `uniover-launcher.apk` e `uniover-launcher.apk.sha256` do Release mais recente.
   # Este job monta o APK de release do launcher, assinado com a chave fixa do projeto (a mesma do ci.yml e do build
   # local, para a TV aceitar a atualização por cima) e confere o certificado contra signing-cert.sha256.

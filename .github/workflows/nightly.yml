@@ -420,6 +420,45 @@ jobs:
           --deselect=tests/test_memory_protection.py::test_a_priority_that_cannot_be_read_is_a_refusal_not_normal
           --deselect=tests/test_single_instance_and_connection_trace.py::test_the_same_installation_written_differently_has_one_mutex
 
+  # The whole update drill of the PC program (upgrade-drill.ps1), from the last release to the commit of the run.
+  agent-update-drill:
+    name: agent-update-drill
+    needs: plan
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: apps/agent/uv.lock
+      - run: uv sync --locked
+        working-directory: apps/agent
+      - name: Rehearse every update path from the last release
+        shell: pwsh
+        env:
+          # The drill installs and keeps its evidence under the temporary folder: a short path of the runner's own.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          $base = git describe --tags --abbrev=0 --match 'v[0-9]*'
+          if ($LASTEXITCODE -ne 0) { throw 'no release tag to start from' }
+          apps/agent/tools/upgrade-drill.ps1 -BaseSha $base
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: agent-update-drill
+          path: ${{ runner.temp }}/upgrade-drill-*
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
   tv-launcher:
     name: tv-launcher
     needs: plan
@@ -579,7 +618,7 @@ jobs:
   # sem segredos e sem ação de terceiros). A execução de PR só prova a rodada: não abre issue.
   notify:
     name: notify
-    needs: [plan, api, e2e, audit-pwa, agent-full, tv-launcher, image]
+    needs: [plan, api, e2e, audit-pwa, agent-full, agent-update-drill, tv-launcher, image]
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -886,14 +886,18 @@ da versão velha, nenhuma janela visível, um segundo ciclo candidata -> candida
 que não sabe a passagem: caminho de reserva), uma terceira troca com a API falsa que a sabe (**passagem sem queda**: o
 mesmo lançador e supervisor, a API falsa nunca sem agente conectado, o `hello` com `handover` na rota da candidata, a
 confirmação `agent.handover.accepted.v1` e o fechamento 4410 da antiga, que antes precisa ter declarado `agent.handover.v1`: o
-ensaio espera o agente em uso saber que a API aceita a passagem, o que a consulta periódica dele faz em até 5 minutos), a recusa de uma candidata que não importa (a versão em uso segue rodando) e uma atualização presa na rede, que o
-supervisor interrompe no prazo. Termina com `APROVADO` ou `REPROVADO` (e o motivo), apaga a pasta
+ensaio espera o agente em uso saber que a API aceita a passagem, o que a consulta periódica dele faz em até 5 minutos), a recusa de uma candidata que não importa (a versão em uso segue rodando), um download cortado no meio (o mesmo commit
+entra na oferta seguinte), uma atualização presa na rede, que o supervisor interrompe no prazo, e uma versão que cai
+depois da troca (volta para a anterior e fica bloqueada). Termina com `APROVADO` ou `REPROVADO` (e o motivo), apaga a pasta
 temporária e só encerra os processos que ele mesmo criou; o código de saída é 0 só se aprovado. Leva de 4 a 8 minutos.
 
 O código publicado na `main` ainda não conhece o modo ensaio do `self_update.py` (`UNIOVER_UPDATE_DRILL=1` e
 `UNIOVER_UPDATE_SOURCE_URL=http://127.0.0.1:porta`, que só trocam de onde vêm o commit e o zip); a primeira troca
 usa por isso um desvio no processo filho (`tools/upgrade_drill_support`). `-InjectDefect window|crash` planta um
 defeito conhecido na candidata para provar que o ensaio reprova.
+
+Na esteira o ensaio completo roda num Windows descartável, com o último release como base: toda noite (`nightly.yml`) e
+no PR que muda `apps/agent/tools` ou os módulos de atualização (`agent-windows.yml`, job `agent-update-drill`).
 
 ### Instalador Windows (manual)
 
