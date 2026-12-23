@@ -16,6 +16,17 @@ fun signingValue(name: String): String? =
 
 val customStore = signingValue("UNIOVER_TV_STORE_FILE")
 
+// O Android que o Robolectric executa nos testes é uma dependência como as outras: o Gradle baixa, confere o hash e
+// guarda no cache, e os testes leem a cópia em build/ sem usar a rede. Uma configuração por SDK pedido nos testes.
+val robolectricSdk35 by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val robolectricRuntime by tasks.registering(Sync::class) {
+    from(robolectricSdk35)
+    into(layout.buildDirectory.dir("robolectric-runtime"))
+}
+
 android {
     namespace = "br.uniover.launcher"
     compileSdk = 35
@@ -75,6 +86,12 @@ android {
             all {
                 it.systemProperty("contracts.dir", rootProject.file("../../contracts/tv-launcher").absolutePath)
                 it.maxHeapSize = "768m"
+                it.inputs.files(robolectricRuntime).withPathSensitivity(PathSensitivity.NAME_ONLY)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty(
+                    "robolectric.dependency.dir",
+                    layout.buildDirectory.dir("robolectric-runtime").get().asFile.absolutePath,
+                )
             }
         }
     }
@@ -91,4 +108,6 @@ dependencies {
     // O org.json do android.jar é só um esqueleto nos testes de JVM; este é o de verdade.
     testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.16.1")
+    // A versão é a que o Robolectric 4.16.1 pede para o SDK 35 (robolectric.properties); muda junto com ele.
+    robolectricSdk35("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
 }

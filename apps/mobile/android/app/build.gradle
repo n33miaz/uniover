@@ -24,6 +24,18 @@ def appConfig = new groovy.json.JsonSlurper().parse(rootProject.file('../app.con
 def signingValue = { String name -> project.findProperty(name) ?: System.getenv(name) }
 def customStore = signingValue('UNIOVER_APP_STORE_FILE')
 
+// The Android runtime that Robolectric runs in the tests is a dependency like the others: Gradle downloads it, checks
+// its hash and caches it, and the tests read the copy in build/ without using the network. There is one configuration
+// per SDK that the tests ask for, because one configuration keeps a single version of a module.
+configurations {
+    robolectricSdk34 { canBeConsumed = false; transitive = false }
+    robolectricSdk35 { canBeConsumed = false; transitive = false }
+}
+def robolectricRuntime = tasks.register('robolectricRuntime', Sync) {
+    from configurations.robolectricSdk34, configurations.robolectricSdk35
+    into layout.buildDirectory.dir('robolectric-runtime')
+}
+
 android {
     namespace = "br.uniover.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -61,6 +73,11 @@ android {
     testBuildType = 'release'
     testOptions {
         unitTests.includeAndroidResources = true
+        unitTests.all {
+            it.inputs.files(robolectricRuntime).withPathSensitivity(PathSensitivity.NAME_ONLY)
+            it.systemProperty 'robolectric.offline', 'true'
+            it.systemProperty 'robolectric.dependency.dir', layout.buildDirectory.dir('robolectric-runtime').get().asFile.absolutePath
+        }
     }
 }
 
@@ -73,6 +90,9 @@ dependencies {
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     testImplementation 'org.robolectric:robolectric:4.16.1'
+    // The versions that Robolectric 4.16.1 asks for: SDK 34 (@Config of a test) and SDK 35 (robolectric.properties).
+    robolectricSdk34 'org.robolectric:android-all-instrumented:14-robolectric-10818077-i7'
+    robolectricSdk35 'org.robolectric:android-all-instrumented:15-robolectric-13954326-i7'
 }
 
 apply from: 'capacitor.build.gradle'
