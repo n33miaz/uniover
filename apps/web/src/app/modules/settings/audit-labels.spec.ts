@@ -84,6 +84,8 @@ const TV_ACTIONS = [
   'tv.share.create',
   'tv.share.revoke',
   'tv.share.accept',
+  'tv.member.add',
+  'tv.member.remove',
   'tv.livre.refresh',
   'tv.livre.install',
   'tv.livre.apply',
@@ -260,6 +262,20 @@ describe('describeTarget', () => {
         item({ action: 'guest_revoked', targetAccount: { id: 'g2', displayName: null } }),
       ),
     ).toBe('Conta apagada');
+  });
+
+  it('names the person who got or lost a TV, and never shows the ids of the entry', () => {
+    const target = 'person=0123 source=manual granted-by=4567';
+    const added = item({ module: 'tv', action: 'tv.member.add', target });
+    const removed = item({ module: 'tv', action: 'tv.member.remove', target });
+
+    expect(auditActionLabel(added.action)).toBe('Pessoa incluída na TV');
+    expect(auditActionLabel(removed.action)).toBe('Pessoa removida da TV');
+    expect(describeTarget({ ...added, targetAccount: { id: 'g1', displayName: 'Bruno' } })).toBe(
+      'Bruno',
+    );
+    expect(describeTarget(added)).toBeNull();
+    expect(describeTarget(removed)).toBeNull();
   });
 
   it('says in words what the direct channel carried, and never reads the sum as a key', () => {
