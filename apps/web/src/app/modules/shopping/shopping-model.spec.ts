@@ -232,6 +232,27 @@ describe('marketRows, total and budget', () => {
     expect(pickedTotal(marketRows(snapshot, openPurchase(snapshot)!))).toBe(10.5);
   });
 
+  it('keeps the priced amount in the budget when another picked row has no price', () => {
+    const snapshot = project(market(), [
+      operation(
+        'purchaseItem',
+        'l-bread',
+        { productId: 'bread', quantity: 3, unitPrice: null, picked: true },
+        'p1',
+      ),
+    ]);
+    const purchase = openPurchase(snapshot)!;
+    const rows = marketRows(snapshot, purchase);
+    const total = pickedTotal(rows);
+
+    expect(rows.map((r) => [r.product.name, r.unitPrice, r.picked])).toEqual([
+      ['Pão', null, true],
+      ['Leite', 5.1, true],
+    ]);
+    expect(total).toBe(10.2);
+    expect(budgetState(total, purchase.budget)).toEqual({ left: 9.8, over: 0 });
+  });
+
   it('says how much is left or how much went over the budget', () => {
     expect(budgetState(10.5, 20)).toEqual({ left: 9.5, over: 0 });
     expect(budgetState(20, 20)).toEqual({ left: 0, over: 0 });
