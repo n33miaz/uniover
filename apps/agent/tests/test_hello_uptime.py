@@ -82,3 +82,63 @@ async def test_a_value_outside_the_contract_is_left_out(bad: object) -> None:
 def test_the_windows_reading_is_a_non_negative_number_or_nothing() -> None:
     seconds = windows_uptime_seconds()
     assert seconds is None or seconds >= 0
+
+
+async def test_reconnect_hello_carries_uptime_read_at_that_moment() -> None:
+    """Each reconnect hello reads uptime at send time; monotonic clock drives backoff."""
+    clock = FakeClock()
+    transport = FakeTransport([[], []])  # two connections: initial + reconnect
+    uptime_values = [100, 200]  # different uptime at each hello
+    call_count = 0
+
+    def uptime_provider() -> int:
+        nonlocal call_count
+        value = uptime_values[call_count]
+        call_count += 1
+        return value
+
+    supervisor = ConnectionSupervisor(
+        transport,
+        _process,
+        EnvelopeFactory(AGENT_ID, EnvelopeGate(AGENT_ID), clock),
+        clock,
+        lambda: 0.5,
+        agent_version="0.1.0",
+        capabilities=["transport.keepalive.v1"],
+        uptime_seconds=uptime_provider,
+    )
+
+    task = asyncio.create_task(supervisor.run())
+
+    # First connection: hello sent
+    for _ in range(200):
+        if len(transport.sent) >= 1:
+            break
+        await asyncio.sleep(0)
+    assert len(transport.sent) == 1
+    hello1 = transport.sent[0]
+    assert hello1["type"] == "agent.hello.v1"
+    assert hello1["body"]["uptimeSeconds"] == 100
+
+    # Simulate connection drop by closing transport
+    transport._connected = False
+    transport._current = []
+
+    # Advance clock past backoff (base=1s, cap=30s, jitter=0.2 -> max ~1.2s)
+    clock.advance(2.0)
+
+    # Second connection: hello sent with new uptime
+    for _ in range(200):
+        if len(transport.sent) >= 2:
+            break
+        await asyncio.sleep(0)
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert len(transport.sent) == 2
+    hello2 = transport.sent[1]
+    assert hello2["type"] == "agent.hello.v1"
+    assert hello2["body"]["uptimeSeconds"] == 200
+    assert call_count == 2  # uptime read exactly twice (once per hello)
