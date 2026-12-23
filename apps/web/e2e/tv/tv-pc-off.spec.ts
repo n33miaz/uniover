@@ -9,7 +9,7 @@ import {
   emitSse,
   installFakeEventSource,
   mockTvApi,
-  sseUrls,
+  waitForTvStream,
 } from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -37,7 +37,7 @@ async function openTv(page: Page, state: MockTvState) {
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.home-topbar')).toBeVisible();
   await page.goto('/tv');
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', HOT_STATE);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.locator('.shortcuts .shortcut').first()).toBeVisible();

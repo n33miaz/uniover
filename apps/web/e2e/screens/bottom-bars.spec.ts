@@ -3,7 +3,7 @@ import { mockIdentityApi } from '../auth/identity-mock';
 import { expect, test, waitForServiceWorkerControl } from '../fixtures';
 import { mockPcApi } from '../pc/pc-mock';
 import { mockShoppingApi } from '../shopping/shopping-mock';
-import { emitSse, installFakeEventSource, mockTvApi, sseUrls } from '../tv/tv-mock';
+import { emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from '../tv/tv-mock';
 import { startTraining, openTraining } from '../training/support/training-pages';
 import { SEED_ROUTINE_IDS } from '../training/support/training-seed';
 import { afterFrames, settle } from './screen-helpers';
@@ -177,7 +177,7 @@ test.describe('nenhuma tela deixa um alvo tocável sob a barra de baixo do celul
     const tv = await mockTvApi(context, identity);
     await installFakeEventSource(page);
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     await expect(page.getByRole('button', { name: 'Desligar a TV' })).toBeVisible();
@@ -414,7 +414,7 @@ test.describe('com o teclado aberto a área segura não é somada duas vezes', (
     const tv = await mockTvApi(context, identity);
     await installFakeEventSource(page);
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     await expect(page.getByRole('button', { name: 'Desligar a TV' })).toBeVisible();

@@ -1,7 +1,7 @@
 import { mockIdentityApi, OWNER } from '../auth/identity-mock';
 import { expect, test } from '../fixtures';
 import { sampleColors, shoot } from './pixels';
-import { emitSse, installFakeEventSource, mockTvApi, sseUrls } from './tv-mock';
+import { emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from './tv-mock';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -35,7 +35,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     const ring = page.locator('app-directional-ring .ring');

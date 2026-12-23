@@ -3,7 +3,7 @@ import { Locator, Page } from '@playwright/test';
 import { GUEST, IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
-import { TvMock, emitSse, installFakeEventSource, mockTvApi, sseUrls } from './tv-mock';
+import { TvMock, emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -48,7 +48,7 @@ async function openTv(page: Page, who: { email: string; password: string } = OWN
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await page.goto('/tv');
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
 }
@@ -217,7 +217,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await saysAgent(page, 'missing', 'tv_forgot');
     await button(sheet(page), 'Agora não').click();
     await page.reload();
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     await saysAgent(page, 'missing', 'tv_forgot');

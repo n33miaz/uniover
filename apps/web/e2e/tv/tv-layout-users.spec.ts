@@ -1,7 +1,14 @@
 import { Page } from '@playwright/test';
 import { ALL_PERMISSIONS, GUEST, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, test } from '../fixtures';
-import { MockTv, TvMock, emitSse, installFakeEventSource, mockTvApi, sseUrls } from './tv-mock';
+import {
+  MockTv,
+  TvMock,
+  emitSse,
+  installFakeEventSource,
+  mockTvApi,
+  waitForTvStream,
+} from './tv-mock';
 
 const TV: MockTv = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -113,7 +120,7 @@ async function openRemote(page: Page, tv: TvMock, profile: Profile): Promise<voi
     );
   }
   await page.goto('/tv');
-  await expect.poll(() => sseUrls(page)).toContain('/api/v1/tv/events');
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect

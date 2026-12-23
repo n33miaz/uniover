@@ -6,7 +6,14 @@ import { PcMock, mockPcApi } from '../pc/pc-mock';
 import { AuditMock, mockAuditApi } from '../settings/audit-mock';
 import { SiriMock, mockSiriApi } from '../settings/siri-mock';
 import { SystemMock, mockSystemApi } from '../system/system-mock';
-import { HOT_STATE, TvMock, emitSse, installFakeEventSource, mockTvApi } from '../tv/tv-mock';
+import {
+  HOT_STATE,
+  TvMock,
+  emitSse,
+  installFakeEventSource,
+  mockTvApi,
+  waitForTvStream,
+} from '../tv/tv-mock';
 import { LivreMock, mockLivreApi } from '../tv/livre-mock';
 
 /** Todos os simuladores de API do e2e numa conta só, registrados na mesma ordem que os testes de cada módulo usam. */
@@ -113,13 +120,8 @@ export async function open(page: Page, url: string): Promise<void> {
 
 /** Entrega à TV aberta o instantâneo que a API manda ao abrir o fluxo (estado e atalhos), como o app o recebe. */
 export async function feedTv(page: Page, tv: TvMock, state = tv.state): Promise<void> {
-  await page
-    .waitForFunction(
-      () => (window as unknown as { __sse?: { urls(): string[] } }).__sse?.urls().length,
-      null,
-      { timeout: 10_000 },
-    )
-    .catch(() => undefined);
+  // Há telas do catálogo sem fluxo: a falta dele não interrompe a captura.
+  await waitForTvStream(page, tv, { timeout: 10_000 }).catch(() => undefined);
   await emitSse(page, 'tv.state', state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await still(page);

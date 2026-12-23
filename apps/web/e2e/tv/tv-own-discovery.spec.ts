@@ -10,6 +10,7 @@ import {
   installFakeEventSource,
   mockTvApi,
   sseUrls,
+  waitForTvStream,
 } from './tv-mock';
 
 const ME = '00000000-0000-4000-8000-000000000071';
@@ -137,6 +138,7 @@ test('an account the TV was only shared with cannot pair it, and is led to conne
   tv.members[CASA.id] = [ME];
   tv.state = { ...HOT_STATE, connection: 'not_paired' };
   await openMenu(page);
+  await waitForTvStream(page, tv, { tvId: CASA.id });
   await emitSse(page, 'tv.state', tv.state);
   await expect(menu(page).getByRole('link', { name: 'Conectar nova TV' })).toHaveAttribute(
     'href',

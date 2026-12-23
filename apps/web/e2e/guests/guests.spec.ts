@@ -16,7 +16,7 @@ import {
   emitSse,
   installFakeEventSource,
   mockTvApi,
-  sseUrls,
+  waitForTvStream,
 } from '../tv/tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -75,7 +75,7 @@ async function addVirtualAuthenticator(page: Page) {
 
 /** O controle da TV para quem acabou de entrar: entrega o instantâneo que a API manda ao abrir o fluxo. */
 async function showTv(page: Page) {
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', HOT_STATE);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('heading', { level: 1, name: 'TV' })).toBeVisible();

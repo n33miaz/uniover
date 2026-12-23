@@ -1,4 +1,4 @@
-import { BrowserContext, Page, Route } from '@playwright/test';
+import { BrowserContext, expect, Page, Route } from '@playwright/test';
 import { ALL_PERMISSIONS, IdentityMock } from '../auth/identity-mock';
 
 export interface TvRequest {
@@ -958,4 +958,31 @@ export async function sseUrls(page: Page): Promise<string[]> {
 /** Quantas conexões do fluxo seguem abertas agora (as fechadas pelo app ficam de fora). */
 export async function openStreams(page: Page): Promise<number> {
   return page.evaluate(() => (window as unknown as { __sse: { open(): number } }).__sse.open());
+}
+
+/**
+ * Espera o fluxo da TV ficar pronto para o `emitSse`: uma só conexão aberta, e a última com o endereço da TV em uso. Na
+ * primeira visita o app abre sem id e reabre com ele quando a lista chega; um evento entregue antes disso se perderia. A
+ * TV esperada é a padrão do mock (ou a primeira por nome); sem lista de TVs, o endereço sem id. `tvId` diz outra (a
+ * conta não vê a padrão, a pessoa escolheu outra) ou `null` (a lista não pôde ser lida).
+ */
+export async function waitForTvStream(
+  page: Page,
+  mock: TvMock,
+  { tvId, timeout }: { tvId?: string | null; timeout?: number } = {},
+): Promise<void> {
+  const fallback = [...(mock.tvs ?? [])].sort(
+    (a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name),
+  )[0]?.id;
+  const expected = tvId === undefined ? (fallback ?? null) : tvId;
+  await expect
+    .poll(async () => ({ open: await openStreams(page), last: (await sseUrls(page)).at(-1) }), {
+      timeout,
+    })
+    .toEqual({ open: 1, last: tvStreamUrl(expected) });
+}
+
+/** O endereço do fluxo, sem id ou com o da TV. */
+export function tvStreamUrl(tvId: string | null = null): string {
+  return tvId ? `/api/v1/tv/events?tvId=${tvId}` : '/api/v1/tv/events';
 }

@@ -15,6 +15,8 @@ import {
   mockTvApi,
   releaseSse,
   sseUrls,
+  tvStreamUrl,
+  waitForTvStream,
 } from './tv-mock';
 import { BROKEN_PNG, ICONS, TINY_WEBP, noisyIcon, toDataUri } from './synthetic-icons';
 
@@ -52,7 +54,7 @@ async function signIn(page: Page) {
 async function openTv(page: Page, path = '/tv') {
   await signIn(page);
   await page.goto(path);
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
 }
@@ -616,7 +618,7 @@ test.describe('controle: fileira de atalhos', () => {
 
     await signIn(page);
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await openApps(page);
 
@@ -1035,7 +1037,7 @@ test.describe('ponto de estado clicável', () => {
     tv.stateGate = new Promise<void>((resolve) => (release = resolve));
     await signIn(page);
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     const trigger = statusDot(page, 'Reconectando…');
     await expect(trigger).toHaveAttribute('data-phase', 'connecting');
     await expect(trigger.locator('svg .fill')).toHaveCount(1);
@@ -1229,7 +1231,7 @@ test.describe('ponto de estado clicável', () => {
     tv.wakeFailure = { status: 503, kind: 'agent-not-configured' };
     await signIn(page);
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     // Sem TV configurada não há estado de controle nem desligamento para exibir no cabeçalho (o detalhe está em tv-menu.spec.ts).
@@ -1252,9 +1254,21 @@ test.describe('ponto de estado clicável', () => {
 
 test.describe('estado ao vivo', () => {
   test('o fluxo abre sem token na URL, pede aquecer e reflete os eventos', async ({ page }) => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    tv.tvs = [
+      {
+        id,
+        name: 'TV',
+        isDefault: true,
+        agentSlug: 'pc-casa',
+        kind: 'android',
+        online: true,
+        capabilities: ['tv.remote', 'tv.kind.android'],
+      },
+    ];
     await openTv(page);
     const urls = await sseUrls(page);
-    expect(urls).toEqual(['/api/v1/tv/events']);
+    expect(urls).toEqual([tvStreamUrl(), tvStreamUrl(id)]);
     expect(urls.join('')).not.toMatch(/token/i);
     expect(identity.requests.some((r) => r.path === '/auth/stream-ticket')).toBe(true);
     await expect.poll(() => tv.count('/wake')).toBeGreaterThanOrEqual(1);
@@ -2048,7 +2062,7 @@ test.describe('painel Apps', () => {
 
     // Recarregar a tela mantém a ordem: ela vem do servidor, não da memória da página.
     await page.reload();
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await expectChipNames(page, ['Gama', 'Sigma', 'Alfa']);
   });
@@ -2884,7 +2898,7 @@ test.describe('carrossel do palco: o indicador e a posição não perdem o fio',
     // A página à vista é anotada no evento de rolagem, um quadro depois de a posição chegar: só então ela fica guardada.
     await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
     await page.reload();
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     await expect(shownPage(page)).toHaveAttribute('data-page', STAGE_PAGES[1]);
@@ -3820,7 +3834,7 @@ test.describe('verde primeiro e por último', () => {
   const openWithoutReads = async (page: Page) => {
     await signIn(page);
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
   };
 
   test('sem leitura ainda: o ponto é verde, os botões funcionam e o toque sai', async ({

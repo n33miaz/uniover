@@ -3,7 +3,7 @@ import { mockIdentityApi } from '../auth/identity-mock';
 import { expect, test } from '../fixtures';
 import { mockPcApi } from '../pc/pc-mock';
 import { injectRtcScreenMonitors, installFakeRtc } from '../pc/rtc-fake';
-import { emitSse, installFakeEventSource, mockTvApi, sseUrls } from '../tv/tv-mock';
+import { emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from '../tv/tv-mock';
 
 // A luz que dá a volta na borda (`ui-sweep`, styles.css): a mesma no anel da TV e na moldura da tela do PC.
 test.use({ serviceWorkers: 'block' });
@@ -22,7 +22,7 @@ test.beforeEach(async ({ context, page }) => {
   await installFakeRtc(page, { caps: [] });
   openTv = async () => {
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
   };
 });

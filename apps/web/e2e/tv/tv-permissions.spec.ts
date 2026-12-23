@@ -3,7 +3,15 @@ import { Page } from '@playwright/test';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
-import { HOT_STATE, TvMock, emitSse, installFakeEventSource, mockTvApi, sseUrls } from './tv-mock';
+import {
+  HOT_STATE,
+  TvMock,
+  emitSse,
+  installFakeEventSource,
+  mockTvApi,
+  sseUrls,
+  waitForTvStream,
+} from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -54,7 +62,7 @@ function signInWith(permissions: readonly string[] | 'owner') {
 
 /** Espera o fluxo abrir (o sinal de que a tela começou a falar com o servidor) e entrega o instantâneo de sempre. */
 async function showTv(page: Page) {
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('heading', { level: 1, name: 'TV' })).toBeVisible();
@@ -248,7 +256,7 @@ test.describe('(a) ver e controlar, sem desligar e sem Apps', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page.goto('/tv/teclado');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await expect(page.getByRole('dialog', { name: 'Teclado' })).toBeVisible();
     await expect(page).toHaveURL(/\/tv\/$/);
     expect(tv.denied).toEqual([]);
@@ -382,7 +390,7 @@ test.describe('(c) só ver', () => {
     await expect(page).toHaveURL(/\/tv\/$/);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.goto('/tv/apps');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await expect(page).toHaveURL(/\/tv\/$/);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
@@ -472,7 +480,7 @@ test.describe('mudança de permissão', () => {
 
     identity.guests.at(-1)!.permissions = ['module:tv'];
     await page.reload();
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await expect(page.getByText(VIEW_ONLY_TEXT, { exact: true })).toBeVisible();
     await expect(okButton(page)).toHaveCount(0);
     expect(tv.denied).toEqual([]);
