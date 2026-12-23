@@ -14,8 +14,8 @@ editados à mão.
 - `agent/secure-desktop/messages/*.schema.json`: os quadros do pipe entre o agente e o ajudante do desktop seguro, **sem
   envelope** e identificados por `op`. Não geram tipos: o broker lê com `parse_request`, e
   `apps/agent/tests/test_secure_desktop_contract.py` prende o parser ao esquema. Os exemplos ficam em `agent/secure-desktop/examples/`.
-- `agent/secure-desktop/vectors/*.json`: valores fixos que duas linguagens calculam igual: a prova de desbloqueio e o código de
-  confiança da trava.
+- `agent/secure-desktop/vectors/*.json`: valores fixos que duas linguagens calculam igual: a prova de desbloqueio, a prova de
+  acesso à tela de entrada e o código de confiança da trava.
 - `agent/asyncapi.yaml`: AsyncAPI 3.0; WebSocket hoje, MQTT declarado como futuro (mesmo envelope). O canal `screen` (`pcScreenData`) é a exceção, sem envelope.
 - `agent/examples/valid` e `invalid`: exemplos usados pela validação (válido deve passar, inválido deve falhar).
 - `agent/examples/files/frame.v1.json`: quadros binários do canal `files`, com os bytes que o agente e o app precisam ler e escrever igual.
@@ -255,6 +255,31 @@ uma rota própria, `/api/v1/devices/agents/<agentId>/presence`, e não o canal d
 | `type` | Direção | Corpo |
 |---|---|---|
 | `presence.state.v1` | serviço de presença para API | `uptimeSeconds` (segundos desde que o Windows ligou, de 0 a 10 anos; a API calcula "ligado desde" com o próprio relógio), `session` (`none`: ninguém entrou; `open`: sessão ativa e desbloqueada; `locked`: sessão bloqueada ou desconectada), `agent` (`running`, `stopped` ou `unknown`: o agente pareado está no ar numa sessão) e `serviceVersion`. Sai ao conectar, quando o estado muda e a cada intervalo, como batimento. Fica só em memória na API, só na lista de aparelhos do dono. |
+
+## Acesso antes do primeiro logon
+
+As mensagens `prelogon.*` (ADR 0046) ligam a API ao serviço da tela de entrada, que tem credencial e rota próprias:
+`/api/v1/devices/agents/<agentId>/prelogon`. Por enquanto existe só o contrato: nenhuma parte as envia nem as aceita.
+
+- **Rota:** elas não passam pelo canal do agente nem pelo de presença. `source` e `target` usam `agent:<agentId>`, o
+  agente pareado a que o serviço pertence.
+- **Uma conexão:** `sessionId` é o mesmo da oferta ao resultado. Sem prova aceita não há tela nem digitação.
+- **Texto digitado:** nenhuma mensagem tem campo para ele, que só passa pelo canal direto. Os esquemas são fechados: um
+  campo a mais recusa a mensagem inteira.
+
+| `type` | Direção | Corpo |
+|---|---|---|
+| `prelogon.state.v1` | serviço para API | `state` (`ready`, `connected` ou `closed`), `reason` só com `closed` (`off`, `lock_invalid`, `signed_in`, `unknown` ou `unavailable`) e `serviceVersion`. Sai ao conectar, quando o estado muda e a cada intervalo. |
+| `prelogon.offer.v1` | API para serviço | `sessionId`, `sdp` (até 16 KB), `token` de uso único, `tokenTtlSeconds` (5 a 120) e `maxLifetimeSeconds` (30 a 3600). Não há escopos: o canal só leva a tela de entrada e a digitação nela. |
+| `prelogon.answer.v1` | serviço para API | `sessionId` e `sdp`, a resposta à oferta; `correlationId` é o `id` dela. |
+| `prelogon.challenge.v1` | serviço para API | `sessionId`, `windowsSession` (0 a 4294967295), `keyIds` (1 a 4, as chaves fixadas no PC) e `code` (64 hexadecimais minúsculos, de uso único); `correlationId` é o `id` da oferta. |
+| `prelogon.proof.v1` | API para serviço | `sessionId` e `proof` (198 hexadecimais minúsculos: 99 bytes). Sai só depois da confirmação com a passkey por quem pareou o PC. |
+| `prelogon.result.v1` | serviço para API | `sessionId`, `accepted` e `reason` só na recusa (`not_ready`, `busy`, `proof` ou `failed`); `correlationId` é o `id` da prova, ou o da oferta recusada antes dela. |
+
+A prova tem o mesmo formato da de desbloqueio, com outro domínio na assinatura: `uniover-prelogon-proof-v1`. Por isso uma
+não serve no lugar da outra. A janela assinada vai de 1 a 120 segundos. Os bytes estão em
+`agent/secure-desktop/vectors/prelogon-proof.v1.json`; `lockScreenProof` é a prova da tela de bloqueio para os mesmos
+dados e a mesma chave, que precisa ser recusada aqui.
 
 ## Como validar
 

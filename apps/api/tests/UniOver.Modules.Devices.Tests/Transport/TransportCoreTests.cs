@@ -1,12 +1,19 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using UniOver.BuildingBlocks.AgentProtocol;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Adapters;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.Presence;
+using UniOver.Modules.Devices.Features.PresenceService;
+using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Ports;
+using UniOver.Modules.Devices.Tests.PresenceService;
+using UniOver.SharedKernel;
 
 namespace UniOver.Modules.Devices.Tests.Transport;
 
@@ -339,7 +346,9 @@ public sealed class ProtocolDirectionTests
         {
             var directions = (AgentMessageDirections.FromAgent.Contains(type) ? 1 : 0)
                 + (AgentMessageDirections.ToAgent.Contains(type) ? 1 : 0)
-                + (AgentMessageDirections.FromPresenceService.Contains(type) ? 1 : 0);
+                + (AgentMessageDirections.FromPresenceService.Contains(type) ? 1 : 0)
+                + (AgentMessageDirections.FromPrelogonService.Contains(type) ? 1 : 0)
+                + (AgentMessageDirections.ToPrelogonService.Contains(type) ? 1 : 0);
             directions.Should().Be(1, $"o tipo {type} precisa estar numa lista de direção, e só numa");
         }
     }
@@ -351,5 +360,91 @@ public sealed class ProtocolDirectionTests
         DevicesTransportOptions.IsValid(new DevicesTransportOptions { QueueCapacity = 0 }).Should().BeFalse();
         DevicesTransportOptions.IsValid(new DevicesTransportOptions { MaxMessageBytes = 10 }).Should().BeFalse();
         DevicesTransportOptions.IsValid(new DevicesTransportOptions { Sse = new SseStreamOptions { MaxStreamsPerUser = 0 } }).Should().BeFalse();
+    }
+}
+
+/// <summary>
+/// As mensagens da tela de entrada (ADR 0046) têm rota própria. Os quadros são os exemplos válidos do contrato: quem os
+/// recusa é a direção, não o formato.
+/// </summary>
+public sealed class PrelogonMessageRefusalTests
+{
+    private const string Slug = "pc-casa";
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
+    public static TheoryData<string> PrelogonTypes =>
+    [
+        AgentMessageTypes.PrelogonStateV1,
+        AgentMessageTypes.PrelogonOfferV1,
+        AgentMessageTypes.PrelogonAnswerV1,
+        AgentMessageTypes.PrelogonChallengeV1,
+        AgentMessageTypes.PrelogonProofV1,
+        AgentMessageTypes.PrelogonResultV1,
+    ];
+
+    private sealed class SystemClock : IClock
+    {
+        public DateTimeOffset UtcNow => TimeProvider.System.GetUtcNow();
+    }
+
+    private static string ValidExample(string type)
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !Directory.Exists(Path.Combine(folder.FullName, "contracts", "agent")))
+        {
+            folder = folder.Parent;
+        }
+
+        folder.Should().NotBeNull("os exemplos do contrato ficam no repositório");
+        return File.ReadAllText(Path.Combine(folder!.FullName, "contracts", "agent", "examples", "valid", $"{type}.json"));
+    }
+
+    [Theory]
+    [MemberData(nameof(PrelogonTypes))]
+    public async Task TheAgentChannel_RefusesEveryPrelogonMessage(string type)
+    {
+        var options = Options.Create(new DevicesTransportOptions());
+        var connections = new AgentConnections(
+            TransportTestStores.Create(), new SseBroadcaster<PresenceUpdate>(new SseStreamOptions()), null, TimeProvider.System, options);
+        var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var validator = new AgentEnvelopeValidator();
+        var logger = new CapturingLogger<AgentHub>();
+        var hub = new AgentHub(
+            validator,
+            new OutboundEnvelopeFactory(validator, new SystemClock()),
+            connections,
+            new AgentPresencePersistence(scopes, NullLogger<AgentPresencePersistence>.Instance),
+            new ReplyCorrelator(),
+            new InMemoryAgentLogReports(TimeProvider.System),
+            scopes,
+            options,
+            TimeProvider.System,
+            logger,
+            true);
+        var session = new ScriptedSession(Slug);
+        session.Receive(ValidExample(type));
+        session.Hangup();
+
+        await hub.RunSessionAsync(session, TestContext.Current.CancellationToken).WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        logger.Entries.Should().ContainSingle(entry => entry.Message.Contains($"tipo {type}, motivo wrong_direction", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(PrelogonTypes))]
+    public async Task ThePresenceService_RefusesEveryPrelogonMessage(string type)
+    {
+        var states = new PresenceServiceStates();
+        var logger = new CapturingLogger<PresenceServiceChannel>();
+        var channel = new PresenceServiceChannel(new AgentEnvelopeValidator(), states, TimeProvider.System, logger);
+        var session = new ScriptedSession(Slug);
+        session.Receive(ValidExample(type));
+
+        await channel.RunAsync(session, states.BeginAdmission(), TestContext.Current.CancellationToken)
+            .WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        session.Closes.Should().Equal(AgentCloseReason.PolicyViolation);
+        states.Get(Slug).Should().BeNull();
+        logger.Entries.Should().ContainSingle(entry => entry.Message.Contains("(wrong_type)", StringComparison.Ordinal));
     }
 }

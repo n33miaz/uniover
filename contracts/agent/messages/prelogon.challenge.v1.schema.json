@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/prelogon.challenge.v1.schema.json",
+  "title": "prelogon.challenge.v1",
+  "description": "Serviço da tela de entrada para API: o código de uso único que a prova precisa assinar, dado pelo ajudante para esta conexão. correlationId é o id de prelogon.offer.v1. A API não o registra e só o assina depois da confirmação com a passkey por quem pareou o PC.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "prelogon.challenge.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sessionId",
+        "windowsSession",
+        "keyIds",
+        "code"
+      ],
+      "properties": {
+        "sessionId": {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "windowsSession": {
+          "description": "Sessão do Windows em que o ajudante roda; entra na assinatura.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "keyIds": {
+          "description": "As chaves públicas fixadas no PC: os 16 primeiros caracteres do SHA-256 da chave crua de 32 bytes, em hexadecimal, como em pc.unlock.codes.v1.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          }
+        },
+        "code": {
+          "description": "Código de 32 bytes em hexadecimal minúsculo.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

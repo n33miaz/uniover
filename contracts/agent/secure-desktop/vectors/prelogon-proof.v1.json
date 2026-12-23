@@ -1,0 +1,27 @@
+{
+  "description": "Vetores da prova de acesso à tela de entrada (ADR 0046), para os testes da API e do serviço. A assinatura Ed25519 cobre `message`: domínio `uniover-prelogon-proof-v1` com um byte zero no fim, tamanho do nome do PC (u8), nome em UTF-8, sessão do Windows (u32), código (32 bytes) e janela em segundos (u16, de 1 a 120), com os números em little-endian. `proof` leva versão (1), código, janela e assinatura: 99 bytes. `lockScreenProof` é igual em tudo, com a mesma chave, mas assinada com o domínio da tela de bloqueio (`uniover-unlock-proof-v1`): precisa ser recusada aqui. As chaves privadas foram descartadas ao gerar.",
+  "vectors": [
+    {
+      "device": "pc-casa",
+      "session": 1,
+      "code": "d2d82acefafbc34f0182054590b59f0d7fdba927bb8dd9230100c3d67fc36f29",
+      "seconds": 120,
+      "publicKey": "33ba83884a3b1beb2f5a801ad06aa18bca84959e7e0a258428266d4724e39558",
+      "keyId": "72d2435ddcd5ca55",
+      "message": "756e696f7665722d7072656c6f676f6e2d70726f6f662d7631000770632d6361736101000000d2d82acefafbc34f0182054590b59f0d7fdba927bb8dd9230100c3d67fc36f297800",
+      "proof": "01d2d82acefafbc34f0182054590b59f0d7fdba927bb8dd9230100c3d67fc36f2978004825c46346a991e3da7e428b9ec25bab231ca988cf0b4b6958d8021cddf3d368f18148daeebad11543882a886bd8c5f272de91bb9a6303458f860188f14b3e0d",
+      "lockScreenProof": "01d2d82acefafbc34f0182054590b59f0d7fdba927bb8dd9230100c3d67fc36f297800a1b76aecce256ee024f51ad80050151ee777668abc0e87a97ab9967958e67deba5e448d3615473fc138a90bb31f259a9f66d47538668958e3fc06f57fabec40f"
+    },
+    {
+      "device": "notebook-do-quarto",
+      "session": 4294967295,
+      "code": "936dbecf8ff69a730ccd73b664e35e4772ddfa5a3b8740d8a7c9842b79c9672f",
+      "seconds": 1,
+      "publicKey": "82a3a258c7a1e6c4a4343822e3c3fa113b9538fc8584b904ef7e7231f764e937",
+      "keyId": "d6fa99a9a620414f",
+      "message": "756e696f7665722d7072656c6f676f6e2d70726f6f662d763100126e6f7465626f6f6b2d646f2d71756172746fffffffff936dbecf8ff69a730ccd73b664e35e4772ddfa5a3b8740d8a7c9842b79c9672f0100",
+      "proof": "01936dbecf8ff69a730ccd73b664e35e4772ddfa5a3b8740d8a7c9842b79c9672f0100986905d973c4666f765aab4126c81ea440b7b295afb676a7323060c3d812966347d4784c4ba3fa7d36bf84ad752c6c9204df4622023b161cf28443a6a3586b05",
+      "lockScreenProof": "01936dbecf8ff69a730ccd73b664e35e4772ddfa5a3b8740d8a7c9842b79c9672f01009acb825d338dd7c2ad6105e61ed366e4e17ef41290b45c16f593a0527821d809cd0fd4a508d2a56b942580a4c9e6bd4c6e4dd62871a1e83a7657550531409b07"
+    }
+  ]
+}

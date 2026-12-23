@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/prelogon.result.v1.schema.json",
+  "title": "prelogon.result.v1",
+  "description": "Serviço da tela de entrada para API: se a conexão foi liberada. correlationId é o id da mensagem respondida: prelogon.proof.v1 ou, quando a conexão é recusada antes da prova, prelogon.offer.v1. O fim de uma conexão liberada aparece em prelogon.state.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "prelogon.result.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sessionId",
+        "accepted"
+      ],
+      "properties": {
+        "sessionId": {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "accepted": {
+          "description": "Verdadeiro só quando o ajudante aceitou a prova.",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "Só na recusa. `not_ready`: o modo está fechado. `busy`: já há uma conexão em andamento. `proof`: a prova não vale. `failed`: a conexão não pôde ser montada.",
+          "enum": [
+            "not_ready",
+            "busy",
+            "proof",
+            "failed"
+          ]
+        }
+      },
+      "if": {
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": true
+        }
+      },
+      "else": {
+        "properties": {
+          "reason": false
+        }
+      }
+    }
+  }
+}

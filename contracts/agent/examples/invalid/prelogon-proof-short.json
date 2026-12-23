@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8ea2",
+  "type": "prelogon.proof.v1",
+  "source": "api",
+  "target": "agent:pc-casa",
+  "ts": "2026-12-23T12:00:00.000Z",
+  "correlationId": null,
+  "body": {
+    "sessionId": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e01",
+    "proof": "01d2d82acefafbc34f0182054590b59f0d7fdba927bb8dd9230100c3d67fc36f2978004825c46346a991e3da7e428b9ec25bab231ca988cf0b4b6958d8021cddf3d368f18148daeebad11543882a886bd8c5f272de91bb9a6303458f860188f14b3e"
+  }
+}

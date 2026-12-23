@@ -184,6 +184,24 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>pc.volume.v1</c>.</summary>
     public const string PcVolumeV1 = "pc.volume.v1";
 
+    /// <summary>Tipo de mensagem <c>prelogon.answer.v1</c>.</summary>
+    public const string PrelogonAnswerV1 = "prelogon.answer.v1";
+
+    /// <summary>Tipo de mensagem <c>prelogon.challenge.v1</c>.</summary>
+    public const string PrelogonChallengeV1 = "prelogon.challenge.v1";
+
+    /// <summary>Tipo de mensagem <c>prelogon.offer.v1</c>.</summary>
+    public const string PrelogonOfferV1 = "prelogon.offer.v1";
+
+    /// <summary>Tipo de mensagem <c>prelogon.proof.v1</c>.</summary>
+    public const string PrelogonProofV1 = "prelogon.proof.v1";
+
+    /// <summary>Tipo de mensagem <c>prelogon.result.v1</c>.</summary>
+    public const string PrelogonResultV1 = "prelogon.result.v1";
+
+    /// <summary>Tipo de mensagem <c>prelogon.state.v1</c>.</summary>
+    public const string PrelogonStateV1 = "prelogon.state.v1";
+
     /// <summary>Tipo de mensagem <c>presence.state.v1</c>.</summary>
     public const string PresenceStateV1 = "presence.state.v1";
 
@@ -333,6 +351,12 @@ public static class AgentMessageTypes
         PcUnlockResultV1,
         PcVolumeStateV1,
         PcVolumeV1,
+        PrelogonAnswerV1,
+        PrelogonChallengeV1,
+        PrelogonOfferV1,
+        PrelogonProofV1,
+        PrelogonResultV1,
+        PrelogonStateV1,
         PresenceStateV1,
         TvAdbRebindV1,
         TvAppLaunchV1,
