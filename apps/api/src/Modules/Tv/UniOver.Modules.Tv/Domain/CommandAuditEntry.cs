@@ -78,6 +78,10 @@ public static class TvCommandNames
     public const string ShareRevoke = "tv.share.revoke";
     public const string ShareAccept = "tv.share.accept";
 
+    /// <summary>An account got or lost the use of a TV, one entry per person. The detail is the id of that account, the source of the access and who gave it.</summary>
+    public const string MemberAdd = "tv.member.add";
+    public const string MemberRemove = "tv.member.remove";
+
     /// <summary>Uma chave dos Atalhos pediu o que não tinha direito (ação fora da lista, outra TV ou permissão perdida). O detalhe é a ação pedida e o motivo.</summary>
     public const string SiriDenied = "tv.siri.denied";
 }

@@ -13,6 +13,8 @@ internal static class TvMembershipLedger
 {
     private const string LockKey = "uniover:tv-members";
 
+    private const string PersonKey = "person=";
+
     /// <summary>
     /// Serializa as gravações de filiação (bloqueio de transação do Postgres, solto no commit ou no rollback). Sem ele,
     /// duas remoções simultâneas de filiações da mesma conta enxergam, cada uma, a filiação que a outra está tirando e
@@ -86,4 +88,38 @@ internal static class TvMembershipLedger
         await db.TvMemberRemovals.Where(r => r.TvId == tvId && changed.Contains(r.UserId)).ExecuteDeleteAsync(cancellationToken);
         db.TvMemberRemovals.AddRange(removed.Select(userId => TvMemberRemoval.Create(tvId, userId, now)));
     }
+
+    /// <summary>
+    /// Writes one audit entry per membership added or removed, in the same <c>SaveChanges</c> as the change. It goes straight to
+    /// the table because the daily limit of the trail must never hide a change of access.
+    /// </summary>
+    /// <param name="actor">Who made the change; null when no account did.</param>
+    public static void Record(
+        TvDbContext db, string command, IEnumerable<TvMember> members, Guid? actor, ClientInfo? client, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(members);
+
+        db.CommandAudit.AddRange(members.Select(m => CommandAuditEntry.Create(
+            actor ?? Guid.Empty, null, command, DetailOf(m), ok: true, errorCode: null, latencyMs: null,
+            client ?? new ClientInfo(null, null), now, m.TvId)));
+    }
+
+    /// <summary>The start of the detail of every entry about this account. It ends in a space, so it matches the whole id.</summary>
+    public static string PersonPrefix(Guid userId) => $"{PersonKey}{userId} ";
+
+    /// <summary>The account a membership entry is about; null for every other command.</summary>
+    public static Guid? PersonOf(CommandAuditEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        return entry.Command is TvCommandNames.MemberAdd or TvCommandNames.MemberRemove
+            && entry.Detail?.Split(' ')[0] is { } first && first.StartsWith(PersonKey, StringComparison.Ordinal)
+            && Guid.TryParse(first.AsSpan(PersonKey.Length), out var userId)
+                ? userId
+                : null;
+    }
+
+    private static string DetailOf(TvMember member) =>
+        $"{PersonPrefix(member.UserId)}source={member.Source}" + (member.GrantedBy is { } grantor ? $" granted-by={grantor}" : string.Empty);
 }

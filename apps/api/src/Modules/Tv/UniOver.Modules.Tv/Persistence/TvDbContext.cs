@@ -150,6 +150,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.HasKey(x => new { x.TvId, x.UserId });
             // O usuário é do Identity, portanto fica somente como UUID, sem FK entre schemas.
             e.HasIndex(x => x.UserId);
+            // The default also covers the previous version, which writes the row without the column during a deploy.
+            e.Property(x => x.Source).HasDefaultValue(TvMemberSources.Manual).IsRequired();
         });
 
         modelBuilder.Entity<TvMemberOptOut>(e =>

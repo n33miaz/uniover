@@ -153,7 +153,10 @@ public sealed class TvImplicitAccessConversionTests(PostgresFixture postgres)
         (await MembersAsync(app)).Except(membersBefore).Should().BeEquivalentTo(
             [(home.DefaultTv, follower.UserId), (home.DefaultTv, paused.UserId), (home.NeighbourTv, home.Administrator)],
             "a removed, a disabled and a module-less account get nothing, and the administrator already owns the default TV");
-        (await db.CommandAudit.CountAsync(Ct)).Should().Be(history);
+        var recorded = await db.CommandAudit.AsNoTracking().OrderBy(a => a.OccurredAt).ThenBy(a => a.Id).Skip(history).ToListAsync(Ct);
+        recorded.Should().HaveCount(3).And.OnlyContain(
+            a => a.Command == TvCommandNames.MemberAdd && a.UserId == Guid.Empty && a.Ip == null && a.UserAgent == null,
+            "one entry per membership created, and none says that a person did it");
         (await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM tv.outbox_messages").SingleAsync(Ct)).Should().Be(messages);
     }
 

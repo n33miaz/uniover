@@ -304,6 +304,7 @@ internal sealed class ManageTvsHandler(
         await PublishAccessRemovedAsync(tv.AgentSlug, null, cancellationToken);
         await TvMembershipLedger.ReconcileAsync(db, id, [.. members.Select(m => m.UserId)], [], time.GetUtcNow(), cancellationToken);
         var now = time.GetUtcNow();
+        TvMembershipLedger.Record(db, TvCommandNames.MemberRemove, members, origin.UserId, origin.Client, now);
         db.TvRemovalAudit.Add(TvRemovalAuditEntry.Create(id, origin.UserId, tv.AgentSlug, kind, origin.Client, now));
         // A trilha não tem FK para a TV: fica como evidência mesmo depois de os dados operacionais serem removidos.
         await audit.RecordAsync(CommandAuditEntry.Create(
@@ -401,14 +402,15 @@ internal sealed class ManageTvsHandler(
     }
 
     public async Task<TvMembersResponse?> ReplaceMembersAsync(Guid id, IReadOnlyList<Guid>? userIds, CancellationToken cancellationToken) =>
-        (await ReplaceMembersAsync(id, userIds, mayAdd: true, cancellationToken)).Members;
+        (await ReplaceMembersAsync(id, userIds, mayAdd: true, origin: null, cancellationToken)).Members;
 
     /// <summary>
     /// Without <paramref name="mayAdd"/> the list may only shrink: an id that is not a member yet refuses the whole request, and
     /// no account is looked up, so the answer says nothing about which accounts exist.
     /// </summary>
+    /// <param name="origin">Who asked, for the trail and as the grantor; null when no account did.</param>
     public async Task<(TvMembersResponse? Members, bool AdditionRefused)> ReplaceMembersAsync(
-        Guid id, IReadOnlyList<Guid>? userIds, bool mayAdd, CancellationToken cancellationToken)
+        Guid id, IReadOnlyList<Guid>? userIds, bool mayAdd, TvCommandOrigin? origin, CancellationToken cancellationToken)
     {
         if (userIds is null || userIds.Count != userIds.Distinct().Count())
         {
@@ -438,7 +440,10 @@ internal sealed class ManageTvsHandler(
 
         var now = time.GetUtcNow();
         db.TvMembers.RemoveRange(removed);
-        db.TvMembers.AddRange(added.Select(userId => TvMember.Create(id, userId, now)));
+        var entering = added.Select(userId => TvMember.Create(id, userId, now, TvMemberSources.Manual, origin?.UserId)).ToList();
+        db.TvMembers.AddRange(entering);
+        TvMembershipLedger.Record(db, TvCommandNames.MemberRemove, removed, origin?.UserId, origin?.Client, now);
+        TvMembershipLedger.Record(db, TvCommandNames.MemberAdd, entering, origin?.UserId, origin?.Client, now);
         await TvMembershipLedger.ReconcileAsync(db, id, [.. removed.Select(m => m.UserId)], added, now, cancellationToken);
         await TvMembershipLedger.TrackRemovalsAsync(db, id, [.. removed.Select(m => m.UserId)], added, now, cancellationToken);
         if (removed.Count > 0)
@@ -605,12 +610,14 @@ internal static class ManageTvsEndpoint
     private static async Task<IResult> AppsAsync(Guid id, ManageTvsHandler handler, CancellationToken ct) =>
         await handler.AppsAsync(id, ct) is { } result ? TypedResults.Ok(result) : TypedResults.NotFound();
 
-    private static async Task<IResult> ReplaceMembersAsync(Guid id, UpdateTvMembersRequest? request, HttpContext http, ManageTvsHandler handler, CancellationToken ct)
+    private static async Task<IResult> ReplaceMembersAsync(
+        Guid id, UpdateTvMembersRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, CancellationToken ct)
     {
+        if (TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
         if (await TvOwnerAccess.MissingConfirmationAsync(http) is { } missing) return missing;
         // Only the administrator picks accounts by id; the other owners remove people here.
         var (members, additionRefused) = await handler.ReplaceMembersAsync(
-            id, request?.UserIds, mayAdd: TvLinkedAgents.IsAdministrator(http.User), ct);
+            id, request?.UserIds, mayAdd: TvLinkedAgents.IsAdministrator(http.User), origin, ct);
         if (additionRefused)
         {
             return ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>
