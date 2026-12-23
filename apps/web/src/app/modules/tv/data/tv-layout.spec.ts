@@ -280,10 +280,51 @@ describe('base comum do controle', () => {
     prefs.set({ name: 'Pessoal', vibration: false });
     expect(prefs.customized()).toBe(true);
     prefs.reset();
-    expect(prefs.name()).toBe('Sala');
+    expect(prefs.name()).toBe('Pessoal');
+    expect(prefs.buttonSize()).toBe('large');
     expect(prefs.vibration()).toBe(TV_PREFS_DEFAULTS.vibration);
     expect(prefs.customized()).toBe(false);
-    expect(localStorage.getItem(tvPrefsStorageKey('alice'))).toBeNull();
+    expect(JSON.parse(localStorage.getItem(tvPrefsStorageKey('alice')) ?? '{}')).toEqual({
+      name: 'Pessoal',
+    });
+  });
+
+  it('keeps the guest nickname on reset and does not count it as a customization', async () => {
+    layouts.set('casa', base('Sala'));
+    TestBed.inject(SessionState).setUser({
+      id: 'alice',
+      email: 'alice@example.com',
+      displayName: 'Alice',
+      role: 'guest',
+    });
+    selection.setTvs([CASA]);
+    await settle();
+    prefs.set({ name: 'Pessoal' });
+    expect.soft(prefs.customized()).toBe(false);
+    prefs.reset();
+    expect(prefs.name()).toBe('Pessoal');
+    expect(JSON.parse(localStorage.getItem(tvPrefsStorageKey('alice')) ?? '{}')).toEqual({
+      name: 'Pessoal',
+    });
+  });
+
+  it('keeps the server nickname when the owner resets before the layout loads', async () => {
+    layouts.set('casa', base('Sala'));
+    let answer!: () => void;
+    const loaded = new Promise<void>((done) => (answer = done));
+    api.layout = vi.fn(async (id: string) => {
+      await loaded;
+      return layouts.get(id) ?? null;
+    });
+    selection.setTvs([CASA]);
+    await settle();
+    prefs.reset();
+
+    answer();
+    await vi.waitFor(() => expect(api.saveLayout).toHaveBeenCalled());
+    expect(layouts.get('casa')?.name).toBe('Sala');
+    expect(layouts.get('casa')?.buttonSize).toBe(TV_PREFS_DEFAULTS.buttonSize);
+    expect(prefs.name()).toBe('Sala');
   });
 
   it('troca de TV lê outra base e outra cópia local sem misturar os ajustes', async () => {

@@ -134,8 +134,8 @@ function layoutOf(value: TvPrefsValue): TvLayoutValue {
   };
 }
 
-export const TV_PREFS_DEFAULTS: TvPrefsValue = {
-  name: '',
+/** Os padrões das escolhas visuais: o apelido não é uma delas, e nenhum "restaurar padrão" mexe nele. */
+const TV_VISUAL_DEFAULTS: Omit<TvPrefsValue, 'name'> = {
   buttonSize: 'comfortable',
   showMedia: true,
   showChannel: true,
@@ -151,6 +151,8 @@ export const TV_PREFS_DEFAULTS: TvPrefsValue = {
   extraKeys: null,
   dismissedSuggestions: [],
 };
+
+export const TV_PREFS_DEFAULTS: TvPrefsValue = { name: '', ...TV_VISUAL_DEFAULTS };
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
@@ -337,7 +339,7 @@ export class TvPrefs {
   /** Alguma escolha difere do padrão (liga o "Restaurar padrão"). */
   readonly customized = computed(() =>
     this.owner().role === 'guest' && this.owner().serverId
-      ? Object.keys(this.personal()).length > 0
+      ? Object.keys(this.personal()).some((key) => key in TV_VISUAL_DEFAULTS)
       : !sameAsDefaults(this.value()),
   );
 
@@ -372,10 +374,17 @@ export class TvPrefs {
    */
   reset(): void {
     if (this.owner().role === 'guest' && this.owner().serverId) {
-      this.personal.set({});
-      this.removePersonal();
+      const { name } = this.personal();
+      if (name === undefined) {
+        this.personal.set({});
+        this.removePersonal();
+      } else {
+        const { accountId, tvId } = this.owner();
+        this.personal.set({ name });
+        this.writePersonal(accountId, tvId, { name });
+      }
     } else {
-      this.apply({ ...TV_PREFS_DEFAULTS, name: this.value().name }, TV_PREFS_DEFAULTS);
+      this.apply({ ...TV_VISUAL_DEFAULTS, name: this.value().name }, TV_VISUAL_DEFAULTS);
     }
   }
 
@@ -648,7 +657,7 @@ function pickLayout(
  * na folha, e um apelido salvo não pode ligar o "Restaurar padrão" para apagá-lo num toque sem campo para reverter.
  */
 function sameAsDefaults(value: TvPrefsValue): boolean {
-  const defaults = TV_PREFS_DEFAULTS;
+  const defaults = TV_VISUAL_DEFAULTS;
   return (
     value.buttonSize === defaults.buttonSize &&
     value.showMedia === defaults.showMedia &&
