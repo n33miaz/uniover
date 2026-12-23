@@ -1,0 +1,75 @@
+<dialog
+  #dialog
+  class="tour ui-dialog"
+  [class.moves]="!motion.reduced()"
+  [class.dim]="!box()"
+  aria-modal="true"
+  aria-labelledby="tour-title"
+  aria-describedby="tour-text"
+  (cancel)="end($event)"
+  (close)="end()"
+>
+  @if (box(); as ring) {
+    <span
+      class="ring"
+      aria-hidden="true"
+      [style.--x]="ring.x + 'px'"
+      [style.--y]="ring.y + 'px'"
+      [style.--w]="ring.w + 'px'"
+      [style.--h]="ring.h + 'px'"
+    ></span>
+  }
+  <!-- One card per step, so each one fades in where it belongs instead of jumping across the screen. -->
+  @for (current of [step()]; track current.id) {
+    <section
+      class="card"
+      [attr.data-side]="place()?.side"
+      [style.--at]="place()?.at"
+      [style.--mid]="place()?.mid"
+    >
+      <div class="what">
+        @if (current.art; as art) {
+          <span class="art" aria-hidden="true" [attr.data-art]="art">
+            <span class="wave"></span>
+            <span class="finger"></span>
+          </span>
+        }
+        <div>
+          <h2 #heading id="tour-title" [attr.tabindex]="-1">
+            @if (open().steps.length > 1) {
+              <span class="ui-visually-hidden" i18n="@@tour.progress"
+                >Passo {{ tours.index() + 1 }} de {{ open().steps.length }}</span
+              >
+            }
+            {{ current.title }}
+          </h2>
+          <p id="tour-text">{{ current.text }}</p>
+        </div>
+      </div>
+      <div class="foot">
+        @if (!last()) {
+          <button type="button" class="skip" (click)="end()" i18n="@@tour.skip">Pular</button>
+        }
+        @if (open().steps.length > 1) {
+          <span class="dots" aria-hidden="true">
+            @for (dot of open().steps; track dot.id) {
+              <span [class.on]="dot.id === current.id"></span>
+            }
+          </span>
+        }
+        @if (tours.index() > 0) {
+          <button type="button" class="ui-btn secondary" (click)="tours.back()" i18n="@@tour.back">
+            Voltar
+          </button>
+        }
+        <button type="button" class="ui-btn primary" (click)="next()">
+          @if (last()) {
+            <span i18n="@@tour.done">Entendi</span>
+          } @else {
+            <span i18n="@@tour.next">Próximo</span>
+          }
+        </button>
+      </div>
+    </section>
+  }
+</dialog>
