@@ -64,7 +64,12 @@ foreach ($case in $bad) {
     try { Assert-ProgramPaths; $strays += ($case.Values -join ',') } catch { }
 }
 foreach ($key in $expected.Keys) { Set-Variable -Name $key -Value $expected[$key] }
-foreach ($name in @('session-1.key', 'session-4000.key', 'session-x.key', 'other.txt')) {
+$names = @(
+    'session-1.key', 'session-4000.key', 'session-x.key', 'other.txt',
+    'session-1-2.key', 'session-4000-123456789.key', 'session-1-1234567890.key',
+    'session-1-.key', 'session-1-2-3.key', 'session-1-2.key.bak'
+)
+foreach ($name in $names) {
     [IO.File]::WriteAllText((Join-Path $env:UNIOVER_TEST_SOURCE $name), 'x')
 }
 $keys = @()
@@ -138,7 +143,17 @@ def test_desktop_installer_path_guard_accepts_only_its_own_roots(tmp_path: Path)
 
 def test_desktop_installer_removes_the_key_of_any_session(tmp_path: Path) -> None:
     values = _run("S-1-5-21-1-2-3-1001", tmp_path)
-    assert sorted(values["keys"]) == ["session-1.key", "session-4000.key"]  # type: ignore[call-overload]
+    assert {"session-1.key", "session-4000.key"} <= set(values["keys"])  # type: ignore[call-overload]
+
+
+def test_desktop_installer_removes_numbered_key_files(tmp_path: Path) -> None:
+    values = _run("S-1-5-21-1-2-3-1001", tmp_path)
+    assert sorted(values["keys"]) == [  # type: ignore[call-overload]
+        "session-1-2.key",
+        "session-1.key",
+        "session-4000-123456789.key",
+        "session-4000.key",
+    ]
 
 
 def test_desktop_installer_refuses_requester_that_is_not_a_user_sid(tmp_path: Path) -> None:
