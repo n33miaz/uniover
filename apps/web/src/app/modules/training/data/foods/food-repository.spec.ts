@@ -1,5 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { TrainingSync } from '../sync/training-sync';
+import { closeBeforeQueue } from '../sync/training-test-kit';
 import { type FoodDto, toLocalFood } from './food';
 import { localFood, setupFoods } from './food-data-test-kit';
 
@@ -255,5 +257,34 @@ describe('FoodRepository', () => {
     expect((await t.trainingDb.foods.get('shared-id'))?.name).toBe('Alimento pessoal');
     expect((await other.foods.get('shared-id'))?.name).toBe('Alimento de outra conta');
     expect(await t.outbox()).toHaveLength(0);
+  });
+});
+
+describe('food saved just before the app was closed', () => {
+  it('is queued again on the next start', async () => {
+    const t = setupFoods();
+    await closeBeforeQueue(t.queue(), () =>
+      t.repository.saveOwn({
+        name: 'Granola',
+        kcalPer100g: 470,
+        proteinPer100g: 10,
+        carbsPer100g: 64,
+        fatPer100g: 20,
+      }),
+    );
+
+    TestBed.resetTestingModule();
+    const reopened = setupFoods(t.trainingDb);
+    await TestBed.inject(TrainingSync).start();
+
+    const [food] = await reopened.repository.searchLocal('granola');
+    const queued = await reopened.outbox();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      method: 'PUT',
+      module: 'training',
+      url: `/api/v1/training/foods/${food.id}`,
+      body: { name: 'Granola' },
+    });
   });
 });

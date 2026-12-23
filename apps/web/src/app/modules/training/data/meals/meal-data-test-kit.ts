@@ -1,11 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 import { setupTraining } from '../sync/training-test-kit';
+import type { TrainingDb } from '../training-db';
 import type { MealDto, LocalMealEntry } from './meal';
 import { toLocalMeal } from './meal';
 import { MealRepository } from './meal-repository';
 
-export function setupMeals() {
-  const training = setupTraining();
+export function setupMeals(db?: TrainingDb) {
+  const training = setupTraining(db);
   training.pause();
   return {
     ...training,

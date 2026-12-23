@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../../core/session/session-state';
 import { trendDelta, weightTrend } from '../../domain/body/weight-trend';
+import { TrainingSync } from '../sync/training-sync';
+import { closeBeforeQueue } from '../sync/training-test-kit';
 import { bodyEntryDto, setupBody } from './body-data-test-kit';
 import { type LocalBodyEntry, toLocalBodyEntry } from './body-entry';
 import type { BodyWriteResult } from './body-repository';
@@ -542,6 +544,27 @@ describe('toLocalBodyEntry', () => {
       chestCm: null,
       note: '',
       deletedAt: expect.any(Number),
+    });
+  });
+});
+
+describe('body entry saved just before the app was closed', () => {
+  it('is queued again on the next start', async () => {
+    const t = setupBody();
+    await closeBeforeQueue(t.queue(), () => t.repository.saveEntry({ weightKg: 82.4 }));
+
+    TestBed.resetTestingModule();
+    const reopened = setupBody(t.trainingDb);
+    await TestBed.inject(TrainingSync).start();
+
+    const [entry] = await reopened.repository.entries();
+    const queued = await reopened.outbox();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      method: 'PUT',
+      module: 'training',
+      url: `/api/v1/training/body/entries/${entry.id}`,
+      body: { weightKg: 82.4, deleted: false },
     });
   });
 });

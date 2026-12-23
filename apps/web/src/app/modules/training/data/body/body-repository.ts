@@ -1,6 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
-import { QueueStorageFullError } from '../../../../core/offline-queue/outbox-store';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import { uuidV7 } from '../../../../core/offline-queue/uuid-v7';
 import {
@@ -16,6 +15,7 @@ import type { WeightSample } from '../../domain/body/weight-trend';
 import { dateKey, deviceTimeZone } from '../../domain/progress/calendar';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
+import { commitAndQueue } from '../sync/unsent-writes';
 import { TRAINING_DB } from '../training-db';
 import { type LocalBodyEntry, asTombstone, resolveBodyEntry, toBodyEntryBody } from './body-entry';
 import { bodyEntryPath } from './body-api';
@@ -103,7 +103,6 @@ export interface LatestMeasurements {
   readonly thighSkinfoldMm?: LatestMeasure;
 }
 
-const QUEUE_MODULE = 'training';
 /** Fim aberto do intervalo por data (texto): maior que qualquer data aceita. */
 const LAST_DATE_KEY = '9999-12-31';
 
@@ -322,32 +321,22 @@ export class BodyRepository {
     written: LocalBodyEntry,
     previous: LocalBodyEntry | undefined,
   ): Promise<BodyWriteResult> {
-    await this.db.bodyEntries.put(written);
-    this.touch();
-    try {
-      await this.queue.enqueue({
-        method: 'PUT',
-        module: QUEUE_MODULE,
-        url: bodyEntryPath(written.id),
-        body: toBodyEntryBody(written),
-      });
-      return { status: 'saved', entry: written };
-    } catch (error) {
-      await this.undo(written, previous);
-      if (error instanceof QueueStorageFullError) return { status: 'storage-full' };
-      throw error;
-    }
+    const saved = await commitAndQueue(this.db, this.queue, {
+      tables: [this.db.bodyEntries],
+      requests: [{ url: bodyEntryPath(written.id), body: toBodyEntryBody(written) }],
+      apply: async () => void (await this.db.bodyEntries.put(written)),
+      revert: () => this.undo(written, previous),
+      changed: () => this.touch(),
+    });
+    return saved ? { status: 'saved', entry: written } : { status: 'storage-full' };
   }
 
   /** Desfaz a gravação local que a fila recusou; só mexe na linha se ela ainda é a que foi gravada. */
   private async undo(written: LocalBodyEntry, previous: LocalBodyEntry | undefined): Promise<void> {
-    await this.db.transaction('rw', this.db.bodyEntries, async () => {
-      const current = await this.db.bodyEntries.get(written.id);
-      if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) return;
-      if (previous) await this.db.bodyEntries.put(previous);
-      else await this.db.bodyEntries.delete(written.id);
-    });
-    this.touch();
+    const current = await this.db.bodyEntries.get(written.id);
+    if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) return;
+    if (previous) await this.db.bodyEntries.put(previous);
+    else await this.db.bodyEntries.delete(written.id);
   }
 
   private touch(): void {

@@ -1,11 +1,11 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
-import { QueueStorageFullError } from '../../../../core/offline-queue/outbox-store';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import { uuidV7 } from '../../../../core/offline-queue/uuid-v7';
 import { dayKey, scale, type NutritionValues } from '../../domain/nutrition/nutrition';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
+import { commitAndQueue } from '../sync/unsent-writes';
 import { TRAINING_DB } from '../training-db';
 import { type LocalFood } from '../foods/food';
 import { type LocalMealEntry, type MealType, resolveMeal, toMealBody } from './meal';
@@ -36,8 +36,6 @@ export type MealWriteResult =
   | { readonly status: 'invalid' }
   | { readonly status: 'not-found' }
   | { readonly status: 'storage-full' };
-
-const QUEUE_MODULE = 'training';
 
 /** Lançamentos de refeição sempre gravam no banco da conta antes de entrar na fila de sincronização. */
 @Injectable()
@@ -199,31 +197,21 @@ export class MealRepository {
     entry: LocalMealEntry,
     previous: LocalMealEntry | undefined,
   ): Promise<MealWriteResult> {
-    await this.db.meals.put(entry);
-    this.touch();
-    try {
-      await this.queue.enqueue({
-        method: 'PUT',
-        module: QUEUE_MODULE,
-        url: mealPath(entry.id),
-        body: toMealBody(entry),
-      });
-      return { status: 'saved', entry };
-    } catch (error) {
-      await this.undo(entry, previous);
-      if (error instanceof QueueStorageFullError) return { status: 'storage-full' };
-      throw error;
-    }
+    const saved = await commitAndQueue(this.db, this.queue, {
+      tables: [this.db.meals],
+      requests: [{ url: mealPath(entry.id), body: toMealBody(entry) }],
+      apply: async () => void (await this.db.meals.put(entry)),
+      revert: () => this.undo(entry, previous),
+      changed: () => this.touch(),
+    });
+    return saved ? { status: 'saved', entry } : { status: 'storage-full' };
   }
 
   private async undo(written: LocalMealEntry, previous: LocalMealEntry | undefined): Promise<void> {
-    await this.db.transaction('rw', this.db.meals, async () => {
-      const current = await this.db.meals.get(written.id);
-      if (current?.clientUpdatedAt !== written.clientUpdatedAt) return;
-      if (previous) await this.db.meals.put(previous);
-      else await this.db.meals.delete(written.id);
-    });
-    this.touch();
+    const current = await this.db.meals.get(written.id);
+    if (current?.clientUpdatedAt !== written.clientUpdatedAt) return;
+    if (previous) await this.db.meals.put(previous);
+    else await this.db.meals.delete(written.id);
   }
 
   private touch(): void {

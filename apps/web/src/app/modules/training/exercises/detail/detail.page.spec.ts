@@ -219,9 +219,9 @@ describe('ExerciseDetailPage', () => {
         [6, 40, 12],
         [9, 45, 6],
       ]);
-      TestBed.inject(CatalogRepository).writeLocal(
+      await TestBed.inject(CatalogRepository).applyRemote([
         (await trainingDb.exercises.get('supino-reto'))!,
-      );
+      ]);
       const facts = () =>
         Array.from(el.querySelectorAll('.fact')).map((row) => [
           row.querySelector('dt')?.textContent?.replace(/\s+/g, ' ').trim(),

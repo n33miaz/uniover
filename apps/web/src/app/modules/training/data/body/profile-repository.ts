@@ -1,6 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
-import { QueueStorageFullError } from '../../../../core/offline-queue/outbox-store';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import {
   type BodyProfileIssue,
@@ -8,6 +7,7 @@ import {
   validateBodyProfile,
 } from '../../domain/body/body-limits';
 import { dateKey, deviceTimeZone } from '../../domain/progress/calendar';
+import { commitAndQueue } from '../sync/unsent-writes';
 import { TRAINING_DB } from '../training-db';
 import { BODY_PROFILE_PATH } from './body-api';
 import {
@@ -25,8 +25,6 @@ export type ProfileWriteResult =
   | { readonly status: 'saved'; readonly profile: LocalBodyProfile }
   | { readonly status: 'invalid'; readonly issues: readonly BodyProfileIssue[] }
   | { readonly status: 'storage-full' };
-
-const QUEUE_MODULE = 'training';
 
 /**
  * Único ponto de acesso ao perfil do corpo (altura, nascimento, sexo e fator de atividade). Há um só por pessoa. A tela lê
@@ -70,21 +68,14 @@ export class ProfileRepository {
       clientUpdatedAt: stamp,
     };
 
-    await this.db.bodyProfile.put(written);
-    this.touch();
-    try {
-      await this.queue.enqueue({
-        method: 'PUT',
-        module: QUEUE_MODULE,
-        url: BODY_PROFILE_PATH,
-        body: toBodyProfileBody(written),
-      });
-      return { status: 'saved', profile: written };
-    } catch (error) {
-      await this.undo(written, previous);
-      if (error instanceof QueueStorageFullError) return { status: 'storage-full' };
-      throw error;
-    }
+    const saved = await commitAndQueue(this.db, this.queue, {
+      tables: [this.db.bodyProfile],
+      requests: [{ url: BODY_PROFILE_PATH, body: toBodyProfileBody(written) }],
+      apply: async () => void (await this.db.bodyProfile.put(written)),
+      revert: () => this.undo(written, previous),
+      changed: () => this.touch(),
+    });
+    return saved ? { status: 'saved', profile: written } : { status: 'storage-full' };
   }
 
   /** Funde o perfil que veio do servidor: vale o mais novo, e no empate o servidor. */
@@ -105,13 +96,10 @@ export class ProfileRepository {
     written: LocalBodyProfile,
     previous: LocalBodyProfile | undefined,
   ): Promise<void> {
-    await this.db.transaction('rw', this.db.bodyProfile, async () => {
-      const current = await this.db.bodyProfile.get(written.id);
-      if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) return;
-      if (previous) await this.db.bodyProfile.put(previous);
-      else await this.db.bodyProfile.delete(written.id);
-    });
-    this.touch();
+    const current = await this.db.bodyProfile.get(written.id);
+    if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) return;
+    if (previous) await this.db.bodyProfile.put(previous);
+    else await this.db.bodyProfile.delete(written.id);
   }
 
   private touch(): void {

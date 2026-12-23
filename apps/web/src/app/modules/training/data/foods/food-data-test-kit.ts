@@ -2,12 +2,13 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { setupTraining } from '../sync/training-test-kit';
+import type { TrainingDb } from '../training-db';
 import type { FoodDto, LocalFood } from './food';
 import { toLocalFood } from './food';
 import { FoodRepository } from './food-repository';
 
-export function setupFoods() {
-  const training = setupTraining();
+export function setupFoods(db?: TrainingDb) {
+  const training = setupTraining(db);
   TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
   training.pause();
