@@ -761,6 +761,53 @@ describe('TodayPage', () => {
       expect(unsaved.reasons()).toEqual(['session']);
     });
 
+    async function concludedWithWrongLoad() {
+      const kit = await started();
+      const { el, fixture } = kit;
+      await eventually(fixture, () => expect(text(el)).toContain('Última Vez e Sugestão'));
+      const load = () => el.querySelector<HTMLInputElement>('app-live-stepper input')!;
+      const type = (value: string) => {
+        load().value = value;
+        load().dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      type('200');
+      kit.runtime.advance(DOUBLE_TAP_MS + 100);
+      button(el, 'Concluir Série').click();
+      await eventually(fixture, () => expect(text(el)).toContain('Série 2 de 2'));
+      await eventually(fixture, () => expect(load().value).toBe('200'));
+      const repository = TestBed.inject(SessionRepository);
+      const [set] = await repository.setsOfSession((await repository.activeSession())!.id);
+      return { ...kit, load, type, repository, set };
+    }
+
+    it('fills the next set again after the previous one is corrected', async () => {
+      const { fixture, load, repository, set } = await concludedWithWrongLoad();
+
+      await repository.editSet(set.id, { weightKg: 20 });
+
+      await eventually(fixture, () => expect(load().value).toBe('20'));
+    });
+
+    it('keeps the typed load of the next set when the previous one is corrected', async () => {
+      const { el, fixture, load, type, repository, set } = await concludedWithWrongLoad();
+      type('30');
+
+      await repository.editSet(set.id, { weightKg: 20 });
+
+      await eventually(fixture, () => expect(text(el)).toMatch(/20 kg/));
+      expect(load().value).toBe('30');
+    });
+
+    it('keeps the typed load of the next set when the previous one is deleted', async () => {
+      const { el, fixture, load, type, repository, set } = await concludedWithWrongLoad();
+      type('30');
+
+      await repository.deleteSet(set.id);
+
+      await eventually(fixture, () => expect(text(el)).toContain('Série 1 de 2'));
+      expect(load().value).toBe('30');
+    });
+
     it('keeps the effort (RPE) optional: the same number again clears it, and a chosen one is saved', async () => {
       const kit = await started();
       const { el, fixture } = kit;

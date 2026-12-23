@@ -310,6 +310,8 @@ export class LiveSession {
     void this.timer.restore();
     let appliedKey = '';
     let appliedFill = '';
+    let appliedExercise = '';
+    let appliedSets = 0;
     // Cartão com carga, repetições ou nota digitadas e ainda sem "Concluir série": a recarga automática de atualização espera.
     // Sem cartão na tela (o plano acabou, ou o exercício ainda não chegou) não há campo a perder, mesmo com o rascunho velho.
     registerUnsavedWork(
@@ -326,10 +328,14 @@ export class LiveSession {
       const defaults = this.live.defaults();
       untracked(() => {
         if (defaults === null) return;
-        const newCard = defaults.key !== appliedKey;
+        // Apagar uma série não recomeça um cartão em uso: o que foi digitado continua valendo.
+        const removed = defaults.exerciseId === appliedExercise && defaults.setCount < appliedSets;
+        const newCard = defaults.key !== appliedKey && !removed;
         const untouched = this.applied !== null && this.draft() === this.applied;
-        if (newCard || (defaults.fill !== appliedFill && untouched)) {
-          appliedKey = defaults.key;
+        appliedKey = defaults.key;
+        appliedSets = defaults.setCount;
+        if (newCard || (untouched && (removed || defaults.fill !== appliedFill))) {
+          appliedExercise = defaults.exerciseId;
           appliedFill = defaults.fill;
           this.applied = defaults.fields;
           this.draft.set(defaults.fields);

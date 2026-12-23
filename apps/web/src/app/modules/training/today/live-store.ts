@@ -172,6 +172,8 @@ export class LiveStore {
   readonly defaults = computed<{
     readonly key: string;
     readonly fill: string;
+    readonly exerciseId: string;
+    readonly setCount: number;
     readonly fields: SetFields;
   } | null>(() => {
     const focus = this.focus();
@@ -188,8 +190,16 @@ export class LiveStore {
 
     return {
       key: `${focus.exerciseId}#${focus.setNumber}#${this.sets().length}`,
-      // O que veio do histórico: muda quando ele chega (o cartão intocado se preenche) sem recomeçar um cartão em uso.
-      fill: infoReady ? (info.last?.sessionId ?? 'none') : 'wait',
+      // De onde vem o preenchimento: muda quando o histórico chega ou a série copiada é corrigida (o cartão intocado
+      // se preenche de novo) sem recomeçar um cartão em uso.
+      fill: [
+        infoReady ? (info.last?.sessionId ?? 'none') : 'wait',
+        source?.weightKg,
+        source?.reps,
+        source?.durationS,
+      ].join('|'),
+      exerciseId: focus.exerciseId,
+      setCount: this.sets().length,
       fields: {
         weightKg: source?.weightKg ?? null,
         reps: source?.reps ?? (exercise.recordType === 'time' ? null : focus.repMin),
@@ -213,6 +223,7 @@ export class LiveStore {
   private openId: string | undefined;
   private infoTicket = 0;
   private bannerTicket = 0;
+  private bannerSetId: string | undefined;
   private pendingBanner: Promise<void> = Promise.resolve();
   private lastTapAt = Number.NEGATIVE_INFINITY;
   private noticeCount = 0;
@@ -421,6 +432,7 @@ export class LiveStore {
     set: SessionSet,
   ): Promise<void> {
     const ticket = ++this.bannerTicket;
+    this.bannerSetId = set.id;
     try {
       const past = (await this.history.before([exerciseId], sessionId)).get(exerciseId) ?? [];
       if (ticket !== this.bannerTicket) return;
@@ -444,7 +456,10 @@ export class LiveStore {
       rpe: fields.rpe,
       note: fields.note,
     });
-    if (result.status === 'saved') return null;
+    if (result.status === 'saved') {
+      this.dropBannerOf(set.id);
+      return null;
+    }
     if (result.status === 'invalid')
       return setIssueText(result.issues[0]?.code ?? 'set-type-invalid');
     return this.failureText(result.status);
@@ -453,7 +468,16 @@ export class LiveStore {
   /** Apaga uma série (lápide). Devolve se apagou. */
   async deleteSet(id: string): Promise<boolean> {
     const result = await this.sessions.deleteSet(id);
-    return result.status === 'saved';
+    if (result.status !== 'saved') return false;
+    this.dropBannerOf(id);
+    return true;
+  }
+
+  /** O aviso de recorde sai junto com a série que o gerou, também o que ainda está sendo calculado. */
+  private dropBannerOf(setId: string): void {
+    if (setId !== this.bannerSetId) return;
+    this.bannerTicket++;
+    this.banner.set(null);
   }
 
   /** Tira o exercício do plano de hoje (as séries que ele já teve ficam). */

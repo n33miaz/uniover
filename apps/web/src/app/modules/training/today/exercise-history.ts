@@ -17,20 +17,27 @@ export class ExerciseHistory {
     this.cache.clear();
   }
 
-  /** As séries antigas de cada exercício pedido, sem as do treino `excludeSessionId` (o de hoje). */
+  /**
+   * As séries de cada exercício pedido feitas **antes** de o treino `sessionId` começar, sem as dele: o resumo de um
+   * treino antigo não se compara com o que veio depois.
+   */
   async before(
     exerciseIds: readonly string[],
-    excludeSessionId: string,
+    sessionId: string,
   ): Promise<Map<string, readonly ProgressSet[]>> {
-    const key = (id: string) => `${excludeSessionId}|${id}`;
+    const key = (id: string) => `${sessionId}|${id}`;
     const wanted = [...new Set(exerciseIds)];
     const missing = new Set(wanted.filter((id) => !this.cache.has(key(id))));
 
     if (missing.size > 0) {
       const found = new Map<string, ProgressSet[]>([...missing].map((id) => [id, []]));
-      for (const session of await this.sessions.sessionsBetween(0, Number.MAX_SAFE_INTEGER)) {
-        if (session.id === excludeSessionId) continue;
+      const all = await this.sessions.sessionsBetween(0, Number.MAX_SAFE_INTEGER);
+      const startedAt =
+        all.find(({ id }) => id === sessionId)?.startedAt ?? Number.MAX_SAFE_INTEGER;
+      for (const session of all) {
+        if (session.id === sessionId) continue;
         for (const set of await this.sessions.setsOfSession(session.id)) {
+          if (set.completedAt >= startedAt) continue;
           found.get(set.exerciseId)?.push({
             sessionId: session.id,
             setType: set.setType,

@@ -364,6 +364,45 @@ describe('LiveStore', () => {
     });
   });
 
+  describe('a corrected set', () => {
+    async function withRecord() {
+      const t = await setup();
+      await seedHistory(t.trainingDb, 'supino-reto', [[1, 40, 10]]);
+      const { live } = await begin([A()]);
+      await conclude(t, live, { weightKg: 200, reps: 10 });
+      await live.settled();
+      expect(live.banner()).not.toBeNull();
+      await live.load();
+      return { t, live, set: live.sets()[0] };
+    }
+
+    it('drops the record notice when the set that broke it is corrected', async () => {
+      const { live, set } = await withRecord();
+
+      expect(await live.editSet(set, fields({ weightKg: 20 }))).toBeNull();
+
+      expect(live.banner()).toBeNull();
+    });
+
+    it('drops the record notice when the set that broke it is deleted', async () => {
+      const { live, set } = await withRecord();
+
+      expect(await live.deleteSet(set.id)).toBe(true);
+
+      expect(live.banner()).toBeNull();
+    });
+
+    it('keeps the record notice when another set is corrected', async () => {
+      const { t, live, set } = await withRecord();
+      await conclude(t, live, { weightKg: 210, reps: 10 });
+      await live.settled();
+
+      expect(await live.editSet(set, fields({ weightKg: 20 }))).toBeNull();
+
+      expect(live.banner()?.maxWeight?.weightKg).toBe(210);
+    });
+  });
+
   describe('skipping and choosing', () => {
     it('takes the skipped exercise out of the plan, and brings it back when chosen from the list', async () => {
       const t = await setup();
@@ -577,6 +616,28 @@ describe('LiveStore', () => {
       ).toEqual([
         ['maxWeight', 40, 42.5],
         ['oneRepMax', expect.closeTo(53.33, 1), expect.closeTo(53.83, 1)],
+      ]);
+    });
+
+    it('keeps the records of an older workout after a heavier one is done later', async () => {
+      const t = await setup();
+      await seedHistory(t.trainingDb, 'supino-reto', [[1, 40, 10]]);
+      const { live, routine, today } = await begin([A({ targetSets: 1 })]);
+      await conclude(t, live, { weightKg: 45, reps: 10 });
+      const older = (await live.finish())!;
+      t.runtime.advance(7 * 86_400_000);
+      expect(await today.start(routine.id)).toBe('started');
+      await live.load();
+      await conclude(t, live, { weightKg: 50, reps: 10 });
+      await live.finish();
+      // O resumo é outra tela: lê o histórico de novo.
+      TestBed.inject(ExerciseHistory).clear();
+
+      const data = (await live.loadSummary(older))!;
+
+      expect(data.records.map((record) => [record.kind, record.previousKg])).toEqual([
+        ['maxWeight', 40],
+        ['oneRepMax', expect.closeTo(53.33, 1)],
       ]);
     });
 
