@@ -35,6 +35,41 @@ describe('PeopleApi', () => {
     expect((await created).token).toBe('segredo');
   });
 
+  it('sends the TVs to share only when there is one', async () => {
+    const created = api.createInvite('Raphael', ['module:tv'], ['tv-1']);
+    const request = http.expectOne('/api/v1/identity/guest-invites');
+    expect(request.request.body).toEqual({
+      displayName: 'Raphael',
+      permissions: ['module:tv'],
+      tvIds: ['tv-1'],
+    });
+    request.flush({});
+    await created;
+  });
+
+  it('knows whose each TV is from who paired its computer, even a removed one', async () => {
+    const done = api.tvs();
+    http.expectOne('/api/v1/tv/tvs').flush({
+      items: [
+        { id: 't1', name: 'Sala', isDefault: true, agentSlug: 'mine' },
+        { id: 't2', name: 'Quarto', isDefault: false, agentSlug: 'mine-removed' },
+        { id: 't3', name: 'Casa da Bia', isDefault: false, agentSlug: 'other' },
+        { id: 't4', name: 'Solta', isDefault: false, agentSlug: null },
+      ],
+    });
+    http.expectOne('/api/v1/devices/agents').flush([
+      { slug: 'mine', own: true, revoked: false },
+      { slug: 'mine-removed', own: true, revoked: true },
+      { slug: 'other', own: false, revoked: false },
+    ]);
+    expect((await done).map((tv) => [tv.id, tv.own])).toEqual([
+      ['t1', true],
+      ['t2', true],
+      ['t3', false],
+      ['t4', false],
+    ]);
+  });
+
   it('sends the whole list when changing the permissions of a guest, and returns the guest as it ended up', async () => {
     const done = api.setPermissions('g 1', ['module:tv', 'tv:control']);
     const request = http.expectOne('/api/v1/identity/guests/g%201/permissions');

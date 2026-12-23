@@ -9,6 +9,14 @@ type Schemas = components['schemas'];
 export type CreatedInvite = Readonly<Schemas['CreateGuestInviteResponse']>;
 export type GuestPermissions = Readonly<Schemas['GuestSummary']>;
 
+/** Uma TV como o convite a mostra. `own`: a conta pareou o computador dela, e só essas podem ser compartilhadas. */
+export interface AccountTv {
+  readonly id: string;
+  readonly name: string;
+  readonly isDefault: boolean;
+  readonly own: boolean;
+}
+
 /** Quantas vezes algo aconteceu nos últimos 7 e 30 dias. */
 export interface UsageCounts {
   readonly last7Days: number;
@@ -60,11 +68,36 @@ export class PeopleApi {
     return firstValueFrom(this.http.get<PersonUsage[]>(`${BASE}/people-usage`));
   }
 
+  /**
+   * As TVs que a conta vê e quais são dela. A posse vem da API (`own` do computador que controla a TV, mesmo já
+   * removido), nunca do papel da conta.
+   */
+  async tvs(): Promise<readonly AccountTv[]> {
+    const [tvs, agents] = await Promise.all([
+      firstValueFrom(this.http.get<Schemas['TvListResponse']>(`${APP_CONFIG.apiBase}/v1/tv/tvs`)),
+      firstValueFrom(
+        this.http.get<Schemas['AgentSummary'][]>(`${APP_CONFIG.apiBase}/v1/devices/agents`),
+      ),
+    ]);
+    const own = new Set(agents.filter((agent) => agent.own).map((agent) => agent.slug));
+    return tvs.items.map(({ id, name, isDefault, agentSlug }) => ({
+      id,
+      name,
+      isDefault,
+      own: agentSlug !== null && own.has(agentSlug),
+    }));
+  }
+
   /** Gerar o convite concede acesso: exige a passkey. A lista vai sempre explícita, para a tela mostrar o que foi enviado. */
-  createInvite(displayName: string, permissions: readonly string[]): Promise<CreatedInvite> {
+  createInvite(
+    displayName: string,
+    permissions: readonly string[],
+    tvIds: readonly string[] = [],
+  ): Promise<CreatedInvite> {
     const body: Schemas['CreateGuestInviteRequest'] = {
       displayName,
       permissions: [...permissions],
+      ...(tvIds.length > 0 ? { tvIds: [...tvIds] } : {}),
     };
     return firstValueFrom(this.http.post<CreatedInvite>(`${BASE}/guest-invites`, body));
   }

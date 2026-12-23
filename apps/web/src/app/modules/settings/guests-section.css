@@ -74,7 +74,8 @@
 }
 
 /* O resumo do que a pessoa pode fazer: uma frase, na largura toda do cartão. */
-.abilities {
+.abilities,
+.shared-tvs {
   margin: 0;
   color: var(--a-ink2);
   font-size: var(--fs-small);
@@ -197,6 +198,24 @@
   .perms-toggle:hover {
     background: var(--a-elev);
   }
+}
+
+/* Os dois modelos mais usados, à mão com o seletor recolhido; o escolhido tem o tom do seletor. */
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.quick .ui-btn {
+  flex: 1 1 8rem;
+  min-height: var(--tap);
+}
+
+.quick .ui-btn.on {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
 }
 
 .warn-text {

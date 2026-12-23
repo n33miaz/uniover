@@ -1,10 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page } from '@playwright/test';
 import {
+  COMPLETE_ACCESS,
   GUEST,
   IdentityMock,
   OWNER,
-  TV_CONTROL_ONLY,
   mockIdentityApi,
 } from '../auth/identity-mock';
 import { passkeyPassword } from '../auth/passkey-form';
@@ -134,8 +134,8 @@ test.describe('convite do dono (passkey)', () => {
     const link = page.getByLabel('Link do convite');
     await expect(link).toBeVisible();
     const url = await link.inputValue();
-    // O modelo "só controlar a TV" leva no link a dica do módulo (`?m=tv`), que não é segredo.
-    expect(url).toMatch(/\/convite\?m=tv#[A-Za-z0-9_-]{43}$/);
+    // O convite completo abre vários módulos: o link não leva a dica de um só (`?m=`).
+    expect(url).toMatch(/\/convite#[A-Za-z0-9_-]{43}$/);
     expect(identity.invites).toHaveLength(1);
     expect(url.endsWith(`#${identity.invites[0].token}`)).toBe(true);
     await expect(page.getByText('serve uma vez só')).toBeVisible();
@@ -148,10 +148,10 @@ test.describe('convite do dono (passkey)', () => {
       (r) => r.path === '/guest-invites' && r.method === 'POST',
     );
     expect(posts).toHaveLength(2);
-    // O padrão do convite é o modelo "só controlar a TV", enviado por extenso nas duas tentativas.
+    // O padrão do convite é o acesso completo, enviado por extenso nas duas tentativas.
     expect(posts.map((r) => r.body)).toEqual([
-      { displayName: GUEST.displayName, permissions: [...TV_CONTROL_ONLY] },
-      { displayName: GUEST.displayName, permissions: [...TV_CONTROL_ONLY] },
+      { displayName: GUEST.displayName, permissions: [...COMPLETE_ACCESS] },
+      { displayName: GUEST.displayName, permissions: [...COMPLETE_ACCESS] },
     ]);
 
     // O dono vê o pendente na lista (sem segredo) e o revoga.

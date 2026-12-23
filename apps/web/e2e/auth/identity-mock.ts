@@ -32,6 +32,8 @@ export interface MockInvite {
   expiresAt: string;
   /** O que o convite concede (ausente vale o modelo "só controle da TV", como na API). */
   permissions?: string[];
+  /** As TVs que o convite compartilha. */
+  tvIds?: string[];
 }
 
 export interface MockGuest {
@@ -62,6 +64,9 @@ export const ALL_PERMISSIONS = [
   'module:pc',
   'pc:screen',
 ] as const;
+
+/** O modelo "acesso completo" do convite: tudo o que a tela oferece (a permissão legada do histórico não aparece nela). */
+export const COMPLETE_ACCESS = ALL_PERMISSIONS.filter((item) => item !== 'tv:history');
 
 /** O modelo "só controle da TV" da API: o que a convidada tem (a TV inteira, desligar inclusive, sem editar atalhos). */
 export const TV_CONTROL_ONLY = [
@@ -834,6 +839,7 @@ export async function mockIdentityApi(
           usedAt: i.status === 'used' ? '2026-10-19T15:00:00Z' : null,
           revokedAt: i.status === 'revoked' ? '2026-10-19T15:00:00Z' : null,
           permissions: i.permissions ?? [...TV_CONTROL_ONLY],
+          tvIds: i.tvIds ?? [],
         })),
       );
     }
@@ -910,6 +916,7 @@ export async function mockIdentityApi(
         String(body?.['displayName']),
         inCatalogOrder(requested as string[]),
       );
+      invite.tvIds = (body?.['tvIds'] as string[] | undefined) ?? [];
       return json(route, 200, {
         id: invite.id,
         displayName: invite.displayName,

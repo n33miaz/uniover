@@ -1,7 +1,7 @@
 import { Page } from '@playwright/test';
 import { dropConnection, failWith } from '../auth/entry-helpers';
 import {
-  ALL_PERMISSIONS,
+  COMPLETE_ACCESS,
   GUEST,
   IdentityMock,
   MockGuest,
@@ -9,6 +9,7 @@ import {
   mockIdentityApi,
 } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
+import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -25,6 +26,8 @@ test.beforeEach(async ({ context }) => {
 });
 
 const TV_SUMMARY = 'Controlar a TV · Desligar a TV · Abrir apps';
+const FULL_SUMMARY =
+  'Controlar a TV · Desligar a TV · Abrir apps · Editar atalhos · Usar o Treino · Usar as Compras · Controlar o PC · Ver a tela do PC';
 
 const BRUNO: MockGuest = {
   id: '00000000-0000-4000-8000-0000000000a1',
@@ -153,8 +156,14 @@ test.describe('Pessoas: a lista', () => {
 test.describe('Pessoas: convidar escolhendo o que a pessoa poderá fazer', () => {
   const CASES = [
     {
-      name: 'o padrão, só controlar a TV',
+      name: 'o padrão, acesso completo',
       pick: null,
+      expected: [...COMPLETE_ACCESS],
+      summary: FULL_SUMMARY,
+    },
+    {
+      name: 'o modelo só controlar a TV',
+      pick: 'Só controlar a TV',
       expected: [...TV_CONTROL_ONLY],
       summary: TV_SUMMARY,
     },
@@ -167,9 +176,8 @@ test.describe('Pessoas: convidar escolhendo o que a pessoa poderá fazer', () =>
     {
       name: 'uma lista personalizada',
       pick: 'Personalizado',
-      expected: [...ALL_PERMISSIONS],
-      summary:
-        'Controlar a TV · Desligar a TV · Abrir apps · Editar atalhos · Usar o Treino · Usar as Compras · Controlar o PC · Ver a tela do PC',
+      expected: COMPLETE_ACCESS.filter((item) => item !== 'tv:edit-shortcuts'),
+      summary: FULL_SUMMARY.replace(' · Editar atalhos', ''),
     },
   ] as const;
 
@@ -181,17 +189,14 @@ test.describe('Pessoas: convidar escolhendo o que a pessoa poderá fazer', () =>
 
       // Recolhido, o seletor deixa o resumo à vista.
       await expect(permissionsToggle(page)).toHaveAttribute('aria-expanded', 'false');
-      await expect(permissionsToggle(page)).toContainText(TV_SUMMARY);
+      await expect(permissionsToggle(page)).toContainText(FULL_SUMMARY);
 
       if (scenario.pick) {
         await permissionsToggle(page).click();
         await model(page, scenario.pick).click();
       }
       if (scenario.pick === 'Personalizado') {
-        await page.getByRole('switch', { name: 'Editar e reordenar atalhos' }).check();
-        await page.getByRole('switch', { name: 'Usar o Treino' }).check();
-        await page.getByRole('switch', { name: 'Usar as Compras' }).check();
-        await page.getByRole('switch', { name: 'Ver a tela do PC' }).check();
+        await page.getByRole('switch', { name: 'Editar e reordenar atalhos' }).uncheck();
         await expect(page.getByRole('switch', { name: 'Controlar o PC' })).toBeChecked();
       }
       await page.getByRole('button', { name: 'Gerar Convite' }).click();
@@ -247,6 +252,7 @@ test.describe('Pessoas: convidar escolhendo o que a pessoa poderá fazer', () =>
     await open(page);
     await startInvite(page, 'Raphael');
     await permissionsToggle(page).click();
+    await model(page, 'Só controlar a TV').click();
     await page.getByRole('switch', { name: 'Ver a TV' }).uncheck();
 
     await expect(page.getByRole('button', { name: 'Gerar Convite' })).toBeDisabled();
@@ -270,8 +276,65 @@ test.describe('Pessoas: convidar escolhendo o que a pessoa poderá fazer', () =>
     await expect(page.getByRole('button', { name: 'Convidar Alguém' })).toBeFocused();
 
     await startInvite(page, '');
-    await expect(permissionsToggle(page)).toContainText(TV_SUMMARY);
+    await expect(permissionsToggle(page)).toContainText(FULL_SUMMARY);
     expect(invitePosts()).toHaveLength(0);
+  });
+
+  test('compartilha a TV escolhida e o convite pendente diz qual', async ({
+    page,
+    context,
+  }, info) => {
+    const tv = await mockTvApi(context, mock);
+    const base = { kind: 'android' as const, online: true, capabilities: [] };
+    tv.tvs = [
+      { ...base, id: 't1', name: 'Sala', isDefault: true, agentSlug: 'pc-sala' },
+      { ...base, id: 't2', name: 'Quarto', isDefault: false, agentSlug: 'pc-quarto' },
+      { ...base, id: 't3', name: 'Casa da Bia', isDefault: false, agentSlug: 'pc-bia' },
+    ];
+    await context.route('**/api/v1/devices/agents', (route) =>
+      route.fulfill({
+        json: ['pc-sala', 'pc-quarto', 'pc-bia'].map((slug) => ({ slug, own: slug !== 'pc-bia' })),
+      }),
+    );
+    await open(page);
+    await startInvite(page, 'Raphael');
+    const share = page.getByRole('group', { name: 'Compartilhar a minha TV' });
+    const sala = share.getByRole('switch', { name: 'Sala' });
+    const quarto = share.getByRole('switch', { name: 'Quarto' });
+    await expect(share.getByRole('switch')).toHaveCount(2);
+    await expect(sala).not.toBeChecked();
+
+    await page.getByRole('button', { name: 'Só controlar a TV' }).click();
+    await expect(sala).toBeChecked();
+    await expect(quarto).not.toBeChecked();
+    await quarto.check();
+
+    const { width } = page.viewportSize()!;
+    for (const [size, scheme] of [
+      [360, 'light'],
+      [360, 'dark'],
+      [1280, 'light'],
+      [1280, 'dark'],
+    ] as const) {
+      await page.setViewportSize({ width: size, height: 900 });
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await settle(page);
+      await expectNoHorizontalScroll(page);
+      expect(await smallTargets(page)).toEqual([]);
+      await expectNoA11yViolations(page);
+      await screenshot(page, `test-results/invite-tv-${size}-${scheme}-${info.project.name}.png`);
+    }
+    await page.setViewportSize({ width, height: 900 });
+
+    await page.getByRole('button', { name: 'Gerar Convite' }).click();
+    await expect(page.getByLabel('Link do convite')).toBeVisible();
+    expect(invitePosts()[0].body).toEqual({
+      displayName: 'Raphael',
+      permissions: [...TV_CONTROL_ONLY],
+      tvIds: ['t1', 't2'],
+    });
+    await expect(page.locator('.shared-tvs')).toHaveText('TVs compartilhadas: Sala, Quarto');
+    await screenshot(page, `test-results/invite-tv-pending-${info.project.name}.png`);
   });
 
   test('a API recusar o convite aparece no cartão, sem perder o que foi escolhido', async ({
