@@ -35,12 +35,14 @@
 # or missing push run releases it with a notice, and an API error with a warning: the commit can go live before its own
 # push run ends, and the check that vouches for it is the pull request run.
 #
-# Superseded run: a newer push to develop cancels the CI run of the older one, and ci-ok then completes as `failure`. It
-# counts as superseded, not red, only when the run itself ended `cancelled`, no other job of it failed and the branch tip
-# is already another commit; an unreadable answer keeps it red. WAIT_CI=off then goes on, as with any unfinished run.
+# Superseded run: a newer push to develop replaces the run of an older one that is still waiting, which then ends
+# `cancelled` with no job at all (a run cancelled after it started ends with ci-ok as `failure`). It counts as superseded,
+# not red, only when the run itself ended `cancelled`, no other job of it failed and the branch tip is already another
+# commit; an unreadable answer never counts as superseded. WAIT_CI=off then goes on, as with any unfinished run.
 # With WAIT_CI=on a tested tree still releases the deploy; without one, `stop` exits 0 with superseded=true (nothing
 # unproven goes live, the newer commit has its own deploy) and `go` exits 0, for a caller that already had the proof.
-# `fail` treats the run as red: a release must never be dropped, and its CI run is not cancelled by newer commits.
+# `fail` treats the run as red, also at once when it has no ci-ok job to wait for: a release must never be dropped, and
+# its CI run is not replaced by newer commits.
 set -euo pipefail
 
 check="${CHECK_NAME:-ci-ok}"
@@ -159,6 +161,10 @@ while :; do
     elif ! state=$(check_state "$run_id"); then
       state=""
     fi
+  fi
+  # A cancelled run without a ci-ok job never gets one: with `fail` there is nothing to wait for.
+  if [ "$on_superseded" = fail ] && [ "$run_state" = "completed cancelled" ] && [ "$state" = pending ]; then
+    state="completed cancelled"
   fi
   if [ "$on_superseded" != fail ] && [ -n "$run_id" ] && [ "$state" != "completed success" ]; then
     if [ "$run_state" = "completed cancelled" ] && superseded_run "$run_id"; then

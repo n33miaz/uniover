@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Prints the commit a push run of the CI compares with to choose its jobs.
 #
-# A newer push to develop cancels the CI run of the older one, so comparing with the previous push alone would leave the
-# changes of the cancelled commit untested. The base is the commit of the newest push run on this branch that ran to the
+# A newer push to develop replaces the CI run still waiting behind the one in progress, so comparing with the previous push
+# alone would leave the changes of the replaced commit untested. The base is the commit of the newest push run on this branch that ran to the
 # end (green or red) and is an ancestor of HEAD_SHA: the diff then also covers every cancelled commit in between.
 # Without one, or on an API error, the base is the previous push (BEFORE_SHA), with a warning.
 #

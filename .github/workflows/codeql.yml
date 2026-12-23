@@ -11,10 +11,12 @@ on:
 permissions:
   contents: read
 
-# A newer commit of the same pull request cancels the analysis of the older one. Every push and the weekly run have a group of
-# their own, so nothing cancels or replaces them and each develop commit keeps its verdict.
+# A newer commit of the same pull request cancels the analysis of the older one. All develop pushes share one group: a newer
+# one replaces the waiting run, never the one in progress, and analyzes the whole tree. Release commits, main and the weekly
+# run keep a group of their own.
 concurrency:
-  group: codeql-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group: >-
+    codeql-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref == 'refs/heads/develop' && !startsWith(github.event.head_commit.message, 'chore: release ') && 'develop' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

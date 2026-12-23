@@ -10,9 +10,11 @@ on:
 # Permissões exatas do modelo oficial do OpenSSF Scorecard.
 permissions: read-all
 
-# Every run has a group of its own, so nothing cancels or replaces another and each develop commit keeps its verdict.
+# Nothing cancels a run in progress. All develop pushes share one group: a newer one replaces the waiting run and scores the
+# whole repository. Release commits and the other events keep a group per run.
 concurrency:
-  group: scorecard-${{ github.event_name }}-${{ github.run_id }}
+  group: >-
+    scorecard-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && !startsWith(github.event.head_commit.message, 'chore: release ') && 'develop' || github.run_id }}
   cancel-in-progress: false
 
 jobs:

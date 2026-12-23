@@ -24,11 +24,12 @@ on:
 permissions:
   contents: read
 
-# A newer commit cancels the run of the older one in a pull request only. Every push has a group of its own (develop: one per
-# commit, so each merged commit gets a verdict and no pending run is replaced; release, main and homolog: one per run).
+# A newer commit cancels the run of the older one in a pull request only. All develop pushes share one group: one run in
+# progress and at most one waiting, which a newer push replaces, so a result covers a batch of commits (ci-push-base.sh).
+# Release commits, main and homolog keep a group per run.
 concurrency:
   group: >-
-    ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref == 'refs/heads/develop' && !startsWith(github.event.head_commit.message, 'chore: release ') && github.sha || github.run_id }}
+    ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref == 'refs/heads/develop' && !startsWith(github.event.head_commit.message, 'chore: release ') && 'develop' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -59,7 +60,7 @@ jobs:
         id: tree
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       # What a push compares with: the commit of the last push run that ran to the end, not only the previous push, whose run
-      # a newer commit may have cancelled. Empty on a pull request.
+      # a newer commit may have replaced or cancelled. Empty on a pull request.
       - name: Achar o último push testado
         id: push_base
         if: github.event_name == 'push'
