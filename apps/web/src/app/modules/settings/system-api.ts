@@ -443,7 +443,7 @@ export class SystemApi {
     return firstValueFrom(this.http.put<TvConfig>(`${BASE}/config/agent`, body));
   }
 
-  /** Todas as TVs (o administrador vê todas), a padrão primeiro. */
+  /** As TVs que a conta vê (as dos computadores que ela pareou e as compartilhadas com ela), a padrão primeiro. */
   async tvs(): Promise<TvItem[]> {
     const dto = await firstValueFrom(this.http.get<{ items?: unknown }>(`${BASE}/tvs`));
     if (!Array.isArray(dto?.items)) throw new Error('Lista de TVs em formato inesperado.');

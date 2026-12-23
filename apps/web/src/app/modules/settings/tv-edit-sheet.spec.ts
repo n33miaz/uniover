@@ -330,34 +330,36 @@ describe('TvEditSheet', () => {
       { version: 'legacy', tv: TV, resetName: 'TV', changeSetting: true },
       { version: 'standard names', tv: namedTv, resetName: '', changeSetting: false },
       { version: 'standard names', tv: namedTv, resetName: '', changeSetting: true },
-    ])('clears the nickname on the $version API with setting change: $changeSetting', async ({
-      tv,
-      resetName,
-      changeSetting,
-    }) => {
-      const { el, type, save, settle, closed } = await render(tv, [OWN]);
-      const setting = changeSetting ? { allowBackgroundAppClosing: true } : {};
-      api.updateTv.mockImplementationOnce(async (_id: string, change: Partial<TvItem>) => {
-        const legacy = tv.nickname === undefined;
-        if (legacy && !change.name && !change.allowBackgroundAppClosing) throw problem(400);
-        return {
-          ...tv,
-          ...change,
-          name: !legacy && change.name === '' ? 'Samsung' : change.name || tv.name,
-          ...(!legacy && { nickname: change.name || null }),
-        };
-      });
+    ])(
+      'clears the nickname on the $version API with setting change: $changeSetting',
+      async ({ tv, resetName, changeSetting }) => {
+        const { el, type, save, settle, closed } = await render(tv, [OWN]);
+        const setting = changeSetting ? { allowBackgroundAppClosing: true } : {};
+        api.updateTv.mockImplementationOnce(async (_id: string, change: Partial<TvItem>) => {
+          const legacy = tv.nickname === undefined;
+          if (legacy && !change.name && !change.allowBackgroundAppClosing) throw problem(400);
+          return {
+            ...tv,
+            ...change,
+            name: !legacy && change.name === '' ? 'Samsung' : change.name || tv.name,
+            ...(!legacy && { nickname: change.name || null }),
+          };
+        });
 
-      await type('   ');
-      if (changeSetting) {
-        el.querySelector<HTMLInputElement>('label.toggle input')!.click();
-        await settle();
-      }
-      await save();
+        await type('   ');
+        if (changeSetting) {
+          el.querySelector<HTMLInputElement>('label.toggle input')!.click();
+          await settle();
+        }
+        await save();
 
-      expect(closed).toEqual([true]);
-      expect(api.updateTv).toHaveBeenCalledExactlyOnceWith(tv.id, { name: resetName, ...setting });
-    });
+        expect(closed).toEqual([true]);
+        expect(api.updateTv).toHaveBeenCalledExactlyOnceWith(tv.id, {
+          name: resetName,
+          ...setting,
+        });
+      },
+    );
 
     it('shows an empty nickname for the legacy default name', async () => {
       const { name, button } = await render({ ...TV, name: 'TV' }, [OWN]);
@@ -974,14 +976,13 @@ describe('TvEditSheet', () => {
       expect(el.querySelector('label.option')).toBeNull();
     });
 
-    it('shows the hint of who sees the TV, different for the default one', async () => {
-      const first = await render(TV, [OWN]);
-      expect(first.el.querySelector('.hint')?.textContent).toBe(
-        'Só quem estiver marcado vê esta TV.',
-      );
-      const second = await render(DEFAULT_TV, []);
-      expect(second.el.querySelector('.hint')?.textContent).toBe(
-        'Quem não está em nenhuma TV vê esta.',
+    it.each([
+      ['a TV', TV, [OWN]],
+      ['the default TV', DEFAULT_TV, []],
+    ])('says who sees %s', async (_label, tv, members) => {
+      const { el } = await render(tv, members);
+      expect(el.querySelector('.hint')?.textContent).toBe(
+        'Além de você, só quem estiver marcado vê esta TV.',
       );
     });
   });

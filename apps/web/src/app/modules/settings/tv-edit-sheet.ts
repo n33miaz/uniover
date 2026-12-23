@@ -80,8 +80,8 @@ function sameSet(a: readonly string[], b: readonly string[]): boolean {
  * depois, a lista de pessoas; cada escrita pede a passkey (o interceptador abre o diálogo e repete o pedido). Se a TV foi
  * criada e a lista de pessoas falhou, a folha segue aberta já tratando a TV criada, e "Salvar" tenta só as pessoas.
  *
- * "Remover" fica no fim e pede uma confirmação em linha; a TV padrão não tem esse botão (a API também a recusa). Quem não
- * foi marcado em nenhuma TV continua vendo a padrão; numa TV que não é a padrão, só quem estiver marcado a vê.
+ * "Remover" fica no fim e pede uma confirmação em linha; a TV padrão não tem esse botão (a API também a recusa). Cada conta
+ * vê só as TVs dos computadores que ela pareou e as compartilhadas com ela, também na TV padrão e no administrador.
  *
  * `closed` leva `true` quando algo mudou no servidor (a página relê a lista) e `false` quando nada mudou.
  */
@@ -222,10 +222,9 @@ export class TvEditSheet implements OnInit {
     const tv = this.current();
     return tv !== null && !tv.isDefault;
   });
-  protected readonly membersHint = computed(() =>
-    this.current()?.isDefault
-      ? $localize`:@@settings.system.tv.sheet.members-hint-default:Quem não está em nenhuma TV vê esta.`
-      : $localize`:@@settings.system.tv.sheet.members-hint:Só quem estiver marcado vê esta TV.`,
+  protected readonly membersHint = computed(
+    () =>
+      $localize`:@@settings.system.tv.sheet.members-hint:Além de você, só quem estiver marcado vê esta TV.`,
   );
 
   private readonly nameUpdate = computed(() => {
@@ -354,7 +353,7 @@ export class TvEditSheet implements OnInit {
     this.current.update((tv) => (tv ? { ...tv, permissionNeeded: false } : tv));
   }
 
-  /** A TV desta folha ainda precisa do aceite? Lê a lista do administrador (ele vê todas as TVs). */
+  /** A TV desta folha ainda precisa do aceite? Lê a lista de TVs que a conta vê. */
   protected readonly permissionProbe = async (): Promise<boolean> => {
     const id = this.current()?.id;
     const list = await this.api.tvs();
