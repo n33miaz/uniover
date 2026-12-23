@@ -14,6 +14,7 @@ import {
   variantsOf,
   withVariant,
 } from './shopping-categories';
+import { categoryDrawing } from './shopping-item-icon';
 import { CATEGORY_TABLE } from './shopping-categories.data';
 
 describe('the category table', () => {
@@ -170,6 +171,27 @@ describe('category keys', () => {
   it('keeps a chosen "Outros" and does not accept a section in another case', () => {
     expect(categoryOf({ name: 'Leite', section: 'outros' })).toBe('outros');
     expect(categoryOf({ name: 'Leite', section: 'Bebidas' })).toBe('laticinios');
+  });
+
+  it('returns fallback label and drawing for unknown category at the display boundary', () => {
+    // At the display boundary (categoryLabel, categoryDrawing), an unknown key should
+    // fall back to the "Outros" category rather than returning undefined.
+    const unknownKey = 'categoria-inexistente';
+    const fallbackLabel = categoryLabel(FALLBACK_CATEGORY);
+    const fallbackDrawing = categoryDrawing(FALLBACK_CATEGORY);
+
+    // @ts-expect-error testing runtime behavior with invalid input
+    expect(categoryLabel(unknownKey)).toBe(fallbackLabel);
+    // @ts-expect-error testing runtime behavior with invalid input
+    expect(categoryDrawing(unknownKey)).toBe(fallbackDrawing);
+    // @ts-expect-error testing runtime behavior with invalid input
+    expect(categoryLabel(null)).toBe(fallbackLabel);
+    // @ts-expect-error testing runtime behavior with invalid input
+    expect(categoryDrawing(null)).toBe(fallbackDrawing);
+    // @ts-expect-error testing runtime behavior with invalid input
+    expect(categoryLabel(undefined)).toBe(fallbackLabel);
+    // @ts-expect-error testing runtime behavior with invalid input
+    expect(categoryDrawing(undefined)).toBe(fallbackDrawing);
   });
 });
 
