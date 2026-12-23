@@ -25,6 +25,8 @@ const SW_DELAY_MS = 2_800;
 const BANNER_TIMEOUT_MS = 30_000;
 // `UPDATE_E2E_API_DELAY_MS` alonga a espera da API (e, com ela, o momento em que a casca recarregada pede o pedaço da tela).
 const API_DELAY_MS = Number(process.env['UPDATE_E2E_API_DELAY_MS'] ?? 2_000);
+// `LAST_RELOAD_KEY` in `pwa-update.service.ts`: a window that has just reloaded does not reload again for a new worker.
+const LAST_RELOAD_KEY = 'uniover.update.last-reload';
 
 let child: ChildProcess;
 let origin = '';
@@ -251,12 +253,15 @@ test.describe('atualização com a casca antiga já aberta', () => {
     const before = await openVersionA(page);
 
     // Um worker que assume a aba por pedido de outra a recarrega na hora (tela limpa), então a casca antiga só
-    // sobrevive à troca quando essa recarga é negada: aqui, pela guarda de dois deploys seguidos na mesma janela. Sem
+    // sobrevive à troca quando essa recarga é negada: aqui, pela guarda da janela que acabou de recarregar. Sem
     // ela a aba recarregava em `/` no `controllerchange`, e a recarga em curso engolia a navegação abaixo (o roteador
     // falhava com a recuperação já em andamento, sem alvo), terminando na Início em vez de em `/conectar`.
-    await page.evaluate(() =>
-      sessionStorage.setItem('uniover.update.controller-change', String(Date.now())),
-    );
+    await page.evaluate((key) => sessionStorage.setItem(key, String(Date.now())), LAST_RELOAD_KEY);
+    // Every document this window asks for from here on: the takeover must not reload it, and the recovery does it once.
+    const documents: string[] = [];
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) documents.push(new URL(request.url()).pathname);
+    });
 
     // O deploy chega e o worker novo assume (como se outra aba tivesse tocado em Atualizar): o cache da versão
     // antiga some, e esta aba ainda roda a casca antiga.
@@ -294,7 +299,8 @@ test.describe('atualização com a casca antiga já aberta', () => {
       timeout: 20_000,
     });
     expect(await mainScript(page)).not.toBe(before);
-    // Uma única recarga: a guarda ficou marcada e a página nova não recarregou de novo.
+    // Uma única recarga, direto na tela pedida: a guarda ficou marcada e a página nova não recarregou de novo.
+    expect(documents).toEqual(['/conectar']);
     expect(
       await page.evaluate(() => sessionStorage.getItem('uniover.update.chunk-recovery')),
     ).not.toBeNull();
@@ -321,9 +327,7 @@ test.describe('atualização com a casca antiga já aberta', () => {
       };
     });
     await openVersionA(page);
-    await page.evaluate(() =>
-      sessionStorage.setItem('uniover.update.controller-change', String(Date.now())),
-    );
+    await page.evaluate((key) => sessionStorage.setItem(key, String(Date.now())), LAST_RELOAD_KEY);
     await setControl('/use?v=b');
     await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
