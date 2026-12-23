@@ -903,12 +903,28 @@ describe('TodayPage', () => {
       await eventually(fixture, () => expect(text(el)).toContain('Última Vez e Sugestão'));
       expect(el.querySelector('.sending')).toBeNull();
 
+      // A contagem de envio pode aparecer antes de o descanso começar: aqui essa ordem é forçada.
+      const timer = TestBed.inject(RestTimerService);
+      const start = timer.start.bind(timer);
+      let releaseStart: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        releaseStart = resolve;
+      });
+      vi.spyOn(timer, 'start').mockImplementation(async (seconds) => {
+        await held;
+        await start(seconds);
+      });
+
       kit.runtime.advance(DOUBLE_TAP_MS + 100);
       button(el, 'Concluir Série').click();
       await eventually(fixture, () => expect(text(el)).toContain('1 série aguardando envio'));
 
       const region = el.querySelector('p.ui-visually-hidden[role="status"]')!;
       expect(region.textContent).toBe('');
+      expect(timer.active()).toBe(false);
+      releaseStart();
+      // O relógio só pode andar com o descanso já contando; antes disso o fim seria marcado depois do salto.
+      await eventually(fixture, () => expect(timer.active()).toBe(true));
       kit.runtime.advance(125_000);
       await eventually(fixture, () => expect(region.textContent).toBe('Descanso terminou'));
     });
