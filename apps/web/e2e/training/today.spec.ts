@@ -921,6 +921,22 @@ test.describe('treino ao vivo', () => {
     expect([...perSet.values()].sort()).toEqual([1, 1, 1, 2]);
   });
 
+  test('starts offline even when the catalog is the last to arrive', async ({ page, context }) => {
+    const server = await launch(context, page);
+    // O catálogo só responde bem depois de as séries estarem no aparelho: quem corta a rede ao ver as séries o perde.
+    await context.route(/\/exercises(\?|$)/, async (route) => {
+      await expect.poll(() => countRows(page, 'sets')).toBeGreaterThan(0);
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      await route.fallback();
+    });
+    await openToday(page);
+    server.offline = true;
+    await goOffline(page);
+
+    await expect(page.getByRole('button', { name: 'Iniciar Treino' })).toBeEnabled();
+    await beginWorkout(page);
+  });
+
   test('o resumo mostra os números certos, os recordes com o valor de antes, e o recarregar segue nele', async ({
     page,
     context,

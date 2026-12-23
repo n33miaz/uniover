@@ -25,6 +25,12 @@ export const ICON_PIXEL_READER = new InjectionToken<IconPixelReader>('ICON_PIXEL
 });
 
 /**
+ * Quantos quadros de pintura uma leitura sem tinta espera para valer. O WebKit às vezes avisa que a imagem carregou antes de
+ * conseguir desenhá-la no canvas: a leitura sai toda transparente e, no quadro seguinte, já sai certa.
+ */
+export const BLANK_RECHECKS = 3;
+
+/**
  * Azulejo quadrado de cantos arredondados com o ícone de um app da TV. Todos têm o mesmo tamanho e o mesmo formato, e o
  * ícone enche o azulejo de ponta a ponta (`cover`, sem folga). A margem que o próprio ícone traz (uma faixa transparente
  * ou uma moldura de uma cor só) é medida uma vez, quando a imagem carrega, e aparada só com CSS (um `transform` sobre a
@@ -126,8 +132,18 @@ export class AppIcon {
 
   /** A imagem carregou: mede uma única vez por ícone (a lista toda reaproveita o resultado guardado). */
   protected measure(event: Event, uri: string): void {
+    this.measureImage(event.target as HTMLImageElement, uri, BLANK_RECHECKS);
+  }
+
+  /** Uma leitura sem tinta só vale depois de repetida em `rechecks` quadros; até lá a imagem segue na tela. */
+  private measureImage(image: HTMLImageElement, uri: string, rechecks: number): void {
     if (cachedIconFit(uri) === undefined) {
-      rememberIconFit(uri, fitFromImage(event.target as HTMLImageElement, this.readPixels));
+      const fit = fitFromImage(image, this.readPixels);
+      if (fit?.blank && rechecks > 0) {
+        requestAnimationFrame(() => this.measureImage(image, uri, rechecks - 1));
+        return;
+      }
+      rememberIconFit(uri, fit);
     }
     this.measured.update((count) => count + 1);
   }

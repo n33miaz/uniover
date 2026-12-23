@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { TestBed } from '@angular/core/testing';
 import { makeShortcut, pngIcon, webpIcon } from '../tv-test-kit';
 import { AppIconSubject } from './app-icon-source';
-import { AppIcon, ICON_PIXEL_READER } from './app-icon';
+import { AppIcon, BLANK_RECHECKS, ICON_PIXEL_READER } from './app-icon';
 import { IconPixelReader, resetIconFitCache } from './app-icon-fit';
 
 describe('AppIcon', () => {
@@ -236,7 +236,21 @@ describe('AppIcon', () => {
         providers: [{ provide: ICON_PIXEL_READER, useValue: reader }],
       });
 
-    beforeEach(() => resetIconFitCache());
+    /** Um quadro sem tinta nenhuma: a imagem é toda transparente, ou o navegador ainda não a desenhou. */
+    const clear = () => ({ data: new Uint8ClampedArray(64 * 64 * 4), width: 64, height: 64 });
+    let frames: FrameRequestCallback[] = [];
+    /** Passa um quadro de pintura: roda só o que já estava marcado para ele. */
+    const nextFrame = () => {
+      for (const run of frames.splice(0)) run(0);
+      fixture.detectChanges();
+    };
+
+    beforeEach(() => {
+      resetIconFitCache();
+      frames = [];
+      vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run));
+    });
+    afterEach(() => vi.unstubAllGlobals());
 
     it('shows a plain cover until the image has loaded, and trims the margin once it is measured', () => {
       const reader = vi.fn<IconPixelReader>(() => plate());
@@ -275,18 +289,35 @@ describe('AppIcon', () => {
     });
 
     it('never leaves an empty tile: an image with no ink at all gives way to the initial of the app', () => {
-      const reader = vi.fn<IconPixelReader>(() => ({
-        data: new Uint8ClampedArray(64 * 64 * 4),
-        width: 64,
-        height: 64,
-      }));
+      const reader = vi.fn<IconPixelReader>(clear);
       withReader(reader);
       show(makeShortcut(1, { customLabel: 'Sala', iconDataUri: pngIcon(96, 96) }));
       expect(image()).not.toBeNull();
       loaded();
+      for (let frame = 0; frame < BLANK_RECHECKS; frame++) {
+        expect(image()).not.toBeNull();
+        nextFrame();
+      }
+      nextFrame();
+      expect(reader).toHaveBeenCalledTimes(1 + BLANK_RECHECKS);
       expect(image()).toBeNull();
       expect(fallback()!.textContent?.trim()).toBe('S');
       expect(fallback()!.className).toMatch(/\bhue-[0-5]\b/);
+    });
+
+    it('keeps an icon whose first reading comes back empty before the browser has drawn it', () => {
+      const reader = vi.fn<IconPixelReader>(() => plate()).mockImplementationOnce(clear);
+      withReader(reader);
+      show(makeShortcut(1, { customLabel: 'Sala', iconDataUri: pngIcon(96, 96) }));
+      loaded();
+      expect(fallback()).toBeNull();
+      expect(image()!.style.transform).toBe('');
+
+      nextFrame();
+      expect(fallback()).toBeNull();
+      expect(image()!.style.transform).toBe('scale(1.333) translate(-12.5%, -12.5%)');
+      nextFrame();
+      expect(reader).toHaveBeenCalledTimes(2);
     });
 
     it('measures an icon once: the same icon in another tile comes already trimmed, with no new reading', () => {
