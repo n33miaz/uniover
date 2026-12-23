@@ -1,34 +1,37 @@
 /*
- * The bottom bar. Put away on the PC screen: the row of the keys (`.tray`) closes and they go down and fade, so the arrow
+ * What every design of the bottom keys shares (the keys and their light) and the `bar` design; the `corner` design is in
+ * pc-bottom-keys-corner.css. In the bar, put away on the PC screen: the row of the keys (`.tray`) closes and they go down and fade, so the arrow
  * and the screen area above follow in the same time and curve (at once with reduced motion); the arrow stays. In landscape (`side`) the keys stand in a column on the right edge and slide out to the right.
  */
 :host {
-  --pc-slide-ms: 260ms;
-  --pc-arrow-h: 28px;
   position: relative;
-  display: grid;
   flex: none;
-  justify-items: center;
   -webkit-tap-highlight-color: transparent;
 }
-:host(.collapsible:not(.side)) {
+:host(.bar) {
+  --pc-slide-ms: 260ms;
+  --pc-arrow-h: 28px;
+  display: grid;
+  justify-items: center;
+}
+:host(.bar.collapsible:not(.side)) {
   grid-template-rows: var(--pc-arrow-h) 1fr;
 }
-:host(.collapsible.collapsed:not(.side)) {
+:host(.bar.collapsible.collapsed:not(.side)) {
   grid-template-rows: var(--pc-arrow-h) 0fr;
 }
 /* Put away, the bar lies over the screen area: only the arrow takes the touch. */
-:host(.collapsed:not(.side)) {
+:host(.bar.collapsed:not(.side)) {
   pointer-events: none;
 }
-:host(.collapsed) .toggle {
+:host(.bar.collapsed) .toggle {
   pointer-events: auto;
 }
-.tray {
+:host(.bar) .tray {
   width: 100%;
   min-height: 0;
 }
-.keys {
+:host(.bar) .keys {
   display: flex;
   justify-content: center;
   gap: var(--space-4);
@@ -38,7 +41,7 @@
     transform var(--pc-slide-ms) var(--ease-out),
     opacity var(--pc-slide-ms) var(--ease-out);
 }
-:host(.collapsed) .keys {
+:host(.bar.collapsed) .keys {
   transform: translateY(10%);
   opacity: 0;
   pointer-events: none;
@@ -107,11 +110,11 @@
 }
 @media (hover: hover) {
   .key:not(:disabled):hover .round,
-  .toggle:hover {
+  :host(.bar) .toggle:hover {
     border-color: var(--a-accent);
   }
 }
-.toggle {
+:host(.bar) .toggle {
   display: grid;
   place-items: center;
   width: 44px;
@@ -126,31 +129,31 @@
 }
 
 /* Landscape: a column on the right edge, the arrow on its left side. */
-:host(.side) {
+:host(.bar.side) {
   grid-auto-flow: column;
   align-items: center;
   justify-items: end;
 }
-:host(.side) .tray {
+:host(.bar.side) .tray {
   display: contents;
 }
-:host(.side) .keys {
+:host(.bar.side) .keys {
   flex-direction: column;
   width: auto;
   padding: 0 0 0 var(--space-2);
 }
-:host(.side) .toggle {
+:host(.bar.side) .toggle {
   width: 28px;
   height: 44px;
 }
-:host(.side.collapsed) .keys {
+:host(.bar.side.collapsed) .keys {
   position: absolute;
   right: 0;
   transform: translateX(110%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :host(.collapsible:not(.side)) {
+  :host(.bar.collapsible:not(.side)) {
     transition:
       grid-template-rows var(--pc-slide-ms) var(--ease-out),
       margin-top var(--pc-slide-ms) var(--ease-out);
@@ -194,7 +197,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .keys {
+  :host(.bar) .keys {
     transition: none;
   }
 }

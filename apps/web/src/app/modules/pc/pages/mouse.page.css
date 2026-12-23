@@ -236,6 +236,10 @@ svg {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
 }
+/* The bottom keys closed: their round arrow stands in this corner, over the bottom edge. */
+.buttons.beside-arrow {
+  padding-inline-start: 52px;
+}
 .buttons > button {
   min-height: var(--key);
   padding: 0 var(--space-2);

@@ -30,6 +30,7 @@ import { ScrollInertia } from '../input/scroll-inertia';
 import { PcActionBar } from '../ui/action-bar';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcKeyPanel } from '../ui/key-panel';
+import { PC_KEYS_DESIGN, PcKeysOpen } from '../ui/pc-bottom-keys-state';
 import { PcPadSettingsSheet } from '../ui/pad-settings-sheet';
 import { PcScreenProbe } from '../ui/screen-probe';
 import { PcShortcutSheet } from '../ui/shortcut-sheet';
@@ -174,7 +175,7 @@ interface Ring {
     </p>
 
     @if (prefs.clickButtons()) {
-      <div class="buttons">
+      <div class="buttons" [class.beside-arrow]="besideArrow()">
         <button
           type="button"
           class="ui-btn"
@@ -320,6 +321,12 @@ export class MousePage {
   protected readonly shortcutsOpen = signal(false);
   /** O teclado do celular está aberto (o campo escondido tem o foco). */
   protected readonly typing = signal(false);
+  private readonly cornerKeys = inject(PC_KEYS_DESIGN) === 'corner';
+  private readonly keysOpen = inject(PcKeysOpen);
+  /** The bottom keys are closed and their arrow lies over the bottom left corner (while typing they are not drawn). */
+  protected readonly besideArrow = computed(
+    () => this.cornerKeys && !this.typing() && !this.keysOpen.isOpen('mouse'),
+  );
   private readonly keyboard = viewChild.required(PcLiveKeyboard);
   private readonly actionBar = viewChild(PcActionBar);
   private readonly keyPanel = viewChild(PcKeyPanel, { read: ElementRef<HTMLElement> });

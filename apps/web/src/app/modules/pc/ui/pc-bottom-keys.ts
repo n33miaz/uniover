@@ -1,16 +1,20 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   InjectionToken,
   computed,
   effect,
+  inject,
   input,
   output,
   untracked,
+  viewChild,
   viewChildren,
 } from '@angular/core';
 import { PcIcon, type PcIconName } from './pc-icon';
 import { PressFx, type PressFxKind } from '../../../shared/ui/press-fx';
+import { PC_KEYS_DESIGN, PcKeysOpen, type PcKeysPlace } from './pc-bottom-keys-state';
 
 /** What a bottom key does; the shell decides how (a sheet, the page's keyboard, a sub-page). */
 export type PcBottomKey = 'keyboard' | 'shortcuts' | 'media' | 'clipboard' | 'gestures';
@@ -44,8 +48,9 @@ export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
 
 /**
  * The bottom bar of the PC remote: 4 round keys, icons only, with the TV press light. The key of something open (`opened`)
- * stays lit until it closes, like the TV keyboard key. On the PC screen it slides down out of the way
- * (`collapsed`) and a small arrow brings it back; in landscape (`side`) it becomes a column on the right edge.
+ * stays lit until it closes, like the TV keyboard key. An arrow puts the keys away and brings them back, as
+ * `PC_KEYS_DESIGN` says, and the choice is remembered on the device. On the PC screen the page holds the state
+ * (`collapsed`, `flip`), because the image grows with it; in landscape (`side`) the keys are a column on the right edge.
  */
 @Component({
   selector: 'app-pc-bottom-keys',
@@ -53,28 +58,38 @@ export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '[class.collapsible]': 'collapsible()',
-    '[class.collapsed]': 'collapsed()',
+    '[class.collapsed]': 'folded()',
     '[class.side]': 'side()',
+    '[class.corner]': 'corner',
+    '[class.bar]': '!corner',
+    '(keydown.escape)': 'escape($event)',
   },
   template: `
-    @if (collapsible()) {
+    @if (corner || collapsible()) {
       <button
+        #toggle
         type="button"
         class="toggle"
-        [appPressFx]="arrow()"
-        [attr.aria-expanded]="!collapsed()"
-        [attr.aria-label]="collapsed() ? showLabel : hideLabel"
-        (click)="flip.emit()"
+        [appPressFx]="corner ? 'pop' : arrow()"
+        aria-controls="pc-bottom-keys-row"
+        [attr.aria-expanded]="!folded()"
+        [attr.aria-label]="folded() ? showLabel : hideLabel"
+        (click)="fold(!folded())"
       >
-        <app-pc-icon [name]="arrow()" />
+        <!-- In the corner it is one arrow that turns; in the bar each direction has its drawing. -->
+        <span class="turn"><app-pc-icon [name]="corner ? 'up' : arrow()" /></span>
       </button>
     }
     <div class="tray">
+      @if (corner) {
+        <span class="pill" aria-hidden="true"></span>
+      }
       <div
+        id="pc-bottom-keys-row"
         class="keys"
         role="group"
         [attr.aria-label]="groupLabel"
-        [attr.inert]="collapsed() ? '' : null"
+        [attr.inert]="folded() ? '' : null"
       >
         @for (key of keys(); track key) {
           <button
@@ -98,7 +113,7 @@ export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
       </div>
     </div>
   `,
-  styleUrl: './pc-bottom-keys.css',
+  styleUrls: ['./pc-bottom-keys.css', './pc-bottom-keys-corner.css'],
 })
 export class PcBottomKeys {
   readonly keys = input.required<readonly PcBottomKey[]>();
@@ -115,6 +130,14 @@ export class PcBottomKeys {
   readonly pressing = output<PcBottomKey>();
   readonly flip = output<void>();
 
+  protected readonly corner = inject(PC_KEYS_DESIGN) === 'corner';
+  private readonly remembered = inject(PcKeysOpen);
+  private readonly place = computed<PcKeysPlace>(() => (this.collapsible() ? 'screen' : 'mouse'));
+  /** The keys are put away: on the screen the page says so, on the mouse only this bar knows. */
+  protected readonly folded = computed(() =>
+    this.collapsible() ? this.collapsed() : this.corner && !this.remembered.isOpen('mouse'),
+  );
+  private readonly toggle = viewChild<ElementRef<HTMLButtonElement>>('toggle');
   private readonly keyLights = viewChildren('keyLight', { read: PressFx });
 
   protected readonly look = PC_KEY_LOOK;
@@ -127,6 +150,13 @@ export class PcBottomKeys {
   protected readonly hideLabel = $localize`:@@pc.keys.hide:Esconder as teclas`;
 
   constructor() {
+    // The page puts the keys away on every visit to the screen: the ones left open there come back.
+    effect(() => {
+      if (!this.corner || this.place() !== 'screen') return;
+      untracked(() => {
+        if (this.remembered.isOpen('screen') === this.collapsed()) this.flip.emit();
+      });
+    });
     // What the key opened has closed: the light of the tap goes with it, even before its own time is over.
     let before: readonly PcBottomKey[] = [];
     effect(() => {
@@ -138,5 +168,20 @@ export class PcBottomKeys {
       });
       before = opened;
     });
+  }
+
+  protected fold(away: boolean): void {
+    if (this.corner) this.remembered.set(this.place(), !away);
+    if (this.collapsible()) this.flip.emit();
+  }
+
+  /** Esc with the focus in the open row closes it; closed, Esc belongs to the page. */
+  protected escape(event: Event): void {
+    if (!this.corner || this.folded()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // The keys are about to be inert: the focus goes to what brings them back.
+    this.toggle()?.nativeElement.focus({ preventScroll: true });
+    this.fold(true);
   }
 }

@@ -56,6 +56,7 @@ import { PcScreenTipsSeen } from '../data/screen-tips-seen';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { ScreenInput } from '../input/screen-input';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
+import { PC_KEYS_DESIGN } from '../ui/pc-bottom-keys-state';
 import { PcScreenControls } from '../ui/screen-controls';
 import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
 import { ScreenPageApproval } from './screen-page-approval';
@@ -105,7 +106,8 @@ function axisPercent(position: number, origin: number, extent: number): number |
         [class.full]="fullscreen() !== 'off'"
         [class.fit]="fit()"
         [class.pseudo]="fullscreen() === 'css'"
-        [class.grow]="grow()"
+        [class.grow]="fills()"
+        [class.under-arrow]="grow()"
       >
         @if ((hasFrame() && !warm()) || fullscreen() !== 'off') {
           <app-pc-screen-controls
@@ -363,6 +365,11 @@ export class ScreenPage {
   readonly fit = input(false);
   /** The bottom keys are put away: the screen area grows down to the bottom edge (animated, none with reduced motion). */
   readonly grow = input(false);
+  private readonly cornerKeys = inject(PC_KEYS_DESIGN) === 'corner';
+  /** With the corner arrow the area always takes the free height: open, the keys only take their own row from it. */
+  protected readonly fills = computed(
+    () => this.grow() || (this.cornerKeys && this.warm() && this.active() && !this.fit()),
+  );
   /** The pause (ms) between two laps of the loading light. */
   readonly sweepGapMs = input(400);
   /** How long (ms) the warm screen waits for the direct channel with the loading light before it explains the wait. */
