@@ -105,6 +105,92 @@ describe('HttpClientQueueTransport', () => {
     });
   });
 
+  it('returns undefined problemType when the type ends with a trailing separator', async () => {
+    const result = TestBed.inject(QUEUE_TRANSPORT).send(request);
+    http.expectOne('/api/v1/test/items').flush(
+      JSON.stringify({
+        type: 'https://uniover.app/problems/',
+        status: 409,
+      }),
+      { status: 409, statusText: 'Conflict' },
+    );
+
+    expect(await result).toEqual({
+      kind: 'response',
+      status: 409,
+      headers: {},
+    });
+  });
+
+  it('returns the full type when there is no separator', async () => {
+    const result = TestBed.inject(QUEUE_TRANSPORT).send(request);
+    http.expectOne('/api/v1/test/items').flush(
+      JSON.stringify({
+        type: 'custom-problem-type',
+        status: 400,
+      }),
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+    expect(await result).toEqual({
+      kind: 'response',
+      status: 400,
+      headers: {},
+      problemType: 'custom-problem-type',
+    });
+  });
+
+  it('returns undefined problemType when type is a number', async () => {
+    const result = TestBed.inject(QUEUE_TRANSPORT).send(request);
+    http.expectOne('/api/v1/test/items').flush(
+      JSON.stringify({
+        type: 123,
+        status: 500,
+      }),
+      { status: 500, statusText: 'Internal Server Error' },
+    );
+
+    expect(await result).toEqual({
+      kind: 'response',
+      status: 500,
+      headers: {},
+    });
+  });
+
+  it('returns undefined problemType when type is a boolean', async () => {
+    const result = TestBed.inject(QUEUE_TRANSPORT).send(request);
+    http.expectOne('/api/v1/test/items').flush(
+      JSON.stringify({
+        type: true,
+        status: 500,
+      }),
+      { status: 500, statusText: 'Internal Server Error' },
+    );
+
+    expect(await result).toEqual({
+      kind: 'response',
+      status: 500,
+      headers: {},
+    });
+  });
+
+  it('returns undefined problemType when type property is absent', async () => {
+    const result = TestBed.inject(QUEUE_TRANSPORT).send(request);
+    http.expectOne('/api/v1/test/items').flush(
+      JSON.stringify({
+        status: 400,
+        detail: 'missing type',
+      }),
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+    expect(await result).toEqual({
+      kind: 'response',
+      status: 400,
+      headers: {},
+    });
+  });
+
   it('reports a request that got no response as a network error', async () => {
     const result = TestBed.inject(QUEUE_TRANSPORT).send(request);
     http.expectOne('/api/v1/test/items').error(new ProgressEvent('error'));
