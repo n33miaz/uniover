@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  afterRenderEffect,
   computed,
   effect,
   inject,
@@ -13,6 +14,7 @@ import {
 import { Router, RouterLink } from '@angular/router';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { QUEUE_RUNTIME } from '../../../core/offline-queue/queue-ports';
+import { TourService } from '../../../shared/ui/tour/tour.service';
 import { CatalogRepository } from '../data/catalog/catalog-repository';
 import { RoutineRepository } from '../data/routines/routine-repository';
 import { SessionRepository } from '../data/sessions/session-repository';
@@ -26,7 +28,9 @@ import { programSummary } from '../routines/program-summary';
 import type { RoutineEntry } from '../routines/routine-stats';
 import { type TemplateCreated, TemplatesSheet } from '../routines/templates-sheet';
 import { TrainingGlyph } from '../shell/training-glyph';
+import { TrainingHeaderActions } from '../shell/training-header-actions';
 import { TrainingSheet } from '../shell/training-sheet';
+import { TRAINING_TOUR } from '../tour/training-tour';
 import { ProgramSuggestion } from './program-suggestion';
 import { RoutinePickerSheet } from './routine-picker-sheet';
 import { TodayGlyph } from './today-glyph';
@@ -62,6 +66,7 @@ import { WeekCalendar } from './week-calendar';
   // O app instalado volta do segundo plano sem recarregar: ao voltar, a ficha do dia é calculada de novo. Com a tela aberta
   // e visível na virada, quem relê é o temporizador da meia-noite (ver `scheduleDayTurn`).
   host: {
+    '[attr.data-day]': 'day()',
     '(document:visibilitychange)': 'refreshDay()',
     '(window:focus)': 'refreshDay()',
     '(window:pageshow)': 'refreshDay()',
@@ -78,6 +83,8 @@ export class TodayHome {
   private readonly router = inject(Router);
   protected readonly online = inject(ConnectivityService).online;
   private readonly runtime = inject(QUEUE_RUNTIME);
+  private readonly tours = inject(TourService);
+  private readonly headerActions = inject(TrainingHeaderActions);
   /** O temporizador da próxima meia-noite local; um só por vez, e some com a tela. */
   private dayTimer: unknown;
 
@@ -115,6 +122,18 @@ export class TodayHome {
     return entry === undefined ? '' : routineSummary(entry);
   });
   protected readonly catalogMissing = computed(() => this.store.catalogCount() === 0);
+  /**
+   * The card of the day once it is settled and may start something: a routine, a rest day or no routine yet. `null` while
+   * the device or the catalogue is still loading, and with a workout open here or on another device.
+   */
+  protected readonly day = computed<'routine' | 'rest' | 'empty' | null>(() => {
+    const store = this.store;
+    if (!store.ready() || !store.homeReady() || store.pullUnknown() || store.firstPullPending())
+      return null;
+    if (store.active() || store.otherDevice() || !store.catalogCount()) return null;
+    if (this.entry()) return 'routine';
+    return store.resting() ? 'rest' : 'empty';
+  });
   /**
    * Os atalhos aparecem quando a tela já leu o banco local. O programa e o histórico moram no aparelho: só iniciar um
    * treino depende do catálogo, então estes atalhos não esperam por ele.
@@ -195,6 +214,22 @@ export class TodayHome {
     inject(DestroyRef).onDestroy(() => {
       homeReads.unsubscribe();
       this.runtime.clearTimeout(this.dayTimer);
+    });
+    // The tour explains this card and what is around it: its line is in the menu while they are drawn.
+    afterRenderEffect((onCleanup) => {
+      if (this.day() === null) return;
+      untracked(() => {
+        if (!this.tours.available(TRAINING_TOUR)) return;
+        onCleanup(
+          this.headerActions.register({
+            id: 'tour',
+            label: $localize`:@@training.menu.tour:Ver o Tour`,
+            onScreen: true,
+            unseen: () => this.tours.unfinished(TRAINING_TOUR),
+            run: () => this.tours.request(TRAINING_TOUR),
+          }),
+        );
+      });
     });
     // Relê ao abrir e a cada gravação (o fim de um treino muda a rotina do dia e o resumo da semana).
     effect(() => {

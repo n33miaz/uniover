@@ -115,14 +115,17 @@ function isWithin(path: string, section: string): boolean {
       <app-sync-issues-sheet (closed)="issuesOpen.set(false)" />
     }
     @if (menuOpen()) {
-      <app-training-sheet [heading]="menuHeading" (closed)="menuOpen.set(false)">
+      <app-training-sheet #menu [heading]="menuHeading" (closed)="menuOpen.set(false)">
         <ul class="menu-actions ui-group ui-plain">
           @for (action of menuActions(); track action.id) {
             <li>
-              <button type="button" class="ui-row" (click)="runMenuAction(action)">
+              <button type="button" class="ui-row" (click)="runMenuAction(action, menu)">
                 <span class="ui-row-text"
                   ><span class="ui-row-title">{{ action.label }}</span></span
                 >
+                @if (action.unseen?.()) {
+                  <span class="ui-dot" aria-hidden="true"></span>
+                }
                 <app-training-glyph name="next" />
               </button>
             </li>
@@ -161,6 +164,9 @@ function isWithin(path: string, section: string): boolean {
     .more:focus-visible {
       outline: 3px solid var(--a-accent);
       outline-offset: -3px;
+    }
+    .ui-dot {
+      color: var(--a-accent);
     }
     /*
      * O que fica abaixo do cabeçalho mantém o respiro lateral e inferior que o <main> dava às outras telas. Em cima a casca
@@ -261,8 +267,9 @@ export class TrainingPage {
     else this.navigation.back(parent);
   }
 
-  protected runMenuAction(action: TrainingHeaderAction): void {
-    this.menuOpen.set(false);
+  protected runMenuAction(action: TrainingHeaderAction, menu: TrainingSheet): void {
+    if (action.onScreen) menu.close();
+    else this.menuOpen.set(false);
     action.run();
   }
 
