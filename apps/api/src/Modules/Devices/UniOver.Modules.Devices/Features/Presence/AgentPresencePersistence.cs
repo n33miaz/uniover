@@ -17,6 +17,7 @@ namespace UniOver.Modules.Devices.Features.Presence;
 /// Falha ao gravar só é registrada: o resumo é informativo e não pode derrubar a conexão do agente.
 /// </summary>
 internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scopes, ILogger<AgentPresencePersistence> logger)
+    : INewerConnections
 {
     private readonly ConcurrentDictionary<string, HelloDetails> _hellos = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, AgentUpdateInfo> _updates = new(StringComparer.Ordinal);
@@ -24,7 +25,28 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
     private sealed record HelloDetails(string AgentVersion, AgentHostInfo? Host);
 
     public Task RecordConnectedAsync(string agentId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        SaveAsync(agentId, now, forceLastSeen: true, agentVersion: null, host: null, update: null, cancellationToken);
+        SaveAsync(agentId, now, forceLastSeen: true, agentVersion: null, host: null, update: null, cancellationToken, connected: true);
+
+    /// <inheritdoc />
+    public async Task<bool> HasNewerThanAsync(string agentId, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DevicesDbContext>();
+            return await (from agent in db.Agents.AsNoTracking()
+                          join snapshot in db.AgentPresenceSnapshots.AsNoTracking() on agent.Id equals snapshot.AgentId
+                          where agent.Slug == agentId && agent.RevokedAt == null && snapshot.ConnectedAt > since
+                          select snapshot.AgentId).AnyAsync(cancellationToken);
+        }
+#pragma warning disable CA1031 // Sem o banco não se sabe de outra conexão: vale a queda, como sempre valeu.
+        catch (Exception exception) when (exception is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            LogNewerConnectionUnknown(agentId, exception.GetType().Name);
+            return false;
+        }
+    }
 
     /// <summary>
     /// A instância vai parar (o deploy mandou o SIGTERM): grava "visto agora" de quem está conectado a ela. Sem batimento no banco,
@@ -74,7 +96,8 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
         string? agentVersion,
         AgentHostInfo? host,
         AgentUpdateInfo? update,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool connected = false)
     {
         var hello = agentVersion is null ? null : new HelloDetails(agentVersion, host);
         var helloChanged = hello is not null && !(_hellos.TryGetValue(agentId, out var knownHello) && knownHello == hello);
@@ -87,7 +110,7 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
         try
         {
             // Um hello que muda a versão ou o computador também renova o último sinal; o de atualização, não.
-            await WriteAsync(agentId, now, forceLastSeen || helloChanged, helloChanged ? hello : null, updateChanged ? update : null, cancellationToken);
+            await WriteAsync(agentId, now, forceLastSeen || helloChanged, helloChanged ? hello : null, updateChanged ? update : null, connected, cancellationToken);
         }
 #pragma warning disable CA1031 // O resumo é informativo: falha do banco não pode derrubar a conexão do agente.
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -103,6 +126,7 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
         bool writeLastSeen,
         HelloDetails? hello,
         AgentUpdateInfo? update,
+        bool connected,
         CancellationToken cancellationToken)
     {
         using var scope = scopes.CreateScope();
@@ -132,6 +156,11 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
         if (writeLastSeen && isNew)
         {
             snapshot.RecordLastSeen(now);
+        }
+
+        if (connected)
+        {
+            snapshot.RecordConnected(now);
         }
 
         if (hello is not null)
@@ -167,4 +196,7 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível gravar o resumo de presença do agente {AgentId} ({Error}).")]
     private partial void LogWriteFailed(string agentId, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível conferir se o agente {AgentId} já está em outra instância ({Error}).")]
+    private partial void LogNewerConnectionUnknown(string agentId, string error);
 }

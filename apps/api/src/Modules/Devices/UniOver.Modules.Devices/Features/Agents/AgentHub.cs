@@ -40,8 +40,12 @@ internal sealed partial class AgentHub(
     private const string InvalidMessageText = "A mensagem não cumpre o contrato.";
     private const string KeepAliveCapability = "transport.keepalive.v1";
     private const string RestartCapability = "transport.restart.v1";
+    private const string SwapCapability = "transport.swap.v1";
     private const string AgentKeepAliveType = "agent.keepalive.v1";
     private const string ApiKeepAliveType = "api.keepalive.v1";
+
+    /// <summary>O id opaco deste processo: vai no <c>api.restart.v1</c> e volta no <c>swapFrom</c> de quem ainda alcançou a instância que sai.</summary>
+    public string InstanceId { get; } = Guid.NewGuid().ToString("N");
 
     // A saúde de cada agente, só em memória; sem ela (montagens de teste do hub sozinho) nada é medido.
     private readonly AgentHealth? health = agentHealth;
@@ -77,7 +81,9 @@ internal sealed partial class AgentHub(
             var admission = await AdmitCandidateAsync(session, cancellationToken);
             if (admission.Frame is null)
             {
-                LogCandidateDropped(agentId, admission.Reason);
+                // Alcançar a instância que sai é o esperado até o tráfego trocar, e o agente tenta de novo em menos de um segundo.
+                LogCandidateDropped(
+                    admission.Reason == AgentCloseReason.Shutdown ? LogLevel.Debug : LogLevel.Warning, agentId, admission.Reason);
                 await CloseQuietlyAsync(session, admission.Reason);
                 await session.DisposeAsync();
                 return;
@@ -241,6 +247,37 @@ internal sealed partial class AgentHub(
 
         closing.Add(stamping);
         await Task.WhenAll(closing);
+    }
+
+    /// <summary>
+    /// Outra instância já está no ar e esta vai sair: manda <c>api.restart.v1</c> a cada agente que declarou
+    /// <c>transport.swap.v1</c>, para ele abrir a conexão na nova antes de largar a daqui. Nada é fechado, e repetir o aviso não
+    /// faz mal: quem já está trocando o ignora. Devolve quantos o receberam.
+    /// </summary>
+    public async Task<int> NotifySwapAsync(CancellationToken cancellationToken)
+    {
+        var body = JsonSerializer.SerializeToElement(new JsonObject { ["serverInstance"] = InstanceId });
+        var told = 0;
+        foreach (var session in connections.Declaring(SwapCapability))
+        {
+            var notice = factory.Create(AgentMessageTypes.ApiRestartV1, session.AgentId, correlationId: null, body);
+            if (notice.IsFailure || !await session.SendAsync(notice.Value.Json, cancellationToken))
+            {
+                continue;
+            }
+
+            // O agente vai falar pela conexão nova, e o silêncio desta não é PC parado: só o próximo hello volta a medir. Quem já
+            // estava mudo segue mudo, para o comando dele continuar falhando na hora.
+            if (health?.IsUnresponsive(session.AgentId) == false)
+            {
+                health.Reset(session.AgentId);
+            }
+
+            told++;
+        }
+
+        LogSwapNotified(told);
+        return told;
     }
 
     /// <summary>
@@ -812,6 +849,13 @@ internal sealed partial class AgentHub(
             return Dropped(AgentCloseReason.PolicyViolation);
         }
 
+        if (body.TryGetProperty("swapFrom", out var leaving)
+            && string.Equals(leaving.GetString(), InstanceId, StringComparison.Ordinal))
+        {
+            // O tráfego ainda não trocou: o agente alcançou a mesma instância que o avisou. Tenta de novo; a atual não é tocada.
+            return Dropped(AgentCloseReason.Shutdown);
+        }
+
         return new Admission(frame, validation.Value.Id, instanceId, AgentCloseReason.Normal);
     }
 
@@ -869,8 +913,11 @@ internal sealed partial class AgentHub(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Não consegui enviar a confirmação da passagem ao agente {AgentId}; ele segue candidato e se reapresenta ao reconectar.")]
     private partial void LogHandoverAckNotSent(string agentId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Candidata à passagem do agente {AgentId} descartada ({Reason}); a conexão anterior segue como a atual.")]
-    private partial void LogCandidateDropped(string agentId, AgentCloseReason reason);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Troca de instância: {Count} agente(s) avisado(s) para conectar na nova.")]
+    private partial void LogSwapNotified(int count);
+
+    [LoggerMessage(Message = "Candidata à passagem do agente {AgentId} descartada ({Reason}); a conexão anterior segue como a atual.")]
+    private partial void LogCandidateDropped(LogLevel level, string agentId, AgentCloseReason reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agente {AgentId}: uma versão nova assumiu a conexão (passagem), a anterior encerra sem reconectar.")]
     private partial void LogHandover(string agentId);

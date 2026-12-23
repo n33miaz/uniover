@@ -25,6 +25,12 @@ public sealed class AgentPresenceSnapshot
 
     public DateTimeOffset? LastSeenAt { get; private set; }
 
+    /// <summary>
+    /// Quando o agente abriu a conexão mais nova, em qualquer instância da API. Só a abertura a escreve: o último sinal também é
+    /// gravado por quem está saindo, e por isso não diz qual conexão é a mais nova.
+    /// </summary>
+    public DateTimeOffset? ConnectedAt { get; private set; }
+
     public string? AgentVersion { get; private set; }
 
     public string? Os { get; private set; }
@@ -56,6 +62,8 @@ public sealed class AgentPresenceSnapshot
     public static AgentPresenceSnapshot Create(Guid agentId) => new(agentId);
 
     public void RecordLastSeen(DateTimeOffset now) => LastSeenAt = now;
+
+    public void RecordConnected(DateTimeOffset now) => ConnectedAt = now;
 
     public void RecordHello(string agentVersion, AgentHostInfo? host)
     {

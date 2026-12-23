@@ -6,6 +6,7 @@ using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Contracts.Pairing;
+using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
 
@@ -351,7 +352,8 @@ internal sealed class PcAgentRevokedInvalidator(PcTargetCache cache) : IIntegrat
 /// o computador de ninguém. Quem não tem PC próprio com o controle ligado recebe "nenhum PC". Com vários próprios, o
 /// conectado vence, e depois o mais antigo; se o pedido nomeou um (<see cref="PcSelectionFilter"/>), só ele serve, mesmo fora do ar.
 /// </summary>
-internal sealed class PcAgentResolver(DevicesDbContext db, IAgentPresenceReader presence, PcTargetCache cache)
+internal sealed class PcAgentResolver(
+    DevicesDbContext db, IAgentPresenceReader presence, PcTargetCache cache, AgentConnections? connections = null)
 {
     // O resolvedor é da requisição: o PC nomeado vale para tudo o que ela resolver, sem nenhuma rota precisar repassá-lo.
     private Guid? _named;
@@ -359,8 +361,21 @@ internal sealed class PcAgentResolver(DevicesDbContext db, IAgentPresenceReader 
     /// <summary>Daqui em diante este pedido só alcança o PC <paramref name="agentId"/>, que quem chama já conferiu ser da pessoa.</summary>
     public void UseOnly(Guid agentId) => _named = agentId;
 
-    public async Task<PcTarget?> ResolveAsync(Guid userId, CancellationToken cancellationToken) =>
-        InUse(await CandidatesAsync(userId, cancellationToken), userId);
+    /// <summary>O PC do pedido. Na partida do servidor, espera (por pouco) um PC da pessoa que ainda não chegou a ele.</summary>
+    public async Task<PcTarget?> ResolveAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var agents = await AgentsAsync(userId, cancellationToken);
+        PcTarget? Now() => InUse(Candidates(agents, userId), userId);
+        if (connections is not null && Now() is not { Connected: true })
+        {
+            await connections.WaitForArrivalAsync(
+                [.. agents.Where(a => _named is null || a.Id == _named).Select(a => a.Slug)],
+                cancellationToken,
+                () => Now() is { Connected: true });
+        }
+
+        return Now();
+    }
 
     /// <summary>O PC que atende este pedido entre os candidatos: o que ele nomeou ou, sem nome, o da regra de sempre.</summary>
     public PcTarget? InUse(IEnumerable<PcCandidate> candidates, Guid userId) => Choose(candidates, userId, _named);
@@ -389,14 +404,14 @@ internal sealed class PcAgentResolver(DevicesDbContext db, IAgentPresenceReader 
         (await CandidatesAsync(userId, cancellationToken)).Any(c => string.Equals(c.Slug, agentSlug, StringComparison.Ordinal));
 
     /// <summary>Os PCs da própria pessoa com o controle ligado, do mais antigo ao mais novo (o cabeçalho do controle os lista).</summary>
-    public async Task<IReadOnlyList<PcCandidate>> CandidatesAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        if (!cache.TryGet(userId, out var agents))
-        {
-            agents = await ReadAgentsAsync(userId, cancellationToken);
-        }
+    public async Task<IReadOnlyList<PcCandidate>> CandidatesAsync(Guid userId, CancellationToken cancellationToken) =>
+        Candidates(await AgentsAsync(userId, cancellationToken), userId);
 
-        return [.. agents
+    private async Task<IReadOnlyList<PcAgentRow>> AgentsAsync(Guid userId, CancellationToken cancellationToken) =>
+        cache.TryGet(userId, out var agents) ? agents : await ReadAgentsAsync(userId, cancellationToken);
+
+    private PcCandidate[] Candidates(IReadOnlyList<PcAgentRow> agents, Guid userId) =>
+        [.. agents
             .Where(a => a.PairedBy == userId)
             .OrderBy(a => a.CreatedAt)
             .Select(a => (Agent: a, Info: presence.Get(a.Slug)))
@@ -407,7 +422,6 @@ internal sealed class PcAgentResolver(DevicesDbContext db, IAgentPresenceReader 
                 x.Info.Host?.Os,
                 x.Info.Host?.PcMouse,
                 x.Agent.Name))];
-    }
 
     private async Task<IReadOnlyList<PcAgentRow>> ReadAgentsAsync(Guid userId, CancellationToken cancellationToken)
     {

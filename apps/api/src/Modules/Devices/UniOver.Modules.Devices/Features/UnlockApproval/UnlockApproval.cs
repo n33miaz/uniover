@@ -11,6 +11,7 @@ using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
@@ -29,6 +30,7 @@ internal sealed record UnlockApprovalCommand(Guid UserId, ClaimsPrincipal User, 
 internal sealed class UnlockApprovalHandler(
     DevicesDbContext db,
     IAgentPresenceReader presence,
+    AgentConnections connections,
     IAgentGateway gateway,
     IAuthorizationService authorization,
     IAccessGrants grants,
@@ -83,6 +85,8 @@ internal sealed class UnlockApprovalHandler(
         {
             return await RefuseAsync(command, agent.Id, PairingEvents.PcUnlockRefusedLimit, UnlockProblems.TooMany());
         }
+
+        await connections.WaitForArrivalAsync([agent.Slug], cancellationToken);
 
         // A capacidade e a sessão saem da mesma leitura, e só esta sessão recebe as duas mensagens: um agente que reconectar
         // no meio (talvez de uma versão anterior, que não declara a capacidade) não recebe nada.

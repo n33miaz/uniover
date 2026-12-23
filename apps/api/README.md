@@ -178,7 +178,11 @@ Tudo isto vive em `UniOver.BuildingBlocks.Web`; o Host só compõe.
   (`AgentDelivery.Immediate`) até `ImmediateReconnectWaitSeconds` (5), só se o agente acabou de cair; o da TV até
   `ReconnectGraceSeconds` (25). O comando já enviado espera até `ReplyHoldSeconds` (5) o agente voltar, e o resultado chega por
   `commandId`. O fluxo SSE avisa o navegador com `retry:` (`Sse:RetryMilliseconds`, 1000) e o app reabre em 200 a 500 ms. O
-  último sinal gravado do agente só avança (a instância antiga não sobrescreve o da nova). **Limite conhecido**: um comando
+  último sinal gravado do agente só avança (a instância antiga não sobrescreve o da nova). Quem declarou `transport.swap.v1` pode
+  abrir a conexão na nova antes de largar a antiga: a que sai recusa com 1012 a candidata cujo `swapFrom` é o id dela, e não dá
+  por caído um agente com conexão mais nova no banco (`connected_at`). O aviso (`AgentHub.NotifySwapAsync`) ainda não tem quem o
+  dispare. Nos primeiros `StartWindowSeconds` (10) do servidor, o comando para um PC que ainda não falou com ele espera até
+  `StartWaitSeconds` (3) antes de responder "fora do ar"; zero em qualquer um dos dois desliga a espera. **Limite conhecido**: um comando
   recebido pela instância nova enquanto o agente ainda está ligado à antiga só chega depois de o agente trocar de instância, e o
   resultado de um comando enviado pela antiga não atravessa para a nova (não há barramento entre instâncias).
 - **Teto de corpo**: toda rota aceita no máximo `RequestLimits:MaxBodyBytes` (256 KiB por padrão; o Kestrel aceitaria 28,6 MB).

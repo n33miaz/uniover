@@ -165,7 +165,7 @@ public sealed class AgentHubHandoverTests
     }
 
     /// <summary>Hello que pede a passagem; <paramref name="instanceId"/> nulo = sem o campo.</summary>
-    private static string HandoverHello(string? instanceId)
+    private static string HandoverHello(string? instanceId, string? swapFrom = null)
     {
         var body = new JsonObject
         {
@@ -176,6 +176,11 @@ public sealed class AgentHubHandoverTests
         if (instanceId is not null)
         {
             body["instanceId"] = instanceId;
+        }
+
+        if (swapFrom is not null)
+        {
+            body["swapFrom"] = swapFrom;
         }
 
         return Envelope("agent.hello.v1", body);
@@ -505,6 +510,34 @@ public sealed class AgentHubHandoverTests
         again.Closed.Should().BeEmpty();
 
         await Finish(againRun, again);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACandidate_ThatLeavesThisServer_IsToldToTryAgain_AndOneThatLeavesAnotherIsPromoted(bool reachedTheOneItLeaves)
+    {
+        var rig = new Rig();
+        var (old, oldRun, fresh, freshRun) = await ConnectAsync(rig, candidate: true);
+
+        fresh.Push(HandoverHello(Guid.CreateVersion7().ToString(), reachedTheOneItLeaves ? rig.Hub.InstanceId : "outra-instancia"));
+
+        if (reachedTheOneItLeaves)
+        {
+            await freshRun.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            fresh.Closed.Should().Equal([AgentCloseReason.Shutdown], "é o código de quem deve tentar de novo");
+            fresh.Sent.Should().BeEmpty("sem confirmação o agente segue na conexão atual");
+            old.Closed.Should().BeEmpty();
+            rig.Connections.IsCurrent(old).Should().BeTrue();
+            await Finish(oldRun, old);
+            return;
+        }
+
+        await WaitUntil(() => rig.Connections.IsCurrent(fresh), "a nova ser a atual");
+        await WaitUntil(() => fresh.Sent.Count > 0, "a confirmação");
+        fresh.Sent[0].Should().Contain("agent.handover.accepted.v1");
+        await AdvanceUntil(rig, oldRun);
+        await Finish(freshRun, fresh);
     }
 
     [Fact]
