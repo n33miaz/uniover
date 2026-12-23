@@ -326,46 +326,34 @@ describe('weeklyConstancy', () => {
     ]);
   });
 
-  it('uses the old year week counter when now is in late December and the week spans into January', () => {
-    // now = 2026-12-31 (Thursday). The current week starts 2026-12-27 (Sunday) and ends 2027-01-03 (Sunday).
-    // Weeks going back 3: 2026-12-27, 2026-12-20, 2026-12-13. All in 2026.
-    const result = weeklyConstancy([], 3, SAO_PAULO, at('2026-12-31'), 3);
+  it('counts the week that started in December until Saturday night in January', () => {
+    const result = weeklyConstancy(
+      sessions(['2026-12-26', '2026-12-31', '2027-01-02']),
+      2,
+      SAO_PAULO,
+      at('2027-01-02', 23, 59),
+      2,
+    );
 
-    expect(result.weeks.map((week) => week.startKey)).toEqual([
-      '2026-12-13',
-      '2026-12-20',
-      '2026-12-27',
+    expect(result.weeks.map((week) => [week.startKey, week.sessions])).toEqual([
+      ['2026-12-20', 1],
+      ['2026-12-27', 2],
     ]);
-    // The current week (2026-12-27) is the "old year week counter" - it belongs to 2026 because it starts in 2026.
-    expect(result.weeks.at(-1)?.startKey).toBe('2026-12-27');
   });
 
-  it('uses the new year week counter when now is in early January and the week started in December', () => {
-    // now = 2027-01-01 (Friday). The current week starts 2026-12-27 (Sunday) and ends 2027-01-03 (Sunday).
-    // This is the SAME week as above, but now is in 2027. The week counter should still be based on week start (2026).
-    // Weeks going back 3: 2026-12-27, 2026-12-20, 2026-12-13.
-    const result = weeklyConstancy([], 3, SAO_PAULO, at('2027-01-01'), 3);
+  it('starts a separate count on the first Sunday of the new year', () => {
+    const result = weeklyConstancy(
+      sessions(['2026-12-31', '2027-01-02', '2027-01-03']),
+      2,
+      SAO_PAULO,
+      at('2027-01-03', 12),
+      2,
+    );
 
-    expect(result.weeks.map((week) => week.startKey)).toEqual([
-      '2026-12-13',
-      '2026-12-20',
-      '2026-12-27',
+    expect(result.weeks.map((week) => [week.startKey, week.sessions])).toEqual([
+      ['2026-12-27', 2],
+      ['2027-01-03', 1],
     ]);
-    // The week is identified by its start (2026-12-27), not by the year of 'now'.
-    expect(result.weeks.at(-1)?.startKey).toBe('2026-12-27');
-  });
-
-  it('switches to the new year week counter when now reaches the next Sunday', () => {
-    // now = 2027-01-03 (Sunday). This is the start of a new week (2027-01-03 to 2027-01-09).
-    // Weeks going back 3: 2027-01-03, 2026-12-27, 2026-12-20.
-    const result = weeklyConstancy([], 3, SAO_PAULO, at('2027-01-03'), 3);
-
-    expect(result.weeks.map((week) => week.startKey)).toEqual([
-      '2026-12-20',
-      '2026-12-27',
-      '2027-01-03',
-    ]);
-    // The current week is now 2027-01-03 (new year week counter).
-    expect(result.weeks.at(-1)?.startKey).toBe('2027-01-03');
+    expect(result.consecutiveMetWeeks).toBe(1);
   });
 });
