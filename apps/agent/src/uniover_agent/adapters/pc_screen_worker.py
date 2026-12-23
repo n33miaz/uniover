@@ -227,12 +227,22 @@ def encode_frame(
 
 
 def capture_frame(request: FrameRequest, previous_crc: int | None = None) -> Capture:
+    if not _on_user_desktop():
+        return _capture_secure(request, previous_crc)
+    try:
+        return _capture_local(request, previous_crc)
+    except OSError:
+        # Bloqueio ou UAC entre a leitura do desktop e a captura: o quadro vem do ajudante.
+        if _on_user_desktop():
+            raise
+        return _capture_secure(request, previous_crc)
+
+
+def _on_user_desktop() -> bool:
     from uniover_agent.adapters.pc_windows import _input_desktop_name  # noqa: PLC0415
 
     desktop = _input_desktop_name()
-    if desktop is None or desktop.lower() != USER_DESKTOP:
-        return _capture_secure(request, previous_crc)
-    return _capture_local(request, previous_crc)
+    return desktop is not None and desktop.lower() == USER_DESKTOP
 
 
 def _capture_local(request: FrameRequest, previous_crc: int | None = None) -> Capture:
