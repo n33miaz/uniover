@@ -4,6 +4,7 @@ import { TvApi } from '../data/tv-api';
 import { TvStore } from '../data/tv-store';
 import type { TvWakeHint } from '../data/tv-types';
 import { FakeTvStore, HOT, createFakeTvStore } from '../tv-test-kit';
+import { AdbPermissionNotice } from './adb-permission';
 import { WakeNotice } from './wake-notice';
 
 describe('WakeNotice', () => {
@@ -75,10 +76,13 @@ describe('WakeNotice', () => {
 
   it('gives way to the ADB permission sheet, which uses the same spot', () => {
     withHints(['screenless_off']);
-    permission.attach();
+    const sheet = TestBed.createComponent(AdbPermissionNotice);
     permission.denied();
+    sheet.detectChanges();
     fixture.detectChanges();
     expect(notice()).toBeNull();
-    permission.detach();
+    sheet.destroy();
+    fixture.detectChanges();
+    expect(notice()).not.toBeNull();
   });
 });

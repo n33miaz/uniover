@@ -1,4 +1,4 @@
-@if (hint(); as current) {
+@if (shows() && hint(); as current) {
   <p class="notice" role="status" [animate.leave]="'notice-leave'">
     @if (current === 'replug') {
       <span class="text" i18n="@@tv.wake.replug">

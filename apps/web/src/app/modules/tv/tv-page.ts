@@ -16,11 +16,13 @@ import { ControlPage } from './pages/control.page';
 import { ViewOnlyPage } from './pages/view-only.page';
 import { TV_PANEL_PARAM, TvPanelName, panelFromParam } from './data/tv-panels';
 import { FULL_WIDTH_NOTICES } from '../../core/connectivity/full-width-notices';
+import { SlowCommandWatch } from '../../core/connectivity/slow-command';
 import { SlowCommandNotice } from '../../core/connectivity/slow-command-notice';
 import { SessionState } from '../../core/session/session-state';
 import { TvApi } from './data/tv-api';
 import { TvAccess } from './data/tv-access';
 import { TvHelpGuides } from './data/tv-help-guides';
+import { TvNoticeBoard } from './data/tv-notice-board';
 import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
@@ -290,6 +292,53 @@ export class TvPage {
       this.suggestion() === null &&
       this.picker() === null,
   );
+
+  private readonly board = inject(TvNoticeBoard);
+  private readonly slowWatch = inject(SlowCommandWatch);
+  /** The line under the header about the TV as it is now: the thin strip, the reason row or nothing. */
+  protected readonly stateNotice = computed<'strip' | 'reason' | null>(() => {
+    if (!this.access.view() || this.noPcEver() || this.unconfigured()) {
+      // The strip and the reason row need a TV to talk about.
+      return null;
+    }
+    if (this.strip()) return 'strip';
+    const some = this.access.control() || this.access.power() || this.access.launch();
+    return this.notices.tvReasonRow && !this.notPaired() && some && this.store.disabledReason()
+      ? 'reason'
+      : null;
+  });
+  /** Another TV answers while the one in use is out of reach. */
+  protected readonly offeredTv = computed(() =>
+    this.access.view() && !this.noPcEver() && !this.unconfigured() ? this.store.otherTv() : null,
+  );
+  protected readonly stateShows = this.board.claim('tv-state', () => {
+    switch (this.stateNotice()) {
+      case 'strip':
+        if (this.store.pcOff()) return 'action';
+        return this.store.status() === 'offline' ? 'error' : 'progress';
+      case 'reason':
+        return this.canRetry() || this.canAskPermission() ? 'action' : 'error';
+      default:
+        return null;
+    }
+  });
+  protected readonly offerShows = this.board.claim('other-tv', () =>
+    this.offeredTv() ? 'action' : null,
+  );
+  protected readonly pairingShows = this.board.claim('pairing', () =>
+    this.access.view() && !this.noPcEver() && !this.unconfigured() && this.notPaired()
+      ? 'action'
+      : null,
+  );
+  protected readonly toastShows = this.board.claim('toast', () => {
+    const notice = this.showToast() ? this.store.notice() : null;
+    return notice && (notice.kind === 'error' ? 'error' : 'info');
+  });
+  private readonly slowWins = this.board.claim('slow', () =>
+    this.slowWatch.isSlow('tv') ? 'error' : null,
+  );
+  /** The slow command notice stays mounted while quiet, so that it can leave with its animation. */
+  protected readonly slowShows = computed(() => !this.slowWatch.isSlow('tv') || this.slowWins());
 
   private readonly injector = inject(Injector);
   // A lista de TVs não confirma se há um PC pareado, e o identificador do agente é oculto para convidados.
