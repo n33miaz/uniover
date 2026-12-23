@@ -38,6 +38,8 @@ internal sealed class PowerScheduleSignal
 
 internal sealed class PowerScheduleHandler(TvDbContext db, ITvCurrentSelection selection, TimeProvider time, PowerScheduleSignal signal)
 {
+    private const string RequestedReason = "requested";
+
     public async Task<PowerScheduleResponse> ReadAsync(CancellationToken ct)
     {
         var tvId = selection.Current.Id;
@@ -79,6 +81,7 @@ internal sealed class PowerScheduleHandler(TvDbContext db, ITvCurrentSelection s
         }
         else
         {
+            if (active.IsRepeatOf(request.Version, request.DueAtUtc, request.TimeZone, userId)) return (View(active), null);
             if (active.Status != Schedule.Pending || request.Version != active.Version) return (null, "changed");
             active.Change(request.DueAtUtc, request.TimeZone, userId, isOwner, now);
         }
@@ -105,8 +108,9 @@ internal sealed class PowerScheduleHandler(TvDbContext db, ITvCurrentSelection s
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var active = await db.PowerSchedules.FromSqlInterpolated($"SELECT * FROM tv.power_schedules WHERE tv_id = {tvId} AND status = 'pending' FOR UPDATE")
             .SingleOrDefaultAsync(ct);
-        if (active is null || active.Version != version) return false;
-        active.Cancel("requested", time.GetUtcNow());
+        if (active is null) return await WasCancelledAsync(tvId, version, ct);
+        if (active.Version != version) return false;
+        active.Cancel(RequestedReason, time.GetUtcNow());
         db.CommandAudit.Add(CommandAuditEntry.Create(userId, active.AgentSlug, TvCommandNames.PowerSchedule,
             "cancel", true, null, null, client, time.GetUtcNow(), tvId));
         await db.SaveChangesAsync(ct);
@@ -115,12 +119,23 @@ internal sealed class PowerScheduleHandler(TvDbContext db, ITvCurrentSelection s
         return true;
     }
 
+    /// <summary>O mesmo cancelamento repetido (a resposta se perdeu): o último agendamento da TV já foi cancelado a partir desta versão.</summary>
+    private async Task<bool> WasCancelledAsync(Guid tvId, long version, CancellationToken ct)
+    {
+        var last = await db.PowerSchedules.AsNoTracking().Where(x => x.TvId == tvId)
+            .OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
+        return last is { Status: Schedule.Cancelled, Reason: RequestedReason } && last.Version == version + 1;
+    }
+
     private static PowerScheduleView View(Schedule x) =>
         new(x.Id, x.DueAtUtc, x.TimeZone, x.Status, x.Result, x.Reason, x.Version);
 }
 
 internal static class PowerScheduleEndpoint
 {
+    /// <summary>O `type` do 409: a versão enviada não é mais a do agendamento, ou o desligamento já está sendo enviado.</summary>
+    public const string ChangedType = "power-schedule-changed";
+
     public static void MapPowerSchedule(this IEndpointRouteBuilder group)
     {
         group.MapGet("/power/schedule", ReadAsync).RequireAuthorization(TvAuth.Power).Produces<PowerScheduleResponse>();
@@ -142,7 +157,7 @@ internal static class PowerScheduleEndpoint
         {
             "invalid" => InvalidRequest(),
             "unconfigured" => Results.Problem(statusCode: 503, title: "Configure a TV antes de agendar."),
-            "changed" => Results.Problem(statusCode: 409, title: "O agendamento mudou. Atualize a tela."),
+            "changed" => Changed(),
             _ => TypedResults.Ok(view),
         };
     }
@@ -152,8 +167,11 @@ internal static class PowerScheduleEndpoint
         if (current.UserId is not { } userId) return TypedResults.Unauthorized();
         return await handler.CancelAsync(version, userId, TvHttp.ClientOf(http), ct)
             ? TypedResults.NoContent()
-            : Results.Problem(statusCode: 409, title: "O agendamento mudou. Atualize a tela.");
+            : Changed();
     }
+
+    private static IResult Changed() => Results.Problem(statusCode: 409, title: "O agendamento mudou. Atualize a tela.",
+        type: ProblemDetailsExtensions.TypeBase + ChangedType);
 
     private static Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult InvalidRequest() => ProblemDetailsExtensions.ValidationProblem(
         new Dictionary<string, string[]> { ["schedule"] = ["Informe um horário UTC futuro (até sete dias) e um fuso IANA válido."] });

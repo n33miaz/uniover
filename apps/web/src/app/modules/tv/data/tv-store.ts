@@ -1031,7 +1031,7 @@ export class TvStore {
       if (this.live(epoch)) this.changeSchedule(saved);
       return null;
     } catch (error) {
-      return describeFailure(error);
+      return await this.scheduleFailure(error, epoch);
     } finally {
       done();
     }
@@ -1048,10 +1048,17 @@ export class TvStore {
       if (this.live(epoch)) this.changeSchedule(null);
       return null;
     } catch (error) {
-      return describeFailure(error);
+      return await this.scheduleFailure(error, epoch);
     } finally {
       done();
     }
+  }
+
+  /** O agendamento mudou no servidor: lê de novo antes de responder, para a próxima tentativa valer sobre o que está na tela. */
+  private async scheduleFailure(error: unknown, epoch: number): Promise<TvFailure> {
+    const failure = describeFailure(error);
+    if (failure.kind === 'schedule-changed' && this.live(epoch)) await this.refreshPowerSchedule();
+    return failure;
   }
 
   /** O servidor confirmou a mudança: nenhuma leitura pedida antes desta resposta a desfaz. */

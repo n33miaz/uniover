@@ -1955,6 +1955,30 @@ describe('TvStore', () => {
         expect(store.powerSchedule()).toEqual(scheduled);
       });
 
+      it('a cancel refused because the schedule changed reads it again, so the next one is accepted', async () => {
+        api.tvs.mockResolvedValue([safeTv]);
+        api.powerSchedule.mockResolvedValue({ active: scheduled, last: null });
+        await started();
+        const current = { ...scheduled, version: 3 };
+        api.powerSchedule.mockResolvedValue({ active: current, last: null });
+        api.cancelPowerSchedule.mockRejectedValueOnce(problem(409, 'power-schedule-changed'));
+        const failure = await store.cancelPowerSchedule();
+        expect(failure?.message).toBe('O agendamento mudou. Confira e tente de novo.');
+        expect(store.powerSchedule()).toEqual(current);
+        await expect(store.cancelPowerSchedule()).resolves.toBeNull();
+        expect(api.cancelPowerSchedule).toHaveBeenLastCalledWith(3);
+      });
+
+      it('a save refused because the schedule changed shows the one that holds', async () => {
+        api.tvs.mockResolvedValue([safeTv]);
+        await started();
+        api.powerSchedule.mockResolvedValue({ active: scheduled, last: null });
+        api.savePowerSchedule.mockRejectedValueOnce(problem(409, 'power-schedule-changed'));
+        const failure = await store.savePowerSchedule('2026-10-20T02:00:00Z', 'America/Sao_Paulo');
+        expect(failure?.kind).toBe('schedule-changed');
+        expect(store.powerSchedule()).toEqual(scheduled);
+      });
+
       it('asks for the safe power off, and says the TV is off once the agent confirmed it', async () => {
         api.tvs.mockResolvedValue([safeTv]);
         api.powerOff.mockResolvedValueOnce('off');
