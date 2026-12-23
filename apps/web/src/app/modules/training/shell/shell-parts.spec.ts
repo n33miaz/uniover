@@ -46,6 +46,11 @@ describe('format', () => {
   });
 
   it('rounds duration at the 60-second boundary', () => {
+    expect(formatDuration(59.4)).toBe('59 s');
+    expect(formatDuration(59.5)).toBe('1 min');
+    expect(formatDuration(60.4)).toBe('1 min');
+    expect(formatDuration(60.5)).toBe('1 min 1 s');
+    expect(formatDuration(119.5)).toBe('2 min');
     expect(formatDuration(59)).toBe('59 s');
     expect(formatDuration(60)).toBe('1 min');
     expect(formatDuration(61)).toBe('1 min 1 s');
