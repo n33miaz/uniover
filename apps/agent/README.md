@@ -1612,6 +1612,55 @@ Decisão e modelo de ameaça no [ADR 0036](../../adr/0036-controle-e-tela-no-des
   pipe e o segredo, imprime o roteiro (Win+L, UAC, Ctrl+Alt+Del) e, num PowerShell de administrador, o fim dos
   logs de auditoria em `%ProgramData%\UniOver\desktop\logs`.
 
+### Reconhecer a tela de entrada antes do logon
+
+Primeira parte do acesso antes do primeiro logon ([ADR 0046](../../adr/0046-acesso-antes-do-primeiro-logon.md)). O
+serviço `UniOverDesktop` só **reconhece** o estado e registra em `desktop.log` se o modo abriria ou tudo o que o
+impede. Ele não lança ajudante, não cria pipe e não abre rede por causa disso: nada fica acessível antes do logon.
+
+- **Abriria só com as três condições:** o modo ligado, o `unlock.json` válido (conferido como o ajudante o confere) e a
+  certeza de que ninguém entrou no Windows. Uma sessão desconectada conta como alguém logado; uma sessão que não deu
+  para ler mantém o modo fechado.
+- **Desligado por padrão:** o modo só conta como ligado com `"prelogon": true` no `unlock.json`. Nenhum instalador ou
+  comando escreve esse campo ainda, e `lock-on` e `lock-off` regravam ou tiram o arquivo sem ele.
+- **Registro:** uma linha `acesso antes do logon: ...` quando o serviço sobe e outra a cada mudança da resposta.
+
+**Roteiro do teste com reinício e corte de energia.** Precisa de um PC real, com a versão nova do serviço
+(`uniover-agent secure-desktop install`) e, nos passos 3 a 6, a trava ligada (`lock-on`). Leia o registro num PowerShell
+de administrador:
+
+```powershell
+Select-String -Path "$env:ProgramData\UniOver\desktop\logs\desktop.log*" -Encoding utf8 -Pattern 'antes do logon' |
+  Select-Object -Last 10 -ExpandProperty Line
+```
+
+1. **Modo desligado.** Com alguém logado, a última linha diz `fechado` e traz `o modo está desligado` e `há alguém
+   logado`.
+2. **Reinício com o modo desligado.** Reinicie, espere 3 min na tela de entrada e entre. Esperado: entre a partida e a
+   entrada há uma linha sem `há alguém logado` e sem `não deu para ler todas as sessões`; depois da entrada, outra com
+   `há alguém logado`.
+3. **Ligue o modo só para o teste**, no PowerShell de administrador. A escrita no próprio arquivo mantém as permissões
+   dele:
+
+   ```powershell
+   $file = "$env:ProgramData\UniOver\desktop\unlock.json"
+   $lock = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+   $lock | Add-Member -NotePropertyName prelogon -NotePropertyValue $true -Force
+   [IO.File]::WriteAllText($file, ($lock | ConvertTo-Json -Compress))
+   ```
+
+   Esperado: `fechado (há alguém logado)`.
+4. **Reinício.** Reinicie, espere 3 min na tela de entrada e entre. Esperado: `abriria agora` na tela de entrada e
+   `fechado (há alguém logado)` logo depois da entrada.
+5. **Corte de energia.** Tire o PC da tomada por 30 s e ligue de novo (num notebook, só com a bateria esgotada). Espere
+   3 min e entre. Esperado: o mesmo do passo 4.
+6. **Troca de usuário.** Use "Trocar usuário" e fique 1 min na tela de entrada, sem sair da conta. Esperado: nenhuma
+   linha nova, porque a sessão desconectada conta como alguém logado.
+7. **Desligue o modo:** rode `lock-off` e, se quiser a trava, `lock-on` de novo. Esperado: a linha volta a trazer `o modo
+   está desligado`.
+8. **Registre:** a versão do Windows, se há Área de Trabalho Remota ligada e as linhas dos passos 2, 4, 5 e 6. Se a tela
+   de entrada aparecer como `há alguém logado` ou `não deu para ler todas as sessões`, anote também a saída de `qwinsta`.
+
 ## Atualização
 
 O canal de produção segue o ramo em `tools/update-channel.json` na `main`; `main` e `develop` no arquivo local são valores legados desse canal. Antes de trocar a pasta, a candidata passa por:
