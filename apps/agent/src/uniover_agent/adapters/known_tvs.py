@@ -59,8 +59,14 @@ def remember_tvs(config: Path, *records: TvRecord) -> None:
         ids = tv_ids(record)
         if not ids:
             continue
+        merged = {field: record[field] for field in TV_FIELDS if record.get(field)}
+        # A partial refresh keeps the identifiers it lacks, the most recent record's first.
+        for item in reversed([item for item in known if tv_ids(item) & ids]):
+            for field in ("tv_id_hint", "tv_mac"):
+                if item.get(field):
+                    merged.setdefault(field, item[field])
         known = [item for item in known if not tv_ids(item) & ids]
-        known.append({field: record[field] for field in TV_FIELDS if record.get(field)})
+        known.append(merged)
     path = known_tvs_path(config)
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(prefix=path.name, suffix=".tmp", dir=path.parent)
