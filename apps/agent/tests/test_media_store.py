@@ -2,12 +2,17 @@
 
 import json
 import os
+import stat
+import sys
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from uniover_agent.adapters.media_store import (
     InvalidMediaCodeError,
+    LinkedMediaPathError,
     MediaStore,
     TranscriptSegment,
     default_root,
@@ -157,3 +162,197 @@ def test_deleting_a_video_removes_all_its_files_and_nothing_else(tmp_path: Path)
 
     assert [media.code for media in store.stored()] == ["b"]
     store.delete("a")  # idempotent
+
+
+LinkFolder = Callable[[Path, Path], None]
+FOLDERS = pytest.mark.parametrize("folder", [".", "videos", "videos/transcricoes"])
+
+
+@pytest.fixture
+def link_folder() -> Iterator[LinkFolder]:
+    """Makes a folder link that needs no privilege; only the link itself is removed at the end."""
+    links: list[Path] = []
+
+    def make(link: Path, target: Path) -> None:
+        if sys.platform == "win32":
+            import _winapi  # noqa: PLC0415 - Windows only
+
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            link.symlink_to(target, target_is_directory=True)
+        links.append(link)
+
+    yield make
+    for link in links:
+        link.unlink()
+
+
+def linked_store(tmp_path: Path, folder: str, link_folder: LinkFolder) -> tuple[MediaStore, Path]:
+    """A store with one of its folders replaced by a link to an outside folder with its files."""
+    root = tmp_path / "midia"
+    outside = tmp_path / "outside"
+    MediaStore(outside).write_transcript("abc", [], "pt", "small")
+    MediaStore(outside).path("abc", "video").write_bytes(b"outside")
+    link = root / folder
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link_folder(link, outside / folder)
+    return MediaStore(root), outside
+
+
+def snapshot(folder: Path) -> dict[Path, bytes]:
+    return {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+def mark_as_link(monkeypatch: pytest.MonkeyPatch, linked: Path, mode: int, attributes: int) -> None:
+    """Reports `linked` as a link: creating a file link on Windows needs a privilege."""
+    real = os.lstat
+
+    def lstat(path: Path) -> object:
+        info = real(path)
+        if Path(path) != linked:
+            return info
+        return SimpleNamespace(
+            st_mode=mode,
+            st_file_attributes=attributes,
+            st_nlink=1,
+            st_ino=info.st_ino,
+            st_dev=info.st_dev,
+            st_size=info.st_size,
+            st_mtime=info.st_mtime,
+        )
+
+    monkeypatch.setattr(os, "lstat", lstat)
+
+
+@FOLDERS
+def test_a_linked_folder_is_never_written_through(
+    tmp_path: Path, folder: str, link_folder: LinkFolder
+) -> None:
+    store, outside = linked_store(tmp_path, folder, link_folder)
+    before = snapshot(outside)
+
+    with pytest.raises(LinkedMediaPathError):
+        store.write_transcript("abc", [TranscriptSegment(0.0, 1.0, "new")], "pt", "small")
+
+    assert snapshot(outside) == before
+
+
+@FOLDERS
+def test_a_linked_folder_is_never_read_listed_or_deleted_through(
+    tmp_path: Path, folder: str, link_folder: LinkFolder
+) -> None:
+    store, outside = linked_store(tmp_path, folder, link_folder)
+    before = snapshot(outside)
+
+    assert store.read_chunk("abc", "transcript", 0, 4) is None
+    assert store.stored() == []
+    with pytest.raises(LinkedMediaPathError):
+        store.delete("abc")
+    assert snapshot(outside) == before
+
+
+@pytest.mark.parametrize(
+    ("mode", "attributes"),
+    [(stat.S_IFLNK, 0), (stat.S_IFREG, 0x400)],
+    ids=["symlink", "reparse-point"],
+)
+def test_a_linked_file_is_not_read_counted_or_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: int, attributes: int
+) -> None:
+    store = MediaStore(tmp_path)
+    store.write_transcript("abc", [], "pt", "small")
+    target = store.path("abc", "transcript")
+    before = target.read_bytes()
+    mark_as_link(monkeypatch, target, mode, attributes)
+
+    assert store.read_chunk("abc", "transcript", 0, 4) is None
+    assert store.stored() == []
+    with pytest.raises(LinkedMediaPathError):
+        store.write_transcript("abc", [], "en", "small")
+    assert target.read_bytes() == before
+
+
+def test_a_file_with_a_second_name_is_not_delivered(tmp_path: Path) -> None:
+    store = MediaStore(tmp_path / "midia")
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"outside")
+    store.path("abc", "video").parent.mkdir(parents=True)
+    os.link(outside, store.path("abc", "video"))
+
+    assert store.read_chunk("abc", "video", 0, 4) is None
+    store.delete("abc")
+    assert outside.read_bytes() == b"outside"
+
+
+def test_a_temporary_name_that_already_exists_is_never_written_through(tmp_path: Path) -> None:
+    store = MediaStore(tmp_path / "midia")
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"outside")
+    target = store.path("abc", "transcript")
+    target.parent.mkdir(parents=True)
+    os.link(outside, target.with_name("abc.json.tmp"))
+
+    store.write_transcript("abc", [], "pt", "small")
+
+    assert outside.read_bytes() == b"outside"
+    assert json.loads(target.read_text(encoding="utf-8"))["language"] == "pt"
+
+
+def test_two_writers_of_one_transcript_do_not_share_a_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = MediaStore(tmp_path)
+    real = os.replace
+
+    def replace_after_another_writer(source: Path, target: Path) -> None:
+        monkeypatch.setattr(os, "replace", real)
+        store.write_transcript("abc", [], "en", "small")
+        real(source, target)
+
+    monkeypatch.setattr(os, "replace", replace_after_another_writer)
+    store.write_transcript("abc", [], "pt", "small")
+
+    target = store.path("abc", "transcript")
+    assert json.loads(target.read_text(encoding="utf-8"))["language"] == "pt"
+    assert [path.name for path in target.parent.iterdir()] == ["abc.json"]
+
+
+def test_a_folder_swapped_for_a_link_while_opening_is_not_delivered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link_folder: LinkFolder
+) -> None:
+    store = MediaStore(tmp_path / "midia")
+    outside = MediaStore(tmp_path / "outside")
+    for each, data in ((store, b"inside"), (outside, b"outside")):
+        each.path("abc", "video").parent.mkdir(parents=True)
+        each.path("abc", "video").write_bytes(data)
+    videos = store.path("abc", "video").parent
+    real = Path.open
+
+    def swap_then_open(path: Path, mode: str) -> object:
+        monkeypatch.setattr(Path, "open", real)
+        videos.rename(tmp_path / "moved")
+        link_folder(videos, outside.path("abc", "video").parent)
+        return real(path, mode)
+
+    monkeypatch.setattr(Path, "open", swap_then_open)
+
+    assert store.read_chunk("abc", "video", 0, 7) is None
+
+
+def test_a_file_removed_while_listing_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = MediaStore(tmp_path)
+    store.path("a", "video").parent.mkdir(parents=True)
+    for code in ("a", "b"):
+        store.path(code, "video").write_bytes(b"x")
+    real = os.lstat
+
+    def lstat(path: Path) -> os.stat_result:
+        if Path(path) == store.path("a", "video"):
+            raise FileNotFoundError
+        return real(path)
+
+    monkeypatch.setattr(os, "lstat", lstat)
+
+    assert [media.code for media in store.stored()] == ["b"]
