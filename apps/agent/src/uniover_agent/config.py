@@ -197,7 +197,7 @@ class Settings(BaseSettings):
     # voltar).
     update_channel: str = DEFAULT_CHANNEL
     # A atualização é aplicada logo (sem esperar ociosidade), mas a troca por reinício derruba o
-    # agente por uns 5 a 15 s: com a TV ou o PC em uso no instante ela espera
+    # agente por uns 5 a 15 s: com a TV, o PC ou uma sessão direta em uso ela espera
     # `update_tv_idle_seconds` sem uso (0 desliga a espera) e, no máximo, `update_max_defer_seconds`
     # desde que começou a esperar (depois disso troca mesmo assim).
     update_tv_idle_seconds: int = Field(default=60, ge=0, le=3600)

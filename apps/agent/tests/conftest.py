@@ -295,6 +295,7 @@ def no_real_network(monkeypatch: pytest.MonkeyPatch) -> None:
     # A conferência dos arquivos contra o GitHub nunca sai da máquina nos testes. Cenários que
     # chegam nela fornecem uma árvore explícita; sem ela, a atualização deve recusar o pacote.
     monkeypatch.setattr(self_update_module, "fetch_git_tree", lambda sha: None)
+    monkeypatch.setattr(self_update_module, "install_files_digest", lambda sha, client: None)
     monkeypatch.setattr("uniover_agent.adapters.tv_samsung_volume.ssdp_locations", lambda host: [])
     monkeypatch.setattr(tv_locate, "arp_table", no_arp)
     # Nenhum teste lista as placas reais do PC (a varredura e a vigia da rede só enxergam o que o

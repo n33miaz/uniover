@@ -27,7 +27,7 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -43,8 +43,11 @@ from uniover_agent.adapters.update_basics import (
     CHANNELS,
     DEFAULT_CHANNEL,
     DRILL_ENV,
+    SAME_FILES_FILE,
     VERSION_FILE,
+    SameFiles,
     UpdateResult,
+    read_same_files,
     read_version,
 )
 
@@ -87,6 +90,8 @@ DRILL_SOURCE_ENV = "UNIOVER_UPDATE_SOURCE_URL"
 _DRILL_HOSTS = frozenset({"127.0.0.1", "localhost"})
 BLOCKED_VERSIONS_FILE = ".blocked-versions"
 AGENT_PREFIX = ("apps", "agent")
+# The only file from outside `AGENT_PREFIX` that `extract_agent` installs.
+APP_ICON = "apps/web/public/icons/icon-192.png"
 # Tipo de arquivo nos bits altos do `external_attr` do zip (modo Unix).
 _FILE_TYPE_MASK = 0o170000
 _SYMLINK = 0o120000
@@ -131,6 +136,9 @@ CHECK_TIMEOUT_SECONDS = 120
 # mais uma consulta que comece dentro dele (conexão e leitura de `_TIMEOUT`).
 TREE_RETRY_BUDGET_SECONDS = 60.0
 TREE_CHECK_SECONDS = TREE_RETRY_BUDGET_SECONDS + 75.0
+# The comparison with the installed version only saves a restart: it gives up sooner.
+SAME_FILES_BUDGET_SECONDS = 20.0
+SAME_FILES_SECONDS = SAME_FILES_BUDGET_SECONDS + 75.0
 # O pior caso de uma atualização que ainda anda: tudo isto, em série. O teto de quem a executa por
 # fora (o supervisor, em `run-agent.ps1`) tem de passar disto, senão mata uma atualização lenta
 # mas legítima, e a próxima tentativa recomeça do zero. A soma vale também por dentro: a consulta
@@ -141,6 +149,7 @@ WORST_CASE_SECONDS = (
     FETCH_TIMEOUT_SECONDS
     + DOWNLOAD_DEADLINE_SECONDS
     + EXTRACT_SECONDS
+    + SAME_FILES_SECONDS
     + TREE_CHECK_SECONDS
     + SYNC_ATTEMPTS * SYNC_TIMEOUT_SECONDS
     + (SYNC_ATTEMPTS - 1) * SYNC_PAUSE_SECONDS
@@ -581,15 +590,16 @@ class _TreeClient:
     wall: Callable[[], float]
     started: float = 0.0
     requests: int = 0
+    budget: float = TREE_RETRY_BUDGET_SECONDS
 
     def get_json(self, url: str) -> dict[str, Any] | None:
         """O JSON da resposta, ou `None` quando não dá para obter (a recusa é de quem chama)."""
         if self.requests == 0:
             self.started = self.monotonic()
-        elif self.monotonic() - self.started >= TREE_RETRY_BUDGET_SECONDS:
+        elif self.monotonic() - self.started >= self.budget:
             _log.warning(
                 "conferência da árvore: o prazo de %.0f s acabou, desisto",
-                TREE_RETRY_BUDGET_SECONDS,
+                self.budget,
             )
             return None
         self.requests += 1
@@ -612,7 +622,7 @@ class _TreeClient:
                 )
                 return None
             pause = max(TREE_BACKOFF_SECONDS[attempt - 1], outcome.wait)
-            if self.monotonic() - self.started + pause > TREE_RETRY_BUDGET_SECONDS:
+            if self.monotonic() - self.started + pause > self.budget:
                 _log.warning(
                     "conferência da árvore: tentativa %d/%d falhou (%s); a espera de %.0f s "
                     "passa do prazo, desisto",
@@ -762,6 +772,49 @@ def fetch_git_tree(
     return files or None
 
 
+def install_files_digest(sha: str, client: _TreeClient) -> str | None:
+    """One hash for every file the installation takes from the commit; `None` in any doubt."""
+    data = client.get_json(tree_url(sha))
+    if data is None or data.get("truncated") is not False:
+        return None
+    entries = _tree_entries(data, "")
+    files: dict[str, str] = {}
+    if entries is None or not _collect_agent_blobs(entries, files) or not files:
+        return None
+    icon = next((entry.get("sha") for entry in entries if entry["path"] == APP_ICON), None)
+    if not isinstance(icon, str):
+        return None
+    listing = json.dumps([icon, sorted(files.items())])
+    return hashlib.sha256(listing.encode()).hexdigest()
+
+
+def write_same_files(source: Path, record: SameFiles) -> None:
+    current_pointer.replace_text(source / SAME_FILES_FILE, json.dumps(asdict(record)))
+
+
+def keeps_installed_files(source: Path, sha: str) -> bool:
+    """Does `sha` install the very files already in use? If so, records it as the current commit.
+
+    Nothing is downloaded or installed here: the integrity checks belong to the package, and there
+    is none. Any failure answers no, and the update goes on as for any new version."""
+    installed = read_version(source)
+    if installed is None or not _SHA.fullmatch(installed) or not _SHA.fullmatch(sha):
+        return False
+    # One client for both commits: they share the deadline.
+    client = _TreeClient(time.sleep, time.monotonic, time.time, budget=SAME_FILES_BUDGET_SECONDS)
+    known = read_same_files(source)
+    files = known.files if known is not None else install_files_digest(installed, client)
+    if files is None or install_files_digest(sha, client) != files:
+        return False
+    try:
+        write_same_files(source, SameFiles(installed, sha, files))
+    except OSError:
+        _log.warning("não consegui registrar o commit %s como atual", sha[:12])
+        return False
+    _log.info("o commit %s não muda os arquivos do agente; nada a instalar", sha[:12])
+    return True
+
+
 class TreeUnavailable(UpdateRejected):
     """A árvore do commit não foi obtida (rede, limite de consultas): não há divergência provada."""
 
@@ -804,7 +857,7 @@ def extract_agent(archive: Path, destination: Path) -> None:
             for info in bundle.infolist():
                 parts = PurePosixPath(info.filename).parts
                 agent_file = len(parts) >= len(AGENT_PREFIX) + 2 and parts[1:3] == AGENT_PREFIX
-                app_icon = parts[1:] == ("apps", "web", "public", "icons", "icon-192.png")
+                app_icon = parts[1:] == PurePosixPath(APP_ICON).parts
                 if not agent_file and not app_icon:
                     continue
                 if info.is_dir() or (info.external_attr >> 16) & _FILE_TYPE_MASK == _SYMLINK:
@@ -1333,6 +1386,14 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
             )
         )
 
+    def up_to_date(current: str) -> UpdateResult:
+        _clear_tv_wait(source)
+        if staged:
+            current_pointer.clear_prepared(base)
+        return UpdateResult(
+            False, "o agente já está na versão mais recente", "up_to_date", latest=current
+        )
+
     def within_budget() -> None:
         if monotonic() - started > WORST_CASE_SECONDS:
             raise SelfUpdateError("a atualização passou do tempo máximo; fica para a próxima vez")
@@ -1347,12 +1408,12 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
         sha = (fetch_latest or (lambda: latest_commit(channel)))()
         within_budget()
         if read_version(source) == sha:
-            _clear_tv_wait(source)
-            if staged:
-                current_pointer.clear_prepared(base)
-            return UpdateResult(
-                False, "o agente já está na versão mais recente", "up_to_date", latest=sha
-            )
+            # The branch is back at the installed commit: a later equal one is no longer current.
+            (source / SAME_FILES_FILE).unlink(missing_ok=True)
+            return up_to_date(sha)
+        known = read_same_files(source)
+        if known is not None and known.current == sha:
+            return up_to_date(sha)
         if sha in blocked_versions(source):
             _drop_prepared(base, sha)
             return UpdateResult(
@@ -1378,6 +1439,9 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
             already = current_pointer.read_prepared(base)
             if already is not None and already.sha == sha:
                 return _prepared_result(sha)
+        if keeps_installed_files(source, sha):
+            return up_to_date(sha)
+        within_budget()
         low = _low_disk_result(free, min_free_bytes, sha)
         if low is not None:
             return low

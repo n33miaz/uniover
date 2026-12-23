@@ -739,6 +739,8 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         capabilities=capabilities,
         screen=screen,
     )
+    if direct is not None:
+        use.watch_session(lambda: direct.authenticated)
     unlock = (
         _attach_unlock(
             iso,
