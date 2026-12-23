@@ -55,17 +55,10 @@
 .key {
   display: grid;
   justify-items: center;
-  gap: var(--space-1);
   min-width: 64px;
-  font-size: var(--fs-small);
-  font-weight: 650;
 }
 .round {
   width: 54px;
   height: 54px;
   border-radius: 50%;
-}
-.word {
-  min-height: 0;
-  color: transparent;
 }

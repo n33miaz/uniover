@@ -39,6 +39,15 @@
     background: rgb(0 0 0 / 0);
   }
 }
+/* The way out of the sheets that wait for it (`leaveDialog`): the way in, backwards. */
+.sheet.closing {
+  transform: translateY(24px);
+  opacity: 0;
+  pointer-events: none;
+}
+.sheet.closing::backdrop {
+  background: rgb(0 0 0 / 0);
+}
 @media (prefers-reduced-motion: reduce) {
   .sheet,
   .sheet::backdrop {

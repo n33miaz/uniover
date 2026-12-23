@@ -9,7 +9,7 @@
  */
 .pc {
   /* The bottom keys of the mouse screen: a floating notice sits above them. */
-  --pc-bar: 82px;
+  --pc-bar: 60px;
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -171,6 +171,16 @@
   right: var(--space-3);
   bottom: calc(var(--pc-bar) + var(--space-2) + var(--space-3));
   left: var(--space-3);
+}
+/* Inside a sheet the bar follows the end of the sheet, not the app tab bar. */
+.sheet-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: var(--space-3);
+}
+.sheet-foot .switcher {
+  position: static;
 }
 /* O aviso de falha é o aviso padrão do app (`ui-notice bad`); aqui só o texto no meio e o botão embaixo dele. */
 .notice {

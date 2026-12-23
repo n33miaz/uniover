@@ -26,7 +26,7 @@ import { PcSheet } from './pc-sheet';
   template: `
     <app-pc-sheet #sheet [heading]="heading" (closed)="leave()">
       @if (choosing()) {
-        <app-pc-options (chosen)="sheet.close()" />
+        <app-pc-options (chosen)="sheet.closeNow()" />
       } @else {
         <ul>
           @for (pc of pcs(); track $index) {

@@ -37,6 +37,21 @@ describe('PcShortcutSheet', () => {
     expect(dialog.getAttribute('aria-labelledby')).toBe('pc-shortcuts-title');
   });
 
+  it('plays its way out before it tells the page it closed', async () => {
+    const dialog = root.querySelector('dialog')!;
+    let end!: () => void;
+    const finished = new Promise<void>((resolve) => (end = resolve));
+    Object.defineProperty(dialog, 'getAnimations', { value: () => [{ finished }] });
+    let closed = false;
+    fixture.componentInstance.closed.subscribe(() => (closed = true));
+    button('Fechar').click();
+    expect(dialog.classList).toContain('closing');
+    expect(closed).toBe(false);
+    end();
+    await vi.waitFor(() => expect(closed).toBe(true));
+    expect(dialog.open).toBe(false);
+  });
+
   it('starts with the focus on the title, so no button looks switched on', () => {
     expect(document.activeElement).toBe(root.querySelector('h2'));
   });

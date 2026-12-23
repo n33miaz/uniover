@@ -133,10 +133,8 @@ describe('PcPage remote', () => {
 
     it('keeps its place in the loading shape while the PC is still unknown', async () => {
       const { root } = await open('/pc/mouse', [withStore(pcStore([], 'loading'))]);
-      const words = [...root.querySelectorAll('app-pc-loading .keys .word')].map((word) =>
-        word.textContent?.trim(),
-      );
-      expect(words).toEqual(['Teclado', 'Atalhos', 'Mídia', 'Transferência']);
+      expect(root.querySelectorAll('app-pc-loading .keys .round')).toHaveLength(4);
+      expect(root.querySelector('app-pc-loading .keys')?.textContent?.trim()).toBe('');
     });
   });
 
@@ -271,6 +269,89 @@ describe('PcPage remote', () => {
     shell.press('keyboard');
     expect(pageHold).toHaveBeenCalledOnce();
     expect(screenHold).not.toHaveBeenCalled();
+  });
+
+  describe.each(['/pc/mouse', '/pc/tela'])('the bottom keys on %s', (url) => {
+    const tap = (root: HTMLElement, key: PcBottomKey) =>
+      root.querySelector<HTMLButtonElement>(`.bottom [data-key="${key}"]`)!.click();
+
+    it.each([
+      ['shortcuts', 'app-pc-shortcut-sheet'],
+      ['media', 'app-pc-media-page'],
+      ['clipboard', 'app-pc-clipboard-page'],
+    ] as const)('opens %s over the page and keeps the key lit', async (key, content) => {
+      const store = pcStore([PC_CLIPBOARD_CAPABILITY]);
+      const { fixture, router, root } = await open(url, [withStore(store)], true);
+      const lit = () =>
+        [...root.querySelectorAll<HTMLElement>('.bottom .key.open')].map((k) => k.dataset['key']);
+      tap(root, key);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(router.url).toBe(url);
+      const dialog = root.querySelector<HTMLDialogElement>(
+        `dialog:has(${content}), ${content} dialog`,
+      )!;
+      expect(dialog.open).toBe(true);
+      expect(lit()).toEqual([key]);
+
+      dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+      fixture.detectChanges();
+      expect(root.querySelector(content)).toBeNull();
+      expect(lit()).toEqual([]);
+    });
+  });
+
+  describe('a sheet of the bottom keys', () => {
+    async function openMedia() {
+      const store = pcStore([PC_CLIPBOARD_CAPABILITY]);
+      const { fixture, root } = await open('/pc/mouse', [withStore(store)]);
+      root.querySelector<HTMLButtonElement>('.bottom [data-key="media"]')!.click();
+      fixture.detectChanges();
+      expect(root.querySelector('app-pc-media-page')).not.toBeNull();
+      return { store, fixture, root };
+    }
+
+    it('shows a failed command inside it, where it can be read and touched', async () => {
+      const { store, fixture, root } = await openMedia();
+      store.notice.set({ kind: 'offline', message: 'O PC está desconectado.' });
+      fixture.detectChanges();
+      expect(root.querySelectorAll('.notice')).toHaveLength(1);
+      expect(root.querySelector('dialog .notice')?.textContent).toContain('desconectado');
+    });
+
+    it('carries the bar that lets Alt go', async () => {
+      const { root } = await openMedia();
+      expect(root.querySelectorAll('app-pc-switcher-bar')).toHaveLength(1);
+      expect(root.querySelector('dialog app-pc-switcher-bar')).not.toBeNull();
+    });
+
+    it('leaves with the connection to the PC', async () => {
+      const { store, fixture, root } = await openMedia();
+      store.phase.set('loading');
+      TestBed.tick();
+      fixture.detectChanges();
+      expect(root.querySelector('app-pc-media-page')).toBeNull();
+    });
+  });
+
+  it('keeps the keyboard key lit while the screen has the phone keyboard open', async () => {
+    const { fixture, root } = await open('/pc/tela', [], true);
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(root.querySelector('app-pc-screen-page')).not.toBeNull();
+    });
+    const key = root.querySelector('.bottom [data-key="keyboard"]')!;
+    const layer = (
+      fixture.componentInstance as unknown as {
+        screenLayer(): { typing: { set(value: boolean): void } };
+      }
+    ).screenLayer();
+    layer.typing.set(true);
+    fixture.detectChanges();
+    expect(key.classList).toContain('open');
+    layer.typing.set(false);
+    fixture.detectChanges();
+    expect(key.classList).not.toContain('open');
   });
 
   it('the mouse gestures guide does not offer full screen', () => {

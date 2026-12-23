@@ -1442,20 +1442,12 @@ html[data-pc-switch='off'] .bs-pc-switch {
 .bs-pc-key {
   display: grid;
   justify-items: center;
-  gap: var(--space-1);
   min-width: 64px;
-  font-size: var(--fs-small);
-  font-weight: 650;
 }
 .bs-pc-round {
   width: 54px;
   height: 54px;
   border-radius: 50%;
-}
-/* A palavra de verdade, invisível: cada forma nasce com a largura da tecla. */
-.bs-pc-word {
-  min-height: 0;
-  color: transparent;
 }
 /* Fileira de atalhos: quatro azulejos quadrados, centralizados, na altura da fileira real. */
 .bs-tv-shortcuts {

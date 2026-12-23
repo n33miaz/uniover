@@ -10,6 +10,7 @@ import { PcBottomKeys, type PcBottomKey } from './pc-bottom-keys';
       [collapsible]="collapsible()"
       [collapsed]="collapsed()"
       [side]="side()"
+      [opened]="opened()"
       (pressing)="touched.push($event)"
       (chosen)="chosen.push($event)"
       (flip)="collapsed.set(!collapsed())"
@@ -21,6 +22,7 @@ class Host {
   readonly collapsible = signal(false);
   readonly collapsed = signal(false);
   readonly side = signal(false);
+  readonly opened = signal<readonly PcBottomKey[]>([]);
   readonly chosen: PcBottomKey[] = [];
   touched: PcBottomKey[] = [];
 }
@@ -71,6 +73,30 @@ describe('PcBottomKeys', () => {
     fixture.detectChanges();
     expect(host.chosen).toEqual(['shortcuts']);
     expect(shortcuts.classList).toContain('lit');
+  });
+
+  it('shows only the icons: the names stay for the screen reader', () => {
+    const { root } = setup();
+    const labels = [...root.querySelectorAll('.key .label')];
+    expect(labels).toHaveLength(4);
+    expect(labels.every((label) => label.classList.contains('ui-visually-hidden'))).toBe(true);
+  });
+
+  it('keeps the light of a key while what it opened is open, and turns it off on closing', () => {
+    const { fixture, host, root } = setup();
+    const media = root.querySelector<HTMLButtonElement>('[data-key="media"]')!;
+    media.click();
+    host.opened.set(['media']);
+    fixture.detectChanges();
+    expect(media.classList).toContain('open');
+    expect(media.getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelectorAll('.key.open')).toHaveLength(1);
+
+    host.opened.set([]);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    expect(media.classList).not.toContain('open');
+    expect(media.classList).not.toContain('lit');
   });
 
   it('on the screen it hides behind an arrow that brings it back and puts it away again', () => {

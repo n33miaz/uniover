@@ -1,4 +1,4 @@
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -45,6 +45,8 @@ import { PcLoading } from './ui/pc-loading';
 import { PcSheet } from './ui/pc-sheet';
 import { PcShortcutSheet } from './ui/shortcut-sheet';
 import { ScreenTipsSheet } from './ui/screen-tips-sheet';
+import { ClipboardPage } from './pages/clipboard.page';
+import { MediaPage } from './pages/media.page';
 import { PowerPage } from './pages/power.page';
 import { ScreenPage } from './pages/screen.page';
 import { landscapeWatch } from './pc-landscape';
@@ -69,6 +71,9 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 @Component({
   selector: 'app-pc-page',
   imports: [
+    ClipboardPage,
+    MediaPage,
+    NgTemplateOutlet,
     RouterLink,
     RouterOutlet,
     PcListSheet,
@@ -272,6 +277,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
           class="bottom"
           [class.near]="!onScreen()"
           [keys]="bottomKeys()"
+          [opened]="openedKeys()"
           [marked]="gesturesFresh() ? ['gestures'] : []"
           [disabled]="!store.canSend()"
           [collapsible]="onScreen()"
@@ -291,7 +297,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
                   type="button"
                   [appPressFx]="'pop'"
                   [class.fresh]="item === 'gestures' && gesturesFresh()"
-                  (click)="menu.close(); runMenu(item)"
+                  (click)="menu.closeNow(); runMenu(item)"
                 >
                   <app-pc-icon [name]="menuLook[item].icon" />
                   <span>{{ menuLook[item].label }}</span>
@@ -312,42 +318,64 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       @if (shortcutsOpen()) {
         <app-pc-shortcut-sheet (closed)="shortcutsOpen.set(false)" />
       }
+      @if (mediaOpen()) {
+        <app-pc-sheet [heading]="mediaHeading" [showHeading]="true" (closed)="mediaOpen.set(false)">
+          <app-pc-media-page />
+          <div class="sheet-foot"><ng-container [ngTemplateOutlet]="alerts" /></div>
+        </app-pc-sheet>
+      }
+      @if (clipboardOpen()) {
+        <app-pc-sheet
+          [heading]="clipboardHeading"
+          [showHeading]="true"
+          (closed)="clipboardOpen.set(false)"
+        >
+          <app-pc-clipboard-page />
+          <div class="sheet-foot"><ng-container [ngTemplateOutlet]="alerts" /></div>
+        </app-pc-sheet>
+      }
       @if (padTipsOpen()) {
         <app-pc-screen-tips-sheet [tips]="padTips" (closed)="padTipsOpen.set(false)" />
       }
 
-      <!-- Com o Alt segurado a barra do "Trocar janela" acompanha qualquer aba: ninguém fica sem como soltá-lo. -->
-      <app-pc-switcher-bar class="switcher" [class.float]="filled()" />
+      <!-- Under an open sheet nothing can be read or touched: the sheet carries the bar and the notice instead. -->
+      @if (!overPage()) {
+        <ng-container [ngTemplateOutlet]="alerts" />
+      }
+      <ng-template #alerts>
+        <!-- Com o Alt segurado a barra do "Trocar janela" acompanha qualquer aba: ninguém fica sem como soltá-lo. -->
+        <app-pc-switcher-bar class="switcher" [class.float]="filled() && !overPage()" />
 
-      @if (choice.removed(); as gone) {
-        <div class="notice ui-notice bad" role="alert" [class.float]="filled()">
-          <span i18n="@@pc.removed.text"
-            >{{ gone.name }} não está mais na sua conta. O controle voltou para o PC padrão.</span
-          >
-          <button
-            type="button"
-            class="ui-btn secondary"
-            (click)="choice.dismissRemoved()"
-            i18n="@@pc.removed.dismiss"
-          >
-            Entendi
-          </button>
-        </div>
-      } @else if (!pageToast() && store.notice(); as notice) {
-        <div class="notice ui-notice bad" role="alert" [class.float]="filled()">
-          <span>{{ notice.message }}</span>
-          @if (canRetryDeviceApproval(notice.kind)) {
+        @if (choice.removed(); as gone) {
+          <div class="notice ui-notice bad" role="alert" [class.float]="filled() && !overPage()">
+            <span i18n="@@pc.removed.text"
+              >{{ gone.name }} não está mais na sua conta. O controle voltou para o PC padrão.</span
+            >
             <button
               type="button"
               class="ui-btn secondary"
-              (click)="retryDeviceApproval()"
-              i18n="@@pc.approval.retry"
+              (click)="choice.dismissRemoved()"
+              i18n="@@pc.removed.dismiss"
             >
-              Tentar de Novo
+              Entendi
             </button>
-          }
-        </div>
-      }
+          </div>
+        } @else if (!pageToast() && store.notice(); as notice) {
+          <div class="notice ui-notice bad" role="alert" [class.float]="filled() && !overPage()">
+            <span>{{ notice.message }}</span>
+            @if (canRetryDeviceApproval(notice.kind)) {
+              <button
+                type="button"
+                class="ui-btn secondary"
+                (click)="retryDeviceApproval()"
+                i18n="@@pc.approval.retry"
+              >
+                Tentar de Novo
+              </button>
+            }
+          </div>
+        }
+      </ng-template>
       <app-slow-command-notice [module]="'pc'" />
     </section>
   `,
@@ -427,6 +455,22 @@ export class PcPage {
   protected readonly switchHint = $localize`:@@pc.header.switch:Ver seus PCs`;
   protected readonly shortcutsOpen = signal(false);
   protected readonly padTipsOpen = signal(false);
+  protected readonly mediaOpen = signal(false);
+  protected readonly clipboardOpen = signal(false);
+  /** Media or the clipboard is open over the page, with the notices inside it. */
+  protected readonly overPage = computed(() => this.mediaOpen() || this.clipboardOpen());
+  /** The bottom keys whose sheet, or the phone keyboard of the screen, is open now: they stay lit. */
+  protected readonly openedKeys = computed<readonly PcBottomKey[]>(() => {
+    const open: Readonly<Record<PcBottomKey, boolean>> = {
+      // `typing` belongs to the screen page's own template; on the mouse the bar steps aside while the keyboard is open.
+      keyboard: this.onScreen() && (this.screenLayer()?.['typing']() ?? false),
+      shortcuts: this.shortcutsOpen(),
+      media: this.mediaOpen(),
+      clipboard: this.clipboardOpen(),
+      gestures: this.padTipsOpen(),
+    };
+    return PC_ALL_KEYS.filter((key) => open[key]);
+  });
   private readonly configuredKeys = inject(PC_BOTTOM_KEYS);
   private readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
   /** The configured bar, without the keys this PC or this app does not offer. */
@@ -440,12 +484,14 @@ export class PcPage {
   private activePage: object | null = null;
 
   protected readonly menuHeading = $localize`:@@pc.menu.title:Mais opções`;
+  protected readonly mediaHeading = PC_KEY_LOOK.media.label;
+  protected readonly clipboardHeading = $localize`:@@pc.menu.clipboard:Área de transferência`;
   protected readonly powerHeading = $localize`:@@pc.power.sheet-title:Energia do PC`;
   protected readonly menuLook: Readonly<Record<PcMenuItem, { icon: PcIconName; label: string }>> = {
     keyboard: { icon: 'keyboard', label: PC_KEY_LOOK.keyboard.label },
     shortcuts: { icon: 'shortcuts', label: PC_KEY_LOOK.shortcuts.label },
     media: { icon: 'media', label: PC_KEY_LOOK.media.label },
-    clipboard: { icon: 'clipboard', label: $localize`:@@pc.menu.clipboard:Área de transferência` },
+    clipboard: { icon: 'clipboard', label: this.clipboardHeading },
     gestures: { icon: 'gestures', label: PC_KEY_LOOK.gestures.label },
     apps: { icon: 'apps', label: $localize`:@@pc.menu.apps:Controles de apps` },
     fullscreen: { icon: 'fullscreen', label: $localize`:@@pc.menu.fullscreen:Tela cheia` },
@@ -537,9 +583,24 @@ export class PcPage {
     effect(() => {
       this.choice.scope();
       untracked(() => {
-        for (const open of [this.menuOpen, this.powerOpen, this.shortcutsOpen, this.padTipsOpen]) {
+        for (const open of [
+          this.menuOpen,
+          this.powerOpen,
+          this.shortcutsOpen,
+          this.padTipsOpen,
+          this.mediaOpen,
+          this.clipboardOpen,
+        ]) {
           open.set(false);
         }
+      });
+    });
+    // Without the PC these two have nothing to control: they leave with it, as their pages do.
+    effect(() => {
+      if (this.store.phase() === 'ready') return;
+      untracked(() => {
+        this.mediaOpen.set(false);
+        this.clipboardOpen.set(false);
       });
     });
     // Every visit to the screen starts with the bottom keys out of the way.
@@ -577,7 +638,10 @@ export class PcPage {
     else (this.activePage as { holdKeyboard?: () => void } | null)?.holdKeyboard?.();
   }
 
-  /** A bottom key. The keyboard opens inside this same tap (iOS only opens it from a user gesture). */
+  /**
+   * A bottom key: what it opens is always over the page, never another address. The keyboard opens inside this same tap (iOS
+   * only opens it from a user gesture).
+   */
   protected choose(key: PcBottomKey): void {
     switch (key) {
       case 'keyboard':
@@ -588,10 +652,10 @@ export class PcPage {
         this.shortcutsOpen.set(true);
         return;
       case 'media':
-        void this.router.navigateByUrl('/pc/midia');
+        this.mediaOpen.set(true);
         return;
       case 'clipboard':
-        void this.router.navigateByUrl('/pc/area-de-transferencia');
+        this.clipboardOpen.set(true);
         return;
       case 'gestures':
         if (!this.tipsConfig.enabled) return;

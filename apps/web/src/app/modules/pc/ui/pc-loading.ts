@@ -7,7 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
-import { PC_KEY_LOOK, type PcBottomKey } from './pc-bottom-keys';
+import type { PcBottomKey } from './pc-bottom-keys';
 
 /**
  * The remote while the first answer has not arrived: the same boxes as the mouse screen (switch, pad, bottom\r\n * keys), so nothing moves when it comes. The shapes stand still, as on the TV remote, and the TV ring's
@@ -37,8 +37,6 @@ import { PC_KEY_LOOK, type PcBottomKey } from './pc-bottom-keys';
         @for (key of keys(); track key) {
           <span class="key">
             <span appSkeleton class="round"></span>
-            <!-- The real word, unseen, gives each shape the width its key will have. -->
-            <span appSkeleton class="word">{{ look[key].label }}</span>
           </span>
         }
       </span>
@@ -52,7 +50,6 @@ export class PcLoading {
   /** The rest between two laps of the light, in milliseconds. */
   readonly sweepGapMs = input(400);
 
-  protected readonly look = PC_KEY_LOOK;
   protected readonly resting = signal(false);
   private timer: ReturnType<typeof setTimeout> | undefined;
 
