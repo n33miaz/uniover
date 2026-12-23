@@ -114,6 +114,14 @@ def test_a_committed_tree_packages_like_the_working_tree(tmp_path: Path) -> None
     assert (destination / "tools" / "run-agent.ps1").is_file()
 
 
+def test_each_next_candidate_changes_the_agent_files() -> None:
+    """The agent skips a commit with the files already in use, so every step needs its own."""
+    first = drill.next_variant(FILES)
+    second = drill.next_variant(first)
+    listings = {drill.tree_listing(files) for files in (FILES, first, second)}
+    assert len(listings) == 3
+
+
 def test_the_variants_have_other_contents_and_other_shas() -> None:
     nxt, broken = drill.next_variant(FILES), drill.broken_variant(FILES)
     shas = {
@@ -371,9 +379,24 @@ def test_the_watch_records_a_lost_reference_only_when_tracked_pids_exist_without
     watch.sample()  # o PID foi reaproveitado por um processo mais novo: o rastreado saiu
     assert watch.lost_reference == []
     monkeypatch.setattr(drill, "process_table", lambda: {10: (1, "powershell.exe", 0)})
-    watch.sample()  # o PID existe, mas a criação ficou ilegível
+    for _ in range(drill.LOST_REFERENCE_SAMPLES):  # o PID existe, mas a criação segue ilegível
+        assert watch.lost_reference == []
+        watch.sample()
     assert len(watch.lost_reference) == 1
     assert "pid 10" in watch.lost_reference[0]
+
+
+def test_a_process_that_exits_during_a_sample_is_not_a_lost_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(drill, "visible_windows", lambda: [])
+    watch = drill.WindowWatch(T0)
+    watch.track({(10, T0 + 1_000)})
+    unreadable = {10: (1, "powershell.exe", 0)}
+    for table in (unreadable, {}, unreadable, {}, unreadable, {}):
+        monkeypatch.setattr(drill, "process_table", lambda table=table: table)
+        watch.sample()
+    assert watch.lost_reference == []
 
 
 def test_the_window_watch_flags_the_supervisor_window_but_not_the_owners_program(
