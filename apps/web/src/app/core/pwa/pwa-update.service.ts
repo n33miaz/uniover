@@ -242,6 +242,8 @@ export class PwaUpdateService {
   private readonly destroyRef = inject(DestroyRef);
   private registration: ServiceWorkerRegistration | undefined;
   private started = false;
+  /** The app was torn down: whatever still waits must not touch the page, its storage or the workers any more. */
+  private destroyed = false;
   private registering = false;
   private applying = false;
   private reloading = false;
@@ -340,6 +342,7 @@ export class PwaUpdateService {
   );
 
   constructor() {
+    this.destroyRef.onDestroy(() => (this.destroyed = true));
     const win = this.win;
     if (!win) {
       this.bootScripts = [];
@@ -488,7 +491,9 @@ export class PwaUpdateService {
     const container = win.navigator.serviceWorker;
     this.controlled = container?.controller != null;
     // Permanente: um worker novo pode assumir esta aba por pedido de outra.
-    container?.addEventListener('controllerchange', () => this.onControllerChange(win));
+    const onControl = () => this.onControllerChange(win);
+    container?.addEventListener('controllerchange', onControl);
+    this.destroyRef.onDestroy(() => container?.removeEventListener('controllerchange', onControl));
     const run = () => this.checkForUpdate(win);
     const enter = () => {
       run();
@@ -587,6 +592,7 @@ export class PwaUpdateService {
   private async reloadIfPageIsOld(win: Window): Promise<void> {
     if (!this.reloadOldPage || !this.autoApply) return;
     const safe = () =>
+      !this.destroyed &&
       !(this.applying || this.deciding || this.reloading || this.checking || this.leaving) &&
       !this.bootRefreshing() &&
       this.confirmingUpdate() === null &&
@@ -623,6 +629,7 @@ export class PwaUpdateService {
     win: Window,
     registration: ServiceWorkerRegistration,
   ): Exclude<AutoApplyOutcome, 'applied'> | null {
+    if (this.destroyed) return 'other';
     if (this.applying || this.deciding || this.reloading || this.checking) return 'busy';
     if (this.bootRefreshing() || this.confirmingUpdate() !== null) return 'busy';
     // Com o aviso à vista, uma troca que já falhou nesta página só se repete pelo toque em "Tentar de Novo"; sem aviso não há
@@ -730,6 +737,7 @@ export class PwaUpdateService {
    * com o esqueleto antes de o worker novo assumir (uma troca que não pega devolve a tela como estava, sem piscar).
    */
   private proceed(automatic = false): void {
+    if (this.destroyed) return;
     this.confirmingUpdate.set(null);
     this.updateError.set(false);
     this.updateHeldByTabs.set(false);
@@ -932,7 +940,7 @@ export class PwaUpdateService {
    */
   private async reloadAutomatically(key: string, escalate: boolean): Promise<boolean> {
     const win = this.win;
-    if (!win) return false;
+    if (!win || this.destroyed) return false;
     if (this.unsaved.hasUnsaved()) {
       this.deferReload(win, key, escalate);
       return false;
@@ -1015,7 +1023,7 @@ export class PwaUpdateService {
 
   /** Um só relógio armado para a nova tentativa da recarga adiada. */
   private armDeferredRetry(win: Window, wait: number): void {
-    if (this.guardRetryTimer !== undefined) return;
+    if (this.destroyed || this.guardRetryTimer !== undefined) return;
     this.guardRetryTimer = win.setTimeout(() => {
       this.guardRetryTimer = undefined;
       void this.retryDeferred(win);
@@ -1077,7 +1085,7 @@ export class PwaUpdateService {
 
   private scheduleAutoApply(): void {
     const win = this.win;
-    if (!win || !this.autoApply || this.autoApplyTimer !== undefined) return;
+    if (!win || this.destroyed || !this.autoApply || this.autoApplyTimer !== undefined) return;
     this.autoApplyTimer = win.setTimeout(() => {
       this.autoApplyTimer = undefined;
       const waiting = this.registration?.waiting;
@@ -1378,22 +1386,20 @@ export class PwaUpdateService {
     });
   }
 
-  /** Resolve com o valor da promessa ou, passado o prazo, com `undefined` (a espera nunca trava a atualização). */
+  /**
+   * Resolve com o valor da promessa ou, passado o prazo, com `undefined` (a espera nunca trava a atualização). Once the app is
+   * torn down it never settles, so an abandoned swap stops at the step it was waiting for.
+   */
   private withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
     const win = this.win;
     if (!win) return promise;
     return new Promise((resolve) => {
-      const timer = win.setTimeout(() => resolve(undefined), ms);
-      promise.then(
-        (value) => {
-          win.clearTimeout(timer);
-          resolve(value);
-        },
-        () => {
-          win.clearTimeout(timer);
-          resolve(undefined);
-        },
-      );
+      const settle = (value: T | undefined) => {
+        win.clearTimeout(timer);
+        if (!this.destroyed) resolve(value);
+      };
+      const timer = win.setTimeout(() => settle(undefined), ms);
+      promise.then(settle, () => settle(undefined));
     });
   }
 
@@ -1478,7 +1484,7 @@ export class PwaUpdateService {
     } finally {
       this.registering = false;
     }
-    if (!registration) return;
+    if (!registration || this.destroyed) return;
     this.registration = registration;
     const container = win.navigator.serviceWorker;
 
@@ -1531,6 +1537,7 @@ export class PwaUpdateService {
   private searchUpdate(win: Window, registration: ServiceWorkerRegistration): void {
     this.lastUpdateCheckAt = Date.now();
     registration.update().catch(() => {
+      if (this.destroyed) return;
       this.lastUpdateCheckAt = null;
       // Sem rede, o evento `online` é quem busca de novo.
       if (this.checkRetryTimer !== undefined || win.navigator.onLine === false) return;
@@ -1546,7 +1553,7 @@ export class PwaUpdateService {
    * fundo vazio nunca aparecer entre o fim da casca velha e o primeiro conteúdo da nova.
    */
   private reload(): void {
-    if (this.reloading) return;
+    if (this.reloading || this.destroyed) return;
     this.reloading = true;
     const win = this.win;
     try {

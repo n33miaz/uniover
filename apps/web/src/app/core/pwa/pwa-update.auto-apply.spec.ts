@@ -23,6 +23,7 @@ import {
   UPDATE_CACHE_CLEAR_TIMEOUT_MS,
   UPDATE_CHECK_RETRY_MS,
   UPDATE_POLL_MS,
+  UPDATE_REFRESHING_KEY,
 } from './pwa-update.service';
 import { LIST_CLIENTS_TIMEOUT_MS } from './sw-clients';
 import { SHELL_QUERY_TIMEOUT_MS } from './sw-shell';
@@ -1004,6 +1005,30 @@ describe('PwaUpdateService: troca automática do worker', () => {
       stubLocks(2);
       await settle();
       expect(waiting.skips).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the app torn down in the middle of a swap', () => {
+    it('does not reload, nor mark the storage of, the page that is open when the abandoned wait expires', async () => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+      Object.defineProperty(window, 'fetch', {
+        value: vi.fn().mockResolvedValue({ ok: false }),
+        configurable: true,
+      });
+      const reload = stubReload();
+      const abandoned = setup({ legacy: false });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(abandoned.waiting.skips).toHaveBeenCalledTimes(1);
+      TestBed.resetTestingModule();
+      sessionStorage.clear();
+
+      // Another app instance, with another worker in control: the abandoned swap must not take it for its own new worker.
+      setup({ legacy: false, waiting: false });
+      await vi.advanceTimersByTimeAsync(UPDATE_ACTIVATE_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS);
+      expect(reload).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(UPDATE_REFRESHING_KEY)).toBeNull();
     });
   });
 
