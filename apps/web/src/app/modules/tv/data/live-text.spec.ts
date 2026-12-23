@@ -351,6 +351,41 @@ describe('LiveTextSync', () => {
       expect(sync.failure()).toBeNull();
     });
 
+    it.each(['timeout', 'network', 'unknown', 'command-failed'] as const)(
+      'Limpar after a %s failure still sends the empty text',
+      async (kind) => {
+        type('abc');
+        await finish(failure(kind));
+        type('');
+        sync.flush();
+        expect(sentTexts()).toEqual(['abc', '']);
+      },
+    );
+
+    it('sends the confirmed text again after an uncertain failure of a newer one', async () => {
+      type('bat');
+      await finish();
+      await wait(TAIL);
+      type('batx');
+      await finish(failure('timeout'));
+      await wait(TAIL);
+      type('bat');
+      expect(sentTexts()).toEqual(['bat', 'batx', 'bat']);
+    });
+
+    it('sends nothing for the confirmed text after a refusal of a newer one', async () => {
+      type('bat');
+      await finish();
+      await wait(TAIL);
+      type('batx');
+      await finish(failure('rate-limited'));
+      await wait(TAIL);
+      type('bat');
+      sync.flush();
+      await wait(60_000);
+      expect(sentTexts()).toEqual(['bat', 'batx']);
+    });
+
     it('sends the same text again after a failure if the next change comes back to it', async () => {
       type('bat');
       await finish(failure('timeout'));

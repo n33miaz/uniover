@@ -30,8 +30,8 @@ import { vibrate } from './key-button';
       (pointerdown)="onDown($event)"
       (pointermove)="onMove($event)"
       (pointerup)="onUp($event)"
-      (pointercancel)="onCancel()"
-      (lostpointercapture)="onCancel()"
+      (pointercancel)="onCancel($event)"
+      (lostpointercapture)="onCancel($event)"
       (contextmenu)="$event.preventDefault()"
       (keydown)="onKey($event)"
     >
@@ -53,6 +53,8 @@ export class TouchpadSurface {
 
   protected readonly active = signal(false);
 
+  /** O dedo do gesto em curso: os eventos dos outros não contam. */
+  private pointerId: number | null = null;
   private readonly gesture = new TouchGesture(this.liveGesture());
   private readonly repeater = new HoldRepeater(
     () => this.repeatHeld(),
@@ -66,14 +68,15 @@ export class TouchpadSurface {
   }
 
   protected onDown(event: PointerEvent): void {
-    if (!event.isPrimary || !this.store.canSend()) return;
+    if (this.pointerId !== null || !event.isPrimary || !this.store.canSend()) return;
+    this.pointerId = event.pointerId;
     (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
     this.active.set(true);
     this.gesture.start(event.clientX, event.clientY, event.timeStamp);
   }
 
   protected onMove(event: PointerEvent): void {
-    if (!this.active()) return;
+    if (event.pointerId !== this.pointerId) return;
     const direction = this.gesture.move(event.clientX, event.clientY);
     if (direction) {
       this.fire(direction);
@@ -84,12 +87,13 @@ export class TouchpadSurface {
   }
 
   protected onUp(event: PointerEvent): void {
-    if (!this.active()) return;
+    if (event.pointerId !== this.pointerId) return;
     this.finish();
     if (this.gesture.end(event.timeStamp)) this.fire('OK');
   }
 
-  protected onCancel(): void {
+  protected onCancel(event: PointerEvent): void {
+    if (event.pointerId !== this.pointerId) return;
     this.finish();
     this.gesture.cancel();
   }
@@ -127,6 +131,7 @@ export class TouchpadSurface {
   private finish(): void {
     this.repeater.stop();
     this.active.set(false);
+    this.pointerId = null;
   }
 
   private repeatHeld(): void {
