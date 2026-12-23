@@ -58,6 +58,22 @@ public sealed class HttpOffClientTests
     }
 
     [Fact]
+    public async Task SearchAndLookup_RoundNutrientsToTwoDecimals()
+    {
+        const string product = """{"code":"12345678","product_name":"Arroz","nutriments":{"energy-kcal_100g":130.4567,"proteins_100g":3.571,"carbohydrates_100g":"28.1249","fat_100g":0.333333}}""";
+        var expected = new UniOver.Modules.Training.Ports.Foods.OffFoodData("12345678", "Arroz", null, 130.46m, 3.57m, 28.12m, 0.33m);
+        var handler = new CaptureHandler($$"""{"products":[{{product}}]}""");
+        using var http = new HttpClient(handler);
+        var client = new HttpOffClient(http, Options.Create(new TrainingModuleOptions()), new FakeSettings("foods@uniover.test"));
+
+        var search = await client.SearchAsync("arroz", CancellationToken.None);
+        search.Items.Should().ContainSingle().Which.Should().Be(expected);
+
+        handler.SetResponse($$"""{"status":1,"product":{{product}}}""");
+        (await client.LookupAsync("12345678", CancellationToken.None)).Should().Be(expected);
+    }
+
+    [Fact]
     public async Task MissingContact_RefusesBeforeNetworkCall()
     {
         var handler = new CaptureHandler("{}");
