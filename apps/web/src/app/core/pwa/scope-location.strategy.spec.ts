@@ -25,6 +25,7 @@ describe('withScopeSlash', () => {
     ['/tv/livre', '/tv/livre'],
     ['/pc/atalhos?x=1', '/pc/atalhos?x=1'],
     ['/tvx', '/tvx'],
+    ['/tv-x', '/tv-x'],
     ['/', '/'],
     ['/ajustes/tv', '/ajustes/tv'],
   ])('%s -> %s', (input, output) => {
