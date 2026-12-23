@@ -8,6 +8,7 @@
   "related_applications": [{ "platform": "webapp", "url": "/manifest.webmanifest", "id": "/" }],
   "display": "standalone",
   "display_override": ["standalone"],
+  "orientation": "any",
   "lang": "pt-BR",
   "dir": "ltr",
   "background_color": "#F2F5F1",

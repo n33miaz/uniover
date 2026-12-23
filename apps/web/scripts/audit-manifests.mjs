@@ -124,6 +124,10 @@ export function auditManifests({ publicDir, snapshotFile }) {
       fail('display_override deve ser ["standalone"]');
     }
 
+    // `any` segue a trava de rotação do aparelho (o Chrome o traduz para `fullUser` no Android), e o sistema pode
+    // oferecer o botão de girar; um valor fixo, como `portrait`, prende o app instalado numa posição.
+    if (manifest.orientation !== 'any') fail('orientation deve ser "any"');
+
     if (typeof manifest.id === 'string') {
       const other = seenIds.get(manifest.id);
       if (other) fail(`id "${manifest.id}" repetido (também em ${other})`);

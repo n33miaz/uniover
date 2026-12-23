@@ -10,6 +10,7 @@
   ],
   "display": "standalone",
   "display_override": ["standalone"],
+  "orientation": "any",
   "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "lang": "pt-BR",
   "dir": "ltr",
