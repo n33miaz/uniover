@@ -14,7 +14,7 @@ import os
 import stat
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -134,6 +134,18 @@ def script_refusal(script: Path) -> str | None:
         return path_refusal(target, rules)
     except OSError as exc:
         return f"não consegui ler as permissões de '{target}' ({exc})"
+
+
+def scripts_refusal(
+    script: Path,
+    loaded: Sequence[str] = (),
+    check: Callable[[Path], str | None] | None = None,
+) -> str | None:
+    """A primeira recusa entre o script que sobe com elevação e os da mesma pasta que ele carrega
+    ou instala (`loaded`), ou `None`. `check`: outra conferência no lugar de `script_refusal`."""
+    others = (script.with_name(name) for name in loaded if name != script.name)
+    refusals = ((check or script_refusal)(path) for path in (script, *others))
+    return next((refusal for refusal in refusals if refusal is not None), None)
 
 
 def is_link(entry: os.stat_result) -> bool:
@@ -302,12 +314,15 @@ def _allowed(advapi: Any, dacl: int) -> tuple[tuple[str, int], ...]:
 
 
 class ShellElevator:
-    """Implementa `Elevator` no Windows."""
+    """Implementa `Elevator` no Windows. `loaded`: os scripts da mesma pasta que o iniciado usa."""
+
+    def __init__(self, loaded: Sequence[str] = ()) -> None:
+        self._loaded = tuple(loaded)
 
     def run(self, script: Path, arguments: list[str]) -> ElevationResult:
         if sys.platform != "win32":
             return ElevationResult("failed")
-        refusal = script_refusal(script)
+        refusal = scripts_refusal(script, self._loaded)
         if refusal is not None:
             _log.error("passo elevado recusado: %s", refusal)
             print(

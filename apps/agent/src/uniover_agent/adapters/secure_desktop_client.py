@@ -46,6 +46,9 @@ ENV_FLAG: Final = "UNIOVER_SECURE_DESKTOP_HELPER"
 RETRY_SECONDS: Final = 5.0
 STATE_CACHE_SECONDS: Final = 1.0
 CONNECT_TIMEOUT_MS: Final = 500
+# Uma conexão parada há mais que isto é trocada antes do próximo pedido: menos que o limite do
+# ajudante (`IDLE_SECONDS`), mais que a vida de um código ou de uma liberação (120 s).
+RENEW_SECONDS: Final = 240.0
 TRANSIENT_ERRORS: Final = frozenset({ERROR_RATE, ERROR_FAILED, ERROR_NO_DESKTOP})
 # Janela, em segundos, de recusas seguidas (a troca de desktop em andamento) tolerada antes de
 # desistir; em tempo, não em contagem, porque o intervalo entre leituras varia.
@@ -118,6 +121,7 @@ class _Link:
         self._lock = threading.Lock()
         self._channel: Channel | None = None
         self._blocked_until = 0.0
+        self._used_at = 0.0  # a última resposta do ajudante nesta conexão
         self._warned = False
         # Chamado, sob a tranca, quando uma conexão abre ou cai.
         self._on_session = on_session
@@ -127,9 +131,12 @@ class _Link:
         self.key_ids: tuple[str, ...] = ()
 
     def _connect(self) -> Channel | None:
-        if self._channel is not None:
-            return self._channel
         now = self._monotonic()
+        if self._channel is not None:
+            if now - self._used_at < RENEW_SECONDS:
+                return self._channel
+            self._drop(0)
+            self._on_session()
         if now < self._blocked_until:
             return None
         try:
@@ -152,6 +159,7 @@ class _Link:
             )
             return None
         self._channel = channel
+        self._used_at = self._monotonic()
         self._warned = False
         self.key_ids = _loaded_keys(reply)
         self._on_session()
@@ -201,6 +209,7 @@ class _Link:
             self._drop(retry)
             self._on_session()
             return None
+        self._used_at = self._monotonic()
         if reply.get("error") == ERROR_USER_DESKTOP or reply.get("desktop") == USER_DESKTOP:
             self._code = None  # desbloqueado: o ajudante descartou os códigos
         return reply, body

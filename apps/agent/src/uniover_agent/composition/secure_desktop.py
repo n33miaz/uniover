@@ -23,6 +23,7 @@ import contextlib
 import ctypes
 import json
 import logging
+import math
 import os
 import stat
 import sys
@@ -82,8 +83,9 @@ _log = logging.getLogger(__name__)
 
 EXIT_DECLINED: Final = 9
 SCRIPT_NAME: Final = "install-desktop.ps1"
-# O script acima carrega este: os dois sobem com elevação.
-SHARED_SCRIPT_NAME: Final = "install-presence.ps1"
+# Os que sobem com elevação, como `$ProtectedScripts` no `install-desktop.ps1`: cada um carrega o
+# seguinte, e a instalação copia os três para a pasta protegida.
+ELEVATED_SCRIPTS: Final = ("unlock-trust.ps1", SCRIPT_NAME, "install-presence.ps1")
 # A linha que `plan` deixa para o `install-windows.ps1`.
 PLAN_PREFIX: Final = "UNIOVER-DESKTOP="
 SERVICE_NAME: Final = "UniOverDesktop"
@@ -92,6 +94,15 @@ PROTECTED_LOCK_SCRIPT: Final = Path("UniOver", "desktop", "app", "tools", "unloc
 # `unlock-trust.ps1`: a pessoa desistiu ou errou o código, e nada mudou.
 LOCK_GAVE_UP: Final = 2
 AUDIT_SECONDS: Final = 60.0
+# O primeiro pedido inteiro: o agente o manda assim que abre o pipe.
+HELLO_SECONDS: Final = 5.0
+# A resposta e o pedido seguinte. Mais que os 120 s de um código ou de uma liberação, que caem com a
+# conexão; o agente troca a dele antes (`RENEW_SECONDS`), então uma sessão parada não perde nada.
+IDLE_SECONDS: Final = 300.0
+# De quanto em quanto tempo os dois limites acima são conferidos.
+WATCH_SECONDS: Final = 0.5
+# Os erros do `CreateNamedPipeW` quando o nome já existe e não é deste processo.
+PIPE_NAME_TAKEN: Final = frozenset({5, 231})  # ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY
 # Na pasta do ajudante (só administradores e SYSTEM escrevem): o PC e as chaves de quem confirma.
 UNLOCK_FILE: Final = "unlock.json"
 MAX_UNLOCK_FILE_BYTES: Final = 64 * 1024
@@ -219,7 +230,11 @@ def run_helper(
         return EXIT_FAILURE
     if gate is None:
         gate = _pinned_gate(win.data_dir(), session, max_holders=win.PIPE_INSTANCES)
-    secret = win.write_secret(session, user_sid)
+    try:
+        secret = win.write_secret(session, user_sid)
+    except OSError as exc:
+        _log.error("segredo da conexão não gravado (%s); saindo", exc)
+        return EXIT_FAILURE
     worker = win.DesktopWorker(
         DesktopTracker(win.Win32DesktopApi()),
         win.send_events,
@@ -242,7 +257,9 @@ def run_helper(
     except OSError as exc:
         # Alguém criou o pipe antes (o primeiro precisa ser este processo): sai, e o serviço tenta
         # de novo com espera.
-        _log.error("pipe recusado (%s); saindo", exc)
+        taken = exc.errno in PIPE_NAME_TAKEN
+        reason = "outro programa já usa o nome do pipe" if taken else "pipe recusado"
+        _log.error("%s (%s); saindo, e o serviço tenta de novo", reason, exc)
         return EXIT_FAILURE
     while True:
         try:
@@ -410,7 +427,46 @@ def _admit(  # noqa: PLR0913, PLR0917 - as partes do ajudante, montadas em `run_
         gate=gate,
         lock=shared,
     )
-    threading.Thread(target=_serve, args=(channel, broker, shared, slots), daemon=True).start()
+    serving = (channel, broker, shared, slots)
+    try:
+        threading.Thread(target=_serve, args=serving, daemon=True).start()
+    except RuntimeError as exc:  # sem thread, ninguém mais devolveria a vaga
+        _log.error("cliente pid %s sem atendimento (%s)", facts.pid, exc)
+        channel.close()
+        slots.release()
+
+
+class _Patience:
+    """O prazo da conexão: vencido, a leitura ou a escrita em curso é cancelada. Repete a cada
+    volta, porque o cancelamento só alcança o que já começou."""
+
+    def __init__(self, channel: Any) -> None:
+        self._channel = channel
+        self._due = time.monotonic() + HELLO_SECONDS
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._watch, name="pipe-patience", daemon=True)
+
+    def __enter__(self) -> _Patience:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        # Espera a thread: depois de fechado, o número do canal pode ser de outro.
+        self._stop.set()
+        self._thread.join()
+
+    def give(self, seconds: float) -> None:
+        self._due = time.monotonic() + seconds
+
+    def _watch(self) -> None:
+        warned = False
+        while not self._stop.wait(WATCH_SECONDS):
+            if time.monotonic() < self._due:
+                continue
+            if not warned:
+                _log.warning("conexão sem pedido dentro do prazo; fechando")
+                warned = True
+            self._channel.cancel()
 
 
 def _serve(
@@ -420,28 +476,35 @@ def _serve(
     slots: threading.BoundedSemaphore,
 ) -> None:
     try:
-        while True:
-            try:
-                # Nenhum pedido tem corpo: um anunciado é recusado sem esperar pelos bytes.
-                header, _body = read_message(channel.read_exact, max_body=0)
-            except ProtocolError:
-                with shared:
-                    broker.audit.reject("protocol")
-                return
-            # Sem o `shared` em volta: a sessão o toma só para contar e limitar.
-            reply, body, keep = broker.handle(header)
-            verify = broker.gate.verify if broker.gate is not None else None
-            if reply.get("keyIds") and isinstance(verify, SignedProofs):
-                reply["device"] = verify.device  # o `hello` com a trava ligada
-            channel.write(encode_message(reply, body))
-            if not keep:
-                return
+        with _Patience(channel) as patience:
+            while True:
+                try:
+                    # Nenhum pedido tem corpo: um anunciado é recusado sem esperar pelos bytes.
+                    header, _body = read_message(channel.read_exact, max_body=0)
+                except ProtocolError:
+                    with shared:
+                        broker.audit.reject("protocol")
+                    return
+                patience.give(math.inf)  # o trabalho do ajudante não conta
+                # Sem o `shared` em volta: a sessão o toma só para contar e limitar.
+                reply, body, keep = broker.handle(header)
+                verify = broker.gate.verify if broker.gate is not None else None
+                if reply.get("keyIds") and isinstance(verify, SignedProofs):
+                    reply["device"] = verify.device  # o `hello` com a trava ligada
+                patience.give(IDLE_SECONDS)
+                channel.write(encode_message(reply, body))
+                if not keep:
+                    return
     except EOFError, OSError:
         return
     finally:
-        broker.close()  # antes da vaga: quem entra no lugar já encontra a autorização livre
-        channel.close()
-        slots.release()
+        try:
+            broker.close()  # antes da vaga: quem entra no lugar já encontra a autorização livre
+        finally:
+            try:
+                channel.close()
+            finally:
+                slots.release()
 
 
 def _audit_loop(audit: AuditCounters, shared: threading.Lock) -> None:
@@ -468,7 +531,7 @@ def _script() -> Path:
 def _default_elevator() -> Elevator:
     from uniover_agent.adapters.presence_elevation import ShellElevator  # noqa: PLC0415
 
-    return ShellElevator()
+    return ShellElevator(ELEVATED_SCRIPTS)
 
 
 def _requester_sid() -> str:
@@ -542,17 +605,16 @@ async def plan(*, load: LoadCandidates = load_candidates) -> int:
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
-    from uniover_agent.adapters.presence_elevation import script_refusal  # noqa: PLC0415
+    from uniover_agent.adapters.presence_elevation import scripts_refusal  # noqa: PLC0415
 
     prepared = await _install_step(load)
     if prepared is None:
         return EXIT_FAILURE
     step, _ = prepared
-    for script in (step.script, step.script.with_name(SHARED_SCRIPT_NAME)):
-        refusal = script_refusal(script)
-        if refusal is not None:
-            print(f"Passo de administrador recusado: {refusal}.", file=sys.stderr)
-            return EXIT_FAILURE
+    refusal = scripts_refusal(step.script, ELEVATED_SCRIPTS)
+    if refusal is not None:
+        print(f"Passo de administrador recusado: {refusal}.", file=sys.stderr)
+        return EXIT_FAILURE
     names = (name.removeprefix("-") for name in step.arguments[::2])
     values = {**dict(zip(names, step.arguments[1::2], strict=True)), "Script": str(step.script)}
     print(PLAN_PREFIX + b64encode(json.dumps(values).encode()).decode())
@@ -633,9 +695,12 @@ async def lock(  # noqa: PLR0911 - um retorno por desfecho
     if sys.platform != "win32":
         print(_WINDOWS_ONLY, file=sys.stderr)
         return EXIT_FAILURE
+    from uniover_agent.adapters.presence_elevation import scripts_refusal  # noqa: PLC0415
+
     script = _protected_lock_script()
     try:
-        refusal = (guard or ProgramFileGuard()).refusal(script)
+        check = (guard or ProgramFileGuard()).refusal
+        refusal = scripts_refusal(script, ELEVATED_SCRIPTS, check)
     except FileNotFoundError:
         refusal = "instale ou atualize antes o serviço (`uniover-agent secure-desktop install`)"
     except OSError as exc:

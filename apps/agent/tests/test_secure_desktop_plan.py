@@ -1,6 +1,7 @@
 """The desktop service step prepared for the only administrator request of the automatic install."""
 
 import base64
+import ctypes
 import json
 import re
 import runpy
@@ -18,6 +19,8 @@ from uniover_agent.ports.presence import ElevationResult
 
 INSTALLER = Path(__file__).resolve().parents[1] / "tools" / "install-windows.ps1"
 MODULE = "uniover_agent.composition.secure_desktop"
+SCRIPTS = ("install-desktop.ps1", "install-presence.ps1", "unlock-trust.ps1")
+DEFAULT_ELEVATOR = secure_desktop._default_elevator
 KEYS = tuple(base64.b64encode(bytes([value]) * 32).decode() for value in (7, 200))
 FOLDER = "C:\\Users\\Jo\u00e3o d'\u00c1vila\\app"
 Load = Callable[[], Awaitable[UnlockCandidates | None]]
@@ -77,7 +80,7 @@ async def test_the_plan_is_the_step_of_the_command_without_the_request(
     load = offers(UnlockCandidates("pc-casa", KEYS))
     assert await secure_desktop.plan(load=load) == EXIT_OK
     values = _values(capsys.readouterr().out)
-    assert checked == ["install-desktop.ps1", "install-presence.ps1"]
+    assert sorted(checked) == sorted(SCRIPTS)
     assert values["Source"] == FOLDER
     assert values["UnlockDevice"] == "pc-casa"
     assert values["UnlockKeys"] == ",".join(KEYS)
@@ -99,7 +102,7 @@ async def test_without_candidates_the_plan_has_only_the_service(
 
 
 @pytest.mark.usefixtures("checked")
-@pytest.mark.parametrize("open_script", ["install-desktop.ps1", "install-presence.ps1"])
+@pytest.mark.parametrize("open_script", SCRIPTS)
 async def test_a_script_another_account_can_change_leaves_no_plan(
     open_script: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -111,6 +114,58 @@ async def test_a_script_another_account_can_change_leaves_no_plan(
     said = capsys.readouterr()
     assert said.out == ""
     assert "aberto a outra conta" in said.err
+
+
+@pytest.mark.usefixtures("checked")
+@pytest.mark.parametrize("open_script", SCRIPTS)
+@pytest.mark.parametrize("command", ["install", "uninstall"])
+async def test_a_script_another_account_can_change_is_never_elevated(
+    command: str,
+    open_script: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    asked: list[str] = []
+
+    class Shell:
+        """Counts the administrator requests and answers each one as declined."""
+
+        def __getattr__(self, name: str) -> Callable[..., int]:
+            def call(*_: object) -> int:
+                asked.append(name)
+                return 0
+
+            setattr(self, name, call)
+            return call
+
+    def refuse(script: Path) -> str | None:
+        return "aberto a outra conta" if script.name == open_script else None
+
+    monkeypatch.setattr(presence_elevation, "script_refusal", refuse)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_k: Shell(), raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 1223, raising=False)
+    monkeypatch.setattr(secure_desktop, "_default_elevator", DEFAULT_ELEVATOR)
+    ended = (
+        await secure_desktop.install(load=offers(None))
+        if command == "install"
+        else await secure_desktop.uninstall()
+    )
+    assert asked == []
+    assert ended == EXIT_FAILURE
+    assert "aberto a outra conta" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("checked")
+@pytest.mark.parametrize("open_script", SCRIPTS)
+async def test_the_lock_checks_every_script_of_the_protected_folder(open_script: str) -> None:
+    class Guard:
+        def refusal(self, path: Path) -> str | None:
+            return "aberto a outra conta" if path.name == open_script else None
+
+    recorder = Recorder()
+    ended = await secure_desktop.lock("off", elevator=recorder, guard=Guard())
+    assert ended == EXIT_FAILURE
+    assert recorder.runs == []
 
 
 @pytest.mark.usefixtures("checked")

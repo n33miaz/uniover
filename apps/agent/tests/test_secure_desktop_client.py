@@ -823,3 +823,34 @@ def test_a_lost_capture_connection_keeps_the_state_connection(
     assert channels[1].closed
     assert client.desktop() == "winlogon"
     assert not channels[0].closed
+
+
+def test_a_quiet_connection_is_renewed_before_the_helper_closes_it() -> None:
+    from uniover_agent.composition.secure_desktop import IDLE_SECONDS  # noqa: PLC0415
+    from uniover_agent.core.pc.unlock_gate import (  # noqa: PLC0415
+        MAX_PROOF_SECONDS,
+        Challenges,
+    )
+
+    # A live approval or code never falls with an idle connection, and the client acts first.
+    longest = max(MAX_PROOF_SECONDS, Challenges(lambda: 0.0).seconds)
+    assert longest < bridge.RENEW_SECONDS < IDLE_SECONDS
+
+    now = [0.0]
+    desktop = FakeDesktop()
+    opened: list[LoopChannel] = []
+
+    def opener() -> tuple[LoopChannel, bytes]:
+        opened.append(LoopChannel(_session(desktop)))
+        return opened[-1], SECRET
+
+    client = bridge.BrokerClient(opener, monotonic=lambda: now[0])
+    event = InputEvent("keyboard", 0)
+    assert client.send([event]) == 1
+    now[0] += bridge.RENEW_SECONDS - 1
+    assert client.send([event]) == 1
+    assert len(opened) == 1
+    now[0] += bridge.RENEW_SECONDS
+    assert client.send([event]) == 1  # nothing is lost: a new connection, before writing
+    assert [channel.closed for channel in opened] == [True, False]
+    assert len(desktop.sent) == 3
