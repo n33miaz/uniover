@@ -67,6 +67,7 @@
     { "path": "/boas-vindas", "variant": "auth-welcome" },
     { "path": "/conectar", "variant": "devices-connect" },
     { "path": "/conhecer", "variant": "devices-connect" },
+    { "path": "/instalar", "variant": "devices-connect" },
     { "path": "/televisao", "variant": "home" },
     { "path": "/treinoextra", "variant": "home" },
     { "path": "/treino/exercicios/abc/def", "variant": "home" },

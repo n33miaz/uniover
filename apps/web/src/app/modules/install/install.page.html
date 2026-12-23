@@ -1,0 +1,109 @@
+<main [attr.data-screen-ready]="'devices-connect'">
+  <section class="hero" [attr.data-system]="current.name">
+    <header>
+      <p class="brand">
+        <svg viewBox="0 0 512 512" aria-hidden="true">
+          <rect width="512" height="512" [attr.rx]="mark.corner" />
+          <circle cx="256" cy="256" [attr.r]="mark.dot" />
+          <path [attr.d]="mark.rightWave" [attr.stroke-width]="mark.stroke" />
+          <path [attr.d]="mark.leftWave" [attr.stroke-width]="mark.stroke" />
+        </svg>
+        <span i18n="@@landing.brand">UniOver</span>
+      </p>
+      <h1 i18n="@@install.page.title">Instale o UniOver</h1>
+      <p class="intro" i18n="@@install.page.intro">
+        No celular e no computador, sempre na última versão, sem você fazer nada.
+      </p>
+    </header>
+    <div class="guide">
+      <p class="done" role="status">
+        @if (installed()) {
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="tick" /></svg>
+          @if (justInstalled() && current.name === 'Android') {
+            <span i18n="@@install.page.done">Pronto. O UniOver já está na sua tela inicial.</span>
+          } @else {
+            <span i18n="@@install.page.installed">Já está instalado</span>
+          }
+        }
+      </p>
+      @if (installed()) {
+        <a
+          class="ui-btn"
+          [class.primary]="current.name !== 'Windows'"
+          routerLink="/"
+          i18n="@@install.page.open"
+          >Abrir</a
+        >
+      }
+      @if (!installed() || current.name === 'Windows') {
+        <ng-container [ngTemplateOutlet]="guide" [ngTemplateOutletContext]="{ item: current }" />
+      }
+    </div>
+  </section>
+
+  <section class="others">
+    <h2 i18n="@@install.page.others">Outros aparelhos</h2>
+    <ul class="ui-plain">
+      @for (item of others; track item.name) {
+        <li class="ui-card guide">
+          <h3>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
+            {{ item.name }}
+          </h3>
+          <ng-container [ngTemplateOutlet]="guide" [ngTemplateOutletContext]="{ item }" />
+        </li>
+      }
+    </ul>
+  </section>
+
+  <section class="updates">
+    <svg class="turn" viewBox="0 0 24 24" aria-hidden="true">
+      <path [attr.d]="turn" />
+    </svg>
+    <h2 i18n="@@install.page.updates">Atualiza sozinho</h2>
+    <p i18n="@@install.page.updates-text">Você nunca vai ver um aviso de atualização.</p>
+  </section>
+</main>
+
+<ng-template #guide let-item="item">
+  @let here = item === current;
+  @let button = here && ready() && item.action;
+  @if (item.lead) {
+    <p>{{ item.lead }}</p>
+  }
+  @if (here && elsewhere()) {
+    <p class="ui-notice" i18n="@@install.page.iphone.safari">
+      Abra esta página no Safari para instalar.
+    </p>
+  }
+  @if (button) {
+    <button type="button" class="ui-btn primary" (click)="install()">{{ button }}</button>
+  } @else if (item.steps) {
+    <ol class="steps ui-plain" role="list">
+      @for (step of item.steps; track step.text) {
+        <li [style.--i]="$index">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="step.icon" /></svg>
+          <span>{{ step.text }}</span>
+        </li>
+      }
+    </ol>
+  } @else if (item.ways) {
+    <ul class="ways ui-plain">
+      @for (way of item.ways; track way) {
+        <li>{{ way }}</li>
+      }
+    </ul>
+  }
+  @if (item.name === 'Windows') {
+    <a
+      class="ui-btn"
+      [class.primary]="here"
+      routerLink="/conectar"
+      i18n="@@install.page.windows.action"
+      >Baixar para Windows</a
+    >
+  }
+  @if (item.note) {
+    <p class="note">{{ item.note }}</p>
+  }
+</ng-template>

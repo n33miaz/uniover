@@ -1,0 +1,243 @@
+:host {
+  display: block;
+  background: var(--a-page-light);
+}
+
+main {
+  display: grid;
+  gap: clamp(48px, 8vw, 88px);
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: var(--module-top) var(--module-right) calc(var(--space-8) + var(--safe-bottom))
+    var(--module-left);
+}
+
+.hero {
+  position: relative;
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-4);
+  overflow: hidden;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-xl);
+  background: var(--a-hero-light), var(--a-hero);
+  box-shadow: var(--shadow-2);
+  text-align: center;
+  isolation: isolate;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  font-weight: 800;
+}
+
+.brand svg {
+  width: 30px;
+  fill: var(--a-accent);
+}
+
+.brand circle {
+  fill: var(--a-on-accent);
+}
+
+.brand path {
+  fill: none;
+  stroke: var(--a-on-accent);
+  stroke-linecap: round;
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-size: clamp(2.25rem, 9.5vw, 4rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: clamp(1.6rem, 6vw, 2.4rem);
+  text-align: center;
+}
+
+h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 800;
+}
+
+p {
+  margin: 0;
+  color: var(--a-ink2);
+  text-wrap: pretty;
+}
+
+.intro {
+  max-width: 26rem;
+  margin: var(--space-3) auto 0;
+  font-size: 1.1rem;
+}
+
+.guide {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+}
+
+.hero .ui-btn {
+  min-height: 52px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-pill);
+}
+
+.note {
+  font-size: var(--fs-small);
+}
+
+.done {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  color: var(--a-ink);
+  font-size: var(--fs-title);
+  font-weight: 700;
+}
+
+.done:empty {
+  display: none;
+}
+
+.guide svg,
+.turn {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.guide svg {
+  flex: none;
+  box-sizing: border-box;
+  width: 44px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--a-tile);
+  color: var(--a-accent-ink);
+}
+
+.done svg {
+  border-radius: 50%;
+  background: var(--a-accent);
+  color: var(--a-on-accent);
+}
+
+.steps,
+.ways {
+  display: grid;
+  gap: var(--space-2);
+  counter-reset: step;
+  text-align: start;
+}
+
+.steps li,
+.ways li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-lg);
+  background: var(--a-surface);
+  font-weight: 650;
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step);
+  order: 1;
+  margin-inline: auto var(--space-2);
+  color: var(--a-ink3);
+  font-weight: 800;
+}
+
+/* The tap: a ring that leaves each icon, one step after the other. */
+.steps li::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: var(--space-2);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--a-accent);
+  opacity: 0;
+}
+
+.ways li {
+  min-height: var(--key);
+  padding-inline: var(--space-4);
+}
+
+.others > ul {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-6);
+}
+
+.others li.ui-card {
+  padding: var(--space-5);
+}
+
+.updates {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.turn {
+  width: 64px;
+  color: var(--a-accent);
+}
+
+@media (min-width: 900px) {
+  .hero {
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: var(--space-6) var(--space-8);
+    padding: 56px;
+    text-align: start;
+  }
+
+  .brand,
+  .done {
+    justify-content: start;
+  }
+
+  .intro {
+    margin-inline: 0;
+  }
+
+  .hero .guide {
+    justify-items: start;
+  }
+
+  .hero ol,
+  .hero ul {
+    width: 100%;
+  }
+
+  .others > ul {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}

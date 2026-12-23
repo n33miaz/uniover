@@ -62,6 +62,16 @@ describe('landing page', () => {
     }
   });
 
+  it('opens with the way to install the app and closes with the one for the PC', async () => {
+    const fixture = TestBed.createComponent(LandingPage);
+    await fixture.whenStable();
+    const ways = [...host(fixture).querySelectorAll('.actions a:not(.primary)')];
+    expect(ways.map((a) => [a.textContent!.trim(), a.getAttribute('href')])).toEqual([
+      ['Instalar', '/instalar'],
+      ['Instalar no PC', '/conectar'],
+    ]);
+  });
+
   it('shows only the three modules and links every proof to the public repository', async () => {
     const fixture = TestBed.createComponent(LandingPage);
     await fixture.whenStable();
