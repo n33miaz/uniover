@@ -32,10 +32,10 @@ internal sealed class CompletePasswordRecoveryHandler(
             .SingleOrDefaultAsync(t => t.TokenHash == hash, cancellationToken);
         if (candidate is null || !candidate.CanUse(now)) return CompletePasswordRecoveryStatus.InvalidToken;
 
+        // A conta do hash é cara: fica pronta antes da trava.
+        var newHash = passwords.Hash(newPassword);
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({candidate.UserId.ToString("N")}, 45))", cancellationToken);
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == candidate.UserId, cancellationToken);
+        var user = await AccountSessions.LockAccountAsync(db, candidate.UserId, cancellationToken);
         if (user is null || user.IsBlocked) return CompletePasswordRecoveryStatus.InvalidToken;
         if (user.IsLockedOut(now)) return CompletePasswordRecoveryStatus.Locked;
 
@@ -57,12 +57,9 @@ internal sealed class CompletePasswordRecoveryHandler(
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, now), cancellationToken);
         if (claimed != 1) return CompletePasswordRecoveryStatus.InvalidToken;
 
-        user.ReplacePasswordHash(passwords.Hash(newPassword));
+        user.ReplacePasswordHash(newHash);
         user.RegisterSuccess();
-        await db.RefreshTokens.Where(t => t.UserId == user.Id && t.RevokedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now)
-                .SetProperty(t => t.RevokedReason, RevokeReasons.PasswordReset), cancellationToken);
-        await db.StepUpConfirmations.Where(c => c.UserId == user.Id).ExecuteDeleteAsync(cancellationToken);
+        await AccountSessions.EndAllAsync(db, user.Id, RevokeReasons.PasswordReset, now, cancellationToken);
         await db.PasswordResetTokens.Where(t => t.UserId == user.Id && t.Id != candidate.Id && t.UsedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, now), cancellationToken);
         audit.Add(user.Id, AuditEvents.PasswordRecovered, client);
